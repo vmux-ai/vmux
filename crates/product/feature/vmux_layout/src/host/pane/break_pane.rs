@@ -4,6 +4,7 @@ use bevy_ecs::relationship::Relationship;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::CreatedAt;
 use vmux_ecs::LastActivatedAt;
+use vmux_feature::command::CommandMessagePlugin;
 use vmux_flex::prelude::*;
 
 use crate::host::command::LayoutRequestSet;
@@ -21,7 +22,7 @@ pub(super) struct BreakPanePlugin;
 
 impl Plugin for BreakPanePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_feature::command::CommandMessagePlugin {
+        app.add_plugins(CommandMessagePlugin {
             registrations: &[BreakPaneRequest::COMMAND_MESSAGE],
         })
         .add_message::<BreakPaneRequest>()

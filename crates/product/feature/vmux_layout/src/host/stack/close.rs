@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::sync::atomic::Ordering;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -6,6 +7,7 @@ use bevy_ecs::relationship::Relationship;
 use bevy_ecs::system::{Commands, SystemParam};
 use vmux_ecs::page::CloseItemRequest;
 use vmux_ecs::{Active, LastActivatedAt, LastActivatedAtOps};
+use vmux_feature::command::CommandMessagePlugin;
 
 use crate::hosted_page::StackSurface;
 use crate::pane::{PaneHierarchy, PaneSplit};
@@ -26,7 +28,7 @@ pub(super) struct ClosePlugin;
 
 impl Plugin for ClosePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_feature::command::CommandMessagePlugin {
+        app.add_plugins(CommandMessagePlugin {
             registrations: &[CloseCommandRequest::COMMAND_MESSAGE],
         })
         .add_message::<CloseCommandRequest>()
@@ -360,7 +362,7 @@ fn close(
             commands.queue(move |world: &mut World| {
                 let request = CloseItemRequest::new(page);
                 world.trigger(request.clone());
-                if !request.handled.load(std::sync::atomic::Ordering::Acquire) && !startup {
+                if !request.handled.load(Ordering::Acquire) && !startup {
                     world.write_message(CloseStackRequest {
                         stack: active_stack,
                         reason: CloseStackReason::ByUser,

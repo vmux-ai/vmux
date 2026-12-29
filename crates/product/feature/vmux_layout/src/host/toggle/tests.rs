@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use super::*;
 use crate::settings::{
     FocusRingSettings, LayoutSettings, PaneSettings, SideSheetSettings, WindowSettings,
@@ -15,7 +17,7 @@ fn layout_animation_starts_at_input_time_after_an_idle_gap() {
         TogglePlugin,
     ))
     .insert_resource(bevy_time::TimeUpdateStrategy::ManualDuration(
-        std::time::Duration::from_secs(10),
+        Duration::from_secs(10),
     ));
     app.world_mut().spawn(LayoutSettings::default());
     let window = app.world_mut().spawn(Window::default()).id();
@@ -50,7 +52,7 @@ fn layout_animation_starts_at_input_time_after_an_idle_gap() {
         gap_end: 0.0,
     });
     app.insert_resource(bevy_time::TimeUpdateStrategy::ManualDuration(
-        std::time::Duration::ZERO,
+        Duration::ZERO,
     ));
     app.update();
     assert_eq!(
@@ -59,7 +61,7 @@ fn layout_animation_starts_at_input_time_after_an_idle_gap() {
     );
     assert!(app.world().entity(window).contains::<LayoutTransition>());
     app.insert_resource(bevy_time::TimeUpdateStrategy::ManualDuration(
-        std::time::Duration::from_millis(60),
+        Duration::from_millis(60),
     ));
     app.update();
     assert_eq!(
@@ -211,7 +213,7 @@ fn toggle_changes_only_the_focused_window() {
         TogglePlugin,
     ))
     .insert_resource(bevy_time::TimeUpdateStrategy::ManualDuration(
-        std::time::Duration::from_millis(60),
+        Duration::from_millis(60),
     ));
     app.world_mut().spawn(LayoutSettings {
         radius: 0.0,

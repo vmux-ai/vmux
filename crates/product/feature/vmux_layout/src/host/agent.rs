@@ -1,6 +1,9 @@
+use std::collections::HashMap;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::Commands;
+use vmux_api::protocol::layout::{Focus, LayoutSnapshot};
 use vmux_api::protocol::{AgentCommandResult, ProcessId};
 use vmux_api::target::TargetSpec;
 use vmux_contract::AgentOpenBeside;
@@ -19,7 +22,7 @@ pub(super) struct AgentFocusPane {
 
 #[vmux_api::agent]
 pub(super) struct AgentUpdateLayout {
-    pub layout: vmux_api::protocol::layout::LayoutSnapshot,
+    pub layout: LayoutSnapshot,
 }
 
 #[vmux_api::agent(Eq)]
@@ -77,7 +80,7 @@ fn open_beside(
     let blocked = blocked
         .read()
         .map(|blocked| (blocked.anchor, blocked.reason.clone()))
-        .collect::<std::collections::HashMap<_, _>>();
+        .collect::<HashMap<_, _>>();
     for request in requests.read() {
         let result = if let Some(reason) = request
             .payload
@@ -156,8 +159,8 @@ impl CurrentFocus {
         }
     }
 
-    fn preserve_in(self, snapshot: &mut vmux_api::protocol::layout::LayoutSnapshot) {
-        snapshot.focused = vmux_api::protocol::layout::Focus {
+    fn preserve_in(self, snapshot: &mut LayoutSnapshot) {
+        snapshot.focused = Focus {
             tab: self.id(crate::protocol::NodeKind::Tab, self.tab),
             pane: self.id(crate::protocol::NodeKind::Pane, self.pane),
             stack: self.id(crate::protocol::NodeKind::Stack, self.stack),

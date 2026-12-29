@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
@@ -210,8 +212,8 @@ impl PersistedStacks<'_, '_> {
         }
     }
 
-    fn restore_stacks(&self, commands: &mut Commands) -> std::collections::HashSet<Entity> {
-        let mut despawned = std::collections::HashSet::new();
+    fn restore_stacks(&self, commands: &mut Commands) -> HashSet<Entity> {
+        let mut despawned = HashSet::new();
         for (stack, metadata) in &self.stacks {
             if metadata.url.is_empty() {
                 despawned.insert(stack);
@@ -256,10 +258,10 @@ impl PersistedStacks<'_, '_> {
     fn repair_children(
         &self,
         entities: impl Iterator<Item = Entity>,
-        despawned: &std::collections::HashSet<Entity>,
+        despawned: &HashSet<Entity>,
         commands: &mut Commands,
     ) {
-        let mut repaired = std::collections::HashSet::new();
+        let mut repaired = HashSet::new();
         for entity in entities.chain(self.stacks.iter().map(|(entity, _)| entity)) {
             let Ok(parent) = self.parents.get(entity) else {
                 continue;
@@ -332,6 +334,7 @@ fn restore_views(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::host::zoom::PaneZoomPlugin;
     use crate::pane::{Pane, PaneSplitDirection, Zoomed};
     use vmux_ecs::time::TimePlugin;
 
@@ -416,7 +419,7 @@ mod tests {
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             TimePlugin,
             LayoutStorePlugin,
-            crate::host::zoom::PaneZoomPlugin,
+            PaneZoomPlugin,
         ));
         app.world_mut().spawn(Main);
         app.world_mut().spawn(PrimaryWindow);

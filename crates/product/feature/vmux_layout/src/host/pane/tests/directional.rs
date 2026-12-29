@@ -5,6 +5,8 @@ use crate::tab::Tab;
 use bevy_ecs::relationship::Relationship;
 use bevy_window::PrimaryWindow;
 use vmux_api::open_target::{PaneDirection, PaneOpenMode, PaneTarget};
+use vmux_contract::agent::AgentRequestDispatchPlugin;
+use vmux_ecs::time as ecs_time;
 use vmux_feature::command::CommandRuntimePlugin;
 
 #[derive(Resource, Default)]
@@ -23,10 +25,10 @@ fn build_in_pane_app() -> App {
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        vmux_ecs::time::TimePlugin,
+        ecs_time::TimePlugin,
         vmux_ecs::TimestampPlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_contract::agent::AgentRequestDispatchPlugin,
+        AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
         CommandRuntimePlugin,
         LayoutRequestPlugin,

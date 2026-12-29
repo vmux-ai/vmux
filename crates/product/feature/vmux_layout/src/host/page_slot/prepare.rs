@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -6,6 +6,7 @@ use bevy_ecs::schedule::ApplyDeferred;
 use bevy_ecs::system::SystemParam;
 use vmux_contract::PageNavigation;
 use vmux_ecs::page::{HostsPage, PageReady};
+use vmux_ecs::time::Clock;
 use vmux_ecs::{PageMetadata, PagePresented};
 
 use crate::cef::Browser;
@@ -126,12 +127,12 @@ fn prepare(
     hosted: Query<(), With<HostsPage>>,
     transitions: Query<&PresentationTransition>,
     navigations: Query<&PageNavigation>,
-    clock: Option<Res<vmux_ecs::time::Clock>>,
+    clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
     let now = clock
         .as_deref()
-        .map_or_else(std::time::Instant::now, |clock| clock.now());
+        .map_or_else(Instant::now, |clock| clock.now());
     for (incoming, handoff, parent, ready, painted, native_presented, presented, failed) in
         &handoffs
     {

@@ -2,6 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::Changed;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::Commands;
+use vmux_contract::event::space::SpacesListEvent;
 
 use crate::cef::LayoutCef;
 use crate::event::{PaneTreeState, SideSheetPane, SideSheetState, StackRevealTarget};
@@ -27,7 +28,7 @@ pub(super) struct SideSheetProjection {
 impl SideSheetProjection {
     pub(super) fn from_sources(
         panes: &PaneTreeState,
-        spaces: &vmux_contract::event::space::SpacesListEvent,
+        spaces: &SpacesListEvent,
         current: Option<&Self>,
     ) -> Self {
         let active_space = spaces.spaces.iter().find(|space| space.is_active).cloned();

@@ -1,3 +1,6 @@
+use std::collections::BTreeSet;
+use std::convert::Infallible;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_reflect::prelude::*;
@@ -110,7 +113,7 @@ impl TryFrom<&ArchivedPagePosition> for ValidatedArchivedPosition {
         if position.leaf_pane_id.is_empty() {
             return Err("archive leaf identity is missing".into());
         }
-        let mut seen = std::collections::BTreeSet::new();
+        let mut seen = BTreeSet::new();
         for step in &position.pane_path {
             if step.split_id.is_empty() || !seen.insert(step.split_id.as_str()) {
                 return Err("archive split path is cyclic or missing identity".into());
@@ -474,7 +477,7 @@ struct FindArchiveId {
 }
 
 impl Command for FindArchiveId {
-    type Out = Result<Option<Entity>, std::convert::Infallible>;
+    type Out = Result<Option<Entity>, Infallible>;
 
     fn apply(self, world: &mut World) -> Self::Out {
         let mut nodes = world.query::<(Entity, &Id)>();

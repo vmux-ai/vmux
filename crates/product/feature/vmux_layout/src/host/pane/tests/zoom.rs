@@ -3,6 +3,8 @@ use crate::host::command::LayoutRequestPlugin;
 use crate::tab::Tab;
 use bevy_window::PrimaryWindow;
 use vmux_api::open_target::{PaneDirection, PaneOpenMode, PaneTarget};
+use vmux_contract::agent::AgentRequestDispatchPlugin;
+use vmux_ecs::time as ecs_time;
 use vmux_feature::command::CommandRuntimePlugin;
 use vmux_test::TestCorePlugins;
 
@@ -11,7 +13,7 @@ fn zoom_app() -> App {
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         TestCorePlugins,
-        vmux_contract::agent::AgentRequestDispatchPlugin,
+        AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
         CommandRuntimePlugin,
         LayoutRequestPlugin,
@@ -576,9 +578,9 @@ fn non_animated_unzoom_restores_ancestor_split_gaps() {
     settings.pane.gap = 12.0;
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        vmux_ecs::time::TimePlugin,
+        ecs_time::TimePlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_contract::agent::AgentRequestDispatchPlugin,
+        AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
         CommandRuntimePlugin,
         LayoutRequestPlugin,
@@ -639,9 +641,9 @@ fn agent_active_stack_does_not_unzoom_or_block_local_zoom_changes() {
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        vmux_ecs::time::TimePlugin,
+        ecs_time::TimePlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_contract::agent::AgentRequestDispatchPlugin,
+        AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
         CommandRuntimePlugin,
         LayoutRequestPlugin,

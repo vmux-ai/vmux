@@ -10,6 +10,7 @@ use crate::stack::StackBundle;
 use crate::tab::Tab as LayoutTab;
 
 use bevy_ecs::message::Messages;
+use vmux_ecs::page::ArchiveCaptureRequest;
 
 pub(super) struct ApplyHarness {
     pub(super) app: App,
@@ -171,7 +172,7 @@ impl ApplyHarness {
 pub(super) struct UnsavedText(pub(super) String);
 
 fn transfer_text(
-    request: On<vmux_ecs::page::ArchiveCaptureRequest>,
+    request: On<ArchiveCaptureRequest>,
     children: Query<&Children>,
     buffers: Query<&UnsavedText>,
     archives: Query<&vmux_contract::ArchivedPage>,

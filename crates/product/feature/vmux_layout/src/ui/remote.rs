@@ -1,6 +1,7 @@
 #![allow(non_snake_case)]
 
 use dioxus::prelude::*;
+use vmux_api::remote::UiRemote;
 use vmux_ui::components::icon::Icon;
 use vmux_ui::components::popup::Dismissal;
 use vmux_ui::components::skeleton::Skeleton;
@@ -16,7 +17,7 @@ use qrcode::QrCode;
 use qrcode::render::svg;
 
 #[component]
-pub(crate) fn RemoteControl(remote: vmux_api::remote::UiRemote) -> Element {
+pub(crate) fn RemoteControl(remote: UiRemote) -> Element {
     let mut open = use_signal(|| false);
     Dismissal::use_listener(open(), EventHandler::new(move |()| open.set(false)));
     use_effect(move || {
@@ -95,7 +96,7 @@ pub(crate) fn RemoteControl(remote: vmux_api::remote::UiRemote) -> Element {
 }
 
 #[component]
-fn RemotePanel(remote: vmux_api::remote::UiRemote) -> Element {
+fn RemotePanel(remote: UiRemote) -> Element {
     let mut copied = use_signal(|| false);
     let active = remote.phase == RemotePhase::Enabled;
     let transitioning = matches!(remote.phase, RemotePhase::Starting | RemotePhase::Stopping);

@@ -1,3 +1,5 @@
+use std::convert::Infallible;
+
 use bevy_ecs::prelude::*;
 use bevy_reflect::prelude::*;
 use vmux_contract::SplitAxis;
@@ -39,7 +41,7 @@ impl From<&Split> for SplitAxis {
 pub(super) struct OrderedChildren(pub(super) Entity);
 
 impl Command for OrderedChildren {
-    type Out = Result<Vec<Entity>, std::convert::Infallible>;
+    type Out = Result<Vec<Entity>, Infallible>;
 
     fn apply(self, world: &mut World) -> Self::Out {
         let mut children = world

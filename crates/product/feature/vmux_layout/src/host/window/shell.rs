@@ -1,3 +1,6 @@
+use std::collections::HashSet;
+use std::path::PathBuf;
+
 use crate::{
     Header, LayoutStartupSet, TabLayoutSpawnContent, TabLayoutSpawnRequest,
     settings::LayoutSettings,
@@ -133,7 +136,7 @@ struct SpawnWindowWorkspace {
     main: Entity,
     id: String,
     name: String,
-    startup_dir: Option<std::path::PathBuf>,
+    startup_dir: Option<PathBuf>,
     startup_url: Option<String>,
     expanded_sections: Option<crate::side_sheet::SideSheetSectionsExpanded>,
 }
@@ -195,8 +198,7 @@ fn setup(
     If(settings): If<Single<&LayoutSettings>>,
     mut commands: Commands,
 ) {
-    let mut existing_space_ids: std::collections::HashSet<String> =
-        spaces.iter().map(|id| id.0.clone()).collect();
+    let mut existing_space_ids: HashSet<String> = spaces.iter().map(|id| id.0.clone()).collect();
     let mut next_space_number = existing_space_ids.len() + 1;
     let (pad_right, pad_bottom) = (settings.window.padding, settings.window.padding);
     let side_sheet_width = crate::event::ClampedSideSheetWidth::from(settings.side_sheet.width).0;

@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::{
@@ -10,6 +12,7 @@ use vmux_ecs::time::DeadlinePlugin;
 use vmux_feature::settings::SettingsSection;
 use vmux_flex::prelude::*;
 use vmux_store::Save;
+use vmux_ui::motion::Motion;
 
 use crate::pane::{FocusRequest, OpenRequest, PaneSize, PaneSplit, ToggleZoomRequest};
 
@@ -131,9 +134,9 @@ pub(super) struct PaneZoomTransition {
     gaps: Vec<PaneZoomGap>,
     target_zoomed: bool,
     elapsed: f32,
-    started: std::time::Instant,
+    started: Instant,
 }
 
 impl PaneZoomTransition {
-    const DURATION: f32 = vmux_ui::motion::Motion::LAYOUT_MS as f32 / 1000.0;
+    const DURATION: f32 = Motion::LAYOUT_MS as f32 / 1000.0;
 }

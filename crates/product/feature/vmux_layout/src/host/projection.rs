@@ -8,7 +8,9 @@ use bevy_ecs::system::Commands;
 use vmux_api::bookmark::{
     BookmarkFolderChoice, BookmarkFolderRow, BookmarkNode, BookmarkRow, BookmarkStateEvent,
 };
+use vmux_api::remote::{RemoteProjectionSet, UiRemote};
 use vmux_api::space::{ProjectRow, ProjectRowKind};
+use vmux_contract::address::AddressProjectionSet;
 use vmux_contract::bookmark::BookmarkEditProjection;
 use vmux_contract::layout::BrowserModalProjection;
 pub use vmux_contract::layout::projection::{
@@ -54,13 +56,11 @@ impl Plugin for LayoutUiProjectionPlugin {
     fn build(&self, app: &mut App) {
         app.configure_sets(
             PostUpdate,
-            vmux_contract::address::AddressProjectionSet
-                .after(crate::presentation::PresentationFlushSet),
+            AddressProjectionSet.after(crate::presentation::PresentationFlushSet),
         )
         .configure_sets(
             PostUpdate,
-            vmux_ecs::LayoutProjectionSet::SourceFlush
-                .after(vmux_contract::address::AddressProjectionSet),
+            vmux_ecs::LayoutProjectionSet::SourceFlush.after(AddressProjectionSet),
         )
         .configure_sets(
             PostUpdate,
@@ -96,19 +96,19 @@ impl Plugin for LayoutUiProjectionPlugin {
         ))
         .add_systems(
             PostUpdate,
-            bevy_ecs::schedule::ApplyDeferred.in_set(LayoutUiProjectionSet::SourceFlush),
+            ApplyDeferred.in_set(LayoutUiProjectionSet::SourceFlush),
         )
         .add_systems(
             PostUpdate,
             (
                 project_bookmark_ui,
-                project_remote.after(vmux_api::remote::RemoteProjectionSet),
+                project_remote.after(RemoteProjectionSet),
             )
                 .in_set(LayoutUiProjectionSet::Derive),
         )
         .add_systems(
             PostUpdate,
-            bevy_ecs::schedule::ApplyDeferred.in_set(LayoutUiProjectionSet::DeriveFlush),
+            ApplyDeferred.in_set(LayoutUiProjectionSet::DeriveFlush),
         )
         .add_systems(
             PostUpdate,
@@ -135,13 +135,13 @@ pub struct StackProjection(pub StackNavigationState);
 pub struct BookmarkProjection(pub BookmarkStateEvent);
 
 #[derive(Component, Clone, Default, PartialEq)]
-struct RemoteProjection(vmux_api::remote::UiRemote);
+struct RemoteProjection(UiRemote);
 
 #[derive(Component, Clone, Debug, Default, PartialEq)]
 struct BookmarkUiProjection(BookmarkUiState);
 
 fn project_remote(
-    source: Query<&vmux_api::remote::UiRemote>,
+    source: Query<&UiRemote>,
     layouts: Populated<(Entity, Option<&RemoteProjection>), With<LayoutCef>>,
     mut commands: Commands,
 ) {

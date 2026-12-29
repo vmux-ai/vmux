@@ -10,6 +10,7 @@ use vmux_ecs::{
     PageOpenRequest, PageOpenTarget,
 };
 
+use crate::host::command::LayoutRequestSet;
 use crate::pane::{
     Pane, PaneBundle, PaneSplitBundle, PaneSplitDirection, SpawnCounter, SpawnSeq, SplitEntrance,
 };
@@ -41,7 +42,7 @@ impl Plugin for PlacementCommitPlugin {
                 Update,
                 commit
                     .in_set(PlacementCommitSet)
-                    .in_set(crate::host::command::LayoutRequestSet::Handle)
+                    .in_set(LayoutRequestSet::Handle)
                     .after(PlacementAdmissionSet),
             )
             .add_systems(

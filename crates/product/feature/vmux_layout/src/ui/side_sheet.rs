@@ -243,7 +243,9 @@ mod tests {
     use crate::state::{LayoutUiState, LayoutUiStatePatch};
     use dioxus::core::{AttributeValue, ElementId, Mutation, VirtualDom};
     use dioxus_html::{EventData, SerializedHtmlEventConverter, SerializedMouseData};
+    use rkyv::rancor;
     use std::{cell::RefCell, collections::HashMap, rc::Rc};
+    use tokio::runtime::Builder;
     use vmux_api::{BinEvent, UiStateFrame};
     use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
 
@@ -274,11 +276,9 @@ mod tests {
             HostBinding::new(PageHost {
                 send: Box::new(move |id, bytes| {
                     if id == SideSheetStackActivateRequest::id() {
-                        let request = rkyv::from_bytes::<
-                            SideSheetStackActivateRequest,
-                            rkyv::rancor::Error,
-                        >(bytes)
-                        .unwrap();
+                        let request =
+                            rkyv::from_bytes::<SideSheetStackActivateRequest, rancor::Error>(bytes)
+                                .unwrap();
                         send_host.requests.borrow_mut().push(request.stack_id);
                     }
                     Ok(())
@@ -323,7 +323,7 @@ mod tests {
                     }),
                     ..Default::default()
                 });
-            let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&frame).unwrap();
+            let bytes = rkyv::to_bytes::<rancor::Error>(&frame).unwrap();
             for listener in &mut *self.listeners.borrow_mut() {
                 listener(&bytes);
             }
@@ -392,10 +392,7 @@ mod tests {
 
     #[test]
     fn stack_cards_select_before_host_acknowledgement_and_keep_the_latest_click() {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_time()
-            .build()
-            .unwrap();
+        let runtime = Builder::new_current_thread().enable_time().build().unwrap();
         let _runtime = runtime.enter();
         let mut cards = Cards::loaded();
         cards.click(2);

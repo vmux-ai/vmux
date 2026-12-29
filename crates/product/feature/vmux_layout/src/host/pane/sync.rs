@@ -2,6 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 pub use vmux_contract::layout::pane::SynchronizePanes;
 use vmux_contract::store::WorkspaceStoredPlugin;
+use vmux_feature::command::CommandMessagePlugin;
 
 use crate::host::command::LayoutRequestSet;
 use crate::stack::ActiveTabParam;
@@ -10,7 +11,7 @@ pub(super) struct SynchronizePanesPlugin;
 
 impl Plugin for SynchronizePanesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_feature::command::CommandMessagePlugin {
+        app.add_plugins(CommandMessagePlugin {
             registrations: &[ToggleSynchronizePanesRequest::COMMAND_MESSAGE],
         })
         .add_plugins(WorkspaceStoredPlugin::<SynchronizePanes>::default())

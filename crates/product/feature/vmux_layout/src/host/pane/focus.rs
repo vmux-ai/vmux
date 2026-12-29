@@ -6,8 +6,10 @@ use bevy_math::prelude::*;
 use bevy_window::Window;
 use std::time::Instant;
 use vmux_api::input::KeyModifiers;
+use vmux_api::open_target::PaneDirection;
 use vmux_cef::prelude::HostWindow;
 use vmux_ecs::LastActivatedAt;
+use vmux_ecs::input::PointerState;
 use vmux_flex::prelude::*;
 
 use super::{FocusRequest, LeafPane, Pane, PaneDrag};
@@ -109,17 +111,12 @@ struct DirectionalFocus<'w, 's> {
 }
 
 impl DirectionalFocus<'_, '_> {
-    fn target(
-        &self,
-        current: Entity,
-        panes: &[Entity],
-        pane_dir: vmux_api::open_target::PaneDirection,
-    ) -> Option<Entity> {
+    fn target(&self, current: Entity, panes: &[Entity], pane_dir: PaneDirection) -> Option<Entity> {
         let direction = match pane_dir {
-            vmux_api::open_target::PaneDirection::Left => Vec2::new(-1.0, 0.0),
-            vmux_api::open_target::PaneDirection::Right => Vec2::new(1.0, 0.0),
-            vmux_api::open_target::PaneDirection::Top => Vec2::new(0.0, -1.0),
-            vmux_api::open_target::PaneDirection::Bottom => Vec2::new(0.0, 1.0),
+            PaneDirection::Left => Vec2::new(-1.0, 0.0),
+            PaneDirection::Right => Vec2::new(1.0, 0.0),
+            PaneDirection::Top => Vec2::new(0.0, -1.0),
+            PaneDirection::Bottom => Vec2::new(0.0, 1.0),
         };
         let mut candidates = Vec::new();
         if let Ok(&current_layout) = self.pane_layout.get(current) {
@@ -230,7 +227,7 @@ struct PointerFocusInput<'w, 's> {
         's,
         (
             &'static Window,
-            &'static vmux_ecs::input::PointerState,
+            &'static PointerState,
             &'static mut PointerFocus,
         ),
     >,

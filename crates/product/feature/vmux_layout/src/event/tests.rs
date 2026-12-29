@@ -1,3 +1,5 @@
+use rkyv::rancor;
+
 use super::*;
 
 #[test]
@@ -192,8 +194,8 @@ fn update_ready_event_rkyv_round_trips() {
     let evt = UpdateReady {
         version: "v9.9.9".to_string(),
     };
-    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&evt).unwrap();
-    let back = rkyv::from_bytes::<UpdateReady, rkyv::rancor::Error>(&bytes).unwrap();
+    let bytes = rkyv::to_bytes::<rancor::Error>(&evt).unwrap();
+    let back = rkyv::from_bytes::<UpdateReady, rancor::Error>(&bytes).unwrap();
     assert_eq!(back.version, "v9.9.9");
 }
 
@@ -205,8 +207,8 @@ fn update_progress_event_rkyv_round_trips() {
         total: 100,
         installing: false,
     };
-    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&evt).unwrap();
-    let back = rkyv::from_bytes::<UpdateProgress, rkyv::rancor::Error>(&bytes).unwrap();
+    let bytes = rkyv::to_bytes::<rancor::Error>(&evt).unwrap();
+    let back = rkyv::from_bytes::<UpdateProgress, rancor::Error>(&bytes).unwrap();
     assert_eq!(back.version, "0.0.20");
     assert_eq!(back.downloaded, 42);
     assert_eq!(back.total, 100);

@@ -1,4 +1,5 @@
 use super::*;
+use crate::active::ActivePlugin;
 use crate::pane::PaneBundle;
 use crate::stack::StackBundle;
 use bevy_math::prelude::*;
@@ -6,6 +7,7 @@ use bevy_window::Window;
 use vmux_cef::prelude::HostWindow;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::PageMetadata;
+use vmux_ecs::page::{PageManifest, PagePlacement};
 use vmux_flex::ComputedNode;
 
 #[derive(Resource, Default)]
@@ -98,7 +100,7 @@ impl Fixture {
     }
 
     fn register_page(&mut self, route: &'static str, group: &'static str) {
-        self.app.world_mut().spawn(vmux_ecs::page::PageManifest {
+        self.app.world_mut().spawn(PageManifest {
             route,
             url: route,
             asset_host: group,
@@ -111,10 +113,10 @@ impl Fixture {
             command_bar: false,
             startup: false,
             reports_title: false,
-            placement: vmux_ecs::page::PagePlacement {
+            placement: PagePlacement {
                 group,
                 refresh: true,
-                ..vmux_ecs::page::PagePlacement::DEFAULT
+                ..PagePlacement::DEFAULT
             },
         });
     }
@@ -293,7 +295,7 @@ fn a_transferred_stack_is_preserved_and_refused_before_split() {
 #[test]
 fn a_focused_new_split_activates_the_owning_tab_in_the_input_frame() {
     let mut fixture = Fixture::new();
-    fixture.app.add_plugins(crate::host::active::ActivePlugin);
+    fixture.app.add_plugins(ActivePlugin);
     let tab = fixture
         .app
         .world()

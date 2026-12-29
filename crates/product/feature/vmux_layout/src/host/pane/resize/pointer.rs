@@ -11,7 +11,7 @@ use vmux_flex::prelude::*;
 
 use super::super::{Pane, PaneSplit, PaneSplitDirection};
 use super::{PaneDrag, PaneSize, PointerResizeSet, ResizeGrip, ResizeGripMasks};
-use crate::stack::ActiveTabParam;
+use crate::{space::CurrentSpaceSet, stack::ActiveTabParam};
 
 pub(super) struct PointerResizePlugin;
 
@@ -23,7 +23,7 @@ impl Plugin for PointerResizePlugin {
                 .chain()
                 .in_set(PointerResizeSet)
                 .after(crate::window::WindowFocusSet)
-                .after(crate::host::space::CurrentSpaceSet)
+                .after(CurrentSpaceSet)
                 .before(vmux_ecs::PointerSet::Route),
         )
         .add_observer(drag);

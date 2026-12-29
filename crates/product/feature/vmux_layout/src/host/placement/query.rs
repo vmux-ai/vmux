@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_window::Window;
+use vmux_api::open_target::PaneDirection;
 use vmux_cef::prelude::HostWindow;
 use vmux_contract::PageOpenTask;
 use vmux_ecs::page::{PageManifest, PagePlacement, PageSplitAxis};
@@ -102,11 +103,7 @@ impl PlacementTopology<'_, '_> {
         leaves
     }
 
-    pub(super) fn sibling(
-        &self,
-        pane: Entity,
-        direction: vmux_api::open_target::PaneDirection,
-    ) -> Option<Entity> {
+    pub(super) fn sibling(&self, pane: Entity, direction: PaneDirection) -> Option<Entity> {
         let parent = self.parent(pane)?;
         let split = self.splits.get(parent).ok()?;
         if split.direction != PaneSplitDirection::from(direction) {
@@ -115,10 +112,8 @@ impl PlacementTopology<'_, '_> {
         let children = self.children.get(parent).ok()?;
         let index = children.iter().position(|entity| entity == pane)?;
         let next = match direction {
-            vmux_api::open_target::PaneDirection::Left
-            | vmux_api::open_target::PaneDirection::Top => index.checked_sub(1)?,
-            vmux_api::open_target::PaneDirection::Right
-            | vmux_api::open_target::PaneDirection::Bottom => index + 1,
+            PaneDirection::Left | PaneDirection::Top => index.checked_sub(1)?,
+            PaneDirection::Right | PaneDirection::Bottom => index + 1,
         };
         children.get(next).copied()
     }

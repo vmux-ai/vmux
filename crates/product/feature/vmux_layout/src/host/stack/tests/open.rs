@@ -2,6 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
 use vmux_ecs::LastActivatedAt;
+use vmux_ecs::page::{PageManifest, PagePlacement, PageReuse, StartupPage};
 use vmux_ecs::{Active, PageMetadata, PageOpenRequest, PageOpenTarget};
 
 use crate::LauncherDismissRequest;
@@ -191,8 +192,8 @@ fn a_pane_that_already_holds_a_stack_is_not_filled_again() {
 fn closing_last_stack_keeps_it_visible_until_startup_presents() {
     let mut app = build_app_with_collector();
     app.world_mut().spawn((
-        vmux_ecs::page::StartupPage,
-        vmux_ecs::page::PageManifest {
+        StartupPage,
+        PageManifest {
             route: "vmux://start/",
             url: "vmux://start/",
             asset_host: "start",
@@ -205,7 +206,7 @@ fn closing_last_stack_keeps_it_visible_until_startup_presents() {
             command_bar: true,
             startup: true,
             reports_title: false,
-            placement: vmux_ecs::page::PagePlacement::DEFAULT,
+            placement: PagePlacement::DEFAULT,
         },
     ));
     let (tab, pane, original_stack) = build_hierarchy(&mut app, "");
@@ -455,7 +456,7 @@ fn open_does_not_reuse_a_retiring_stack() {
 #[test]
 fn group_entrypoint_focuses_existing_page_without_navigation() {
     let mut app = build_app_with_collector();
-    app.world_mut().spawn(vmux_ecs::page::PageManifest {
+    app.world_mut().spawn(PageManifest {
         route: "git://",
         url: "git://",
         asset_host: "git",
@@ -468,10 +469,10 @@ fn group_entrypoint_focuses_existing_page_without_navigation() {
         command_bar: true,
         startup: false,
         reports_title: false,
-        placement: vmux_ecs::page::PagePlacement {
+        placement: PagePlacement {
             group: "git",
-            reuse: vmux_ecs::page::PageReuse::Group,
-            ..vmux_ecs::page::PagePlacement::DEFAULT
+            reuse: PageReuse::Group,
+            ..PagePlacement::DEFAULT
         },
     });
     let (_tab, pane, existing) = build_hierarchy(&mut app, "");
@@ -513,7 +514,7 @@ fn group_entrypoint_focuses_existing_page_without_navigation() {
 #[test]
 fn exact_focus_does_not_reuse_another_page_in_the_same_group() {
     let mut app = build_app_with_collector();
-    app.world_mut().spawn(vmux_ecs::page::PageManifest {
+    app.world_mut().spawn(PageManifest {
         route: "git://",
         url: "git://",
         asset_host: "git",
@@ -526,10 +527,10 @@ fn exact_focus_does_not_reuse_another_page_in_the_same_group() {
         command_bar: true,
         startup: false,
         reports_title: false,
-        placement: vmux_ecs::page::PagePlacement {
+        placement: PagePlacement {
             group: "git",
-            reuse: vmux_ecs::page::PageReuse::Group,
-            ..vmux_ecs::page::PagePlacement::DEFAULT
+            reuse: PageReuse::Group,
+            ..PagePlacement::DEFAULT
         },
     });
     let (_tab, pane, existing) = build_hierarchy(&mut app, "");
@@ -563,7 +564,7 @@ fn exact_focus_does_not_reuse_another_page_in_the_same_group() {
 #[test]
 fn exact_group_page_is_preferred_over_another_group_member() {
     let mut app = build_app_with_collector();
-    app.world_mut().spawn(vmux_ecs::page::PageManifest {
+    app.world_mut().spawn(PageManifest {
         route: "git://",
         url: "git://",
         asset_host: "git",
@@ -576,10 +577,10 @@ fn exact_group_page_is_preferred_over_another_group_member() {
         command_bar: true,
         startup: false,
         reports_title: false,
-        placement: vmux_ecs::page::PagePlacement {
+        placement: PagePlacement {
             group: "git",
-            reuse: vmux_ecs::page::PageReuse::Group,
-            ..vmux_ecs::page::PagePlacement::DEFAULT
+            reuse: PageReuse::Group,
+            ..PagePlacement::DEFAULT
         },
     });
     let (_tab, pane, first) = build_hierarchy(&mut app, "");

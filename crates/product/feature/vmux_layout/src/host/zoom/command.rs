@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
@@ -83,7 +85,7 @@ impl ZoomLayout<'_, '_> {
         leaf: Entity,
         hidden: Vec<Entity>,
         target_zoomed: bool,
-        started: std::time::Instant,
+        started: Instant,
     ) -> PaneZoomTransition {
         let mut weights = Vec::with_capacity(hidden.len());
         let mut split_entities = Vec::new();
