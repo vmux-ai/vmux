@@ -49,23 +49,25 @@ struct Record {
 }
 #[derive(Component)]
 struct RecordWrite;
-struct RecordOps<'a>(&'a str);
+struct ValidRecordName;
 
-impl RecordOps<'_> {
-    fn valid_name(&self) -> bool {
-        let Some(name) = self.0.strip_prefix("ci-check-v2-") else {
-            return false;
+impl TryFrom<&str> for ValidRecordName {
+    type Error = &'static str;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        let Some(name) = value.strip_prefix("ci-check-v2-") else {
+            return Err("Invalid CI check claim identity");
         };
         let Some((number, name)) = name.split_once('-') else {
-            return false;
+            return Err("Invalid CI check claim identity");
         };
         let Some((base, name)) = name.split_once('-') else {
-            return false;
+            return Err("Invalid CI check claim identity");
         };
         let Some((key, digest)) = name.rsplit_once('-') else {
-            return false;
+            return Err("Invalid CI check claim identity");
         };
-        number.parse::<u64>().is_ok_and(|value| value > 0)
+        if number.parse::<u64>().is_ok_and(|value| value > 0)
             && super::CheckSha::from(base).0
             && matches!(
                 key,
@@ -82,6 +84,11 @@ impl RecordOps<'_> {
             && digest
                 .bytes()
                 .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+        {
+            Ok(Self)
+        } else {
+            Err("Invalid CI check claim identity")
+        }
     }
 }
 #[derive(Component)]
@@ -131,7 +138,7 @@ fn record_start(
                 continue;
             }
         };
-        if !RecordOps(&name).valid_name()
+        if ValidRecordName::try_from(name.as_str()).is_err()
             || !super::CheckSha::from(tree.as_str()).0
             || !run.bytes().all(|byte| byte.is_ascii_digit())
             || attempt

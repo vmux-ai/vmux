@@ -1,84 +1,111 @@
+use std::error::Error;
 use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Output;
 
 use vmux_job::process::GitEnv;
 
+use crate::Result;
 use crate::environment::Environment;
 use crate::execution::Execution;
 
-use crate::Result;
-
 pub(super) struct GitChanges {
-    root: PathBuf,
-    env: Environment,
+    pub(super) root: PathBuf,
+    pub(super) env: Environment,
 }
 
-impl GitChanges {
-    pub(super) fn new(root: PathBuf) -> Result<Self> {
+impl TryFrom<PathBuf> for GitChanges {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(root: PathBuf) -> Result<Self> {
         Ok(Self {
             root: root.canonicalize()?,
             env: Environment::current(),
         })
     }
+}
 
-    pub(super) fn root(&self) -> &Path {
-        &self.root
-    }
-
-    pub(super) fn default_base(&self) -> Option<String> {
-        self.env
-            .get("VMUX_CI_BASE")
-            .and_then(OsStr::to_str)
-            .filter(|base| !base.is_empty())
-            .map(str::to_owned)
-    }
-
-    pub(super) fn merge_base(&self, base: &str, head: &str) -> Result<String> {
-        let output = self.git(&["merge-base", "--", base, head])?;
-        Ok(String::from_utf8(output.stdout)?.trim().to_owned())
-    }
-
-    pub(super) fn changed_paths(&self, base: &str, head: &str) -> Result<String> {
-        let output = self.git(&[
-            "diff",
-            "--name-only",
-            "--no-renames",
-            "-z",
-            base,
-            head,
-            "--",
-        ])?;
-        Ok(String::from_utf8(output.stdout)?)
-    }
-
+impl GitChanges {
     pub(super) fn tree_entry(&self, revision: &str, path: &str) -> Result<Vec<u8>> {
-        Ok(self.git(&["ls-tree", revision, "--", path])?.stdout)
+        Ok(
+            GitCommandOutput::try_from((self, ["ls-tree", revision, "--", path].as_slice()))?
+                .0
+                .stdout,
+        )
     }
 
     pub(super) fn show_text(&self, revision: &str, path: &str) -> Result<String> {
-        let output = self.git(&["show", &format!("{revision}:{path}")])?;
+        let spec = format!("{revision}:{path}");
+        let output = GitCommandOutput::try_from((self, ["show", spec.as_str()].as_slice()))?.0;
         Ok(String::from_utf8(output.stdout)?)
     }
+}
 
-    pub(super) fn library_metadata(&self) -> Result<String> {
-        let cargo = self
+struct GitCommandOutput(Output);
+
+impl TryFrom<(&GitChanges, &[&str])> for GitCommandOutput {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((git, args): (&GitChanges, &[&str])) -> Result<Self> {
+        let mut command = git.env.command("git", &git.root);
+        command.args(args);
+        GitEnv::scrub(&mut command);
+        Ok(Self(Execution::new(command).output(None)?))
+    }
+}
+
+pub(super) struct MergeBase(pub(super) String);
+
+impl TryFrom<(&GitChanges, &str, &str)> for MergeBase {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((git, base, head): (&GitChanges, &str, &str)) -> Result<Self> {
+        let output =
+            GitCommandOutput::try_from((git, ["merge-base", "--", base, head].as_slice()))?.0;
+        Ok(Self(String::from_utf8(output.stdout)?.trim().to_owned()))
+    }
+}
+
+pub(super) struct ChangedPaths(pub(super) String);
+
+impl TryFrom<(&GitChanges, &str, &str)> for ChangedPaths {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((git, base, head): (&GitChanges, &str, &str)) -> Result<Self> {
+        let output = GitCommandOutput::try_from((
+            git,
+            [
+                "diff",
+                "--name-only",
+                "--no-renames",
+                "-z",
+                base,
+                head,
+                "--",
+            ]
+            .as_slice(),
+        ))?
+        .0;
+        Ok(Self(String::from_utf8(output.stdout)?))
+    }
+}
+
+pub(super) struct LibraryMetadata(pub(super) String);
+
+impl TryFrom<&GitChanges> for LibraryMetadata {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(git: &GitChanges) -> Result<Self> {
+        let cargo = git
             .env
             .get("CARGO_BIN")
             .unwrap_or_else(|| OsStr::new("cargo"));
-        let mut command = self.env.command(cargo, &self.root);
+        let mut command = git.env.command(cargo, &git.root);
         command.args(["metadata", "--locked", "--no-deps", "--format-version=1"]);
         let metadata = Execution::new(command).output(None)?;
-        let mut command = self.env.command("jq", &self.root);
+        let mut command = git.env.command("jq", &git.root);
         command.args(["-j", r#".packages[] | .manifest_path as $manifest | .targets[] | select(any(.kind[]; . == "lib" or . == "proc-macro")) | $manifest, "\u0000", .src_path, "\u0000""#]);
         let output = Execution::new(command).output(Some(&metadata.stdout))?;
-        Ok(String::from_utf8(output.stdout)?)
-    }
-
-    fn git(&self, args: &[&str]) -> Result<Output> {
-        let mut command = self.env.command("git", &self.root);
-        command.args(args);
-        GitEnv::scrub(&mut command);
-        Execution::new(command).output(None)
+        Ok(Self(String::from_utf8(output.stdout)?))
     }
 }

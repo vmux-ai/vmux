@@ -269,7 +269,7 @@ impl TryFrom<&Settings> for CheckProfiles {
         ];
         let mut profiles = Vec::with_capacity(specs.len());
         for (key, name, flag, scope) in specs {
-            profiles.push(Profile::new(settings, &inputs, key, name, flag, scope));
+            profiles.push(Profile::from((settings, &inputs, key, name, flag, scope)));
         }
         for profile in &profiles {
             if profile.paths.len() > 4096
@@ -286,14 +286,25 @@ impl TryFrom<&Settings> for CheckProfiles {
     }
 }
 
-impl Profile {
-    fn new(
-        settings: &Settings,
-        inputs: &BTreeMap<String, Vec<String>>,
-        key: &str,
-        name: &str,
-        flag: &str,
-        scope: String,
+impl
+    From<(
+        &Settings,
+        &BTreeMap<String, Vec<String>>,
+        &str,
+        &str,
+        &str,
+        String,
+    )> for Profile
+{
+    fn from(
+        (settings, inputs, key, name, flag, scope): (
+            &Settings,
+            &BTreeMap<String, Vec<String>>,
+            &str,
+            &str,
+            &str,
+            String,
+        ),
     ) -> Self {
         let mut execution = BTreeMap::new();
         for (name, env_key) in [
