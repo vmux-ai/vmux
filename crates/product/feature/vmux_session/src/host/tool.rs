@@ -64,15 +64,6 @@ struct RequestUserChoiceTool {
     options: Vec<String>,
 }
 
-struct ChoiceText<'a>(&'a str);
-
-impl ChoiceText<'_> {
-    fn non_empty(self) -> Option<String> {
-        let trimmed = self.0.trim();
-        (!trimmed.is_empty()).then(|| trimmed.to_string())
-    }
-}
-
 #[vmux_tool::input]
 #[derive(Component, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -130,15 +121,18 @@ fn request_user_choice(
         let command = ProcessAnchor::required(anchor, name.as_str())
             .map_err(|error| error.to_string())
             .and_then(|anchor| {
-                let question = ChoiceText(&args.question)
-                    .non_empty()
-                    .ok_or("request_user_choice.question is empty")?;
+                let question = args.question.trim();
+                if question.is_empty() {
+                    return Err("request_user_choice.question is empty".into());
+                }
+                let question = question.to_string();
                 let mut options = Vec::with_capacity(args.options.len());
                 for option in &args.options {
-                    let Some(value) = ChoiceText(option).non_empty() else {
+                    let value = option.trim();
+                    if value.is_empty() {
                         return Err("request_user_choice options must be non-empty strings".into());
-                    };
-                    options.push(value);
+                    }
+                    options.push(value.to_string());
                 }
                 if !(2..=9).contains(&options.len()) {
                     return Err("request_user_choice requires 2 to 9 options".to_string());
@@ -206,14 +200,18 @@ fn compare(
     requests: Populated<(Entity, &CompareSessionsTool), AddedTool<CompareSessionsTool>>,
 ) {
     for (entity, args) in &requests {
-        let command =
-            ComparePlan::build(&args.prompt, &args.agents, args.cwd.as_deref()).and_then(|plan| {
-                AgentRequest::try_from(AgentPayload(&AgentCompareSessions {
-                    prompt: plan.prompt,
-                    agents: plan.agents,
-                    cwd: args.cwd.clone(),
-                }))
-            });
+        let command = ComparePlan::try_from((
+            args.prompt.as_str(),
+            args.agents.as_slice(),
+            args.cwd.as_deref(),
+        ))
+        .and_then(|plan| {
+            AgentRequest::try_from(AgentPayload(&AgentCompareSessions {
+                prompt: plan.prompt,
+                agents: plan.agents,
+                cwd: args.cwd.clone(),
+            }))
+        });
         commands.entity(entity).insert(CommandCall(command));
     }
 }

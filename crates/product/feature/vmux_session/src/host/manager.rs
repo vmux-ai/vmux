@@ -111,7 +111,22 @@ fn attach(
     let entity = event.event_target();
     let filters = pages
         .get(entity)
-        .map(|page| ManagerFilterOps::route(&page.url))
+        .map(|page| {
+            let mut filters = Vec::new();
+            if let Some(project) = Route::manager_filter(&page.url, "project") {
+                filters.push(SessionFilter::Project(project));
+            }
+            let filter = match Route::manager_filter(&page.url, "status").as_deref() {
+                Some("current") => Some(SessionFilter::Current),
+                Some("stale") => Some(SessionFilter::Stage("stale".into())),
+                Some("archived") => Some(SessionFilter::Archived),
+                _ => None,
+            };
+            if let Some(filter) = filter {
+                filters.push(filter);
+            }
+            filters
+        })
         .unwrap_or_default();
     let current = profiles.single().ok();
     let mut view = commands.entity(entity);
@@ -224,20 +239,5 @@ impl ManagerFilterOps<'_> {
                 .cloned()
                 .collect(),
         }]
-    }
-
-    fn route(route: &str) -> Vec<SessionFilter> {
-        let mut filters = Vec::new();
-        if let Some(project) = Route::manager_filter(route, "project") {
-            filters.push(SessionFilter::Project(project));
-        }
-        let filter = match Route::manager_filter(route, "status").as_deref() {
-            Some("current") => SessionFilter::Current,
-            Some("stale") => SessionFilter::Stage("stale".into()),
-            Some("archived") => SessionFilter::Archived,
-            _ => return filters,
-        };
-        filters.push(filter);
-        filters
     }
 }

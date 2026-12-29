@@ -40,15 +40,12 @@ pub(crate) struct ComparePlan {
     pub(crate) cwd: PathBuf,
 }
 
-impl ComparePlan {
-    pub(crate) const MIN_AGENTS: usize = 2;
-    pub(crate) const MAX_AGENTS: usize = 4;
+impl TryFrom<(&str, &[String], Option<&str>)> for ComparePlan {
+    type Error = String;
 
-    pub(crate) fn build(
-        prompt: &str,
-        agents: &[String],
-        cwd: Option<&str>,
-    ) -> Result<Self, String> {
+    fn try_from((prompt, agents, cwd): (&str, &[String], Option<&str>)) -> Result<Self, String> {
+        const MIN_AGENTS: usize = 2;
+        const MAX_AGENTS: usize = 4;
         let prompt = prompt.trim();
         if prompt.is_empty() {
             return Err("compare_sessions.prompt is empty".to_string());
@@ -63,11 +60,10 @@ impl ComparePlan {
                 unique.push(trimmed.to_string());
             }
         }
-        if !(Self::MIN_AGENTS..=Self::MAX_AGENTS).contains(&unique.len()) {
+        if !(MIN_AGENTS..=MAX_AGENTS).contains(&unique.len()) {
             return Err(format!(
                 "compare_sessions requires {} to {} distinct ACP providers",
-                Self::MIN_AGENTS,
-                Self::MAX_AGENTS
+                MIN_AGENTS, MAX_AGENTS
             ));
         }
         let cwd = match cwd.map(str::trim).filter(|value| !value.is_empty()) {
@@ -108,7 +104,8 @@ fn on_ui(
     let cwd = (!payload.cwd.trim().is_empty())
         .then_some(payload.cwd.as_str())
         .or(fallback_cwd);
-    let Ok(plan) = ComparePlan::build(&payload.prompt, &payload.agents, cwd) else {
+    let Ok(plan) = ComparePlan::try_from((payload.prompt.as_str(), payload.agents.as_slice(), cwd))
+    else {
         return;
     };
     let group = PageOpenId::new();
@@ -144,8 +141,11 @@ fn on_agent(
             .as_deref()
             .filter(|value| !value.trim().is_empty())
             .or(fallback_cwd);
-        let result = match ComparePlan::build(&request.payload.prompt, &request.payload.agents, cwd)
-        {
+        let result = match ComparePlan::try_from((
+            request.payload.prompt.as_str(),
+            request.payload.agents.as_slice(),
+            cwd,
+        )) {
             Ok(plan) => {
                 let group = PageOpenId::new();
                 let count = plan.agents.len();
@@ -185,10 +185,10 @@ mod tests {
 
     #[test]
     fn compare_plan_enforces_bounds_and_deduplicates_providers() {
-        assert!(ComparePlan::build("", &["claude".into(), "codex".into()], None).is_err());
-        assert!(ComparePlan::build("review", &["claude".into()], None).is_err());
+        assert!(ComparePlan::try_from(("", &["claude".into(), "codex".into()][..], None)).is_err());
+        assert!(ComparePlan::try_from(("review", &["claude".into()][..], None)).is_err());
         assert!(
-            ComparePlan::build(
+            ComparePlan::try_from((
                 "review",
                 &[
                     "claude".into(),
@@ -196,31 +196,31 @@ mod tests {
                     "gemini".into(),
                     "mistral-vibe".into(),
                     "extra".into(),
-                ],
+                ][..],
                 None
-            )
+            ))
             .is_err()
         );
-        let plan = ComparePlan::build(
+        let plan = ComparePlan::try_from((
             "Compare architecture options",
             &[
                 "claude".into(),
                 "codex".into(),
                 "claude".into(),
                 "gemini".into(),
-            ],
+            ][..],
             Some("/repo"),
-        )
+        ))
         .unwrap();
         assert_eq!(plan.prompt, "Compare architecture options");
         assert_eq!(plan.agents, vec!["claude", "codex", "gemini"]);
         assert_eq!(plan.cwd, PathBuf::from("/repo"));
         assert!(
-            ComparePlan::build(
+            ComparePlan::try_from((
                 "review",
-                &["claude".into(), "codex".into()],
+                &["claude".into(), "codex".into()][..],
                 Some("crates/foo")
-            )
+            ))
             .is_err()
         );
     }

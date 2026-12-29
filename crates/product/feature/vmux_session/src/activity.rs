@@ -1,5 +1,4 @@
 use vmux_api::chat::{ChatActivityKind, ChatToolKind, ExploreStep};
-use vmux_ui::file_icon::{FileIcon, FilePath};
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::LineIcon;
 
@@ -37,7 +36,17 @@ impl ToolPresentation {
             ChatToolKind::OpenPage | ChatToolKind::Browser => translate("agent-tool-used-browser"),
             ChatToolKind::Search => translate("agent-tool-explored"),
             ChatToolKind::Command => translate("agent-tool-ran-commands"),
-            ChatToolKind::Other => Self::capitalized(fallback),
+            ChatToolKind::Other => {
+                let mut characters = fallback.trim().chars();
+                match characters.next() {
+                    Some(first) => {
+                        let mut result = first.to_uppercase().to_string();
+                        result.push_str(characters.as_str());
+                        result
+                    }
+                    None => String::new(),
+                }
+            }
         };
         if label.trim().is_empty() {
             return Self {
@@ -51,16 +60,6 @@ impl ToolPresentation {
         name.rsplit(['.', ':', '_', ' '])
             .next()
             .is_some_and(|name| name.eq_ignore_ascii_case("sleep"))
-    }
-
-    fn capitalized(label: &str) -> String {
-        let mut characters = label.trim().chars();
-        let Some(first) = characters.next() else {
-            return String::new();
-        };
-        let mut result = first.to_uppercase().to_string();
-        result.push_str(characters.as_str());
-        result
     }
 }
 
@@ -118,50 +117,6 @@ impl ActivityIcon {
             Self::Reconnect => LineIcon::Wifi,
         };
         Some(icon)
-    }
-
-    pub fn favicon(&self, accent: &str) -> String {
-        if let Self::Language(path) = self
-            && let FileIcon::Logo(logo) = FilePath(path).icon(false)
-        {
-            return Self::svg_data_url(&format!(
-                "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='1' y='1' width='30' height='30' rx='8' fill='{accent}' fill-opacity='.15' stroke='{accent}' stroke-opacity='.45'/><g transform='translate(4 4)' fill='{colour}'><path d='{path}'/></g></svg>",
-                colour = logo.colour,
-                path = logo.path,
-            ));
-        }
-        let mut paths = String::new();
-        for path in self.paths() {
-            paths.push_str("<path d='");
-            paths.push_str(path);
-            paths.push_str("'/>");
-        }
-        Self::svg_data_url(&format!(
-            "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='1' y='1' width='30' height='30' rx='8' fill='{accent}' fill-opacity='.15' stroke='{accent}' stroke-opacity='.45'/><g transform='translate(4 4)' fill='none' stroke='{accent}' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'>{paths}</g></svg>"
-        ))
-    }
-
-    fn svg_data_url(svg: &str) -> String {
-        let hex = b"0123456789ABCDEF";
-        let mut encoded = String::with_capacity(svg.len() * 2);
-        encoded.push_str("data:image/svg+xml,");
-        for byte in svg.bytes() {
-            if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-                encoded.push(byte as char);
-            } else {
-                encoded.push('%');
-                encoded.push(hex[(byte >> 4) as usize] as char);
-                encoded.push(hex[(byte & 0x0f) as usize] as char);
-            }
-        }
-        encoded
-    }
-
-    pub fn paths(&self) -> &'static [&'static str] {
-        match self.line_icon() {
-            Some(icon) => icon.paths(),
-            None => &[],
-        }
     }
 }
 

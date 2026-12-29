@@ -21,11 +21,8 @@ pub(super) struct ChatTurnProjection<'a>(pub(super) &'a mut ChatTurn);
 
 impl<'a> ChatTurnProjection<'a> {
     pub(super) fn apply(turn: &'a mut ChatTurn) {
-        Self(turn).project();
-    }
-
-    fn project(self) {
-        let turn = self.0;
+        let this = Self(turn);
+        let turn = this.0;
         let mut copy_text = Vec::new();
         let mut active_subagents = 0u32;
         let mut active_tasks = 0u32;
@@ -57,7 +54,7 @@ impl<'a> ChatTurnProjection<'a> {
             ChatActivityKind::None
         };
 
-        let parents = ToolParents::new(&turn.blocks);
+        let parents = ToolParents::from(turn.blocks.as_slice());
         turn.step_count = 0;
         for (index, block) in turn.blocks.iter().enumerate() {
             if !matches!(block, ChatBlock::Text(_)) && parents.roots[index].is_none() {
@@ -243,8 +240,8 @@ struct ToolParents {
     children: Vec<Vec<usize>>,
 }
 
-impl ToolParents {
-    fn new(blocks: &[ChatBlock]) -> Self {
+impl From<&[ChatBlock]> for ToolParents {
+    fn from(blocks: &[ChatBlock]) -> Self {
         let mut calls = HashMap::new();
         for (index, block) in blocks.iter().enumerate() {
             let call_id = match block {
