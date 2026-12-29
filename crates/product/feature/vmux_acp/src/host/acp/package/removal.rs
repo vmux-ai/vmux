@@ -17,14 +17,28 @@ pub(super) struct RemovalPlugin;
 
 impl Plugin for RemovalPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, remove.in_set(PreparationPhase::RemoveStart))
-            .add_systems(
-                Update,
-                (links, unlink, unlinked, delete_directory, removed)
-                    .chain()
-                    .in_set(PreparationPhase::RemoveFinish),
-            );
+        app.configure_sets(
+            Update,
+            (Phase::Unlink, Phase::Delete)
+                .chain()
+                .in_set(PreparationPhase::RemoveFinish),
+        )
+        .add_systems(Update, remove.in_set(PreparationPhase::RemoveStart))
+        .add_systems(
+            Update,
+            (links, unlink, unlinked).chain().in_set(Phase::Unlink),
+        )
+        .add_systems(
+            Update,
+            (delete_directory, removed).chain().in_set(Phase::Delete),
+        );
     }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Phase {
+    Unlink,
+    Delete,
 }
 
 fn remove(
@@ -44,9 +58,7 @@ fn remove(
             ChildOf(entity),
             OperationRetained,
             OperationTarget::new(entity),
-            OperationBundle::try_new("acp.package.removal.receipt")
-                .unwrap()
-                .running(),
+            OperationBundle::named("acp.package.removal.receipt").running(),
             ReadFile {
                 path: PackageDir::from((&request.store, &request.name))
                     .0
@@ -106,9 +118,7 @@ fn links(
                     .0
                     .join(AsRef::<Path>::as_ref(binary));
                 commands.spawn((
-                    OperationBundle::try_new("acp.package.bin.inspect")
-                        .unwrap()
-                        .running(),
+                    OperationBundle::named("acp.package.bin.inspect").running(),
                     OperationRetained,
                     ChildOf(entity),
                     OperationTarget::new(entity),

@@ -37,20 +37,28 @@ impl Plugin for IngressPlugin {
             .add_message::<AgentCommandResponse>()
             .add_message::<AgentRequestInput>()
             .add_message::<SnapshotReceived>()
+            .configure_sets(
+                Update,
+                (Phase::Route, Phase::Project)
+                    .chain()
+                    .in_set(ServiceMessageSet),
+            )
+            .add_systems(Update, subscribe_commands)
             .add_systems(
                 Update,
                 (
-                    subscribe_commands,
-                    (
-                        route_requests,
-                        project_approvals,
-                        bevy_ecs::schedule::ApplyDeferred,
-                        project_statuses,
-                        project_transcripts,
-                    )
-                        .chain()
-                        .in_set(ServiceMessageSet),
-                ),
+                    route_requests,
+                    project_approvals,
+                    bevy_ecs::schedule::ApplyDeferred,
+                )
+                    .chain()
+                    .in_set(Phase::Route),
+            )
+            .add_systems(
+                Update,
+                (project_statuses, project_transcripts)
+                    .chain()
+                    .in_set(Phase::Project),
             )
             .add_systems(Last, forward_command_responses)
             .add_plugins((
@@ -71,6 +79,12 @@ impl Plugin for IngressPlugin {
                 ServiceMessagePlugin::<AcpTerminalCreated>::default(),
             ));
     }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Phase {
+    Route,
+    Project,
 }
 
 fn project_transcripts(

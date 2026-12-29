@@ -278,7 +278,10 @@ impl AcpStderrTail {
     pub(super) const SHOWN: usize = 8;
 
     pub(super) fn push(&self, line: String) {
-        let mut tail = self.0.lock().unwrap();
+        let mut tail = self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         if tail.len() >= Self::CAPACITY {
             tail.pop_front();
         }
@@ -286,7 +289,10 @@ impl AcpStderrTail {
     }
 
     pub(super) fn detail(&self, shown: usize) -> String {
-        let tail = self.0.lock().unwrap();
+        let tail = self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let lines = tail
             .iter()
             .map(|line| line.trim())

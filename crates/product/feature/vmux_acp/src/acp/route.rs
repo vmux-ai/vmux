@@ -1,5 +1,5 @@
 use bevy_app::{App, Plugin, Update};
-use bevy_ecs::prelude::{Commands, Entity, IntoScheduleConfigs, Query};
+use bevy_ecs::prelude::{Commands, Entity, IntoScheduleConfigs, Query, SystemSet};
 use vmux_contract::session::SessionId;
 
 use super::projection::RecordUserMessage;
@@ -13,13 +13,24 @@ pub(super) struct RoutePlugin;
 
 impl Plugin for RoutePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (prompts, approvals, configs, auths, cancels)
+            (Phase::Session, Phase::Control)
                 .chain()
                 .in_set(RuntimePhase::Route),
-        );
+        )
+        .add_systems(
+            Update,
+            (prompts, approvals, configs).chain().in_set(Phase::Session),
+        )
+        .add_systems(Update, (auths, cancels).chain().in_set(Phase::Control));
     }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Phase {
+    Session,
+    Control,
 }
 
 fn prompts(

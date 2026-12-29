@@ -82,9 +82,7 @@ fn binary(
             Name::new("Installed ACP executable"),
             File,
             ChildOf(entity),
-            OperationBundle::try_new("acp.installed.file")
-                .unwrap()
-                .running(),
+            OperationBundle::named("acp.installed.file").running(),
             OperationRetained,
             Exists { path },
         ));
@@ -139,9 +137,7 @@ fn node(
                 Name::new("Installed ACP executable"),
                 File,
                 ChildOf(entity),
-                OperationBundle::try_new("acp.installed.file")
-                    .unwrap()
-                    .running(),
+                OperationBundle::named("acp.installed.file").running(),
                 OperationRetained,
                 Exists { path },
             ));
@@ -205,9 +201,7 @@ fn uv(
             Name::new("Installed ACP executable"),
             File,
             ChildOf(entity),
-            OperationBundle::try_new("acp.installed.file")
-                .unwrap()
-                .running(),
+            OperationBundle::named("acp.installed.file").running(),
             OperationRetained,
             Exists { path },
         ));

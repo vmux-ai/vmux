@@ -21,15 +21,31 @@ pub(super) struct StagePlugin;
 
 impl Plugin for StagePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                staging, downloaded, extracted, executable, receipt, receipted,
-            )
+            (Phase::Acquire, Phase::Finalize)
                 .chain()
                 .in_set(PreparationPhase::Stage),
+        )
+        .add_systems(
+            Update,
+            (staging, downloaded, extracted)
+                .chain()
+                .in_set(Phase::Acquire),
+        )
+        .add_systems(
+            Update,
+            (executable, receipt, receipted)
+                .chain()
+                .in_set(Phase::Finalize),
         );
     }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Phase {
+    Acquire,
+    Finalize,
 }
 
 fn staging(
@@ -229,9 +245,7 @@ fn extracted(
                 ChildOf(entity),
                 OperationRetained,
                 OperationTarget::new(entity),
-                OperationBundle::try_new("acp.package.executable")
-                    .unwrap()
-                    .running(),
+                OperationBundle::named("acp.package.executable").running(),
                 MakeExecutable {
                     staging: staging.clone(),
                     relative: AsRef::<Path>::as_ref(expected).to_path_buf(),
@@ -367,9 +381,7 @@ fn receipted(
                 let activation = commands
                     .spawn((
                         Name::new("ACP package activation"),
-                        OperationBundle::try_new("acp.package.activation")
-                            .unwrap()
-                            .running(),
+                        OperationBundle::named("acp.package.activation").running(),
                         OperationRetained,
                         Activation {
                             owner: entity,

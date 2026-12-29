@@ -18,13 +18,26 @@ pub(super) struct PlanPlugin;
 
 impl Plugin for PlanPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (select, (binary, node, uv), scopes, retry_staging, lease)
+            (Phase::Select, Phase::Build, Phase::Lease)
                 .chain()
                 .in_set(PreparationPhase::Plan),
+        )
+        .add_systems(Update, select.in_set(Phase::Select))
+        .add_systems(Update, (binary, node, uv).in_set(Phase::Build))
+        .add_systems(
+            Update,
+            (scopes, retry_staging, lease).chain().in_set(Phase::Lease),
         );
     }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Phase {
+    Select,
+    Build,
+    Lease,
 }
 
 fn select(
@@ -178,19 +191,29 @@ fn node(
         let dirname = format!("node-v22.24.0-{target}");
         let filename = format!("{dirname}.tar.gz");
         let url = format!("https://nodejs.org/dist/v22.24.0/{filename}");
-        let name = PackageName::try_from("node").unwrap();
-        let directory = PackageDir::from((&request.store, &name)).0.join(&dirname);
-        let npmrc = request.store.root.join("npmrc");
-        let agent = PackageName::try_from(request.agent.id.as_str());
-        let agent = match agent {
-            Ok(agent) => agent,
-            Err(error) => {
+        let (name, agent, expected) = match (
+            PackageName::try_from("node"),
+            PackageName::try_from(request.agent.id.as_str()),
+            PackagePath::try_from(format!("{dirname}/bin/node").as_str()),
+            PackagePath::try_from(
+                format!("{dirname}/lib/node_modules/npm/bin/npx-cli.js").as_str(),
+            ),
+        ) {
+            (Ok(name), Ok(agent), Ok(node_bin), Ok(npx_cli)) => {
+                (name, agent, vec![node_bin, npx_cli])
+            }
+            (Err(error), _, _, _)
+            | (_, Err(error), _, _)
+            | (_, _, Err(error), _)
+            | (_, _, _, Err(error)) => {
                 commands
                     .entity(entity)
                     .insert((OperationState::Failed, Prepared(Err(error.to_string()))));
                 continue;
             }
         };
+        let directory = PackageDir::from((&request.store, &name)).0.join(&dirname);
+        let npmrc = request.store.root.join("npmrc");
         commands.entity(entity).insert((
             Plan {
                 name: name.clone(),
@@ -200,13 +223,7 @@ fn node(
                 filename,
                 kind: ArchiveKind::TarGz,
                 command: dirname.clone(),
-                expected: vec![
-                    PackagePath::try_from(format!("{dirname}/bin/node").as_str()).unwrap(),
-                    PackagePath::try_from(
-                        format!("{dirname}/lib/node_modules/npm/bin/npx-cli.js").as_str(),
-                    )
-                    .unwrap(),
-                ],
+                expected,
                 receipt: Receipt {
                     name,
                     version: Some("22.24.0".into()),
@@ -303,17 +320,24 @@ fn uv(
         let dirname = format!("uv-{target}");
         let filename = format!("{dirname}.tar.gz");
         let url = format!("https://github.com/astral-sh/uv/releases/download/0.5.11/{filename}");
-        let name = PackageName::try_from("uv").unwrap();
-        let directory = PackageDir::from((&request.store, &name)).0.join(&dirname);
-        let agent = match PackageName::try_from(request.agent.id.as_str()) {
-            Ok(agent) => agent,
-            Err(error) => {
+        let (name, agent, expected) = match (
+            PackageName::try_from("uv"),
+            PackageName::try_from(request.agent.id.as_str()),
+            PackagePath::try_from(format!("{dirname}/uvx").as_str()),
+            PackagePath::try_from(format!("{dirname}/uv").as_str()),
+        ) {
+            (Ok(name), Ok(agent), Ok(uvx), Ok(uv)) => (name, agent, vec![uvx, uv]),
+            (Err(error), _, _, _)
+            | (_, Err(error), _, _)
+            | (_, _, Err(error), _)
+            | (_, _, _, Err(error)) => {
                 commands
                     .entity(entity)
                     .insert((OperationState::Failed, Prepared(Err(error.to_string()))));
                 continue;
             }
         };
+        let directory = PackageDir::from((&request.store, &name)).0.join(&dirname);
         let mut args = vec![distribution.spec(request.version.as_deref())];
         args.extend(distribution.args.iter().cloned());
         commands.entity(entity).insert((
@@ -325,10 +349,7 @@ fn uv(
                 filename,
                 kind: ArchiveKind::TarGz,
                 command: dirname.clone(),
-                expected: vec![
-                    PackagePath::try_from(format!("{dirname}/uvx").as_str()).unwrap(),
-                    PackagePath::try_from(format!("{dirname}/uv").as_str()).unwrap(),
-                ],
+                expected,
                 receipt: Receipt {
                     name,
                     version: Some("0.5.11".into()),

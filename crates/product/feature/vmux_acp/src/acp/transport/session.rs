@@ -422,7 +422,7 @@ impl SessionLoop {
                     let Some(a) = approval else {
                         break;
                     };
-                    if let Some((_, tx)) = self.shared.pending_perms.lock().unwrap().remove(&a.call_id) {
+                    if let Some((_, tx)) = self.shared.pending_perms.lock().unwrap_or_else(|e| e.into_inner()).remove(&a.call_id) {
                         let _ = tx.send(a.decision);
                     }
                 }

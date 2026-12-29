@@ -21,24 +21,36 @@ pub(super) struct ActivatePlugin;
 
 impl Plugin for ActivatePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                (failed_activation, retry_restore).chain(),
-                (
-                    activated,
-                    orphan_activation,
-                    configured,
-                    published,
-                    progress,
-                    cancel_children,
-                )
-                    .chain(),
-            )
+            (Phase::Recover, Phase::Finish, Phase::Track)
                 .chain()
                 .in_set(PreparationPhase::Activate),
+        )
+        .add_systems(
+            Update,
+            (failed_activation, retry_restore)
+                .chain()
+                .in_set(Phase::Recover),
+        )
+        .add_systems(
+            Update,
+            (activated, orphan_activation, configured, published)
+                .chain()
+                .in_set(Phase::Finish),
+        )
+        .add_systems(
+            Update,
+            (progress, cancel_children).chain().in_set(Phase::Track),
         );
     }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Phase {
+    Recover,
+    Finish,
+    Track,
 }
 
 fn failed_activation(
