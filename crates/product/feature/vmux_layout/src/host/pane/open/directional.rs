@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::{Commands, SystemParam};
+use bevy_ecs::system::Commands;
 use vmux_api::open_target::{PaneDirection, PaneOpenMode, PaneTarget};
 use vmux_ecs::{ActivateRequest, LastActivatedAt, PageOpenRequest, PageOpenTarget};
 
@@ -36,78 +36,14 @@ struct ResolvedPaneOpen {
     url: String,
 }
 
-#[derive(SystemParam)]
-struct DirectionalSplit<'w, 's> {
-    pane_children: Query<'w, 's, &'static Children, With<Pane>>,
-    stacks: Query<'w, 's, Entity, With<Stack>>,
-    hierarchy: PaneHierarchy<'w, 's>,
-    commands: Commands<'w, 's>,
-}
-
-impl DirectionalSplit<'_, '_> {
-    fn resolve(
-        &mut self,
-        active: Entity,
-        direction: PaneDirection,
-        target: PaneTarget,
-    ) -> (Entity, bool) {
-        if target == PaneTarget::Existing
-            && let Some(sibling) = self.hierarchy.sibling(active, direction)
-        {
-            return (sibling, false);
-        }
-        let split_dir = PaneSplitDirection::from(direction);
-        let before = matches!(direction, PaneDirection::Left | PaneDirection::Top);
-        let existing_tabs: Vec<Entity> = self
-            .pane_children
-            .get(active)
-            .map(|children| {
-                children
-                    .iter()
-                    .filter(|&entity| self.stacks.contains(entity))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let now = LastActivatedAt::now().0;
-        let existing_bundle = (
-            PaneBundle::default(),
-            LastActivatedAt(now.saturating_sub(1)),
-            ChildOf(active),
-        );
-        let new_bundle = (
-            PaneBundle::default(),
-            LastActivatedAt(now),
-            SplitEntrance {
-                direction: split_dir,
-                before,
-            },
-            ChildOf(active),
-        );
-        let (existing, pane) = if before {
-            let new = self.commands.spawn(new_bundle).id();
-            let existing = self.commands.spawn(existing_bundle).id();
-            (existing, new)
-        } else {
-            let existing = self.commands.spawn(existing_bundle).id();
-            let new = self.commands.spawn(new_bundle).id();
-            (existing, new)
-        };
-        for tab in existing_tabs {
-            self.commands.entity(tab).insert(ChildOf(existing));
-        }
-        self.commands
-            .entity(active)
-            .insert(PaneSplitBundle::from(split_dir));
-        (pane, true)
-    }
-}
-
 fn resolve_target(
     mut reader: PopulatedMessageReader<OpenRequest>,
     active_tab: ActiveTabParam,
     focus: LayoutFocus,
     focused_space: FocusedSpace,
-    mut splitter: DirectionalSplit,
+    stacks: Query<(), With<Stack>>,
+    hierarchy: PaneHierarchy,
+    mut commands: Commands,
     mut resolved: MessageWriter<ResolvedPaneOpen>,
 ) {
     for request in reader.read() {
@@ -120,7 +56,54 @@ fn resolve_target(
             .clone()
             .filter(|url| !url.is_empty())
             .unwrap_or_else(|| focused_space.resolved_startup_url());
-        let (pane, was_split) = splitter.resolve(active, request.direction, request.target);
+        let (pane, was_split) = if request.target == PaneTarget::Existing
+            && let Some(sibling) = hierarchy.sibling(active, request.direction)
+        {
+            (sibling, false)
+        } else {
+            let split_dir = PaneSplitDirection::from(request.direction);
+            let before = matches!(request.direction, PaneDirection::Left | PaneDirection::Top);
+            let existing_tabs: Vec<Entity> = hierarchy
+                .children(active)
+                .map(|children| {
+                    children
+                        .iter()
+                        .filter(|&entity| stacks.contains(entity))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let now = LastActivatedAt::now().0;
+            let existing_bundle = (
+                PaneBundle::default(),
+                LastActivatedAt(now.saturating_sub(1)),
+                ChildOf(active),
+            );
+            let new_bundle = (
+                PaneBundle::default(),
+                LastActivatedAt(now),
+                SplitEntrance {
+                    direction: split_dir,
+                    before,
+                },
+                ChildOf(active),
+            );
+            let (existing, pane) = if before {
+                let new = commands.spawn(new_bundle).id();
+                let existing = commands.spawn(existing_bundle).id();
+                (existing, new)
+            } else {
+                let existing = commands.spawn(existing_bundle).id();
+                let new = commands.spawn(new_bundle).id();
+                (existing, new)
+            };
+            for tab in existing_tabs {
+                commands.entity(tab).insert(ChildOf(existing));
+            }
+            commands
+                .entity(active)
+                .insert(PaneSplitBundle::from(split_dir));
+            (pane, true)
+        };
         resolved.write(ResolvedPaneOpen {
             pane,
             was_split,

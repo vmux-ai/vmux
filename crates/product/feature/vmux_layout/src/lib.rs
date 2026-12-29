@@ -47,8 +47,7 @@ pub use host::{
     TabLayoutSpawnContent, TabLayoutSpawnRequest, TerminalLayoutSpawnRequest, active, active_pane,
     apply, archive, cef, hosted_page, overlay, page_context, page_slot, pane, placement, plugin,
     presentation, profile, projection, side_sheet, snapshot, space, stack, state_source, tab,
-    target, toggle, tool, warm_page, window, workspace_snapshot, workspace_snapshot_publish,
-    worktree, zen_peek,
+    target, toggle, tool, warm_page, window, workspace_snapshot_publish, worktree, zen_peek,
 };
 
 pub use vmux_contract::pane::PANE_GAP_PX;

@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
-use bevy_ecs::system::{Commands, SystemParam};
+use bevy_ecs::system::Commands;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{OperationBundle, OperationState, PageOpenRequest, PageOpenTarget};
 use vmux_flex::prelude::*;
@@ -29,6 +29,7 @@ impl Plugin for ClosePlugin {
             .add_message::<CloseRequest>()
             .add_message::<PaneCloseRequest>()
             .add_message::<CloseDialogResult>()
+            .add_observer(collapse_sibling)
             .add_systems(
                 Update,
                 (request, close, ApplyDeferred, start_dialogs)
@@ -71,125 +72,23 @@ struct CloseDialogOperation {
     target: Entity,
 }
 
-#[derive(SystemParam)]
-struct PaneCloseGuard<'w, 's> {
-    all_children: Query<'w, 's, &'static Children>,
-    pane_children: Query<'w, 's, &'static Children, With<Pane>>,
-    close_required: Query<'w, 's, (), With<CloseRequiresConfirmation>>,
-}
-
-impl PaneCloseGuard<'_, '_> {
-    fn requires_confirmation(&self, pane: Entity) -> bool {
-        let Ok(stacks) = self.pane_children.get(pane) else {
-            return false;
-        };
-        let mut pending: Vec<Entity> = stacks.iter().collect();
-        while let Some(entity) = pending.pop() {
-            if self.close_required.contains(entity) {
-                return true;
-            }
-            if let Ok(descendants) = self.all_children.get(entity) {
-                pending.extend(descendants.iter());
-            }
-        }
-        false
-    }
-}
-
-#[derive(SystemParam)]
-struct PaneCollapser<'w, 's> {
-    panes: PaneHierarchy<'w, 's>,
-    focus: LayoutFocus<'w, 's>,
-    splits: Query<'w, 's, &'static PaneSplit>,
-    pane_sizes: Query<'w, 's, &'static PaneSize>,
-    stacks: Query<'w, 's, Entity, With<Stack>>,
-    nodes: Query<'w, 's, &'static mut Node, With<Pane>>,
-    commands: Commands<'w, 's>,
-}
-
-impl PaneCollapser<'_, '_> {
-    fn first_stack(&self, pane: Entity) -> Option<Entity> {
-        self.panes
-            .children(pane)?
-            .iter()
-            .find(|&entity| self.stacks.contains(entity))
-    }
-
-    fn collapse_single_sibling(&mut self, active: Entity, parent: Entity, sibling: Entity) {
-        let sibling_children: Vec<Entity> = self
-            .panes
-            .children(sibling)
-            .map(|children| children.iter().collect())
-            .unwrap_or_default();
-        for &child in &sibling_children {
-            self.commands.entity(child).insert(ChildOf(parent));
-        }
-
-        let new_active_pane;
-        let preferred_stack;
-        if self.splits.contains(sibling) {
-            let direction = self
-                .splits
-                .get(sibling)
-                .map(|split| split.direction)
-                .unwrap_or_default();
-            new_active_pane = self.panes.first_leaf(sibling);
-            preferred_stack = None;
-            self.commands.entity(sibling).remove::<ChildOf>();
-            self.commands.entity(sibling).despawn();
-            self.commands.entity(parent).insert(PaneSplit { direction });
-            if let Ok(mut node) = self.nodes.get_mut(parent) {
-                node.flex_direction = Direction::from(direction);
-                let _ = crate::pane::PaneSplitGapsApplied::from((
-                    direction,
-                    &mut *node,
-                    crate::event::PANE_GAP_PX,
-                ));
-            }
-        } else {
-            new_active_pane = parent;
-            preferred_stack = self
-                .focus
-                .stack(sibling)
-                .or_else(|| self.first_stack(sibling));
-            let flex_grow = self
-                .pane_sizes
-                .get(parent)
-                .map(|size| size.flex_grow)
-                .unwrap_or(1.0);
-            self.commands.entity(parent).remove::<PaneSplit>();
-            self.commands.entity(parent).insert(Node {
-                flex_grow,
-                flex_basis: Val::Px(0.0),
-                align_items: AlignItems::Stretch,
-                justify_content: JustifyContent::Stretch,
-                ..Default::default()
-            });
-            self.commands.entity(sibling).despawn();
-        }
-
-        self.commands.entity(active).despawn();
-        let active_stack = preferred_stack
-            .or_else(|| self.focus.stack(new_active_pane))
-            .or_else(|| self.first_stack(new_active_pane))
-            .or_else(|| {
-                sibling_children
-                    .iter()
-                    .copied()
-                    .find(|&entity| self.stacks.contains(entity))
-            });
-        self.commands.trigger(vmux_ecs::ActivateRequest {
-            entity: active_stack.unwrap_or(new_active_pane),
-        });
-    }
+#[derive(Event)]
+struct CollapseSingleSibling {
+    active: Entity,
+    parent: Entity,
+    sibling: Entity,
 }
 
 fn request(
     mut reader: PopulatedMessageReader<CloseRequest>,
     active_tab: ActiveTabParam,
     focus: LayoutFocus,
-    guard: PaneCloseGuard,
-    pending: Query<(), With<PendingPaneClose>>,
+    nodes: Query<(
+        Option<&Children>,
+        Has<Pane>,
+        Has<CloseRequiresConfirmation>,
+        Has<PendingPaneClose>,
+    )>,
     dialogs: Query<&CloseDialogOperation>,
     mut requests: MessageWriter<PaneCloseRequest>,
     mut commands: Commands,
@@ -202,10 +101,29 @@ fn request(
         if !requested.insert(active) {
             continue;
         }
-        let needs_confirmation = guard.requires_confirmation(active);
+        let (needs_confirmation, is_pending) = match nodes.get(active) {
+            Ok((Some(stacks), true, _, is_pending)) => {
+                let mut stack_walk: Vec<Entity> = stacks.iter().collect();
+                let mut required = false;
+                while let Some(entity) = stack_walk.pop() {
+                    if let Ok((descendants, _, close_required, _)) = nodes.get(entity) {
+                        if close_required {
+                            required = true;
+                            break;
+                        }
+                        if let Some(descendants) = descendants {
+                            stack_walk.extend(descendants.iter());
+                        }
+                    }
+                }
+                (required, is_pending)
+            }
+            Ok((_, _, _, is_pending)) => (false, is_pending),
+            Err(_) => (false, false),
+        };
         if needs_confirmation {
             let dialog_open = dialogs.iter().any(|dialog| dialog.target == active);
-            if !pending.contains(active) && !dialog_open {
+            if !is_pending && !dialog_open {
                 commands.entity(active).insert(PendingPaneClose);
             }
             continue;
@@ -217,51 +135,60 @@ fn request(
 
 fn close(
     mut requests: PopulatedMessageReader<PaneCloseRequest>,
-    mut collapser: PaneCollapser,
-    pane_times: Query<(Entity, &LastActivatedAt), With<Pane>>,
-    child_of: Query<&ChildOf>,
+    panes: PaneHierarchy,
+    focus: LayoutFocus,
+    entities: Query<(
+        Option<&ChildOf>,
+        Has<PaneSplit>,
+        Option<&LastActivatedAt>,
+        Has<Stack>,
+    )>,
     focused_space: crate::space::FocusedSpace,
     mut stack_close_requests: MessageWriter<CloseStackRequest>,
     mut page_open_requests: MessageWriter<PageOpenRequest>,
+    mut commands: Commands,
 ) {
     let mut closed = HashSet::new();
     let mut collapsed_splits = HashSet::new();
+    let first_stack = |pane: Entity| {
+        panes.children(pane)?.iter().find(|&entity| {
+            entities
+                .get(entity)
+                .is_ok_and(|(_, _, _, is_stack)| is_stack)
+        })
+    };
     for request in requests.read() {
         let active = request.0;
         if closed.contains(&active) {
             continue;
         }
-        let Ok(parent) = child_of.get(active).map(Relationship::get) else {
+        let Ok((Some(child_of), _, _, _)) = entities.get(active) else {
             continue;
         };
+        let parent = child_of.get();
         if collapsed_splits.contains(&parent) || closed.contains(&parent) {
             continue;
         }
-        if !collapser.splits.contains(parent) {
+        let parent_is_split = entities
+            .get(parent)
+            .is_ok_and(|(_, is_split, _, _)| is_split);
+        if !parent_is_split {
             closed.insert(active);
-            if let Some(current) = collapser
-                .focus
-                .stack(active)
-                .or_else(|| collapser.first_stack(active))
-            {
+            if let Some(current) = focus.stack(active).or_else(|| first_stack(active)) {
                 stack_close_requests.write(CloseStackRequest {
                     stack: current,
                     reason: CloseStackReason::ResetPane,
                 });
                 continue;
             }
-            let stack = collapser
-                .commands
+            let stack = commands
                 .spawn((
                     StackBundle::default(),
                     LastActivatedAt::now(),
                     ChildOf(active),
                 ))
                 .id();
-            collapser
-                .commands
-                .entity(active)
-                .insert(LastActivatedAt::now());
+            commands.entity(active).insert(LastActivatedAt::now());
             page_open_requests.write(PageOpenRequest {
                 target: PageOpenTarget::Stack(stack),
                 url: focused_space.resolved_startup_url(),
@@ -269,8 +196,7 @@ fn close(
             });
             continue;
         }
-
-        let Some(children) = collapser.panes.children(parent) else {
+        let Some(children) = panes.children(parent) else {
             continue;
         };
         let siblings: Vec<Entity> = children
@@ -278,38 +204,121 @@ fn close(
             .filter(|&entity| {
                 entity != active
                     && !closed.contains(&entity)
-                    && (collapser.panes.is_leaf(entity) || collapser.splits.contains(entity))
+                    && (panes.is_leaf(entity)
+                        || entities
+                            .get(entity)
+                            .is_ok_and(|(_, is_split, _, _)| is_split))
             })
             .collect();
-
         if siblings.len() >= 2 {
             closed.insert(active);
-            collapser.commands.entity(active).despawn();
+            commands.entity(active).despawn();
             let newest = siblings
                 .iter()
                 .copied()
-                .max_by_key(|&entity| pane_times.get(entity).map(|(_, time)| time.0).unwrap_or(0))
+                .max_by_key(|&entity| {
+                    entities
+                        .get(entity)
+                        .ok()
+                        .and_then(|(_, _, time, _)| time.map(|t| t.0))
+                        .unwrap_or(0)
+                })
                 .unwrap_or(siblings[0]);
-            let leaf = collapser.panes.first_leaf(newest);
-            let target = collapser
-                .focus
+            let leaf = panes.first_leaf(newest);
+            let target = focus
                 .stack(leaf)
-                .or_else(|| collapser.first_stack(leaf))
+                .or_else(|| first_stack(leaf))
                 .unwrap_or(leaf);
-            collapser
-                .commands
-                .trigger(vmux_ecs::ActivateRequest { entity: target });
+            commands.trigger(vmux_ecs::ActivateRequest { entity: target });
             continue;
         }
-
         let Some(sibling) = siblings.into_iter().next() else {
             continue;
         };
         closed.insert(active);
         closed.insert(sibling);
         collapsed_splits.insert(parent);
-        collapser.collapse_single_sibling(active, parent, sibling);
+        commands.trigger(CollapseSingleSibling {
+            active,
+            parent,
+            sibling,
+        });
     }
+}
+
+fn collapse_sibling(
+    trigger: On<CollapseSingleSibling>,
+    panes: PaneHierarchy,
+    focus: LayoutFocus,
+    entities: Query<(Option<&PaneSplit>, Option<&PaneSize>, Has<Stack>)>,
+    mut nodes: Query<&mut Node, With<Pane>>,
+    mut commands: Commands,
+) {
+    let &CollapseSingleSibling {
+        active,
+        parent,
+        sibling,
+    } = trigger.event();
+    let first_stack = |pane: Entity| {
+        panes
+            .children(pane)?
+            .iter()
+            .find(|&entity| entities.get(entity).is_ok_and(|(_, _, is_stack)| is_stack))
+    };
+    let sibling_children: Vec<Entity> = panes
+        .children(sibling)
+        .map(|children| children.iter().collect())
+        .unwrap_or_default();
+    for &child in &sibling_children {
+        commands.entity(child).insert(ChildOf(parent));
+    }
+    let sibling_split = entities.get(sibling).ok().and_then(|(split, _, _)| split);
+    let (new_active_pane, preferred_stack) = if let Some(split) = sibling_split {
+        let direction = split.direction;
+        let new_active_pane = panes.first_leaf(sibling);
+        commands.entity(sibling).remove::<ChildOf>();
+        commands.entity(sibling).despawn();
+        commands.entity(parent).insert(PaneSplit { direction });
+        if let Ok(mut node) = nodes.get_mut(parent) {
+            node.flex_direction = Direction::from(direction);
+            let _ = crate::pane::PaneSplitGapsApplied::from((
+                direction,
+                &mut *node,
+                crate::event::PANE_GAP_PX,
+            ));
+        }
+        (new_active_pane, None)
+    } else {
+        let preferred_stack = focus.stack(sibling).or_else(|| first_stack(sibling));
+        let flex_grow = entities
+            .get(parent)
+            .ok()
+            .and_then(|(_, size, _)| size.map(|s| s.flex_grow))
+            .unwrap_or(1.0);
+        commands.entity(parent).remove::<PaneSplit>();
+        commands.entity(parent).insert(Node {
+            flex_grow,
+            flex_basis: Val::Px(0.0),
+            align_items: AlignItems::Stretch,
+            justify_content: JustifyContent::Stretch,
+            ..Default::default()
+        });
+        commands.entity(sibling).despawn();
+        (parent, preferred_stack)
+    };
+    commands.entity(active).despawn();
+    let active_stack = preferred_stack
+        .or_else(|| focus.stack(new_active_pane))
+        .or_else(|| first_stack(new_active_pane))
+        .or_else(|| {
+            sibling_children
+                .iter()
+                .copied()
+                .find(|&entity| entities.get(entity).is_ok_and(|(_, _, is_stack)| is_stack))
+        });
+    commands.trigger(vmux_ecs::ActivateRequest {
+        entity: active_stack.unwrap_or(new_active_pane),
+    });
 }
 
 fn poll_dialogs(

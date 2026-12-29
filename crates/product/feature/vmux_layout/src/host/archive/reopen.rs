@@ -3,7 +3,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use bevy_window::PrimaryWindow;
 use vmux_ecs::CreatedAt;
 use vmux_feature::command::{CommandBindingPlugin, CommandDispatch};
@@ -55,54 +54,6 @@ struct PendingReopen {
     candidate: Option<(Entity, String)>,
 }
 
-#[derive(SystemParam)]
-struct ReopenLayout<'w, 's> {
-    active_tab: ActiveTabParam<'w, 's>,
-    focus: crate::stack::LayoutFocus<'w, 's>,
-    surfaces: crate::hosted_page::StackSurface<'w, 's>,
-    item_history: Query<'w, 's, &'static vmux_ecs::page::PageItemHistory>,
-    window_hierarchy: crate::window::WindowHierarchy<'w, 's>,
-    spaces: Query<'w, 's, (Entity, &'static SpaceId), With<Space>>,
-    any_space: Query<'w, 's, Entity, With<Space>>,
-    current_space: Query<'w, 's, Entity, With<CurrentSpace>>,
-    focused_window: crate::window::FocusedWindow<'w, 's>,
-    primary_window: Query<'w, 's, Entity, With<PrimaryWindow>>,
-}
-
-impl ReopenLayout<'_, '_> {
-    fn target(&self, root: Entity, space_id: &str) -> Option<RestoreIntent> {
-        let focused_window = self.focused_window.entity();
-        let origin_space = self
-            .spaces
-            .iter()
-            .filter(|(_, id)| id.0 == space_id)
-            .find(|(space, _)| {
-                focused_window
-                    .is_some_and(|focused| self.window_hierarchy.get(*space) == Some(focused))
-            })
-            .or_else(|| self.spaces.iter().find(|(_, id)| id.0 == space_id))
-            .map(|(entity, _)| entity);
-        let space = origin_space
-            .or_else(|| {
-                self.current_space
-                    .iter()
-                    .find(|entity| self.any_space.contains(*entity))
-            })
-            .or_else(|| self.any_space.iter().next())?;
-        let bound_window = self.window_hierarchy.get(space);
-        let window = bound_window
-            .or(focused_window)
-            .or_else(|| self.primary_window.single().ok())?;
-        Some(RestoreIntent {
-            root,
-            space,
-            origin_matches: origin_space == Some(space),
-            window,
-            window_bound: bound_window.is_some(),
-        })
-    }
-}
-
 fn start(
     mut reader: PopulatedMessageReader<ReopenClosedPage>,
     archived: Query<
@@ -113,7 +64,10 @@ fn start(
             Without<topology::InvalidTopology>,
         ),
     >,
-    layout: ReopenLayout,
+    active_tab: ActiveTabParam,
+    focus: crate::stack::LayoutFocus,
+    surfaces: crate::hosted_page::StackSurface,
+    item_history: Query<&vmux_ecs::page::PageItemHistory>,
     mut commands: Commands,
 ) {
     reader.clear();
@@ -122,12 +76,11 @@ fn start(
         .max_by_key(|(root, closed_at, _)| (closed_at.0, root.to_bits()))
         .map(|(root, closed_at, origin)| (root, closed_at.0, origin.space_id.clone()));
     let latest = candidate.as_ref().map_or(0, |(_, closed_at, _)| *closed_at);
-    let (_, _, stack) = layout.focus.resolve(layout.active_tab.get());
+    let (_, _, stack) = focus.resolve(active_tab.get());
     let item_page = stack
-        .and_then(|stack| layout.surfaces.current(stack))
+        .and_then(|stack| surfaces.current(stack))
         .filter(|page| {
-            layout
-                .item_history
+            item_history
                 .get(*page)
                 .is_ok_and(|history| history.closed_at >= latest)
         });
@@ -144,29 +97,18 @@ fn start(
     let Some((root, _, space_id)) = candidate else {
         return;
     };
-    let Some(target) = layout.target(root, &space_id) else {
-        return;
-    };
-    let operation = commands
-        .spawn((
-            Name::new("Restore archived layout"),
-            vmux_ecs::OperationBundle::named("archive.restore"),
-            vmux_ecs::OperationRetained,
-        ))
-        .id();
-    commands.trigger(RestoreRequest {
-        operation,
-        root,
-        space: target.space,
-        window: target.window,
-        origin_matches: target.origin_matches,
-        window_bound: target.window_bound,
+    commands.spawn(PendingReopen {
+        handled: Arc::new(AtomicBool::new(false)),
+        candidate: Some((root, space_id)),
     });
 }
 
 fn finish(
     pending: Populated<(Entity, &PendingReopen)>,
-    layout: ReopenLayout,
+    window_hierarchy: crate::window::WindowHierarchy,
+    spaces: Query<(Entity, Option<&SpaceId>, Has<CurrentSpace>), With<Space>>,
+    focused_window: crate::window::FocusedWindow,
+    primary_window: Query<Entity, With<PrimaryWindow>>,
     mut commands: Commands,
 ) {
     for (entity, reopen) in &pending {
@@ -177,8 +119,42 @@ fn finish(
         let Some((root, space_id)) = &reopen.candidate else {
             continue;
         };
-        let Some(target) = layout.target(*root, space_id) else {
+        let focused = focused_window.entity();
+        let origin_space = spaces
+            .iter()
+            .filter(|(_, id, _)| id.is_some_and(|id| id.0 == *space_id))
+            .find(|(space, _, _)| {
+                focused.is_some_and(|focused| window_hierarchy.get(*space) == Some(focused))
+            })
+            .or_else(|| {
+                spaces
+                    .iter()
+                    .find(|(_, id, _)| id.is_some_and(|id| id.0 == *space_id))
+            })
+            .map(|(space, _, _)| space);
+        let Some(space) = origin_space
+            .or_else(|| {
+                spaces
+                    .iter()
+                    .find_map(|(space, _, is_current)| is_current.then_some(space))
+            })
+            .or_else(|| spaces.iter().next().map(|(space, _, _)| space))
+        else {
             continue;
+        };
+        let bound_window = window_hierarchy.get(space);
+        let Some(window) = bound_window
+            .or(focused)
+            .or_else(|| primary_window.single().ok())
+        else {
+            continue;
+        };
+        let target = RestoreIntent {
+            root: *root,
+            space,
+            origin_matches: origin_space == Some(space),
+            window,
+            window_bound: bound_window.is_some(),
         };
         let operation = commands
             .spawn((
@@ -189,7 +165,7 @@ fn finish(
             .id();
         commands.trigger(RestoreRequest {
             operation,
-            root: *root,
+            root: target.root,
             space: target.space,
             window: target.window,
             origin_matches: target.origin_matches,

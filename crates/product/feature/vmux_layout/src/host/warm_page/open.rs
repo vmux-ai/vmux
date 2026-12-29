@@ -1,10 +1,15 @@
+use std::collections::HashSet;
+
+use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use bevy_time::prelude::*;
 use vmux_cef::prelude::BinIpcBlocked;
-use vmux_contract::{PageOpenError, PageOpenHandled, PageOpenTask};
-use vmux_ecs::page::{HostsPage, PrewarmPage, PrewarmedPage};
-use vmux_ecs::{KeyboardOwner, PageIdentity, PageMetadata};
+use vmux_contract::{PageNavigation, PageOpenError, PageOpenHandled, PageOpenTask};
+use vmux_ecs::page::{
+    HostHistory, HostsPage, PageManifest, PageManifestMetadata, PrewarmMatch, PrewarmPage,
+    PrewarmedPage,
+};
+use vmux_ecs::{KeyboardOwner, PageIdentity, PageMetadata, PageOpenId, PageOpenSet};
 use vmux_flex::prelude::*;
 
 use crate::PendingWebviewReveal;
@@ -14,73 +19,168 @@ use crate::hosted_page::{
     SurfacePresentationReady, SurfaceTransitionReady,
 };
 
+use super::PrewarmPageOpenSet;
 use super::pool::{RendererPool, WarmPageSpare};
 
-pub(super) type PendingPageOpen = (Without<PageOpenHandled>, Without<PageOpenError>);
+pub(super) struct OpenPlugin;
 
-#[derive(SystemParam)]
-pub(super) struct WarmPageOpener<'w, 's> {
-    renderers: RendererPool<'w, 's>,
-    pub(super) children: Query<'w, 's, &'static Children>,
-    pub(super) hosted_pages: ParamSet<
-        'w,
-        's,
-        (
-            Query<
-                'w,
-                's,
-                (Entity, &'static PageMetadata, Has<SurfaceHandoff>),
-                (With<Browser>, With<HostsPage>),
-            >,
-            Query<'w, 's, &'static mut PageMetadata>,
-            Query<'w, 's, &'static mut SurfaceHandoff>,
-        ),
-    >,
-    pub(super) commands: Commands<'w, 's>,
-    time: Res<'w, Time>,
+impl Plugin for OpenPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<ReuseWarmSurface>()
+            .add_message::<AttachWarmSurface>()
+            .add_systems(
+                Update,
+                (claim, reuse, attach_or_spawn)
+                    .chain()
+                    .in_set(PageOpenSet::HandleKnownPages)
+                    .in_set(PrewarmPageOpenSet),
+            );
+    }
 }
 
-impl WarmPageOpener<'_, '_> {
-    pub(super) fn reuse(
-        &mut self,
-        task: &PageOpenTask,
-        existing: Entity,
-        pending: bool,
-        next: PageMetadata,
-        previous: Vec<Entity>,
-    ) {
-        let now = self.time.elapsed();
-        let fallback = if pending {
+#[derive(Message)]
+struct ReuseWarmSurface {
+    navigation: PageOpenId,
+    existing: Entity,
+    pending: bool,
+    next: PageMetadata,
+    previous: Vec<Entity>,
+}
+
+#[derive(Message)]
+struct AttachWarmSurface {
+    task_entity: Entity,
+    stack: Entity,
+    navigation: PageOpenId,
+    task_url: String,
+    page_url: &'static str,
+    next: PageMetadata,
+    previous: Vec<Entity>,
+}
+
+fn claim(
+    pages: Populated<&PrewarmPage>,
+    manifests: Query<&PageManifest>,
+    tasks: Populated<(Entity, &PageOpenTask), (Without<PageOpenHandled>, Without<PageOpenError>)>,
+    stacks: Query<(&PageNavigation, Has<HostHistory>, Option<&Children>)>,
+    hosted_browsers: Query<(&PageMetadata, Has<SurfaceHandoff>), (With<Browser>, With<HostsPage>)>,
+    mut reuse_requests: MessageWriter<ReuseWarmSurface>,
+    mut attach_requests: MessageWriter<AttachWarmSurface>,
+    mut commands: Commands,
+) {
+    let pages = pages.iter().collect::<Vec<_>>();
+    let mut handled_stacks = HashSet::new();
+
+    for (entity, task) in &tasks {
+        let Ok((navigation, has_history, stack_children)) = stacks.get(task.stack) else {
+            continue;
+        };
+        if navigation.0 != task.id {
+            continue;
+        }
+        let Some(page) = pages
+            .iter()
+            .copied()
+            .find(|page| PrewarmMatch::from((*page, task.url.as_str())).0)
+        else {
+            continue;
+        };
+        if handled_stacks.insert((task.stack, page.url)) {
+            let next = PageManifestMetadata::from((
+                manifests.iter(),
+                task.url.as_str(),
+                page.title.as_str(),
+            ))
+            .0;
+            let existing = stack_children.and_then(|children| {
+                children
+                    .iter()
+                    .filter_map(|child| {
+                        let (current, pending) = hosted_browsers.get(child).ok()?;
+                        PrewarmMatch::from((page, current.url.as_str()))
+                            .0
+                            .then_some((child, pending))
+                    })
+                    .max_by_key(|(_, pending)| *pending)
+            });
+            if !has_history {
+                commands.entity(task.stack).insert(HostHistory::default());
+            }
+            let except = existing.map(|(surface, _)| surface);
+            let previous = stack_children
+                .map(|children| {
+                    children
+                        .iter()
+                        .filter(|child| Some(*child) != except)
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            for surface in &previous {
+                commands.entity(*surface).try_insert(SurfaceBlocked);
+            }
+            if let Some((existing, pending)) = existing {
+                reuse_requests.write(ReuseWarmSurface {
+                    navigation: task.id,
+                    existing,
+                    pending,
+                    next,
+                    previous,
+                });
+            } else {
+                attach_requests.write(AttachWarmSurface {
+                    task_entity: entity,
+                    stack: task.stack,
+                    navigation: task.id,
+                    task_url: task.url.clone(),
+                    page_url: page.url,
+                    next,
+                    previous,
+                });
+            }
+            commands.entity(entity).insert(PageOpenHandled);
+        }
+    }
+}
+
+fn reuse(
+    mut requests: PopulatedMessageReader<ReuseWarmSurface>,
+    mut metadata_q: Query<&mut PageMetadata>,
+    mut handoffs: Query<&mut SurfaceHandoff>,
+    time: Res<Time>,
+    mut commands: Commands,
+) {
+    let now = time.elapsed();
+    for request in requests.read() {
+        let fallback = if request.pending {
             None
         } else {
-            self.hosted_pages
-                .p1()
-                .get_mut(existing)
+            metadata_q
+                .get_mut(request.existing)
                 .ok()
                 .map(|page_metadata| page_metadata.clone())
         };
-        if let Ok(mut page_metadata) = self.hosted_pages.p1().get_mut(existing) {
-            *page_metadata = next;
+        if let Ok(mut page_metadata) = metadata_q.get_mut(request.existing) {
+            *page_metadata = request.next.clone();
         }
-        if pending {
-            if let Ok(mut handoff) = self.hosted_pages.p2().get_mut(existing) {
-                for surface in previous {
-                    if !handoff.previous.contains(&surface) {
-                        handoff.previous.push(surface);
+        if request.pending {
+            if let Ok(mut handoff) = handoffs.get_mut(request.existing) {
+                for surface in &request.previous {
+                    if !handoff.previous.contains(surface) {
+                        handoff.previous.push(*surface);
                     }
                 }
-                handoff.navigation = task.id;
+                handoff.navigation = request.navigation;
                 handoff.navigation_started = false;
                 handoff.started_at = now;
             }
         } else {
-            self.commands.entity(existing).insert(SurfaceHandoff {
+            commands.entity(request.existing).insert(SurfaceHandoff {
                 retain_visible: true,
                 fallback,
-                ..SurfaceHandoff::from((previous, task.id, 0, now))
+                ..SurfaceHandoff::from((request.previous.clone(), request.navigation, 0, now))
             });
         }
-        self.commands.entity(existing).remove::<(
+        commands.entity(request.existing).remove::<(
             SurfacePaintReady,
             SurfacePresentationReady,
             SurfaceTransitionReady,
@@ -90,30 +190,32 @@ impl WarmPageOpener<'_, '_> {
             SurfaceBlocked,
             BinIpcBlocked,
         )>();
-        self.commands
-            .trigger(vmux_ecs::UiPageReady { page: existing });
+        commands.trigger(vmux_ecs::UiPageReady {
+            page: request.existing,
+        });
     }
+}
 
-    pub(super) fn attach_or_spawn(
-        &mut self,
-        entity: Entity,
-        task: &PageOpenTask,
-        page: &PrewarmPage,
-        next: PageMetadata,
-        previous: Vec<Entity>,
-    ) {
-        let now = self.time.elapsed();
-        if let Some(spare) = self.renderers.take(page.url, entity) {
-            if let Ok(mut page_metadata) = self.hosted_pages.p1().get_mut(spare) {
-                *page_metadata = next.clone();
+fn attach_or_spawn(
+    mut requests: PopulatedMessageReader<AttachWarmSurface>,
+    mut renderers: RendererPool,
+    mut metadata_q: Query<&mut PageMetadata>,
+    time: Res<Time>,
+    mut commands: Commands,
+) {
+    let now = time.elapsed();
+    for request in requests.read() {
+        if let Some(spare) = renderers.take(request.page_url, request.task_entity) {
+            if let Ok(mut page_metadata) = metadata_q.get_mut(spare) {
+                *page_metadata = request.next.clone();
             }
-            self.commands
+            commands
                 .entity(spare)
                 .insert((
-                    ChildOf(task.stack),
+                    ChildOf(request.stack),
                     KeyboardOwner,
                     Visibility::Hidden,
-                    SurfaceHandoff::from((previous, task.id, 0, now)),
+                    SurfaceHandoff::from((request.previous.clone(), request.navigation, 0, now)),
                 ))
                 .remove::<(
                     SurfacePaintReady,
@@ -124,17 +226,20 @@ impl WarmPageOpener<'_, '_> {
                     WarmPageSpare,
                     PrewarmedPage,
                 )>();
-            self.commands.trigger(vmux_ecs::UiPageReady { page: spare });
+            commands.trigger(vmux_ecs::UiPageReady { page: spare });
         } else {
-            let webview = self
-                .commands
+            let webview = commands
                 .spawn((
-                    HostedPageBundle::from((&task.url, &next.title, next.icon.clone())),
-                    SurfaceHandoff::from((previous, task.id, 0, now)),
+                    HostedPageBundle::from((
+                        &request.task_url,
+                        &request.next.title,
+                        request.next.icon.clone(),
+                    )),
+                    SurfaceHandoff::from((request.previous.clone(), request.navigation, 0, now)),
                 ))
                 .id();
-            self.commands.entity(webview).insert((
-                ChildOf(task.stack),
+            commands.entity(webview).insert((
+                ChildOf(request.stack),
                 KeyboardOwner,
                 Visibility::Hidden,
             ));

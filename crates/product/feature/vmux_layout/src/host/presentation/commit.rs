@@ -3,7 +3,6 @@ use std::collections::{HashMap, HashSet};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
-use bevy_ecs::system::SystemParam;
 pub use vmux_contract::layout::{NativeSelectionCommitted, NativeSurfaceReused};
 use vmux_ecs::LastActivatedAt;
 pub use vmux_ecs::NativePresentationSet;
@@ -22,9 +21,10 @@ use crate::pane::{Pane, PaneSplit};
 use crate::stack::Stack;
 use crate::tab::Tab;
 
-use super::readiness::PresentationReadiness;
+use super::readiness::{DescendantReadiness, NativeReuseReadiness, ReadinessPlugin};
 use super::transition::{
-    Layer, Retired, Retiring, TimeoutDisposition, Transition, TransitionCommit, TransitionRollback,
+    CommitTransitionBatch, Layer, Retiring, TimeoutDisposition, Transition, TransitionPlugin,
+    TransitionRollback,
 };
 
 pub(super) struct CommitPlugin;
@@ -35,6 +35,27 @@ pub struct PresentationSettleSet;
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PresentationFlushSet;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) struct ExpireSet;
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum PresentationSettlePhase {
+    Detect,
+    Readiness,
+    Settle,
+    Commit,
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum NativeSettlePhase {
+    Check,
+    Commit,
+    Project,
+}
+
+#[derive(Message, Clone, Copy)]
+pub(super) struct PresentationDirty;
+
 struct PresentationTimeout;
 
 impl Plugin for CommitPlugin {
@@ -42,9 +63,13 @@ impl Plugin for CommitPlugin {
         app.add_plugins((
             DeadlinePlugin::<PresentationTimeout>::default(),
             CascadeRemovePlugin::<Transition, Deadline<PresentationTimeout>>::default(),
+            ReadinessPlugin,
+            TransitionPlugin,
         ))
         .add_message::<NativeSurfaceReused>()
         .add_message::<NativeSelectionCommitted>()
+        .add_message::<PresentationDirty>()
+        .configure_sets(First, ExpireSet.after(DeadlineSet::Fire))
         .configure_sets(
             PostUpdate,
             (
@@ -55,21 +80,47 @@ impl Plugin for CommitPlugin {
             )
                 .chain(),
         )
-        .add_observer(wake)
-        .add_systems(
-            First,
-            (expire, ApplyDeferred, retire)
+        .configure_sets(
+            PostUpdate,
+            (
+                PresentationSettlePhase::Detect,
+                PresentationSettlePhase::Readiness,
+                PresentationSettlePhase::Settle,
+                PresentationSettlePhase::Commit,
+            )
                 .chain()
-                .after(DeadlineSet::Fire),
+                .in_set(PresentationSettleSet)
+                .after(PageSlotSet)
+                .after(HandoffCommitSet),
         )
+        .configure_sets(
+            PostUpdate,
+            (
+                NativeSettlePhase::Check,
+                NativeSettlePhase::Commit,
+                NativeSettlePhase::Project,
+            )
+                .chain()
+                .in_set(NativePresentationSet::Settle)
+                .run_if(on_message::<NativeSurfaceReused>),
+        )
+        .add_observer(wake)
+        .add_systems(First, expire.in_set(ExpireSet))
         .add_systems(Update, schedule_deadline_wake)
         .add_systems(
             PostUpdate,
+            (
+                detect_changes,
+                detect_state_removals,
+                detect_surface_removals,
+            )
+                .in_set(PresentationSettlePhase::Detect),
+        )
+        .add_systems(
+            PostUpdate,
             settle
-                .in_set(PresentationSettleSet)
-                .after(PageSlotSet)
-                .after(HandoffCommitSet)
-                .run_if(changed),
+                .in_set(PresentationSettlePhase::Settle)
+                .run_if(on_message::<PresentationDirty>),
         )
         .add_systems(
             PostUpdate,
@@ -86,10 +137,15 @@ impl Plugin for CommitPlugin {
         )
         .add_systems(
             PostUpdate,
-            (settle_native, ApplyDeferred, visibility, ApplyDeferred)
+            (settle_native, ApplyDeferred)
                 .chain()
-                .in_set(NativePresentationSet::Settle)
-                .run_if(on_message::<NativeSurfaceReused>),
+                .in_set(NativeSettlePhase::Commit),
+        )
+        .add_systems(
+            PostUpdate,
+            (visibility, ApplyDeferred)
+                .chain()
+                .in_set(NativeSettlePhase::Project),
         );
     }
 }
@@ -102,21 +158,22 @@ fn expire(
     pending: Populated<(Entity, &Transition)>,
     clock: Option<Res<Clock>>,
     mut activated: Query<&mut LastActivatedAt>,
-    mut commit: TransitionCommit,
+    mut commits: MessageWriter<CommitTransitionBatch>,
+    mut commands: Commands,
 ) {
     let fallback = Clock::real();
     let now = (clock.as_deref().unwrap_or(&fallback)).now();
-    let mut retired = HashSet::new();
+    let mut to_commit = Vec::new();
     for (incoming, transition) in &pending {
         if now < transition.deadline {
             continue;
         }
-        commit.commands.entity(incoming).try_remove::<Transition>();
+        commands.entity(incoming).try_remove::<Transition>();
         if transition.timeout == TimeoutDisposition::Commit {
-            commit.apply(transition, &mut retired);
+            to_commit.push(transition.clone());
             continue;
         }
-        if let Ok(mut outgoing) = commit.commands.get_entity(transition.outgoing) {
+        if let Ok(mut outgoing) = commands.get_entity(transition.outgoing) {
             outgoing
                 .try_insert(TransitionRollback)
                 .try_remove::<Retiring>();
@@ -124,17 +181,19 @@ fn expire(
         if let Ok(mut timestamp) = activated.get_mut(transition.outgoing) {
             *timestamp = LastActivatedAt::now();
         } else {
-            commit
-                .commands
+            commands
                 .entity(transition.outgoing)
                 .try_insert(LastActivatedAt::now());
         }
         for entity in &transition.retire {
-            commit.commands.entity(*entity).try_remove::<Retiring>();
+            commands.entity(*entity).try_remove::<Retiring>();
         }
     }
-    for entity in retired.iter().copied() {
-        commit.commands.entity(entity).try_insert(Retired);
+    if !to_commit.is_empty() {
+        commits.write(CommitTransitionBatch {
+            transitions: to_commit,
+            retained: Vec::new(),
+        });
     }
 }
 
@@ -161,23 +220,18 @@ fn schedule_deadline_wake(
     }
 }
 
-#[derive(SystemParam)]
-struct PresentationChanges<'w, 's> {
-    transitions: Query<'w, 's, (), Changed<Transition>>,
-    active: Query<'w, 's, (), (Or<(With<Tab>, With<Stack>)>, Changed<Active>)>,
+fn detect_changes(
+    transitions: Query<(), Changed<Transition>>,
+    active: Query<(), (Or<(With<Tab>, With<Stack>)>, Changed<Active>)>,
     children: Query<
-        'w,
-        's,
         (),
         (
             Changed<Children>,
             Or<(With<Tab>, With<Stack>, With<Pane>, With<PaneSplit>)>,
         ),
     >,
-    slots: Query<'w, 's, (), Or<(Changed<SlotCurrent>, Changed<SlotTransition>)>>,
+    slots: Query<(), Or<(Changed<SlotCurrent>, Changed<SlotTransition>)>>,
     surfaces: Query<
-        'w,
-        's,
         (),
         Or<(
             Changed<Browser>,
@@ -191,48 +245,61 @@ struct PresentationChanges<'w, 's> {
             Changed<PageTransition>,
         )>,
     >,
-    removed_active: RemovedComponents<'w, 's, Active>,
-    removed_slot_transitions: RemovedComponents<'w, 's, SlotTransition>,
-    removed_ready: RemovedComponents<'w, 's, PageReady>,
-    removed_presented: RemovedComponents<'w, 's, PagePresented>,
-    removed_presentation_ready: RemovedComponents<'w, 's, SurfacePresentationReady>,
-    removed_pending_reveal: RemovedComponents<'w, 's, PendingWebviewReveal>,
-    removed_handoff: RemovedComponents<'w, 's, SurfaceHandoff>,
-    removed_blocked: RemovedComponents<'w, 's, SurfaceBlocked>,
-    removed_page_transition: RemovedComponents<'w, 's, PageTransition>,
-}
-
-impl PresentationChanges<'_, '_> {
-    fn take(&mut self) -> bool {
-        let removed = self.removed_active.read().count() > 0
-            || self.removed_slot_transitions.read().count() > 0
-            || self.removed_ready.read().count() > 0
-            || self.removed_presented.read().count() > 0
-            || self.removed_presentation_ready.read().count() > 0
-            || self.removed_pending_reveal.read().count() > 0
-            || self.removed_handoff.read().count() > 0
-            || self.removed_blocked.read().count() > 0
-            || self.removed_page_transition.read().count() > 0;
-        !self.transitions.is_empty()
-            || !self.active.is_empty()
-            || !self.children.is_empty()
-            || !self.slots.is_empty()
-            || !self.surfaces.is_empty()
-            || removed
+    mut dirty: MessageWriter<PresentationDirty>,
+) {
+    if !transitions.is_empty()
+        || !active.is_empty()
+        || !children.is_empty()
+        || !slots.is_empty()
+        || !surfaces.is_empty()
+    {
+        dirty.write(PresentationDirty);
     }
 }
 
-fn changed(mut changes: PresentationChanges) -> bool {
-    changes.take()
+fn detect_state_removals(
+    mut active: RemovedComponents<Active>,
+    mut slot_transitions: RemovedComponents<SlotTransition>,
+    mut ready: RemovedComponents<PageReady>,
+    mut presented: RemovedComponents<PagePresented>,
+    mut presentation_ready: RemovedComponents<SurfacePresentationReady>,
+    mut dirty: MessageWriter<PresentationDirty>,
+) {
+    let a = active.read().count() > 0;
+    let b = slot_transitions.read().count() > 0;
+    let c = ready.read().count() > 0;
+    let d = presented.read().count() > 0;
+    let e = presentation_ready.read().count() > 0;
+    if a || b || c || d || e {
+        dirty.write(PresentationDirty);
+    }
+}
+
+fn detect_surface_removals(
+    mut pending_reveal: RemovedComponents<PendingWebviewReveal>,
+    mut handoff: RemovedComponents<SurfaceHandoff>,
+    mut blocked: RemovedComponents<SurfaceBlocked>,
+    mut page_transition: RemovedComponents<PageTransition>,
+    mut dirty: MessageWriter<PresentationDirty>,
+) {
+    let a = pending_reveal.read().count() > 0;
+    let b = handoff.read().count() > 0;
+    let c = blocked.read().count() > 0;
+    let d = page_transition.read().count() > 0;
+    if a || b || c || d {
+        dirty.write(PresentationDirty);
+    }
 }
 
 fn settle(
     pending: Populated<(Entity, &Transition, Has<Active>)>,
     clock: Option<Res<Clock>>,
-    readiness: PresentationReadiness,
+    mut readiness: MessageReader<DescendantReadiness>,
     wake: Option<Res<TimeWake>>,
-    mut commit: TransitionCommit,
+    mut commits: MessageWriter<CommitTransitionBatch>,
+    mut commands: Commands,
 ) {
+    let ready_descendants = readiness.read().last().map(|batch| &batch.0);
     let fallback = Clock::real();
     let now = (clock.as_deref().unwrap_or(&fallback)).now();
     let mut expired = HashSet::new();
@@ -282,43 +349,38 @@ fn settle(
             && let Some(merged) = effective.get(&incoming)
             && merged != transition
         {
-            commit.commands.entity(incoming).insert(merged.clone());
+            commands.entity(incoming).insert(merged.clone());
         }
         if expired.contains(&incoming) || superseded.contains(&incoming) {
             continue;
         }
-        if readiness.descendant(incoming) {
+        if ready_descendants.is_some_and(|set| set.contains(&incoming)) {
             ready.insert(incoming);
         } else {
             retained.push((incoming, transition.outgoing));
         }
     }
-    let mut retired = HashSet::new();
+    let mut to_commit = Vec::new();
     for (incoming, original, _) in &pending {
         if expired.contains(&incoming) {
             continue;
         }
         if superseded.contains(&incoming) {
-            commit.commands.entity(incoming).try_remove::<Transition>();
+            commands.entity(incoming).try_remove::<Transition>();
             continue;
         }
         if !ready.contains(&incoming) {
             continue;
         }
         let transition = effective.get(&incoming).unwrap_or(original);
-        commit.commands.entity(incoming).try_remove::<Transition>();
-        commit.apply(transition, &mut retired);
+        commands.entity(incoming).try_remove::<Transition>();
+        to_commit.push(transition.clone());
     }
-    let retained_outgoing: HashSet<Entity> = retained
-        .iter()
-        .filter_map(|(owner, outgoing)| (!retired.contains(owner)).then_some(*outgoing))
-        .collect();
-    for entity in retired {
-        if !retained_outgoing.contains(&entity)
-            && let Ok(mut entity) = commit.commands.get_entity(entity)
-        {
-            entity.try_insert(Retired);
-        }
+    if !to_commit.is_empty() {
+        commits.write(CommitTransitionBatch {
+            transitions: to_commit,
+            retained,
+        });
     }
     if (!ready.is_empty() || !superseded.is_empty())
         && let Some(wake) = wake
@@ -327,27 +389,17 @@ fn settle(
     }
 }
 
-fn retire(retired: Populated<Entity, With<Retired>>, mut commands: Commands) {
-    for entity in &retired {
-        if let Ok(mut entity) = commands.get_entity(entity) {
-            entity.try_despawn();
-        }
-    }
-}
-
 fn settle_native(
-    mut reused: PopulatedMessageReader<NativeSurfaceReused>,
     pending: Query<(Entity, &Transition, Has<Active>)>,
     retiring: Query<(), With<Retiring>>,
-    readiness: PresentationReadiness,
+    mut ready_descendants: MessageReader<DescendantReadiness>,
+    mut ready_reused: MessageReader<NativeReuseReadiness>,
     clock: Option<Res<Clock>>,
     mut committed: MessageWriter<NativeSelectionCommitted>,
     mut commands: Commands,
 ) {
-    let mut surfaces = HashSet::new();
-    for event in reused.read() {
-        surfaces.insert(event.surface);
-    }
+    let descendants = ready_descendants.read().last().map(|batch| &batch.0);
+    let reused = ready_reused.read().last().map(|batch| &batch.0);
     let fallback = Clock::real();
     let now = (clock.as_deref().unwrap_or(&fallback)).now();
     let mut changed = false;
@@ -360,8 +412,8 @@ fn settle_native(
             || now >= transition.deadline
             || retiring.contains(transition.outgoing)
             || pending.contains(transition.outgoing)
-            || !readiness.descendant(incoming)
-            || readiness.reused_branch(incoming, &surfaces) != Some(true)
+            || !descendants.is_some_and(|set| set.contains(&incoming))
+            || !reused.is_some_and(|set| set.contains(&incoming))
         {
             continue;
         }
