@@ -36,51 +36,47 @@ const TAB_WIDTH_PX: f64 = 208.0;
 const TAB_GAP_PX: f64 = 4.0;
 const TAB_STEP_PX: f64 = TAB_WIDTH_PX + TAB_GAP_PX;
 
-impl TabDragState {
-    fn update_target(&mut self) {
-        let slots = ((self.current_x - self.start_x) / TAB_STEP_PX).round() as isize;
-        let last = self.order.len().saturating_sub(1) as isize;
-        self.target_index = (self.source_index as isize + slots).clamp(0, last) as usize;
-    }
-
-    fn source_offset(&self) -> f64 {
-        let min = -(self.source_index as f64) * TAB_STEP_PX;
-        let max = self.order.len().saturating_sub(self.source_index + 1) as f64 * TAB_STEP_PX;
-        (self.current_x - self.start_x).clamp(min, max)
-    }
-
-    fn offset_for(&self, index: usize) -> f64 {
-        if index == self.source_index {
-            return self.source_offset();
-        }
-        if self.source_index < self.target_index
-            && index > self.source_index
-            && index <= self.target_index
-        {
-            return -TAB_STEP_PX;
-        }
-        if self.target_index < self.source_index
-            && index >= self.target_index
-            && index < self.source_index
-        {
-            return TAB_STEP_PX;
-        }
-        0.0
+impl From<(TabDragState, f64)> for TabDragState {
+    fn from((mut state, current_x): (TabDragState, f64)) -> Self {
+        state.current_x = current_x;
+        let slots = ((state.current_x - state.start_x) / TAB_STEP_PX).round() as isize;
+        let last = state.order.len().saturating_sub(1) as isize;
+        state.target_index = (state.source_index as isize + slots).clamp(0, last) as usize;
+        state
     }
 }
 
-impl TabDragVisual {
-    fn resolve(state: Option<&TabDragState>, tab_id: &str, index: usize) -> Self {
+impl From<(Option<&TabDragState>, &str, usize)> for TabDragVisual {
+    fn from((state, tab_id, index): (Option<&TabDragState>, &str, usize)) -> Self {
         let Some(state) = state.filter(|state| state.active) else {
             return Self::default();
         };
+        let offset_x = if index == state.source_index {
+            let min = -(state.source_index as f64) * TAB_STEP_PX;
+            let max = state.order.len().saturating_sub(state.source_index + 1) as f64 * TAB_STEP_PX;
+            (state.current_x - state.start_x).clamp(min, max)
+        } else if state.source_index < state.target_index
+            && index > state.source_index
+            && index <= state.target_index
+        {
+            -TAB_STEP_PX
+        } else if state.target_index < state.source_index
+            && index >= state.target_index
+            && index < state.source_index
+        {
+            TAB_STEP_PX
+        } else {
+            0.0
+        };
         Self {
-            offset_x: state.offset_for(index),
+            offset_x,
             source: state.source_id == tab_id,
             active: true,
         }
     }
+}
 
+impl TabDragVisual {
     pub(super) fn style(self) -> String {
         if !self.active || (!self.source && self.offset_x.abs() < f64::EPSILON) {
             return "transform:none;z-index:auto;pointer-events:auto;transition:none;".to_string();
@@ -109,14 +105,6 @@ struct PendingSelection {
     previous: Option<String>,
 }
 
-impl PendingSelection {
-    fn resolved(&self, active: Option<&str>, order: &[String]) -> bool {
-        active == Some(self.id.as_str())
-            || active != self.previous.as_deref()
-            || !order.contains(&self.id)
-    }
-}
-
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct TabDrag {
     state: Signal<Option<Rc<TabDragState>>>,
@@ -132,11 +120,11 @@ impl TabDrag {
         use_effect(move || {
             let active = active();
             let order = order();
-            if selection
-                .peek()
-                .as_ref()
-                .is_some_and(|pending| pending.resolved(active.as_deref(), &order))
-            {
+            if selection.peek().as_ref().is_some_and(|pending| {
+                active.as_deref() == Some(pending.id.as_str())
+                    || active.as_deref() != pending.previous.as_deref()
+                    || !order.contains(&pending.id)
+            }) {
                 selection.set(None);
             }
         });
@@ -166,11 +154,24 @@ impl TabDrag {
         if event.trigger_button() != Some(MouseButton::Primary) {
             return;
         }
+        event.prevent_default();
         if active {
-            self.begin(event, id, index, true);
+            self.click_block.set(None);
+            let point = event.client_coordinates();
+            let order = (self.order)();
+            let source_index = order.iter().position(|item| item == &id).unwrap_or(index);
+            self.state.set(Some(Rc::new(TabDragState {
+                source_id: id,
+                source_index,
+                target_index: source_index,
+                order,
+                start_x: point.x,
+                start_y: point.y,
+                current_x: point.x,
+                active: false,
+            })));
             return;
         }
-        event.prevent_default();
         self.activate(id.clone());
         self.click_block.set(Some(TabClickBlock {
             source_id: id.clone(),
@@ -186,109 +187,69 @@ impl TabDrag {
         if self.state.read().is_none() {
             return Vec::new();
         }
-        let mut advancing = self;
-        let mut finishing = self;
-        let mut cancelling = self;
-        let mut leaving = self;
+        let mut advance_state = self.state;
+        let mut finish_state = self.state;
+        let mut finish_click_block = self.click_block;
+        let mut cancel_state = self.state;
+        let mut leave_state = self.state;
         vec![
-            dioxus_elements::events::onpointermove(move |event| advancing.advance(&event)),
-            dioxus_elements::events::onpointerup(move |event| finishing.finish(&event)),
-            dioxus_elements::events::onpointercancel(move |_| cancelling.cancel()),
-            dioxus_elements::events::onpointerleave(move |_| leaving.cancel()),
+            dioxus_elements::events::onpointermove(move |event: Event<PointerData>| {
+                let Some(state) = advance_state().as_deref().cloned() else {
+                    return;
+                };
+                let point = event.client_coordinates();
+                let dx = point.x - state.start_x;
+                let dy = point.y - state.start_y;
+                let mut state = TabDragState::from((state, point.x));
+                if !state.active && dx * dx + dy * dy < 16.0 {
+                    return;
+                }
+                state.active = true;
+                advance_state.set(Some(Rc::new(state)));
+            }),
+            dioxus_elements::events::onpointerup(move |event: Event<PointerData>| {
+                let Some(state) = finish_state() else {
+                    return;
+                };
+                if !state.active {
+                    finish_state.set(None);
+                    return;
+                }
+                event.prevent_default();
+                event.stop_propagation();
+                let target_id = state
+                    .order
+                    .get(state.target_index)
+                    .cloned()
+                    .unwrap_or_else(|| state.source_id.clone());
+                if state.source_index != state.target_index {
+                    let _ = send(&TabReorderRequest {
+                        tab_id: state.source_id.clone(),
+                        target_tab_id: target_id.clone(),
+                        drop_placement: if state.target_index < state.source_index {
+                            TabDropPlacement::Before
+                        } else {
+                            TabDropPlacement::After
+                        },
+                    });
+                }
+                let block = TabClickBlock {
+                    source_id: state.source_id.clone(),
+                    target_id,
+                };
+                finish_click_block.set(Some(block.clone()));
+                finish_state.set(None);
+                let mut click_block = finish_click_block;
+                spawn(async move {
+                    Platform::sleep(100).await;
+                    if click_block() == Some(block) {
+                        click_block.set(None);
+                    }
+                });
+            }),
+            dioxus_elements::events::onpointercancel(move |_| cancel_state.set(None)),
+            dioxus_elements::events::onpointerleave(move |_| leave_state.set(None)),
         ]
-    }
-
-    pub(crate) fn begin(
-        &mut self,
-        event: &Event<PointerData>,
-        source_id: String,
-        source_index: usize,
-        draggable: bool,
-    ) {
-        if !draggable || event.trigger_button() != Some(MouseButton::Primary) {
-            return;
-        }
-        event.prevent_default();
-        self.click_block.set(None);
-        let point = event.client_coordinates();
-        let order = (self.order)();
-        let source_index = order
-            .iter()
-            .position(|id| id == &source_id)
-            .unwrap_or(source_index);
-        self.state.set(Some(Rc::new(TabDragState {
-            source_id,
-            source_index,
-            target_index: source_index,
-            order,
-            start_x: point.x,
-            start_y: point.y,
-            current_x: point.x,
-            active: false,
-        })));
-    }
-
-    fn advance(&mut self, event: &Event<PointerData>) {
-        let Some(mut state) = (self.state)().as_deref().cloned() else {
-            return;
-        };
-        let point = event.client_coordinates();
-        let dx = point.x - state.start_x;
-        let dy = point.y - state.start_y;
-        state.current_x = point.x;
-        state.update_target();
-        if !state.active && dx * dx + dy * dy < 16.0 {
-            return;
-        }
-        if !state.active {
-            state.active = true;
-        }
-        self.state.set(Some(Rc::new(state)));
-    }
-
-    fn finish(&mut self, event: &Event<PointerData>) {
-        let Some(state) = (self.state)() else {
-            return;
-        };
-        if !state.active {
-            self.state.set(None);
-            return;
-        }
-        event.prevent_default();
-        event.stop_propagation();
-        let target_id = state
-            .order
-            .get(state.target_index)
-            .cloned()
-            .unwrap_or_else(|| state.source_id.clone());
-        if state.source_index != state.target_index {
-            let _ = send(&TabReorderRequest {
-                tab_id: state.source_id.clone(),
-                target_tab_id: target_id.clone(),
-                drop_placement: if state.target_index < state.source_index {
-                    TabDropPlacement::Before
-                } else {
-                    TabDropPlacement::After
-                },
-            });
-        }
-        let block = TabClickBlock {
-            source_id: state.source_id.clone(),
-            target_id,
-        };
-        self.click_block.set(Some(block.clone()));
-        self.state.set(None);
-        let mut click_block = self.click_block;
-        spawn(async move {
-            Platform::sleep(100).await;
-            if click_block() == Some(block) {
-                click_block.set(None);
-            }
-        });
-    }
-
-    fn cancel(&mut self) {
-        self.state.set(None);
     }
 
     pub(crate) fn blocks_click(&mut self, tab_id: &str) -> bool {
@@ -304,7 +265,7 @@ impl TabDrag {
 
     pub(super) fn visual(self, tab_id: &str, index: usize) -> TabDragVisual {
         let state = (self.state)();
-        TabDragVisual::resolve(state.as_deref(), tab_id, index)
+        TabDragVisual::from((state.as_deref(), tab_id, index))
     }
 
     pub(crate) fn activate(&mut self, tab_id: String) {
@@ -338,43 +299,60 @@ mod tests {
 
     #[test]
     fn drag_shifts_tabs_between_source_and_target() {
-        let mut state = TabDragState {
-            source_id: "a".into(),
-            source_index: 0,
-            target_index: 0,
-            order: vec!["a".into(), "b".into(), "c".into(), "d".into()],
-            start_x: 100.0,
-            start_y: 0.0,
-            current_x: 100.0 + TAB_STEP_PX * 2.1,
-            active: true,
-        };
-
-        state.update_target();
+        let state = TabDragState::from((
+            TabDragState {
+                source_id: "a".into(),
+                source_index: 0,
+                target_index: 0,
+                order: vec!["a".into(), "b".into(), "c".into(), "d".into()],
+                start_x: 100.0,
+                start_y: 0.0,
+                current_x: 100.0,
+                active: true,
+            },
+            100.0 + TAB_STEP_PX * 2.1,
+        ));
 
         assert_eq!(state.target_index, 2);
-        assert_eq!(state.offset_for(1), -TAB_STEP_PX);
-        assert_eq!(state.offset_for(2), -TAB_STEP_PX);
-        assert_eq!(state.offset_for(3), 0.0);
+        assert_eq!(
+            TabDragVisual::from((Some(&state), "b", 1)).offset_x,
+            -TAB_STEP_PX
+        );
+        assert_eq!(
+            TabDragVisual::from((Some(&state), "c", 2)).offset_x,
+            -TAB_STEP_PX
+        );
+        assert_eq!(TabDragVisual::from((Some(&state), "d", 3)).offset_x, 0.0);
     }
 
     #[test]
     fn drag_clamps_to_available_slots() {
-        let mut state = TabDragState {
-            source_id: "c".into(),
-            source_index: 2,
-            target_index: 2,
-            order: vec!["a".into(), "b".into(), "c".into()],
-            start_x: 100.0,
-            start_y: 0.0,
-            current_x: -1000.0,
-            active: true,
-        };
-
-        state.update_target();
+        let state = TabDragState::from((
+            TabDragState {
+                source_id: "c".into(),
+                source_index: 2,
+                target_index: 2,
+                order: vec!["a".into(), "b".into(), "c".into()],
+                start_x: 100.0,
+                start_y: 0.0,
+                current_x: 100.0,
+                active: true,
+            },
+            -1000.0,
+        ));
 
         assert_eq!(state.target_index, 0);
-        assert_eq!(state.offset_for(0), TAB_STEP_PX);
-        assert_eq!(state.offset_for(1), TAB_STEP_PX);
-        assert_eq!(state.source_offset(), -TAB_STEP_PX * 2.0);
+        assert_eq!(
+            TabDragVisual::from((Some(&state), "a", 0)).offset_x,
+            TAB_STEP_PX
+        );
+        assert_eq!(
+            TabDragVisual::from((Some(&state), "b", 1)).offset_x,
+            TAB_STEP_PX
+        );
+        assert_eq!(
+            TabDragVisual::from((Some(&state), "c", 2)).offset_x,
+            -TAB_STEP_PX * 2.0
+        );
     }
 }

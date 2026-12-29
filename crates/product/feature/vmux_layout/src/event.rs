@@ -84,56 +84,69 @@ pub struct AddressParts {
 }
 
 impl AddressParts {
-    fn web_host(url: &str) -> Option<&str> {
-        let url = url.trim();
-        let rest = url
-            .strip_prefix("https://")
-            .or_else(|| url.strip_prefix("http://"))?;
-        rest.split(['/', '?', '#'])
-            .next()
-            .filter(|host| !host.is_empty())
-    }
-
     pub fn web(url: &str, title: &str) -> Self {
-        let host = Self::web_host(url).unwrap_or_default();
+        let host = url
+            .trim()
+            .strip_prefix("https://")
+            .or_else(|| url.trim().strip_prefix("http://"))
+            .and_then(|rest| rest.split(['/', '?', '#']).next())
+            .filter(|host| !host.is_empty())
+            .unwrap_or_default();
         let title = title.trim();
         if title.is_empty() {
             return match host.is_empty() {
-                true => Self::new("", url),
-                false => Self::new(host, ""),
+                true => Self {
+                    origin: String::new(),
+                    rest: url.into(),
+                },
+                false => Self {
+                    origin: host.into(),
+                    rest: String::new(),
+                },
             };
         }
-        Self::new(host, title)
+        Self {
+            origin: host.into(),
+            rest: title.into(),
+        }
     }
 
     pub fn internal(url: &str) -> Self {
         let url = url.trim_end_matches('/');
         let decoded = percent_encoding::percent_decode_str(url).decode_utf8_lossy();
-        Self::new("", decoded)
+        Self {
+            origin: String::new(),
+            rest: decoded.into(),
+        }
     }
 
     pub fn in_repo(path: &Path, root: &Path, name: &str, branch: &str) -> Self {
         let Ok(rest) = path.strip_prefix(root) else {
-            return Self::new("", path.to_string_lossy());
+            return Self {
+                origin: String::new(),
+                rest: path.to_string_lossy().into(),
+            };
         };
         let origin = match branch.is_empty() {
             true => name.to_string(),
             false => format!("{name}@{branch}"),
         };
-        Self::new(origin, rest.to_string_lossy())
+        Self {
+            origin,
+            rest: rest.to_string_lossy().into(),
+        }
     }
 
     pub fn on_disk(path: &Path, home: &Path) -> Self {
         match path.strip_prefix(home) {
-            Ok(rest) => Self::new("~", rest.to_string_lossy()),
-            Err(_) => Self::new("/", path.to_string_lossy().trim_start_matches('/')),
-        }
-    }
-
-    fn new(origin: impl Into<String>, rest: impl Into<String>) -> Self {
-        Self {
-            origin: origin.into(),
-            rest: rest.into(),
+            Ok(rest) => Self {
+                origin: "~".into(),
+                rest: rest.to_string_lossy().into(),
+            },
+            Err(_) => Self {
+                origin: "/".into(),
+                rest: path.to_string_lossy().trim_start_matches('/').into(),
+            },
         }
     }
 }

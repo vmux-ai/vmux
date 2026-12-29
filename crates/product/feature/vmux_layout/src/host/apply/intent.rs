@@ -7,76 +7,68 @@ use crate::protocol::{LayoutNode, NodeKind};
 
 use super::{Reconcile, current::CurrentLayout};
 
-struct LayoutNodeContains<'a>(&'a LayoutNode);
+struct LayoutNodeValidator(usize);
 
-impl LayoutNodeContains<'_> {
-    fn matches(&self, target: &str, stack: Option<&str>) -> bool {
-        match self.0 {
-            LayoutNode::Split { children, .. } => children
-                .iter()
-                .any(|child| Self(child).matches(target, stack)),
-            LayoutNode::Pane { id, stacks, .. } => {
-                if id.as_deref() == Some(target) {
-                    return stack
-                        .is_none_or(|id| stacks.iter().any(|item| item.id.as_deref() == Some(id)));
+impl TryFrom<(&mut HashSet<Entity>, &LayoutNode)> for LayoutNodeValidator {
+    type Error = String;
+
+    fn try_from((seen, root): (&mut HashSet<Entity>, &LayoutNode)) -> Result<Self, Self::Error> {
+        let mut validate_id = |id: Option<&str>, expected: NodeKind| -> Result<(), String> {
+            let Some(id) = id else { return Ok(()) };
+            let (kind, entity) = NodeIdParser(id).parse()?;
+            if kind != expected {
+                return Err(format!("update_layout: WrongKindForPosition {id}"));
+            }
+            if !seen.insert(entity) {
+                return Err(format!("update_layout: DuplicateId {id}"));
+            }
+            Ok(())
+        };
+        let mut zoomed = 0;
+        let mut nodes = vec![root];
+        while let Some(node) = nodes.pop() {
+            match node {
+                LayoutNode::Split {
+                    id,
+                    flex_weights,
+                    children,
+                    ..
+                } => {
+                    validate_id(id.as_deref(), NodeKind::Split)?;
+                    if id.is_none() && children.is_empty() {
+                        return Err("update_layout: Split must have at least one child".into());
+                    }
+                    if !flex_weights.is_empty() && flex_weights.len() != children.len() {
+                        return Err("update_layout: FlexWeightsLengthMismatch".into());
+                    }
+                    if flex_weights.iter().any(|w| !w.is_finite() || *w <= 0.0) {
+                        return Err("update_layout: invalid flex weight".into());
+                    }
+                    nodes.extend(children.iter().rev());
                 }
-                stack.is_none() && stacks.iter().any(|item| item.id.as_deref() == Some(target))
+                LayoutNode::Pane {
+                    id,
+                    stacks,
+                    is_zoomed,
+                } => {
+                    validate_id(id.as_deref(), NodeKind::Pane)?;
+                    if id.is_none() && stacks.is_empty() {
+                        return Err("update_layout: NewPaneMissingStacks".into());
+                    }
+                    for stack in stacks {
+                        validate_id(stack.id.as_deref(), NodeKind::Stack)?;
+                        if stack.id.is_none() && stack.url.is_empty() {
+                            return Err("update_layout: NewStackMissingUrl".into());
+                        }
+                        if stack.id.is_none() && stack.kind.is_empty() {
+                            return Err("update_layout: NewStackMissingKind".into());
+                        }
+                    }
+                    zoomed += usize::from(*is_zoomed);
+                }
             }
         }
-    }
-}
-
-struct LayoutNodeValidator<'a>(&'a LayoutNode);
-
-impl LayoutNodeValidator<'_> {
-    fn validate(&self, seen: &mut HashSet<Entity>) -> Result<usize, String> {
-        match self.0 {
-            LayoutNode::Split {
-                id,
-                flex_weights,
-                children,
-                ..
-            } => {
-                NodeValidator(seen).validate_id(id.as_deref(), NodeKind::Split)?;
-                if id.is_none() && children.is_empty() {
-                    return Err("update_layout: Split must have at least one child".into());
-                }
-                if !flex_weights.is_empty() && flex_weights.len() != children.len() {
-                    return Err("update_layout: FlexWeightsLengthMismatch".into());
-                }
-                if flex_weights
-                    .iter()
-                    .any(|weight| !weight.is_finite() || *weight <= 0.0)
-                {
-                    return Err("update_layout: invalid flex weight".into());
-                }
-                let mut zoomed = 0;
-                for child in children {
-                    zoomed += Self(child).validate(seen)?;
-                }
-                Ok(zoomed)
-            }
-            LayoutNode::Pane {
-                id,
-                stacks,
-                is_zoomed,
-            } => {
-                NodeValidator(seen).validate_id(id.as_deref(), NodeKind::Pane)?;
-                if id.is_none() && stacks.is_empty() {
-                    return Err("update_layout: NewPaneMissingStacks".into());
-                }
-                for stack in stacks {
-                    NodeValidator(seen).validate_id(stack.id.as_deref(), NodeKind::Stack)?;
-                    if stack.id.is_none() && stack.url.is_empty() {
-                        return Err("update_layout: NewStackMissingUrl".into());
-                    }
-                    if stack.id.is_none() && stack.kind.is_empty() {
-                        return Err("update_layout: NewStackMissingKind".into());
-                    }
-                }
-                Ok(usize::from(*is_zoomed))
-            }
-        }
+        Ok(Self(zoomed))
     }
 }
 
@@ -90,12 +82,21 @@ impl NodeValidator<'_> {
         let mut seen = HashSet::new();
         let mut active = 0;
         for tab in &reconcile.snapshot.tabs {
-            NodeValidator(&mut seen).validate_id(tab.id.as_deref(), NodeKind::Tab)?;
+            let validator = NodeValidator(&mut seen);
+            if let Some(id) = tab.id.as_deref() {
+                let (kind, entity) = NodeIdParser(id).parse()?;
+                if kind != NodeKind::Tab {
+                    return Err(format!("update_layout: WrongKindForPosition {id}"));
+                }
+                if !validator.0.insert(entity) {
+                    return Err(format!("update_layout: DuplicateId {id}"));
+                }
+            }
             if tab.id.is_none() && tab.name.is_empty() {
                 return Err("update_layout: NewTabMissingName".into());
             }
             active += usize::from(tab.is_active);
-            let zoomed = LayoutNodeValidator(&tab.root).validate(&mut seen)?;
+            let zoomed = LayoutNodeValidator::try_from((&mut seen, &tab.root))?.0;
             if zoomed > 1 {
                 return Err("update_layout: multiple zoomed panes in one tab".into());
             }
@@ -116,41 +117,42 @@ impl NodeValidator<'_> {
                 }
             }
         }
+        if focus.tab.is_none() && focus.pane.is_none() && focus.stack.is_none() {
+            return Ok(seen);
+        }
+        let target_and_stack = match (focus.pane.as_deref(), focus.stack.as_deref()) {
+            (Some(pane), stack) => Some((pane, stack)),
+            (None, Some(stack)) => Some((stack, None)),
+            (None, None) => None,
+        };
         for tab in &reconcile.snapshot.tabs {
             if let Some(tab_id) = focus.tab.as_deref()
                 && tab.id.as_deref() != Some(tab_id)
             {
                 continue;
             }
-            if let Some(pane) = focus.pane.as_deref() {
-                if !LayoutNodeContains(&tab.root).matches(pane, focus.stack.as_deref()) {
-                    continue;
+            let Some((target, stack)) = target_and_stack else {
+                return Ok(seen);
+            };
+            let mut nodes = vec![&tab.root];
+            while let Some(node) = nodes.pop() {
+                match node {
+                    LayoutNode::Split { children, .. } => nodes.extend(children.iter()),
+                    LayoutNode::Pane { id, stacks, .. }
+                        if id.as_deref() == Some(target)
+                            && stack.is_none_or(|s| {
+                                stacks.iter().any(|item| item.id.as_deref() == Some(s))
+                            })
+                            || stack.is_none()
+                                && stacks.iter().any(|item| item.id.as_deref() == Some(target)) =>
+                    {
+                        return Ok(seen);
+                    }
+                    LayoutNode::Pane { .. } => {}
                 }
-            } else if let Some(stack) = focus.stack.as_deref()
-                && !LayoutNodeContains(&tab.root).matches(stack, None)
-            {
-                continue;
             }
-            return Ok(seen);
-        }
-        if focus.tab.is_none() && focus.pane.is_none() && focus.stack.is_none() {
-            return Ok(seen);
         }
         Err("update_layout: inconsistent focus ancestry".into())
-    }
-
-    fn validate_id(&mut self, id: Option<&str>, expected: NodeKind) -> Result<(), String> {
-        let Some(id) = id else {
-            return Ok(());
-        };
-        let (kind, entity) = NodeIdParser(id).parse()?;
-        if kind != expected {
-            return Err(format!("update_layout: WrongKindForPosition {id}"));
-        }
-        if !self.0.insert(entity) {
-            return Err(format!("update_layout: DuplicateId {id}"));
-        }
-        Ok(())
     }
 }
 

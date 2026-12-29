@@ -89,15 +89,12 @@ fn compute_bounds(
         let desired = size.copied().unwrap_or_default();
         let width = desired.width.max(0.0).min(viewport.width.max(0.0));
         let height = desired.height.max(0.0).min(viewport.height.max(0.0));
-        let origin = OverlayOrigin { width, height };
-        let (raw_x, raw_y) = match *placement {
+        let size = OverlaySize { width, height };
+        let origin = match *placement {
             OverlayPlacement::Viewport { anchor, inset } => {
-                origin.viewport(viewport, anchor, inset)
+                OverlayOrigin::from((size, viewport, anchor, inset))
             }
-            OverlayPlacement::At { x, y, anchor } => {
-                let (ox, oy) = origin.anchor_offset(anchor);
-                (x - ox, y - oy)
-            }
+            OverlayPlacement::At { x, y, anchor } => OverlayOrigin::from((size, x, y, anchor)),
             OverlayPlacement::Anchored {
                 target,
                 edge,
@@ -118,18 +115,21 @@ fn compute_bounds(
                 #[cfg(not(feature = "geometry"))]
                 let target_rect = targets.get(target).ok().copied();
                 match target_rect {
-                    Some(rect) => origin.anchored(rect, edge, align, offset),
-                    None => {
-                        origin.viewport(viewport, ViewportAnchor::Center, OverlayInset::default())
-                    }
+                    Some(rect) => OverlayOrigin::from((size, rect, edge, align, offset)),
+                    None => OverlayOrigin::from((
+                        size,
+                        viewport,
+                        ViewportAnchor::Center,
+                        OverlayInset::default(),
+                    )),
                 }
             }
         };
         let max_x = (viewport.width - width).max(0.0);
         let max_y = (viewport.height - height).max(0.0);
         let computed = OverlayBounds {
-            x: raw_x.clamp(0.0, max_x),
-            y: raw_y.clamp(0.0, max_y),
+            x: origin.x.clamp(0.0, max_x),
+            y: origin.y.clamp(0.0, max_y),
             width,
             height,
         };
@@ -145,84 +145,106 @@ fn compute_bounds(
 
 #[derive(Clone, Copy)]
 struct OverlayOrigin {
-    width: f32,
-    height: f32,
+    x: f32,
+    y: f32,
 }
 
-impl OverlayOrigin {
-    fn viewport(
-        self,
-        viewport: OverlayViewport,
-        anchor: ViewportAnchor,
-        inset: OverlayInset,
-    ) -> (f32, f32) {
+impl From<(OverlaySize, OverlayViewport, ViewportAnchor, OverlayInset)> for OverlayOrigin {
+    fn from(
+        (size, viewport, anchor, inset): (
+            OverlaySize,
+            OverlayViewport,
+            ViewportAnchor,
+            OverlayInset,
+        ),
+    ) -> Self {
         let x = match anchor {
             ViewportAnchor::Left | ViewportAnchor::TopLeft | ViewportAnchor::BottomLeft => inset.x,
             ViewportAnchor::Center | ViewportAnchor::Top | ViewportAnchor::Bottom => {
-                (viewport.width - self.width) * 0.5
+                (viewport.width - size.width) * 0.5
             }
             ViewportAnchor::Right | ViewportAnchor::TopRight | ViewportAnchor::BottomRight => {
-                viewport.width - self.width - inset.x
+                viewport.width - size.width - inset.x
             }
         };
         let y = match anchor {
             ViewportAnchor::Top | ViewportAnchor::TopLeft | ViewportAnchor::TopRight => inset.y,
             ViewportAnchor::Center | ViewportAnchor::Left | ViewportAnchor::Right => {
-                (viewport.height - self.height) * 0.5
+                (viewport.height - size.height) * 0.5
             }
             ViewportAnchor::Bottom | ViewportAnchor::BottomLeft | ViewportAnchor::BottomRight => {
-                viewport.height - self.height - inset.y
+                viewport.height - size.height - inset.y
             }
         };
-        (x, y)
+        Self { x, y }
     }
+}
 
-    fn anchor_offset(self, anchor: ViewportAnchor) -> (f32, f32) {
-        let x = match anchor {
+impl From<(OverlaySize, f32, f32, ViewportAnchor)> for OverlayOrigin {
+    fn from((size, x, y, anchor): (OverlaySize, f32, f32, ViewportAnchor)) -> Self {
+        let ox = match anchor {
             ViewportAnchor::Left | ViewportAnchor::TopLeft | ViewportAnchor::BottomLeft => 0.0,
             ViewportAnchor::Center | ViewportAnchor::Top | ViewportAnchor::Bottom => {
-                self.width * 0.5
+                size.width * 0.5
             }
             ViewportAnchor::Right | ViewportAnchor::TopRight | ViewportAnchor::BottomRight => {
-                self.width
+                size.width
             }
         };
-        let y = match anchor {
+        let oy = match anchor {
             ViewportAnchor::Top | ViewportAnchor::TopLeft | ViewportAnchor::TopRight => 0.0,
             ViewportAnchor::Center | ViewportAnchor::Left | ViewportAnchor::Right => {
-                self.height * 0.5
+                size.height * 0.5
             }
             ViewportAnchor::Bottom | ViewportAnchor::BottomLeft | ViewportAnchor::BottomRight => {
-                self.height
+                size.height
             }
         };
-        (x, y)
+        Self {
+            x: x - ox,
+            y: y - oy,
+        }
     }
+}
 
-    fn anchored(
-        self,
-        target: OverlayBounds,
-        edge: OverlayEdge,
-        align: OverlayAlign,
-        offset: OverlayInset,
-    ) -> (f32, f32) {
+impl
+    From<(
+        OverlaySize,
+        OverlayBounds,
+        OverlayEdge,
+        OverlayAlign,
+        OverlayInset,
+    )> for OverlayOrigin
+{
+    fn from(
+        (size, target, edge, align, offset): (
+            OverlaySize,
+            OverlayBounds,
+            OverlayEdge,
+            OverlayAlign,
+            OverlayInset,
+        ),
+    ) -> Self {
         let align_h = match align {
             OverlayAlign::Start => target.x,
-            OverlayAlign::Center => target.x + (target.width - self.width) * 0.5,
-            OverlayAlign::End => target.x + target.width - self.width,
+            OverlayAlign::Center => target.x + (target.width - size.width) * 0.5,
+            OverlayAlign::End => target.x + target.width - size.width,
         };
         let align_v = match align {
             OverlayAlign::Start => target.y,
-            OverlayAlign::Center => target.y + (target.height - self.height) * 0.5,
-            OverlayAlign::End => target.y + target.height - self.height,
+            OverlayAlign::Center => target.y + (target.height - size.height) * 0.5,
+            OverlayAlign::End => target.y + target.height - size.height,
         };
         let (x, y) = match edge {
-            OverlayEdge::Top => (align_h, target.y - self.height),
+            OverlayEdge::Top => (align_h, target.y - size.height),
             OverlayEdge::Bottom => (align_h, target.y + target.height),
-            OverlayEdge::Left => (target.x - self.width, align_v),
+            OverlayEdge::Left => (target.x - size.width, align_v),
             OverlayEdge::Right => (target.x + target.width, align_v),
         };
-        (x + offset.x, y + offset.y)
+        Self {
+            x: x + offset.x,
+            y: y + offset.y,
+        }
     }
 }
 

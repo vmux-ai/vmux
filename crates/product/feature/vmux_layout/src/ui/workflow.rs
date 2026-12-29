@@ -28,18 +28,6 @@ impl WorkflowModalHandle {
         let open = use_signal(|| false);
         use_context_provider(|| Self { open });
     }
-
-    pub(super) fn is_open(self) -> bool {
-        (self.open)()
-    }
-
-    pub(super) fn toggle(mut self) {
-        self.open.set(!(self.open)());
-    }
-
-    pub(super) fn close(mut self) {
-        self.open.set(false);
-    }
 }
 
 #[component]
@@ -49,7 +37,7 @@ pub(super) fn AgentWorkflowMenu(
     active_session: Option<ActiveSession>,
     active_url: String,
 ) -> Element {
-    let modal = use_context::<WorkflowModalHandle>();
+    let mut modal = use_context::<WorkflowModalHandle>();
     if workflows.is_empty()
         && active_workflow.is_none()
         && active_session.is_none()
@@ -71,7 +59,7 @@ pub(super) fn AgentWorkflowMenu(
         "relative flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md bg-warning/10 ring-1 ring-inset ring-warning/40 transition-colors hover:bg-warning/15"
     } else if is_running {
         "relative flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md bg-foreground/[0.08] ring-1 ring-inset ring-border/70 transition-colors hover:bg-foreground/[0.12]"
-    } else if modal.is_open() {
+    } else if (modal.open)() {
         "relative flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md bg-foreground/[0.09] transition-colors"
     } else {
         "relative flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors hover:bg-glass-hover"
@@ -81,10 +69,10 @@ pub(super) fn AgentWorkflowMenu(
         button {
             r#type: "button",
             aria_label: "{session_title}",
-            aria_expanded: modal.is_open(),
+            aria_expanded: (modal.open)(),
             title: "{session_title}",
             class: "{trigger_class}",
-            onclick: move |_| modal.toggle(),
+            onclick: move |_| modal.open.set(!(modal.open)()),
             IdentityOrb {
                 seed: identicon_seed,
                 alt: session_title.clone(),
@@ -105,8 +93,8 @@ pub(super) fn AgentWorkflowMenu(
 
 #[component]
 pub(super) fn WorkflowPopup() -> Element {
-    let modal = use_context::<WorkflowModalHandle>();
-    if !modal.is_open() {
+    let mut modal = use_context::<WorkflowModalHandle>();
+    if !(modal.open)() {
         return rsx! {};
     }
     let state = LayoutUi::current().use_selector(|ui| {
@@ -147,7 +135,7 @@ pub(super) fn WorkflowPopup() -> Element {
         ToolbarPopupPanel {
             overlay_id: "agent-workflows".to_string(),
             label: session_title.clone(),
-            on_close: move |_| modal.close(),
+            on_close: move |_| modal.open.set(false),
             header { class: "flex h-10 shrink-0 items-center gap-2 border-b border-border/60 px-3",
                 IdentityOrb {
                     seed: identicon_seed,
@@ -173,13 +161,13 @@ pub(super) fn WorkflowPopup() -> Element {
                     r#type: "button",
                     aria_label: translate("common-close"),
                     class: "flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.08] hover:text-foreground",
-                    onclick: move |_| modal.close(),
+                    onclick: move |_| modal.open.set(false),
                     LineIconView { icon: LineIcon::X, class: "size-3.5".to_string() }
                 }
             }
             div { class: "flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2.5",
                 if let Some(run) = active_workflow {
-                    ActiveWorkflowCard { run, on_done: move |_| modal.close() }
+                    ActiveWorkflowCard { run, on_done: move |_| modal.open.set(false) }
                 }
                 if !tab_actions.is_empty() {
                     div { class: "flex flex-col gap-1",
@@ -192,7 +180,7 @@ pub(super) fn WorkflowPopup() -> Element {
                                     key: "{action.id}",
                                     action,
                                     active_url: active_url.clone(),
-                                    on_done: move |_| modal.close(),
+                                    on_done: move |_| modal.open.set(false),
                                 }
                             }
                         }
@@ -215,7 +203,7 @@ pub(super) fn WorkflowPopup() -> Element {
                                         selected_id.set(id);
                                         enabled_tools.set(tools);
                                     },
-                                    on_done: move |_| modal.close(),
+                                    on_done: move |_| modal.open.set(false),
                                 }
                             }
                         }

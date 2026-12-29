@@ -41,34 +41,25 @@ pub(super) struct CheckoutIdentity {
     fingerprint: CheckoutFingerprint,
 }
 
-impl CheckoutIdentity {
-    fn new(startup_dir: String, info: &CheckoutInfo) -> Option<Self> {
-        Some(Self {
+impl TryFrom<(String, &CheckoutInfo)> for CheckoutIdentity {
+    type Error = ();
+
+    fn try_from((startup_dir, info): (String, &CheckoutInfo)) -> Result<Self, Self::Error> {
+        Ok(Self {
             startup_dir,
             info: info.clone(),
-            fingerprint: CheckoutFingerprint::read(info)?,
+            fingerprint: CheckoutFingerprint::read(info).ok_or(())?,
         })
     }
+}
 
-    fn is_current(&self, startup_dir: &str) -> bool {
-        self.startup_dir == startup_dir
-            && CheckoutFingerprint::read(&self.info).as_ref() == Some(&self.fingerprint)
-    }
-
+impl CheckoutIdentity {
     pub(super) fn observed_directory(path: &Path) -> Option<PathBuf> {
         if !path.is_absolute() || !path.exists() {
             return None;
         }
         let start = if path.is_dir() { path } else { path.parent()? };
         start.canonicalize().ok()
-    }
-
-    fn is_within(dir: &Path, root: &Path) -> bool {
-        dir.starts_with(root)
-            && !dir
-                .ancestors()
-                .take_while(|ancestor| *ancestor != root)
-                .any(|ancestor| ancestor.join(".git").exists())
     }
 }
 
@@ -80,11 +71,18 @@ fn rebind_directories(
     mut observations: Query<&mut CheckoutObservation>,
     mut commands: Commands,
 ) {
+    let is_within = |dir: &Path, root: &Path| {
+        dir.starts_with(root)
+            && !dir
+                .ancestors()
+                .take_while(|ancestor| *ancestor != root)
+                .any(|ancestor| ancestor.join(".git").exists())
+    };
     for observed in reader.read() {
-        let Some(observed_dir) = CheckoutIdentity::observed_directory(&observed.path) else {
-            continue;
-        };
-        let Ok(mut tab) = tabs.get_mut(observed.tab) else {
+        let (Some(observed_dir), Ok(mut tab)) = (
+            CheckoutIdentity::observed_directory(&observed.path),
+            tabs.get_mut(observed.tab),
+        ) else {
             continue;
         };
         let Some(current) = tab.startup_dir.clone() else {
@@ -93,7 +91,7 @@ fn rebind_directories(
         let Ok(current_dir) = Path::new(&current).canonicalize() else {
             continue;
         };
-        if CheckoutIdentity::is_within(&observed_dir, &current_dir) {
+        if is_within(&observed_dir, &current_dir) {
             continue;
         }
         let Ok(observed_info) = CheckoutInfo::try_from(observed_dir.as_path()) else {
@@ -103,7 +101,10 @@ fn rebind_directories(
             .get(observed.tab)
             .ok()
             .and_then(|obs| obs.0.as_ref())
-            .filter(|obs| obs.is_current(&current))
+            .filter(|obs| {
+                obs.startup_dir == current
+                    && CheckoutFingerprint::read(&obs.info).as_ref() == Some(&obs.fingerprint)
+            })
             .map(|obs| obs.info.clone());
         let current_info = match cached {
             Some(info) => Some(info),
@@ -111,7 +112,7 @@ fn rebind_directories(
                 let info = CheckoutInfo::try_from(Path::new(&current)).ok();
                 let next = info
                     .as_ref()
-                    .and_then(|info| CheckoutIdentity::new(current, info));
+                    .and_then(|info| CheckoutIdentity::try_from((current, info)).ok());
                 if let Ok(mut obs) = observations.get_mut(observed.tab) {
                     obs.0 = next;
                 } else {
@@ -122,29 +123,16 @@ fn rebind_directories(
                 info
             }
         };
-        if current_info.is_none()
-            && current_dir
-                .ancestors()
-                .any(|ancestor| ancestor.join(".git").exists())
-        {
-            continue;
-        }
-        if current_info.as_ref().is_some_and(|current_info| {
-            CheckoutIdentity::is_within(&observed_dir, &current_info.root)
-        }) {
-            continue;
-        }
-        let should_rebind = match current_info.as_ref() {
-            Some(current_info) if current_info.root == observed_info.root => false,
-            Some(current_info) if current_info.common_dir == observed_info.common_dir => true,
-            Some(_) | None => observed.kind == TabDirectoryObservationKind::Edit,
+        let in_current = match current_info.as_ref() {
+            Some(info) => is_within(&observed_dir, &info.root) || info.root == observed_info.root,
+            None => current_dir.ancestors().any(|a| a.join(".git").exists()),
         };
-        if !should_rebind {
-            continue;
-        }
         let same_repository = current_info
             .as_ref()
-            .is_some_and(|current| current.common_dir == observed_info.common_dir);
+            .is_some_and(|info| info.common_dir == observed_info.common_dir);
+        if in_current || (!same_repository && observed.kind != TabDirectoryObservationKind::Edit) {
+            continue;
+        }
         let Some(startup_dir) = observed_info.root.to_str().map(str::to_owned) else {
             continue;
         };
@@ -158,7 +146,7 @@ fn rebind_directories(
             }
         }
         tab.startup_dir = Some(startup_dir.clone());
-        let next = CheckoutIdentity::new(startup_dir, &observed_info);
+        let next = CheckoutIdentity::try_from((startup_dir, &observed_info)).ok();
         if let Ok(mut obs) = observations.get_mut(observed.tab) {
             obs.0 = next;
         } else {
@@ -169,9 +157,7 @@ fn rebind_directories(
         if managed.contains(observed.tab) {
             commands
                 .entity(observed.tab)
-                .remove::<TabWorktree>()
-                .remove::<TabWorktreeReady>()
-                .remove::<TabWorktreeUnavailable>();
+                .remove::<(TabWorktree, TabWorktreeReady, TabWorktreeUnavailable)>();
         }
     }
 }

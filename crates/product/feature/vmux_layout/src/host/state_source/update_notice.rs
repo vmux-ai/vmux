@@ -29,8 +29,8 @@ pub struct UpdateNoticeReceipt {
     total: u64,
 }
 
-impl UpdateNoticeReceipt {
-    fn from_state(state: &UpdateState) -> Self {
+impl From<&UpdateState> for UpdateNoticeReceipt {
+    fn from(state: &UpdateState) -> Self {
         Self {
             stage: state.stage,
             version: state.version.clone(),
@@ -109,5 +109,5 @@ fn push(
     }
     commands
         .entity(cef_e)
-        .insert(UpdateNoticeReceipt::from_state(&state));
+        .insert(UpdateNoticeReceipt::from(*state));
 }

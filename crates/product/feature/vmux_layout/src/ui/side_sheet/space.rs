@@ -269,9 +269,21 @@ fn SpaceChoice(space: SpaceRow, deletable: bool, onselect: EventHandler<()>) -> 
 #[component]
 fn SpaceRenameInput(form: SpaceFormState) -> Element {
     let mut finished = use_signal(|| false);
-    let submission = SpaceRenameSubmission(form.clone());
-    let enter = submission.clone();
-    let blur = submission.clone();
+    let submit_space_id = form.space_id.clone();
+    let submit_draft = form.draft.clone();
+    let submit = move || {
+        let name = submit_draft.trim().to_string();
+        if let Some(space_id) = submit_space_id.as_ref()
+            && !name.is_empty()
+        {
+            let _ = send(&SpaceRenameRequest {
+                space_id: space_id.clone(),
+                name,
+            });
+        }
+        let _ = send(&SpaceFormCloseRequest);
+    };
+    let enter = submit.clone();
     let dismiss_revision = LayoutUi::current().use_selector(|state| state.overlay_dismiss_revision);
     use_versioned_effect_from_current(
         *dismiss_revision.peek(),
@@ -322,7 +334,7 @@ fn SpaceRenameInput(form: SpaceFormState) -> Element {
                     event.prevent_default();
                     finished.set(true);
                     let _ = send(&BookmarkTextInputRequest { active: false });
-                    enter.submit();
+                    enter();
                 }
                 Key::Escape if !finished() => {
                     event.prevent_default();
@@ -336,7 +348,7 @@ fn SpaceRenameInput(form: SpaceFormState) -> Element {
                 let _ = send(&BookmarkTextInputRequest { active: false });
                 if !finished() {
                     finished.set(true);
-                    blur.submit();
+                    submit();
                 }
             },
             onaction: move |_| {
@@ -344,23 +356,5 @@ fn SpaceRenameInput(form: SpaceFormState) -> Element {
             },
             LineIconView { icon: LineIcon::RefreshCw, class: "size-3.5".to_string() }
         }
-    }
-}
-
-#[derive(Clone)]
-struct SpaceRenameSubmission(SpaceFormState);
-
-impl SpaceRenameSubmission {
-    fn submit(&self) {
-        let name = self.0.draft.trim().to_string();
-        if let Some(space_id) = self.0.space_id.as_ref()
-            && !name.is_empty()
-        {
-            let _ = send(&SpaceRenameRequest {
-                space_id: space_id.clone(),
-                name,
-            });
-        }
-        let _ = send(&SpaceFormCloseRequest);
     }
 }

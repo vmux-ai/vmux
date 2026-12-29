@@ -15,50 +15,17 @@ pub(crate) fn WindowDragRegion(
     class: &'static str,
     style: &'static str,
 ) -> Element {
-    let reporter = WindowDragReporter {
-        id,
-        blocked,
-        region: use_signal(|| None::<Rc<MountedData>>),
-    };
-    let dropped = reporter.clone();
-    use_drop(move || dropped.remove());
-    let revised = reporter.clone();
-    use_effect(use_reactive!(|revision| {
-        let _ = revision;
-        revised.publish();
-    }));
-    let mounted = reporter.clone();
-    let resized = reporter;
-
-    rsx! {
-        div {
-            class,
-            style,
-            onmounted: move |event: Event<MountedData>| {
-                mounted.clone().mount(event.data());
-            },
-            onresize: move |_: Event<ResizeData>| resized.publish(),
-        }
-    }
-}
-
-#[derive(Clone)]
-struct WindowDragReporter {
-    id: String,
-    blocked: bool,
-    region: Signal<Option<Rc<MountedData>>>,
-}
-
-impl WindowDragReporter {
-    fn mount(mut self, region: Rc<MountedData>) {
-        self.region.set(Some(region));
-        self.publish();
-    }
-
-    fn publish(&self) {
-        let region = self.region;
-        let id = self.id.clone();
-        let blocked = self.blocked;
+    let mut region = use_signal(|| None::<Rc<MountedData>>);
+    let drop_id = id.clone();
+    use_drop(move || {
+        let _ = send(&WindowDragRegionEvent {
+            id: drop_id,
+            removed: true,
+            ..Default::default()
+        });
+    });
+    let publish = move || {
+        let id = id.clone();
         spawn(async move {
             let Some(region) = region() else {
                 return;
@@ -76,13 +43,23 @@ impl WindowDragReporter {
                 height: rect.size.height as f32,
             });
         });
-    }
+    };
+    let publish_revised = publish.clone();
+    use_effect(use_reactive!(|revision| {
+        let _ = revision;
+        publish_revised();
+    }));
+    let publish_mounted = publish.clone();
 
-    fn remove(&self) {
-        let _ = send(&WindowDragRegionEvent {
-            id: self.id.clone(),
-            removed: true,
-            ..Default::default()
-        });
+    rsx! {
+        div {
+            class,
+            style,
+            onmounted: move |event: Event<MountedData>| {
+                region.set(Some(event.data()));
+                publish_mounted();
+            },
+            onresize: move |_: Event<ResizeData>| publish(),
+        }
     }
 }
