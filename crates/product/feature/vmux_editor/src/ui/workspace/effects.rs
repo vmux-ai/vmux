@@ -9,11 +9,13 @@ use vmux_ui::scroll::ScrollIntoView;
 
 use super::model::WorkspaceState;
 use super::{Mode, NoteCursorActivation};
+use crate::ui::SCROLL_ID;
 use crate::ui::dom::ScrolledLineHeight;
 use crate::ui::explorer::{SEARCH_INPUT_ID, SidebarView};
 use crate::ui::input::EditorFocus;
 use crate::ui::note::NoteCursor;
-use crate::ui::state::FileUi;
+use crate::ui::state::{FileUi, use_file_ui_field};
+use crate::ui::text_geometry::GutterWidth;
 
 pub(super) fn use_workspace_effects(ws: WorkspaceState) {
     use_focus_effects(ws);
@@ -25,7 +27,8 @@ pub(super) fn use_workspace_effects(ws: WorkspaceState) {
 
 fn use_focus_effects(ws: WorkspaceState) {
     let ui = FileUi::current();
-    let explorer_panel_effect = ui.use_field(|state| state.explorer.explorer_panel.as_ref());
+    let mut explorer_panel_effect =
+        use_file_ui_field(ui, |state| state.explorer.explorer_panel.as_ref());
     let mut explorer_search_focus_revision = ws.explorer_search_focus_revision;
     let mut find_revision = ws.cn.find_revision;
     let last_scroll_req = ws.vp.last_scroll_req;
@@ -45,20 +48,21 @@ fn use_focus_effects(ws: WorkspaceState) {
     });
 
     use_effect(move || {
-        explorer_panel_effect.for_each(|event| {
-            if event.search && event.search_focus_revision > explorer_search_focus_revision() {
-                explorer_search_focus_revision.set(event.search_focus_revision);
-                spawn(async move {
-                    Platform::sleep(0).await;
-                    FocusClaim::new(SEARCH_INPUT_ID).request();
-                });
-            }
-        })
+        if let Some(event) = explorer_panel_effect.next()
+            && event.search
+            && event.search_focus_revision > explorer_search_focus_revision()
+        {
+            explorer_search_focus_revision.set(event.search_focus_revision);
+            spawn(async move {
+                Platform::sleep(0).await;
+                FocusClaim::new(SEARCH_INPUT_ID).request();
+            });
+        }
     });
 
-    let find_event = ui.use_field(|state| state.viewport.find.as_ref());
+    let mut find_event = use_file_ui_field(ui, |state| state.viewport.find.as_ref());
     use_effect(move || {
-        find_event.for_each(|event| {
+        if let Some(event) = find_event.next() {
             if event.revision <= find_revision() {
                 return;
             }
@@ -69,7 +73,7 @@ fn use_focus_effects(ws: WorkspaceState) {
                     EditorFocus::FIND.request();
                 });
             }
-        })
+        }
     });
 }
 
@@ -83,15 +87,15 @@ fn use_cursor_effects(ws: WorkspaceState) {
     let mut editor_drag_origin = ws.vp.editor_drag_origin;
     let mut effect_cursor = ws.cn.effect_cursor;
 
-    let file_meta = ui.use_field(|state| state.document.meta.as_ref());
+    let mut file_meta = use_file_ui_field(ui, |state| state.document.meta.as_ref());
     use_effect(move || {
-        file_meta.for_each(|m| {
+        if let Some(m) = file_meta.next() {
             let reset_view = *handled_document_revision.peek() != m.revision;
             handled_document_revision.set(m.revision);
             if !reset_view {
                 return;
             }
-            ws.vp.dom.reset();
+            ScrollIntoView::element_to(SCROLL_ID, 0.0);
             last_scroll_req.set(0);
             let _ = send(&FileScrollEvent {
                 top_row: 0,
@@ -102,19 +106,19 @@ fn use_cursor_effects(ws: WorkspaceState) {
             note_dragging.set(false);
             editor_dragging.set(false);
             editor_drag_origin.set(None);
-        })
+        }
     });
 
-    let file_viewport = ui.use_field(|state| state.viewport.content.as_ref());
+    let mut file_viewport = use_file_ui_field(ui, |state| state.viewport.content.as_ref());
     use_effect(move || {
-        file_viewport.for_each(|_| {
+        if file_viewport.next().is_some() {
             let _ = send(&FileHoverDismissRequest);
-        })
+        }
     });
 
-    let file_cursor = ui.use_field(|state| state.viewport.cursor.as_ref());
+    let mut file_cursor = use_file_ui_field(ui, |state| state.viewport.cursor.as_ref());
     use_effect(move || {
-        file_cursor.for_each(|c| {
+        if let Some(c) = file_cursor.next() {
             let moved = effect_cursor().ne(&c.primary);
             if moved {
                 effect_cursor.set(c.primary);
@@ -137,9 +141,9 @@ fn use_cursor_effects(ws: WorkspaceState) {
                 }
             }
             if moved && !note_mode {
-                ws.vp.dom.reveal_caret();
+                ScrollIntoView::nearest(EditorFocus::FILE_INPUT_ID);
             }
-        })
+        }
     });
 }
 
@@ -147,29 +151,29 @@ fn use_view_mode_effects(ws: WorkspaceState) {
     let ui = FileUi::current();
     let mut view_mode_revision = ws.doc.view_mode_revision;
 
-    let scroll_by = ui.use_field(|state| state.viewport.scroll_by.as_ref());
+    let mut scroll_by = use_file_ui_field(ui, |state| state.viewport.scroll_by.as_ref());
     let mut scroll_effect_revision = use_signal(|| 0u64);
     use_effect(move || {
-        scroll_by.for_each(|event| {
+        if let Some(event) = scroll_by.next() {
             if event.revision <= *scroll_effect_revision.peek() {
                 return;
             }
-            let Some(line_height) = ScrolledLineHeight {
+            let Some(line_height) = Option::<f64>::from(ScrolledLineHeight {
                 mode: (ws.doc.file_view_mode)(),
                 kind: (ws.doc.document_kind)(),
                 cell_height: (ws.vp.cell_dims)().height,
-            }
-            .resolve() else {
+            }) else {
                 return;
             };
             scroll_effect_revision.set(event.revision);
-            ws.vp.dom.scroll_by(event.lines, line_height);
-        })
+            let from = ws.vp.dom.offset.peek().1;
+            ScrollIntoView::element_to(SCROLL_ID, from + event.lines as f64 * line_height);
+        }
     });
 
-    let view_mode_event = ui.use_field(|state| state.document.view_mode.as_ref());
+    let mut view_mode_event = use_file_ui_field(ui, |state| state.document.view_mode.as_ref());
     use_effect(move || {
-        view_mode_event.for_each(|event| {
+        if let Some(event) = view_mode_event.next() {
             if event.revision <= *view_mode_revision.peek() {
                 return;
             }
@@ -204,16 +208,16 @@ fn use_view_mode_effects(ws: WorkspaceState) {
                     EditorFocus::CONTAINER.request()
                 }
             }
-        })
+        }
     });
 }
 
 fn use_note_effects(ws: WorkspaceState) {
     let ui = FileUi::current();
 
-    let keymap_event = ui.use_field(|state| state.viewport.keymap.as_ref());
+    let mut keymap_event = use_file_ui_field(ui, |state| state.viewport.keymap.as_ref());
     use_effect(move || {
-        keymap_event.for_each(|event| {
+        if let Some(event) = keymap_event.next() {
             if (ws.doc.mode)() != Mode::Text {
                 return;
             }
@@ -236,12 +240,12 @@ fn use_note_effects(ws: WorkspaceState) {
             } else {
                 EditorFocus::FILE.request();
             }
-        })
+        }
     });
 
-    let note_event = ui.use_field(|state| state.document.note.as_ref());
+    let mut note_event = use_file_ui_field(ui, |state| state.document.note.as_ref());
     use_effect(move || {
-        note_event.for_each(|event| {
+        if let Some(event) = note_event.next() {
             let FileNoteEvent {
                 title: _,
                 properties: _,
@@ -278,7 +282,7 @@ fn use_note_effects(ws: WorkspaceState) {
                     }
                 }
             }
-        })
+        }
     });
 }
 
@@ -287,9 +291,9 @@ fn use_surface_effects(ws: WorkspaceState) {
     let mut panel_focus_revision = ws.panel_focus_revision;
     let mut hover_diag = ws.lg.hover_diag;
 
-    let panel_event = ui.use_field(|state| state.panel.panel.as_ref());
+    let mut panel_event = use_file_ui_field(ui, |state| state.panel.panel.as_ref());
     use_effect(move || {
-        panel_event.for_each(|state| {
+        if let Some(state) = panel_event.next() {
             let focus = state.focus;
             if focus.revision <= panel_focus_revision() {
                 return;
@@ -305,33 +309,53 @@ fn use_surface_effects(ws: WorkspaceState) {
                     FilePanelFocusTarget::Editor => EditorFocus::FILE.request(),
                 }
             });
-        })
+        }
     });
 
-    let directory_event = ui.use_field(|state| state.document.directory.as_ref());
+    let mut directory_event = use_file_ui_field(ui, |state| state.document.directory.as_ref());
     use_effect(move || {
-        directory_event.for_each(|d| {
+        if let Some(d) = directory_event.next() {
             hover_diag.set(None);
             if (ws.sidebar_view)() != SidebarView::Search {
                 DirectoryKeys::focus();
             }
             let index = usize::try_from(d.selected).unwrap_or_default();
             ScrollIntoView::nearest(&format!("dir-row-{index}"));
-        })
+        }
     });
 
-    let media_event = ui.use_field(|state| state.document.media.as_ref());
+    let mut media_event = use_file_ui_field(ui, |state| state.document.media.as_ref());
     use_effect(move || {
-        media_event.for_each(|_| {
+        if media_event.next().is_some() {
             hover_diag.set(None);
-        })
+        }
     });
 
+    let mut last_resize = ws.vp.last_resize;
     use_effect(move || {
-        ws.vp.dom.announce(
-            (ws.vp.cell_dims)(),
-            (ws.vp.total_lines)(),
-            ws.vp.last_resize,
-        );
+        let cell = (ws.vp.cell_dims)();
+        let total_lines = (ws.vp.total_lines)();
+        let size = ws.vp.dom.geometry.read().size;
+        let (cw, ch) = (cell.narrow, cell.height);
+        if !cell.measured() || size.0 <= 0.0 {
+            return;
+        }
+        let gutter = GutterWidth(total_lines).columns() as f64 * cw + 48.0;
+        let next = FileResizeEvent {
+            char_height: ch as f32,
+            viewport_height: size.1 as f32,
+            wrap_columns: ((size.0 - gutter - 32.0).max(cw) / cw)
+                .floor()
+                .min(u16::MAX as f64) as u16,
+        };
+        let previous = last_resize.peek().clone();
+        if (previous.char_height - next.char_height).abs() <= 0.01
+            && (previous.viewport_height - next.viewport_height).abs() <= 0.01
+            && previous.wrap_columns == next.wrap_columns
+        {
+            return;
+        }
+        last_resize.set(next.clone());
+        let _ = send(&next);
     });
 }

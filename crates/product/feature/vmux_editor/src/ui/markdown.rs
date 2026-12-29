@@ -52,23 +52,9 @@ struct HiddenBlockStyle {
     hidden: bool,
 }
 
-impl HiddenBlockStyle {
-    fn resolve(self) -> String {
-        cn([self.class, if self.hidden { "invisible" } else { "" }])
-    }
-}
-
-#[derive(Clone, Copy)]
-struct TableAlignmentStyle(NoteTableAlign);
-
-impl TableAlignmentStyle {
-    fn as_str(self) -> &'static str {
-        match self.0 {
-            NoteTableAlign::Left => "text-align:left",
-            NoteTableAlign::Center => "text-align:center",
-            NoteTableAlign::Right => "text-align:right",
-            NoteTableAlign::None => "",
-        }
+impl From<HiddenBlockStyle> for String {
+    fn from(style: HiddenBlockStyle) -> Self {
+        cn([style.class, if style.hidden { "invisible" } else { "" }])
     }
 }
 
@@ -176,10 +162,10 @@ pub fn NoteBlockContent(
     let block = &block;
     match block {
         NoteBlockKind::Heading { level, inlines } => rsx! {
-            div { key: "{key}", class: HiddenBlockStyle { class: HeadingStyle(*level).class(), hidden }.resolve(), NoteInlines { inlines: inlines.clone() } }
+            div { key: "{key}", class: String::from(HiddenBlockStyle { class: HeadingStyle(*level).class(), hidden }), NoteInlines { inlines: inlines.clone() } }
         },
         NoteBlockKind::Paragraph { inlines } => rsx! {
-            p { key: "{key}", class: HiddenBlockStyle { class: "my-3.5", hidden }.resolve(), NoteInlines { inlines: inlines.clone() } }
+            p { key: "{key}", class: String::from(HiddenBlockStyle { class: "my-3.5", hidden }), NoteInlines { inlines: inlines.clone() } }
         },
         NoteBlockKind::List {
             ordered,
@@ -202,13 +188,13 @@ pub fn NoteBlockContent(
                 key: "{key}",
                 lang: lang.clone(),
                 lines: lines.clone(),
-                class: HiddenBlockStyle { class: "", hidden }.resolve(),
+                class: String::from(HiddenBlockStyle { class: "", hidden }),
             }
         },
         NoteBlockKind::BlockQuote { blocks } => rsx! {
             blockquote {
                 key: "{key}",
-                class: HiddenBlockStyle { class: "my-5 border-l-2 border-foreground/25 py-0.5 pl-4 text-foreground/70 italic", hidden }.resolve(),
+                class: String::from(HiddenBlockStyle { class: "my-5 border-l-2 border-foreground/25 py-0.5 pl-4 text-foreground/70 italic", hidden }),
                 for (index, block) in blocks.iter().enumerate() {
                     NoteBlockContent { block: block.clone(), block_key: index, hidden: hidden, hidden_list_line: hidden_list_line }
                 }
@@ -228,10 +214,10 @@ pub fn NoteBlockContent(
             }
         },
         NoteBlockKind::ThematicBreak => rsx! {
-            hr { key: "{key}", class: HiddenBlockStyle { class: "my-8 border-border/60", hidden }.resolve() }
+            hr { key: "{key}", class: String::from(HiddenBlockStyle { class: "my-8 border-border/60", hidden }) }
         },
         NoteBlockKind::Html { raw } => rsx! {
-            div { key: "{key}", class: HiddenBlockStyle { class: "my-3.5 whitespace-pre-wrap text-foreground/60", hidden }.resolve(), "{raw}" }
+            div { key: "{key}", class: String::from(HiddenBlockStyle { class: "my-3.5 whitespace-pre-wrap text-foreground/60", hidden }), "{raw}" }
         },
     }
 }
@@ -290,15 +276,14 @@ fn NoteList(
             }
         }
     };
-    let class = HiddenBlockStyle {
+    let class = String::from(HiddenBlockStyle {
         class: if ordered {
             "my-3.5 list-decimal pl-6 marker:text-muted-foreground/55"
         } else {
             "my-3.5 list-disc pl-6 marker:text-muted-foreground/55"
         },
         hidden,
-    }
-    .resolve();
+    });
     if ordered {
         rsx! { ol { key: "{key}", start: "{start}", class, {inner} } }
     } else {
@@ -360,14 +345,16 @@ fn NoteTable(
     let header = header.as_slice();
     let rows = rows.as_slice();
     let col_style = |column: usize| {
-        aligns
-            .get(column)
-            .map(|alignment| TableAlignmentStyle(*alignment).as_str())
-            .unwrap_or_default()
-            .to_string()
+        match aligns.get(column).copied().unwrap_or(NoteTableAlign::None) {
+            NoteTableAlign::Left => "text-align:left",
+            NoteTableAlign::Center => "text-align:center",
+            NoteTableAlign::Right => "text-align:right",
+            NoteTableAlign::None => "",
+        }
+        .to_string()
     };
     rsx! {
-        div { key: "{key}", class: HiddenBlockStyle { class: "my-5 overflow-auto rounded-xl border border-border/70 bg-card/45", hidden }.resolve(),
+        div { key: "{key}", class: String::from(HiddenBlockStyle { class: "my-5 overflow-auto rounded-xl border border-border/70 bg-card/45", hidden }),
             table { class: "w-full border-collapse text-[13px]",
                 thead {
                     tr { class: "bg-foreground/[0.03] text-xs text-muted-foreground",

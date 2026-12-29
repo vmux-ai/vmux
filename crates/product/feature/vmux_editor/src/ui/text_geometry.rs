@@ -53,28 +53,31 @@ impl<'a> From<(&'a str, CellMetrics, u16, u32)> for ColumnRuler<'a> {
     }
 }
 
-impl<'a> ColumnRuler<'a> {
-    pub(super) fn new(text: &'a str, metrics: CellMetrics) -> Self {
-        Self { text, metrics }
-    }
+pub(super) struct PointerColumn(pub(super) f64, pub(super) u32);
 
-    pub(super) fn at_point(
-        at: ElementPoint,
-        gutter: f64,
-        metrics: CellMetrics,
-        text: &'a str,
-        wrap_columns: u16,
-        snap: bool,
-    ) -> (f64, u32) {
+impl From<(ElementPoint, f64, CellMetrics, &str, u16, bool)> for PointerColumn {
+    fn from(
+        (at, gutter, metrics, text, wrap_columns, snap): (
+            ElementPoint,
+            f64,
+            CellMetrics,
+            &str,
+            u16,
+            bool,
+        ),
+    ) -> Self {
         let x = at.x - gutter;
         if !metrics.measured() {
-            return (x, 0);
+            return Self(x, 0);
         }
         let (segment, ruler) = if wrap_columns == 0 {
-            (0, Self::new(text, metrics))
+            (0, ColumnRuler::new(text, metrics))
         } else {
             let segment = (at.y.max(0.0) / metrics.height).floor() as u32;
-            (segment, Self::from((text, metrics, wrap_columns, segment)))
+            (
+                segment,
+                ColumnRuler::from((text, metrics, wrap_columns, segment)),
+            )
         };
         let local = if x <= 0.0 {
             0
@@ -120,12 +123,18 @@ impl<'a> ColumnRuler<'a> {
             }
         };
         if wrap_columns == 0 {
-            return (x, local);
+            return Self(x, local);
         }
-        (
+        Self(
             x,
             segment * u32::from(wrap_columns) + local.min(u32::from(wrap_columns)),
         )
+    }
+}
+
+impl<'a> ColumnRuler<'a> {
+    pub(super) fn new(text: &'a str, metrics: CellMetrics) -> Self {
+        Self { text, metrics }
     }
 
     pub(super) fn x_of_char(&self, char_col: u32) -> f64 {
@@ -296,15 +305,15 @@ mod tests {
     }
 
     fn col_at(text: &str, x: f64, snap: bool, wrap_columns: u16, row: u32) -> u32 {
-        let (_, col) = ColumnRuler::at_point(
+        PointerColumn::from((
             ElementPoint::new(x, row as f64 * CellMetrics::MENLO.height),
             0.0,
             CellMetrics::MENLO,
             text,
             wrap_columns,
             snap,
-        );
-        col
+        ))
+        .1
     }
 
     #[test]

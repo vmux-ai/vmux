@@ -388,15 +388,18 @@ pub(super) fn WorkspaceNotices() -> Element {
             })
         }
         {
-            (ws.lg.hover_diag)().map(|d| rsx! {
-                div {
-                    class: "pointer-events-none absolute right-4 bottom-5 z-50 max-w-[min(28rem,calc(100vw-2rem))] rounded-xl bg-foreground/[0.04] px-3 py-2 text-xs text-foreground/90 ring-1 ring-inset ring-foreground/10 backdrop-blur-2xl shadow-lg dark:shadow-[0_8px_40px_-12px_rgba(0,0,0,0.7)]",
-                    div { class: "flex items-center gap-2",
-                        span { class: "{DiagnosticPresentation(d.severity).color_class()}", "●" }
-                        span { class: "whitespace-pre-wrap", "{d.message}" }
-                    }
-                    if let Some(src) = d.source.as_ref() {
-                        div { class: "mt-1 opacity-50", "{src}" }
+            (ws.lg.hover_diag)().map(|d| {
+                let color_class = <&str>::from(DiagnosticPresentation(d.severity));
+                rsx! {
+                    div {
+                        class: "pointer-events-none absolute right-4 bottom-5 z-50 max-w-[min(28rem,calc(100vw-2rem))] rounded-xl bg-foreground/[0.04] px-3 py-2 text-xs text-foreground/90 ring-1 ring-inset ring-foreground/10 backdrop-blur-2xl shadow-lg dark:shadow-[0_8px_40px_-12px_rgba(0,0,0,0.7)]",
+                        div { class: "flex items-center gap-2",
+                            span { class: "{color_class}", "●" }
+                            span { class: "whitespace-pre-wrap", "{d.message}" }
+                        }
+                        if let Some(src) = d.source.as_ref() {
+                            div { class: "mt-1 opacity-50", "{src}" }
+                        }
                     }
                 }
             })

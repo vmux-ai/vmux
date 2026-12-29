@@ -21,9 +21,9 @@ impl TryFrom<(&[FileDiagnostic], u32)> for DiagnosticPresentation {
     }
 }
 
-impl DiagnosticPresentation {
-    pub(super) fn color_class(self) -> &'static str {
-        match self.0 {
+impl From<DiagnosticPresentation> for &'static str {
+    fn from(presentation: DiagnosticPresentation) -> Self {
+        match presentation.0 {
             DiagSeverity::Error => "text-destructive",
             DiagSeverity::Warning => "text-warning",
             DiagSeverity::Info => "text-info",

@@ -5,6 +5,7 @@ use dioxus::prelude::*;
 use vmux_api::editor::{CursorPos, KeymapKind, SelSpan};
 use vmux_contract::event::{CompletionItem, FilePanelPick, NoteBlock, NoteBlockKind};
 use vmux_git::event::GitLineStatus;
+use vmux_ui::diff::DiffTone;
 use vmux_ui::dom::DomSelection;
 use vmux_ui::hooks::send;
 
@@ -57,8 +58,9 @@ pub(in crate::ui) fn NoteBlockView(
     );
     let start = note_block.start_line;
     let end = note_block.end_line;
-    let note_diff_marker =
-        NoteSourceChunk::note_block_diff_marker(&diff_markers.read(), start, end);
+    let note_diff_marker_class =
+        NoteSourceChunk::note_block_diff_marker(&diff_markers.read(), start, end)
+            .map(|marker| DiffTone::from(GitLineTone(marker)).marker_class());
     let source = note_block.source.clone();
     let pointer_source = source.clone();
     let live_pointer_source = source.clone();
@@ -240,9 +242,9 @@ pub(in crate::ui) fn NoteBlockView(
                     false,
                 );
             },
-            if let Some(marker) = note_diff_marker {
+            if let Some(marker_class) = note_diff_marker_class {
                 span {
-                    class: "pointer-events-none absolute -left-4 bottom-1 top-1 w-[3px] rounded-full opacity-80 {GitLineTone(marker).tone().marker_class()}"
+                    class: "pointer-events-none absolute -left-4 bottom-1 top-1 w-[3px] rounded-full opacity-80 {marker_class}"
                 }
             }
             RenderedNoteBlock {
