@@ -11,7 +11,7 @@ use vmux_contract::{TransitionType, Url, Visit, VisitCount, VisitedUrl};
 #[cfg(feature = "host")]
 use vmux_ecs::LastVisitedAt;
 #[cfg(feature = "host")]
-use vmux_ecs::page::HostedPage;
+use vmux_ecs::page::{HostedPage, PageManifestPlugin};
 #[cfg(feature = "host")]
 use vmux_feature::manifest::FeaturePlugin;
 
@@ -41,7 +41,7 @@ impl Plugin for HistoryPlugin {
         #[cfg(feature = "ui")]
         app.add_plugins(crate::ui::HistoryPage::plugin());
         app.add_plugins(
-            vmux_ecs::page::PageManifestPlugin::new(Self::manifest())
+            PageManifestPlugin::new(Self::manifest())
                 .hosted(HostedPage::page(Self::url(), "History")),
         )
         .add_plugins((

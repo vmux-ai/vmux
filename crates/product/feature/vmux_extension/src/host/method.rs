@@ -1,5 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::protocol::{ApiRequest, ExtensionApiError};
@@ -72,7 +73,7 @@ pub struct ExtensionMethodRegistration {
     pub method: &'static str,
 }
 
-pub trait ExtensionMethod: Component + serde::de::DeserializeOwned {
+pub trait ExtensionMethod: Component + DeserializeOwned {
     const NAMESPACE: &'static str;
     const METHOD: &'static str;
     const POSITIONAL_FIELDS: &'static [&'static str] = &[];

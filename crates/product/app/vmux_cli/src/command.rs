@@ -1,6 +1,8 @@
 use std::collections::BTreeSet;
+use std::env;
 use std::ffi::OsString;
 use std::num::NonZero;
+use std::thread;
 use std::time::Duration;
 
 use bevy_app::{App, AppExit, Last, Plugin, PreUpdate, Startup};
@@ -9,6 +11,7 @@ use clap::error::ErrorKind;
 #[cfg(feature = "dx")]
 use vmux_dx::{PackagingHookOutcome, VerifyBundleHook};
 use vmux_ecs::cli::{CliInvocation, CliOutcome, CliSet, CliWake};
+use vmux_feature::cli::CliArgumentManifest;
 use vmux_feature::manifest::FeatureManifest;
 
 use catalog::CliCatalog;
@@ -58,7 +61,7 @@ impl Plugin for CliRuntimePlugin {
                     if let Some(exit) = app.should_exit() {
                         return exit;
                     }
-                    std::thread::park_timeout(Duration::from_secs(1));
+                    thread::park_timeout(Duration::from_secs(1));
                 }
             });
         #[cfg(feature = "dx")]
@@ -75,7 +78,7 @@ struct CliArguments(Vec<OsString>);
 
 fn seed_arguments(existing: Query<(), With<CliArguments>>, mut commands: Commands) {
     if existing.is_empty() {
-        commands.spawn(CliArguments(std::env::args_os().collect()));
+        commands.spawn(CliArguments(env::args_os().collect()));
     }
 }
 
@@ -124,12 +127,9 @@ fn parse_arguments(
 ) {
     let terminal = TerminalPrompt::detect();
     for (entity, arguments, catalog) in &processes {
-        let prompter =
-            terminal
-                .is_interactive()
-                .then_some(|arg: &vmux_feature::cli::CliArgumentManifest| {
-                    terminal.prompt_argument(arg)
-                });
+        let prompter = terminal
+            .is_interactive()
+            .then_some(|arg: &CliArgumentManifest| terminal.prompt_argument(arg));
         match CliParser::from(catalog).parse_with_prompter(arguments.0.clone(), prompter) {
             Ok(invocation) => {
                 commands

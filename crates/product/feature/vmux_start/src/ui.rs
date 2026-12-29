@@ -1,17 +1,18 @@
 #![allow(non_snake_case)]
 
 use dioxus::prelude::*;
+use vmux_api::command_bar::{CommandBarUiState, OpenRequest};
+use vmux_api::open_target::OpenTarget;
+use vmux_api::session::SetupReadinessUiState;
+use vmux_ui::command_bar::{CommandBarUi, CommandPalette, CommandPaletteSurface};
 use vmux_ui::components::composer::PromptComposer;
 use vmux_ui::components::manager::ManagerPage;
 use vmux_ui::components::message::{MessageFrame, WelcomeLayout};
 use vmux_ui::components::progress::TaskSteps;
 use vmux_ui::components::prompt::PromptConfirmation;
 use vmux_ui::components::start_hero::StartHero;
-
-use vmux_ui::hooks::use_theme;
+use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::i18n::translate;
-
-use vmux_ui::command_bar::{CommandBarUi, CommandPalette, CommandPaletteSurface};
 
 #[cfg(feature = "host")]
 #[vmux_page::page(
@@ -23,9 +24,8 @@ pub(crate) struct StartPage;
 #[component]
 pub fn Page() -> Element {
     use_theme();
-    let state: Signal<vmux_api::command_bar::CommandBarUiState> = CommandBarUi::use_state().state;
-    let readiness =
-        vmux_ui::hooks::use_ui_state::<vmux_api::session::SetupReadinessUiState>().state;
+    let state: Signal<CommandBarUiState> = CommandBarUi::use_state().state;
+    let readiness = use_ui_state::<SetupReadinessUiState>().state;
     let composer = state.read().palette.projection.composer.clone();
     let setup = readiness.read().pending || composer.agent_url.is_empty();
 
@@ -80,7 +80,7 @@ fn SetupWelcome() -> Element {
                         sender: true,
                             confirm_label: translate("common-continue"),
                         on_confirm: move |_| {
-                            let _ = vmux_ui::hooks::send(&vmux_api::command_bar::OpenRequest { value: "vmux://start/onboarding/agent".to_string(), open: Some(vmux_api::open_target::OpenTarget::InPlace) });
+                            let _ = send(&OpenRequest { value: "vmux://start/onboarding/agent".to_string(), open: Some(OpenTarget::InPlace) });
                         },
                     } }),
                     action_title: translate("common-continue"), action_enabled: true,
@@ -94,12 +94,16 @@ fn SetupWelcome() -> Element {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::{cell::RefCell, rc::Rc};
+
     use dioxus::core::{AttributeValue, Mutation, VirtualDom};
     use dioxus_html::{EventData, SerializedHtmlEventConverter, SerializedMouseData};
-    use std::{cell::RefCell, rc::Rc};
-    use vmux_api::{BinEvent, command_bar::OpenRequest};
+    use rkyv::rancor;
+    use vmux_api::BinEvent;
+    use vmux_ui::components::starter_prompts::StarterPrompt;
     use vmux_ui::transport::{HostBinding, PageHost};
+
+    use super::*;
 
     #[derive(Default)]
     struct Host(RefCell<Vec<OpenRequest>>);
@@ -112,7 +116,7 @@ mod tests {
                     assert_eq!(id, OpenRequest::id());
                     host.0
                         .borrow_mut()
-                        .push(rkyv::from_bytes::<OpenRequest, rkyv::rancor::Error>(bytes).unwrap());
+                        .push(rkyv::from_bytes::<OpenRequest, rancor::Error>(bytes).unwrap());
                     Ok(())
                 }),
                 ..PageHost::default()
@@ -137,7 +141,7 @@ mod tests {
             .next()
             .unwrap();
         assert!(input.contains(" disabled"));
-        for prompt in vmux_ui::components::starter_prompts::StarterPrompt::all() {
+        for prompt in StarterPrompt::all() {
             assert!(!html.contains(&prompt.text()));
         }
         let label = translate("common-continue");
@@ -166,9 +170,6 @@ mod tests {
         let requests = host.0.borrow();
         assert_eq!(requests.len(), 1);
         assert_eq!(requests[0].value, "vmux://start/onboarding/agent");
-        assert_eq!(
-            requests[0].open,
-            Some(vmux_api::open_target::OpenTarget::InPlace)
-        );
+        assert_eq!(requests[0].open, Some(OpenTarget::InPlace));
     }
 }

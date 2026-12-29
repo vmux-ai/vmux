@@ -1,8 +1,10 @@
+use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_cef::prelude::*;
+use vmux_contract::event::TerminalUiState;
 use vmux_contract::page::{HandlesPaneFontZoom, PaneFontZoomChange, PaneFontZoomRequest};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{PipelinePlugin, PresentSet};
@@ -65,7 +67,7 @@ struct ThemeSignature<'a>(&'a TerminalTheme);
 
 impl ThemeSignature<'_> {
     fn compute(&self, colors: &TerminalColorScheme, follow_app_theme: bool) -> u64 {
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        let mut hasher = DefaultHasher::new();
         follow_app_theme.hash(&mut hasher);
         colors.foreground.hash(&mut hasher);
         colors.background.hash(&mut hasher);
@@ -200,15 +202,17 @@ fn sync(
 
     for entity in targets {
         commands.entity(entity).insert(AppliedTerminalTheme(hash));
-        commands.trigger(vmux_ecs::UiStateWrite::<
-            vmux_contract::event::TerminalUiState,
-        >::from_event(entity, &event));
+        commands.trigger(vmux_ecs::UiStateWrite::<TerminalUiState>::from_event(
+            entity, &event,
+        ));
     }
 }
 
 #[cfg(test)]
 mod tests {
     use bevy_ecs::message::Messages;
+    use vmux_api::terminal::CursorStyle;
+    use vmux_feature::settings::SettingsSection;
 
     use super::*;
 
@@ -223,7 +227,7 @@ mod tests {
                 font_size,
                 line_height: 1.2,
                 padding: 4.0,
-                cursor_style: vmux_api::terminal::CursorStyle::Block,
+                cursor_style: CursorStyle::Block,
                 cursor_blink: true,
                 shell: "/bin/sh".to_string(),
             }
@@ -253,15 +257,13 @@ mod tests {
                 .resource_mut::<Messages<TerminalFontSizeCommand>>()
                 .write(command);
             app.update();
-            let size = <TerminalSettings as vmux_feature::settings::SettingsSection>::get_in(
-                app.world_mut(),
-            )
-            .unwrap()
-            .themes
-            .iter()
-            .find(|theme| theme.name == "default")
-            .unwrap()
-            .font_size;
+            let size = <TerminalSettings as SettingsSection>::get_in(app.world_mut())
+                .unwrap()
+                .themes
+                .iter()
+                .find(|theme| theme.name == "default")
+                .unwrap()
+                .font_size;
             let saves = app
                 .world_mut()
                 .resource_mut::<Messages<SettingsSaveRequest>>()

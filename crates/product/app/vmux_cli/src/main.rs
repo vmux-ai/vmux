@@ -1,4 +1,13 @@
+#[cfg(any(feature = "dx", feature = "runtime"))]
+use std::env;
+#[cfg(feature = "dx")]
+use std::num::NonZero;
+#[cfg(feature = "runtime")]
+use std::path::PathBuf;
+
 use bevy_app::{App, AppExit};
+#[cfg(feature = "runtime")]
+use bevy_ecs::name::Name;
 #[cfg(feature = "dx")]
 use vmux_dx::ci::{CiFeature, CiWorkflowPlugin};
 #[cfg(feature = "dx")]
@@ -11,7 +20,7 @@ fn main() -> AppExit {
     #[cfg(feature = "runtime")]
     let entrypoint = CliEntrypoint::from_env();
     #[cfg(all(feature = "dx", feature = "runtime"))]
-    if std::env::args_os()
+    if env::args_os()
         .nth(1)
         .is_some_and(|arg| arg == "tui" || arg == "start")
     {
@@ -31,12 +40,12 @@ fn main() -> AppExit {
         return if code == 0 {
             AppExit::Success
         } else {
-            AppExit::Error(std::num::NonZero::new(code).unwrap())
+            AppExit::Error(NonZero::new(code).unwrap())
         };
     }
     #[cfg(feature = "dx")]
     {
-        let args = std::env::args_os().skip(1);
+        let args = env::args_os().skip(1);
         if vmux_dx::DxSelection::selected_with(
             args.collect(),
             &[CiFeature::MANIFEST.manifest().clone()],
@@ -86,27 +95,27 @@ fn main() -> AppExit {
 
 #[cfg(feature = "runtime")]
 struct CliEntrypoint {
-    snapshot_path: Option<std::path::PathBuf>,
+    snapshot_path: Option<PathBuf>,
 }
 
 #[cfg(feature = "runtime")]
 impl CliEntrypoint {
     fn from_env() -> Self {
-        if let Ok(raw) = std::env::var("VMUX_INSPECT_SNAPSHOT")
+        if let Ok(raw) = env::var("VMUX_INSPECT_SNAPSHOT")
             && !raw.trim().is_empty()
         {
             return Self {
-                snapshot_path: Some(std::path::PathBuf::from(raw)),
+                snapshot_path: Some(PathBuf::from(raw)),
             };
         }
-        let mut args = std::env::args_os().skip(1);
+        let mut args = env::args_os().skip(1);
         let mut snapshot_path = None;
         while let Some(arg) = args.next() {
             if arg == "--" {
                 break;
             }
             if arg == "--inspect-snapshot" {
-                snapshot_path = args.next().map(std::path::PathBuf::from);
+                snapshot_path = args.next().map(PathBuf::from);
                 break;
             }
             if let Some(value) = arg
@@ -114,7 +123,7 @@ impl CliEntrypoint {
                 .and_then(|s| s.strip_prefix("--inspect-snapshot="))
                 && !value.is_empty()
             {
-                snapshot_path = Some(std::path::PathBuf::from(value));
+                snapshot_path = Some(PathBuf::from(value));
                 break;
             }
         }
@@ -124,7 +133,7 @@ impl CliEntrypoint {
     fn attach_post_mortem(self, app: &mut App) {
         if let Some(path) = self.snapshot_path {
             app.world_mut().spawn((
-                bevy_ecs::name::Name::new("CLI runtime"),
+                Name::new("CLI runtime"),
                 vmux_inspect::RuntimeIdentity::local_cli(),
                 vmux_cli::CliPostMortem(path),
             ));
@@ -138,7 +147,7 @@ impl CliEntrypoint {
             let runtime = app
                 .world_mut()
                 .spawn((
-                    bevy_ecs::name::Name::new("CLI runtime"),
+                    Name::new("CLI runtime"),
                     vmux_inspect::RuntimeIdentity::local_cli(),
                 ))
                 .id();

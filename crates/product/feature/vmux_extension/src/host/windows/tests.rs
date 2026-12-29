@@ -5,7 +5,7 @@ use vmux_ecs::PageMetadata;
 
 use crate::host::bridge::BridgeAuthorization;
 use crate::host::manager_page::popup;
-use crate::host::method::{ExtensionCall, ExtensionResponse};
+use crate::host::method::{ExtensionCall, ExtensionMethodRuntimePlugin, ExtensionResponse};
 use crate::host::model::{ExtensionModel, ExtensionModelEvent, ExtensionTabSnapshot};
 use crate::platform::SUPPORTS_NATIVE_POPUPS;
 use crate::protocol::{ApiRequest, ExtensionCallerContext};
@@ -21,15 +21,12 @@ struct Fixture {
 impl Fixture {
     fn new(model: ExtensionModel) -> Self {
         let mut app = App::new();
-        app.add_plugins((
-            crate::host::method::ExtensionMethodRuntimePlugin,
-            ExtensionWindowsPlugin,
-        ))
-        .add_message::<popup::OpenRequest>()
-        .add_message::<popup::CloseRequest>()
-        .add_message::<vmux_contract::OpenRequest>()
-        .add_message::<CloseStackRequest>()
-        .add_message::<ExtensionModelEvent>();
+        app.add_plugins((ExtensionMethodRuntimePlugin, ExtensionWindowsPlugin))
+            .add_message::<popup::OpenRequest>()
+            .add_message::<popup::CloseRequest>()
+            .add_message::<vmux_contract::OpenRequest>()
+            .add_message::<CloseStackRequest>()
+            .add_message::<ExtensionModelEvent>();
         app.world_mut().spawn(model);
         app.update();
         Self { app }

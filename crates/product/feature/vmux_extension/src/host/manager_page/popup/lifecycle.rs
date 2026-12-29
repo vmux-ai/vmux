@@ -323,41 +323,20 @@ fn on_attach(
         }
         commands
             .entity(owner)
-            .insert(ExtensionPopupSizeProjection::from(PopupSizeProjection(
-                entry.id.clone(),
-            )));
+            .insert(ExtensionPopupSizeProjection(ExtensionPopupSizeEvent {
+                id: entry.id.clone(),
+                width: 360.0,
+                height: 600.0,
+            }));
     }
     commands
         .entity(owner)
-        .insert(ExtensionPopupProjection::from(PopupProjection(
-            entry.clone(),
-            req.anchor,
-        )));
-}
-
-struct PopupProjection(ExtRow, ExtensionPopupAnchor);
-
-impl From<PopupProjection> for ExtensionPopupProjection {
-    fn from(PopupProjection(entry, anchor): PopupProjection) -> Self {
-        Self(ExtensionPopupEvent {
-            id: entry.id,
-            name: entry.name,
-            icon: entry.icon,
-            anchor,
-        })
-    }
-}
-
-struct PopupSizeProjection(String);
-
-impl From<PopupSizeProjection> for ExtensionPopupSizeProjection {
-    fn from(PopupSizeProjection(id): PopupSizeProjection) -> Self {
-        Self(ExtensionPopupSizeEvent {
-            id,
-            width: 360.0,
-            height: 600.0,
-        })
-    }
+        .insert(ExtensionPopupProjection(ExtensionPopupEvent {
+            id: entry.id.clone(),
+            name: entry.name.clone(),
+            icon: entry.icon.clone(),
+            anchor: req.anchor,
+        }));
 }
 
 #[derive(Bundle)]

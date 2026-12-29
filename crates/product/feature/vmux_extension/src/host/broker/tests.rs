@@ -1,5 +1,7 @@
+use std::net::TcpStream;
 use std::sync::Mutex;
 use std::sync::mpsc::{self, TryRecvError};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use tungstenite::{
@@ -11,10 +13,10 @@ use vmux_contract::layout::stack::CloseStackRequest;
 use crate::host::BridgeAuthorizationRevoked;
 use crate::host::bridge::{BridgeAuthorization, BridgeRegistration, ExtensionBridgeServer};
 use crate::host::manager_page::popup;
-use crate::host::method::{ExtensionCall, ExtensionResponse};
-use crate::host::model::{ExtensionModel, ExtensionModelEvent};
+use crate::host::method::{ExtensionCall, ExtensionMethodRuntimePlugin, ExtensionResponse};
+use crate::host::model::{ExtensionModel, ExtensionModelEvent, ExtensionTabSnapshot};
 use crate::host::tabs::ExtensionTabsPlugin;
-use crate::host::windows::ExtensionWindowsPlugin;
+use crate::host::windows::{ExtensionWindowsPlugin, OpenExtensionWindowRequest};
 use crate::protocol::{
     ApiRequest, ApiResponse, BRIDGE_PROTOCOL_VERSION, BridgeClientMessage, BridgeHello,
     BridgeServerMessage, EventSubscribe, ExtensionApiError, ExtensionCallerContext,
@@ -36,7 +38,7 @@ impl Fixture {
     fn new(server: ExtensionBridgeServer, scheduler: Option<ConformanceWakeScheduler>) -> Self {
         let mut app = App::new();
         app.add_plugins((
-            crate::host::method::ExtensionMethodRuntimePlugin,
+            ExtensionMethodRuntimePlugin,
             ExtensionWindowsPlugin,
             ExtensionTabsPlugin,
             ExtensionBrokerPlugin,
@@ -91,7 +93,7 @@ impl Fixture {
             .unwrap()
     }
 
-    fn connect(server: &ExtensionBridgeServer) -> WebSocket<MaybeTlsStream<std::net::TcpStream>> {
+    fn connect(server: &ExtensionBridgeServer) -> WebSocket<MaybeTlsStream<TcpStream>> {
         let identity = server.identities.get(EXTENSION_ID).unwrap().clone();
         let mut request = server.endpoint.as_str().into_client_request().unwrap();
         request.headers_mut().insert(
@@ -117,9 +119,7 @@ impl Fixture {
         socket
     }
 
-    fn connect_socket(
-        server: &ExtensionBridgeServer,
-    ) -> WebSocket<MaybeTlsStream<std::net::TcpStream>> {
+    fn connect_socket(server: &ExtensionBridgeServer) -> WebSocket<MaybeTlsStream<TcpStream>> {
         let mut request = server.endpoint.as_str().into_client_request().unwrap();
         request.headers_mut().insert(
             "origin",
@@ -128,10 +128,7 @@ impl Fixture {
         connect(request).unwrap().0
     }
 
-    fn send(
-        socket: &mut WebSocket<MaybeTlsStream<std::net::TcpStream>>,
-        message: &BridgeClientMessage,
-    ) {
+    fn send(socket: &mut WebSocket<MaybeTlsStream<TcpStream>>, message: &BridgeClientMessage) {
         socket
             .send(Message::Text(
                 serde_json::to_string(message).unwrap().into(),
@@ -139,7 +136,7 @@ impl Fixture {
             .unwrap();
     }
 
-    fn read(socket: &mut WebSocket<MaybeTlsStream<std::net::TcpStream>>) -> BridgeServerMessage {
+    fn read(socket: &mut WebSocket<MaybeTlsStream<TcpStream>>) -> BridgeServerMessage {
         match socket.read().unwrap() {
             Message::Text(text) => serde_json::from_str(&text).unwrap(),
             message => panic!("unexpected bridge frame: {message:?}"),
@@ -149,7 +146,7 @@ impl Fixture {
     fn pump(&mut self) {
         for _ in 0..20 {
             self.app.update();
-            std::thread::sleep(Duration::from_millis(5));
+            thread::sleep(Duration::from_millis(5));
         }
     }
 
@@ -206,7 +203,7 @@ fn window_create_dispatches_extension_page_through_app_command() {
     let open = fixture
         .app
         .world_mut()
-        .resource_mut::<Messages<crate::host::windows::OpenExtensionWindowRequest>>()
+        .resource_mut::<Messages<OpenExtensionWindowRequest>>()
         .drain()
         .next()
         .unwrap();
@@ -290,7 +287,7 @@ fn tabs_create_resolves_relative_extension_url_without_spawning_virtual_window()
         fixture
             .app
             .world()
-            .resource::<Messages<crate::host::windows::OpenExtensionWindowRequest>>()
+            .resource::<Messages<OpenExtensionWindowRequest>>()
             .is_empty()
     );
 }
@@ -384,7 +381,7 @@ fn rejects_untested_api_request() {
 
     socket.close(None).unwrap();
     drop(socket);
-    std::thread::sleep(Duration::from_millis(50));
+    thread::sleep(Duration::from_millis(50));
     let mut restarted = Fixture::connect(fixture.server());
     Fixture::send(
         &mut restarted,
@@ -594,7 +591,7 @@ fn subscription_resends_pending_event_until_acknowledged() {
     );
     socket.close(None).unwrap();
     drop(socket);
-    std::thread::sleep(Duration::from_millis(50));
+    thread::sleep(Duration::from_millis(50));
 
     let mut restarted = Fixture::connect(fixture.server());
     Fixture::send(
@@ -871,7 +868,7 @@ fn authorization_revocation_despawns_broker_entities_for_extension() {
 #[test]
 fn host_permissions_reject_mv2_decoy_tab_id_and_unparseable_or_disallowed_urls() {
     let mut model = ExtensionModel::default();
-    model.tabs.push(crate::host::model::ExtensionTabSnapshot {
+    model.tabs.push(ExtensionTabSnapshot {
         id: 1,
         window_id: 1,
         index: 0,
@@ -882,7 +879,7 @@ fn host_permissions_reject_mv2_decoy_tab_id_and_unparseable_or_disallowed_urls()
         url: "https://allowed.example/page".into(),
         status: "complete".into(),
     });
-    model.tabs.push(crate::host::model::ExtensionTabSnapshot {
+    model.tabs.push(ExtensionTabSnapshot {
         id: 2,
         window_id: 1,
         index: 1,
@@ -893,7 +890,7 @@ fn host_permissions_reject_mv2_decoy_tab_id_and_unparseable_or_disallowed_urls()
         url: "https://secret.example/admin".into(),
         status: "complete".into(),
     });
-    model.tabs.push(crate::host::model::ExtensionTabSnapshot {
+    model.tabs.push(ExtensionTabSnapshot {
         id: 3,
         window_id: 1,
         index: 2,

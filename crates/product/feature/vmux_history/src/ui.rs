@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use crate::event::{
     HistoryClearAllRequest, HistoryClearConfirmRequest, HistoryDeleteRequest, HistoryEntry,
     HistoryLoadMoreRequest, HistoryOpenRequest, HistoryQueryRequest, HistorySelectRequest,
@@ -318,8 +320,7 @@ struct HistoryTimeline<'a>(&'a [HistoryEntry]);
 impl HistoryTimeline<'_> {
     fn search_results(&self) -> Vec<(String, Vec<HistoryEntry>)> {
         let mut list = Vec::new();
-        let mut seen_internal: std::collections::BTreeSet<String> =
-            std::collections::BTreeSet::new();
+        let mut seen_internal: BTreeSet<String> = BTreeSet::new();
         for e in self.0 {
             let trimmed = e.url.trim_end_matches('/');
             if trimmed == "vmux://start" {
@@ -341,8 +342,7 @@ impl HistoryTimeline<'_> {
         let mut out: Vec<(String, Vec<HistoryEntry>)> = Vec::new();
         let mut current_day: Option<i64> = None;
         let now_day = now_ms / 86_400_000;
-        let mut seen_internal: std::collections::BTreeSet<(i64, String)> =
-            std::collections::BTreeSet::new();
+        let mut seen_internal: BTreeSet<(i64, String)> = BTreeSet::new();
         for e in self.0 {
             let day = e.visit_created_at / 86_400_000;
             let trimmed = e.url.trim_end_matches('/');

@@ -1,7 +1,11 @@
+use std::mem;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
 use bevy_input::keyboard::Key;
+#[cfg(test)]
+use bevy_input::keyboard::NativeKeyCode;
 use bevy_input::prelude::*;
 use bevy_window::{PrimaryWindow, Window};
 use vmux_api::protocol::{ClientMessage, CopyModeKey, ProcessId};
@@ -11,6 +15,9 @@ use vmux_contract::layout::stack::FocusedStack;
 use vmux_contract::page::{PaneFontZoomRequest, PaneRestartRequest};
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_contract::terminal::TerminalSpawnRequest;
+use vmux_ecs::host_spawn::HostSpawnRoute;
+use vmux_ecs::page::PageManifestPlugin;
+use vmux_feature::command::CommandMessagePlugin;
 use vmux_transport::ServiceRequest;
 
 pub(crate) use bundles::ShellOutputSeen;
@@ -24,6 +31,7 @@ pub use bundles::{
 pub(crate) use input_codec::BracketedPaste;
 pub(crate) use update::ServiceSyncSet;
 
+use super::request::TerminalRequestPlugin;
 use super::state::{
     CopyModeInputState, CopyModePendingKey, CopyModePrompt, CopyModePromptKind, TerminalMode,
 };
@@ -56,9 +64,8 @@ impl Plugin for TerminalPlugin {
         #[cfg(feature = "ui")]
         app.add_plugins(crate::ui::TerminalPage::plugin());
         app.add_plugins(
-            vmux_ecs::page::PageManifestPlugin::new(Self::manifest()).route(
-                vmux_ecs::host_spawn::HostSpawnRoute::page("vmux://terminal/"),
-            ),
+            PageManifestPlugin::new(Self::manifest())
+                .route(HostSpawnRoute::page("vmux://terminal/")),
         )
         .add_message::<ServiceRequest>()
         .add_message::<super::command::TerminalCloseRequest>()
@@ -73,7 +80,7 @@ impl Plugin for TerminalPlugin {
             vmux_ecs::UiStatePlugin::<TerminalUiState>::default(),
             super::agent::AgentTerminalPlugin,
             crate::TerminalToolPlugin,
-            vmux_feature::command::CommandMessagePlugin {
+            CommandMessagePlugin {
                 registrations: &[
                     super::command::TerminalCloseRequest::COMMAND_MESSAGE,
                     super::command::TerminalNextRequest::COMMAND_MESSAGE,
@@ -103,7 +110,7 @@ impl Plugin for TerminalPlugin {
         .add_plugins((
             crate::TerminalSettingsPlugin,
             pid::PidPlugin,
-            crate::host::request::TerminalRequestPlugin,
+            TerminalRequestPlugin,
             TerminalServicePlugin,
             TerminalInputPlugin,
             super::pipe_pane::PipePanePlugin,
@@ -127,7 +134,7 @@ impl CopyModeBinding<'_> {
     fn map_key(key: &Key, ctrl: bool) -> Option<CopyModeKey> {
         CopyModeBinding(CopyModeKeyInput {
             key,
-            key_code: KeyCode::Unidentified(bevy_input::keyboard::NativeKeyCode::Unidentified),
+            key_code: KeyCode::Unidentified(NativeKeyCode::Unidentified),
             ctrl,
             shift: false,
         })
@@ -240,7 +247,7 @@ impl CopyModePrompt {
                 (false, None)
             }
             Key::Enter => {
-                let text = std::mem::take(&mut self.input);
+                let text = mem::take(&mut self.input);
                 let key = match self.kind {
                     CopyModePromptKind::SearchForward => Some(K::SearchForward(text)),
                     CopyModePromptKind::SearchBackward => Some(K::SearchBackward(text)),

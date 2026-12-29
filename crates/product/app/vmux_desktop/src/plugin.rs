@@ -1,5 +1,7 @@
 use bevy_app::PluginGroupBuilder;
 use bevy_app::prelude::*;
+#[cfg(feature = "native-notifications")]
+use vmux_window::notify::NotificationPlugin;
 
 pub struct DesktopPluginGroup;
 
@@ -22,7 +24,7 @@ impl PluginGroup for DesktopPluginGroup {
 
         #[cfg(feature = "native-notifications")]
         {
-            builder = builder.add(vmux_window::notify::NotificationPlugin::default());
+            builder = builder.add(NotificationPlugin::default());
         }
 
         #[cfg(any(feature = "screenshots", feature = "recording"))]

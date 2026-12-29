@@ -13,6 +13,8 @@ pub struct HistoryUiState {
 
 #[cfg(test)]
 mod tests {
+    use rkyv::rancor;
+
     use super::*;
 
     #[test]
@@ -34,8 +36,8 @@ mod tests {
             selected_url_bits: Some(7),
             clear_confirm_open: true,
         };
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&state).unwrap();
-        let decoded = rkyv::from_bytes::<HistoryUiState, rkyv::rancor::Error>(&bytes).unwrap();
+        let bytes = rkyv::to_bytes::<rancor::Error>(&state).unwrap();
+        let decoded = rkyv::from_bytes::<HistoryUiState, rancor::Error>(&bytes).unwrap();
 
         assert_eq!(decoded.entries.len(), 1);
         assert_eq!(decoded.entries[0].url_entity_bits, 7);
