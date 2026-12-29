@@ -48,12 +48,14 @@ fn define(
     mut commands: Commands,
 ) {
     let (source, manifest) = source_manifest.into_inner();
-    let (index, declaration) = manifest
+    let Some((index, declaration)) = manifest
         .flags
         .iter()
         .enumerate()
         .find(|(_, declaration)| declaration.key == ACCOUNT_CLOUD_FLAG)
-        .expect("Account cloud declaration");
+    else {
+        return;
+    };
     commands.spawn((
         AccountCloudToggle,
         crate::flag_registry::BridgedToggle,

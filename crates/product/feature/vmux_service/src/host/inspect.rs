@@ -21,6 +21,12 @@ use super::server::Daemon;
 
 pub(super) struct DaemonInspectPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ReplyPhase {
+    Collect,
+    Deliver,
+}
+
 impl Plugin for DaemonInspectPlugin {
     fn build(&self, app: &mut App) {
         if app
@@ -38,24 +44,27 @@ impl Plugin for DaemonInspectPlugin {
         app.add_plugins(InspectProbePlugin)
             .init_resource::<InspectCorrelationSeq>()
             .add_message::<InspectReply>()
+            .configure_sets(
+                Update,
+                (ReplyPhase::Collect, ReplyPhase::Deliver)
+                    .chain()
+                    .after(InspectProbeUpdateSet),
+            )
             .add_systems(Update, register.in_set(Register))
             .add_systems(Update, receive.before(InspectProbeUpdateSet))
             .add_systems(
                 Update,
                 (
-                    (
-                        reply_runtimes,
-                        reply_graph,
-                        reply_world,
-                        reply_details,
-                        reply_trace,
-                        reply_snapshots,
-                    ),
-                    deliver_replies,
+                    reply_runtimes,
+                    reply_graph,
+                    reply_world,
+                    reply_details,
+                    reply_trace,
+                    reply_snapshots,
                 )
-                    .chain()
-                    .after(InspectProbeUpdateSet),
-            );
+                    .in_set(ReplyPhase::Collect),
+            )
+            .add_systems(Update, deliver_replies.in_set(ReplyPhase::Deliver));
     }
 }
 

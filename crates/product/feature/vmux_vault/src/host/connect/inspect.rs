@@ -19,24 +19,44 @@ use zeroize::Zeroizing;
 
 pub(super) struct InspectPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Step {
+    Refs,
+    Manifest,
+    Key,
+}
+
 impl Plugin for InspectPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                submit_list_remote_refs,
-                drain_list_remote_refs,
-                submit_validate_log,
-                drain_validate_log,
-                submit_read_remote_manifest,
-                drain_read_remote_manifest,
-                submit_remote_key_load,
-                drain_remote_key_load,
-                submit_check_recipients,
-                drain_check_recipients,
-            )
+            (Step::Refs, Step::Manifest, Step::Key)
                 .chain()
                 .in_set(ConnectPhase::Inspect),
+        )
+        .add_systems(
+            Update,
+            (
+                (
+                    submit_list_remote_refs,
+                    drain_list_remote_refs,
+                    submit_validate_log,
+                    drain_validate_log,
+                )
+                    .chain()
+                    .in_set(Step::Refs),
+                (submit_read_remote_manifest, drain_read_remote_manifest)
+                    .chain()
+                    .in_set(Step::Manifest),
+                (
+                    submit_remote_key_load,
+                    drain_remote_key_load,
+                    submit_check_recipients,
+                    drain_check_recipients,
+                )
+                    .chain()
+                    .in_set(Step::Key),
+            ),
         );
     }
 }
@@ -261,9 +281,7 @@ fn submit_remote_key_load(
     for (entity, port, vault_id, wake) in &ops {
         let request = commands
             .spawn((
-                OperationBundle::try_new("vault.key.load")
-                    .unwrap()
-                    .running(),
+                OperationBundle::named("vault.key.load").running(),
                 OperationRetained,
                 KeyRequester(port.origin),
                 VaultId(vault_id.0.clone()),

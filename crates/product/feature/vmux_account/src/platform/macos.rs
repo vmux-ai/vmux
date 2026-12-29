@@ -80,14 +80,18 @@ fn configure_endpoints(
     mut commands: Commands,
     providers: Query<(Entity, &Name, Option<&Endpoint>), With<Provider>>,
 ) {
-    let public = AdminEndpoint::try_from(AdminEndpointSpec {
+    let Ok(public) = AdminEndpoint::try_from(AdminEndpointSpec {
         url: "https://api.vmux.ai/",
         environment: "production",
         credential: None,
-    })
-    .expect("static public endpoint");
-    let snapshot =
-        Endpoint::new("https://api.vmux.ai/v1/flags/snapshot").expect("static snapshot endpoint");
+    }) else {
+        tracing::error!("static public flag administration endpoint rejected");
+        return;
+    };
+    let Ok(snapshot) = Endpoint::new("https://api.vmux.ai/v1/flags/snapshot") else {
+        tracing::error!("static public flag snapshot endpoint rejected");
+        return;
+    };
     let mut production = None;
     for (entity, name, endpoint) in &providers {
         if name.as_str() == "production" && endpoint == Some(&snapshot) {

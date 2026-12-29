@@ -230,10 +230,14 @@ impl WorkflowHelpers<'_> {
         if !names.contains("vmux-vault") {
             return "vmux-vault".to_string();
         }
-        (2..)
-            .map(|suffix| format!("vmux-vault-{suffix}"))
-            .find(|name| !names.contains(name.as_str()))
-            .unwrap()
+        let mut suffix = 2usize;
+        loop {
+            let candidate = format!("vmux-vault-{suffix}");
+            if !names.contains(candidate.as_str()) {
+                return candidate;
+            }
+            suffix += 1;
+        }
     }
 
     fn normalized_recovery_key(&self) -> String {

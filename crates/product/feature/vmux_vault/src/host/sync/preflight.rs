@@ -19,25 +19,43 @@ use zeroize::Zeroizing;
 
 pub(super) struct PreflightPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Step {
+    Repo,
+    Branch,
+    Key,
+    Baseline,
+}
+
 impl Plugin for PreflightPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                submit_check_repo,
-                drain_check_repo,
-                submit_check_origin,
-                drain_check_origin,
-                submit_check_branch,
-                drain_check_branch,
-                submit_key_load,
-                drain_key_load,
-                drain_recovery_check,
-                submit_baseline,
-                drain_baseline,
-            )
+            (Step::Repo, Step::Branch, Step::Key, Step::Baseline)
                 .chain()
                 .in_set(SyncPhase::Preflight),
+        )
+        .add_systems(
+            Update,
+            (
+                (
+                    submit_check_repo,
+                    drain_check_repo,
+                    submit_check_origin,
+                    drain_check_origin,
+                )
+                    .chain()
+                    .in_set(Step::Repo),
+                (submit_check_branch, drain_check_branch)
+                    .chain()
+                    .in_set(Step::Branch),
+                (submit_key_load, drain_key_load, drain_recovery_check)
+                    .chain()
+                    .in_set(Step::Key),
+                (submit_baseline, drain_baseline)
+                    .chain()
+                    .in_set(Step::Baseline),
+            ),
         );
     }
 }
@@ -250,9 +268,7 @@ fn submit_key_load(
     for (entity, port, manifest, wake) in &ops {
         let request = commands
             .spawn((
-                OperationBundle::try_new("vault.key.load")
-                    .unwrap()
-                    .running(),
+                OperationBundle::named("vault.key.load").running(),
                 OperationRetained,
                 KeyRequester(port.origin),
                 VaultId(manifest.0.vault_id.clone()),

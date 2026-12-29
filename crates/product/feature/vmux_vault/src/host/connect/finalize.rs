@@ -27,23 +27,44 @@ use vmux_ecs::{JobWake, TaskPoll};
 
 pub(super) struct FinalizePlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Step {
+    Push,
+    LocalState,
+    RestoreOrigin,
+    Cancel,
+}
+
 impl Plugin for FinalizePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
             (
-                submit_push,
-                drain_push,
-                submit_local_state,
-                drain_local_state,
-                submit_restore_origin_check,
-                drain_restore_origin_check,
-                submit_restore_origin_apply,
-                drain_restore_origin_apply,
-                finish_canceled,
+                Step::Push,
+                Step::LocalState,
+                Step::RestoreOrigin,
+                Step::Cancel,
             )
                 .chain()
                 .in_set(ConnectPhase::Finalize),
+        )
+        .add_systems(
+            Update,
+            (
+                (submit_push, drain_push).chain().in_set(Step::Push),
+                (submit_local_state, drain_local_state)
+                    .chain()
+                    .in_set(Step::LocalState),
+                (
+                    submit_restore_origin_check,
+                    drain_restore_origin_check,
+                    submit_restore_origin_apply,
+                    drain_restore_origin_apply,
+                )
+                    .chain()
+                    .in_set(Step::RestoreOrigin),
+                finish_canceled.in_set(Step::Cancel),
+            ),
         );
     }
 }

@@ -20,21 +20,35 @@ use vmux_ecs::OperationTarget;
 
 pub(super) struct IntakePlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Step {
+    Classify,
+    Ron,
+}
+
 impl Plugin for IntakePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                cancel,
-                spawn_entries,
-                classify_entries,
-                start_ron_merge,
-                expand_ron_fields,
-                assemble_ron_fields,
-                finish_ron_merge,
-            )
+            (Step::Classify, Step::Ron)
                 .chain()
                 .in_set(ReconcilePhase::Intake),
+        )
+        .add_systems(
+            Update,
+            (
+                (cancel, spawn_entries, classify_entries)
+                    .chain()
+                    .in_set(Step::Classify),
+                (
+                    start_ron_merge,
+                    expand_ron_fields,
+                    assemble_ron_fields,
+                    finish_ron_merge,
+                )
+                    .chain()
+                    .in_set(Step::Ron),
+            ),
         );
     }
 }

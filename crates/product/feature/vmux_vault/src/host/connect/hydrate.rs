@@ -25,25 +25,48 @@ use zeroize::Zeroizing;
 
 pub(super) struct HydratePlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Step {
+    Checkout,
+    Decode,
+    Reconcile,
+    CollectAfter,
+}
+
 impl Plugin for HydratePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
             (
-                submit_checkout_branch,
-                drain_checkout_branch,
-                submit_set_upstream,
-                drain_set_upstream,
-                submit_decode_remote,
-                drain_decode_remote,
-                submit_collect_before,
-                drain_collect_before,
-                adopt_reconcile,
-                submit_collect_after,
-                drain_collect_after,
+                Step::Checkout,
+                Step::Decode,
+                Step::Reconcile,
+                Step::CollectAfter,
             )
                 .chain()
                 .in_set(ConnectPhase::Hydrate),
+        )
+        .add_systems(
+            Update,
+            (
+                (
+                    submit_checkout_branch,
+                    drain_checkout_branch,
+                    submit_set_upstream,
+                    drain_set_upstream,
+                )
+                    .chain()
+                    .in_set(Step::Checkout),
+                (submit_decode_remote, drain_decode_remote)
+                    .chain()
+                    .in_set(Step::Decode),
+                (submit_collect_before, drain_collect_before, adopt_reconcile)
+                    .chain()
+                    .in_set(Step::Reconcile),
+                (submit_collect_after, drain_collect_after)
+                    .chain()
+                    .in_set(Step::CollectAfter),
+            ),
         );
     }
 }
@@ -348,9 +371,7 @@ fn drain_collect_before(
             Ok(local) => {
                 let session = commands
                     .spawn((
-                        vmux_ecs::OperationBundle::try_new("vault.reconcile")
-                            .unwrap()
-                            .running(),
+                        vmux_ecs::OperationBundle::named("vault.reconcile").running(),
                         vmux_ecs::OperationRetained,
                         vmux_ecs::OperationTarget::new(entity),
                         ReconcileSession,

@@ -152,13 +152,12 @@ fn claim_client_operations(
     for (request_entity, mut request) in &mut requests {
         let accepted = !claimed.iter().any(|(_, id, _)| *id == request.id);
         if accepted {
-            if claimed.len() >= ClientOperationId::MAX_ENTRIES {
-                let oldest = claimed
+            if claimed.len() >= ClientOperationId::MAX_ENTRIES
+                && let Some((oldest, _)) = claimed
                     .iter()
                     .enumerate()
                     .min_by_key(|(_, (_, _, order))| *order)
-                    .map(|(index, _)| index)
-                    .unwrap();
+            {
                 let (entity, _, _) = claimed.swap_remove(oldest);
                 commands.entity(entity).despawn();
             }

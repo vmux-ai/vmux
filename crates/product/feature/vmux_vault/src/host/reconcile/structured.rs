@@ -14,22 +14,40 @@ use vmux_ecs::OperationTarget;
 
 pub(super) struct StructuredPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Step {
+    Toml,
+    Json,
+}
+
 impl Plugin for StructuredPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                start_toml_merge,
-                expand_toml_fields,
-                assemble_toml_fields,
-                finish_toml_merge,
-                start_json_merge,
-                expand_json_fields,
-                assemble_json_fields,
-                finish_json_merge,
-            )
+            (Step::Toml, Step::Json)
                 .chain()
                 .in_set(ReconcilePhase::Structured),
+        )
+        .add_systems(
+            Update,
+            (
+                (
+                    start_toml_merge,
+                    expand_toml_fields,
+                    assemble_toml_fields,
+                    finish_toml_merge,
+                )
+                    .chain()
+                    .in_set(Step::Toml),
+                (
+                    start_json_merge,
+                    expand_json_fields,
+                    assemble_json_fields,
+                    finish_json_merge,
+                )
+                    .chain()
+                    .in_set(Step::Json),
+            ),
         );
     }
 }

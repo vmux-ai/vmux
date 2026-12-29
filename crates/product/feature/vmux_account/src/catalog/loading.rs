@@ -50,11 +50,7 @@ fn load(
 ) {
     for root in &roots {
         let entity = commands
-            .spawn((
-                OperationBundle::try_new("account.load").unwrap(),
-                Load,
-                ChildOf(root),
-            ))
+            .spawn((OperationBundle::named("account.load"), Load, ChildOf(root)))
             .id();
         commands.entity(root).insert(Loading);
         requests.write(ReadRequest { entity, root });
