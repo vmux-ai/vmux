@@ -4,10 +4,10 @@ use std::path::PathBuf;
 
 #[cfg(feature = "syntaxes")]
 use syntect::highlighting::{
-    FontStyle, HighlightIterator, HighlightState, Highlighter as SyntectHighlighter, Style,
+    FontStyle, HighlightIterator, HighlightState, Highlighter as SyntectHighlighter,
 };
 #[cfg(feature = "syntaxes")]
-use syntect::parsing::{ParseState, ScopeStack, SyntaxReference};
+use syntect::parsing::{ParseState, ScopeStack};
 #[cfg(all(test, feature = "syntaxes"))]
 use syntect::util::LinesWithEndings;
 #[cfg(feature = "syntaxes")]
@@ -20,41 +20,36 @@ const PLAIN_LIGHT_FG: [u8; 3] = [0x1f, 0x23, 0x28];
 #[cfg(not(feature = "syntaxes"))]
 const PLAIN_DARK_FG: [u8; 3] = [0xe6, 0xed, 0xf3];
 
-pub(crate) struct Highlighter<'a>(pub(crate) &'a Path);
+pub(crate) struct HighlightedLine(pub(crate) Vec<StyledSpan>);
 
-impl Highlighter<'_> {
-    #[cfg(test)]
-    pub(crate) fn file(&self, content: &str) -> Vec<Vec<StyledSpan>> {
-        #[cfg(feature = "syntaxes")]
-        {
-            let mut state = FileHighlightState::new(FileHighlightState::syntax(self.0));
-            let mut lines = Vec::new();
-            for line in LinesWithEndings::from(content) {
-                lines.push(state.highlight_line(line));
-            }
-            lines
+#[cfg(not(feature = "syntaxes"))]
+impl From<&str> for HighlightedLine {
+    fn from(text: &str) -> Self {
+        let text = text.trim_end_matches(['\n', '\r']);
+        if text.is_empty() {
+            return Self(Vec::new());
         }
-        #[cfg(not(feature = "syntaxes"))]
-        {
-            let _ = self.0;
-            let mut lines = Vec::new();
-            for line in content.split_inclusive('\n') {
-                lines.push(FileHighlight::plain_line(line));
-            }
-            lines
-        }
+        Self(vec![StyledSpan {
+            text: text.to_string(),
+            light_fg: PLAIN_LIGHT_FG,
+            dark_fg: PLAIN_DARK_FG,
+            bold: false,
+            italic: false,
+        }])
     }
+}
 
-    pub(crate) fn line(&self, text: &str) -> Vec<StyledSpan> {
+impl From<(&Path, &str)> for HighlightedLine {
+    fn from((path, text): (&Path, &str)) -> Self {
         #[cfg(feature = "syntaxes")]
         {
-            let mut state = FileHighlightState::new(FileHighlightState::syntax(self.0));
-            state.highlight_line(text)
+            let mut state = FileHighlightState::from(path);
+            Self::from((&mut state, text))
         }
         #[cfg(not(feature = "syntaxes"))]
         {
-            let _ = self.0;
-            FileHighlight::plain_line(text)
+            let _ = path;
+            Self::from(text)
         }
     }
 }
@@ -80,24 +75,9 @@ struct FileHighlightState {
 }
 
 #[cfg(feature = "syntaxes")]
-impl FileHighlightState {
-    fn syntax(path: &Path) -> &'static SyntaxReference {
-        ResolvedGrammar::from(path).0
-    }
-
-    fn span(light: Style, dark: Style, text: &str) -> StyledSpan {
-        StyledSpan {
-            text: text.trim_end_matches(['\n', '\r']).to_string(),
-            light_fg: [light.foreground.r, light.foreground.g, light.foreground.b],
-            dark_fg: [dark.foreground.r, dark.foreground.g, dark.foreground.b],
-            bold: light.font_style.contains(FontStyle::BOLD)
-                || dark.font_style.contains(FontStyle::BOLD),
-            italic: light.font_style.contains(FontStyle::ITALIC)
-                || dark.font_style.contains(FontStyle::ITALIC),
-        }
-    }
-
-    fn new(syntax: &SyntaxReference) -> Self {
+impl From<&Path> for FileHighlightState {
+    fn from(path: &Path) -> Self {
+        let syntax = ResolvedGrammar::from(path).0;
         let light = SyntectHighlighter::new(CachedTheme::from(false).0);
         let dark = SyntectHighlighter::new(CachedTheme::from(true).0);
         Self {
@@ -106,14 +86,17 @@ impl FileHighlightState {
             dark: HighlightState::new(&dark, ScopeStack::new()),
         }
     }
+}
 
-    fn highlight_line(&mut self, line: &str) -> Vec<StyledSpan> {
+#[cfg(feature = "syntaxes")]
+impl From<(&mut FileHighlightState, &str)> for HighlightedLine {
+    fn from((state, line): (&mut FileHighlightState, &str)) -> Self {
         let syntaxes = GrammarPack::default().0;
-        let ops = self.parse.parse_line(line, syntaxes).unwrap_or_default();
+        let ops = state.parse.parse_line(line, syntaxes).unwrap_or_default();
         let light_hl = SyntectHighlighter::new(CachedTheme::from(false).0);
         let dark_hl = SyntectHighlighter::new(CachedTheme::from(true).0);
-        let light_iter = HighlightIterator::new(&mut self.light, &ops, line, &light_hl);
-        let dark_iter = HighlightIterator::new(&mut self.dark, &ops, line, &dark_hl);
+        let light_iter = HighlightIterator::new(&mut state.light, &ops, line, &light_hl);
+        let dark_iter = HighlightIterator::new(&mut state.dark, &ops, line, &dark_hl);
         let mut spans = Vec::new();
         for ((light, light_text), (dark, dark_text)) in light_iter.zip(dark_iter) {
             let text = if light_text == dark_text {
@@ -121,32 +104,25 @@ impl FileHighlightState {
             } else {
                 dark_text
             };
-            let span = Self::span(light, dark, text);
-            if !span.text.is_empty() {
-                spans.push(span);
+            let trimmed = text.trim_end_matches(['\n', '\r']);
+            if !trimmed.is_empty() {
+                spans.push(StyledSpan {
+                    text: trimmed.to_string(),
+                    light_fg: [light.foreground.r, light.foreground.g, light.foreground.b],
+                    dark_fg: [dark.foreground.r, dark.foreground.g, dark.foreground.b],
+                    bold: light.font_style.contains(FontStyle::BOLD)
+                        || dark.font_style.contains(FontStyle::BOLD),
+                    italic: light.font_style.contains(FontStyle::ITALIC)
+                        || dark.font_style.contains(FontStyle::ITALIC),
+                });
             }
         }
-        spans
+        Self(spans)
     }
 }
 
-impl FileHighlight {
-    #[cfg(not(feature = "syntaxes"))]
-    fn plain_line(text: &str) -> Vec<StyledSpan> {
-        let text = text.trim_end_matches(['\n', '\r']);
-        if text.is_empty() {
-            return Vec::new();
-        }
-        vec![StyledSpan {
-            text: text.to_string(),
-            light_fg: PLAIN_LIGHT_FG,
-            dark_fg: PLAIN_DARK_FG,
-            bold: false,
-            italic: false,
-        }]
-    }
-
-    pub(crate) fn new(content: String, path: &Path) -> Self {
+impl From<(String, &Path)> for FileHighlight {
+    fn from((content, path): (String, &Path)) -> Self {
         #[cfg(not(feature = "syntaxes"))]
         let _ = path;
         Self {
@@ -162,43 +138,29 @@ impl FileHighlight {
             highlighted_lines: 0,
         }
     }
+}
 
-    #[cfg(test)]
-    pub(crate) fn with_cancel(mut self, cancel: vmux_job::blocking::CancelToken) -> Self {
-        self.cancel = cancel;
-        self
-    }
+pub(crate) struct HighlightedFileLine(pub(crate) Option<Vec<StyledSpan>>);
 
-    #[cfg(test)]
-    pub(super) fn take_highlighted_lines(&mut self) -> usize {
-        std::mem::take(&mut self.highlighted_lines)
-    }
+impl TryFrom<(&mut FileHighlight, u32)> for HighlightedFileLine {
+    type Error = super::repository::GitError;
 
-    pub(crate) fn line(
-        &mut self,
-        number: u32,
-    ) -> Result<Option<Vec<StyledSpan>>, super::repository::GitError> {
+    fn try_from((highlight, number): (&mut FileHighlight, u32)) -> Result<Self, Self::Error> {
         if number == 0 {
-            return Ok(None);
+            return Ok(Self(None));
         }
         #[cfg(feature = "syntaxes")]
-        if self.state.is_none() {
-            self.state = Some(FileHighlightState::new(FileHighlightState::syntax(
-                &self.path,
-            )));
-        }
-        #[cfg(feature = "syntaxes")]
-        let state = self
+        let state = highlight
             .state
-            .as_mut()
-            .expect("the file syntax state is initialized");
-        while self.lines.len() < number as usize && self.offset < self.content.len() {
-            if self.cancel.is_canceled() {
+            .get_or_insert_with(|| FileHighlightState::from(highlight.path.as_path()));
+        while highlight.lines.len() < number as usize && highlight.offset < highlight.content.len()
+        {
+            if highlight.cancel.is_canceled() {
                 return Err(super::repository::GitError(
                     "git command canceled".to_string(),
                 ));
             }
-            let Some(remainder) = self.content.get(self.offset..) else {
+            let Some(remainder) = highlight.content.get(highlight.offset..) else {
                 break;
             };
             let length = remainder
@@ -206,17 +168,29 @@ impl FileHighlight {
                 .map_or(remainder.len(), |index| index + 1);
             let line = remainder.get(..length).unwrap_or(remainder);
             #[cfg(feature = "syntaxes")]
-            let spans = state.highlight_line(line);
+            let spans = HighlightedLine::from((&mut *state, line)).0;
             #[cfg(not(feature = "syntaxes"))]
-            let spans = Self::plain_line(line);
-            self.lines.push(spans);
+            let spans = HighlightedLine::from(line).0;
+            highlight.lines.push(spans);
             #[cfg(test)]
             {
-                self.highlighted_lines += 1;
+                highlight.highlighted_lines += 1;
             }
-            self.offset += length;
+            highlight.offset += length;
         }
-        Ok(self.lines.get(number as usize - 1).cloned())
+        Ok(Self(highlight.lines.get(number as usize - 1).cloned()))
+    }
+}
+
+#[cfg(test)]
+impl FileHighlight {
+    pub(crate) fn with_cancel(mut self, cancel: vmux_job::blocking::CancelToken) -> Self {
+        self.cancel = cancel;
+        self
+    }
+
+    pub(super) fn take_highlighted_lines(&mut self) -> usize {
+        std::mem::take(&mut self.highlighted_lines)
     }
 }
 
@@ -224,10 +198,31 @@ impl FileHighlight {
 mod tests {
     use super::*;
 
+    fn highlight_file(path: &Path, content: &str) -> Vec<Vec<StyledSpan>> {
+        #[cfg(feature = "syntaxes")]
+        {
+            let mut state = FileHighlightState::from(path);
+            let mut lines = Vec::new();
+            for line in LinesWithEndings::from(content) {
+                lines.push(HighlightedLine::from((&mut state, line)).0);
+            }
+            lines
+        }
+        #[cfg(not(feature = "syntaxes"))]
+        {
+            let _ = path;
+            let mut lines = Vec::new();
+            for line in content.split_inclusive('\n') {
+                lines.push(HighlightedLine::from(line).0);
+            }
+            lines
+        }
+    }
+
     #[cfg(feature = "syntaxes")]
     #[test]
     fn highlights_with_github_colours() {
-        let lines = Highlighter(Path::new("a.rs")).file("fn main() {}\n");
+        let lines = highlight_file(Path::new("a.rs"), "fn main() {}\n");
         assert_eq!(lines.len(), 1);
         let colors: std::collections::HashSet<_> =
             lines[0].iter().map(|span| span.dark_fg).collect();
@@ -242,7 +237,7 @@ mod tests {
     #[cfg(not(feature = "syntaxes"))]
     #[test]
     fn headless_fallback_emits_plain_uncolored_span() {
-        let lines = Highlighter(Path::new("a.rs")).file("fn main() {}\n\n");
+        let lines = highlight_file(Path::new("a.rs"), "fn main() {}\n\n");
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0].len(), 1);
         assert_eq!(lines[0][0].text, "fn main() {}");
@@ -255,7 +250,7 @@ mod tests {
 
     #[test]
     fn single_line_independent() {
-        let spans = Highlighter(Path::new("a.rs")).line("let x = 1;");
+        let spans = HighlightedLine::from((Path::new("a.rs"), "let x = 1;")).0;
         let joined: String = spans.iter().map(|s| s.text.as_str()).collect();
         assert_eq!(joined, "let x = 1;");
     }
@@ -263,14 +258,29 @@ mod tests {
     #[test]
     fn incremental_file_highlighting_preserves_multiline_syntax_and_cached_prefixes() {
         let content = "fn main() {\n/*\nlet value = 42;\n*/\nlet answer = 7;\n}\n";
-        let expected = Highlighter(Path::new("main.rs")).file(content);
-        let mut highlight = FileHighlight::new(content.to_string(), Path::new("main.rs"));
+        let expected = highlight_file(Path::new("main.rs"), content);
+        let mut highlight = FileHighlight::from((content.to_string(), Path::new("main.rs")));
 
-        assert_eq!(highlight.line(3).unwrap(), Some(expected[2].clone()));
+        assert_eq!(
+            HighlightedFileLine::try_from((&mut highlight, 3))
+                .unwrap()
+                .0,
+            Some(expected[2].clone())
+        );
         assert_eq!(highlight.take_highlighted_lines(), 3);
-        assert_eq!(highlight.line(5).unwrap(), Some(expected[4].clone()));
+        assert_eq!(
+            HighlightedFileLine::try_from((&mut highlight, 5))
+                .unwrap()
+                .0,
+            Some(expected[4].clone())
+        );
         assert_eq!(highlight.take_highlighted_lines(), 2);
-        assert_eq!(highlight.line(1).unwrap(), Some(expected[0].clone()));
+        assert_eq!(
+            HighlightedFileLine::try_from((&mut highlight, 1))
+                .unwrap()
+                .0,
+            Some(expected[0].clone())
+        );
         assert_eq!(highlight.take_highlighted_lines(), 0);
     }
 
@@ -284,12 +294,14 @@ mod tests {
             .interactive
             .try_spawn_with_cancel(None, move |cancel| {
                 let mut highlight =
-                    FileHighlight::new("line\nline\n".to_string(), Path::new("file.txt"))
+                    FileHighlight::from(("line\nline\n".to_string(), Path::new("file.txt")))
                         .with_cancel(cancel);
-                highlight.line(1).unwrap();
+                HighlightedFileLine::try_from((&mut highlight, 1)).unwrap();
                 ready_tx.send(()).unwrap();
                 resume_rx.recv().unwrap();
-                done_tx.send(highlight.line(2)).unwrap();
+                done_tx
+                    .send(HighlightedFileLine::try_from((&mut highlight, 2)).map(|line| line.0))
+                    .unwrap();
             })
             .ok()
             .unwrap();

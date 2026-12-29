@@ -5,6 +5,7 @@ use std::process::{Command, Output};
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use tempfile::NamedTempFile;
 use vmux_job::blocking::CancelToken;
 use vmux_job::process::{
     BoundedOutput, BoundedProcess, BoundedProcessOptions, GIT_ISOLATED_ENV_VARS, GitEnv,
@@ -16,6 +17,7 @@ use crate::platform::{
     AppendedDiffSpool, ConfiguredCommand, DiffSpoolAppend, GitExecutable, PlatformPath,
     PlatformPathBytes, PlatformQuery,
 };
+use crate::storage::LocalCommand;
 
 const DEFAULT_GIT_ARGS: [&str; 8] = [
     "-c",
@@ -28,6 +30,10 @@ const DEFAULT_GIT_ARGS: [&str; 8] = [
     "protocol.fd.allow=never",
 ];
 
+const PROCESS_TIMEOUT: Duration = Duration::from_secs(120);
+const IO_DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
+const OUTPUT_LIMIT: usize = 32 * 1024 * 1024;
+
 pub(crate) struct GitCommand(Command);
 
 impl GitCommand {
@@ -35,12 +41,11 @@ impl GitCommand {
     pub(crate) const OPERATION_TIMEOUT: Duration = Duration::from_secs(900);
 
     pub(crate) fn command(root: &Path) -> Command {
-        let mut command =
-            crate::storage::LocalCommand::command(GitExecutable::from(PlatformQuery(())).0);
+        let mut command = LocalCommand::command(GitExecutable::from(PlatformQuery(())).0);
         let _ = ConfiguredCommand::from(&mut command);
         command.current_dir(root).args(DEFAULT_GIT_ARGS);
         GitEnv::scrub(&mut command);
-        for variable in GitProcess::local_env_vars() {
+        for variable in LocalEnvVars::default().0 {
             command.env_remove(variable);
         }
         Self(command).0
@@ -63,7 +68,7 @@ impl GitCommand {
     ) -> Result<(String, String, bool), GitError> {
         let mut command = Self::command(root);
         command.args(args);
-        GitProcess(command, cancel.clone()).run_text(GitProcess::TIMEOUT)
+        Ok(CommandText::try_from((command, cancel.clone(), PROCESS_TIMEOUT))?.0)
     }
 
     pub(crate) fn run_with_timeout(
@@ -73,7 +78,7 @@ impl GitCommand {
     ) -> Result<(String, String, bool), GitError> {
         let mut command = Self::command(root);
         command.args(args);
-        GitProcess(command, CancelToken::none()).run_text(timeout)
+        Ok(CommandText::try_from((command, CancelToken::none(), timeout))?.0)
     }
 
     pub(crate) fn read(root: &Path, args: &[&str]) -> Result<(String, String, bool), GitError> {
@@ -87,7 +92,7 @@ impl GitCommand {
     ) -> Result<(Vec<u8>, String, bool), GitError> {
         let mut command = Self::command(root);
         command.env("GIT_OPTIONAL_LOCKS", "0").args(args);
-        let output = GitProcess(command, CancelToken::none()).run(None, GitProcess::TIMEOUT)?;
+        let output = CommandOutput::try_from((command, None))?.0;
         let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
         Ok((output.stdout, stderr, output.status.success()))
     }
@@ -99,19 +104,16 @@ impl GitCommand {
     ) -> Result<Output, GitError> {
         let mut command = Self::command(root);
         command.env("GIT_OPTIONAL_LOCKS", "0").args(args);
-        GitProcess(command, CancelToken::none()).run(Some(input), GitProcess::TIMEOUT)
+        Ok(CommandOutput::try_from((command, Some(input)))?.0)
     }
 
     pub(crate) fn output(command: &mut Command) -> Result<Output, GitError> {
-        GitProcess::clone_from(command).run(None, GitProcess::TIMEOUT)
-    }
-
-    pub(crate) fn spool(command: &mut Command) -> Result<tempfile::NamedTempFile, GitError> {
-        GitProcess::clone_from(command).spool()
+        Ok(CommandOutput::try_from((ClonedCommand::from(&*command).0, None))?.0)
     }
 
     pub(crate) fn spool_into(command: &mut Command, file: &mut File) -> Result<(), GitError> {
-        GitProcess::clone_from(command).spool_into(file)
+        let _ = SpoolAppend::try_from((&*command, file))?;
+        Ok(())
     }
 
     pub(crate) fn error(stdout: &str, stderr: &str) -> GitError {
@@ -136,43 +138,97 @@ impl GitCommand {
 
     #[cfg(test)]
     pub(crate) fn local_env_vars() -> &'static [String] {
-        GitProcess::local_env_vars()
+        LocalEnvVars::default().0
     }
 }
 
-struct GitProcess(Command, CancelToken);
+pub(crate) struct SpooledDiff(pub(crate) NamedTempFile);
 
-impl GitProcess {
-    const TIMEOUT: Duration = Duration::from_secs(120);
-    const IO_DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
-    const OUTPUT_LIMIT: usize = 32 * 1024 * 1024;
+impl TryFrom<&Command> for SpooledDiff {
+    type Error = GitError;
 
-    fn local_env_vars() -> &'static [String] {
+    fn try_from(command: &Command) -> Result<Self, Self::Error> {
+        let mut file = NamedTempFile::new()
+            .map_err(|e| GitError(format!("failed to create diff spool: {e}")))?;
+        let _ = SpoolAppend::try_from((command, file.as_file_mut()))?;
+        file.as_file_mut()
+            .seek(SeekFrom::Start(0))
+            .map_err(|e| GitError(format!("failed to rewind diff spool: {e}")))?;
+        Ok(Self(file))
+    }
+}
+
+struct SpoolAppend;
+
+impl TryFrom<(&Command, &mut File)> for SpoolAppend {
+    type Error = GitError;
+
+    fn try_from((command, file): (&Command, &mut File)) -> Result<Self, Self::Error> {
+        let cloned = ClonedCommand::from(command).0;
+        let _ = AppendedDiffSpool::try_from(DiffSpoolAppend {
+            file,
+            limit: OUTPUT_LIMIT,
+            produce: |remaining| {
+                let output = CommandOutput::try_from(ProcessSpec {
+                    command: cloned,
+                    cancel: CancelToken::none(),
+                    input: None,
+                    timeout: PROCESS_TIMEOUT,
+                    limit: remaining,
+                })?
+                .0;
+                if !output.status.success() {
+                    return Err(GitCommand::error(
+                        "",
+                        &String::from_utf8_lossy(&output.stderr),
+                    ));
+                }
+                Ok(output.stdout)
+            },
+        })?;
+        Ok(Self)
+    }
+}
+
+struct LocalEnvVars(&'static [String]);
+
+impl Default for LocalEnvVars {
+    fn default() -> Self {
         static VARS: OnceLock<Vec<String>> = OnceLock::new();
-        VARS.get_or_init(|| {
-            let mut command =
-                crate::storage::LocalCommand::command(GitExecutable::from(PlatformQuery(())).0);
+        let vars = VARS.get_or_init(|| {
+            let mut command = LocalCommand::command(GitExecutable::from(PlatformQuery(())).0);
             let _ = ConfiguredCommand::from(&mut command);
             command.args(["rev-parse", "--local-env-vars"]);
-            let vars = Self(command, CancelToken::none())
-                .run(None, Self::TIMEOUT)
-                .ok()
-                .filter(|out| out.status.success())
-                .map(|out| {
-                    String::from_utf8_lossy(&out.stdout)
-                        .lines()
-                        .map(str::trim)
-                        .filter(|line| !line.is_empty())
-                        .map(str::to_owned)
-                        .collect::<Vec<_>>()
-                })
-                .filter(|vars| !vars.is_empty());
+            let vars = CommandOutput::try_from(ProcessSpec {
+                command,
+                cancel: CancelToken::none(),
+                input: None,
+                timeout: PROCESS_TIMEOUT,
+                limit: OUTPUT_LIMIT,
+            })
+            .ok()
+            .map(|output| output.0)
+            .filter(|out| out.status.success())
+            .map(|out| {
+                String::from_utf8_lossy(&out.stdout)
+                    .lines()
+                    .map(str::trim)
+                    .filter(|line| !line.is_empty())
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            })
+            .filter(|vars| !vars.is_empty());
             vars.unwrap_or_else(|| GIT_ISOLATED_ENV_VARS.iter().map(|v| (*v).into()).collect())
-        })
+        });
+        Self(vars)
     }
+}
 
-    fn clone_from(command: &Command) -> Self {
-        let mut cloned = crate::storage::LocalCommand::command(command.get_program());
+struct ClonedCommand(Command);
+
+impl From<&Command> for ClonedCommand {
+    fn from(command: &Command) -> Self {
+        let mut cloned = LocalCommand::command(command.get_program());
         let _ = ConfiguredCommand::from(&mut cloned);
         cloned.args(command.get_args());
         if let Some(dir) = command.get_current_dir() {
@@ -184,64 +240,71 @@ impl GitProcess {
                 None => cloned.env_remove(key),
             };
         }
-        Self(cloned, CancelToken::none())
+        Self(cloned)
     }
+}
 
-    fn run_text(self, timeout: Duration) -> Result<(String, String, bool), GitError> {
-        let out = self.run(None, timeout)?;
-        let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
-        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
-        Ok((stdout, stderr, out.status.success()))
+struct ProcessSpec<'a> {
+    command: Command,
+    cancel: CancelToken,
+    input: Option<&'a [u8]>,
+    timeout: Duration,
+    limit: usize,
+}
+
+struct CommandOutput(Output);
+
+impl TryFrom<(Command, Option<&[u8]>)> for CommandOutput {
+    type Error = GitError;
+
+    fn try_from((command, input): (Command, Option<&[u8]>)) -> Result<Self, Self::Error> {
+        Self::try_from(ProcessSpec {
+            command,
+            cancel: CancelToken::none(),
+            input,
+            timeout: PROCESS_TIMEOUT,
+            limit: OUTPUT_LIMIT,
+        })
     }
+}
 
-    fn run(self, input: Option<&[u8]>, timeout: Duration) -> Result<Output, GitError> {
-        self.run_bounded(input, timeout, Self::OUTPUT_LIMIT)
-    }
+impl TryFrom<ProcessSpec<'_>> for CommandOutput {
+    type Error = GitError;
 
-    fn run_bounded(
-        self,
-        input: Option<&[u8]>,
-        timeout: Duration,
-        limit: usize,
-    ) -> Result<Output, GitError> {
-        let mut opts = BoundedProcessOptions::new(timeout, limit)
+    fn try_from(spec: ProcessSpec<'_>) -> Result<Self, Self::Error> {
+        let mut opts = BoundedProcessOptions::new(spec.timeout, spec.limit)
             .with_combined_limit(true)
             .with_grace(Duration::from_millis(500))
-            .with_drain_timeout(Self::IO_DRAIN_TIMEOUT);
-        if let Some(bytes) = input {
+            .with_drain_timeout(IO_DRAIN_TIMEOUT);
+        if let Some(bytes) = spec.input {
             opts = opts.with_stdin(bytes.to_vec());
         }
-        BoundedProcess::run(self.0, opts, self.1.checker())
+        BoundedProcess::run(spec.command, opts, spec.cancel.checker())
             .map(BoundedOutput::into_std_output)
+            .map(Self)
             .map_err(GitError::from)
     }
+}
 
-    fn spool(self) -> Result<tempfile::NamedTempFile, GitError> {
-        let mut file = tempfile::NamedTempFile::new()
-            .map_err(|e| GitError(format!("failed to create diff spool: {e}")))?;
-        self.spool_into(file.as_file_mut())?;
-        file.as_file_mut()
-            .seek(SeekFrom::Start(0))
-            .map_err(|e| GitError(format!("failed to rewind diff spool: {e}")))?;
-        Ok(file)
-    }
+struct CommandText((String, String, bool));
 
-    fn spool_into(self, file: &mut File) -> Result<(), GitError> {
-        let _ = AppendedDiffSpool::try_from(DiffSpoolAppend {
-            file,
-            limit: Self::OUTPUT_LIMIT,
-            produce: |remaining| {
-                let output = self.run_bounded(None, Self::TIMEOUT, remaining)?;
-                if !output.status.success() {
-                    return Err(GitCommand::error(
-                        "",
-                        &String::from_utf8_lossy(&output.stderr),
-                    ));
-                }
-                Ok(output.stdout)
-            },
-        })?;
-        Ok(())
+impl TryFrom<(Command, CancelToken, Duration)> for CommandText {
+    type Error = GitError;
+
+    fn try_from(
+        (command, cancel, timeout): (Command, CancelToken, Duration),
+    ) -> Result<Self, Self::Error> {
+        let out = CommandOutput::try_from(ProcessSpec {
+            command,
+            cancel,
+            input: None,
+            timeout,
+            limit: OUTPUT_LIMIT,
+        })?
+        .0;
+        let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        Ok(Self((stdout, stderr, out.status.success())))
     }
 }
 

@@ -3,13 +3,16 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use crate::core::highlight::{FileHighlight, Highlighter};
-use crate::core::parse;
+use tempfile::NamedTempFile;
+
+use crate::core::highlight::{FileHighlight, HighlightedLine};
+use crate::core::parse::{DiffWindowSlice, HunkRange, ParsedDiffLines};
 use crate::event::{DiffKind, DiffLine};
 
 use super::branch_highlight::BranchCheckout;
-use super::diff_spool::DiffSpool;
-use super::review_index::{ContentDiff, ReviewDiffIndex};
+use super::diff_spool::DiffSpoolFile;
+use super::review_index::{ContentDiffSource, IndexedDiffLine, ReviewDiffIndex};
+use super::review_window::ReviewDiffWindow;
 use super::{GitError, Repository};
 
 pub(super) struct DiffFileContent {
@@ -17,43 +20,49 @@ pub(super) struct DiffFileContent {
     pub(super) too_large_bytes: u64,
 }
 
-impl DiffFileContent {
-    pub(super) fn from_text(content: String) -> Self {
+impl From<String> for DiffFileContent {
+    fn from(content: String) -> Self {
         Self {
             text: Some(content),
             too_large_bytes: 0,
         }
     }
+}
 
-    pub(super) fn too_large(bytes: u64) -> Self {
+impl From<u64> for DiffFileContent {
+    fn from(bytes: u64) -> Self {
         Self {
             text: None,
             too_large_bytes: bytes,
         }
     }
+}
 
-    pub(super) fn text(self) -> Option<String> {
-        self.text
-    }
+pub(super) struct UnavailableDiffLine(pub(super) Option<DiffLine>);
 
-    pub(super) fn unavailable_line(&self, file: &Path) -> Option<DiffLine> {
-        if self.text.is_some() {
-            return None;
+impl From<(&DiffFileContent, &Path)> for UnavailableDiffLine {
+    fn from((content, file): (&DiffFileContent, &Path)) -> Self {
+        if content.text.is_some() {
+            return Self(None);
         }
-        let megabytes = self.too_large_bytes as f64 / (1024.0 * 1024.0);
+        let megabytes = content.too_large_bytes as f64 / (1024.0 * 1024.0);
         let text = format!("Preview unavailable for this {megabytes:.1} MB file");
-        Some(DiffLine {
+        Self(Some(DiffLine {
             kind: DiffKind::Context,
             old_no: None,
             new_no: None,
             hunk: None,
-            spans: Highlighter(file).line(&text),
-        })
+            spans: HighlightedLine::from((file, text.as_str())).0,
+        }))
     }
+}
 
-    pub(super) fn read_hunk_ranges(
-        file: tempfile::NamedTempFile,
-    ) -> Result<Vec<parse::HunkRange>, GitError> {
+pub(super) struct SpoolHunkRanges(pub(super) Vec<HunkRange>);
+
+impl TryFrom<NamedTempFile> for SpoolHunkRanges {
+    type Error = GitError;
+
+    fn try_from(file: NamedTempFile) -> Result<Self, Self::Error> {
         let opened = file
             .reopen()
             .map_err(|error| GitError(format!("failed to read diff spool: {error}")))?;
@@ -67,59 +76,18 @@ impl DiffFileContent {
                 break;
             }
             let line = String::from_utf8_lossy(&buf);
-            if let Some(range) = parse::HunkRange::parse(line.trim_end_matches(['\r', '\n'])) {
+            if let Some(range) = HunkRange::parse(line.trim_end_matches(['\r', '\n'])) {
                 ranges.push(range);
             }
         }
-        Ok(ranges)
+        Ok(Self(ranges))
     }
 }
 
-#[derive(Clone)]
-pub(crate) enum DiffSource {
-    ReadyLines(Arc<Vec<DiffLine>>),
-    #[cfg(all(feature = "ui", test))]
-    SourceLines(Arc<Vec<DiffLine>>),
-    Review(Arc<ReviewDiffDocument>),
-}
+struct HighlightedDiffSlice;
 
-impl DiffSource {
-    pub(crate) fn ready_lines(lines: Vec<DiffLine>) -> Self {
-        Self::ReadyLines(Arc::new(lines))
-    }
-
-    #[cfg(all(feature = "ui", test))]
-    pub(crate) fn shared_source_lines(lines: Arc<Vec<DiffLine>>) -> Self {
-        Self::SourceLines(lines)
-    }
-
-    pub(crate) fn window(
-        &self,
-        repository: &Repository,
-        top_line: u32,
-        rows: u32,
-    ) -> Result<(u32, Vec<DiffLine>), GitError> {
-        match self {
-            Self::ReadyLines(lines) => Ok(parse::DiffWindow(lines).slice(top_line, rows)),
-            #[cfg(all(feature = "ui", test))]
-            Self::SourceLines(lines) => Ok(Self::highlight_diff_window(
-                &repository.0,
-                lines,
-                top_line,
-                rows,
-            )),
-            Self::Review(document) => document.window(&repository.0, top_line, rows),
-        }
-    }
-
-    pub(super) fn highlight_diff(root: &Path, stdout: &str) -> Vec<DiffLine> {
-        let mut lines = parse::DiffParser(stdout).parse_review();
-        let mut path = PathBuf::new();
-        Self::highlight_diff_slice(root, &mut lines, &mut path);
-        lines
-    }
-
-    fn highlight_diff_slice(root: &Path, lines: &mut [DiffLine], path: &mut PathBuf) {
+impl From<(&Path, &mut [DiffLine], &mut PathBuf)> for HighlightedDiffSlice {
+    fn from((root, lines, path): (&Path, &mut [DiffLine], &mut PathBuf)) -> Self {
         for line in lines.iter_mut() {
             let text = line
                 .spans
@@ -132,29 +100,99 @@ impl DiffSource {
                 }
                 continue;
             }
-            line.spans = Highlighter(path).line(&text);
+            line.spans = HighlightedLine::from((path.as_path(), text.as_str())).0;
         }
+        Self
     }
+}
 
-    pub(super) fn staged_only(
-        repository: &Path,
-        file: &Path,
-        target: &Path,
-        staged: HashSet<u32>,
-    ) -> Result<Self, GitError> {
-        let staged_diff = DiffSpool(repository).spool(target, true, 100_000)?;
+pub(super) struct HighlightedDiff(pub(super) Vec<DiffLine>);
+
+impl From<(&Path, &str)> for HighlightedDiff {
+    fn from((root, stdout): (&Path, &str)) -> Self {
+        let mut lines = ParsedDiffLines::from((stdout, true)).0;
+        let mut path = PathBuf::new();
+        let _ = HighlightedDiffSlice::from((root, lines.as_mut_slice(), &mut path));
+        Self(lines)
+    }
+}
+
+pub(super) struct StagedDiffSource(pub(super) DiffSource);
+
+impl TryFrom<(&Path, &Path, &Path, HashSet<u32>)> for StagedDiffSource {
+    type Error = GitError;
+
+    fn try_from(
+        (repository, file, target, staged): (&Path, &Path, &Path, HashSet<u32>),
+    ) -> Result<Self, Self::Error> {
+        let staged_diff = DiffSpoolFile::try_from((repository, target, true, 100_000))?.0;
         let document = ReviewDiffDocument::read(staged_diff, true)?;
-        if document.is_empty() {
-            return Ok(Self::Review(Arc::new(document)));
+        if document.entries.is_empty() {
+            return Ok(Self(DiffSource::Review(Arc::new(document))));
         }
         let Some(content) = BranchCheckout(repository)
             .read_diff_file(target)
             .ok()
-            .and_then(DiffFileContent::text)
+            .and_then(|file_content| file_content.text)
         else {
-            return Ok(Self::Review(Arc::new(document)));
+            return Ok(Self(DiffSource::Review(Arc::new(document))));
         };
-        ContentDiff(repository).source(file, &content, &content, staged)
+        Ok(Self(
+            ContentDiffSource::try_from((
+                repository,
+                file,
+                content.as_str(),
+                content.as_str(),
+                staged,
+            ))?
+            .0,
+        ))
+    }
+}
+
+#[derive(Clone)]
+pub(crate) enum DiffSource {
+    ReadyLines(Arc<Vec<DiffLine>>),
+    #[cfg(all(feature = "ui", test))]
+    SourceLines(Arc<Vec<DiffLine>>),
+    Review(Arc<ReviewDiffDocument>),
+}
+
+impl DiffSource {
+    #[cfg(all(feature = "ui", test))]
+    pub(crate) fn shared_source_lines(lines: Arc<Vec<DiffLine>>) -> Self {
+        Self::SourceLines(lines)
+    }
+
+    pub(crate) fn window(
+        &self,
+        repository: &Repository,
+        top_line: u32,
+        rows: u32,
+    ) -> Result<(u32, Vec<DiffLine>), GitError> {
+        match self {
+            Self::ReadyLines(lines) => {
+                let DiffWindowSlice(total, slice) =
+                    DiffWindowSlice::from((lines.as_slice(), top_line, rows));
+                Ok((total, slice))
+            }
+            #[cfg(all(feature = "ui", test))]
+            Self::SourceLines(lines) => Ok(Self::highlight_diff_window(
+                &repository.0,
+                lines,
+                top_line,
+                rows,
+            )),
+            Self::Review(document) => {
+                let ReviewDiffWindow(total, lines) = ReviewDiffWindow::try_from((
+                    document.as_ref(),
+                    repository.0.as_path(),
+                    top_line,
+                    rows,
+                ))?;
+                Ok((total, lines))
+            }
+        }
     }
 }
 
@@ -177,7 +215,7 @@ impl DiffSource {
             .map(|path| root.join(path))
             .unwrap_or_default();
         let mut lines = source[start..end].to_vec();
-        Self::highlight_diff_slice(root, &mut lines, &mut path);
+        let _ = HighlightedDiffSlice::from((root, lines.as_mut_slice(), &mut path));
         (total, lines)
     }
 
@@ -205,10 +243,10 @@ impl DiffSource {
 }
 
 pub(crate) struct ReviewDiffDocument {
-    pub(super) file: Arc<tempfile::NamedTempFile>,
+    pub(super) file: Arc<NamedTempFile>,
     pub(super) entries: Vec<ReviewDiffEntry>,
     pub(super) paths: Vec<PathBuf>,
-    pub(super) hunks: Vec<parse::HunkRange>,
+    pub(super) hunks: Vec<HunkRange>,
     pub(super) staged: HashSet<u32>,
     pub(super) highlight: Option<Mutex<FileHighlight>>,
 }
@@ -223,11 +261,34 @@ pub(super) struct ReviewDiffEntry {
     pub(super) is_path: bool,
 }
 
+impl
+    From<(
+        ReviewDiffDocument,
+        Vec<HunkRange>,
+        HashSet<u32>,
+        Option<FileHighlight>,
+    )> for ReviewDiffDocument
+{
+    fn from(
+        (mut document, hunks, staged, highlight): (
+            ReviewDiffDocument,
+            Vec<HunkRange>,
+            HashSet<u32>,
+            Option<FileHighlight>,
+        ),
+    ) -> Self {
+        document
+            .entries
+            .retain(|entry| entry.kind != DiffKind::Hunk);
+        document.hunks = hunks;
+        document.staged = staged;
+        document.highlight = highlight.map(Mutex::new);
+        document
+    }
+}
+
 impl ReviewDiffDocument {
-    pub(super) fn read(
-        file: tempfile::NamedTempFile,
-        include_single_file: bool,
-    ) -> Result<Self, GitError> {
+    pub(super) fn read(file: NamedTempFile, include_single_file: bool) -> Result<Self, GitError> {
         let mut reader = BufReader::new(
             file.reopen()
                 .map_err(|error| GitError(format!("failed to read diff spool: {error}")))?,
@@ -253,7 +314,7 @@ impl ReviewDiffDocument {
                 len -= 1;
             }
             let raw = String::from_utf8_lossy(&buffer[..len]);
-            index.push_line(&raw, line_offset, len);
+            let _ = IndexedDiffLine::from((&mut index, raw.as_ref(), line_offset, len));
         }
         if !include_single_file && index.paths.len() <= 1 {
             index.entries.retain(|entry| !entry.is_path);
@@ -266,22 +327,5 @@ impl ReviewDiffDocument {
             staged: HashSet::new(),
             highlight: None,
         })
-    }
-
-    pub(super) fn file_state(
-        mut self,
-        hunks: Vec<parse::HunkRange>,
-        staged: HashSet<u32>,
-        highlight: Option<FileHighlight>,
-    ) -> Self {
-        self.entries.retain(|entry| entry.kind != DiffKind::Hunk);
-        self.hunks = hunks;
-        self.staged = staged;
-        self.highlight = highlight.map(Mutex::new);
-        self
-    }
-
-    pub(super) fn is_empty(&self) -> bool {
-        self.entries.is_empty()
     }
 }
