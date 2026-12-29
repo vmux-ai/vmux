@@ -24,11 +24,13 @@ pub fn Avatar(
     let background = if src.is_some() && background.trim().is_empty() {
         "transparent".to_string()
     } else if background.trim().is_empty() {
-        GeneratedAvatar::profile_color(avatar_seed).to_string()
+        let mut random = AvatarRandom::from(avatar_seed.as_str());
+        let idx = random.next().unwrap_or(0) as usize % GENERATED_AVATAR_COLORS.len();
+        GENERATED_AVATAR_COLORS[idx].to_string()
     } else {
         background
     };
-    let generated = GeneratedAvatar::generate(avatar_seed, &background);
+    let generated = GeneratedAvatar::from((avatar_seed.as_str(), background.as_str()));
     rsx! {
         div {
             class,
@@ -108,13 +110,12 @@ pub fn ProviderThumbnail(
             }
         };
     }
-    let src = ProviderThumbnailSource { src, seed: &seed }.resolve();
-    let background = ProviderThumbnailBackground {
+    let src = Option::from(ProviderThumbnailSource { src, seed: &seed });
+    let background = String::from(ProviderThumbnailBackground {
         fallback: &background,
         seed: &seed,
         has_src: src.is_some(),
-    }
-    .resolve();
+    });
     let theme_class = if src.as_deref().is_some_and(FaviconSource::is_theme_icon) {
         if inverted {
             "[&_img]:invert dark:[&_img]:invert-0"
@@ -135,11 +136,11 @@ struct ProviderThumbnailSource<'a> {
     seed: &'a str,
 }
 
-impl ProviderThumbnailSource<'_> {
-    fn resolve(self) -> Option<String> {
-        if let Some(source) = self.src {
+impl From<ProviderThumbnailSource<'_>> for Option<String> {
+    fn from(input: ProviderThumbnailSource<'_>) -> Self {
+        if let Some(source) = input.src {
             if source.trim().is_empty() {
-                return FaviconSource::agent(self.seed);
+                return FaviconSource::agent(input.seed);
             }
             if source.split_once("://").is_some_and(|(scheme, rest)| {
                 !scheme.is_empty()
@@ -149,11 +150,11 @@ impl ProviderThumbnailSource<'_> {
                     )
                     && rest.ends_with("/assets/favicons/acp.svg")
             }) {
-                return FaviconSource::agent(self.seed).or(Some(source));
+                return FaviconSource::agent(input.seed).or(Some(source));
             }
             return FaviconSource::registry(&source).or(Some(source));
         }
-        FaviconSource::agent(self.seed)
+        FaviconSource::agent(input.seed)
     }
 }
 
@@ -189,15 +190,15 @@ struct ProviderThumbnailBackground<'a> {
     has_src: bool,
 }
 
-impl ProviderThumbnailBackground<'_> {
-    fn resolve(self) -> String {
-        if self.has_src {
+impl From<ProviderThumbnailBackground<'_>> for String {
+    fn from(input: ProviderThumbnailBackground<'_>) -> Self {
+        if input.has_src {
             return "transparent".to_string();
         }
-        if !self.fallback.trim().is_empty() {
-            return self.fallback.to_string();
+        if !input.fallback.trim().is_empty() {
+            return input.fallback.to_string();
         }
-        AvatarSpec::agent_color(self.seed)
+        AvatarSpec::agent_color(input.seed)
     }
 }
 
@@ -215,33 +216,29 @@ struct GeneratedAvatar {
     right_eye_x: usize,
 }
 
-impl GeneratedAvatar {
-    fn profile_color(seed: &str) -> &'static str {
+impl From<(&str, &str)> for GeneratedAvatar {
+    fn from((seed, shape_color): (&str, &str)) -> Self {
         let mut random = AvatarRandom::from(seed);
-        GENERATED_AVATAR_COLORS[random.below(GENERATED_AVATAR_COLORS.len())]
-    }
-
-    fn generate(seed: &str, shape_color: &str) -> Self {
-        let mut random = AvatarRandom::from(seed);
-        let background_color = GENERATED_AVATAR_COLORS[random.below(GENERATED_AVATAR_COLORS.len())];
-        let translate_x = 3 + random.below(8);
-        let translate_y = 3 + random.below(8);
-        let rotate = random.below(360);
-        let scale = 100 + random.below(21);
-        let shape_radius = if random.yes() { 18 } else { 6 };
-        let smiles = random.yes();
-        let eye_spread = random.below(5);
-        let mouth_spread = random.below(4);
-        let face_rotate = random.below(11) as isize - 5;
+        let mut draw = |ceiling: usize| random.next().unwrap_or(0) as usize % ceiling;
+        let background_color = GENERATED_AVATAR_COLORS[draw(GENERATED_AVATAR_COLORS.len())];
+        let translate_x = 3 + draw(8);
+        let translate_y = 3 + draw(8);
+        let rotate = draw(360);
+        let scale = 100 + draw(21);
+        let shape_radius = if draw(2) == 0 { 18 } else { 6 };
+        let smiles = draw(2) == 0;
+        let eye_spread = draw(5);
+        let mouth_spread = draw(4);
+        let face_rotate = draw(11) as isize - 5;
         let face_translate_x = if translate_x > 6 {
             translate_x / 2
         } else {
-            random.below(8)
+            draw(8)
         };
         let face_translate_y = if translate_y > 6 {
             translate_y / 2
         } else {
-            random.below(7)
+            draw(7)
         };
         let mouth_y = 19 + mouth_spread;
         let mouth_path = if smiles {
@@ -249,11 +246,27 @@ impl GeneratedAvatar {
         } else {
             format!("M13 {mouth_y} a1 0.75 0 0 0 10 0")
         };
+        let stripped = shape_color.strip_prefix('#').unwrap_or(shape_color);
+        let face_color = if stripped.len() == 6
+            && stripped.is_ascii()
+            && let (Some(r), Some(g), Some(b)) =
+                (stripped.get(0..2), stripped.get(2..4), stripped.get(4..6))
+            && let (Ok(red), Ok(green), Ok(blue)) = (
+                u8::from_str_radix(r, 16),
+                u8::from_str_radix(g, 16),
+                u8::from_str_radix(b, 16),
+            )
+            && u32::from(red) * 299 + u32::from(green) * 587 + u32::from(blue) * 114 > 150_000
+        {
+            "#18181b"
+        } else {
+            "#fafafa"
+        };
 
         Self {
             background_color,
             shape_color: shape_color.to_string(),
-            face_color: Self::contrast_color(shape_color),
+            face_color,
             shape_radius,
             shape_transform: format!(
                 "translate({translate_x} {translate_y}) rotate({rotate} 18 18) scale({}.{:02})",
@@ -267,30 +280,6 @@ impl GeneratedAvatar {
             mouth_path,
             left_eye_x: 14 - eye_spread,
             right_eye_x: 20 + eye_spread,
-        }
-    }
-
-    fn contrast_color(color: &str) -> &'static str {
-        let value = color.strip_prefix('#').unwrap_or(color);
-        if value.len() != 6 || !value.is_ascii() {
-            return "#fafafa";
-        }
-        let (Some(r), Some(g), Some(b)) = (value.get(0..2), value.get(2..4), value.get(4..6))
-        else {
-            return "#fafafa";
-        };
-        let (Ok(red), Ok(green), Ok(blue)) = (
-            u8::from_str_radix(r, 16),
-            u8::from_str_radix(g, 16),
-            u8::from_str_radix(b, 16),
-        ) else {
-            return "#fafafa";
-        };
-        let luminance = u32::from(red) * 299 + u32::from(green) * 587 + u32::from(blue) * 114;
-        if luminance > 150_000 {
-            "#18181b"
-        } else {
-            "#fafafa"
         }
     }
 }
@@ -308,20 +297,14 @@ impl From<&str> for AvatarRandom {
     }
 }
 
-impl AvatarRandom {
-    fn next(&mut self) -> u64 {
+impl Iterator for AvatarRandom {
+    type Item = u64;
+
+    fn next(&mut self) -> Option<u64> {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
-        self.0
-    }
-
-    fn below(&mut self, ceiling: usize) -> usize {
-        self.next() as usize % ceiling
-    }
-
-    fn yes(&mut self) -> bool {
-        self.below(2) == 0
+        Some(self.0)
     }
 }
 
@@ -336,35 +319,31 @@ mod tests {
     #[test]
     fn known_agent_brand_overrides_a_generic_profile_icon() {
         assert_eq!(
-            ProviderThumbnailSource {
+            Option::from(ProviderThumbnailSource {
                 src: Some("vmux://acp/assets/favicons/acp.svg".into()),
                 seed: "codex",
-            }
-            .resolve(),
+            }),
             Some(AgentIcon::Codex.data_uri(AgentIconVariant::Color))
         );
         assert_eq!(
-            ProviderThumbnailSource {
+            Option::from(ProviderThumbnailSource {
                 src: Some("app://acp/assets/favicons/acp.svg".into()),
                 seed: "codex",
-            }
-            .resolve(),
+            }),
             Some(AgentIcon::Codex.data_uri(AgentIconVariant::Color))
         );
         assert_eq!(
-            ProviderThumbnailSource {
+            Option::<String>::from(ProviderThumbnailSource {
                 src: Some("custom.svg".into()),
                 seed: "custom-agent",
-            }
-            .resolve(),
+            }),
             Some("custom.svg".into())
         );
         assert_eq!(
-            ProviderThumbnailSource {
+            Option::<String>::from(ProviderThumbnailSource {
                 src: Some("https://provider.example/claude.svg".into()),
                 seed: "claude-acp",
-            }
-            .resolve(),
+            }),
             Some("https://provider.example/claude.svg".into())
         );
     }
@@ -406,21 +385,19 @@ mod tests {
     #[test]
     fn provider_thumbnail_does_not_add_a_surface_behind_logos() {
         assert_eq!(
-            ProviderThumbnailBackground {
+            String::from(ProviderThumbnailBackground {
                 fallback: "",
                 seed: "hey",
                 has_src: true,
-            }
-            .resolve(),
+            }),
             "transparent"
         );
         assert_eq!(
-            ProviderThumbnailBackground {
+            String::from(ProviderThumbnailBackground {
                 fallback: "#123456",
                 seed: "hey",
                 has_src: true,
-            }
-            .resolve(),
+            }),
             "transparent"
         );
     }
@@ -428,22 +405,28 @@ mod tests {
     #[test]
     fn generated_avatar_is_stable_for_a_profile() {
         assert_eq!(
-            GeneratedAvatar::generate("Personal", "#3b82f6"),
-            GeneratedAvatar::generate("Personal", "#3b82f6")
+            GeneratedAvatar::from(("Personal", "#3b82f6")),
+            GeneratedAvatar::from(("Personal", "#3b82f6"))
         );
     }
 
     #[test]
     fn different_profiles_get_different_faces() {
         assert_ne!(
-            GeneratedAvatar::generate("Personal", "#3b82f6"),
-            GeneratedAvatar::generate("Work", "#3b82f6")
+            GeneratedAvatar::from(("Personal", "#3b82f6")),
+            GeneratedAvatar::from(("Work", "#3b82f6"))
         );
     }
 
     #[test]
     fn face_color_contrasts_with_the_profile_color() {
-        assert_eq!(GeneratedAvatar::contrast_color("#ffffff"), "#18181b");
-        assert_eq!(GeneratedAvatar::contrast_color("#000000"), "#fafafa");
+        assert_eq!(
+            GeneratedAvatar::from(("Personal", "#ffffff")).face_color,
+            "#18181b"
+        );
+        assert_eq!(
+            GeneratedAvatar::from(("Personal", "#000000")).face_color,
+            "#fafafa"
+        );
     }
 }

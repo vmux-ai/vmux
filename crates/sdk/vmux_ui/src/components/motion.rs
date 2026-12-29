@@ -90,23 +90,20 @@ impl Default for Disclosure {
     }
 }
 
+impl From<Disclosure> for String {
+    fn from(disclosure: Disclosure) -> Self {
+        Disclosure::RUNTIME.replace(
+            "__VMUX_DISCLOSURE_MS__",
+            &disclosure.duration_ms.to_string(),
+        )
+    }
+}
+
 impl Disclosure {
     const RUNTIME: &str = include_str!("disclosure.js");
 
     pub fn install() {
-        Self::default().apply();
-    }
-
-    pub fn runtime() -> String {
-        Self::default().script()
-    }
-
-    fn apply(&self) {
-        crate::transport::HostBinding::run_script(self.script());
-    }
-
-    fn script(&self) -> String {
-        Self::RUNTIME.replace("__VMUX_DISCLOSURE_MS__", &self.duration_ms.to_string())
+        crate::transport::HostBinding::run_script(String::from(Self::default()));
     }
 }
 
@@ -132,7 +129,7 @@ mod tests {
                 .stdin
                 .take()
                 .unwrap()
-                .write_all(Disclosure::runtime().as_bytes())
+                .write_all(String::from(Disclosure::default()).as_bytes())
                 .unwrap();
             let result = child.wait_with_output().unwrap();
             assert!(

@@ -12,16 +12,6 @@ pub enum RovingOrientation {
     Both,
 }
 
-impl RovingOrientation {
-    pub const fn aria_value(self) -> &'static str {
-        match self {
-            Self::Horizontal => "horizontal",
-            Self::Vertical => "vertical",
-            Self::Both => "vertical",
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RovingDirection {
     Next,
@@ -56,57 +46,41 @@ impl RovingTabindex {
         }
     }
 
-    pub fn direction_for_key(self, key: &Key) -> Option<RovingDirection> {
-        match key {
-            Key::Home => Some(RovingDirection::First),
-            Key::End => Some(RovingDirection::Last),
-            Key::ArrowRight => match self.orientation {
-                RovingOrientation::Horizontal | RovingOrientation::Both => Some(if self.rtl {
-                    RovingDirection::Prev
-                } else {
-                    RovingDirection::Next
-                }),
-                RovingOrientation::Vertical => None,
-            },
-            Key::ArrowLeft => match self.orientation {
-                RovingOrientation::Horizontal | RovingOrientation::Both => Some(if self.rtl {
-                    RovingDirection::Next
-                } else {
-                    RovingDirection::Prev
-                }),
-                RovingOrientation::Vertical => None,
-            },
-            Key::ArrowDown => match self.orientation {
-                RovingOrientation::Vertical | RovingOrientation::Both => {
-                    Some(RovingDirection::Next)
-                }
-                RovingOrientation::Horizontal => None,
-            },
-            Key::ArrowUp => match self.orientation {
-                RovingOrientation::Vertical | RovingOrientation::Both => {
-                    Some(RovingDirection::Prev)
-                }
-                RovingOrientation::Horizontal => None,
-            },
-            _ => None,
-        }
-    }
-
     pub fn first_enabled(enabled: &[bool]) -> Option<usize> {
         enabled.iter().position(|is_enabled| *is_enabled)
-    }
-
-    pub fn last_enabled(enabled: &[bool]) -> Option<usize> {
-        enabled.iter().rposition(|is_enabled| *is_enabled)
     }
 
     pub fn next_index(self, enabled: &[bool], current: Option<usize>, key: &Key) -> Option<usize> {
         if enabled.is_empty() {
             return None;
         }
-        let direction = self.direction_for_key(key)?;
+        let direction = match key {
+            Key::Home => RovingDirection::First,
+            Key::End => RovingDirection::Last,
+            Key::ArrowRight if self.orientation != RovingOrientation::Vertical => {
+                if self.rtl {
+                    RovingDirection::Prev
+                } else {
+                    RovingDirection::Next
+                }
+            }
+            Key::ArrowLeft if self.orientation != RovingOrientation::Vertical => {
+                if self.rtl {
+                    RovingDirection::Next
+                } else {
+                    RovingDirection::Prev
+                }
+            }
+            Key::ArrowDown if self.orientation != RovingOrientation::Horizontal => {
+                RovingDirection::Next
+            }
+            Key::ArrowUp if self.orientation != RovingOrientation::Horizontal => {
+                RovingDirection::Prev
+            }
+            _ => return None,
+        };
         let first = Self::first_enabled(enabled)?;
-        let last = Self::last_enabled(enabled)?;
+        let last = enabled.iter().rposition(|is_enabled| *is_enabled)?;
         match direction {
             RovingDirection::First => Some(first),
             RovingDirection::Last => Some(last),
@@ -214,13 +188,17 @@ pub fn RovingGroup(
     #[props(default)] class: String,
     children: Element,
 ) -> Element {
+    let orientation_aria = match orientation {
+        RovingOrientation::Horizontal => "horizontal",
+        RovingOrientation::Vertical | RovingOrientation::Both => "vertical",
+    };
     rsx! {
         div {
             role: role.as_deref(),
             aria_label: aria_label.as_deref(),
-            aria_orientation: orientation.aria_value(),
+            aria_orientation: orientation_aria,
             "data-vmux-roving-group": "",
-            "data-orientation": orientation.aria_value(),
+            "data-orientation": orientation_aria,
             class: cn(["focus:outline-none", class.as_str()]),
             onkeydown: move |event: KeyboardEvent| {
                 if item_ids.is_empty() {

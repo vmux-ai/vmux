@@ -69,7 +69,7 @@ pub fn AddressTrail(
         widths: &widths.read(),
     }
     .start();
-    let requests = AddressSender::new(&state);
+    let requests = AddressSender::from(&state);
     let current_is_parent = matches!(&state.current.intent, Some(AddressIntent::Navigate { url }) if url.trim_end_matches('/') != state.document_url().trim_end_matches('/'));
     rsx! {
         nav {
@@ -156,7 +156,7 @@ pub fn AddressTrail(
 
 #[component]
 pub fn AddressControls(state: PageAddress) -> Element {
-    let requests = AddressSender::new(&state);
+    let requests = AddressSender::from(&state);
     let search = requests.clone();
     rsx! {
         if let Some(checkout) = &state.checkout {
@@ -164,13 +164,13 @@ pub fn AddressControls(state: PageAddress) -> Element {
                 let intent = checkout.intent.clone();
                 rsx! { ManagerAddButton {
                     label: translate("git-checkout"), icon: LineIcon::GitBranch,
-                    onclick: move |_| { if let Some(intent) = &intent { requests.send(intent.clone()); } },
+                    onclick: move |_| { if let Some(intent) = &intent { let _ = send(&PageAddressRequest { owner: requests.owner, revision: requests.revision, url: requests.url.to_string(), intent: intent.clone() }); } },
                 } }
             }
         }
         if state.search_available { ManagerIconButton {
             label: translate("editor-show-search"), active: state.search_active,
-            onclick: move |_| search.send(AddressIntent::Search),
+            onclick: move |_| { let _ = send(&PageAddressRequest { owner: search.owner, revision: search.revision, url: search.url.to_string(), intent: AddressIntent::Search }); },
             LineIconView { icon: LineIcon::Search, class: "size-3.5" }
         } }
     }
@@ -206,11 +206,16 @@ fn AddressMenu(
         let onclick = intent.map(|intent| {
             EventHandler::new(move |_| {
                 open.set(None);
-                requests.send(intent.clone());
+                let _ = send(&PageAddressRequest {
+                    owner: requests.owner,
+                    revision: requests.revision,
+                    url: requests.url.to_string(),
+                    intent: intent.clone(),
+                });
             })
         });
         return rsx! { BreadcrumbItem {
-            label: AddressLabel(&crumb.entry).text(), title: crumb.entry.title.clone(), active: crumb.active, onclick,
+            label: String::from(AddressLabel(&crumb.entry)), title: crumb.entry.title.clone(), active: crumb.active, onclick,
             leading: rsx! { if !preserve_name || crumb.active { AddressIcon { entry: crumb.entry.clone() } } },
         } };
     }
@@ -227,7 +232,12 @@ fn AddressMenu(
         intent.map(|intent| {
             EventHandler::new(move |()| {
                 open.set(None);
-                navigation.send(intent.clone());
+                let _ = send(&PageAddressRequest {
+                    owner: navigation.owner,
+                    revision: navigation.revision,
+                    url: navigation.url.to_string(),
+                    intent: intent.clone(),
+                });
             })
         })
     } else {
@@ -241,11 +251,11 @@ fn AddressMenu(
         BreadcrumbDropdown {
             open_mode,
             on_primary,
-            label: AddressLabel(&crumb.entry).text(), title: crumb.entry.title.clone(), open: active, active: crumb.active, truncate: !preserve_name,
+            label: String::from(AddressLabel(&crumb.entry)), title: crumb.entry.title.clone(), open: active, active: crumb.active, truncate: !preserve_name,
             on_open_change: move |active| {
                 if active {
                     open.set(Some(open_id.clone()));
-                    if let Some(intent) = &on_open { open_requests.send(intent.clone()); }
+                    if let Some(intent) = &on_open { let _ = send(&PageAddressRequest { owner: open_requests.owner, revision: open_requests.revision, url: open_requests.url.to_string(), intent: intent.clone() }); }
                 } else if open.peek().as_ref() == Some(&open_id) { open.set(None); }
             },
             leading: rsx! { if !preserve_name || crumb.active { AddressIcon { entry: crumb.entry.clone() } } },
@@ -258,8 +268,8 @@ fn AddressMenu(
                             let selected = intent == crumb.selected_tab;
                             rsx! { button {
                                 r#type: "button", class: if selected { "rounded-md bg-surface-active px-2 py-1 text-xs text-foreground" } else { "rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-surface-subtle hover:text-foreground" },
-                                onclick: move |_| { if let Some(intent) = &intent { requests.send(intent.clone()); } },
-                                {AddressLabel(&tab).text()}
+                                onclick: move |_| { if let Some(intent) = &intent { let _ = send(&PageAddressRequest { owner: requests.owner, revision: requests.revision, url: requests.url.to_string(), intent: intent.clone() }); } },
+                                {String::from(AddressLabel(&tab))}
                             } }
                         }
                     }
@@ -270,7 +280,7 @@ fn AddressMenu(
                     if !crumb.pending && crate::scroll::ScrollPreload::LIST.reached(&event)
                         && let Some(intent) = &more
                     {
-                        more_requests.send(intent.clone());
+                        let _ = send(&PageAddressRequest { owner: more_requests.owner, revision: more_requests.revision, url: more_requests.url.to_string(), intent: intent.clone() });
                     }
                 },
             if crumb.pending {
@@ -290,9 +300,9 @@ fn AddressMenu(
                     rsx! { DropdownOption {
                         title,
                         key: "{entry.identity}-{entry.path}-{entry.intent:?}",
-                        label: AddressLabel(&entry).text(), selected: intent.is_some() && entry.intent == crumb.entry.intent,
+                        label: String::from(AddressLabel(&entry)), selected: intent.is_some() && entry.intent == crumb.entry.intent,
                         disabled: intent.is_none(),
-                        onclick: move |_| { open.set(None); if let Some(intent) = &intent { requests.send(intent.clone()); } },
+                        onclick: move |_| { open.set(None); if let Some(intent) = &intent { let _ = send(&PageAddressRequest { owner: requests.owner, revision: requests.revision, url: requests.url.to_string(), intent: intent.clone() }); } },
                         leading: rsx! { AddressIcon { entry } },
                     } }
                 }
@@ -321,12 +331,12 @@ fn AddressIcon(entry: AddressOption) -> Element {
 
 struct AddressLabel<'a>(&'a AddressOption);
 
-impl AddressLabel<'_> {
-    fn text(self) -> String {
-        if self.0.label_key.is_empty() {
-            self.0.label.clone()
+impl From<AddressLabel<'_>> for String {
+    fn from(label: AddressLabel<'_>) -> Self {
+        if label.0.label_key.is_empty() {
+            label.0.label.clone()
         } else {
-            translate(&self.0.label_key)
+            translate(&label.0.label_key)
         }
     }
 }
@@ -338,22 +348,13 @@ struct AddressSender {
     url: Rc<str>,
 }
 
-impl AddressSender {
-    fn new(address: &PageAddress) -> Self {
+impl From<&PageAddress> for AddressSender {
+    fn from(address: &PageAddress) -> Self {
         Self {
             owner: address.owner,
             revision: address.revision,
             url: Rc::from(address.url.as_str()),
         }
-    }
-
-    fn send(&self, intent: AddressIntent) {
-        let _ = send(&PageAddressRequest {
-            owner: self.owner,
-            revision: self.revision,
-            url: self.url.to_string(),
-            intent,
-        });
     }
 }
 

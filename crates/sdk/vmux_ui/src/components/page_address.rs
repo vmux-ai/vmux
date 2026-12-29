@@ -59,7 +59,6 @@ pub fn PageToolbar(controls: Vec<ToolbarControl>) -> Element {
 
 #[component]
 fn PageToolbarControl(control: ToolbarControl) -> Element {
-    let mut open = use_signal(|| false);
     let description = control.description;
     match description.kind {
         ControlKind::Badge => {
@@ -69,10 +68,7 @@ fn PageToolbarControl(control: ToolbarControl) -> Element {
             crate::components::manager::ManagerSearchAction {
                 value: description.value, placeholder: description.label,
                 onsearch: move |value| { if let Some(callback) = control.callback { callback.call(value); } },
-                onkeydown: Some(EventHandler::new(move |event: KeyboardEvent| {
-                    let key = event.key().to_string();
-                    if description.keys.contains(&key) && let Some(callback) = control.key_callback { callback.call(key); }
-                })),
+                onkeydown: None,
             }
         },
         ControlKind::Button => {
@@ -90,34 +86,6 @@ fn PageToolbarControl(control: ToolbarControl) -> Element {
                 }
             }
         }
-        ControlKind::Menu => rsx! {
-            crate::components::dropdown::Dropdown {
-                open: open(), on_dismiss: move |_| open.set(false),
-                crate::components::button::Button {
-                    variant: if description.primary { crate::components::button::ButtonVariant::Primary } else { crate::components::button::ButtonVariant::Ghost },
-                    size: crate::components::button::ButtonSize::Xs,
-                    r#type: "button", disabled: description.disabled,
-                    class: "h-7 whitespace-nowrap", aria_label: description.label.clone(),
-                    onclick: move |_| open.set(!open()),
-                    if let Some(icon) = crate::icon::LineIcon::parse(&description.icon) { crate::icon::LineIconView { icon, class: "size-3.5" } }
-                    if description.primary || description.show_label || description.icon.is_empty() { "{description.label}" }
-                }
-                if open() {
-                    crate::components::dropdown::DropdownPopup { class: "min-w-48 p-1",
-                        for option in description.options {
-                            {
-                                let value = option.value;
-                                rsx! { crate::components::dropdown::DropdownOption {
-                                    label: option.label, selected: false,
-                                    onclick: move |_| { open.set(false); if let Some(callback) = control.callback { callback.call(value.clone()); } },
-                                    leading: rsx! { if let Some(icon) = crate::icon::LineIcon::parse(&option.icon) { crate::icon::LineIconView { icon, class: "size-3.5" } } },
-                                } }
-                            }
-                        }
-                    }
-                }
-            }
-        },
     }
 }
 
@@ -132,8 +100,6 @@ struct ControlDescription {
     show_label: bool,
     danger: bool,
     kind: ControlKind,
-    keys: Vec<String>,
-    options: Vec<ToolbarChoice>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -149,14 +115,12 @@ enum ControlKind {
     Button,
     Search,
     Badge,
-    Menu,
 }
 
 #[derive(Clone, PartialEq)]
 pub struct ToolbarControl {
     description: ControlDescription,
     callback: Option<EventHandler<String>>,
-    key_callback: Option<EventHandler<String>>,
 }
 
 impl ToolbarControl {
@@ -168,7 +132,6 @@ impl ToolbarControl {
                 ..Default::default()
             },
             callback: Some(EventHandler::new(move |_| callback.call(()))),
-            key_callback: None,
         }
     }
 
@@ -185,7 +148,6 @@ impl ToolbarControl {
                 ..Default::default()
             },
             callback: Some(EventHandler::new(callback)),
-            key_callback: None,
         }
     }
 
@@ -197,24 +159,6 @@ impl ToolbarControl {
                 ..Default::default()
             },
             callback: None,
-            key_callback: None,
-        }
-    }
-
-    pub fn menu(
-        label: String,
-        options: Vec<ToolbarChoice>,
-        callback: impl FnMut(String) + 'static,
-    ) -> Self {
-        Self {
-            description: ControlDescription {
-                label,
-                options,
-                kind: ControlKind::Menu,
-                ..Default::default()
-            },
-            callback: Some(EventHandler::new(callback)),
-            key_callback: None,
         }
     }
 
@@ -225,14 +169,13 @@ impl ToolbarControl {
         callback: impl FnMut(ManagerView) + 'static,
     ) -> Vec<Self> {
         let callback = EventHandler::new(callback);
-        vec![
-            Self::button(list_label, move |_| callback.call(ManagerView::List))
-                .icon(crate::icon::LineIcon::List)
-                .active(view == ManagerView::List),
-            Self::button(grid_label, move |_| callback.call(ManagerView::Grid))
-                .icon(crate::icon::LineIcon::Grid2X2)
-                .active(view == ManagerView::Grid),
-        ]
+        let mut list = Self::button(list_label, move |_| callback.call(ManagerView::List))
+            .icon(crate::icon::LineIcon::List);
+        list.description.active = view == ManagerView::List;
+        let mut grid = Self::button(grid_label, move |_| callback.call(ManagerView::Grid))
+            .icon(crate::icon::LineIcon::Grid2X2);
+        grid.description.active = view == ManagerView::Grid;
+        vec![list, grid]
     }
 
     pub fn board(
@@ -250,19 +193,6 @@ impl ToolbarControl {
 
     pub fn icon(mut self, icon: crate::icon::LineIcon) -> Self {
         self.description.icon = format!("{icon:?}");
-        self
-    }
-
-    pub fn keys(mut self, keys: &[&str], callback: impl FnMut(String) + 'static) -> Self {
-        for key in keys {
-            self.description.keys.push((*key).to_string());
-        }
-        self.key_callback = Some(EventHandler::new(callback));
-        self
-    }
-
-    pub fn active(mut self, active: bool) -> Self {
-        self.description.active = active;
         self
     }
 

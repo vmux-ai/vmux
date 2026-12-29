@@ -29,11 +29,6 @@ impl ComboboxItem {
         self.secondary = Some(secondary.into());
         self
     }
-
-    pub fn disabled(mut self) -> Self {
-        self.disabled = true;
-        self
-    }
 }
 
 #[component]
