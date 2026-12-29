@@ -25,18 +25,38 @@ pub struct BrowserProcessAppBuilder {
     wake_request_tx: Option<Sender<MessageLoopTimer>>,
 }
 
-impl BrowserProcessAppBuilder {
-    pub fn build(
-        message_loop_working_requester: Sender<MessageLoopTimer>,
-        config: CommandLineConfig,
-        extensions: Extensions,
-        embedded_scheme: String,
-        embedded_config: EmbeddedConfigSync,
-        wake_proxy: Option<WakeProxy>,
-        wake_policy: MessageLoopWake,
-    ) -> cef::App {
+impl
+    From<(
+        Sender<MessageLoopTimer>,
+        CommandLineConfig,
+        Extensions,
+        String,
+        EmbeddedConfigSync,
+        Option<WakeProxy>,
+        MessageLoopWake,
+    )> for BrowserProcessAppBuilder
+{
+    fn from(
+        (
+            message_loop_working_requester,
+            config,
+            extensions,
+            embedded_scheme,
+            embedded_config,
+            wake_proxy,
+            wake_policy,
+        ): (
+            Sender<MessageLoopTimer>,
+            CommandLineConfig,
+            Extensions,
+            String,
+            EmbeddedConfigSync,
+            Option<WakeProxy>,
+            MessageLoopWake,
+        ),
+    ) -> Self {
         let wake_request_tx = wake_proxy.map(|proxy| spawn_wake_throttler(proxy, wake_policy));
-        cef::App::new(Self {
+        Self {
             object: ptr::null_mut(),
             message_loop_working_requester,
             config,
@@ -44,7 +64,13 @@ impl BrowserProcessAppBuilder {
             embedded_scheme,
             embedded_config,
             wake_request_tx,
-        })
+        }
+    }
+}
+
+impl From<BrowserProcessAppBuilder> for cef::App {
+    fn from(builder: BrowserProcessAppBuilder) -> Self {
+        Self::new(builder)
     }
 }
 
@@ -115,11 +141,13 @@ impl ImplApp for BrowserProcessAppBuilder {
     }
 
     fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {
-        Some(BrowserProcessHandlerBuilder::build_with_sender(
-            self.message_loop_working_requester.clone(),
-            self.extensions.clone(),
-            self.embedded_config.clone(),
-            self.wake_request_tx.clone(),
+        Some(BrowserProcessHandler::from(
+            BrowserProcessHandlerBuilder::from((
+                self.message_loop_working_requester.clone(),
+                self.extensions.clone(),
+                self.embedded_config.clone(),
+                self.wake_request_tx.clone(),
+            )),
         ))
     }
 

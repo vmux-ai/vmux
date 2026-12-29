@@ -16,6 +16,7 @@ pub use bin_emit_event_handler::{
     BinDocumentContextHandler, BinEmitEventHandler, BinIpcBlocked, BinIpcContext, BinIpcEpoch,
     BinIpcEventRaw, BinIpcNavigationRevision, BinIpcSurfaceGeneration,
 };
+pub(crate) use bin_emit_event_handler::{BinIpcAuthorityToken, BinIpcBlockUpdate};
 pub use history_swipe_handler::{HistorySwipeDirection, HistorySwipeHandler, HistorySwipeRaw};
 pub use js_emit_event_handler::{IpcEventRaw, JsEmitEventHandler};
 pub use snapshot_result_handler::{SnapshotResultHandler, SnapshotResultRaw};
@@ -96,6 +97,8 @@ impl ImplFocusHandler for FocusCanceler {
     }
 }
 
+pub(crate) struct HandledClientMessage;
+
 #[derive(Default)]
 pub struct ClientMessageHandlers {
     pub js_emit: Option<JsEmitEventHandler>,
@@ -128,7 +131,7 @@ impl ClientHandlerBuilder {
         Self {
             object: ptr::null_mut(),
             render_handler,
-            context_menu_handler: ContextMenuHandlerBuilder::build(),
+            context_menu_handler: ContextMenuHandler::from(ContextMenuHandlerBuilder::default()),
             message_handlers: StdRc::new(ClientMessageHandlers::default()),
             embedded_config,
             display_handler: None,
@@ -289,31 +292,31 @@ impl ImplClient for ClientHandlerBuilder {
                 .message_handlers
                 .js_emit
                 .as_ref()
-                .map(|handler| handler.handle_message(browser, frame, args))
+                .map(|handler| HandledClientMessage::from((handler, browser, frame, args)))
                 .is_some(),
             PROCESS_MESSAGE_BIN_DOCUMENT_CONTEXT => self
                 .message_handlers
                 .bin_document
                 .as_ref()
-                .map(|handler| handler.handle_message(browser, frame, args))
+                .map(|handler| HandledClientMessage::from((handler, browser, frame, args)))
                 .is_some(),
             PROCESS_MESSAGE_BIN_JS_EMIT => self
                 .message_handlers
                 .bin_emit
                 .as_ref()
-                .map(|handler| handler.handle_message(browser, frame, args))
+                .map(|handler| HandledClientMessage::from((handler, browser, frame, args)))
                 .is_some(),
             PROCESS_MESSAGE_HISTORY_SWIPE => self
                 .message_handlers
                 .history_swipe
                 .as_ref()
-                .map(|handler| handler.handle_message(browser, frame, args))
+                .map(|handler| HandledClientMessage::from((handler, browser, frame, args)))
                 .is_some(),
             PROCESS_MESSAGE_SNAPSHOT_RESULT => self
                 .message_handlers
                 .snapshot_result
                 .as_ref()
-                .map(|handler| handler.handle_message(browser, frame, args))
+                .map(|handler| HandledClientMessage::from((handler, browser, frame, args)))
                 .is_some(),
             _ => false,
         };

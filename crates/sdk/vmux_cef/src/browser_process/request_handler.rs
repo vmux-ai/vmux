@@ -40,36 +40,6 @@ struct NetworkResourceRequestHandler {
     network_tx: NetworkSenderInner,
 }
 
-impl NetworkResourceRequestHandler {
-    fn build(webview: Entity, network_tx: NetworkSenderInner) -> ResourceRequestHandler {
-        ResourceRequestHandler::new(Self {
-            object: ptr::null_mut(),
-            webview,
-            network_tx,
-        })
-    }
-
-    fn resource_type_name(kind: ResourceType) -> &'static str {
-        match kind {
-            ResourceType::MAIN_FRAME | ResourceType::NAVIGATION_PRELOAD_MAIN_FRAME => "document",
-            ResourceType::SUB_FRAME | ResourceType::NAVIGATION_PRELOAD_SUB_FRAME => "subframe",
-            ResourceType::STYLESHEET => "stylesheet",
-            ResourceType::SCRIPT => "script",
-            ResourceType::IMAGE | ResourceType::FAVICON => "image",
-            ResourceType::FONT_RESOURCE => "font",
-            ResourceType::MEDIA => "media",
-            ResourceType::XHR => "xhr",
-            ResourceType::WORKER | ResourceType::SHARED_WORKER | ResourceType::SERVICE_WORKER => {
-                "worker"
-            }
-            ResourceType::PREFETCH => "prefetch",
-            ResourceType::PING => "ping",
-            ResourceType::CSP_REPORT => "csp",
-            _ => "other",
-        }
-    }
-}
-
 impl Rc for NetworkResourceRequestHandler {
     fn as_base(&self) -> &sys::cef_base_ref_counted_t {
         unsafe {
@@ -125,7 +95,24 @@ impl ImplResourceRequestHandler for NetworkResourceRequestHandler {
         };
         let url = cef_string_into_string(request.url());
         let method = cef_string_into_string(request.method());
-        let resource_type = Self::resource_type_name(request.resource_type()).to_string();
+        let resource_type = match request.resource_type() {
+            ResourceType::MAIN_FRAME | ResourceType::NAVIGATION_PRELOAD_MAIN_FRAME => "document",
+            ResourceType::SUB_FRAME | ResourceType::NAVIGATION_PRELOAD_SUB_FRAME => "subframe",
+            ResourceType::STYLESHEET => "stylesheet",
+            ResourceType::SCRIPT => "script",
+            ResourceType::IMAGE | ResourceType::FAVICON => "image",
+            ResourceType::FONT_RESOURCE => "font",
+            ResourceType::MEDIA => "media",
+            ResourceType::XHR => "xhr",
+            ResourceType::WORKER | ResourceType::SHARED_WORKER | ResourceType::SERVICE_WORKER => {
+                "worker"
+            }
+            ResourceType::PREFETCH => "prefetch",
+            ResourceType::PING => "ping",
+            ResourceType::CSP_REPORT => "csp",
+            _ => "other",
+        }
+        .to_string();
         let (http_status, status_text) = match response {
             Some(response) => (
                 response.status(),
@@ -237,10 +224,11 @@ impl ImplRequestHandler for RequestHandlerBuilder {
         _request_initiator: Option<&CefString>,
         _disable_default_handling: Option<&mut c_int>,
     ) -> Option<ResourceRequestHandler> {
-        Some(NetworkResourceRequestHandler::build(
-            self.webview,
-            self.network_tx.clone(),
-        ))
+        Some(ResourceRequestHandler::new(NetworkResourceRequestHandler {
+            object: ptr::null_mut(),
+            webview: self.webview,
+            network_tx: self.network_tx.clone(),
+        }))
     }
 
     fn on_before_browse(
@@ -257,7 +245,7 @@ impl ImplRequestHandler for RequestHandlerBuilder {
         let target = cef_string_into_string(request.url());
         let target_lower = target.trim().to_ascii_lowercase();
         let embedded_config = self.embedded_config.borrow();
-        let embedded_prefix = embedded_config.scheme_prefix().to_ascii_lowercase();
+        let embedded_prefix = embedded_config.scheme_prefix.to_ascii_lowercase();
         let target_has_embedded =
             !embedded_config.scheme.is_empty() && target_lower.starts_with(&embedded_prefix);
         let target_has_route = embedded_config.scheme_routes.iter().any(|route| {

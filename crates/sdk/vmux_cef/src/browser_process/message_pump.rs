@@ -22,38 +22,23 @@ impl Deref for MessageLoopWorkingReceiver {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-pub struct MessageLoopTimer(Instant);
+const MAX_DELAY_MS: i64 = 1000 / 30;
+const MAX_SCHEDULED_DELAY_MS: i64 = 60_000;
 
-impl MessageLoopTimer {
-    const MAX_DELAY_MS: i64 = 1000 / 30;
-    const MAX_SCHEDULED_DELAY_MS: i64 = 60_000;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct MessageLoopTimer(pub Instant);
 
-    pub fn new(delay_ms: i64) -> Self {
+impl From<i64> for MessageLoopTimer {
+    fn from(delay_ms: i64) -> Self {
         let now = ClockHandle::default().now();
         let fire_time = if delay_ms <= 0 {
             now
         } else {
-            let clamped = delay_ms.min(Self::MAX_SCHEDULED_DELAY_MS) as u64;
+            let clamped = delay_ms.min(MAX_SCHEDULED_DELAY_MS) as u64;
             now.checked_add(Duration::from_millis(clamped))
                 .unwrap_or(now)
         };
         Self(fire_time)
-    }
-
-    #[inline]
-    pub fn is_finished(&self) -> bool {
-        self.0 <= ClockHandle::default().now()
-    }
-
-    #[inline]
-    pub fn fire_time(&self) -> Instant {
-        self.0
-    }
-
-    #[inline]
-    pub fn earliest(self, other: Self) -> Self {
-        if self.0 <= other.0 { self } else { other }
     }
 }
 
@@ -70,7 +55,7 @@ impl Deref for MessageLoopWorkingMaxDelayTimer {
 
 impl Default for MessageLoopWorkingMaxDelayTimer {
     fn default() -> Self {
-        Self(MessageLoopTimer::new(MessageLoopTimer::MAX_DELAY_MS))
+        Self(MessageLoopTimer::from(MAX_DELAY_MS))
     }
 }
 

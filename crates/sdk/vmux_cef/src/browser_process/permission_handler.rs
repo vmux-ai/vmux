@@ -71,31 +71,34 @@ enum PendingCallback {
     Hook(Box<dyn FnOnce(bool)>),
 }
 
-impl PendingCallback {
-    fn resolve(self, allow: bool) {
-        match self {
-            Self::Prompt(callback) => {
+struct ResolvedCallback;
+
+impl From<(PendingCallback, bool)> for ResolvedCallback {
+    fn from((callback, allow): (PendingCallback, bool)) -> Self {
+        match callback {
+            PendingCallback::Prompt(callback) => {
                 callback.cont(if allow {
                     PermissionRequestResult::ACCEPT
                 } else {
                     PermissionRequestResult::DENY
                 });
             }
-            Self::Media {
+            PendingCallback::Media {
                 callback,
                 granted_mask,
             } => {
                 callback.cont(if allow { granted_mask } else { 0 });
             }
             #[cfg(test)]
-            Self::Probe(slot) => {
+            PendingCallback::Probe(slot) => {
                 slot.store(if allow { 1 } else { -1 }, Ordering::Release);
             }
             #[cfg(test)]
-            Self::Hook(hook) => {
+            PendingCallback::Hook(hook) => {
                 hook(allow);
             }
         }
+        Self
     }
 }
 
@@ -111,24 +114,59 @@ struct PendingPermissionRegistry {
     order: VecDeque<u64>,
 }
 
-impl PendingPermissionRegistry {
-    fn insert(
-        &mut self,
-        request_id: u64,
-        webview: Entity,
-        now: Instant,
-        callback: PendingCallback,
-    ) -> Vec<PendingCallback> {
-        let mut denied = self.expire(now);
-        while self.entries.len() >= MAX_PENDING_PERMISSIONS {
-            let Some(oldest) = self.order.pop_front() else {
+struct DeniedCallbacks(Vec<PendingCallback>);
+
+impl From<(&mut PendingPermissionRegistry, Instant)> for DeniedCallbacks {
+    fn from((registry, now): (&mut PendingPermissionRegistry, Instant)) -> Self {
+        let mut expired = Vec::new();
+        for (&request_id, entry) in &registry.entries {
+            if now.saturating_duration_since(entry.created_at) >= PENDING_PERMISSION_TTL {
+                expired.push(request_id);
+            }
+        }
+        let mut denied = Vec::with_capacity(expired.len());
+        for request_id in &expired {
+            if let Some(entry) = registry.entries.remove(request_id) {
+                denied.push(entry.callback);
+            }
+        }
+        if !expired.is_empty() {
+            registry
+                .order
+                .retain(|id| registry.entries.contains_key(id));
+        }
+        Self(denied)
+    }
+}
+
+impl
+    From<(
+        &mut PendingPermissionRegistry,
+        u64,
+        Entity,
+        Instant,
+        PendingCallback,
+    )> for DeniedCallbacks
+{
+    fn from(
+        (registry, request_id, webview, now, callback): (
+            &mut PendingPermissionRegistry,
+            u64,
+            Entity,
+            Instant,
+            PendingCallback,
+        ),
+    ) -> Self {
+        let mut denied = Self::from((&mut *registry, now)).0;
+        while registry.entries.len() >= MAX_PENDING_PERMISSIONS {
+            let Some(oldest) = registry.order.pop_front() else {
                 break;
             };
-            if let Some(evicted) = self.entries.remove(&oldest) {
+            if let Some(evicted) = registry.entries.remove(&oldest) {
                 denied.push(evicted.callback);
             }
         }
-        self.entries.insert(
+        registry.entries.insert(
             request_id,
             PendingPermissionEntry {
                 webview,
@@ -136,75 +174,8 @@ impl PendingPermissionRegistry {
                 callback,
             },
         );
-        self.order.push_back(request_id);
-        denied
-    }
-
-    fn resolve_at(
-        &mut self,
-        request_id: u64,
-        allow: bool,
-        now: Instant,
-    ) -> (bool, Vec<(PendingCallback, bool)>) {
-        let mut to_resolve: Vec<(PendingCallback, bool)> = self
-            .expire(now)
-            .into_iter()
-            .map(|callback| (callback, false))
-            .collect();
-        let Some(entry) = self.entries.remove(&request_id) else {
-            return (false, to_resolve);
-        };
-        self.order.retain(|id| *id != request_id);
-        to_resolve.push((entry.callback, allow));
-        (true, to_resolve)
-    }
-
-    fn revoke_webview(&mut self, webview: Entity) -> Vec<PendingCallback> {
-        let mut removed = Vec::new();
-        for (&request_id, entry) in &self.entries {
-            if entry.webview == webview {
-                removed.push(request_id);
-            }
-        }
-        let mut denied = Vec::with_capacity(removed.len());
-        for request_id in &removed {
-            if let Some(entry) = self.entries.remove(request_id) {
-                denied.push(entry.callback);
-            }
-        }
-        if !removed.is_empty() {
-            self.order.retain(|id| self.entries.contains_key(id));
-        }
-        denied
-    }
-
-    fn revoke_all(&mut self) -> Vec<PendingCallback> {
-        let denied = self
-            .entries
-            .drain()
-            .map(|(_, entry)| entry.callback)
-            .collect();
-        self.order.clear();
-        denied
-    }
-
-    fn expire(&mut self, now: Instant) -> Vec<PendingCallback> {
-        let mut expired = Vec::new();
-        for (&request_id, entry) in &self.entries {
-            if now.saturating_duration_since(entry.created_at) >= PENDING_PERMISSION_TTL {
-                expired.push(request_id);
-            }
-        }
-        let mut denied = Vec::with_capacity(expired.len());
-        for request_id in &expired {
-            if let Some(entry) = self.entries.remove(request_id) {
-                denied.push(entry.callback);
-            }
-        }
-        if !expired.is_empty() {
-            self.order.retain(|id| self.entries.contains_key(id));
-        }
-        denied
+        registry.order.push_back(request_id);
+        Self(denied)
     }
 }
 
@@ -213,7 +184,7 @@ pub struct PendingMediaPermissions(StdRc<RefCell<PendingPermissionRegistry>>);
 
 fn resolve_denied(callbacks: Vec<PendingCallback>) {
     for callback in callbacks {
-        callback.resolve(false);
+        let _ = ResolvedCallback::from((callback, false));
     }
 }
 
@@ -223,28 +194,66 @@ pub fn resolve_media_permission_in(
     allow: bool,
 ) {
     let now = ClockHandle::default().now();
-    let (_, callbacks) = permissions
-        .0
-        .borrow_mut()
-        .resolve_at(request_id, allow, now);
+    let callbacks = {
+        let mut registry = permissions.0.borrow_mut();
+        let mut to_resolve: Vec<(PendingCallback, bool)> =
+            DeniedCallbacks::from((&mut *registry, now))
+                .0
+                .into_iter()
+                .map(|callback| (callback, false))
+                .collect();
+        if let Some(entry) = registry.entries.remove(&request_id) {
+            registry.order.retain(|id| *id != request_id);
+            to_resolve.push((entry.callback, allow));
+        }
+        to_resolve
+    };
     for (callback, decision) in callbacks {
-        callback.resolve(decision);
+        let _ = ResolvedCallback::from((callback, decision));
     }
 }
 
 pub fn revoke_webview_permissions_in(permissions: &PendingMediaPermissions, webview: Entity) {
-    let denied = permissions.0.borrow_mut().revoke_webview(webview);
+    let denied = {
+        let mut registry = permissions.0.borrow_mut();
+        let PendingPermissionRegistry { entries, order } = &mut *registry;
+        let mut removed = Vec::new();
+        for (&request_id, entry) in entries.iter() {
+            if entry.webview == webview {
+                removed.push(request_id);
+            }
+        }
+        let mut denied = Vec::with_capacity(removed.len());
+        for request_id in &removed {
+            if let Some(entry) = entries.remove(request_id) {
+                denied.push(entry.callback);
+            }
+        }
+        if !removed.is_empty() {
+            order.retain(|id| entries.contains_key(id));
+        }
+        denied
+    };
     resolve_denied(denied);
 }
 
 pub fn revoke_all_permissions_in(permissions: &PendingMediaPermissions) {
-    let denied = permissions.0.borrow_mut().revoke_all();
+    let denied = {
+        let mut registry = permissions.0.borrow_mut();
+        let denied = registry
+            .entries
+            .drain()
+            .map(|(_, entry)| entry.callback)
+            .collect();
+        registry.order.clear();
+        denied
+    };
     resolve_denied(denied);
 }
 
 pub fn expire_pending_permissions_in(permissions: &PendingMediaPermissions) {
     let now = ClockHandle::default().now();
-    let denied = permissions.0.borrow_mut().expire(now);
+    let denied = DeniedCallbacks::from((&mut *permissions.0.borrow_mut(), now)).0;
     resolve_denied(denied);
 }
 
@@ -270,14 +279,6 @@ impl PermissionHandlerBuilder {
             permissions,
             wake,
         })
-    }
-
-    fn send(&self, request: MediaPermissionRequest) -> bool {
-        let ok = self.sender.send(request).is_ok();
-        if ok && let Some(wake) = &self.wake {
-            wake();
-        }
-        ok
     }
 }
 
@@ -340,21 +341,31 @@ impl ImplPermissionHandler for PermissionHandlerBuilder {
         };
         let request_id = NEXT_REQUEST_ID.fetch_add(1, Ordering::Relaxed);
         let now = ClockHandle::default().now();
-        let denied = self.permissions.0.borrow_mut().insert(
+        let denied = DeniedCallbacks::from((
+            &mut *self.permissions.0.borrow_mut(),
             request_id,
             self.webview,
             now,
             PendingCallback::Prompt(callback.clone()),
-        );
+        ))
+        .0;
         resolve_denied(denied);
-        if !self.send(MediaPermissionRequest {
-            webview: self.webview,
-            request_id,
-            origin,
-            wants_camera,
-            wants_microphone,
-            wants_screen: false,
-        }) {
+        let sent = self
+            .sender
+            .send(MediaPermissionRequest {
+                webview: self.webview,
+                request_id,
+                origin,
+                wants_camera,
+                wants_microphone,
+                wants_screen: false,
+            })
+            .is_ok();
+        if sent {
+            if let Some(wake) = &self.wake {
+                wake();
+            }
+        } else {
             resolve_media_permission_in(&self.permissions, request_id, false);
         }
         1
@@ -387,7 +398,8 @@ impl ImplPermissionHandler for PermissionHandlerBuilder {
         };
         let request_id = NEXT_REQUEST_ID.fetch_add(1, Ordering::Relaxed);
         let now = ClockHandle::default().now();
-        let denied = self.permissions.0.borrow_mut().insert(
+        let denied = DeniedCallbacks::from((
+            &mut *self.permissions.0.borrow_mut(),
             request_id,
             self.webview,
             now,
@@ -395,16 +407,25 @@ impl ImplPermissionHandler for PermissionHandlerBuilder {
                 callback: callback.clone(),
                 granted_mask,
             },
-        );
+        ))
+        .0;
         resolve_denied(denied);
-        if !self.send(MediaPermissionRequest {
-            webview: self.webview,
-            request_id,
-            origin,
-            wants_camera,
-            wants_microphone,
-            wants_screen,
-        }) {
+        let sent = self
+            .sender
+            .send(MediaPermissionRequest {
+                webview: self.webview,
+                request_id,
+                origin,
+                wants_camera,
+                wants_microphone,
+                wants_screen,
+            })
+            .is_ok();
+        if sent {
+            if let Some(wake) = &self.wake {
+                wake();
+            }
+        } else {
             resolve_media_permission_in(&self.permissions, request_id, false);
         }
         1
@@ -422,26 +443,28 @@ mod tests {
 
     #[test]
     fn revoking_a_webview_denies_only_its_pending_permissions() {
-        let mut registry = PendingPermissionRegistry::default();
+        let permissions = PendingMediaPermissions::default();
         let owner_a = Entity::from_bits(1);
         let owner_b = Entity::from_bits(2);
         let probe_a = Arc::new(AtomicI8::new(0));
         let probe_b = Arc::new(AtomicI8::new(0));
         let now = ClockHandle::default().now();
 
-        let _ = registry.insert(
+        let _ = DeniedCallbacks::from((
+            &mut *permissions.0.borrow_mut(),
             1,
             owner_a,
             now,
             PendingCallback::Probe(Arc::clone(&probe_a)),
-        );
-        let _ = registry.insert(
+        ));
+        let _ = DeniedCallbacks::from((
+            &mut *permissions.0.borrow_mut(),
             2,
             owner_b,
             now,
             PendingCallback::Probe(Arc::clone(&probe_b)),
-        );
-        resolve_denied(registry.revoke_webview(owner_a));
+        ));
+        revoke_webview_permissions_in(&permissions, owner_a);
 
         assert_eq!(probe_a.load(Ordering::Acquire), -1);
         assert_eq!(probe_b.load(Ordering::Acquire), 0);
@@ -455,7 +478,8 @@ mod tests {
         let second_probe = Arc::new(AtomicI8::new(0));
         let second_for_assert = Arc::clone(&second_probe);
 
-        permissions.0.borrow_mut().insert(
+        let _ = DeniedCallbacks::from((
+            &mut *permissions.0.borrow_mut(),
             101,
             Entity::from_bits(1),
             now,
@@ -463,13 +487,14 @@ mod tests {
                 assert!(allow);
                 resolve_media_permission_in(&nested, 102, false);
             })),
-        );
-        permissions.0.borrow_mut().insert(
+        ));
+        let _ = DeniedCallbacks::from((
+            &mut *permissions.0.borrow_mut(),
             102,
             Entity::from_bits(2),
             now,
             PendingCallback::Probe(second_probe),
-        );
+        ));
 
         resolve_media_permission_in(&permissions, 101, true);
         assert_eq!(second_for_assert.load(Ordering::Acquire), -1);

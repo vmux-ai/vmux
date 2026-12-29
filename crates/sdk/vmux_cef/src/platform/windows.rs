@@ -147,7 +147,7 @@ pub fn finalize_cef_shutdown() {
 pub fn early_exit_if_subprocess() {
     let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
     let args = Args::new();
-    let mut app = RenderProcessAppBuilder::build();
+    let mut app = cef::App::from(RenderProcessAppBuilder::default());
     let ret = execute_process(Some(args.as_main_args()), Some(&mut app), ptr::null_mut());
     if ret >= 0 {
         process::exit(ret);

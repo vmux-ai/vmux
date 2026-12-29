@@ -56,21 +56,11 @@ pub struct SchemeRoute {
     pub strip_self_host: bool,
 }
 
-impl SchemeRoute {
-    pub fn scheme_prefix(&self) -> String {
-        format!("{}://", self.scheme)
-    }
-
-    pub fn matches(&self, url: &str) -> bool {
-        !self.scheme.is_empty() && url.starts_with(&self.scheme_prefix())
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "browser-process", derive(bevy_ecs::prelude::Resource))]
 pub struct EmbeddedPageEnvConfig {
     pub scheme: String,
-    scheme_prefix: String,
+    pub(crate) scheme_prefix: String,
     pub hosts: EmbeddedHosts,
     #[serde(default)]
     pub scheme_routes: Vec<SchemeRoute>,
@@ -101,16 +91,15 @@ impl EmbeddedPageEnvConfig {
         self
     }
 
-    pub fn scheme_prefix(&self) -> &str {
-        &self.scheme_prefix
-    }
-
-    pub fn scheme_route_for(&self, url: &str) -> Option<&SchemeRoute> {
-        self.scheme_routes.iter().find(|route| route.matches(url))
-    }
-
     pub fn requires_extension_free_context(&self, url: &str) -> bool {
-        self.scheme_route_for(url)
+        self.scheme_routes
+            .iter()
+            .find(|route| {
+                !route.scheme.is_empty()
+                    && url
+                        .strip_prefix(&route.scheme)
+                        .is_some_and(|rest| rest.starts_with("://"))
+            })
             .is_some_and(|route| route.extension_free)
     }
 
@@ -161,9 +150,16 @@ pub fn has_embedded_scheme_with(url: &str, config: &EmbeddedPageEnvConfig) -> bo
     if raw_media_request(url).is_some() {
         return false;
     }
-    url_has_embedded_scheme(url, config.scheme_prefix())
+    url_has_embedded_scheme(url, config.scheme_prefix.as_str())
         || config
-            .scheme_route_for(url)
+            .scheme_routes
+            .iter()
+            .find(|route| {
+                !route.scheme.is_empty()
+                    && url
+                        .strip_prefix(&route.scheme)
+                        .is_some_and(|rest| rest.starts_with("://"))
+            })
             .is_some_and(|route| route.trusted_ipc)
 }
 
@@ -172,12 +168,19 @@ pub fn is_trusted_embedded_page_with(url: &str, config: &EmbeddedPageEnvConfig) 
         return false;
     }
     if config
-        .scheme_route_for(url)
+        .scheme_routes
+        .iter()
+        .find(|route| {
+            !route.scheme.is_empty()
+                && url
+                    .strip_prefix(&route.scheme)
+                    .is_some_and(|rest| rest.starts_with("://"))
+        })
         .is_some_and(|route| route.trusted_ipc)
     {
         return true;
     }
-    url_is_trusted_embedded_page(url, config.scheme_prefix(), &config.hosts)
+    url_is_trusted_embedded_page(url, config.scheme_prefix.as_str(), &config.hosts)
 }
 
 pub fn is_bridge_allowed_origin_with(url: &str, config: &EmbeddedPageEnvConfig) -> bool {
@@ -189,10 +192,15 @@ pub fn ipc_allowed_browser_with(url: &str, config: &EmbeddedPageEnvConfig) -> bo
 }
 
 pub fn embedded_page_host_of_with(url: &str, config: &EmbeddedPageEnvConfig) -> Option<String> {
-    if let Some(route) = config.scheme_route_for(url) {
+    if let Some(route) = config.scheme_routes.iter().find(|route| {
+        !route.scheme.is_empty()
+            && url
+                .strip_prefix(&route.scheme)
+                .is_some_and(|rest| rest.starts_with("://"))
+    }) {
         return Some(route.host.clone());
     }
-    embedded_page_host(url, config.scheme_prefix())
+    embedded_page_host(url, config.scheme_prefix.as_str())
 }
 
 #[cfg(test)]
@@ -305,8 +313,11 @@ mod tests {
         let config = EmbeddedPageEnvConfig::default();
         assert!(!config.is_bridge_allowed_origin("https://chat.mistral.ai/"));
         assert!(!config.is_bridge_allowed_origin("https://chromewebstore.google.com/"));
-        assert!(config.scheme_route_for("file:///tmp/a.rs").is_none());
-        assert!(config.scheme_route_for("git://git/").is_none());
+        assert_eq!(
+            embedded_page_host_of_with("file:///tmp/a.rs", &config),
+            None
+        );
+        assert_eq!(embedded_page_host_of_with("git://git/", &config), None);
     }
 
     #[test]
@@ -328,9 +339,7 @@ mod tests {
         assert!(config.requires_extension_free_context("file:///tmp/demo.rs"));
         assert!(!config.requires_extension_free_context("https://example.com/"));
         assert_eq!(
-            config
-                .scheme_route_for("file:///tmp/demo.rs")
-                .map(|r| r.host.as_str()),
+            embedded_page_host_of_with("file:///tmp/demo.rs", &config).as_deref(),
             Some("files")
         );
     }

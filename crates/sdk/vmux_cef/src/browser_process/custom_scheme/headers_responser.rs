@@ -8,37 +8,35 @@ pub struct HeadersResponser {
     pub response_length: usize,
 }
 
-impl HeadersResponser {
-    pub fn prepare(
-        &mut self,
-        cef_response: &SchemeResponse,
-        range: &Option<(usize, Option<usize>)>,
-    ) {
-        self.mime_type = cef_response.mime_type.clone();
+impl From<(&SchemeResponse, &Option<(usize, Option<usize>)>)> for HeadersResponser {
+    fn from((cef_response, range): (&SchemeResponse, &Option<(usize, Option<usize>)>)) -> Self {
         let valid_range = effective_range(cef_response.status_code, cef_response.data.len(), range);
-        self.status_code = if valid_range.is_some() {
+        let status_code = if valid_range.is_some() {
             206
         } else {
             cef_response.status_code
         };
-        self.headers.clear();
-        self.response_length = match valid_range {
+        let response_length = match valid_range {
             Some((start, end)) => end.saturating_sub(start),
             None => cef_response.data.len(),
         };
-        self.headers
-            .push(("Access-Control-Allow-Origin".to_string(), "*".to_string()));
-        self.headers
-            .push(("Access-Control-Allow-Methods".to_string(), "*".to_string()));
-        self.headers
-            .push(("Access-Control-Allow-Headers".to_string(), "*".to_string()));
+        let mut headers = vec![
+            ("Access-Control-Allow-Origin".to_string(), "*".to_string()),
+            ("Access-Control-Allow-Methods".to_string(), "*".to_string()),
+            ("Access-Control-Allow-Headers".to_string(), "*".to_string()),
+        ];
         if let Some((start, end)) = valid_range {
-            self.headers.push((
+            headers.push((
                 "Content-Range".to_string(),
                 format!("bytes {start}-{end}/{}", cef_response.data.len()),
             ));
-            self.headers
-                .push(("Accept-Ranges".to_string(), "bytes".to_string()));
+            headers.push(("Accept-Ranges".to_string(), "bytes".to_string()));
+        }
+        Self {
+            mime_type: cef_response.mime_type.clone(),
+            status_code,
+            headers,
+            response_length,
         }
     }
 }
@@ -256,23 +254,21 @@ mod tests {
 
     #[test]
     fn status_code_is_206_for_partial_content() {
-        let mut headers_responser = HeadersResponser::default();
-        headers_responser.prepare(
+        let headers_responser = HeadersResponser::from((
             &SchemeResponse {
                 status_code: 200,
                 data: b"Hello, World!".to_vec(),
                 ..Default::default()
             },
             &Some((0, Some(5))),
-        );
+        ));
         assert_eq!(headers_responser.status_code, 206);
     }
 
     #[test]
     fn status_code_404_is_not_rewritten_to_206_for_range_request() {
-        let mut headers_responser = HeadersResponser::default();
         let not_found = SchemeResponse::default();
-        headers_responser.prepare(&not_found, &Some((0, Some(5))));
+        let headers_responser = HeadersResponser::from((&not_found, &Some((0, Some(5)))));
         assert_eq!(headers_responser.status_code, 404);
         assert_eq!(headers_responser.response_length, not_found.data.len());
         assert!(
@@ -285,17 +281,16 @@ mod tests {
 
     #[test]
     fn inverted_or_out_of_bounds_ranges_do_not_underflow() {
-        let mut headers_responser = HeadersResponser::default();
         let ok = SchemeResponse {
             status_code: 200,
             data: b"Hello, World!".to_vec(),
             ..Default::default()
         };
-        headers_responser.prepare(&ok, &Some((100, Some(50))));
+        let headers_responser = HeadersResponser::from((&ok, &Some((100, Some(50)))));
         assert_eq!(headers_responser.status_code, 200);
         assert_eq!(headers_responser.response_length, ok.data.len());
 
-        headers_responser.prepare(&ok, &Some((1000, None)));
+        let headers_responser = HeadersResponser::from((&ok, &Some((1000, None))));
         assert_eq!(headers_responser.status_code, 200);
         assert_eq!(headers_responser.response_length, ok.data.len());
     }

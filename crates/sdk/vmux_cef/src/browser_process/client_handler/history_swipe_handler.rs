@@ -5,6 +5,7 @@ use cef::{Browser, Frame, ImplFrame, ImplListValue, ListValue};
 use vmux_channel::ChannelSender;
 use vmux_time::ClockHandle;
 
+use super::HandledClientMessage;
 use crate::v8::cef_string_into_string;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,12 +14,14 @@ pub enum HistorySwipeDirection {
     Forward,
 }
 
-impl HistorySwipeDirection {
-    pub fn parse(value: &str) -> Option<Self> {
+impl TryFrom<&str> for HistorySwipeDirection {
+    type Error = ();
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
         match value {
-            "back" => Some(Self::Back),
-            "forward" => Some(Self::Forward),
-            _ => None,
+            "back" => Ok(Self::Back),
+            "forward" => Ok(Self::Forward),
+            _ => Err(()),
         }
     }
 }
@@ -32,9 +35,23 @@ pub struct HistorySwipeRaw {
     pub direction: HistorySwipeDirection,
 }
 
-impl HistorySwipeRaw {
-    pub fn valid_token(token: &str) -> bool {
-        token.len() == 32 && token.bytes().all(|byte| byte.is_ascii_hexdigit())
+impl TryFrom<(Instant, Entity, String, &str, String)> for HistorySwipeRaw {
+    type Error = ();
+
+    fn try_from(
+        (at, webview, page_url, direction, token): (Instant, Entity, String, &str, String),
+    ) -> Result<Self, Self::Error> {
+        let direction = HistorySwipeDirection::try_from(direction)?;
+        if token.len() != 32 || !token.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err(());
+        }
+        Ok(Self {
+            at,
+            webview,
+            page_url,
+            token,
+            direction,
+        })
     }
 }
 
@@ -47,35 +64,43 @@ impl HistorySwipeHandler {
     pub fn new(webview: Entity, sender: ChannelSender<HistorySwipeRaw>) -> Self {
         Self { webview, sender }
     }
+}
 
-    pub(crate) fn handle_message(
-        &self,
-        _browser: &mut Browser,
-        frame: &mut Frame,
-        args: Option<ListValue>,
-    ) {
+impl
+    From<(
+        &HistorySwipeHandler,
+        &mut Browser,
+        &mut Frame,
+        Option<ListValue>,
+    )> for HandledClientMessage
+{
+    fn from(
+        (handler, _browser, frame, args): (
+            &HistorySwipeHandler,
+            &mut Browser,
+            &mut Frame,
+            Option<ListValue>,
+        ),
+    ) -> Self {
         let at = ClockHandle::default().now();
         if frame.is_main() == 0 {
-            return;
+            return Self;
         }
         let Some(args) = args else {
-            return;
+            return Self;
         };
-        let Some(direction) = HistorySwipeDirection::parse(&cef_string_into_string(args.string(0)))
-        else {
-            return;
-        };
+        let direction = cef_string_into_string(args.string(0));
         let token = cef_string_into_string(args.string(1));
-        if !HistorySwipeRaw::valid_token(&token) {
-            return;
-        }
-        let _ = self.sender.send(HistorySwipeRaw {
+        if let Ok(event) = HistorySwipeRaw::try_from((
             at,
-            webview: self.webview,
-            page_url: cef_string_into_string(frame.url()),
+            handler.webview,
+            cef_string_into_string(frame.url()),
+            direction.as_str(),
             token,
-            direction,
-        });
+        )) {
+            let _ = handler.sender.send(event);
+        }
+        Self
     }
 }
 
@@ -85,27 +110,45 @@ mod tests {
 
     #[test]
     fn the_history_channel_accepts_only_a_direction_and_fixed_size_document_token() {
+        let at = ClockHandle::default().now();
+        let valid_token = "0123456789abcdef0123456789abcdef";
         assert_eq!(
-            HistorySwipeDirection::parse("back"),
-            Some(HistorySwipeDirection::Back)
+            HistorySwipeDirection::try_from("back"),
+            Ok(HistorySwipeDirection::Back)
         );
         assert_eq!(
-            HistorySwipeDirection::parse("forward"),
-            Some(HistorySwipeDirection::Forward)
+            HistorySwipeDirection::try_from("forward"),
+            Ok(HistorySwipeDirection::Forward)
         );
         for value in ["reload", "https://example.com", "", "back:forward"] {
-            assert!(HistorySwipeDirection::parse(value).is_none());
+            assert!(HistorySwipeDirection::try_from(value).is_err());
         }
-        assert!(HistorySwipeRaw::valid_token(
-            "0123456789abcdef0123456789abcdef"
-        ));
+        assert!(
+            HistorySwipeRaw::try_from((
+                at,
+                Entity::PLACEHOLDER,
+                "https://example.com".to_string(),
+                "back",
+                valid_token.to_string(),
+            ))
+            .is_ok()
+        );
         for value in [
             "",
             "0123456789abcdef",
             "0123456789abcdef0123456789abcdeg",
             "0123456789abcdef0123456789abcdef00",
         ] {
-            assert!(!HistorySwipeRaw::valid_token(value));
+            assert!(
+                HistorySwipeRaw::try_from((
+                    at,
+                    Entity::PLACEHOLDER,
+                    "https://example.com".to_string(),
+                    "back",
+                    value.to_string(),
+                ))
+                .is_err()
+            );
         }
     }
 }

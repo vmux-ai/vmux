@@ -221,7 +221,7 @@ pub struct RunOnMainThread;
 
 #[cfg(feature = "browser-process")]
 pub struct OsCryptKey {
-    current: zeroize::Zeroizing<[u8; Self::KEY_LENGTH]>,
+    pub(crate) current: zeroize::Zeroizing<[u8; Self::KEY_LENGTH]>,
 }
 
 #[cfg(feature = "browser-process")]
@@ -233,9 +233,12 @@ impl OsCryptKey {
             current: zeroize::Zeroizing::new(current),
         }
     }
+}
 
-    pub fn current(&self) -> &[u8; Self::KEY_LENGTH] {
-        &self.current
+#[cfg(feature = "browser-process")]
+impl AsRef<[u8]> for OsCryptKey {
+    fn as_ref(&self) -> &[u8] {
+        self.current.as_slice()
     }
 }
 

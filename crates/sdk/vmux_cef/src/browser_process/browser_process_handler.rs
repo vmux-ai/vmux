@@ -25,19 +25,21 @@ struct EmbeddedConfigState {
 #[derive(Clone)]
 pub struct EmbeddedConfigSync(Arc<EmbeddedConfigState>);
 
-impl EmbeddedConfigSync {
-    pub fn pair(initial: EmbeddedPageEnvConfig) -> (ChannelSender<EmbeddedPageEnvConfig>, Self) {
+impl From<EmbeddedPageEnvConfig> for (ChannelSender<EmbeddedPageEnvConfig>, EmbeddedConfigSync) {
+    fn from(initial: EmbeddedPageEnvConfig) -> Self {
         let (tx, ch) = ChannelSender::unbounded();
-        let sync = Self(Arc::new(EmbeddedConfigState {
+        let sync = EmbeddedConfigSync(Arc::new(EmbeddedConfigState {
             receiver: ch.0,
             latest: Mutex::new(initial),
         }));
         (tx, sync)
     }
+}
 
-    pub fn current(&self) -> EmbeddedPageEnvConfig {
-        let latest_update = self.0.receiver.drain().into_iter().last();
-        let mut guard = self
+impl From<&EmbeddedConfigSync> for EmbeddedPageEnvConfig {
+    fn from(sync: &EmbeddedConfigSync) -> Self {
+        let latest_update = sync.0.receiver.drain().into_iter().last();
+        let mut guard = sync
             .0
             .latest
             .lock()
@@ -57,36 +59,35 @@ pub struct BrowserProcessHandlerBuilder {
     wake_request_tx: Option<Sender<MessageLoopTimer>>,
 }
 
-impl BrowserProcessHandlerBuilder {
-    pub fn build(
-        message_loop_working_requester: Sender<MessageLoopTimer>,
-        extensions: Extensions,
-        embedded_config: EmbeddedConfigSync,
-        wake_proxy: Option<WakeProxy>,
-        wake_policy: MessageLoopWake,
-    ) -> BrowserProcessHandler {
-        let wake_request_tx = wake_proxy.map(|proxy| spawn_wake_throttler(proxy, wake_policy));
-        Self::build_with_sender(
-            message_loop_working_requester,
-            extensions,
-            embedded_config,
-            wake_request_tx,
-        )
-    }
-
-    pub(crate) fn build_with_sender(
-        message_loop_working_requester: Sender<MessageLoopTimer>,
-        extensions: Extensions,
-        embedded_config: EmbeddedConfigSync,
-        wake_request_tx: Option<Sender<MessageLoopTimer>>,
-    ) -> BrowserProcessHandler {
-        BrowserProcessHandler::new(Self {
+impl
+    From<(
+        Sender<MessageLoopTimer>,
+        Extensions,
+        EmbeddedConfigSync,
+        Option<Sender<MessageLoopTimer>>,
+    )> for BrowserProcessHandlerBuilder
+{
+    fn from(
+        (message_loop_working_requester, extensions, embedded_config, wake_request_tx): (
+            Sender<MessageLoopTimer>,
+            Extensions,
+            EmbeddedConfigSync,
+            Option<Sender<MessageLoopTimer>>,
+        ),
+    ) -> Self {
+        Self {
             object: ptr::null_mut(),
             message_loop_working_requester,
             extensions,
             embedded_config,
             wake_request_tx,
-        })
+        }
+    }
+}
+
+impl From<BrowserProcessHandlerBuilder> for BrowserProcessHandler {
+    fn from(builder: BrowserProcessHandlerBuilder) -> Self {
+        Self::new(builder)
     }
 }
 
@@ -127,7 +128,7 @@ fn wait_for_wake_deadline(
             return Some(drain_earliest_timer(rx, timer));
         }
         match rx.recv_timeout(remaining) {
-            Ok(next) => timer = timer.earliest(next),
+            Ok(next) => timer = timer.min(next),
             Err(mpsc::RecvTimeoutError::Timeout) => return Some(drain_earliest_timer(rx, timer)),
             Err(mpsc::RecvTimeoutError::Disconnected) => return None,
         }
@@ -139,7 +140,7 @@ fn drain_earliest_timer(
     mut timer: MessageLoopTimer,
 ) -> MessageLoopTimer {
     while let Ok(next) = rx.try_recv() {
-        timer = timer.earliest(next);
+        timer = timer.min(next);
     }
     timer
 }
@@ -153,7 +154,7 @@ fn wake_deadline(
     let earliest_interval = last_fire
         .and_then(|instant| instant.checked_add(min_interval))
         .unwrap_or_else(|| clock.now());
-    timer.fire_time().max(earliest_interval)
+    timer.0.max(earliest_interval)
 }
 
 impl Rc for BrowserProcessHandlerBuilder {
@@ -195,7 +196,7 @@ impl ImplBrowserProcessHandler for BrowserProcessHandlerBuilder {
         };
         crate::platform::configure_child_process_command_line(command_line);
         command_line.append_switch(Some(&"disable-session-crashed-bubble".into()));
-        if !self.extensions.is_empty()
+        if !self.extensions.0.is_empty()
             && let Ok(json) = serde_json::to_string(&self.extensions.0)
         {
             command_line.append_switch_with_value(
@@ -203,7 +204,7 @@ impl ImplBrowserProcessHandler for BrowserProcessHandlerBuilder {
                 Some(&json.as_str().into()),
             );
         }
-        let embedded = self.embedded_config.current();
+        let embedded = EmbeddedPageEnvConfig::from(&self.embedded_config);
         if let Ok(json) = serde_json::to_string(&embedded) {
             command_line.append_switch_with_value(
                 Some(&EMBEDDED_CONFIG_SWITCH.into()),
@@ -213,7 +214,7 @@ impl ImplBrowserProcessHandler for BrowserProcessHandlerBuilder {
     }
 
     fn on_schedule_message_pump_work(&self, delay_ms: i64) {
-        let timer = MessageLoopTimer::new(delay_ms);
+        let timer = MessageLoopTimer::from(delay_ms);
         let _ = self.message_loop_working_requester.send(timer);
         if let Some(tx) = &self.wake_request_tx {
             let _ = tx.send(timer);
@@ -234,7 +235,7 @@ mod tests {
     fn cef_wake_throttle_uses_policy_interval() {
         let clock = ClockHandle::default();
         let now = clock.now();
-        let timer = MessageLoopTimer::new(0);
+        let timer = MessageLoopTimer::from(0);
         let deadline = wake_deadline(timer, Some(now), Duration::from_millis(250), &clock);
 
         assert!(deadline >= now + Duration::from_millis(250));
@@ -243,13 +244,10 @@ mod tests {
     #[test]
     fn cef_wake_throttle_keeps_earliest_timer() {
         let (tx, rx) = mpsc::channel();
-        let later = MessageLoopTimer::new(100);
-        let earlier = MessageLoopTimer::new(0);
+        let later = MessageLoopTimer::from(100);
+        let earlier = MessageLoopTimer::from(0);
         tx.send(earlier).unwrap();
 
-        assert_eq!(
-            drain_earliest_timer(&rx, later).fire_time(),
-            earlier.fire_time()
-        );
+        assert_eq!(drain_earliest_timer(&rx, later).0, earlier.0);
     }
 }

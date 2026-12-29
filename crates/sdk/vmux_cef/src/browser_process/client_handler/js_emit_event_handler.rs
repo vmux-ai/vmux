@@ -6,6 +6,7 @@ use cef::{Browser, Frame, ImplFrame, ImplListValue, ListValue};
 use serde::{Deserialize, Serialize};
 use vmux_channel::ChannelSender;
 
+use super::HandledClientMessage;
 use crate::embedded_page::{EmbeddedPageEnvConfig, ipc_allowed_browser_with};
 use crate::v8::cef_string_into_string;
 
@@ -35,29 +36,41 @@ impl JsEmitEventHandler {
             embedded_config,
         }
     }
+}
 
-    pub(crate) fn handle_message(
-        &self,
-        _browser: &mut Browser,
-        frame: &mut Frame,
-        args: Option<ListValue>,
-    ) {
+impl
+    From<(
+        &JsEmitEventHandler,
+        &mut Browser,
+        &mut Frame,
+        Option<ListValue>,
+    )> for HandledClientMessage
+{
+    fn from(
+        (handler, _browser, frame, args): (
+            &JsEmitEventHandler,
+            &mut Browser,
+            &mut Frame,
+            Option<ListValue>,
+        ),
+    ) -> Self {
         if frame.is_main() == 0 {
-            return;
+            return Self;
         }
         let frame_url = cef_string_into_string(frame.url());
-        if !ipc_allowed_browser_with(&frame_url, &self.embedded_config.borrow()) {
-            return;
+        if !ipc_allowed_browser_with(&frame_url, &handler.embedded_config.borrow()) {
+            return Self;
         }
         if let Some(args) = args {
             let payload = cef_string_into_string(args.string(0));
             if payload.len() > MAX_JS_IPC_PAYLOAD_BYTES {
-                return;
+                return Self;
             }
-            let _ = self.sender.send(IpcEventRaw {
-                webview: self.webview,
+            let _ = handler.sender.send(IpcEventRaw {
+                webview: handler.webview,
                 payload,
             });
         }
+        Self
     }
 }

@@ -14,6 +14,7 @@ use cef::{
 };
 use vmux_channel::ChannelSender;
 
+use crate::browser_process::client_handler::{BinIpcAuthorityToken, BinIpcBlockUpdate};
 use crate::browser_process::renderer_handler::TextureWake;
 use crate::embedded_page::is_trusted_embedded_page_with;
 use crate::render_process::render_process_handler::{
@@ -39,21 +40,6 @@ struct EvalDevToolsObserver {
     webview: Entity,
     eval_tx: EvalResultSenderInner,
     wake: Option<TextureWake>,
-}
-
-impl EvalDevToolsObserver {
-    fn build(
-        webview: Entity,
-        eval_tx: EvalResultSenderInner,
-        wake: Option<TextureWake>,
-    ) -> DevToolsMessageObserver {
-        DevToolsMessageObserver::new(Self {
-            object: ptr::null_mut(),
-            webview,
-            eval_tx,
-            wake,
-        })
-    }
 }
 
 impl Rc for EvalDevToolsObserver {
@@ -116,11 +102,7 @@ impl ImplDevToolsMessageObserver for EvalDevToolsObserver {
 
 pub fn bin_ipc_context(browsers: &Browsers, webview: &Entity) -> Option<(u64, u64, u64)> {
     let context = &browsers.browsers.get(webview)?.bin_ipc_context;
-    Some((
-        context.surface_generation(),
-        context.navigation_revision(),
-        context.ipc_epoch(),
-    ))
+    Some(<(u64, u64, u64)>::from(context))
 }
 
 pub fn loading_identity(browsers: &Browsers, webview: &Entity) -> Option<(u64, u64)> {
@@ -130,7 +112,7 @@ pub fn loading_identity(browsers: &Browsers, webview: &Entity) -> Option<(u64, u
 
 pub fn set_bin_ipc_blocked(browsers: &Browsers, webview: &Entity, blocked: bool) {
     if let Some(browser) = browsers.browsers.get(webview) {
-        browser.bin_ipc_context.set_blocked(blocked);
+        let _ = BinIpcBlockUpdate::from((&browser.bin_ipc_context, blocked));
         if let Some(mut message) =
             process_message_create(Some(&PROCESS_MESSAGE_BIN_IPC_EPOCH.into()))
             && let Some(arguments) = message.argument_list()
@@ -193,7 +175,7 @@ pub fn emit_event_raw_json(
         && let Some(argument_list) = process_message.argument_list()
         && let Some(browser) = browsers.browsers.get(webview)
         && let Some(frame) = browser.client.main_frame()
-        && let Some((token, ipc_epoch)) = browser.bin_ipc_context.current_authority()
+        && let Some((token, ipc_epoch)) = Option::<(String, u64)>::from(&browser.bin_ipc_context)
         && is_trusted_embedded_page_with(&cef_string_into_string(frame.url()), &embedded_config)
     {
         argument_list.set_string(0, Some(&id.into().as_str().into()));
@@ -238,10 +220,13 @@ pub fn emit_event_bytes(
         && let Some(argument_list) = process_message.argument_list()
         && let Some(browser) = browsers.browsers.get(webview)
         && let Some(frame) = browser.client.main_frame()
-        && let Some(token) =
-            browser
-                .bin_ipc_context
-                .authority_token(authority.0, authority.1, authority.2)
+        && let Some(token) = BinIpcAuthorityToken::from((
+            &browser.bin_ipc_context,
+            authority.0,
+            authority.1,
+            authority.2,
+        ))
+        .0
         && is_trusted_embedded_page_with(&cef_string_into_string(frame.url()), &embedded_config)
     {
         argument_list.set_string(0, Some(&id.into().as_str().into()));
@@ -276,11 +261,12 @@ pub fn evaluate_js_with_result(
 ) -> Option<i32> {
     let browser = browsers.browsers.get(webview)?;
     if browser.devtools_observer.borrow().is_none() {
-        let mut observer = EvalDevToolsObserver::build(
-            *webview,
-            browser.eval_tx.clone(),
-            browser.texture_wake.clone(),
-        );
+        let mut observer = DevToolsMessageObserver::new(EvalDevToolsObserver {
+            object: ptr::null_mut(),
+            webview: *webview,
+            eval_tx: browser.eval_tx.clone(),
+            wake: browser.texture_wake.clone(),
+        });
         let reg = browser
             .host
             .add_dev_tools_message_observer(Some(&mut observer));

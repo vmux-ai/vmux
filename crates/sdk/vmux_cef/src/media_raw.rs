@@ -10,7 +10,7 @@ const MAX_MEDIA_ALLOWLIST_PATHS: usize = 4096;
 #[cfg(feature = "browser-process")]
 #[derive(Default, Debug, Clone, bevy_ecs::prelude::Resource)]
 pub struct MediaAllowlistPermissions {
-    paths: HashSet<PathBuf>,
+    pub(crate) paths: HashSet<PathBuf>,
     order: VecDeque<PathBuf>,
 }
 
@@ -30,16 +30,6 @@ impl MediaAllowlistPermissions {
                 }
             }
         }
-    }
-
-    pub fn clear(&mut self) {
-        self.paths.clear();
-        self.order.clear();
-    }
-
-    pub fn contains(&self, path: &Path) -> bool {
-        let canon = crate::storage::canonicalize_or_self(path);
-        self.paths.contains(&canon)
     }
 }
 

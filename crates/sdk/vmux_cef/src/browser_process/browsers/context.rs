@@ -3,8 +3,9 @@ use std::sync::Once;
 use bevy_log::warn;
 use cef::{
     BrowserHost, CefString, ImplBrowserHost, ImplDictionaryValue, ImplListValue,
-    ImplPreferenceManager, ImplRequestContext, ImplValue, RequestContext, RequestContextSettings,
-    dictionary_value_create, list_value_create, register_scheme_handler_factory, value_create,
+    ImplPreferenceManager, ImplRequestContext, ImplValue, RequestContext, RequestContextHandler,
+    RequestContextSettings, SchemeHandlerFactory, dictionary_value_create, list_value_create,
+    register_scheme_handler_factory, value_create,
 };
 
 use crate::browser_process::custom_scheme::{
@@ -59,11 +60,12 @@ pub(super) fn register_global_scheme_handlers(
                 ct
             );
         }
-        let mut embedded_factory = LocalSchemaHandlerBuilder::build(
-            requester.clone(),
-            raw_media_requester.clone(),
-            wake.clone(),
-        );
+        let mut embedded_factory =
+            SchemeHandlerFactory::from(LocalSchemaHandlerBuilder::from((
+                requester.clone(),
+                raw_media_requester.clone(),
+                wake.clone(),
+            )));
         let ok_embedded = register_scheme_handler_factory(
             Some(&cfg.scheme.as_str().into()),
             None,
@@ -77,11 +79,11 @@ pub(super) fn register_global_scheme_handlers(
             if !route.register_handler {
                 continue;
             }
-            let mut route_factory = LocalSchemaHandlerBuilder::build(
+            let mut route_factory = SchemeHandlerFactory::from(LocalSchemaHandlerBuilder::from((
                 requester.clone(),
                 raw_media_requester.clone(),
                 wake.clone(),
-            );
+            )));
             let ok_route = register_scheme_handler_factory(
                 Some(&route.scheme.as_str().into()),
                 None,
@@ -116,7 +118,9 @@ pub(super) fn ensure_shared_disk_context(
     };
     let mut context = cef::request_context_create_context(
         Some(&settings),
-        Some(&mut RequestContextHandlerBuilder::build()),
+        Some(&mut RequestContextHandler::from(
+            RequestContextHandlerBuilder::default(),
+        )),
     );
     if let Some(context) = context.as_mut() {
         register_context_scheme_handlers(context, cfg, requester, raw_media_requester, wake);
@@ -137,7 +141,9 @@ pub(super) fn ephemeral_request_context(
     };
     let mut context = cef::request_context_create_context(
         Some(&settings),
-        Some(&mut RequestContextHandlerBuilder::build()),
+        Some(&mut RequestContextHandler::from(
+            RequestContextHandlerBuilder::default(),
+        )),
     );
     if let Some(context) = context.as_mut() {
         register_context_scheme_handlers(context, cfg, requester, raw_media_requester, wake);
@@ -182,10 +188,12 @@ fn register_context_scheme_handlers(
     context.register_scheme_handler_factory(
         Some(&cfg.scheme.as_str().into()),
         None,
-        Some(&mut LocalSchemaHandlerBuilder::build(
-            requester.clone(),
-            raw_media_requester.clone(),
-            wake.clone(),
+        Some(&mut SchemeHandlerFactory::from(
+            LocalSchemaHandlerBuilder::from((
+                requester.clone(),
+                raw_media_requester.clone(),
+                wake.clone(),
+            )),
         )),
     );
     for route in &cfg.scheme_routes {
@@ -195,10 +203,12 @@ fn register_context_scheme_handlers(
         context.register_scheme_handler_factory(
             Some(&route.scheme.as_str().into()),
             None,
-            Some(&mut LocalSchemaHandlerBuilder::build(
-                requester.clone(),
-                raw_media_requester.clone(),
-                wake.clone(),
+            Some(&mut SchemeHandlerFactory::from(
+                LocalSchemaHandlerBuilder::from((
+                    requester.clone(),
+                    raw_media_requester.clone(),
+                    wake.clone(),
+                )),
             )),
         );
     }

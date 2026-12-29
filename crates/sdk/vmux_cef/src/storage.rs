@@ -18,7 +18,7 @@ pub fn build_raw_media_response(
     let canonical = canonicalize_or_self(path);
     let path = canonical.as_path();
 
-    if !allowlist.contains(path) {
+    if !allowlist.paths.contains(path) {
         return denied_raw_media_response(404, "text/plain");
     }
     let mime = raw_media_mime(path).to_string();
@@ -77,7 +77,7 @@ mod tests {
         full.file.unwrap().read_to_end(&mut buf).unwrap();
         assert_eq!(buf, b"0123456789");
 
-        allowlist.clear();
+        allowlist.replace_all(HashSet::new());
         let _ = fs::remove_dir_all(&dir);
     }
 }

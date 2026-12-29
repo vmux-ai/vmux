@@ -1,8 +1,8 @@
 use cef::rc::ConvertParam;
 use cef::{
-    CefStringList, CefStringUserfreeUtf16, CefStringUtf16, ImplV8Value, V8Propertyattribute,
-    v8_value_create_array, v8_value_create_bool, v8_value_create_double, v8_value_create_int,
-    v8_value_create_null, v8_value_create_object, v8_value_create_string,
+    CefStringList, CefStringUserfreeUtf16, CefStringUtf16, ImplV8Value, V8Accessor, V8Interceptor,
+    V8Propertyattribute, v8_value_create_array, v8_value_create_bool, v8_value_create_double,
+    v8_value_create_int, v8_value_create_null, v8_value_create_object, v8_value_create_string,
 };
 use cef_dll_sys::_cef_string_utf16_t;
 
@@ -101,8 +101,10 @@ pub fn json_to_v8(v: serde_json::Value) -> Option<cef::V8Value> {
         }
         serde_json::Value::Object(obj) => {
             let v8_object = v8_value_create_object(
-                Some(&mut V8DefaultAccessorBuilder::build()),
-                Some(&mut V8DefaultInterceptorBuilder::build()),
+                Some(&mut V8Accessor::from(V8DefaultAccessorBuilder::default())),
+                Some(&mut V8Interceptor::from(
+                    V8DefaultInterceptorBuilder::default(),
+                )),
             )?;
             for (key, value) in obj {
                 v8_object.set_value_bykey(

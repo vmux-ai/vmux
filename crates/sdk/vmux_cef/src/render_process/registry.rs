@@ -26,13 +26,13 @@ pub(crate) struct InitScript {
     pub(crate) url: String,
 }
 
-struct RenderBrowserState<T = V8Value> {
-    surface_generation: Option<u64>,
-    ipc_epoch: Option<u64>,
-    init_script: Option<InitScript>,
-    active_main_token: Option<String>,
-    listeners: HashMap<(String, String), Vec<T>>,
-    channel_order: VecDeque<(String, String)>,
+pub(crate) struct RenderBrowserState<T = V8Value> {
+    pub(crate) surface_generation: Option<u64>,
+    pub(crate) ipc_epoch: Option<u64>,
+    pub(crate) init_script: Option<InitScript>,
+    pub(crate) active_main_token: Option<String>,
+    pub(crate) listeners: HashMap<(String, String), Vec<T>>,
+    pub(crate) channel_order: VecDeque<(String, String)>,
 }
 
 impl<T> Default for RenderBrowserState<T> {
@@ -49,7 +49,7 @@ impl<T> Default for RenderBrowserState<T> {
 }
 
 pub(crate) struct RenderBrowserRegistry<T = V8Value> {
-    browsers: HashMap<c_int, RenderBrowserState<T>>,
+    pub(crate) browsers: HashMap<c_int, RenderBrowserState<T>>,
 }
 
 impl<T> Default for RenderBrowserRegistry<T> {
@@ -60,61 +60,19 @@ impl<T> Default for RenderBrowserRegistry<T> {
     }
 }
 
-impl<T: Clone> RenderBrowserRegistry<T> {
-    pub(crate) fn register_browser(
-        &mut self,
-        browser_id: c_int,
-        surface_generation: Option<u64>,
-        ipc_epoch: Option<u64>,
-        init_script: Option<InitScript>,
-    ) {
-        self.browsers.insert(
-            browser_id,
-            RenderBrowserState {
-                surface_generation,
-                ipc_epoch,
-                init_script,
-                active_main_token: None,
-                listeners: HashMap::new(),
-                channel_order: VecDeque::new(),
-            },
-        );
-    }
+pub(crate) struct ListenerRegistration;
 
-    pub(crate) fn set_ipc_epoch(&mut self, browser_id: c_int, epoch: u64) {
-        self.browsers.entry(browser_id).or_default().ipc_epoch = Some(epoch);
-    }
-
-    pub(crate) fn surface_generation(&self, browser_id: c_int) -> Option<u64> {
-        self.browsers
-            .get(&browser_id)
-            .and_then(|state| state.surface_generation)
-    }
-
-    pub(crate) fn ipc_epoch(&self, browser_id: c_int) -> Option<u64> {
-        self.browsers
-            .get(&browser_id)
-            .and_then(|state| state.ipc_epoch)
-    }
-
-    pub(crate) fn init_script_for(
-        &self,
-        browser_id: c_int,
-        frame_url: &str,
-        is_main: bool,
-    ) -> Option<String> {
-        let script = self.browsers.get(&browser_id)?.init_script.as_ref()?;
-        should_inject_init_script(&script.url, frame_url, is_main).then(|| script.source.clone())
-    }
-
-    pub(crate) fn add_listener(
-        &mut self,
-        browser_id: c_int,
-        token: String,
-        id: String,
-        callback: T,
-    ) {
-        let state = self.browsers.entry(browser_id).or_default();
+impl<T> From<(&mut RenderBrowserRegistry<T>, c_int, String, String, T)> for ListenerRegistration {
+    fn from(
+        (registry, browser_id, token, id, callback): (
+            &mut RenderBrowserRegistry<T>,
+            c_int,
+            String,
+            String,
+            T,
+        ),
+    ) -> Self {
+        let state = registry.browsers.entry(browser_id).or_default();
         state.active_main_token = Some(token.clone());
         let key = (token, id);
         if !state.listeners.contains_key(&key) {
@@ -131,18 +89,15 @@ impl<T: Clone> RenderBrowserRegistry<T> {
             entry.remove(0);
         }
         entry.push(callback);
+        Self
     }
+}
 
-    pub(crate) fn listeners(&self, browser_id: c_int, token: &str, id: &str) -> Option<Vec<T>> {
-        self.browsers
-            .get(&browser_id)?
-            .listeners
-            .get(&(token.to_string(), id.to_string()))
-            .cloned()
-    }
+pub(crate) struct ContextRelease;
 
-    pub(crate) fn release_context(&mut self, browser_id: c_int, token: &str) {
-        if let Some(state) = self.browsers.get_mut(&browser_id) {
+impl<T> From<(&mut RenderBrowserRegistry<T>, c_int, &str)> for ContextRelease {
+    fn from((registry, browser_id, token): (&mut RenderBrowserRegistry<T>, c_int, &str)) -> Self {
+        if let Some(state) = registry.browsers.get_mut(&browser_id) {
             state
                 .listeners
                 .retain(|(registered_token, _), _| registered_token != token);
@@ -153,20 +108,7 @@ impl<T: Clone> RenderBrowserRegistry<T> {
                 state.active_main_token = None;
             }
         }
-    }
-
-    pub(crate) fn release_active_context(&mut self, browser_id: c_int) {
-        if let Some(token) = self
-            .browsers
-            .get(&browser_id)
-            .and_then(|state| state.active_main_token.clone())
-        {
-            self.release_context(browser_id, &token);
-        }
-    }
-
-    pub(crate) fn destroy_browser(&mut self, browser_id: c_int) {
-        self.browsers.remove(&browser_id);
+        Self
     }
 }
 
@@ -278,7 +220,12 @@ pub(crate) fn bind_bin_document_identity(
     if frame.is_main() == 0 || !has_embedded_scheme_with(&frame_url, &state.embedded_config) {
         return;
     }
-    let Some(surface_generation) = state.registry.surface_generation(browser.identifier()) else {
+    let Some(surface_generation) = state
+        .registry
+        .browsers
+        .get(&browser.identifier())
+        .and_then(|entry| entry.surface_generation)
+    else {
         return;
     };
     let identity = next_bin_document_identity(surface_generation);
@@ -301,15 +248,19 @@ pub(crate) fn bind_bin_document_identity(
     );
 }
 
-fn should_inject_init_script(expected_url: &str, frame_url: &str, is_main: bool) -> bool {
+pub(crate) fn should_inject_init_script(
+    expected_url: &str,
+    frame_url: &str,
+    is_main: bool,
+) -> bool {
     is_main && expected_url == frame_url
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        MAX_CHANNELS_PER_BROWSER, RenderBrowserRegistry, parse_bin_document_token,
-        should_inject_init_script,
+        ContextRelease, ListenerRegistration, MAX_CHANNELS_PER_BROWSER, RenderBrowserRegistry,
+        parse_bin_document_token, should_inject_init_script,
     };
 
     #[test]
@@ -328,11 +279,34 @@ mod tests {
     fn render_browser_registry_bounds_distinct_channels_and_releases_context_budget() {
         let mut registry = RenderBrowserRegistry::<usize>::default();
         for idx in 0..(MAX_CHANNELS_PER_BROWSER + 5) {
-            registry.add_listener(1, "tok-a".to_string(), format!("ch-{idx}"), idx);
+            let _ = ListenerRegistration::from((
+                &mut registry,
+                1,
+                "tok-a".to_string(),
+                format!("ch-{idx}"),
+                idx,
+            ));
         }
-        assert!(registry.listeners(1, "tok-a", "ch-0").is_none());
+        assert!(
+            registry
+                .browsers
+                .get(&1)
+                .and_then(|state| state
+                    .listeners
+                    .get(&("tok-a".to_string(), "ch-0".to_string())))
+                .is_none()
+        );
         assert_eq!(
-            registry.listeners(1, "tok-a", &format!("ch-{}", MAX_CHANNELS_PER_BROWSER + 4)),
+            registry
+                .browsers
+                .get(&1)
+                .and_then(|state| {
+                    state.listeners.get(&(
+                        "tok-a".to_string(),
+                        format!("ch-{}", MAX_CHANNELS_PER_BROWSER + 4),
+                    ))
+                })
+                .cloned(),
             Some(vec![MAX_CHANNELS_PER_BROWSER + 4])
         );
         assert_eq!(
@@ -340,7 +314,7 @@ mod tests {
             MAX_CHANNELS_PER_BROWSER
         );
 
-        registry.release_context(1, "tok-a");
+        let _ = ContextRelease::from((&mut registry, 1, "tok-a"));
         assert!(registry.browsers.get(&1).unwrap().listeners.is_empty());
         assert!(registry.browsers.get(&1).unwrap().channel_order.is_empty());
     }

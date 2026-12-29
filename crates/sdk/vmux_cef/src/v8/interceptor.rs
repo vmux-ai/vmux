@@ -8,11 +8,17 @@ pub struct V8DefaultInterceptorBuilder {
     object: *mut RcImpl<_cef_v8_interceptor_t, Self>,
 }
 
-impl V8DefaultInterceptorBuilder {
-    pub fn build() -> V8Interceptor {
-        V8Interceptor::new(Self {
+impl Default for V8DefaultInterceptorBuilder {
+    fn default() -> Self {
+        Self {
             object: ptr::null_mut(),
-        })
+        }
+    }
+}
+
+impl From<V8DefaultInterceptorBuilder> for V8Interceptor {
+    fn from(builder: V8DefaultInterceptorBuilder) -> Self {
+        Self::new(builder)
     }
 }
 

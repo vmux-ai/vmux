@@ -16,7 +16,7 @@ use crate::browser_process::permission_handler::{
 };
 use crate::browser_process::renderer_handler::TextureWake;
 
-static OPEN_BROWSER_COUNT: AtomicUsize = AtomicUsize::new(0);
+pub(crate) static OPEN_BROWSER_COUNT: AtomicUsize = AtomicUsize::new(0);
 
 #[derive(Clone, Debug)]
 pub struct WebviewPopupEvent {
@@ -35,10 +35,6 @@ pub struct LifeSpanHandlerBuilder {
 }
 
 impl LifeSpanHandlerBuilder {
-    pub fn open_browser_count() -> usize {
-        OPEN_BROWSER_COUNT.load(Ordering::Acquire)
-    }
-
     pub fn build(
         webview: Entity,
         tx: WebviewPopupSenderInner,
@@ -156,12 +152,12 @@ mod tests {
             wake: Some(wake),
         };
 
-        let before = LifeSpanHandlerBuilder::open_browser_count();
+        let before = OPEN_BROWSER_COUNT.load(Ordering::Acquire);
         handler.on_after_created(None);
-        assert_eq!(LifeSpanHandlerBuilder::open_browser_count(), before + 1);
+        assert_eq!(OPEN_BROWSER_COUNT.load(Ordering::Acquire), before + 1);
         handler.on_before_close(None);
 
         assert_eq!(wakes.load(Ordering::Relaxed), 1);
-        assert_eq!(LifeSpanHandlerBuilder::open_browser_count(), before);
+        assert_eq!(OPEN_BROWSER_COUNT.load(Ordering::Acquire), before);
     }
 }

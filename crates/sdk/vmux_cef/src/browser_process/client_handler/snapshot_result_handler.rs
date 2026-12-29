@@ -2,6 +2,7 @@ use bevy_ecs::prelude::Entity;
 use cef::{Browser, Frame, ImplListValue, ListValue};
 use vmux_channel::ChannelSender;
 
+use super::HandledClientMessage;
 use crate::v8::cef_string_into_string;
 
 #[derive(Debug, Clone)]
@@ -20,19 +21,31 @@ impl SnapshotResultHandler {
     pub fn new(webview: Entity, sender: ChannelSender<SnapshotResultRaw>) -> Self {
         Self { sender, webview }
     }
+}
 
-    pub(crate) fn handle_message(
-        &self,
-        _browser: &mut Browser,
-        _frame: &mut Frame,
-        args: Option<ListValue>,
-    ) {
+impl
+    From<(
+        &SnapshotResultHandler,
+        &mut Browser,
+        &mut Frame,
+        Option<ListValue>,
+    )> for HandledClientMessage
+{
+    fn from(
+        (handler, _browser, _frame, args): (
+            &SnapshotResultHandler,
+            &mut Browser,
+            &mut Frame,
+            Option<ListValue>,
+        ),
+    ) -> Self {
         if let Some(args) = args {
-            let _ = self.sender.send(SnapshotResultRaw {
-                webview: self.webview,
+            let _ = handler.sender.send(SnapshotResultRaw {
+                webview: handler.webview,
                 request_id: cef_string_into_string(args.string(0)),
                 json: cef_string_into_string(args.string(1)),
             });
         }
+        Self
     }
 }

@@ -50,13 +50,6 @@ pub struct DebugLibraryLoader {
 #[cfg(feature = "debug")]
 impl Default for DebugLibraryLoader {
     fn default() -> Self {
-        Self::new()
-    }
-}
-
-#[cfg(feature = "debug")]
-impl DebugLibraryLoader {
-    pub fn new() -> Self {
         let base = env::home_dir()
             .unwrap_or_default()
             .join(".local")
@@ -173,26 +166,29 @@ struct PumpState {
 }
 
 #[cfg(feature = "browser-process")]
-impl PumpState {
-    fn should_pump(&mut self, now: Instant) -> bool {
-        while let Ok(timer) = self.receiver.try_recv() {
-            self.next = Some(self.next.map_or(timer, |next| next.earliest(timer)));
+struct PumpDecision(bool);
+
+#[cfg(feature = "browser-process")]
+impl From<(&mut PumpState, Instant)> for PumpDecision {
+    fn from((state, now): (&mut PumpState, Instant)) -> Self {
+        while let Ok(timer) = state.receiver.try_recv() {
+            state.next = Some(state.next.map_or(timer, |next| next.min(timer)));
         }
-        let requested = self.next.is_some_and(|timer| timer.is_finished());
-        let fallback = now.duration_since(self.last_pump) >= IDLE_PUMP_INTERVAL;
+        let requested = state.next.is_some_and(|timer| timer.0 <= now);
+        let fallback = now.duration_since(state.last_pump) >= IDLE_PUMP_INTERVAL;
         let wake_allowed =
-            now.duration_since(self.last_pump) >= self.wake_policy.min_wake_interval();
+            now.duration_since(state.last_pump) >= state.wake_policy.min_wake_interval();
         if requested && !wake_allowed {
-            return false;
+            return Self(false);
         }
         if !requested && !fallback {
-            return false;
+            return Self(false);
         }
         if requested {
-            self.next = None;
+            state.next = None;
         }
-        self.last_pump = now;
-        true
+        state.last_pump = now;
+        Self(true)
     }
 }
 
@@ -209,7 +205,7 @@ extern "C" fn pump(_timer: CFRunLoopTimerRef, info: *mut c_void) {
     }
     let _reentrancy_guard = PumpGuard;
     let now = ClockHandle::default().now();
-    let should_pump = unsafe { (&mut *info.cast::<PumpState>()).should_pump(now) };
+    let should_pump = PumpDecision::from((unsafe { &mut *info.cast::<PumpState>() }, now)).0;
     if should_pump {
         cef::do_message_loop_work();
     }
@@ -255,7 +251,7 @@ pub fn install_message_loop_pump(
 ) -> Option<MessageLoopPumpController> {
     let state = Box::into_raw(Box::new(PumpState {
         receiver,
-        next: Some(MessageLoopTimer::new(0)),
+        next: Some(MessageLoopTimer::from(0)),
         last_pump: ClockHandle::default().now(),
         wake_policy,
     }));
@@ -360,22 +356,22 @@ mod tests {
     #[test]
     fn immediate_requests_coalesce_into_one_pump() {
         let (tx, rx) = mpsc::channel();
-        tx.send(MessageLoopTimer::new(0)).unwrap();
-        tx.send(MessageLoopTimer::new(0)).unwrap();
+        tx.send(MessageLoopTimer::from(0)).unwrap();
+        tx.send(MessageLoopTimer::from(0)).unwrap();
         let mut state = state(rx);
         state.last_pump = ClockHandle::default().now() - state.wake_policy.min_wake_interval();
 
-        assert!(state.should_pump(ClockHandle::default().now()));
-        assert!(!state.should_pump(ClockHandle::default().now()));
+        assert!(PumpDecision::from((&mut state, ClockHandle::default().now())).0);
+        assert!(!PumpDecision::from((&mut state, ClockHandle::default().now())).0);
     }
 
     #[test]
     fn future_request_waits_for_its_deadline() {
         let (tx, rx) = mpsc::channel();
-        tx.send(MessageLoopTimer::new(100)).unwrap();
+        tx.send(MessageLoopTimer::from(100)).unwrap();
         let mut state = state(rx);
 
-        assert!(!state.should_pump(ClockHandle::default().now()));
+        assert!(!PumpDecision::from((&mut state, ClockHandle::default().now())).0);
     }
 
     #[test]
@@ -384,7 +380,7 @@ mod tests {
         let mut state = state(rx);
         state.last_pump = ClockHandle::default().now() - IDLE_PUMP_INTERVAL;
 
-        assert!(state.should_pump(ClockHandle::default().now()));
+        assert!(PumpDecision::from((&mut state, ClockHandle::default().now())).0);
     }
 
     #[test]
@@ -394,10 +390,10 @@ mod tests {
         state
             .wake_policy
             .set_min_wake_interval(Duration::from_millis(100));
-        tx.send(MessageLoopTimer::new(0)).unwrap();
+        tx.send(MessageLoopTimer::from(0)).unwrap();
 
-        assert!(!state.should_pump(ClockHandle::default().now()));
+        assert!(!PumpDecision::from((&mut state, ClockHandle::default().now())).0);
         state.last_pump = ClockHandle::default().now() - Duration::from_millis(100);
-        assert!(state.should_pump(ClockHandle::default().now()));
+        assert!(PumpDecision::from((&mut state, ClockHandle::default().now())).0);
     }
 }
