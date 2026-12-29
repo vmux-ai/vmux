@@ -66,7 +66,7 @@ pub enum RenderLibraryGuard {
 pub fn load_cef_render_library() -> RenderLibraryGuard {
     #[cfg(feature = "debug")]
     {
-        let loader = message_loop::DebugLibraryLoader::new();
+        let loader = message_loop::DebugLibraryLoader::default();
         assert!(message_loop::load_debug_library(&loader));
         RenderLibraryGuard::Debug(loader)
     }

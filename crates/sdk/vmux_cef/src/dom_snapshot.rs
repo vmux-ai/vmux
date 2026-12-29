@@ -44,7 +44,11 @@ struct SnapshotViewport {
 }
 
 pub fn request_dom_snapshot(frame: &Frame, request_id: &str) {
-    let mut visitor = SnapshotVisitor::build(frame.clone(), request_id.to_string());
+    let mut visitor = Domvisitor::new(SnapshotVisitor {
+        object: ptr::null_mut(),
+        frame: frame.clone(),
+        request_id: request_id.to_string(),
+    });
     frame.visit_dom(Some(&mut visitor));
 }
 
@@ -205,16 +209,6 @@ struct SnapshotVisitor {
     object: *mut RcImpl<sys::_cef_domvisitor_t, Self>,
     frame: Frame,
     request_id: String,
-}
-
-impl SnapshotVisitor {
-    fn build(frame: Frame, request_id: String) -> Domvisitor {
-        Domvisitor::new(Self {
-            object: ptr::null_mut(),
-            frame,
-            request_id,
-        })
-    }
 }
 
 impl Rc for SnapshotVisitor {

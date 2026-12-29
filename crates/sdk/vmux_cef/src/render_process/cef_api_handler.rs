@@ -14,7 +14,9 @@ use cef::{
 use cef_dll_sys::cef_process_id_t;
 
 use crate::embedded_page::{has_embedded_scheme_with, ipc_allowed_browser_with};
-use crate::render_process::registry::{RenderProcessState, current_bin_document_token};
+use crate::render_process::registry::{
+    ListenerRegistration, RenderProcessState, current_bin_document_token,
+};
 use crate::render_process::render_process_handler::{
     PROCESS_MESSAGE_BIN_JS_EMIT, PROCESS_MESSAGE_HISTORY_SWIPE, PROCESS_MESSAGE_JS_EMIT,
 };
@@ -27,8 +29,8 @@ pub struct ApiHandler {
     state: StdRc<RefCell<RenderProcessState>>,
 }
 
-impl ApiHandler {
-    pub(crate) fn new(state: StdRc<RefCell<RenderProcessState>>) -> Self {
+impl From<StdRc<RefCell<RenderProcessState>>> for ApiHandler {
+    fn from(state: StdRc<RefCell<RenderProcessState>>) -> Self {
         Self {
             object: ptr::null_mut(),
             state,
@@ -184,9 +186,13 @@ fn execute_bin_emit(
         let guard = state.borrow();
         let allowed =
             frame.is_main() != 0 && has_embedded_scheme_with(&frame_url, &guard.embedded_config);
-        let epoch = context
-            .browser()
-            .and_then(|browser| guard.registry.ipc_epoch(browser.identifier()));
+        let epoch = context.browser().and_then(|browser| {
+            guard
+                .registry
+                .browsers
+                .get(&browser.identifier())
+                .and_then(|state| state.ipc_epoch)
+        });
         (allowed, epoch)
     };
     if !allowed {
@@ -272,12 +278,13 @@ fn execute_listen(
         && let Some(browser) = context.browser()
         && let Some(token) = current_bin_document_token(&context)
     {
-        state.borrow_mut().registry.add_listener(
+        let _ = ListenerRegistration::from((
+            &mut state.borrow_mut().registry,
             browser.identifier(),
             token,
             cef_string_into_string(id.string_value()),
             callback.clone(),
-        );
+        ));
     }
     1
 }

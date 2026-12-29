@@ -25,7 +25,7 @@ pub fn load_cef_browser_library(app: &mut App) {
     install_cef_app_protocol();
     #[cfg(feature = "debug")]
     {
-        let loader = DebugLibraryLoader::new();
+        let loader = DebugLibraryLoader::default();
         assert!(load_debug_library(&loader));
         app.insert_non_send(loader);
     }
@@ -62,7 +62,7 @@ pub fn configure_os_crypt(provider: OsCryptKeyProvider) {
     let key =
         provider().unwrap_or_else(|error| panic!("failed to unlock browser storage: {error}"));
     assert_eq!(
-        key.current().len(),
+        key.current.len(),
         OsCryptKey::KEY_LENGTH,
         "custom CEF current encryption key has an invalid length"
     );
@@ -73,7 +73,7 @@ pub fn configure_os_crypt(provider: OsCryptKeyProvider) {
                 panic!("custom CEF Safe Storage API cef_set_os_crypt_keys is missing: {error}")
             })
     };
-    let result = unsafe { setter(key.current().as_ptr(), key.current().len(), ptr::null(), 0) };
+    let result = unsafe { setter(key.current.as_ptr(), key.current.len(), ptr::null(), 0) };
     assert_eq!(result, 1, "custom CEF rejected the browser encryption keys");
 }
 

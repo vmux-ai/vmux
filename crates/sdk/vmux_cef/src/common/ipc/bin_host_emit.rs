@@ -18,10 +18,6 @@ impl BinHostEmitReceipt {
     pub fn delivered(&self) -> bool {
         self.0.load(Ordering::Acquire)
     }
-
-    fn mark_delivered(&self) {
-        self.0.store(true, Ordering::Release);
-    }
 }
 
 pub type BinPayloadEncoder = fn(&dyn Any) -> Arc<[u8]>;
@@ -146,29 +142,6 @@ impl BinHostEmitEvent {
         serialize_host_event::<T, T>(webview, None, value)
     }
 
-    pub fn from_event_at<T: HostEvent + for<'a> rkyv::Serialize<BinSerializer<'a>>>(
-        webview: Entity,
-        authority: (u64, u64, u64),
-        value: &T,
-    ) -> Self {
-        serialize_host_event::<T, T>(webview, Some(authority), value)
-    }
-
-    pub fn from_payload<C: HostEvent, P: for<'a> rkyv::Serialize<BinSerializer<'a>>>(
-        webview: Entity,
-        value: &P,
-    ) -> Self {
-        serialize_host_event::<C, P>(webview, None, value)
-    }
-
-    pub fn from_payload_at<C: HostEvent, P: for<'a> rkyv::Serialize<BinSerializer<'a>>>(
-        webview: Entity,
-        authority: (u64, u64, u64),
-        value: &P,
-    ) -> Self {
-        serialize_host_event::<C, P>(webview, Some(authority), value)
-    }
-
     pub const fn webview(&self) -> Entity {
         self.webview
     }
@@ -193,20 +166,12 @@ impl BinHostEmitEvent {
         self.typed.as_ref().map(|(value, _)| value.as_ref())
     }
 
-    pub const fn authority(&self) -> (u64, u64, u64) {
-        (
-            self.surface_generation,
-            self.navigation_revision,
-            self.ipc_epoch,
-        )
-    }
-
     pub fn receipt(&self) -> BinHostEmitReceipt {
         self.receipt.clone()
     }
 
     pub fn mark_delivered(&self) {
-        self.receipt.mark_delivered();
+        self.receipt.0.store(true, Ordering::Release);
     }
 
     pub const fn matches_authority(
@@ -224,12 +189,22 @@ impl BinHostEmitEvent {
     }
 }
 
+impl From<&BinHostEmitEvent> for (u64, u64, u64) {
+    fn from(event: &BinHostEmitEvent) -> Self {
+        (
+            event.surface_generation,
+            event.navigation_revision,
+            event.ipc_epoch,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use bevy_ecs::prelude::Entity;
     use rkyv::rancor;
 
-    use super::BinHostEmitEvent;
+    use super::serialize_host_event;
 
     #[vmux_api::host_event]
     struct TestPayload {
@@ -239,10 +214,14 @@ mod tests {
     #[test]
     fn bin_host_emit_event_from_event_round_trips() {
         let original = TestPayload { value: 42 };
-        let event = BinHostEmitEvent::from_event_at(Entity::PLACEHOLDER, (3, 5, 7), &original);
+        let event = serialize_host_event::<TestPayload, TestPayload>(
+            Entity::PLACEHOLDER,
+            Some((3, 5, 7)),
+            &original,
+        );
         assert_eq!(event.id(), "test_payload@1");
         assert_eq!(event.permission(), "TestPayload");
-        assert_eq!(event.authority(), (3, 5, 7));
+        assert_eq!(<(u64, u64, u64)>::from(&event), (3, 5, 7));
         assert!(event.matches_authority(3, 5, 7));
         assert!(!event.matches_authority(3, 6, 7));
         let recovered =

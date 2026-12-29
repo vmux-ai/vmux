@@ -9,9 +9,10 @@ use cef::rc::{Rc, RcImpl};
 use cef::{
     Browser, CefString, DictionaryValue, Frame, ImplBinaryValue, ImplBrowser, ImplCommandLine,
     ImplDictionaryValue, ImplFrame, ImplListValue, ImplProcessMessage, ImplRenderProcessHandler,
-    ImplV8Context, ImplV8Exception, ImplV8Value, ProcessId, ProcessMessage, V8Context, V8Handler,
-    V8Propertyattribute, V8Value, WrapRenderProcessHandler, command_line_get_global, sys,
-    v8_value_create_array_buffer_with_copy, v8_value_create_function, v8_value_create_object,
+    ImplV8Context, ImplV8Exception, ImplV8Value, ProcessId, ProcessMessage, V8Accessor, V8Context,
+    V8Handler, V8Interceptor, V8Propertyattribute, V8Value, WrapRenderProcessHandler,
+    command_line_get_global, sys, v8_value_create_array_buffer_with_copy, v8_value_create_function,
+    v8_value_create_object,
 };
 
 use crate::embedded_page::{
@@ -19,8 +20,8 @@ use crate::embedded_page::{
 };
 use crate::render_process::cef_api_handler::ApiHandler;
 use crate::render_process::registry::{
-    InitScript, RenderProcessState, bind_bin_document_identity, current_bin_document_token,
-    parse_bin_document_token,
+    ContextRelease, InitScript, RenderBrowserState, RenderProcessState, bind_bin_document_identity,
+    current_bin_document_token, parse_bin_document_token, should_inject_init_script,
 };
 use crate::v8::accessor::V8DefaultAccessorBuilder;
 use crate::v8::interceptor::V8DefaultInterceptorBuilder;
@@ -46,9 +47,9 @@ pub struct RenderProcessHandlerBuilder {
     state: StdRc<RefCell<RenderProcessState>>,
 }
 
-impl RenderProcessHandlerBuilder {
-    pub fn build() -> RenderProcessHandlerBuilder {
-        RenderProcessHandlerBuilder {
+impl Default for RenderProcessHandlerBuilder {
+    fn default() -> Self {
+        Self {
             object: ptr::null_mut(),
             state: StdRc::new(RefCell::new(RenderProcessState::default())),
         }
@@ -110,11 +111,14 @@ impl ImplRenderProcessHandler for RenderProcessHandlerBuilder {
                 source: script,
                 url: cef_string_into_string(extra.string(Some(&INIT_SCRIPT_URL_KEY.into()))),
             });
-            self.state.borrow_mut().registry.register_browser(
+            self.state.borrow_mut().registry.browsers.insert(
                 id,
-                surface_generation,
-                ipc_epoch,
-                init_script,
+                RenderBrowserState {
+                    surface_generation,
+                    ipc_epoch,
+                    init_script,
+                    ..Default::default()
+                },
             );
         }
     }
@@ -160,10 +164,16 @@ impl ImplRenderProcessHandler for RenderProcessHandlerBuilder {
             token
         });
         let mut state = self.state.borrow_mut();
+        let browser_id = browser.identifier();
+        let token = token.or_else(|| {
+            state
+                .registry
+                .browsers
+                .get(&browser_id)
+                .and_then(|entry| entry.active_main_token.clone())
+        });
         if let Some(token) = token {
-            state.registry.release_context(browser.identifier(), &token);
-        } else {
-            state.registry.release_active_context(browser.identifier());
+            let _ = ContextRelease::from((&mut state.registry, browser_id, token.as_str()));
         }
     }
 
@@ -172,7 +182,8 @@ impl ImplRenderProcessHandler for RenderProcessHandlerBuilder {
             self.state
                 .borrow_mut()
                 .registry
-                .destroy_browser(browser.identifier());
+                .browsers
+                .remove(&browser.identifier());
         }
     }
 
@@ -202,7 +213,10 @@ impl ImplRenderProcessHandler for RenderProcessHandlerBuilder {
                 self.state
                     .borrow_mut()
                     .registry
-                    .set_ipc_epoch(browser.identifier(), epoch);
+                    .browsers
+                    .entry(browser.identifier())
+                    .or_default()
+                    .ipc_epoch = Some(epoch);
             }
             return 1;
         }
@@ -259,8 +273,11 @@ fn inject_initialize_scripts(
     let frame_url = cef_string_into_string(frame.url());
     let script = state
         .registry
-        .init_script_for(id, &frame_url, frame.is_main() != 0)
-        .map(|source| CefString::from(source.as_str()));
+        .browsers
+        .get(&id)
+        .and_then(|entry| entry.init_script.as_ref())
+        .filter(|script| should_inject_init_script(&script.url, &frame_url, frame.is_main() != 0))
+        .map(|script| CefString::from(script.source.as_str()));
     if let Some(script) = script {
         context.enter();
         let mut retval: Option<V8Value> = None;
@@ -307,10 +324,11 @@ fn handle_listen_message(
     };
     let callbacks = {
         let guard = state.borrow();
-        if guard.registry.ipc_epoch(browser_id) != Some(epoch) {
+        let entry = guard.registry.browsers.get(&browser_id);
+        if entry.and_then(|entry| entry.ipc_epoch) != Some(epoch) {
             return;
         }
-        guard.registry.listeners(browser_id, &token, &id)
+        entry.and_then(|entry| entry.listeners.get(&(token.clone(), id)).cloned())
     };
     let Some(callbacks) = callbacks else {
         return;
@@ -319,8 +337,10 @@ fn handle_listen_message(
         if current_bin_document_token(&ctx).as_deref() == Some(token.as_str()) {
             for callback in callbacks {
                 let mut obj = v8_value_create_object(
-                    Some(&mut V8DefaultAccessorBuilder::build()),
-                    Some(&mut V8DefaultInterceptorBuilder::build()),
+                    Some(&mut V8Accessor::from(V8DefaultAccessorBuilder::default())),
+                    Some(&mut V8Interceptor::from(
+                        V8DefaultInterceptorBuilder::default(),
+                    )),
                 );
                 if let Some(arg) = json_to_v8(value.clone()) {
                     let _ = callback.execute_function_with_context(
@@ -360,10 +380,11 @@ fn handle_bin_listen_message(
     let len = buffer.len();
     let callbacks = {
         let guard = state.borrow();
-        if guard.registry.ipc_epoch(browser_id) != Some(epoch) {
+        let entry = guard.registry.browsers.get(&browser_id);
+        if entry.and_then(|entry| entry.ipc_epoch) != Some(epoch) {
             return;
         }
-        guard.registry.listeners(browser_id, &token, &id)
+        entry.and_then(|entry| entry.listeners.get(&(token.clone(), id)).cloned())
     };
     let Some(callbacks) = callbacks else {
         return;
@@ -373,8 +394,10 @@ fn handle_bin_listen_message(
             for callback in callbacks {
                 let array_buffer = v8_value_create_array_buffer_with_copy(buffer.as_mut_ptr(), len);
                 let mut this = v8_value_create_object(
-                    Some(&mut V8DefaultAccessorBuilder::build()),
-                    Some(&mut V8DefaultInterceptorBuilder::build()),
+                    Some(&mut V8Accessor::from(V8DefaultAccessorBuilder::default())),
+                    Some(&mut V8Interceptor::from(
+                        V8DefaultInterceptorBuilder::default(),
+                    )),
                 );
                 let _ = callback.execute_function_with_context(
                     Some(&mut ctx),
@@ -403,7 +426,7 @@ fn bind_cef_api(state: &StdRc<RefCell<RenderProcessState>>, context: &V8Context)
     let Some(mut cef) = v8_value_create_object(None, None) else {
         return;
     };
-    let mut handler = V8Handler::new(ApiHandler::new(StdRc::clone(state)));
+    let mut handler = V8Handler::new(ApiHandler::from(StdRc::clone(state)));
     for (js_name, native_name) in [
         ("emit", "__cef_emit"),
         ("listen", "__cef_listen"),

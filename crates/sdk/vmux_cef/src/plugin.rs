@@ -79,8 +79,10 @@ impl Plugin for CefPlugin {
             EmbeddedPageEnvConfig::new(self.embedded_scheme.clone(), self.embedded_hosts.clone())
                 .with_scheme_routes(self.scheme_routes.clone())
                 .with_bridge_origins(self.bridge_origins.clone());
-        let (embedded_config_tx, embedded_config_sync) =
-            EmbeddedConfigSync::pair(embedded_config.clone());
+        let (embedded_config_tx, embedded_config_sync) = <(
+            ChannelSender<EmbeddedPageEnvConfig>,
+            EmbeddedConfigSync,
+        )>::from(embedded_config.clone());
         let (cursor_tx, cursor_rx) = ChannelSender::unbounded();
         let (loading_tx, loading_rx) = ChannelSender::unbounded();
         let (nav_tx, nav_rx) = ChannelSender::unbounded();

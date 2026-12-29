@@ -1,10 +1,12 @@
 use std::cell::RefCell;
+use std::io::Read;
 use std::mem;
 use std::ops::Deref;
 use std::os::raw::c_int;
 use std::path::{Path, PathBuf};
 use std::ptr;
 use std::rc::Rc as StdRc;
+use std::slice;
 
 use bevy_asset::Asset;
 use bevy_ecs::prelude::{Component, Resource};
@@ -71,7 +73,7 @@ pub fn asset_load_path_from_request_url_with(url: &str, cfg: &EmbeddedPageEnvCon
     const EMBEDDED_SCHEME: &str = "embedded://";
 
     for route in &cfg.scheme_routes {
-        let prefix = route.scheme_prefix();
+        let prefix = format!("{}://", route.scheme);
         if let Some(after) = url.strip_prefix(&prefix) {
             let after = if route.strip_self_host {
                 if after == route.host {
@@ -93,7 +95,7 @@ pub fn asset_load_path_from_request_url_with(url: &str, cfg: &EmbeddedPageEnvCon
         }
     }
 
-    if let Some(rest) = url.strip_prefix(cfg.scheme_prefix()) {
+    if let Some(rest) = url.strip_prefix(cfg.scheme_prefix.as_str()) {
         let path_part = rest.split(['?', '#']).next().unwrap_or(rest);
         let Some((host, tail)) = split_custom_scheme_host_and_tail(path_part) else {
             return String::new();
@@ -189,18 +191,32 @@ pub struct LocalSchemaHandlerBuilder {
     wake: Option<TextureWake>,
 }
 
-impl LocalSchemaHandlerBuilder {
-    pub fn build(
-        requester: SchemeRequestSender,
-        raw_media_requester: RawMediaRequestSender,
-        wake: Option<TextureWake>,
-    ) -> SchemeHandlerFactory {
-        SchemeHandlerFactory::new(Self {
+impl
+    From<(
+        SchemeRequestSender,
+        RawMediaRequestSender,
+        Option<TextureWake>,
+    )> for LocalSchemaHandlerBuilder
+{
+    fn from(
+        (requester, raw_media_requester, wake): (
+            SchemeRequestSender,
+            RawMediaRequestSender,
+            Option<TextureWake>,
+        ),
+    ) -> Self {
+        Self {
             object: ptr::null_mut(),
             requester,
             raw_media_requester,
             wake,
-        })
+        }
+    }
+}
+
+impl From<LocalSchemaHandlerBuilder> for SchemeHandlerFactory {
+    fn from(builder: LocalSchemaHandlerBuilder) -> Self {
+        Self::new(builder)
     }
 }
 
@@ -243,11 +259,13 @@ impl ImplSchemeHandlerFactory for LocalSchemaHandlerBuilder {
         _scheme_name: Option<&CefString>,
         _request: Option<&mut Request>,
     ) -> Option<ResourceHandler> {
-        Some(LocalResourceHandlerBuilder::build(
-            self.requester.clone(),
-            self.raw_media_requester.clone(),
-            self.wake.clone(),
-        ))
+        Some(ResourceHandler::new(LocalResourceHandlerBuilder {
+            object: ptr::null_mut(),
+            requester: self.requester.clone(),
+            raw_media_requester: self.raw_media_requester.clone(),
+            wake: self.wake.clone(),
+            state: StdRc::new(RefCell::new(LocalResourceState::default())),
+        }))
     }
 
     #[inline]
@@ -273,22 +291,6 @@ struct LocalResourceHandlerBuilder {
     raw_media_requester: RawMediaRequestSender,
     wake: Option<TextureWake>,
     state: StdRc<RefCell<LocalResourceState>>,
-}
-
-impl LocalResourceHandlerBuilder {
-    fn build(
-        requester: SchemeRequestSender,
-        raw_media_requester: RawMediaRequestSender,
-        wake: Option<TextureWake>,
-    ) -> ResourceHandler {
-        ResourceHandler::new(Self {
-            object: ptr::null_mut(),
-            requester,
-            raw_media_requester,
-            wake,
-            state: StdRc::new(RefCell::new(LocalResourceState::default())),
-        })
-    }
 }
 
 impl WrapResourceHandler for LocalResourceHandlerBuilder {
@@ -367,11 +369,10 @@ impl ImplResourceHandler for LocalResourceHandlerBuilder {
                         headers: resp.headers,
                         response_length: resp.len,
                     };
-                    let mut data = DataResponser::default();
-                    match resp.file {
-                        Some(file) => data.prepare_file(file, resp.len),
-                        None => data.prepare(Vec::new(), &None),
-                    }
+                    let data = match resp.file {
+                        Some(file) => DataResponser::from((file, resp.len)),
+                        None => DataResponser::from((Vec::new(), &None)),
+                    };
                     let _ = prepared_tx.send(PreparedSchemeResponse { headers, data });
                     callback.cont();
                 })
@@ -398,10 +399,8 @@ impl ImplResourceHandler for LocalResourceHandlerBuilder {
                     &range,
                 )
                 .map(|(start, end)| (start, Some(end)));
-                let mut headers = HeadersResponser::default();
-                headers.prepare(&response, &range);
-                let mut data = DataResponser::default();
-                data.prepare(response.data, &applied_range);
+                let headers = HeadersResponser::from((&response, &range));
+                let data = DataResponser::from((response.data, &applied_range));
                 let _ = prepared_tx.send(PreparedSchemeResponse { headers, data });
                 callback.cont();
             })
@@ -459,12 +458,9 @@ impl ImplResourceHandler for LocalResourceHandlerBuilder {
             *bytes_read = 0;
             return 0;
         };
-        match prepared.data.read(bytes_to_read as _) {
-            Some(data) if !data.is_empty() => {
-                let n = data.len().min(bytes_to_read as usize);
-                unsafe {
-                    ptr::copy_nonoverlapping(data.as_ptr(), data_out, n);
-                }
+        let out = unsafe { slice::from_raw_parts_mut(data_out, bytes_to_read as usize) };
+        match prepared.data.read(out) {
+            Ok(n) if n > 0 => {
                 *bytes_read = n as i32;
                 1
             }
@@ -510,7 +506,7 @@ mod custom_scheme_url_tests {
     #[test]
     fn registered_host_root_maps_to_default_embedded_document() {
         let cfg = history_config();
-        let p = cfg.scheme_prefix();
+        let p = cfg.scheme_prefix.as_str();
         for url in [
             format!("{p}history/"),
             format!("{p}history"),
@@ -528,7 +524,7 @@ mod custom_scheme_url_tests {
     #[test]
     fn registered_host_subpath_maps_to_embedded() {
         let cfg = history_config();
-        let p = cfg.scheme_prefix();
+        let p = cfg.scheme_prefix.as_str();
         assert_eq!(
             asset_load_path_from_request_url_with(&format!("{p}history/other/page.html"), &cfg),
             "embedded://history/other/page.html"
@@ -538,7 +534,7 @@ mod custom_scheme_url_tests {
     #[test]
     fn registered_host_subpath_normalizes_dot_segments() {
         let cfg = history_config();
-        let p = cfg.scheme_prefix();
+        let p = cfg.scheme_prefix.as_str();
         assert_eq!(
             asset_load_path_from_request_url_with(
                 &format!("{p}history/./wasm/history_app_bg.wasm"),
@@ -557,7 +553,7 @@ mod custom_scheme_url_tests {
                 default_document: "help/index.html".to_string(),
             }]),
         );
-        let p = cfg.scheme_prefix();
+        let p = cfg.scheme_prefix.as_str();
         assert_eq!(
             asset_load_path_from_request_url_with(&format!("{p}help/"), &cfg),
             "embedded://help/index.html"

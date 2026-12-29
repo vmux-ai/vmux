@@ -7,11 +7,17 @@ pub struct RequestContextHandlerBuilder {
     object: *mut RcImpl<sys::cef_request_context_handler_t, Self>,
 }
 
-impl RequestContextHandlerBuilder {
-    pub fn build() -> cef::RequestContextHandler {
-        cef::RequestContextHandler::new(Self {
+impl Default for RequestContextHandlerBuilder {
+    fn default() -> Self {
+        Self {
             object: ptr::null_mut(),
-        })
+        }
+    }
+}
+
+impl From<RequestContextHandlerBuilder> for cef::RequestContextHandler {
+    fn from(builder: RequestContextHandlerBuilder) -> Self {
+        Self::new(builder)
     }
 }
 

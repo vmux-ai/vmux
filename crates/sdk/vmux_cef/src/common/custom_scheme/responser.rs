@@ -124,7 +124,8 @@ fn serve_raw_media_requests(
     allowlist: Res<MediaAllowlistPermissions>,
 ) {
     while let Some(request) = receiver.0.try_recv() {
-        if !allowlist.contains(&request.path) {
+        let canon = crate::storage::canonicalize_or_self(&request.path);
+        if !allowlist.paths.contains(&canon) {
             let _ = request
                 .reply
                 .send(denied_raw_media_response(404, "text/plain"));

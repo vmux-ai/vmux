@@ -8,11 +8,17 @@ pub struct V8DefaultAccessorBuilder {
     object: *mut RcImpl<_cef_v8_accessor_t, Self>,
 }
 
-impl V8DefaultAccessorBuilder {
-    pub fn build() -> V8Accessor {
-        V8Accessor::new(Self {
+impl Default for V8DefaultAccessorBuilder {
+    fn default() -> Self {
+        Self {
             object: ptr::null_mut(),
-        })
+        }
+    }
+}
+
+impl From<V8DefaultAccessorBuilder> for V8Accessor {
+    fn from(builder: V8DefaultAccessorBuilder) -> Self {
+        Self::new(builder)
     }
 }
 

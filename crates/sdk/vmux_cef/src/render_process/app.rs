@@ -2,7 +2,6 @@ use cef::rc::{Rc, RcImpl};
 use cef::{ImplApp, ImplSchemeRegistrar, RenderProcessHandler, SchemeRegistrar, WrapApp};
 use cef_dll_sys::{_cef_app_t, cef_base_ref_counted_t};
 use std::mem;
-use std::ptr;
 
 use crate::embedded_page::{EmbeddedPageEnvConfig, cef_scheme_flags};
 use crate::render_process::render_process_handler::RenderProcessHandlerBuilder;
@@ -12,11 +11,9 @@ pub struct RenderProcessAppBuilder {
     object: *mut RcImpl<_cef_app_t, Self>,
 }
 
-impl RenderProcessAppBuilder {
-    pub fn build() -> cef::App {
-        cef::App::new(Self {
-            object: ptr::null_mut(),
-        })
+impl From<RenderProcessAppBuilder> for cef::App {
+    fn from(builder: RenderProcessAppBuilder) -> Self {
+        Self::new(builder)
     }
 }
 
@@ -50,7 +47,7 @@ impl ImplApp for RenderProcessAppBuilder {
 
     fn render_process_handler(&self) -> Option<RenderProcessHandler> {
         Some(RenderProcessHandler::new(
-            RenderProcessHandlerBuilder::build(),
+            RenderProcessHandlerBuilder::default(),
         ))
     }
 

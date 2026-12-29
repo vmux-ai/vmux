@@ -123,7 +123,7 @@ fn bin_host_emit(
         &trigger.webview(),
         trigger.id(),
         trigger.payload(),
-        trigger.authority(),
+        <(u64, u64, u64)>::from(trigger.event()),
     ) {
         trigger.mark_delivered();
     }

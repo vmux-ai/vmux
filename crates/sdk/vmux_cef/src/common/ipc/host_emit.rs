@@ -10,13 +10,3 @@ pub struct HostEmitEvent {
     pub id: String,
     pub payload: String,
 }
-
-impl HostEmitEvent {
-    pub fn new(webview: Entity, id: impl Into<String>, payload: &impl Serialize) -> Self {
-        Self {
-            webview,
-            id: id.into(),
-            payload: serde_json::to_string(payload).unwrap_or_default(),
-        }
-    }
-}

@@ -7,11 +7,17 @@ pub struct ContextMenuHandlerBuilder {
     object: *mut RcImpl<sys::_cef_context_menu_handler_t, Self>,
 }
 
-impl ContextMenuHandlerBuilder {
-    pub fn build() -> cef::ContextMenuHandler {
-        cef::ContextMenuHandler::new(Self {
+impl Default for ContextMenuHandlerBuilder {
+    fn default() -> Self {
+        Self {
             object: ptr::null_mut(),
-        })
+        }
+    }
+}
+
+impl From<ContextMenuHandlerBuilder> for cef::ContextMenuHandler {
+    fn from(builder: ContextMenuHandlerBuilder) -> Self {
+        Self::new(builder)
     }
 }
 

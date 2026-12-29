@@ -1,3 +1,4 @@
+use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -19,11 +20,11 @@ use crate::OsCryptKeyProvider;
 use crate::RunOnMainThread;
 use crate::browser_process::browser_process_handler::EmbeddedConfigSync;
 use crate::browser_process::browsers::release_shared_context;
+use crate::browser_process::life_span_handler::OPEN_BROWSER_COUNT;
 use crate::common::WebviewSource;
 use crate::core::prelude::{
-    BrowserProcessAppBuilder, Browsers, CommandLineConfig, Extensions, LifeSpanHandlerBuilder,
-    MessageLoopTimer, MessageLoopWake, MessageLoopWorkingMaxDelayTimer, MessageLoopWorkingReceiver,
-    WakeProxy,
+    BrowserProcessAppBuilder, Browsers, CommandLineConfig, Extensions, MessageLoopTimer,
+    MessageLoopWake, MessageLoopWorkingMaxDelayTimer, MessageLoopWorkingReceiver, WakeProxy,
 };
 use crate::embedded_page::EmbeddedPageEnvConfig;
 use crate::platform::active::{
@@ -69,7 +70,7 @@ impl Plugin for MessageLoopPlugin {
             None
         };
         let wake_policy = MessageLoopWake::default();
-        let mut cef_app = BrowserProcessAppBuilder::build(
+        let mut cef_app = cef::App::from(BrowserProcessAppBuilder::from((
             tx,
             self.config.clone(),
             self.extensions.clone(),
@@ -77,7 +78,7 @@ impl Plugin for MessageLoopPlugin {
             self.embedded_config_sync.clone(),
             wake_proxy,
             wake_policy.clone(),
-        );
+        )));
 
         initialize_cef_platform(
             &args,
@@ -116,7 +117,8 @@ fn cef_do_message_loop_work(
     while let Ok(t) = receiver.try_recv() {
         timer.replace(t);
     }
-    if timer.as_ref().is_some_and(|t| t.is_finished()) || max_delay_timer.is_finished() {
+    let now = ClockHandle::default().now();
+    if timer.as_ref().is_some_and(|t| t.0 <= now) || max_delay_timer.0 <= now {
         *max_delay_timer = MessageLoopWorkingMaxDelayTimer::default();
         timer.take();
     }
@@ -151,7 +153,7 @@ fn close_all_browsers_then_cef_shutdown(
         pump_controller.as_deref_mut(),
         ShutdownHooks {
             timeout: Duration::from_secs(2),
-            open_browser_count: LifeSpanHandlerBuilder::open_browser_count,
+            open_browser_count: || OPEN_BROWSER_COUNT.load(Ordering::Acquire),
             pump_iteration: pump_shutdown_iteration,
             shutdown_cef: finalize_cef_shutdown,
         },

@@ -22,22 +22,14 @@ pub enum PointerButton {
     Middle,
 }
 
-impl PointerButton {
-    fn event_flag(self) -> u32 {
-        match self {
-            Self::Primary => cef_event_flags_t::EVENTFLAG_LEFT_MOUSE_BUTTON.0,
-            Self::Secondary => cef_event_flags_t::EVENTFLAG_RIGHT_MOUSE_BUTTON.0,
-            Self::Middle => cef_event_flags_t::EVENTFLAG_MIDDLE_MOUSE_BUTTON.0,
-        }
-    }
-
-    fn cef_button(self) -> MouseButtonType {
-        let button = match self {
-            Self::Primary => cef_mouse_button_type_t::MBT_LEFT,
-            Self::Secondary => cef_mouse_button_type_t::MBT_RIGHT,
-            Self::Middle => cef_mouse_button_type_t::MBT_MIDDLE,
+impl From<PointerButton> for MouseButtonType {
+    fn from(button: PointerButton) -> Self {
+        let raw = match button {
+            PointerButton::Primary => cef_mouse_button_type_t::MBT_LEFT,
+            PointerButton::Secondary => cef_mouse_button_type_t::MBT_RIGHT,
+            PointerButton::Middle => cef_mouse_button_type_t::MBT_MIDDLE,
         };
-        MouseButtonType::from(button)
+        Self::from(raw)
     }
 }
 
@@ -50,24 +42,8 @@ pub struct NativeMouseButtons {
 
 #[derive(Clone)]
 pub struct NativeMouseMovePresenter {
-    pub(super) browser_id: i32,
-    pub(super) host: BrowserHost,
-}
-
-impl NativeMouseMovePresenter {
-    pub fn browser_id(&self) -> i32 {
-        self.browser_id
-    }
-
-    pub fn send(&self, position: Vec2, buttons: NativeMouseButtons, mouse_leave: bool) {
-        let mouse_event = cef::MouseEvent {
-            x: position.x as i32,
-            y: position.y as i32,
-            modifiers: modifiers_from_native_mouse_buttons(buttons),
-        };
-        self.host
-            .send_mouse_move_event(Some(&mouse_event), mouse_leave as _);
-    }
+    pub browser_id: i32,
+    pub host: BrowserHost,
 }
 
 pub(super) fn cef_mouse_wheel_event(
@@ -258,17 +234,22 @@ pub fn send_mouse_click(
     mouse_up: bool,
 ) {
     if let Some(browser) = browsers.browsers.get(webview) {
+        let modifiers = match button {
+            PointerButton::Primary => cef_event_flags_t::EVENTFLAG_LEFT_MOUSE_BUTTON.0,
+            PointerButton::Secondary => cef_event_flags_t::EVENTFLAG_RIGHT_MOUSE_BUTTON.0,
+            PointerButton::Middle => cef_event_flags_t::EVENTFLAG_MIDDLE_MOUSE_BUTTON.0,
+        };
         let mouse_event = cef::MouseEvent {
             x: position.x as i32,
             y: position.y as i32,
-            modifiers: button.event_flag(),
+            modifiers,
         };
         if !browser.windowed {
             browser.host.set_focus(true as _);
         }
         browser.host.send_mouse_click_event(
             Some(&mouse_event),
-            button.cef_button(),
+            MouseButtonType::from(button),
             mouse_up as _,
             1,
         );
