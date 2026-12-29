@@ -38,7 +38,31 @@ pub(super) fn EditorLines(
     hover_pos: Signal<Option<(u32, u32)>>,
     hover_diag: Signal<Option<FileDiagnostic>>,
 ) -> Element {
-    let chunks = LineChunk::split(&lines(), &line_layouts(), first_row());
+    let current_lines = lines();
+    let layouts = line_layouts();
+    let start_row = first_row();
+    let mut chunks: Vec<LineChunk> = Vec::new();
+    for (i, line) in current_lines.iter().enumerate() {
+        let found = layouts.binary_search_by_key(&line.line_no, |layout| layout.line_no);
+        let layout = match found {
+            Ok(at) => layouts[at],
+            Err(_) => FileLineLayout {
+                line_no: line.line_no,
+                row: start_row + i as u32,
+                rows: 1,
+            },
+        };
+        let start = line.line_no - (line.line_no % LineChunk::LINES);
+        if chunks.last().is_none_or(|chunk| chunk.start != start) {
+            chunks.push(LineChunk {
+                start,
+                rows: Vec::new(),
+            });
+        }
+        if let Some(chunk) = chunks.last_mut() {
+            chunk.rows.push((line.clone(), layout));
+        }
+    }
     let diags = diagnostics();
     let markers = git_line_markers();
     let wrap_cols = wrap_columns();
@@ -72,32 +96,6 @@ struct LineChunk {
 
 impl LineChunk {
     const LINES: u32 = 24;
-
-    fn split(lines: &[FileLine], layouts: &[FileLineLayout], first_row: u32) -> Vec<Self> {
-        let mut chunks: Vec<Self> = Vec::new();
-        for (i, line) in lines.iter().enumerate() {
-            let found = layouts.binary_search_by_key(&line.line_no, |layout| layout.line_no);
-            let layout = match found {
-                Ok(at) => layouts[at],
-                Err(_) => FileLineLayout {
-                    line_no: line.line_no,
-                    row: first_row + i as u32,
-                    rows: 1,
-                },
-            };
-            let start = line.line_no - (line.line_no % Self::LINES);
-            if chunks.last().is_none_or(|chunk| chunk.start != start) {
-                chunks.push(Self {
-                    start,
-                    rows: Vec::new(),
-                });
-            }
-            if let Some(chunk) = chunks.last_mut() {
-                chunk.rows.push((line.clone(), layout));
-            }
-        }
-        chunks
-    }
 }
 
 #[component]
@@ -132,7 +130,9 @@ fn EditorLineChunk(
                         key: "{ln}",
                         line: line.clone(),
                         layout: *layout,
-                        severity: DiagnosticPresentation::severity(&diagnostics, ln),
+                        severity: DiagnosticPresentation::try_from((diagnostics.as_slice(), ln))
+                            .ok()
+                            .map(|presentation| presentation.0),
                         diff_marker: markers.get(&(ln + 1)).copied(),
                         diagnostics: line_diags,
                         cell_height,
@@ -216,7 +216,7 @@ fn EditorLineRow(
                 let cell = cell_dims();
                 let (_, col) = ColumnRuler::at_point(
                     e.element_coordinates(),
-                    GutterWidth(total_lines()).pixels(cell.narrow),
+                    GutterWidth(total_lines()).columns() as f64 * cell.narrow + 48.0,
                     cell,
                     &pointer_text,
                     wrap_cols,
@@ -244,7 +244,7 @@ fn EditorLineRow(
                 let cell = cell_dims();
                 let (_, col) = ColumnRuler::at_point(
                     e.element_coordinates(),
-                    GutterWidth(total_lines()).pixels(cell.narrow),
+                    GutterWidth(total_lines()).columns() as f64 * cell.narrow + 48.0,
                     cell,
                     &menu_text,
                     wrap_cols,
@@ -257,7 +257,7 @@ fn EditorLineRow(
                 let cell = cell_dims();
                 let (x, col) = ColumnRuler::at_point(
                     e.element_coordinates(),
-                    GutterWidth(total_lines()).pixels(cell.narrow),
+                    GutterWidth(total_lines()).columns() as f64 * cell.narrow + 48.0,
                     cell,
                     &hover_text,
                     wrap_cols,
@@ -337,14 +337,13 @@ fn EditorLineRow(
                         let dc = d.clone();
                         let marks = ColumnRuler::new(&line_text, cell_dims());
                         let left = marks.x_of_char(d.start_col);
-                        let width = (marks.x_of_char(d.end_col) - left).max(0.0);
+                        let width = (marks.x_of_char(d.end_col) - left).max(1.0);
                         rsx! {
                             span {
                                 key: "d{di}",
-                                style: DiagnosticPresentation::squiggle(
-                                    left,
-                                    width,
-                                    color,
+                                style: format!(
+                                    "position:absolute;left:{left}px;width:{width}px;bottom:0;height:1.1em;\
+                                     border-bottom:2px solid {color};pointer-events:auto;"
                                 ),
                                 onmouseenter: move |_| hover_diag.set(Some(dc.clone())),
                                 onmouseleave: move |_| hover_diag.set(None),

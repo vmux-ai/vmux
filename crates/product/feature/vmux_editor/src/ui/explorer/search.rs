@@ -23,98 +23,62 @@ pub(super) struct SearchState {
     pub(super) results: ReadSignal<Option<ExplorerSearchEvent>>,
 }
 
-impl SearchState {
-    pub(super) fn run(self) {
-        let results = self.results.read();
-        let Some(results) = results.as_ref() else {
-            return;
-        };
-        if results.query.trim().is_empty() {
-            self.clear();
-            return;
-        }
-        let _ = send(&ExplorerSearchRequest {
-            query: results.query.clone(),
-            regex: results.regex,
-            case_sensitive: results.case_sensitive,
-            whole_word: results.whole_word,
-        });
-    }
-
-    pub(super) fn draft(self, query: String, regex: bool, case_sensitive: bool, whole_word: bool) {
-        let _ = send(&ExplorerSearchDraftRequest {
-            query,
-            regex,
-            case_sensitive,
-            whole_word,
-        });
-    }
-
-    pub(super) fn clear(self) {
-        let _ = send(&ExplorerSearchClear);
-    }
-
-    pub(super) fn close(self) {
-        self.clear();
-        let _ = send(&ExplorerPanelViewSet { search: false });
-    }
-
-    pub(super) fn toggle_group(self, path: &str) {
-        let _ = send(&ExplorerSearchGroupToggle {
-            path: path.to_string(),
-        });
-    }
-
-    pub(super) fn collapse_all(self) {
-        let _ = send(&ExplorerSearchCollapseAll);
-    }
-
-    pub(super) fn open(self, path: &str, hit: &ExplorerSearchMatch) {
-        let _ = send(&ExplorerSearchOpen {
-            path: path.to_string(),
-            line: hit.line,
-            col: hit.col,
-            end_col: hit.end_col,
-        });
-    }
-}
-
 #[component]
 pub(super) fn SearchView(view: ReadSignal<SidebarView>, search: SearchState) -> Element {
     let hit_focus = TreeFocus {
         key: use_signal(String::new),
     };
     let pagination = UiStateBinding::<ExplorerSearchPaginationUiState>::use_context().state;
-    let active = view().is_search();
+    let active = view() == SidebarView::Search;
     let current = search.results.read().as_ref().cloned().unwrap_or_default();
     let page_state = pagination.read().clone();
     let has_more = page_state.has_more;
     let loading_more = page_state.loading_more;
     let query = current.query.clone();
     let has_results = !current.query.is_empty() && !current.files.is_empty();
-    let summary = has_results.then(|| SearchSummary::from(&current).text());
+    let summary = has_results.then(|| SearchSummary::from(&current).to_string());
 
     rsx! {
         div {
             class: if active { "flex min-h-0 flex-1 flex-col overflow-hidden" } else { "hidden" },
             div { class: "flex h-9 shrink-0 items-center gap-1.5 pl-2 pr-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground",
-                span { class: "truncate", {SidebarView::Search.title()} }
+                span { class: "truncate", {translate("editor-search")} }
                 div {
                     class: "pointer-events-none ml-auto flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-100 focus-within:pointer-events-auto focus-within:opacity-100 group-hover/panel:pointer-events-auto group-hover/panel:opacity-100",
                     TitleButton {
                         glyph: TitleGlyph::Refresh,
                         label: translate("common-refresh"),
-                        on_press: move |_| search.run(),
+                        on_press: move |_| {
+                            let results = search.results.read();
+                            let Some(results) = results.as_ref() else {
+                                return;
+                            };
+                            if results.query.trim().is_empty() {
+                                let _ = send(&ExplorerSearchClear);
+                                return;
+                            }
+                            let _ = send(&ExplorerSearchRequest {
+                                query: results.query.clone(),
+                                regex: results.regex,
+                                case_sensitive: results.case_sensitive,
+                                whole_word: results.whole_word,
+                            });
+                        },
                     }
                     TitleButton {
                         glyph: TitleGlyph::Clear,
                         label: translate("editor-search-clear"),
-                        on_press: move |_| search.close(),
+                        on_press: move |_| {
+                            let _ = send(&ExplorerSearchClear);
+                            let _ = send(&ExplorerPanelViewSet { search: false });
+                        },
                     }
                     TitleButton {
                         glyph: TitleGlyph::CollapseAll,
                         label: translate("common-collapse-all"),
-                        on_press: move |_| search.collapse_all(),
+                        on_press: move |_| {
+                            let _ = send(&ExplorerSearchCollapseAll);
+                        },
                     }
                 }
             }
@@ -171,8 +135,13 @@ pub(super) fn SearchInput(search: SearchState, view: ReadSignal<SidebarView>) ->
                 placeholder: translate("editor-find-in-files-placeholder"),
                 onsearch: move |query: String| {
                     let searching = !query.trim().is_empty();
-                    search.draft(query, regex, case_sensitive, whole_word);
-                    if searching != view().is_search() {
+                    let _ = send(&ExplorerSearchDraftRequest {
+                        query,
+                        regex,
+                        case_sensitive,
+                        whole_word,
+                    });
+                    if searching != (view() == SidebarView::Search) {
                         let _ = send(&ExplorerPanelViewSet { search: searching });
                     }
                 },
@@ -183,11 +152,25 @@ pub(super) fn SearchInput(search: SearchState, view: ReadSignal<SidebarView>) ->
                     match event.key() {
                         Key::Enter => {
                             event.prevent_default();
-                            search.run();
+                            let results = search.results.read();
+                            let Some(results) = results.as_ref() else {
+                                return;
+                            };
+                            if results.query.trim().is_empty() {
+                                let _ = send(&ExplorerSearchClear);
+                                return;
+                            }
+                            let _ = send(&ExplorerSearchRequest {
+                                query: results.query.clone(),
+                                regex: results.regex,
+                                case_sensitive: results.case_sensitive,
+                                whole_word: results.whole_word,
+                            });
                         }
                         Key::Escape => {
                             event.prevent_default();
-                            search.close();
+                            let _ = send(&ExplorerSearchClear);
+                            let _ = send(&ExplorerPanelViewSet { search: false });
                         }
                         _ => {}
                     }
@@ -237,17 +220,38 @@ fn SearchOptions(search: SearchState) -> Element {
                 DropdownPopup { align: DropdownAlign::End, class: "min-w-44 p-1",
                     DropdownOption {
                         label: translate("editor-find-case"), selected: case_sensitive,
-                        onclick: move |_| search.draft(case_query.clone(), regex, !case_sensitive, whole_word),
+                        onclick: move |_| {
+                            let _ = send(&ExplorerSearchDraftRequest {
+                                query: case_query.clone(),
+                                regex,
+                                case_sensitive: !case_sensitive,
+                                whole_word,
+                            });
+                        },
                         trailing: rsx! { if case_sensitive { LineIconView { icon: LineIcon::Check, class: "size-3" } } },
                     }
                     DropdownOption {
                         label: translate("editor-find-whole-word"), selected: whole_word,
-                        onclick: move |_| search.draft(whole_query.clone(), regex, case_sensitive, !whole_word),
+                        onclick: move |_| {
+                            let _ = send(&ExplorerSearchDraftRequest {
+                                query: whole_query.clone(),
+                                regex,
+                                case_sensitive,
+                                whole_word: !whole_word,
+                            });
+                        },
                         trailing: rsx! { if whole_word { LineIconView { icon: LineIcon::Check, class: "size-3" } } },
                     }
                     DropdownOption {
                         label: translate("editor-find-regex"), selected: regex,
-                        onclick: move |_| search.draft(query.clone(), !regex, case_sensitive, whole_word),
+                        onclick: move |_| {
+                            let _ = send(&ExplorerSearchDraftRequest {
+                                query: query.clone(),
+                                regex: !regex,
+                                case_sensitive,
+                                whole_word,
+                            });
+                        },
                         trailing: rsx! { if regex { LineIconView { icon: LineIcon::Check, class: "size-3" } } },
                     }
                 }

@@ -2,8 +2,10 @@ use vmux_contract::event::{DiagSeverity, FileDiagnostic};
 
 pub(super) struct DiagnosticPresentation(pub(super) DiagSeverity);
 
-impl DiagnosticPresentation {
-    pub(super) fn severity(diags: &[FileDiagnostic], line: u32) -> Option<DiagSeverity> {
+impl TryFrom<(&[FileDiagnostic], u32)> for DiagnosticPresentation {
+    type Error = ();
+
+    fn try_from((diags, line): (&[FileDiagnostic], u32)) -> Result<Self, Self::Error> {
         diags
             .iter()
             .filter(|diagnostic| diagnostic.line == line)
@@ -14,8 +16,12 @@ impl DiagnosticPresentation {
                 DiagSeverity::Info => 2,
                 DiagSeverity::Hint => 3,
             })
+            .map(Self)
+            .ok_or(())
     }
+}
 
+impl DiagnosticPresentation {
     pub(super) fn color_class(self) -> &'static str {
         match self.0 {
             DiagSeverity::Error => "text-destructive",
@@ -23,14 +29,6 @@ impl DiagnosticPresentation {
             DiagSeverity::Info => "text-info",
             DiagSeverity::Hint => "text-muted-foreground",
         }
-    }
-
-    pub(super) fn squiggle(left: f64, width: f64, color_rgb: &str) -> String {
-        format!(
-            "position:absolute;left:{left}px;width:{width}px;bottom:0;height:1.1em;\
-             border-bottom:2px solid {color_rgb};pointer-events:auto;",
-            width = width.max(1.0),
-        )
     }
 }
 
@@ -53,16 +51,11 @@ mod tests {
             diagnostic(3, DiagSeverity::Error),
         ];
         assert_eq!(
-            DiagnosticPresentation::severity(&diagnostics, 3),
+            DiagnosticPresentation::try_from((diagnostics.as_slice(), 3))
+                .ok()
+                .map(|presentation| presentation.0),
             Some(DiagSeverity::Error)
         );
-        assert_eq!(DiagnosticPresentation::severity(&diagnostics, 4), None);
-    }
-
-    #[test]
-    fn empty_ranges_keep_a_pointer_target() {
-        let style = DiagnosticPresentation::squiggle(16.0, 0.0, "rgb(255,0,0)");
-        assert!(style.contains("left:16px"));
-        assert!(style.contains("width:1px"));
+        assert!(DiagnosticPresentation::try_from((diagnostics.as_slice(), 4)).is_err());
     }
 }

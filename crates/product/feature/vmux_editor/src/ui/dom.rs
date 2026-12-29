@@ -32,40 +32,15 @@ struct ScrollPosition {
     viewport_height: f64,
 }
 
-impl ScrollPosition {
-    fn centered(self) -> f64 {
-        (self.target_center - self.viewport_height * 0.5).max(0.0)
+impl From<ScrollPosition> for f64 {
+    fn from(position: ScrollPosition) -> Self {
+        (position.target_center - position.viewport_height * 0.5).max(0.0)
     }
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
 struct ScrollBox {
     size: (f64, f64),
-}
-
-impl ScrollBox {
-    fn announce(self, cell: CellMetrics, total_lines: u32, mut last: Signal<FileResizeEvent>) {
-        let (cw, ch) = (cell.narrow, cell.height);
-        if !cell.measured() || self.size.0 <= 0.0 {
-            return;
-        }
-        let next = FileResizeEvent {
-            char_height: ch as f32,
-            viewport_height: self.size.1 as f32,
-            wrap_columns: ((self.size.0 - GutterWidth(total_lines).pixels(cw) - 32.0).max(cw) / cw)
-                .floor()
-                .min(u16::MAX as f64) as u16,
-        };
-        let previous = last.peek().clone();
-        if (previous.char_height - next.char_height).abs() <= 0.01
-            && (previous.viewport_height - next.viewport_height).abs() <= 0.01
-            && previous.wrap_columns == next.wrap_columns
-        {
-            return;
-        }
-        last.set(next.clone());
-        let _ = send(&next);
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -90,9 +65,30 @@ impl EditorDom {
         self,
         cell: CellMetrics,
         total_lines: u32,
-        last: Signal<FileResizeEvent>,
+        mut last: Signal<FileResizeEvent>,
     ) {
-        self.geometry.read().announce(cell, total_lines, last);
+        let size = self.geometry.read().size;
+        let (cw, ch) = (cell.narrow, cell.height);
+        if !cell.measured() || size.0 <= 0.0 {
+            return;
+        }
+        let gutter = GutterWidth(total_lines).columns() as f64 * cw + 48.0;
+        let next = FileResizeEvent {
+            char_height: ch as f32,
+            viewport_height: size.1 as f32,
+            wrap_columns: ((size.0 - gutter - 32.0).max(cw) / cw)
+                .floor()
+                .min(u16::MAX as f64) as u16,
+        };
+        let previous = last.peek().clone();
+        if (previous.char_height - next.char_height).abs() <= 0.01
+            && (previous.viewport_height - next.viewport_height).abs() <= 0.01
+            && previous.wrap_columns == next.wrap_columns
+        {
+            return;
+        }
+        last.set(next.clone());
+        let _ = send(&next);
     }
 
     pub(super) fn scrolled_to(self, offset: (f64, f64)) {
@@ -111,15 +107,6 @@ impl EditorDom {
     pub(super) fn mounted(self, element: Rc<MountedData>) {
         let mut current = self.element;
         current.set(Some(element));
-        self.measure();
-    }
-
-    pub(super) fn field_mounted(self, element: Rc<MountedData>) {
-        let mut current = self.field;
-        current.set(Some(element));
-    }
-
-    fn measure(self) {
         spawn(async move {
             let Some(element) = self.element.peek().clone() else {
                 return;
@@ -132,17 +119,18 @@ impl EditorDom {
         });
     }
 
-    fn scroll_to(self, top: f64) {
-        ScrollIntoView::element_to(SCROLL_ID, top);
+    pub(super) fn field_mounted(self, element: Rc<MountedData>) {
+        let mut current = self.field;
+        current.set(Some(element));
     }
 
     pub(super) fn scroll_by(self, lines: i32, line_height: f64) {
         let from = self.offset.peek().1;
-        self.scroll_to(from + lines as f64 * line_height);
+        ScrollIntoView::element_to(SCROLL_ID, from + lines as f64 * line_height);
     }
 
     pub(super) fn reset(self) {
-        self.scroll_to(0.0);
+        ScrollIntoView::element_to(SCROLL_ID, 0.0);
     }
 
     pub(super) fn reveal_caret(self) {
@@ -154,12 +142,12 @@ impl EditorDom {
         if char_height <= 0.0 || geometry.size.1 <= 0.0 {
             return;
         }
-        self.scroll_to(
-            ScrollPosition {
+        ScrollIntoView::element_to(
+            SCROLL_ID,
+            f64::from(ScrollPosition {
                 target_center: row as f64 * char_height + char_height * 0.5,
                 viewport_height: geometry.size.1,
-            }
-            .centered(),
+            }),
         );
     }
 }
@@ -215,19 +203,17 @@ mod tests {
     #[test]
     fn centering_places_the_target_at_the_viewport_midpoint() {
         assert_eq!(
-            ScrollPosition {
+            f64::from(ScrollPosition {
                 target_center: 500.0,
                 viewport_height: 400.0,
-            }
-            .centered(),
+            }),
             300.0
         );
         assert_eq!(
-            ScrollPosition {
+            f64::from(ScrollPosition {
                 target_center: 100.0,
                 viewport_height: 400.0,
-            }
-            .centered(),
+            }),
             0.0
         );
     }

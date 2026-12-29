@@ -21,21 +21,6 @@ impl CellMetrics {
         }
         format!("--cw:{}px;--ch:{}px;", self.narrow, self.height)
     }
-
-    fn wide_advance(self) -> f64 {
-        match self.wide > 0.0 {
-            true => self.wide,
-            false => self.narrow * 2.0,
-        }
-    }
-
-    fn advance_of(self, character: char) -> f64 {
-        match DisplayCells::width_of(character) {
-            0 => 0.0,
-            2 => self.wide_advance(),
-            cells => self.narrow * f64::from(cells),
-        }
-    }
 }
 
 pub(super) struct ColumnRuler<'a> {
@@ -43,12 +28,8 @@ pub(super) struct ColumnRuler<'a> {
     metrics: CellMetrics,
 }
 
-impl<'a> ColumnRuler<'a> {
-    pub(super) fn new(text: &'a str, metrics: CellMetrics) -> Self {
-        Self { text, metrics }
-    }
-
-    fn wrapped_row(text: &'a str, metrics: CellMetrics, wrap_columns: u16, index: u32) -> Self {
+impl<'a> From<(&'a str, CellMetrics, u16, u32)> for ColumnRuler<'a> {
+    fn from((text, metrics, wrap_columns, index): (&'a str, CellMetrics, u16, u32)) -> Self {
         let columns = u32::from(wrap_columns);
         if columns == 0 || (index == 0 && columns >= DisplayCells::from(text).width()) {
             return Self::new(text, metrics);
@@ -70,6 +51,12 @@ impl<'a> ColumnRuler<'a> {
         let start = start.unwrap_or(text.len());
         Self::new(text.get(start..end.max(start)).unwrap_or(""), metrics)
     }
+}
+
+impl<'a> ColumnRuler<'a> {
+    pub(super) fn new(text: &'a str, metrics: CellMetrics) -> Self {
+        Self { text, metrics }
+    }
 
     pub(super) fn at_point(
         at: ElementPoint,
@@ -83,38 +70,62 @@ impl<'a> ColumnRuler<'a> {
         if !metrics.measured() {
             return (x, 0);
         }
+        let (segment, ruler) = if wrap_columns == 0 {
+            (0, Self::new(text, metrics))
+        } else {
+            let segment = (at.y.max(0.0) / metrics.height).floor() as u32;
+            (segment, Self::from((text, metrics, wrap_columns, segment)))
+        };
+        let local = if x <= 0.0 {
+            0
+        } else {
+            let mut cells = 0;
+            let mut cursor_x = 0.0;
+            let mut resolved = None;
+            for character in ruler.text.chars() {
+                let width = DisplayCells::width_of(character);
+                if width == 0 {
+                    continue;
+                }
+                let advance = match width {
+                    2 if metrics.wide > 0.0 => metrics.wide,
+                    2 => metrics.narrow * 2.0,
+                    wide_cells => metrics.narrow * f64::from(wide_cells),
+                };
+                if x < cursor_x + advance {
+                    if !snap {
+                        resolved = Some(cells);
+                    } else {
+                        let into = (x - cursor_x) / advance;
+                        resolved = Some(match into < 0.5 {
+                            true => cells,
+                            false => cells + width,
+                        });
+                    }
+                    break;
+                }
+                cells += width;
+                cursor_x += advance;
+            }
+            match resolved {
+                Some(col) => col,
+                None => {
+                    let past = (x - cursor_x) / metrics.narrow;
+                    let extra = match snap {
+                        true => past.round(),
+                        false => past.floor(),
+                    };
+                    cells + extra.max(0.0) as u32
+                }
+            }
+        };
         if wrap_columns == 0 {
-            return (x, Self::new(text, metrics).col_at(x, snap));
+            return (x, local);
         }
-        let segment = (at.y.max(0.0) / metrics.height).floor() as u32;
-        let local = Self::wrapped_row(text, metrics, wrap_columns, segment).col_at(x, snap);
-
         (
             x,
             segment * u32::from(wrap_columns) + local.min(u32::from(wrap_columns)),
         )
-    }
-
-    pub(super) fn x_of(&self, col: u32) -> f64 {
-        let mut cells = 0;
-        let mut x = 0.0;
-        for character in self.text.chars() {
-            if cells >= col {
-                return x;
-            }
-            let width = DisplayCells::width_of(character);
-            let advance = self.metrics.advance_of(character);
-            if cells + width > col {
-                return x + advance * f64::from(col - cells) / f64::from(width);
-            }
-            cells += width;
-            x += advance;
-        }
-        x + f64::from(col.saturating_sub(cells)) * self.metrics.narrow
-    }
-
-    pub(super) fn width_between(&self, start: u32, end: u32) -> f64 {
-        (self.x_of(end) - self.x_of(start)).max(0.0)
     }
 
     pub(super) fn x_of_char(&self, char_col: u32) -> f64 {
@@ -125,57 +136,14 @@ impl<'a> ColumnRuler<'a> {
                 return x;
             }
             seen += 1;
-            x += self.metrics.advance_of(character);
+            x += match DisplayCells::width_of(character) {
+                0 => 0.0,
+                2 if self.metrics.wide > 0.0 => self.metrics.wide,
+                2 => self.metrics.narrow * 2.0,
+                cells => self.metrics.narrow * f64::from(cells),
+            };
         }
         x + f64::from(char_col - seen) * self.metrics.narrow
-    }
-
-    pub(super) fn advance_at(&self, col: u32) -> f64 {
-        let mut cells = 0;
-        for character in self.text.chars() {
-            let width = DisplayCells::width_of(character);
-            if width == 0 {
-                continue;
-            }
-            if cells >= col {
-                return self.metrics.advance_of(character);
-            }
-            cells += width;
-        }
-        self.metrics.narrow
-    }
-
-    fn col_at(&self, x: f64, snap: bool) -> u32 {
-        if x <= 0.0 || !self.metrics.measured() {
-            return 0;
-        }
-        let mut cells = 0;
-        let mut at = 0.0;
-        for character in self.text.chars() {
-            let width = DisplayCells::width_of(character);
-            if width == 0 {
-                continue;
-            }
-            let advance = self.metrics.advance_of(character);
-            if x < at + advance {
-                if !snap {
-                    return cells;
-                }
-                let into = (x - at) / advance;
-                return match into < 0.5 {
-                    true => cells,
-                    false => cells + width,
-                };
-            }
-            cells += width;
-            at += advance;
-        }
-        let past = (x - at) / self.metrics.narrow;
-        let extra = match snap {
-            true => past.round(),
-            false => past.floor(),
-        };
-        cells + extra.max(0.0) as u32
     }
 }
 
@@ -186,10 +154,6 @@ impl GutterWidth {
     pub(super) fn columns(self) -> usize {
         let digits = self.0.max(1).to_string().len();
         digits.max(3)
-    }
-
-    pub(super) fn pixels(self, char_width: f64) -> f64 {
-        self.columns() as f64 * char_width + 48.0
     }
 }
 
@@ -215,48 +179,61 @@ impl<'a> RowRuler<'a> {
         }
     }
 
-    fn segment_of(&self, row: u32) -> Option<(String, u32)> {
-        let mut owner = None;
-        for layout in self.layouts {
-            if row >= layout.row && row < layout.row + u32::from(layout.rows) {
-                owner = Some(layout);
-                break;
-            }
-        }
-        let layout = owner?;
-        for line in self.lines {
-            if line.line_no != layout.line_no {
-                continue;
-            }
-            let mut text = String::new();
-            for span in &line.spans {
-                text.push_str(&span.text);
-            }
-            return Some((text, row - layout.row));
-        }
-        None
-    }
-
     pub(super) fn x_of(&self, row: u32, col: u32) -> f64 {
-        let Some((text, segment)) = self.segment_of(row) else {
-            return f64::from(col) * self.metrics.narrow;
+        let m = self.metrics;
+        let layout = self
+            .layouts
+            .iter()
+            .find(|l| row >= l.row && row - l.row < l.rows as u32);
+        let line = layout.and_then(|l| self.lines.iter().find(|f| f.line_no == l.line_no));
+        let (Some(layout), Some(line)) = (layout, line) else {
+            return f64::from(col) * m.narrow;
         };
-        ColumnRuler::wrapped_row(&text, self.metrics, self.wrap_columns, segment).x_of(col)
+        let text: String = line.spans.iter().map(|s| s.text.as_str()).collect();
+        let ruler = ColumnRuler::from((text.as_str(), m, self.wrap_columns, row - layout.row));
+        let wide = if m.wide > 0.0 { m.wide } else { m.narrow * 2.0 };
+        let (mut cells, mut x) = (0, 0.0);
+        for ch in ruler.text.chars() {
+            if cells >= col {
+                return x;
+            }
+            let w = DisplayCells::width_of(ch);
+            let adv = if w == 2 { wide } else { m.narrow * w as f64 };
+            if cells + w > col {
+                return x + adv * f64::from(col - cells) / f64::from(w);
+            }
+            cells += w;
+            x += adv;
+        }
+        x + f64::from(col.saturating_sub(cells)) * m.narrow
     }
 
     pub(super) fn width_between(&self, row: u32, start: u32, end: u32) -> f64 {
-        let Some((text, segment)) = self.segment_of(row) else {
-            return f64::from(end.saturating_sub(start)) * self.metrics.narrow;
-        };
-        ColumnRuler::wrapped_row(&text, self.metrics, self.wrap_columns, segment)
-            .width_between(start, end)
+        (self.x_of(row, end) - self.x_of(row, start)).max(0.0)
     }
 
     pub(super) fn advance_at(&self, row: u32, col: u32) -> f64 {
-        let Some((text, segment)) = self.segment_of(row) else {
-            return self.metrics.narrow;
+        let m = self.metrics;
+        let layout = self
+            .layouts
+            .iter()
+            .find(|l| row >= l.row && row - l.row < l.rows as u32);
+        let line = layout.and_then(|l| self.lines.iter().find(|f| f.line_no == l.line_no));
+        let (Some(layout), Some(line)) = (layout, line) else {
+            return m.narrow;
         };
-        ColumnRuler::wrapped_row(&text, self.metrics, self.wrap_columns, segment).advance_at(col)
+        let text: String = line.spans.iter().map(|s| s.text.as_str()).collect();
+        let ruler = ColumnRuler::from((text.as_str(), m, self.wrap_columns, row - layout.row));
+        let wide = if m.wide > 0.0 { m.wide } else { m.narrow * 2.0 };
+        let mut cells = 0;
+        for ch in ruler.text.chars() {
+            let w = DisplayCells::width_of(ch);
+            if w > 0 && cells >= col {
+                return if w == 2 { wide } else { m.narrow * w as f64 };
+            }
+            cells += w;
+        }
+        m.narrow
     }
 
     pub(super) fn row_of_char(&self, line_no: u32, char_col: u32) -> Option<u32> {
@@ -265,28 +242,19 @@ impl<'a> RowRuler<'a> {
         if self.wrap_columns == 0 {
             return Some(layout.row);
         }
-        let mut text = String::new();
-        for span in &self.lines[index].spans {
-            text.push_str(&span.text);
-        }
+        let spans = &self.lines[index].spans;
+        let text: String = spans.iter().map(|s| s.text.as_str()).collect();
         let mut cells = 0u32;
-        for character in text.chars().take(char_col as usize) {
-            cells += DisplayCells::width_of(character);
+        for ch in text.chars().take(char_col as usize) {
+            cells += DisplayCells::width_of(ch);
         }
-        let wrap = u32::from(self.wrap_columns);
-        let segment = (cells / wrap).min(u32::from(layout.rows.saturating_sub(1)));
-        Some(layout.row + segment)
+        let seg = (cells / self.wrap_columns as u32).min(layout.rows.saturating_sub(1) as u32);
+        Some(layout.row + seg)
     }
 
     pub(super) fn x_of_char(&self, line_no: u32, char_col: u32) -> f64 {
-        for line in self.lines {
-            if line.line_no != line_no {
-                continue;
-            }
-            let mut text = String::new();
-            for span in &line.spans {
-                text.push_str(&span.text);
-            }
+        if let Some(line) = self.lines.iter().find(|l| l.line_no == line_no) {
+            let text: String = line.spans.iter().map(|s| s.text.as_str()).collect();
             return ColumnRuler::new(&text, self.metrics).x_of_char(char_col);
         }
         f64::from(char_col) * self.metrics.narrow
@@ -295,6 +263,8 @@ impl<'a> RowRuler<'a> {
 
 #[cfg(test)]
 mod tests {
+    use vmux_contract::event::{FoldGutter, StyledSpan};
+
     use super::*;
 
     impl CellMetrics {
@@ -303,6 +273,38 @@ mod tests {
             wide: 14.0,
             height: 17.0,
         };
+    }
+
+    fn x_of(text: &str, col: u32, wrap_columns: u16, row: u32) -> f64 {
+        let lines = [FileLine {
+            line_no: 0,
+            fold: FoldGutter::None,
+            spans: vec![StyledSpan {
+                text: text.to_string(),
+                fg: [0, 0, 0],
+                bold: false,
+                italic: false,
+            }],
+            indent_levels: 0,
+        }];
+        let layouts = [FileLineLayout {
+            line_no: 0,
+            row: 0,
+            rows: (row + 1) as u16,
+        }];
+        RowRuler::new(&lines, &layouts, CellMetrics::MENLO, wrap_columns).x_of(row, col)
+    }
+
+    fn col_at(text: &str, x: f64, snap: bool, wrap_columns: u16, row: u32) -> u32 {
+        let (_, col) = ColumnRuler::at_point(
+            ElementPoint::new(x, row as f64 * CellMetrics::MENLO.height),
+            0.0,
+            CellMetrics::MENLO,
+            text,
+            wrap_columns,
+            snap,
+        );
+        col
     }
 
     #[test]
@@ -315,17 +317,20 @@ mod tests {
 
     #[test]
     fn a_wide_glyph_uses_its_measured_advance() {
-        let ruler = ColumnRuler::new("今日の予定は？", CellMetrics::MENLO);
-
-        assert_eq!(ruler.x_of(14), 7.0 * CellMetrics::MENLO.wide);
-        assert_eq!(ruler.x_of(4), 2.0 * CellMetrics::MENLO.wide);
-        assert!(ruler.x_of(14) < 14.0 * CellMetrics::MENLO.narrow);
+        assert_eq!(
+            x_of("今日の予定は？", 14, 0, 0),
+            7.0 * CellMetrics::MENLO.wide
+        );
+        assert_eq!(
+            x_of("今日の予定は？", 4, 0, 0),
+            2.0 * CellMetrics::MENLO.wide
+        );
+        assert!(x_of("今日の予定は？", 14, 0, 0) < 14.0 * CellMetrics::MENLO.narrow);
     }
 
     #[test]
     fn a_mixed_line_round_trips_every_character_boundary() {
         let text = "ab今c😀d\u{0301}e";
-        let ruler = ColumnRuler::new(text, CellMetrics::MENLO);
 
         assert_eq!(DisplayCells::from(text).width(), 9);
 
@@ -338,28 +343,28 @@ mod tests {
         boundaries.dedup();
 
         for col in boundaries {
-            let x = ruler.x_of(col);
-            assert_eq!(ruler.col_at(x, true), col);
+            let x = x_of(text, col, 0, 0);
+            assert_eq!(col_at(text, x, true, 0, 0), col);
         }
     }
 
     #[test]
     fn a_column_inside_a_wide_glyph_snaps_out_to_a_boundary() {
-        let ruler = ColumnRuler::new("ab今c", CellMetrics::MENLO);
+        let text = "ab今c";
 
-        assert_eq!(ruler.col_at(ruler.x_of(3), true), 4);
-        assert_eq!(ruler.col_at(ruler.x_of(3), false), 2);
+        assert_eq!(col_at(text, x_of(text, 3, 0, 0), true, 0, 0), 4);
+        assert_eq!(col_at(text, x_of(text, 3, 0, 0), false, 0, 0), 2);
     }
 
     #[test]
     fn x_grows_with_every_column_that_has_width() {
-        let ruler = ColumnRuler::new("a今b", CellMetrics::MENLO);
+        let text = "a今b";
         let widths = [
-            ruler.x_of(0),
-            ruler.x_of(1),
-            ruler.x_of(2),
-            ruler.x_of(3),
-            ruler.x_of(4),
+            x_of(text, 0, 0, 0),
+            x_of(text, 1, 0, 0),
+            x_of(text, 2, 0, 0),
+            x_of(text, 3, 0, 0),
+            x_of(text, 4, 0, 0),
         ];
 
         assert_eq!(widths[0], 0.0);
@@ -380,22 +385,23 @@ mod tests {
 
     #[test]
     fn a_click_snaps_to_the_nearer_edge_of_a_wide_glyph() {
-        let ruler = ColumnRuler::new("今日", CellMetrics::MENLO);
+        let text = "今日";
 
-        assert_eq!(ruler.col_at(CellMetrics::MENLO.wide * 0.4, true), 0);
-        assert_eq!(ruler.col_at(CellMetrics::MENLO.wide * 0.6, true), 2);
-        assert_eq!(ruler.col_at(CellMetrics::MENLO.wide * 0.6, false), 0);
-        assert_eq!(ruler.col_at(CellMetrics::MENLO.wide * 1.6, false), 2);
+        assert_eq!(col_at(text, CellMetrics::MENLO.wide * 0.4, true, 0, 0), 0);
+        assert_eq!(col_at(text, CellMetrics::MENLO.wide * 0.6, true, 0, 0), 2);
+        assert_eq!(col_at(text, CellMetrics::MENLO.wide * 0.6, false, 0, 0), 0);
+        assert_eq!(col_at(text, CellMetrics::MENLO.wide * 1.6, false, 0, 0), 2);
     }
 
     #[test]
     fn a_click_past_the_end_counts_narrow_cells() {
-        let ruler = ColumnRuler::new("今", CellMetrics::MENLO);
-
         assert_eq!(
-            ruler.col_at(
+            col_at(
+                "今",
                 CellMetrics::MENLO.wide + CellMetrics::MENLO.narrow * 3.0,
-                false
+                false,
+                0,
+                0,
             ),
             5
         );
@@ -403,10 +409,14 @@ mod tests {
 
     #[test]
     fn a_wrapped_row_measures_only_its_own_segment() {
-        let ruler = ColumnRuler::wrapped_row("今日の予定は？", CellMetrics::MENLO, 4, 1);
-
-        assert_eq!(ruler.x_of(4), 2.0 * CellMetrics::MENLO.wide);
-        assert_eq!(ruler.col_at(2.0 * CellMetrics::MENLO.wide, true), 4);
+        assert_eq!(
+            x_of("今日の予定は？", 4, 4, 1),
+            2.0 * CellMetrics::MENLO.wide
+        );
+        assert_eq!(
+            col_at("今日の予定は？", 2.0 * CellMetrics::MENLO.wide, true, 4, 1),
+            8
+        );
     }
 
     #[test]

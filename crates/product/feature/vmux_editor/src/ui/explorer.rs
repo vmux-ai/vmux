@@ -7,7 +7,6 @@ use vmux_ui::i18n::{TranslationValue, translate_with};
 use dioxus::prelude::*;
 use vmux_contract::event::*;
 use vmux_ui::components::skeleton::Skeleton;
-use vmux_ui::i18n::translate;
 
 use super::state::FileUi;
 use files::ExplorerFilesSection;
@@ -86,7 +85,7 @@ pub fn ExplorerPanel(
             SearchInput { search, view }
             SearchView { view, search }
             div {
-                class: if view().is_search() {
+                class: if view() == SidebarView::Search {
                     "hidden"
                 } else {
                     "group/tree flex min-h-0 flex-1 flex-col overflow-hidden"
@@ -124,19 +123,6 @@ pub enum SidebarView {
     #[default]
     Explorer,
     Search,
-}
-
-impl SidebarView {
-    fn is_search(self) -> bool {
-        self == Self::Search
-    }
-
-    fn title(self) -> String {
-        match self {
-            Self::Explorer => translate("editor-explorer"),
-            Self::Search => translate("editor-search"),
-        }
-    }
 }
 
 #[derive(Clone, PartialEq)]
