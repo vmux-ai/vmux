@@ -94,34 +94,6 @@ impl<T: Send + Sync + 'static> Deadline<T> {
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-pub struct DeadlineSync<'w, 's, T: Send + Sync + 'static> {
-    clock: Option<Res<'w, Clock>>,
-    deadlines: Query<'w, 's, &'static Deadline<T>>,
-    commands: Commands<'w, 's>,
-}
-
-impl<T: Send + Sync + 'static> DeadlineSync<'_, '_, T> {
-    pub fn now(&self) -> Instant {
-        self.clock
-            .as_deref()
-            .map_or_else(Instant::now, |clock| clock.now())
-    }
-
-    pub fn sync(&mut self, entity: Entity, due: Option<Instant>) {
-        let current = self.deadlines.get(entity).ok();
-        if let Some(due) = due {
-            if self.clock.is_some() && current.is_none_or(|deadline| deadline.at != due) {
-                self.commands
-                    .entity(entity)
-                    .try_insert(Deadline::<T>::at(due));
-            }
-        } else if current.is_some() {
-            self.commands.entity(entity).try_remove::<Deadline<T>>();
-        }
-    }
-}
-
 #[derive(Component, Debug)]
 #[component(on_insert = register_debounce::<T>, on_discard = unregister_debounce::<T>)]
 pub struct Debounce<T: Send + Sync + 'static> {

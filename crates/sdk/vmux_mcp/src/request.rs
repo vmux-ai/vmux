@@ -3,13 +3,11 @@ use std::time::Duration;
 
 use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
+use bevy_ecs::system::Command;
 use serde_json::{Value, json};
 use vmux_api::protocol::ProcessId;
 use vmux_ecs::{HostShell, JsonArguments, ProcessAnchor};
-use vmux_tool::{
-    AcpSessionContext, AcpTerminalContext, CatalogQuery, CommandFallback, Executor, Invocation,
-};
+use vmux_tool::{AcpSessionContext, AcpTerminalContext, CatalogQuery, CommandFallback, Invocation};
 
 use crate::disclosure::ToolDisclosureMode;
 
@@ -25,82 +23,27 @@ pub(crate) struct McpConfig {
     pub(crate) gateway: Option<crate::GatewayHandle>,
 }
 
-#[derive(SystemParam)]
-pub(crate) struct RequestRouter<'w, 's> {
-    pub(crate) commands: Commands<'w, 's>,
-    pub(crate) configs: Query<'w, 's, &'static McpConfig>,
-    pub(crate) executor: Executor<'w>,
-}
+pub(crate) struct ParsedCallTool;
 
-impl RequestRouter<'_, '_> {
-    pub(crate) fn attach_catalog(&mut self, entity: Entity, config: &McpConfig) {
-        let mut request = self.commands.entity(entity);
-        request.insert((CatalogQuery, HostShell(config.shell.clone())));
-        if config.acp_session {
-            request.insert(AcpSessionContext);
-        }
-        if config.acp_terminals {
-            request.insert(AcpTerminalContext);
-        }
-    }
+impl TryFrom<(&Value, &mut String, &mut Value)> for ParsedCallTool {
+    type Error = String;
 
-    pub(crate) fn dispatch_call(
-        &mut self,
-        entity: Entity,
-        config: &McpConfig,
-        name: String,
-        arguments: Value,
-    ) -> Result<(), String> {
-        if crate::Gateway::split_qualified_name(&name).is_some() {
-            let Some(gateway) = config.gateway.clone() else {
-                return Err(format!("external MCP gateway unavailable for tool: {name}"));
-            };
-            self.commands
-                .entity(entity)
-                .insert(self.executor.spawn(async move {
-                    tokio::task::spawn_blocking(move || gateway.call_tool(name, arguments))
-                        .await
-                        .map_err(|error| error.to_string())?
-                        .map_err(|error| error.to_string())
-                }));
-            return Ok(());
+    fn try_from(
+        (params, out_name, out_arguments): (&Value, &mut String, &mut Value),
+    ) -> Result<Self, Self::Error> {
+        let Some(name) = params.get("name").and_then(Value::as_str) else {
+            return Err("tools/call missing name".into());
+        };
+        let arguments = params
+            .get("arguments")
+            .filter(|v| !v.is_null())
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+        if name != ToolDisclosureMode::CALL_TOOL {
+            *out_name = name.to_string();
+            *out_arguments = arguments;
+            return Ok(Self);
         }
-        if config.external_only {
-            return Err(format!(
-                "built-in Vmux tools are disabled in external-only mode: {name}"
-            ));
-        }
-        self.attach_invocation(entity, config, name, arguments);
-        Ok(())
-    }
-
-    pub(crate) fn attach_invocation(
-        &mut self,
-        entity: Entity,
-        config: &McpConfig,
-        name: String,
-        arguments: Value,
-    ) {
-        let mut request = self.commands.entity(entity);
-        request.insert((
-            Name::new(name),
-            JsonArguments(arguments),
-            HostShell(config.shell.clone()),
-            Invocation,
-            CommandFallback,
-        ));
-        if let Some(anchor) = config.anchor {
-            request.insert(ProcessAnchor(anchor));
-        }
-        if config.acp_session {
-            request.insert(AcpSessionContext);
-        }
-        if config.acp_terminals {
-            request.insert(AcpTerminalContext);
-        }
-    }
-
-    pub(crate) fn parse_call_tool(arguments: &Value) -> Result<(String, Value), String> {
         let Some(object) = arguments.as_object() else {
             return Err("vmux_call_tool arguments must be a JSON object".to_string());
         };
@@ -133,7 +76,64 @@ impl RequestRouter<'_, '_> {
             Some(Value::Object(map)) => Value::Object(map.clone()),
             Some(_) => return Err("vmux_call_tool field `arguments` must be a JSON object".into()),
         };
-        Ok((name.to_string(), target_arguments))
+        *out_name = name.to_string();
+        *out_arguments = target_arguments;
+        Ok(Self)
+    }
+}
+
+pub(crate) struct AttachCatalog {
+    pub(crate) entity: Entity,
+    pub(crate) config: McpConfig,
+}
+
+impl Command for AttachCatalog {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let Ok(mut request) = world.get_entity_mut(self.entity) else {
+            return;
+        };
+        request.insert((CatalogQuery, HostShell(self.config.shell)));
+        if self.config.acp_session {
+            request.insert(AcpSessionContext);
+        }
+        if self.config.acp_terminals {
+            request.insert(AcpTerminalContext);
+        }
+    }
+}
+
+pub(crate) struct AttachInvocation {
+    pub(crate) entity: Entity,
+    pub(crate) config: McpConfig,
+    pub(crate) name: String,
+    pub(crate) arguments: Value,
+}
+
+impl Command for AttachInvocation {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let Ok(mut request) = world.get_entity_mut(self.entity) else {
+            return;
+        };
+        request.insert((
+            Name::new(self.name),
+            JsonArguments(self.arguments),
+            HostShell(self.config.shell),
+            Invocation,
+            CommandFallback,
+        ));
+        if let Some(anchor) = self.config.anchor {
+            request.insert(ProcessAnchor(anchor));
+        }
+        if self.config.acp_session {
+            request.insert(AcpSessionContext);
+        }
+        if self.config.acp_terminals {
+            request.insert(AcpTerminalContext);
+        }
     }
 }
 

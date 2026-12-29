@@ -105,10 +105,19 @@ impl Plugin for WebAppPlugin {
     }
 }
 
-fn handle_request(trigger: On<WebRequest>, mut web: WebResponder) {
+fn handle_request(
+    trigger: On<WebRequest>,
+    config: Single<&WebConfig>,
+    mut responders: Query<&mut Responder>,
+) {
     let req = trigger.event();
-    if req.method == Method::GET && req.path == "/" {
-        web.page(req.entity, rsx! { HomePage {} });
+    if req.method == Method::GET
+        && req.path == "/"
+        && let Ok(mut responder) = responders.get_mut(req.entity)
+        && let Some(tx) = responder.tx.take()
+    {
+        let doc = WebDocument::from((*config, rsx! { HomePage {} }));
+        let _ = tx.send(Response::from(doc));
     }
 }
 
@@ -518,7 +527,7 @@ mod tests {
                 assert!(main_rs.contains("WebPlugin::bind(addr)"), "{main_rs}");
                 assert!(main_rs.contains("On<WebRequest>"), "{main_rs}");
                 assert!(
-                    main_rs.contains("web.page(req.entity, rsx! { HomePage {} })"),
+                    main_rs.contains("WebDocument::from((*config, rsx! { HomePage {} }))"),
                     "{main_rs}"
                 );
             }

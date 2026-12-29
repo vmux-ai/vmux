@@ -303,17 +303,17 @@ mod tests {
         }
 
         fn snapshot(&mut self, root: &std::path::Path) -> super::super::project_store::Snapshot {
-            let mut state = bevy_ecs::system::SystemState::<vmux_project::Registrations>::new(
-                self.app.world_mut(),
-            );
+            let mut state = bevy_ecs::system::SystemState::<
+                Query<vmux_project::RegistrationData, vmux_project::RegistrationFilter>,
+            >::new(self.app.world_mut());
             let registrations = state.get(self.app.world()).unwrap();
             ProjectRegistrations(&registrations).snapshot(root)
         }
 
         fn resolve(&mut self, root: &std::path::Path, url: &str) -> std::path::PathBuf {
-            let mut state = bevy_ecs::system::SystemState::<vmux_project::Registrations>::new(
-                self.app.world_mut(),
-            );
+            let mut state = bevy_ecs::system::SystemState::<
+                Query<vmux_project::RegistrationData, vmux_project::RegistrationFilter>,
+            >::new(self.app.world_mut());
             let registrations = state.get(self.app.world()).unwrap();
             ProjectRegistrations(&registrations)
                 .resolve(url, root)

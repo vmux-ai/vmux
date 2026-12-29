@@ -4,7 +4,7 @@ use std::process::Command;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::OperationState;
-use vmux_job::{BlockingSubmit, JobSet, Lane};
+use vmux_job::{BlockingRuntime, BlockingTaskSpawned, JobSet, JobWake, Lane};
 
 use super::IdleShellOperation;
 use crate::shell::{
@@ -32,7 +32,8 @@ impl From<&PendingOpenExternal> for Command {
 
 fn submit_open_external(
     pending: Query<(Entity, &PendingOpenExternal, &OperationState), IdleShellOperation>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, request, state) in &pending {
@@ -42,27 +43,36 @@ fn submit_open_external(
         let mut command = Command::from(request);
         let dry_run = request.dry_run;
         let forced_error = request.forced_error.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            let outcome = if dry_run {
-                match forced_error {
-                    Some(error) => Err(error),
-                    None => Ok(()),
-                }
-            } else {
-                match command.status() {
-                    Ok(status) if status.success() => Ok(()),
-                    Ok(status) => Err(ShellError::CommandFailed {
-                        program: "rundll32.exe url.dll,FileProtocolHandler".to_string(),
-                        status: status.to_string(),
-                    }),
-                    Err(error) => Err(ShellError::CommandLaunch {
-                        program: "rundll32.exe url.dll,FileProtocolHandler".to_string(),
-                        message: error.to_string(),
-                    }),
-                }
-            };
-            ShellTaskOutcome(outcome)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| {
+                let outcome = if dry_run {
+                    match forced_error {
+                        Some(error) => Err(error),
+                        None => Ok(()),
+                    }
+                } else {
+                    match command.status() {
+                        Ok(status) if status.success() => Ok(()),
+                        Ok(status) => Err(ShellError::CommandFailed {
+                            program: "rundll32.exe url.dll,FileProtocolHandler".to_string(),
+                            status: status.to_string(),
+                        }),
+                        Err(error) => Err(ShellError::CommandLaunch {
+                            program: "rundll32.exe url.dll,FileProtocolHandler".to_string(),
+                            message: error.to_string(),
+                        }),
+                    }
+                };
+                ShellTaskOutcome(outcome)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingOpenExternal>()
@@ -73,7 +83,8 @@ fn submit_open_external(
 
 fn submit_reveal_path(
     pending: Query<(Entity, &PendingRevealPath, &OperationState), IdleShellOperation>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, request, state) in &pending {
@@ -83,29 +94,38 @@ fn submit_reveal_path(
         let path = request.path.clone();
         let dry_run = request.dry_run;
         let forced_error = request.forced_error.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            let outcome = if dry_run {
-                match forced_error {
-                    Some(error) => Err(error),
-                    None => Ok(()),
-                }
-            } else {
-                let mut arg = OsString::from("/select,");
-                arg.push(path.as_os_str());
-                match Command::new("explorer").arg(arg).status() {
-                    Ok(status) if status.success() => Ok(()),
-                    Ok(status) => Err(ShellError::CommandFailed {
-                        program: "explorer /select,".to_string(),
-                        status: status.to_string(),
-                    }),
-                    Err(error) => Err(ShellError::CommandLaunch {
-                        program: "explorer /select,".to_string(),
-                        message: error.to_string(),
-                    }),
-                }
-            };
-            ShellTaskOutcome(outcome)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| {
+                let outcome = if dry_run {
+                    match forced_error {
+                        Some(error) => Err(error),
+                        None => Ok(()),
+                    }
+                } else {
+                    let mut arg = OsString::from("/select,");
+                    arg.push(path.as_os_str());
+                    match Command::new("explorer").arg(arg).status() {
+                        Ok(status) if status.success() => Ok(()),
+                        Ok(status) => Err(ShellError::CommandFailed {
+                            program: "explorer /select,".to_string(),
+                            status: status.to_string(),
+                        }),
+                        Err(error) => Err(ShellError::CommandLaunch {
+                            program: "explorer /select,".to_string(),
+                            message: error.to_string(),
+                        }),
+                    }
+                };
+                ShellTaskOutcome(outcome)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingRevealPath>()
@@ -116,7 +136,8 @@ fn submit_reveal_path(
 
 fn submit_trash_path(
     pending: Query<(Entity, &PendingTrashPath, &OperationState), IdleShellOperation>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, request, state) in &pending {
@@ -126,7 +147,7 @@ fn submit_trash_path(
         let path = request.path.clone();
         let dry_run = request.dry_run;
         let forced_error = request.forced_error.clone();
-        if submit.spawn(entity, Lane::Short, move || {
+        if BlockingTaskSpawned::from((&*runtime, wake.as_deref(), &mut commands, entity, Lane::Short, move |_| {
             let outcome = if dry_run {
                 match forced_error {
                     Some(error) => Err(error),
@@ -151,7 +172,7 @@ fn submit_trash_path(
                 }
             };
             ShellTaskOutcome(outcome)
-        }) {
+        })).0 {
             commands
                 .entity(entity)
                 .try_remove::<PendingTrashPath>()

@@ -3,7 +3,10 @@ use std::path::PathBuf;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Operation, OperationState};
-use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
+use vmux_job::{
+    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, CancelToken,
+    JobSet, JobWake, Lane,
+};
 pub(crate) use vmux_os::installer::install_io::{
     Download, DownloadOutcome, Extract, ExtractOutcome, MakeExecutable, MakeExecutableOutcome,
     Remove, RemoveOutcome, Transferred, Unlink, UnlinkOutcome, WriteReceipt, WriteReceiptOutcome,
@@ -44,7 +47,8 @@ fn submit_exists(
             Without<BlockingTaskRunning<FileExistsOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, request, state) in &pending {
@@ -52,20 +56,29 @@ fn submit_exists(
             continue;
         }
         let path = request.path.clone();
-        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
-            let outcome = if cancel.is_canceled() {
-                Err("ACP file observation canceled".into())
-            } else {
-                match EntryMetadata::try_from(path.as_path()) {
-                    Ok(EntryMetadata(metadata)) => Ok(FileExists(metadata.is_file())),
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                        Ok(FileExists(false))
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |cancel: CancelToken| {
+                let outcome = if cancel.is_canceled() {
+                    Err("ACP file observation canceled".into())
+                } else {
+                    match EntryMetadata::try_from(path.as_path()) {
+                        Ok(EntryMetadata(metadata)) => Ok(FileExists(metadata.is_file())),
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                            Ok(FileExists(false))
+                        }
+                        Err(error) => Err(error.to_string()),
                     }
-                    Err(error) => Err(error.to_string()),
-                }
-            };
-            FileExistsOutcome(outcome)
-        }) {
+                };
+                FileExistsOutcome(outcome)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<Exists>()

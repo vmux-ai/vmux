@@ -53,8 +53,6 @@ pub type WorkspaceStoreValidator = vmux_store::StoreValidator;
 
 pub type WorkspaceRestoreValidator = vmux_store::RestoreValidator;
 
-pub type WorkspaceStoreValidators<'w, 's> = vmux_store::StoreValidators<'w, 's>;
-
 #[vmux_ecs::phantom_default]
 pub struct WorkspaceStoredPlugin<T>(PhantomData<fn() -> T>);
 

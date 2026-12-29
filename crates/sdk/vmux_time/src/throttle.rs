@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 
 use crate::scheduler::{DeadlineSchedulerIndex, Key};
-use crate::{BackoffPolicy, Clock, DeadlineScheduler, Debounce, Instant, RetryBackoff};
+use crate::{Clock, DeadlineScheduler, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ThrottlePolicy {
@@ -202,23 +202,25 @@ impl<T: Send + Sync + 'static> Throttle<T> {
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-pub struct Pacer<'w, 's, T: Send + Sync + 'static> {
-    clock: Option<Res<'w, Clock>>,
-    throttles: Query<'w, 's, &'static mut Throttle<T>>,
-    debounces: Query<'w, 's, &'static mut Debounce<T>>,
-    retries: Query<'w, 's, &'static mut RetryBackoff<T>>,
-    commands: Commands<'w, 's>,
-}
-
-impl<T: Send + Sync + 'static> Pacer<'_, '_, T> {
-    pub fn now(&self) -> Instant {
-        self.clock.as_deref().map_or_else(Instant::now, |c| c.now())
-    }
-
-    pub fn throttle(&mut self, entity: Entity, policy: ThrottlePolicy) -> ThrottleDecision {
-        let now = self.now();
-        if let Ok(mut state) = self.throttles.get_mut(entity) {
+impl<T: Send + Sync + 'static>
+    From<(
+        &mut Query<'_, '_, &mut Throttle<T>>,
+        &mut Commands<'_, '_>,
+        Entity,
+        ThrottlePolicy,
+        Instant,
+    )> for ThrottleDecision
+{
+    fn from(
+        (throttles, commands, entity, policy, now): (
+            &mut Query<'_, '_, &mut Throttle<T>>,
+            &mut Commands<'_, '_>,
+            Entity,
+            ThrottlePolicy,
+            Instant,
+        ),
+    ) -> Self {
+        if let Ok(mut state) = throttles.get_mut(entity) {
             state.policy = policy;
             let (mut last, mut trailing) = (state.last_fired, state.trailing_due);
             let decision = policy.evaluate(now, &mut last, &mut trailing);
@@ -227,98 +229,43 @@ impl<T: Send + Sync + 'static> Pacer<'_, '_, T> {
         }
         let mut state = Throttle::<T>::new(policy);
         let decision = policy.evaluate(now, &mut state.last_fired, &mut state.trailing_due);
-        self.commands.entity(entity).try_insert(state);
+        commands.entity(entity).try_insert(state);
         decision
     }
+}
 
-    pub fn schedule_trailing(&mut self, entity: Entity, policy: ThrottlePolicy) -> Option<Instant> {
-        let now = self.now();
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TrailingThrottle(pub Option<Instant>);
+
+impl<T: Send + Sync + 'static>
+    From<(
+        &mut Query<'_, '_, &mut Throttle<T>>,
+        &mut Commands<'_, '_>,
+        Entity,
+        ThrottlePolicy,
+        Instant,
+    )> for TrailingThrottle
+{
+    fn from(
+        (throttles, commands, entity, policy, now): (
+            &mut Query<'_, '_, &mut Throttle<T>>,
+            &mut Commands<'_, '_>,
+            Entity,
+            ThrottlePolicy,
+            Instant,
+        ),
+    ) -> Self {
         let due = policy
             .trailing
             .then(|| ThrottlePolicy::add_duration(now, policy.interval));
-        if let Ok(mut state) = self.throttles.get_mut(entity) {
+        if let Ok(mut state) = throttles.get_mut(entity) {
             (state.policy, state.last_fired, state.trailing_due) = (policy, Some(now), due);
         } else {
             let mut state = Throttle::<T>::new(policy).with_last_fired(now);
             state.trailing_due = due;
-            self.commands.entity(entity).try_insert(state);
+            commands.entity(entity).try_insert(state);
         }
-        due
-    }
-
-    pub fn reset_throttle(&mut self, entity: Entity) {
-        if let Ok(mut state) = self.throttles.get_mut(entity) {
-            (state.last_fired, state.trailing_due) = (None, None);
-        }
-    }
-
-    pub fn debounce(&mut self, entity: Entity, window: Duration) -> Instant {
-        self.debounce_inner(entity, window, None)
-    }
-
-    pub fn debounce_with_max_wait(
-        &mut self,
-        entity: Entity,
-        window: Duration,
-        max_wait: Duration,
-    ) -> Instant {
-        self.debounce_inner(entity, window, Some(max_wait))
-    }
-
-    pub fn cancel_debounce(&mut self, entity: Entity) {
-        self.commands.entity(entity).try_remove::<Debounce<T>>();
-    }
-
-    pub fn retry(&mut self, entity: Entity, policy: BackoffPolicy) -> Option<Instant> {
-        let now = self.now();
-        if let Ok(mut state) = self.retries.get_mut(entity) {
-            state.policy = policy;
-            state.next_retry = policy
-                .next_delay(&mut state.attempts)
-                .map(|d| ThrottlePolicy::add_duration(now, d));
-            return state.next_retry;
-        }
-        let mut state = RetryBackoff::<T>::new(policy);
-        state.next_retry = policy
-            .next_delay(&mut state.attempts)
-            .map(|d| ThrottlePolicy::add_duration(now, d));
-        let due = state.next_retry;
-        self.commands.entity(entity).try_insert(state);
-        due
-    }
-
-    pub fn reset_retry(&mut self, entity: Entity) {
-        if let Ok(mut state) = self.retries.get_mut(entity) {
-            (state.attempts, state.next_retry) = (0, None);
-        }
-    }
-
-    fn debounce_inner(
-        &mut self,
-        entity: Entity,
-        window: Duration,
-        max_wait: Option<Duration>,
-    ) -> Instant {
-        let now = self.now();
-        let candidate = ThrottlePolicy::add_duration(now, window);
-        let first = self
-            .debounces
-            .get(entity)
-            .ok()
-            .and_then(|d| d.first_at)
-            .unwrap_or(now);
-        let due = max_wait.map_or(candidate, |limit| {
-            candidate.min(ThrottlePolicy::add_duration(first, limit))
-        });
-        if let Ok(mut state) = self.debounces.get_mut(entity) {
-            (state.window, state.max_wait, state.first_at, state.due_at) =
-                (window, max_wait, Some(first), Some(due));
-            return due;
-        }
-        let mut state = Debounce::<T>::new(window);
-        (state.max_wait, state.first_at, state.due_at) = (max_wait, Some(now), Some(due));
-        self.commands.entity(entity).try_insert(state);
-        due
+        Self(due)
     }
 }
 
@@ -355,7 +302,9 @@ mod tests {
     use bevy_app::App;
     use bevy_ecs::system::RunSystemOnce;
 
-    use crate::{DeadlinePlugin, DeadlineReached, TimePlugin};
+    use crate::{
+        BackoffPolicy, DeadlinePlugin, DeadlineReached, Debounce, RetryBackoff, TimePlugin,
+    };
 
     use super::*;
 
@@ -383,33 +332,42 @@ mod tests {
         (app, clock, entity)
     }
 
+    fn run_throttle(app: &mut App, entity: Entity, policy: ThrottlePolicy) -> ThrottleDecision {
+        app.world_mut()
+            .run_system_once(
+                move |clock: Res<Clock>,
+                      mut throttles: Query<&mut Throttle<Tag>>,
+                      mut commands: Commands| {
+                    ThrottleDecision::from((
+                        &mut throttles,
+                        &mut commands,
+                        entity,
+                        policy,
+                        clock.now(),
+                    ))
+                },
+            )
+            .unwrap()
+    }
+
     #[test]
     fn throttle_leading_and_trailing_fires_immediately_then_coalesces_burst() {
         let origin = Instant::now();
         let (mut app, clock, entity) = setup_app(origin);
         let policy = ThrottlePolicy::new(Duration::from_millis(100));
 
-        let d1 = app
-            .world_mut()
-            .run_system_once(move |mut pacer: Pacer<Tag>| pacer.throttle(entity, policy))
-            .unwrap();
+        let d1 = run_throttle(&mut app, entity, policy);
         assert!(d1.should_fire());
         assert_eq!(d1.trailing_at(), None);
         app.update();
 
         clock.advance(Duration::from_millis(30));
-        let d2 = app
-            .world_mut()
-            .run_system_once(move |mut pacer: Pacer<Tag>| pacer.throttle(entity, policy))
-            .unwrap();
+        let d2 = run_throttle(&mut app, entity, policy);
         assert!(d2.is_scheduled());
         assert_eq!(d2.trailing_at(), Some(origin + Duration::from_millis(100)));
 
         clock.advance(Duration::from_millis(40));
-        let d3 = app
-            .world_mut()
-            .run_system_once(move |mut pacer: Pacer<Tag>| pacer.throttle(entity, policy))
-            .unwrap();
+        let d3 = run_throttle(&mut app, entity, policy);
         assert_eq!(d3, d2);
         app.update();
         assert!(app.world().resource::<Fired>().0.is_empty());
@@ -441,10 +399,7 @@ mod tests {
         );
 
         clock.advance(Duration::from_millis(20));
-        let d4 = app
-            .world_mut()
-            .run_system_once(move |mut pacer: Pacer<Tag>| pacer.throttle(entity, policy))
-            .unwrap();
+        let d4 = run_throttle(&mut app, entity, policy);
         assert_eq!(d4.trailing_at(), Some(origin + Duration::from_millis(200)));
         app.update();
 
@@ -465,18 +420,12 @@ mod tests {
         let (mut app, clock, entity) = setup_app(origin);
         let policy = ThrottlePolicy::leading_only(Duration::from_millis(100));
 
-        let d1 = app
-            .world_mut()
-            .run_system_once(move |mut pacer: Pacer<Tag>| pacer.throttle(entity, policy))
-            .unwrap();
+        let d1 = run_throttle(&mut app, entity, policy);
         assert!(d1.should_fire());
         app.update();
 
         clock.advance(Duration::from_millis(50));
-        let d2 = app
-            .world_mut()
-            .run_system_once(move |mut pacer: Pacer<Tag>| pacer.throttle(entity, policy))
-            .unwrap();
+        let d2 = run_throttle(&mut app, entity, policy);
         assert!(d2.is_suppressed());
         assert_eq!(
             app.world()
@@ -488,10 +437,7 @@ mod tests {
         );
 
         clock.advance(Duration::from_millis(50));
-        let d3 = app
-            .world_mut()
-            .run_system_once(move |mut pacer: Pacer<Tag>| pacer.throttle(entity, policy))
-            .unwrap();
+        let d3 = run_throttle(&mut app, entity, policy);
         assert!(d3.should_fire());
         app.update();
         assert!(app.world().resource::<Fired>().0.is_empty());
@@ -503,19 +449,13 @@ mod tests {
         let (mut app, clock, entity) = setup_app(origin);
         let policy = ThrottlePolicy::trailing_only(Duration::from_millis(100));
 
-        let d1 = app
-            .world_mut()
-            .run_system_once(move |mut pacer: Pacer<Tag>| pacer.throttle(entity, policy))
-            .unwrap();
+        let d1 = run_throttle(&mut app, entity, policy);
         assert!(d1.is_scheduled());
         assert_eq!(d1.trailing_at(), Some(origin + Duration::from_millis(100)));
         app.update();
 
         clock.advance(Duration::from_millis(50));
-        let d2 = app
-            .world_mut()
-            .run_system_once(move |mut pacer: Pacer<Tag>| pacer.throttle(entity, policy))
-            .unwrap();
+        let d2 = run_throttle(&mut app, entity, policy);
         assert_eq!(d2.trailing_at(), Some(origin + Duration::from_millis(100)));
 
         clock.advance(Duration::from_millis(50));
@@ -527,19 +467,29 @@ mod tests {
     }
 
     #[test]
-    fn pacer_debounce_with_max_wait_flushes_continuous_burst_at_ceiling() {
+    fn debounce_with_max_wait_flushes_continuous_burst_at_ceiling() {
         let origin = Instant::now();
         let (mut app, clock, entity) = setup_app(origin);
         let window = Duration::from_millis(400);
         let max_wait = Duration::from_millis(1_000);
 
         for step in 0..4 {
-            let due = app
-                .world_mut()
-                .run_system_once(move |mut pacer: Pacer<Tag>| {
-                    pacer.debounce_with_max_wait(entity, window, max_wait)
-                })
-                .unwrap();
+            let now = clock.now();
+            let candidate = ThrottlePolicy::add_duration(now, window);
+            let first = app
+                .world()
+                .get::<Debounce<Tag>>(entity)
+                .and_then(|d| d.first_at)
+                .unwrap_or(now);
+            let due = candidate.min(ThrottlePolicy::add_duration(first, max_wait));
+            if let Some(mut state) = app.world_mut().get_mut::<Debounce<Tag>>(entity) {
+                (state.window, state.max_wait, state.first_at, state.due_at) =
+                    (window, Some(max_wait), Some(first), Some(due));
+            } else {
+                app.world_mut()
+                    .entity_mut(entity)
+                    .insert(Debounce::<Tag>::after(&clock, window).with_max_wait(max_wait));
+            }
             let expected =
                 (origin + Duration::from_millis(step * 300) + window).min(origin + max_wait);
             assert_eq!(due, expected);
@@ -560,53 +510,59 @@ mod tests {
     }
 
     #[test]
-    fn pacer_retry_backs_off_caps_and_resets() {
+    fn retry_backs_off_caps_and_resets() {
         let origin = Instant::now();
         let (mut app, clock, entity) = setup_app(origin);
         let policy =
             BackoffPolicy::exponential(Duration::from_millis(100), Duration::from_millis(250))
                 .with_max_attempts(3);
 
-        let first = app
-            .world_mut()
-            .run_system_once(move |mut pacer: Pacer<Tag>| pacer.retry(entity, policy))
-            .unwrap();
-        assert_eq!(first, Some(origin + Duration::from_millis(100)));
+        app.world_mut()
+            .entity_mut(entity)
+            .insert(RetryBackoff::<Tag>::scheduled(policy, &clock));
+        assert_eq!(
+            app.world()
+                .get::<RetryBackoff<Tag>>(entity)
+                .unwrap()
+                .next_retry,
+            Some(origin + Duration::from_millis(100))
+        );
         clock.advance(Duration::from_millis(100));
         app.update();
         assert_eq!(app.world().resource::<Fired>().0.len(), 1);
 
-        let second = app
+        let mut retry = app
             .world_mut()
-            .run_system_once(move |mut pacer: Pacer<Tag>| pacer.retry(entity, policy))
+            .get_mut::<RetryBackoff<Tag>>(entity)
             .unwrap();
-        assert_eq!(second, Some(origin + Duration::from_millis(300)));
+        *retry = retry.with_failure(&clock);
+        assert_eq!(retry.next_retry, Some(origin + Duration::from_millis(300)));
         clock.advance(Duration::from_millis(200));
         app.update();
         assert_eq!(app.world().resource::<Fired>().0.len(), 2);
 
-        let third = app
+        let mut retry = app
             .world_mut()
-            .run_system_once(move |mut pacer: Pacer<Tag>| pacer.retry(entity, policy))
+            .get_mut::<RetryBackoff<Tag>>(entity)
             .unwrap();
-        assert_eq!(third, Some(origin + Duration::from_millis(550)));
+        *retry = retry.with_failure(&clock);
+        assert_eq!(retry.next_retry, Some(origin + Duration::from_millis(550)));
         clock.advance(Duration::from_millis(250));
         app.update();
         assert_eq!(app.world().resource::<Fired>().0.len(), 3);
 
-        let exhausted = app
+        let mut retry = app
             .world_mut()
-            .run_system_once(move |mut pacer: Pacer<Tag>| pacer.retry(entity, policy))
+            .get_mut::<RetryBackoff<Tag>>(entity)
             .unwrap();
-        assert_eq!(exhausted, None);
+        *retry = retry.with_failure(&clock);
+        assert_eq!(retry.next_retry, None);
 
-        let reset_first = app
+        let mut retry = app
             .world_mut()
-            .run_system_once(move |mut pacer: Pacer<Tag>| {
-                pacer.reset_retry(entity);
-                pacer.retry(entity, policy)
-            })
+            .get_mut::<RetryBackoff<Tag>>(entity)
             .unwrap();
-        assert_eq!(reset_first, Some(origin + Duration::from_millis(650)));
+        *retry = retry.reset_state().with_failure(&clock);
+        assert_eq!(retry.next_retry, Some(origin + Duration::from_millis(650)));
     }
 }

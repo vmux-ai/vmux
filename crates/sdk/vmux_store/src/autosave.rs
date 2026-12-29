@@ -228,48 +228,21 @@ impl<S: Send + Sync + 'static> Default for ForcedSaveDue<S> {
     }
 }
 
-type DirtyStoreItem<'a, S> = (
-    Entity,
-    &'a mut State,
-    &'a AutoSavePolicy,
-    Has<AutoSavePaused>,
-    Has<Deadline<(PeriodicTag, S)>>,
-    Has<ForcedSaveDue<S>>,
-    Option<&'a RetryBackoff<(RetryTag, S)>>,
-);
-
-type ArmStoreItem<'a, S> = (
-    Entity,
-    &'a State,
-    &'a AutoSavePolicy,
-    Has<Debounce<(DebounceTag, S)>>,
-    Has<Deadline<(PeriodicTag, S)>>,
-    Has<SaveDue<S>>,
-    Option<&'a RetryBackoff<(RetryTag, S)>>,
-);
-
-type DispatchStoreItem<'a, S> = (
-    Entity,
-    &'a mut State,
-    &'a StorePath,
-    Option<&'a RetryBackoff<(RetryTag, S)>>,
-);
-
-type ResultStoreItem<'a, S> = (
-    &'a mut State,
-    &'a AutoSavePolicy,
-    Has<AutoSavePaused>,
-    Option<&'a mut RetryBackoff<(RetryTag, S)>>,
-);
-
-type ActiveAutoSave<S> = (With<AutoSave<S>>, Without<AutoSavePaused>);
-
-type DueAutoSave<S> = (With<AutoSave<S>>, With<SaveDue<S>>, Without<AutoSavePaused>);
-
 fn on_dirty<S: Send + Sync + 'static>(
     _: On<Dirty<S>>,
     clock: Res<Clock>,
-    mut stores: Query<DirtyStoreItem<'_, S>, With<AutoSave<S>>>,
+    mut stores: Query<
+        (
+            Entity,
+            &mut State,
+            &AutoSavePolicy,
+            Has<AutoSavePaused>,
+            Has<Deadline<(PeriodicTag, S)>>,
+            Has<ForcedSaveDue<S>>,
+            Option<&RetryBackoff<(RetryTag, S)>>,
+        ),
+        With<AutoSave<S>>,
+    >,
     mut commands: Commands,
 ) {
     for (entity, mut state, policy, paused, has_periodic, has_forced_due, retry) in &mut stores {
@@ -351,7 +324,18 @@ fn on_retry<S: Send + Sync + 'static>(
 
 fn arm_dirty<S: Send + Sync + 'static>(
     clock: Res<Clock>,
-    stores: Query<ArmStoreItem<'_, S>, ActiveAutoSave<S>>,
+    stores: Query<
+        (
+            Entity,
+            &State,
+            &AutoSavePolicy,
+            Has<Debounce<(DebounceTag, S)>>,
+            Has<Deadline<(PeriodicTag, S)>>,
+            Has<SaveDue<S>>,
+            Option<&RetryBackoff<(RetryTag, S)>>,
+        ),
+        (With<AutoSave<S>>, Without<AutoSavePaused>),
+    >,
     mut commands: Commands,
 ) {
     for (entity, state, policy, has_debounce, has_periodic, has_due, retry) in &stores {
@@ -400,7 +384,15 @@ fn arm_dirty<S: Send + Sync + 'static>(
 }
 
 fn dispatch<S: Send + Sync + 'static>(
-    mut stores: Query<DispatchStoreItem<'_, S>, DueAutoSave<S>>,
+    mut stores: Query<
+        (
+            Entity,
+            &mut State,
+            &StorePath,
+            Option<&RetryBackoff<(RetryTag, S)>>,
+        ),
+        (With<AutoSave<S>>, With<SaveDue<S>>, Without<AutoSavePaused>),
+    >,
     mut commands: Commands,
 ) {
     for (entity, mut state, path, retry) in &mut stores {
@@ -442,18 +434,26 @@ fn on_result<S: Send + Sync + 'static>(
     result: On<StoreWriteResult<S>>,
     clock: Res<Clock>,
     wake: Option<Res<vmux_time::TimeWake>>,
-    mut stores: Query<ResultStoreItem<'_, S>, With<AutoSave<S>>>,
+    mut stores: Query<
+        (
+            &mut State,
+            &AutoSavePolicy,
+            Has<AutoSavePaused>,
+            Option<&mut RetryBackoff<(RetryTag, S)>>,
+        ),
+        With<AutoSave<S>>,
+    >,
     mut commands: Commands,
 ) {
     let entity = result.entity;
     let Ok((mut state, policy, paused, retry)) = stores.get_mut(entity) else {
         return;
     };
+    if state.saving != Some(result.revision) {
+        return;
+    }
     match &result.result {
         Ok(()) => {
-            if state.saving != Some(result.revision) {
-                return;
-            }
             state.loaded = Some(result.revision);
             state.saving = None;
             state.error = None;
@@ -480,9 +480,6 @@ fn on_result<S: Send + Sync + 'static>(
             }
         }
         Err(error) => {
-            if state.saving != Some(result.revision) {
-                return;
-            }
             state.saving = None;
             state.dirty = Some(state.dirty.unwrap_or_default().max(result.revision));
             state.error = Some(error.clone());
@@ -508,7 +505,10 @@ fn on_result<S: Send + Sync + 'static>(
 
 fn flush_on_exit<S: Send + Sync + 'static>(
     mut exits: MessageReader<AppExit>,
-    mut stores: Query<(Entity, &mut State, &StorePath), ActiveAutoSave<S>>,
+    mut stores: Query<
+        (Entity, &mut State, &StorePath),
+        (With<AutoSave<S>>, Without<AutoSavePaused>),
+    >,
     mut commands: Commands,
 ) {
     if exits.read().count() == 0 {

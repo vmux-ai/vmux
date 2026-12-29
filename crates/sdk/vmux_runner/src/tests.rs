@@ -7,7 +7,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::channel::{AsyncChannelPlugin, MessageSender};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, TimePlugin};
 use vmux_ecs::{IoTask, IoTaskPlugin, OperationBundle, ShutdownPhase, ShutdownRequest};
-use vmux_job::{BlockingSubmit, BlockingTaskPlugin, Lane};
+use vmux_job::{BlockingRuntime, BlockingTaskPlugin, BlockingTaskSpawned, JobWake, Lane};
 
 use super::*;
 
@@ -179,13 +179,24 @@ fn on_ping(
     mut reader: MessageReader<Ping>,
     mut state: ResMut<IntegrationState>,
     mut commands: Commands,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
 ) {
     for ping in reader.read() {
         state.ping = Some(ping.0);
         commands.spawn(IoTask::<LoadedValue>::spawn(async { Ok(LoadedValue(42)) }));
         let entity = commands.spawn(OperationBundle::named("runner-job")).id();
-        assert!(submit.spawn(entity, Lane::Short, || ComputedValue(21 * 2)));
+        assert!(
+            BlockingTaskSpawned::from((
+                &*runtime,
+                wake.as_deref(),
+                &mut commands,
+                entity,
+                Lane::Short,
+                |_| ComputedValue(21 * 2)
+            ))
+            .0
+        );
     }
 }
 

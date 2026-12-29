@@ -9,8 +9,8 @@ use bevy_ecs::system::SystemState;
 use vmux_ecs::IdentityIndex;
 use vmux_project::{
     Archived, Hidden, LoadCompleted, LoadRequest, PendingProjectArchive, Project, ProjectId,
-    ProjectPlugin, Record, Registered, Registrations, Root, Snapshot, WriteResult,
-    WriteTaskRequest,
+    ProjectPlugin, Record, Registered, RegistrationData, RegistrationFilter, Root, Snapshot,
+    WriteResult, WriteTaskRequest,
 };
 
 struct Harness {
@@ -87,11 +87,10 @@ impl Harness {
     }
 
     fn snapshot(&mut self) -> Snapshot {
-        let mut state = SystemState::<Registrations>::new(self.app.world_mut());
-        state
-            .get(self.app.world())
-            .expect("registrations")
-            .snapshot(Path::new("/projects"))
+        let mut state =
+            SystemState::<Query<RegistrationData, RegistrationFilter>>::new(self.app.world_mut());
+        let registrations = state.get(self.app.world()).expect("registrations");
+        Snapshot::from((&registrations, Path::new("/projects")))
     }
 }
 

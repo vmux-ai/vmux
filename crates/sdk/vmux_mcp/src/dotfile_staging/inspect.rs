@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::{QueryData, QueryFilter};
 use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState};
 use vmux_job::BlockingTaskFailed;
 
@@ -71,22 +72,29 @@ fn observe_roots(
     }
 }
 
-type OutcomeData<D, Out> = (
-    D,
-    Option<&'static Out>,
-    Option<&'static BlockingTaskFailed<Out>>,
-);
+#[derive(QueryData)]
+struct TaskOutcome<Out: Component> {
+    outcome: Option<&'static Out>,
+    failed: Option<&'static BlockingTaskFailed<Out>>,
+}
 
-type OutcomeFilter<Out, F> = (F, Or<(With<Out>, With<BlockingTaskFailed<Out>>)>);
+#[derive(QueryFilter)]
+struct TaskDone<Out: Component> {
+    _done: Or<(With<Out>, With<BlockingTaskFailed<Out>>)>,
+}
 
 fn roots_observed(
     paths: Query<
-        OutcomeData<(Entity, &'static ChildOf), ObservePathOutcome>,
-        OutcomeFilter<ObservePathOutcome, Or<(With<InputRoot>, With<OutputRoot>)>>,
+        (Entity, &ChildOf, TaskOutcome<ObservePathOutcome>),
+        (
+            Or<(With<InputRoot>, With<OutputRoot>)>,
+            TaskDone<ObservePathOutcome>,
+        ),
     >,
     mut commands: Commands,
 ) {
-    for ((entity, parent), outcome, failed) in &paths {
+    for (entity, parent, task) in &paths {
+        let (outcome, failed) = (task.outcome, task.failed);
         commands
             .entity(entity)
             .remove::<(ObservePathOutcome, BlockingTaskFailed<ObservePathOutcome>)>();
@@ -164,15 +172,23 @@ fn enumerate(
 
 fn select_packages(
     work: Query<
-        OutcomeData<(Entity, &'static OperationState, &'static Destination), ReadDirectoryOutcome>,
-        OutcomeFilter<
-            ReadDirectoryOutcome,
-            (With<Enumerating>, Without<Enumerated>, Without<Failure>),
-        >,
+        (
+            Entity,
+            &OperationState,
+            &Destination,
+            TaskOutcome<ReadDirectoryOutcome>,
+        ),
+        (
+            With<Enumerating>,
+            Without<Enumerated>,
+            Without<Failure>,
+            TaskDone<ReadDirectoryOutcome>,
+        ),
     >,
     mut commands: Commands,
 ) {
-    for ((entity, state, destination), outcome, failed) in &work {
+    for (entity, state, destination, task) in &work {
+        let (outcome, failed) = (task.outcome, task.failed);
         if *state != OperationState::Running {
             continue;
         }
@@ -258,12 +274,17 @@ fn select_packages(
 
 fn target_observed(
     packages: Query<
-        OutcomeData<(Entity, &'static ChildOf), ObservePathOutcome>,
-        OutcomeFilter<ObservePathOutcome, (With<Package>, Without<TargetChecked>)>,
+        (Entity, &ChildOf, TaskOutcome<ObservePathOutcome>),
+        (
+            With<Package>,
+            Without<TargetChecked>,
+            TaskDone<ObservePathOutcome>,
+        ),
     >,
     mut commands: Commands,
 ) {
-    for ((entity, owner), outcome, failed) in &packages {
+    for (entity, owner, task) in &packages {
+        let (outcome, failed) = (task.outcome, task.failed);
         commands
             .entity(entity)
             .remove::<(ObservePathOutcome, BlockingTaskFailed<ObservePathOutcome>)>()
@@ -292,22 +313,21 @@ fn target_observed(
 
 fn directory_read(
     directories: Query<
-        OutcomeData<
-            (
-                Entity,
-                &'static ChildOf,
-                &'static EntityTarget<Package>,
-                &'static Directory,
-            ),
-            ReadDirectoryOutcome,
-        >,
-        OutcomeFilter<ReadDirectoryOutcome, Without<Walked>>,
+        (
+            Entity,
+            &ChildOf,
+            &EntityTarget<Package>,
+            &Directory,
+            TaskOutcome<ReadDirectoryOutcome>,
+        ),
+        (Without<Walked>, TaskDone<ReadDirectoryOutcome>),
     >,
     packages: Query<&Source, With<Package>>,
     mut work: Query<(&OperationState, &mut EntryCount)>,
     mut commands: Commands,
 ) {
-    for ((entity, owner, package, depth), outcome, failed) in &directories {
+    for (entity, owner, package, depth, task) in &directories {
+        let (outcome, failed) = (task.outcome, task.failed);
         commands
             .entity(entity)
             .remove::<(
@@ -402,12 +422,13 @@ fn directory_read(
 
 fn file_observed(
     files: Query<
-        OutcomeData<(Entity, &'static ChildOf), ObservePathOutcome>,
-        OutcomeFilter<ObservePathOutcome, With<File>>,
+        (Entity, &ChildOf, TaskOutcome<ObservePathOutcome>),
+        (With<File>, TaskDone<ObservePathOutcome>),
     >,
     mut commands: Commands,
 ) {
-    for ((entity, parent), outcome, failed) in &files {
+    for (entity, parent, task) in &files {
+        let (outcome, failed) = (task.outcome, task.failed);
         commands
             .entity(entity)
             .remove::<(ObservePathOutcome, BlockingTaskFailed<ObservePathOutcome>)>();

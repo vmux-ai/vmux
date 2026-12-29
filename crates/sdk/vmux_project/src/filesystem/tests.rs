@@ -5,13 +5,15 @@ use std::sync::{
 };
 use vmux_ecs::time::TimePlugin;
 
+use bevy_ecs::system::SystemState;
 use bevy_tasks::futures_lite::future;
 
 use super::*;
 use crate::Repository;
 use crate::{
-    LoadError, LoadRequest, PendingProjectArchive, PendingProjectRemoval, PendingProjectSave,
-    ProjectId, ProjectSaved, Registered, Registrations, Revision, WriteCompleted,
+    DirectoryLookup, LoadError, LoadRequest, PendingProjectArchive, PendingProjectRemoval,
+    PendingProjectSave, ProjectId, ProjectSaved, Registered, RegistrationData, RegistrationFilter,
+    Revision, UrlLookup, WriteCompleted,
 };
 use vmux_ecs::Ready;
 
@@ -529,9 +531,17 @@ impl Store {
             .0
     }
 
+    fn query<R>(
+        &mut self,
+        f: impl FnOnce(&Query<RegistrationData, RegistrationFilter>, &Path) -> R,
+    ) -> R {
+        let mut state =
+            SystemState::<Query<RegistrationData, RegistrationFilter>>::new(self.app.world_mut());
+        f(&state.get(self.app.world()).unwrap(), &self.root)
+    }
+
     fn snapshot(&mut self) -> Snapshot {
-        let mut state = bevy_ecs::system::SystemState::<Registrations>::new(self.app.world_mut());
-        state.get(self.app.world()).unwrap().snapshot(&self.root)
+        self.query(|r, root| Snapshot::from((r, root)))
     }
 }
 
@@ -565,16 +575,8 @@ fn existing_ron_registrations_restore_into_project_components() {
         "Legacy"
     );
     assert_eq!(store.app.world().get::<Revision>(entity).unwrap().0, 7);
-    assert_eq!(
-        store
-            .app
-            .world()
-            .get::<Repository>(entity)
-            .unwrap()
-            .0
-            .as_deref(),
-        Some(remote)
-    );
+    let repo = store.app.world().get::<Repository>(entity).unwrap();
+    assert_eq!(repo.0.as_deref(), Some(remote));
     assert!(store.snapshot().hidden.contains("vmux://projects/removed"));
 }
 
@@ -614,8 +616,7 @@ fn writes_and_queries_stay_with_their_own_projects_root() {
         first_snapshot.projects["vmux://projects/same"].name,
         "First root"
     );
-    let mut state = bevy_ecs::system::SystemState::<Registrations>::new(store.app.world_mut());
-    let second_snapshot = state.get(store.app.world()).unwrap().snapshot(&second_root);
+    let second_snapshot = store.query(|r, _| Snapshot::from((r, second_root.as_path())));
     assert_eq!(second_snapshot.projects.len(), 1);
     assert_eq!(
         second_snapshot.projects["vmux://projects/same"].name,
@@ -653,20 +654,11 @@ fn source_edits_preserve_the_entity_and_restore_after_restart() {
     let mut restored = Store::at(root.path());
     let entity = restored.entity(url);
     assert_eq!(restored.app.world().get::<Revision>(entity).unwrap().0, 2);
-    let mut state = bevy_ecs::system::SystemState::<Registrations>::new(restored.app.world_mut());
-    let registrations = state.get(restored.app.world()).unwrap();
-    assert_eq!(
-        registrations
-            .directory(&restored.root, url)
-            .unwrap()
-            .unwrap(),
-        second.canonicalize().unwrap()
-    );
-    assert_eq!(
-        registrations
-            .url_for_directory(&restored.root, &second.canonicalize().unwrap().join("src")),
-        Some(url.into())
-    );
+    let dir = second.canonicalize().unwrap();
+    let got_dir = restored.query(|r, root| DirectoryLookup::try_from((r, root, url)));
+    assert_eq!(got_dir.unwrap().0, Some(dir.clone()));
+    let got_url = restored.query(|r, root| UrlLookup::from((r, root, dir.join("src").as_path())));
+    assert_eq!(got_url.0, Some(url.into()));
     assert_eq!(
         std::fs::read_to_string(first.join("work.txt")).unwrap(),
         "keep"
@@ -811,10 +803,12 @@ fn removal_restores_hidden_urls_without_deleting_checkout_files() {
     drop(store);
     let mut restored = Store::at(root.path());
     assert!(restored.snapshot().projects.is_empty());
-    let mut state = bevy_ecs::system::SystemState::<Registrations>::new(restored.app.world_mut());
-    let registrations = state.get(restored.app.world()).unwrap();
     for url in [url, "vmux://projects/repo"] {
-        assert!(registrations.directory(&restored.root, url).is_err());
+        assert!(
+            restored
+                .query(|r, root| DirectoryLookup::try_from((r, root, url)))
+                .is_err()
+        );
     }
     assert_eq!(
         std::fs::read_to_string(project.join("work.txt")).unwrap(),

@@ -11,8 +11,8 @@ use bevy_app::{App, PreUpdate, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Cwd, JobWake, OperationState};
 use vmux_job::{
-    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, CancelToken,
-    JobSet, Lane,
+    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
+    BlockingTaskSpawned, CancelToken, JobSet, Lane,
 };
 
 use crate::debug::jobs::{Flight, FlightPending, Guard};
@@ -205,7 +205,7 @@ fn submit<J, V>(
     requests: Query<&PendingReset, Without<Failed>>,
     loans: Query<&Lease>,
     wake: Res<JobWake>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
     mut commands: Commands,
 ) where
     J: Component + Clone,
@@ -221,11 +221,20 @@ fn submit<J, V>(
         let flight = Flight(complete.clone());
         let guard = Arc::new(Guard::new(loan, Vec::new(), complete, wake.0.clone(), None));
         let job = job.clone();
-        if submit.spawn_with_cancel(entity, Lane::Process, move |cancel| Outcome::<J, V> {
-            result: Payload::<V>::try_from((job, cancel)).map(|value| value.0),
-            _guard: guard,
-            _job: PhantomData,
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            Some(&*wake),
+            &mut commands,
+            entity,
+            Lane::Process,
+            move |cancel: CancelToken| Outcome::<J, V> {
+                result: Payload::<V>::try_from((job, cancel)).map(|value| value.0),
+                _guard: guard,
+                _job: PhantomData,
+            },
+        ))
+        .0
+        {
             commands.entity(entity).insert((
                 Submitted,
                 SubmittedParent(parent.parent()),

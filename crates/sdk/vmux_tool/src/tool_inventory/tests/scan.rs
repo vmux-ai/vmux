@@ -1,7 +1,8 @@
 use bevy_app::prelude::{App, Plugin, Update};
-use bevy_ecs::prelude::{ChildOf, Commands, Component, Entity, Name, On, Query, With};
+use bevy_ecs::prelude::{ChildOf, Commands, Component, Entity, Name, On, Query, Res, With};
 use bevy_tasks::IoTaskPool;
-use vmux_ecs::OperationState;
+use vmux_ecs::{JobWake, OperationState};
+use vmux_job::{BlockingRuntime, BlockingTaskSpawned};
 
 use super::super::*;
 use crate::catalog::{Catalog, Item, ItemData};
@@ -29,7 +30,8 @@ fn observe_fixture(
     providers: Query<(), With<FixtureProvider>>,
     observations: Query<&ChildOf, With<crate::observation::Observation>>,
     scans: Query<&Store, With<Scan>>,
-    mut submit: vmux_job::BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let request = trigger.event();
@@ -43,21 +45,29 @@ fn observe_fixture(
     commands
         .entity(request.observation)
         .insert(crate::observation::Accepted);
-    let _ = submit.spawn(request.observation, vmux_job::Lane::Short, move || {
-        std::fs::write(root.join("started"), "").unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while root.join("hold").exists() {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "fixture observation timed out"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
-        if root.join("fail").exists() {
-            return FixtureReadOutcome(Err("fixture provider failed".into()));
-        }
-        FixtureReadOutcome(Ok(()))
-    });
+    let _ = BlockingTaskSpawned::from((
+        &*runtime,
+        wake.as_deref(),
+        &mut commands,
+        request.observation,
+        vmux_job::Lane::Short,
+        move |_| {
+            std::fs::write(root.join("started"), "").unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while root.join("hold").exists() {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "fixture observation timed out"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            if root.join("fail").exists() {
+                return FixtureReadOutcome(Err("fixture provider failed".into()));
+            }
+            FixtureReadOutcome(Ok(()))
+        },
+    ))
+    .0;
 }
 
 fn receive_fixture(
@@ -233,7 +243,7 @@ impl InventoryFixture {
 
 struct ScanWake {
     output: std::sync::mpsc::SyncSender<()>,
-    source: vmux_ecs::JobWake,
+    source: JobWake,
 }
 
 impl std::task::Wake for ScanWake {
@@ -265,15 +275,15 @@ fn completed_provider_observation_wakes_the_next_inventory_step() {
     ));
     let source = app
         .world()
-        .get_resource::<vmux_ecs::JobWake>()
+        .get_resource::<JobWake>()
         .cloned()
-        .unwrap_or_else(|| vmux_ecs::JobWake(std::task::Waker::noop().clone()));
-    app.insert_resource(vmux_ecs::JobWake(std::task::Waker::from(
-        std::sync::Arc::new(ScanWake {
+        .unwrap_or_else(|| JobWake(std::task::Waker::noop().clone()));
+    app.insert_resource(JobWake(std::task::Waker::from(std::sync::Arc::new(
+        ScanWake {
             output: sender,
             source,
-        }),
-    )));
+        },
+    ))));
     let registry = app
         .world_mut()
         .spawn((

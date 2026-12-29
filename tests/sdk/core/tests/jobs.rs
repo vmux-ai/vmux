@@ -9,7 +9,7 @@ use vmux_app::ecs::{
 };
 use vmux_app::job::blocking::{BlockingPool, BlockingRuntime};
 use vmux_app::job::{
-    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet,
+    BlockingTaskSpawned, CancelToken, JobWake, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet,
     JobsPlugin, Lane,
 };
 
@@ -52,7 +52,7 @@ fn submit_rename(
         (Entity, &ChildOf, &PendingRename, &OperationState),
         Without<BlockingTaskRunning<RenameOutcome>>,
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>, wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, parent, request, state) in &pending {
@@ -60,7 +60,7 @@ fn submit_rename(
             continue;
         }
         let raw = request.0.clone();
-        if submit.spawn(entity, Lane::Short, move || {
+        if BlockingTaskSpawned::from((&*runtime, wake.as_deref(), &mut commands, entity, Lane::Short, move |_| {
             let name = raw.trim();
             if name == "panic" {
                 panic!("worker panic");
@@ -69,7 +69,7 @@ fn submit_rename(
                 return RenameOutcome(Err("empty name".to_string()));
             }
             RenameOutcome(Ok(name.to_string()))
-        }) {
+        })).0 {
             commands
                 .entity(entity)
                 .remove::<PendingRename>()
@@ -317,11 +317,11 @@ impl HeldConsumer {
             .id();
         bevy_ecs::system::RunSystemOnce::run_system_once(
             app.world_mut(),
-            move |mut submit: BlockingSubmit| {
+            move |runtime: Res<BlockingRuntime>, wake: Option<Res<JobWake>>, mut commands: Commands| {
                 let started = started_tx.clone();
                 let release = Arc::clone(&release_rx);
                 let completed = completed_tx.clone();
-                assert!(submit.spawn_with_cancel(operation, Lane::Short, move |cancel| {
+                assert!(BlockingTaskSpawned::from((&*runtime, wake.as_deref(), &mut commands, operation, Lane::Short, move |cancel: CancelToken| {
                     started.send(()).unwrap();
                     release
                         .lock()
@@ -330,7 +330,7 @@ impl HeldConsumer {
                         .unwrap();
                     completed.send(cancel.is_canceled()).unwrap();
                     HeldOutcome
-                }));
+                })).0);
             },
         )
         .unwrap();

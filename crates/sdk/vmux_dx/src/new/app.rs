@@ -109,10 +109,19 @@ impl Plugin for __PASCAL__Plugin {
     }
 }
 
-fn serve_request(trigger: On<WebRequest>, mut web: WebResponder) {
+fn serve_request(
+    trigger: On<WebRequest>,
+    config: Single<&WebConfig>,
+    mut responders: Query<&mut Responder>,
+) {
     let req = trigger.event();
-    if req.method == Method::GET && req.path == "/" {
-        web.page(req.entity, rsx! { HomePage {} });
+    if req.method == Method::GET
+        && req.path == "/"
+        && let Ok(mut responder) = responders.get_mut(req.entity)
+        && let Some(tx) = responder.tx.take()
+    {
+        let doc = WebDocument::from((*config, rsx! { HomePage {} }));
+        let _ = tx.send(Response::from(doc));
     }
 }
 

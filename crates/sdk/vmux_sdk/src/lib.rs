@@ -74,16 +74,16 @@ pub use vmux_ui::tui;
 #[cfg(feature = "window")]
 pub use vmux_window as window;
 #[cfg(feature = "http")]
-pub use web::{WebConfig, WebDocument, WebPlugin, WebRequest, WebResponder, WebServer, WebSet};
+pub use web::{WebConfig, WebDocument, WebPlugin, WebRequest, WebServer, WebSet};
 
 #[cfg(feature = "ecs")]
 pub mod task {
     #[cfg(feature = "jobs")]
     pub use vmux_job::{
-        BlockingPool, BlockingPools, BlockingRuntime, BlockingSubmit, BlockingTask,
+        BlockingPool, BlockingPools, BlockingRuntime, BlockingTask, BlockingTaskAttempt,
         BlockingTaskError, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
-        CancelBlockingGroup, CancelToken, CancellationGroup, Capture, JobSet, JobWake, JobsPlugin,
-        Lane, SpawnError, blocking, process,
+        BlockingTaskSpawned, CancelBlockingGroup, CancelToken, CancellationGroup, Capture, JobSet,
+        JobWake, JobsPlugin, Lane, SpawnError, blocking, process,
     };
     pub use vmux_task::{
         AsyncTask, IoTask, IoTaskPlugin, IoTaskSet, TaskApply, TaskError, TaskFailure, TaskOutcome,

@@ -12,7 +12,9 @@ use vmux_contract::service::{
     AuthorizedDevice, PollRemoteAuthorizations, RemoteAuthorizationsPolled, RemoteDeviceRevoked,
     RevokeRemoteDevice,
 };
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, Pacer, ThrottlePolicy};
+use vmux_ecs::time::{
+    Clock, Deadline, DeadlinePlugin, Throttle, ThrottleDecision, ThrottlePolicy, TrailingThrottle,
+};
 use vmux_ecs::{CreatedAt, JobWake, Order, UiEvent};
 use vmux_transport::DeviceId;
 
@@ -172,12 +174,12 @@ fn show_pairing(
     _trigger: On<UiEvent<RemotePairingShowRequest>>,
     If(state): If<Single<(Entity, &RemoteState, &mut PairingVisibility), With<RemotePairingInfo>>>,
     clock: Option<Res<Clock>>,
-    mut pacer: Pacer<AuthorizationPollDeadline>,
+    mut throttles: Query<&mut Throttle<AuthorizationPollDeadline>>,
     mut commands: Commands,
 ) {
     let (entity, state, mut visibility) = state.into_inner();
     if state.phase == RemotePhase::Enabled {
-        let now = pacer.now();
+        let now = clock.as_deref().map_or_else(Instant::now, |c| c.now());
         visibility.0 = Some(now + PairingVisibility::DURATION);
         if let Some(clock) = clock.as_deref() {
             commands
@@ -186,7 +188,13 @@ fn show_pairing(
                     clock,
                     PairingVisibility::DURATION,
                 ));
-            pacer.schedule_trailing(entity, AUTHORIZATION_POLL_POLICY);
+            let _ = TrailingThrottle::from((
+                &mut throttles,
+                &mut commands,
+                entity,
+                AUTHORIZATION_POLL_POLICY,
+                now,
+            ));
         }
     }
 }
@@ -211,7 +219,9 @@ fn poll_authorizations(
             &PairingVisibility,
         )>,
     >,
-    mut pacer: Pacer<AuthorizationPollDeadline>,
+    clock: Option<Res<Clock>>,
+    mut throttles: Query<&mut Throttle<AuthorizationPollDeadline>>,
+    mut commands: Commands,
     mut polls: MessageWriter<PollRemoteAuthorizations>,
     wake: Option<Res<JobWake>>,
 ) {
@@ -222,11 +232,18 @@ fn poll_authorizations(
     } else {
         IDLE_POLL_POLICY
     };
-    if !pacer.throttle(entity, policy).should_fire() {
+    let now = clock.as_deref().map_or_else(Instant::now, |c| c.now());
+    if !ThrottleDecision::from((&mut throttles, &mut commands, entity, policy, now)).should_fire() {
         return;
     }
     if active_pairing {
-        pacer.schedule_trailing(entity, AUTHORIZATION_POLL_POLICY);
+        let _ = TrailingThrottle::from((
+            &mut throttles,
+            &mut commands,
+            entity,
+            AUTHORIZATION_POLL_POLICY,
+            now,
+        ));
     }
     let (relay_token, current_pairing_token) = if state.phase == RemotePhase::Enabled {
         pairing.map_or((None, None), |pairing| {
@@ -257,11 +274,11 @@ fn apply_polled_authorizations(
         &mut PairingVisibility,
     )>,
     clock: Option<Res<Clock>>,
-    mut pacer: Pacer<AuthorizationPollDeadline>,
+    mut throttles: Query<&mut Throttle<AuthorizationPollDeadline>>,
     mut commands: Commands,
     devices_before: Query<(&Name, &ChildOf, &Order), With<Authorized>>,
 ) {
-    let now = pacer.now();
+    let now = clock.as_deref().map_or_else(Instant::now, |c| c.now());
     for polled in results.read() {
         let Ok((entity, state, pairing, mut visibility)) = states.get_mut(polled.target) else {
             continue;
@@ -305,7 +322,13 @@ fn apply_polled_authorizations(
                         clock,
                         PairingVisibility::DURATION,
                     ));
-                pacer.schedule_trailing(entity, AUTHORIZATION_POLL_POLICY);
+                let _ = TrailingThrottle::from((
+                    &mut throttles,
+                    &mut commands,
+                    entity,
+                    AUTHORIZATION_POLL_POLICY,
+                    now,
+                ));
             }
         }
     }

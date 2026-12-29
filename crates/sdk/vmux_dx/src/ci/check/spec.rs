@@ -52,7 +52,7 @@ const USER_IMPACT_JARGON: &[&str] = &[
     "MessageWriter",
     "QueryData",
     "QueryFilter",
-    "BlockingSubmit",
+    "BlockingRuntime, BlockingTaskSpawned, JobWake",
     "TokioTask",
     "IoTask",
     "PostUpdate",

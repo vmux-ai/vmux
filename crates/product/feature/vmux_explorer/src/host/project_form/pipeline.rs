@@ -36,7 +36,7 @@ impl Plugin for PipelinePlugin {
 
 fn prepare(
     drafts: Query<(Entity, &SaveDraft)>,
-    registrations: vmux_project::Registrations,
+    registrations: Query<vmux_project::RegistrationData, vmux_project::RegistrationFilter>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -63,7 +63,7 @@ fn prepare(
         let current = if let Some(id) = &draft.request.project {
             let revision = registrations
                 .get(&draft.root, &id.0)
-                .map_or(0, |(_, _, _, revision)| revision.0);
+                .map_or(0, |record| record.revision);
             if revision != draft.request.revision {
                 let error = vmux_i18n::translate("project-edit-conflict");
                 commands.queue(FinishFormFeedback {

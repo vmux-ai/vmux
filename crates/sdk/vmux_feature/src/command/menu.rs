@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bevy_ecs::prelude::{Component, Entity, Message};
 use vmux_i18n::Locale;
 
-pub use plugin::{CommandMenuPlugin, MenuResolver};
+pub use plugin::CommandMenuPlugin;
 
 use super::definition::CommandDefinition;
 use super::shortcut::{KeyContext, KeymapTable, When};

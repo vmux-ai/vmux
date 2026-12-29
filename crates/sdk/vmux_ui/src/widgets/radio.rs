@@ -105,18 +105,16 @@ fn select(
     }
 }
 
-type RadioItemRow<'a> = (
-    Entity,
-    &'a RadioItem,
-    Option<&'a Order>,
-    Has<RadioChecked>,
-    Has<Disabled>,
-);
-
 fn step(
     mut requests: MessageReader<RadioStepRequest>,
     groups: Query<&RadioGroup>,
-    items: Query<RadioItemRow>,
+    items: Query<(
+        Entity,
+        &RadioItem,
+        Option<&Order>,
+        Has<RadioChecked>,
+        Has<Disabled>,
+    )>,
     mut commands: Commands,
 ) {
     let mut loop_map: HashMap<String, bool> = HashMap::new();

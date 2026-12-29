@@ -65,8 +65,9 @@ impl ProjectPage {
         app.world_mut().spawn(vmux_profile::ProjectsRoot(
             vmux_profile::ProjectsDirectory::ensure_at(root.to_path_buf()).unwrap(),
         ));
-        let mut registrations =
-            bevy_ecs::system::SystemState::<vmux_project::Registrations>::new(app.world_mut());
+        let mut registrations = bevy_ecs::system::SystemState::<
+            Query<vmux_project::RegistrationData, vmux_project::RegistrationFilter>,
+        >::new(app.world_mut());
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
         loop {
             app.update();

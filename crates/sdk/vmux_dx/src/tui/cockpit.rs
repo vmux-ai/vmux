@@ -8,7 +8,9 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation, CliOutcome};
 use vmux_ecs::{OperationBundle, OperationState, Order};
-use vmux_job::{BlockingSubmit, BlockingTaskFailed, JobWake, Lane};
+use vmux_job::{
+    BlockingRuntime, BlockingTaskFailed, BlockingTaskSpawned, CancelToken, JobWake, Lane,
+};
 
 use crate::debug::jobs::{Flight, FlightPending, Guard};
 use crate::environment::ProcessEnvironment;
@@ -59,7 +61,7 @@ fn start(
     env: Res<ProcessEnvironment>,
     wake: Res<JobWake>,
     mut commands: Commands,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
 ) {
     if cfg!(feature = "runtime-cli") {
         return;
@@ -128,11 +130,18 @@ fn start(
                 ChildOf(entity),
             ))
             .id();
-        let spawned =
-            submit.spawn_with_cancel(child, Lane::Process, move |cancel| InspectOutcome {
+        let spawned = BlockingTaskSpawned::from((
+            &*runtime,
+            Some(&*wake),
+            &mut commands,
+            child,
+            Lane::Process,
+            move |cancel: CancelToken| InspectOutcome {
                 result: CockpitFacts::try_from((job, cancel)),
                 _guard: guard,
-            });
+            },
+        ))
+        .0;
         if spawned {
             commands.entity(entity).insert(InspectJob(child));
         } else {

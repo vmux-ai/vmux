@@ -4,15 +4,15 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy_app::{App, Update};
-use bevy_ecs::prelude::{Entity, IntoScheduleConfigs, On, Query, ResMut, Resource, With};
+use bevy_ecs::prelude::{Entity, IntoScheduleConfigs, On, Query, ResMut, Resource, Single, With};
 use dioxus::prelude::*;
 use serde::Serialize;
 use vmux_http::{
-    Call, HttpServerPlugin, HttpServerSet, Method, Responder, Response, Server, ServerBound,
-    StatusCode, TokioRuntimePlugin,
+    Call, HeaderName, HttpServerPlugin, HttpServerSet, Method, Responder, Response, Server,
+    ServerBound, StatusCode, TokioRuntimePlugin,
 };
 
-use super::{WebDocument, WebPlugin, WebRequest, WebResponder, WebServer, WebSet};
+use super::{WebConfig, WebDocument, WebPlugin, WebRequest, WebServer, WebSet};
 
 #[derive(Resource, Default)]
 struct CounterState {
@@ -73,40 +73,52 @@ fn bound_web_server(app: &mut App) -> (Entity, SocketAddr) {
 fn handle_counter_routes(
     trigger: On<WebRequest>,
     mut state: ResMut<CounterState>,
-    mut web: WebResponder,
+    config: Single<&WebConfig>,
+    mut responders: Query<&mut Responder>,
 ) {
     let request = trigger.event();
-    match (&request.method, request.path.as_str()) {
+    let Ok(mut responder) = responders.get_mut(request.entity) else {
+        return;
+    };
+    if responder.tx.is_none() {
+        return;
+    }
+    let response = match (&request.method, request.path.as_str()) {
         (&Method::GET, "/") => {
             state.requests += 1;
-            web.page(
-                request.entity,
+            Response::from(WebDocument::from((
+                *config,
                 rsx! { CounterPage { count: state.count, requests: state.requests } },
-            );
+            )))
         }
         (&Method::POST, "/inc") => {
             state.requests += 1;
             state.count += 1;
-            web.page(
-                request.entity,
+            Response::from(WebDocument::from((
+                *config,
                 rsx! { CounterPage { count: state.count, requests: state.requests } },
-            );
+            )))
         }
         (&Method::GET, "/api/state") => {
             state.requests += 1;
-            web.json(
-                request.entity,
+            Response::json(
+                StatusCode::OK,
                 &CounterSnapshot {
                     count: state.count,
                     requests: state.requests,
                 },
-            );
+            )
+            .unwrap()
         }
         (&Method::POST, "/reset") => {
             state.count = 0;
-            web.redirect(request.entity, "/");
+            Response::new(StatusCode::SEE_OTHER)
+                .with_header(HeaderName::from_static("location"), "/")
         }
-        _ => {}
+        _ => return,
+    };
+    if let Some(tx) = responder.tx.take() {
+        let _ = tx.send(response);
     }
 }
 
@@ -213,14 +225,20 @@ struct ContestedReplies(usize);
 fn handle_first_observer(
     trigger: On<WebRequest>,
     mut replies: ResMut<ContestedReplies>,
-    mut web: WebResponder,
+    mut responders: Query<&mut Responder>,
 ) {
     let request = trigger.event();
+    let Ok(mut responder) = responders.get_mut(request.entity) else {
+        return;
+    };
     if request.method == Method::GET && request.path == "/first" {
-        web.text(request.entity, "from-first");
+        if let Some(tx) = responder.tx.take() {
+            let _ = tx.send(Response::text(StatusCode::OK, "from-first"));
+        }
     } else if request.method == Method::GET
         && request.path == "/contested"
-        && web.text(request.entity, "winner")
+        && let Some(tx) = responder.tx.take()
+        && tx.send(Response::text(StatusCode::OK, "winner")).is_ok()
     {
         replies.0 += 1;
     }
@@ -229,34 +247,39 @@ fn handle_first_observer(
 fn handle_second_observer(
     trigger: On<WebRequest>,
     mut replies: ResMut<ContestedReplies>,
-    mut web: WebResponder,
+    mut responders: Query<&mut Responder>,
 ) {
     let request = trigger.event();
+    let Ok(mut responder) = responders.get_mut(request.entity) else {
+        return;
+    };
     if request.method == Method::GET && request.path == "/second" {
-        web.document(
-            request.entity,
-            WebDocument {
+        if let Some(tx) = responder.tx.take() {
+            let _ = tx.send(Response::from(WebDocument {
                 title: String::from("Custom"),
                 body: String::from("<p>second</p>"),
                 status: StatusCode::ACCEPTED,
                 ..WebDocument::default()
-            },
-        );
+            }));
+        }
     } else if request.method == Method::GET
         && request.path == "/contested"
-        && web.text(request.entity, "winner")
+        && let Some(tx) = responder.tx.take()
+        && tx.send(Response::text(StatusCode::OK, "winner")).is_ok()
     {
         replies.0 += 1;
     }
 }
 
-fn serve_custom_route(requests: Query<(Entity, &Call)>, mut web: WebResponder) {
-    for (entity, request) in &requests {
+fn serve_custom_route(config: Single<&WebConfig>, mut requests: Query<(&Call, &mut Responder)>) {
+    for (request, mut responder) in &mut requests {
         if request.uri.path() == "/first" {
-            assert!(web.is_responded(entity));
-            assert!(!web.text(entity, "clobber"));
-        } else if request.uri.path() == "/system-route" {
-            web.html(entity, "<span>via-system</span>");
+            assert!(responder.tx.is_none());
+        } else if request.uri.path() == "/system-route"
+            && let Some(tx) = responder.tx.take()
+        {
+            let doc = WebDocument::from((*config, "<span>via-system</span>"));
+            let _ = tx.send(Response::from(doc));
         }
     }
 }

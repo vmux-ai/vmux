@@ -3,7 +3,10 @@ use std::path::PathBuf;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Operation, OperationState};
-use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
+use vmux_job::{
+    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, JobSet, JobWake,
+    Lane,
+};
 
 use super::model::{CrashReport, CrashReportFormat, CrashReportSummary};
 
@@ -88,7 +91,8 @@ fn submit_write(
             Without<BlockingTaskRunning<WriteReportOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -96,9 +100,16 @@ fn submit_write(
             continue;
         }
         let job = job.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            WriteReportOutcome(WrittenReport::try_from(job))
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| WriteReportOutcome(WrittenReport::try_from(job)),
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<WriteReportJob>()
@@ -115,7 +126,8 @@ fn submit_scan(
             Without<BlockingTaskRunning<ScanReportsOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -123,9 +135,16 @@ fn submit_scan(
             continue;
         }
         let job = job.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            ScanReportsOutcome(ScannedReports::try_from(job))
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| ScanReportsOutcome(ScannedReports::try_from(job)),
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<ScanReportsJob>()
@@ -142,7 +161,8 @@ fn submit_purge(
             Without<BlockingTaskRunning<PurgeReportsOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -150,9 +170,16 @@ fn submit_purge(
             continue;
         }
         let job = job.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            PurgeReportsOutcome(PurgedReports::try_from(job))
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| PurgeReportsOutcome(PurgedReports::try_from(job)),
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PurgeReportsJob>()

@@ -8,7 +8,8 @@ use bevy_ecs::query::QueryData;
 use vmux_contract::event::{FileDirEntry, FileEncoding};
 use vmux_ecs::{Operation, OperationState, OperationTarget};
 use vmux_job::{
-    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
+    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
+    BlockingTaskSpawned, JobSet, JobWake, Lane,
 };
 
 use vmux_path::{BoundedFile, DirectoryEntries};
@@ -162,7 +163,8 @@ fn submit_inspect(
             Without<BlockingTaskRunning<InspectOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, request, state) in &pending {
@@ -170,9 +172,18 @@ fn submit_inspect(
             continue;
         }
         let path = request.path.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            InspectOutcome(FileMetadata::try_from(path.as_path()).map(|metadata| metadata.0))
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| {
+                InspectOutcome(FileMetadata::try_from(path.as_path()).map(|metadata| metadata.0))
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<Inspect>()
@@ -189,7 +200,8 @@ fn submit_directory(
             Without<BlockingTaskRunning<DirectoryOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, request, state) in &pending {
@@ -197,33 +209,42 @@ fn submit_directory(
             continue;
         }
         let path = request.path.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            let result = (|| -> io::Result<Vec<FileDirEntry>> {
-                let directory = DirectoryEntries::try_from(path.as_path())?.0;
-                let mut entries = Vec::new();
-                for entry in directory {
-                    let Ok(entry) = entry else {
-                        continue;
-                    };
-                    let entry_path = entry.path();
-                    let is_dir = match entry.file_type() {
-                        Ok(kind) if kind.is_dir() => true,
-                        Ok(kind) if kind.is_symlink() => {
-                            FileMetadata::try_from(entry_path.as_path())
-                                .is_ok_and(|metadata| metadata.0.is_dir())
-                        }
-                        _ => false,
-                    };
-                    entries.push(FileDirEntry {
-                        name: entry.file_name().to_string_lossy().into_owned(),
-                        path: entry_path.to_string_lossy().into_owned(),
-                        is_dir,
-                    });
-                }
-                Ok(entries)
-            })();
-            DirectoryOutcome(result)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| {
+                let result = (|| -> io::Result<Vec<FileDirEntry>> {
+                    let directory = DirectoryEntries::try_from(path.as_path())?.0;
+                    let mut entries = Vec::new();
+                    for entry in directory {
+                        let Ok(entry) = entry else {
+                            continue;
+                        };
+                        let entry_path = entry.path();
+                        let is_dir = match entry.file_type() {
+                            Ok(kind) if kind.is_dir() => true,
+                            Ok(kind) if kind.is_symlink() => {
+                                FileMetadata::try_from(entry_path.as_path())
+                                    .is_ok_and(|metadata| metadata.0.is_dir())
+                            }
+                            _ => false,
+                        };
+                        entries.push(FileDirEntry {
+                            name: entry.file_name().to_string_lossy().into_owned(),
+                            path: entry_path.to_string_lossy().into_owned(),
+                            is_dir,
+                        });
+                    }
+                    Ok(entries)
+                })();
+                DirectoryOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<Directory>()
@@ -237,7 +258,8 @@ fn submit_bytes(
         (Entity, &Bytes, &OperationState),
         (With<Operation>, Without<BlockingTaskRunning<BytesOutcome>>),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, request, state) in &pending {
@@ -246,9 +268,16 @@ fn submit_bytes(
         }
         let path = request.path.clone();
         let maximum = request.maximum;
-        if submit.spawn(entity, Lane::Short, move || {
-            BytesOutcome(BoundedFile::read_following_symlinks(&path, maximum))
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| BytesOutcome(BoundedFile::read_following_symlinks(&path, maximum)),
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<Bytes>()

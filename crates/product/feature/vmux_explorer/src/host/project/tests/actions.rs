@@ -160,10 +160,9 @@ fn registered_removal_preserves_checkout_and_records_write_outcome() {
                     .get::<vmux_ecs::OperationError>(operation)
                     .is_some()
             );
-            let mut registrations =
-                bevy_ecs::system::SystemState::<vmux_project::Registrations>::new(
-                    page.app.world_mut(),
-                );
+            let mut registrations = bevy_ecs::system::SystemState::<
+                Query<vmux_project::RegistrationData, vmux_project::RegistrationFilter>,
+            >::new(page.app.world_mut());
             let current = registrations.get(page.app.world()).unwrap();
             assert!(
                 ProjectRegistrations(&current)

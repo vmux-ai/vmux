@@ -5,13 +5,13 @@ use bevy_app::{App, Plugin, PostUpdate};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
 use dioxus_core::ElementId;
-use vmux_ecs::{JobWake, UiStateFlushSet};
-use vmux_flex::{Direction, LayoutSystems, Node, Val, Viewport};
+use vmux_ecs::{JobWake, KeyboardOwner, UiStateFlushSet};
+use vmux_flex::{ComputedNode, Direction, LayoutSystems, Node, Val, Viewport};
 
 use crate::tui::dom::{TuiDomMut, TuiDomNode, TuiDomTree};
 use crate::tui::elements::NodeKind;
 use crate::tui::grid::{Cell, CellGrid, CellRect, TextCells, TuiHitMap};
-use crate::tui::style::{CellStyle, TextWrap, TuiStyleLayout};
+use crate::tui::style::{TextWrap, TuiStyleLayout};
 use crate::tui::surface::{TuiDomStore, TuiPage, TuiSurfacePlugin};
 use crate::tui::terminal_plugin::{TuiAnimationActive, TuiSession};
 
@@ -74,80 +74,96 @@ impl Plugin for VirtualDomGridPlugin {
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct DomEntitySync<'w, 's> {
-    pages: Query<'w, 's, Entity, With<TuiPage>>,
-    index: ResMut<'w, TuiNodeIndex>,
-    commands: Commands<'w, 's>,
-}
+struct SyncedDomEntities;
 
-impl DomEntitySync<'_, '_> {
-    fn sync_dom_entities(
-        &mut self,
-        page: Entity,
-        session: Entity,
-        tree: &TuiDomTree,
-        viewport_cols: u16,
-    ) {
+impl
+    From<(
+        &mut TuiNodeIndex,
+        &mut Commands<'_, '_>,
+        Entity,
+        Entity,
+        &TuiDomTree,
+        u16,
+    )> for SyncedDomEntities
+{
+    fn from(
+        (index, commands, page, session, tree, viewport_cols): (
+            &mut TuiNodeIndex,
+            &mut Commands<'_, '_>,
+            Entity,
+            Entity,
+            &TuiDomTree,
+            u16,
+        ),
+    ) -> Self {
         let valid_ids: HashSet<ElementId> = tree.all_nodes().keys().copied().collect();
-        self.sync_subtree(page, session, ElementId(0), None, tree, viewport_cols);
-        self.index.entities.retain(|(owner, element), entity| {
+        let mut stack = vec![(ElementId(0), None, viewport_cols)];
+        while let Some((element, parent_entity, available_width)) = stack.pop() {
+            let Some(node) = tree.node(element) else {
+                continue;
+            };
+            let spec = FlexNodeSpec(node);
+            let inner_width = spec.inner_width(available_width);
+            let flex_node = spec.build(inner_width);
+            let entity = match index.entities.get(&(page, element)).copied() {
+                Some(existing) => {
+                    commands.entity(existing).insert(flex_node);
+                    existing
+                }
+                None => {
+                    let mut spawned = commands.spawn((TuiNode { page, element }, flex_node));
+                    if parent_entity.is_none() {
+                        spawned.insert(Viewport(session));
+                    }
+                    let id = spawned.id();
+                    index.entities.insert((page, element), id);
+                    id
+                }
+            };
+            if let Some(parent) = parent_entity {
+                commands.entity(entity).insert(ChildOf(parent));
+            }
+            let child_widths = WidthBudget(node).child_widths(tree, inner_width);
+            let mut child_entities = Vec::with_capacity(node.children.len());
+            let mut next = Vec::with_capacity(node.children.len());
+            for (&child, child_width) in node.children.iter().zip(child_widths) {
+                if tree.node(child).is_none() {
+                    continue;
+                }
+                let child_entity = match index.entities.get(&(page, child)).copied() {
+                    Some(existing) => existing,
+                    None => {
+                        let id = commands
+                            .spawn(TuiNode {
+                                page,
+                                element: child,
+                            })
+                            .id();
+                        index.entities.insert((page, child), id);
+                        id
+                    }
+                };
+                child_entities.push(child_entity);
+                next.push((child, Some(entity), child_width));
+            }
+            if !child_entities.is_empty() {
+                commands
+                    .entity(entity)
+                    .replace_related::<ChildOf>(&child_entities);
+            }
+            for item in next.into_iter().rev() {
+                stack.push(item);
+            }
+        }
+        index.entities.retain(|(owner, element), entity| {
             if *owner != page || valid_ids.contains(element) {
                 true
             } else {
-                self.commands.entity(*entity).try_despawn();
+                commands.entity(*entity).try_despawn();
                 false
             }
         });
-    }
-
-    fn sync_subtree(
-        &mut self,
-        page: Entity,
-        session: Entity,
-        element: ElementId,
-        parent_entity: Option<Entity>,
-        tree: &TuiDomTree,
-        available_width: u16,
-    ) -> Option<Entity> {
-        let node = tree.node(element)?;
-        let spec = FlexNodeSpec(node);
-        let inner_width = spec.inner_width(available_width);
-        let flex_node = spec.build(inner_width);
-        let entity = match self.index.entities.get(&(page, element)).copied() {
-            Some(existing) => {
-                self.commands.entity(existing).insert(flex_node);
-                existing
-            }
-            None => {
-                let mut spawned = self.commands.spawn((TuiNode { page, element }, flex_node));
-                if parent_entity.is_none() {
-                    spawned.insert(Viewport(session));
-                }
-                let id = spawned.id();
-                self.index.entities.insert((page, element), id);
-                id
-            }
-        };
-        if let Some(parent) = parent_entity {
-            self.commands.entity(entity).insert(ChildOf(parent));
-        }
-        let children = node.children.clone();
-        let child_widths = WidthBudget(node).child_widths(tree, inner_width);
-        let mut child_entities = Vec::with_capacity(children.len());
-        for (child, child_width) in children.into_iter().zip(child_widths) {
-            if let Some(child_entity) =
-                self.sync_subtree(page, session, child, Some(entity), tree, child_width)
-            {
-                child_entities.push(child_entity);
-            }
-        }
-        if !child_entities.is_empty() {
-            self.commands
-                .entity(entity)
-                .replace_related::<ChildOf>(&child_entities);
-        }
-        Some(entity)
+        Self
     }
 }
 
@@ -277,7 +293,9 @@ impl FlexNodeSpec<'_> {
 fn reconcile(
     sessions: Query<(Entity, &CellGrid), With<TuiSession>>,
     mut store: NonSendMut<TuiDomStore>,
-    mut sync: DomEntitySync,
+    pages: Query<Entity, With<TuiPage>>,
+    mut index: ResMut<TuiNodeIndex>,
+    mut commands: Commands,
     mut animations: Query<&mut TuiAnimationActive>,
     wake: Option<Res<JobWake>>,
 ) {
@@ -285,19 +303,19 @@ fn reconcile(
         return;
     };
     let viewport_cols = grid.cols.max(1);
-    let cols_changed = sync.index.last_cols != viewport_cols;
-    sync.index.last_cols = viewport_cols;
+    let cols_changed = index.last_cols != viewport_cols;
+    index.last_cols = viewport_cols;
     let waker = wake
         .as_deref()
         .map(|wake| wake.0.clone())
         .unwrap_or_else(|| Waker::noop().clone());
     let mut has_animation = false;
-    let active_pages: Vec<Entity> = sync.pages.iter().collect();
-    sync.index.entities.retain(|(page, _), entity| {
+    let active_pages: Vec<Entity> = pages.iter().collect();
+    index.entities.retain(|(page, _), entity| {
         if active_pages.contains(page) {
             true
         } else {
-            sync.commands.entity(*entity).try_despawn();
+            commands.entity(*entity).try_despawn();
             false
         }
     });
@@ -313,7 +331,14 @@ fn reconcile(
         if !rendered && !dom.tree().is_dirty() && !cols_changed {
             continue;
         }
-        sync.sync_dom_entities(page, session, dom.tree(), viewport_cols);
+        let _ = SyncedDomEntities::from((
+            &mut *index,
+            &mut commands,
+            page,
+            session,
+            dom.tree(),
+            viewport_cols,
+        ));
     }
     if let Ok(mut animation) = animations.single_mut() {
         animation.0 = has_animation;
@@ -322,10 +347,17 @@ fn reconcile(
 
 fn draw(
     mut sessions: Query<(&mut CellGrid, &mut TuiHitMap), With<TuiSession>>,
-    mut painter: paint::TuiPainter,
+    focused_pages: Query<Entity, (With<TuiPage>, With<KeyboardOwner>)>,
+    all_pages: Query<Entity, With<TuiPage>>,
+    computed: Query<&ComputedNode>,
+    mut index: ResMut<TuiNodeIndex>,
     mut store: NonSendMut<TuiDomStore>,
 ) {
-    let Some(page) = painter.active_page() else {
+    let Some(page) = focused_pages
+        .iter()
+        .next()
+        .or_else(|| all_pages.iter().next())
+    else {
         return;
     };
     let Some((mut grid, mut hits)) = sessions.iter_mut().next() else {
@@ -335,27 +367,28 @@ fn draw(
         return;
     };
     let has_animation = dom.tree().has_animation();
-    let page_changed = painter.index.last_painted_page != Some(page);
+    let page_changed = index.last_painted_page != Some(page);
     if !dom.tree().is_dirty() && !has_animation && !page_changed && !grid.full_redraw {
         return;
     }
-    painter.index.last_painted_page = Some(page);
+    index.last_painted_page = Some(page);
     if has_animation {
-        painter.index.tick = painter.index.tick.wrapping_add(1);
+        index.tick = index.tick.wrapping_add(1);
     }
     grid.back.fill(Cell::default());
     grid.cursor = None;
     hits.regions.clear();
     let clip = CellRect::from(&*grid);
     let focused = dom.focused();
-    let tick = painter.index.tick;
-    painter.paint_subtree(
+    let tick = index.tick;
+    let _ = paint::PaintedTuiTree::from((
+        &*index,
+        &computed,
         (page, focused, tick),
         dom.tree(),
-        ElementId(0),
-        ((0, 0), clip, CellStyle::default(), 0),
-        (&mut grid, &mut hits),
-    );
+        clip,
+        (&mut *grid, &mut *hits),
+    ));
     TuiDomMut(dom).tree_mut().clear_dirty();
 }
 

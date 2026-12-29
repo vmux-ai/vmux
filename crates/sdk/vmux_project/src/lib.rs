@@ -1,9 +1,10 @@
 use bevy_ecs::reflect::ReflectComponent;
 
 pub use registration::{
-    AliasCompleted, AliasRequest, Archived, Error, Hidden, LoadCompleted, LoadError, LoadRequest,
-    PendingProjectArchive, PendingProjectRemoval, PendingProjectSave, Project, ProjectChanged,
-    ProjectPlugin, ProjectSaved, Registered, Registrations, Repository, Root, StoreSet, Ticket,
+    AliasCompleted, AliasRequest, Archived, DirectoryLookup, Error, Hidden, LoadCompleted,
+    LoadError, LoadRequest, PendingProjectArchive, PendingProjectRemoval, PendingProjectSave,
+    Project, ProjectChanged, ProjectPlugin, ProjectSaved, RecordLookup, Registered,
+    RegistrationData, RegistrationFilter, Repository, Root, RootReady, StoreSet, Ticket, UrlLookup,
     WriteCompleted, WriteResult, WriteTaskRequest,
 };
 pub use route::ProjectRoute;

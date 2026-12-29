@@ -8,8 +8,9 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
 use vmux_app::VmuxEcsPlugin;
 use vmux_app::ecs::time::{
-    BackoffPolicy, Clock, Deadline, DeadlinePlugin, DeadlineReached, Debounce, RateLimitDecision,
-    RateLimitPlugin, RateLimitPolicy, RateLimiter, RateLimiters, RetryBackoff, TimeWake,
+    BackoffPolicy, Clock, Deadline, DeadlinePlugin, DeadlineReached, Debounce,
+    RateLimitBucketCount, RateLimitDecision, RateLimitPlugin, RateLimitPolicy, RateLimiter,
+    RetryBackoff, TimeWake,
 };
 use vmux_app::ecs::{
     ArchiveRequest, ArchivedAt, CreatedAt, ExpiresAt, JobWake, Touch, UnarchiveRequest, UpdatedAt,
@@ -195,30 +196,37 @@ fn rate_limiter_works_deterministically_with_fake_clock_through_vmux_app() {
         .id();
 
     app.world_mut()
-        .run_system_once(move |mut limiters: RateLimiters<String>| {
-            assert_eq!(
-                limiters.check(endpoint, "10.0.0.1".to_string()),
-                RateLimitDecision::allowed()
-            );
-            assert_eq!(
-                limiters.check(endpoint, "10.0.0.1".to_string()),
-                RateLimitDecision::allowed()
-            );
-            assert_eq!(
-                limiters.check(endpoint, "10.0.0.1".to_string()),
-                RateLimitDecision::limited(Duration::from_millis(500))
-            );
-            assert_eq!(limiters.tracked(endpoint), 1);
-        })
+        .run_system_once(
+            move |clock: Res<Clock>, mut limiters: Query<&mut RateLimiter<String>>| {
+                let mut limiter = limiters.get_mut(endpoint).unwrap();
+                let now = clock.now();
+                assert_eq!(
+                    RateLimitDecision::from((&mut *limiter, now, "10.0.0.1".to_string())),
+                    RateLimitDecision::allowed()
+                );
+                assert_eq!(
+                    RateLimitDecision::from((&mut *limiter, now, "10.0.0.1".to_string())),
+                    RateLimitDecision::allowed()
+                );
+                assert_eq!(
+                    RateLimitDecision::from((&mut *limiter, now, "10.0.0.1".to_string())),
+                    RateLimitDecision::limited(Duration::from_millis(500))
+                );
+                assert_eq!(RateLimitBucketCount::from(&*limiter).0, 1);
+            },
+        )
         .unwrap();
 
     clock.advance(Duration::from_millis(250));
     app.update();
     let peeked = app
         .world_mut()
-        .run_system_once(move |limiters: RateLimiters<String>| {
-            limiters.peek(endpoint, &"10.0.0.1".to_string())
-        })
+        .run_system_once(
+            move |clock: Res<Clock>, limiters: Query<&RateLimiter<String>>| {
+                let limiter = limiters.get(endpoint).unwrap();
+                RateLimitDecision::from((limiter, clock.now(), &"10.0.0.1".to_string()))
+            },
+        )
         .unwrap();
     assert_eq!(
         peeked,
@@ -227,25 +235,29 @@ fn rate_limiter_works_deterministically_with_fake_clock_through_vmux_app() {
 
     clock.advance(Duration::from_millis(250));
     app.world_mut()
-        .run_system_once(move |mut limiters: RateLimiters<String>| {
-            assert!(
-                limiters
-                    .check(endpoint, "10.0.0.1".to_string())
-                    .is_allowed()
-            );
-            assert!(
-                limiters
-                    .check(endpoint, "10.0.0.1".to_string())
-                    .is_limited()
-            );
-        })
+        .run_system_once(
+            move |clock: Res<Clock>, mut limiters: Query<&mut RateLimiter<String>>| {
+                let mut limiter = limiters.get_mut(endpoint).unwrap();
+                let now = clock.now();
+                assert!(
+                    RateLimitDecision::from((&mut *limiter, now, "10.0.0.1".to_string()))
+                        .is_allowed()
+                );
+                assert!(
+                    RateLimitDecision::from((&mut *limiter, now, "10.0.0.1".to_string()))
+                        .is_limited()
+                );
+            },
+        )
         .unwrap();
 
     clock.advance(Duration::from_secs(1));
     app.update();
     let tracked = app
         .world_mut()
-        .run_system_once(move |limiters: RateLimiters<String>| limiters.tracked(endpoint))
+        .run_system_once(move |limiters: Query<&RateLimiter<String>>| {
+            RateLimitBucketCount::from(limiters.get(endpoint).unwrap()).0
+        })
         .unwrap();
     assert_eq!(tracked, 0);
 }

@@ -18,10 +18,10 @@ use vmux_contract::layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_contract::space::SpaceSelectorProjects;
 use vmux_ecs::{KeyboardOwner, PageMetadata, UiStateWrite};
 use vmux_feature::command::{
-    ClaimedUrl, CommandBarContextSnapshot, CommandBarOpenProjection, CommandBarPagesSnapshot,
-    CommandBarProjectRoots, CommandBarProjector, CommandBarWorkDirectory, CommandBarWorkSnapshot,
-    ContributedAgentModels, ContributedAgentModes, ContributedCommand, ContributedPage,
-    ResolvedLocale,
+    ClaimedUrl, CommandBarContextSnapshot, CommandBarContribution, CommandBarContributionFilter,
+    CommandBarOpenProjection, CommandBarPagesSnapshot, CommandBarProjectRoots,
+    CommandBarWorkDirectory, CommandBarWorkSnapshot, ContributedAgentModels, ContributedAgentModes,
+    ContributedCommand, ContributedPage, ProjectedCommandBarOpen, ResolvedLocale,
 };
 use vmux_git::RepoInfoCache;
 use vmux_git::worktree::RepoInfo;
@@ -414,23 +414,27 @@ fn emit_launchers(
     pages: Single<&CommandBarPagesSnapshot>,
     projects: Single<&CommandBarProjectRoots>,
     work: Single<&CommandBarWorkSnapshot>,
-    projector: CommandBarProjector,
+    contributions: Query<CommandBarContribution, CommandBarContributionFilter>,
     mut commands: Commands,
 ) {
     for (entity, sync, gathered, git_projection, rows_projection) in &pending {
         let locale = &gathered.locale;
-        let mut payload: CommandBarOpenEvent = projector.project(CommandBarOpenProjection {
-            open_id: OpenId::NONE,
-            native_windowed: false,
-            context: (**context).clone(),
-            url: String::new(),
-            pages: (**pages).clone(),
-            projects: (**projects).clone(),
-            work: (**work).clone(),
-            locale: locale.clone(),
-            tabs: gathered.tabs.clone(),
-            target: Some(OpenTarget::InPlace),
-        });
+        let mut payload: CommandBarOpenEvent = ProjectedCommandBarOpen::from((
+            &contributions,
+            CommandBarOpenProjection {
+                open_id: OpenId::NONE,
+                native_windowed: false,
+                context: (**context).clone(),
+                url: String::new(),
+                pages: (**pages).clone(),
+                projects: (**projects).clone(),
+                work: (**work).clone(),
+                locale: locale.clone(),
+                tabs: gathered.tabs.clone(),
+                target: Some(OpenTarget::InPlace),
+            },
+        ))
+        .0;
         let base = CommandBarPromptContext {
             slash_commands: SlashCommand::entries(false, |key| locale.translate(key)),
             space_id: spaces.id(entity).unwrap_or_default(),

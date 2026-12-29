@@ -6,7 +6,8 @@ use rusqlite::{Connection, TransactionBehavior, params};
 use vmux_ecs::record::Receipt;
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{
-    BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, CancelToken, JobSet, Lane,
+    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, CancelToken,
+    JobSet, JobWake, Lane,
 };
 
 use super::db::AccountDb;
@@ -224,7 +225,8 @@ fn submit(
         (Entity, &WriteJob, Option<&ChildOf>, &OperationState),
         (With<Operation>, Without<BlockingTaskRunning<WriteOutcome>>),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, parent, state) in &pending {
@@ -234,28 +236,41 @@ fn submit(
         }
         let data = job.data.clone();
         let request = job.request.clone();
-        if !submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
-            let result = (|| -> Result<Commit, WriteFailure> {
-                if cancel.is_canceled() {
-                    return Err(WriteFailure::Storage("account IO canceled".into()));
-                }
-                LocalAccountStorage(&data)
-                    .ensure_root()
-                    .map_err(WriteFailure::Storage)?;
-                let conn = Connection::open(data.join("accounts.sqlite"))
-                    .map_err(|e| WriteFailure::Storage(e.to_string()))?;
-                let dir_id = request.directory.clone();
-                let exclusive = request.exclusive;
-                let writer = AccountWriter {
-                    db: AccountDb(conn),
-                    request,
-                };
-                writer.commit(&cancel, || {
-                    ProfileDirectoryCreator(&data).prepare(dir_id.as_deref(), exclusive, &cancel)
-                })
-            })();
-            WriteOutcome(Some(result))
-        }) {
+        if !BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |cancel: CancelToken| {
+                let result = (|| -> Result<Commit, WriteFailure> {
+                    if cancel.is_canceled() {
+                        return Err(WriteFailure::Storage("account IO canceled".into()));
+                    }
+                    LocalAccountStorage(&data)
+                        .ensure_root()
+                        .map_err(WriteFailure::Storage)?;
+                    let conn = Connection::open(data.join("accounts.sqlite"))
+                        .map_err(|e| WriteFailure::Storage(e.to_string()))?;
+                    let dir_id = request.directory.clone();
+                    let exclusive = request.exclusive;
+                    let writer = AccountWriter {
+                        db: AccountDb(conn),
+                        request,
+                    };
+                    writer.commit(&cancel, || {
+                        ProfileDirectoryCreator(&data).prepare(
+                            dir_id.as_deref(),
+                            exclusive,
+                            &cancel,
+                        )
+                    })
+                })();
+                WriteOutcome(Some(result))
+            },
+        ))
+        .0
+        {
             continue;
         }
         commands

@@ -3,7 +3,7 @@ use std::net::SocketAddr;
 use bevy_ecs::prelude::*;
 use dioxus::prelude::{component, *};
 use serde::Serialize;
-use vmux_sdk::http::{Method, ServerBound};
+use vmux_sdk::http::{Method, Responder, Response, ServerBound, StatusCode};
 use vmux_sdk::prelude::*;
 
 fn main() {
@@ -39,38 +39,49 @@ fn main() {
 fn handle_request(
     trigger: On<WebRequest>,
     mut counter: ResMut<WebCounter>,
-    mut responder: WebResponder,
+    config: Single<&WebConfig>,
+    mut responders: Query<&mut Responder>,
 ) {
     let request = trigger.event();
-    match (&request.method, request.path.as_str()) {
+    let Ok(mut responder) = responders.get_mut(request.entity) else {
+        return;
+    };
+    if responder.tx.is_none() {
+        return;
+    }
+    let response = match (&request.method, request.path.as_str()) {
         (&Method::GET, "/") => {
             counter.requests += 1;
-            responder.page(
-                request.entity,
+            Response::from(WebDocument::from((
+                *config,
                 rsx! { WebAppPage { count: counter.count, requests: counter.requests } },
-            );
+            )))
         }
         (&Method::POST, "/inc") => {
             counter.count += 1;
             counter.requests += 1;
-            responder.page(
-                request.entity,
+            Response::from(WebDocument::from((
+                *config,
                 rsx! { WebAppPage { count: counter.count, requests: counter.requests } },
-            );
+            )))
         }
         (&Method::POST, "/dec") => {
             counter.count -= 1;
             counter.requests += 1;
-            responder.page(
-                request.entity,
+            Response::from(WebDocument::from((
+                *config,
                 rsx! { WebAppPage { count: counter.count, requests: counter.requests } },
-            );
+            )))
         }
         (&Method::GET, "/api/state") => {
             counter.requests += 1;
-            responder.json(request.entity, &*counter);
+            Response::json(StatusCode::OK, &*counter)
+                .unwrap_or_else(|error| Response::internal_error(error.to_string()))
         }
-        _ => {}
+        _ => return,
+    };
+    if let Some(tx) = responder.tx.take() {
+        let _ = tx.send(response);
     }
 }
 

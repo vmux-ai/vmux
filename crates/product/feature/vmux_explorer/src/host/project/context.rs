@@ -15,7 +15,7 @@ use vmux_project::contract::{
     ProjectCatalogView, ProjectCollectionViewRequest, ProjectDetailView, ProjectUiState,
     ProjectView,
 };
-use vmux_project::{ProjectId, Registrations};
+use vmux_project::{ProjectId, RegistrationData, RegistrationFilter};
 
 use super::{Choices, ProjectCatalogTask, ProjectPageCatalog};
 use crate::host::project_store::ProjectRegistrations;
@@ -32,7 +32,7 @@ fn open(
     request: On<ProjectContextOpenRequest>,
     mut info: Query<&mut RepoInfoCache>,
     projects: Query<ProjectsRootQuery, ProjectsRootFilter>,
-    registrations: Registrations,
+    registrations: Query<RegistrationData, RegistrationFilter>,
     active: ActiveTabParam,
     workspace: TabContext,
     space: FocusedSpace,
@@ -96,7 +96,7 @@ fn collection_view(
         Has<ProjectCatalogTask>,
     )>,
     projects: Query<ProjectsRootQuery, ProjectsRootFilter>,
-    registrations: Registrations,
+    registrations: Query<RegistrationData, RegistrationFilter>,
     mut commands: Commands,
 ) {
     let webview = trigger.event().page;
@@ -123,8 +123,8 @@ fn collection_view(
                 .and_then(|item| item.path().ok())
                 .and_then(|root| {
                     let registered = registrations.get(root, &id.0);
-                    let path = match registered {
-                        Some((_, cwd, _, _)) => cwd.0.clone(),
+                    let path = match &registered {
+                        Some(record) => record.directory.clone(),
                         None => registrations.resolve(&id.0, root)?.ok()?,
                     };
                     let mut choices = page_choices.map_or_else(Vec::new, |c| c.0.clone());
@@ -132,16 +132,15 @@ fn collection_view(
                     for choice in &mut choices {
                         choice.archived = archived.contains(&choice.url);
                     }
-                    let name = registered
-                        .map_or_else(|| page.title.clone(), |(n, _, _, _)| n.as_str().into());
+                    let name = registered.as_ref().map_or(&page.title, |r| &r.name).clone();
                     Some(ProjectUiState {
                         view: ProjectView::Detail(ProjectDetailView {
                             id: id.clone(),
                             identity: id.0.clone(),
                             name,
                             path: path.to_string_lossy().into_owned(),
-                            repository: registered.and_then(|(_, _, r, _)| r.0.clone()),
-                            revision: registered.map_or(0, |(_, _, _, r)| r.0),
+                            repository: registered.as_ref().and_then(|r| r.repository.clone()),
+                            revision: registered.as_ref().map_or(0, |r| r.revision),
                             choices,
                             choices_pending: has_pending,
                         }),

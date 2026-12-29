@@ -7,7 +7,7 @@ use bevy_ecs::prelude::{
     Add, Commands, Component, Entity, Name, On, Query, Res, ResMut, Resource, With,
 };
 use vmux_ecs::{OperationBundle, OperationRetained};
-use vmux_job::{BlockingSubmit, BlockingTaskPlugin, Lane};
+use vmux_job::{BlockingRuntime, BlockingTaskPlugin, BlockingTaskSpawned, JobWake, Lane};
 use vmux_os::installer::activation::{Activation, RestoreFailed};
 use vmux_os::installer::activation_io::{
     Activate, ActivateOutcome, ActivationIoPlugin, BackupOutcome, Restore,
@@ -16,7 +16,7 @@ use vmux_os::installer::http::{ArtifactHttpPlugin, Get, GetOutcome};
 use vmux_os::installer::store::{
     BinLinkRequest, BinLinked, PackageDir, PackageLayout, ReceiptWritten, StoredReceipt,
 };
-use vmux_test::{Driver, JobWake, TempDir};
+use vmux_test::{Driver, JobWake as TestJobWake, TempDir};
 
 use super::super::registry::{BinaryTarget, Distribution, PackageDist};
 use super::jobs::Staging;
@@ -144,7 +144,7 @@ impl Fixture {
     }
 
     fn notifications(&mut self) -> std::sync::mpsc::Receiver<()> {
-        let (wake, events) = JobWake::channel(64);
+        let (wake, events) = TestJobWake::channel(64);
         self.app.insert_resource(wake);
         events
     }

@@ -2,6 +2,7 @@ use std::marker::PhantomData;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::{QueryData, QueryFilter};
 use bevy_ecs::system::Command;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 
@@ -55,18 +56,22 @@ impl Plugin for AdmitPlugin {
     }
 }
 
-type PendingRequestFilter<R> = (Without<Accepted<R>>, Without<OperationFinished>);
+#[derive(QueryFilter)]
+struct PendingRequest<R: Component> {
+    _accepted: Without<Accepted<R>>,
+    _finished: Without<OperationFinished>,
+}
 
-type ActiveWorkData<C = ()> = (
-    Entity,
-    &'static Work,
-    C,
-    &'static Store,
-    &'static OperationState,
-    Has<Saving>,
-    Has<Rollback>,
-    Has<Failure>,
-);
+#[derive(QueryData)]
+struct ActiveWork {
+    entity: Entity,
+    work: &'static Work,
+    store: &'static Store,
+    state: &'static OperationState,
+    saving: Has<Saving>,
+    rolling_back: Has<Rollback>,
+    failed: Has<Failure>,
+}
 
 struct AdmitDotfile<R: Component, B: Bundle> {
     entity: Entity,
@@ -196,7 +201,7 @@ impl Command for CancelDotfile {
 }
 
 fn accept_unit<R: Component>(
-    requests: Query<Entity, (With<R>, PendingRequestFilter<R>)>,
+    requests: Query<Entity, (With<R>, PendingRequest<R>)>,
     mut commands: Commands,
 ) {
     let read_only =
@@ -212,7 +217,7 @@ fn accept_unit<R: Component>(
 }
 
 fn accept_plan(
-    requests: Query<(Entity, &PlanDotfilePackage), PendingRequestFilter<PlanDotfilePackage>>,
+    requests: Query<(Entity, &PlanDotfilePackage), PendingRequest<PlanDotfilePackage>>,
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
@@ -226,7 +231,7 @@ fn accept_plan(
 }
 
 fn accept_link(
-    requests: Query<(Entity, &LinkDotfilePackage), PendingRequestFilter<LinkDotfilePackage>>,
+    requests: Query<(Entity, &LinkDotfilePackage), PendingRequest<LinkDotfilePackage>>,
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
@@ -240,7 +245,7 @@ fn accept_link(
 }
 
 fn accept_disable(
-    requests: Query<(Entity, &DisableDotfilePackage), PendingRequestFilter<DisableDotfilePackage>>,
+    requests: Query<(Entity, &DisableDotfilePackage), PendingRequest<DisableDotfilePackage>>,
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
@@ -254,7 +259,7 @@ fn accept_disable(
 }
 
 fn accept_unlink(
-    requests: Query<(Entity, &UnlinkDotfilePackage), PendingRequestFilter<UnlinkDotfilePackage>>,
+    requests: Query<(Entity, &UnlinkDotfilePackage), PendingRequest<UnlinkDotfilePackage>>,
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
@@ -268,7 +273,7 @@ fn accept_unlink(
 }
 
 fn accept_adopt(
-    requests: Query<(Entity, &AdoptDotfile), PendingRequestFilter<AdoptDotfile>>,
+    requests: Query<(Entity, &AdoptDotfile), PendingRequest<AdoptDotfile>>,
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
@@ -287,155 +292,164 @@ fn accept_adopt(
 }
 
 fn cancel_unit<R: Component>(
-    work: Query<ActiveWorkData, With<CapturedKind<R>>>,
+    work: Query<ActiveWork, With<CapturedKind<R>>>,
     requests: Query<&R>,
     mut commands: Commands,
 ) {
-    for (entity, original, (), store, state, saving, rolling_back, failed) in &work {
-        if !matches!(state, OperationState::Pending | OperationState::Running)
-            || rolling_back
-            || failed
+    for item in &work {
+        if !matches!(
+            item.state,
+            OperationState::Pending | OperationState::Running
+        ) || item.rolling_back
+            || item.failed
         {
             continue;
         }
         commands.queue(CancelDotfile {
-            entity,
-            requester: original.requester,
-            expected_store: original.store,
-            store: store.clone(),
-            request_matches: requests.contains(original.requester),
-            saving,
+            entity: item.entity,
+            requester: item.work.requester,
+            expected_store: item.work.store,
+            store: item.store.clone(),
+            request_matches: requests.contains(item.work.requester),
+            saving: item.saving,
         });
     }
 }
 
 fn cancel_plan(
-    work: Query<ActiveWorkData<&'static CapturedPackage>, With<CapturedKind<PlanDotfilePackage>>>,
+    work: Query<(ActiveWork, &CapturedPackage), With<CapturedKind<PlanDotfilePackage>>>,
     requests: Query<&PlanDotfilePackage>,
     mut commands: Commands,
 ) {
-    for (entity, original, captured, store, state, saving, rolling_back, failed) in &work {
-        if !matches!(state, OperationState::Pending | OperationState::Running)
-            || rolling_back
-            || failed
+    for (item, captured) in &work {
+        if !matches!(
+            item.state,
+            OperationState::Pending | OperationState::Running
+        ) || item.rolling_back
+            || item.failed
         {
             continue;
         }
         commands.queue(CancelDotfile {
-            entity,
-            requester: original.requester,
-            expected_store: original.store,
-            store: store.clone(),
+            entity: item.entity,
+            requester: item.work.requester,
+            expected_store: item.work.store,
+            store: item.store.clone(),
             request_matches: requests
-                .get(original.requester)
+                .get(item.work.requester)
                 .is_ok_and(|r| r.package == captured.0),
-            saving,
+            saving: item.saving,
         });
     }
 }
 
 fn cancel_link(
-    work: Query<ActiveWorkData<&'static CapturedPackage>, With<CapturedKind<LinkDotfilePackage>>>,
+    work: Query<(ActiveWork, &CapturedPackage), With<CapturedKind<LinkDotfilePackage>>>,
     requests: Query<&LinkDotfilePackage>,
     mut commands: Commands,
 ) {
-    for (entity, original, captured, store, state, saving, rolling_back, failed) in &work {
-        if !matches!(state, OperationState::Pending | OperationState::Running)
-            || rolling_back
-            || failed
+    for (item, captured) in &work {
+        if !matches!(
+            item.state,
+            OperationState::Pending | OperationState::Running
+        ) || item.rolling_back
+            || item.failed
         {
             continue;
         }
         commands.queue(CancelDotfile {
-            entity,
-            requester: original.requester,
-            expected_store: original.store,
-            store: store.clone(),
+            entity: item.entity,
+            requester: item.work.requester,
+            expected_store: item.work.store,
+            store: item.store.clone(),
             request_matches: requests
-                .get(original.requester)
+                .get(item.work.requester)
                 .is_ok_and(|r| r.package == captured.0),
-            saving,
+            saving: item.saving,
         });
     }
 }
 
 fn cancel_disable(
-    work: Query<
-        ActiveWorkData<&'static CapturedPackage>,
-        With<CapturedKind<DisableDotfilePackage>>,
-    >,
+    work: Query<(ActiveWork, &CapturedPackage), With<CapturedKind<DisableDotfilePackage>>>,
     requests: Query<&DisableDotfilePackage>,
     mut commands: Commands,
 ) {
-    for (entity, original, captured, store, state, saving, rolling_back, failed) in &work {
-        if !matches!(state, OperationState::Pending | OperationState::Running)
-            || rolling_back
-            || failed
+    for (item, captured) in &work {
+        if !matches!(
+            item.state,
+            OperationState::Pending | OperationState::Running
+        ) || item.rolling_back
+            || item.failed
         {
             continue;
         }
         commands.queue(CancelDotfile {
-            entity,
-            requester: original.requester,
-            expected_store: original.store,
-            store: store.clone(),
+            entity: item.entity,
+            requester: item.work.requester,
+            expected_store: item.work.store,
+            store: item.store.clone(),
             request_matches: requests
-                .get(original.requester)
+                .get(item.work.requester)
                 .is_ok_and(|r| r.package == captured.0),
-            saving,
+            saving: item.saving,
         });
     }
 }
 
 fn cancel_unlink(
-    work: Query<ActiveWorkData<&'static CapturedPackage>, With<CapturedKind<UnlinkDotfilePackage>>>,
+    work: Query<(ActiveWork, &CapturedPackage), With<CapturedKind<UnlinkDotfilePackage>>>,
     requests: Query<&UnlinkDotfilePackage>,
     mut commands: Commands,
 ) {
-    for (entity, original, captured, store, state, saving, rolling_back, failed) in &work {
-        if !matches!(state, OperationState::Pending | OperationState::Running)
-            || rolling_back
-            || failed
+    for (item, captured) in &work {
+        if !matches!(
+            item.state,
+            OperationState::Pending | OperationState::Running
+        ) || item.rolling_back
+            || item.failed
         {
             continue;
         }
         commands.queue(CancelDotfile {
-            entity,
-            requester: original.requester,
-            expected_store: original.store,
-            store: store.clone(),
+            entity: item.entity,
+            requester: item.work.requester,
+            expected_store: item.work.store,
+            store: item.store.clone(),
             request_matches: requests
-                .get(original.requester)
+                .get(item.work.requester)
                 .is_ok_and(|r| r.package == captured.0),
-            saving,
+            saving: item.saving,
         });
     }
 }
 
 fn cancel_adopt(
     work: Query<
-        ActiveWorkData<(&'static CapturedAdoptPath, &'static CapturedPackage)>,
+        (ActiveWork, &CapturedAdoptPath, &CapturedPackage),
         With<CapturedKind<AdoptDotfile>>,
     >,
     requests: Query<&AdoptDotfile>,
     mut commands: Commands,
 ) {
-    for (entity, original, (path, package), store, state, saving, rolling_back, failed) in &work {
-        if !matches!(state, OperationState::Pending | OperationState::Running)
-            || rolling_back
-            || failed
+    for (item, path, package) in &work {
+        if !matches!(
+            item.state,
+            OperationState::Pending | OperationState::Running
+        ) || item.rolling_back
+            || item.failed
         {
             continue;
         }
         commands.queue(CancelDotfile {
-            entity,
-            requester: original.requester,
-            expected_store: original.store,
-            store: store.clone(),
+            entity: item.entity,
+            requester: item.work.requester,
+            expected_store: item.work.store,
+            store: item.store.clone(),
             request_matches: requests
-                .get(original.requester)
+                .get(item.work.requester)
                 .is_ok_and(|r| r.path == path.0 && r.package == package.0),
-            saving,
+            saving: item.saving,
         });
     }
 }
@@ -492,14 +506,10 @@ fn loaded(
             continue;
         }
         match &result.0 {
-            Ok(manifest) => {
-                commands
-                    .entity(entity)
-                    .insert((Loaded, Before(manifest.clone())));
-            }
-            Err(error) => {
-                commands.entity(entity).insert(Failure(error.clone()));
-            }
-        }
+            Ok(manifest) => commands
+                .entity(entity)
+                .insert((Loaded, Before(manifest.clone()))),
+            Err(error) => commands.entity(entity).insert(Failure(error.clone())),
+        };
     }
 }

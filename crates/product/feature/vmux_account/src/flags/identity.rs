@@ -7,7 +7,8 @@ use vmux_ecs::{Operation, OperationBundle, OperationState};
 use vmux_flag::flag::{Attribute, Context, ContextFailure as Failure, Value};
 use vmux_flag::{InstallationScope, Set};
 use vmux_job::{
-    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
+    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
+    BlockingTaskSpawned, JobSet, JobWake, Lane,
 };
 
 use super::Configured;
@@ -82,7 +83,8 @@ fn submit_read(
             Without<BlockingTaskRunning<ReadOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, parent, state) in &pending {
@@ -91,12 +93,21 @@ fn submit_read(
             continue;
         }
         let path = job.path.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            let result = InstallationIdentityFile(&path)
-                .read()
-                .map_err(|error| error.to_string());
-            ReadOutcome(Some(result))
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| {
+                let result = InstallationIdentityFile(&path)
+                    .read()
+                    .map_err(|error| error.to_string());
+                ReadOutcome(Some(result))
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingRead>()
@@ -117,7 +128,8 @@ fn submit_create(
             Without<BlockingTaskRunning<CreateOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, parent, state) in &pending {
@@ -127,12 +139,21 @@ fn submit_create(
         }
         let path = job.path.clone();
         let identity = job.identity.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            let result = InstallationIdentityFile(&path)
-                .create_if_missing(&identity)
-                .map_err(|error| error.to_string());
-            CreateOutcome(Some(result))
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| {
+                let result = InstallationIdentityFile(&path)
+                    .create_if_missing(&identity)
+                    .map_err(|error| error.to_string());
+                CreateOutcome(Some(result))
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingCreate>()

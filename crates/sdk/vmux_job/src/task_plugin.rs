@@ -6,7 +6,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::{JobWake, Operation, OperationState, OperationTarget, WakeOnAddPlugin};
 
 use crate::blocking::{BlockingRuntime, BlockingTask, CancelToken, Lane, SpawnError};
@@ -115,51 +114,47 @@ struct RegisteredBlockingTask<Out: Component>(PhantomData<fn() -> Out>);
 #[derive(Resource)]
 struct RegisteredInFlightTasks;
 
-#[derive(SystemParam)]
-pub struct BlockingSubmit<'w, 's> {
-    runtime: Res<'w, BlockingRuntime>,
-    wake: Option<Res<'w, JobWake>>,
-    commands: Commands<'w, 's>,
-}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlockingTaskAttempt;
 
-impl BlockingSubmit<'_, '_> {
-    pub fn try_spawn<Out: Component>(
-        &mut self,
-        entity: Entity,
-        lane: Lane,
-        run: impl FnOnce() -> Out + Send + 'static,
-    ) -> Result<(), SpawnError> {
-        self.try_spawn_in_group(entity, lane, None, move |_| run())
-    }
+impl<Out, F>
+    TryFrom<(
+        &BlockingRuntime,
+        Option<&JobWake>,
+        &mut Commands<'_, '_>,
+        Entity,
+        Lane,
+        Option<CancellationGroup>,
+        F,
+    )> for BlockingTaskAttempt
+where
+    Out: Component,
+    F: FnOnce(CancelToken) -> Out + Send + 'static,
+{
+    type Error = SpawnError;
 
-    pub fn try_spawn_with_cancel<Out: Component>(
-        &mut self,
-        entity: Entity,
-        lane: Lane,
-        run: impl FnOnce(CancelToken) -> Out + Send + 'static,
-    ) -> Result<(), SpawnError> {
-        self.try_spawn_in_group(entity, lane, None, run)
-    }
-
-    pub fn try_spawn_in_group<Out: Component>(
-        &mut self,
-        entity: Entity,
-        lane: Lane,
-        group: Option<CancellationGroup>,
-        run: impl FnOnce(CancelToken) -> Out + Send + 'static,
-    ) -> Result<(), SpawnError> {
-        let wake = self.wake.as_deref().map(|wake| wake.0.clone());
-        let task = self.runtime.try_spawn_with_cancel(lane, wake, run)?;
+    fn try_from(
+        (runtime, wake, commands, entity, lane, group, run): (
+            &BlockingRuntime,
+            Option<&JobWake>,
+            &mut Commands<'_, '_>,
+            Entity,
+            Lane,
+            Option<CancellationGroup>,
+            F,
+        ),
+    ) -> Result<Self, Self::Error> {
+        let waker = wake.map(|wake| wake.0.clone());
+        let task = runtime.try_spawn_with_cancel(lane, waker, run)?;
         let (canceled, finished) = task.in_flight_flags();
-        let capture = self
-            .commands
+        let capture = commands
             .spawn((
                 OperationTarget::new(entity),
                 crate::Capture,
                 BlockingTaskInFlight { canceled, finished },
             ))
             .id();
-        self.commands
+        commands
             .entity(entity)
             .try_remove::<(Out, BlockingTaskFailed<Out>)>()
             .try_insert(BlockingTaskRunning {
@@ -168,54 +163,122 @@ impl BlockingSubmit<'_, '_> {
                 lane,
                 group,
             });
-        if let Some(wake) = &self.wake {
+        if let Some(wake) = wake {
             wake.0.wake_by_ref();
         }
-        Ok(())
+        Ok(Self)
     }
+}
 
-    pub fn spawn<Out: Component>(
-        &mut self,
-        entity: Entity,
-        lane: Lane,
-        run: impl FnOnce() -> Out + Send + 'static,
-    ) -> bool {
-        self.spawn_in_group(entity, lane, None, move |_| run())
+impl<Out, F>
+    TryFrom<(
+        &BlockingRuntime,
+        Option<&JobWake>,
+        &mut Commands<'_, '_>,
+        Entity,
+        Lane,
+        F,
+    )> for BlockingTaskAttempt
+where
+    Out: Component,
+    F: FnOnce(CancelToken) -> Out + Send + 'static,
+{
+    type Error = SpawnError;
+
+    fn try_from(
+        (runtime, wake, commands, entity, lane, run): (
+            &BlockingRuntime,
+            Option<&JobWake>,
+            &mut Commands<'_, '_>,
+            Entity,
+            Lane,
+            F,
+        ),
+    ) -> Result<Self, Self::Error> {
+        Self::try_from((runtime, wake, commands, entity, lane, None, run))
     }
+}
 
-    pub fn spawn_with_cancel<Out: Component>(
-        &mut self,
-        entity: Entity,
-        lane: Lane,
-        run: impl FnOnce(CancelToken) -> Out + Send + 'static,
-    ) -> bool {
-        self.spawn_in_group(entity, lane, None, run)
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlockingTaskSpawned(pub bool);
 
-    pub fn spawn_in_group<Out: Component>(
-        &mut self,
-        entity: Entity,
-        lane: Lane,
-        group: Option<CancellationGroup>,
-        run: impl FnOnce(CancelToken) -> Out + Send + 'static,
-    ) -> bool {
-        match self.try_spawn_in_group(entity, lane, group, run) {
-            Ok(()) => true,
-            Err(SpawnError::Full) => false,
+impl<Out, F>
+    From<(
+        &BlockingRuntime,
+        Option<&JobWake>,
+        &mut Commands<'_, '_>,
+        Entity,
+        Lane,
+        Option<CancellationGroup>,
+        F,
+    )> for BlockingTaskSpawned
+where
+    Out: Component,
+    F: FnOnce(CancelToken) -> Out + Send + 'static,
+{
+    fn from(
+        (runtime, wake, commands, entity, lane, group, run): (
+            &BlockingRuntime,
+            Option<&JobWake>,
+            &mut Commands<'_, '_>,
+            Entity,
+            Lane,
+            Option<CancellationGroup>,
+            F,
+        ),
+    ) -> Self {
+        match BlockingTaskAttempt::try_from((
+            runtime,
+            wake,
+            &mut *commands,
+            entity,
+            lane,
+            group,
+            run,
+        )) {
+            Ok(BlockingTaskAttempt) => Self(true),
+            Err(SpawnError::Full) => Self(false),
             Err(SpawnError::Unavailable) => {
-                self.commands
+                commands
                     .entity(entity)
                     .try_remove::<(Out, BlockingTaskRunning<Out>)>()
                     .try_insert(BlockingTaskFailed::<Out> {
                         error: BlockingTaskError::Unavailable,
                         marker: PhantomData,
                     });
-                if let Some(wake) = &self.wake {
+                if let Some(wake) = wake {
                     wake.0.wake_by_ref();
                 }
-                true
+                Self(true)
             }
         }
+    }
+}
+
+impl<Out, F>
+    From<(
+        &BlockingRuntime,
+        Option<&JobWake>,
+        &mut Commands<'_, '_>,
+        Entity,
+        Lane,
+        F,
+    )> for BlockingTaskSpawned
+where
+    Out: Component,
+    F: FnOnce(CancelToken) -> Out + Send + 'static,
+{
+    fn from(
+        (runtime, wake, commands, entity, lane, run): (
+            &BlockingRuntime,
+            Option<&JobWake>,
+            &mut Commands<'_, '_>,
+            Entity,
+            Lane,
+            F,
+        ),
+    ) -> Self {
+        Self::from((runtime, wake, commands, entity, lane, None, run))
     }
 }
 

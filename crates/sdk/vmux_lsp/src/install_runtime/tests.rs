@@ -12,10 +12,10 @@ use std::os::unix::fs::PermissionsExt;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
-use vmux_job::{BlockingSubmit, BlockingTaskPlugin, Lane};
+use vmux_job::{BlockingRuntime, BlockingTaskPlugin, BlockingTaskSpawned, JobWake, Lane};
 use vmux_os::installer::http::Get;
 use vmux_os::installer::temporary::TemporaryDirectory;
-use vmux_test::{JobWake, TempDir};
+use vmux_test::{JobWake as TestJobWake, TempDir};
 use vmux_tool::io::Execute;
 
 #[derive(Resource)]
@@ -161,7 +161,7 @@ impl Fixture {
             )]),
         };
         let mut app = App::new();
-        let (job_wake, events) = JobWake::channel(256);
+        let (job_wake, events) = TestJobWake::channel(256);
         app.insert_resource(job_wake)
             .insert_resource(MetadataEndpoint(format!("http://{address}/release")))
             .add_plugins((
@@ -228,7 +228,8 @@ fn hold(
     owners: Query<&TemporaryDirectory, With<PendingInstall>>,
     input: Res<HoldInput>,
     mut commands: Commands,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
 ) {
     if let Ok(staging) = owners.get(trigger.event_target()) {
         let staging = staging.clone();
@@ -243,16 +244,24 @@ fn hold(
                 OperationTarget::new(trigger.event_target()),
             ))
             .id();
-        let _ = submit.spawn(entity, Lane::Short, move || {
-            let _staging = staging;
-            started.send(()).unwrap();
-            release
-                .lock()
-                .unwrap()
-                .recv_timeout(Duration::from_secs(10))
-                .unwrap();
-            HeldOutcome
-        });
+        let _ = BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| {
+                let _staging = staging;
+                started.send(()).unwrap();
+                release
+                    .lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(10))
+                    .unwrap();
+                HeldOutcome
+            },
+        ))
+        .0;
     }
 }
 

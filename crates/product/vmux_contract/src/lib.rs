@@ -45,7 +45,7 @@ pub use workspace::{
 pub use workspace_store::{
     PageRestore, StoreDirty, WorkspaceCommitCompleted, WorkspaceCommitRequest, WorkspaceRestore,
     WorkspaceRestoreValidator, WorkspaceSaveRequest, WorkspaceStore, WorkspaceStoreValidator,
-    WorkspaceStoreValidators, WorkspaceStored, WorkspaceStoredPlugin,
+    WorkspaceStored, WorkspaceStoredPlugin,
 };
 
 #[cfg(feature = "records")]
@@ -95,7 +95,7 @@ pub mod store {
     pub use crate::workspace_store::{
         PageRestore, StoreDirty, WorkspaceCommitCompleted, WorkspaceCommitRequest,
         WorkspaceRestore, WorkspaceRestoreValidator, WorkspaceSaveRequest, WorkspaceStore,
-        WorkspaceStoreValidator, WorkspaceStoreValidators, WorkspaceStored, WorkspaceStoredPlugin,
+        WorkspaceStoreValidator, WorkspaceStored, WorkspaceStoredPlugin,
     };
 }
 #[cfg(feature = "store")]

@@ -153,48 +153,26 @@ impl<K: Eq + Hash + Send + Sync + 'static> RateLimiter<K> {
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-pub struct RateLimiters<'w, 's, K: Eq + Hash + Send + Sync + 'static> {
-    clock: Res<'w, Clock>,
-    limiters: Query<'w, 's, &'static mut RateLimiter<K>>,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RateLimitBucketCount(pub usize);
+
+impl<K: Eq + Hash + Send + Sync + 'static> From<&RateLimiter<K>> for RateLimitBucketCount {
+    fn from(limiter: &RateLimiter<K>) -> Self {
+        Self(limiter.buckets.len())
+    }
 }
 
-impl<K: Eq + Hash + Send + Sync + 'static> RateLimiters<'_, '_, K> {
-    pub fn tracked(&self, entity: Entity) -> usize {
-        self.limiters.get(entity).map_or(0, |l| l.buckets.len())
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RateLimitPolicyApplied;
 
-    pub fn peek(&self, entity: Entity, key: &K) -> RateLimitDecision {
-        self.peek_cost(entity, key, 1)
-    }
-
-    pub fn peek_cost(&self, entity: Entity, key: &K, cost: u32) -> RateLimitDecision {
-        let Ok(limiter) = self.limiters.get(entity) else {
-            return RateLimitDecision::allowed();
-        };
-        if let Some(decision) = limiter.policy.fast_decision(cost) {
-            return decision;
-        }
-        let Some(bucket) = limiter.buckets.get(key) else {
-            return RateLimitDecision::allowed();
-        };
-        let mut snapshot = *bucket;
-        snapshot.refill(self.clock.now(), limiter.policy);
-        if snapshot.tokens >= cost {
-            RateLimitDecision::allowed()
-        } else {
-            RateLimitDecision::limited(snapshot.retry_after(cost, limiter.policy))
-        }
-    }
-
-    pub fn set_policy(&mut self, entity: Entity, policy: RateLimitPolicy) {
-        let Ok(mut limiter) = self.limiters.get_mut(entity) else {
-            return;
-        };
+impl<K: Eq + Hash + Send + Sync + 'static> From<(&mut RateLimiter<K>, RateLimitPolicy)>
+    for RateLimitPolicyApplied
+{
+    fn from((limiter, policy): (&mut RateLimiter<K>, RateLimitPolicy)) -> Self {
         limiter.policy = policy;
         if policy.max_entries == 0 {
             limiter.buckets.clear();
-            return;
+            return Self;
         }
         let interval_nanos = policy.interval.as_nanos();
         for bucket in limiter.buckets.values_mut() {
@@ -205,39 +183,83 @@ impl<K: Eq + Hash + Send + Sync + 'static> RateLimiters<'_, '_, K> {
                 bucket.remainder.min(interval_nanos - 1)
             };
         }
+        Self
     }
+}
 
-    pub fn clear(&mut self, entity: Entity) {
-        if let Ok(mut limiter) = self.limiters.get_mut(entity) {
-            limiter.buckets.clear();
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RateLimitCleared;
+
+impl<K: Eq + Hash + Send + Sync + 'static> From<&mut RateLimiter<K>> for RateLimitCleared {
+    fn from(limiter: &mut RateLimiter<K>) -> Self {
+        limiter.buckets.clear();
+        Self
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RateLimitIdleEvicted;
+
+impl<K: Eq + Hash + Send + Sync + 'static> From<(&mut RateLimiter<K>, Instant)>
+    for RateLimitIdleEvicted
+{
+    fn from((limiter, now): (&mut RateLimiter<K>, Instant)) -> Self {
+        if !limiter.buckets.is_empty() {
+            let policy = limiter.policy;
+            limiter.buckets.retain(|_, b| !b.is_idle(now, policy));
+        }
+        Self
+    }
+}
+
+impl<K: Eq + Hash + Send + Sync + 'static> From<(&RateLimiter<K>, Instant, &K, u32)>
+    for RateLimitDecision
+{
+    fn from((limiter, now, key, cost): (&RateLimiter<K>, Instant, &K, u32)) -> Self {
+        if let Some(decision) = limiter.policy.fast_decision(cost) {
+            return decision;
+        }
+        let Some(bucket) = limiter.buckets.get(key) else {
+            return Self::allowed();
+        };
+        let mut snapshot = *bucket;
+        snapshot.refill(now, limiter.policy);
+        if snapshot.tokens >= cost {
+            Self::allowed()
+        } else {
+            Self::limited(snapshot.retry_after(cost, limiter.policy))
         }
     }
+}
 
-    pub fn check(&mut self, entity: Entity, key: K) -> RateLimitDecision {
-        self.check_cost(entity, key, 1)
+impl<K: Eq + Hash + Send + Sync + 'static> From<(&RateLimiter<K>, Instant, &K)>
+    for RateLimitDecision
+{
+    fn from((limiter, now, key): (&RateLimiter<K>, Instant, &K)) -> Self {
+        Self::from((limiter, now, key, 1))
     }
+}
 
-    pub fn check_cost(&mut self, entity: Entity, key: K, cost: u32) -> RateLimitDecision {
-        let Ok(mut limiter) = self.limiters.get_mut(entity) else {
-            return RateLimitDecision::allowed();
-        };
+impl<K: Eq + Hash + Send + Sync + 'static> From<(&mut RateLimiter<K>, Instant, K, u32)>
+    for RateLimitDecision
+{
+    fn from((limiter, now, key, cost): (&mut RateLimiter<K>, Instant, K, u32)) -> Self {
         let policy = limiter.policy;
         if let Some(decision) = policy.fast_decision(cost) {
             return decision;
         }
-        let now = self.clock.now();
         if let Some(bucket) = limiter.buckets.get_mut(&key) {
             bucket.refill(now, policy);
             if bucket.tokens >= cost {
                 bucket.tokens -= cost;
-                return RateLimitDecision::allowed();
+                return Self::allowed();
             }
-            return RateLimitDecision::limited(bucket.retry_after(cost, policy));
+            return Self::limited(bucket.retry_after(cost, policy));
         }
         if limiter.buckets.len() >= policy.max_entries {
             limiter.buckets.retain(|_, b| !b.is_idle(now, policy));
             if limiter.buckets.len() >= policy.max_entries {
-                return RateLimitDecision::allowed();
+                return Self::allowed();
             }
         }
         let tokens = policy.burst - cost;
@@ -249,17 +271,15 @@ impl<K: Eq + Hash + Send + Sync + 'static> RateLimiters<'_, '_, K> {
                 remainder: 0,
             },
         );
-        RateLimitDecision::allowed()
+        Self::allowed()
     }
+}
 
-    pub fn evict_idle(&mut self, entity: Entity) {
-        let Ok(mut limiter) = self.limiters.get_mut(entity) else {
-            return;
-        };
-        if !limiter.buckets.is_empty() {
-            let (now, policy) = (self.clock.now(), limiter.policy);
-            limiter.buckets.retain(|_, b| !b.is_idle(now, policy));
-        }
+impl<K: Eq + Hash + Send + Sync + 'static> From<(&mut RateLimiter<K>, Instant, K)>
+    for RateLimitDecision
+{
+    fn from((limiter, now, key): (&mut RateLimiter<K>, Instant, K)) -> Self {
+        Self::from((limiter, now, key, 1))
     }
 }
 
@@ -400,9 +420,14 @@ mod tests {
     ) -> RateLimitDecision {
         let mut key = Some(key);
         app.world_mut()
-            .run_system_once(move |mut limiters: RateLimiters<K>| {
-                limiters.check(entity, key.take().unwrap())
-            })
+            .run_system_once(
+                move |clock: Res<Clock>, mut limiters: Query<&mut RateLimiter<K>>| {
+                    let Ok(mut limiter) = limiters.get_mut(entity) else {
+                        return RateLimitDecision::allowed();
+                    };
+                    RateLimitDecision::from((&mut *limiter, clock.now(), key.take().unwrap()))
+                },
+            )
             .unwrap()
     }
 
@@ -414,9 +439,14 @@ mod tests {
     ) -> RateLimitDecision {
         let mut key = Some(key);
         app.world_mut()
-            .run_system_once(move |mut limiters: RateLimiters<K>| {
-                limiters.check_cost(entity, key.take().unwrap(), cost)
-            })
+            .run_system_once(
+                move |clock: Res<Clock>, mut limiters: Query<&mut RateLimiter<K>>| {
+                    let Ok(mut limiter) = limiters.get_mut(entity) else {
+                        return RateLimitDecision::allowed();
+                    };
+                    RateLimitDecision::from((&mut *limiter, clock.now(), key.take().unwrap(), cost))
+                },
+            )
             .unwrap()
     }
 
@@ -426,13 +456,22 @@ mod tests {
         key: K,
     ) -> RateLimitDecision {
         app.world_mut()
-            .run_system_once(move |limiters: RateLimiters<K>| limiters.peek(entity, &key))
+            .run_system_once(move |clock: Res<Clock>, limiters: Query<&RateLimiter<K>>| {
+                let Ok(limiter) = limiters.get(entity) else {
+                    return RateLimitDecision::allowed();
+                };
+                RateLimitDecision::from((limiter, clock.now(), &key))
+            })
             .unwrap()
     }
 
     fn tracked<K: Eq + Hash + Send + Sync + 'static>(app: &mut App, entity: Entity) -> usize {
         app.world_mut()
-            .run_system_once(move |limiters: RateLimiters<K>| limiters.tracked(entity))
+            .run_system_once(move |limiters: Query<&RateLimiter<K>>| {
+                limiters
+                    .get(entity)
+                    .map_or(0, |limiter| RateLimitBucketCount::from(limiter).0)
+            })
             .unwrap()
     }
 
@@ -529,11 +568,13 @@ mod tests {
         assert!(check(&mut app, entity, "k3").is_limited());
 
         app.world_mut()
-            .run_system_once(move |mut limiters: RateLimiters<&'static str>| {
-                limiters.set_policy(
-                    entity,
-                    RateLimitPolicy::per_second(2, 2).with_max_entries(0),
-                );
+            .run_system_once(move |mut limiters: Query<&mut RateLimiter<&'static str>>| {
+                if let Ok(mut limiter) = limiters.get_mut(entity) {
+                    let _ = RateLimitPolicyApplied::from((
+                        &mut *limiter,
+                        RateLimitPolicy::per_second(2, 2).with_max_entries(0),
+                    ));
+                }
             })
             .unwrap();
         assert_eq!(tracked::<&'static str>(&mut app, entity), 0);
@@ -579,9 +620,13 @@ mod tests {
 
         clock.advance(Duration::from_secs(3600));
         app.world_mut()
-            .run_system_once(move |mut limiters: RateLimiters<&'static str>| {
-                limiters.evict_idle(entity);
-            })
+            .run_system_once(
+                move |clock: Res<Clock>, mut limiters: Query<&mut RateLimiter<&'static str>>| {
+                    if let Ok(mut limiter) = limiters.get_mut(entity) {
+                        let _ = RateLimitIdleEvicted::from((&mut *limiter, clock.now()));
+                    }
+                },
+            )
             .unwrap();
         assert_eq!(tracked::<&'static str>(&mut app, entity), 1);
         assert_eq!(
@@ -590,8 +635,10 @@ mod tests {
         );
 
         app.world_mut()
-            .run_system_once(move |mut limiters: RateLimiters<&'static str>| {
-                limiters.clear(entity);
+            .run_system_once(move |mut limiters: Query<&mut RateLimiter<&'static str>>| {
+                if let Ok(mut limiter) = limiters.get_mut(entity) {
+                    let _ = RateLimitCleared::from(&mut *limiter);
+                }
             })
             .unwrap();
         assert_eq!(tracked::<&'static str>(&mut app, entity), 0);

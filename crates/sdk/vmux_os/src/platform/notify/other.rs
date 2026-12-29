@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Operation, OperationState};
-use vmux_job::{BlockingSubmit, BlockingTaskRunning, JobSet, Lane};
+use vmux_job::{BlockingRuntime, BlockingTaskRunning, BlockingTaskSpawned, JobSet, JobWake, Lane};
 
 use crate::notify::dispatch::{DeliverNotificationJob, DeliveryOutcome};
 
@@ -26,7 +26,8 @@ fn submit(
             Without<BlockingTaskRunning<DeliveryOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -40,11 +41,20 @@ fn submit(
             job.urgency,
             job.silent,
         );
-        if submit.spawn(entity, Lane::Short, || {
-            DeliveryOutcome(Err(
-                "native desktop notifications are not supported on this platform".to_string(),
-            ))
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            |_| {
+                DeliveryOutcome(Err(
+                    "native desktop notifications are not supported on this platform".to_string(),
+                ))
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<DeliverNotificationJob>()

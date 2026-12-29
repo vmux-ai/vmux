@@ -7,9 +7,9 @@ use bevy_ecs::system::SystemState;
 use vmux_app::ecs::{Operation, OperationBundle, OperationState};
 use vmux_app::project::contract::ProjectArchiveRequest;
 use vmux_app::project::{
-    AliasCompleted, AliasRequest, PendingProjectArchive, Error, LoadCompleted, LoadRequest,
-    ProjectId, ProjectSaved, Registrations, PendingProjectRemoval, Root, PendingProjectSave,
-    Snapshot, WriteCompleted, WriteResult, WriteTaskRequest,
+    AliasCompleted, AliasRequest, Error, LoadCompleted, LoadRequest, PendingProjectArchive,
+    PendingProjectRemoval, PendingProjectSave, ProjectId, ProjectSaved, RegistrationData,
+    RegistrationFilter, Root, Snapshot, WriteCompleted, WriteResult, WriteTaskRequest,
 };
 
 struct Consumer(App);
@@ -40,8 +40,10 @@ impl Consumer {
     }
 
     fn snapshot(&mut self, path: &str) -> Snapshot {
-        let mut state = SystemState::<Registrations>::new(self.0.world_mut());
-        state.get(self.0.world()).unwrap().snapshot(Path::new(path))
+        let mut state =
+            SystemState::<Query<RegistrationData, RegistrationFilter>>::new(self.0.world_mut());
+        let registrations = state.get(self.0.world()).unwrap();
+        Snapshot::from((&registrations, Path::new(path)))
     }
 
     fn submit(&mut self, request: impl Bundle) -> Entity {

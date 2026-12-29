@@ -9,7 +9,8 @@ use vmux_ecs::{
     JobWake, Operation, OperationBundle, OperationPolicy, OperationRetained, OperationState,
 };
 use vmux_job::{
-    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
+    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
+    BlockingTaskSpawned, CancelToken, JobSet, Lane,
 };
 use vmux_tool::io::{ReadFile, ReadFileOutcome};
 use vmux_tool::{McpResolveOutcome, PendingMcpResolve};
@@ -72,7 +73,8 @@ fn submit_workspace_root(
             Without<BlockingTaskRunning<WorkspaceRootOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state, policy, admitted) in &pending {
@@ -84,21 +86,30 @@ fn submit_workspace_root(
             continue;
         }
         let job = job.clone();
-        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
-            let result = if cancel.is_canceled() {
-                Err("workspace root lookup canceled".into())
-            } else {
-                let diagnostic = vmux_tool::storage::LegacyToolsMigration(&job.config_dir)
-                    .migrate()
-                    .err()
-                    .map(|error| error.to_string());
-                Ok((
-                    job.cwd.as_deref().and_then(WorkspaceRoot::resolve),
-                    diagnostic,
-                ))
-            };
-            WorkspaceRootOutcome(result)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |cancel: CancelToken| {
+                let result = if cancel.is_canceled() {
+                    Err("workspace root lookup canceled".into())
+                } else {
+                    let diagnostic = vmux_tool::storage::LegacyToolsMigration(&job.config_dir)
+                        .migrate()
+                        .err()
+                        .map(|error| error.to_string());
+                    Ok((
+                        job.cwd.as_deref().and_then(WorkspaceRoot::resolve),
+                        diagnostic,
+                    ))
+                };
+                WorkspaceRootOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<ResolveWorkspaceRoot>()

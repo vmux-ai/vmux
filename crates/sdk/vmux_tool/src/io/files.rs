@@ -9,7 +9,9 @@ use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use vmux_ecs::{JobWake, OperationPolicy, OperationState};
-use vmux_job::{BlockingSubmit, BlockingTaskPlugin, JobSet, Lane};
+use vmux_job::{
+    BlockingRuntime, BlockingTaskPlugin, BlockingTaskSpawned, CancelToken, JobSet, Lane,
+};
 
 use super::links::{PathChanged, PathReceipt, PathReceiptOps};
 use super::{CleanupIoData, CleanupIoFilter, PendingIoData, PendingIoFilter};
@@ -76,7 +78,8 @@ pub struct ObservePathOutcome(pub Result<PathFacts, String>);
 
 fn submit_observe_path(
     pending: Query<PendingIoData<ObservePath>, PendingIoFilter<ObservePathOutcome>>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state, policy, admitted) in &pending {
@@ -88,32 +91,41 @@ fn submit_observe_path(
             continue;
         }
         let job = job.clone();
-        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
-            let result = (|| {
-                if cancel.is_canceled() {
-                    return Err("path observation canceled".into());
-                }
-                let path = if job.path.is_absolute() {
-                    job.path
-                } else {
-                    std::env::current_dir()
-                        .map_err(|error| error.to_string())?
-                        .join(job.path)
-                };
-                let metadata = match path.symlink_metadata() {
-                    Ok(metadata) => Some(metadata),
-                    Err(error) if error.kind() == ErrorKind::NotFound => None,
-                    Err(error) => return Err(error.to_string()),
-                };
-                Ok(PathFacts {
-                    path: vmux_path::PathIdentity::resolve(path)
-                        .as_path()
-                        .to_path_buf(),
-                    metadata,
-                })
-            })();
-            ObservePathOutcome(result)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |cancel: CancelToken| {
+                let result = (|| {
+                    if cancel.is_canceled() {
+                        return Err("path observation canceled".into());
+                    }
+                    let path = if job.path.is_absolute() {
+                        job.path
+                    } else {
+                        std::env::current_dir()
+                            .map_err(|error| error.to_string())?
+                            .join(job.path)
+                    };
+                    let metadata = match path.symlink_metadata() {
+                        Ok(metadata) => Some(metadata),
+                        Err(error) if error.kind() == ErrorKind::NotFound => None,
+                        Err(error) => return Err(error.to_string()),
+                    };
+                    Ok(PathFacts {
+                        path: vmux_path::PathIdentity::resolve(path)
+                            .as_path()
+                            .to_path_buf(),
+                        metadata,
+                    })
+                })();
+                ObservePathOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<ObservePath>()
@@ -188,7 +200,8 @@ pub struct MovePathOutcome(pub Result<PathChanged, String>);
 
 fn submit_move_path(
     pending: Query<PendingIoData<MovePath>, PendingIoFilter<MovePathOutcome>>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state, policy, admitted) in &pending {
@@ -200,34 +213,44 @@ fn submit_move_path(
             continue;
         }
         let job = job.clone();
-        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
-            let result = (|| {
-                if cancel.is_canceled() {
-                    return Err("path move canceled".into());
-                }
-                if !job.source.is_absolute() || !job.target.is_absolute() {
-                    return Err("move paths must be absolute".into());
-                }
-                let metadata = job
-                    .source
-                    .symlink_metadata()
-                    .map_err(|error| error.to_string())?;
-                if !FileIdentity::from_metadata(&metadata)
-                    .is_ok_and(|observed| observed == job.expected)
-                {
-                    return Err(format!("move source changed: {}", job.source.display()));
-                }
-                let parent = job.target.parent().ok_or("move target has no parent")?;
-                crate::storage::IoFs::create_dir_all(parent).map_err(|error| error.to_string())?;
-                if cancel.is_canceled() {
-                    return Err("path move canceled".into());
-                }
-                let _ = ExclusiveMove::try_from((job.source.as_path(), job.target.as_path()))?;
-                PathReceiptOps(&job.receipt).record();
-                Ok(PathChanged(true))
-            })();
-            MovePathOutcome(result)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |cancel: CancelToken| {
+                let result = (|| {
+                    if cancel.is_canceled() {
+                        return Err("path move canceled".into());
+                    }
+                    if !job.source.is_absolute() || !job.target.is_absolute() {
+                        return Err("move paths must be absolute".into());
+                    }
+                    let metadata = job
+                        .source
+                        .symlink_metadata()
+                        .map_err(|error| error.to_string())?;
+                    if !FileIdentity::from_metadata(&metadata)
+                        .is_ok_and(|observed| observed == job.expected)
+                    {
+                        return Err(format!("move source changed: {}", job.source.display()));
+                    }
+                    let parent = job.target.parent().ok_or("move target has no parent")?;
+                    crate::storage::IoFs::create_dir_all(parent)
+                        .map_err(|error| error.to_string())?;
+                    if cancel.is_canceled() {
+                        return Err("path move canceled".into());
+                    }
+                    let _ = ExclusiveMove::try_from((job.source.as_path(), job.target.as_path()))?;
+                    PathReceiptOps(&job.receipt).record();
+                    Ok(PathChanged(true))
+                })();
+                MovePathOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<MovePath>()
@@ -249,7 +272,8 @@ pub struct CopyFileOutcome(pub Result<BytesCopied, String>);
 
 fn submit_copy(
     pending: Query<PendingIoData<CopyFile>, PendingIoFilter<CopyFileOutcome>>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state, policy, admitted) in &pending {
@@ -261,70 +285,80 @@ fn submit_copy(
             continue;
         }
         let job = job.clone();
-        if submit.spawn_with_cancel(entity, Lane::Long, move |cancel| {
-            let result = (|| {
-                if cancel.is_canceled() {
-                    return Err("file copy canceled".into());
-                }
-                if !job.source.is_absolute() || !job.target.is_absolute() {
-                    return Err("copy paths must be absolute".into());
-                }
-                let mut source = crate::storage::IoFs::open_nofollow_nonblock(&job.source)
-                    .map_err(|error| error.to_string())?;
-                let metadata = source.metadata().map_err(|error| error.to_string())?;
-                if !metadata.is_file()
-                    || !FileIdentity::from_metadata(&metadata)
-                        .is_ok_and(|observed| observed == job.expected)
-                {
-                    return Err("copy source is not the accepted regular file".into());
-                }
-                if metadata.len() > 8 * 1024 * 1024 * 1024 {
-                    return Err("file copy exceeds 8589934592 bytes".into());
-                }
-                let parent = job.target.parent().ok_or("copy target has no parent")?;
-                crate::storage::IoFs::create_dir_all(parent).map_err(|error| error.to_string())?;
-                let mut target = crate::storage::IoFs::create_new_file(&job.target)
-                    .map_err(|error| error.to_string())?;
-                let mut partial = PartialTarget(Some(job.target.clone()));
-                let mut bytes = 0_u64;
-                let mut buffer = [0; 65536];
-                loop {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Long,
+            move |cancel: CancelToken| {
+                let result = (|| {
                     if cancel.is_canceled() {
-                        drop(target);
                         return Err("file copy canceled".into());
                     }
-                    let count = source
-                        .read(&mut buffer)
-                        .map_err(|error| error.to_string())?;
-                    if count == 0 {
-                        break;
+                    if !job.source.is_absolute() || !job.target.is_absolute() {
+                        return Err("copy paths must be absolute".into());
                     }
-                    bytes += count as u64;
-                    if bytes > 8 * 1024 * 1024 * 1024 {
-                        drop(target);
+                    let mut source = crate::storage::IoFs::open_nofollow_nonblock(&job.source)
+                        .map_err(|error| error.to_string())?;
+                    let metadata = source.metadata().map_err(|error| error.to_string())?;
+                    if !metadata.is_file()
+                        || !FileIdentity::from_metadata(&metadata)
+                            .is_ok_and(|observed| observed == job.expected)
+                    {
+                        return Err("copy source is not the accepted regular file".into());
+                    }
+                    if metadata.len() > 8 * 1024 * 1024 * 1024 {
                         return Err("file copy exceeds 8589934592 bytes".into());
                     }
-                    if let Err(error) = target.write_all(&buffer[..count]) {
+                    let parent = job.target.parent().ok_or("copy target has no parent")?;
+                    crate::storage::IoFs::create_dir_all(parent)
+                        .map_err(|error| error.to_string())?;
+                    let mut target = crate::storage::IoFs::create_new_file(&job.target)
+                        .map_err(|error| error.to_string())?;
+                    let mut partial = PartialTarget(Some(job.target.clone()));
+                    let mut bytes = 0_u64;
+                    let mut buffer = [0; 65536];
+                    loop {
+                        if cancel.is_canceled() {
+                            drop(target);
+                            return Err("file copy canceled".into());
+                        }
+                        let count = source
+                            .read(&mut buffer)
+                            .map_err(|error| error.to_string())?;
+                        if count == 0 {
+                            break;
+                        }
+                        bytes += count as u64;
+                        if bytes > 8 * 1024 * 1024 * 1024 {
+                            drop(target);
+                            return Err("file copy exceeds 8589934592 bytes".into());
+                        }
+                        if let Err(error) = target.write_all(&buffer[..count]) {
+                            drop(target);
+                            return Err(error.to_string());
+                        }
+                    }
+                    let final_metadata = source.metadata().map_err(|error| error.to_string())?;
+                    if !FileIdentity::from_metadata(&final_metadata)
+                        .is_ok_and(|observed| observed == job.expected)
+                    {
+                        drop(target);
+                        return Err("copy source changed before drain".into());
+                    }
+                    if let Err(error) = target.set_permissions(metadata.permissions()) {
                         drop(target);
                         return Err(error.to_string());
                     }
-                }
-                let final_metadata = source.metadata().map_err(|error| error.to_string())?;
-                if !FileIdentity::from_metadata(&final_metadata)
-                    .is_ok_and(|observed| observed == job.expected)
-                {
-                    drop(target);
-                    return Err("copy source changed before drain".into());
-                }
-                if let Err(error) = target.set_permissions(metadata.permissions()) {
-                    drop(target);
-                    return Err(error.to_string());
-                }
-                partial.0 = None;
-                Ok(BytesCopied(bytes))
-            })();
-            CopyFileOutcome(result)
-        }) {
+                    partial.0 = None;
+                    Ok(BytesCopied(bytes))
+                })();
+                CopyFileOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<CopyFile>()
@@ -357,7 +391,8 @@ pub struct CreateDirectoryOutcome(pub Result<DirectoryCreated, String>);
 
 fn submit_create_directory(
     pending: Query<PendingIoData<CreateDirectory>, PendingIoFilter<CreateDirectoryOutcome>>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state, policy, admitted) in &pending {
@@ -369,16 +404,25 @@ fn submit_create_directory(
             continue;
         }
         let path = job.path.clone();
-        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
-            let result = if cancel.is_canceled() {
-                Err("directory creation canceled".into())
-            } else {
-                crate::storage::IoFs::create_dir_all(&path)
-                    .map(|()| DirectoryCreated(path))
-                    .map_err(|error| error.to_string())
-            };
-            CreateDirectoryOutcome(result)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |cancel: CancelToken| {
+                let result = if cancel.is_canceled() {
+                    Err("directory creation canceled".into())
+                } else {
+                    crate::storage::IoFs::create_dir_all(&path)
+                        .map(|()| DirectoryCreated(path))
+                        .map_err(|error| error.to_string())
+                };
+                CreateDirectoryOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<CreateDirectory>()

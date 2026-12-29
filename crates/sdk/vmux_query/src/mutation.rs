@@ -4,7 +4,8 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, Operation, OperationBundle, OperationState};
 use vmux_job::{
-    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
+    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
+    BlockingTaskSpawned, JobSet, Lane,
 };
 
 use crate::{InvalidateTag, QueryRuntimePlugin, QuerySet};
@@ -40,14 +41,15 @@ where
         }
     }
 
-    pub fn with_lane(mut self, lane: Lane) -> Self {
-        self.lane = lane;
-        self
+    pub fn with_lane(self, lane: Lane) -> Self {
+        Self { lane, ..self }
     }
 
-    pub fn with_invalidate_tags(mut self, invalidate_tags: fn(&I, &O) -> Vec<String>) -> Self {
-        self.invalidate_tags = Some(invalidate_tags);
-        self
+    pub fn with_invalidate_tags(self, tags: fn(&I, &O) -> Vec<String>) -> Self {
+        Self {
+            invalidate_tags: Some(tags),
+            ..self
+        }
     }
 
     fn configure(&self, app: &mut App) {
@@ -55,9 +57,9 @@ where
         if existing.iter(app.world()).next().is_some() {
             return;
         }
-        let (run, lane) = (self.run, self.lane);
+        let run = self.run;
         let defaults = MutationDefaults::<M> {
-            lane,
+            lane: self.lane,
             marker: PhantomData,
         };
         app.world_mut()
@@ -66,41 +68,41 @@ where
             .add_message::<MutationRequest<M, I, R>>()
             .add_message::<MutationCompleted<M, O>>()
             .add_message::<MutationFailed<M, R, E>>()
-            .add_systems(Update, dispatch::<M, I, O, R, E>.in_set(QuerySet::Dispatch))
             .add_systems(
                 Update,
-                (move |pending: Query<
-                    (Entity, &PendingMutationRun<M, I>, &OperationState),
-                    (
-                        With<Operation>,
-                        Without<BlockingTaskRunning<MutationTaskOutcome<M, O, E>>>,
-                    ),
-                >,
-                       mut submit: BlockingSubmit,
-                       mut commands: Commands| {
-                    for (entity, request, state) in &pending {
-                        if !matches!(state, OperationState::Pending | OperationState::Running) {
-                            continue;
+                (
+                    dispatch::<M, I, O, R, E>.in_set(QuerySet::Dispatch),
+                    collect::<M, I, O, R, E>.in_set(QuerySet::Collect),
+                    (move |pending: Query<
+                        (Entity, &PendingMutationRun<M, I>, &OperationState),
+                        (
+                            With<Operation>,
+                            Without<BlockingTaskRunning<MutationTaskOutcome<M, O, E>>>,
+                        ),
+                    >,
+                           rt: Res<BlockingRuntime>,
+                           wake: Option<Res<JobWake>>,
+                           mut cmd: Commands| {
+                        for (entity, req, state) in &pending {
+                            if !matches!(state, OperationState::Pending | OperationState::Running) {
+                                continue;
+                            }
+                            let input = req.input.clone();
+                            let work = move |_| MutationTaskOutcome::<M, O, E> {
+                                result: run(input),
+                                marker: PhantomData,
+                            };
+                            let args = (&*rt, wake.as_deref(), &mut cmd, entity, req.lane, work);
+                            if BlockingTaskSpawned::from(args).0 {
+                                cmd.entity(entity)
+                                    .try_remove::<PendingMutationRun<M, I>>()
+                                    .try_insert(OperationState::Running);
+                            }
                         }
-                        let input = request.input.clone();
-                        if submit.spawn(entity, request.lane, move || MutationTaskOutcome::<
-                            M,
-                            O,
-                            E,
-                        > {
-                            result: run(input),
-                            marker: PhantomData,
-                        }) {
-                            commands
-                                .entity(entity)
-                                .try_remove::<PendingMutationRun<M, I>>()
-                                .try_insert(OperationState::Running);
-                        }
-                    }
-                })
-                .in_set(JobSet::Submit),
-            )
-            .add_systems(Update, collect::<M, I, O, R, E>.in_set(QuerySet::Collect));
+                    })
+                    .in_set(JobSet::Submit),
+                ),
+            );
         if let Some(extract_tags) = self.invalidate_tags {
             app.add_systems(
                 Update,

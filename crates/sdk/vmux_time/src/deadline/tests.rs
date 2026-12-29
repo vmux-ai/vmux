@@ -3,8 +3,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::task::{Wake, Waker};
 
-use bevy_ecs::system::RunSystemOnce;
-
 use crate::TimeWake;
 
 use super::*;
@@ -328,7 +326,7 @@ fn real_scheduler_wakes_once_for_earliest_deadline_and_stops_cleanly_on_drop() {
 }
 
 #[test]
-fn deadline_sync_arms_updates_shifted_due_and_clears_when_none() {
+fn deadline_component_updates_shifted_due_and_clears_when_removed() {
     let clock = Clock::fake(1_000);
     let mut app = App::new();
     app.insert_resource(clock.clone())
@@ -338,30 +336,23 @@ fn deadline_sync_arms_updates_shifted_due_and_clears_when_none() {
     let shifted = clock.deadline(Duration::from_millis(250));
 
     app.world_mut()
-        .run_system_once(move |mut sync: DeadlineSync<Alpha>| {
-            assert_eq!(sync.now(), first - Duration::from_millis(100));
-            sync.sync(entity, Some(first));
-        })
-        .unwrap();
+        .entity_mut(entity)
+        .insert(Deadline::<Alpha>::at(first));
     assert_eq!(
         app.world().get::<Deadline<Alpha>>(entity).map(|d| d.at),
         Some(first)
     );
 
     app.world_mut()
-        .run_system_once(move |mut sync: DeadlineSync<Alpha>| {
-            sync.sync(entity, Some(shifted));
-        })
-        .unwrap();
+        .entity_mut(entity)
+        .insert(Deadline::<Alpha>::at(shifted));
     assert_eq!(
         app.world().get::<Deadline<Alpha>>(entity).map(|d| d.at),
         Some(shifted)
     );
 
     app.world_mut()
-        .run_system_once(move |mut sync: DeadlineSync<Alpha>| {
-            sync.sync(entity, None);
-        })
-        .unwrap();
+        .entity_mut(entity)
+        .remove::<Deadline<Alpha>>();
     assert!(app.world().get::<Deadline<Alpha>>(entity).is_none());
 }

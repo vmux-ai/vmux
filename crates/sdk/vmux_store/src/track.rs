@@ -103,12 +103,8 @@ struct TrackedComponents(HashSet<(TypeId, TypeId, TypeId)>);
 #[derive(Component, Default)]
 struct TrackedDomains(HashSet<TypeId>);
 
-type PersistedChanged<T> = Or<(Added<T>, Changed<T>)>;
-
-type TrackedScope<F> = Or<(F, With<IsResource>)>;
-
 fn detect_change<D: Send + Sync + 'static, F: QueryFilter + 'static, T: Component>(
-    _changed: Populated<(), (TrackedScope<F>, PersistedChanged<T>)>,
+    _changed: Populated<(), (Or<(F, With<IsResource>)>, Or<(Added<T>, Changed<T>)>)>,
     mut states: Query<&mut TrackState<D>>,
 ) {
     if let Ok(mut state) = states.single_mut() {
@@ -118,7 +114,7 @@ fn detect_change<D: Send + Sync + 'static, F: QueryFilter + 'static, T: Componen
 
 fn detect_removal<D: Send + Sync + 'static, F: QueryFilter + 'static, T: Component>(
     trigger: On<Remove<T>>,
-    scope: Query<(), TrackedScope<F>>,
+    scope: Query<(), Or<(F, With<IsResource>)>>,
     mut states: Query<&mut TrackState<D>>,
 ) {
     if scope.contains(trigger.entity)

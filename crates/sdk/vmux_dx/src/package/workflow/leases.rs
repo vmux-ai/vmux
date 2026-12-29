@@ -29,7 +29,10 @@ use vmux_ecs::JobWake;
 use vmux_ecs::OperationBundle;
 use vmux_ecs::OperationState;
 use vmux_ecs::Order;
-use vmux_job::{BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, Lane};
+use vmux_job::{
+    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
+    BlockingTaskSpawned, CancelToken, Lane,
+};
 
 pub(super) struct LeasesPlugin;
 
@@ -213,7 +216,7 @@ fn submit_guards(
     guards: Query<&KeychainScope>,
     temporary: Query<&SigningDirectory>,
     wake: Res<JobWake>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
     mut commands: Commands,
 ) {
     for (entity, guard, parent, job) in &queued {
@@ -236,10 +239,19 @@ fn submit_guards(
             None,
         ));
         let job = job.clone();
-        if !submit.spawn_with_cancel(entity, Lane::Process, move |cancel| CleanupOutcome {
-            result: Payload::<Output>::try_from((job, cancel)).map(|value| value.0),
-            _guard: task_guard,
-        }) {
+        if !BlockingTaskSpawned::from((
+            &*runtime,
+            Some(&*wake),
+            &mut commands,
+            entity,
+            Lane::Process,
+            move |cancel: CancelToken| CleanupOutcome {
+                result: Payload::<Output>::try_from((job, cancel)).map(|value| value.0),
+                _guard: task_guard,
+            },
+        ))
+        .0
+        {
             continue;
         }
         commands.spawn((

@@ -9,7 +9,10 @@ use rusqlite::{Connection, TransactionBehavior, params};
 use uuid::Uuid;
 use vmux_ecs::record::Record;
 use vmux_ecs::{Operation, OperationState, WakeOnAddPlugin};
-use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
+use vmux_job::{
+    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, JobSet, JobWake,
+    Lane,
+};
 #[cfg(test)]
 use vmux_test::Driver;
 
@@ -70,7 +73,8 @@ fn submit_acknowledge(
             Without<BlockingTaskRunning<AcknowledgeOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, parent, state) in &pending {
@@ -79,36 +83,42 @@ fn submit_acknowledge(
             continue;
         }
         let job = job.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            let result = (|| -> Result<Checkpoint, String> {
-                let mut db = SyncDb(
-                    Connection::open(job.data.join("accounts.sqlite"))
-                        .map_err(|error| error.to_string())?,
-                );
-                db.ensure_schema()?;
-                let transaction =
-                    db.0.transaction_with_behavior(TransactionBehavior::Immediate)
-                        .map_err(|error| error.to_string())?;
-                let tx = SyncTx(&transaction);
-                let pending = tx
-                    .entry(&job.origin, job.receipt.operation_id)?
-                    .ok_or("outbound operation disappeared")?;
-                if pending.profile_id != job.receipt.entity_id
-                    || pending
-                        .base_revision
-                        .and_then(|revision| revision.checked_add(1))
-                        != Some(job.receipt.revision)
-                {
-                    return Err("receipt does not match the sealed operation".into());
-                }
-                tx.checkpoint(
-                    &job.origin,
-                    pending.profile_id,
-                    job.receipt.revision,
-                    pending.local_revision,
-                    pending.name.is_none(),
-                )?;
-                transaction
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| {
+                let result = (|| -> Result<Checkpoint, String> {
+                    let mut db = SyncDb(
+                        Connection::open(job.data.join("accounts.sqlite"))
+                            .map_err(|error| error.to_string())?,
+                    );
+                    db.ensure_schema()?;
+                    let transaction =
+                        db.0.transaction_with_behavior(TransactionBehavior::Immediate)
+                            .map_err(|error| error.to_string())?;
+                    let tx = SyncTx(&transaction);
+                    let pending = tx
+                        .entry(&job.origin, job.receipt.operation_id)?
+                        .ok_or("outbound operation disappeared")?;
+                    if pending.profile_id != job.receipt.entity_id
+                        || pending
+                            .base_revision
+                            .and_then(|revision| revision.checked_add(1))
+                            != Some(job.receipt.revision)
+                    {
+                        return Err("receipt does not match the sealed operation".into());
+                    }
+                    tx.checkpoint(
+                        &job.origin,
+                        pending.profile_id,
+                        job.receipt.revision,
+                        pending.local_revision,
+                        pending.name.is_none(),
+                    )?;
+                    transaction
                     .execute(
                         "delete from profile_outbox where id=?1 and server=?2 and account_id=?3",
                         params![
@@ -118,14 +128,17 @@ fn submit_acknowledge(
                         ],
                     )
                     .map_err(|error| error.to_string())?;
-                let checkpoint = tx
-                    .state(&job.origin, pending.profile_id)?
-                    .ok_or("Profile checkpoint disappeared")?;
-                transaction.commit().map_err(|error| error.to_string())?;
-                Ok(checkpoint)
-            })();
-            AcknowledgeOutcome(Some(result))
-        }) {
+                    let checkpoint = tx
+                        .state(&job.origin, pending.profile_id)?
+                        .ok_or("Profile checkpoint disappeared")?;
+                    transaction.commit().map_err(|error| error.to_string())?;
+                    Ok(checkpoint)
+                })();
+                AcknowledgeOutcome(Some(result))
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingAcknowledge>()
@@ -146,7 +159,8 @@ fn submit_save_conflict(
             Without<BlockingTaskRunning<SaveConflictOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, parent, state) in &pending {
@@ -155,33 +169,43 @@ fn submit_save_conflict(
             continue;
         }
         let job = job.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            let result = (|| -> Result<(), String> {
-                let mut db = SyncDb(
-                    Connection::open(job.data.join("accounts.sqlite"))
-                        .map_err(|error| error.to_string())?,
-                );
-                db.ensure_schema()?;
-                let transaction =
-                    db.0.transaction_with_behavior(TransactionBehavior::Immediate)
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| {
+                let result = (|| -> Result<(), String> {
+                    let mut db = SyncDb(
+                        Connection::open(job.data.join("accounts.sqlite"))
+                            .map_err(|error| error.to_string())?,
+                    );
+                    db.ensure_schema()?;
+                    let transaction =
+                        db.0.transaction_with_behavior(TransactionBehavior::Immediate)
+                            .map_err(|error| error.to_string())?;
+                    let tx = SyncTx(&transaction);
+                    let mut pending = tx
+                        .entry(&job.origin, job.operation)?
+                        .ok_or("outbound operation disappeared")?;
+                    pending.conflict = job.current;
+                    pending.conflicted = true;
+                    let value =
+                        serde_json::to_string(&pending).map_err(|error| error.to_string())?;
+                    transaction
+                        .execute(
+                            "update profile_outbox set value=?2 where id=?1",
+                            params![pending.operation_id.to_string(), value],
+                        )
                         .map_err(|error| error.to_string())?;
-                let tx = SyncTx(&transaction);
-                let mut pending = tx
-                    .entry(&job.origin, job.operation)?
-                    .ok_or("outbound operation disappeared")?;
-                pending.conflict = job.current;
-                pending.conflicted = true;
-                let value = serde_json::to_string(&pending).map_err(|error| error.to_string())?;
-                transaction
-                    .execute(
-                        "update profile_outbox set value=?2 where id=?1",
-                        params![pending.operation_id.to_string(), value],
-                    )
-                    .map_err(|error| error.to_string())?;
-                transaction.commit().map_err(|error| error.to_string())
-            })();
-            SaveConflictOutcome(Some(result))
-        }) {
+                    transaction.commit().map_err(|error| error.to_string())
+                })();
+                SaveConflictOutcome(Some(result))
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingSaveConflict>()

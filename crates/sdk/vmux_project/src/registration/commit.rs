@@ -1,13 +1,13 @@
-use super::WritePhase;
-use bevy_app::{App, Plugin, Update};
 use std::collections::{BTreeSet, HashSet};
+use std::path::PathBuf;
 
+use bevy_app::{App, Plugin, Update};
 use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::{Commands as WorldCommands, SystemParam};
+use bevy_ecs::system::{Command, Commands as WorldCommands};
 use vmux_ecs::{Cwd, EntityTargetOps, OperationCompleted, OperationState, Revision};
 
-use super::Registrations;
+use super::WritePhase;
 use super::model::{
     Accepted, Archived, Error, Hidden, Persisting, Prepared, Project, ProjectChanged, ProjectSaved,
     Proposal, ProposalData, Registered, Repository, Root, WriteCompleted, WriteResult, Writing,
@@ -24,7 +24,7 @@ impl Plugin for RegistrationCommitPlugin {
 }
 
 fn prune(
-    registrations: Registrations,
+    unused: Query<Entity, (With<Project>, Without<Registered>)>,
     proposals: Query<(Entity, &Prepared)>,
     states: Query<&OperationState>,
     roots: Query<(Entity, &Writing, Option<&Persisting>)>,
@@ -32,7 +32,7 @@ fn prune(
     mut completed: MessageWriter<WriteCompleted>,
     mut commands: WorldCommands,
 ) {
-    for entity in &registrations.unused {
+    for entity in &unused {
         commands.entity(entity).despawn();
     }
     for (owner, writing, _) in &roots {
@@ -96,73 +96,126 @@ fn prune(
     }
 }
 
-#[derive(SystemParam)]
-pub(super) struct WriteEffects<'w> {
-    completed: MessageWriter<'w, WriteCompleted>,
-    saved: MessageWriter<'w, ProjectSaved>,
-    changed: MessageWriter<'w, ProjectChanged>,
+struct CommitWriteResult {
+    owner: Entity,
+    root: PathBuf,
+    proposal: Entity,
+    operation: Entity,
+    requester: Entity,
+    id: ProjectId,
+    target: Option<Entity>,
+    save: Option<(Name, Cwd, Repository, Revision)>,
+    remove: bool,
+    archive: Option<bool>,
+    result: Result<BTreeSet<String>, Error>,
 }
 
-impl WriteEffects<'_> {
-    fn complete(
-        &mut self,
-        writing: &Writing,
-        prepared: &Prepared,
-        outcome: Result<Option<ProjectId>, Error>,
-        commands: &mut WorldCommands,
-    ) {
+impl Command for CommitWriteResult {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        if let Ok(mut owner) = world.get_entity_mut(self.owner) {
+            owner.remove::<(Writing, Persisting)>();
+        }
+        let mut outcome = self.result.clone().map(|_| None);
+        if let Ok(hidden) = &self.result {
+            let mut projects = world
+                .query_filtered::<(Entity, &ChildOf, &ProjectId), (With<Project>, Allow<Disabled>)>(
+                );
+            let matches = |(_, parent, current): &(Entity, &ChildOf, &ProjectId)| {
+                parent.parent() == self.owner && *current == &self.id
+            };
+            let existing = self
+                .target
+                .and_then(|t| projects.get(world, t).ok())
+                .filter(matches)
+                .or_else(|| projects.iter(world).find(matches))
+                .map(|(entity, ..)| entity);
+            let entity = existing.unwrap_or_else(|| {
+                world
+                    .spawn((Project, self.id.clone(), ChildOf(self.owner)))
+                    .id()
+            });
+            if let Some((name, directory, repository, revision)) = self.save {
+                world
+                    .entity_mut(entity)
+                    .insert((
+                        Registered,
+                        name.clone(),
+                        directory.clone(),
+                        repository.clone(),
+                        revision,
+                    ))
+                    .remove::<Hidden>();
+                world.write_message(ProjectSaved {
+                    root: self.root.clone(),
+                    id: self.id.clone(),
+                    directory: directory.0,
+                    name: name.as_str().to_string(),
+                    repository: repository.0,
+                    revision: revision.0,
+                });
+                outcome = Ok(Some(self.id.clone()));
+            }
+            if self.remove {
+                world
+                    .entity_mut(entity)
+                    .remove::<(Registered, Archived, Name, Cwd, Repository, Revision)>();
+            }
+            if let Some(archived) = self.archive {
+                let mut e = world.entity_mut(entity);
+                if archived {
+                    e.insert(Archived);
+                } else {
+                    e.remove::<Archived>();
+                }
+            }
+            for url in hidden {
+                let target = if url == &self.id.0 {
+                    Some(entity)
+                } else {
+                    projects
+                        .iter(world)
+                        .find(|(_, p, c)| p.parent() == self.owner && &c.0 == url)
+                        .map(|(e, ..)| e)
+                };
+                if let Some(target) = target {
+                    world.entity_mut(target).insert(Hidden);
+                } else {
+                    world.spawn((Project, Hidden, ProjectId(url.clone()), ChildOf(self.owner)));
+                }
+            }
+            world.write_message(ProjectChanged { root: self.root });
+        }
         let operation_result = outcome
             .clone()
             .map(|_| ())
             .map_err(|error| error.to_string());
-        commands.entity(writing.proposal).despawn();
-        commands.trigger(OperationCompleted {
-            entity: writing.operation,
+        if let Ok(proposal) = world.get_entity_mut(self.proposal) {
+            proposal.despawn();
+        }
+        world.trigger(OperationCompleted {
+            entity: self.operation,
             result: operation_result.clone(),
         });
-        if let Ok(mut requester) = commands.get_entity(prepared.requester) {
+        if let Ok(mut requester) = world.get_entity_mut(self.requester) {
             requester.remove::<Accepted>();
-            commands.trigger(OperationCompleted {
-                entity: prepared.requester,
+            world.trigger(OperationCompleted {
+                entity: self.requester,
                 result: operation_result,
             });
         }
-        self.completed.write(WriteCompleted {
-            requester: prepared.requester,
+        world.write_message(WriteCompleted {
+            requester: self.requester,
             result: outcome,
         });
-    }
-
-    fn apply_hidden(
-        owner: Entity,
-        entity: Entity,
-        id: &ProjectId,
-        hidden: &BTreeSet<String>,
-        projects: &Query<(Entity, &ChildOf, &ProjectId), (With<Project>, Allow<Disabled>)>,
-        commands: &mut WorldCommands,
-    ) {
-        for url in hidden {
-            if url == &id.0 {
-                commands.entity(entity).insert(Hidden);
-            } else if let Some((found, ..)) = projects
-                .iter()
-                .find(|(_, parent, current)| parent.parent() == owner && &current.0 == url)
-            {
-                commands.entity(found).insert(Hidden);
-            } else {
-                commands.spawn((Project, Hidden, ProjectId(url.clone()), ChildOf(owner)));
-            }
-        }
     }
 }
 
 fn finish(
     mut results: MessageReader<WriteResult>,
     roots: Query<(&Root, &Writing)>,
-    pending: Query<&Prepared>,
-    proposals: Query<ProposalData, With<Proposal>>,
-    projects: Query<(Entity, &ChildOf, &ProjectId), (With<Project>, Allow<Disabled>)>,
-    mut effects: WriteEffects,
+    proposals: Query<(&Prepared, ProposalData), With<Proposal>>,
     mut commands: WorldCommands,
 ) {
     let mut handled = HashSet::new();
@@ -173,94 +226,45 @@ fn finish(
         if writing.ticket != result.ticket || root.0 != result.ticket.directory {
             continue;
         }
-        let Ok(prepared) = pending.get(writing.proposal) else {
+        let Ok((prepared, proposal)) = proposals.get(writing.proposal) else {
             continue;
         };
-        if prepared.ticket != result.ticket {
+        if prepared.ticket != result.ticket
+            || proposal.parent.parent() != result.ticket.owner
+            || !handled.insert(writing.operation)
+        {
             continue;
         }
-        let Ok(proposal) = proposals.get(writing.proposal) else {
-            continue;
-        };
-        if proposal.parent.parent() != result.ticket.owner || !handled.insert(writing.operation) {
-            continue;
-        }
-        let id = &proposal.requested.0;
-        commands
-            .entity(result.ticket.owner)
-            .remove::<(Writing, Persisting)>();
-        let mut outcome = result.result.clone().map(|_| None);
-        if let Ok(hidden) = &result.result {
-            let existing = proposal
-                .target
-                .and_then(|t| projects.get(EntityTargetOps(*t).entity()).ok())
-                .filter(|(_, parent, current)| {
-                    parent.parent() == result.ticket.owner && *current == id
-                })
-                .or_else(|| {
-                    projects.iter().find(|(_, parent, current)| {
-                        parent.parent() == result.ticket.owner && *current == id
-                    })
-                });
-            let entity = match existing {
-                Some((entity, ..)) => entity,
-                None => commands
-                    .spawn((Project, id.clone(), ChildOf(result.ticket.owner)))
-                    .id(),
+        let save = if proposal.save {
+            let (Some(name), Some(directory), Some(repository), Some(revision)) = (
+                proposal.name,
+                proposal.directory,
+                proposal.repository,
+                proposal.revision,
+            ) else {
+                continue;
             };
-            if proposal.save {
-                let (Some(name), Some(directory), Some(repository), Some(revision)) = (
-                    proposal.name,
-                    proposal.directory,
-                    proposal.repository,
-                    proposal.revision,
-                ) else {
-                    continue;
-                };
-                commands
-                    .entity(entity)
-                    .insert((
-                        Registered,
-                        name.clone(),
-                        directory.clone(),
-                        repository.clone(),
-                        *revision,
-                    ))
-                    .remove::<Hidden>();
-                effects.saved.write(ProjectSaved {
-                    root: root.0.clone(),
-                    id: id.clone(),
-                    directory: directory.0.clone(),
-                    name: name.as_str().to_string(),
-                    repository: repository.0.clone(),
-                    revision: revision.0,
-                });
-                outcome = Ok(Some(id.clone()));
-            }
-            if proposal.remove {
-                commands
-                    .entity(entity)
-                    .remove::<(Registered, Archived, Name, Cwd, Repository, Revision)>();
-            }
-            if let Some(archive) = proposal.archive {
-                if archive.0 {
-                    commands.entity(entity).insert(Archived);
-                } else {
-                    commands.entity(entity).remove::<Archived>();
-                }
-            }
-            WriteEffects::apply_hidden(
-                result.ticket.owner,
-                entity,
-                id,
-                hidden,
-                &projects,
-                &mut commands,
-            );
-            effects.changed.write(ProjectChanged {
-                root: root.0.clone(),
-            });
-        }
-        effects.complete(writing, prepared, outcome, &mut commands);
+            Some((
+                name.clone(),
+                directory.clone(),
+                repository.clone(),
+                *revision,
+            ))
+        } else {
+            None
+        };
+        commands.queue(CommitWriteResult {
+            owner: result.ticket.owner,
+            root: root.0.clone(),
+            proposal: writing.proposal,
+            operation: writing.operation,
+            requester: prepared.requester,
+            id: proposal.requested.0.clone(),
+            target: proposal.target.map(|t| EntityTargetOps(*t).entity()),
+            save,
+            remove: proposal.remove,
+            archive: proposal.archive.map(|a| a.0),
+            result: result.result.clone(),
+        });
     }
 }

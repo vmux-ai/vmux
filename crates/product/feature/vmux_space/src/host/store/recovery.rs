@@ -8,12 +8,10 @@ use bevy_ecs::system::Command;
 use vmux_api::icon::StoredPageIcons;
 use vmux_contract::layout::{LayoutRestoreCommitted, LayoutRestoreRequest};
 use vmux_contract::session::Session;
-use vmux_contract::store::{
-    StoreDirty, WorkspaceRestore, WorkspaceStore, WorkspaceStoreValidators,
-};
+use vmux_contract::store::{StoreDirty, WorkspaceRestore, WorkspaceStore, WorkspaceStoreValidator};
 use vmux_ecs::{CreatedAt, EntityTarget, Loading, OperationBundle, PipelinePlugin, PresentSet};
 use vmux_profile::SessionEnvironment;
-use vmux_store::{AutoSave, Save, State, StorePath};
+use vmux_store::{AutoSave, RejectedValidator, Save, State, StorePath};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_window::dialog::{DialogLevel, MessageDialogSpec, NativeDialogPlugin};
 
@@ -200,7 +198,7 @@ fn complete_restore(
 
 fn load_on_startup(
     registry: Res<AppTypeRegistry>,
-    validators: WorkspaceStoreValidators,
+    validators: Query<&WorkspaceStoreValidator>,
     mut restore: Single<&mut WorkspaceRestore>,
     path: Single<&StorePath, With<AutoSave<WorkspaceStore>>>,
     owner: Single<Entity, With<AutoSave<WorkspaceStore>>>,
@@ -232,7 +230,9 @@ fn load_on_startup(
         let inspect = normalized_body.as_deref().unwrap_or(&body);
         let registry = registry.read();
         if version != Some(STORE_SCHEMA_VERSION)
-            || validators.rejected_by(inspect).is_some()
+            || RejectedValidator::from((&validators, &*registry, inspect))
+                .0
+                .is_some()
             || WorkspaceStoreSource::has_unregistered_types(inspect, &registry)
         {
             match super::hydration::StoreFiles(path).backup_for_reset() {

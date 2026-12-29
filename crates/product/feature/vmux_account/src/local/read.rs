@@ -6,7 +6,8 @@ use rusqlite::Connection;
 use vmux_ecs::record::Record;
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{
-    BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, CancelToken, JobSet, Lane,
+    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, CancelToken,
+    JobSet, JobWake, Lane,
 };
 
 use super::db::AccountDb;
@@ -79,7 +80,8 @@ fn submit(
         (Entity, &ReadJob, Option<&ChildOf>, &OperationState),
         (With<Operation>, Without<BlockingTaskRunning<ReadOutcome>>),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, parent, state) in &pending {
@@ -88,25 +90,34 @@ fn submit(
             continue;
         }
         let data = job.data.clone();
-        if !submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
-            let result = (|| -> Result<Loaded, String> {
-                if cancel.is_canceled() {
-                    return Err("account IO canceled".into());
-                }
-                let storage = LocalAccountStorage(&data);
-                storage.ensure_root()?;
-                let conn =
-                    Connection::open(data.join("accounts.sqlite")).map_err(|e| e.to_string())?;
-                let (generation, records) = AccountReader(conn).load(&cancel)?;
-                let directories = storage.observe_profile_directories(&cancel)?;
-                Ok(Loaded {
-                    generation,
-                    records,
-                    directories,
-                })
-            })();
-            ReadOutcome(Some(result))
-        }) {
+        if !BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |cancel: CancelToken| {
+                let result = (|| -> Result<Loaded, String> {
+                    if cancel.is_canceled() {
+                        return Err("account IO canceled".into());
+                    }
+                    let storage = LocalAccountStorage(&data);
+                    storage.ensure_root()?;
+                    let conn = Connection::open(data.join("accounts.sqlite"))
+                        .map_err(|e| e.to_string())?;
+                    let (generation, records) = AccountReader(conn).load(&cancel)?;
+                    let directories = storage.observe_profile_directories(&cancel)?;
+                    Ok(Loaded {
+                        generation,
+                        records,
+                        directories,
+                    })
+                })();
+                ReadOutcome(Some(result))
+            },
+        ))
+        .0
+        {
             continue;
         }
         commands.entity(entity).try_remove::<ReadJob>().try_insert((

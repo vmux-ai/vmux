@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryData;
 
 use vmux_ecs::{Disabled, Order};
 
@@ -76,24 +77,25 @@ pub struct RovingClearRequest {
     pub group_id: String,
 }
 
-type RovingItemRow<'a> = (
-    Entity,
-    &'a RovingItem,
-    Option<&'a Order>,
-    Has<RovingFocused>,
-    Has<Disabled>,
-);
+#[derive(QueryData)]
+struct RovingItemQuery {
+    entity: Entity,
+    item: &'static RovingItem,
+    order: Option<&'static Order>,
+    focused: Has<RovingFocused>,
+    disabled: Has<Disabled>,
+}
 
 fn focus(
     mut requests: MessageReader<RovingFocusRequest>,
-    items: Query<RovingItemRow>,
+    items: Query<RovingItemQuery>,
     mut commands: Commands,
 ) {
     let mut winners: HashMap<String, Entity> = HashMap::new();
     for request in requests.read() {
-        for (entity, item, _, _, disabled) in &items {
-            if !disabled && item.group_id == request.group_id && item.id == request.id {
-                winners.insert(request.group_id.clone(), entity);
+        for row in &items {
+            if !row.disabled && row.item.group_id == request.group_id && row.item.id == request.id {
+                winners.insert(request.group_id.clone(), row.entity);
                 break;
             }
         }
@@ -101,16 +103,16 @@ fn focus(
     if winners.is_empty() {
         return;
     }
-    for (entity, item, _, focused, _) in &items {
-        let Some(&winner) = winners.get(&item.group_id) else {
+    for row in &items {
+        let Some(&winner) = winners.get(&row.item.group_id) else {
             continue;
         };
-        if entity == winner {
-            if !focused {
-                commands.entity(entity).try_insert(RovingFocused);
+        if row.entity == winner {
+            if !row.focused {
+                commands.entity(row.entity).try_insert(RovingFocused);
             }
-        } else if focused {
-            commands.entity(entity).try_remove::<RovingFocused>();
+        } else if row.focused {
+            commands.entity(row.entity).try_remove::<RovingFocused>();
         }
     }
 }
@@ -118,7 +120,7 @@ fn focus(
 fn step(
     mut requests: MessageReader<RovingStepRequest>,
     groups: Query<&RovingGroup>,
-    items: Query<RovingItemRow>,
+    items: Query<RovingItemQuery>,
     mut commands: Commands,
 ) {
     let wrap_map: HashMap<String, bool> = groups
@@ -127,15 +129,15 @@ fn step(
         .collect();
     let mut by_group: HashMap<String, Vec<(Entity, u32)>> = HashMap::new();
     let mut focused_by_group: HashMap<String, Entity> = HashMap::new();
-    for (entity, item, order, focused, disabled) in &items {
-        if focused {
-            focused_by_group.insert(item.group_id.clone(), entity);
+    for row in &items {
+        if row.focused {
+            focused_by_group.insert(row.item.group_id.clone(), row.entity);
         }
-        if !disabled {
+        if !row.disabled {
             by_group
-                .entry(item.group_id.clone())
+                .entry(row.item.group_id.clone())
                 .or_default()
-                .push((entity, order.map_or(u32::MAX, |value| value.0)));
+                .push((row.entity, row.order.map_or(u32::MAX, |value| value.0)));
         }
     }
     for entries in by_group.values_mut() {
@@ -181,37 +183,40 @@ fn step(
     if winners.is_empty() {
         return;
     }
-    for (entity, item, _, focused, _) in &items {
-        let Some(&winner) = winners.get(&item.group_id) else {
+    for row in &items {
+        let Some(&winner) = winners.get(&row.item.group_id) else {
             continue;
         };
-        if entity == winner {
-            if !focused {
-                commands.entity(entity).try_insert(RovingFocused);
+        if row.entity == winner {
+            if !row.focused {
+                commands.entity(row.entity).try_insert(RovingFocused);
             }
-        } else if focused {
-            commands.entity(entity).try_remove::<RovingFocused>();
+        } else if row.focused {
+            commands.entity(row.entity).try_remove::<RovingFocused>();
         }
     }
 }
 
 fn typeahead(
     mut requests: MessageReader<RovingTypeaheadRequest>,
-    items: Query<RovingItemRow>,
+    items: Query<RovingItemQuery>,
     mut commands: Commands,
 ) {
     let mut by_group: HashMap<String, Vec<(Entity, u32, String)>> = HashMap::new();
     let mut focused_by_group: HashMap<String, Entity> = HashMap::new();
-    for (entity, item, order, focused, disabled) in &items {
-        if focused {
-            focused_by_group.insert(item.group_id.clone(), entity);
+    for row in &items {
+        if row.focused {
+            focused_by_group.insert(row.item.group_id.clone(), row.entity);
         }
-        if !disabled {
-            by_group.entry(item.group_id.clone()).or_default().push((
-                entity,
-                order.map_or(u32::MAX, |value| value.0),
-                item.label.to_lowercase(),
-            ));
+        if !row.disabled {
+            by_group
+                .entry(row.item.group_id.clone())
+                .or_default()
+                .push((
+                    row.entity,
+                    row.order.map_or(u32::MAX, |value| value.0),
+                    row.item.label.to_lowercase(),
+                ));
         }
     }
     for entries in by_group.values_mut() {
@@ -252,16 +257,16 @@ fn typeahead(
     if winners.is_empty() {
         return;
     }
-    for (entity, item, _, focused, _) in &items {
-        let Some(&winner) = winners.get(&item.group_id) else {
+    for row in &items {
+        let Some(&winner) = winners.get(&row.item.group_id) else {
             continue;
         };
-        if entity == winner {
-            if !focused {
-                commands.entity(entity).try_insert(RovingFocused);
+        if row.entity == winner {
+            if !row.focused {
+                commands.entity(row.entity).try_insert(RovingFocused);
             }
-        } else if focused {
-            commands.entity(entity).try_remove::<RovingFocused>();
+        } else if row.focused {
+            commands.entity(row.entity).try_remove::<RovingFocused>();
         }
     }
 }

@@ -6,7 +6,8 @@ use vmux_ecs::{
     UiStateWrite,
 };
 use vmux_job::{
-    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
+    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
+    BlockingTaskSpawned, JobSet, JobWake, Lane,
 };
 
 use crate::explorer::{
@@ -144,7 +145,8 @@ fn submit_tasks(
             Without<BlockingTaskRunning<SqlExplorerOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, request, state) in &pending {
@@ -152,9 +154,16 @@ fn submit_tasks(
             continue;
         }
         let request = request.clone();
-        if submit.spawn(entity, Lane::Process, move || {
-            SqlExplorerOutcome::from(request)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Process,
+            move |_| SqlExplorerOutcome::from(request),
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingSqlExplorer>()

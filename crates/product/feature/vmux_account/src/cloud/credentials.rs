@@ -4,7 +4,8 @@ use ring::rand::SecureRandom;
 use uuid::Uuid;
 use vmux_ecs::{JobWake, Operation, OperationState};
 use vmux_job::{
-    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
+    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
+    BlockingTaskSpawned, CancelToken, JobSet, Lane,
 };
 use zeroize::Zeroizing;
 
@@ -80,7 +81,8 @@ fn submit_read_stored_key(
             Without<BlockingTaskRunning<ReadStoredKeyOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, parent, state) in &pending {
@@ -90,29 +92,38 @@ fn submit_read_stored_key(
         }
         let data = job.data.clone();
         let scope = job.scope.clone();
-        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
-            let result = (|| -> Result<Option<KeyMaterial>, String> {
-                if cancel.is_canceled() {
-                    return Err("account credential read canceled".into());
-                }
-                let Some(bytes) = ExistingAccountCredential::try_from((data, scope))?.0 else {
-                    return Ok(None);
-                };
-                let id = Uuid::from_slice(&bytes[..16])
-                    .map_err(|_| "invalid account device identity")?;
-                if id.is_nil() {
-                    return Err("invalid account device identity".into());
-                }
-                let mut seed = Zeroizing::new([0u8; 32]);
-                seed.copy_from_slice(&bytes[16..]);
-                Ok(Some(KeyMaterial {
-                    id,
-                    seed,
-                    reused: true,
-                }))
-            })();
-            ReadStoredKeyOutcome(Some(result))
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |cancel: CancelToken| {
+                let result = (|| -> Result<Option<KeyMaterial>, String> {
+                    if cancel.is_canceled() {
+                        return Err("account credential read canceled".into());
+                    }
+                    let Some(bytes) = ExistingAccountCredential::try_from((data, scope))?.0 else {
+                        return Ok(None);
+                    };
+                    let id = Uuid::from_slice(&bytes[..16])
+                        .map_err(|_| "invalid account device identity")?;
+                    if id.is_nil() {
+                        return Err("invalid account device identity".into());
+                    }
+                    let mut seed = Zeroizing::new([0u8; 32]);
+                    seed.copy_from_slice(&bytes[16..]);
+                    Ok(Some(KeyMaterial {
+                        id,
+                        seed,
+                        reused: true,
+                    }))
+                })();
+                ReadStoredKeyOutcome(Some(result))
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<ReadStoredKey>()
@@ -200,7 +211,8 @@ fn submit_read_key(
             Without<BlockingTaskRunning<ReadKeyOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, parent, state) in &pending {
@@ -210,29 +222,38 @@ fn submit_read_key(
         }
         let data = job.data.clone();
         let scope = job.scope.clone();
-        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
-            let result = (|| -> Result<KeyMaterial, String> {
-                if cancel.is_canceled() {
-                    return Err("account credential read canceled".into());
-                }
-                let mut proposed = Zeroizing::new([0u8; 48]);
-                proposed[..16].copy_from_slice(Uuid::new_v4().as_bytes());
-                ring::rand::SystemRandom::new()
-                    .fill(&mut proposed[16..])
-                    .map_err(|_| "device key generation failed")?;
-                let (stored, reused) =
-                    AccountCredentialMaterial::try_from((data, scope, proposed.as_ref()))?.0;
-                let id = Uuid::from_slice(&stored[..16])
-                    .map_err(|_| "invalid account device identity")?;
-                if id.is_nil() {
-                    return Err("invalid account device identity".into());
-                }
-                let mut seed = Zeroizing::new([0u8; 32]);
-                seed.copy_from_slice(&stored[16..]);
-                Ok(KeyMaterial { id, seed, reused })
-            })();
-            ReadKeyOutcome(Some(result))
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |cancel: CancelToken| {
+                let result = (|| -> Result<KeyMaterial, String> {
+                    if cancel.is_canceled() {
+                        return Err("account credential read canceled".into());
+                    }
+                    let mut proposed = Zeroizing::new([0u8; 48]);
+                    proposed[..16].copy_from_slice(Uuid::new_v4().as_bytes());
+                    ring::rand::SystemRandom::new()
+                        .fill(&mut proposed[16..])
+                        .map_err(|_| "device key generation failed")?;
+                    let (stored, reused) =
+                        AccountCredentialMaterial::try_from((data, scope, proposed.as_ref()))?.0;
+                    let id = Uuid::from_slice(&stored[..16])
+                        .map_err(|_| "invalid account device identity")?;
+                    if id.is_nil() {
+                        return Err("invalid account device identity".into());
+                    }
+                    let mut seed = Zeroizing::new([0u8; 32]);
+                    seed.copy_from_slice(&stored[16..]);
+                    Ok(KeyMaterial { id, seed, reused })
+                })();
+                ReadKeyOutcome(Some(result))
+            },
+        ))
+        .0
+        {
             commands.entity(entity).try_remove::<ReadKey>().try_insert((
                 OperationState::Running,
                 ReadKeyOwner(parent.map(ChildOf::parent)),

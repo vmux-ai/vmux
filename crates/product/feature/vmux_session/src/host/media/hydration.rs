@@ -3,7 +3,10 @@ use std::path::{Path, PathBuf};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Operation, OperationBundle, OperationState};
-use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
+use vmux_job::{
+    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, JobSet, JobWake,
+    Lane,
+};
 use vmux_path::LinkMetadata;
 
 use super::super::session::ChatAttachmentProjection;
@@ -126,7 +129,8 @@ fn submit_attachments(
             Without<BlockingTaskRunning<ChatAttachmentOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, request, state) in &pending {
@@ -136,65 +140,74 @@ fn submit_attachments(
         let delivery = request.delivery;
         let paths = request.paths.clone();
         let video_server = request.video_server.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            let read_attachment = |path: &Path| -> Option<ChatAttachment> {
-                let metadata = LinkMetadata::try_from(path).ok()?.0;
-                if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
-                    return None;
-                }
-                let name = path.file_name()?.to_string_lossy().into_owned();
-                let mime_type = AttachmentMedia(path).mime();
-                Some(ChatAttachment {
-                    path: path.to_string_lossy().into_owned(),
-                    name,
-                    mime_type,
-                    size: metadata.len(),
-                    preview_data_url: String::new(),
-                    media_url: String::new(),
-                })
-            };
-            let mut result = AttachmentResult::default();
-            for path in paths {
-                if matches!(delivery, ChatAttachmentDelivery::Hydrated)
-                    && vmux_api::media::MediaKind::from_path(&path.to_string_lossy())
-                        == Some(vmux_api::media::MediaKind::Video)
-                {
-                    let local = VideoSource::path(&path.to_string_lossy());
-                    let Some(mut attachment) = read_attachment(&local) else {
-                        continue;
-                    };
-                    let Some(server) = video_server.as_ref() else {
-                        continue;
-                    };
-                    let Ok(source) = server.open(&local) else {
-                        continue;
-                    };
-                    attachment.path = path.to_string_lossy().into_owned();
-                    attachment.media_url = source.url();
-                    result.videos.insert(attachment.path.clone(), source);
-                    result.attachments.push(attachment);
-                    continue;
-                }
-                let attachment = match delivery {
-                    ChatAttachmentDelivery::Hydrated => {
-                        read_attachment(&path).and_then(|mut attachment| {
-                            if !attachment.mime_type.starts_with("image/") {
-                                return None;
-                            }
-                            attachment.preview_data_url =
-                                AttachmentMedia(Path::new(&attachment.path))
-                                    .thumbnail_data_url(attachment.size);
-                            (!attachment.preview_data_url.is_empty()).then_some(attachment)
-                        })
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| {
+                let read_attachment = |path: &Path| -> Option<ChatAttachment> {
+                    let metadata = LinkMetadata::try_from(path).ok()?.0;
+                    if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
+                        return None;
                     }
-                    ChatAttachmentDelivery::Selected => read_attachment(&path),
+                    let name = path.file_name()?.to_string_lossy().into_owned();
+                    let mime_type = AttachmentMedia(path).mime();
+                    Some(ChatAttachment {
+                        path: path.to_string_lossy().into_owned(),
+                        name,
+                        mime_type,
+                        size: metadata.len(),
+                        preview_data_url: String::new(),
+                        media_url: String::new(),
+                    })
                 };
-                if let Some(attachment) = attachment {
-                    result.attachments.push(attachment);
+                let mut result = AttachmentResult::default();
+                for path in paths {
+                    if matches!(delivery, ChatAttachmentDelivery::Hydrated)
+                        && vmux_api::media::MediaKind::from_path(&path.to_string_lossy())
+                            == Some(vmux_api::media::MediaKind::Video)
+                    {
+                        let local = VideoSource::path(&path.to_string_lossy());
+                        let Some(mut attachment) = read_attachment(&local) else {
+                            continue;
+                        };
+                        let Some(server) = video_server.as_ref() else {
+                            continue;
+                        };
+                        let Ok(source) = server.open(&local) else {
+                            continue;
+                        };
+                        attachment.path = path.to_string_lossy().into_owned();
+                        attachment.media_url = source.url();
+                        result.videos.insert(attachment.path.clone(), source);
+                        result.attachments.push(attachment);
+                        continue;
+                    }
+                    let attachment = match delivery {
+                        ChatAttachmentDelivery::Hydrated => {
+                            read_attachment(&path).and_then(|mut attachment| {
+                                if !attachment.mime_type.starts_with("image/") {
+                                    return None;
+                                }
+                                attachment.preview_data_url =
+                                    AttachmentMedia(Path::new(&attachment.path))
+                                        .thumbnail_data_url(attachment.size);
+                                (!attachment.preview_data_url.is_empty()).then_some(attachment)
+                            })
+                        }
+                        ChatAttachmentDelivery::Selected => read_attachment(&path),
+                    };
+                    if let Some(attachment) = attachment {
+                        result.attachments.push(attachment);
+                    }
                 }
-            }
-            ChatAttachmentOutcome(result)
-        }) {
+                ChatAttachmentOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingChatAttachment>()

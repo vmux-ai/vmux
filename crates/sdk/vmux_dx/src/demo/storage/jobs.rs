@@ -5,7 +5,10 @@ use std::path::PathBuf;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Operation, OperationState};
-use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
+use vmux_job::{
+    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, JobSet, JobWake,
+    Lane,
+};
 
 use crate::demo::run::DemoOptions;
 use crate::demo::run::spec::{DemoSpec, ScenarioCatalog, ScreenshotSpec};
@@ -121,7 +124,8 @@ fn submit_utility(
         ),
     >,
     env_config: Res<DemoEnvConfig>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -130,12 +134,21 @@ fn submit_utility(
         }
         let job = job.clone();
         let env_config = env_config.clone();
-        if submit.spawn(entity, Lane::Process, move || {
-            let result = DemoRunner(job.root)
-                .execute_utility(&job.options, &env_config)
-                .map_err(|e| e.to_string());
-            DemoUtilityOutcome(result)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Process,
+            move |_| {
+                let result = DemoRunner(job.root)
+                    .execute_utility(&job.options, &env_config)
+                    .map_err(|e| e.to_string());
+                DemoUtilityOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingDemoUtility>()
@@ -152,7 +165,8 @@ fn submit_load(
             Without<BlockingTaskRunning<DemoLoadOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -160,73 +174,82 @@ fn submit_load(
             continue;
         }
         let job = job.clone();
-        if submit.spawn(entity, Lane::Process, move || {
-            let result = (|| -> std::result::Result<DemoLoadedCatalog, String> {
-                let paths = DemoPaths(&job.root);
-                let spec_path = paths.resolve(&job.spec);
-                let demos_ron_path = paths.resolve(&job.demos_ron);
-                let catalog = DemoRunner::load_and_validate(&spec_path, &demos_ron_path)
-                    .map_err(|e| e.to_string())?;
-                println!(
-                    "Validated {} demos & {} screenshots from {}.",
-                    catalog.demos.len(),
-                    catalog.screenshots.len(),
-                    spec_path.display()
-                );
-                let out_dir = paths.resolve(&job.out_dir);
-                fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
-                let explicit_wallpaper = job.wallpaper.as_deref().map(|path| {
-                    if path == std::path::Path::new("os") {
-                        path.to_path_buf()
-                    } else {
-                        paths.resolve(path)
-                    }
-                });
-                let default_wallpaper = catalog
-                    .defaults
-                    .wallpaper
-                    .as_deref()
-                    .map(|path| paths.resolve(std::path::Path::new(path)));
-                let wallpaper = MediaStore::new(&out_dir)
-                    .resolve_demo_wallpaper(
-                        explicit_wallpaper.as_deref(),
-                        default_wallpaper.as_deref(),
-                    )
-                    .map_err(|e| e.to_string())?;
-                let manifest = if demos_ron_path.is_file() {
-                    ManifestSummary::parse_ron(
-                        &vmux_path::BoundedFile::read_regular_to_string(
-                            &demos_ron_path,
-                            4 * 1024 * 1024,
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Process,
+            move |_| {
+                let result = (|| -> std::result::Result<DemoLoadedCatalog, String> {
+                    let paths = DemoPaths(&job.root);
+                    let spec_path = paths.resolve(&job.spec);
+                    let demos_ron_path = paths.resolve(&job.demos_ron);
+                    let catalog = DemoRunner::load_and_validate(&spec_path, &demos_ron_path)
+                        .map_err(|e| e.to_string())?;
+                    println!(
+                        "Validated {} demos & {} screenshots from {}.",
+                        catalog.demos.len(),
+                        catalog.screenshots.len(),
+                        spec_path.display()
+                    );
+                    let out_dir = paths.resolve(&job.out_dir);
+                    fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
+                    let explicit_wallpaper = job.wallpaper.as_deref().map(|path| {
+                        if path == std::path::Path::new("os") {
+                            path.to_path_buf()
+                        } else {
+                            paths.resolve(path)
+                        }
+                    });
+                    let default_wallpaper = catalog
+                        .defaults
+                        .wallpaper
+                        .as_deref()
+                        .map(|path| paths.resolve(std::path::Path::new(path)));
+                    let wallpaper = MediaStore::new(&out_dir)
+                        .resolve_demo_wallpaper(
+                            explicit_wallpaper.as_deref(),
+                            default_wallpaper.as_deref(),
                         )
-                        .map_err(|e| e.to_string())?,
-                    )
-                } else {
-                    ManifestSummary::default()
-                };
-                let mut groups: Vec<(&str, &[String])> =
-                    vec![("", catalog.defaults.watch_paths.as_slice())];
-                for demo in &catalog.demos {
-                    if !demo.watch_paths.is_empty() {
-                        groups.push((demo.slug.as_str(), demo.watch_paths.as_slice()));
+                        .map_err(|e| e.to_string())?;
+                    let manifest = if demos_ron_path.is_file() {
+                        ManifestSummary::parse_ron(
+                            &vmux_path::BoundedFile::read_regular_to_string(
+                                &demos_ron_path,
+                                4 * 1024 * 1024,
+                            )
+                            .map_err(|e| e.to_string())?,
+                        )
+                    } else {
+                        ManifestSummary::default()
+                    };
+                    let mut groups: Vec<(&str, &[String])> =
+                        vec![("", catalog.defaults.watch_paths.as_slice())];
+                    for demo in &catalog.demos {
+                        if !demo.watch_paths.is_empty() {
+                            groups.push((demo.slug.as_str(), demo.watch_paths.as_slice()));
+                        }
                     }
-                }
-                let mut hashes = WatchHasher(job.root.clone())
-                    .hash_watch_groups(&groups)
-                    .map_err(|e| e.to_string())?;
-                let ui_hash = hashes.remove("").unwrap_or_default();
-                let stale_slugs = StaleAuditor(&catalog)
-                    .audit(&ui_hash, &hashes, &manifest)
-                    .stale_slugs();
-                Ok(DemoLoadedCatalog {
-                    catalog,
-                    out_dir,
-                    wallpaper,
-                    stale_slugs,
-                })
-            })();
-            DemoLoadOutcome(result)
-        }) {
+                    let mut hashes = WatchHasher(job.root.clone())
+                        .hash_watch_groups(&groups)
+                        .map_err(|e| e.to_string())?;
+                    let ui_hash = hashes.remove("").unwrap_or_default();
+                    let stale_slugs = StaleAuditor(&catalog)
+                        .audit(&ui_hash, &hashes, &manifest)
+                        .stale_slugs();
+                    Ok(DemoLoadedCatalog {
+                        catalog,
+                        out_dir,
+                        wallpaper,
+                        stale_slugs,
+                    })
+                })();
+                DemoLoadOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingDemoLoad>()
@@ -244,7 +267,8 @@ fn submit_capture_shot(
         ),
     >,
     env_config: Res<DemoEnvConfig>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -253,32 +277,41 @@ fn submit_capture_shot(
         }
         let job = job.clone();
         let env_config = env_config.clone();
-        if submit.spawn(entity, Lane::Process, move || {
-            let demo_app = PathBuf::from(format!(
-                "/tmp/Vmux (demo-batch-{}-{}).app",
-                job.batch_id,
-                std::process::id()
-            ));
-            let result = match BundleStager(job.root.clone()).stage_app_bundle(
-                job.app_bundle.as_deref(),
-                job.web_dist.as_deref(),
-                &demo_app,
-            ) {
-                Ok(()) => {
-                    let captured = ScreenshotRunner {
-                        demo_app: demo_app.clone(),
-                        root: job.root.clone(),
-                        wallpaper: job.wallpaper.clone(),
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Process,
+            move |_| {
+                let demo_app = PathBuf::from(format!(
+                    "/tmp/Vmux (demo-batch-{}-{}).app",
+                    job.batch_id,
+                    std::process::id()
+                ));
+                let result = match BundleStager(job.root.clone()).stage_app_bundle(
+                    job.app_bundle.as_deref(),
+                    job.web_dist.as_deref(),
+                    &demo_app,
+                ) {
+                    Ok(()) => {
+                        let captured = ScreenshotRunner {
+                            demo_app: demo_app.clone(),
+                            root: job.root.clone(),
+                            wallpaper: job.wallpaper.clone(),
+                        }
+                        .capture_batch(&job.batch_id, &job.shots, &job.catalog, &env_config)
+                        .map_err(|e| e.to_string());
+                        let _ = fs::remove_dir_all(&demo_app);
+                        captured.map(|()| job.batch_id)
                     }
-                    .capture_batch(&job.batch_id, &job.shots, &job.catalog, &env_config)
-                    .map_err(|e| e.to_string());
-                    let _ = fs::remove_dir_all(&demo_app);
-                    captured.map(|()| job.batch_id)
-                }
-                Err(error) => Err(error.to_string()),
-            };
-            DemoCaptureShotOutcome(result)
-        }) {
+                    Err(error) => Err(error.to_string()),
+                };
+                DemoCaptureShotOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingDemoCaptureShot>()
@@ -296,7 +329,8 @@ fn submit_record_video(
         ),
     >,
     env_config: Res<DemoEnvConfig>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -305,61 +339,70 @@ fn submit_record_video(
         }
         let job = job.clone();
         let env_config = env_config.clone();
-        if submit.spawn(entity, Lane::Process, move || {
-            let result = (|| -> std::result::Result<RecordedDemo, String> {
-                let raw_dir = job.out_dir.join("raw");
-                fs::create_dir_all(&raw_dir).map_err(|e| e.to_string())?;
-                let demo_app = PathBuf::from(format!(
-                    "/tmp/Vmux (demo-vid-{}-{}).app",
-                    job.demo.slug,
-                    std::process::id()
-                ));
-                BundleStager(job.root.clone())
-                    .stage_app_bundle(
-                        job.app_bundle.as_deref(),
-                        job.web_dist.as_deref(),
-                        &demo_app,
-                    )
-                    .map_err(|e| e.to_string())?;
-                let recorded = (|| -> crate::Result<RecordedDemo> {
-                    println!(
-                        "=== Recording {} (agent={}) ===",
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Process,
+            move |_| {
+                let result = (|| -> std::result::Result<RecordedDemo, String> {
+                    let raw_dir = job.out_dir.join("raw");
+                    fs::create_dir_all(&raw_dir).map_err(|e| e.to_string())?;
+                    let demo_app = PathBuf::from(format!(
+                        "/tmp/Vmux (demo-vid-{}-{}).app",
                         job.demo.slug,
-                        job.demo.agent.as_deref().unwrap_or("none")
-                    );
-                    let raw = RawDemoCapture {
-                        demo_app: demo_app.clone(),
-                        root: job.root.clone(),
-                        wallpaper: job.wallpaper.clone(),
-                        raw_dir,
-                    }
-                    .capture(&job.demo, &job.catalog, &env_config)?;
-                    let mut meta = raw.render_and_audit(&job.out_dir)?;
-                    let mut groups: Vec<(&str, &[String])> =
-                        vec![("", job.catalog.defaults.watch_paths.as_slice())];
-                    if !job.demo.watch_paths.is_empty() {
-                        groups.push((job.demo.slug.as_str(), job.demo.watch_paths.as_slice()));
-                    }
-                    let hashes = WatchHasher(job.root.clone()).hash_watch_groups(&groups)?;
-                    let ui_hash = hashes.get("").map(String::as_str).unwrap_or_default();
-                    let demo_ui_hash = hashes.get(&job.demo.slug).map(String::as_str);
-                    meta.ui_fingerprint =
-                        Some(DemoScenarioHash(&job.demo).compute(ui_hash, demo_ui_hash));
-                    println!(
-                        "  -> {} ({:.1}s, fp={}, audit={})",
-                        meta.r2_key,
-                        meta.duration_sec,
-                        meta.ui_fingerprint.as_deref().unwrap_or("-"),
-                        meta.audit_path
-                    );
-                    Ok(meta)
-                })()
-                .map_err(|e| e.to_string());
-                let _ = fs::remove_dir_all(&demo_app);
-                recorded
-            })();
-            DemoRecordVideoOutcome(result)
-        }) {
+                        std::process::id()
+                    ));
+                    BundleStager(job.root.clone())
+                        .stage_app_bundle(
+                            job.app_bundle.as_deref(),
+                            job.web_dist.as_deref(),
+                            &demo_app,
+                        )
+                        .map_err(|e| e.to_string())?;
+                    let recorded = (|| -> crate::Result<RecordedDemo> {
+                        println!(
+                            "=== Recording {} (agent={}) ===",
+                            job.demo.slug,
+                            job.demo.agent.as_deref().unwrap_or("none")
+                        );
+                        let raw = RawDemoCapture {
+                            demo_app: demo_app.clone(),
+                            root: job.root.clone(),
+                            wallpaper: job.wallpaper.clone(),
+                            raw_dir,
+                        }
+                        .capture(&job.demo, &job.catalog, &env_config)?;
+                        let mut meta = raw.render_and_audit(&job.out_dir)?;
+                        let mut groups: Vec<(&str, &[String])> =
+                            vec![("", job.catalog.defaults.watch_paths.as_slice())];
+                        if !job.demo.watch_paths.is_empty() {
+                            groups.push((job.demo.slug.as_str(), job.demo.watch_paths.as_slice()));
+                        }
+                        let hashes = WatchHasher(job.root.clone()).hash_watch_groups(&groups)?;
+                        let ui_hash = hashes.get("").map(String::as_str).unwrap_or_default();
+                        let demo_ui_hash = hashes.get(&job.demo.slug).map(String::as_str);
+                        meta.ui_fingerprint =
+                            Some(DemoScenarioHash(&job.demo).compute(ui_hash, demo_ui_hash));
+                        println!(
+                            "  -> {} ({:.1}s, fp={}, audit={})",
+                            meta.r2_key,
+                            meta.duration_sec,
+                            meta.ui_fingerprint.as_deref().unwrap_or("-"),
+                            meta.audit_path
+                        );
+                        Ok(meta)
+                    })()
+                    .map_err(|e| e.to_string());
+                    let _ = fs::remove_dir_all(&demo_app);
+                    recorded
+                })();
+                DemoRecordVideoOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<PendingDemoRecordVideo>()
@@ -376,7 +419,8 @@ fn submit_finalize_manifest(
             Without<BlockingTaskRunning<DemoFinalizeManifestOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state) in &pending {
@@ -384,7 +428,7 @@ fn submit_finalize_manifest(
             continue;
         }
         let job = job.clone();
-        if submit.spawn(entity, Lane::Process, move || {
+        if BlockingTaskSpawned::from((&*runtime, wake.as_deref(), &mut commands, entity, Lane::Process, move |_| {
             let result = (|| -> std::result::Result<(), String> {
                 let manifest_path = job.out_dir.join("manifest.json");
                 let mut merged: BTreeMap<String, RecordedDemo> = BTreeMap::new();
@@ -422,7 +466,7 @@ fn submit_finalize_manifest(
                 Ok(())
             })();
             DemoFinalizeManifestOutcome(result)
-        }) {
+        })).0 {
             commands
                 .entity(entity)
                 .try_remove::<PendingDemoFinalizeManifest>()

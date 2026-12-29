@@ -6,13 +6,11 @@ use bevy_ecs::prelude::{
     With, Without,
 };
 use bevy_ecs::schedule::ApplyDeferred;
-use bevy_ecs::system::SystemParam;
 #[cfg(feature = "web")]
 use dioxus::prelude::Element;
-use serde::Serialize;
 use vmux_http::{
-    Call, HeaderName, HttpServerPlugin, HttpServerSet, Method, Request, Responder, Response,
-    Server, StatusCode, TokioRuntimePlugin, WebSessionConfig, WebSessionPlugin, WebSessionSet,
+    Call, HeaderName, HttpServerPlugin, HttpServerSet, Method, Responder, Response, Server,
+    StatusCode, TokioRuntimePlugin, WebSessionConfig, WebSessionPlugin, WebSessionSet,
 };
 
 #[cfg(all(test, feature = "web"))]
@@ -214,6 +212,22 @@ impl From<(&WebConfig, &str)> for WebDocument {
     }
 }
 
+#[cfg(feature = "web")]
+impl From<(&WebConfig, Element)> for WebDocument {
+    fn from((config, element): (&WebConfig, Element)) -> Self {
+        Self::from((config, dioxus_ssr::render_element(element)))
+    }
+}
+
+#[cfg(feature = "web")]
+impl From<(&WebConfig, StatusCode, Element)> for WebDocument {
+    fn from((config, status, element): (&WebConfig, StatusCode, Element)) -> Self {
+        let mut document = Self::from((config, element));
+        document.status = status;
+        document
+    }
+}
+
 impl From<WebDocument> for String {
     fn from(document: WebDocument) -> Self {
         let escaped_title = document
@@ -253,105 +267,6 @@ pub struct WebRequest {
     pub method: Method,
     pub path: String,
     pub query: Option<String>,
-}
-
-#[derive(SystemParam)]
-pub struct WebResponder<'w, 's> {
-    config: Single<'w, 's, &'static WebConfig>,
-    requests: Query<'w, 's, &'static Call>,
-    responders: Query<'w, 's, &'static mut Responder>,
-}
-
-impl WebResponder<'_, '_> {
-    pub fn request(&self, entity: Entity) -> Option<&Request> {
-        self.requests.get(entity).ok().map(|call| &call.0)
-    }
-
-    pub fn is_responded(&self, entity: Entity) -> bool {
-        self.responders
-            .get(entity)
-            .map_or(true, |responder| responder.tx.is_none())
-    }
-
-    pub fn respond(&mut self, entity: Entity, response: Response) -> bool {
-        let Ok(mut responder) = self.responders.get_mut(entity) else {
-            return false;
-        };
-        let Some(tx) = responder.tx.take() else {
-            return false;
-        };
-        tx.send(response).is_ok()
-    }
-
-    #[cfg(feature = "web")]
-    pub fn page(&mut self, entity: Entity, element: Element) -> bool {
-        self.page_with_status(entity, StatusCode::OK, element)
-    }
-
-    #[cfg(feature = "web")]
-    pub fn page_with_status(
-        &mut self,
-        entity: Entity,
-        status: StatusCode,
-        element: Element,
-    ) -> bool {
-        if self.is_responded(entity) {
-            return false;
-        }
-        let body = dioxus_ssr::render_element(element);
-        let mut document = WebDocument::from((*self.config, body));
-        document.status = status;
-        self.respond(entity, Response::from(document))
-    }
-
-    pub fn html(&mut self, entity: Entity, body: impl AsRef<str>) -> bool {
-        if self.is_responded(entity) {
-            return false;
-        }
-        let document = WebDocument::from((*self.config, body.as_ref()));
-        self.respond(entity, Response::from(document))
-    }
-
-    pub fn document(&mut self, entity: Entity, document: WebDocument) -> bool {
-        if self.is_responded(entity) {
-            return false;
-        }
-        self.respond(entity, Response::from(document))
-    }
-
-    pub fn json<T: Serialize>(&mut self, entity: Entity, value: &T) -> bool {
-        self.json_with_status(entity, StatusCode::OK, value)
-    }
-
-    pub fn json_with_status<T: Serialize>(
-        &mut self,
-        entity: Entity,
-        status: StatusCode,
-        value: &T,
-    ) -> bool {
-        if self.is_responded(entity) {
-            return false;
-        }
-        let response = Response::json(status, value)
-            .unwrap_or_else(|error| Response::internal_error(error.to_string()));
-        self.respond(entity, response)
-    }
-
-    pub fn text(&mut self, entity: Entity, text: impl Into<String>) -> bool {
-        if self.is_responded(entity) {
-            return false;
-        }
-        self.respond(entity, Response::text(StatusCode::OK, text))
-    }
-
-    pub fn redirect(&mut self, entity: Entity, location: impl AsRef<str>) -> bool {
-        if self.is_responded(entity) {
-            return false;
-        }
-        let response = Response::new(StatusCode::SEE_OTHER)
-            .with_header(HeaderName::from_static("location"), location.as_ref());
-        self.respond(entity, response)
-    }
 }
 
 #[derive(Component)]

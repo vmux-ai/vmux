@@ -5,7 +5,8 @@ use bevy_ecs::prelude::*;
 use vmux_contract::event::{FileDiagnostic, LspServerState};
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{
-    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
+    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
+    BlockingTaskSpawned, JobSet, JobWake, Lane,
 };
 use vmux_lsp::{EnvConfig, LaunchServer, ServerCompleted, lsp_types};
 
@@ -309,28 +310,37 @@ fn submit_server_starts(
         ),
     >,
     env_config: Res<EnvConfig>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, request, state) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
         }
-        let request = request.clone();
-        let env_config = env_config.clone();
-        if submit.spawn(entity, Lane::Long, move || {
-            ServerStartOutcome(Some(
-                ServerClient::spawn_with_wake(
-                    &request.spec,
-                    &request.root,
-                    request.diagnostics,
-                    request.inputs,
-                    request.wake,
-                    &env_config,
-                )
-                .map_err(|error| error.to_string()),
-            ))
-        }) {
+        let (request, env_config) = (request.clone(), env_config.clone());
+        let spawned = BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Long,
+            move |_| {
+                ServerStartOutcome(Some(
+                    ServerClient::spawn_with_wake(
+                        &request.spec,
+                        &request.root,
+                        request.diagnostics,
+                        request.inputs,
+                        request.wake,
+                        &env_config,
+                    )
+                    .map_err(|error| error.to_string()),
+                ))
+            },
+        ))
+        .0;
+        if spawned {
             commands
                 .entity(entity)
                 .try_remove::<PendingServerStart>()

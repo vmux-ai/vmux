@@ -10,7 +10,8 @@ use uuid::Uuid;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{JobWake, Operation, OperationState, Uuid as Id, WakeOnAddPlugin};
 use vmux_job::{
-    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
+    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
+    BlockingTaskSpawned, JobSet, Lane,
 };
 #[cfg(test)]
 use vmux_test::Driver;
@@ -67,7 +68,8 @@ fn submit_seal(
         (Entity, &Seal, Option<&ChildOf>, &OperationState),
         (With<Operation>, Without<BlockingTaskRunning<SealOutcome>>),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, parent, state) in &pending {
@@ -76,43 +78,52 @@ fn submit_seal(
             continue;
         }
         let job = job.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            let result = (|| -> Result<Pending, String> {
-                let mut db = SyncDb(
-                    Connection::open(job.data.join("accounts.sqlite"))
-                        .map_err(|error| error.to_string())?,
-                );
-                db.ensure_schema()?;
-                let transaction =
-                    db.0.transaction_with_behavior(TransactionBehavior::Immediate)
-                        .map_err(|error| error.to_string())?;
-                let tx = SyncTx(&transaction);
-                let mut pending = tx
-                    .entry(&job.origin, job.operation)?
-                    .ok_or("outbound operation disappeared")?;
-                if pending.base_revision.is_none() {
-                    if tx
-                        .state(&job.origin, pending.profile_id)?
-                        .map_or(0, |state| state.remote_revision)
-                        != job.revision
-                    {
-                        return Err("Profile checkpoint changed before dispatch".into());
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| {
+                let result = (|| -> Result<Pending, String> {
+                    let mut db = SyncDb(
+                        Connection::open(job.data.join("accounts.sqlite"))
+                            .map_err(|error| error.to_string())?,
+                    );
+                    db.ensure_schema()?;
+                    let transaction =
+                        db.0.transaction_with_behavior(TransactionBehavior::Immediate)
+                            .map_err(|error| error.to_string())?;
+                    let tx = SyncTx(&transaction);
+                    let mut pending = tx
+                        .entry(&job.origin, job.operation)?
+                        .ok_or("outbound operation disappeared")?;
+                    if pending.base_revision.is_none() {
+                        if tx
+                            .state(&job.origin, pending.profile_id)?
+                            .map_or(0, |state| state.remote_revision)
+                            != job.revision
+                        {
+                            return Err("Profile checkpoint changed before dispatch".into());
+                        }
+                        pending.base_revision = Some(job.revision);
+                        let value =
+                            serde_json::to_string(&pending).map_err(|error| error.to_string())?;
+                        transaction
+                            .execute(
+                                "update profile_outbox set value=?2 where id=?1",
+                                params![pending.operation_id.to_string(), value],
+                            )
+                            .map_err(|error| error.to_string())?;
                     }
-                    pending.base_revision = Some(job.revision);
-                    let value =
-                        serde_json::to_string(&pending).map_err(|error| error.to_string())?;
-                    transaction
-                        .execute(
-                            "update profile_outbox set value=?2 where id=?1",
-                            params![pending.operation_id.to_string(), value],
-                        )
-                        .map_err(|error| error.to_string())?;
-                }
-                transaction.commit().map_err(|error| error.to_string())?;
-                Ok(pending)
-            })();
-            SealOutcome(Some(result))
-        }) {
+                    transaction.commit().map_err(|error| error.to_string())?;
+                    Ok(pending)
+                })();
+                SealOutcome(Some(result))
+            },
+        ))
+        .0
+        {
             commands.entity(entity).try_remove::<Seal>().try_insert((
                 OperationState::Running,
                 TaskOwner::<SealOutcome>(parent.map(ChildOf::parent), PhantomData),

@@ -1,44 +1,13 @@
-use bevy_app::{App, Plugin, PostUpdate};
-use bevy_ecs::entity::EntityHashMap;
 use bevy_ecs::prelude::*;
-use bevy_math::Vec2;
 use taffy::style_helpers;
 
 pub use computed::{ComputedNode, Insets, LogicalComputedNode, NodeRect};
 pub use node::{AlignItems, Direction, Display, JustifyContent, Node, PositionType, UiRect, Val};
-use tree::FlexLayoutTree;
 pub use tree::{LayoutContext, Tree};
 pub use visibility::Visibility;
 #[cfg(feature = "window")]
 pub use window::WindowViewportPlugin;
-use write::FlexGeometry;
-
-pub struct FlexPlugin;
-
-impl Plugin for FlexPlugin {
-    fn build(&self, app: &mut App) {
-        app.configure_sets(
-            PostUpdate,
-            (
-                LayoutSystems::Viewport,
-                LayoutSystems::Layout,
-                LayoutSystems::PostLayout,
-            )
-                .chain(),
-        )
-        .add_systems(PostUpdate, compute.in_set(LayoutSystems::Layout));
-        if app
-            .world_mut()
-            .query_filtered::<Entity, With<Tree>>()
-            .iter(app.world())
-            .next()
-            .is_none()
-        {
-            app.world_mut()
-                .spawn((Name::new("Flex tree"), Tree::default()));
-        }
-    }
-}
+pub use write::FlexPlugin;
 
 pub mod computed;
 pub mod node;
@@ -137,111 +106,5 @@ impl From<(&LayoutContext, &Node)> for TaffyStyle {
             },
             ..Default::default()
         })
-    }
-}
-
-fn compute(
-    mut tree: FlexLayoutTree,
-    contexts: Query<&LayoutContext>,
-    primary: Query<Entity, (With<PrimaryViewport>, With<LayoutContext>)>,
-    roots: Query<(Entity, Option<Ref<Viewport>>, Option<Ref<ChildOf>>), With<Node>>,
-    mut geometry: FlexGeometry,
-) {
-    let removed_children: Vec<Entity> = tree.removed_children.read().collect();
-    for entity in removed_children {
-        tree.set_children(entity, &[]);
-    }
-    let removed_nodes: Vec<Entity> = tree.removed_nodes.read().collect();
-    for entity in removed_nodes {
-        if !geometry.nodes.contains(entity) {
-            tree.remove(entity);
-        }
-    }
-    let primary_context = primary
-        .single()
-        .ok()
-        .and_then(|entity| contexts.get(entity).ok().copied());
-    let mut pending = EntityHashMap::default();
-    for (root, viewport, parent) in &roots {
-        let viewport = viewport.as_deref().copied();
-        if let Some(parent_entity) = parent.map(|p| p.parent()) {
-            if geometry.nodes.contains(parent_entity) {
-                tree.detach_viewport(root);
-                continue;
-            }
-            if viewport.is_none() && !contexts.contains(root) {
-                tree.tree.contexts.remove(&root);
-                continue;
-            }
-        }
-        let context = match viewport {
-            Some(v) => contexts.get(v.0).ok().copied(),
-            None => contexts.get(root).ok().copied().or(primary_context),
-        }
-        .filter(|ctx| {
-            let s = ctx.physical_size;
-            ctx.scale_factor.is_finite()
-                && ctx.scale_factor > 0.0
-                && s.is_finite()
-                && s.x > 0.0
-                && s.y > 0.0
-        });
-        let Some(context) = context else {
-            tree.tree.contexts.remove(&root);
-            continue;
-        };
-        let context_changed = tree.tree.contexts.get(&root).copied() != Some(context);
-        tree.tree.contexts.insert(root, context);
-        geometry.sync_subtree(&mut tree, root, &context, context_changed);
-        tree.compute(&context, root);
-        geometry.collect_computed(
-            &tree.tree,
-            context.scale_factor.recip(),
-            root,
-            Vec2::ZERO,
-            Vec2::ZERO,
-            &mut pending,
-        );
-    }
-    if pending.is_empty() {
-        return;
-    }
-    if let Ok(chunks) = geometry.out.contiguous_iter_mut() {
-        for (entities, computed) in chunks {
-            let (values, mut ticks) = ContiguousMut::bypass_change_detection_split(computed);
-            for (index, &entity) in entities.iter().enumerate() {
-                let Some(&next) = pending.get(&entity) else {
-                    continue;
-                };
-                let cur = &mut values[index];
-                if (cur.size, cur.center, cur.inverse_scale_factor)
-                    != (next.size, next.center, next.inverse_scale_factor)
-                {
-                    (cur.size, cur.center, cur.inverse_scale_factor) =
-                        (next.size, next.center, next.inverse_scale_factor);
-                    if let Ok(row) = u32::try_from(index) {
-                        ticks.reborrow().slice(row..row + 1).mark_all_as_changed();
-                    }
-                }
-                if cur.padding != next.padding {
-                    cur.padding = next.padding;
-                }
-            }
-        }
-    } else {
-        for (entity, mut cur) in &mut geometry.out {
-            let Some(&next) = pending.get(&entity) else {
-                continue;
-            };
-            if (cur.size, cur.center, cur.inverse_scale_factor)
-                != (next.size, next.center, next.inverse_scale_factor)
-            {
-                (cur.size, cur.center, cur.inverse_scale_factor) =
-                    (next.size, next.center, next.inverse_scale_factor);
-            }
-            if cur.padding != next.padding {
-                cur.bypass_change_detection().padding = next.padding;
-            }
-        }
     }
 }

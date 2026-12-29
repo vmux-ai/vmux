@@ -7,7 +7,7 @@ use bevy_time::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_api::service::{ProcessEntry, ProcessUsageUiState, ProcessesUiState};
 use vmux_ecs::page::{Activity, PageReady};
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, Pacer};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, Instant};
 use vmux_ecs::{Dirty, KeyboardOwner, Order, UiStateWrite};
 use vmux_feature::command::ResolvedLocale;
 use vmux_transport::{ServiceConnected, ServiceMessageSet, ServiceRequest};
@@ -80,7 +80,7 @@ fn request_process_list(
 }
 
 fn sample_process_usage(
-    pacer: Pacer<ProcessMonitorPoll>,
+    clock: Option<Res<Clock>>,
     mut runtime: Query<(Entity, &mut ProcessMonitor)>,
     monitors: Query<(Ref<ProcessMonitorView>, Option<Ref<KeyboardOwner>>)>,
     mut service_processes: Query<(&ProcessPid, &mut Usage), With<ServiceProcess>>,
@@ -111,10 +111,10 @@ fn sample_process_usage(
         .iter_mut()
         .map(|(pid, _)| pid.0)
         .collect::<Vec<_>>();
-    let Some(snapshot) =
-        runtime
-            .sampler
-            .refresh(pacer.now(), claimed, opened || claimed, service_roots)
+    let now = clock.as_deref().map_or_else(Instant::now, |c| c.now());
+    let Some(snapshot) = runtime
+        .sampler
+        .refresh(now, claimed, opened || claimed, service_roots)
     else {
         return;
     };

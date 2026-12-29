@@ -28,8 +28,8 @@ use vmux_channel::{AsyncChannelPlugin, ChannelWake, MessageSender};
 use vmux_ecs::{ShutdownBarrier, ShutdownPhase, ShutdownPlugin, ShutdownState};
 use vmux_task::TokioTask;
 pub use vmux_task::{TokioRuntime, TokioRuntimePlugin};
+use vmux_time::{Clock, RateLimitPlugin};
 pub use vmux_time::{RateLimitDecision, RateLimitPolicy, RateLimiter};
-use vmux_time::{RateLimitPlugin, RateLimiters};
 
 pub use crate::framing::{Frame, FrameError, FrameStream, LengthPrefixed};
 pub use crate::quic::endpoint::{SelfSignedIdentity, Trust};
@@ -299,7 +299,8 @@ fn accept_incoming(
     mut attempts: MessageMutator<IncomingAttempt>,
     servers: Query<&ServerRuntime>,
     slots: Query<&ChildOf, PeerSlotFilter>,
-    mut rate_limiters: RateLimiters<IpAddr>,
+    clock: Res<Clock>,
+    mut rate_limiters: Query<&mut RateLimiter<IpAddr>>,
     handshake_tx: Res<MessageSender<HandshakeOutcome>>,
     shutdown: Option<Res<ShutdownState>>,
     mut commands: Commands,
@@ -322,7 +323,9 @@ fn accept_incoming(
             continue;
         };
         let remote_ip = incoming.remote_address().ip();
-        if rate_limiters.check(attempt.server, remote_ip).is_limited() {
+        if let Ok(mut limiter) = rate_limiters.get_mut(attempt.server)
+            && RateLimitDecision::from((&mut *limiter, clock.now(), remote_ip)).is_limited()
+        {
             tracing::debug!(%remote_ip, "QUIC connection refused: rate limit exceeded");
             incoming.refuse();
             continue;

@@ -6,7 +6,8 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationState};
 use vmux_job::{
-    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, CancelToken, Lane,
+    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
+    BlockingTaskSpawned, CancelToken, Lane,
 };
 
 use super::jobs::{
@@ -134,7 +135,7 @@ fn submit<J, V, P>(
     temporary: Query<(&TemporaryValue, &ChildOf)>,
     wake: Res<JobWake>,
     cleanup: Single<&CleanupQueue>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
     mut commands: Commands,
 ) where
     J: Component + Clone,
@@ -184,11 +185,20 @@ fn submit<J, V, P>(
             Some(route),
         ));
         let job = job.clone();
-        if !submit.spawn_with_cancel(entity, Lane::Process, move |cancel| Outcome::<J, V> {
-            result: P::try_from((job, cancel, guard.clone())).map(|value| value.into().0),
-            _guard: guard,
-            _job: PhantomData,
-        }) {
+        if !BlockingTaskSpawned::from((
+            &*runtime,
+            Some(&*wake),
+            &mut commands,
+            entity,
+            Lane::Process,
+            move |cancel: CancelToken| Outcome::<J, V> {
+                result: P::try_from((job, cancel, guard.clone())).map(|value| value.into().0),
+                _guard: guard,
+                _job: PhantomData,
+            },
+        ))
+        .0
+        {
             commands.entity(witness).despawn();
             continue;
         }

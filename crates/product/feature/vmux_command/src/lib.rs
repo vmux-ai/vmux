@@ -6,19 +6,20 @@ pub use host::{
 pub use vmux_api::command_bar::CommandPaletteSurface;
 pub use vmux_feature::command::{
     __private, BindCommands, Binding, ChordLookup, ChordMatch, ClaimedUrl,
-    CommandBarContextSnapshot, CommandBarDismiss, CommandBarOpenProjection, CommandBarOpenRequest,
-    CommandBarPagesSnapshot, CommandBarProjectRoots, CommandBarProjector, CommandBarState,
-    CommandBarWorkDirectory, CommandBarWorkSnapshot, CommandBarWorkspaceSnapshot,
-    CommandBindingPlugin, CommandBindingRegistration, CommandContext, CommandDefinition,
-    CommandDispatch, CommandInvocation, CommandInvocationError, CommandMcp, CommandMenuPlugin,
-    CommandMessage, CommandMessageBinding, CommandMessagePlugin, CommandMessageRegistration,
-    CommandRuntimePlugin, CommandShortcut, ContributedAgentModels, ContributedAgentModes,
-    ContributedCommand, ContributedPage, ContributedPromptUrl, DispatchCommandInvocations,
-    KeyCombo, KeyContext, Keymap, KeymapTable, KeymapView, LocalizedCommandName,
-    MenuCommandSelected, MenuContribution, MenuResolveInput, MenuResolver, MenuSection,
-    MenuSurface, MenuTarget, Modifiers, ReadCommandRequests, RegisteredPage, ResolvedKey,
-    ResolvedLocale, ResolvedMenu, ResolvedMenuItem, ResolvedMenuItemKind, Shortcut,
-    SortedContributedPages, Source, When, WriteCommandBarSnapshots, WriteCommandRequests, command,
+    CommandBarContextSnapshot, CommandBarContribution, CommandBarContributionFilter,
+    CommandBarDismiss, CommandBarOpenProjection, CommandBarOpenRequest, CommandBarPagesSnapshot,
+    CommandBarProjectRoots, CommandBarState, CommandBarWorkDirectory, CommandBarWorkSnapshot,
+    CommandBarWorkspaceSnapshot, CommandBindingPlugin, CommandBindingRegistration, CommandContext,
+    CommandDefinition, CommandDispatch, CommandInvocation, CommandInvocationError, CommandMcp,
+    CommandMenuPlugin, CommandMessage, CommandMessageBinding, CommandMessagePlugin,
+    CommandMessageRegistration, CommandRuntimePlugin, CommandShortcut, ContributedAgentModels,
+    ContributedAgentModes, ContributedCommand, ContributedPage, ContributedPromptUrl,
+    DispatchCommandInvocations, KeyCombo, KeyContext, Keymap, KeymapTable, KeymapView,
+    LocalizedCommandName, MenuCommandSelected, MenuContribution, MenuResolveInput, MenuSection,
+    MenuSurface, MenuTarget, Modifiers, ProjectedCommandBarOpen, ReadCommandRequests,
+    RegisteredPage, ResolvedKey, ResolvedLocale, ResolvedMenu, ResolvedMenuItem,
+    ResolvedMenuItemKind, Shortcut, SortedContributedPages, Source, When, WriteCommandBarSnapshots,
+    WriteCommandRequests, command,
 };
 #[cfg(feature = "ui")]
 pub use vmux_ui::command_bar::{

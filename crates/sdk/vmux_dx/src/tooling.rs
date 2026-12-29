@@ -10,8 +10,8 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliOutcome;
 use vmux_ecs::{JobWake, OperationBundle, OperationState};
 use vmux_job::{
-    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, CancelToken,
-    JobSet, Lane,
+    BlockingRuntime, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
+    BlockingTaskSpawned, CancelToken, JobSet, Lane,
 };
 
 use crate::debug::jobs::{Flight, FlightPending, Guard as JobGuard};
@@ -210,7 +210,7 @@ fn submit<J, V>(
     requests: Query<(Option<&Lock>, &OperationState), (With<Bootstrap>, Without<Failed>)>,
     callers: Query<(&Caller, Option<&ChildOf>)>,
     wake: Res<JobWake>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
     mut commands: Commands,
 ) where
     J: Component + Clone,
@@ -239,18 +239,27 @@ fn submit<J, V>(
             None,
         ));
         let job = job.clone();
-        if submit.spawn_with_cancel(entity, Lane::Process, move |cancel| {
-            let result = if cancel.is_canceled() {
-                Err(Failure::message("CLI bootstrap canceled"))
-            } else {
-                Payload::<V>::try_from((job, cancel)).map(|value| value.0)
-            };
-            Outcome::<J, V> {
-                result,
-                _guard: guard,
-                _job: PhantomData,
-            }
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            Some(&*wake),
+            &mut commands,
+            entity,
+            Lane::Process,
+            move |cancel: CancelToken| {
+                let result = if cancel.is_canceled() {
+                    Err(Failure::message("CLI bootstrap canceled"))
+                } else {
+                    Payload::<V>::try_from((job, cancel)).map(|value| value.0)
+                };
+                Outcome::<J, V> {
+                    result,
+                    _guard: guard,
+                    _job: PhantomData,
+                }
+            },
+        ))
+        .0
+        {
             commands.entity(entity).insert((
                 Submitted,
                 SubmittedParent(parent.parent()),

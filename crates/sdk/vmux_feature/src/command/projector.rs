@@ -1,5 +1,5 @@
-use bevy_ecs::prelude::Query;
-use bevy_ecs::system::SystemParam;
+use bevy_ecs::prelude::{Has, Or, Query, With};
+use bevy_ecs::query::{QueryData, QueryFilter};
 use vmux_api::command_bar::{
     CommandBarCommandEntry, CommandBarControl, CommandBarOpenEvent, CommandBarTab, OpenId,
 };
@@ -11,17 +11,39 @@ use super::bar::{
     CommandBarWorkSnapshot, ContributedAgentModels, ContributedAgentModes, ContributedCommand,
     ContributedPage, SortedContributedPages,
 };
+use super::definition::CommandDefinition;
 use super::descriptor::LocalizedCommandName;
-use super::menu::{MenuResolver, MenuSurface, ResolvedMenuItemKind};
-use super::shortcut::Binding;
+use super::menu::{
+    CommandContext, MenuContribution, MenuResolveInput, MenuSurface, MenuTarget, ResolvedMenu,
+    ResolvedMenuItemKind,
+};
+use super::shortcut::{Binding, Keymap};
 
-#[derive(SystemParam)]
-pub struct CommandBarProjector<'w, 's> {
-    pages: Query<'w, 's, &'static ContributedPage>,
-    commands: Query<'w, 's, &'static ContributedCommand>,
-    menu: MenuResolver<'w, 's>,
-    agent_models: Query<'w, 's, &'static ContributedAgentModels>,
-    agent_modes: Query<'w, 's, &'static ContributedAgentModes>,
+#[derive(QueryData)]
+pub struct CommandBarContribution {
+    pub page: Option<&'static ContributedPage>,
+    pub command: Option<&'static ContributedCommand>,
+    pub definition: Option<&'static CommandDefinition>,
+    pub contribution: Option<&'static MenuContribution>,
+    pub keymap: Option<&'static Keymap>,
+    pub context: Option<&'static CommandContext>,
+    pub menu_target: Has<MenuTarget>,
+    pub agent_models: Option<&'static ContributedAgentModels>,
+    pub agent_modes: Option<&'static ContributedAgentModes>,
+}
+
+#[derive(QueryFilter)]
+pub struct CommandBarContributionFilter {
+    _any: Or<(
+        With<ContributedPage>,
+        With<ContributedCommand>,
+        With<CommandDefinition>,
+        With<MenuContribution>,
+        With<Keymap>,
+        With<CommandContext>,
+        With<ContributedAgentModels>,
+        With<ContributedAgentModes>,
+    )>,
 }
 
 pub struct CommandBarOpenProjection {
@@ -37,43 +59,18 @@ pub struct CommandBarOpenProjection {
     pub target: Option<OpenTarget>,
 }
 
-impl CommandBarProjector<'_, '_> {
-    fn entries(&self, locale: &Locale, superseded: &[&str]) -> Vec<CommandBarCommandEntry> {
-        let resolved = self.menu.resolve_excluding(
-            MenuSurface::CommandPalette,
-            "",
-            superseded,
-            None,
-            Some(locale),
-        );
-        let mut entries: Vec<CommandBarCommandEntry> = resolved
-            .items
-            .into_iter()
-            .filter(|item| item.kind == ResolvedMenuItemKind::Command && item.enabled)
-            .map(|item| CommandBarCommandEntry {
-                id: item.command_id,
-                name: item.full_label,
-                shortcut: item.shortcut_label,
-            })
-            .collect();
-        for command in &self.commands {
-            let args: Vec<_> = command
-                .args
-                .iter()
-                .map(|(name, value)| (name.as_str(), TranslationValue::String(value)))
-                .collect();
-            entries.push(CommandBarCommandEntry {
-                id: command.id.clone(),
-                name: locale.translate_with(&command.message_id, &args),
-                shortcut: String::new(),
-            });
-        }
-        entries
-    }
+pub struct ProjectedCommandBarOpen(pub CommandBarOpenEvent);
 
-    fn controls(&self, locale: &Locale) -> Vec<CommandBarControl> {
+struct ProjectedCommandBarControls;
+
+impl From<(&mut Vec<CommandBarControl>, &[&CommandDefinition], &Locale)>
+    for ProjectedCommandBarControls
+{
+    fn from(
+        (out, definitions, locale): (&mut Vec<CommandBarControl>, &[&CommandDefinition], &Locale),
+    ) -> Self {
         let mut controls = Vec::new();
-        for definition in self.menu.definitions() {
+        for &definition in definitions {
             let Some(toolbar) = definition.toolbar else {
                 continue;
             };
@@ -94,10 +91,102 @@ impl CommandBarProjector<'_, '_> {
             controls.push((toolbar.rank, control));
         }
         controls.sort_by(|(lr, l), (rr, r)| lr.cmp(rr).then_with(|| l.id.cmp(&r.id)));
-        controls.into_iter().map(|(_, control)| control).collect()
+        out.extend(controls.into_iter().map(|(_, control)| control));
+        Self
     }
+}
 
-    pub fn project(&self, projection: CommandBarOpenProjection) -> CommandBarOpenEvent {
+struct ProjectedCommandBarCommands;
+
+impl<'a>
+    From<(
+        &mut Vec<CommandBarCommandEntry>,
+        MenuResolveInput<'a>,
+        &[&ContributedCommand],
+    )> for ProjectedCommandBarCommands
+{
+    fn from(
+        (out, input, contributed_commands): (
+            &mut Vec<CommandBarCommandEntry>,
+            MenuResolveInput<'a>,
+            &[&ContributedCommand],
+        ),
+    ) -> Self {
+        let locale = input.locale;
+        let resolved = ResolvedMenu::from(input);
+        out.extend(
+            resolved
+                .items
+                .into_iter()
+                .filter(|item| item.kind == ResolvedMenuItemKind::Command && item.enabled)
+                .map(|item| CommandBarCommandEntry {
+                    id: item.command_id,
+                    name: item.full_label,
+                    shortcut: item.shortcut_label,
+                }),
+        );
+        for command in contributed_commands {
+            let args: Vec<_> = command
+                .args
+                .iter()
+                .map(|(name, value)| (name.as_str(), TranslationValue::String(value)))
+                .collect();
+            out.push(CommandBarCommandEntry {
+                id: command.id.clone(),
+                name: locale.translate_with(&command.message_id, &args),
+                shortcut: String::new(),
+            });
+        }
+        Self
+    }
+}
+
+impl
+    From<(
+        &Query<'_, '_, CommandBarContribution, CommandBarContributionFilter>,
+        CommandBarOpenProjection,
+    )> for ProjectedCommandBarOpen
+{
+    fn from(
+        (sources, projection): (
+            &Query<'_, '_, CommandBarContribution, CommandBarContributionFilter>,
+            CommandBarOpenProjection,
+        ),
+    ) -> Self {
+        let (
+            mut contributed_pages,
+            mut contributed_commands,
+            mut definitions,
+            mut menu_contributions,
+        ) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let (mut keymap, mut active_context, mut agent_models, mut agent_modes) =
+            (None, None, Vec::new(), Vec::new());
+        for item in sources {
+            if let Some(page) = item.page {
+                contributed_pages.push(page);
+            }
+            if let Some(command) = item.command {
+                contributed_commands.push(command);
+            }
+            if let Some(definition) = item.definition {
+                definitions.push(definition);
+            }
+            if let Some(contribution) = item.contribution {
+                menu_contributions.push(contribution);
+            }
+            if keymap.is_none() {
+                keymap = item.keymap.map(|found| &found.0);
+            }
+            if active_context.is_none() && !item.menu_target {
+                active_context = item.context;
+            }
+            if let Some(models) = item.agent_models {
+                agent_models.push(models.0.clone());
+            }
+            if let Some(modes) = item.agent_modes {
+                agent_modes.push(modes.0.clone());
+            }
+        }
         let mut pages = Vec::with_capacity(projection.pages.pages.len());
         let mut superseded = Vec::new();
         for entry in &projection.pages.pages {
@@ -106,9 +195,9 @@ impl CommandBarProjector<'_, '_> {
                 page.title = projection.locale.translate(id);
             }
             if let Some(command_id) = entry.replaces_command.as_deref() {
-                page.shortcut = self
-                    .menu
-                    .definitions()
+                page.shortcut = definitions
+                    .iter()
+                    .copied()
                     .find(|d| d.id == command_id)
                     .map(Binding::shortcut_label)
                     .unwrap_or_default();
@@ -116,19 +205,39 @@ impl CommandBarProjector<'_, '_> {
             }
             pages.push(page);
         }
-        pages.extend(SortedContributedPages::from(self.pages.iter()).0);
-        let mut agent_models: Vec<_> = self.agent_models.iter().map(|m| m.0.clone()).collect();
+        pages.extend(SortedContributedPages::from(contributed_pages.into_iter()).0);
         agent_models.sort_by(|a, b| a.agent_key.cmp(&b.agent_key));
-        let mut agent_modes: Vec<_> = self.agent_modes.iter().map(|m| m.0.clone()).collect();
         agent_modes.sort_by(|a, b| a.agent_key.cmp(&b.agent_key));
-        CommandBarOpenEvent {
+        let fallback_context = CommandContext::default();
+        let (mut commands, mut controls) = (Vec::new(), Vec::new());
+        let _ = ProjectedCommandBarCommands::from((
+            &mut commands,
+            MenuResolveInput {
+                surface: MenuSurface::CommandPalette,
+                scope: "",
+                definitions: &definitions,
+                contributions: &menu_contributions,
+                keymap,
+                context: active_context.unwrap_or(&fallback_context),
+                locale: &projection.locale,
+                include_default_definitions: true,
+                excluded_command_ids: &superseded,
+            },
+            contributed_commands.as_slice(),
+        ));
+        let _ = ProjectedCommandBarControls::from((
+            &mut controls,
+            definitions.as_slice(),
+            &projection.locale,
+        ));
+        Self(CommandBarOpenEvent {
             open_id: projection.open_id,
             native_windowed: projection.native_windowed,
             url: projection.url,
             context_label: projection.context.label,
             tabs: projection.tabs,
-            commands: self.entries(&projection.locale, &superseded),
-            controls: self.controls(&projection.locale),
+            commands,
+            controls,
             pages,
             work_dirs: projection.work.work_dirs,
             recent_files: projection.work.recent_files,
@@ -138,6 +247,6 @@ impl CommandBarProjector<'_, '_> {
             agent_modes,
             target: projection.target,
             ..Default::default()
-        }
+        })
     }
 }

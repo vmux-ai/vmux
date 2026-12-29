@@ -7,7 +7,10 @@ use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use vmux_ecs::{JobWake, Operation, OperationAdmitted, OperationPolicy, OperationState};
-use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
+use vmux_job::{
+    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, CancelToken,
+    JobSet, Lane,
+};
 
 use super::store::{PackageDir, PackageStore};
 use super::temporary::TemporaryDirectory as Staging;
@@ -97,7 +100,8 @@ fn submit_ensure_packages(
             Without<BlockingTaskRunning<EnsurePackagesOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state, policy, admitted) in &pending {
@@ -109,14 +113,23 @@ fn submit_ensure_packages(
             continue;
         }
         let path = job.path.clone();
-        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
-            let result = if cancel.is_canceled() {
-                Err("package activation preparation canceled".into())
-            } else {
-                fs::create_dir_all(path).map_err(|error| error.to_string())
-            };
-            EnsurePackagesOutcome(result)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |cancel: CancelToken| {
+                let result = if cancel.is_canceled() {
+                    Err("package activation preparation canceled".into())
+                } else {
+                    fs::create_dir_all(path).map_err(|error| error.to_string())
+                };
+                EnsurePackagesOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<EnsurePackages>()
@@ -147,7 +160,8 @@ fn submit_backup(
         ),
         (With<Operation>, Without<BlockingTaskRunning<BackupOutcome>>),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state, policy, admitted) in &pending {
@@ -159,25 +173,34 @@ fn submit_backup(
             continue;
         }
         let job = job.clone();
-        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
-            let result = (|| {
-                if cancel.is_canceled() {
-                    return Err("package backup canceled".into());
-                }
-                let _staging = job.staging;
-                match job.target.symlink_metadata() {
-                    Ok(_) => return Err("package backup target already exists".into()),
-                    Err(error) if error.kind() == ErrorKind::NotFound => {}
-                    Err(error) => return Err(error.to_string()),
-                }
-                match fs::rename(job.source, job.target) {
-                    Ok(()) => Ok(BackedUp(true)),
-                    Err(error) if error.kind() == ErrorKind::NotFound => Ok(BackedUp(false)),
-                    Err(error) => Err(error.to_string()),
-                }
-            })();
-            BackupOutcome(result)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |cancel: CancelToken| {
+                let result = (|| {
+                    if cancel.is_canceled() {
+                        return Err("package backup canceled".into());
+                    }
+                    let _staging = job.staging;
+                    match job.target.symlink_metadata() {
+                        Ok(_) => return Err("package backup target already exists".into()),
+                        Err(error) if error.kind() == ErrorKind::NotFound => {}
+                        Err(error) => return Err(error.to_string()),
+                    }
+                    match fs::rename(job.source, job.target) {
+                        Ok(()) => Ok(BackedUp(true)),
+                        Err(error) if error.kind() == ErrorKind::NotFound => Ok(BackedUp(false)),
+                        Err(error) => Err(error.to_string()),
+                    }
+                })();
+                BackupOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<Backup>()
@@ -214,7 +237,8 @@ fn submit_restore(
             Without<BlockingTaskRunning<RestoreOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state, policy, admitted) in &pending {
@@ -226,18 +250,27 @@ fn submit_restore(
             continue;
         }
         let job = job.clone();
-        if submit.spawn(entity, Lane::Short, move || {
-            let result = (|| {
-                let _staging = job.staging;
-                match job.target.symlink_metadata() {
-                    Ok(_) => return Err("package restore target already exists".into()),
-                    Err(error) if error.kind() == ErrorKind::NotFound => {}
-                    Err(error) => return Err(error.to_string()),
-                }
-                fs::rename(job.source, job.target).map_err(|error| error.to_string())
-            })();
-            RestoreOutcome(result)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |_| {
+                let result = (|| {
+                    let _staging = job.staging;
+                    match job.target.symlink_metadata() {
+                        Ok(_) => return Err("package restore target already exists".into()),
+                        Err(error) if error.kind() == ErrorKind::NotFound => {}
+                        Err(error) => return Err(error.to_string()),
+                    }
+                    fs::rename(job.source, job.target).map_err(|error| error.to_string())
+                })();
+                RestoreOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<Restore>()
@@ -271,7 +304,8 @@ fn submit_activate(
             Without<BlockingTaskRunning<ActivateOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state, policy, admitted) in &pending {
@@ -283,18 +317,27 @@ fn submit_activate(
             continue;
         }
         let job = job.clone();
-        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
-            let result = if cancel.is_canceled() {
-                Err("package activation canceled".into())
-            } else {
-                fs::rename(
-                    job.staging.path.join("package"),
-                    PackageDir::from((&job.store, &job.name)).0,
-                )
-                .map_err(|error| error.to_string())
-            };
-            ActivateOutcome(result)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |cancel: CancelToken| {
+                let result = if cancel.is_canceled() {
+                    Err("package activation canceled".into())
+                } else {
+                    fs::rename(
+                        job.staging.path.join("package"),
+                        PackageDir::from((&job.store, &job.name)).0,
+                    )
+                    .map_err(|error| error.to_string())
+                };
+                ActivateOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<Activate>()

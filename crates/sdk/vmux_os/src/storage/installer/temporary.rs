@@ -10,7 +10,10 @@ use bevy_ecs::world::DeferredWorld;
 use crossbeam_channel::{Receiver, Sender, bounded};
 use tempfile::{Builder, TempDir};
 use vmux_ecs::{JobWake, Operation, OperationAdmitted, OperationPolicy, OperationState};
-use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
+use vmux_job::{
+    BlockingRuntime, BlockingTaskPlugin, BlockingTaskRunning, BlockingTaskSpawned, CancelToken,
+    JobSet, Lane,
+};
 
 #[derive(Resource)]
 struct RegisteredTemporaryIo;
@@ -84,7 +87,8 @@ fn submit_create(
             Without<BlockingTaskRunning<CreateTemporaryOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, transfer, state, policy, admitted) in &pending {
@@ -97,21 +101,30 @@ fn submit_create(
         }
         let root = job.root.clone();
         let sender = transfer.sender.clone();
-        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
-            let result = (|| {
-                if cancel.is_canceled() {
-                    return Err("temporary directory creation canceled".into());
-                }
-                fs::create_dir_all(&root).map_err(|error| error.to_string())?;
-                let directory = Builder::new()
-                    .prefix("vmux-staging")
-                    .tempdir_in(root)
-                    .map_err(|error| error.to_string())?;
-                let _ = sender.try_send(TemporaryDirectory::from(directory));
-                Ok(())
-            })();
-            CreateTemporaryOutcome(result)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Short,
+            move |cancel: CancelToken| {
+                let result = (|| {
+                    if cancel.is_canceled() {
+                        return Err("temporary directory creation canceled".into());
+                    }
+                    fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+                    let directory = Builder::new()
+                        .prefix("vmux-staging")
+                        .tempdir_in(root)
+                        .map_err(|error| error.to_string())?;
+                    let _ = sender.try_send(TemporaryDirectory::from(directory));
+                    Ok(())
+                })();
+                CreateTemporaryOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<CreateTemporary>()
@@ -212,7 +225,8 @@ fn submit_close(
             Without<BlockingTaskRunning<CloseTemporaryOutcome>>,
         ),
     >,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, job, state, policy, admitted) in &pending {
@@ -224,9 +238,20 @@ fn submit_close(
             continue;
         }
         let staging = job.staging.clone();
-        if submit.spawn(entity, Lane::Long, move || {
-            CloseTemporaryOutcome(TemporaryClosed::try_from(staging.directory.as_ref()).map(|_| ()))
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            entity,
+            Lane::Long,
+            move |_| {
+                CloseTemporaryOutcome(
+                    TemporaryClosed::try_from(staging.directory.as_ref()).map(|_| ()),
+                )
+            },
+        ))
+        .0
+        {
             commands
                 .entity(entity)
                 .try_remove::<CloseTemporary>()

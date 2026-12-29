@@ -9,7 +9,9 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use crossbeam_channel::Sender;
 use vmux_ecs::{JobWake, Operation, OperationPolicy, OperationState};
-use vmux_job::{BlockingSubmit, BlockingTaskPlugin, JobSet, Lane};
+use vmux_job::{
+    BlockingRuntime, BlockingTaskPlugin, BlockingTaskSpawned, CancelToken, JobSet, Lane,
+};
 use vmux_path::ScopedPath;
 
 use crate::platform::installer::ExecutableMarked;
@@ -81,7 +83,8 @@ pub struct PrepareOutcome(pub Result<(), String>);
 
 fn submit_prepare(
     pending: Query<PendingJobData<Prepare>, PendingJobFilter<PrepareOutcome>>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for item in &pending {
@@ -96,14 +99,24 @@ fn submit_prepare(
             continue;
         }
         let staging = item.job.staging.clone();
-        if submit.spawn_with_cancel(item.entity, Lane::Short, move |cancel| {
-            let result = if cancel.is_canceled() {
-                Err("package preparation canceled".into())
-            } else {
-                fs::create_dir_all(staging.path.join("package")).map_err(|error| error.to_string())
-            };
-            PrepareOutcome(result)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            item.entity,
+            Lane::Short,
+            move |cancel: CancelToken| {
+                let result = if cancel.is_canceled() {
+                    Err("package preparation canceled".into())
+                } else {
+                    fs::create_dir_all(staging.path.join("package"))
+                        .map_err(|error| error.to_string())
+                };
+                PrepareOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(item.entity)
                 .try_remove::<Prepare>()
@@ -132,7 +145,8 @@ pub struct Transferred {
 
 fn submit_download(
     pending: Query<PendingJobData<Download>, PendingJobFilter<DownloadOutcome>>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for item in &pending {
@@ -147,30 +161,39 @@ fn submit_download(
             continue;
         }
         let job = item.job.clone();
-        if submit.spawn_with_cancel(item.entity, Lane::Process, move |cancel| {
-            let mut updated: Option<Instant> = None;
-            let destination = job.staging.path.join(&job.relative);
-            let result = ArtifactDownloaded::try_from(ArtifactDownloadRequest {
-                artifact: &job.artifact,
-                destination: &destination,
-                max_bytes: PACKAGE_MAX_BYTES,
-                progress: |bytes, total| {
-                    if updated.is_none_or(|at| at.elapsed() >= Duration::from_millis(150))
-                        || total == Some(bytes)
-                    {
-                        let _ = job.progress.try_send(Transferred { bytes, total });
-                        if let Some(wake) = &job.wake {
-                            wake.wake_by_ref();
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            item.entity,
+            Lane::Process,
+            move |cancel: CancelToken| {
+                let mut updated: Option<Instant> = None;
+                let destination = job.staging.path.join(&job.relative);
+                let result = ArtifactDownloaded::try_from(ArtifactDownloadRequest {
+                    artifact: &job.artifact,
+                    destination: &destination,
+                    max_bytes: PACKAGE_MAX_BYTES,
+                    progress: |bytes, total| {
+                        if updated.is_none_or(|at| at.elapsed() >= Duration::from_millis(150))
+                            || total == Some(bytes)
+                        {
+                            let _ = job.progress.try_send(Transferred { bytes, total });
+                            if let Some(wake) = &job.wake {
+                                wake.wake_by_ref();
+                            }
+                            updated = Some(Instant::now());
                         }
-                        updated = Some(Instant::now());
-                    }
-                },
-                is_canceled: cancel.checker(),
-            })
-            .map(|_| ())
-            .map_err(|error| error.to_string());
-            DownloadOutcome(result)
-        }) {
+                    },
+                    is_canceled: cancel.checker(),
+                })
+                .map(|_| ())
+                .map_err(|error| error.to_string());
+                DownloadOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(item.entity)
                 .try_remove::<Download>()
@@ -193,7 +216,8 @@ pub struct ExtractOutcome(pub Result<(), String>);
 
 fn submit_extract(
     pending: Query<PendingJobData<Extract>, PendingJobFilter<ExtractOutcome>>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for item in &pending {
@@ -208,23 +232,32 @@ fn submit_extract(
             continue;
         }
         let job = item.job.clone();
-        if submit.spawn_with_cancel(item.entity, Lane::Process, move |cancel| {
-            let result = if cancel.is_canceled() {
-                Err("package archive extraction canceled".into())
-            } else {
-                let archive_file = job.staging.path.join(&job.relative);
-                let package_dir = job.staging.path.join("package");
-                ArchiveExtracted::try_from(ExtractArchiveRequest {
-                    kind: job.kind,
-                    file: &archive_file,
-                    destination: &package_dir,
-                    single_name: &job.single_name,
-                })
-                .map(|_| ())
-                .map_err(|error| error.to_string())
-            };
-            ExtractOutcome(result)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            item.entity,
+            Lane::Process,
+            move |cancel: CancelToken| {
+                let result = if cancel.is_canceled() {
+                    Err("package archive extraction canceled".into())
+                } else {
+                    let archive_file = job.staging.path.join(&job.relative);
+                    let package_dir = job.staging.path.join("package");
+                    ArchiveExtracted::try_from(ExtractArchiveRequest {
+                        kind: job.kind,
+                        file: &archive_file,
+                        destination: &package_dir,
+                        single_name: &job.single_name,
+                    })
+                    .map(|_| ())
+                    .map_err(|error| error.to_string())
+                };
+                ExtractOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(item.entity)
                 .try_remove::<Extract>()
@@ -245,7 +278,8 @@ pub struct MakeExecutableOutcome(pub Result<(), String>);
 
 fn submit_make_executable(
     pending: Query<PendingJobData<MakeExecutable>, PendingJobFilter<MakeExecutableOutcome>>,
-    mut submit: BlockingSubmit,
+    runtime: Res<BlockingRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for item in &pending {
@@ -260,36 +294,45 @@ fn submit_make_executable(
             continue;
         }
         let job = item.job.clone();
-        if submit.spawn_with_cancel(item.entity, Lane::Short, move |cancel| {
-            let result = (|| {
-                if cancel.is_canceled() {
-                    return Err("package executable preparation canceled".into());
-                }
-                let package_root = job.staging.path.join("package");
-                let scoped = ScopedPath::resolve(&package_root, &job.relative)
-                    .map_err(|_| "package executable escapes staging".to_string())?;
-                let path = scoped
-                    .as_path()
-                    .canonicalize()
-                    .map_err(|error| error.to_string())?;
-                let canonical_root = package_root
-                    .canonicalize()
-                    .map_err(|error| error.to_string())?;
-                if !path.starts_with(canonical_root) {
-                    return Err("package executable escapes staging".into());
-                }
-                let metadata = fs::metadata(&path).map_err(|error| error.to_string())?;
-                if !metadata.is_file() {
-                    return Err(format!(
-                        "package executable is not a regular file: {}",
-                        path.display()
-                    ));
-                }
-                let _ = ExecutableMarked::try_from((path.as_path(), &metadata))?;
-                Ok(())
-            })();
-            MakeExecutableOutcome(result)
-        }) {
+        if BlockingTaskSpawned::from((
+            &*runtime,
+            wake.as_deref(),
+            &mut commands,
+            item.entity,
+            Lane::Short,
+            move |cancel: CancelToken| {
+                let result = (|| {
+                    if cancel.is_canceled() {
+                        return Err("package executable preparation canceled".into());
+                    }
+                    let package_root = job.staging.path.join("package");
+                    let scoped = ScopedPath::resolve(&package_root, &job.relative)
+                        .map_err(|_| "package executable escapes staging".to_string())?;
+                    let path = scoped
+                        .as_path()
+                        .canonicalize()
+                        .map_err(|error| error.to_string())?;
+                    let canonical_root = package_root
+                        .canonicalize()
+                        .map_err(|error| error.to_string())?;
+                    if !path.starts_with(canonical_root) {
+                        return Err("package executable escapes staging".into());
+                    }
+                    let metadata = fs::metadata(&path).map_err(|error| error.to_string())?;
+                    if !metadata.is_file() {
+                        return Err(format!(
+                            "package executable is not a regular file: {}",
+                            path.display()
+                        ));
+                    }
+                    let _ = ExecutableMarked::try_from((path.as_path(), &metadata))?;
+                    Ok(())
+                })();
+                MakeExecutableOutcome(result)
+            },
+        ))
+        .0
+        {
             commands
                 .entity(item.entity)
                 .try_remove::<MakeExecutable>()
