@@ -1,14 +1,21 @@
 use std::collections::BTreeMap;
+use std::fs;
 use std::path::{Path, PathBuf};
+use std::str;
 
 use ring::hkdf;
 use ring::rand::{SecureRandom, SystemRandom};
+use ron::ser::{self, PrettyConfig};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 use super::VaultStorage;
+#[cfg(feature = "host")]
+use super::keys::port::KeyPortIo;
 use super::repository::VaultRepositoryPath;
 use super::snapshot::{Hex, HexBytes, KEY_LEN, LocalEntry, RemoteManifest, VaultCrypto};
+#[cfg(feature = "host")]
+use crate::host::key::KeyPort;
 
 pub(crate) const RECOVERY_DIR: &str = "keys/recovery";
 pub(crate) const RECOVERY_FILE: &str = "default.ron";
@@ -61,7 +68,7 @@ impl GeneratedRecoveryKey {
         let groups = encoded
             .as_bytes()
             .chunks(4)
-            .map(|group| std::str::from_utf8(group).unwrap_or_default())
+            .map(|group| str::from_utf8(group).unwrap_or_default())
             .collect::<Vec<_>>();
         format!("vmux-{}", groups.join("-"))
     }
@@ -103,10 +110,10 @@ impl VaultRecovery {
     pub(crate) fn create(
         &self,
         recovery_key: GeneratedRecoveryKey,
-        keys: &crate::host::key::KeyPort,
+        keys: &KeyPort,
     ) -> Result<RecoveryKeyCreation, String> {
         self.create_with(
-            |vault_id| super::keys::port::KeyPortIo(keys).load(vault_id),
+            |vault_id| KeyPortIo(keys).load(vault_id),
             recovery_key.as_bytes(),
         )
     }
@@ -162,8 +169,8 @@ impl VaultRecovery {
             git.commit("Add Vault Recovery Key")
         })();
         if let Err(error) = finalization {
-            let _ = std::fs::remove_file(directory.join(RECOVERY_FILE));
-            let _ = std::fs::remove_dir(&directory);
+            let _ = fs::remove_file(directory.join(RECOVERY_FILE));
+            let _ = fs::remove_dir(&directory);
             let _ = vault.write_manifest(&previous_manifest);
             let _ = git.run(&["reset"]);
             return Err(error);
@@ -210,8 +217,7 @@ impl RecoveryEnvelope {
 
     fn write(&self, directory: &Path) -> Result<(), String> {
         vmux_path::AtomicFile::write_encoded(directory.join(RECOVERY_FILE), self, |envelope| {
-            ron::ser::to_string_pretty(envelope, ron::ser::PrettyConfig::new())
-                .map(|source| format!("{source}\n"))
+            ser::to_string_pretty(envelope, PrettyConfig::new()).map(|source| format!("{source}\n"))
         })
         .map_err(|error| error.to_string())
     }

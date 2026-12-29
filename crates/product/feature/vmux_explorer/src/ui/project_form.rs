@@ -200,6 +200,7 @@ fn SourceChoice(value: ProjectSourceKind, current: ProjectSourceKind, disabled: 
 mod tests {
     use std::cell::RefCell;
     use std::future::Future;
+    use std::pin::pin;
     use std::rc::Rc;
     use std::task::{Context, Waker};
 
@@ -207,6 +208,7 @@ mod tests {
     use dioxus::core::{AttributeValue, Mutation};
     use dioxus_html::SerializedHtmlEventConverter;
     use dioxus_html::{EventData, SerializedMouseData};
+    use rkyv::rancor;
     use vmux_api::{BinEvent, UiState, UiStateFrame};
     use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
 
@@ -233,7 +235,7 @@ mod tests {
             send: Box::new(move |id, payload| {
                 if id == ProjectFormSourceRequest::id() {
                     let request =
-                        rkyv::from_bytes::<ProjectFormSourceRequest, rkyv::rancor::Error>(payload)
+                        rkyv::from_bytes::<ProjectFormSourceRequest, rancor::Error>(payload)
                             .unwrap();
                     let mut state = emit_state.borrow_mut();
                     state.source = request.source;
@@ -241,7 +243,7 @@ mod tests {
                         ProjectFormUiState,
                         <ProjectFormUiState as UiState>::Update,
                     >::Snapshot(state.clone());
-                    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&frame).unwrap();
+                    let bytes = rkyv::to_bytes::<rancor::Error>(&frame).unwrap();
                     for listener in emit_listeners.borrow_mut().iter_mut() {
                         listener(&bytes);
                     }
@@ -255,7 +257,7 @@ mod tests {
         let rendered = dom.rebuild_to_vec();
         for _ in 0..4 {
             let mut context = Context::from_waker(Waker::noop());
-            let _ = std::pin::pin!(dom.wait_for_work()).poll(&mut context);
+            let _ = pin!(dom.wait_for_work()).poll(&mut context);
             dom.render_immediate_to_vec();
         }
         let mut github = None;

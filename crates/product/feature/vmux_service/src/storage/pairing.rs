@@ -1,3 +1,7 @@
+use std::env;
+use std::ffi::OsString;
+use std::io;
+use std::path::Path;
 use std::time::Duration;
 
 use super::file::{PrivateFile, RemoteFs};
@@ -8,7 +12,7 @@ impl PreparedPairing {
     pub fn prepare(
         authorizations: &RemoteAuthorizationStore,
         timeout: Duration,
-    ) -> std::io::Result<Self> {
+    ) -> io::Result<Self> {
         let _credential = AccountRelayCredential::wait(timeout)?;
         let pairing_token = crate::RemoteAuthorizationStoreIo(authorizations).pairing_token()?;
         let relay = RelayStorage::from_env();
@@ -24,7 +28,7 @@ impl PreparedPairing {
 pub struct ServiceEnvConfig {
     pub remote_relay_url: Option<String>,
     pub shell: Option<String>,
-    pub xdg_config_home: Option<std::ffi::OsString>,
+    pub xdg_config_home: Option<OsString>,
 }
 
 pub(crate) struct ProcessServiceEnv;
@@ -32,7 +36,7 @@ pub(crate) struct ProcessServiceEnv;
 impl From<ProcessServiceEnv> for ServiceEnvConfig {
     fn from(_: ProcessServiceEnv) -> Self {
         let mut config = Self::default();
-        for (key, value) in std::env::vars_os() {
+        for (key, value) in env::vars_os() {
             if key == "VMUX_REMOTE_RELAY_URL" {
                 if let Ok(raw) = value.into_string() {
                     config.remote_relay_url = Some(raw);
@@ -86,7 +90,7 @@ impl RelayStorage {
         relay
     }
 
-    pub(crate) fn persist(&self) -> std::io::Result<()> {
+    pub(crate) fn persist(&self) -> io::Result<()> {
         let path = RemotePaths::current().relay_url();
         PrivateFile::new(path).write(PersistedRelay::from(&self.0).contents())
     }
@@ -144,7 +148,7 @@ impl RemoteRegistration {
         Self::read(&self.0.fingerprint())
     }
 
-    fn read(path: &std::path::Path) -> Option<String> {
+    fn read(path: &Path) -> Option<String> {
         let contents = RemoteFs::read_to_string(path).ok()?;
         let trimmed = contents.trim();
         (!trimmed.is_empty()).then(|| trimmed.to_string())

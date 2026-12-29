@@ -1,4 +1,5 @@
 use dioxus::prelude::*;
+use url::form_urlencoded;
 use vmux_project::contract::{
     ProjectActionMenuRequest, ProjectArchiveRequest, ProjectCatalogView,
     ProjectCollectionViewRequest, ProjectDeleteConfirmRequest, ProjectDeleteRequest, ProjectEntry,
@@ -221,7 +222,7 @@ fn ProjectMeta(entry: ProjectEntry) -> Element {
 
 #[component]
 fn ProjectSessionLink(project: String, status: String, count: u32, label: String) -> Element {
-    let mut query = url::form_urlencoded::Serializer::new(String::new());
+    let mut query = form_urlencoded::Serializer::new(String::new());
     if !project.is_empty() {
         query.append_pair("project", &project);
     }

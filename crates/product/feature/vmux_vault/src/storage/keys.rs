@@ -1,5 +1,10 @@
 use std::fmt::Write;
 use std::path::PathBuf;
+use std::str;
+#[cfg(test)]
+use std::sync::Arc;
+
+use vmux_profile::safe_storage::SafeStorageName;
 use zeroize::Zeroizing;
 
 #[cfg(feature = "host")]
@@ -18,7 +23,7 @@ pub(crate) struct NativeKeyAccess {
     directory: PathBuf,
     context: VaultKeyContext,
     #[cfg(test)]
-    fixture: Option<std::sync::Arc<dyn NativeKeyFixture>>,
+    fixture: Option<Arc<dyn NativeKeyFixture>>,
 }
 
 impl NativeKeyAccess {
@@ -91,10 +96,7 @@ impl NativeKeyAccess {
     }
 
     #[cfg(test)]
-    pub(crate) fn fixture(
-        directory: PathBuf,
-        fixture: std::sync::Arc<dyn NativeKeyFixture>,
-    ) -> Self {
+    pub(crate) fn fixture(directory: PathBuf, fixture: Arc<dyn NativeKeyFixture>) -> Self {
         Self {
             context: CreatedVaultKeyContext::from(directory.clone()).0,
             directory,
@@ -131,7 +133,7 @@ impl VaultCredentialTarget {
         if service.contains('\0') || vault_id.contains('\0') {
             return Err("Vault credential target cannot contain nul bytes".into());
         }
-        let encoded = vmux_profile::safe_storage::SafeStorageName::of(vault_id);
+        let encoded = SafeStorageName::of(vault_id);
         Ok(format!("{service}:vault:{encoded}"))
     }
 
@@ -199,7 +201,7 @@ impl TryFrom<&[u8]> for VaultKeyBlob {
             return Err("invalid Vault credential blob length".into());
         }
         let (id_bytes, key_bytes) = payload.split_at(id_len);
-        let stored_id = std::str::from_utf8(id_bytes)
+        let stored_id = str::from_utf8(id_bytes)
             .map_err(|_| "invalid UTF-8 Vault id in credential blob".to_string())?;
         Self::new(stored_id, key_bytes)
     }

@@ -1,3 +1,5 @@
+use std::fs::{self, OpenOptions};
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
 use vmux_job::CancelToken;
@@ -11,7 +13,7 @@ impl LocalAccountStorage<'_> {
     const MAX_NAME: u64 = 8192;
 
     pub(crate) fn ensure_root(&self) -> Result<(), String> {
-        std::fs::create_dir_all(self.0).map_err(|error| error.to_string())
+        fs::create_dir_all(self.0).map_err(|error| error.to_string())
     }
 
     pub(crate) fn observe_profile_directories(
@@ -19,9 +21,9 @@ impl LocalAccountStorage<'_> {
         cancel: &CancelToken,
     ) -> Result<Vec<DirectoryObservation>, String> {
         let mut directories = Vec::new();
-        let entries = match std::fs::read_dir(self.0.join("profiles")) {
+        let entries = match fs::read_dir(self.0.join("profiles")) {
             Ok(entries) => Some(entries),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) if error.kind() == ErrorKind::NotFound => None,
             Err(error) => return Err(error.to_string()),
         };
         for entry in entries.into_iter().flatten() {
@@ -52,12 +54,12 @@ impl LocalAccountStorage<'_> {
     }
 
     fn read_display_name(path: &Path) -> Result<Option<String>, String> {
-        match std::fs::symlink_metadata(path) {
+        match fs::symlink_metadata(path) {
             Ok(meta) => {
                 if !meta.is_file() || meta.file_type().is_symlink() || meta.len() > Self::MAX_NAME {
                     return Err("invalid legacy profile name file".into());
                 }
-                let mut options = std::fs::OpenOptions::new();
+                let mut options = OpenOptions::new();
                 options.read(true);
                 let _ = RegularReadFlags::from(&mut options);
                 match options.open(path) {
@@ -67,11 +69,8 @@ impl LocalAccountStorage<'_> {
                             return Err("invalid legacy profile name file".into());
                         }
                         let mut bytes = Vec::with_capacity(opened.len() as usize);
-                        std::io::Read::read_to_end(
-                            &mut std::io::Read::take(file, Self::MAX_NAME + 1),
-                            &mut bytes,
-                        )
-                        .map_err(|error| error.to_string())?;
+                        Read::read_to_end(&mut Read::take(file, Self::MAX_NAME + 1), &mut bytes)
+                            .map_err(|error| error.to_string())?;
                         if bytes.len() as u64 > Self::MAX_NAME {
                             return Err("invalid legacy profile name file".into());
                         }
@@ -79,11 +78,11 @@ impl LocalAccountStorage<'_> {
                             String::from_utf8(bytes).map_err(|error| error.to_string())?,
                         ))
                     }
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                    Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
                     Err(error) => Err(error.to_string()),
                 }
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
             Err(error) => Err(error.to_string()),
         }
     }
@@ -114,13 +113,13 @@ impl ProfileDirectoryCreator<'_> {
             return Err(WriteFailure::Storage("account IO canceled".into()));
         }
         let root = self.0.join("profiles");
-        std::fs::create_dir_all(&root).map_err(|error| WriteFailure::Storage(error.to_string()))?;
+        fs::create_dir_all(&root).map_err(|error| WriteFailure::Storage(error.to_string()))?;
         let path = root.join(id);
-        match std::fs::create_dir(&path) {
+        match fs::create_dir(&path) {
             Ok(()) => Ok(PreparedProfileDirectory {
                 created: Some(path),
             }),
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && !exclusive => {
+            Err(error) if error.kind() == ErrorKind::AlreadyExists && !exclusive => {
                 let meta = path
                     .symlink_metadata()
                     .map_err(|error| WriteFailure::Storage(error.to_string()))?;
@@ -130,9 +129,7 @@ impl ProfileDirectoryCreator<'_> {
                     Err(WriteFailure::Storage("invalid profile directory".into()))
                 }
             }
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                Err(WriteFailure::Conflict)
-            }
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => Err(WriteFailure::Conflict),
             Err(error) => Err(WriteFailure::Storage(error.to_string())),
         }
     }
@@ -145,7 +142,7 @@ pub(crate) struct PreparedProfileDirectory {
 impl Drop for PreparedProfileDirectory {
     fn drop(&mut self) {
         if let Some(path) = &self.created {
-            let _ = std::fs::remove_dir(path);
+            let _ = fs::remove_dir(path);
         }
     }
 }

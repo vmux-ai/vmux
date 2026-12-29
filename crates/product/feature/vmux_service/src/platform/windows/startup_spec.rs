@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -32,7 +33,7 @@ impl fmt::Display for StartupSpecError {
     }
 }
 
-impl std::error::Error for StartupSpecError {}
+impl Error for StartupSpecError {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct WindowsStartupSpec {

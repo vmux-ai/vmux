@@ -1,12 +1,17 @@
+use std::fmt;
 #[cfg(any(feature = "cloud", all(test, feature = "local")))]
 use std::fmt::Write;
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
+use std::path::PathBuf;
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
+use std::str;
 #[cfg(any(feature = "cloud", all(test, feature = "local")))]
 use std::time::Instant;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 #[cfg(any(feature = "cloud", all(test, feature = "local")))]
-use ring::signature::KeyPair;
+use ring::signature::{Ed25519KeyPair, KeyPair};
 use uuid::Uuid;
 use vmux_job::JobSet;
 #[cfg(any(feature = "cloud", all(test, feature = "local")))]
@@ -15,6 +20,8 @@ use zeroize::Zeroizing;
 #[cfg(any(feature = "cloud", all(test, feature = "local")))]
 use crate::Failure;
 use crate::Set;
+#[cfg(feature = "cloud")]
+use crate::cloud::transport::NativePeer;
 #[cfg(any(feature = "cloud", all(test, feature = "local")))]
 use crate::wire::Request;
 pub use vmux_contract::account::{
@@ -73,8 +80,8 @@ pub struct Server {
     pub port: u16,
 }
 
-impl std::fmt::Display for Server {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for Server {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.host.contains(':') {
             write!(f, "[{}]:{}", self.host, self.port)
         } else {
@@ -86,14 +93,12 @@ impl std::fmt::Display for Server {
 #[cfg(feature = "cloud")]
 fn attach_native_peer(
     trigger: On<Add<Connection>>,
-    peers: Query<(), With<crate::cloud::transport::NativePeer>>,
+    peers: Query<(), With<NativePeer>>,
     mut commands: Commands,
 ) {
     let entity = trigger.entity;
     if !peers.contains(entity) {
-        commands
-            .entity(entity)
-            .try_insert(crate::cloud::transport::NativePeer);
+        commands.entity(entity).try_insert(NativePeer);
     }
 }
 
@@ -108,7 +113,7 @@ pub(crate) struct OpenRequest {
 #[derive(Message)]
 pub(crate) struct KeyRequest {
     pub entity: Entity,
-    pub data: std::path::PathBuf,
+    pub data: PathBuf,
     pub scope: String,
 }
 
@@ -158,7 +163,7 @@ impl TryFrom<&DeviceKey> for PublicKeyHex {
     type Error = String;
 
     fn try_from(device: &DeviceKey) -> Result<Self, Self::Error> {
-        let key = ring::signature::Ed25519KeyPair::from_seed_unchecked(device.seed.as_ref())
+        let key = Ed25519KeyPair::from_seed_unchecked(device.seed.as_ref())
             .map_err(|_| "invalid device key".to_string())?;
         Ok(Self(HexText::from(key.public_key().as_ref()).0))
     }
@@ -173,7 +178,7 @@ impl TryFrom<(&DeviceKey, &str)> for ChallengeSignature {
 
     fn try_from((device, nonce): (&DeviceKey, &str)) -> Result<Self, Self::Error> {
         let nonce = ChallengeNonce::try_from(nonce)?;
-        let key = ring::signature::Ed25519KeyPair::from_seed_unchecked(device.seed.as_ref())
+        let key = Ed25519KeyPair::from_seed_unchecked(device.seed.as_ref())
             .map_err(|_| "invalid device key".to_string())?;
         Ok(Self(HexText::from(key.sign(&nonce.0).as_ref()).0))
     }
@@ -207,7 +212,7 @@ impl TryFrom<&str> for ChallengeNonce {
         }
         let mut bytes = [0u8; 32];
         for (slot, pair) in bytes.iter_mut().zip(text.as_bytes().chunks_exact(2)) {
-            let segment = std::str::from_utf8(pair).map_err(|_| err())?;
+            let segment = str::from_utf8(pair).map_err(|_| err())?;
             *slot = u8::from_str_radix(segment, 16).map_err(|_| err())?;
         }
         Ok(Self(bytes))

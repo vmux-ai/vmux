@@ -12,10 +12,11 @@ use vmux_ui::components::manager::{ManagerPage, WorkspaceLayout};
 use vmux_ui::components::page::PageContent;
 use vmux_ui::components::page_address::{PageBreadcrumbs, PageToolbar, ToolbarControl};
 use vmux_ui::components::skeleton::Skeleton;
-use vmux_ui::hooks::{send, use_ui_state};
+use vmux_ui::hooks::{DeferredSend, send, use_ui_state};
 use vmux_ui::i18n::translate;
-use vmux_ui::icon::{GitSymbol, GitSymbolView, LineIcon, LineIconView};
+use vmux_ui::icon::{BuiltinIconView, GitSymbol, GitSymbolView, LineIcon, LineIconView};
 use vmux_ui::navigation::PageNavigation;
+use vmux_ui::transport::HostBinding;
 
 use super::ProjectPath;
 use crate::ui::project_form::ProjectEditor;
@@ -118,18 +119,16 @@ pub(super) fn ProjectDashboard(
 fn ProjectGitPanel(root: String) -> Element {
     let state = use_ui_state::<RepositorySummaryUiState>().state;
     let query_root = root.clone();
-    let revision =
-        vmux_ui::transport::HostBinding::current().map_or(0, |host| host.navigation_revision());
+    let revision = HostBinding::current().map_or(0, |host| host.navigation_revision());
     use_effect(use_reactive!(|(query_root, revision)| {
         let _ = revision;
-        let _ = vmux_ui::hooks::DeferredSend::new(&RepositorySummaryRequest {
+        let _ = DeferredSend::new(&RepositorySummaryRequest {
             roots: vec![query_root.clone()],
         })
         .send();
     }));
     use_drop(move || {
-        let _ = vmux_ui::hooks::DeferredSend::new(&RepositorySummaryRequest { roots: Vec::new() })
-            .send();
+        let _ = DeferredSend::new(&RepositorySummaryRequest { roots: Vec::new() }).send();
     });
     let state = state.read();
     let result = state
@@ -214,7 +213,7 @@ fn ProjectCode(root: String, name: String) -> Element {
                     event.prevent_default();
                     PageNavigation::click(url.clone(), &event);
                 },
-                vmux_ui::icon::BuiltinIconView {
+                BuiltinIconView {
                     icon: vmux_api::BuiltinIcon::Code,
                     class: "size-4 shrink-0 text-muted-foreground".to_string(),
                 }

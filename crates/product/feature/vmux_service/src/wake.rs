@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::task::Waker;
+use std::task::{Wake, Waker};
 
 use tokio::sync::mpsc;
 
@@ -11,7 +11,7 @@ impl ServiceWake {
     }
 }
 
-impl std::task::Wake for ServiceWake {
+impl Wake for ServiceWake {
     fn wake(self: Arc<Self>) {
         let _ = self.0.send(());
     }

@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::thread;
 
 use vmux_ecs::{Dirty, UiEvent};
 
@@ -151,7 +152,7 @@ fn opening_a_file_leaves_a_hidden_explorer_collapsed() {
     app.world_mut().get_mut::<ExplorerDocument>(e).unwrap().path = src.join("lib.rs");
     for _ in 0..200 {
         app.update();
-        std::thread::yield_now();
+        thread::yield_now();
     }
     assert!(!ExplorerApp::is_expanded(&app, tmp.path(), &src));
     assert!(

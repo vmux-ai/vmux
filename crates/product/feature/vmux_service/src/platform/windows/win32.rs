@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
+use tokio::task;
+use vmux_job::process::Reaper;
 use vmux_profile::ServicePaths;
 
 use super::pipe_codec::WindowsNamedPipe;
@@ -335,7 +337,7 @@ impl Win32Console {
     }
 
     pub(super) async fn read_raw(_guard: &RawStdinGuard) -> Option<Vec<u8>> {
-        tokio::task::spawn_blocking(|| {
+        task::spawn_blocking(|| {
             let mut buf = [0u8; 256];
             match io::stdin().read(&mut buf) {
                 Ok(n) if n > 0 => Some(buf[..n].to_vec()),
@@ -384,7 +386,7 @@ impl WindowsStartupAgent {
 
     pub(super) fn ensure_running(&self, binary_path: &Path) -> io::Result<()> {
         let _ = self.install(binary_path)?;
-        vmux_job::process::Reaper::start(Win32Process::spawn_detached(binary_path)?)?;
+        Reaper::start(Win32Process::spawn_detached(binary_path)?)?;
         Ok(())
     }
 

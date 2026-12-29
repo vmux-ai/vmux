@@ -1,3 +1,4 @@
+use std::env;
 use std::path::Path;
 use std::process::Command;
 
@@ -20,7 +21,7 @@ fn emit_git_env() {
     } else {
         git_stdout(&["symbolic-ref", "--quiet", "--short", "HEAD"]).unwrap_or_default()
     };
-    let name = std::env::var("VMUX_HOST_NAME").unwrap_or_else(|_| "Vmux".to_string());
+    let name = env::var("VMUX_HOST_NAME").unwrap_or_else(|_| "Vmux".to_string());
     println!("cargo::rustc-env=VMUX_GIT_HASH={hash}");
     println!("cargo::rustc-env=VMUX_GIT_BRANCH={branch}");
 
@@ -34,12 +35,11 @@ fn emit_git_env() {
         stable_hash(&worktree)
     );
 
-    let profile = std::env::var("VMUX_BUILD_PROFILE").unwrap_or_else(|_| {
-        match std::env::var("PROFILE").as_deref() {
+    let profile =
+        env::var("VMUX_BUILD_PROFILE").unwrap_or_else(|_| match env::var("PROFILE").as_deref() {
             Ok("release") => "release".to_string(),
             _ => "dev".to_string(),
-        }
-    });
+        });
     let source = if branch.is_empty() { &hash } else { &branch };
     let title = match profile.as_str() {
         "release" => name,
@@ -67,14 +67,14 @@ fn emit_git_env() {
 }
 
 fn is_validation() -> bool {
-    if std::env::var("VMUX_CI_VALIDATION").as_deref() != Ok("1") {
+    if env::var("VMUX_CI_VALIDATION").as_deref() != Ok("1") {
         return false;
     }
-    if std::env::var("PROFILE").as_deref() == Ok("release") {
+    if env::var("PROFILE").as_deref() == Ok("release") {
         return false;
     }
     !matches!(
-        std::env::var("VMUX_BUILD_PROFILE").as_deref(),
+        env::var("VMUX_BUILD_PROFILE").as_deref(),
         Ok("local" | "release")
     )
 }

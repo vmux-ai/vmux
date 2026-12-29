@@ -1,17 +1,19 @@
 use std::path::PathBuf;
+use std::time::Instant;
 
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::*;
 use vmux_contract::event::{
     ExplorerCollapseAll, ExplorerFilesToggle, ExplorerOpenEditorsToggle, ExplorerOutlineToggle,
     ExplorerPanelSetVisible, ExplorerPanelViewSet, ExplorerPanelViewportWidth, ExplorerPanelWidth,
-    ExplorerRevealCurrent, ExplorerTreePrefetch, ExplorerTreeRefresh, ExplorerTreeToggle,
-    FileDirEntry,
+    ExplorerReveal, ExplorerRevealCurrent, ExplorerTreePrefetch, ExplorerTreeRefresh,
+    ExplorerTreeToggle, FileDirEntry,
 };
 pub(super) use vmux_contract::event::{
     ExplorerDirectory as TreeDirectory, ExplorerDirectoryExpanded as TreeDirectoryExpanded,
 };
 use vmux_ecs::UiIpcEventPlugin;
+use vmux_ecs::time::Clock;
 
 use entry::ExplorerEntryPlugin;
 use panel::PanelPlugin;
@@ -57,7 +59,7 @@ impl Plugin for ExplorerHostPlugin {
 struct RevealCurrent {
     #[event_target]
     entity: Entity,
-    reveal: vmux_contract::event::ExplorerReveal,
+    reveal: ExplorerReveal,
 }
 
 #[derive(Component)]
@@ -74,7 +76,7 @@ struct ExplorerPanelDefaults {
 #[derive(Component)]
 pub(super) struct ExplorerTree {
     pub(super) root: PathBuf,
-    pub(super) used: std::time::Instant,
+    pub(super) used: Instant,
     pub(super) generation: u64,
 }
 
@@ -82,7 +84,7 @@ impl From<PathBuf> for ExplorerTree {
     fn from(root: PathBuf) -> Self {
         Self {
             root,
-            used: vmux_ecs::time::Clock::real().now(),
+            used: Clock::real().now(),
             generation: 0,
         }
     }
@@ -90,9 +92,9 @@ impl From<PathBuf> for ExplorerTree {
 
 pub(super) struct ExplorerTreeTouched;
 
-impl From<(&mut ExplorerTree, Option<&vmux_ecs::time::Clock>)> for ExplorerTreeTouched {
-    fn from((tree, clock): (&mut ExplorerTree, Option<&vmux_ecs::time::Clock>)) -> Self {
-        let fallback = vmux_ecs::time::Clock::real();
+impl From<(&mut ExplorerTree, Option<&Clock>)> for ExplorerTreeTouched {
+    fn from((tree, clock): (&mut ExplorerTree, Option<&Clock>)) -> Self {
+        let fallback = Clock::real();
         tree.used = (clock.unwrap_or(&fallback)).now();
         Self
     }
