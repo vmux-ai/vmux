@@ -75,15 +75,6 @@ impl ErrorPageAttachment {
             url: url.to_string(),
         }
     }
-
-    fn not_found(stack: Entity, url: &str) -> Self {
-        Self {
-            stack,
-            title_message_id: NOT_FOUND.to_string(),
-            message: String::new(),
-            url: url.to_string(),
-        }
-    }
 }
 
 impl From<&ErrorPageAttachment> for ErrorPageData {
@@ -139,7 +130,12 @@ fn classify_unclaimed(
                 continue;
             }
             commands.entity(entity).insert((
-                ErrorPageAttachment::not_found(task.stack, &task.url),
+                ErrorPageAttachment {
+                    stack: task.stack,
+                    title_message_id: NOT_FOUND.to_string(),
+                    message: String::new(),
+                    url: task.url.clone(),
+                },
                 PageOpenError {
                     message: format!("unknown vmux URL '{}'", task.url),
                 },

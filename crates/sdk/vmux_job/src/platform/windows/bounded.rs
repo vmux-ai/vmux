@@ -2,7 +2,7 @@ use std::fs::OpenOptions;
 use std::io::{self, Read, Write};
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
-use std::process::{ChildStdin, Command, ExitStatus, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver};
@@ -34,8 +34,8 @@ impl TryFrom<(Command, BoundedProcessOptions)> for BoundedRunner {
             .stdin(stdio(stdin_bytes.is_some()))
             .stdout(Stdio::piped())
             .stderr(stdio(options.capture_stderr));
-        let mut group =
-            OwnedProcessGroup::new(&mut command, options.grace).map_err(ProcessError::Spawn)?;
+        let mut group = OwnedProcessGroup::try_from((&mut command, options.grace))
+            .map_err(ProcessError::Spawn)?;
         let child = OwnedProcessGroupIo::child_mut(&mut group);
         let stdout_pipe = child
             .stdout
@@ -52,24 +52,32 @@ impl TryFrom<(Command, BoundedProcessOptions)> for BoundedRunner {
         let stdin_pipe = child.stdin.take();
         let shared_total = Arc::new(AtomicUsize::new(0));
         let stop = Arc::new(AtomicBool::new(false));
-        let stdout = PipeCollector::spawn(
+        let stdout = PipeCollector::from((
             stdout_pipe,
             options.max_output_bytes,
             options.combined_limit,
             Arc::clone(&shared_total),
             Arc::clone(&stop),
-        );
+        ));
         let stderr = stderr_pipe.map(|pipe| {
-            PipeCollector::spawn(
+            PipeCollector::from((
                 pipe,
                 options.max_output_bytes,
                 options.combined_limit,
                 Arc::clone(&shared_total),
                 Arc::clone(&stop),
-            )
+            ))
         });
         let stdin = match (stdin_pipe, stdin_bytes) {
-            (Some(stream), Some(bytes)) => Some(StdinPump::spawn(stream, bytes)),
+            (Some(mut stream), Some(bytes)) => {
+                let (tx, rx) = mpsc::sync_channel(1);
+                thread::spawn(move || {
+                    let result = stream.write_all(&bytes);
+                    drop(stream);
+                    let _ = tx.send(result);
+                });
+                Some(rx)
+            }
             _ => None,
         };
         Ok(Self {
@@ -83,102 +91,96 @@ impl TryFrom<(Command, BoundedProcessOptions)> for BoundedRunner {
     }
 }
 
-impl BoundedRunner {
-    pub(super) fn run(
-        mut self,
-        is_canceled: impl Fn() -> bool,
-    ) -> Result<BoundedOutput, ProcessError> {
-        let status = self.pump(&is_canceled)?;
-        let stdin_error = self
-            .stdin
-            .take()
-            .and_then(|rx| rx.try_recv().ok())
-            .and_then(Result::err);
-        if let Some(error) = stdin_error
-            && (status.success() || error.kind() != io::ErrorKind::BrokenPipe)
-        {
-            return Err(ProcessError::Io(error));
-        }
-        Ok(BoundedOutput {
-            status,
-            stdout: self.stdout.bytes.unwrap_or_default(),
-            stderr: self
-                .stderr
-                .and_then(|collector| collector.bytes)
-                .unwrap_or_default(),
-        })
-    }
+impl<F: Fn() -> bool> TryFrom<(BoundedRunner, F)> for BoundedOutput {
+    type Error = ProcessError;
 
-    fn pump(&mut self, is_canceled: &impl Fn() -> bool) -> Result<ExitStatus, ProcessError> {
-        let deadline = Deadline::after(self.options.timeout);
+    fn try_from((mut runner, is_canceled): (BoundedRunner, F)) -> Result<Self, Self::Error> {
+        let deadline = Deadline::from(runner.options.timeout);
         let (mut status, mut drain_deadline) = (None, None);
-        loop {
+        let exit_status = loop {
             if is_canceled() {
-                self.stop.store(true, Ordering::Release);
-                OwnedProcessGroupIo::kill_and_reap(&mut self.group);
+                runner.stop.store(true, Ordering::Release);
+                OwnedProcessGroupIo::kill_and_reap(&mut runner.group);
                 return Err(ProcessError::Canceled);
             }
-            if deadline.reached() {
-                self.stop.store(true, Ordering::Release);
-                OwnedProcessGroupIo::kill_and_reap(&mut self.group);
+            if bool::from(&deadline) {
+                runner.stop.store(true, Ordering::Release);
+                OwnedProcessGroupIo::kill_and_reap(&mut runner.group);
                 return Err(ProcessError::TimedOut);
             }
-            if let Err(error) = self.poll_pipes() {
-                self.stop.store(true, Ordering::Release);
-                OwnedProcessGroupIo::kill_and_reap(&mut self.group);
+            let poll_result =
+                <()>::try_from(&mut runner.stdout).and_then(|()| match runner.stderr.as_mut() {
+                    Some(stderr) => <()>::try_from(stderr),
+                    None => Ok(()),
+                });
+            if let Err(error) = poll_result {
+                runner.stop.store(true, Ordering::Release);
+                OwnedProcessGroupIo::kill_and_reap(&mut runner.group);
                 return Err(error);
             }
-            if status.is_none() {
-                status = self.try_wait_group().map_err(ProcessError::Io)?;
+            if status.is_none()
+                && !runner.group.child.reaped
+                && let Some(child) = runner.group.child.child.as_mut()
+            {
+                status = child.try_wait().map_err(ProcessError::Io)?;
+                if status.is_some() {
+                    runner.group.child.reaped = true;
+                }
             }
             let drained =
-                self.stdout.finished && self.stderr.as_ref().is_none_or(|pipe| pipe.finished);
+                runner.stdout.finished && runner.stderr.as_ref().is_none_or(|pipe| pipe.finished);
             if let Some(exit_status) = status {
-                if self.options.kill_group_on_exit && drain_deadline.is_none() {
-                    if let Some(job) = self.group.job.as_ref() {
-                        let _ = ProcessGroup::terminate_job(job, JOB_TERMINATION_EXIT_CODE);
+                if runner.options.kill_group_on_exit && drain_deadline.is_none() {
+                    if let Some(job) = runner.group.job.as_ref() {
+                        let _ = ProcessGroup::try_from((job, JOB_TERMINATION_EXIT_CODE));
                     }
-                    drain_deadline = Some(Deadline::after(self.options.drain_timeout));
+                    drain_deadline = Some(Deadline::from(runner.options.drain_timeout));
                     if !drained {
                         continue;
                     }
                 }
                 if drained {
-                    return Ok(exit_status);
+                    break exit_status;
                 }
                 if let Some(limit) = &drain_deadline {
-                    if limit.reached() {
-                        self.stop.store(true, Ordering::Release);
+                    if bool::from(limit) {
+                        runner.stop.store(true, Ordering::Release);
                         return Err(ProcessError::PipesRemainedOpen);
                     }
-                    thread::sleep(limit.remaining(Duration::from_millis(5)));
+                    thread::sleep(
+                        Option::<Duration>::from(limit)
+                            .map_or(Duration::from_millis(5), |remaining| {
+                                remaining.min(Duration::from_millis(5))
+                            }),
+                    );
                     continue;
                 }
             }
-            thread::sleep(deadline.remaining(Duration::from_millis(10)));
-        }
-    }
-
-    fn poll_pipes(&mut self) -> Result<(), ProcessError> {
-        self.stdout.poll()?;
-        if let Some(stderr) = self.stderr.as_mut() {
-            stderr.poll()?;
-        }
-        Ok(())
-    }
-
-    fn try_wait_group(&mut self) -> io::Result<Option<ExitStatus>> {
-        if self.group.child.reaped {
-            return Ok(None);
-        }
-        let Some(child) = self.group.child.child.as_mut() else {
-            return Ok(None);
+            thread::sleep(
+                Option::<Duration>::from(&deadline)
+                    .map_or(Duration::from_millis(10), |remaining| {
+                        remaining.min(Duration::from_millis(10))
+                    }),
+            );
         };
-        let status = child.try_wait()?;
-        if status.is_some() {
-            self.group.child.reaped = true;
+        let stdin_error = runner
+            .stdin
+            .take()
+            .and_then(|rx| rx.try_recv().ok())
+            .and_then(Result::err);
+        if let Some(error) = stdin_error
+            && (exit_status.success() || error.kind() != io::ErrorKind::BrokenPipe)
+        {
+            return Err(ProcessError::Io(error));
         }
-        Ok(status)
+        Ok(Self {
+            status: exit_status,
+            stdout: runner.stdout.bytes.unwrap_or_default(),
+            stderr: runner
+                .stderr
+                .and_then(|collector| collector.bytes)
+                .unwrap_or_default(),
+        })
     }
 }
 
@@ -188,13 +190,17 @@ struct PipeCollector {
     finished: bool,
 }
 
-impl PipeCollector {
-    fn spawn<R: Read + Send + 'static>(
-        mut stream: R,
-        max_bytes: usize,
-        combined: bool,
-        shared_total: Arc<AtomicUsize>,
-        stop: Arc<AtomicBool>,
+impl<R: Read + Send + 'static> From<(R, usize, bool, Arc<AtomicUsize>, Arc<AtomicBool>)>
+    for PipeCollector
+{
+    fn from(
+        (mut stream, max_bytes, combined, shared_total, stop): (
+            R,
+            usize,
+            bool,
+            Arc<AtomicUsize>,
+            Arc<AtomicBool>,
+        ),
     ) -> Self {
         let (tx, rx) = mpsc::sync_channel(1);
         thread::spawn(move || {
@@ -236,87 +242,73 @@ impl PipeCollector {
             finished: false,
         }
     }
+}
 
-    fn poll(&mut self) -> Result<(), ProcessError> {
-        if self.finished {
+impl TryFrom<&mut PipeCollector> for () {
+    type Error = ProcessError;
+
+    fn try_from(collector: &mut PipeCollector) -> Result<(), Self::Error> {
+        if collector.finished {
             return Ok(());
         }
-        match self.rx.try_recv() {
+        match collector.rx.try_recv() {
             Ok(Ok(bytes)) => {
-                self.bytes = Some(bytes);
-                self.finished = true;
+                collector.bytes = Some(bytes);
+                collector.finished = true;
                 Ok(())
             }
             Ok(Err(error)) => {
-                self.finished = true;
+                collector.finished = true;
                 Err(error)
             }
             Err(mpsc::TryRecvError::Empty) => Ok(()),
             Err(mpsc::TryRecvError::Disconnected) => {
-                self.finished = true;
+                collector.finished = true;
                 Ok(())
             }
         }
     }
 }
 
-struct StdinPump {
-    stream: ChildStdin,
-    bytes: Vec<u8>,
-}
-
-impl StdinPump {
-    fn spawn(stream: ChildStdin, bytes: Vec<u8>) -> Receiver<io::Result<()>> {
-        let mut pump = Self { stream, bytes };
-        let (tx, rx) = mpsc::sync_channel(1);
-        thread::spawn(move || {
-            let result = pump.stream.write_all(&pump.bytes);
-            drop(pump.stream);
-            let _ = tx.send(result);
-        });
-        rx
-    }
-}
-
 pub(super) struct BoundedFileReader {
-    spec: Win32BoundedReadSpec,
+    pub(super) bytes: Vec<u8>,
 }
 
-impl BoundedFileReader {
-    pub(super) const fn new(spec: Win32BoundedReadSpec) -> Self {
-        Self { spec }
-    }
+impl TryFrom<(Win32BoundedReadSpec, &Path)> for BoundedFileReader {
+    type Error = io::Error;
 
-    pub(super) fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+    fn try_from((spec, path): (Win32BoundedReadSpec, &Path)) -> io::Result<Self> {
         let mut options = OpenOptions::new();
         options.read(true);
-        let flags = self.spec.open_flags();
+        let flags = u32::from(spec);
         if flags != 0 {
             options.custom_flags(flags);
         }
         let file = options.open(path)?;
         let metadata = file.metadata()?;
-        if !metadata.is_file() || !self.spec.accepts_attributes(metadata.file_attributes()) {
+        if !metadata.is_file()
+            || Win32BoundedReadSpec::try_from((spec, metadata.file_attributes())).is_err()
+        {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "path must reference a regular non-reparse file",
             ));
         }
-        if !self.spec.accepts_size(metadata.len()) {
+        if Win32BoundedReadSpec::try_from((spec, metadata.len())).is_err() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                format!("file exceeds {} bytes", self.spec.max_bytes),
+                format!("file exceeds {} bytes", spec.max_bytes),
             ));
         }
         let mut bytes = Vec::new();
-        let limit = self.spec.max_bytes as u64;
+        let limit = spec.max_bytes as u64;
         file.take(limit.saturating_add(1)).read_to_end(&mut bytes)?;
-        if !self.spec.accepts_size(bytes.len() as u64) {
+        if Win32BoundedReadSpec::try_from((spec, bytes.len() as u64)).is_err() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                format!("file exceeds {} bytes", self.spec.max_bytes),
+                format!("file exceeds {} bytes", spec.max_bytes),
             ));
         }
-        Ok(bytes)
+        Ok(Self { bytes })
     }
 }

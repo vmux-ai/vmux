@@ -175,6 +175,7 @@ impl HiddenWebviewSizing {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn should_hide_windowed(
         was_visible: bool,
         was_raised: bool,
@@ -261,11 +262,8 @@ impl Command for RecordWindowedVisibility {
             }
             return;
         }
-        if HiddenWebviewSizing::should_hide_windowed(
-            self.was_visible,
-            self.was_raised,
-            !self.was_tracked,
-        ) && let Some(browsers) = world.get_non_send::<Browsers>()
+        if (self.was_visible || !self.was_raised || !self.was_tracked)
+            && let Some(browsers) = world.get_non_send::<Browsers>()
         {
             browsers.set_windowed_hidden(&self.entity, true);
         }

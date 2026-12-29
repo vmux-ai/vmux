@@ -79,15 +79,6 @@ enum ScrollTarget {
     Bottom,
 }
 
-impl ScrollTarget {
-    fn as_str(self) -> &'static str {
-        match self {
-            ScrollTarget::Top => "top",
-            ScrollTarget::Bottom => "bottom",
-        }
-    }
-}
-
 #[vmux_tool::input]
 #[derive(Component, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -167,7 +158,13 @@ fn scroll(
                     .map(str::trim)
                     .filter(|value| !value.is_empty())
                     .map(str::to_string),
-                to: args.to.map(|target| target.as_str().to_string()),
+                to: args.to.map(|target| {
+                    match target {
+                        ScrollTarget::Top => "top",
+                        ScrollTarget::Bottom => "bottom",
+                    }
+                    .to_string()
+                }),
                 delta: args.delta,
                 reference: args.reference,
                 anchor: anchor.map(|anchor| anchor.0),

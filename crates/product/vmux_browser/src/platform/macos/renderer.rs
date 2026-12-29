@@ -95,8 +95,10 @@ struct RetiredPage {
 
 impl RetiredPage {
     const LIFETIME: Duration = Duration::from_millis(500);
+}
 
-    fn new(surface: WryWebView, now: Instant) -> Self {
+impl From<(WryWebView, Instant)> for RetiredPage {
+    fn from((surface, now): (WryWebView, Instant)) -> Self {
         let _ = surface
             .raw
             .set_visible(false)
@@ -125,15 +127,15 @@ impl PageRenderer {
     ) -> bool {
         let mut retired = false;
         if let Some(surface) = views.replacements.remove(&entity) {
-            self.retired.push(RetiredPage::new(surface, now));
+            self.retired.push(RetiredPage::from((surface, now)));
             retired = true;
         }
         if let Some(surface) = views.active.remove(&entity) {
-            self.retired.push(RetiredPage::new(surface, now));
+            self.retired.push(RetiredPage::from((surface, now)));
             retired = true;
         }
         if retired {
-            self.schedule_retirement_wake(now, proxy);
+            self.collect_retired(now, proxy);
         }
         retired
     }
@@ -153,8 +155,8 @@ impl PageRenderer {
         if let Entry::Vacant(e) = views.replacements.entry(entity) {
             e.insert(current);
         } else {
-            self.retired.push(RetiredPage::new(current, now));
-            self.schedule_retirement_wake(now, proxy);
+            self.retired.push(RetiredPage::from((current, now)));
+            self.collect_retired(now, proxy);
         }
     }
 
@@ -168,16 +170,12 @@ impl PageRenderer {
         let Some(surface) = views.replacements.remove(&entity) else {
             return;
         };
-        self.retired.push(RetiredPage::new(surface, now));
-        self.schedule_retirement_wake(now, proxy);
+        self.retired.push(RetiredPage::from((surface, now)));
+        self.collect_retired(now, proxy);
     }
 
     pub(super) fn collect_retired(&mut self, now: Instant, proxy: Option<&EventLoopProxyWrapper>) {
         self.retired.retain(|surface| surface.expires_at > now);
-        self.schedule_retirement_wake(now, proxy);
-    }
-
-    fn schedule_retirement_wake(&mut self, now: Instant, proxy: Option<&EventLoopProxyWrapper>) {
         let _ = self.retirement_wake_task.take_if(|task| task.is_finished());
         let (Some(proxy), Some(deadline)) = (
             proxy,

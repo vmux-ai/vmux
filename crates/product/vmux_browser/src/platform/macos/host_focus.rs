@@ -38,17 +38,46 @@ fn apply_winit(
 ) {
     for (window, mut handoff) in &mut windows {
         if intent.kind != HostFocusTarget::WinitHost || Some(window) != focused_window.entity() {
-            handoff.0 = false;
+            *handoff = KeyWindowHandoff::default();
             continue;
         }
-        if ReclaimOutcome::request(window).releases(&mut handoff.0) {
+        *handoff = KeyWindowHandoff::from((*handoff, ReclaimOutcome::from(window)));
+        if handoff.release_keys {
             keys.release_all();
         }
     }
 }
 
-#[derive(Component, Default)]
-struct KeyWindowHandoff(bool);
+#[derive(Component, Clone, Copy, Default)]
+struct KeyWindowHandoff {
+    pending: bool,
+    release_keys: bool,
+}
+
+impl From<(KeyWindowHandoff, ReclaimOutcome)> for KeyWindowHandoff {
+    fn from((handoff, outcome): (KeyWindowHandoff, ReclaimOutcome)) -> Self {
+        match outcome {
+            ReclaimOutcome::Reclaimed => Self {
+                pending: false,
+                release_keys: true,
+            },
+            ReclaimOutcome::PendingKeyWindow => Self {
+                pending: true,
+                release_keys: false,
+            },
+            ReclaimOutcome::AlreadyWinit if handoff.pending => Self {
+                pending: false,
+                release_keys: true,
+            },
+            ReclaimOutcome::AlreadyWinit | ReclaimOutcome::Failed | ReclaimOutcome::NoView => {
+                Self {
+                    pending: handoff.pending,
+                    release_keys: false,
+                }
+            }
+        }
+    }
+}
 
 enum ReclaimOutcome {
     AlreadyWinit,
@@ -58,26 +87,8 @@ enum ReclaimOutcome {
     NoView,
 }
 
-impl ReclaimOutcome {
-    fn releases(self, pending: &mut bool) -> bool {
-        match self {
-            Self::Reclaimed => {
-                *pending = false;
-                true
-            }
-            Self::PendingKeyWindow => {
-                *pending = true;
-                false
-            }
-            Self::AlreadyWinit if *pending => {
-                *pending = false;
-                true
-            }
-            Self::AlreadyWinit | Self::Failed | Self::NoView => false,
-        }
-    }
-
-    fn request(window_entity: Entity) -> Self {
+impl From<Entity> for ReclaimOutcome {
+    fn from(window_entity: Entity) -> Self {
         let view_ptr = WINIT_WINDOWS.with_borrow(|windows| {
             let id = windows.entity_to_winit.get(&window_entity)?;
             let wrapper = windows.windows.get(id)?;
@@ -125,9 +136,14 @@ mod tests {
 
     #[test]
     fn pending_key_window_releases_keys_when_winit_becomes_responder() {
-        let mut handoff = KeyWindowHandoff::default();
-        assert!(!ReclaimOutcome::PendingKeyWindow.releases(&mut handoff.0));
-        assert!(ReclaimOutcome::AlreadyWinit.releases(&mut handoff.0));
-        assert!(!ReclaimOutcome::AlreadyWinit.releases(&mut handoff.0));
+        let handoff = KeyWindowHandoff::from((
+            KeyWindowHandoff::default(),
+            ReclaimOutcome::PendingKeyWindow,
+        ));
+        assert!(!handoff.release_keys);
+        let handoff = KeyWindowHandoff::from((handoff, ReclaimOutcome::AlreadyWinit));
+        assert!(handoff.release_keys);
+        let handoff = KeyWindowHandoff::from((handoff, ReclaimOutcome::AlreadyWinit));
+        assert!(!handoff.release_keys);
     }
 }
