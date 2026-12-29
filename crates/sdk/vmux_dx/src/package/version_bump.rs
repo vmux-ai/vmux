@@ -1,7 +1,9 @@
+use std::error::Error;
 use std::path::{Path, PathBuf};
 
 use semver::Version;
 use vmux_ecs::cli::{CliArgValue, CliFlag, CliInvocation};
+use vmux_path::{AtomicFile, BoundedFile};
 
 use crate::Result;
 use crate::fs_jobs::{ReadDir, ReadSymlinkMetadata};
@@ -19,17 +21,37 @@ pub struct VersionBumpPlan {
     pub edits: Vec<VersionBumpEdit>,
 }
 
-impl VersionBumpPlan {
-    pub fn build(root: &Path, target_version: &str) -> Result<Self> {
+impl TryFrom<(&Path, &str)> for VersionBumpPlan {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((root, target_version): (&Path, &str)) -> Result<Self> {
         let to = Version::parse(target_version.trim())
             .map_err(|err| format!("Invalid semver '{target_version}': {err}"))?
             .to_string();
-        let root_cargo = vmux_path::BoundedFile::read_following_symlinks_to_string(
+        let root_cargo = BoundedFile::read_following_symlinks_to_string(
             root.join("Cargo.toml"),
             16 * 1024 * 1024,
         )?;
-        let from = VersionRewriter::extract_workspace_version(&root_cargo)
-            .ok_or("Root Cargo.toml is missing [workspace.package] version")?;
+        let mut from = None;
+        let mut in_workspace_pkg = false;
+        for line in root_cargo.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with('[') {
+                in_workspace_pkg = trimmed == "[workspace.package]";
+                continue;
+            }
+            if in_workspace_pkg
+                && let Some(rest) = trimmed.strip_prefix("version")
+                && let Some(val) = rest.trim().strip_prefix('=')
+            {
+                let unquoted = val.trim().trim_matches('"');
+                if !unquoted.is_empty() {
+                    from = Some(unquoted.to_string());
+                    break;
+                }
+            }
+        }
+        let from = from.ok_or("Root Cargo.toml is missing [workspace.package] version")?;
         if from == to {
             return Ok(Self {
                 from,
@@ -37,12 +59,14 @@ impl VersionBumpPlan {
                 edits: Vec::new(),
             });
         }
-        let rewriter = VersionRewriter {
-            from: &from,
-            to: &to,
-        };
+        let from_pin = format!("version = \"={from}\"");
+        let to_pin = format!("version = \"={to}\"");
+        let from_ws = format!("version = \"{from}\"");
+        let to_ws = format!("version = \"{to}\"");
         let mut edits = Vec::new();
-        let next_root = rewriter.rewrite_cargo_toml(&root_cargo, true);
+        let next_root = root_cargo
+            .replace(&from_pin, &to_pin)
+            .replacen(&from_ws, &to_ws, 1);
         if next_root != root_cargo {
             edits.push(VersionBumpEdit {
                 relative: PathBuf::from("Cargo.toml"),
@@ -50,16 +74,31 @@ impl VersionBumpPlan {
             });
         }
         let mut cargo_paths = Vec::new();
-        for dir in ["crates", "patches"] {
-            VersionRewriter::collect_cargo_manifests(&root.join(dir), root, &mut cargo_paths);
+        let mut stack = vec![root.join("patches"), root.join("crates")];
+        while let Some(dir) = stack.pop() {
+            let Ok(ReadDir(entries)) = ReadDir::try_from(dir) else {
+                continue;
+            };
+            for entry in entries.into_iter().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    if path.file_name().and_then(|n| n.to_str()) != Some("target") {
+                        stack.push(path);
+                    }
+                } else if path.file_name().and_then(|n| n.to_str()) == Some("Cargo.toml")
+                    && let Ok(rel) = path.strip_prefix(root)
+                {
+                    cargo_paths.push(rel.to_path_buf());
+                }
+            }
         }
         cargo_paths.sort();
         for relative in cargo_paths {
-            let content = vmux_path::BoundedFile::read_following_symlinks_to_string(
+            let content = BoundedFile::read_following_symlinks_to_string(
                 root.join(&relative),
                 16 * 1024 * 1024,
             )?;
-            let updated = rewriter.rewrite_cargo_toml(&content, false);
+            let updated = content.replace(&from_pin, &to_pin);
             if updated != content {
                 edits.push(VersionBumpEdit { relative, updated });
             }
@@ -69,11 +108,13 @@ impl VersionBumpPlan {
         let has_js = ReadSymlinkMetadata::try_from(js_path.clone())
             .is_ok_and(|meta| meta.0.is_file() && !meta.0.file_type().is_symlink());
         if has_js {
-            let content = vmux_path::BoundedFile::read_following_symlinks_to_string(
-                &js_path,
-                16 * 1024 * 1024,
-            )?;
-            let updated = rewriter.rewrite_package_json(&content);
+            let content =
+                BoundedFile::read_following_symlinks_to_string(&js_path, 16 * 1024 * 1024)?;
+            let updated = content.replacen(
+                &format!("\"version\": \"{from}\""),
+                &format!("\"version\": \"{to}\""),
+                1,
+            );
             if updated != content {
                 edits.push(VersionBumpEdit {
                     relative: js_rel,
@@ -83,26 +124,23 @@ impl VersionBumpPlan {
         }
         Ok(Self { from, to, edits })
     }
+}
 
-    pub fn apply(&self, root: &Path) -> Result<()> {
-        for edit in &self.edits {
-            vmux_path::AtomicFile::write(root.join(&edit.relative), edit.updated.as_bytes())?;
-        }
-        Ok(())
-    }
-
+impl VersionBumpPlan {
     pub fn execute_invocation(invocation: &CliInvocation, root: &Path) -> Result<()> {
         let version = CliArgValue::from((invocation, "version"))
             .0
             .ok_or("Missing version; usage: vmux dx bump-version <semver> [--dry-run]")?;
         let dry_run = CliFlag::from((invocation, "dry-run")).0;
-        let plan = Self::build(root, version)?;
+        let plan = Self::try_from((root, version))?;
         if plan.edits.is_empty() {
             println!("Workspace already at version {}.", plan.to);
             return Ok(());
         }
         if !dry_run {
-            plan.apply(root)?;
+            for edit in &plan.edits {
+                AtomicFile::write(root.join(&edit.relative), edit.updated.as_bytes())?;
+            }
         }
         let mode = if dry_run { "Would update" } else { "Updated" };
         println!(
@@ -115,71 +153,6 @@ impl VersionBumpPlan {
             println!("  {}", edit.relative.display());
         }
         Ok(())
-    }
-}
-
-struct VersionRewriter<'a> {
-    from: &'a str,
-    to: &'a str,
-}
-
-impl VersionRewriter<'_> {
-    fn extract_workspace_version(cargo_toml: &str) -> Option<String> {
-        let mut in_workspace_pkg = false;
-        for line in cargo_toml.lines() {
-            let trimmed = line.trim();
-            if trimmed.starts_with('[') {
-                in_workspace_pkg = trimmed == "[workspace.package]";
-                continue;
-            }
-            if in_workspace_pkg
-                && let Some(rest) = trimmed.strip_prefix("version")
-                && let Some(val) = rest.trim().strip_prefix('=')
-            {
-                let unquoted = val.trim().trim_matches('"');
-                if !unquoted.is_empty() {
-                    return Some(unquoted.to_string());
-                }
-            }
-        }
-        None
-    }
-
-    fn rewrite_cargo_toml(&self, content: &str, is_root: bool) -> String {
-        let from_pin = format!("version = \"={}\"", self.from);
-        let to_pin = format!("version = \"={}\"", self.to);
-        let mut out = content.replace(&from_pin, &to_pin);
-        if is_root {
-            let from_ws = format!("version = \"{}\"", self.from);
-            let to_ws = format!("version = \"{}\"", self.to);
-            out = out.replacen(&from_ws, &to_ws, 1);
-        }
-        out
-    }
-
-    fn rewrite_package_json(&self, content: &str) -> String {
-        let from_field = format!("\"version\": \"{}\"", self.from);
-        let to_field = format!("\"version\": \"{}\"", self.to);
-        content.replacen(&from_field, &to_field, 1)
-    }
-
-    fn collect_cargo_manifests(dir: &Path, root: &Path, out: &mut Vec<PathBuf>) {
-        let Ok(ReadDir(entries)) = ReadDir::try_from(dir.to_path_buf()) else {
-            return;
-        };
-        for entry in entries.into_iter().flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                if path.file_name().and_then(|n| n.to_str()) == Some("target") {
-                    continue;
-                }
-                Self::collect_cargo_manifests(&path, root, out);
-            } else if path.file_name().and_then(|n| n.to_str()) == Some("Cargo.toml")
-                && let Ok(rel) = path.strip_prefix(root)
-            {
-                out.push(rel.to_path_buf());
-            }
-        }
     }
 }
 
@@ -211,11 +184,13 @@ mod tests {
         )
         .unwrap();
 
-        let plan = VersionBumpPlan::build(root, "0.1.0").unwrap();
+        let plan = VersionBumpPlan::try_from((root, "0.1.0")).unwrap();
         assert_eq!(plan.from, "0.0.35");
         assert_eq!(plan.to, "0.1.0");
         assert_eq!(plan.edits.len(), 3);
-        plan.apply(root).unwrap();
+        for edit in &plan.edits {
+            AtomicFile::write(root.join(&edit.relative), edit.updated.as_bytes()).unwrap();
+        }
 
         assert!(
             fs::read_to_string(root.join("Cargo.toml"))
@@ -232,6 +207,6 @@ mod tests {
                 .unwrap()
                 .contains("\"version\": \"0.1.0\"")
         );
-        assert!(VersionBumpPlan::build(root, "not-semver").is_err());
+        assert!(VersionBumpPlan::try_from((root, "not-semver")).is_err());
     }
 }

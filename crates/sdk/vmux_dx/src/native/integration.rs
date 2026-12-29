@@ -1,4 +1,5 @@
 use std::env;
+use std::error::Error;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
@@ -45,16 +46,16 @@ impl IntegrationDispatcher {
             }
             "install-helper" => CefHelper(self.0.clone()).install(),
             "install-package-tools" => NativeDependencies(self.0.clone()).package_tools(),
-            "install-dioxus" => DioxusBinary(self.0.clone()).install(),
+            "install-dioxus" => DioxusBinary::try_from(self.0.clone()).map(|_| ()),
             "install-binaryen" => NativeDependencies(self.0.clone()).binaryen(),
             "install-tailwindcss" => TailwindInstaller(self.0.clone()).install(),
             "ios-resources" => IosResources(self.0.clone()).apply(),
             "ios-release" => IosRelease(self.0.clone()).release(),
-            "ios-upload" => IosRelease(self.0.clone()).upload(),
+            "ios-upload" => IosRelease::try_from(self.0.clone()).map(|_| ()),
             "ios-verify" => {
                 IosVerifier(self.0.clone()).verify(args.iter().any(|arg| arg == "--signed"))
             }
-            "extension-conformance" => ConformanceRunner(self.0.clone()).run(),
+            "extension-conformance" => ConformanceRunner::try_from(self.0.clone()).map(|_| ()),
             "setup-hooks" => GitHooks(self.0.clone()).install(),
             "target-seed-key" => {
                 println!("{}", SeedCache(self.0.clone()).seed_key()?);
@@ -69,15 +70,19 @@ impl IntegrationDispatcher {
                 }
                 .relocate(Path::new(&args[1]), Path::new(&args[2]))
             }
-            "nightly-version" => NightlyVersion(args.to_vec()).print(),
-            "release-artifacts" => WorkspaceRelease(self.0.clone()).artifacts(
+            "nightly-version" => NightlyVersion::try_from(args).map(|_| ()),
+            "release-artifacts" => WorkspaceRelease::try_from((
+                self.0.clone(),
                 args.first()
                     .and_then(|arg| arg.to_str())
                     .ok_or("Missing release version")?,
-            ),
-            "update-release-metadata" => ReleaseMetadataUpdater(self.0.clone())
-                .update(args.iter().any(|arg| arg == "--check")),
-            "pre-push" => GitHooks(self.0.clone()).pre_push(),
+            ))
+            .map(|_| ()),
+            "update-release-metadata" => {
+                ReleaseMetadataUpdater::try_from((&self.0, args.iter().any(|arg| arg == "--check")))
+                    .map(|_| ())
+            }
+            "pre-push" => GitHooks::try_from(self.0.clone()).map(|_| ()),
             _ => Err(format!("Unknown external integration: {task}").into()),
         }
     }
@@ -125,13 +130,17 @@ impl GitHooks {
         };
         PathBuf::from(path.trim()).join("hooks/pre-push").is_file()
     }
+}
 
-    fn pre_push(&self) -> Result<()> {
+impl TryFrom<Native> for GitHooks {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(native: Native) -> Result<Self> {
         let target =
-            crate::repository::CheckoutToolsRoot::from((&self.0.checkout, &self.0.env_snapshot()))
+            crate::repository::CheckoutToolsRoot::from((&native.checkout, &native.env_snapshot()))
                 .0
                 .join(".vmux/cargo");
-        self.0.env_set("CARGO_TARGET_DIR", target.as_os_str());
+        native.env_set("CARGO_TARGET_DIR", target.as_os_str());
         for args in [
             vec!["test", "-p", "vmux_dx", "--lib"],
             vec![
@@ -169,14 +178,15 @@ impl GitHooks {
                 "policy",
             ],
         ] {
-            let mut command = self.0.command(self.0.get("CARGO_BIN", "cargo"));
+            let mut command = native.command(native.get("CARGO_BIN", "cargo"));
             command.env(
                 "CARGO_INCREMENTAL",
-                self.0.env_incremental(Some(OsStr::new(args[0]))),
+                native.env_incremental(Some(OsStr::new(args[0]))),
             );
             command.args(args);
             Execution::new(command).run()?;
         }
-        NativeCommand(self.0.clone()).run("git", &[OsStr::new("diff"), OsStr::new("--check")])
+        NativeCommand(native.clone()).run("git", &[OsStr::new("diff"), OsStr::new("--check")])?;
+        Ok(Self(native))
     }
 }

@@ -1,4 +1,5 @@
 use std::env;
+use std::error::Error;
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -22,52 +23,55 @@ mod toolchains;
 
 const MAX_TOOL_TEXT_BYTES: u64 = 4 * 1024 * 1024;
 
-pub(crate) struct ToolProbe(pub(crate) Native);
+pub(super) struct ToolVersion(pub(super) String);
 
-impl ToolProbe {
-    fn versions(&self) -> Result<toml::Table> {
+impl TryFrom<(&Native, &str)> for ToolVersion {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((native, key): (&Native, &str)) -> Result<Self> {
         let source = BoundedFile::read_following_symlinks_to_string(
-            self.0.checkout.root.join("tool-versions.env"),
+            native.checkout.root.join("tool-versions.env"),
             MAX_TOOL_TEXT_BYTES,
         )?;
-        let mut values = toml::Table::new();
         for line in source.lines() {
-            let Some((key, value)) = line.split_once('=') else {
+            let Some((entry_key, value)) = line.split_once('=') else {
                 continue;
             };
-            values.insert(
-                key.into(),
-                toml::Value::String(value.trim_matches('"').into()),
-            );
+            if entry_key == key {
+                return Ok(Self(value.trim_matches('"').into()));
+            }
         }
-        Ok(values)
+        Err(format!("Missing tool version: {key}").into())
     }
+}
 
-    pub(crate) fn version(&self, key: &str) -> Result<String> {
-        self.versions()?
-            .get(key)
-            .and_then(toml::Value::as_str)
-            .map(String::from)
-            .ok_or_else(|| format!("Missing tool version: {key}").into())
+pub(super) struct ToolInstalled(pub(super) bool);
+
+impl From<(&Native, &OsStr, &str)> for ToolInstalled {
+    fn from((native, program, version): (&Native, &OsStr, &str)) -> Self {
+        Self::from((native, program, version, "--version"))
     }
+}
 
-    pub(crate) fn installed(&self, program: &OsStr, version: &str) -> bool {
-        self.installed_with(program, version, "--version")
-    }
-
-    pub(crate) fn installed_with(&self, program: &OsStr, version: &str, option: &str) -> bool {
-        let mut command = self.0.command(program);
+impl From<(&Native, &OsStr, &str, &str)> for ToolInstalled {
+    fn from((native, program, version, option): (&Native, &OsStr, &str, &str)) -> Self {
+        let mut command = native.command(program);
         command.arg(option).env("NO_COLOR", "1");
         let output = Execution::new(command).output_any(None);
-        match output {
+        let installed = match output {
             Ok(output) if output.status.success() => String::from_utf8_lossy(&output.stdout)
                 .split_whitespace()
                 .chain(String::from_utf8_lossy(&output.stderr).split_whitespace())
                 .any(|word| word.trim_start_matches('v') == version),
             _ => false,
-        }
+        };
+        Self(installed)
     }
+}
 
+pub(crate) struct ToolProbe(pub(crate) Native);
+
+impl ToolProbe {
     pub(crate) fn download(&self, url: &str, path: &Path) -> Result<()> {
         let mut command = self.0.command("curl");
         command
@@ -91,27 +95,25 @@ impl ToolProbe {
     }
 }
 
-pub(super) struct BinaryInstaller(pub(super) Native);
+pub(super) struct BinaryInstaller(pub(super) PathBuf);
 
-impl BinaryInstaller {
-    pub(super) fn install(
-        &self,
-        source: &Path,
-        destination: &Path,
-        version: &str,
-        probe: &str,
-    ) -> Result<()> {
+impl TryFrom<(&Native, &Path, &Path, &str, &str)> for BinaryInstaller {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (native, source, destination, version, probe): (&Native, &Path, &Path, &str, &str),
+    ) -> Result<Self> {
         let directory = destination
             .parent()
             .ok_or("Missing binary destination parent")?;
         CreateDirAll::try_from(directory.to_path_buf())?;
         let temporary = Temporary::create(directory, ".vmux-tool")?;
         let binary = temporary.path().join("binary");
-        NativeCommand(self.0.clone()).copy(source, &binary)?;
+        NativeCommand(native.clone()).copy(source, &binary)?;
         crate::platform::PermissionsModeSet::try_from((binary.as_ref(), 0o755))
             .map(|value| value.0)?;
-        if !ToolProbe(self.0.clone()).installed_with(binary.as_os_str(), version, probe) {
-            let mut command = self.0.command(&binary);
+        if !ToolInstalled::from((native, binary.as_os_str(), version, probe)).0 {
+            let mut command = native.command(&binary);
             command.arg(probe);
             let output = Execution::new(command).output_any(None)?;
             let stdout = String::from_utf8_lossy(&output.stdout)
@@ -130,21 +132,31 @@ impl BinaryInstaller {
         }
         Rename::try_from((binary, destination.to_path_buf()))?;
         let _ = crate::platform::QuarantineCleared::from((
-            &self.0.env_snapshot(),
-            self.0.checkout.root.as_path(),
+            &native.env_snapshot(),
+            native.checkout.root.as_path(),
             destination,
         ));
-        Ok(())
+        Ok(Self(destination.to_path_buf()))
     }
+}
 
-    pub(super) fn tool_cache(&self) -> Result<PathBuf> {
-        let home = self.0.home()?;
-        let xdg_cache = self.0.env_get("XDG_CACHE_HOME").map(PathBuf::from);
-        Ok(crate::platform::ToolCacheDir::from((home.as_path(), xdg_cache.as_deref())).0)
+impl TryFrom<&Native> for BinaryInstaller {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(native: &Native) -> Result<Self> {
+        let home = native.home()?;
+        let xdg_cache = native.env_get("XDG_CACHE_HOME").map(PathBuf::from);
+        Ok(Self(
+            crate::platform::ToolCacheDir::from((home.as_path(), xdg_cache.as_deref())).0,
+        ))
     }
+}
 
-    pub(super) fn expose_tool(&self, executable: &Path) -> Result<()> {
-        if let Some(path) = self.0.env_get("GITHUB_PATH") {
+impl TryFrom<(&Native, &Path)> for BinaryInstaller {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((native, executable): (&Native, &Path)) -> Result<Self> {
+        if let Some(path) = native.env_get("GITHUB_PATH") {
             let parent = executable.parent().ok_or("Missing tool directory")?;
             let value = parent.to_string_lossy();
             if value.contains(['\r', '\n']) {
@@ -152,7 +164,7 @@ impl BinaryInstaller {
             }
             writeln!(OpenAppend::try_from(PathBuf::from(path))?.0, "{value}")?;
         }
-        Ok(())
+        Ok(Self(executable.to_path_buf()))
     }
 }
 
@@ -161,20 +173,15 @@ pub(crate) struct NativeDependencies(pub(crate) Native);
 impl NativeDependencies {
     pub(crate) fn ensure_native(&self) -> Result<()> {
         let command = NativeCommand(self.0.clone());
-        command.text(self.0.get("CARGO_BIN", "cargo"), &[OsStr::new("--version")])?;
-        command.text(
-            self.0.get("RUSTUP_BIN", "rustup"),
-            &[OsStr::new("--version")],
-        )?;
-        let has_cef = DxProjectConfig::load(&self.0.checkout.root)
-            .ok()
-            .is_some_and(|config| {
-                config
-                    .packaging
-                    .as_ref()
-                    .and_then(|pkg| pkg.cef.as_ref())
-                    .is_some()
-            });
+        let flag = [OsStr::new("--version")];
+        command.text(self.0.get("CARGO_BIN", "cargo"), &flag)?;
+        command.text(self.0.get("RUSTUP_BIN", "rustup"), &flag)?;
+        let config = DxProjectConfig::load(&self.0.checkout.root).ok();
+        let has_cef = config
+            .as_ref()
+            .and_then(|c| c.packaging.as_ref())
+            .and_then(|p| p.cef.as_ref())
+            .is_some();
         if !has_cef {
             return Ok(());
         }
@@ -192,31 +199,25 @@ impl NativeDependencies {
     }
 
     pub(crate) fn package_tools(&self) -> Result<()> {
-        let probe = ToolProbe(self.0.clone());
         let packager = self.0.get("CARGO_PACKAGER_BIN", "cargo-packager");
-        let version = probe.version("CARGO_PACKAGER_VERSION")?;
-        if !probe.installed(&packager, &version) {
-            let path = self.0.checkout.root.join("patches/cargo-packager");
+        let version = ToolVersion::try_from((&self.0, "CARGO_PACKAGER_VERSION"))?.0;
+        if !ToolInstalled::from((&self.0, packager.as_os_str(), version.as_str())).0 {
             let mut command = self.0.command(self.0.get("CARGO_BIN", "cargo"));
             command
                 .args(["install", "--path"])
-                .arg(path)
+                .arg(self.0.checkout.root.join("patches/cargo-packager"))
                 .args(["--locked", "--force"]);
             Execution::new(command).run()?;
         }
-        if let Some(cef) = DxProjectConfig::load(&self.0.checkout.root)
-            .ok()
-            .and_then(|config| {
-                config
-                    .packaging
-                    .as_ref()
-                    .and_then(|pkg| pkg.cef.as_ref())
-                    .cloned()
-            })
+        let config = DxProjectConfig::load(&self.0.checkout.root).ok();
+        if let Some(cef) = config
+            .as_ref()
+            .and_then(|c| c.packaging.as_ref())
+            .and_then(|p| p.cef.as_ref())
         {
             let bundle = self.0.get(&cef.bundle_tool_env, &cef.bundle_tool);
-            let version = probe.version(&cef.bundle_tool_version_key)?;
-            if !probe.installed(&bundle, &version) {
+            let version = ToolVersion::try_from((&self.0, cef.bundle_tool_version_key.as_str()))?.0;
+            if !ToolInstalled::from((&self.0, bundle.as_os_str(), version.as_str())).0 {
                 let mut command = self.0.command(self.0.get("CARGO_BIN", "cargo"));
                 command
                     .args(["install", &cef.bundle_tool, "--locked", "--version"])
@@ -229,23 +230,24 @@ impl NativeDependencies {
 
     pub(crate) fn binaryen(&self) -> Result<()> {
         let probe = ToolProbe(self.0.clone());
-        let version = probe.version("BINARYEN_VERSION")?;
+        let version = ToolVersion::try_from((&self.0, "BINARYEN_VERSION"))?.0;
         let home = self.0.home()?;
         let xdg_data = self.0.env_get("XDG_DATA_HOME").map(PathBuf::from);
         let base = crate::platform::BinaryenHomeDir::from((home.as_path(), xdg_data.as_deref())).0;
         let directory = PathBuf::from(self.0.get("DX_HOME", base))
             .join("tools")
             .join(format!("binaryen-{version}"));
-        if probe.installed(directory.join("bin/wasm-opt").as_os_str(), &version) {
+        let wasm_opt = directory.join("bin/wasm-opt");
+        if ToolInstalled::from((&self.0, wasm_opt.as_os_str(), version.as_str())).0 {
             return Ok(());
         }
         let architecture = Host::BINARYEN_ARCHITECTURE;
         let temporary = Temporary::create(&env::temp_dir(), "vmux-binaryen")?;
         let archive = temporary.path().join("binaryen.tar.gz");
-        probe.download(
-            &format!("https://github.com/WebAssembly/binaryen/releases/download/version_{version}/binaryen-version_{version}-{architecture}.tar.gz"),
-            &archive,
-        )?;
+        let url = format!(
+            "https://github.com/WebAssembly/binaryen/releases/download/version_{version}/binaryen-version_{version}-{architecture}.tar.gz"
+        );
+        probe.download(&url, &archive)?;
         CreateDirAll::try_from(directory.clone())?;
         NativeCommand(self.0.clone()).run(
             "tar",

@@ -170,7 +170,7 @@ impl TryFrom<(Installation, Channel)> for CheckedReleaseManifest {
             "--max-filesize",
             "1048576",
             "--",
-            channel.endpoint(),
+            <&'static str>::from(channel),
         ]);
         let output = Execution::new(command).output(None)?;
         if output.stdout.len() > 1024 * 1024 {
@@ -351,7 +351,7 @@ impl TryFrom<(Installation, Published)> for HandedOffRelease {
             Err(error) => match error.downcast::<Failure>() {
                 Ok(error) => error.code() as u8,
                 Err(error) => {
-                    published.restore()?;
+                    RestoredRelease::try_from(&published)?;
                     return Err(error);
                 }
             },
@@ -402,17 +402,28 @@ impl Published {
         }
         Ok(())
     }
+}
 
-    fn restore(&self) -> Result<()> {
-        if let Err(error) = Rename::try_from((self.backup.clone(), self.executable.clone())) {
-            self.temporary.retention().store(true, Ordering::Release);
+struct RestoredRelease;
+
+impl TryFrom<&Published> for RestoredRelease {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(published: &Published) -> Result<Self> {
+        if let Err(error) =
+            Rename::try_from((published.backup.clone(), published.executable.clone()))
+        {
+            published
+                .temporary
+                .retention()
+                .store(true, Ordering::Release);
             return Err(format!(
                 "CLI rollback failed; backup retained at {}: {error}",
-                self.backup.display()
+                published.backup.display()
             )
             .into());
         }
-        Ok(())
+        Ok(Self)
     }
 }
 
@@ -482,7 +493,7 @@ mod tests {
             .0;
         assert_eq!(fs::read(&executable).unwrap(), b"verified new CLI");
         assert_eq!(fs::read(&published.backup).unwrap(), b"original CLI");
-        published.restore().unwrap();
+        RestoredRelease::try_from(&published).unwrap();
         assert_eq!(fs::read(&executable).unwrap(), b"original CLI");
 
         let source = temporary.path().join("next");
@@ -498,7 +509,7 @@ mod tests {
         fs::remove_file(&executable).unwrap();
         fs::create_dir(&executable).unwrap();
         let backup = published.backup.clone();
-        assert!(published.restore().is_err());
+        assert!(RestoredRelease::try_from(&published).is_err());
         drop(published);
         drop(temporary);
         assert_eq!(fs::read(backup).unwrap(), b"original CLI");

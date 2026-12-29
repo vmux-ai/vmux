@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -18,8 +19,10 @@ pub(super) struct Keychain {
     environment: Environment,
 }
 
-impl Keychain {
-    pub(super) fn new(root: &Path, environment: &Environment) -> Result<Self> {
+impl TryFrom<(&Path, &Environment)> for Keychain {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((root, environment): (&Path, &Environment)) -> Result<Self> {
         let mut command = environment.command("security", root);
         command.args(["list-keychains", "-d", "user"]);
         let output = String::from_utf8(Execution::new(command).output(None)?.stdout)?;
@@ -40,23 +43,19 @@ impl Keychain {
     }
 }
 
-pub(super) struct KeychainSetup {
-    pub(super) root: PathBuf,
-    pub(super) environment: Environment,
-}
+pub(super) struct KeychainSetup(pub(super) PathBuf);
 
-impl KeychainSetup {
-    pub(super) fn install(&self, keychain: &mut Keychain) -> Result<PathBuf> {
-        let certificate = self
-            .environment
-            .required("APPLE_CERTIFICATE")?
-            .to_os_string();
-        let import_password = self
-            .environment
+impl TryFrom<(&Path, &Environment, &mut Keychain)> for KeychainSetup {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (root, environment, keychain): (&Path, &Environment, &mut Keychain),
+    ) -> Result<Self> {
+        let certificate = environment.required("APPLE_CERTIFICATE")?.to_os_string();
+        let import_password = environment
             .required("APPLE_CERTIFICATE_PASSWORD")?
             .to_os_string();
-        let identity = self
-            .environment
+        let identity = environment
             .required("APPLE_SIGNING_IDENTITY")?
             .to_os_string();
         keychain.temporary = Some(Temporary::create(&env::temp_dir(), "vmux-build")?);
@@ -68,14 +67,14 @@ impl KeychainSetup {
         let path = directory.join("signing.keychain-db");
         let certificate_path = directory.join("cert.p12");
         keychain.path = Some(path.clone());
-        let mut decode_command = self.environment.command("base64", &self.root);
+        let mut decode_command = environment.command("base64", root);
         decode_command.arg("--decode");
         let certificate = Execution::new(decode_command)
             .output(Some(certificate.as_encoded_bytes()))?
             .stdout;
         AtomicFile::write_private(&certificate_path, &certificate)?;
         let _cert_cleanup = TempCertificate(certificate_path.clone());
-        let command = self.environment.command("uuidgen", &self.root);
+        let command = environment.command("uuidgen", root);
         let password = String::from_utf8(Execution::new(command).output(None)?.stdout)?;
         let password = password.trim();
         for args in [
@@ -117,25 +116,25 @@ impl KeychainSetup {
                 path.as_os_str().to_owned(),
             ],
         ] {
-            let mut command = self.environment.command("security", &self.root);
+            let mut command = environment.command("security", root);
             command.args(args);
             Execution::new(command).run()?;
         }
         drop(_cert_cleanup);
-        let mut activate = self.environment.command("security", &self.root);
+        let mut activate = environment.command("security", root);
         activate
             .args(["list-keychains", "-d", "user", "-s"])
             .arg(&path)
             .args(&keychain.original);
         Execution::new(activate).run()?;
-        let mut find = self.environment.command("security", &self.root);
+        let mut find = environment.command("security", root);
         find.args(["find-identity", "-v", "-p", "codesigning"])
             .arg(&path);
         let output = String::from_utf8(Execution::new(find).output(None)?.stdout)?;
         if !output.contains(&format!("\"{}\"", identity.to_string_lossy())) {
             return Err("APPLE_SIGNING_IDENTITY does not match the imported identity".into());
         }
-        Ok(path)
+        Ok(Self(path))
     }
 }
 

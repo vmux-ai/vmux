@@ -1,8 +1,9 @@
 use std::collections::BTreeMap;
 use std::env;
+use std::error::Error;
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde_json::Value;
 use vmux_path::{AtomicFile, BoundedFile};
@@ -15,40 +16,38 @@ use crate::temporary::Temporary;
 
 const MAX_RELEASE_FILE_BYTES: u64 = 4 * 1024 * 1024;
 
-pub(crate) struct WorkspaceRelease(pub(crate) Native);
+pub(crate) struct WorkspaceRelease {
+    pub(crate) version: String,
+    pub(crate) values: BTreeMap<String, String>,
+}
 
-impl WorkspaceRelease {
-    pub(crate) fn workspace_version(&self) -> Result<String> {
+impl TryFrom<&Native> for WorkspaceRelease {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(native: &Native) -> Result<Self> {
         let manifest: toml::Table = BoundedFile::read_following_symlinks_to_string(
-            self.0.checkout.root.join("Cargo.toml"),
+            native.checkout.root.join("Cargo.toml"),
             MAX_RELEASE_FILE_BYTES,
         )?
         .parse()?;
-        Ok(manifest
+        let version = manifest
             .get("workspace")
             .and_then(|value| value.get("package"))
             .and_then(|value| value.get("version"))
             .and_then(toml::Value::as_str)
             .ok_or("Missing workspace version")?
-            .into())
+            .into();
+        Ok(Self {
+            version,
+            values: BTreeMap::new(),
+        })
     }
+}
 
-    pub(crate) fn artifacts(&self, version: &str) -> Result<()> {
-        let values = self.artifact_values(version)?;
-        let mut output = String::new();
-        for (key, value) in values {
-            output.push_str(&format!("{key}={value}\n"));
-        }
-        print!("{output}");
-        if let Some(path) = self.0.env_get("GITHUB_OUTPUT") {
-            OpenAppend::try_from(PathBuf::from(path))?
-                .0
-                .write_all(output.as_bytes())?;
-        }
-        Ok(())
-    }
+impl TryFrom<(&Native, &str)> for WorkspaceRelease {
+    type Error = Box<dyn Error + Send + Sync>;
 
-    fn artifact_values(&self, version: &str) -> Result<BTreeMap<String, String>> {
+    fn try_from((native, version): (&Native, &str)) -> Result<Self> {
         if version.is_empty()
             || !version
                 .bytes()
@@ -56,8 +55,7 @@ impl WorkspaceRelease {
         {
             return Err("Invalid release version".into());
         }
-        let repository = self
-            .0
+        let repository = native
             .get("VMUX_RELEASE_REPOSITORY", "vmux-ai/vmux")
             .to_string_lossy()
             .into_owned();
@@ -85,18 +83,42 @@ impl WorkspaceRelease {
         ] {
             values.insert(key.into(), value);
         }
-        Ok(values)
+        Ok(Self {
+            version: version.into(),
+            values,
+        })
     }
 }
 
-pub(crate) struct NightlyVersion(pub(crate) Vec<OsString>);
+impl TryFrom<(Native, &str)> for WorkspaceRelease {
+    type Error = Box<dyn Error + Send + Sync>;
 
-impl NightlyVersion {
-    pub(crate) fn print(&self) -> Result<()> {
-        if self.0.len() != 4 {
+    fn try_from((native, version): (Native, &str)) -> Result<Self> {
+        let release = Self::try_from((&native, version))?;
+        let mut output = String::new();
+        for (key, value) in &release.values {
+            output.push_str(&format!("{key}={value}\n"));
+        }
+        print!("{output}");
+        if let Some(path) = native.env_get("GITHUB_OUTPUT") {
+            OpenAppend::try_from(PathBuf::from(path))?
+                .0
+                .write_all(output.as_bytes())?;
+        }
+        Ok(release)
+    }
+}
+
+pub(crate) struct NightlyVersion;
+
+impl TryFrom<&[OsString]> for NightlyVersion {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(args: &[OsString]) -> Result<Self> {
+        if args.len() != 4 {
             return Err("nightly-version requires base, date, run number, and attempt".into());
         }
-        let base = self.0[0].to_str().ok_or("Invalid base version")?;
+        let base = args[0].to_str().ok_or("Invalid base version")?;
         let parts = base.split('.').collect::<Vec<_>>();
         if parts.len() != 3 {
             return Err("Base version must be major.minor.patch".into());
@@ -108,12 +130,12 @@ impl NightlyVersion {
             }
             values.push(part.parse::<u64>()?);
         }
-        let date = self.0[1].to_str().ok_or("Invalid nightly date")?;
+        let date = args[1].to_str().ok_or("Invalid nightly date")?;
         if date.len() != 8 || !date.bytes().all(|byte| byte.is_ascii_digit()) {
             return Err("Nightly date must be YYYYMMDD".into());
         }
         let mut counters = Vec::new();
-        for arg in &self.0[2..] {
+        for arg in &args[2..] {
             let value = arg.to_str().ok_or("Invalid nightly counter")?;
             if value.is_empty()
                 || !value.bytes().all(|byte| byte.is_ascii_digit())
@@ -132,62 +154,38 @@ impl NightlyVersion {
             counters[0],
             counters[1]
         );
-        Ok(())
+        Ok(Self)
     }
 }
 
-pub(crate) struct ReleaseMetadataUpdater(pub(crate) Native);
+pub(crate) struct ReleaseMetadataUpdater;
 
-impl ReleaseMetadataUpdater {
-    pub(crate) fn update(&self, check: bool) -> Result<()> {
-        let release = WorkspaceRelease(self.0.clone());
-        let version = release.workspace_version()?;
-        let values = release.artifact_values(&version)?;
+impl TryFrom<(&Native, bool)> for ReleaseMetadataUpdater {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((native, check): (&Native, bool)) -> Result<Self> {
+        let version = WorkspaceRelease::try_from(native)?.version;
+        let values = WorkspaceRelease::try_from((native, version.as_str()))?.values;
         let tag = &values["VMUX_RELEASE_TAG"];
-        let assets = ReleaseAssets(self.0.clone());
-        let found = assets.fetch(tag, &values)?;
-        let digest = found[values["VMUX_DMG_NAME"].as_str()]
-            .get("digest")
-            .and_then(Value::as_str)
-            .ok_or("Missing DMG digest")?;
-        let checksum = digest.strip_prefix("sha256:").ok_or("Invalid DMG digest")?;
-        if checksum.len() != 64 || !checksum.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return Err("Invalid DMG checksum".into());
-        }
-        let temporary = Temporary::create(&env::temp_dir(), "vmux-release-metadata")?;
-        let signature = assets.download_signature(
-            tag,
-            &values["VMUX_APP_SIGNATURE_NAME"],
-            temporary.path(),
-            "Empty update signature",
-        )?;
-        let cli_signature = assets.download_signature(
-            tag,
-            &values["VMUX_CLI_SIGNATURE_NAME"],
-            temporary.path(),
-            "Empty CLI update signature",
-        )?;
-        ReleaseMetadataFiles(self.0.clone()).apply(
-            &version,
-            &values,
-            &found,
-            checksum,
-            signature,
-            cli_signature,
-            check,
-        )
+        let assets = ReleaseAssets::try_from((native, tag.as_str(), &values))?;
+        ReleaseMetadataFiles::try_from((native, version.as_str(), &values, &assets, check))?;
+        Ok(Self)
     }
 }
 
-struct ReleaseAssets(Native);
+struct ReleaseAssets {
+    found: BTreeMap<String, Value>,
+    checksum: String,
+    signature: String,
+    cli_signature: String,
+}
 
-impl ReleaseAssets {
-    fn fetch(
-        &self,
-        tag: &str,
-        values: &BTreeMap<String, String>,
-    ) -> Result<BTreeMap<String, Value>> {
-        let release: Value = serde_json::from_slice(&NativeCommand(self.0.clone()).output(
+impl TryFrom<(&Native, &str, &BTreeMap<String, String>)> for ReleaseAssets {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((native, tag, values): (&Native, &str, &BTreeMap<String, String>)) -> Result<Self> {
+        let command = NativeCommand(native.clone());
+        let release: Value = serde_json::from_slice(&command.output(
             "gh",
             &[
                 OsStr::new("release"),
@@ -223,60 +221,86 @@ impl ReleaseAssets {
                 return Err(format!("Release is missing {}", values[key]).into());
             }
         }
-        Ok(found)
-    }
-
-    fn download_signature(
-        &self,
-        tag: &str,
-        pattern: &str,
-        dir: &Path,
-        empty_error: &str,
-    ) -> Result<String> {
-        NativeCommand(self.0.clone()).run(
-            "gh",
-            &[
-                OsStr::new("release"),
-                OsStr::new("download"),
-                OsStr::new(tag),
-                OsStr::new("--pattern"),
-                OsStr::new(pattern),
-                OsStr::new("--dir"),
-                dir.as_os_str(),
-            ],
-        )?;
-        let signature = BoundedFile::read_following_symlinks_to_string(
-            dir.join(pattern),
-            MAX_RELEASE_FILE_BYTES,
-        )?;
-        if signature.trim().is_empty() {
-            return Err(empty_error.into());
+        let digest = found[values["VMUX_DMG_NAME"].as_str()]
+            .get("digest")
+            .and_then(Value::as_str)
+            .ok_or("Missing DMG digest")?;
+        let checksum = digest
+            .strip_prefix("sha256:")
+            .ok_or("Invalid DMG digest")?
+            .to_owned();
+        if checksum.len() != 64 || !checksum.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err("Invalid DMG checksum".into());
         }
-        Ok(signature)
+        let temporary = Temporary::create(&env::temp_dir(), "vmux-release-metadata")?;
+        let mut signatures = Vec::with_capacity(2);
+        for (key, empty_error) in [
+            ("VMUX_APP_SIGNATURE_NAME", "Empty update signature"),
+            ("VMUX_CLI_SIGNATURE_NAME", "Empty CLI update signature"),
+        ] {
+            let pattern = &values[key];
+            command.run(
+                "gh",
+                &[
+                    OsStr::new("release"),
+                    OsStr::new("download"),
+                    OsStr::new(tag),
+                    OsStr::new("--pattern"),
+                    OsStr::new(pattern),
+                    OsStr::new("--dir"),
+                    temporary.path().as_os_str(),
+                ],
+            )?;
+            let signature = BoundedFile::read_following_symlinks_to_string(
+                temporary.path().join(pattern),
+                MAX_RELEASE_FILE_BYTES,
+            )?;
+            if signature.trim().is_empty() {
+                return Err(empty_error.into());
+            }
+            signatures.push(signature);
+        }
+        let cli_signature = signatures.pop().ok_or("Missing downloaded CLI signature")?;
+        let signature = signatures.pop().ok_or("Missing downloaded app signature")?;
+        Ok(Self {
+            found,
+            checksum,
+            signature,
+            cli_signature,
+        })
     }
 }
 
-struct ReleaseMetadataFiles(Native);
+struct ReleaseMetadataFiles;
 
-impl ReleaseMetadataFiles {
-    fn apply(
-        &self,
-        version: &str,
-        values: &BTreeMap<String, String>,
-        found: &BTreeMap<String, Value>,
-        checksum: &str,
-        signature: String,
-        cli_signature: String,
-        check: bool,
-    ) -> Result<()> {
+impl
+    TryFrom<(
+        &Native,
+        &str,
+        &BTreeMap<String, String>,
+        &ReleaseAssets,
+        bool,
+    )> for ReleaseMetadataFiles
+{
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (native, version, values, assets, check): (
+            &Native,
+            &str,
+            &BTreeMap<String, String>,
+            &ReleaseAssets,
+            bool,
+        ),
+    ) -> Result<Self> {
         let tag = &values["VMUX_RELEASE_TAG"];
-        let config = DxProjectConfig::load(&self.0.checkout.root).ok();
+        let config = DxProjectConfig::load(&native.checkout.root).ok();
         let manifest_rel = config
             .as_ref()
             .and_then(|cfg| cfg.packaging.as_ref())
             .and_then(|pkg| pkg.update_manifest.as_deref())
             .unwrap_or("updates.json");
-        let manifest_path = self.0.checkout.root.join(manifest_rel);
+        let manifest_path = native.checkout.root.join(manifest_rel);
         let manifest_bytes =
             BoundedFile::read_following_symlinks(&manifest_path, MAX_RELEASE_FILE_BYTES)?;
         let mut manifest: Value = serde_json::from_slice(&manifest_bytes)?;
@@ -292,7 +316,7 @@ impl ReleaseMetadataFiles {
         };
         let date = match date {
             Some(date) => date,
-            None => found[values["VMUX_APP_ARCHIVE_NAME"].as_str()]
+            None => assets.found[values["VMUX_APP_ARCHIVE_NAME"].as_str()]
                 .get("createdAt")
                 .and_then(Value::as_str)
                 .ok_or("Missing app asset date")?
@@ -301,10 +325,10 @@ impl ReleaseMetadataFiles {
         manifest["version"] = tag.clone().into();
         manifest["pub_date"] = date.into();
         manifest["platforms"]["macos-aarch64"]["url"] = values["VMUX_APP_URL"].clone().into();
-        manifest["platforms"]["macos-aarch64"]["signature"] = signature.into();
+        manifest["platforms"]["macos-aarch64"]["signature"] = assets.signature.clone().into();
         manifest["platforms"]["macos-aarch64"]["format"] = "app".into();
         manifest["cli"]["macos-aarch64"]["url"] = values["VMUX_CLI_URL"].clone().into();
-        manifest["cli"]["macos-aarch64"]["signature"] = cli_signature.into();
+        manifest["cli"]["macos-aarch64"]["signature"] = assets.cli_signature.clone().into();
         manifest["downloads"]["macos-aarch64"]["url"] = values["VMUX_DMG_URL"].clone().into();
         manifest["downloads"]["macos-aarch64"]["filename"] = values["VMUX_DMG_NAME"].clone().into();
         let cask_rel = config
@@ -312,7 +336,7 @@ impl ReleaseMetadataFiles {
             .and_then(|cfg| cfg.packaging.as_ref())
             .and_then(|pkg| pkg.homebrew_cask.as_deref())
             .unwrap_or("Casks/app.rb");
-        let cask_path = self.0.checkout.root.join(cask_rel);
+        let cask_path = native.checkout.root.join(cask_rel);
         let cask =
             BoundedFile::read_following_symlinks_to_string(&cask_path, MAX_RELEASE_FILE_BYTES)?;
         let mut updated = String::new();
@@ -320,7 +344,7 @@ impl ReleaseMetadataFiles {
             if line.starts_with("  version ") {
                 updated.push_str(&format!("  version \"{version}\"\n"));
             } else if line.starts_with("  sha256 ") {
-                updated.push_str(&format!("  sha256 \"{checksum}\"\n"));
+                updated.push_str(&format!("  sha256 \"{}\"\n", assets.checksum));
             } else if line.starts_with("  url ") {
                 updated.push_str(&format!("  url \"{}\"\n", values["VMUX_DMG_URL"]));
             } else {
@@ -334,13 +358,13 @@ impl ReleaseMetadataFiles {
                     "Release metadata differs; run vmux internal update-release-metadata".into(),
                 );
             }
-            return Ok(());
+            return Ok(Self);
         }
         AtomicFile::write(&cask_path, updated.as_bytes())?;
         AtomicFile::write(
             &manifest_path,
             format!("{}\n", serde_json::to_string_pretty(&manifest)?).as_bytes(),
         )?;
-        Ok(())
+        Ok(Self)
     }
 }
