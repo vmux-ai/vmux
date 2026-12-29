@@ -1,11 +1,12 @@
-use super::visual_keys::SelectionKey;
+use super::visual::VisualPrefix;
+use super::visual_keys::{SelectionKey, VisualOp};
 use super::*;
 
 pub(super) struct SelectionDispatch(pub(super) Vec<EditCommand>);
 
 impl From<(&mut VimInput<'_>, &KeyInput)> for SelectionDispatch {
     fn from((input, k): (&mut VimInput<'_>, &KeyInput)) -> Self {
-        if let Some(commands) = input.visual_prefix(k.key.as_str()) {
+        if let Some(commands) = VisualPrefix::from((&mut *input, k.key.as_str())).0 {
             return Self(commands);
         }
         Self(SelectionKey::from((input, k.key.as_str())).0)
@@ -17,13 +18,13 @@ pub(super) struct SelectionOperator(pub(super) Option<Vec<EditCommand>>);
 impl From<(&mut VimInput<'_>, &str)> for SelectionOperator {
     fn from((input, key): (&mut VimInput<'_>, &str)) -> Self {
         Self(match key {
-            "d" | "x" => Some(input.visual_op(Operator::Delete)),
-            "y" => Some(input.visual_op(Operator::Yank)),
-            "u" => Some(input.visual_op(Operator::Lower)),
-            "U" => Some(input.visual_op(Operator::Upper)),
-            "~" => Some(input.visual_op(Operator::ToggleCase)),
-            ">" => Some(input.visual_op(Operator::Indent)),
-            "<" => Some(input.visual_op(Operator::Outdent)),
+            "d" | "x" => Some(VisualOp::from((&mut *input, Operator::Delete)).0),
+            "y" => Some(VisualOp::from((&mut *input, Operator::Yank)).0),
+            "u" => Some(VisualOp::from((&mut *input, Operator::Lower)).0),
+            "U" => Some(VisualOp::from((&mut *input, Operator::Upper)).0),
+            "~" => Some(VisualOp::from((&mut *input, Operator::ToggleCase)).0),
+            ">" => Some(VisualOp::from((&mut *input, Operator::Indent)).0),
+            "<" => Some(VisualOp::from((&mut *input, Operator::Outdent)).0),
             "c" | "s" => Some({
                 if input.mode == EditMode::VisualBlock {
                     input.parser.block_text.clear();

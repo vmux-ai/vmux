@@ -365,7 +365,7 @@ fn a_language_string_hover_survives_as_a_highlighted_code_block() {
         language: "rust".into(),
         value: "fn build(self) -> StartHeroProps".into(),
     }));
-    let markdown = offers::HoverMarkdown::hover_contents_to_string(contents);
+    let markdown = offers::HoverContentsText::from(contents).0;
     let blocks = Vec::from(offers::HoverMarkdown {
         text: &markdown,
         dark: true,
@@ -403,7 +403,7 @@ fn parses_folding_ranges() {
         { "startLine": 0, "endLine": 3 },
         { "startLine": 1, "endLine": 1 },
     ]);
-    let regs = super::lines::LspFoldsParser(&v).regions();
+    let regs = Vec::from(super::lines::LspFoldsParser(&v));
     assert_eq!(regs, vec![crate::fold::FoldRegion { start: 0, end: 3 }]);
 }
 

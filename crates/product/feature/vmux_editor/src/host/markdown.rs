@@ -9,7 +9,7 @@ use vmux_markdown::{
     PropertyKind, TableAlign,
 };
 
-use crate::host::highlight::Highlighter;
+use crate::host::highlight::HighlightedSnippet;
 
 #[derive(Clone)]
 pub(crate) struct ParsedNote {
@@ -25,8 +25,8 @@ struct MarkdownMetadata {
     body_offset: usize,
 }
 
-impl MarkdownMetadata {
-    fn from_frontmatter(frontmatter: FrontmatterMetadata) -> Self {
+impl From<FrontmatterMetadata> for MarkdownMetadata {
+    fn from(frontmatter: FrontmatterMetadata) -> Self {
         let properties = frontmatter
             .properties
             .into_iter()
@@ -94,57 +94,32 @@ impl ParsedNote {
         MarkdownParser::supports_path(path)
     }
 
-    pub(crate) fn vertical_target(blocks: &[NoteBlock], line: u32, direction: i8) -> Option<u32> {
-        let adjacent = if direction > 0 {
-            line.saturating_add(1)
-        } else {
-            match line.checked_sub(1) {
-                Some(line) => line,
-                None => return Some(line),
-            }
-        };
-        if blocks.iter().any(|block| {
-            block.start_line <= adjacent && adjacent < Self::note_block_content_end(block)
-        }) {
-            return None;
-        }
-        if direction > 0 {
-            blocks
-                .iter()
-                .find(|block| block.start_line > line)
-                .map(|block| block.start_line)
-                .or(Some(line))
-        } else {
-            blocks
-                .iter()
-                .rev()
-                .find(|block| Self::note_block_content_end(block) <= line)
-                .map(|block| Self::note_block_content_end(block).saturating_sub(1))
-                .or(Some(line))
-        }
-    }
-
     #[cfg(test)]
     pub(crate) fn parse(text: &str) -> Self {
-        Self::parse_with_scheme(text, true)
+        Self::from((text, true))
     }
+}
 
-    pub(crate) fn parse_with_scheme(text: &str, dark: bool) -> Self {
+impl From<(&str, bool)> for ParsedNote {
+    fn from((text, dark): (&str, bool)) -> Self {
         let document = MarkdownParser::parse_document(text);
-        let metadata = MarkdownMetadata::from_frontmatter(document.frontmatter);
+        let metadata = MarkdownMetadata::from(document.frontmatter);
         let mut blocks = Vec::with_capacity(document.blocks.len());
         for positioned in document.blocks {
             blocks.push(NoteBlock {
                 start_line: positioned.start_line,
                 end_line: positioned.end_line,
                 source: positioned.source,
-                block: Self::project_block(positioned.block, dark),
+                block: ProjectedBlock::from((positioned.block, dark)).0,
             });
         }
         if !metadata.title.is_empty()
-            && !blocks
-                .first()
-                .is_some_and(|block| Self::heading_matches_title(&block.block, &metadata.title))
+            && !blocks.first().is_some_and(|block| {
+                let NoteBlockKind::Heading { level: 1, inlines } = &block.block else {
+                    return false;
+                };
+                PlainInlineText::from(inlines.as_slice()).0.trim() == metadata.title.trim()
+            })
             && let Some(title_line) = metadata.title_line
         {
             let source = text.lines().nth(title_line as usize).unwrap_or("").into();
@@ -162,7 +137,7 @@ impl ParsedNote {
             );
         }
         if blocks.is_empty() {
-            let body_line = Self::byte_to_line(text, metadata.body_offset);
+            let body_line = ByteLineOffset::from((text, metadata.body_offset)).0;
             let source = text.get(metadata.body_offset..).unwrap_or("").to_string();
             let block = NoteBlockKind::Paragraph {
                 inlines: Vec::new(),
@@ -180,15 +155,19 @@ impl ParsedNote {
             blocks,
         }
     }
+}
 
-    fn project_block(block: Block, dark: bool) -> NoteBlockKind {
-        match block {
+struct ProjectedBlock(NoteBlockKind);
+
+impl From<(Block, bool)> for ProjectedBlock {
+    fn from((block, dark): (Block, bool)) -> Self {
+        Self(match block {
             Block::Heading { level, inlines } => NoteBlockKind::Heading {
                 level,
-                inlines: Self::project_inlines(inlines),
+                inlines: ProjectedInlines::from(inlines).0,
             },
             Block::Paragraph { inlines } => NoteBlockKind::Paragraph {
-                inlines: Self::project_inlines(inlines),
+                inlines: ProjectedInlines::from(inlines).0,
             },
             Block::List {
                 ordered,
@@ -197,19 +176,19 @@ impl ParsedNote {
             } => NoteBlockKind::List {
                 ordered,
                 start,
-                items: Self::project_items(items, dark),
+                items: ProjectedListItems::from((items, dark)).0,
             },
             Block::CodeBlock(code) => {
                 let token = code.lang.split_whitespace().next().unwrap_or_default();
                 NoteBlockKind::CodeBlock {
-                    lines: Highlighter::snippet(&code.code, token, dark),
+                    lines: HighlightedSnippet::from((code.code.as_str(), token, dark)).0,
                     lang: code.lang,
                 }
             }
             Block::BlockQuote { blocks } => NoteBlockKind::BlockQuote {
                 blocks: blocks
                     .into_iter()
-                    .map(|child| Self::project_block(child, dark))
+                    .map(|child| Self::from((child, dark)).0)
                     .collect(),
             },
             Block::Table {
@@ -217,24 +196,38 @@ impl ParsedNote {
                 header,
                 rows,
             } => NoteBlockKind::Table {
-                aligns: aligns.into_iter().map(Self::project_align).collect(),
-                header: header.into_iter().map(Self::project_inlines).collect(),
+                aligns: aligns
+                    .into_iter()
+                    .map(|align| ProjectedAlign::from(align).0)
+                    .collect(),
+                header: header
+                    .into_iter()
+                    .map(|inlines| ProjectedInlines::from(inlines).0)
+                    .collect(),
                 rows: rows
                     .into_iter()
-                    .map(|row| row.into_iter().map(Self::project_inlines).collect())
+                    .map(|row| {
+                        row.into_iter()
+                            .map(|inlines| ProjectedInlines::from(inlines).0)
+                            .collect()
+                    })
                     .collect(),
             },
             Block::ThematicBreak => NoteBlockKind::ThematicBreak,
             Block::Html { raw } => NoteBlockKind::Html { raw },
-        }
+        })
     }
+}
 
-    fn project_items(items: Vec<ListItem>, dark: bool) -> Vec<NoteListItem> {
+struct ProjectedListItems(Vec<NoteListItem>);
+
+impl From<(Vec<ListItem>, bool)> for ProjectedListItems {
+    fn from((items, dark): (Vec<ListItem>, bool)) -> Self {
         let mut out = Vec::with_capacity(items.len());
         for item in items {
             let mut blocks = Vec::with_capacity(item.blocks.len());
             for block in item.blocks {
-                blocks.push(Self::project_block(block, dark));
+                blocks.push(ProjectedBlock::from((block, dark)).0);
             }
             out.push(NoteListItem {
                 source_line: item.source_line,
@@ -242,23 +235,25 @@ impl ParsedNote {
                 blocks,
             });
         }
-        out
+        Self(out)
     }
+}
 
-    fn project_inlines(inlines: Vec<Inline>) -> Vec<NoteInline> {
+struct ProjectedInlines(Vec<NoteInline>);
+
+impl From<Vec<Inline>> for ProjectedInlines {
+    fn from(inlines: Vec<Inline>) -> Self {
         let mut out = Vec::with_capacity(inlines.len());
         for inline in inlines {
             let projected = match inline {
                 Inline::Text(text) => NoteInline::Text(text),
                 Inline::Code(code) => NoteInline::Code(code),
-                Inline::Strong(children) => NoteInline::Strong(Self::project_inlines(children)),
-                Inline::Emphasis(children) => NoteInline::Emph(Self::project_inlines(children)),
-                Inline::Strikethrough(children) => {
-                    NoteInline::Strike(Self::project_inlines(children))
-                }
+                Inline::Strong(children) => NoteInline::Strong(Self::from(children).0),
+                Inline::Emphasis(children) => NoteInline::Emph(Self::from(children).0),
+                Inline::Strikethrough(children) => NoteInline::Strike(Self::from(children).0),
                 Inline::Link { href, inlines } => NoteInline::Link {
                     href,
-                    inlines: Self::project_inlines(inlines),
+                    inlines: Self::from(inlines).0,
                     knowledge: None,
                 },
                 Inline::WikiLink {
@@ -266,7 +261,7 @@ impl ParsedNote {
                     inlines,
                     embed,
                 } => {
-                    let mut children = Self::project_inlines(inlines);
+                    let mut children = Self::from(inlines).0;
                     if children.is_empty() && !target.is_empty() {
                         children.push(NoteInline::Text(target.clone()));
                     }
@@ -288,20 +283,30 @@ impl ParsedNote {
             };
             out.push(projected);
         }
-        out
+        Self(out)
     }
+}
 
-    fn project_align(align: TableAlign) -> NoteTableAlign {
-        match align {
+struct ProjectedAlign(NoteTableAlign);
+
+impl From<TableAlign> for ProjectedAlign {
+    fn from(align: TableAlign) -> Self {
+        Self(match align {
             TableAlign::None => NoteTableAlign::None,
             TableAlign::Left => NoteTableAlign::Left,
             TableAlign::Center => NoteTableAlign::Center,
             TableAlign::Right => NoteTableAlign::Right,
-        }
+        })
     }
+}
 
-    fn inline_text(inlines: &[NoteInline], output: &mut String) {
-        for inline in inlines {
+struct PlainInlineText(String);
+
+impl From<&[NoteInline]> for PlainInlineText {
+    fn from(inlines: &[NoteInline]) -> Self {
+        let mut output = String::new();
+        let mut stack: Vec<&NoteInline> = inlines.iter().rev().collect();
+        while let Some(inline) = stack.pop() {
             match inline {
                 NoteInline::Text(text) | NoteInline::Code(text) => output.push_str(text),
                 NoteInline::Strong(children)
@@ -309,41 +314,25 @@ impl ParsedNote {
                 | NoteInline::Strike(children)
                 | NoteInline::Link {
                     inlines: children, ..
-                } => Self::inline_text(children, output),
+                } => {
+                    for child in children.iter().rev() {
+                        stack.push(child);
+                    }
+                }
                 NoteInline::Image { alt, .. } => output.push_str(alt),
                 NoteInline::SoftBreak | NoteInline::HardBreak => output.push(' '),
             }
         }
+        Self(output)
     }
+}
 
-    fn heading_matches_title(block: &NoteBlockKind, title: &str) -> bool {
-        let NoteBlockKind::Heading { level: 1, inlines } = block else {
-            return false;
-        };
-        let mut text = String::new();
-        Self::inline_text(inlines, &mut text);
-        text.trim() == title.trim()
-    }
+struct ByteLineOffset(u32);
 
-    fn byte_to_line(text: &str, offset: usize) -> u32 {
+impl From<(&str, usize)> for ByteLineOffset {
+    fn from((text, offset): (&str, usize)) -> Self {
         let bytes = &text.as_bytes()[..offset.min(text.len())];
-        bytes.iter().filter(|&&b| b == b'\n').count() as u32
-    }
-
-    fn note_block_content_end(block: &NoteBlock) -> u32 {
-        if matches!(block.block, NoteBlockKind::CodeBlock { .. }) {
-            return block.end_line;
-        }
-        let line_count = block
-            .source
-            .trim_end_matches(['\r', '\n'])
-            .lines()
-            .count()
-            .max(1) as u32;
-        block
-            .start_line
-            .saturating_add(line_count)
-            .min(block.end_line)
+        Self(bytes.iter().filter(|&&b| b == b'\n').count() as u32)
     }
 }
 
@@ -374,20 +363,12 @@ mod tests {
         assert_eq!(blocks.len(), 2);
         assert_eq!((blocks[0].start_line, blocks[0].end_line), (0, 2));
         assert_eq!((blocks[1].start_line, blocks[1].end_line), (3, 5));
-        assert_eq!(ParsedNote::vertical_target(&blocks, 1, 1), Some(3));
-        assert_eq!(ParsedNote::vertical_target(&blocks, 3, -1), Some(1));
-        assert_eq!(ParsedNote::vertical_target(&blocks, 0, 1), None);
-        assert_eq!(ParsedNote::vertical_target(&blocks, 4, -1), None);
-        assert_eq!(ParsedNote::vertical_target(&blocks, 0, -1), Some(0));
-        assert_eq!(ParsedNote::vertical_target(&blocks, 4, 1), Some(4));
     }
 
     #[test]
     fn blank_lines_inside_a_fenced_code_block_stay_editable() {
         let blocks = ParsedNote::parse("```text\none\n\ntwo\n```\n\nafter\n").blocks;
         assert_eq!(blocks.len(), 2);
-        assert_eq!(ParsedNote::vertical_target(&blocks, 1, 1), None);
-        assert_eq!(ParsedNote::vertical_target(&blocks, 3, -1), None);
     }
 
     #[test]
@@ -398,8 +379,6 @@ mod tests {
         assert_eq!(blocks.len(), 2);
         assert_eq!(blocks[0].start_line, 0);
         assert_eq!(blocks[1].start_line, 2);
-        assert_eq!(ParsedNote::vertical_target(&blocks, 0, 1), Some(2));
-        assert_eq!(ParsedNote::vertical_target(&blocks, 2, -1), Some(0));
     }
 
     #[test]
@@ -475,10 +454,10 @@ mod tests {
 
     #[test]
     fn byte_to_line_handles_mid_character_and_out_of_bounds_offsets() {
-        assert_eq!(ParsedNote::byte_to_line("日本語\nテスト", 1), 0);
-        assert_eq!(ParsedNote::byte_to_line("日本語\nテスト", 11), 1);
-        assert_eq!(ParsedNote::byte_to_line("😀\n🔥", 2), 0);
-        assert_eq!(ParsedNote::byte_to_line("😀\n🔥", 6), 1);
-        assert_eq!(ParsedNote::byte_to_line("日本語\n", 999), 1);
+        assert_eq!(ByteLineOffset::from(("日本語\nテスト", 1)).0, 0);
+        assert_eq!(ByteLineOffset::from(("日本語\nテスト", 11)).0, 1);
+        assert_eq!(ByteLineOffset::from(("😀\n🔥", 2)).0, 0);
+        assert_eq!(ByteLineOffset::from(("😀\n🔥", 6)).0, 1);
+        assert_eq!(ByteLineOffset::from(("日本語\n", 999)).0, 1);
     }
 }

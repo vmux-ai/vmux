@@ -174,7 +174,7 @@ impl EditorBundle {
         folds: crate::fold::FoldState,
     ) -> Self {
         let parsed_note = ParsedNote::supports(&core.buffer.path)
-            .then(|| ParsedNote::parse_with_scheme(&core.buffer.rope.to_string(), hl.dark));
+            .then(|| ParsedNote::from((core.buffer.rope.to_string().as_str(), hl.dark)));
         let indent_width = crate::shape::BufferShape::detect(&core.buffer.rope)
             .indent
             .width;
@@ -274,9 +274,8 @@ impl EditItem<'_, '_> {
     }
 
     pub(super) fn refresh_parsed_note(&mut self) {
-        self.cache.parsed_note = ParsedNote::supports(&self.core.buffer.path).then(|| {
-            ParsedNote::parse_with_scheme(&self.core.buffer.rope.to_string(), self.hl.dark)
-        });
+        self.cache.parsed_note = ParsedNote::supports(&self.core.buffer.path)
+            .then(|| ParsedNote::from((self.core.buffer.rope.to_string().as_str(), self.hl.dark)));
     }
 }
 

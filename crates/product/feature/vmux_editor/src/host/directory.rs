@@ -150,13 +150,11 @@ impl Command for BreadcrumbReady {
 
 pub(crate) struct DirectoryPath<'a>(pub(crate) &'a Path);
 
-impl DirectoryPath<'_> {
-    pub(crate) fn read(self) -> Vec<FileDirEntry> {
-        self.try_read().unwrap_or_default()
-    }
+impl TryFrom<DirectoryPath<'_>> for Vec<FileDirEntry> {
+    type Error = String;
 
-    pub(crate) fn try_read(self) -> Result<Vec<FileDirEntry>, String> {
-        let read = DirectoryEntries::try_from(self.0)
+    fn try_from(path: DirectoryPath<'_>) -> Result<Self, Self::Error> {
+        let read = DirectoryEntries::try_from(path.0)
             .map(|entries| entries.0)
             .map_err(|error| error.to_string())?;
         let mut entries: Vec<FileDirEntry> = read
@@ -189,6 +187,38 @@ impl DirectoryPath<'_> {
         });
         Ok(entries)
     }
+}
+
+struct ProjectRoot(PathBuf);
+
+impl From<(&Path, &Path)> for ProjectRoot {
+    fn from((path, knowledge): (&Path, &Path)) -> Self {
+        let base = if path.is_dir() {
+            path
+        } else {
+            path.parent().unwrap_or(path)
+        };
+        if base.starts_with(knowledge) {
+            return Self(knowledge.to_path_buf());
+        }
+        let mut directory = base;
+        loop {
+            if directory.join(".git").exists() {
+                return Self(directory.to_path_buf());
+            }
+            match directory.parent() {
+                Some(parent) => directory = parent,
+                None => break,
+            }
+        }
+        Self(base.to_path_buf())
+    }
+}
+
+impl DirectoryPath<'_> {
+    pub(crate) fn read(self) -> Vec<FileDirEntry> {
+        Vec::try_from(self).unwrap_or_default()
+    }
 
     pub(crate) fn parent(self) -> (String, Vec<FileDirEntry>) {
         match self.0.parent() {
@@ -202,29 +232,7 @@ impl DirectoryPath<'_> {
 
     pub(crate) fn project_root(self) -> PathBuf {
         let knowledge = vmux_profile::Paths::current().config().join("knowledge");
-        self.project_root_with_knowledge(&knowledge)
-    }
-
-    fn project_root_with_knowledge(self, knowledge: &Path) -> PathBuf {
-        let base = if self.0.is_dir() {
-            self.0
-        } else {
-            self.0.parent().unwrap_or(self.0)
-        };
-        if base.starts_with(knowledge) {
-            return knowledge.to_path_buf();
-        }
-        let mut directory = base;
-        loop {
-            if directory.join(".git").exists() {
-                return directory.to_path_buf();
-            }
-            match directory.parent() {
-                Some(parent) => directory = parent,
-                None => break,
-            }
-        }
-        base.to_path_buf()
+        ProjectRoot::from((self.0, knowledge.as_path())).0
     }
 }
 
@@ -520,7 +528,7 @@ mod tests {
         let file = projects.join("note.md");
         fs::write(&file, "# Note").unwrap();
         assert_eq!(
-            DirectoryPath(&file).project_root_with_knowledge(&knowledge),
+            ProjectRoot::from((file.as_path(), knowledge.as_path())).0,
             knowledge
         );
     }
