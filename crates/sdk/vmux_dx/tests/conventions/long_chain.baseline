@@ -1,4 +1,3 @@
-crates/product/app/vmux_mobile/src/transition.rs|1
 crates/product/feature/vmux_account/src/connection/handshake.rs|1
 crates/product/feature/vmux_account/src/control/session.rs|1
 crates/product/feature/vmux_account/src/mutations/intake.rs|1

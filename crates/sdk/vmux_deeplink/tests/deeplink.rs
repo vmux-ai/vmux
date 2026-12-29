@@ -404,7 +404,7 @@ fn manifest_builders_produce_deterministic_macos_linux_and_windows_outputs() {
         .expect("valid association"),
     ];
 
-    let plist = MacosPlistEntry::render_fragments(&schemes, &associations);
+    let plist = MacosPlistEntry::from((schemes.as_slice(), associations.as_slice()));
     let expected_plist = concat!(
         "<key>CFBundleURLTypes</key>\n",
         "<array>\n",
@@ -457,18 +457,18 @@ fn manifest_builders_produce_deterministic_macos_linux_and_windows_outputs() {
     assert_eq!(plist.url_schemes, vec!["myapp", "myapp-view"]);
     assert_eq!(plist.document_extensions, vec!["md", "ron"]);
 
-    let desktop = LinuxDesktopMimeTypes::render(&schemes, &associations);
+    let desktop = LinuxDesktopMimeTypes::from((schemes.as_slice(), associations.as_slice()));
     assert_eq!(
         desktop.line,
         "MimeType=x-scheme-handler/myapp;x-scheme-handler/myapp-view;text/markdown;application/ron;"
     );
 
-    let registry = WindowsRegistryManifest::render(
+    let registry = WindowsRegistryManifest::from((
         "MyApp",
         r"C:\Program Files\MyApp\myapp.exe",
         &schemes[..1],
-        &associations,
-    );
+        associations.as_slice(),
+    ));
     assert_eq!(
         registry.entries,
         vec![

@@ -7,7 +7,7 @@ use syntect::parsing::SyntaxReference;
 use syntect::util::LinesWithEndings;
 
 #[cfg(feature = "syntaxes")]
-use crate::Palette;
+use crate::{CachedTheme, GrammarPack, ResolvedGrammar};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HighlightSpan {
@@ -29,10 +29,14 @@ impl From<(Style, &str)> for HighlightSpan {
 }
 
 #[cfg(feature = "syntaxes")]
-impl HighlightSpan {
-    pub fn highlight_lines(syntax: &SyntaxReference, content: &str, dark: bool) -> Vec<Vec<Self>> {
-        let syntaxes = Palette::syntax_set();
-        let mut highlighter = HighlightLines::new(syntax, Palette::cached_theme(dark));
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HighlightedLines(pub Vec<Vec<HighlightSpan>>);
+
+#[cfg(feature = "syntaxes")]
+impl From<(&SyntaxReference, &str, bool)> for HighlightedLines {
+    fn from((syntax, content, dark): (&SyntaxReference, &str, bool)) -> Self {
+        let syntaxes = GrammarPack::default().0;
+        let mut highlighter = HighlightLines::new(syntax, CachedTheme::from(dark).0);
         let mut lines = Vec::new();
         for line in LinesWithEndings::from(content) {
             let ranges = highlighter
@@ -40,18 +44,21 @@ impl HighlightSpan {
                 .unwrap_or_default();
             let mut spans = Vec::new();
             for (style, text) in ranges {
-                let span = Self::from((style, text));
+                let span = HighlightSpan::from((style, text));
                 if !span.text.is_empty() {
                     spans.push(span);
                 }
             }
             lines.push(spans);
         }
-        lines
+        Self(lines)
     }
+}
 
-    pub fn highlight_code(code: &str, lang_token: &str, dark: bool) -> Vec<Vec<Self>> {
-        Self::highlight_lines(Palette::syntax_for_token(lang_token), code, dark)
+#[cfg(feature = "syntaxes")]
+impl From<(&str, &str, bool)> for HighlightedLines {
+    fn from((code, lang_token, dark): (&str, &str, bool)) -> Self {
+        Self::from((ResolvedGrammar::from(lang_token).0, code, dark))
     }
 }
 
@@ -63,7 +70,7 @@ mod tests {
 
     #[test]
     fn highlights_rust_code_into_distinct_colored_spans() {
-        let lines = HighlightSpan::highlight_code("fn main() {}\n", "rust", true);
+        let lines = HighlightedLines::from(("fn main() {}\n", "rust", true)).0;
         assert_eq!(lines.len(), 1);
         let joined: String = lines[0].iter().map(|span| span.text.as_str()).collect();
         assert_eq!(joined, "fn main() {}");

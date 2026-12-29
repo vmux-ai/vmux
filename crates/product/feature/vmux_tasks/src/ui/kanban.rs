@@ -20,12 +20,18 @@ pub(super) fn TasksKanbanView(tasks: Vec<TaskItem>, selected_id: Option<String>)
                         .cloned()
                         .collect();
                     let count = column_tasks.len();
+                    let label_id = match status {
+                        TaskStatus::Backlog => "tasks-status-backlog",
+                        TaskStatus::InProgress => "tasks-status-in-progress",
+                        TaskStatus::InReview => "tasks-status-in-review",
+                        TaskStatus::Done => "tasks-status-done",
+                    };
                     rsx! {
                         section {
-                            key: "{status.key()}",
+                            key: "{status}",
                             class: "flex max-h-full min-w-0 flex-col rounded-xl border border-border/60 bg-card/55",
                             header { class: "flex items-center justify-between gap-2 border-b border-border/50 px-3 py-2.5",
-                                h2 { class: "text-xs font-semibold tracking-tight text-foreground", {translate(status.label_id())} }
+                                h2 { class: "text-xs font-semibold tracking-tight text-foreground", {translate(label_id)} }
                                 span { class: "rounded-full border border-border/60 bg-background/70 px-2 py-0.5 text-[10px] tabular-nums text-muted-foreground", "{count}" }
                             }
                             div { class: "flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2.5",
@@ -50,7 +56,18 @@ fn TaskCard(task: TaskItem, selected: bool) -> Element {
     let select_id = task.id.clone();
     let launch_id = task.id.clone();
     let advance_id = task.id.clone();
-    let next_status = task.status.next();
+    let next_status = match task.status {
+        TaskStatus::Backlog => TaskStatus::InProgress,
+        TaskStatus::InProgress => TaskStatus::InReview,
+        TaskStatus::InReview => TaskStatus::Done,
+        TaskStatus::Done => TaskStatus::Backlog,
+    };
+    let next_status_label_id = match next_status {
+        TaskStatus::Backlog => "tasks-status-backlog",
+        TaskStatus::InProgress => "tasks-status-in-progress",
+        TaskStatus::InReview => "tasks-status-in-review",
+        TaskStatus::Done => "tasks-status-done",
+    };
     let priority_dot = match task.priority {
         TaskPriority::Urgent => "bg-destructive",
         TaskPriority::High => "bg-warning",
@@ -138,7 +155,7 @@ fn TaskCard(task: TaskItem, selected: bool) -> Element {
                             });
                         },
                         LineIconView { icon: LineIcon::RotateCcw, class: "size-3 shrink-0".to_string() }
-                        span { class: "truncate", {translate(TaskStatus::Backlog.label_id())} }
+                        span { class: "truncate", {translate("tasks-status-backlog")} }
                     }
                 } else {
                     button {
@@ -161,7 +178,7 @@ fn TaskCard(task: TaskItem, selected: bool) -> Element {
                                 status: next_status,
                             });
                         },
-                        span { class: "truncate", {translate(next_status.label_id())} }
+                        span { class: "truncate", {translate(next_status_label_id)} }
                         LineIconView { icon: LineIcon::ChevronRight, class: "size-3 shrink-0".to_string() }
                     }
                 }

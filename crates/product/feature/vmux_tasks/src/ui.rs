@@ -17,9 +17,9 @@ use vmux_ui::icon::{LineIcon, LineIconView};
 use vmux_ui::ime::use_ime_guard;
 
 use crate::{
-    TaskFormState, TaskItem, TaskViewMode, TasksFilterCycleRequest, TasksFormCloseRequest,
-    TasksFormOpenRequest, TasksFormSubmitRequest, TasksFormUpdateRequest, TasksRefreshRequest,
-    TasksUiState, TasksViewModeRequest,
+    TaskFormState, TaskItem, TaskPriority, TaskViewMode, TasksFilterCycleRequest,
+    TasksFormCloseRequest, TasksFormOpenRequest, TasksFormSubmitRequest, TasksFormUpdateRequest,
+    TasksRefreshRequest, TasksUiState, TasksViewModeRequest,
 };
 use kanban::TasksKanbanView;
 use list::TasksListView;
@@ -343,14 +343,25 @@ fn TaskCreateForm(form: TaskFormState) -> Element {
                                     r#type: "button",
                                     class: "h-8 shrink-0 rounded-md border border-border/70 bg-background px-2.5 text-xs text-foreground hover:bg-foreground/[0.04]",
                                     onclick: move |_| {
+                                        let next_priority = match prio_form.priority {
+                                            TaskPriority::Low => TaskPriority::Medium,
+                                            TaskPriority::Medium => TaskPriority::High,
+                                            TaskPriority::High => TaskPriority::Urgent,
+                                            TaskPriority::Urgent => TaskPriority::Low,
+                                        };
                                         let _ = send(&TasksFormUpdateRequest {
                                             title: prio_form.title.clone(),
                                             description: prio_form.description.clone(),
-                                            priority: prio_form.priority.next(),
+                                            priority: next_priority,
                                             cycle: prio_form.cycle.clone(),
                                         });
                                     },
-                                    {translate(form.priority.label_id())}
+                                    {translate(match form.priority {
+                                        TaskPriority::Urgent => "tasks-priority-urgent",
+                                        TaskPriority::High => "tasks-priority-high",
+                                        TaskPriority::Medium => "tasks-priority-medium",
+                                        TaskPriority::Low => "tasks-priority-low",
+                                    })}
                                 }
                             }
                         }

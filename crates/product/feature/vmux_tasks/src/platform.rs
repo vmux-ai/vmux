@@ -202,6 +202,9 @@ impl TryFrom<(&Path, &str)> for TaskDeleted {
 
 #[cfg(all(test, unix))]
 mod tests {
+    use std::ffi::CString;
+    use std::os::unix::fs::symlink;
+
     use vmux_test::TestTempDir;
 
     use super::*;
@@ -213,10 +216,10 @@ mod tests {
         let outside = temp
             .write_file("secret.md", "---\nid: secret\ntitle: Secret\n---\n")
             .unwrap();
-        std::os::unix::fs::symlink(&outside, dir.join("secret.md")).unwrap();
+        symlink(&outside, dir.join("secret.md")).unwrap();
 
         let fifo = dir.join("pipe.md");
-        let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        let c_fifo = CString::new(fifo.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
 
         temp.write_file(".vmux/tasks/huge.md", "x".repeat(1024 * 1024 + 64))
@@ -229,7 +232,7 @@ mod tests {
         assert_eq!(items[0].id, "tsk-1");
 
         let dangling = dir.join("tsk-9.md");
-        std::os::unix::fs::symlink("/nonexistent/target", &dangling).unwrap();
+        symlink("/nonexistent/target", &dangling).unwrap();
         TaskDeleted::try_from((temp.path(), "tsk-9")).unwrap();
         assert!(fs::symlink_metadata(&dangling).is_err());
     }

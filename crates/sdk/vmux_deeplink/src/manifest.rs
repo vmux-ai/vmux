@@ -9,8 +9,8 @@ pub struct MacosPlistEntry {
     pub document_extensions: Vec<String>,
 }
 
-impl MacosPlistEntry {
-    pub fn render_fragments(schemes: &[UrlScheme], associations: &[FileAssociation]) -> Self {
+impl From<(&[UrlScheme], &[FileAssociation])> for MacosPlistEntry {
+    fn from((schemes, associations): (&[UrlScheme], &[FileAssociation])) -> Self {
         let mut url_schemes = Vec::new();
         for entry in schemes {
             let normalized = entry.scheme.to_ascii_lowercase();
@@ -38,12 +38,6 @@ impl MacosPlistEntry {
     }
 }
 
-impl From<(&[UrlScheme], &[FileAssociation])> for MacosPlistEntry {
-    fn from((schemes, associations): (&[UrlScheme], &[FileAssociation])) -> Self {
-        Self::render_fragments(schemes, associations)
-    }
-}
-
 impl AsRef<str> for MacosPlistEntry {
     fn as_ref(&self) -> &str {
         &self.xml
@@ -62,8 +56,8 @@ pub struct LinuxDesktopMimeTypes {
     pub mime_types: Vec<String>,
 }
 
-impl LinuxDesktopMimeTypes {
-    pub fn render(schemes: &[UrlScheme], associations: &[FileAssociation]) -> Self {
+impl From<(&[UrlScheme], &[FileAssociation])> for LinuxDesktopMimeTypes {
+    fn from((schemes, associations): (&[UrlScheme], &[FileAssociation])) -> Self {
         let mut mime_types = Vec::new();
         for entry in schemes {
             let handler = format!("x-scheme-handler/{}", entry.scheme.to_ascii_lowercase());
@@ -85,12 +79,6 @@ impl LinuxDesktopMimeTypes {
             line.push(';');
         }
         Self { line, mime_types }
-    }
-}
-
-impl From<(&[UrlScheme], &[FileAssociation])> for LinuxDesktopMimeTypes {
-    fn from((schemes, associations): (&[UrlScheme], &[FileAssociation])) -> Self {
-        Self::render(schemes, associations)
     }
 }
 
@@ -118,12 +106,9 @@ pub struct WindowsRegistryManifest {
     pub entries: Vec<WindowsRegistryEntry>,
 }
 
-impl WindowsRegistryManifest {
-    pub fn render(
-        app_id: &str,
-        exe_path: &str,
-        schemes: &[UrlScheme],
-        associations: &[FileAssociation],
+impl From<(&str, &str, &[UrlScheme], &[FileAssociation])> for WindowsRegistryManifest {
+    fn from(
+        (app_id, exe_path, schemes, associations): (&str, &str, &[UrlScheme], &[FileAssociation]),
     ) -> Self {
         let command = format!("\"{exe_path}\" \"%1\"");
         let mut entries = Vec::new();
@@ -176,14 +161,6 @@ impl WindowsRegistryManifest {
             }
         }
         Self { entries }
-    }
-}
-
-impl From<(&str, &str, &[UrlScheme], &[FileAssociation])> for WindowsRegistryManifest {
-    fn from(
-        (app_id, exe_path, schemes, associations): (&str, &str, &[UrlScheme], &[FileAssociation]),
-    ) -> Self {
-        Self::render(app_id, exe_path, schemes, associations)
     }
 }
 

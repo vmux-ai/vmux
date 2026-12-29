@@ -1,17 +1,23 @@
 #![allow(non_snake_case)]
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::task::{Wake, Waker};
 
 use bevy_app::{App as BevyApp, Plugin, PreUpdate};
 use bevy_ecs::message::{Message, MessageReader};
+use bevy_ecs::name::Name;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::Commands;
+use dioxus::mobile::launch::launch_virtual_dom;
 use dioxus::mobile::tao::event::Event;
 use dioxus::mobile::tao::window::Window;
+use dioxus::mobile::{self, Config};
 use dioxus::prelude::*;
 #[cfg(target_os = "ios")]
 use objc2_ui_kit::{UITraitCollection, UIUserInterfaceStyle};
+use vmux_app::host::Product;
 use vmux_ecs::JobWake;
 use vmux_ecs::channel::{ChannelSet, ChannelWake};
 use vmux_page::bridge::BridgePlugin;
@@ -30,8 +36,8 @@ use vmux_ui::i18n::translate;
 
 use crate::lifecycle::LifecycleGuard;
 use crate::pair_card::PairCard;
-use crate::qr_scanner::{MobileQrHost, MobileQrPlugin};
-use crate::transition::{MobileSheetHost, MobileTransitionPlugin};
+use crate::qr_scanner::{MobileQrInstall, MobileQrPlugin};
+use crate::transition::{MobileSheetInstall, MobileTransitionPlugin};
 
 mod lifecycle;
 mod pair_card;
@@ -57,7 +63,7 @@ struct MobilePlugin;
 impl Plugin for MobilePlugin {
     fn build(&self, app: &mut BevyApp) {
         app.world_mut().spawn((
-            bevy_ecs::name::Name::new("Mobile runtime"),
+            Name::new("Mobile runtime"),
             vmux_inspect::RuntimeIdentity::local_mobile(),
             vmux_inspect::MobileInspectOptIn { enabled: false },
         ));
@@ -86,9 +92,9 @@ impl Plugin for MobilePlugin {
                 #[cfg(not(target_os = "ios"))]
                 let background = LIGHT_BACKGROUND;
                 let runtime = RuntimeHandle::from_app(app);
-                let _lifecycle = LifecycleGuard::new(&runtime);
+                let _lifecycle = LifecycleGuard::from(&runtime);
                 let event_runtime = runtime.clone();
-                let config = dioxus::mobile::Config::new()
+                let config = Config::new()
                     .with_background_color(background)
                     .with_custom_event_handler(move |event, _| match event {
                         Event::Opened { urls } => {
@@ -106,7 +112,7 @@ impl Plugin for MobilePlugin {
                     });
                 let mut virtual_dom = VirtualDom::new(AppBody);
                 virtual_dom.insert_any_root_context(Box::new(runtime));
-                dioxus::mobile::launch::launch_virtual_dom(virtual_dom, config)
+                launch_virtual_dom(virtual_dom, config)
             });
     }
 }
@@ -143,11 +149,11 @@ fn AppBody() -> Element {
     use_hook({
         let runtime = runtime.clone();
         move || {
-            let window = dioxus::mobile::window();
+            let window = mobile::window();
             let waker = Waker::from(Arc::new(MobileWindowWake(window.window.clone())));
             runtime.send(InstallWindowWake(waker));
-            MobileSheetHost::new(runtime.clone()).install(&window);
-            MobileQrHost::new(runtime).install(&window);
+            let _ = MobileSheetInstall::from((&runtime, &window));
+            let _ = MobileQrInstall::from((&runtime, &window));
         }
     });
     let lease = use_hook({
@@ -155,7 +161,7 @@ fn AppBody() -> Element {
         move || {
             let (binding, lease) = MobileHost::mount(runtime);
             provide_context(binding);
-            std::rc::Rc::new(std::cell::RefCell::new(Some(lease)))
+            Rc::new(RefCell::new(Some(lease)))
         }
     });
     use_drop(move || {
@@ -227,7 +233,7 @@ fn AppBody() -> Element {
         },
     };
     rsx! {
-        document::Title { {vmux_app::host::Product::name()} }
+        document::Title { {Product::name()} }
         document::Meta { name: "viewport", content: "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" }
         document::Meta { name: "color-scheme", content: "light dark" }
         document::Stylesheet { href: TAILWIND_CSS }
@@ -273,7 +279,7 @@ fn StartScreen(
                 vmux_start::ui::Page {}
             }
             header { class: "pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center gap-2 px-4 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] sm:px-6",
-                span { class: "text-sm font-semibold tracking-tight text-foreground", {vmux_app::host::Product::name()} }
+                span { class: "text-sm font-semibold tracking-tight text-foreground", {Product::name()} }
                 Badge { class: "pointer-events-auto ml-auto {pill}",
                     span { class: "{dot}" }
                     {label}

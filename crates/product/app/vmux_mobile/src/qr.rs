@@ -1,11 +1,10 @@
 use std::ffi::c_void;
+#[cfg(target_os = "ios")]
 use std::sync::Arc;
 
 use bevy_ecs::message::Message;
 
-pub(crate) use crate::platform::QrScannerHost;
-
-pub(crate) type QrPermissionCallback = Arc<dyn Fn(QrPermissionResolved) + Send + Sync>;
+#[cfg(target_os = "ios")]
 pub(crate) type QrClosedCallback = Arc<dyn Fn(QrSessionClosed) + Send + Sync>;
 
 #[derive(Clone, Copy)]
@@ -52,60 +51,11 @@ pub struct QrScannerCopy {
     pub camera_failed: String,
 }
 
-impl QrScannerCopy {
-    #[cfg(target_os = "ios")]
-    pub fn denied_message(&self) -> String {
-        match (self.denied_title.is_empty(), self.denied_body.is_empty()) {
-            (true, _) => self.denied_body.clone(),
-            (false, true) => self.denied_title.clone(),
-            (false, false) => format!("{}\n{}", self.denied_title, self.denied_body),
-        }
-    }
-
-    #[cfg(target_os = "ios")]
-    pub fn format_camera_failed(&self, error: &str) -> String {
-        if self.camera_failed.contains("{error}") {
-            self.camera_failed.replace("{error}", error)
-        } else {
-            format!("{}: {error}", self.camera_failed)
-        }
-    }
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct QrScanResult {
     pub ticket_id: u64,
     pub payload: Option<String>,
     pub error: Option<String>,
-}
-
-impl QrScanResult {
-    #[cfg(any(target_os = "ios", test))]
-    pub fn payload(ticket_id: u64, value: impl Into<String>) -> Self {
-        Self {
-            ticket_id,
-            payload: Some(value.into()),
-            error: None,
-        }
-    }
-
-    #[cfg(any(target_os = "ios", test))]
-    pub fn error(ticket_id: u64, message: impl Into<String>) -> Self {
-        Self {
-            ticket_id,
-            payload: None,
-            error: Some(message.into()),
-        }
-    }
-
-    #[cfg(any(target_os = "ios", test))]
-    pub fn canceled(ticket_id: u64) -> Self {
-        Self {
-            ticket_id,
-            payload: None,
-            error: None,
-        }
-    }
 }
 
 impl From<QrScanResult> for Option<Result<String, String>> {
@@ -118,13 +68,3 @@ impl From<QrScanResult> for Option<Result<String, String>> {
 }
 
 pub struct QrScannerSupport(pub Option<String>);
-
-impl QrScannerSupport {
-    pub fn detect_with_copy(permitted: bool, copy: &QrScannerCopy) -> Self {
-        Self(QrScannerHost::detect_unavailable(
-            permitted,
-            &copy.camera_unavailable,
-            &copy.unsupported,
-        ))
-    }
-}

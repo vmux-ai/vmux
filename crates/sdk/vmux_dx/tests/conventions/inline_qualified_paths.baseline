@@ -59,9 +59,6 @@ crates/product/app/vmux_desktop/src/window/tests.rs|4
 crates/product/app/vmux_desktop/tests/blank_line_between_items.rs|2
 crates/product/app/vmux_desktop/tests/no_window_despawn.rs|2
 crates/product/app/vmux_desktop/tests/sdk_host_dogfood.rs|1
-crates/product/app/vmux_mobile/src/main.rs|6
-crates/product/app/vmux_mobile/src/qr_scanner.rs|4
-crates/product/app/vmux_mobile/src/transition.rs|3
 crates/product/app/vmux_tui/src/cli.rs|11
 crates/product/app/vmux_tui/src/input/command_parse.rs|1
 crates/product/app/vmux_tui/src/input/copy_mode.rs|1
@@ -885,11 +882,6 @@ crates/product/feature/vmux_start/src/ui.rs|5
 crates/product/feature/vmux_start/src/workspace.rs|1
 crates/product/feature/vmux_start/src/workspace/dialog.rs|3
 crates/product/feature/vmux_start/src/workspace/tests.rs|6
-crates/product/feature/vmux_tasks/src/host/board.rs|3
-crates/product/feature/vmux_tasks/src/host/undo.rs|1
-crates/product/feature/vmux_tasks/src/lib.rs|1
-crates/product/feature/vmux_tasks/src/platform.rs|3
-crates/product/feature/vmux_tasks/tests/shortcuts.rs|3
 crates/product/feature/vmux_team/src/cloud.rs|2
 crates/product/feature/vmux_team/src/host.rs|15
 crates/product/feature/vmux_team/src/host/intent.rs|1

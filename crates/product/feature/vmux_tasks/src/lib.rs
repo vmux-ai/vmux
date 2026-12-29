@@ -1,7 +1,10 @@
+use std::fmt::{self, Display, Formatter};
+
 #[cfg(feature = "host")]
 pub use host::{DeletedTask, TasksPlugin};
 use rkyv::{Archive, Deserialize as RkyvDeserialize, Serialize as RkyvSerialize};
 use serde::{Deserialize, Serialize};
+use vmux_api::address::PageAddress;
 
 #[cfg(feature = "host")]
 mod host;
@@ -38,32 +41,16 @@ pub enum TaskStatus {
 
 impl TaskStatus {
     pub const ALL: [Self; 4] = [Self::Backlog, Self::InProgress, Self::InReview, Self::Done];
+}
 
-    pub const fn key(self) -> &'static str {
-        match self {
+impl Display for TaskStatus {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
             Self::Backlog => "backlog",
             Self::InProgress => "in_progress",
             Self::InReview => "in_review",
             Self::Done => "done",
-        }
-    }
-
-    pub const fn label_id(self) -> &'static str {
-        match self {
-            Self::Backlog => "tasks-status-backlog",
-            Self::InProgress => "tasks-status-in-progress",
-            Self::InReview => "tasks-status-in-review",
-            Self::Done => "tasks-status-done",
-        }
-    }
-
-    pub const fn next(self) -> Self {
-        match self {
-            Self::Backlog => Self::InProgress,
-            Self::InProgress => Self::InReview,
-            Self::InReview => Self::Done,
-            Self::Done => Self::Backlog,
-        }
+        })
     }
 }
 
@@ -105,32 +92,16 @@ pub enum TaskPriority {
 
 impl TaskPriority {
     pub const ALL: [Self; 4] = [Self::Urgent, Self::High, Self::Medium, Self::Low];
+}
 
-    pub const fn key(self) -> &'static str {
-        match self {
+impl Display for TaskPriority {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
             Self::Urgent => "urgent",
             Self::High => "high",
             Self::Medium => "medium",
             Self::Low => "low",
-        }
-    }
-
-    pub const fn label_id(self) -> &'static str {
-        match self {
-            Self::Urgent => "tasks-priority-urgent",
-            Self::High => "tasks-priority-high",
-            Self::Medium => "tasks-priority-medium",
-            Self::Low => "tasks-priority-low",
-        }
-    }
-
-    pub const fn next(self) -> Self {
-        match self {
-            Self::Low => Self::Medium,
-            Self::Medium => Self::High,
-            Self::High => Self::Urgent,
-            Self::Urgent => Self::Low,
-        }
+        })
     }
 }
 
@@ -245,40 +216,40 @@ impl From<&TaskItem> for String {
         let labels = task
             .labels
             .iter()
-            .map(|label| SingleLineField(label).clean())
+            .map(|label| label.replace(['\r', '\n'], " "))
             .collect::<Vec<_>>()
             .join(", ");
         let mut out = format!(
             "---\nid: {}\ntitle: {}\nstatus: {}\npriority: {}\ncycle: {}\nlabels: [{}]\n",
-            SingleLineField(&task.id).clean(),
-            SingleLineField(&task.title).clean(),
-            task.status.key(),
-            task.priority.key(),
-            SingleLineField(&task.cycle).clean(),
+            task.id.replace(['\r', '\n'], " "),
+            task.title.replace(['\r', '\n'], " "),
+            task.status,
+            task.priority,
+            task.cycle.replace(['\r', '\n'], " "),
             labels,
         );
         if !task.branch.is_empty() {
             out.push_str(&format!(
                 "branch: {}\n",
-                SingleLineField(&task.branch).clean()
+                task.branch.replace(['\r', '\n'], " ")
             ));
         }
         if !task.worktree.is_empty() {
             out.push_str(&format!(
                 "worktree: {}\n",
-                SingleLineField(&task.worktree).clean()
+                task.worktree.replace(['\r', '\n'], " ")
             ));
         }
         if !task.session_id.is_empty() {
             out.push_str(&format!(
                 "session_id: {}\n",
-                SingleLineField(&task.session_id).clean()
+                task.session_id.replace(['\r', '\n'], " ")
             ));
         }
         if !task.pr_url.is_empty() {
             out.push_str(&format!(
                 "pr_url: {}\n",
-                SingleLineField(&task.pr_url).clean()
+                task.pr_url.replace(['\r', '\n'], " ")
             ));
         }
         if !checks.is_empty() {
@@ -287,21 +258,13 @@ impl From<&TaskItem> for String {
         if !task.external_id.is_empty() {
             out.push_str(&format!(
                 "external_id: {}\n",
-                SingleLineField(&task.external_id).clean()
+                task.external_id.replace(['\r', '\n'], " ")
             ));
         }
         out.push_str("---\n\n");
         out.push_str(task.description.trim());
         out.push('\n');
         out
-    }
-}
-
-struct SingleLineField<'a>(&'a str);
-
-impl SingleLineField<'_> {
-    fn clean(&self) -> String {
-        self.0.replace(['\r', '\n'], " ")
     }
 }
 
@@ -408,7 +371,7 @@ impl Default for TaskFormState {
 
 #[vmux_api::ui_state(Default)]
 pub struct TasksUiState {
-    pub address: vmux_api::address::PageAddress,
+    pub address: PageAddress,
     pub root_path: String,
     pub view_mode: TaskViewMode,
     pub active_cycle: Option<String>,

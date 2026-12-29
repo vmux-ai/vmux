@@ -5,7 +5,7 @@ use syntect::highlighting::Style;
 use syntect::parsing::{SyntaxReference, SyntaxSet};
 use syntect::util::LinesWithEndings;
 use vmux_contract::event::{FileEncoding, FileLine, FoldGutter, StyledSpan};
-use vmux_syntax::{HighlightSpan, Palette};
+use vmux_syntax::{CachedTheme, GrammarPack, HighlightSpan, HighlightedLines, ResolvedGrammar};
 
 use crate::platform::BoundedRegularFile;
 
@@ -111,15 +111,15 @@ impl Highlighter {
     pub(crate) const MAX_HIGHLIGHT_BYTES: u64 = 5 * 1024 * 1024;
 
     pub(crate) fn syntax_set() -> &'static SyntaxSet {
-        Palette::syntax_set()
+        GrammarPack::default().0
     }
 
     pub(crate) fn syntax(path: &Path) -> &'static SyntaxReference {
-        Palette::syntax_for_path(path)
+        ResolvedGrammar::from(path).0
     }
 
     pub(crate) fn theme(dark: bool) -> &'static syntect::highlighting::Theme {
-        Palette::cached_theme(dark)
+        CachedTheme::from(dark).0
     }
 
     pub(crate) fn foreground(theme: &syntect::highlighting::Theme, dark: bool) -> [u8; 3] {
@@ -144,7 +144,7 @@ impl Highlighter {
     }
 
     pub(crate) fn snippet(code: &str, lang_token: &str, dark: bool) -> Vec<FileLine> {
-        Self { dark }.render_lines(Palette::syntax_for_token(lang_token), code)
+        Self { dark }.render_lines(ResolvedGrammar::from(lang_token).0, code)
     }
 
     pub(crate) fn highlight(content: &str, path: &Path, dark: bool) -> HighlightedFile {
@@ -155,7 +155,8 @@ impl Highlighter {
     }
 
     fn render_lines(&self, syntax: &'static SyntaxReference, content: &str) -> Vec<FileLine> {
-        HighlightSpan::highlight_lines(syntax, content, self.dark)
+        HighlightedLines::from((syntax, content, self.dark))
+            .0
             .into_iter()
             .enumerate()
             .map(|(index, line)| FileLine {

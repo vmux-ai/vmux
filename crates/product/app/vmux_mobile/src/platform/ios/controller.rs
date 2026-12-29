@@ -37,6 +37,22 @@ pub(super) struct Capture {
     pub(super) preview: Retained<AVCaptureVideoPreviewLayer>,
 }
 
+pub(super) struct ScannerControllerSpec<'a> {
+    pub(super) marker: MainThreadMarker,
+    pub(super) ticket_id: u64,
+    pub(super) root_generation: u64,
+    pub(super) capture: Option<Capture>,
+    pub(super) message: &'a str,
+    pub(super) copy: &'a QrScannerCopy,
+    pub(super) on_closed: QrClosedCallback,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct CaptureStopped;
+
+#[derive(Clone, Copy)]
+struct ScannerClosed;
+
 define_class!(
     #[unsafe(super(UIViewController))]
     #[thread_kind = MainThreadOnly]
@@ -101,7 +117,13 @@ define_class!(
         #[unsafe(method(cancel))]
         fn cancel(&self) {
             let ticket_id = self.ivars().ticket_id;
-            self.close_with(QrScanResult::canceled(ticket_id));
+            let _ = ScannerClosed::from((
+                self,
+                QrScanResult {
+                    ticket_id,
+                    ..Default::default()
+                },
+            ));
         }
 
         #[unsafe(method(openSettings))]
@@ -115,7 +137,13 @@ define_class!(
                         .openURL_options_completionHandler(&url, &NSDictionary::new(), None);
                 }
             }
-            self.close_with(QrScanResult::canceled(ticket_id));
+            let _ = ScannerClosed::from((
+                self,
+                QrScanResult {
+                    ticket_id,
+                    ..Default::default()
+                },
+            ));
         }
 
         #[unsafe(method(sessionRuntimeError:))]
@@ -129,7 +157,11 @@ define_class!(
                     ticket_id,
                     root_generation,
                     dismiss: true,
-                    result: QrScanResult::error(ticket_id, message),
+                    result: QrScanResult {
+                        ticket_id,
+                        payload: None,
+                        error: Some(message),
+                    },
                 });
             });
         }
@@ -154,26 +186,25 @@ define_class!(
                     continue;
                 };
                 let ticket_id = self.ivars().ticket_id;
-                self.close_with(QrScanResult::payload(ticket_id, value.to_string()));
+                let _ = ScannerClosed::from((
+                    self,
+                    QrScanResult {
+                        ticket_id,
+                        payload: Some(value.to_string()),
+                        error: None,
+                    },
+                ));
                 return;
             }
         }
     }
 );
 
-impl ScannerController {
-    pub(super) fn new(
-        marker: MainThreadMarker,
-        ticket_id: u64,
-        root_generation: u64,
-        capture: Option<Capture>,
-        message: &str,
-        copy: &QrScannerCopy,
-        on_closed: QrClosedCallback,
-    ) -> Retained<Self> {
-        let denied = capture.is_none();
-        let title = UILabel::initWithFrame(UILabel::alloc(marker), CGRect::ZERO);
-        title.setText(Some(&NSString::from_str(message)));
+impl From<ScannerControllerSpec<'_>> for Retained<ScannerController> {
+    fn from(spec: ScannerControllerSpec<'_>) -> Self {
+        let denied = spec.capture.is_none();
+        let title = UILabel::initWithFrame(UILabel::alloc(spec.marker), CGRect::ZERO);
+        title.setText(Some(&NSString::from_str(spec.message)));
         unsafe {
             title.setTextColor(Some(&UIColor::whiteColor()));
             title.setFont(Some(&UIFont::boldSystemFontOfSize(17.0)));
@@ -181,36 +212,36 @@ impl ScannerController {
         title.setTextAlignment(NSTextAlignment(1));
         title.setNumberOfLines(if denied { 0 } else { 2 });
 
-        let cancel = UIButton::buttonWithType(UIButtonType::System, marker);
+        let cancel = UIButton::buttonWithType(UIButtonType::System, spec.marker);
         cancel.setTitle_forState(
-            Some(&NSString::from_str(&copy.cancel)),
+            Some(&NSString::from_str(&spec.copy.cancel)),
             UIControlState::Normal,
         );
         cancel.setTitleColor_forState(Some(&UIColor::whiteColor()), UIControlState::Normal);
         cancel.setBackgroundColor(Some(&UIColor::colorWithWhite_alpha(0.0, 0.45)));
         cancel.layer().setCornerRadius(16.0);
 
-        let settings = UIButton::buttonWithType(UIButtonType::System, marker);
+        let settings = UIButton::buttonWithType(UIButtonType::System, spec.marker);
         settings.setTitle_forState(
-            Some(&NSString::from_str(&copy.open_settings)),
+            Some(&NSString::from_str(&spec.copy.open_settings)),
             UIControlState::Normal,
         );
         settings.setTitleColor_forState(Some(&UIColor::blackColor()), UIControlState::Normal);
         settings.setBackgroundColor(Some(&UIColor::whiteColor()));
         settings.layer().setCornerRadius(16.0);
 
-        let this = Self::alloc(marker).set_ivars(ScannerIvars {
-            ticket_id,
-            root_generation,
-            capture,
-            session_error: copy.session_error.clone(),
+        let this = ScannerController::alloc(spec.marker).set_ivars(ScannerIvars {
+            ticket_id: spec.ticket_id,
+            root_generation: spec.root_generation,
+            capture: spec.capture,
+            session_error: spec.copy.session_error.clone(),
             closed: Cell::new(false),
-            on_closed,
+            on_closed: spec.on_closed,
             title,
             cancel,
             settings,
         });
-        let this: Retained<Self> = unsafe { msg_send![super(this), init] };
+        let this: Self = unsafe { msg_send![super(this), init] };
         unsafe {
             this.ivars().cancel.addTarget_action_forControlEvents(
                 Some(&*this),
@@ -233,30 +264,36 @@ impl ScannerController {
         }
         this
     }
+}
 
-    pub(super) fn stop_capture(&self) {
-        if let Some(capture) = &self.ivars().capture {
+impl From<&ScannerController> for CaptureStopped {
+    fn from(controller: &ScannerController) -> Self {
+        if let Some(capture) = &controller.ivars().capture {
             unsafe {
-                NSNotificationCenter::defaultCenter().removeObserver(self);
+                NSNotificationCenter::defaultCenter().removeObserver(controller);
                 capture.session.stopRunning();
             }
         }
+        Self
     }
+}
 
-    fn close_with(&self, result: QrScanResult) {
-        if self.ivars().closed.replace(true) {
-            return;
+impl From<(&ScannerController, QrScanResult)> for ScannerClosed {
+    fn from((controller, result): (&ScannerController, QrScanResult)) -> Self {
+        if controller.ivars().closed.replace(true) {
+            return Self;
         }
-        let ticket_id = self.ivars().ticket_id;
-        let root_generation = self.ivars().root_generation;
-        let on_closed = self.ivars().on_closed.clone();
-        self.stop_capture();
-        self.dismissViewControllerAnimated_completion(true, None);
+        let ticket_id = controller.ivars().ticket_id;
+        let root_generation = controller.ivars().root_generation;
+        let on_closed = controller.ivars().on_closed.clone();
+        let _ = CaptureStopped::from(controller);
+        controller.dismissViewControllerAnimated_completion(true, None);
         on_closed(QrSessionClosed {
             ticket_id,
             root_generation,
             dismiss: false,
             result,
         });
+        Self
     }
 }

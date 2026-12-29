@@ -33,8 +33,8 @@ mod platform {
         }
     }
 
-    impl LifecycleGuard {
-        pub(crate) fn new(runtime: &RuntimeHandle) -> Self {
+    impl From<&RuntimeHandle> for LifecycleGuard {
+        fn from(runtime: &RuntimeHandle) -> Self {
             let Some(mtm) = MainThreadMarker::new() else {
                 tracing::error!(
                     "runtime: the lifecycle observer must be installed on the main thread"
@@ -110,10 +110,11 @@ mod platform {
     use bevy_window::AppLifecycle;
     use vmux_remote::client::RuntimeHandle;
 
+    #[derive(Clone, Copy)]
     pub(crate) struct LifecycleGuard(());
 
-    impl LifecycleGuard {
-        pub(crate) fn new(runtime: &RuntimeHandle) -> Self {
+    impl From<&RuntimeHandle> for LifecycleGuard {
+        fn from(runtime: &RuntimeHandle) -> Self {
             runtime.report_lifecycle(AppLifecycle::Running);
             Self(())
         }
