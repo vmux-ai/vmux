@@ -1,7 +1,7 @@
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use crate::core::command::GitCommand;
-use crate::core::worktree::{CheckoutInfo, SubmoduleCheckout};
+use crate::core::worktree::{CheckoutInfo, SubmoduleCheckouts};
 use crate::platform::RegularFileBytes;
 
 use super::review_diff::DiffFileContent;
@@ -29,31 +29,29 @@ impl BranchCheckout<'_> {
             return Err(GitError("branch diff path escapes repository".to_string()));
         }
         match RegularFileBytes::try_from((absolute.as_path(), GitCommand::MAX_DIFF_FILE_BYTES))?.0 {
-            Ok(bytes) => Ok(DiffFileContent::from_text(
+            Ok(bytes) => Ok(DiffFileContent::from(
                 String::from_utf8_lossy(&bytes).into_owned(),
             )),
-            Err(size) => Ok(DiffFileContent::too_large(size)),
+            Err(size) => Ok(DiffFileContent::from(size)),
         }
     }
 
     pub(super) fn safe_relative_path(path: &Path) -> bool {
         !path.as_os_str().is_empty()
-            && path.components().all(|component| {
-                matches!(
-                    component,
-                    std::path::Component::Normal(_) | std::path::Component::CurDir
-                )
-            })
+            && path
+                .components()
+                .all(|component| matches!(component, Component::Normal(_) | Component::CurDir))
     }
 
     pub(super) fn submodules(self) -> Vec<(PathBuf, Repository, String)> {
-        SubmoduleCheckout::list(self.0)
+        SubmoduleCheckouts::from(self.0)
+            .0
             .into_iter()
             .map(|submodule| {
                 (
-                    submodule.relative().to_path_buf(),
-                    Repository::at(submodule.root()),
-                    submodule.branch().to_string(),
+                    submodule.relative,
+                    Repository::at(submodule.root),
+                    submodule.branch,
                 )
             })
             .collect()

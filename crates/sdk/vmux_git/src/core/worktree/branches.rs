@@ -6,19 +6,28 @@ use crate::core::repository::GitCommand;
 use super::CheckoutInfo;
 use super::info::{MainWorktreeRoot, RepoInfo};
 
+const BASE_REF_FALLBACKS: &[&str] = &[
+    "refs/remotes/origin/main",
+    "refs/remotes/origin/master",
+    "refs/heads/main",
+    "refs/heads/master",
+];
+
 pub(crate) struct SubmoduleCheckout {
-    relative: PathBuf,
-    root: PathBuf,
-    branch: String,
+    pub(crate) relative: PathBuf,
+    pub(crate) root: PathBuf,
+    pub(crate) branch: String,
     base: BaseRef,
 }
 
-impl SubmoduleCheckout {
-    pub(crate) fn list(checkout: &Path) -> Vec<Self> {
+pub(crate) struct SubmoduleCheckouts(pub(crate) Vec<SubmoduleCheckout>);
+
+impl From<&Path> for SubmoduleCheckouts {
+    fn from(checkout: &Path) -> Self {
         let Ok((output, _, true)) =
             GitCommand::read_bytes(checkout, &["ls-files", "--stage", "-z"])
         else {
-            return Vec::new();
+            return Self(Vec::new());
         };
         let mut submodules = Vec::new();
         for record in output.split(|byte| *byte == 0) {
@@ -49,7 +58,7 @@ impl SubmoduleCheckout {
                 continue;
             };
             if !branch.is_empty() {
-                submodules.push(Self {
+                submodules.push(SubmoduleCheckout {
                     relative,
                     root,
                     branch: branch.to_string(),
@@ -57,23 +66,14 @@ impl SubmoduleCheckout {
                 });
             }
         }
-        submodules
+        Self(submodules)
     }
+}
 
-    pub(crate) fn relative(&self) -> &Path {
-        &self.relative
-    }
-
-    pub(crate) fn root(&self) -> &Path {
-        &self.root
-    }
-
-    pub(crate) fn branch(&self) -> &str {
-        &self.branch
-    }
-
-    fn base(&self) -> &BaseRef {
-        &self.base
+#[cfg(test)]
+impl SubmoduleCheckout {
+    pub(crate) fn list(checkout: &Path) -> Vec<Self> {
+        SubmoduleCheckouts::from(checkout).0
     }
 }
 
@@ -110,57 +110,8 @@ pub struct BranchChange {
     pub deletions: u32,
 }
 
-impl BranchChange {
-    pub(crate) fn for_branch(root: &Path, checkout: &Path, branch: &str) -> Self {
-        let Some(base) = BaseRef::resolve(root) else {
-            return Self::default();
-        };
-        Self::against(root, &base, checkout, branch)
-    }
-
-    fn against(root: &Path, base: &BaseRef, checkout: &Path, branch: &str) -> Self {
-        let head = format!("refs/heads/{branch}");
-        let Ok((merge_base, _, true)) =
-            GitCommand::run(root, &["merge-base", &head, base.as_str()])
-        else {
-            return Self::default();
-        };
-        let submodules = SubmoduleCheckout::list(checkout);
-        let mut args = vec![
-            "diff".to_string(),
-            "--numstat".to_string(),
-            merge_base.trim().to_string(),
-        ];
-        if !submodules.is_empty() {
-            args.push("--".to_string());
-            args.push(".".to_string());
-            for submodule in &submodules {
-                args.push(format!(
-                    ":(exclude,literal){}",
-                    submodule.relative().to_string_lossy()
-                ));
-            }
-        }
-        let args = args.iter().map(String::as_str).collect::<Vec<_>>();
-        let Ok((numstat, _, true)) = GitCommand::run(checkout, &args) else {
-            return Self::default();
-        };
-        let mut change = Self::summed(&numstat);
-        for submodule in submodules {
-            let nested = Self::against(
-                submodule.root(),
-                submodule.base(),
-                submodule.root(),
-                submodule.branch(),
-            );
-            change.changed_files = change.changed_files.saturating_add(nested.changed_files);
-            change.insertions = change.insertions.saturating_add(nested.insertions);
-            change.deletions = change.deletions.saturating_add(nested.deletions);
-        }
-        change
-    }
-
-    pub(super) fn summed(numstat: &str) -> Self {
+impl From<&str> for BranchChange {
+    fn from(numstat: &str) -> Self {
         let mut total = Self::default();
         for line in numstat.lines() {
             let mut fields = line.split('\t');
@@ -178,33 +129,125 @@ impl BranchChange {
     }
 }
 
+struct BranchDiffChange(BranchChange);
+
+impl From<(&Path, &BaseRef, &Path, &str)> for BranchDiffChange {
+    fn from((root, base, checkout, branch): (&Path, &BaseRef, &Path, &str)) -> Self {
+        let head = format!("refs/heads/{branch}");
+        let Ok((merge_base, _, true)) =
+            GitCommand::run(root, &["merge-base", &head, base.as_str()])
+        else {
+            return Self(BranchChange::default());
+        };
+        let submodules = SubmoduleCheckouts::from(checkout).0;
+        let mut args = vec![
+            "diff".to_string(),
+            "--numstat".to_string(),
+            merge_base.trim().to_string(),
+        ];
+        if !submodules.is_empty() {
+            args.push("--".to_string());
+            args.push(".".to_string());
+            for submodule in &submodules {
+                args.push(format!(
+                    ":(exclude,literal){}",
+                    submodule.relative.to_string_lossy()
+                ));
+            }
+        }
+        let args = args.iter().map(String::as_str).collect::<Vec<_>>();
+        let Ok((numstat, _, true)) = GitCommand::run(checkout, &args) else {
+            return Self(BranchChange::default());
+        };
+        let mut change = BranchChange::from(numstat.as_str());
+        for submodule in submodules {
+            let nested = Self::from((
+                submodule.root.as_path(),
+                &submodule.base,
+                submodule.root.as_path(),
+                submodule.branch.as_str(),
+            ))
+            .0;
+            change.changed_files = change.changed_files.saturating_add(nested.changed_files);
+            change.insertions = change.insertions.saturating_add(nested.insertions);
+            change.deletions = change.deletions.saturating_add(nested.deletions);
+        }
+        Self(change)
+    }
+}
+
+impl BranchChange {
+    pub(crate) fn for_branch(root: &Path, checkout: &Path, branch: &str) -> Self {
+        let Some(base) = BaseRef::resolve(root) else {
+            return Self::default();
+        };
+        BranchDiffChange::from((root, &base, checkout, branch)).0
+    }
+}
+
+#[cfg(test)]
+impl BranchChange {
+    pub(super) fn summed(numstat: &str) -> Self {
+        Self::from(numstat)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BaseRef(String);
 
-impl BaseRef {
-    const FALLBACKS: &'static [&'static str] = &[
-        "refs/remotes/origin/main",
-        "refs/remotes/origin/master",
-        "refs/heads/main",
-        "refs/heads/master",
-    ];
+struct DefaultBaseRef(Option<BaseRef>);
 
+impl From<&Path> for DefaultBaseRef {
+    fn from(root: &Path) -> Self {
+        if let Ok((stdout, _, true)) =
+            GitCommand::run(root, &["symbolic-ref", "refs/remotes/origin/HEAD"])
+        {
+            let name = stdout.trim();
+            if !name.is_empty() {
+                return Self(Some(BaseRef(name.to_string())));
+            }
+        }
+        for candidate in BASE_REF_FALLBACKS {
+            if let Ok((_, _, true)) =
+                GitCommand::run(root, &["rev-parse", "--verify", "--quiet", candidate])
+            {
+                return Self(Some(BaseRef((*candidate).to_string())));
+            }
+        }
+        Self(None)
+    }
+}
+
+impl BaseRef {
     pub fn resolve(root: &Path) -> Option<Self> {
-        let current = Self::current(root);
+        let current = GitCommand::run(root, &["symbolic-ref", "--short", "HEAD"])
+            .ok()
+            .filter(|(_, _, ok)| *ok)
+            .map(|(stdout, _, _)| stdout.trim().to_string())
+            .filter(|branch| !branch.is_empty());
         match current {
             Some(current) => Self::resolve_for(root, &current),
-            None => Self::default(root),
+            None => DefaultBaseRef::from(root).0,
         }
     }
 
     pub fn resolve_for(root: &Path, reference: &str) -> Option<Self> {
-        let default = Self::default(root);
-        let branch = Self::branch_name(reference);
+        let default = DefaultBaseRef::from(root).0;
+        let branch = reference
+            .strip_prefix("refs/remotes/origin/")
+            .or_else(|| reference.strip_prefix("refs/heads/"))
+            .or_else(|| reference.strip_prefix("origin/"))
+            .unwrap_or(reference);
         if !branch.is_empty() {
-            if let Some(configured) = Self::configured(root, branch)
-                && configured.exists(root)
-            {
-                return Some(configured);
+            let key = format!("branch.{branch}.vmux-base");
+            if let Ok((stdout, _, true)) = GitCommand::run(root, &["config", "--get", &key]) {
+                let configured = stdout.trim();
+                if !configured.is_empty()
+                    && GitCommand::run(root, &["rev-parse", "--verify", "--quiet", configured])
+                        .is_ok_and(|(_, _, ok)| ok)
+                {
+                    return Some(Self(configured.to_string()));
+                }
             }
             if default
                 .as_ref()
@@ -214,56 +257,6 @@ impl BaseRef {
             }
         }
         default
-    }
-
-    fn branch_name(reference: &str) -> &str {
-        reference
-            .strip_prefix("refs/remotes/origin/")
-            .or_else(|| reference.strip_prefix("refs/heads/"))
-            .or_else(|| reference.strip_prefix("origin/"))
-            .unwrap_or(reference)
-    }
-
-    fn default(root: &Path) -> Option<Self> {
-        if let Ok((stdout, _, true)) =
-            GitCommand::run(root, &["symbolic-ref", "refs/remotes/origin/HEAD"])
-        {
-            let name = stdout.trim();
-            if !name.is_empty() {
-                return Some(Self(name.to_string()));
-            }
-        }
-        for candidate in Self::FALLBACKS {
-            if let Ok((_, _, true)) =
-                GitCommand::run(root, &["rev-parse", "--verify", "--quiet", candidate])
-            {
-                return Some(Self((*candidate).to_string()));
-            }
-        }
-        None
-    }
-
-    fn current(root: &Path) -> Option<String> {
-        let Ok((stdout, _, true)) = GitCommand::run(root, &["symbolic-ref", "--short", "HEAD"])
-        else {
-            return None;
-        };
-        let branch = stdout.trim();
-        (!branch.is_empty()).then(|| branch.to_string())
-    }
-
-    fn configured(root: &Path, branch: &str) -> Option<Self> {
-        let key = format!("branch.{branch}.vmux-base");
-        let Ok((stdout, _, true)) = GitCommand::run(root, &["config", "--get", &key]) else {
-            return None;
-        };
-        let reference = stdout.trim();
-        (!reference.is_empty()).then(|| Self(reference.to_string()))
-    }
-
-    fn exists(&self, root: &Path) -> bool {
-        GitCommand::run(root, &["rev-parse", "--verify", "--quiet", self.as_str()])
-            .is_ok_and(|(_, _, ok)| ok)
     }
 
     pub fn as_str(&self) -> &str {

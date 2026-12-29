@@ -5,7 +5,7 @@ use crate::core::parse;
 #[cfg(any(feature = "ui", test))]
 use crate::core::worktree::CheckoutInfo;
 
-use super::diff_spool::DiffSpool;
+use super::diff_spool::DiffText;
 use super::{GitError, GitRepositoryCmd};
 
 #[derive(Clone, Copy)]
@@ -14,7 +14,7 @@ pub struct WorkingTreeOperations<'a>(pub &'a Path);
 impl WorkingTreeOperations<'_> {
     pub fn apply_hunk(self, file: &Path, index: u32, accept: bool) -> Result<(), GitError> {
         let target = GitRepositoryCmd(self.0).relative_path(file);
-        let diff = DiffSpool(self.0).text(&target, false, 0)?;
+        let diff = DiffText::try_from((self.0, target.as_path(), false, 0))?.0;
         if diff.trim().is_empty() {
             return Err(GitError("no unstaged changes for this file".into()));
         }
@@ -101,7 +101,17 @@ impl GitRepositoryActions<'_> {
         branch: &str,
         start_point: &str,
     ) -> Result<String, GitError> {
-        CheckoutInfo::try_from(self.0)?.validate_branch_name(branch)?;
+        let checkout = CheckoutInfo::try_from(self.0)?;
+        if branch.is_empty() || branch.trim() != branch {
+            return Err(GitError(
+                "branch name is empty or has surrounding whitespace".to_string(),
+            ));
+        }
+        let (stdout, stderr, ok) =
+            GitCommand::run(&checkout.root, &["check-ref-format", "--branch", branch])?;
+        if !ok {
+            return Err(GitCommand::error(&stdout, &stderr));
+        }
         let start_point = GitRepositoryCmd(self.0).revision(start_point)?;
         GitRepositoryCmd(self.0).operation(&["branch", "--", branch, start_point])
     }

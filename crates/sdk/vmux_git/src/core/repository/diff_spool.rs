@@ -2,44 +2,19 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::process::Command;
 
-use crate::core::command::GitCommand;
+use tempfile::NamedTempFile;
+
+use crate::core::command::{GitCommand, SpooledDiff};
 
 use super::GitError;
-use super::review_diff::DiffFileContent;
+use super::review_diff::SpoolHunkRanges;
 
-#[derive(Clone, Copy)]
-pub(super) struct DiffSpool<'a>(pub(super) &'a Path);
+struct DiffCommand(Command);
 
-impl DiffSpool<'_> {
-    pub(super) fn text(
-        self,
-        target: &Path,
-        cached: bool,
-        context: u32,
-    ) -> Result<String, GitError> {
-        let mut command = self.command(target, cached, context);
-        let output = GitCommand::output(&mut command)?;
-        if output.status.success() {
-            return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
-        }
-        Err(GitError(
-            String::from_utf8_lossy(&output.stderr).trim().to_string(),
-        ))
-    }
-
-    pub(super) fn spool(
-        self,
-        target: &Path,
-        cached: bool,
-        context: u32,
-    ) -> Result<tempfile::NamedTempFile, GitError> {
-        let mut command = self.command(target, cached, context);
-        GitCommand::spool(&mut command)
-    }
-
-    pub(super) fn command(self, target: &Path, cached: bool, context: u32) -> Command {
+impl From<(&Path, &Path, bool, u32)> for DiffCommand {
+    fn from((root, target, cached, context): (&Path, &Path, bool, u32)) -> Self {
         let unified = format!("--unified={context}");
-        let mut command = GitCommand::literal(self.0);
+        let mut command = GitCommand::literal(root);
         command
             .arg("diff")
             .arg("--no-ext-diff")
@@ -48,19 +23,53 @@ impl DiffSpool<'_> {
             command.arg("--cached");
         }
         command.arg(&unified).arg("--").arg(target);
-        command
+        Self(command)
     }
+}
 
-    pub(super) fn staged_lines(self, target: &Path) -> HashSet<u32> {
-        let Ok(ranges) = self
-            .spool(target, true, 0)
-            .and_then(DiffFileContent::read_hunk_ranges)
+pub(super) struct DiffText(pub(super) String);
+
+impl TryFrom<(&Path, &Path, bool, u32)> for DiffText {
+    type Error = GitError;
+
+    fn try_from(args: (&Path, &Path, bool, u32)) -> Result<Self, Self::Error> {
+        let mut command = DiffCommand::from(args).0;
+        let output = GitCommand::output(&mut command)?;
+        if output.status.success() {
+            return Ok(Self(String::from_utf8_lossy(&output.stdout).into_owned()));
+        }
+        Err(GitError(
+            String::from_utf8_lossy(&output.stderr).trim().to_string(),
+        ))
+    }
+}
+
+pub(super) struct DiffSpoolFile(pub(super) NamedTempFile);
+
+impl TryFrom<(&Path, &Path, bool, u32)> for DiffSpoolFile {
+    type Error = GitError;
+
+    fn try_from(args: (&Path, &Path, bool, u32)) -> Result<Self, Self::Error> {
+        let command = DiffCommand::from(args).0;
+        Ok(Self(SpooledDiff::try_from(&command)?.0))
+    }
+}
+
+pub(super) struct StagedDiffLines(pub(super) HashSet<u32>);
+
+impl From<(&Path, &Path)> for StagedDiffLines {
+    fn from((root, target): (&Path, &Path)) -> Self {
+        let Ok(ranges) = DiffSpoolFile::try_from((root, target, true, 0))
+            .and_then(|file| SpoolHunkRanges::try_from(file.0))
         else {
-            return HashSet::new();
+            return Self(HashSet::new());
         };
-        ranges
-            .iter()
-            .flat_map(|r| r.new_start..r.new_start.saturating_add(r.new_count))
-            .collect()
+        Self(
+            ranges
+                .0
+                .iter()
+                .flat_map(|r| r.new_start..r.new_start.saturating_add(r.new_count))
+                .collect(),
+        )
     }
 }

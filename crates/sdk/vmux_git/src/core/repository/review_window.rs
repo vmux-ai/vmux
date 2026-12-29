@@ -2,35 +2,41 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::core::command::GitCommand;
-use crate::core::highlight::{FileHighlight, Highlighter};
-use crate::core::parse;
+use tempfile::NamedTempFile;
+
+use crate::core::command::{GitCommand, SpooledDiff};
+use crate::core::highlight::{FileHighlight, HighlightedFileLine, HighlightedLine};
+use crate::core::parse::{HunkIndex, SourceSpans};
 use crate::event::{DiffKind, DiffLine, FileStatus};
 
 use super::branch_diff::BranchDiff;
 use super::branch_highlight::BranchCheckout;
-use super::diff_spool::DiffSpool;
-use super::review_diff::{DiffFileContent, DiffSource, ReviewDiffDocument};
+use super::diff_spool::{DiffSpoolFile, StagedDiffLines};
+use super::review_diff::{
+    DiffSource, HighlightedDiff, ReviewDiffDocument, SpoolHunkRanges, StagedDiffSource,
+    UnavailableDiffLine,
+};
 use super::review_index::ContentDiff;
 use super::{GitError, GitRepositoryCmd, Repository, RepositoryQuery};
 
-impl ReviewDiffDocument {
-    pub(super) fn window(
-        &self,
-        repository: &Path,
-        top_line: u32,
-        rows: u32,
-    ) -> Result<(u32, Vec<DiffLine>), GitError> {
-        let total = u32::try_from(self.entries.len()).unwrap_or(u32::MAX);
+pub(super) struct ReviewDiffWindow(pub(super) u32, pub(super) Vec<DiffLine>);
+
+impl TryFrom<(&ReviewDiffDocument, &Path, u32, u32)> for ReviewDiffWindow {
+    type Error = GitError;
+
+    fn try_from(
+        (document, repository, top_line, rows): (&ReviewDiffDocument, &Path, u32, u32),
+    ) -> Result<Self, Self::Error> {
+        let total = u32::try_from(document.entries.len()).unwrap_or(u32::MAX);
         let start = top_line.min(total) as usize;
         let end = top_line.saturating_add(rows).min(total) as usize;
-        let mut file = self
+        let mut file = document
             .file
             .reopen()
             .map_err(|error| GitError(format!("failed to read diff spool: {error}")))?;
         let mut lines = Vec::with_capacity(end.saturating_sub(start));
         let mut buffer = Vec::new();
-        let mut highlight = match &self.highlight {
+        let mut highlight = match &document.highlight {
             Some(highlight) => Some(
                 highlight
                     .lock()
@@ -38,8 +44,8 @@ impl ReviewDiffDocument {
             ),
             None => None,
         };
-        for entry in &self.entries[start..end] {
-            let path = self
+        for entry in &document.entries[start..end] {
+            let path = document
                 .paths
                 .get(entry.path as usize)
                 .cloned()
@@ -56,23 +62,28 @@ impl ReviewDiffDocument {
             };
             let mut kind = entry.kind;
             if kind == DiffKind::Context
-                && entry.old_no.is_some_and(|line| self.staged.contains(&line))
+                && entry
+                    .old_no
+                    .is_some_and(|line| document.staged.contains(&line))
             {
                 kind = DiffKind::Staged;
             }
-            let hunk = parse::DiffParser::hunk_index(&self.hunks, kind, entry.old_no, entry.new_no);
+            let hunk =
+                HunkIndex::from((document.hunks.as_slice(), kind, entry.old_no, entry.new_no)).0;
             let highlighted = match (entry.new_no, highlight.as_mut()) {
                 (Some(number), Some(highlight))
                     if matches!(kind, DiffKind::Add | DiffKind::Context | DiffKind::Staged) =>
                 {
-                    highlight.line(number)?
+                    HighlightedFileLine::try_from((&mut **highlight, number))?.0
                 }
                 _ => None,
             };
             let spans = if kind == DiffKind::Hunk {
-                parse::DiffParser(&text).source_spans()
+                SourceSpans::from(text.as_str()).0
             } else {
-                highlighted.unwrap_or_else(|| Highlighter(&repository.join(path)).line(&text))
+                highlighted.unwrap_or_else(|| {
+                    HighlightedLine::from((repository.join(path).as_path(), text.as_str())).0
+                })
             };
             lines.push(DiffLine {
                 kind,
@@ -82,7 +93,7 @@ impl ReviewDiffDocument {
                 spans,
             });
         }
-        Ok((total, lines))
+        Ok(Self(total, lines))
     }
 }
 
@@ -92,7 +103,7 @@ pub struct RepositoryDiff<'a>(pub &'a Path);
 impl RepositoryDiff<'_> {
     pub fn branch_lines(self, reference: &str) -> Result<Vec<DiffLine>, GitError> {
         let stdout = BranchDiff(self.0).text(reference, 3, Path::new(""))?;
-        Ok(DiffSource::highlight_diff(self.0, &stdout))
+        Ok(HighlightedDiff::from((self.0, stdout.as_str())).0)
     }
 
     pub fn file_lines(self, file: &Path) -> Result<Vec<DiffLine>, GitError> {
@@ -119,13 +130,6 @@ impl RepositoryDiff<'_> {
             .window(&Repository::at(self.0), 0, u32::MAX)
             .map(|(_, lines)| lines)
     }
-
-    pub fn stash_lines(self, reference: &str) -> Result<Vec<DiffLine>, GitError> {
-        let source = ReviewWindow(self.0).stash_source(reference)?;
-        source
-            .window(&Repository::at(self.0), 0, u32::MAX)
-            .map(|(_, lines)| lines)
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -139,38 +143,40 @@ impl ReviewWindow<'_> {
             .into_iter()
             .find(|(path, _, _)| path == &target)
         {
-            let mut spool = tempfile::NamedTempFile::new()
+            let mut spool = NamedTempFile::new()
                 .map_err(|error| GitError(format!("failed to create diff spool: {error}")))?;
             BranchDiff(&repository.0).spool_at(&branch, 100_000, &target, spool.as_file_mut())?;
             let document = ReviewDiffDocument::read(spool, true)?;
-            if !document.is_empty() {
+            if !document.entries.is_empty() {
                 return Ok(DiffSource::Review(Arc::new(document)));
             }
         }
-        let staged = DiffSpool(self.0).staged_lines(&target);
-        let unstaged = DiffSpool(self.0).spool(&target, false, 100_000)?;
+        let staged = StagedDiffLines::from((self.0, target.as_path())).0;
+        let unstaged = DiffSpoolFile::try_from((self.0, target.as_path(), false, 100_000))?.0;
         let document = ReviewDiffDocument::read(unstaged, false)?;
-        if document.is_empty() {
+        if document.entries.is_empty() {
             if RepositoryQuery(self.0).status(file)?.file_status == FileStatus::Untracked {
                 let content = BranchCheckout(self.0).read_diff_file(&target)?;
-                if let Some(line) = content.unavailable_line(file) {
-                    return Ok(DiffSource::ready_lines(vec![line]));
+                if let Some(line) = UnavailableDiffLine::from((&content, file)).0 {
+                    return Ok(DiffSource::ReadyLines(Arc::new(vec![line])));
                 }
                 return ContentDiff(self.0)
-                    .source_with_content(file, &content.text().unwrap_or_default());
+                    .source_with_content(file, &content.text.unwrap_or_default());
             }
-            return DiffSource::staged_only(self.0, file, &target, staged);
+            return Ok(StagedDiffSource::try_from((self.0, file, target.as_path(), staged))?.0);
         }
-        let ranges =
-            DiffFileContent::read_hunk_ranges(DiffSpool(self.0).spool(&target, false, 0)?)?;
+        let ranges = SpoolHunkRanges::try_from(
+            DiffSpoolFile::try_from((self.0, target.as_path(), false, 0))?.0,
+        )?
+        .0;
         let highlight = BranchCheckout(self.0)
             .read_diff_file(&target)
             .ok()
-            .and_then(DiffFileContent::text)
-            .map(|content| FileHighlight::new(content, file));
-        Ok(DiffSource::Review(Arc::new(
-            document.file_state(ranges, staged, highlight),
-        )))
+            .and_then(|file_content| file_content.text)
+            .map(|content| FileHighlight::from((content, file)));
+        Ok(DiffSource::Review(Arc::new(ReviewDiffDocument::from((
+            document, ranges, staged, highlight,
+        )))))
     }
 
     pub(crate) fn commit_source(self, reference: &str) -> Result<DiffSource, GitError> {
@@ -188,12 +194,13 @@ impl ReviewWindow<'_> {
             reference,
             "--",
         ]);
-        let file = GitCommand::spool(&mut command)?;
+        let file = SpooledDiff::try_from(&command)?.0;
         Ok(DiffSource::Review(Arc::new(ReviewDiffDocument::read(
             file, true,
         )?)))
     }
 
+    #[cfg(feature = "host")]
     pub(crate) fn stash_source(self, reference: &str) -> Result<DiffSource, GitError> {
         let reference = GitRepositoryCmd(self.0).revision(reference)?;
         let mut command = GitCommand::command(self.0);
@@ -210,7 +217,7 @@ impl ReviewWindow<'_> {
             "--unified=3",
             reference,
         ]);
-        let file = GitCommand::spool(&mut command)?;
+        let file = SpooledDiff::try_from(&command)?.0;
         Ok(DiffSource::Review(Arc::new(ReviewDiffDocument::read(
             file, true,
         )?)))

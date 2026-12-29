@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 use crate::core::repository::{GitCommand, GitError};
 use crate::platform::{OpenedWorktreeLock, WorktreeFileUnlocked};
 
+#[cfg(test)]
 pub(crate) use branches::SubmoduleCheckout;
+pub(crate) use branches::SubmoduleCheckouts;
 pub use branches::{BaseRef, BranchChange, BranchHolder};
 pub use checkout_query::{
     LinkedWorkspaceError, ValidatedLinkedWorkspace, WorktreeCommand, WorktreeInfo,
@@ -23,6 +25,22 @@ pub struct CheckoutInfo {
     pub common_dir: PathBuf,
 }
 
+struct BareCheckoutRoot(PathBuf);
+
+impl From<(&Path, &Path)> for BareCheckoutRoot {
+    fn from((input_dir, common_dir): (&Path, &Path)) -> Self {
+        Self(
+            common_dir
+                .file_name()
+                .filter(|name| *name == ".git")
+                .and_then(|_| common_dir.parent())
+                .filter(|root| input_dir != common_dir && input_dir.starts_with(root))
+                .unwrap_or(common_dir)
+                .to_path_buf(),
+        )
+    }
+}
+
 impl TryFrom<&Path> for CheckoutInfo {
     type Error = GitError;
 
@@ -39,8 +57,12 @@ impl TryFrom<&Path> for CheckoutInfo {
             .map_err(|error| GitError(format!("invalid git common directory: {error}")))?;
         let root = match Self::rev_parse_path(&input_dir, "--show-toplevel", "git checkout root") {
             Ok(root) => root,
-            Err(_) if Self::is_bare_repository(&input_dir) => {
-                Self::bare_checkout_root(&input_dir, &common_dir)
+            Err(_)
+                if GitCommand::run(&input_dir, &["rev-parse", "--is-bare-repository"])
+                    .ok()
+                    .is_some_and(|(stdout, _, ok)| ok && stdout.trim() == "true") =>
+            {
+                BareCheckoutRoot::from((input_dir.as_path(), common_dir.as_path())).0
             }
             Err(error) => return Err(error),
         };
@@ -68,8 +90,10 @@ struct RepositoryWorktreeLock {
     _guard: WorktreeFileLockGuard,
 }
 
-impl RepositoryWorktreeLock {
-    fn acquire(root: &Path) -> Result<Self, GitError> {
+impl TryFrom<&Path> for RepositoryWorktreeLock {
+    type Error = GitError;
+
+    fn try_from(root: &Path) -> Result<Self, Self::Error> {
         let path = CheckoutInfo::try_from(root)?
             .common_dir
             .join("vmux-worktrees.lock");
@@ -79,54 +103,116 @@ impl RepositoryWorktreeLock {
     }
 }
 
-struct WorktreeArgs<'a>(&'a Path);
-
-impl WorktreeArgs<'_> {
-    fn validate_refs(branch: &str, base: &str) -> Result<(), GitError> {
-        if branch.is_empty() || branch.starts_with('-') || base.is_empty() || base.starts_with('-')
-        {
-            return Err(GitError("invalid worktree branch or base ref".into()));
-        }
-        Ok(())
+#[cfg(test)]
+impl RepositoryWorktreeLock {
+    fn acquire(root: &Path) -> Result<Self, GitError> {
+        Self::try_from(root)
     }
+}
 
-    fn add_new(&self, path: &Path, branch: &str, base: &str) -> Result<(), GitError> {
-        Self::validate_refs(branch, base)?;
-        let path_str = path.to_string_lossy();
-        let (stdout, stderr, ok) = GitCommand::run(
-            self.0,
+struct ValidatedDiscard(PathBuf);
+
+impl TryFrom<(&CheckoutInfo, &Path, &str)> for ValidatedDiscard {
+    type Error = GitError;
+
+    fn try_from(
+        (checkout, path, branch): (&CheckoutInfo, &Path, &str),
+    ) -> Result<Self, Self::Error> {
+        let path = CheckoutInfo::normalize_worktree_path(path)?;
+        let registration = checkout
+            .worktree_registrations()?
+            .into_iter()
+            .find(|registration| registration.path == path)
+            .ok_or_else(|| {
+                GitError(format!(
+                    "worktree is no longer registered: {}",
+                    path.display()
+                ))
+            })?;
+        if registration.branch.as_deref() != Some(branch) {
+            return Err(GitError(format!(
+                "worktree branch changed before cleanup: {}",
+                path.display()
+            )));
+        }
+        let current = CheckoutInfo::try_from(path.as_path())?.head_ref()?;
+        if current != branch {
+            return Err(GitError(format!(
+                "worktree no longer owns branch {branch}: {}",
+                path.display()
+            )));
+        }
+        let (stdout, stderr, clean) = GitCommand::run(
+            &path,
             &[
-                "worktree",
-                "add",
-                "-b",
-                branch,
-                "--",
-                path_str.as_ref(),
-                base,
+                "status",
+                "--porcelain=v1",
+                "--untracked-files=all",
+                "--ignored=matching",
             ],
         )?;
-        if !ok {
+        if !clean {
             return Err(GitCommand::error(&stdout, &stderr));
         }
-        Ok(())
+        if !stdout.trim().is_empty() {
+            return Err(GitError(format!(
+                "worktree contains local files and was not removed: {}",
+                path.display()
+            )));
+        }
+        Ok(Self(path))
     }
+}
 
-    fn remove(&self, path: &Path, branch: &str, force: bool) -> Result<(), GitError> {
-        let path_str = path.to_string_lossy();
-        let mut args = vec!["worktree", "remove"];
-        if force {
-            args.push("--force");
-        }
-        args.push("--");
-        args.push(path_str.as_ref());
-        let (stdout, stderr, ok) = GitCommand::run(self.0, &args)?;
-        if !ok {
+struct RolledBackWorktree;
+
+impl TryFrom<(&CheckoutInfo, &Path, &str, bool)> for RolledBackWorktree {
+    type Error = GitError;
+
+    fn try_from(
+        (checkout, path, branch, delete_branch): (&CheckoutInfo, &Path, &str, bool),
+    ) -> Result<Self, Self::Error> {
+        let path = ValidatedDiscard::try_from((checkout, path, branch))?.0;
+        let path = path.to_string_lossy();
+        let args = ["worktree", "remove", "--", path.as_ref()];
+        let (stdout, stderr, removed) = GitCommand::run(&checkout.root, &args)?;
+        if !removed {
             return Err(GitCommand::error(&stdout, &stderr));
         }
-        if !branch.is_empty() && !branch.starts_with('-') {
-            let _ = GitCommand::run(self.0, &["branch", "-D", "--", branch]);
+        if delete_branch {
+            let (stdout, stderr, deleted) =
+                GitCommand::run(&checkout.root, &["branch", "-D", "--", branch])?;
+            if !deleted {
+                return Err(GitCommand::error(&stdout, &stderr));
+            }
         }
-        Ok(())
+        Ok(Self)
+    }
+}
+
+struct RecordedBranchBase;
+
+impl TryFrom<(&CheckoutInfo, &Path, &str, &str, bool)> for RecordedBranchBase {
+    type Error = GitError;
+
+    fn try_from(
+        (checkout, path, branch, base, delete_branch): (&CheckoutInfo, &Path, &str, &str, bool),
+    ) -> Result<Self, Self::Error> {
+        let key = format!("branch.{branch}.vmux-base");
+        let (stdout, stderr, ok) =
+            GitCommand::run(&checkout.root, &["config", "--local", "--", &key, base])?;
+        if ok {
+            return Ok(Self);
+        }
+        let error = GitCommand::error(&stdout, &stderr);
+        if let Err(rollback) = RolledBackWorktree::try_from((checkout, path, branch, delete_branch))
+        {
+            return Err(GitError(format!(
+                "{}; failed to roll back worktree: {}",
+                error.0, rollback.0
+            )));
+        }
+        Err(error)
     }
 }
 
@@ -164,31 +250,34 @@ impl CheckoutInfo {
         Ok(PathBuf::from(value))
     }
 
-    fn is_bare_repository(dir: &Path) -> bool {
-        GitCommand::run(dir, &["rev-parse", "--is-bare-repository"])
-            .ok()
-            .is_some_and(|(stdout, _, ok)| ok && stdout.trim() == "true")
-    }
-
-    fn bare_checkout_root(input_dir: &Path, common_dir: &Path) -> PathBuf {
-        common_dir
-            .file_name()
-            .filter(|name| *name == ".git")
-            .and_then(|_| common_dir.parent())
-            .filter(|root| input_dir != common_dir && input_dir.starts_with(root))
-            .unwrap_or(common_dir)
-            .to_path_buf()
-    }
-
     pub fn add_worktree(
         &self,
         path: &Path,
         branch: &str,
         base: &str,
     ) -> Result<WorktreeInfo, GitError> {
-        let _lock = RepositoryWorktreeLock::acquire(&self.root)?;
-        WorktreeArgs(&self.root).add_new(path, branch, base)?;
-        self.record_base_or_rollback(path, branch, base, true)?;
+        let _lock = RepositoryWorktreeLock::try_from(self.root.as_path())?;
+        if branch.is_empty() || branch.starts_with('-') || base.is_empty() || base.starts_with('-')
+        {
+            return Err(GitError("invalid worktree branch or base ref".into()));
+        }
+        let path_str = path.to_string_lossy();
+        let (stdout, stderr, ok) = GitCommand::run(
+            &self.root,
+            &[
+                "worktree",
+                "add",
+                "-b",
+                branch,
+                "--",
+                path_str.as_ref(),
+                base,
+            ],
+        )?;
+        if !ok {
+            return Err(GitCommand::error(&stdout, &stderr));
+        }
+        let _ = RecordedBranchBase::try_from((self, path, branch, base, true))?;
         Ok(WorktreeInfo {
             path: path.to_path_buf(),
             branch: branch.to_string(),
@@ -203,7 +292,7 @@ impl CheckoutInfo {
         branch: &str,
         base_ref: &str,
     ) -> Result<WorktreeInfo, GitError> {
-        let _lock = RepositoryWorktreeLock::acquire(&self.root)?;
+        let _lock = RepositoryWorktreeLock::try_from(self.root.as_path())?;
         if path.symlink_metadata().is_ok() {
             return Err(GitError(format!(
                 "worktree recovery path already exists: {}",
@@ -261,7 +350,13 @@ impl CheckoutInfo {
         if !ok {
             return Err(GitCommand::error(&stdout, &stderr));
         }
-        self.record_base_or_rollback(&normalized_path, branch, base_ref, false)?;
+        let _ = RecordedBranchBase::try_from((
+            self,
+            normalized_path.as_path(),
+            branch,
+            base_ref,
+            false,
+        ))?;
         Ok(WorktreeInfo {
             path: normalized_path,
             branch: branch.to_string(),
@@ -271,106 +366,22 @@ impl CheckoutInfo {
     }
 
     pub fn remove_worktree(&self, path: &Path, branch: &str, force: bool) -> Result<(), GitError> {
-        let _lock = RepositoryWorktreeLock::acquire(&self.root)?;
-        WorktreeArgs(&self.root).remove(path, branch, force)
-    }
-
-    fn record_base(&self, branch: &str, base: &str) -> Result<(), GitError> {
-        let key = format!("branch.{branch}.vmux-base");
-        let (stdout, stderr, ok) =
-            GitCommand::run(&self.root, &["config", "--local", "--", &key, base])?;
+        let _lock = RepositoryWorktreeLock::try_from(self.root.as_path())?;
+        let path_str = path.to_string_lossy();
+        let mut args = vec!["worktree", "remove"];
+        if force {
+            args.push("--force");
+        }
+        args.push("--");
+        args.push(path_str.as_ref());
+        let (stdout, stderr, ok) = GitCommand::run(&self.root, &args)?;
         if !ok {
             return Err(GitCommand::error(&stdout, &stderr));
         }
-        Ok(())
-    }
-
-    fn record_base_or_rollback(
-        &self,
-        path: &Path,
-        branch: &str,
-        base: &str,
-        delete_branch: bool,
-    ) -> Result<(), GitError> {
-        let Err(error) = self.record_base(branch, base) else {
-            return Ok(());
-        };
-        if let Err(rollback) = self.rollback_worktree(path, branch, delete_branch) {
-            return Err(GitError(format!(
-                "{}; failed to roll back worktree: {}",
-                error.0, rollback.0
-            )));
-        }
-        Err(error)
-    }
-
-    fn rollback_worktree(
-        &self,
-        path: &Path,
-        branch: &str,
-        delete_branch: bool,
-    ) -> Result<(), GitError> {
-        let path = self.validate_discard(path, branch)?;
-        let path = path.to_string_lossy();
-        let args = ["worktree", "remove", "--", path.as_ref()];
-        let (stdout, stderr, removed) = GitCommand::run(&self.root, &args)?;
-        if !removed {
-            return Err(GitCommand::error(&stdout, &stderr));
-        }
-        if delete_branch {
-            let (stdout, stderr, deleted) =
-                GitCommand::run(&self.root, &["branch", "-D", "--", branch])?;
-            if !deleted {
-                return Err(GitCommand::error(&stdout, &stderr));
-            }
+        if !branch.is_empty() && !branch.starts_with('-') {
+            let _ = GitCommand::run(&self.root, &["branch", "-D", "--", branch]);
         }
         Ok(())
-    }
-
-    fn validate_discard(&self, path: &Path, branch: &str) -> Result<PathBuf, GitError> {
-        let path = Self::normalize_worktree_path(path)?;
-        let registration = self
-            .worktree_registrations()?
-            .into_iter()
-            .find(|registration| registration.path == path)
-            .ok_or_else(|| {
-                GitError(format!(
-                    "worktree is no longer registered: {}",
-                    path.display()
-                ))
-            })?;
-        if registration.branch.as_deref() != Some(branch) {
-            return Err(GitError(format!(
-                "worktree branch changed before cleanup: {}",
-                path.display()
-            )));
-        }
-        let current = CheckoutInfo::try_from(path.as_path())?.head_ref()?;
-        if current != branch {
-            return Err(GitError(format!(
-                "worktree no longer owns branch {branch}: {}",
-                path.display()
-            )));
-        }
-        let (stdout, stderr, clean) = GitCommand::run(
-            &path,
-            &[
-                "status",
-                "--porcelain=v1",
-                "--untracked-files=all",
-                "--ignored=matching",
-            ],
-        )?;
-        if !clean {
-            return Err(GitCommand::error(&stdout, &stderr));
-        }
-        if !stdout.trim().is_empty() {
-            return Err(GitError(format!(
-                "worktree contains local files and was not removed: {}",
-                path.display()
-            )));
-        }
-        Ok(path)
     }
 
     pub fn discard_worktree(
@@ -379,31 +390,8 @@ impl CheckoutInfo {
         branch: &str,
         delete_branch: bool,
     ) -> Result<(), GitError> {
-        let _lock = RepositoryWorktreeLock::acquire(&self.root)?;
-        self.rollback_worktree(path, branch, delete_branch)
-    }
-
-    pub fn prune_worktrees(&self) -> Result<(), GitError> {
-        let _lock = RepositoryWorktreeLock::acquire(&self.root)?;
-        let (stdout, stderr, ok) =
-            GitCommand::run(&self.root, &["worktree", "prune", "--expire", "now"])?;
-        if !ok {
-            return Err(GitCommand::error(&stdout, &stderr));
-        }
-        Ok(())
-    }
-
-    pub fn validate_branch_name(&self, branch: &str) -> Result<(), GitError> {
-        if branch.is_empty() || branch.trim() != branch {
-            return Err(GitError(
-                "branch name is empty or has surrounding whitespace".to_string(),
-            ));
-        }
-        let (stdout, stderr, ok) =
-            GitCommand::run(&self.root, &["check-ref-format", "--branch", branch])?;
-        if !ok {
-            return Err(GitCommand::error(&stdout, &stderr));
-        }
+        let _lock = RepositoryWorktreeLock::try_from(self.root.as_path())?;
+        let _ = RolledBackWorktree::try_from((self, path, branch, delete_branch))?;
         Ok(())
     }
 
@@ -423,6 +411,13 @@ impl CheckoutInfo {
         }
         let path = stdout.trim();
         (!path.is_empty()).then(|| PathBuf::from(path))
+    }
+}
+
+#[cfg(test)]
+impl CheckoutInfo {
+    fn bare_checkout_root(input_dir: &Path, common_dir: &Path) -> PathBuf {
+        BareCheckoutRoot::from((input_dir, common_dir)).0
     }
 }
 
