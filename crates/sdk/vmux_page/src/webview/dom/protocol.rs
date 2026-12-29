@@ -185,7 +185,9 @@ impl FramePoll {
         }) else {
             return false;
         };
-        dom.page_flushed();
+        if let Ok(mut page) = dom.page.try_borrow_mut() {
+            page.flushed();
+        }
         (dom.lifecycle.0)(LifecycleUpdate::FrameApplied(revision));
         true
     }

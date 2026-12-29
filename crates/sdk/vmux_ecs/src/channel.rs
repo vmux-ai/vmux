@@ -1,72 +1,47 @@
-extern crate self as vmux_channel;
-
-#[cfg(feature = "ecs")]
 use std::any::TypeId;
-#[cfg(feature = "ecs")]
 use std::fmt;
-#[cfg(feature = "ecs")]
 use std::future::poll_fn;
-#[cfg(feature = "ecs")]
 use std::marker::PhantomData;
-#[cfg(feature = "ecs")]
 use std::ops::Deref;
-#[cfg(feature = "ecs")]
 use std::sync::Weak;
-#[cfg(feature = "ecs")]
 use std::task::{Poll, Waker};
 
-#[cfg(feature = "ecs")]
 use bevy_app::{App, Plugin, PreUpdate};
-#[cfg(feature = "ecs")]
 use bevy_ecs::lifecycle::HookContext;
-#[cfg(feature = "ecs")]
 use bevy_ecs::prelude::*;
-#[cfg(feature = "ecs")]
 use bevy_ecs::world::DeferredWorld;
 
-#[cfg(feature = "ecs")]
 pub use message::{MessageChannel, MessageMode, MessageSender, MessageSenderHandle};
-#[cfg(feature = "ecs")]
 use queue::{Channel, RawReceiver, RawSender};
-#[cfg(feature = "ecs")]
 pub use queue::{ChannelSendError, ChannelSendErrorKind};
-#[cfg(feature = "ecs")]
 pub use spawn::{SpawnChannel, SpawnMode, SpawnQueue, SpawnReceiver, SpawnSender};
 
-#[cfg(feature = "ecs")]
 #[doc(hidden)]
 pub mod macro_support {
     pub use bevy_app::App;
     pub use bevy_ecs::bundle::Bundle;
 }
 
-#[cfg(feature = "ecs")]
 mod message;
-#[cfg(feature = "ecs")]
 mod queue;
-#[cfg(feature = "ecs")]
 mod spawn;
-#[cfg(all(test, feature = "ecs"))]
+#[cfg(test)]
 mod tests;
-#[cfg(feature = "wire")]
+#[cfg(feature = "contracts")]
 pub mod wire;
 
-#[cfg(feature = "ecs")]
 #[derive(Resource, Clone)]
 pub struct ChannelWake(pub Waker);
 
-#[cfg(feature = "ecs")]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ChannelMode;
 
-#[cfg(feature = "ecs")]
 pub struct AsyncChannelPlugin<T = (), Mode = ChannelMode> {
     pub(crate) capacity: Option<usize>,
     pub(crate) resource: bool,
     marker: PhantomData<fn() -> (T, Mode)>,
 }
 
-#[cfg(feature = "ecs")]
 impl<T: Send + Sync + 'static> Default for AsyncChannelPlugin<T, ChannelMode> {
     fn default() -> Self {
         Self {
@@ -77,7 +52,6 @@ impl<T: Send + Sync + 'static> Default for AsyncChannelPlugin<T, ChannelMode> {
     }
 }
 
-#[cfg(feature = "ecs")]
 impl AsyncChannelPlugin<(), ChannelMode> {
     pub fn message<M: Message>() -> AsyncChannelPlugin<M, MessageMode> {
         AsyncChannelPlugin {
@@ -96,7 +70,6 @@ impl AsyncChannelPlugin<(), ChannelMode> {
     }
 }
 
-#[cfg(feature = "ecs")]
 impl<T: Send + Sync + 'static> Plugin for AsyncChannelPlugin<T, ChannelMode> {
     fn build(&self, app: &mut App) {
         app.configure_sets(PreUpdate, (ChannelSet::BindWake, ChannelSet::Drain).chain())
@@ -112,30 +85,25 @@ impl<T: Send + Sync + 'static> Plugin for AsyncChannelPlugin<T, ChannelMode> {
     }
 }
 
-#[cfg(feature = "ecs")]
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ChannelSet {
     BindWake,
     Drain,
 }
 
-#[cfg(feature = "ecs")]
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ChannelDrain(TypeId);
 
-#[cfg(feature = "ecs")]
 impl ChannelDrain {
     pub fn of<T: Send + Sync + 'static>() -> Self {
         Self(TypeId::of::<T>())
     }
 }
 
-#[cfg(feature = "ecs")]
 pub struct ChannelSender<T: Send + Sync + 'static> {
     pub(crate) sender: RawSender<T>,
 }
 
-#[cfg(feature = "ecs")]
 impl<T: Send + Sync + 'static> fmt::Debug for ChannelSender<T> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
@@ -144,7 +112,6 @@ impl<T: Send + Sync + 'static> fmt::Debug for ChannelSender<T> {
     }
 }
 
-#[cfg(feature = "ecs")]
 impl<T: Send + Sync + 'static> Clone for ChannelSender<T> {
     fn clone(&self) -> Self {
         Self {
@@ -153,7 +120,6 @@ impl<T: Send + Sync + 'static> Clone for ChannelSender<T> {
     }
 }
 
-#[cfg(feature = "ecs")]
 impl<T: Send + Sync + 'static> ChannelSender<T> {
     pub fn unbounded() -> (Self, AsyncChannel<T>) {
         let (sender, receiver) = Channel::open(None, None);
@@ -188,12 +154,10 @@ impl<T: Send + Sync + 'static> ChannelSender<T> {
     }
 }
 
-#[cfg(feature = "ecs")]
 pub struct ChannelReceiver<T: Send + Sync + 'static> {
     receiver: RawReceiver<T>,
 }
 
-#[cfg(feature = "ecs")]
 impl<T: Send + Sync + 'static> fmt::Debug for ChannelReceiver<T> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
@@ -202,7 +166,6 @@ impl<T: Send + Sync + 'static> fmt::Debug for ChannelReceiver<T> {
     }
 }
 
-#[cfg(feature = "ecs")]
 impl<T: Send + Sync + 'static> ChannelReceiver<T> {
     pub fn try_recv(&self) -> Option<T> {
         self.receiver.try_recv()
@@ -245,12 +208,10 @@ impl<T: Send + Sync + 'static> ChannelReceiver<T> {
     }
 }
 
-#[cfg(feature = "ecs")]
 #[derive(Component)]
 #[component(on_insert = clear_closed::<T>)]
 pub struct AsyncChannel<T: Send + Sync + 'static>(pub ChannelReceiver<T>);
 
-#[cfg(feature = "ecs")]
 impl<T: Send + Sync + 'static> Deref for AsyncChannel<T> {
     type Target = ChannelReceiver<T>;
 
@@ -259,7 +220,6 @@ impl<T: Send + Sync + 'static> Deref for AsyncChannel<T> {
     }
 }
 
-#[cfg(feature = "ecs")]
 #[derive(EntityEvent)]
 pub struct ChannelReceived<T: Send + Sync + 'static> {
     #[event_target]
@@ -267,52 +227,43 @@ pub struct ChannelReceived<T: Send + Sync + 'static> {
     pub item: Option<T>,
 }
 
-#[cfg(feature = "ecs")]
 #[derive(Component)]
 pub struct ChannelClosed<T: Send + Sync + 'static>(PhantomData<fn() -> T>);
 
-#[cfg(feature = "ecs")]
 impl<T: Send + Sync + 'static> Default for ChannelClosed<T> {
     fn default() -> Self {
         Self(PhantomData)
     }
 }
 
-#[cfg(feature = "ecs")]
 impl<T: Send + Sync + 'static> Clone for ChannelClosed<T> {
     fn clone(&self) -> Self {
         *self
     }
 }
 
-#[cfg(feature = "ecs")]
 impl<T: Send + Sync + 'static> Copy for ChannelClosed<T> {}
 
-#[cfg(feature = "ecs")]
 impl<T: Send + Sync + 'static> fmt::Debug for ChannelClosed<T> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("ChannelClosed")
     }
 }
 
-#[cfg(feature = "ecs")]
 impl<T: Send + Sync + 'static> PartialEq for ChannelClosed<T> {
     fn eq(&self, _: &Self) -> bool {
         true
     }
 }
 
-#[cfg(feature = "ecs")]
 impl<T: Send + Sync + 'static> Eq for ChannelClosed<T> {}
 
-#[cfg(feature = "ecs")]
 struct DeliverEntityItem<T: Send + Sync + 'static> {
     entity: Entity,
     channel: Weak<Channel<T>>,
     item: T,
 }
 
-#[cfg(feature = "ecs")]
 impl<T: Send + Sync + 'static> Command for DeliverEntityItem<T> {
     type Out = ();
 
@@ -334,13 +285,11 @@ impl<T: Send + Sync + 'static> Command for DeliverEntityItem<T> {
     }
 }
 
-#[cfg(feature = "ecs")]
 struct MarkChannelClosed<T: Send + Sync + 'static> {
     entity: Entity,
     channel: Weak<Channel<T>>,
 }
 
-#[cfg(feature = "ecs")]
 impl<T: Send + Sync + 'static> Command for MarkChannelClosed<T> {
     type Out = ();
 
@@ -360,7 +309,6 @@ impl<T: Send + Sync + 'static> Command for MarkChannelClosed<T> {
     }
 }
 
-#[cfg(feature = "ecs")]
 fn clear_closed<T: Send + Sync + 'static>(mut world: DeferredWorld, context: HookContext) {
     if let Some(wake) = world
         .get_resource::<ChannelWake>()
@@ -375,7 +323,6 @@ fn clear_closed<T: Send + Sync + 'static>(mut world: DeferredWorld, context: Hoo
         .try_remove::<ChannelClosed<T>>();
 }
 
-#[cfg(feature = "ecs")]
 fn bind_entity_wake<T: Send + Sync + 'static>(
     wake: Option<Res<ChannelWake>>,
     channels: Query<&AsyncChannel<T>>,
@@ -388,7 +335,6 @@ fn bind_entity_wake<T: Send + Sync + 'static>(
     }
 }
 
-#[cfg(feature = "ecs")]
 fn drain_entities<T: Send + Sync + 'static>(
     channels: Query<(Entity, &AsyncChannel<T>, Has<ChannelClosed<T>>)>,
     mut commands: Commands,
@@ -412,7 +358,7 @@ fn drain_entities<T: Send + Sync + 'static>(
     }
 }
 
-#[cfg(all(test, feature = "ecs"))]
+#[cfg(test)]
 mod on_insert_wake_tests {
     use std::sync::{
         Arc,

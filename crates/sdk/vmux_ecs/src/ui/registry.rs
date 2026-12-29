@@ -1,12 +1,12 @@
 use std::marker::PhantomData;
 
-use bevy_app::{App, Plugin};
-use bevy_ecs::prelude::{Commands, In, Query, With};
-use rkyv::bytecheck::CheckBytes;
-use vmux_channel::wire::{
+use crate::channel::wire::{
     BinEvent, PageReady, UiEvent as UiEventContract, UiEventPermissions, UiEventRegistrar,
     UiEventSet, UiPermissionAllowed,
 };
+use bevy_app::{App, Plugin};
+use bevy_ecs::prelude::{Commands, In, Query, With};
+use rkyv::bytecheck::CheckBytes;
 
 use super::{
     RegisteredUiPermissions, UiEvent, UiEventDispatchers, UiIpcBlocked, UiIpcEpoch,

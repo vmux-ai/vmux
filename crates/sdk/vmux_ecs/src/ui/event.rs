@@ -1,8 +1,8 @@
 use std::marker::PhantomData;
 
+use crate::channel::wire::{UiEvent as UiEventContract, UiEventSet};
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::{Message, MessageWriter, On, Resource};
-use vmux_channel::wire::{UiEvent as UiEventContract, UiEventSet};
 
 use super::{UiEvent, UiIpcEventPlugin};
 
@@ -47,13 +47,13 @@ fn forward<M: Message + Clone + Send + Sync + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::channel::wire::{BinEvent, UiEventPermissions};
     use crate::ui::{
         UiIpcBlocked, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision, UiIpcPlugin, UiIpcSet,
         UiReceiveRaw,
     };
     use bevy_app::Update;
     use bevy_ecs::prelude::{Entity, IntoScheduleConfigs, MessageReader, ResMut};
-    use vmux_channel::wire::{BinEvent, UiEventPermissions};
 
     #[vmux_macro::ui_event(Eq)]
     #[derive(Message)]

@@ -2,12 +2,12 @@ use bevy_app::{App, Last, PluginGroup, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ScheduleLabel;
 use serde::{Deserialize, Serialize};
-use vmux_channel::AsyncChannelPlugin;
 use vmux_db::DbPlugin;
+use vmux_ecs::channel::AsyncChannelPlugin;
+use vmux_ecs::{IoTaskPlugin, TaskPlugin};
 use vmux_ecs::{PrimitivesPlugin, ShutdownSet};
 use vmux_job::{BlockingTaskPlugin, JobsPlugin};
 use vmux_store::{AutoSavePlugin, AutoSaveSet, DocumentPlugin};
-use vmux_task::{IoTaskPlugin, TaskPlugin};
 use vmux_test::{
     App as TestApp, ScheduleAmbiguityPlugin, ScheduleAmbiguityReport, TestCorePlugins,
 };

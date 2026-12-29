@@ -1,6 +1,6 @@
+use crate::channel::wire::{BuiltinIcon, PageIcon, RouteMatch, RouteSpecificity, SameRoutePage};
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::Component;
-use vmux_channel::wire::{BuiltinIcon, PageIcon, RouteMatch, RouteSpecificity, SameRoutePage};
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PageManifest {

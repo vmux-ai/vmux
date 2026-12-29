@@ -20,7 +20,7 @@ use cef::{
 };
 use cef_dll_sys::{_cef_resource_handler_t, cef_base_ref_counted_t};
 use serde::{Deserialize, Serialize};
-use vmux_channel::{ChannelReceiver, ChannelSender};
+use vmux_ecs::channel::{ChannelReceiver, ChannelSender};
 
 use crate::browser_process::renderer_handler::TextureWake;
 use crate::embedded_page::EmbeddedPageEnvConfig;

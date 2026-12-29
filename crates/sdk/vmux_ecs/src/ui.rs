@@ -1,12 +1,12 @@
 use std::collections::HashMap;
 
+use crate::channel::wire::{BinEvent, PageReady, RouteMatch, RouteSpecificity, UiEventPermissions};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::message::{MessageCursor, Messages};
 use bevy_ecs::prelude::{
     Commands, Component, Entity, In, IntoScheduleConfigs, Name, Query, Res, Resource, Single, With,
 };
 use bevy_ecs::system::SystemId;
-use vmux_channel::wire::{BinEvent, PageReady, RouteMatch, RouteSpecificity, UiEventPermissions};
 
 use crate::FrameSet;
 

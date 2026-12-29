@@ -24,10 +24,10 @@ pub use quinn::{Connection, Endpoint, ServerConfig};
 use stream::{AcceptTask, HandshakeTask, PeerTask, TaskGuard};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, watch};
-use vmux_channel::{AsyncChannelPlugin, ChannelWake, MessageSender};
+use vmux_ecs::TokioTask;
+use vmux_ecs::channel::{AsyncChannelPlugin, ChannelWake, MessageSender};
 use vmux_ecs::{ShutdownBarrier, ShutdownPhase, ShutdownPlugin, ShutdownState};
-use vmux_task::TokioTask;
-pub use vmux_task::{TokioRuntime, TokioRuntimePlugin};
+pub use vmux_ecs::{TokioRuntime, TokioRuntimePlugin};
 use vmux_time::{Clock, RateLimitPlugin};
 pub use vmux_time::{RateLimitDecision, RateLimitPolicy, RateLimiter};
 

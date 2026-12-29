@@ -1,4 +1,4 @@
-pub use vmux_channel::wire::ui_state::{
+pub use vmux_ecs::channel::wire::ui_state::{
     UiState, UiStateFrame, UiStatePatch, UiStatePatchField, UiStateProjection, UiStateRegistrar,
     UiStateSet,
 };

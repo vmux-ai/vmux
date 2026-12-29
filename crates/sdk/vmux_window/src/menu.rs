@@ -4,8 +4,8 @@ use std::task::Waker;
 
 use bevy_app::{App, Plugin, PreUpdate, Update};
 use bevy_ecs::prelude::*;
-use vmux_channel::{ChannelReceiver, ChannelSender};
 use vmux_ecs::JobWake;
+use vmux_ecs::channel::{ChannelReceiver, ChannelSender};
 
 pub use action::{MenuActionPlugin, Selected};
 #[cfg(feature = "menu-native")]

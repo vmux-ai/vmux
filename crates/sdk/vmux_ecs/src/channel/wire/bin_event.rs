@@ -9,7 +9,6 @@ use rkyv::ser::allocator::ArenaHandle;
 use rkyv::util::AlignedVec;
 use serde::de::DeserializeOwned;
 
-#[cfg(feature = "bevy")]
 use bevy_ecs::component::Component;
 
 use super::{MAX_UI_CONTRACT_PERMISSIONS, UiPermissionTable};
@@ -421,6 +420,7 @@ impl<
 }
 
 #[derive(
+    Component,
     Debug,
     Clone,
     Copy,
@@ -433,7 +433,6 @@ impl<
     rkyv::Serialize,
     rkyv::Deserialize,
 )]
-#[cfg_attr(feature = "bevy", derive(Component))]
 pub struct PageReady;
 
 impl BinEvent for PageReady {

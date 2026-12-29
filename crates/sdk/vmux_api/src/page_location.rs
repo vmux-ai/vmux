@@ -1,4 +1,4 @@
-pub use vmux_channel::wire::page_location::{
+pub use vmux_ecs::channel::wire::page_location::{
     PageLocationRequest, PageLocationUiState, PageLocationUrl,
 };
 

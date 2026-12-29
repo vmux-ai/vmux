@@ -10,7 +10,7 @@ use cef::{
     Browser, Frame, ImplBinaryValue, ImplFrame, ImplListValue, ImplProcessMessage, ListValue,
     ProcessId, process_message_create,
 };
-use vmux_channel::ChannelSender;
+use vmux_ecs::channel::ChannelSender;
 
 use super::HandledClientMessage;
 use crate::render_process::render_process_handler::PROCESS_MESSAGE_BIN_IPC_EPOCH;

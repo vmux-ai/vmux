@@ -24,9 +24,8 @@ server = [
     "dep:serde_json",
     "dep:tokio",
     "dep:tracing",
-    "dep:vmux_channel",
     "dep:vmux_ecs",
-    "dep:vmux_task",
+    "vmux_ecs/tokio",
 ]
 seo = []
 client = [
@@ -46,7 +45,7 @@ client-async = [
     "dep:tokio",
     "dep:tokio-rustls",
 ]
-ui-bridge = ["server", "vmux_ecs/ui", "dep:vmux_api", "dep:uuid"]
+ui-bridge = ["server", "vmux_ecs/ui", "dep:uuid"]
 
 [dependencies]
 bevy_app = { workspace = true, optional = true }
@@ -65,14 +64,12 @@ tracing = { workspace = true, optional = true }
 url = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
 webpki-roots = { workspace = true, optional = true }
-vmux_api = { version = "=0.0.35", path = "../vmux_api", features = ["bevy"], optional = true }
-vmux_channel = { version = "=0.0.35", path = "../vmux_channel", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", optional = true }
-vmux_task = { version = "=0.0.35", path = "../vmux_task", features = ["tokio"], optional = true }
 
 [dev-dependencies]
 rkyv = { workspace = true }
-vmux_runner = { version = "=0.0.35", path = "../vmux_runner" }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["runner"] }
+vmux_macro = { version = "=0.0.35", path = "../vmux_macro" }
 
 [lints]
 workspace = true

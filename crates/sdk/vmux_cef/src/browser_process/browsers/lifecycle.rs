@@ -10,7 +10,7 @@ use cef::{
     RequestContext, WindowInfo, browser_host_create_browser_sync, dictionary_value_create,
 };
 use raw_window_handle::RawWindowHandle;
-use vmux_channel::ChannelSender;
+use vmux_ecs::channel::ChannelSender;
 
 use crate::browser_process::client_handler::{
     BinDocumentContextHandler, BinEmitEventHandler, BinIpcContext, BinIpcEventRaw,

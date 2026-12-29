@@ -22,7 +22,7 @@ host = [
     "dep:bevy_window",
     "dep:vmux_flex",
     "dep:vmux_project",
-    "dep:vmux_runner",
+    "vmux_ecs/winit",
     "dep:vmux_transport",
     "dep:vmux_tool",
 ]
@@ -50,7 +50,6 @@ vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", defaul
 vmux_flex = { version = "=0.0.35", path = "../../../sdk/vmux_flex", optional = true }
 vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path" }
 vmux_project = { version = "=0.0.35", path = "../../../sdk/vmux_project", default-features = false, features = ["search"], optional = true }
-vmux_runner = { version = "=0.0.35", path = "../../../sdk/vmux_runner", features = ["winit"], optional = true }
 vmux_transport = { version = "=0.0.35", path = "../../../sdk/vmux_transport", features = ["ecs"], optional = true }
 vmux_tool = { version = "=0.0.35", path = "../../../sdk/vmux_tool", optional = true }
 vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, optional = true, features = ["product"] }

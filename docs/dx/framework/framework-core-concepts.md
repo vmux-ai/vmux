@@ -40,7 +40,7 @@ See [ECS vocabulary and state](framework-examples.md#ecs-vocabulary-and-state) i
 Every reactive crate wakes the host event loop through `vmux_ecs::JobWake` (`WinitWakePlugin` on desktop, `HeadlessTokioRunner` in daemons)—never `UpdateMode::Continuous`.
 
 - **Operations (`OperationPlugin`)**: represent long-running work as canonical `Operation` entities with `OperationPolicy` (`SerializePerTarget`, `SupersedePrevious`), `OperationTimeout`, and `OperationRetry` exponential backoff.
-- **Async & IO (`vmux_task`)**: `TaskPlugin<T>`, `IoTaskPlugin<T>`, and abort-on-drop `TokioTask` tie background futures to entity lifetimes.
+- **Async & IO (`vmux_ecs::task`)**: `TaskPlugin<T>`, `IoTaskPlugin<T>`, and abort-on-drop `TokioTask` tie background futures to entity lifetimes.
 - **Blocking pools (`vmux_job`)**: `JobsPlugin` and `JobPlugin<J>` isolate blocking filesystem/CPU work in bounded worker lanes.
 - **Channels, timers & file watching**: `AsyncChannelPlugin` + `#[vmux_ecs::channels]`, deterministic `Clock` (`Clock::fake`) + `DeadlinePlugin` + `RateLimiter`, and `FileWatchPlugin` (`vmux_watch`).
 

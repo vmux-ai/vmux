@@ -4487,22 +4487,9 @@ dependencies = [
  "serde_json",
  "url",
  "uuid",
- "vmux_channel",
+ "vmux_ecs",
  "vmux_macro",
  "zeroize",
-]
-
-[[package]]
-name = "vmux_channel"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "bevy_reflect",
- "rkyv",
- "serde",
- "url",
- "uuid",
 ]
 
 [[package]]
@@ -4530,15 +4517,15 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "bevy_reflect",
+ "bevy_tasks",
  "libc",
  "rkyv",
  "serde",
  "serde_json",
  "tracing",
+ "url",
  "uuid",
- "vmux_channel",
  "vmux_macro",
- "vmux_task",
  "vmux_time",
  "web-time",
 ]
@@ -4608,16 +4595,6 @@ name = "vmux_syntax"
 version = "0.0.35"
 dependencies = [
  "syntect",
-]
-
-[[package]]
-name = "vmux_task"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "bevy_tasks",
- "uuid",
 ]
 
 [[package]]

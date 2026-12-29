@@ -14,15 +14,18 @@ categories = ["game-engines", "asynchronous"]
 default = []
 records = ["bevy_ecs/serialize", "bevy_ecs/reflect_auto_register"]
 cli = []
-clipboard = ["dep:bevy_tasks", "dep:url", "dep:objc2-app-kit", "dep:objc2-foundation"]
+clipboard = ["dep:url", "dep:objc2-app-kit", "dep:objc2-foundation"]
 watch = ["dep:notify", "dep:vmux_path"]
-contracts = ["dep:rkyv", "vmux_channel/wire", "vmux_channel/bevy"]
+contracts = ["dep:rkyv", "dep:url"]
 ui = ["contracts"]
+tokio = ["dep:tokio"]
+runner = ["tokio"]
+winit = ["runner", "dep:bevy_winit"]
 headless-host = [
     "cli",
     "watch",
     "contracts",
-    "vmux_task/tokio",
+    "tokio",
     "dep:vmux_path",
 ]
 host = [
@@ -40,17 +43,18 @@ bevy_ecs = { workspace = true }
 bevy_input = { workspace = true, features = ["keyboard", "mouse"], optional = true }
 bevy_math = { workspace = true, optional = true }
 bevy_reflect = { workspace = true }
-bevy_tasks = { workspace = true, optional = true }
+bevy_tasks = { workspace = true }
+bevy_winit = { workspace = true, optional = true }
 notify = { workspace = true, optional = true }
-rkyv = { workspace = true, optional = true }
+rkyv = { workspace = true, features = ["uuid-1"], optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-tracing = "0.1"
+tokio = { workspace = true, optional = true }
+tracing = { workspace = true }
+url = { workspace = true, optional = true }
 uuid = { workspace = true }
 web-time = { workspace = true }
-vmux_channel = { version = "=0.0.35", path = "../vmux_channel" }
 vmux_path = { version = "=0.0.35", path = "../vmux_path", optional = true }
-vmux_task = { version = "=0.0.35", path = "../vmux_task" }
 vmux_time = { version = "=0.0.35", path = "../vmux_time" }
 vmux_macro = { version = "=0.0.35", path = "../vmux_macro" }
 
@@ -59,11 +63,13 @@ ron = { workspace = true }
 serde_json = { workspace = true }
 tempfile = "3"
 
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+bevy_tasks = { workspace = true, features = ["multi_threaded", "async_executor"] }
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-url = { workspace = true, optional = true }
 objc2-app-kit = { workspace = true, features = [
     "std",
     "NSPasteboard",

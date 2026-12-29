@@ -498,9 +498,6 @@ impl PureData {
         let spawns: Vec<DefId> = self.driver_spawns.keys().copied().collect();
         for caller in spawns {
             let key = format!("driver_spawn|{crate_name}::{}", cx.tcx.def_path_str(caller));
-            if key == "driver_spawn|vmux_task::driver::TokioRuntimeDriver::build" {
-                continue;
-            }
             self.emit(
                 cx,
                 caller,

@@ -5,7 +5,7 @@ use bevy_ecs::prelude::{
 };
 use bevy_ecs::schedule::common_conditions::{on_message, resource_changed};
 use bevy_window::{CursorIcon, Window};
-use vmux_channel::ChannelSender;
+use vmux_ecs::channel::ChannelSender;
 
 use crate::OsCryptKeyProvider;
 use crate::browser_process::browser_process_handler::EmbeddedConfigSync;

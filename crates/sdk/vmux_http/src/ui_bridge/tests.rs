@@ -4,7 +4,7 @@ use bevy_app::App;
 use bevy_ecs::prelude::{ChildOf, On, ResMut, Resource};
 use bevy_ecs::system::RunSystemOnce;
 use tokio::sync::oneshot;
-use vmux_api::{BinEvent, PageReady};
+use vmux_ecs::channel::wire::{BinEvent, PageReady};
 use vmux_ecs::time::Clock;
 use vmux_ecs::{UiEvent, UiPlugin, UiStateWriter, UiSurface};
 
@@ -15,12 +15,12 @@ use crate::{
     StatusCode, TokioRuntimePlugin,
 };
 
-#[vmux_api::ui_state(Default, Eq)]
+#[vmux_macro::ui_state(Default, Eq)]
 struct BridgeTestState {
     value: i32,
 }
 
-#[vmux_api::ui_event(Eq)]
+#[vmux_macro::ui_event(Eq)]
 struct BridgeBumpEvent {
     delta: i32,
 }

@@ -14,7 +14,7 @@ impl Plugin for VmuxRuntimePlugin {
             AgentRequestDispatchPlugin,
             PagePlugin,
             AddressPlugin,
-            vmux_runner::WinitWakePlugin,
+            vmux_ecs::WinitWakePlugin,
         ));
         #[cfg(feature = "feature-flags")]
         app.add_plugins(vmux_flag::FlagOverrideSyncPlugin);

@@ -2,7 +2,7 @@ use std::time::Instant;
 
 use bevy_ecs::prelude::{Entity, Message};
 use cef::{Browser, Frame, ImplFrame, ImplListValue, ListValue};
-use vmux_channel::ChannelSender;
+use vmux_ecs::channel::ChannelSender;
 use vmux_time::ClockHandle;
 
 use super::HandledClientMessage;

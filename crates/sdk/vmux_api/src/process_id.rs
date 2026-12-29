@@ -1,4 +1,4 @@
-pub use vmux_channel::wire::process_id::ProcessId;
+pub use vmux_ecs::channel::wire::process_id::ProcessId;
 
 #[cfg(test)]
 mod tests {

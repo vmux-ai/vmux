@@ -6,8 +6,8 @@ use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 
-use crate::queue::{Channel, RawReceiver};
-use crate::{AsyncChannelPlugin, ChannelDrain, ChannelSender, ChannelSet, ChannelWake};
+use super::queue::{Channel, RawReceiver};
+use super::{AsyncChannelPlugin, ChannelDrain, ChannelSender, ChannelSet, ChannelWake};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SpawnMode;

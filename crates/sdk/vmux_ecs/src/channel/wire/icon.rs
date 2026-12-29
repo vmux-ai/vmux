@@ -1,9 +1,7 @@
-#[cfg(feature = "bevy")]
 use bevy_reflect::Reflect;
 
-#[cfg_attr(feature = "bevy", derive(Reflect))]
-#[cfg_attr(feature = "bevy", type_path = "vmux_api::icon")]
 #[derive(
+    Reflect,
     Debug,
     Clone,
     Copy,
@@ -15,6 +13,7 @@ use bevy_reflect::Reflect;
     rkyv::Serialize,
     rkyv::Deserialize,
 )]
+#[type_path = "vmux_api::icon"]
 pub enum BuiltinIcon {
     Terminal,
     Files,
@@ -105,9 +104,8 @@ impl BuiltinIcon {
     ];
 }
 
-#[cfg_attr(feature = "bevy", derive(Reflect))]
-#[cfg_attr(feature = "bevy", type_path = "vmux_api::icon")]
 #[derive(
+    Reflect,
     Debug,
     Clone,
     Default,
@@ -119,6 +117,7 @@ impl BuiltinIcon {
     rkyv::Serialize,
     rkyv::Deserialize,
 )]
+#[type_path = "vmux_api::icon"]
 pub enum PageIcon {
     #[default]
     None,

@@ -3,7 +3,7 @@ use bevy_app::{App, Plugin, Update};
 #[cfg(feature = "ecs")]
 use bevy_ecs::prelude::*;
 #[cfg(feature = "ecs")]
-use vmux_task::{IoTaskPlugin, IoTaskSet};
+use vmux_ecs::{IoTaskPlugin, IoTaskSet};
 
 #[cfg(feature = "ecs")]
 pub use model::{

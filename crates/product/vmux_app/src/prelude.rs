@@ -34,6 +34,8 @@ pub use vmux_ecs::{
     SelectionPlugin, SetFilterQueryRequest, SetTextDraftRequest, ShutdownPlugin, ShutdownRequest,
     StatusPlugin, TextDraft, ToggleSelection,
 };
+#[cfg(feature = "runner")]
+pub use vmux_ecs::{HeadlessRunnerPlugin, TokioRuntime, TokioRuntimePlugin};
 #[cfg(any(feature = "ui", feature = "page-host"))]
 pub use vmux_ecs::{
     RegisteredUiPermissions, UiEmitEvent, UiEvent, UiIpcBlocked, UiIpcEpoch, UiIpcEventPlugin,
@@ -82,8 +84,6 @@ pub use vmux_page::{
 pub use vmux_page::{Page, PagePlacement, PagePlugin, PageRegistration, page};
 #[cfg(feature = "project")]
 pub use vmux_project::ProjectPlugin;
-#[cfg(feature = "runner")]
-pub use vmux_runner::{HeadlessRunnerPlugin, TokioRuntime, TokioRuntimePlugin};
 #[cfg(feature = "service")]
 pub use vmux_service::ServicePlugin;
 #[cfg(feature = "store")]

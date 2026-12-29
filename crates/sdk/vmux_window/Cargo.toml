@@ -13,7 +13,7 @@ categories = ["gui", "os"]
 [features]
 default = []
 winit = ["dep:bevy_winit"]
-native = ["winit", "dep:bevy_input", "dep:raw-window-handle", "vmux_runner/winit"]
+native = ["winit", "dep:bevy_input", "dep:raw-window-handle", "vmux_ecs/winit"]
 display = []
 dialog = [
     "dep:objc2-app-kit",
@@ -21,7 +21,7 @@ dialog = [
     "dep:thiserror",
 ]
 hotkey = []
-menu = ["dep:vmux_channel", "dep:vmux_macro"]
+menu = ["dep:vmux_macro"]
 menu-native = [
     "menu",
     "dep:objc2",
@@ -37,7 +37,7 @@ tray = [
 notify = ["dep:bevy_tasks", "dep:block2", "dep:objc2", "dep:objc2-foundation", "dep:objc2-user-notifications"]
 diagnostics = ["dep:bevy_log", "dep:tracing-appender", "dep:tracing-subscriber", "dep:vmux_profile", "vmux_profile?/logging"]
 relaunch = []
-shutdown-signal = ["dep:tokio", "winit", "dep:vmux_task"]
+shutdown-signal = ["dep:tokio", "winit", "vmux_ecs/tokio"]
 update = ["dep:base64", "dep:bevy_tasks", "dep:flate2", "dep:ring", "dep:semver", "dep:serde_json", "dep:tar", "dep:url", "dep:vmux_http"]
 macos-glass = [
     "winit",
@@ -85,15 +85,12 @@ tracing = { workspace = true }
 tracing-appender = { workspace = true, optional = true }
 tracing-subscriber = { workspace = true, optional = true }
 url = { workspace = true, optional = true }
-vmux_channel = { version = "=0.0.35", path = "../vmux_channel", optional = true }
-vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["runner"] }
 vmux_store = { version = "=0.0.35", path = "../vmux_store" }
 vmux_http = { version = "=0.0.35", path = "../vmux_http", default-features = false, features = ["client"], optional = true }
 vmux_macro = { version = "=0.0.35", path = "../vmux_macro", optional = true }
 vmux_path = { version = "=0.0.35", path = "../vmux_path" }
 vmux_profile = { version = "=0.0.35", path = "../vmux_profile", optional = true }
-vmux_runner = { version = "=0.0.35", path = "../vmux_runner" }
-vmux_task = { version = "=0.0.35", path = "../vmux_task", features = ["tokio"], optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = { workspace = true, optional = true }

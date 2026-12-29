@@ -2,7 +2,7 @@
 
 Procedural attribute macros for Vmux ECS plugins, system sets, typed UI/host contracts, pages, menus, stores, and channels.
 
-Part of [`vmux_sdk`](https://crates.io/crates/vmux_sdk) (`MIT OR Apache-2.0`). Most applications consume these attributes through their re-exporting domain crates (`vmux_ecs`, `vmux_api`, `vmux_store`, `vmux_page`, `vmux_window`, `vmux_channel`, `vmux_feature`), or depend on `vmux_macro` directly for custom ECS primitives.
+Part of [`vmux_sdk`](https://crates.io/crates/vmux_sdk) (`MIT OR Apache-2.0`). Most applications consume these attributes through their re-exporting domain crates (`vmux_ecs`, `vmux_api`, `vmux_store`, `vmux_page`, `vmux_window`, `vmux_feature`), or depend on `vmux_macro` directly for custom ECS primitives.
 
 ## Quickstart
 

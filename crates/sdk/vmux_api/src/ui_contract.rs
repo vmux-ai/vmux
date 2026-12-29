@@ -1,4 +1,4 @@
-pub use vmux_channel::wire::ui_contract::{
+pub use vmux_ecs::channel::wire::ui_contract::{
     MAX_UI_CONTRACT_PERMISSIONS, UiContractPermissions, UiPermissionTable,
 };
 

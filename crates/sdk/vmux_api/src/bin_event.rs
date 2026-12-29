@@ -1,4 +1,4 @@
-pub use vmux_channel::wire::bin_event::{
+pub use vmux_ecs::channel::wire::bin_event::{
     BinEvent, HostEvent, OwnedEmitPayload, PageReady, TypedPayloadEncoder, UiEmitPayload, UiEvent,
     UiEventRegistrar, UiEventSet,
 };

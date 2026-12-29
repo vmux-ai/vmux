@@ -1,7 +1,7 @@
 use bevy_app::{App, AppExit, Plugin, Startup, Update};
 use bevy_ecs::prelude::{Commands, Message, MessageReader, MessageWriter, Res, Resource};
 use vmux_ecs::channel::{AsyncChannelPlugin, MessageSender};
-use vmux_task::{TokioRuntime, TokioRuntimePlugin, TokioTask};
+use vmux_ecs::{TokioRuntime, TokioRuntimePlugin, TokioTask};
 
 use crate::platform::{ShutdownSignalFuture, ShutdownSignalRequest};
 

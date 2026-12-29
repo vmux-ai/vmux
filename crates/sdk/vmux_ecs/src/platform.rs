@@ -4,6 +4,8 @@ use std::fs::File;
 pub(crate) mod clipboard;
 #[cfg(not(unix))]
 mod fallback;
+#[cfg(feature = "runner")]
+pub(crate) mod runner;
 #[cfg(unix)]
 mod unix;
 

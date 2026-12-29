@@ -32,7 +32,7 @@ pub struct McpConnectionPlugin;
 
 impl Plugin for McpConnectionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_runner::WinitWakePlugin)
+        app.add_plugins(vmux_ecs::WinitWakePlugin)
             .add_plugins((
                 auth::AuthPlugin,
                 links::LinksPlugin,

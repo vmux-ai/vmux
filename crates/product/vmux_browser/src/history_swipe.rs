@@ -194,6 +194,7 @@ mod tests {
     use vmux_contract::layout::surface::Current;
     use vmux_contract::layout::window::WindowHost;
     use vmux_ecs::PageMetadata;
+    use vmux_ecs::channel::ChannelSender;
     use vmux_ecs::input::{NativeWheelInput, WheelPhase};
 
     #[derive(Resource, Default)]
@@ -207,7 +208,7 @@ mod tests {
     impl InstallationFixture {
         fn new() -> Self {
             let mut app = App::new();
-            let (_, receiver) = vmux_channel::ChannelSender::bounded(32);
+            let (_, receiver) = ChannelSender::bounded(32);
             app.add_plugins((
                 (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
                 crate::native_history::NativeHistoryPlugin,
@@ -244,7 +245,7 @@ mod tests {
     impl DispatchFixture {
         fn new(initial_url: &str) -> Self {
             let mut app = App::new();
-            let (_, receiver) = vmux_channel::ChannelSender::bounded(32);
+            let (_, receiver) = ChannelSender::bounded(32);
             app.add_plugins((
                 (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
                 crate::native_history::NativeHistoryPlugin,

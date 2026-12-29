@@ -241,8 +241,8 @@ fn resolve_depth(
 
 fn classify_category(name: &str) -> &'static str {
     match name {
-        "vmux_sdk" | "vmux_ecs" | "vmux_api" | "vmux_macro" | "vmux_time" | "vmux_task"
-        | "vmux_channel" | "vmux_job" | "vmux_query" | "vmux_feature" | "vmux_flag" => {
+        "vmux_sdk" | "vmux_ecs" | "vmux_api" | "vmux_macro" | "vmux_time"
+        | "vmux_job" | "vmux_query" | "vmux_feature" | "vmux_flag" => {
             "SdkCategory::CoreEcs"
         }
         "vmux_db" | "vmux_store" | "vmux_path" | "vmux_profile" | "vmux_transport"
@@ -250,7 +250,7 @@ fn classify_category(name: &str) -> &'static str {
             "SdkCategory::StorageSecurity"
         }
         "vmux_window" | "vmux_page" | "vmux_cef" | "vmux_ui" | "vmux_flex" | "vmux_os"
-        | "vmux_capture" | "vmux_i18n" | "vmux_runner" | "vmux_deeplink" => {
+        | "vmux_capture" | "vmux_i18n" | "vmux_deeplink" => {
             "SdkCategory::AppPlatform"
         }
         "vmux_markdown" | "vmux_syntax" | "vmux_diff" | "vmux_lsp" | "vmux_process" => {
@@ -332,7 +332,6 @@ fn is_wasm_pure(name: &str, all_by_name: &BTreeMap<&str, &RawCrateManifest>, gua
             | "vmux_profile"
             | "vmux_http"
             | "vmux_job"
-            | "vmux_runner"
             | "vmux_sdk"
             | "vmux_dx"
             | "vmux_git"

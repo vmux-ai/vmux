@@ -64,8 +64,6 @@ jobs:
             -p vmux_macro `
             -p vmux_api `
             -p vmux_time `
-            -p vmux_channel `
-            -p vmux_task `
             -p vmux_flex `
             -p vmux_markdown `
             -p vmux_i18n `
@@ -79,7 +77,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked -p vmux_ui --no-default-features
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --locked -p vmux_ecs --no-default-features --features contracts,records,ui,cli,watch --lib
+          cargo test --locked -p vmux_ecs --no-default-features --features contracts,records,ui,cli,watch,runner --lib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked -p vmux_project --no-default-features --features contracts --lib
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -90,7 +88,6 @@ jobs:
           cargo test --locked --no-fail-fast `
             -p vmux_http `
             -p vmux_test `
-            -p vmux_runner `
             -p vmux_capture
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked -p vmux_capture --features screenshots,recording --lib

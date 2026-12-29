@@ -39,7 +39,7 @@ native = [
     "host",
     "webview-native",
     "dep:bevy_winit",
-    "dep:vmux_runner",
+    "vmux_ecs/winit",
 ]
 bridge = [
     "vmux_ecs/clipboard",
@@ -70,11 +70,9 @@ tokio = { workspace = true, features = ["rt-multi-thread", "time"] }
 tracing = { workspace = true }
 uuid = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../vmux_api", features = ["bevy"] }
-vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["tokio"] }
 vmux_flex = { version = "=0.0.35", path = "../vmux_flex", features = ["window"], optional = true }
 vmux_macro = { version = "=0.0.35", path = "../vmux_macro" }
-vmux_runner = { version = "=0.0.35", path = "../vmux_runner", features = ["winit"], optional = true }
-vmux_task = { version = "=0.0.35", path = "../vmux_task", features = ["tokio"] }
 vmux_ui = { version = "=0.0.35", path = "../vmux_ui", default-features = false, features = ["dioxus"] }
 wry = { workspace = true, optional = true }
 

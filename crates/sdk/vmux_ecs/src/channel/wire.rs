@@ -4,7 +4,6 @@ pub use bin_event::{
 };
 pub use icon::{BuiltinIcon, PageIcon};
 pub use input::KeyModifiers;
-#[cfg(feature = "bevy")]
 pub use page::{UiEventPermissions, UiPermissionAllowed};
 pub use page_location::{PageLocationRequest, PageLocationUiState, PageLocationUrl};
 pub use page_metadata::{PageIdentity, PageMetadata};
@@ -19,7 +18,6 @@ pub use ui_state::{
 pub mod bin_event;
 pub mod icon;
 pub mod input;
-#[cfg(feature = "bevy")]
 pub mod page;
 pub mod page_location;
 pub mod page_metadata;

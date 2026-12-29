@@ -19,7 +19,7 @@ use cef::{
     ImplPermissionPromptCallback, MediaAccessCallback, PermissionHandler, PermissionPromptCallback,
     PermissionRequestResult, WrapPermissionHandler, sys,
 };
-use vmux_channel::ChannelSender;
+use vmux_ecs::channel::ChannelSender;
 use vmux_time::ClockHandle;
 
 use crate::browser_process::renderer_handler::TextureWake;

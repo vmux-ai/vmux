@@ -55,10 +55,10 @@ Workspace crates use two license tiers enforced by `vmux dx test sdk --publish` 
 
 Exact topological SDK crates.io publish order (Layer 0–9):
 
-1. **Layer 0**: `vmux_macro`, `vmux_time`, `vmux_task`, `vmux_flex`, `vmux_path`, `vmux_markdown`
-2. **Layer 1**: `vmux_api`, `vmux_channel`, `vmux_store`, `vmux_profile`
-3. **Layer 2**: `vmux_ecs`
-4. **Layer 3**: `vmux_job`, `vmux_os`, `vmux_runner`, `vmux_http`, `vmux_transport`, `vmux_lsp`, `vmux_test`, `vmux_ui`
+1. **Layer 0**: `vmux_macro`, `vmux_time`, `vmux_flex`, `vmux_path`, `vmux_markdown`
+2. **Layer 1**: `vmux_ecs`
+3. **Layer 2**: `vmux_api`, `vmux_store`, `vmux_profile`
+4. **Layer 3**: `vmux_job`, `vmux_os`, `vmux_http`, `vmux_transport`, `vmux_lsp`, `vmux_test`, `vmux_ui`
 5. **Layer 4**: `vmux_query`, `vmux_page`
 6. **Layer 5**: `vmux_window`, `vmux_capture`
 7. **Layer 6**: `vmux_feature`, `vmux_inspect`, `vmux_project`, `vmux_dx`

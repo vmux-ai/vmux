@@ -1,11 +1,10 @@
+use crate::ShutdownComplete;
+use crate::runner::{SignalListener, SignalShutdownTarget};
+use crate::task::TokioTask;
 use bevy_app::{App, Plugin, PreStartup};
 use bevy_ecs::prelude::*;
 use tokio::signal;
 use tokio::signal::unix::{self, SignalKind};
-use vmux_ecs::ShutdownComplete;
-use vmux_task::TokioTask;
-
-use crate::{SignalListener, SignalShutdownTarget};
 
 pub(crate) struct UnixRunnerPlatformPlugin;
 

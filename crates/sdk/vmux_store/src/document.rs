@@ -4,7 +4,7 @@ use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::component::Mutable;
 use bevy_ecs::prelude::*;
 use serde::{Serialize, de::DeserializeOwned};
-use vmux_task::{IoTaskPlugin, IoTaskSet};
+use vmux_ecs::{IoTaskPlugin, IoTaskSet};
 
 use crate::autosave::{AutoSavePlugin, AutoSaveSet};
 use crate::ticket::StoreTicketClock;

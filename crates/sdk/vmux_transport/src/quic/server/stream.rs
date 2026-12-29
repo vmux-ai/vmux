@@ -13,7 +13,7 @@ use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
-use vmux_channel::{ChannelSendErrorKind, MessageSender};
+use vmux_ecs::channel::{ChannelSendErrorKind, MessageSender};
 
 use crate::framing::LengthPrefixed;
 

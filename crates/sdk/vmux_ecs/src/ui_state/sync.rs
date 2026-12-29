@@ -1,10 +1,10 @@
 use std::marker::PhantomData;
 
+use crate::channel::wire::UiState as UiStateContract;
 use bevy_app::{App, Last, Plugin};
 use bevy_ecs::prelude::{
     Changed, Commands, Component, Entity, IntoScheduleConfigs, Populated, Resource,
 };
-use vmux_channel::wire::UiState as UiStateContract;
 
 use super::{UiStateEmitSet, UiStateWrite};
 
@@ -45,11 +45,11 @@ where
 #[cfg(test)]
 mod tests {
     use super::super::*;
+    use crate::channel::wire::BinEvent;
     use crate::ui::{UiEmitEvent, UiSurface};
     use bevy_app::{PostUpdate, Update};
     use bevy_ecs::prelude::{Query, ResMut, Resource};
     use rkyv::rancor::Error as RkyvError;
-    use vmux_channel::wire::BinEvent;
 
     #[vmux_macro::ui_state(Default, Eq)]
     #[derive(Component)]

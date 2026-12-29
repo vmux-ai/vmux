@@ -1,9 +1,11 @@
 use super::*;
+use crate::channel::wire::{
+    BuiltinIcon, CanonicalRouteUrl, PageIcon, RouteMatch, RouteSpecificity,
+};
 #[cfg(unix)]
 use bevy_ecs::prelude::Command;
 use bevy_ecs::{prelude::World, system::RunSystemOnce};
 use std::path::{Path, PathBuf};
-use vmux_channel::wire::{BuiltinIcon, CanonicalRouteUrl, PageIcon, RouteMatch, RouteSpecificity};
 
 mod page_ready_tests {
     use super::super::*;

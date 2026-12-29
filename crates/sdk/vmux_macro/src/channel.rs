@@ -363,7 +363,7 @@ mod tests {
                 status: ChannelSender<RunStatus>,
             }
         };
-        let declaration = Declaration::try_from((quote!(), item, "::vmux_channel")).unwrap();
+        let declaration = Declaration::try_from((quote!(), item, "::vmux_ecs::channel")).unwrap();
         let output = TokenStream::from(declaration).to_string();
         assert!(output.contains("SpawnQueue :: < SpawnWork > :: unbounded_with_waker"));
         assert!(output.contains("ChannelSender :: < OrderedEvent > :: unbounded_with_waker"));
@@ -380,14 +380,14 @@ mod tests {
                 items: SpawnSender<T>,
             }
         };
-        assert!(Declaration::try_from((quote!(), generic, "::vmux_channel")).is_err());
+        assert!(Declaration::try_from((quote!(), generic, "::vmux_ecs::channel")).is_err());
 
         let unknown: DeriveInput = parse_quote! {
             struct Bad {
                 plain: String,
             }
         };
-        assert!(Declaration::try_from((quote!(), unknown, "::vmux_channel")).is_err());
+        assert!(Declaration::try_from((quote!(), unknown, "::vmux_ecs::channel")).is_err());
 
         let conditional: DeriveInput = parse_quote! {
             struct BadCfg {
@@ -395,7 +395,7 @@ mod tests {
                 items: SpawnSender<Work>,
             }
         };
-        assert!(Declaration::try_from((quote!(), conditional, "::vmux_channel")).is_err());
+        assert!(Declaration::try_from((quote!(), conditional, "::vmux_ecs::channel")).is_err());
     }
 
     #[test]
@@ -406,9 +406,12 @@ mod tests {
                 other: ChannelSender<OtherEvent>,
             }
         };
-        let declaration =
-            Declaration::try_from((quote!(crate = ::my_ecs::channel), item, "::vmux_channel"))
-                .unwrap();
+        let declaration = Declaration::try_from((
+            quote!(crate = ::my_ecs::channel),
+            item,
+            "::vmux_ecs::channel",
+        ))
+        .unwrap();
         let output = TokenStream::from(declaration).to_string();
         assert!(output.contains("__vmux_channel_waker : :: std :: task :: Waker"));
         assert!(output.contains(":: my_ecs :: channel :: ChannelSender :: < WakeEvent >"));

@@ -6,10 +6,10 @@ use std::sync::{Arc, mpsc};
 use std::task::{Wake, Waker};
 use std::time::{Duration, Instant};
 
+use crate::channel::ChannelWake;
 use bevy_app::Update;
 use bevy_ecs::system::RunSystemOnce;
 use notify::event::{AccessKind, CreateKind, Flag, ModifyKind, RemoveKind, RenameMode};
-use vmux_channel::ChannelWake;
 
 use super::*;
 

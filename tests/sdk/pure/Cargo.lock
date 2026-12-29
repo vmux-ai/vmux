@@ -4029,22 +4029,9 @@ dependencies = [
  "serde_json",
  "url",
  "uuid",
- "vmux_channel",
+ "vmux_ecs",
  "vmux_macro",
  "zeroize",
-]
-
-[[package]]
-name = "vmux_channel"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "bevy_reflect",
- "rkyv",
- "serde",
- "url",
- "uuid",
 ]
 
 [[package]]
@@ -4061,12 +4048,11 @@ dependencies = [
  "rkyv",
  "serde",
  "serde_json",
+ "tokio",
  "tracing",
  "url",
  "uuid",
- "vmux_channel",
  "vmux_macro",
- "vmux_task",
  "vmux_time",
  "web-time",
 ]
@@ -4100,10 +4086,7 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
- "vmux_api",
- "vmux_channel",
  "vmux_ecs",
- "vmux_task",
  "webpki-roots",
 ]
 
@@ -4198,7 +4181,6 @@ dependencies = [
  "vmux_ecs",
  "vmux_flex",
  "vmux_macro",
- "vmux_task",
  "vmux_ui",
 ]
 
@@ -4214,19 +4196,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vmux_runner"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "bevy_tasks",
- "tokio",
- "tracing",
- "vmux_ecs",
- "vmux_task",
-]
-
-[[package]]
 name = "vmux_sdk"
 version = "0.0.35"
 dependencies = [
@@ -4234,16 +4203,13 @@ dependencies = [
  "bevy_ecs",
  "rkyv",
  "serde",
- "vmux_channel",
  "vmux_ecs",
  "vmux_http",
  "vmux_job",
  "vmux_macro",
  "vmux_os",
  "vmux_page",
- "vmux_runner",
  "vmux_store",
- "vmux_task",
  "vmux_time",
  "vmux_transport",
  "vmux_ui",
@@ -4262,21 +4228,10 @@ dependencies = [
  "ron",
  "serde",
  "serde_json",
+ "vmux_ecs",
  "vmux_macro",
  "vmux_path",
- "vmux_task",
  "vmux_time",
-]
-
-[[package]]
-name = "vmux_task"
-version = "0.0.35"
-dependencies = [
- "bevy_app",
- "bevy_ecs",
- "bevy_tasks",
- "tokio",
- "uuid",
 ]
 
 [[package]]
@@ -4307,9 +4262,7 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
- "vmux_channel",
  "vmux_ecs",
- "vmux_task",
  "vmux_time",
  "webpki-roots",
 ]
@@ -4355,11 +4308,9 @@ dependencies = [
  "bevy_window",
  "serde",
  "tracing",
- "vmux_channel",
  "vmux_ecs",
  "vmux_macro",
  "vmux_path",
- "vmux_runner",
  "vmux_store",
 ]
 

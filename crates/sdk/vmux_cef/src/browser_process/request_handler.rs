@@ -13,7 +13,7 @@ use cef::{
     ResourceType, Response, ReturnValue, TerminationStatus, UrlrequestStatus,
     WindowOpenDisposition, WrapRequestHandler, WrapResourceRequestHandler, sys,
 };
-use vmux_channel::ChannelSender;
+use vmux_ecs::channel::ChannelSender;
 
 use crate::browser_process::life_span_handler::{WebviewPopupEvent, WebviewPopupSenderInner};
 use crate::browser_process::renderer_handler::TextureWake;

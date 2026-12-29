@@ -4,7 +4,7 @@ use bevy_ecs::prelude::{IntoScheduleConfigs, NonSend, On, Query, Res, ResMut, Sy
 use bevy_log::warn;
 use vmux_api::UiEventPermissions;
 use vmux_api::page::UiPermissionQuery;
-use vmux_channel::ChannelSender;
+use vmux_ecs::channel::ChannelSender;
 
 use crate::core::prelude::{
     BinIpcBlocked, BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration, Browsers,

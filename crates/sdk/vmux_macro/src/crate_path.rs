@@ -89,12 +89,8 @@ fn from_manifest(
     );
     let channel_crate = resolve_first(
         ctx,
-        &[
-            ("vmux_channel", ""),
-            ("vmux_ecs", "::channel"),
-            ("vmux_sdk", "::channel"),
-        ],
-        "::vmux_channel",
+        &[("vmux_ecs", "::channel"), ("vmux_sdk", "::channel")],
+        "::vmux_ecs::channel",
     );
     let store_crate = resolve_first(
         ctx,
@@ -105,11 +101,7 @@ fn from_manifest(
     let api_crate = if !primary_api.is_empty() {
         primary_api
     } else {
-        resolve_first(
-            ctx,
-            &[("vmux_channel", "::wire"), ("vmux_ecs", "::channel::wire")],
-            "::vmux_api",
-        )
+        resolve_first(ctx, &[("vmux_ecs", "::channel::wire")], "::vmux_api")
     };
     let page_crate = resolve_first(
         ctx,
@@ -524,7 +516,6 @@ bevy_app = { workspace = true }
 serde = { workspace = true }
 rkyv = { workspace = true }
 vmux_api = { path = "../vmux_api" }
-vmux_channel = { path = "../vmux_channel" }
 vmux_ecs = { path = "../vmux_ecs" }
 vmux_window = { path = "../vmux_window", features = ["menu"] }
 vmux_page = { path = "../vmux_page" }
@@ -537,7 +528,7 @@ vmux_sdk = { path = "../vmux_sdk" }
             manifest,
         );
         assert_eq!(deps.menu_crate, "::vmux_window::menu");
-        assert_eq!(deps.channel_crate, "::vmux_channel");
+        assert_eq!(deps.channel_crate, "::vmux_ecs::channel");
         assert_eq!(deps.store_crate, "::vmux_store");
         assert_eq!(deps.api_crate, "::vmux_api");
         assert_eq!(deps.page_crate, "::vmux_page");

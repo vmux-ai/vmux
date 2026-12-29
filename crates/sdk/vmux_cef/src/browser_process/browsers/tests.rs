@@ -12,7 +12,7 @@ use bevy_math::Vec2;
 use cef::rc::ConvertReturnValue;
 use cef::{Browser, BrowserHost};
 use cef_dll_sys::{_cef_browser_host_t, _cef_browser_t, cef_base_ref_counted_t, cef_event_flags_t};
-use vmux_channel::ChannelSender;
+use vmux_ecs::channel::ChannelSender;
 
 use crate::browser_process::client_handler::BinIpcContext;
 use crate::embedded_page::{EmbeddedPageEnvConfig, SchemeRoute};

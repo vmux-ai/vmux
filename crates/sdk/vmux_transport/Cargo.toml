@@ -16,8 +16,6 @@ quic-server = [
     "dep:bevy_app",
     "dep:bevy_ecs",
     "dep:tracing",
-    "dep:vmux_channel",
-    "dep:vmux_ecs",
     "dep:vmux_time",
 ]
 service = ["dep:vmux_api", "dep:libc", "dep:zeroize"]
@@ -38,9 +36,7 @@ url = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../vmux_api", optional = true }
-vmux_channel = { version = "=0.0.35", path = "../vmux_channel", optional = true }
-vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", optional = true }
-vmux_task = { version = "=0.0.35", path = "../vmux_task", features = ["tokio"] }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["tokio"] }
 vmux_time = { version = "=0.0.35", path = "../vmux_time", optional = true }
 libc = { workspace = true, optional = true }
 zeroize = { workspace = true, optional = true }
@@ -50,7 +46,7 @@ quinn = { workspace = true }
 rustls = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
 serde_json = { workspace = true }
-vmux_runner = { version = "=0.0.35", path = "../vmux_runner" }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["runner"] }
 
 [lints]
 workspace = true

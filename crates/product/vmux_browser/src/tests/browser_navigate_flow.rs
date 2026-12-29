@@ -21,6 +21,7 @@ use vmux_contract::layout::{
 };
 use vmux_contract::terminal::Terminal;
 use vmux_contract::{PageOpenDeferred, PageOpenError, PageOpenHandled, PageOpenTask};
+use vmux_ecs::channel::ChannelSender;
 use vmux_ecs::page::HostHistoryStep;
 use vmux_ecs::time::TimePlugin as EcsTimePlugin;
 use vmux_ecs::{LastActivatedAt, PageMetadata, PageOpenId, PageOpenSet};
@@ -68,7 +69,7 @@ impl Plugin for ConsumerPlugin {
             crate::host::AgentBrowserPlugin,
         ))
         .insert_resource(WebviewCommittedNavigationReceiver(
-            vmux_channel::ChannelSender::unbounded().1.0,
+            ChannelSender::unbounded().1.0,
         ))
         .add_message::<HistoryOpenIntent>()
         .add_message::<HostHistoryStep>()

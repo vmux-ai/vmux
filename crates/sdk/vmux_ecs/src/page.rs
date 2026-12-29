@@ -1,11 +1,11 @@
 use std::sync::{Arc, atomic::AtomicBool};
 
+pub use crate::channel::wire::PageReady;
 use bevy_app::{App, Plugin, Startup};
 use bevy_ecs::prelude::{
     Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, On, Query, With,
 };
 use bevy_ecs::system::SystemParam;
-pub use vmux_channel::wire::PageReady;
 
 use crate::ui::{UiIpcEventPlugin, UiPageReady};
 

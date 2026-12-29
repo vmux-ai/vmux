@@ -10,8 +10,8 @@ use bevy_winit::WINIT_WINDOWS;
 use objc2_app_kit::{NSView, NSWindow};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use vmux_cef::prelude::{Browsers, CefPlugin, windowed_view_matches_window};
-use vmux_channel::ChannelSender;
 use vmux_ecs::PageOpenSet;
+use vmux_ecs::channel::ChannelSender;
 use vmux_page::webview::mailbox::{
     PageConsoleReceiver, PageConsoleSender, PageLifecycleReceiver, PageLifecycleSender,
     PageMetadataReceiver, PageMetadataSender,

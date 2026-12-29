@@ -1,9 +1,9 @@
-use bevy_app::{App, Plugin, Update};
-use bevy_ecs::prelude::{Changed, Commands, Entity, On, Query};
-use vmux_channel::wire::{
+use crate::channel::wire::{
     BinEvent, PageLocationRequest, PageLocationUiState, PageLocationUrl, PageMetadata,
     UiEventPermissions, UiPermissionAllowed,
 };
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::{Changed, Commands, Entity, On, Query};
 
 use crate::UiPlugin;
 use crate::ui::{UiEvent, UiPageReady};

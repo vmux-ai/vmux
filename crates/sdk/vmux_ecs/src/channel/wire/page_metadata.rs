@@ -1,16 +1,12 @@
-#[cfg(feature = "bevy")]
 use bevy_ecs::component::Component;
-#[cfg(feature = "bevy")]
 use bevy_ecs::reflect::ReflectComponent;
-#[cfg(feature = "bevy")]
 use bevy_reflect::{Reflect, std_traits::ReflectDefault};
 
 use super::PageIcon;
 
-#[cfg_attr(feature = "bevy", derive(Component, Reflect))]
-#[cfg_attr(feature = "bevy", reflect(Component, Default))]
-#[cfg_attr(feature = "bevy", type_path = "vmux_header::system")]
 #[derive(
+    Component,
+    Reflect,
     Debug,
     Clone,
     Default,
@@ -22,6 +18,8 @@ use super::PageIcon;
     rkyv::Serialize,
     rkyv::Deserialize,
 )]
+#[reflect(Component, Default)]
+#[type_path = "vmux_header::system"]
 pub struct PageMetadata {
     pub title: String,
     pub url: String,
@@ -29,8 +27,7 @@ pub struct PageMetadata {
     pub bg_color: Option<String>,
 }
 
-#[cfg_attr(feature = "bevy", derive(Component))]
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Component, Clone, Debug, Default, PartialEq)]
 pub struct PageIdentity {
     pub title: Option<String>,
     pub icon: Option<PageIcon>,

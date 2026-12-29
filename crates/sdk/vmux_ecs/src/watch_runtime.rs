@@ -1,11 +1,11 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use crate::channel::{AsyncChannelPlugin, MessageSender};
 use bevy_app::{App, Plugin, PreStartup, Update};
 use bevy_ecs::error::{ContextExt, Result as EcsResult, ResultSeverityExt};
 use bevy_ecs::prelude::*;
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
-use vmux_channel::{AsyncChannelPlugin, MessageSender};
 use vmux_path::PathIdentity;
 
 use crate::watch::{

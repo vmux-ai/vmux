@@ -32,6 +32,8 @@ pub use vmux_command as command;
 pub use vmux_contract as contract;
 #[cfg(feature = "ecs")]
 pub use vmux_ecs as ecs;
+#[cfg(feature = "runner")]
+pub use vmux_ecs::runner;
 #[cfg(feature = "explorer")]
 pub use vmux_explorer as explorer;
 #[cfg(any(feature = "extension-core", feature = "extension"))]
@@ -72,8 +74,6 @@ pub use vmux_profile as host;
 pub use vmux_project as project;
 #[cfg(any(feature = "remote", feature = "remote-core"))]
 pub use vmux_remote as remote;
-#[cfg(feature = "runner")]
-pub use vmux_runner as runner;
 #[cfg(any(feature = "service", feature = "service-core"))]
 pub use vmux_service as service;
 #[cfg(any(feature = "session", feature = "session-core"))]

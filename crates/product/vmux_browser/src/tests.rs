@@ -10,6 +10,7 @@ use vmux_contract::layout::{
 };
 use vmux_contract::overlay::WindowOverlay;
 use vmux_contract::{PageOpenHandled, PageOpenTask};
+use vmux_ecs::channel::ChannelSender;
 use vmux_ecs::time::TimePlugin as EcsTimePlugin;
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenSet, PageOpenTarget};
 use vmux_feature::command::CommandRuntimePlugin;
@@ -46,17 +47,17 @@ fn custom_scheme_proxy_rejects_invalid_favicon_and_map_requests_and_passes_throu
         FaviconProxyEnvelope::handle_cef(url, responser.clone(), &favicon)
             || MapTileProxyEnvelope::handle_cef(url, responser, &map_tile)
     };
-    let (tx, rx) = vmux_channel::ChannelSender::bounded(1);
+    let (tx, rx) = ChannelSender::bounded(1);
     assert!(handle("vmux://favicon/host/127.0.0.1.png", Responser(tx)));
     let response = rx.try_recv().expect("rejected favicon should respond 400");
     assert_eq!(response.status_code, 400);
 
-    let (tx, rx) = vmux_channel::ChannelSender::bounded(1);
+    let (tx, rx) = ChannelSender::bounded(1);
     assert!(handle("vmux://map/tiles/light/19/0/0.png", Responser(tx)));
     let response = rx.try_recv().expect("rejected map tile should respond 400");
     assert_eq!(response.status_code, 400);
 
-    let (tx, rx) = vmux_channel::ChannelSender::bounded(1);
+    let (tx, rx) = ChannelSender::bounded(1);
     assert!(!handle("vmux://history/", Responser(tx)));
     assert!(rx.try_recv().is_none());
 }
@@ -173,7 +174,7 @@ fn page_cef_allows_native_first_responder() {
 #[test]
 fn agent_cli_url_redirects_tab_to_session_id() {
     let mut app = App::new();
-    let (_, receiver) = vmux_channel::ChannelSender::unbounded();
+    let (_, receiver) = ChannelSender::unbounded();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         EcsTimePlugin,

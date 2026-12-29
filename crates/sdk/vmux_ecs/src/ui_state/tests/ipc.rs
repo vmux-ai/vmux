@@ -1,9 +1,9 @@
 use super::super::*;
+use crate::channel::wire::{BinEvent, PageReady};
 use crate::ui::{UiEmitEvent, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision, UiSurface};
 use bevy_ecs::prelude::Res;
 use bevy_ecs::prelude::{Resource, With};
 use rkyv::rancor::Error as RkyvError;
-use vmux_channel::wire::{BinEvent, PageReady};
 
 #[vmux_macro::ui_state(Default, Eq)]
 struct CounterUiState {

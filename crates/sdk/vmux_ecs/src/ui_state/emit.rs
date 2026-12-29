@@ -1,5 +1,8 @@
 use std::marker::PhantomData;
 
+use crate::channel::wire::{
+    UiEventPermissions, UiPermissionAllowed, UiState as UiStateContract, UiStateFrame,
+};
 use bevy_app::{App, Last, Plugin, PostUpdate};
 use bevy_ecs::prelude::{
     Commands, DetectChangesMut, Entity, IntoScheduleConfigs, Query, ResMut, Resource, With,
@@ -8,9 +11,6 @@ use bevy_ecs::schedule::ApplyDeferred;
 use rkyv::api::high::HighSerializer;
 use rkyv::ser::allocator::ArenaHandle;
 use rkyv::util::AlignedVec;
-use vmux_channel::wire::{
-    UiEventPermissions, UiPermissionAllowed, UiState as UiStateContract, UiStateFrame,
-};
 
 use super::state::{CacheStore, UiState, UiStateCache, UiStateDelivery, UiStateStore};
 use super::{UiStateEmitSet, UiStateFlushSet};

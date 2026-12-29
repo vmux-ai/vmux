@@ -10,9 +10,9 @@ use bytes::Bytes;
 use quinn::{Connection, Endpoint, Incoming};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, watch};
-use vmux_channel::ChannelWake;
+use vmux_ecs::TokioTask;
+use vmux_ecs::channel::ChannelWake;
 use vmux_ecs::{Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownSet};
-use vmux_task::TokioTask;
 
 use super::{HandshakeSet, QuicServerBound, QuicServerSet};
 

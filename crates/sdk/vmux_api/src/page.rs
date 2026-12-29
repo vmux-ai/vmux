@@ -3,8 +3,8 @@ use rkyv::api::high::HighSerializer;
 use rkyv::rancor;
 use rkyv::ser::allocator::ArenaHandle;
 use rkyv::util::AlignedVec;
-pub use vmux_channel::wire::page::UiEventPermissions;
-use vmux_channel::wire::page::UiPermissionAllowed;
+pub use vmux_ecs::channel::wire::page::UiEventPermissions;
+use vmux_ecs::channel::wire::page::UiPermissionAllowed;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UiPermissionQuery<'a> {
