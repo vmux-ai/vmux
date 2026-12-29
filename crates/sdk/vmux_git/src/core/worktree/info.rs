@@ -22,27 +22,6 @@ impl CheckoutInfo {
         Self::try_from(dir.as_path())
     }
 
-    pub fn ensure_initial_commit(&self) -> Result<(), GitError> {
-        let (_, _, has_head) = GitCommand::run(&self.root, &["rev-parse", "--verify", "HEAD"])?;
-        if has_head {
-            return Ok(());
-        }
-        let (stdout, stderr, ok) = GitCommand::run(
-            &self.root,
-            &[
-                "commit",
-                "--allow-empty",
-                "--no-gpg-sign",
-                "--message",
-                "Initial commit",
-            ],
-        )?;
-        if !ok {
-            return Err(GitCommand::error(&stdout, &stderr));
-        }
-        Ok(())
-    }
-
     pub fn ensure_initial_snapshot(&self, message: &str) -> Result<(), GitError> {
         let (_, _, has_head) = GitCommand::run(&self.root, &["rev-parse", "--verify", "HEAD"])?;
         if has_head {
@@ -164,8 +143,8 @@ pub struct RepoLabel {
 
 impl RepoLabel {
     pub fn read(dir: &Path) -> Option<Self> {
-        let git_dir = Self::git_dir_of(dir)?;
-        let common = Self::common_dir_of(&git_dir);
+        let git_dir = GitDirPath::from(dir).0?;
+        let common = CommonDirPath::from(git_dir.as_path()).0;
         let project = common
             .parent()
             .and_then(Path::file_name)
@@ -173,20 +152,10 @@ impl RepoLabel {
             .unwrap_or_default();
         Some(Self {
             project,
-            branch: Self::branch_in(&git_dir).unwrap_or_default(),
+            branch: HeadBranchName::from(git_dir.as_path())
+                .0
+                .unwrap_or_default(),
         })
-    }
-
-    fn git_dir_of(dir: &Path) -> Option<PathBuf> {
-        GitDirPath::from(dir).0
-    }
-
-    fn common_dir_of(git_dir: &Path) -> PathBuf {
-        CommonDirPath::from(git_dir).0
-    }
-
-    fn branch_in(git_dir: &Path) -> Option<String> {
-        HeadBranchName::from(git_dir).0
     }
 }
 
@@ -249,13 +218,13 @@ mod tests {
         let c_common = CString::new(fifo_common.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_common.as_ptr(), 0o600) }, 0);
 
-        assert_eq!(RepoLabel::branch_in(&git_dir), None);
-        assert_eq!(RepoLabel::common_dir_of(&git_dir), git_dir);
+        assert_eq!(HeadBranchName::from(git_dir.as_path()).0, None);
+        assert_eq!(CommonDirPath::from(git_dir.as_path()).0, git_dir);
 
         let real_head = dir.path().join("real-head");
         fs::write(&real_head, "ref: refs/heads/main\n").unwrap();
         fs::remove_file(&fifo_head).unwrap();
         symlink(&real_head, &fifo_head).unwrap();
-        assert_eq!(RepoLabel::branch_in(&git_dir), None);
+        assert_eq!(HeadBranchName::from(git_dir.as_path()).0, None);
     }
 }

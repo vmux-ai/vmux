@@ -11,7 +11,7 @@ use crate::event::{
 #[cfg(feature = "ui")]
 use crate::host::watch::GitWatchSubscription;
 
-use super::catalog::{CatalogPage, RepositorySummary};
+use super::catalog::{BranchRelation, CatalogPage, RepositorySummary};
 use super::{GitError, Repository, RepositoryQuery};
 
 #[cfg(any(feature = "ui", test))]
@@ -34,19 +34,13 @@ impl<'a> RequestPath<'a> {
     }
 }
 
-impl CommitEntry {
-    fn recent(root: &Path) -> Result<Vec<Self>, GitError> {
-        Ok(Self::page(root, 0, 50)?.entries)
-    }
+impl TryFrom<(&Path, usize, usize)> for CatalogPage<CommitEntry> {
+    type Error = GitError;
 
-    pub(super) fn page(
-        root: &Path,
-        offset: usize,
-        limit: usize,
-    ) -> Result<CatalogPage<Self>, GitError> {
+    fn try_from((root, offset, limit): (&Path, usize, usize)) -> Result<Self, Self::Error> {
         let (_, _, has_head) = GitCommand::read(root, &["rev-parse", "--verify", "HEAD"])?;
         if !has_head {
-            return Ok(CatalogPage {
+            return Ok(Self {
                 entries: Vec::new(),
                 #[cfg(feature = "ui")]
                 has_more: false,
@@ -73,7 +67,7 @@ impl CommitEntry {
             if fields.len() != 5 {
                 continue;
             }
-            commits.push(Self {
+            commits.push(CommitEntry {
                 sha: fields[0].to_string(),
                 short_sha: fields[1].to_string(),
                 author: fields[2].to_string(),
@@ -86,7 +80,7 @@ impl CommitEntry {
         #[cfg(feature = "ui")]
         let has_more = commits.len() > limit;
         commits.truncate(limit);
-        Ok(CatalogPage {
+        Ok(Self {
             entries: commits,
             #[cfg(feature = "ui")]
             has_more,
@@ -94,8 +88,12 @@ impl CommitEntry {
     }
 }
 
-impl BranchEntry {
-    pub(super) fn remote(root: &Path) -> Result<Vec<Self>, GitError> {
+pub(super) struct RemoteBranches(pub(super) Vec<BranchEntry>);
+
+impl TryFrom<&Path> for RemoteBranches {
+    type Error = GitError;
+
+    fn try_from(root: &Path) -> Result<Self, Self::Error> {
         let (_, _, has_head) = GitCommand::read(root, &["rev-parse", "--verify", "HEAD"])?;
         let format = if has_head {
             "--format=%(refname:short)%00%(symref)%00%(objectname:short)%00%(ahead-behind:HEAD)"
@@ -120,8 +118,8 @@ impl BranchEntry {
             if fields.len() != 4 || !fields[1].is_empty() {
                 continue;
             }
-            let (ahead, behind) = Self::relation(fields[3]);
-            branches.push(Self {
+            let BranchRelation(ahead, behind) = BranchRelation::from(fields[3]);
+            branches.push(BranchEntry {
                 name: fields[0].to_string(),
                 current: false,
                 upstream: String::new(),
@@ -134,12 +132,16 @@ impl BranchEntry {
                 deletions: 0,
             });
         }
-        Ok(branches)
+        Ok(Self(branches))
     }
 }
 
-impl TagEntry {
-    pub(super) fn list(root: &Path) -> Result<Vec<Self>, GitError> {
+pub(super) struct RepositoryTags(pub(super) Vec<TagEntry>);
+
+impl TryFrom<&Path> for RepositoryTags {
+    type Error = GitError;
+
+    fn try_from(root: &Path) -> Result<Self, Self::Error> {
         let (stdout, stderr, ok) = GitCommand::read(
             root,
             &[
@@ -158,19 +160,23 @@ impl TagEntry {
             if fields.len() != 4 {
                 continue;
             }
-            tags.push(Self {
+            tags.push(TagEntry {
                 name: fields[0].to_string(),
                 short_sha: fields[1].to_string(),
                 date: fields[2].to_string(),
                 message: fields[3].to_string(),
             });
         }
-        Ok(tags)
+        Ok(Self(tags))
     }
 }
 
-impl StashEntry {
-    pub(super) fn list(root: &Path) -> Result<Vec<Self>, GitError> {
+pub(super) struct RepositoryStashes(pub(super) Vec<StashEntry>);
+
+impl TryFrom<&Path> for RepositoryStashes {
+    type Error = GitError;
+
+    fn try_from(root: &Path) -> Result<Self, Self::Error> {
         let (stdout, stderr, ok) =
             GitCommand::read(root, &["stash", "list", "--format=%gd%x00%gs"])?;
         if !ok {
@@ -186,13 +192,13 @@ impl StashEntry {
                 .and_then(|value| value.strip_suffix('}'))
                 .and_then(|value| value.parse::<u32>().ok())
                 .unwrap_or(entries.len() as u32);
-            entries.push(Self {
+            entries.push(StashEntry {
                 index,
                 reference: reference.to_string(),
                 message: message.to_string(),
             });
         }
-        Ok(entries)
+        Ok(Self(entries))
     }
 }
 
@@ -207,11 +213,11 @@ impl RepositorySnapshot<'_> {
     pub fn load(self) -> Result<SnapshotData, GitError> {
         let mut snapshot = self.load_summary()?.snapshot;
         let root = Path::new(&snapshot.repo_root);
-        snapshot.commits = CommitEntry::recent(root)?;
+        snapshot.commits = CatalogPage::<CommitEntry>::try_from((root, 0, 50))?.entries;
         snapshot.branches = BranchEntry::local(root, &snapshot.branch)?;
-        snapshot.remote_branches = BranchEntry::remote(root)?;
-        snapshot.tags = TagEntry::list(root)?;
-        snapshot.stashes = StashEntry::list(root)?;
+        snapshot.remote_branches = RemoteBranches::try_from(root)?.0;
+        snapshot.tags = RepositoryTags::try_from(root)?.0;
+        snapshot.stashes = RepositoryStashes::try_from(root)?.0;
         Ok(snapshot)
     }
 

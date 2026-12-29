@@ -16,7 +16,9 @@ use crate::event::{CommitEntry, GitCatalog, StashEntry, TagEntry};
 #[cfg(feature = "ui")]
 use crate::host::watch::GitWatchSubscription;
 
-use super::{GitError, RepoRelativePath};
+#[cfg(feature = "ui")]
+use super::snapshot::{RemoteBranches, RepositoryStashes, RepositoryTags};
+use super::{GitError, ResolvedRepoPath};
 
 #[cfg(any(feature = "ui", test))]
 pub(crate) struct BranchFilesPage {
@@ -57,23 +59,23 @@ impl GitCatalogPage {
         match catalog {
             GitCatalog::LocalBranches => {
                 let page =
-                    CatalogPage::from_all(BranchEntry::local(path, current_branch)?, offset, limit);
+                    CatalogPage::from((BranchEntry::local(path, current_branch)?, offset, limit));
                 Ok(Self::LocalBranches(page.entries, page.has_more))
             }
             GitCatalog::RemoteBranches => {
-                let page = CatalogPage::from_all(BranchEntry::remote(path)?, offset, limit);
+                let page = CatalogPage::from((RemoteBranches::try_from(path)?.0, offset, limit));
                 Ok(Self::RemoteBranches(page.entries, page.has_more))
             }
             GitCatalog::Tags => {
-                let page = CatalogPage::from_all(TagEntry::list(path)?, offset, limit);
+                let page = CatalogPage::from((RepositoryTags::try_from(path)?.0, offset, limit));
                 Ok(Self::Tags(page.entries, page.has_more))
             }
             GitCatalog::Commits => {
-                let page = CommitEntry::page(path, offset, limit)?;
+                let page = CatalogPage::<CommitEntry>::try_from((path, offset, limit))?;
                 Ok(Self::Commits(page.entries, page.has_more))
             }
             GitCatalog::Stashes => {
-                let page = CatalogPage::from_all(StashEntry::list(path)?, offset, limit);
+                let page = CatalogPage::from((RepositoryStashes::try_from(path)?.0, offset, limit));
                 Ok(Self::Stashes(page.entries, page.has_more))
             }
         }
@@ -98,7 +100,7 @@ impl GitCatalogPage {
         Ok(files
             .iter()
             .map(|file| {
-                let target = RepoRelativePath(path).resolve(file);
+                let target = ResolvedRepoPath::from((path, file.as_path())).0;
                 GitFileStatus {
                     path: file.to_string_lossy().into_owned(),
                     branch: parsed.branch.clone(),
@@ -121,8 +123,8 @@ pub(super) struct CatalogPage<T> {
 }
 
 #[cfg(feature = "ui")]
-impl<T> CatalogPage<T> {
-    pub(super) fn from_all(entries: Vec<T>, offset: usize, limit: usize) -> Self {
+impl<T> From<(Vec<T>, usize, usize)> for CatalogPage<T> {
+    fn from((entries, offset, limit): (Vec<T>, usize, usize)) -> Self {
         let has_more = offset.saturating_add(limit) < entries.len();
         let entries = entries.into_iter().skip(offset).take(limit).collect();
         Self { entries, has_more }
@@ -263,7 +265,7 @@ impl BranchEntry {
             if fields.len() != 5 {
                 continue;
             }
-            let (ahead, behind) = Self::relation(fields[4]);
+            let BranchRelation(ahead, behind) = BranchRelation::from(fields[4]);
             let holder = holders.get(fields[0]);
             let change = holder.map(|holder| holder.change).unwrap_or_default();
             branches.push(Self {
@@ -299,8 +301,12 @@ impl BranchEntry {
         branches.sort_by_key(|branch| (!branch.current, branch.checkout.is_empty()));
         Ok(branches)
     }
+}
 
-    pub(super) fn relation(value: &str) -> (u32, u32) {
+pub(super) struct BranchRelation(pub(super) u32, pub(super) u32);
+
+impl From<&str> for BranchRelation {
+    fn from(value: &str) -> Self {
         let mut counts = value.split_whitespace();
         let ahead = counts
             .next()
@@ -310,6 +316,6 @@ impl BranchEntry {
             .next()
             .and_then(|count| count.parse().ok())
             .unwrap_or(0);
-        (ahead, behind)
+        Self(ahead, behind)
     }
 }

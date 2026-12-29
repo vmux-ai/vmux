@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::Component;
@@ -34,6 +34,7 @@ mod branch_diff;
 #[cfg(any(feature = "ui", test))]
 mod branch_files;
 pub(crate) mod branch_highlight;
+#[cfg(any(feature = "ui", test))]
 mod branch_paths;
 mod branch_spool;
 #[cfg(any(feature = "ui", test))]
@@ -76,7 +77,7 @@ pub struct RepositoryQuery<'a>(pub &'a Path);
 impl RepositoryQuery<'_> {
     pub fn discover_with_worktree(self) -> Result<(Repository, bool), GitError> {
         let (stdout, stderr, ok) = GitCommand::run(
-            &StartDir(self.0).path(),
+            &PathBuf::from(StartDir(self.0)),
             &[
                 "rev-parse",
                 "--path-format=absolute",
@@ -102,7 +103,9 @@ impl RepositoryQuery<'_> {
     }
 
     pub fn has_repository(self) -> bool {
-        StartDir(self.0).has_repository()
+        PathBuf::from(StartDir(self.0))
+            .ancestors()
+            .any(|directory| directory.join(".git").exists())
     }
 
     pub fn non_repository_status(self) -> GitFileStatus {
@@ -136,21 +139,6 @@ impl RepositoryQuery<'_> {
                 }
             })
             .collect())
-    }
-
-    pub fn file_statuses(self) -> Result<HashMap<String, FileStatus>, GitError> {
-        let args = [
-            "status",
-            "--porcelain=v2",
-            "-z",
-            "--branch",
-            "--untracked-files=all",
-        ];
-        let (stdout, stderr, ok) = GitCommand::read_bytes(self.0, &args)?;
-        if !ok {
-            return Err(GitError(stderr.trim().to_string()));
-        }
-        Ok(parse::ParsedStatuses::parse(&stdout).into())
     }
 
     pub fn dirty_paths(self) -> Result<HashSet<String>, GitError> {
@@ -211,7 +199,7 @@ impl GitRepositoryCmd<'_> {
     }
 
     fn relative_path(self, file: &Path) -> PathBuf {
-        RepoRelativePath(self.0).resolve(file)
+        ResolvedRepoPath::from((self.0, file)).0
     }
 
     fn apply_patch(self, patch: &str, reverse: bool) -> Result<(), GitError> {
@@ -246,16 +234,6 @@ impl GitRepositoryCmd<'_> {
         ))
     }
 
-    fn branch_is_current(self, reference: &str) -> bool {
-        let Ok((branch, _, true)) =
-            GitCommand::read(self.0, &["symbolic-ref", "--quiet", "--short", "HEAD"])
-        else {
-            return false;
-        };
-        let branch = branch.trim();
-        reference == branch || reference.strip_prefix("refs/heads/") == Some(branch)
-    }
-
     fn index_text(self, target: &Path) -> Result<String, GitError> {
         let spec = IndexPathSpec::from(target).0;
 
@@ -266,6 +244,20 @@ impl GitRepositoryCmd<'_> {
             return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
         }
         Ok(String::new())
+    }
+}
+
+pub(super) struct BranchIsCurrent(pub(super) bool);
+
+impl From<(&Path, &str)> for BranchIsCurrent {
+    fn from((root, reference): (&Path, &str)) -> Self {
+        let Ok((branch, _, true)) =
+            GitCommand::read(root, &["symbolic-ref", "--quiet", "--short", "HEAD"])
+        else {
+            return Self(false);
+        };
+        let branch = branch.trim();
+        Self(reference == branch || reference.strip_prefix("refs/heads/") == Some(branch))
     }
 }
 
@@ -283,9 +275,18 @@ impl GitBranchFileEntries<'_> {
         let mut index = 0;
         while index < fields.len() {
             let status = fields[index];
-            let Some(change) = Self::change(status.first().copied()) else {
-                index += 1;
-                continue;
+            let change = match status.first().copied() {
+                Some(b'A') => PathChange::Added,
+                Some(b'M') => PathChange::Modified,
+                Some(b'D') => PathChange::Deleted,
+                Some(b'R') => PathChange::Renamed,
+                Some(b'C') => PathChange::Copied,
+                Some(b'T') => PathChange::TypeChanged,
+                Some(b'U') => PathChange::Unmerged,
+                _ => {
+                    index += 1;
+                    continue;
+                }
             };
             let moved = matches!(change, PathChange::Renamed | PathChange::Copied);
             let needed = if moved { 3 } else { 2 };
@@ -294,30 +295,20 @@ impl GitBranchFileEntries<'_> {
             }
             let previous = moved.then_some(fields[index + 1]);
             let path = fields[index + needed - 1];
-            entries.push(self.entry(path, previous, change));
+            entries.push(BranchFileEntry::from((self.0, path, previous, change)));
             index += needed;
         }
         entries
     }
+}
 
-    fn change(status: Option<u8>) -> Option<PathChange> {
-        match status? {
-            b'A' => Some(PathChange::Added),
-            b'M' => Some(PathChange::Modified),
-            b'D' => Some(PathChange::Deleted),
-            b'R' => Some(PathChange::Renamed),
-            b'C' => Some(PathChange::Copied),
-            b'T' => Some(PathChange::TypeChanged),
-            b'U' => Some(PathChange::Unmerged),
-            _ => None,
-        }
-    }
-
-    fn entry(&self, path: &[u8], previous: Option<&[u8]>, change: PathChange) -> BranchFileEntry {
-        let path = self.0.join(GitCommand::path_from_bytes(path));
+#[cfg(any(feature = "ui", test))]
+impl From<(&Path, &[u8], Option<&[u8]>, PathChange)> for BranchFileEntry {
+    fn from((prefix, path, previous, change): (&Path, &[u8], Option<&[u8]>, PathChange)) -> Self {
+        let path = prefix.join(GitCommand::path_from_bytes(path));
         let encoded_path = GitCommand::path_bytes(&path);
-        let previous = previous.map(|previous| self.0.join(GitCommand::path_from_bytes(previous)));
-        BranchFileEntry {
+        let previous = previous.map(|previous| prefix.join(GitCommand::path_from_bytes(previous)));
+        Self {
             path: path.to_string_lossy().into_owned(),
             path_bytes: encoded_path,
             previous_path: previous
@@ -333,40 +324,39 @@ impl GitBranchFileEntries<'_> {
 
 struct StartDir<'a>(&'a Path);
 
-impl StartDir<'_> {
-    fn path(&self) -> PathBuf {
-        if self.0.is_dir() {
-            return self.0.to_path_buf();
+impl From<StartDir<'_>> for PathBuf {
+    fn from(start: StartDir<'_>) -> Self {
+        if start.0.is_dir() {
+            return start.0.to_path_buf();
         }
-        self.0
+        start
+            .0
             .parent()
             .map(Path::to_path_buf)
             .unwrap_or_else(|| PathBuf::from("."))
     }
+}
 
-    fn has_repository(&self) -> bool {
-        self.path()
-            .ancestors()
-            .any(|directory| directory.join(".git").exists())
+pub(super) struct ResolvedRepoPath(pub(super) PathBuf);
+
+impl From<(&Path, &Path)> for ResolvedRepoPath {
+    fn from((root, file): (&Path, &Path)) -> Self {
+        let root = PathBuf::from(vmux_path::PathIdentity::resolve(root));
+        if let (Some(parent), Some(leaf)) = (file.parent(), file.file_name()) {
+            let resolved_parent = PathBuf::from(vmux_path::PathIdentity::resolve(parent));
+            let resolved = resolved_parent.join(leaf);
+            if let Ok(relative) = resolved.strip_prefix(&root) {
+                return Self(relative.to_path_buf());
+            }
+        }
+        let file = PathBuf::from(vmux_path::PathIdentity::resolve(file));
+        Self(file.strip_prefix(&root).unwrap_or(&file).to_path_buf())
     }
 }
 
 pub(crate) struct RepoRelativePath<'a>(pub(crate) &'a Path);
 
 impl RepoRelativePath<'_> {
-    pub(super) fn resolve(&self, file: &Path) -> PathBuf {
-        let root = PathBuf::from(vmux_path::PathIdentity::resolve(self.0));
-        if let (Some(parent), Some(leaf)) = (file.parent(), file.file_name()) {
-            let resolved_parent = PathBuf::from(vmux_path::PathIdentity::resolve(parent));
-            let resolved = resolved_parent.join(leaf);
-            if let Ok(relative) = resolved.strip_prefix(&root) {
-                return relative.to_path_buf();
-            }
-        }
-        let file = PathBuf::from(vmux_path::PathIdentity::resolve(file));
-        file.strip_prefix(&root).unwrap_or(&file).to_path_buf()
-    }
-
     pub(crate) fn has_unignored_changes<'a>(
         self,
         paths: impl IntoIterator<Item = &'a Path>,

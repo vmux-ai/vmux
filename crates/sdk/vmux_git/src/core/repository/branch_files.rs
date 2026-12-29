@@ -4,10 +4,10 @@ use std::sync::Arc;
 use crate::core::command::GitCommand;
 use crate::event::{BranchFileEntry, PathChange};
 
-use super::branch_diff::BranchDiff;
+use super::branch_diff::BranchBase;
 use super::branch_highlight::BranchCheckout;
 use super::catalog::{BranchFilesCatalog, BranchFilesCatalogData};
-use super::{GitBranchFileEntries, GitError, GitRepositoryCmd, Repository};
+use super::{BranchIsCurrent, GitBranchFileEntries, GitError, Repository};
 
 #[derive(Clone, Copy)]
 pub(crate) struct BranchFiles<'a>(pub(crate) &'a Path);
@@ -17,12 +17,14 @@ impl BranchFiles<'_> {
         let repository = BranchCheckout(self.0)
             .worktree_for(reference)
             .unwrap_or_else(|| Repository::at(self.0));
-        let base = BranchDiff(&repository.0).base(reference)?;
-        let mut files = BranchFiles(&repository.0).entries_against(
+        let base = BranchBase::try_from((repository.0.as_path(), reference))?;
+        let mut files = BranchFileEntries::try_from((
+            repository.0.as_path(),
             reference,
             Path::new(""),
-            &base.merge_base,
-        )?;
+            base.merge_base.as_str(),
+        ))?
+        .0;
         files.sort_by(|left, right| left.path_bytes.cmp(&right.path_bytes));
         files.dedup_by(|left, right| left.path_bytes == right.path_bytes);
         Ok(BranchFilesCatalog(Arc::new(BranchFilesCatalogData {
@@ -35,20 +37,23 @@ impl BranchFiles<'_> {
             merge_base: base.merge_base,
         })))
     }
+}
 
-    pub(super) fn entries_against(
-        self,
-        reference: &str,
-        prefix: &Path,
-        merge_base: &str,
-    ) -> Result<Vec<BranchFileEntry>, GitError> {
-        let current = GitRepositoryCmd(self.0).branch_is_current(reference);
+struct BranchFileEntries(Vec<BranchFileEntry>);
+
+impl TryFrom<(&Path, &str, &Path, &str)> for BranchFileEntries {
+    type Error = GitError;
+
+    fn try_from(
+        (root, reference, prefix, merge_base): (&Path, &str, &Path, &str),
+    ) -> Result<Self, Self::Error> {
+        let current = BranchIsCurrent::from((root, reference)).0;
         let submodules = if current {
-            BranchCheckout(self.0).submodules()
+            BranchCheckout(root).submodules()
         } else {
             Vec::new()
         };
-        let mut command = GitCommand::command(self.0);
+        let mut command = GitCommand::command(root);
         command
             .env("GIT_OPTIONAL_LOCKS", "0")
             .arg("diff")
@@ -77,7 +82,7 @@ impl BranchFiles<'_> {
         let mut files = GitBranchFileEntries(prefix).parse(&output.stdout);
         if current {
             let (untracked, stderr, ok) = GitCommand::read_bytes(
-                self.0,
+                root,
                 &["ls-files", "--others", "--exclude-standard", "-z"],
             )?;
             if !ok {
@@ -90,12 +95,27 @@ impl BranchFiles<'_> {
                 .split(|byte| *byte == 0)
                 .filter(|path| !path.is_empty())
             {
-                files.push(GitBranchFileEntries(prefix).entry(path, None, PathChange::Added));
+                files.push(BranchFileEntry::from((
+                    prefix,
+                    path,
+                    None,
+                    PathChange::Added,
+                )));
             }
             for (path, repository, branch) in submodules {
-                files.extend(BranchDiff(&repository.0).files(&branch, &prefix.join(path))?);
+                let checkout = BranchCheckout(&repository.0)
+                    .worktree_for(&branch)
+                    .unwrap_or(repository);
+                let base = BranchBase::try_from((checkout.0.as_path(), branch.as_str()))?;
+                let nested = Self::try_from((
+                    checkout.0.as_path(),
+                    branch.as_str(),
+                    prefix.join(path).as_path(),
+                    base.merge_base.as_str(),
+                ))?;
+                files.extend(nested.0);
             }
         }
-        Ok(files)
+        Ok(Self(files))
     }
 }

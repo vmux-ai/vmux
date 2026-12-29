@@ -1,31 +1,60 @@
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use crate::core::command::GitCommand;
 use crate::core::parse::DiffHeaderPath;
+use crate::platform::SeparatedDiffSpool;
 
-use super::branch_diff::BranchDiff;
+use super::branch_diff::{BranchBase, BranchDiffContext};
 use super::branch_highlight::BranchCheckout;
-use super::branch_paths::BranchPaths;
-use super::branch_spool::BranchSpool;
+use super::branch_spool::BranchDiffCommandSpec;
 use super::{GitError, GitRepositoryCmd};
 
-#[derive(Clone, Copy)]
-pub(super) struct BranchUntracked<'a>(pub(super) &'a Path);
+pub(super) struct BranchPathsSpool;
 
-impl BranchUntracked<'_> {
-    pub(super) fn spool_paths_against(
-        self,
-        reference: &str,
-        merge_base: &str,
-        prefix: &Path,
-        paths: &[PathBuf],
-        output: &mut File,
-    ) -> Result<(), GitError> {
-        let reference = GitRepositoryCmd(self.0).revision(reference)?;
-        let merge_base = GitRepositoryCmd(self.0).revision(merge_base)?;
-        let branch = BranchDiff(self.0).context_against(reference, merge_base.to_string());
+pub(super) struct BranchPathsSpoolRequest<'a> {
+    pub(super) root: &'a Path,
+    pub(super) reference: &'a str,
+    pub(super) merge_base: Option<&'a str>,
+    pub(super) prefix: &'a Path,
+    pub(super) paths: &'a [PathBuf],
+    pub(super) output: &'a mut File,
+}
+
+impl TryFrom<BranchPathsSpoolRequest<'_>> for BranchPathsSpool {
+    type Error = GitError;
+
+    fn try_from(request: BranchPathsSpoolRequest<'_>) -> Result<Self, Self::Error> {
+        let BranchPathsSpoolRequest {
+            root,
+            reference,
+            merge_base,
+            prefix,
+            paths,
+            output,
+        } = request;
+        let merge_base = match merge_base {
+            Some(merge_base) => merge_base.to_string(),
+            None => {
+                if let Some(checkout) = BranchCheckout(root).worktree_for(reference) {
+                    return Self::try_from(BranchPathsSpoolRequest {
+                        root: &checkout.0,
+                        reference,
+                        merge_base: None,
+                        prefix,
+                        paths,
+                        output,
+                    });
+                }
+                BranchBase::try_from((root, reference))?.merge_base
+            }
+        };
+        let reference = GitRepositoryCmd(root).revision(reference)?;
+        let merge_base = GitRepositoryCmd(root).revision(&merge_base)?;
+        let branch = BranchDiffContext::from((root, reference, merge_base.to_string()));
         let mut root_paths = Vec::new();
         let mut nested_paths = vec![Vec::new(); branch.submodules.len()];
         for path in paths {
@@ -49,15 +78,21 @@ impl BranchUntracked<'_> {
             }
         }
         if !root_paths.is_empty() {
-            BranchPaths::separate_spool(output)?;
-            let mut command = BranchSpool(self.0).diff_command(&branch, 3, prefix, &root_paths);
+            SeparatedDiffSpool::try_from(&mut *output)?;
+            let mut command = Command::from(BranchDiffCommandSpec {
+                root,
+                branch: &branch,
+                context: 3,
+                prefix,
+                targets: &root_paths,
+            });
             GitCommand::spool_into(&mut command, output)?;
         }
         if branch.selected.is_none() && !root_paths.is_empty() {
-            let untracked = BranchPaths(self.0).untracked(&root_paths)?;
+            let untracked = UntrackedBranchPaths::try_from((root, root_paths.as_slice()))?.0;
             for path in &root_paths {
                 if untracked.contains(&GitCommand::path_bytes(path)) {
-                    self.append_diff(output, prefix, path)?;
+                    UntrackedDiffSpool::try_from((root, &mut *output, prefix, path.as_path()))?;
                 }
             }
         }
@@ -65,24 +100,61 @@ impl BranchUntracked<'_> {
             if nested_paths[index].is_empty() {
                 continue;
             }
-            BranchPaths(&repository.0).spool_at(
+            Self::try_from(BranchPathsSpoolRequest {
+                root: &repository.0,
                 reference,
-                &prefix.join(path),
-                &nested_paths[index],
+                merge_base: None,
+                prefix: &prefix.join(path),
+                paths: &nested_paths[index],
                 output,
-            )?;
+            })?;
         }
-        Ok(())
+        Ok(Self)
     }
+}
 
-    pub(super) fn append_diff(
-        self,
-        output: &mut File,
-        prefix: &Path,
-        path: &Path,
-    ) -> Result<(), GitError> {
-        BranchPaths::separate_spool(output)?;
-        let content = BranchCheckout(self.0).read_diff_file(path)?;
+struct UntrackedBranchPaths(HashSet<Vec<u8>>);
+
+impl TryFrom<(&Path, &[PathBuf])> for UntrackedBranchPaths {
+    type Error = GitError;
+
+    fn try_from((root, paths): (&Path, &[PathBuf])) -> Result<Self, Self::Error> {
+        if paths.is_empty() {
+            return Ok(Self(HashSet::new()));
+        }
+        let mut command = GitCommand::command(root);
+        command
+            .env("GIT_LITERAL_PATHSPECS", "1")
+            .args(["ls-files", "--others", "--exclude-standard", "-z", "--"])
+            .args(paths);
+        let output = GitCommand::output(&mut command)?;
+        if !output.status.success() {
+            return Err(GitCommand::error(
+                &String::from_utf8_lossy(&output.stdout),
+                &String::from_utf8_lossy(&output.stderr),
+            ));
+        }
+        Ok(Self(
+            output
+                .stdout
+                .split(|byte| *byte == 0)
+                .filter(|path| !path.is_empty())
+                .map(<[u8]>::to_vec)
+                .collect(),
+        ))
+    }
+}
+
+struct UntrackedDiffSpool;
+
+impl TryFrom<(&Path, &mut File, &Path, &Path)> for UntrackedDiffSpool {
+    type Error = GitError;
+
+    fn try_from(
+        (root, output, prefix, path): (&Path, &mut File, &Path, &Path),
+    ) -> Result<Self, Self::Error> {
+        SeparatedDiffSpool::try_from(&mut *output)?;
+        let content = BranchCheckout(root).read_diff_file(path)?;
         let display = prefix.join(path).to_string_lossy().into_owned();
         let left = DiffHeaderPath::format_segment("a/", &display);
         let right = DiffHeaderPath::format_segment("b/", &display);
@@ -104,6 +176,6 @@ impl BranchUntracked<'_> {
             )
             .map_err(|error| GitError(format!("failed to append diff spool: {error}")))?;
         }
-        Ok(())
+        Ok(Self)
     }
 }
