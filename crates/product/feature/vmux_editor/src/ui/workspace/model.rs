@@ -7,13 +7,15 @@ use vmux_contract::event::*;
 use vmux_ui::ime::{ImeGuard, use_ime_guard};
 
 use super::Mode;
-use super::signals::{CursorNoteSignals, LanguageGitSignals};
+use super::signals::{
+    CursorNoteSignals, LanguageGitSignals, use_cursor_note_signals, use_language_git_signals,
+};
 use super::theme::ThemeStyle;
 use crate::ui::dom::EditorDom;
 use crate::ui::explorer::SidebarView;
 use crate::ui::key::{FileKeys, use_file_keys};
-use crate::ui::outline_navigation::OutlineNavigation;
-use crate::ui::sidebar::ExplorerPane;
+use crate::ui::outline_navigation::{OutlineNavigation, use_outline_navigation};
+use crate::ui::sidebar::{ExplorerPane, use_explorer_pane};
 use crate::ui::state::FileUi;
 use crate::ui::text_geometry::CellMetrics;
 
@@ -49,65 +51,61 @@ pub(super) struct DocumentSignals {
     pub(super) markdown_diff: Memo<Option<MarkdownRevisionDiffState>>,
 }
 
-impl DocumentSignals {
-    pub(super) fn use_state(ui: FileUi) -> Self {
-        let handled_revision = use_signal(|| 0u64);
-        let meta_state = ui.use_value(|state| state.document.meta.as_ref());
-        let checkout_state = ui.use_value(|state| state.document.checkout.as_ref());
-        let read_only =
-            use_memo(move || checkout_state.read().as_ref().is_some_and(|s| s.read_only));
-        let (path, git_path, mode, media, dir_entries, parent_entries, selected, doc_title) =
-            use_document_identity(ui, meta_state);
-        let error_state = ui.use_value(|state| state.document.error.as_ref());
-        let error = use_memo(move || {
-            error_state
-                .read()
-                .as_ref()
-                .map(|e| e.message.clone())
-                .unwrap_or_default()
-        });
-        let error_undecodable =
-            use_memo(move || error_state.read().as_ref().is_some_and(|e| e.undecodable));
-        let (document_kind, language, indent, line_ending, encoding) =
-            use_document_format(ui, meta_state);
-        let (preview, thumbs, theme_style, file_view_mode, view_mode_revision, edit_notice) =
-            use_document_presentation(ui);
-        let is_markdown = use_memo(move || document_kind() == FileDocumentKind::Markdown);
-        let config = ui.use_value(|state| state.document.config.as_ref());
-        let reading_note =
-            use_memo(move || file_view_mode() == FileViewMode::Note && is_markdown());
-        let kanban = ui.use_value(|state| state.document.kanban.as_ref());
-        let markdown_diff = ui.use_value(|state| state.document.markdown_diff.as_ref());
-        Self {
-            handled_revision,
-            read_only,
-            path,
-            git_path,
-            mode,
-            media,
-            dir_entries,
-            parent_entries,
-            selected,
-            error,
-            error_undecodable,
-            doc_title,
-            document_kind,
-            language,
-            indent,
-            line_ending,
-            encoding,
-            preview,
-            thumbs,
-            theme_style,
-            file_view_mode,
-            view_mode_revision,
-            is_markdown,
-            config,
-            reading_note,
-            edit_notice,
-            kanban,
-            markdown_diff,
-        }
+fn use_document_signals(ui: FileUi) -> DocumentSignals {
+    let handled_revision = use_signal(|| 0u64);
+    let meta_state = ui.use_value(|state| state.document.meta.as_ref());
+    let checkout_state = ui.use_value(|state| state.document.checkout.as_ref());
+    let read_only = use_memo(move || checkout_state.read().as_ref().is_some_and(|s| s.read_only));
+    let (path, git_path, mode, media, dir_entries, parent_entries, selected, doc_title) =
+        use_document_identity(ui, meta_state);
+    let error_state = ui.use_value(|state| state.document.error.as_ref());
+    let error = use_memo(move || {
+        error_state
+            .read()
+            .as_ref()
+            .map(|e| e.message.clone())
+            .unwrap_or_default()
+    });
+    let error_undecodable =
+        use_memo(move || error_state.read().as_ref().is_some_and(|e| e.undecodable));
+    let (document_kind, language, indent, line_ending, encoding) =
+        use_document_format(ui, meta_state);
+    let (preview, thumbs, theme_style, file_view_mode, view_mode_revision, edit_notice) =
+        use_document_presentation(ui);
+    let is_markdown = use_memo(move || document_kind() == FileDocumentKind::Markdown);
+    let config = ui.use_value(|state| state.document.config.as_ref());
+    let reading_note = use_memo(move || file_view_mode() == FileViewMode::Note && is_markdown());
+    let kanban = ui.use_value(|state| state.document.kanban.as_ref());
+    let markdown_diff = ui.use_value(|state| state.document.markdown_diff.as_ref());
+    DocumentSignals {
+        handled_revision,
+        read_only,
+        path,
+        git_path,
+        mode,
+        media,
+        dir_entries,
+        parent_entries,
+        selected,
+        error,
+        error_undecodable,
+        doc_title,
+        document_kind,
+        language,
+        indent,
+        line_ending,
+        encoding,
+        preview,
+        thumbs,
+        theme_style,
+        file_view_mode,
+        view_mode_revision,
+        is_markdown,
+        config,
+        reading_note,
+        edit_notice,
+        kanban,
+        markdown_diff,
     }
 }
 
@@ -293,7 +291,7 @@ fn use_document_presentation(
         };
         let mut style = String::new();
         if !theme.font_family.is_empty() {
-            let escaped = ThemeStyle(&theme.font_family).escape_css_string();
+            let escaped = String::from(ThemeStyle(&theme.font_family));
             if !escaped.is_empty() {
                 style.push_str(&format!("font-family:\"{escaped}\",var(--font-mono);"));
             }
@@ -344,77 +342,75 @@ pub(super) struct ViewportSignals {
     pub(super) editor_drag_origin: Signal<Option<(i32, i32)>>,
 }
 
-impl ViewportSignals {
-    pub(super) fn use_state(ui: FileUi) -> Self {
-        let meta_state = ui.use_value(|state| state.document.meta.as_ref());
-        let viewport_state = ui.use_value(|state| state.viewport.content.as_ref());
-        let total_lines = use_memo(move || {
-            viewport_state
-                .read()
-                .as_ref()
-                .map(|viewport| viewport.total_lines)
-                .or_else(|| meta_state.read().as_ref().map(|meta| meta.total_lines))
-                .unwrap_or_default()
-        });
-        let total_rows = use_memo(move || {
-            viewport_state
-                .read()
-                .as_ref()
-                .map(|viewport| viewport.total_rows)
-                .unwrap_or_default()
-        });
-        let first_row = use_memo(move || {
-            viewport_state
-                .read()
-                .as_ref()
-                .map(|viewport| viewport.first_row)
-                .unwrap_or_default()
-        });
-        let lines = use_memo(move || {
-            viewport_state
-                .read()
-                .as_ref()
-                .map(|viewport| viewport.lines.clone())
-                .unwrap_or_default()
-        });
-        let sticky_lines = use_memo(move || {
-            viewport_state
-                .read()
-                .as_ref()
-                .map(|viewport| viewport.sticky.clone())
-                .unwrap_or_default()
-        });
-        let line_layouts = use_memo(move || {
-            viewport_state
-                .read()
-                .as_ref()
-                .map(|viewport| viewport.layouts.clone())
-                .unwrap_or_default()
-        });
-        let wrap_columns = use_memo(move || {
-            viewport_state
-                .read()
-                .as_ref()
-                .map(|viewport| viewport.wrap_columns)
-                .unwrap_or_default()
-        });
-        Self {
-            viewport_state,
-            total_lines,
-            total_rows,
-            first_row,
-            gutter_hover: use_signal(|| false),
-            lines,
-            sticky_lines,
-            line_layouts,
-            wrap_columns,
-            cell_dims: use_signal(CellMetrics::default),
-            dom: EditorDom::new(),
-            last_resize: use_signal(FileResizeEvent::default),
-            last_scroll_req: use_signal(|| 0u32),
-            editor_dragging: use_signal(|| false),
-            editor_drag_origin: use_signal(|| Option::<(i32, i32)>::None),
-        }
+fn use_viewport_signals(ui: FileUi) -> ViewportSignals {
+    let meta_state = ui.use_value(|state| state.document.meta.as_ref());
+    let viewport_state = ui.use_value(|state| state.viewport.content.as_ref());
+    let total_lines = use_memo(move || {
+        viewport_state
+            .read()
+            .as_ref()
+            .map(|viewport| viewport.total_lines)
+            .or_else(|| meta_state.read().as_ref().map(|meta| meta.total_lines))
+            .unwrap_or_default()
+    });
+    let total_rows = use_memo(move || {
+        viewport_state
+            .read()
+            .as_ref()
+            .map(|viewport| viewport.total_rows)
+            .unwrap_or_default()
+    });
+    let first_row = use_memo(move || {
+        viewport_state
+            .read()
+            .as_ref()
+            .map(|viewport| viewport.first_row)
+            .unwrap_or_default()
+    });
+    let lines = use_memo(move || {
+        viewport_state
+            .read()
+            .as_ref()
+            .map(|viewport| viewport.lines.clone())
+            .unwrap_or_default()
+    });
+    let sticky_lines = use_memo(move || {
+        viewport_state
+            .read()
+            .as_ref()
+            .map(|viewport| viewport.sticky.clone())
+            .unwrap_or_default()
+    });
+    let line_layouts = use_memo(move || {
+        viewport_state
+            .read()
+            .as_ref()
+            .map(|viewport| viewport.layouts.clone())
+            .unwrap_or_default()
+    });
+    let wrap_columns = use_memo(move || {
+        viewport_state
+            .read()
+            .as_ref()
+            .map(|viewport| viewport.wrap_columns)
+            .unwrap_or_default()
+    });
+    ViewportSignals {
+        viewport_state,
+        total_lines,
+        total_rows,
+        first_row,
+        gutter_hover: use_signal(|| false),
+        lines,
+        sticky_lines,
+        line_layouts,
+        wrap_columns,
+        cell_dims: use_signal(CellMetrics::default),
+        dom: EditorDom::new(),
+        last_resize: use_signal(FileResizeEvent::default),
+        last_scroll_req: use_signal(|| 0u32),
+        editor_dragging: use_signal(|| false),
+        editor_drag_origin: use_signal(|| Option::<(i32, i32)>::None),
     }
 }
 
@@ -437,73 +433,67 @@ pub(super) struct WorkspaceState {
     pub(super) keys: FileKeys,
 }
 
-impl WorkspaceState {
-    pub(super) fn use_state(ui: FileUi) -> Self {
-        let doc = DocumentSignals::use_state(ui);
-        let vp = ViewportSignals::use_state(ui);
-        let lg = LanguageGitSignals::use_state(ui, doc.git_path);
-        let cn = CursorNoteSignals::use_state(ui);
-        let explorer_panel = ui.use_value(|state| state.explorer.explorer_panel.as_ref());
-        let mode = doc.mode;
-        let explorer_visible = use_memo(move || {
-            let panel = explorer_panel.read();
-            let Some(panel) = panel.as_ref() else {
-                return false;
-            };
-            panel.visible && (mode() != Mode::Dir || panel.search)
-        });
-        let explorer_width = use_memo(move || {
-            explorer_panel
-                .read()
-                .as_ref()
-                .map(|panel| panel.width)
-                .unwrap_or(EXPLORER_DEFAULT_WIDTH)
-        });
-        let sidebar_view = use_memo(move || {
-            if explorer_panel
-                .read()
-                .as_ref()
-                .is_some_and(|panel| panel.search)
-            {
-                SidebarView::Search
-            } else {
-                SidebarView::Explorer
-            }
-        });
-        let panel_state = ui.use_value(|state| state.panel.panel.as_ref());
-        let panel = use_memo(move || panel_state.read().as_ref().cloned().unwrap_or_default());
-        let outline = ui.use_value(|state| state.explorer.outline.as_ref());
-        let outline_rows = use_memo(move || {
-            outline
-                .read()
-                .as_ref()
-                .map(|event| event.items.clone())
-                .unwrap_or_default()
-        });
-        let outline_navigation = OutlineNavigation::use_state(
-            doc.reading_note,
-            cn.note_blocks,
-            outline_rows,
-            doc.git_path,
-        );
-        let keys = use_file_keys(panel.into(), doc.mode.into(), cn.keymap.into());
-        use_context_provider(|| keys);
-        Self {
-            doc,
-            vp,
-            lg,
-            cn,
-            sidebar_view,
-            explorer: ExplorerPane::new(explorer_visible, explorer_width),
-            explorer_search_focus_revision: use_signal(|| 0u64),
-            open_editors: ui.use_value(|state| state.explorer.open_editors.as_ref()),
-            tidy: ui.use_value(|state| Some(&state.explorer.tidy)),
-            panel,
-            panel_focus_revision: use_signal(|| 0u64),
-            ime: use_ime_guard(),
-            typed: use_signal(String::new),
-            outline_navigation,
-            keys,
+pub(super) fn use_workspace_state(ui: FileUi) -> WorkspaceState {
+    let doc = use_document_signals(ui);
+    let vp = use_viewport_signals(ui);
+    let lg = use_language_git_signals(ui, doc.git_path);
+    let cn = use_cursor_note_signals(ui);
+    let explorer_panel = ui.use_value(|state| state.explorer.explorer_panel.as_ref());
+    let mode = doc.mode;
+    let explorer_visible = use_memo(move || {
+        let panel = explorer_panel.read();
+        let Some(panel) = panel.as_ref() else {
+            return false;
+        };
+        panel.visible && (mode() != Mode::Dir || panel.search)
+    });
+    let explorer_width = use_memo(move || {
+        explorer_panel
+            .read()
+            .as_ref()
+            .map(|panel| panel.width)
+            .unwrap_or(EXPLORER_DEFAULT_WIDTH)
+    });
+    let sidebar_view = use_memo(move || {
+        if explorer_panel
+            .read()
+            .as_ref()
+            .is_some_and(|panel| panel.search)
+        {
+            SidebarView::Search
+        } else {
+            SidebarView::Explorer
         }
+    });
+    let panel_state = ui.use_value(|state| state.panel.panel.as_ref());
+    let panel = use_memo(move || panel_state.read().as_ref().cloned().unwrap_or_default());
+    let outline = ui.use_value(|state| state.explorer.outline.as_ref());
+    let outline_rows = use_memo(move || {
+        outline
+            .read()
+            .as_ref()
+            .map(|event| event.items.clone())
+            .unwrap_or_default()
+    });
+    let outline_navigation =
+        use_outline_navigation(doc.reading_note, cn.note_blocks, outline_rows, doc.git_path);
+    let keys = use_file_keys(panel.into(), doc.mode.into(), cn.keymap.into());
+    use_context_provider(|| keys);
+    WorkspaceState {
+        doc,
+        vp,
+        lg,
+        cn,
+        sidebar_view,
+        explorer: use_explorer_pane(explorer_visible, explorer_width),
+        explorer_search_focus_revision: use_signal(|| 0u64),
+        open_editors: ui.use_value(|state| state.explorer.open_editors.as_ref()),
+        tidy: ui.use_value(|state| Some(&state.explorer.tidy)),
+        panel,
+        panel_focus_revision: use_signal(|| 0u64),
+        ime: use_ime_guard(),
+        typed: use_signal(String::new),
+        outline_navigation,
+        keys,
     }
 }

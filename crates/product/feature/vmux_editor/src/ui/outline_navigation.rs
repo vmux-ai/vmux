@@ -9,126 +9,103 @@ use super::note::NoteCursor;
 
 #[derive(Clone, Copy)]
 pub(super) struct OutlineNavigation {
-    sections: SectionNavigation,
-    note: Memo<bool>,
-    blocks: Memo<Vec<NoteBlock>>,
+    pub(super) sections: SectionNavigation,
+    pub(super) note: Memo<bool>,
+    pub(super) blocks: Memo<Vec<NoteBlock>>,
     rows: Memo<Vec<OutlineRow>>,
     path: Memo<String>,
-    line: Signal<Option<u32>>,
+    pub(super) line: Signal<Option<u32>>,
     measuring: Signal<bool>,
     pending: Signal<bool>,
 }
 
+pub(super) fn use_outline_navigation(
+    note: Memo<bool>,
+    blocks: Memo<Vec<NoteBlock>>,
+    rows: Memo<Vec<OutlineRow>>,
+    path: Memo<String>,
+) -> OutlineNavigation {
+    let navigation = OutlineNavigation {
+        sections: SectionNavigation::use_state(),
+        note,
+        blocks,
+        rows,
+        path,
+        line: use_signal(|| None),
+        measuring: use_signal(|| false),
+        pending: use_signal(|| false),
+    };
+    let location = UiStateBinding::<PageLocationUiState>::use_context().state;
+    let mut scope = use_signal(String::new);
+    use_effect(move || {
+        let path = path();
+        if *scope.peek() == path {
+            return;
+        }
+        scope.set(path);
+        navigation.sections.reset();
+        let mut line = navigation.line;
+        line.set(None);
+    });
+    let mut applied = use_signal(String::new);
+    use_effect(move || {
+        let request = (navigation.sections.reveal)();
+        note.read();
+        blocks.read();
+        let key = format!("{}\0{}\0{}", path(), request.revision, request.target);
+        if request.target.is_empty() || *applied.peek() == key {
+            return;
+        }
+        applied.set(key);
+        if note() {
+            ScrollIntoView::section(SCROLL_ID, &request.target, request.behavior);
+        }
+    });
+    use_effect(move || {
+        let fragment = location.read().fragment.clone();
+        path.read();
+        note.read();
+        blocks.read();
+        if let Some(line) = fragment
+            .strip_prefix('L')
+            .and_then(|rest| rest.split([':', '-']).next())
+            .and_then(|value| value.parse::<u32>().ok())
+            .and_then(|value| value.checked_sub(1))
+        {
+            let target = if !note() {
+                Some(format!("file-line-{line}"))
+            } else {
+                NoteCursor::block_index_for_line(blocks.read().as_slice(), line)
+                    .map(|index| format!("note-block-{index}"))
+            };
+            if let Some(target) = target
+                && navigation.sections.receive(&fragment, target)
+            {
+                let mut current = navigation.line;
+                current.set(Some(line));
+                if !note() {
+                    let _ = send(&ExplorerGoto {
+                        path: String::new(),
+                        line,
+                    });
+                }
+            }
+        } else if fragment.is_empty() {
+            navigation.sections.receive("", String::new());
+        }
+    });
+    use_effect(move || {
+        note.read();
+        rows.read();
+        blocks.read();
+        path.read();
+        navigation.measure();
+    });
+    use_context_provider(|| navigation);
+    navigation
+}
+
 impl OutlineNavigation {
-    pub(super) fn use_state(
-        note: Memo<bool>,
-        blocks: Memo<Vec<NoteBlock>>,
-        rows: Memo<Vec<OutlineRow>>,
-        path: Memo<String>,
-    ) -> Self {
-        let navigation = Self {
-            sections: SectionNavigation::use_state(),
-            note,
-            blocks,
-            rows,
-            path,
-            line: use_signal(|| None),
-            measuring: use_signal(|| false),
-            pending: use_signal(|| false),
-        };
-        let location = UiStateBinding::<PageLocationUiState>::use_context().state;
-        let mut scope = use_signal(String::new);
-        use_effect(move || {
-            let path = path();
-            if *scope.peek() == path {
-                return;
-            }
-            scope.set(path);
-            navigation.sections.reset();
-            let mut line = navigation.line;
-            line.set(None);
-        });
-        let mut applied = use_signal(String::new);
-        use_effect(move || {
-            let request = (navigation.sections.reveal)();
-            note.read();
-            blocks.read();
-            let key = format!("{}\0{}\0{}", path(), request.revision, request.target);
-            if request.target.is_empty() || *applied.peek() == key {
-                return;
-            }
-            applied.set(key);
-            if note() {
-                ScrollIntoView::section(SCROLL_ID, &request.target, request.behavior);
-            }
-        });
-        use_effect(move || {
-            let fragment = location.read().fragment.clone();
-            path.read();
-            note.read();
-            blocks.read();
-            if let Some(line) = Self::fragment_line(&fragment) {
-                navigation.receive(line, &fragment);
-            } else if fragment.is_empty() {
-                navigation.sections.receive("", String::new());
-            }
-        });
-        use_effect(move || {
-            note.read();
-            rows.read();
-            blocks.read();
-            path.read();
-            navigation.measure();
-        });
-        use_context_provider(|| navigation);
-        navigation
-    }
-
-    pub(super) fn current_line(self) -> Option<u32> {
-        (self.line)()
-    }
-
-    pub(super) fn select(mut self, line: u32) {
-        let Some(target) = self.target(line) else {
-            return;
-        };
-        self.line.set(Some(line));
-        self.sections
-            .select(target, format!("L{}", line.saturating_add(1)));
-        if !(self.note)() {
-            self.goto(line);
-        }
-    }
-
-    fn receive(mut self, line: u32, fragment: &str) {
-        let Some(target) = self.target(line) else {
-            return;
-        };
-        if !self.sections.receive(fragment, target) {
-            return;
-        }
-        self.line.set(Some(line));
-        if !(self.note)() {
-            self.goto(line);
-        }
-    }
-
-    fn target(self, line: u32) -> Option<String> {
-        if !(self.note)() {
-            return Some(format!("file-line-{line}"));
-        }
-        let blocks = self.blocks.read();
-        let index = NoteCursor::block_index_for_line(blocks.as_slice(), line)?;
-        Some(format!("note-block-{index}"))
-    }
-
-    fn goto(self, line: u32) {
-        let _ = send(&ExplorerGoto {
-            path: String::new(),
-            line,
-        });
-    }
-
     pub(super) fn follow(mut self, line: u32) {
         let Some(section) = Option::from(InnermostSection(&self.rows.read(), line)) else {
             return;
@@ -136,7 +113,13 @@ impl OutlineNavigation {
         if *self.line.peek() != Some(line) {
             self.line.set(Some(line));
         }
-        if let Some(target) = self.target(section) {
+        let target = if !(self.note)() {
+            Some(format!("file-line-{section}"))
+        } else {
+            NoteCursor::block_index_for_line(self.blocks.read().as_slice(), section)
+                .map(|index| format!("note-block-{index}"))
+        };
+        if let Some(target) = target {
             self.sections
                 .follow(target, format!("L{}", section.saturating_add(1)));
         }
@@ -166,16 +149,6 @@ impl OutlineNavigation {
                 self.measure();
             }
         });
-    }
-
-    fn fragment_line(fragment: &str) -> Option<u32> {
-        fragment
-            .strip_prefix('L')?
-            .split([':', '-'])
-            .next()?
-            .parse::<u32>()
-            .ok()?
-            .checked_sub(1)
     }
 }
 
@@ -309,11 +282,35 @@ mod tests {
                 .collect()
         });
         let path = use_memo(|| "/note.md".to_string());
-        let navigation = OutlineNavigation::use_state(note, blocks, rows, path);
+        let navigation = use_outline_navigation(note, blocks, rows, path);
         *use_context::<NavigationProbe>().0.borrow_mut() = Some(navigation);
         rsx! {
             div { id: SCROLL_ID, onscroll: move |_| navigation.measure(),
-                button { onclick: move |_| navigation.select(10), "Section 10" }
+                button {
+                    onclick: move |_| {
+                        let mut navigation = navigation;
+                        let target = if !(navigation.note)() {
+                            Some("file-line-10".to_string())
+                        } else {
+                            NoteCursor::block_index_for_line(
+                                navigation.blocks.read().as_slice(),
+                                10,
+                            )
+                            .map(|index| format!("note-block-{index}"))
+                        };
+                        if let Some(target) = target {
+                            navigation.line.set(Some(10));
+                            navigation.sections.select(target, "L11".to_string());
+                            if !(navigation.note)() {
+                                let _ = send(&ExplorerGoto {
+                                    path: String::new(),
+                                    line: 10,
+                                });
+                            }
+                        }
+                    },
+                    "Section 10"
+                }
             }
         }
     }
@@ -365,7 +362,7 @@ mod tests {
             }
         }
         NoteHarness::settle(&mut dom);
-        assert_eq!(probe.0.borrow().unwrap().current_line(), Some(10));
+        assert_eq!((probe.0.borrow().unwrap().line)(), Some(10));
         host.locations.borrow_mut().clear();
         host.section.set(20);
         let event = EventData::Scroll(SerializedScrollData {
@@ -382,7 +379,7 @@ mod tests {
             scroll.unwrap(),
         );
         NoteHarness::settle(&mut dom);
-        assert_eq!(probe.0.borrow().unwrap().current_line(), Some(20));
+        assert_eq!((probe.0.borrow().unwrap().line)(), Some(20));
         assert_eq!(host.locations.borrow().as_slice(), ["L21"]);
         NoteHarness::location(&mut dom, &host, "L21");
         assert!(host.scrolls.borrow().is_empty());

@@ -21,52 +21,12 @@ pub(crate) struct ExplorerPane {
     resizing: Signal<bool>,
 }
 
-impl ExplorerPane {
-    pub(super) fn new(visible: Memo<bool>, width: Memo<u32>) -> Self {
-        Self {
-            visible,
-            width,
-            drag_width: use_signal(|| None),
-            resizing: use_signal(|| false),
-        }
-    }
-
-    fn rendered_width(self) -> u32 {
-        (self.drag_width)().unwrap_or_else(|| (self.width)())
-    }
-
-    pub(crate) fn toggle(self, mode: Memo<Mode>) {
-        let next = !(self.visible)();
-        let _ = send(&ExplorerPanelSetVisible { visible: next });
-        if next {
-            return;
-        }
-        match mode() {
-            Mode::Text => EditorFocus::FILE.request(),
-            Mode::Dir | Mode::Media(_) => EditorFocus::CONTAINER.request(),
-        }
-    }
-
-    fn set_drag_width(mut self, px: f64) {
-        self.drag_width.set(Some(
-            (px as u32).clamp(EXPLORER_MIN_WIDTH, EXPLORER_MAX_WIDTH),
-        ));
-    }
-
-    fn start_resize(mut self) {
-        self.resizing.set(true);
-    }
-
-    fn commit_resize(mut self, px: f64) {
-        let px = (px as u32).clamp(EXPLORER_MIN_WIDTH, EXPLORER_MAX_WIDTH);
-        self.resizing.set(false);
-        self.drag_width.set(None);
-        let _ = send(&ExplorerPanelWidth { px });
-    }
-
-    fn cancel_resize(mut self) {
-        self.resizing.set(false);
-        self.drag_width.set(None);
+pub(super) fn use_explorer_pane(visible: Memo<bool>, width: Memo<u32>) -> ExplorerPane {
+    ExplorerPane {
+        visible,
+        width,
+        drag_width: use_signal(|| None),
+        resizing: use_signal(|| false),
     }
 }
 
@@ -95,7 +55,7 @@ pub(super) fn ExplorerSidebar(
 ) -> Element {
     let keys = use_context::<FileKeys>();
     let open = (pane.visible)();
-    let panel_width = pane.rendered_width();
+    let panel_width = (pane.drag_width)().unwrap_or_else(|| (pane.width)());
     let duration = Motion::LAYOUT_MS;
     let wrapper_width = if open { panel_width } else { 0 };
     let wrapper_style = format!(
@@ -126,7 +86,10 @@ pub(super) fn ExplorerSidebar(
                 ColumnResizeHandle {
                     active: (pane.resizing)(),
                     class: "group absolute inset-y-0 -right-1 z-[3] flex w-2 cursor-col-resize items-center justify-center".to_string(),
-                    on_start: move |_| pane.start_resize(),
+                    on_start: move |_| {
+                        let mut resizing = pane.resizing;
+                        resizing.set(true);
+                    },
                 }
             }
             if (pane.resizing)() {
@@ -136,9 +99,26 @@ pub(super) fn ExplorerSidebar(
                     min_width: f64::from(EXPLORER_MIN_WIDTH),
                     max_width: f64::from(EXPLORER_MAX_WIDTH),
                     absolute_x: true,
-                    on_resize: move |width| pane.set_drag_width(width),
-                    on_commit: move |width| pane.commit_resize(width),
-                    on_cancel: move |_| pane.cancel_resize(),
+                    on_resize: move |width| {
+                        let mut drag_width = pane.drag_width;
+                        drag_width.set(Some(
+                            (width as u32).clamp(EXPLORER_MIN_WIDTH, EXPLORER_MAX_WIDTH),
+                        ));
+                    },
+                    on_commit: move |width| {
+                        let px = (width as u32).clamp(EXPLORER_MIN_WIDTH, EXPLORER_MAX_WIDTH);
+                        let mut resizing = pane.resizing;
+                        let mut drag_width = pane.drag_width;
+                        resizing.set(false);
+                        drag_width.set(None);
+                        let _ = send(&ExplorerPanelWidth { px });
+                    },
+                    on_cancel: move |_| {
+                        let mut resizing = pane.resizing;
+                        let mut drag_width = pane.drag_width;
+                        resizing.set(false);
+                        drag_width.set(None);
+                    },
                 }
             }
         }
@@ -152,7 +132,17 @@ pub(super) fn ExplorerToggleButton(pane: ExplorerPane, mode: Memo<Mode>) -> Elem
         PageSidebarToggle {
             open,
             label: translate("editor-toggle-explorer"),
-            ontoggle: move |_| pane.toggle(mode),
+            ontoggle: move |_| {
+                let next = !(pane.visible)();
+                let _ = send(&ExplorerPanelSetVisible { visible: next });
+                if next {
+                    return;
+                }
+                match mode() {
+                    Mode::Text => EditorFocus::FILE.request(),
+                    Mode::Dir | Mode::Media(_) => EditorFocus::CONTAINER.request(),
+                }
+            },
         }
     }
 }

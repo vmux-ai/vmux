@@ -28,7 +28,7 @@ use effects::use_workspace_effects;
 use frame::{
     EditorHeader, WorkspaceDirPane, WorkspaceFooter, WorkspaceMediaPane, WorkspaceNotices,
 };
-use model::WorkspaceState;
+use model::use_workspace_state;
 use note_pane::WorkspaceNotePane;
 use text_pane::WorkspaceTextPane;
 
@@ -56,7 +56,7 @@ pub fn Page() -> Element {
 fn EditorWorkspace() -> Element {
     let ui = FileUi::current();
     let document_revision = ui.use_revision()();
-    let ws = WorkspaceState::use_state(ui);
+    let ws = use_workspace_state(ui);
     use_context_provider(|| ws);
     use_workspace_effects(ws);
 
@@ -134,7 +134,7 @@ fn EditorWorkspace() -> Element {
                 if (ws.doc.mode)() != Mode::Dir || (ws.sidebar_view)() == SidebarView::Search {
                     ExplorerSidebar {
                         pane: ws.explorer,
-                        caret_line: ws.outline_navigation.current_line().unwrap_or(breadcrumb_caret_line),
+                        caret_line: (ws.outline_navigation.line)().unwrap_or(breadcrumb_caret_line),
                         view: ws.sidebar_view,
                     }
                 }
