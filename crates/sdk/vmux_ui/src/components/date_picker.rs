@@ -23,62 +23,6 @@ impl DateValue {
     }
 }
 
-#[derive(Clone, Copy)]
-struct CalendarGrid {
-    year: i32,
-    month: u8,
-}
-
-impl CalendarGrid {
-    fn days_in_month(self) -> u8 {
-        let is_leap = (self.year % 4 == 0 && self.year % 100 != 0) || (self.year % 400 == 0);
-        match self.month {
-            1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-            4 | 6 | 9 | 11 => 30,
-            2 if is_leap => 29,
-            2 => 28,
-            _ => 30,
-        }
-    }
-
-    fn first_weekday_sunday(self) -> u8 {
-        let mut y = self.year;
-        let m = i32::from(self.month.clamp(1, 12));
-        if m < 3 {
-            y -= 1;
-        }
-        let offsets = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
-        let w = (y + y / 4 - y / 100 + y / 400 + offsets[(m - 1) as usize] + 1).rem_euclid(7);
-        w as u8
-    }
-
-    fn step_month(self, delta: i32) -> (i32, u8) {
-        let total =
-            i64::from(self.year) * 12 + i64::from(self.month.clamp(1, 12)) - 1 + i64::from(delta);
-        let year = total
-            .div_euclid(12)
-            .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
-        (year, (total.rem_euclid(12) + 1) as u8)
-    }
-
-    fn month_label(self) -> &'static str {
-        match self.month {
-            1 => "Jan",
-            2 => "Feb",
-            3 => "Mar",
-            4 => "Apr",
-            5 => "May",
-            6 => "Jun",
-            7 => "Jul",
-            8 => "Aug",
-            9 => "Sep",
-            10 => "Oct",
-            11 => "Nov",
-            _ => "Dec",
-        }
-    }
-}
-
 #[component]
 pub fn DatePicker(
     value: Option<DateValue>,
@@ -114,12 +58,48 @@ pub fn DatePicker(
         EventHandler::new(move |()| open.set(false)),
     );
 
-    let grid = CalendarGrid {
-        year: view_year(),
-        month: view_month(),
+    let current_year = view_year();
+    let current_month = view_month();
+    let leading_blanks = {
+        let mut y = current_year;
+        let m = i32::from(current_month.clamp(1, 12));
+        if m < 3 {
+            y -= 1;
+        }
+        let offsets = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
+        let w = (y + y / 4 - y / 100 + y / 400 + offsets[(m - 1) as usize] + 1).rem_euclid(7);
+        usize::from(w as u8)
     };
-    let leading_blanks = usize::from(grid.first_weekday_sunday());
-    let total_days = grid.days_in_month();
+    let is_leap = (current_year % 4 == 0 && current_year % 100 != 0) || (current_year % 400 == 0);
+    let total_days: u8 = match current_month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if is_leap => 29,
+        2 => 28,
+        _ => 30,
+    };
+    let month_label = match current_month {
+        1 => "Jan",
+        2 => "Feb",
+        3 => "Mar",
+        4 => "Apr",
+        5 => "May",
+        6 => "Jun",
+        7 => "Jul",
+        8 => "Aug",
+        9 => "Sep",
+        10 => "Oct",
+        11 => "Nov",
+        _ => "Dec",
+    };
+    let step_month = move |delta: i32| {
+        let total = i64::from(current_year) * 12 + i64::from(current_month.clamp(1, 12)) - 1
+            + i64::from(delta);
+        let year = total
+            .div_euclid(12)
+            .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+        (year, (total.rem_euclid(12) + 1) as u8)
+    };
     let display = value.map(DateValue::format_iso).unwrap_or_else(|| {
         if placeholder.is_empty() {
             translate("common-select")
@@ -178,14 +158,14 @@ pub fn DatePicker(
                             class: "inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-surface-hover hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 disabled:cursor-not-allowed disabled:opacity-45",
                             onclick: move |_| {
                                 if !disabled {
-                                    let (y, m) = grid.step_month(-1);
+                                    let (y, m) = step_month(-1);
                                     view_year.set(y);
                                     view_month.set(m);
                                 }
                             },
                             LineIconView { icon: LineIcon::ChevronLeft, class: "size-3.5 rtl:rotate-180".to_string() }
                         }
-                        span { class: "text-ui-sm font-semibold tabular-nums", "{grid.month_label()} {grid.year}" }
+                        span { class: "text-ui-sm font-semibold tabular-nums", "{month_label} {current_year}" }
                         button {
                             r#type: "button",
                             disabled,
@@ -193,7 +173,7 @@ pub fn DatePicker(
                             class: "inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-surface-hover hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/45 disabled:cursor-not-allowed disabled:opacity-45",
                             onclick: move |_| {
                                 if !disabled {
-                                    let (y, m) = grid.step_month(1);
+                                    let (y, m) = step_month(1);
                                     view_year.set(y);
                                     view_month.set(m);
                                 }
@@ -212,7 +192,7 @@ pub fn DatePicker(
                         }
                         for day in 1..=total_days {
                             {
-                                let candidate = DateValue::new(grid.year, grid.month, day);
+                                let candidate = DateValue::new(current_year, current_month, day);
                                 let is_selected = value == Some(candidate);
                                 let out_of_bounds = min_date.is_some_and(|min| candidate < min)
                                     || max_date.is_some_and(|max| candidate > max);

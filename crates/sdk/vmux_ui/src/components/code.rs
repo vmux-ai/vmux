@@ -3,6 +3,11 @@ use dioxus::prelude::*;
 use crate::cn::cn;
 
 const MAX_HIGHLIGHT_SPANS: usize = 128;
+const SHELL_KEYWORDS: &[&str] = &[
+    "if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac",
+    "in", "function",
+];
+const SHELL_PREFIXES: &[&str] = &["command", "env", "exec", "sudo", "time", "xargs"];
 
 #[component]
 pub fn ShellCode(
@@ -20,11 +25,11 @@ pub fn ShellCode(
         wrapping,
         class.as_str(),
     ]);
-    let syntax = ShellSyntax::parse(&source);
+    let syntax = ShellSyntax::from(source.as_str());
     rsx! {
         code { class,
             for (index, span) in syntax.0.into_iter().enumerate() {
-                span { key: "{index}", class: span.tone.class(), "{span.text}" }
+                span { key: "{index}", class: <&str>::from(span.tone), "{span.text}" }
             }
         }
     }
@@ -32,208 +37,119 @@ pub fn ShellCode(
 
 struct ShellSyntax(Vec<ShellSpan>);
 
-impl ShellSyntax {
-    fn parse(source: &str) -> Self {
-        let mut spans = Vec::new();
-        let mut index = 0;
-        let mut expects_command = true;
-        while index < source.len() {
-            let Some(rest) = source.get(index..) else {
-                break;
-            };
-            if spans.len() >= MAX_HIGHLIGHT_SPANS {
-                spans.push(ShellSpan::new(rest, ShellTone::Plain));
-                break;
+impl From<&str> for ShellSyntax {
+    fn from(source: &str) -> Self {
+        Self(
+            ShellScanner {
+                source,
+                index: 0,
+                expects_command: true,
+                emitted: 0,
             }
-            let character = rest.chars().next().unwrap_or_default();
-            if character.is_whitespace() {
-                let end = ShellScanner(source).take_while(index, char::is_whitespace);
-                let chunk = source.get(index..end).unwrap_or_default();
-                if chunk.contains('\n') {
-                    expects_command = true;
-                }
-                spans.push(ShellSpan::new(chunk, ShellTone::Plain));
-                index = end;
-                continue;
-            }
-            if character == '#' && ShellScanner(source).starts_token(index) {
-                let end = rest
-                    .find('\n')
-                    .map(|offset| index + offset)
-                    .unwrap_or(source.len());
-                spans.push(ShellSpan::new(
-                    source.get(index..end).unwrap_or_default(),
-                    ShellTone::Comment,
-                ));
-                index = end;
-                continue;
-            }
-            if matches!(character, '\'' | '"' | '`') {
-                let end = ShellScanner(source).quoted_end(index, character);
-                spans.push(ShellSpan::new(
-                    source.get(index..end).unwrap_or_default(),
-                    ShellTone::String,
-                ));
-                expects_command = false;
-                index = end;
-                continue;
-            }
-            if character == '$' {
-                let end = ShellScanner(source).variable_end(index);
-                spans.push(ShellSpan::new(
-                    source.get(index..end).unwrap_or_default(),
-                    ShellTone::Variable,
-                ));
-                expects_command = false;
-                index = end;
-                continue;
-            }
-            if ShellScanner::operator(character) {
-                let end = ShellScanner(source).take_while(index, ShellScanner::operator);
-                let operator = source.get(index..end).unwrap_or_default();
-                if operator.contains(['|', '&', ';']) {
-                    expects_command = true;
-                }
-                spans.push(ShellSpan::new(operator, ShellTone::Operator));
-                index = end;
-                continue;
-            }
-            let end = ShellScanner(source).take_while(index, |candidate| {
-                !candidate.is_whitespace()
-                    && !ShellScanner::operator(candidate)
-                    && !matches!(candidate, '\'' | '"' | '`' | '$')
-            });
-            let word = source.get(index..end).unwrap_or_default();
-            let assignment = word
-                .split_once('=')
-                .is_some_and(|(name, _)| ShellScanner::identifier(name));
-            let tone = if assignment {
-                ShellTone::Variable
-            } else if ShellScanner::keyword(word) {
-                ShellTone::Keyword
-            } else if word.starts_with('-') {
-                ShellTone::Option
-            } else if expects_command {
-                ShellTone::Command
-            } else if word.parse::<f64>().is_ok() {
-                ShellTone::Number
-            } else {
-                ShellTone::Plain
-            };
-            if !assignment {
-                expects_command = ShellScanner::command_prefix(word);
-            }
-            spans.push(ShellSpan::new(word, tone));
-            index = end;
-        }
-        Self(spans)
+            .collect(),
+        )
     }
 }
 
-struct ShellScanner<'a>(&'a str);
+struct ShellScanner<'a> {
+    source: &'a str,
+    index: usize,
+    expects_command: bool,
+    emitted: usize,
+}
 
-impl ShellScanner<'_> {
-    fn take_while(&self, start: usize, predicate: impl Fn(char) -> bool) -> usize {
-        let mut end = start;
-        for (offset, character) in self.0.get(start..).unwrap_or_default().char_indices() {
-            if !predicate(character) {
-                break;
-            }
-            end = start + offset + character.len_utf8();
-        }
-        end
-    }
+impl Iterator for ShellScanner<'_> {
+    type Item = ShellSpan;
 
-    fn quoted_end(&self, start: usize, quote: char) -> usize {
-        let mut escaped = false;
-        let content = start + quote.len_utf8();
-        for (offset, character) in self.0.get(content..).unwrap_or_default().char_indices() {
-            if escaped {
-                escaped = false;
-                continue;
-            }
-            if quote != '\'' && character == '\\' {
-                escaped = true;
-                continue;
-            }
-            if character == quote {
-                return content + offset + character.len_utf8();
-            }
+    fn next(&mut self) -> Option<Self::Item> {
+        let src = self.source;
+        let rest = src.get(self.index..).filter(|s| !s.is_empty())?;
+        if self.emitted >= MAX_HIGHLIGHT_SPANS {
+            self.index = src.len();
+            self.emitted += 1;
+            return Some(ShellSpan {
+                text: rest.to_string(),
+                tone: ShellTone::Plain,
+            });
         }
-        self.0.len()
-    }
-
-    fn variable_end(&self, start: usize) -> usize {
-        let content = start + 1;
-        let tail = self.0.get(content..).unwrap_or_default();
-        if tail.starts_with('{') {
-            return tail
-                .find('}')
-                .map(|offset| content + offset + 1)
-                .unwrap_or(self.0.len());
-        }
-        self.take_while(content, |character| {
-            character.is_ascii_alphanumeric() || character == '_'
+        let is_op = |c: char| matches!(c, '|' | '&' | ';' | '<' | '>');
+        let scan = |start: usize, pred: &dyn Fn(char) -> bool| -> usize {
+            src.get(start..)
+                .unwrap_or_default()
+                .char_indices()
+                .find(|(_, ch)| !pred(*ch))
+                .map_or(src.len(), |(offset, _)| start + offset)
+        };
+        let start = self.index;
+        let ch = rest.chars().next().unwrap_or_default();
+        let (end, tone) = if ch.is_whitespace() {
+            let end = scan(start, &char::is_whitespace);
+            self.expects_command |= src.get(start..end).is_some_and(|s| s.contains('\n'));
+            (end, ShellTone::Plain)
+        } else if ch == '#'
+            && src
+                .get(..start)
+                .and_then(|s| s.chars().next_back())
+                .is_none_or(|prev| prev.is_whitespace() || is_op(prev))
+        {
+            (
+                rest.find('\n').map_or(src.len(), |o| start + o),
+                ShellTone::Comment,
+            )
+        } else if matches!(ch, '\'' | '"' | '`') {
+            let content = start + ch.len_utf8();
+            let (mut escaped, mut end) = (false, src.len());
+            for (offset, c) in src.get(content..).unwrap_or_default().char_indices() {
+                if escaped {
+                    escaped = false;
+                } else if ch != '\'' && c == '\\' {
+                    escaped = true;
+                } else if c == ch {
+                    end = content + offset + c.len_utf8();
+                    break;
+                }
+            }
+            self.expects_command = false;
+            (end, ShellTone::String)
+        } else if ch == '$' {
+            let content = start + 1;
+            let tail = src.get(content..).unwrap_or_default();
+            let end = if tail.starts_with('{') {
+                tail.find('}').map_or(src.len(), |o| content + o + 1)
+            } else {
+                scan(content, &|c| c.is_ascii_alphanumeric() || c == '_').max(content)
+            };
+            self.expects_command = false;
+            (end, ShellTone::Variable)
+        } else if is_op(ch) {
+            let end = scan(start, &is_op);
+            self.expects_command |= src
+                .get(start..end)
+                .is_some_and(|s| s.contains(['|', '&', ';']));
+            (end, ShellTone::Operator)
+        } else {
+            let end = scan(start, &|c| {
+                !c.is_whitespace() && !is_op(c) && !matches!(c, '\'' | '"' | '`' | '$')
+            });
+            let word = src.get(start..end).unwrap_or_default();
+            let tone = ShellTone::from((word, self.expects_command));
+            if tone != ShellTone::Variable {
+                self.expects_command = SHELL_PREFIXES.contains(&word);
+            }
+            (end, tone)
+        };
+        self.index = end;
+        self.emitted += 1;
+        Some(ShellSpan {
+            text: src.get(start..end).unwrap_or_default().to_string(),
+            tone,
         })
-        .max(content)
-    }
-
-    fn starts_token(&self, index: usize) -> bool {
-        self.0
-            .get(..index)
-            .unwrap_or_default()
-            .chars()
-            .next_back()
-            .is_none_or(|character| character.is_whitespace() || Self::operator(character))
-    }
-
-    fn operator(character: char) -> bool {
-        matches!(character, '|' | '&' | ';' | '<' | '>')
-    }
-
-    fn keyword(word: &str) -> bool {
-        matches!(
-            word,
-            "if" | "then"
-                | "else"
-                | "elif"
-                | "fi"
-                | "for"
-                | "while"
-                | "until"
-                | "do"
-                | "done"
-                | "case"
-                | "esac"
-                | "in"
-                | "function"
-        )
-    }
-
-    fn command_prefix(word: &str) -> bool {
-        matches!(word, "command" | "env" | "exec" | "sudo" | "time" | "xargs")
-    }
-
-    fn identifier(value: &str) -> bool {
-        !value.is_empty()
-            && value
-                .chars()
-                .all(|character| character.is_ascii_alphanumeric() || character == '_')
     }
 }
 
 struct ShellSpan {
     text: String,
     tone: ShellTone,
-}
-
-impl ShellSpan {
-    fn new(text: &str, tone: ShellTone) -> Self {
-        Self {
-            text: text.to_string(),
-            tone,
-        }
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -249,18 +165,42 @@ enum ShellTone {
     Comment,
 }
 
-impl ShellTone {
-    fn class(self) -> &'static str {
-        match self {
-            Self::Plain => "text-foreground-secondary",
-            Self::Command => "font-medium text-[var(--syntax-shell-command)]",
-            Self::Keyword => "text-[var(--syntax-shell-keyword)]",
-            Self::Option => "text-[var(--syntax-shell-option)]",
-            Self::String => "text-[var(--syntax-shell-string)]",
-            Self::Variable => "text-[var(--syntax-shell-variable)]",
-            Self::Operator => "text-[var(--syntax-shell-operator)]",
-            Self::Number => "text-[var(--syntax-shell-number)]",
-            Self::Comment => "text-[var(--syntax-shell-comment)]",
+impl From<(&str, bool)> for ShellTone {
+    fn from((word, expects_command): (&str, bool)) -> Self {
+        let assignment = word.split_once('=').is_some_and(|(name, _)| {
+            !name.is_empty()
+                && name
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        });
+        if assignment {
+            Self::Variable
+        } else if SHELL_KEYWORDS.contains(&word) {
+            Self::Keyword
+        } else if word.starts_with('-') {
+            Self::Option
+        } else if expects_command {
+            Self::Command
+        } else if word.parse::<f64>().is_ok() {
+            Self::Number
+        } else {
+            Self::Plain
+        }
+    }
+}
+
+impl From<ShellTone> for &'static str {
+    fn from(value: ShellTone) -> Self {
+        match value {
+            ShellTone::Plain => "text-foreground-secondary",
+            ShellTone::Command => "font-medium text-[var(--syntax-shell-command)]",
+            ShellTone::Keyword => "text-[var(--syntax-shell-keyword)]",
+            ShellTone::Option => "text-[var(--syntax-shell-option)]",
+            ShellTone::String => "text-[var(--syntax-shell-string)]",
+            ShellTone::Variable => "text-[var(--syntax-shell-variable)]",
+            ShellTone::Operator => "text-[var(--syntax-shell-operator)]",
+            ShellTone::Number => "text-[var(--syntax-shell-number)]",
+            ShellTone::Comment => "text-[var(--syntax-shell-comment)]",
         }
     }
 }
@@ -272,7 +212,7 @@ mod tests {
     #[test]
     fn shell_syntax_preserves_source_and_classifies_common_tokens() {
         let source = "TOKEN=value cargo test --lib | sed 's/a/b/' # done";
-        let syntax = ShellSyntax::parse(source);
+        let syntax = ShellSyntax::from(source);
         assert_eq!(
             syntax
                 .0
@@ -295,7 +235,7 @@ mod tests {
             .map(|index| format!("word{index}"))
             .collect::<Vec<_>>()
             .join(" ");
-        let syntax = ShellSyntax::parse(&source);
+        let syntax = ShellSyntax::from(source.as_str());
 
         assert!(syntax.0.len() <= MAX_HIGHLIGHT_SPANS + 1);
         assert_eq!(

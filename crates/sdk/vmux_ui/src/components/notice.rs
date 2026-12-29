@@ -22,7 +22,24 @@ pub fn Notice(
     } else {
         "flex items-start gap-3 rounded-lg border px-3.5 py-2.5 text-sm transition-colors duration-150"
     };
-    let tone_surface = if attached { "" } else { kind.surface() };
+    let (kind_surface, kind_color, kind_path) = match kind {
+        NoticeKind::Info => (
+            "border-border bg-card shadow-xs",
+            "text-info",
+            "M12 8h.01M12 12v4M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z",
+        ),
+        NoticeKind::Warning => (
+            "border-warning-border bg-card shadow-xs",
+            "text-warning",
+            "M12 9v4M12 17h.01M10.3 3.8 2 18a2 2 0 0 0 1.7 3h16.6a2 2 0 0 0 1.7-3L13.7 3.8a2 2 0 0 0-3.4 0Z",
+        ),
+        NoticeKind::Error => (
+            "border-destructive-border bg-card shadow-xs",
+            "text-destructive",
+            "M12 8v5M12 16h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z",
+        ),
+    };
+    let tone_surface = if attached { "" } else { kind_surface };
     rsx! {
         div {
             class: "{surface} {tone_surface} {position}",
@@ -30,10 +47,10 @@ pub fn Notice(
             "data-slot": if attached { "composer-notice" } else { "notice" },
             if !attached {
             svg {
-                class: "mt-0.5 size-4 shrink-0 {kind.color()}",
+                class: "mt-0.5 size-4 shrink-0 {kind_color}",
                 view_box: "0 0 24 24", fill: "none", stroke: "currentColor",
                 stroke_width: "1.8", stroke_linecap: "round", stroke_linejoin: "round",
-                path { d: kind.path() }
+                path { d: kind_path }
             }
             }
             div { class: "min-w-0 flex-1 leading-relaxed", "{message}" }
@@ -57,32 +74,4 @@ pub enum NoticeKind {
     Info,
     Warning,
     Error,
-}
-
-impl NoticeKind {
-    fn surface(self) -> &'static str {
-        match self {
-            Self::Info => "border-border bg-card shadow-xs",
-            Self::Warning => "border-warning-border bg-card shadow-xs",
-            Self::Error => "border-destructive-border bg-card shadow-xs",
-        }
-    }
-
-    fn color(self) -> &'static str {
-        match self {
-            Self::Info => "text-info",
-            Self::Warning => "text-warning",
-            Self::Error => "text-destructive",
-        }
-    }
-
-    fn path(self) -> &'static str {
-        match self {
-            Self::Info => "M12 8h.01M12 12v4M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z",
-            Self::Warning => {
-                "M12 9v4M12 17h.01M10.3 3.8 2 18a2 2 0 0 0 1.7 3h16.6a2 2 0 0 0 1.7-3L13.7 3.8a2 2 0 0 0-3.4 0Z"
-            }
-            Self::Error => "M12 8v5M12 16h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z",
-        }
-    }
 }

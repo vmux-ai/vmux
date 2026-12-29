@@ -9,19 +9,6 @@ pub enum CardVariant {
     Panel,
 }
 
-impl CardVariant {
-    fn classes(self) -> &'static str {
-        match self {
-            Self::Default => {
-                "flex flex-col gap-6 rounded-xl border border-border bg-card py-6 text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.025)]"
-            }
-            Self::Panel => {
-                "flex min-h-0 flex-col overflow-hidden rounded-lg bg-surface-subtle text-foreground transition-colors duration-150 hover:bg-surface-subtle"
-            }
-        }
-    }
-}
-
 #[component]
 pub fn Card(
     #[props(default)] variant: CardVariant,
@@ -29,8 +16,16 @@ pub fn Card(
     #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
     children: Element,
 ) -> Element {
+    let variant_class = match variant {
+        CardVariant::Default => {
+            "flex flex-col gap-6 rounded-xl border border-border bg-card py-6 text-foreground shadow-[0_1px_2px_rgba(0,0,0,0.025)]"
+        }
+        CardVariant::Panel => {
+            "flex min-h-0 flex-col overflow-hidden rounded-lg bg-surface-subtle text-foreground transition-colors duration-150 hover:bg-surface-subtle"
+        }
+    };
     let merged = Attributes::new()
-        .class(cn([variant.classes()]))
+        .class(cn([variant_class]))
         .attr("data-slot", "card")
         .merge(attributes);
     rsx! {

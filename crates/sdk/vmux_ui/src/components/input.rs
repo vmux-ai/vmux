@@ -12,16 +12,6 @@ pub enum InputSize {
     Lg,
 }
 
-impl InputSize {
-    fn class(self) -> &'static str {
-        match self {
-            Self::Sm => "h-7 px-2.5 text-xs",
-            Self::Md => "h-8 px-3 text-ui",
-            Self::Lg => "h-9 px-3.5 text-sm",
-        }
-    }
-}
-
 #[component]
 pub fn Input(
     oninput: Option<EventHandler<FormEvent>>,
@@ -50,9 +40,14 @@ pub fn Input(
     attributes: Vec<Attribute>,
     #[props(default = rsx! {})] children: Element,
 ) -> Element {
+    let size_class = match size {
+        InputSize::Sm => "h-7 px-2.5 text-xs",
+        InputSize::Md => "h-8 px-3 text-ui",
+        InputSize::Lg => "h-9 px-3.5 text-sm",
+    };
     let base = cn([
         "relative box-border flex w-full cursor-text items-center rounded-lg border border-control-border bg-control-bg text-foreground shadow-xs transition-[background-color,border-color,box-shadow] duration-150 ease-out placeholder:text-muted-foreground/60 hover:border-control-border-hover hover:bg-control-bg-hover focus:border-control-border-focus focus:bg-control-bg-focus focus:outline-none focus:ring-1 focus:ring-border-strong aria-invalid:border-destructive-border aria-invalid:bg-destructive-subtle aria-invalid:focus:border-destructive aria-invalid:focus:ring-1 aria-invalid:focus:ring-destructive-border disabled:cursor-not-allowed disabled:opacity-45",
-        size.class(),
+        size_class,
     ]);
     let merged = Attributes::new().class(base).merge(attributes);
     rsx! {

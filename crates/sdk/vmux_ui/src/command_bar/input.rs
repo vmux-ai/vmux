@@ -101,39 +101,32 @@ impl Readline {
         query: &str,
         ghost: &str,
     ) -> Option<String> {
-        if self.select_all(event) {
-            return Some(query.to_string());
-        }
-        let command = keys.command(event)?;
-        if !Edited::handles(&command) {
-            return None;
-        }
-
-        event.prevent_default();
-        event.stop_propagation();
-        let edited = Edited::apply_command(
-            &command,
-            query,
-            DomSelection::caret_in(self.input_id),
-            ghost,
-        )?;
-        DomCaret::in_field(self.input_id).place(edited.caret);
-        Some(edited.value)
-    }
-
-    fn select_all(&self, event: &KeyboardEvent) -> bool {
         let modifiers = event.modifiers();
         let plain_meta = modifiers.contains(Modifiers::META)
             && !modifiers.contains(Modifiers::CONTROL)
             && !modifiers.contains(Modifiers::ALT)
             && !modifiers.contains(Modifiers::SHIFT);
-        if !plain_meta || event.code() != Code::KeyA {
-            return false;
+        if plain_meta && event.code() == Code::KeyA {
+            event.prevent_default();
+            event.stop_propagation();
+            DomCaret::in_field(self.input_id).select_all();
+            return Some(query.to_string());
+        }
+        let command = keys.command(event)?;
+        if Edited::try_from((command.as_str(), "", 0, "")).is_err() {
+            return None;
         }
 
         event.prevent_default();
         event.stop_propagation();
-        DomCaret::in_field(self.input_id).select_all();
-        true
+        let edited = Edited::try_from((
+            command.as_str(),
+            query,
+            DomSelection::caret_in(self.input_id),
+            ghost,
+        ))
+        .ok()?;
+        DomCaret::in_field(self.input_id).place(edited.caret);
+        Some(edited.value)
     }
 }

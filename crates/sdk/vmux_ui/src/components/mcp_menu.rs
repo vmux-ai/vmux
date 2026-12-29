@@ -48,16 +48,38 @@ pub fn McpMenu(
                 for (index, server) in entries.into_iter().enumerate() {
                     {
                         let server_pending = pending == server.id;
-                        let text = McpServerText {
-                            server: &server,
-                            pending: server_pending,
+                        let status = if server_pending {
+                            translate("mobile-pair-connecting")
+                        } else {
+                            translate(match server.status {
+                                McpServerStatus::Available => "vault-connect",
+                                McpServerStatus::Configured => "tools-managed",
+                                McpServerStatus::Connected => "services-connected",
+                                McpServerStatus::AuthenticationRequired => "vault-connect",
+                                McpServerStatus::Failed => "common-retry",
+                            })
                         };
-                        let status = text.status();
-                        let description = server
-                            .account
-                            .clone()
-                            .unwrap_or_else(|| text.description());
-                        let status_class = text.status_class();
+                        let description = server.account.clone().unwrap_or_else(|| {
+                            if server.id == "linear" {
+                                translate("mcp-linear-description")
+                            } else {
+                                server.description.clone()
+                            }
+                        });
+                        let status_class = if server_pending {
+                            "shrink-0 text-xs text-muted-foreground"
+                        } else {
+                            match server.status {
+                                McpServerStatus::Connected => {
+                                    "flex shrink-0 items-center gap-1.5 text-xs text-success"
+                                }
+                                McpServerStatus::AuthenticationRequired
+                                | McpServerStatus::Failed => "shrink-0 text-xs text-warning",
+                                McpServerStatus::Available | McpServerStatus::Configured => {
+                                    "shrink-0 text-xs text-muted-foreground"
+                                }
+                            }
+                        };
                         let attached = state.selected.contains(&server.id);
                         let scopeable = matches!(
                             server.status,
@@ -124,49 +146,6 @@ pub fn McpMenu(
                     },
                     {translate("connectors-manage")}
                 }
-            }
-        }
-    }
-}
-
-struct McpServerText<'a> {
-    server: &'a McpServerEntry,
-    pending: bool,
-}
-
-impl McpServerText<'_> {
-    fn description(&self) -> String {
-        if self.server.id == "linear" {
-            translate("mcp-linear-description")
-        } else {
-            self.server.description.clone()
-        }
-    }
-
-    fn status(&self) -> String {
-        if self.pending {
-            return translate("mobile-pair-connecting");
-        }
-        translate(match self.server.status {
-            McpServerStatus::Available => "vault-connect",
-            McpServerStatus::Configured => "tools-managed",
-            McpServerStatus::Connected => "services-connected",
-            McpServerStatus::AuthenticationRequired => "vault-connect",
-            McpServerStatus::Failed => "common-retry",
-        })
-    }
-
-    fn status_class(&self) -> &'static str {
-        if self.pending {
-            return "shrink-0 text-xs text-muted-foreground";
-        }
-        match self.server.status {
-            McpServerStatus::Connected => "flex shrink-0 items-center gap-1.5 text-xs text-success",
-            McpServerStatus::AuthenticationRequired | McpServerStatus::Failed => {
-                "shrink-0 text-xs text-warning"
-            }
-            McpServerStatus::Available | McpServerStatus::Configured => {
-                "shrink-0 text-xs text-muted-foreground"
             }
         }
     }

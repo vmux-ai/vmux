@@ -24,9 +24,9 @@ pub enum ButtonVariant {
     Ghost,
 }
 
-impl ButtonVariant {
-    pub fn classes(&self) -> &'static str {
-        match self {
+impl From<ButtonVariant> for &'static str {
+    fn from(value: ButtonVariant) -> Self {
+        match value {
             ButtonVariant::Primary => "vmux-primary-action",
             ButtonVariant::Secondary => {
                 "bg-surface-hover text-foreground hover:bg-surface-active active:bg-surface-selected"
@@ -56,9 +56,9 @@ pub enum ButtonSize {
     Block,
 }
 
-impl ButtonSize {
-    pub fn classes(&self) -> &'static str {
-        match self {
+impl From<ButtonSize> for &'static str {
+    fn from(value: ButtonSize) -> Self {
+        match value {
             ButtonSize::Xs => "h-6 gap-1 px-2 text-ui-xs",
             ButtonSize::Sm => "h-7 gap-1.5 px-2.5 text-ui-sm",
             ButtonSize::Md => "h-8 gap-2 px-3.5 text-ui",
@@ -75,23 +75,6 @@ pub enum IconButtonSize {
     #[default]
     Sm,
     Md,
-}
-
-impl IconButtonSize {
-    fn box_class(self) -> &'static str {
-        match self {
-            Self::Xs => "size-6",
-            Self::Sm => "size-7",
-            Self::Md => "size-8",
-        }
-    }
-
-    fn icon_class(self) -> &'static str {
-        match self {
-            Self::Xs | Self::Sm => "size-3.5",
-            Self::Md => "size-4",
-        }
-    }
 }
 
 #[component]
@@ -156,8 +139,8 @@ pub fn Button(
     let active_class = if active { "ring-2 ring-ring" } else { "" };
     let class = cn([
         BUTTON_BASE,
-        size.classes(),
-        variant.classes(),
+        <&str>::from(size),
+        <&str>::from(variant),
         active_class,
         busy_class,
     ]);
@@ -228,8 +211,13 @@ pub fn IconButton(
     } else {
         ""
     };
+    let (box_class, icon_class) = match size {
+        IconButtonSize::Xs => ("size-6", "size-3.5"),
+        IconButtonSize::Sm => ("size-7", "size-3.5"),
+        IconButtonSize::Md => ("size-8", "size-4"),
+    };
     let merged = Attributes::new()
-        .class(cn([size.box_class(), tone, visibility]))
+        .class(cn([box_class, tone, visibility]))
         .merge(attributes);
     let button = rsx! {
         Button {
@@ -241,7 +229,7 @@ pub fn IconButton(
             onmousedown,
             onmouseup,
             attributes: merged,
-            LineIconView { icon, class: size.icon_class().to_string() }
+            LineIconView { icon, class: icon_class.to_string() }
         }
     };
     if let Some(tip) = tooltip {

@@ -16,22 +16,13 @@ pub enum ManagerTone {
     Amber,
 }
 
-impl ManagerTone {
-    pub fn for_runtime(runtime: &str) -> Self {
-        match runtime {
-            "native" => Self::Green,
-            "node" => Self::Primary,
-            "python" => Self::Amber,
-            _ => Self::Neutral,
-        }
-    }
-
-    fn badge_tone(self) -> BadgeTone {
-        match self {
-            Self::Neutral => BadgeTone::Neutral,
-            Self::Primary => BadgeTone::Primary,
-            Self::Green => BadgeTone::Success,
-            Self::Amber => BadgeTone::Warning,
+impl From<ManagerTone> for BadgeTone {
+    fn from(value: ManagerTone) -> Self {
+        match value {
+            ManagerTone::Neutral => Self::Neutral,
+            ManagerTone::Primary => Self::Primary,
+            ManagerTone::Green => Self::Success,
+            ManagerTone::Amber => Self::Warning,
         }
     }
 }
@@ -45,13 +36,13 @@ pub enum ManagerButtonVariant {
     Ghost,
 }
 
-impl ManagerButtonVariant {
-    fn button_variant(self) -> ButtonVariant {
-        match self {
-            Self::Primary => ButtonVariant::Primary,
-            Self::Secondary => ButtonVariant::Secondary,
-            Self::Danger => ButtonVariant::Destructive,
-            Self::Ghost => ButtonVariant::Ghost,
+impl From<ManagerButtonVariant> for ButtonVariant {
+    fn from(value: ManagerButtonVariant) -> Self {
+        match value {
+            ManagerButtonVariant::Primary => Self::Primary,
+            ManagerButtonVariant::Secondary => Self::Secondary,
+            ManagerButtonVariant::Danger => Self::Destructive,
+            ManagerButtonVariant::Ghost => Self::Ghost,
         }
     }
 }
@@ -446,7 +437,7 @@ pub fn ManagerBadge(
     };
     rsx! {
         Badge {
-            tone: tone.badge_tone(),
+            tone: BadgeTone::from(tone),
             size: BadgeSize::Xs,
             class: typography,
             {children}
@@ -463,7 +454,7 @@ pub fn ManagerButton(
 ) -> Element {
     rsx! {
         Button {
-            variant: variant.button_variant(),
+            variant: ButtonVariant::from(variant),
             size: ButtonSize::Sm,
             class: "shrink-0",
             disabled,

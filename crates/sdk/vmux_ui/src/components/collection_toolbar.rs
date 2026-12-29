@@ -1,3 +1,5 @@
+use std::fmt;
+
 use crate::cn::cn;
 use crate::components::badge::{Badge, BadgeSize, BadgeTone};
 use crate::components::button::{Button, ButtonSize, ButtonVariant};
@@ -42,17 +44,13 @@ pub struct CollectionSummary {
     pub selected: usize,
 }
 
-impl CollectionSummary {
-    pub fn badge_text(self) -> String {
+impl fmt::Display for CollectionSummary {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.total > 0 && self.visible != self.total {
-            format!("{} / {}", self.visible, self.total)
+            write!(f, "{} / {}", self.visible, self.total)
         } else {
-            self.total.to_string()
+            write!(f, "{}", self.total)
         }
-    }
-
-    pub fn has_selection(self) -> bool {
-        self.selected > 0
     }
 }
 
@@ -198,7 +196,7 @@ pub fn CollectionToolbar(
                         tone: BadgeTone::Neutral,
                         size: BadgeSize::Xs,
                         "data-vmux-collection-count": "",
-                        "{counts.badge_text()}"
+                        "{counts}"
                     }
                 }
                 if let Some(trailing_el) = trailing {
@@ -349,7 +347,7 @@ fn TuiCollectionToolbar(
                 if let Some(counts) = summary {
                     Badge {
                         tone: Some(BadgeTone::Neutral),
-                        "{counts.badge_text()}"
+                        "{counts}"
                     }
                 }
                 if let Some(trailing_el) = trailing {
@@ -417,7 +415,7 @@ mod tests {
                 total: 12,
                 selected: 2,
             }
-            .badge_text(),
+            .to_string(),
             "4 / 12"
         );
         assert_eq!(
@@ -426,16 +424,8 @@ mod tests {
                 total: 12,
                 selected: 0,
             }
-            .badge_text(),
+            .to_string(),
             "12"
-        );
-        assert!(
-            CollectionSummary {
-                visible: 1,
-                total: 1,
-                selected: 1,
-            }
-            .has_selection()
         );
     }
 

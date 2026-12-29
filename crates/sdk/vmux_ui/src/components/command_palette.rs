@@ -25,76 +25,6 @@ pub struct PaletteMatch {
     pub matched: bool,
 }
 
-impl PaletteMatch {
-    pub fn split(text: &str, query: &str) -> Vec<Self> {
-        if text.is_empty() {
-            return Vec::new();
-        }
-        let needle = query.trim();
-        if needle.is_empty() {
-            return vec![Self {
-                text: text.to_string(),
-                matched: false,
-            }];
-        }
-        let source_chars: Vec<char> = text.chars().collect();
-        let lower_source: Vec<char> = source_chars
-            .iter()
-            .map(|ch| ch.to_lowercase().next().unwrap_or(*ch))
-            .collect();
-        let needle_chars: Vec<char> = needle.to_lowercase().chars().collect();
-        if needle_chars.is_empty() || needle_chars.len() > lower_source.len() {
-            return vec![Self {
-                text: text.to_string(),
-                matched: false,
-            }];
-        }
-        let mut out = Vec::new();
-        let mut cursor = 0usize;
-        let mut pos = 0usize;
-        while pos + needle_chars.len() <= lower_source.len() {
-            if lower_source
-                .get(pos..pos + needle_chars.len())
-                .is_some_and(|slice| slice == needle_chars.as_slice())
-            {
-                if pos > cursor {
-                    out.push(Self {
-                        text: source_chars
-                            .get(cursor..pos)
-                            .unwrap_or_default()
-                            .iter()
-                            .collect(),
-                        matched: false,
-                    });
-                }
-                out.push(Self {
-                    text: source_chars
-                        .get(pos..pos + needle_chars.len())
-                        .unwrap_or_default()
-                        .iter()
-                        .collect(),
-                    matched: true,
-                });
-                pos += needle_chars.len();
-                cursor = pos;
-            } else {
-                pos += 1;
-            }
-        }
-        if cursor < source_chars.len() {
-            out.push(Self {
-                text: source_chars
-                    .get(cursor..)
-                    .unwrap_or_default()
-                    .iter()
-                    .collect(),
-                matched: false,
-            });
-        }
-        out
-    }
-}
-
 #[component]
 pub fn CommandPalette(
     open: bool,
@@ -188,7 +118,75 @@ pub fn CommandPalette(
                     };
                     let is_selected = vrow.index == active_idx;
                     let item_id = item.id.clone();
-                    let segments = PaletteMatch::split(&item.label, &highlight_query);
+                    let segments = {
+                        let text = item.label.as_str();
+                        let needle = highlight_query.trim();
+                        if text.is_empty() {
+                            Vec::new()
+                        } else if needle.is_empty() {
+                            vec![PaletteMatch {
+                                text: text.to_string(),
+                                matched: false,
+                            }]
+                        } else {
+                            let source_chars: Vec<char> = text.chars().collect();
+                            let lower_source: Vec<char> = source_chars
+                                .iter()
+                                .map(|ch| ch.to_lowercase().next().unwrap_or(*ch))
+                                .collect();
+                            let needle_chars: Vec<char> = needle.to_lowercase().chars().collect();
+                            if needle_chars.is_empty() || needle_chars.len() > lower_source.len() {
+                                vec![PaletteMatch {
+                                    text: text.to_string(),
+                                    matched: false,
+                                }]
+                            } else {
+                                let mut out = Vec::new();
+                                let mut cursor = 0usize;
+                                let mut pos = 0usize;
+                                while pos + needle_chars.len() <= lower_source.len() {
+                                    if lower_source
+                                        .get(pos..pos + needle_chars.len())
+                                        .is_some_and(|slice| slice == needle_chars.as_slice())
+                                    {
+                                        if pos > cursor {
+                                            out.push(PaletteMatch {
+                                                text: source_chars
+                                                    .get(cursor..pos)
+                                                    .unwrap_or_default()
+                                                    .iter()
+                                                    .collect(),
+                                                matched: false,
+                                            });
+                                        }
+                                        out.push(PaletteMatch {
+                                            text: source_chars
+                                                .get(pos..pos + needle_chars.len())
+                                                .unwrap_or_default()
+                                                .iter()
+                                                .collect(),
+                                            matched: true,
+                                        });
+                                        pos += needle_chars.len();
+                                        cursor = pos;
+                                    } else {
+                                        pos += 1;
+                                    }
+                                }
+                                if cursor < source_chars.len() {
+                                    out.push(PaletteMatch {
+                                        text: source_chars
+                                            .get(cursor..)
+                                            .unwrap_or_default()
+                                            .iter()
+                                            .collect(),
+                                        matched: false,
+                                    });
+                                }
+                                out
+                            }
+                        }
+                    };
                     rsx! {
                         button {
                             r#type: "button",
@@ -229,25 +227,34 @@ pub fn CommandPalette(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dioxus::core::VirtualDom;
+
+    #[component]
+    fn PaletteMatchFixture() -> Element {
+        rsx! {
+            CommandPalette {
+                open: true,
+                query: "command".to_string(),
+                items: vec![CommandPaletteItem {
+                    id: "open".into(),
+                    label: "Open Command Palette".into(),
+                    section: "View".into(),
+                    shortcut: None,
+                }],
+                selected_index: 0,
+                on_query_change: move |_| {},
+                on_select: move |_| {},
+            }
+        }
+    }
 
     #[test]
     fn palette_match_splits_case_insensitive_hits() {
-        assert_eq!(
-            PaletteMatch::split("Open Command Palette", "command"),
-            vec![
-                PaletteMatch {
-                    text: "Open ".into(),
-                    matched: false,
-                },
-                PaletteMatch {
-                    text: "Command".into(),
-                    matched: true,
-                },
-                PaletteMatch {
-                    text: " Palette".into(),
-                    matched: false,
-                },
-            ]
-        );
+        let mut dom = VirtualDom::new(PaletteMatchFixture);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains(">Open </span>"), "{html}");
+        assert!(html.contains(">Command</strong>"), "{html}");
+        assert!(html.contains("> Palette</span>"), "{html}");
     }
 }

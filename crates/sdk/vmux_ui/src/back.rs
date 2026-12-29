@@ -9,26 +9,18 @@ impl PageBack {
     pub fn new(on_back: EventHandler<()>) -> Self {
         Self(on_back)
     }
-
-    pub fn current() -> Option<Self> {
-        try_consume_context::<Self>()
-    }
-
-    pub fn go(&self) {
-        self.0.call(());
-    }
 }
 
 #[component]
 pub fn BackButton() -> Element {
-    let Some(back) = PageBack::current() else {
+    let Some(back) = try_consume_context::<PageBack>() else {
         return rsx! {};
     };
     rsx! {
         IconButton {
             label: crate::i18n::translate("mobile-chat-back"),
             icon: LineIcon::ChevronLeft,
-            onclick: move |_| back.go(),
+            onclick: move |_| back.0.call(()),
         }
     }
 }

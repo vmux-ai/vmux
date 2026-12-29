@@ -17,40 +17,6 @@ pub struct ActionMenuItem {
     pub separator_before: bool,
 }
 
-impl ActionMenuItem {
-    pub fn filter(items: &[Self], query: &str) -> Vec<Self> {
-        let needle = query.trim().to_ascii_lowercase();
-        if needle.is_empty() {
-            return items.to_vec();
-        }
-        items
-            .iter()
-            .filter(|item| {
-                item.label.to_ascii_lowercase().contains(&needle)
-                    || item.id.to_ascii_lowercase().contains(&needle)
-                    || item
-                        .group
-                        .as_deref()
-                        .is_some_and(|group| group.to_ascii_lowercase().contains(&needle))
-            })
-            .cloned()
-            .collect()
-    }
-
-    fn enabled_mask(items: &[Self]) -> Vec<bool> {
-        items.iter().map(|item| !item.disabled).collect()
-    }
-
-    fn resolved_active_index(items: &[Self], candidate: Option<usize>) -> Option<usize> {
-        if let Some(index) = candidate
-            && items.get(index).is_some_and(|item| !item.disabled)
-        {
-            return Some(index);
-        }
-        RovingTabindex::first_enabled(&Self::enabled_mask(items))
-    }
-}
-
 #[component]
 pub fn ActionMenu(
     items: Vec<ActionMenuItem>,
@@ -64,8 +30,32 @@ pub fn ActionMenu(
 ) -> Element {
     let mut query = use_signal(String::new);
     let mut active_index = use_signal(|| None::<usize>);
-    let visible = ActionMenuItem::filter(&items, &query());
-    let current_active = ActionMenuItem::resolved_active_index(&visible, active_index());
+    let needle = query().trim().to_ascii_lowercase();
+    let visible: Vec<ActionMenuItem> = if needle.is_empty() {
+        items
+    } else {
+        items
+            .into_iter()
+            .filter(|item| {
+                item.label.to_ascii_lowercase().contains(&needle)
+                    || item.id.to_ascii_lowercase().contains(&needle)
+                    || item
+                        .group
+                        .as_deref()
+                        .is_some_and(|group| group.to_ascii_lowercase().contains(&needle))
+            })
+            .collect()
+    };
+    let resolve_active = |list: &[ActionMenuItem], candidate: Option<usize>| -> Option<usize> {
+        if let Some(index) = candidate
+            && list.get(index).is_some_and(|item| !item.disabled)
+        {
+            return Some(index);
+        }
+        let mask: Vec<bool> = list.iter().map(|item| !item.disabled).collect();
+        RovingTabindex::first_enabled(&mask)
+    };
+    let current_active = resolve_active(&visible, active_index());
     let placeholder = if search_placeholder.is_empty() {
         translate("command-search")
     } else {
@@ -91,7 +81,7 @@ pub fn ActionMenu(
             return;
         }
         if key == Key::Enter {
-            let active = ActionMenuItem::resolved_active_index(&nav_items, active_index());
+            let active = resolve_active(&nav_items, active_index());
             if let Some(item) = active.and_then(|idx| nav_items.get(idx))
                 && !item.disabled
             {
@@ -101,8 +91,8 @@ pub fn ActionMenu(
             }
             return;
         }
-        let mask = ActionMenuItem::enabled_mask(&nav_items);
-        let current = ActionMenuItem::resolved_active_index(&nav_items, active_index());
+        let mask: Vec<bool> = nav_items.iter().map(|item| !item.disabled).collect();
+        let current = resolve_active(&nav_items, active_index());
         let roving = RovingTabindex::new(RovingOrientation::Vertical, true, false);
         if let Some(next) = roving.next_index(&mask, current, &key) {
             event.prevent_default();
@@ -347,14 +337,38 @@ mod tests {
 
     #[test]
     fn action_menu_filters_items_case_insensitively_by_label_id_and_group() {
-        let items = sample_items();
-        assert_eq!(ActionMenuItem::filter(&items, "").len(), 3);
-        let by_label = ActionMenuItem::filter(&items, "ren");
-        assert_eq!(by_label.len(), 1);
-        assert_eq!(by_label[0].id, "rename");
-        let by_group = ActionMenuItem::filter(&items, "danger");
-        assert_eq!(by_group.len(), 1);
-        assert_eq!(by_group[0].id, "delete");
+        dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
+        let mut dom = VirtualDom::new(ActionMenuFixture);
+        let rendered = dom.rebuild_to_vec();
+        let input_id = rendered
+            .edits
+            .iter()
+            .find_map(|edit| match edit {
+                Mutation::NewEventListener { name, id } if *name == "input" => Some(*id),
+                _ => None,
+            })
+            .expect("search input listener");
+
+        for (query, expected, excluded) in [
+            ("ren", "rename", "delete"),
+            ("danger", "delete", "rename"),
+            ("locked", "locked", "rename"),
+        ] {
+            let input_data =
+                EventData::Form(SerializedFormData::new(query.to_string(), Vec::new()));
+            dom.runtime()
+                .handle_event("input", Event::new(input_data.into_any(), true), input_id);
+            dom.render_immediate_to_vec();
+            let html = dioxus_ssr::render(&dom);
+            assert!(
+                html.contains(&format!("data-vmux-action-menu-item=\"{expected}\"")),
+                "query={query}: {html}"
+            );
+            assert!(
+                !html.contains(&format!("data-vmux-action-menu-item=\"{excluded}\"")),
+                "query={query}: {html}"
+            );
+        }
     }
 
     #[test]
