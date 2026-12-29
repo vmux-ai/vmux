@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use zeroize::Zeroizing;
 
 use crate::safe_storage::{
-    ProtectedFile, SafeStorage, SafeStorageContext, SafeStorageError, SafeStorageName,
+    ProtectedFile, ProtectedFileBytes, ProtectedFileSaved, SafeStorage, SafeStorageContext,
+    SafeStorageError, SafeStorageName,
 };
 use crate::{Paths, Profile};
 
@@ -64,7 +65,8 @@ impl CredentialStore {
 
     pub fn read(&self, name: &str) -> Result<Option<Zeroizing<Vec<u8>>>, CredentialStoreError> {
         let account = self.account(name)?;
-        let Some(envelope) = self.file(&account).read()? else {
+        let file = self.file(&account);
+        let Some(envelope) = ProtectedFileBytes::try_from(&file)?.0 else {
             return Ok(None);
         };
         SafeStorage::open_mcp(&self.context, &account, &envelope)
@@ -75,8 +77,9 @@ impl CredentialStore {
     pub fn write(&self, name: &str, value: &[u8]) -> Result<(), CredentialStoreError> {
         let account = self.account(name)?;
         let envelope = SafeStorage::seal_mcp(&self.context, &account, value)?;
-        self.file(&account)
-            .write(&envelope)
+        let file = self.file(&account);
+        ProtectedFileSaved::try_from((&file, envelope.as_slice()))
+            .map(|_| ())
             .map_err(CredentialStoreError::from)
     }
 
@@ -108,7 +111,8 @@ mod tests {
             b"private-test-api-key"
         );
         let account = store.account("agent").unwrap();
-        let envelope = store.file(&account).read().unwrap().unwrap();
+        let file = store.file(&account);
+        let envelope = ProtectedFileBytes::try_from(&file).unwrap().0.unwrap();
         assert!(
             !envelope
                 .windows(b"private-test-api-key".len())
@@ -116,7 +120,8 @@ mod tests {
         );
         store.profile = Profile::named("another-profile");
         let other = store.account("agent").unwrap();
-        store.file(&other).write(&envelope).unwrap();
+        let other_file = store.file(&other);
+        ProtectedFileSaved::try_from((&other_file, envelope.as_slice())).unwrap();
         assert!(store.read("agent").is_err());
     }
 }

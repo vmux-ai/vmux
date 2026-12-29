@@ -6,17 +6,24 @@ use unic_langid::LanguageIdentifier;
 use crate::catalog::EMBEDDED_CATALOGS;
 use crate::{CatalogError, DEFAULT_LOCALE};
 
-pub(crate) struct LocaleCandidates<'a>(pub(crate) &'a str);
+pub(crate) struct ExactEmbeddedCatalog(pub(crate) Option<&'static str>);
 
-impl<'a> LocaleCandidates<'a> {
-    pub(crate) fn exact_embedded(&self) -> Option<&'static str> {
-        EMBEDDED_CATALOGS
-            .iter()
-            .find_map(|&(candidate, source)| (candidate == self.0).then_some(source))
+impl From<&str> for ExactEmbeddedCatalog {
+    fn from(tag: &str) -> Self {
+        Self(
+            EMBEDDED_CATALOGS
+                .iter()
+                .find_map(|&(candidate, source)| (candidate == tag).then_some(source)),
+        )
     }
+}
 
-    pub(crate) fn autonym(&self) -> &'a str {
-        self.exact_embedded()
+pub(crate) struct LocaleAutonym<'a>(pub(crate) &'a str);
+
+impl<'a> From<&'a str> for LocaleAutonym<'a> {
+    fn from(tag: &'a str) -> Self {
+        let name = ExactEmbeddedCatalog::from(tag)
+            .0
             .and_then(|source| {
                 source
                     .lines()
@@ -24,12 +31,17 @@ impl<'a> LocaleCandidates<'a> {
             })
             .map(str::trim)
             .filter(|name| !name.is_empty())
-            .unwrap_or(self.0)
+            .unwrap_or(tag);
+        Self(name)
     }
+}
 
-    pub(crate) fn list(&self) -> Vec<String> {
-        let Ok(identifier) = LanguageIdentifier::from_str(self.0) else {
-            return Vec::new();
+pub(crate) struct LocaleCandidates<'a>(pub(crate) &'a str);
+
+impl From<LocaleCandidates<'_>> for Vec<String> {
+    fn from(candidates: LocaleCandidates<'_>) -> Self {
+        let Ok(identifier) = LanguageIdentifier::from_str(candidates.0) else {
+            return Self::new();
         };
         let exact = identifier.to_string();
         let language = identifier.language.as_str();
@@ -46,7 +58,7 @@ impl<'a> LocaleCandidates<'a> {
             "pt" => Some("pt-BR"),
             _ => None,
         };
-        let mut out = Vec::with_capacity(3);
+        let mut out = Self::with_capacity(3);
         out.push(exact);
         if let Some(mapped) = fallback
             && !out.iter().any(|item| item == mapped)
@@ -58,43 +70,40 @@ impl<'a> LocaleCandidates<'a> {
         }
         out
     }
-
-    pub(crate) fn embedded_source(&self) -> Option<&'static str> {
-        self.list()
-            .into_iter()
-            .find_map(|candidate| LocaleCandidates(&candidate).exact_embedded())
-    }
 }
 
 pub(crate) struct FluentCatalog<'a>(pub(crate) &'a str);
 
-impl FluentCatalog<'_> {
-    pub(crate) fn humanize(&self) -> String {
-        let mut value = self
+impl From<FluentCatalog<'_>> for String {
+    fn from(catalog: FluentCatalog<'_>) -> Self {
+        let mut value = catalog
             .0
             .split(['_', '-'])
             .filter(|part| !part.is_empty())
             .collect::<Vec<_>>()
             .join(" ");
         if let Some(first) = value.chars().next() {
-            value.replace_range(
-                ..first.len_utf8(),
-                &first.to_uppercase().collect::<String>(),
-            );
+            value.replace_range(..first.len_utf8(), &first.to_uppercase().collect::<Self>());
         }
         value
     }
+}
 
-    pub(crate) fn build_bundle(
-        &self,
-        override_source: Option<&str>,
-    ) -> Result<FluentBundle<FluentResource>, CatalogError> {
-        let identifier = LanguageIdentifier::from_str(self.0).expect("normalized locale");
+pub(crate) struct BuiltBundle(pub(crate) FluentBundle<FluentResource>);
+
+impl TryFrom<(&str, Option<&str>)> for BuiltBundle {
+    type Error = CatalogError;
+
+    fn try_from((tag, override_source): (&str, Option<&str>)) -> Result<Self, Self::Error> {
+        let identifier = LanguageIdentifier::from_str(tag).expect("normalized locale");
         let mut bundle = FluentBundle::new_concurrent(vec![identifier]);
-        let base_source = LocaleCandidates(self.0).embedded_source().or_else(|| {
+        let embedded = Vec::<String>::from(LocaleCandidates(tag))
+            .into_iter()
+            .find_map(|candidate| ExactEmbeddedCatalog::from(candidate.as_str()).0);
+        let base_source = embedded.or_else(|| {
             override_source
                 .is_none()
-                .then(|| LocaleCandidates(DEFAULT_LOCALE).exact_embedded())
+                .then(|| ExactEmbeddedCatalog::from(DEFAULT_LOCALE).0)
                 .flatten()
         });
         if let Some(base_source) = base_source
@@ -107,20 +116,21 @@ impl FluentCatalog<'_> {
                 .map_err(|(_, errors)| CatalogError::InvalidFluentSource(format!("{errors:?}")))?;
             bundle.add_resource_overriding(override_resource);
         }
-        Ok(bundle)
+        Ok(Self(bundle))
     }
+}
 
-    pub(crate) fn bundle_from_source(
-        &self,
-        source: &str,
-    ) -> Result<FluentBundle<FluentResource>, CatalogError> {
-        let identifier = LanguageIdentifier::from_str(self.0).expect("normalized locale");
+impl TryFrom<(&str, &str)> for BuiltBundle {
+    type Error = CatalogError;
+
+    fn try_from((tag, source): (&str, &str)) -> Result<Self, Self::Error> {
+        let identifier = LanguageIdentifier::from_str(tag).expect("normalized locale");
         let resource = FluentResource::try_new(source.to_string())
             .map_err(|(_, errors)| CatalogError::InvalidFluentSource(format!("{errors:?}")))?;
         let mut bundle = FluentBundle::new_concurrent(vec![identifier]);
         bundle
             .add_resource(resource)
             .map_err(|e| CatalogError::ResourceConflict(format!("{e:?}")))?;
-        Ok(bundle)
+        Ok(Self(bundle))
     }
 }

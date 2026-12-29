@@ -4,7 +4,8 @@ use bevy_app::{App, Plugin, PreStartup};
 use bevy_ecs::prelude::{Commands, Query, *};
 use bevy_ecs::schedule::ScheduleLabel;
 
-use crate::{Environment, NativeRelocation, Paths, Product};
+use crate::storage::relocation::DirectoryChildren;
+use crate::{EntryObservation, Environment, Paths, Product};
 
 use prune::{PruneNode, PrunePlugin, PruneSettled, PruneWaitingChildren};
 use relocation::{
@@ -242,7 +243,7 @@ fn expand_legacy_profiles(
             .remove::<MigratingCoreRoots>()
             .insert(MigratingLegacyProfiles);
         let profiles_dir = spec.home.join(Product::config_name()).join("profiles");
-        let observed = match NativeRelocation::observe(&profiles_dir) {
+        let observed = match EntryObservation::try_from(profiles_dir.as_path()) {
             Ok(observation) => observation,
             Err(error) => {
                 commands.spawn((
@@ -256,11 +257,11 @@ fn expand_legacy_profiles(
                 continue;
             }
         };
-        if !observed.is_directory() {
+        if !(observed.exists && observed.is_dir && !observed.is_symlink) {
             continue;
         }
-        let children = match NativeRelocation::read_directory_entries(&profiles_dir) {
-            Ok(children) => children,
+        let children = match DirectoryChildren::try_from(profiles_dir.as_path()) {
+            Ok(children) => children.0,
             Err(error) => {
                 commands.spawn((
                     MigrationOwner(root),
@@ -274,7 +275,7 @@ fn expand_legacy_profiles(
             }
         };
         for (index, child) in children.into_iter().enumerate() {
-            if !child.is_directory() {
+            if !(child.is_dir && !child.is_symlink) {
                 continue;
             }
             commands.spawn((

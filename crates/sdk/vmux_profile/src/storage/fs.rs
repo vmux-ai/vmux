@@ -7,39 +7,48 @@ use vmux_path::BoundedFile;
 use crate::ProjectsDirectoryError;
 use crate::platform::BrowserProfileLinkCreated;
 
-pub(crate) struct ProfileFs(PathBuf);
+const MAX_PROTECTED_READ_BYTES: u64 = 1024 * 1024;
 
-impl ProfileFs {
-    const MAX_PROTECTED_READ_BYTES: u64 = 1024 * 1024;
+pub(crate) struct EnsuredProjectsDir(pub(crate) PathBuf);
 
-    pub(crate) fn ensure_projects_dir(path: PathBuf) -> Result<PathBuf, ProjectsDirectoryError> {
-        let target = Self(path);
-        fs::create_dir_all(&target.0).map_err(ProjectsDirectoryError::Create)?;
-        target
-            .0
-            .canonicalize()
+impl TryFrom<PathBuf> for EnsuredProjectsDir {
+    type Error = ProjectsDirectoryError;
+
+    fn try_from(path: PathBuf) -> Result<Self, Self::Error> {
+        fs::create_dir_all(&path).map_err(ProjectsDirectoryError::Create)?;
+        path.canonicalize()
+            .map(Self)
             .map_err(ProjectsDirectoryError::Resolve)
     }
+}
 
-    pub(crate) fn ensure_dir_all(path: &Path) {
-        let target = Self(path.to_path_buf());
-        let _ = fs::create_dir_all(&target.0);
+pub(crate) struct EnsuredDir(pub(crate) ());
+
+impl From<&Path> for EnsuredDir {
+    fn from(path: &Path) -> Self {
+        let _ = fs::create_dir_all(path);
+        Self(())
     }
+}
 
-    pub(crate) fn prepare_browser_profile(destination: &Path) -> io::Result<()> {
-        let target = Self(destination.to_path_buf());
-        if let Ok(metadata) = target.0.symlink_metadata() {
-            if metadata.file_type().is_symlink() && !target.0.exists() {
-                fs::remove_file(&target.0)?;
+pub(crate) struct PreparedBrowserProfile(pub(crate) ());
+
+impl TryFrom<&Path> for PreparedBrowserProfile {
+    type Error = io::Error;
+
+    fn try_from(destination: &Path) -> io::Result<Self> {
+        if let Ok(metadata) = destination.symlink_metadata() {
+            if metadata.file_type().is_symlink() && !destination.exists() {
+                fs::remove_file(destination)?;
             } else {
-                return Ok(());
+                return Ok(Self(()));
             }
         }
-        let Some(parent) = target.0.parent() else {
-            return Ok(());
+        let Some(parent) = destination.parent() else {
+            return Ok(Self(()));
         };
         if !parent.exists() {
-            return Ok(());
+            return Ok(Self(()));
         }
         let mut source = None;
         let mut newest = SystemTime::UNIX_EPOCH;
@@ -57,21 +66,31 @@ impl ProfileFs {
             }
         }
         if let Some(source) = source {
-            let _ = BrowserProfileLinkCreated::try_from((source.as_path(), target.0.as_path()))?;
+            let _ = BrowserProfileLinkCreated::try_from((source.as_path(), destination))?;
         }
-        Ok(())
+        Ok(Self(()))
     }
+}
 
-    pub(crate) fn read_optional(path: &Path) -> io::Result<Option<Vec<u8>>> {
-        let target = Self(path.to_path_buf());
-        BoundedFile::read_optional_regular(&target.0, Self::MAX_PROTECTED_READ_BYTES)
+pub(crate) struct OptionalProtectedBytes(pub(crate) Option<Vec<u8>>);
+
+impl TryFrom<&Path> for OptionalProtectedBytes {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
+        BoundedFile::read_optional_regular(path, MAX_PROTECTED_READ_BYTES).map(Self)
     }
+}
 
-    pub(crate) fn remove_optional(path: &Path) -> io::Result<()> {
-        let target = Self(path.to_path_buf());
-        match fs::remove_file(&target.0) {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+pub(crate) struct RemovedOptionalFile(pub(crate) ());
+
+impl TryFrom<&Path> for RemovedOptionalFile {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
+        match fs::remove_file(path) {
+            Ok(()) => Ok(Self(())),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Self(())),
             Err(error) => Err(error),
         }
     }

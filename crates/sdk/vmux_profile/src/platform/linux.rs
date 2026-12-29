@@ -3,6 +3,8 @@ use std::fs::File;
 #[cfg(feature = "logging")]
 use std::fs::OpenOptions;
 use std::io::{self, Write};
+#[cfg(feature = "ecs")]
+use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -10,16 +12,22 @@ use zeroize::Zeroizing;
 
 #[cfg(feature = "logging")]
 use super::NofollowNonblockApplied;
+#[cfg(feature = "ecs")]
+use super::RelocatedNoReplace;
+#[cfg(feature = "ecs")]
+use super::unix::DirectoryAnchor;
 #[cfg(feature = "logging")]
-use super::unix::UnixOpenFlags;
-use super::unix::{DirectoryAnchor, UnixAccountFile, UnixFileDescriptor, UnixPath};
+use super::unix::UnixNofollowNonblock;
+use super::unix::{
+    UnixAccountLock, UnixBrowserProfileLink, UnixExistingAccountEnvelope, UnixLockDowngraded,
+};
 use super::{
     AccountLock, BrowserProfileLinkCreated, CurrentRemoteApp, DataBase, ExistingAccountEnvelope,
-    LockDowngradedToShared, NativeHome, RelocatedNoReplace, SafeStorageRootData,
-    SafeStorageRootExistsSilently, SafeStorageRootWritten,
+    LockDowngradedToShared, NativeHome, SafeStorageRootData, SafeStorageRootExistsSilently,
+    SafeStorageRootWritten,
 };
 use crate::account_credentials::AccountCredentialsError;
-use crate::linux_layout::LinuxProfileLayout;
+use crate::linux_layout::{LinuxDataBase, LinuxHomeDir, LinuxRemoteAppDataBase};
 use crate::linux_secrets::{
     LinuxKeyringCommand, LinuxKeyringEnvironment, LinuxKeyringError, LinuxKeyringOutput,
     LinuxKeyringTarget, LinuxSecretText,
@@ -31,17 +39,16 @@ const ROOT_SERVICE: &str = Product::keychain_service();
 const ROOT_ACCOUNT: &str = "root";
 const ROOT_LABEL: &str = Product::keychain_label();
 
-struct LinuxKeyringProcess<'a> {
-    command: &'a LinuxKeyringCommand,
-}
+#[derive(Clone, Copy)]
+struct LinuxKeyringCommandRun<'a>(&'a LinuxKeyringCommand, Option<&'a LinuxSecretText>);
 
-impl LinuxKeyringProcess<'_> {
-    fn execute(
-        &self,
-        stdin_secret: Option<&LinuxSecretText>,
-    ) -> Result<LinuxKeyringOutput, LinuxKeyringError> {
-        let mut child = Command::new(self.command.program)
-            .args(&self.command.args)
+impl TryFrom<LinuxKeyringCommandRun<'_>> for LinuxKeyringOutput {
+    type Error = LinuxKeyringError;
+
+    fn try_from(run: LinuxKeyringCommandRun<'_>) -> Result<Self, Self::Error> {
+        let (command, stdin_secret) = (run.0, run.1);
+        let mut child = Command::new(command.program)
+            .args(&command.args)
             .stdin(if stdin_secret.is_some() {
                 Stdio::piped()
             } else {
@@ -54,12 +61,12 @@ impl LinuxKeyringProcess<'_> {
                 if error.kind() == io::ErrorKind::NotFound {
                     LinuxKeyringError::Unavailable(format!(
                         "{} is not installed or not on PATH",
-                        self.command.program
+                        command.program
                     ))
                 } else {
                     LinuxKeyringError::LockedOrDenied(format!(
                         "failed to spawn {}: {error}",
-                        self.command.program
+                        command.program
                     ))
                 }
             })?;
@@ -67,7 +74,7 @@ impl LinuxKeyringProcess<'_> {
             let Some(mut stdin) = child.stdin.take() else {
                 return Err(LinuxKeyringError::LockedOrDenied(format!(
                     "failed to open stdin for {}",
-                    self.command.program
+                    command.program
                 )));
             };
             stdin
@@ -76,19 +83,19 @@ impl LinuxKeyringProcess<'_> {
                 .map_err(|error| {
                     LinuxKeyringError::LockedOrDenied(format!(
                         "failed to write secret to {}: {error}",
-                        self.command.program
+                        command.program
                     ))
                 })?;
         }
         let output = child.wait_with_output().map_err(|error| {
             LinuxKeyringError::LockedOrDenied(format!(
                 "failed waiting for {}: {error}",
-                self.command.program
+                command.program
             ))
         })?;
         let stdout_bytes = Zeroizing::new(output.stdout);
-        Ok(LinuxKeyringOutput {
-            backend: self.command.backend,
+        Ok(Self {
+            backend: command.backend,
             status_code: output.status.code(),
             stdout: String::from_utf8_lossy(&stdout_bytes).into_owned(),
             stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
@@ -100,23 +107,27 @@ struct LinuxKeyringClient {
     env: LinuxKeyringEnvironment,
 }
 
-impl LinuxKeyringClient {
-    fn current() -> Self {
+impl Default for LinuxKeyringClient {
+    fn default() -> Self {
         Self {
             env: LinuxKeyringEnvironment::from_env(),
         }
     }
+}
 
-    fn read(
-        &self,
-        target: &LinuxKeyringTarget,
-    ) -> Result<Option<Zeroizing<Vec<u8>>>, LinuxKeyringError> {
-        let backends = self.env.planned_backends()?;
+#[derive(Clone, Copy)]
+struct LinuxKeyringRead<'a>(&'a LinuxKeyringClient, &'a LinuxKeyringTarget);
+
+impl TryFrom<LinuxKeyringRead<'_>> for Option<Zeroizing<Vec<u8>>> {
+    type Error = LinuxKeyringError;
+
+    fn try_from(read: LinuxKeyringRead<'_>) -> Result<Self, Self::Error> {
+        let (client, target) = (read.0, read.1);
+        let backends = client.env.planned_backends()?;
         let mut last_unavailable = None;
         for backend in backends {
             let command = target.lookup_command(backend);
-            match (LinuxKeyringProcess { command: &command })
-                .execute(None)
+            match LinuxKeyringOutput::try_from(LinuxKeyringCommandRun(&command, None))
                 .and_then(|output| output.parse_lookup())
             {
                 Err(error) if error.is_unavailable() => last_unavailable = Some(error.to_string()),
@@ -124,17 +135,24 @@ impl LinuxKeyringClient {
             }
         }
         let detail = last_unavailable.unwrap_or_else(|| "no keyring backend available".to_string());
-        Err(self.env.unavailable_diagnostic(&detail))
+        Err(client.env.unavailable_diagnostic(&detail))
     }
+}
 
-    fn write(&self, target: &LinuxKeyringTarget, payload: &[u8]) -> Result<(), LinuxKeyringError> {
-        let backends = self.env.planned_backends()?;
+#[derive(Clone, Copy)]
+struct LinuxKeyringWrite<'a>(&'a LinuxKeyringClient, &'a LinuxKeyringTarget, &'a [u8]);
+
+impl TryFrom<LinuxKeyringWrite<'_>> for () {
+    type Error = LinuxKeyringError;
+
+    fn try_from(write: LinuxKeyringWrite<'_>) -> Result<Self, Self::Error> {
+        let (client, target, payload) = (write.0, write.1, write.2);
+        let backends = client.env.planned_backends()?;
         let secret = LinuxSecretText::from(payload);
         let mut last_unavailable = None;
         for backend in backends {
             let command = target.store_command(backend);
-            match (LinuxKeyringProcess { command: &command })
-                .execute(Some(&secret))
+            match LinuxKeyringOutput::try_from(LinuxKeyringCommandRun(&command, Some(&secret)))
                 .and_then(|output| output.parse_write())
             {
                 Err(error) if error.is_unavailable() => last_unavailable = Some(error.to_string()),
@@ -142,16 +160,23 @@ impl LinuxKeyringClient {
             }
         }
         let detail = last_unavailable.unwrap_or_else(|| "no keyring backend available".to_string());
-        Err(self.env.unavailable_diagnostic(&detail))
+        Err(client.env.unavailable_diagnostic(&detail))
     }
+}
 
-    fn exists_silently(&self, target: &LinuxKeyringTarget) -> bool {
-        let Ok(backends) = self.env.planned_backends() else {
+#[derive(Clone, Copy)]
+struct LinuxKeyringSearch<'a>(&'a LinuxKeyringClient, &'a LinuxKeyringTarget);
+
+impl From<LinuxKeyringSearch<'_>> for bool {
+    fn from(search: LinuxKeyringSearch<'_>) -> Self {
+        let (client, target) = (search.0, search.1);
+        let Ok(backends) = client.env.planned_backends() else {
             return false;
         };
         for backend in backends {
             if let Some(command) = target.search_command(backend)
-                && let Ok(output) = (LinuxKeyringProcess { command: &command }).execute(None)
+                && let Ok(output) =
+                    LinuxKeyringOutput::try_from(LinuxKeyringCommandRun(&command, None))
             {
                 return output.parse_search_exists();
             }
@@ -162,8 +187,8 @@ impl LinuxKeyringClient {
 
 struct LinuxXdgDataHome(Option<String>);
 
-impl LinuxXdgDataHome {
-    fn read() -> Self {
+impl Default for LinuxXdgDataHome {
+    fn default() -> Self {
         Self(env::var("XDG_DATA_HOME").ok())
     }
 }
@@ -172,17 +197,14 @@ impl From<()> for NativeHome {
     fn from((): ()) -> Self {
         let home = vmux_path::UserHome::current()
             .and_then(|value| PathBuf::from(value).into_os_string().into_string().ok());
-        Self(LinuxProfileLayout::home_for(home.as_deref()))
+        Self(PathBuf::from(LinuxHomeDir(home.as_deref())))
     }
 }
 
-impl From<PathBuf> for DataBase {
-    fn from(home: PathBuf) -> Self {
-        let xdg_data_home = LinuxXdgDataHome::read();
-        Self(LinuxProfileLayout::data_base_for(
-            xdg_data_home.0.as_deref(),
-            &home,
-        ))
+impl From<DataBase<'_>> for PathBuf {
+    fn from(home: DataBase<'_>) -> Self {
+        let xdg_data_home = LinuxXdgDataHome::default();
+        Self::from(LinuxDataBase(xdg_data_home.0.as_deref(), home.0))
     }
 }
 
@@ -190,13 +212,13 @@ impl TryFrom<CurrentRemoteApp> for RemoteAppPaths {
     type Error = ();
 
     fn try_from(CurrentRemoteApp: CurrentRemoteApp) -> Result<Self, Self::Error> {
-        let xdg_data_home = LinuxXdgDataHome::read();
+        let xdg_data_home = LinuxXdgDataHome::default();
         let home = vmux_path::UserHome::current()
             .and_then(|value| PathBuf::from(value).into_os_string().into_string().ok());
-        let base = LinuxProfileLayout::remote_app_data_base_for(
+        let base = Option::<PathBuf>::from(LinuxRemoteAppDataBase(
             xdg_data_home.0.as_deref(),
             home.as_deref(),
-        )
+        ))
         .ok_or(())?;
         Ok(Self::at(base.join(Product::remote_data_name())))
     }
@@ -205,7 +227,7 @@ impl TryFrom<CurrentRemoteApp> for RemoteAppPaths {
 #[cfg(feature = "logging")]
 impl From<&mut OpenOptions> for NofollowNonblockApplied {
     fn from(options: &mut OpenOptions) -> Self {
-        UnixOpenFlags::NOFOLLOW_NONBLOCK.apply(options);
+        let _ = UnixNofollowNonblock::from(options);
         Self(())
     }
 }
@@ -214,8 +236,7 @@ impl TryFrom<(&Path, &Path)> for BrowserProfileLinkCreated {
     type Error = io::Error;
 
     fn try_from((source, destination): (&Path, &Path)) -> io::Result<Self> {
-        UnixPath::new(source).create_browser_profile_link(destination)?;
-        Ok(Self(()))
+        UnixBrowserProfileLink::try_from((source, destination)).map(|_| Self(()))
     }
 }
 
@@ -223,24 +244,23 @@ impl TryFrom<&File> for LockDowngradedToShared {
     type Error = io::Error;
 
     fn try_from(file: &File) -> io::Result<Self> {
-        UnixFileDescriptor::of(file)
-            .downgrade_lock_to_shared()
-            .map(Self)
+        UnixLockDowngraded::try_from(file).map(|downgraded| Self(downgraded.0))
     }
 }
 
+#[cfg(feature = "ecs")]
 impl TryFrom<(&Path, &Path)> for RelocatedNoReplace {
     type Error = io::Error;
 
     fn try_from((source, target): (&Path, &Path)) -> io::Result<Self> {
-        let source = DirectoryAnchor::open(source)?;
-        let target = DirectoryAnchor::open(target)?;
+        let source = DirectoryAnchor::try_from(source)?;
+        let target = DirectoryAnchor::try_from(target)?;
         let status = unsafe {
             libc::renameat2(
-                source.raw_fd(),
-                source.name_ptr(),
-                target.raw_fd(),
-                target.name_ptr(),
+                source.directory.as_raw_fd(),
+                source.name.as_ptr(),
+                target.directory.as_raw_fd(),
+                target.name.as_ptr(),
                 libc::RENAME_NOREPLACE,
             )
         };
@@ -256,9 +276,8 @@ impl TryFrom<(&Path, &Path)> for ExistingAccountEnvelope {
     type Error = AccountCredentialsError;
 
     fn try_from((context_dir, file_path): (&Path, &Path)) -> Result<Self, Self::Error> {
-        UnixAccountFile::new(context_dir, file_path)
-            .read_existing_envelope()
-            .map(Self)
+        UnixExistingAccountEnvelope::try_from((context_dir, file_path))
+            .map(|envelope| Self(envelope.0))
     }
 }
 
@@ -266,9 +285,7 @@ impl TryFrom<(&Path, &Path)> for AccountLock {
     type Error = AccountCredentialsError;
 
     fn try_from((context_dir, lock_path): (&Path, &Path)) -> Result<Self, Self::Error> {
-        UnixAccountFile::new(context_dir, lock_path)
-            .acquire_lock()
-            .map(Self)
+        UnixAccountLock::try_from((context_dir, lock_path)).map(|lock| Self(lock.0))
     }
 }
 
@@ -279,7 +296,8 @@ impl TryFrom<(&SafeStorageContext, bool)> for SafeStorageRootData {
         context.require_desktop_process()?;
         let target = LinuxKeyringTarget::new(ROOT_SERVICE, ROOT_ACCOUNT, ROOT_LABEL)
             .map_err(|error| SafeStorageError::KeychainDenied(error.to_string()))?;
-        match LinuxKeyringClient::current().read(&target) {
+        let client = LinuxKeyringClient::default();
+        match Option::<Zeroizing<Vec<u8>>>::try_from(LinuxKeyringRead(&client, &target)) {
             Ok(payload) => Ok(Self(payload)),
             Err(error) if silent && error.is_locked_or_unavailable() => Ok(Self(None)),
             Err(LinuxKeyringError::InvalidPayload(_)) => Err(SafeStorageError::CorruptRoot),
@@ -295,8 +313,8 @@ impl TryFrom<(&SafeStorageContext, &[u8])> for SafeStorageRootWritten {
         context.require_desktop_process()?;
         let target = LinuxKeyringTarget::new(ROOT_SERVICE, ROOT_ACCOUNT, ROOT_LABEL)
             .map_err(|error| SafeStorageError::KeychainDenied(error.to_string()))?;
-        LinuxKeyringClient::current()
-            .write(&target, payload)
+        let client = LinuxKeyringClient::default();
+        <()>::try_from(LinuxKeyringWrite(&client, &target, payload))
             .map_err(|error| SafeStorageError::KeychainDenied(error.to_string()))?;
         Ok(Self(()))
     }
@@ -307,6 +325,7 @@ impl From<()> for SafeStorageRootExistsSilently {
         let Ok(target) = LinuxKeyringTarget::new(ROOT_SERVICE, ROOT_ACCOUNT, ROOT_LABEL) else {
             return Self(false);
         };
-        Self(LinuxKeyringClient::current().exists_silently(&target))
+        let client = LinuxKeyringClient::default();
+        Self(bool::from(LinuxKeyringSearch(&client, &target)))
     }
 }

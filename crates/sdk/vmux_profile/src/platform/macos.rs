@@ -2,19 +2,27 @@ use std::fs::File;
 #[cfg(feature = "logging")]
 use std::fs::OpenOptions;
 use std::io;
+#[cfg(feature = "ecs")]
+use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 
 use vmux_secret::{KeychainBytes, KeychainExists, KeychainStored};
 
 #[cfg(feature = "logging")]
 use super::NofollowNonblockApplied;
+#[cfg(feature = "ecs")]
+use super::RelocatedNoReplace;
+#[cfg(feature = "ecs")]
+use super::unix::DirectoryAnchor;
 #[cfg(feature = "logging")]
-use super::unix::UnixOpenFlags;
-use super::unix::{DirectoryAnchor, UnixAccountFile, UnixFileDescriptor, UnixPath};
+use super::unix::UnixNofollowNonblock;
+use super::unix::{
+    UnixAccountLock, UnixBrowserProfileLink, UnixExistingAccountEnvelope, UnixLockDowngraded,
+};
 use super::{
     AccountLock, BrowserProfileLinkCreated, CurrentRemoteApp, DataBase, ExistingAccountEnvelope,
-    LockDowngradedToShared, NativeHome, RelocatedNoReplace, SafeStorageRootData,
-    SafeStorageRootExistsSilently, SafeStorageRootWritten,
+    LockDowngradedToShared, NativeHome, SafeStorageRootData, SafeStorageRootExistsSilently,
+    SafeStorageRootWritten,
 };
 use crate::account_credentials::AccountCredentialsError;
 use crate::safe_storage::{SafeStorageContext, SafeStorageError};
@@ -30,9 +38,9 @@ impl From<()> for NativeHome {
     }
 }
 
-impl From<PathBuf> for DataBase {
-    fn from(home: PathBuf) -> Self {
-        Self(home.join("Library/Application Support"))
+impl From<DataBase<'_>> for PathBuf {
+    fn from(home: DataBase<'_>) -> Self {
+        home.0.join("Library/Application Support")
     }
 }
 
@@ -49,7 +57,7 @@ impl TryFrom<CurrentRemoteApp> for RemoteAppPaths {
 #[cfg(feature = "logging")]
 impl From<&mut OpenOptions> for NofollowNonblockApplied {
     fn from(options: &mut OpenOptions) -> Self {
-        UnixOpenFlags::NOFOLLOW_NONBLOCK.apply(options);
+        let _ = UnixNofollowNonblock::from(options);
         Self(())
     }
 }
@@ -58,8 +66,7 @@ impl TryFrom<(&Path, &Path)> for BrowserProfileLinkCreated {
     type Error = io::Error;
 
     fn try_from((source, destination): (&Path, &Path)) -> io::Result<Self> {
-        UnixPath::new(source).create_browser_profile_link(destination)?;
-        Ok(Self(()))
+        UnixBrowserProfileLink::try_from((source, destination)).map(|_| Self(()))
     }
 }
 
@@ -67,24 +74,23 @@ impl TryFrom<&File> for LockDowngradedToShared {
     type Error = io::Error;
 
     fn try_from(file: &File) -> io::Result<Self> {
-        UnixFileDescriptor::of(file)
-            .downgrade_lock_to_shared()
-            .map(Self)
+        UnixLockDowngraded::try_from(file).map(|downgraded| Self(downgraded.0))
     }
 }
 
+#[cfg(feature = "ecs")]
 impl TryFrom<(&Path, &Path)> for RelocatedNoReplace {
     type Error = io::Error;
 
     fn try_from((source, target): (&Path, &Path)) -> io::Result<Self> {
-        let source = DirectoryAnchor::open(source)?;
-        let target = DirectoryAnchor::open(target)?;
+        let source = DirectoryAnchor::try_from(source)?;
+        let target = DirectoryAnchor::try_from(target)?;
         let status = unsafe {
             libc::renameatx_np(
-                source.raw_fd(),
-                source.name_ptr(),
-                target.raw_fd(),
-                target.name_ptr(),
+                source.directory.as_raw_fd(),
+                source.name.as_ptr(),
+                target.directory.as_raw_fd(),
+                target.name.as_ptr(),
                 libc::RENAME_EXCL,
             )
         };
@@ -100,9 +106,8 @@ impl TryFrom<(&Path, &Path)> for ExistingAccountEnvelope {
     type Error = AccountCredentialsError;
 
     fn try_from((context_dir, file_path): (&Path, &Path)) -> Result<Self, Self::Error> {
-        UnixAccountFile::new(context_dir, file_path)
-            .read_existing_envelope()
-            .map(Self)
+        UnixExistingAccountEnvelope::try_from((context_dir, file_path))
+            .map(|envelope| Self(envelope.0))
     }
 }
 
@@ -110,9 +115,7 @@ impl TryFrom<(&Path, &Path)> for AccountLock {
     type Error = AccountCredentialsError;
 
     fn try_from((context_dir, lock_path): (&Path, &Path)) -> Result<Self, Self::Error> {
-        UnixAccountFile::new(context_dir, lock_path)
-            .acquire_lock()
-            .map(Self)
+        UnixAccountLock::try_from((context_dir, lock_path)).map(|lock| Self(lock.0))
     }
 }
 

@@ -216,37 +216,11 @@ impl LinuxKeyringTarget {
 
     pub fn lookup_command(&self, backend: LinuxKeyringBackend) -> LinuxKeyringCommand {
         let args = match backend {
-            LinuxKeyringBackend::SecretService => self.secret_tool_args("lookup", None),
-            LinuxKeyringBackend::KWallet => self.kwallet_args("-r"),
-        };
-        self.build_command(backend, args)
-    }
-
-    pub fn store_command(&self, backend: LinuxKeyringBackend) -> LinuxKeyringCommand {
-        let args = match backend {
             LinuxKeyringBackend::SecretService => {
-                self.secret_tool_args("store", Some(format!("--label={}", self.label)))
+                Vec::<String>::from(SecretToolArgs(self, "lookup", None))
             }
-            LinuxKeyringBackend::KWallet => self.kwallet_args("-w"),
+            LinuxKeyringBackend::KWallet => Vec::<String>::from(KWalletArgs(self, "-r")),
         };
-        self.build_command(backend, args)
-    }
-
-    pub fn clear_command(&self, backend: LinuxKeyringBackend) -> Option<LinuxKeyringCommand> {
-        matches!(backend, LinuxKeyringBackend::SecretService)
-            .then(|| self.build_command(backend, self.secret_tool_args("clear", None)))
-    }
-
-    pub fn search_command(&self, backend: LinuxKeyringBackend) -> Option<LinuxKeyringCommand> {
-        matches!(backend, LinuxKeyringBackend::SecretService)
-            .then(|| self.build_command(backend, self.secret_tool_args("search", None)))
-    }
-
-    fn build_command(
-        &self,
-        backend: LinuxKeyringBackend,
-        args: Vec<String>,
-    ) -> LinuxKeyringCommand {
         LinuxKeyringCommand {
             backend,
             program: backend.program(),
@@ -254,27 +228,68 @@ impl LinuxKeyringTarget {
         }
     }
 
-    fn secret_tool_args(&self, verb: &str, option: Option<String>) -> Vec<String> {
-        let mut args = vec![verb.to_string()];
-        if let Some(option) = option {
+    pub fn store_command(&self, backend: LinuxKeyringBackend) -> LinuxKeyringCommand {
+        let args = match backend {
+            LinuxKeyringBackend::SecretService => Vec::<String>::from(SecretToolArgs(
+                self,
+                "store",
+                Some(format!("--label={}", self.label)),
+            )),
+            LinuxKeyringBackend::KWallet => Vec::<String>::from(KWalletArgs(self, "-w")),
+        };
+        LinuxKeyringCommand {
+            backend,
+            program: backend.program(),
+            args,
+        }
+    }
+
+    pub fn clear_command(&self, backend: LinuxKeyringBackend) -> Option<LinuxKeyringCommand> {
+        matches!(backend, LinuxKeyringBackend::SecretService).then(|| LinuxKeyringCommand {
+            backend,
+            program: backend.program(),
+            args: Vec::<String>::from(SecretToolArgs(self, "clear", None)),
+        })
+    }
+
+    pub fn search_command(&self, backend: LinuxKeyringBackend) -> Option<LinuxKeyringCommand> {
+        matches!(backend, LinuxKeyringBackend::SecretService).then(|| LinuxKeyringCommand {
+            backend,
+            program: backend.program(),
+            args: Vec::<String>::from(SecretToolArgs(self, "search", None)),
+        })
+    }
+}
+
+struct SecretToolArgs<'a>(&'a LinuxKeyringTarget, &'a str, Option<String>);
+
+impl From<SecretToolArgs<'_>> for Vec<String> {
+    fn from(input: SecretToolArgs<'_>) -> Self {
+        let mut args = vec![input.1.to_string()];
+        if let Some(option) = input.2 {
             args.push(option);
         }
         args.extend([
             "service".into(),
-            self.service.clone(),
+            input.0.service.clone(),
             "account".into(),
-            self.account.clone(),
+            input.0.account.clone(),
         ]);
         args
     }
+}
 
-    fn kwallet_args(&self, flag: &str) -> Vec<String> {
+#[derive(Clone, Copy)]
+struct KWalletArgs<'a>(&'a LinuxKeyringTarget, &'a str);
+
+impl From<KWalletArgs<'_>> for Vec<String> {
+    fn from(input: KWalletArgs<'_>) -> Self {
         vec![
             KWALLET_NAME.into(),
             "-f".into(),
-            self.service.clone(),
-            flag.into(),
-            self.account.clone(),
+            input.0.service.clone(),
+            input.1.into(),
+            input.0.account.clone(),
         ]
     }
 }
@@ -289,7 +304,7 @@ pub struct LinuxKeyringOutput {
 
 impl LinuxKeyringOutput {
     pub fn parse_lookup(&self) -> Result<Option<Zeroizing<Vec<u8>>>, LinuxKeyringError> {
-        if let Some(error) = self.classify_stderr() {
+        if let Some(error) = Option::<LinuxKeyringError>::from(StderrClassification(self)) {
             return Err(error);
         }
         let stdout = self.stdout.trim();
@@ -300,57 +315,79 @@ impl LinuxKeyringOutput {
             }
             return LinuxSecretBytes::try_from(stdout).map(|bytes| Some(bytes.into()));
         }
-        if self.is_not_found(stderr) {
+        if KeyringNotFound::from((self, stderr)).0 {
             return Ok(None);
         }
-        Err(LinuxKeyringError::LockedOrDenied(
-            self.failure_message("lookup", stderr),
-        ))
+        Err(LinuxKeyringError::LockedOrDenied(String::from(
+            KeyringFailureMessage(self, "lookup", stderr),
+        )))
     }
 
     pub fn parse_write(&self) -> Result<(), LinuxKeyringError> {
-        self.parse_status("store")
+        KeyringStatusParsed::try_from((self, "store")).map(|_| ())
     }
 
     pub fn parse_clear(&self) -> Result<(), LinuxKeyringError> {
-        self.parse_status("clear")
+        KeyringStatusParsed::try_from((self, "clear")).map(|_| ())
     }
 
     pub fn parse_search_exists(&self) -> bool {
         self.status_code == Some(0) && !self.stdout.trim().is_empty()
     }
+}
 
-    fn parse_status(&self, operation: &str) -> Result<(), LinuxKeyringError> {
-        if let Some(error) = self.classify_stderr() {
+#[derive(Clone, Copy)]
+struct KeyringStatusParsed(());
+
+impl TryFrom<(&LinuxKeyringOutput, &str)> for KeyringStatusParsed {
+    type Error = LinuxKeyringError;
+
+    fn try_from((output, operation): (&LinuxKeyringOutput, &str)) -> Result<Self, Self::Error> {
+        if let Some(error) = Option::<LinuxKeyringError>::from(StderrClassification(output)) {
             return Err(error);
         }
-        if self.status_code == Some(0) {
-            return Ok(());
+        if output.status_code == Some(0) {
+            return Ok(Self(()));
         }
-        Err(LinuxKeyringError::LockedOrDenied(
-            self.failure_message(operation, self.stderr.trim()),
-        ))
+        Err(LinuxKeyringError::LockedOrDenied(String::from(
+            KeyringFailureMessage(output, operation, output.stderr.trim()),
+        )))
     }
+}
 
-    fn is_not_found(&self, stderr: &str) -> bool {
-        match self.backend {
-            LinuxKeyringBackend::SecretService => self.status_code == Some(1) && stderr.is_empty(),
-            LinuxKeyringBackend::KWallet => {
-                if self.status_code == Some(3) {
-                    return true;
-                }
-                let lower = stderr.to_ascii_lowercase();
-                self.status_code == Some(1)
-                    && (stderr.is_empty()
-                        || KWALLET_NOT_FOUND_NEEDLES
-                            .iter()
-                            .any(|needle| lower.contains(needle)))
+#[derive(Clone, Copy)]
+struct KeyringNotFound(bool);
+
+impl From<(&LinuxKeyringOutput, &str)> for KeyringNotFound {
+    fn from((output, stderr): (&LinuxKeyringOutput, &str)) -> Self {
+        let missing = match output.backend {
+            LinuxKeyringBackend::SecretService => {
+                output.status_code == Some(1) && stderr.is_empty()
             }
-        }
+            LinuxKeyringBackend::KWallet => {
+                if output.status_code == Some(3) {
+                    true
+                } else {
+                    let lower = stderr.to_ascii_lowercase();
+                    output.status_code == Some(1)
+                        && (stderr.is_empty()
+                            || KWALLET_NOT_FOUND_NEEDLES
+                                .iter()
+                                .any(|needle| lower.contains(needle)))
+                }
+            }
+        };
+        Self(missing)
     }
+}
 
-    fn classify_stderr(&self) -> Option<LinuxKeyringError> {
-        let stderr = self.stderr.trim();
+#[derive(Clone, Copy)]
+struct StderrClassification<'a>(&'a LinuxKeyringOutput);
+
+impl From<StderrClassification<'_>> for Option<LinuxKeyringError> {
+    fn from(input: StderrClassification<'_>) -> Self {
+        let output = input.0;
+        let stderr = output.stderr.trim();
         if stderr.is_empty() {
             return None;
         }
@@ -365,25 +402,31 @@ impl LinuxKeyringOutput {
         if unavailable {
             return Some(LinuxKeyringError::Unavailable(format!(
                 "{}: {stderr}",
-                self.backend
+                output.backend
             )));
         }
         if LOCKED_NEEDLES.iter().any(|needle| lower.contains(needle)) {
             return Some(LinuxKeyringError::LockedOrDenied(format!(
                 "{}: {stderr}",
-                self.backend
+                output.backend
             )));
         }
         None
     }
+}
 
-    fn failure_message(&self, operation: &str, stderr: &str) -> String {
+#[derive(Clone, Copy)]
+struct KeyringFailureMessage<'a>(&'a LinuxKeyringOutput, &'a str, &'a str);
+
+impl From<KeyringFailureMessage<'_>> for String {
+    fn from(input: KeyringFailureMessage<'_>) -> Self {
+        let (output, operation, stderr) = (input.0, input.1, input.2);
         if !stderr.is_empty() {
-            return format!("{} {operation} failed: {stderr}", self.backend);
+            return format!("{} {operation} failed: {stderr}", output.backend);
         }
-        match self.status_code {
-            Some(code) => format!("{} {operation} exited with status {code}", self.backend),
-            None => format!("{} {operation} terminated by signal", self.backend),
+        match output.status_code {
+            Some(code) => format!("{} {operation} exited with status {code}", output.backend),
+            None => format!("{} {operation} terminated by signal", output.backend),
         }
     }
 }

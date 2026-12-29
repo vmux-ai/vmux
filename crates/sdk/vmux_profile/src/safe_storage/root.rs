@@ -1,6 +1,7 @@
 use ring::rand::{SecureRandom, SystemRandom};
 use zeroize::Zeroizing;
 
+use super::file::ProtectedFileSaved;
 use super::{ROOT_KEY_LENGTH, RootKey, SafeStorageContext, SafeStorageError};
 use crate::platform::{
     DirectoryHasEntries, RootLock, SafeStorageRootData, SafeStorageRootExistsSilently,
@@ -9,14 +10,6 @@ use crate::platform::{
 
 const ROOT_HEADER: &[u8] = b"vmux-safe-storage-root-v1\0";
 const STATE_VERSION: &[u8] = b"1\n";
-
-pub(super) struct RootKeyStore {
-    context: SafeStorageContext,
-}
-
-struct SafeStorageState<'a> {
-    context: &'a SafeStorageContext,
-}
 
 #[cfg(test)]
 pub(super) trait RootFixture: Send + Sync {
@@ -27,105 +20,168 @@ pub(super) trait RootFixture: Send + Sync {
     }
 }
 
-impl RootKeyStore {
-    pub(super) fn new(context: SafeStorageContext) -> Self {
-        Self { context }
-    }
+struct RootPresentSilently(bool);
 
-    pub(super) fn root_key(&self, create: bool) -> Result<RootKey, SafeStorageError> {
-        self.context.require_desktop_process()?;
-        #[cfg(any(test, debug_assertions))]
-        if self.context.access.test_session {
-            return Ok(RootKey::new([0x56; ROOT_KEY_LENGTH]));
-        }
-
-        let mut cached = self
-            .context
-            .access
-            .root_key
-            .lock()
-            .map_err(|_| SafeStorageError::LockPoisoned)?;
-        if let Some(key) = cached.as_ref() {
-            return Ok(key.duplicate());
-        }
-        let _io = RootLock::try_from(self.context.directory())?.0;
-        if let Some(payload) = self.read_root(false)? {
-            let key = RootKey::try_from(payload.as_slice())?;
-            SafeStorageState::new(&self.context).write()?;
-            *cached = Some(key.duplicate());
-            return Ok(key);
-        }
-        if !create || SafeStorageState::new(&self.context).exists() {
-            return Err(SafeStorageError::MissingRoot);
-        }
-        let key = Self::random()?;
-        self.write_root(&RootKeyPayload::from(&key).0)?;
-        SafeStorageState::new(&self.context).write()?;
-        *cached = Some(key.duplicate());
-        Ok(key)
-    }
-
-    pub(super) fn root_key_silent(&self) -> Result<Option<RootKey>, SafeStorageError> {
-        self.context.require_desktop_process()?;
-        #[cfg(any(test, debug_assertions))]
-        if self.context.access.test_session {
-            return Ok(Some(RootKey::new([0x56; ROOT_KEY_LENGTH])));
-        }
-
-        let mut cached = self
-            .context
-            .access
-            .root_key
-            .lock()
-            .map_err(|_| SafeStorageError::LockPoisoned)?;
-        if let Some(key) = cached.as_ref() {
-            return Ok(Some(key.duplicate()));
-        }
-        let _io = RootLock::try_from(self.context.directory())?.0;
-        let Some(payload) = self.read_root(true)? else {
-            if self.root_exists_silently() {
-                return Ok(None);
-            }
-            if SafeStorageState::new(&self.context).exists() {
-                return Err(SafeStorageError::MissingRoot);
-            }
-            return Ok(None);
-        };
-        let key = RootKey::try_from(payload.as_slice())?;
-        *cached = Some(key.duplicate());
-        Ok(Some(key))
-    }
-
-    fn root_exists_silently(&self) -> bool {
+impl From<&SafeStorageContext> for RootPresentSilently {
+    fn from(context: &SafeStorageContext) -> Self {
         #[cfg(test)]
-        if let Some(fixture) = &self.context.access.root_fixture {
-            return fixture.exists_silently();
+        if let Some(fixture) = &context.access.root_fixture {
+            return Self(fixture.exists_silently());
         }
-        SafeStorageRootExistsSilently::from(()).0
+        #[cfg(not(test))]
+        let _ = context;
+        Self(SafeStorageRootExistsSilently::from(()).0)
     }
+}
 
-    fn read_root(&self, silent: bool) -> Result<Option<Zeroizing<Vec<u8>>>, SafeStorageError> {
+struct ReadRootPayload(Option<Zeroizing<Vec<u8>>>);
+
+impl TryFrom<(&SafeStorageContext, bool)> for ReadRootPayload {
+    type Error = SafeStorageError;
+
+    fn try_from((context, silent): (&SafeStorageContext, bool)) -> Result<Self, Self::Error> {
         #[cfg(test)]
-        if let Some(fixture) = &self.context.access.root_fixture {
-            return fixture.read(silent);
+        if let Some(fixture) = &context.access.root_fixture {
+            return fixture.read(silent).map(Self);
         }
-        SafeStorageRootData::try_from((&self.context, silent)).map(|data| data.0)
+        SafeStorageRootData::try_from((context, silent)).map(|data| Self(data.0))
     }
+}
 
-    fn write_root(&self, payload: &[u8]) -> Result<(), SafeStorageError> {
+struct RootPayloadWritten(());
+
+impl TryFrom<(&SafeStorageContext, &[u8])> for RootPayloadWritten {
+    type Error = SafeStorageError;
+
+    fn try_from((context, payload): (&SafeStorageContext, &[u8])) -> Result<Self, Self::Error> {
         #[cfg(test)]
-        if let Some(fixture) = &self.context.access.root_fixture {
-            return fixture.write(payload);
+        if let Some(fixture) = &context.access.root_fixture {
+            return fixture.write(payload).map(|()| Self(()));
         }
-        SafeStorageRootWritten::try_from((&self.context, payload)).map(|_| ())
+        SafeStorageRootWritten::try_from((context, payload)).map(|_| Self(()))
     }
+}
 
-    fn random() -> Result<RootKey, SafeStorageError> {
+struct RandomRootKey(RootKey);
+
+impl TryFrom<()> for RandomRootKey {
+    type Error = SafeStorageError;
+
+    fn try_from((): ()) -> Result<Self, Self::Error> {
         let mut bytes = Zeroizing::new([0_u8; ROOT_KEY_LENGTH]);
         SystemRandom::new()
             .fill(bytes.as_mut())
             .map_err(|_| SafeStorageError::Crypto("failed to generate Vmux Safe Storage key"))?;
-        Ok(RootKey::new(*bytes))
+        Ok(Self(RootKey::new(*bytes)))
+    }
+}
+
+struct SafeStorageInitialized(bool);
+
+impl From<&SafeStorageContext> for SafeStorageInitialized {
+    fn from(context: &SafeStorageContext) -> Self {
+        if context.protected_file("version").as_ref().is_file() {
+            return Self(true);
+        }
+        for directory in [
+            context.directory().join("mcp"),
+            context.directory().join("vault"),
+            context.directory().join("account"),
+            context.directory().join("credentials"),
+        ] {
+            if DirectoryHasEntries::from(directory.as_path()).0 {
+                return Self(true);
+            }
+        }
+        Self(false)
+    }
+}
+
+struct SafeStorageStateRecorded(());
+
+impl TryFrom<&SafeStorageContext> for SafeStorageStateRecorded {
+    type Error = SafeStorageError;
+
+    fn try_from(context: &SafeStorageContext) -> Result<Self, Self::Error> {
+        if SafeStorageInitialized::from(context).0 {
+            return Ok(Self(()));
+        }
+        let file = context.protected_file("version");
+        ProtectedFileSaved::try_from((&file, STATE_VERSION)).map(|_| Self(()))
+    }
+}
+
+pub(super) struct ResolvedRootKey(pub(super) RootKey);
+
+impl TryFrom<(&SafeStorageContext, bool)> for ResolvedRootKey {
+    type Error = SafeStorageError;
+
+    fn try_from((context, create): (&SafeStorageContext, bool)) -> Result<Self, Self::Error> {
+        context.require_desktop_process()?;
+        #[cfg(any(test, debug_assertions))]
+        if context.access.test_session {
+            return Ok(Self(RootKey::new([0x56; ROOT_KEY_LENGTH])));
+        }
+
+        let mut cached = context
+            .access
+            .root_key
+            .lock()
+            .map_err(|_| SafeStorageError::LockPoisoned)?;
+        if let Some(key) = cached.as_ref() {
+            return Ok(Self(key.duplicate()));
+        }
+        let _io = RootLock::try_from(context.directory())?.0;
+        if let Some(payload) = ReadRootPayload::try_from((context, false))?.0 {
+            let key = RootKey::try_from(payload.as_slice())?;
+            let _ = SafeStorageStateRecorded::try_from(context)?;
+            *cached = Some(key.duplicate());
+            return Ok(Self(key));
+        }
+        if !create || SafeStorageInitialized::from(context).0 {
+            return Err(SafeStorageError::MissingRoot);
+        }
+        let key = RandomRootKey::try_from(())?.0;
+        let _ = RootPayloadWritten::try_from((context, RootKeyPayload::from(&key).0.as_slice()))?;
+        let _ = SafeStorageStateRecorded::try_from(context)?;
+        *cached = Some(key.duplicate());
+        Ok(Self(key))
+    }
+}
+
+pub(super) struct SilentRootKey(pub(super) Option<RootKey>);
+
+impl TryFrom<&SafeStorageContext> for SilentRootKey {
+    type Error = SafeStorageError;
+
+    fn try_from(context: &SafeStorageContext) -> Result<Self, Self::Error> {
+        context.require_desktop_process()?;
+        #[cfg(any(test, debug_assertions))]
+        if context.access.test_session {
+            return Ok(Self(Some(RootKey::new([0x56; ROOT_KEY_LENGTH]))));
+        }
+
+        let mut cached = context
+            .access
+            .root_key
+            .lock()
+            .map_err(|_| SafeStorageError::LockPoisoned)?;
+        if let Some(key) = cached.as_ref() {
+            return Ok(Self(Some(key.duplicate())));
+        }
+        let _io = RootLock::try_from(context.directory())?.0;
+        let Some(payload) = ReadRootPayload::try_from((context, true))?.0 else {
+            if RootPresentSilently::from(context).0 {
+                return Ok(Self(None));
+            }
+            if SafeStorageInitialized::from(context).0 {
+                return Err(SafeStorageError::MissingRoot);
+            }
+            return Ok(Self(None));
+        };
+        let key = RootKey::try_from(payload.as_slice())?;
+        *cached = Some(key.duplicate());
+        Ok(Self(Some(key)))
     }
 }
 
@@ -150,40 +206,6 @@ impl TryFrom<&[u8]> for RootKey {
         let key: [u8; ROOT_KEY_LENGTH] =
             key.try_into().map_err(|_| SafeStorageError::CorruptRoot)?;
         Ok(Self::new(key))
-    }
-}
-
-impl<'a> SafeStorageState<'a> {
-    fn new(context: &'a SafeStorageContext) -> Self {
-        Self { context }
-    }
-
-    fn file(&self) -> super::ProtectedFile {
-        self.context.protected_file("version")
-    }
-
-    fn exists(&self) -> bool {
-        if self.file().path().is_file() {
-            return true;
-        }
-        for directory in [
-            self.context.directory().join("mcp"),
-            self.context.directory().join("vault"),
-            self.context.directory().join("account"),
-            self.context.directory().join("credentials"),
-        ] {
-            if DirectoryHasEntries::from(directory.as_path()).0 {
-                return true;
-            }
-        }
-        false
-    }
-
-    fn write(&self) -> Result<(), SafeStorageError> {
-        if self.exists() {
-            return Ok(());
-        }
-        self.file().write(STATE_VERSION)
     }
 }
 

@@ -4,7 +4,8 @@ use bevy_app::{App, Plugin, PreStartup};
 use bevy_ecs::prelude::{Commands, Query, *};
 
 use crate::mcp_credentials::{McpCredentialAccess, McpCredentialStorage};
-use crate::{NativeRelocation, Paths, Profile, ProjectsDirectory, SessionEnvironment};
+use crate::storage::relocation::ObservedDisplayNameFile;
+use crate::{Paths, Profile, ProjectsDirectory, SessionEnvironment};
 
 use super::migration::{MigrationBarrierSet, MigrationComplete};
 use super::{ActiveProfile, McpCredentials, ProfileDirectories, ProjectsRoot, ProjectsRootFailure};
@@ -77,7 +78,9 @@ fn read_display_name(
                 .join("profiles")
                 .join(spec.profile.id())
                 .join("display_name");
-            NativeRelocation::read_display_name(&path).ok().flatten()
+            Option::<String>::try_from(ObservedDisplayNameFile(path.as_path()))
+                .ok()
+                .flatten()
         };
         commands
             .entity(entity)
@@ -143,6 +146,7 @@ mod tests {
     use super::*;
     use crate::Product;
     use crate::ecs::{MigrationRefusal, MigrationSpec, ProfilePlugin};
+    use crate::platform::RelocatedNoReplace;
 
     struct ProfileFixture {
         temp: tempfile::TempDir,
@@ -280,7 +284,7 @@ mod tests {
         fs::write(&source, b"incoming").unwrap();
         fs::write(&target, b"existing").unwrap();
 
-        let result = NativeRelocation::relocate_no_replace(&source, &target);
+        let result = RelocatedNoReplace::try_from((source.as_path(), target.as_path()));
 
         assert!(result.is_err());
         assert_eq!(fs::read(&source).unwrap(), b"incoming");

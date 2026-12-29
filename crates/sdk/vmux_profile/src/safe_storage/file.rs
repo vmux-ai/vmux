@@ -3,40 +3,64 @@ use std::path::{Path, PathBuf};
 
 use super::SafeStorageError;
 use crate::platform::ProtectedFileWritten;
-use crate::storage::fs::ProfileFs;
+use crate::storage::fs::{OptionalProtectedBytes, RemovedOptionalFile};
 
 pub struct ProtectedFile {
     root: PathBuf,
     path: PathBuf,
 }
 
-impl ProtectedFile {
-    pub(crate) fn new(root: PathBuf, path: PathBuf) -> Self {
+impl From<(PathBuf, PathBuf)> for ProtectedFile {
+    fn from((root, path): (PathBuf, PathBuf)) -> Self {
         Self { root, path }
     }
+}
 
-    pub(crate) fn path(&self) -> &Path {
+impl AsRef<Path> for ProtectedFile {
+    fn as_ref(&self) -> &Path {
         &self.path
     }
+}
 
-    pub fn read(&self) -> Result<Option<Vec<u8>>, SafeStorageError> {
-        ProfileFs::read_optional(&self.path).map_err(|error| {
-            SafeStorageError::Io(format!("failed to read {}: {error}", self.path.display()))
-        })
-    }
+pub(crate) struct ProtectedFileBytes(pub(crate) Option<Vec<u8>>);
 
-    pub fn write(&self, bytes: &[u8]) -> Result<(), SafeStorageError> {
-        ProtectedFileWritten::try_from((self.root.as_path(), self.path.as_path(), bytes))
-            .map(|_| ())
+impl TryFrom<&ProtectedFile> for ProtectedFileBytes {
+    type Error = SafeStorageError;
+
+    fn try_from(file: &ProtectedFile) -> Result<Self, Self::Error> {
+        OptionalProtectedBytes::try_from(file.path.as_path())
+            .map(|bytes| Self(bytes.0))
             .map_err(|error| {
-                SafeStorageError::Io(format!("failed to write {}: {error}", self.path.display()))
+                SafeStorageError::Io(format!("failed to read {}: {error}", file.path.display()))
             })
     }
+}
 
-    pub fn remove(&self) -> Result<(), SafeStorageError> {
-        ProfileFs::remove_optional(&self.path).map_err(|error| {
-            SafeStorageError::Io(format!("failed to remove {}: {error}", self.path.display()))
-        })
+pub(crate) struct ProtectedFileSaved(pub(crate) ());
+
+impl TryFrom<(&ProtectedFile, &[u8])> for ProtectedFileSaved {
+    type Error = SafeStorageError;
+
+    fn try_from((file, bytes): (&ProtectedFile, &[u8])) -> Result<Self, Self::Error> {
+        ProtectedFileWritten::try_from((file.root.as_path(), file.path.as_path(), bytes))
+            .map(|_| Self(()))
+            .map_err(|error| {
+                SafeStorageError::Io(format!("failed to write {}: {error}", file.path.display()))
+            })
+    }
+}
+
+pub(crate) struct ProtectedFileRemoved(pub(crate) ());
+
+impl TryFrom<&ProtectedFile> for ProtectedFileRemoved {
+    type Error = SafeStorageError;
+
+    fn try_from(file: &ProtectedFile) -> Result<Self, Self::Error> {
+        RemovedOptionalFile::try_from(file.path.as_path())
+            .map(|_| Self(()))
+            .map_err(|error| {
+                SafeStorageError::Io(format!("failed to remove {}: {error}", file.path.display()))
+            })
     }
 }
 

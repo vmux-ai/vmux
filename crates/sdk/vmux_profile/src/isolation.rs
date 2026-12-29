@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use crate::Paths;
 use crate::platform::NativeHome;
-use crate::storage::fs::ProfileFs;
+use crate::storage::fs::PreparedBrowserProfile;
 
 impl Paths {
     pub fn tool_home(&self) -> PathBuf {
@@ -52,7 +52,7 @@ impl Paths {
         if self.test || self.build == "release" {
             return Ok(());
         }
-        ProfileFs::prepare_browser_profile(&destination)
+        PreparedBrowserProfile::try_from(destination.as_path()).map(|_| ())
     }
 
     fn validate_browser_directory(&self, directory: &Path) -> io::Result<()> {

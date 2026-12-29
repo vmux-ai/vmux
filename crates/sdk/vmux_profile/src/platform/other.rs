@@ -8,26 +8,30 @@ use std::path::{Path, PathBuf};
 
 #[cfg(feature = "logging")]
 use super::NofollowNonblockApplied;
+#[cfg(feature = "ecs")]
+use super::RelocatedNoReplace;
 #[cfg(all(unix, feature = "logging"))]
-use super::unix::UnixOpenFlags;
+use super::unix::UnixNofollowNonblock;
 #[cfg(unix)]
-use super::unix::{UnixAccountFile, UnixFileDescriptor, UnixPath};
+use super::unix::{
+    UnixAccountLock, UnixBrowserProfileLink, UnixExistingAccountEnvelope, UnixLockDowngraded,
+};
 use super::{
     AccountLock, BrowserProfileLinkCreated, CurrentRemoteApp, DataBase, ExistingAccountEnvelope,
     LockDowngradedToShared, McpAccountLoaded, McpAccountRemoved, McpAccountStored,
-    McpBackendHandle, McpCredentialBackend, NativeHome, RelocatedNoReplace, RestrictedFileWritten,
-    SafeStorageRootData, SafeStorageRootExistsSilently, SafeStorageRootWritten,
+    McpBackendHandle, McpCredentialBackend, NativeHome, RestrictedFileWritten, SafeStorageRootData,
+    SafeStorageRootExistsSilently, SafeStorageRootWritten,
 };
 use crate::account_credentials::AccountCredentialsError;
 use crate::mcp_credentials::{McpCredentialStorageError, McpOauthCredentials};
 use crate::safe_storage::{SafeStorageContext, SafeStorageError, SafeStorageName};
-use crate::storage::fs::ProfileFs;
+use crate::storage::fs::{OptionalProtectedBytes, RemovedOptionalFile};
 use crate::{Paths, Product, RemoteAppPaths};
 
 struct OtherXdgDataHome(Option<OsString>);
 
-impl OtherXdgDataHome {
-    fn read() -> Self {
+impl Default for OtherXdgDataHome {
+    fn default() -> Self {
         Self(env::var_os("XDG_DATA_HOME"))
     }
 }
@@ -38,15 +42,13 @@ impl From<()> for NativeHome {
     }
 }
 
-impl From<PathBuf> for DataBase {
-    fn from(home: PathBuf) -> Self {
-        Self(
-            OtherXdgDataHome::read()
-                .0
-                .map(PathBuf::from)
-                .filter(|path| path.is_absolute())
-                .unwrap_or_else(|| home.join(".local/share")),
-        )
+impl From<DataBase<'_>> for PathBuf {
+    fn from(home: DataBase<'_>) -> Self {
+        OtherXdgDataHome::default()
+            .0
+            .map(Self::from)
+            .filter(|path| path.is_absolute())
+            .unwrap_or_else(|| home.0.join(".local/share"))
     }
 }
 
@@ -58,7 +60,7 @@ impl TryFrom<CurrentRemoteApp> for RemoteAppPaths {
         let base = vmux_path::UserHome::current()
             .map(|home| PathBuf::from(home).join("Library/Application Support"));
         #[cfg(not(target_os = "ios"))]
-        let base = OtherXdgDataHome::read()
+        let base = OtherXdgDataHome::default()
             .0
             .filter(|value| !value.is_empty())
             .map(PathBuf::from)
@@ -74,7 +76,7 @@ impl TryFrom<CurrentRemoteApp> for RemoteAppPaths {
 impl From<&mut OpenOptions> for NofollowNonblockApplied {
     fn from(options: &mut OpenOptions) -> Self {
         #[cfg(unix)]
-        UnixOpenFlags::NOFOLLOW_NONBLOCK.apply(options);
+        let _ = UnixNofollowNonblock::from(options);
         #[cfg(not(unix))]
         let _ = options;
         Self(())
@@ -87,8 +89,7 @@ impl TryFrom<(&Path, &Path)> for BrowserProfileLinkCreated {
     fn try_from((source, destination): (&Path, &Path)) -> io::Result<Self> {
         #[cfg(unix)]
         {
-            UnixPath::new(source).create_browser_profile_link(destination)?;
-            Ok(Self(()))
+            UnixBrowserProfileLink::try_from((source, destination)).map(|_| Self(()))
         }
         #[cfg(not(unix))]
         {
@@ -104,9 +105,7 @@ impl TryFrom<&File> for LockDowngradedToShared {
     fn try_from(file: &File) -> io::Result<Self> {
         #[cfg(unix)]
         {
-            UnixFileDescriptor::of(file)
-                .downgrade_lock_to_shared()
-                .map(Self)
+            UnixLockDowngraded::try_from(file).map(|downgraded| Self(downgraded.0))
         }
         #[cfg(not(unix))]
         {
@@ -116,6 +115,7 @@ impl TryFrom<&File> for LockDowngradedToShared {
     }
 }
 
+#[cfg(feature = "ecs")]
 impl TryFrom<(&Path, &Path)> for RelocatedNoReplace {
     type Error = io::Error;
 
@@ -133,9 +133,8 @@ impl TryFrom<(&Path, &Path)> for ExistingAccountEnvelope {
     fn try_from((context_dir, file_path): (&Path, &Path)) -> Result<Self, Self::Error> {
         #[cfg(unix)]
         {
-            UnixAccountFile::new(context_dir, file_path)
-                .read_existing_envelope()
-                .map(Self)
+            UnixExistingAccountEnvelope::try_from((context_dir, file_path))
+                .map(|envelope| Self(envelope.0))
         }
         #[cfg(not(unix))]
         {
@@ -151,9 +150,7 @@ impl TryFrom<(&Path, &Path)> for AccountLock {
     fn try_from((context_dir, lock_path): (&Path, &Path)) -> Result<Self, Self::Error> {
         #[cfg(unix)]
         {
-            UnixAccountFile::new(context_dir, lock_path)
-                .acquire_lock()
-                .map(Self)
+            UnixAccountLock::try_from((context_dir, lock_path)).map(|lock| Self(lock.0))
         }
         #[cfg(not(unix))]
         {
@@ -201,7 +198,7 @@ impl TryFrom<(&McpCredentialBackend, &Paths, &str)> for McpAccountLoaded {
             .profile()
             .join("mcp-credentials")
             .join(format!("{}.json", SafeStorageName::of(account)));
-        let Some(bytes) = ProfileFs::read_optional(&path)? else {
+        let Some(bytes) = OptionalProtectedBytes::try_from(path.as_path())?.0 else {
             return Ok(Self(None));
         };
         McpOauthCredentials::try_from(bytes.as_slice())
@@ -235,7 +232,7 @@ impl TryFrom<(&McpCredentialBackend, &Paths, &str)> for McpAccountRemoved {
             .profile()
             .join("mcp-credentials")
             .join(format!("{}.json", SafeStorageName::of(account)));
-        ProfileFs::remove_optional(&path).map_err(McpCredentialStorageError::from)?;
+        RemovedOptionalFile::try_from(path.as_path()).map_err(McpCredentialStorageError::from)?;
         Ok(Self(()))
     }
 }

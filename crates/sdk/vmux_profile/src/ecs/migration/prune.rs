@@ -3,7 +3,8 @@ use std::path::PathBuf;
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::{Commands, Component, Entity, IntoScheduleConfigs, Query, With, Without};
 
-use crate::{NativeRelocation, Product};
+use crate::storage::relocation::{DirectoryChildren, PrunedEmptyDir};
+use crate::{EntryObservation, Product};
 
 use super::relocation::{RelocationSettled, RelocationTask};
 use super::{
@@ -55,8 +56,8 @@ fn admit_spaces(
             .remove::<MigratingLegacyProfiles>()
             .insert(PruningLegacyProfiles);
         let legacy_profiles = spec.home.join(Product::config_name()).join("profiles");
-        match NativeRelocation::observe(&legacy_profiles) {
-            Ok(obs) if obs.is_directory() => {
+        match EntryObservation::try_from(legacy_profiles.as_path()) {
+            Ok(obs) if obs.exists && obs.is_dir && !obs.is_symlink => {
                 commands.spawn((
                     MigrationOwner(root),
                     PruneNode(legacy_profiles),
@@ -85,8 +86,8 @@ fn admit_spaces(
             .remove::<PruningLegacyProfiles>()
             .insert(PruningSpaces);
         let spaces = spec.data.join("spaces");
-        match NativeRelocation::observe(&spaces) {
-            Ok(obs) if obs.is_directory() => {
+        match EntryObservation::try_from(spaces.as_path()) {
+            Ok(obs) if obs.exists && obs.is_dir && !obs.is_symlink => {
                 commands.spawn((MigrationOwner(root), PruneNode(spaces), PruneScanning));
             }
             Ok(_) => {}
@@ -110,7 +111,7 @@ fn discover_spaces(
 ) {
     for (entity, owner, node) in &nodes {
         commands.entity(entity).remove::<PruneScanning>();
-        let observed = match NativeRelocation::observe(&node.0) {
+        let observed = match EntryObservation::try_from(node.0.as_path()) {
             Ok(observation) => observation,
             Err(error) => {
                 commands.spawn((
@@ -125,12 +126,12 @@ fn discover_spaces(
                 continue;
             }
         };
-        if !observed.is_directory() {
+        if !(observed.exists && observed.is_dir && !observed.is_symlink) {
             commands.entity(entity).insert(PruneSettled);
             continue;
         }
-        let children = match NativeRelocation::read_directory_entries(&node.0) {
-            Ok(children) => children,
+        let children = match DirectoryChildren::try_from(node.0.as_path()) {
+            Ok(children) => children.0,
             Err(error) => {
                 commands.spawn((
                     MigrationOwner(owner.0),
@@ -145,7 +146,7 @@ fn discover_spaces(
             }
         };
         for child in children {
-            if !child.is_directory() {
+            if !(child.is_dir && !child.is_symlink) {
                 continue;
             }
             commands.spawn((
@@ -172,7 +173,7 @@ fn execute(
             .entity(entity)
             .remove::<PruneWaitingChildren>()
             .insert(PruneSettled);
-        let observed = match NativeRelocation::observe(&node.0) {
+        let observed = match EntryObservation::try_from(node.0.as_path()) {
             Ok(observation) => observation,
             Err(error) => {
                 commands.spawn((
@@ -186,11 +187,11 @@ fn execute(
                 continue;
             }
         };
-        if !observed.is_directory() {
+        if !(observed.exists && observed.is_dir && !observed.is_symlink) {
             continue;
         }
-        let is_empty = match NativeRelocation::read_directory_entries(&node.0) {
-            Ok(children) => children.is_empty(),
+        let is_empty = match DirectoryChildren::try_from(node.0.as_path()) {
+            Ok(children) => children.0.is_empty(),
             Err(error) => {
                 commands.spawn((
                     MigrationOwner(owner.0),
@@ -203,7 +204,7 @@ fn execute(
                 continue;
             }
         };
-        if is_empty && let Err(error) = NativeRelocation::remove_empty_directory(&node.0) {
+        if is_empty && let Err(error) = PrunedEmptyDir::try_from(node.0.as_path()) {
             commands.spawn((
                 MigrationOwner(owner.0),
                 MigrationRefusal {

@@ -4,24 +4,48 @@ use std::path::{Path, PathBuf};
 
 use vmux_path::{WindowsHomeEnv, WindowsPathValidator};
 
-use crate::{Product, Profile};
+use crate::Product;
+
+#[derive(Clone, Copy)]
+pub(crate) struct WindowsDataBase<'a>(pub(crate) Option<&'a str>, pub(crate) &'a Path);
+
+impl From<WindowsDataBase<'_>> for PathBuf {
+    fn from(input: WindowsDataBase<'_>) -> Self {
+        input
+            .0
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(Self::from)
+            .unwrap_or_else(|| input.1.join("AppData").join("Local"))
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WindowsProfileLayout {
-    local_app_data: PathBuf,
-    home: PathBuf,
-    product_data_name: String,
-    product_config_name: String,
-    remote_data_name: String,
+    pub local_app_data: PathBuf,
+    pub home: PathBuf,
+    pub product_data_name: String,
+    pub product_config_name: String,
+    pub remote_data_name: String,
 }
 
-impl WindowsProfileLayout {
-    pub fn resolve(
-        local_app_data: Option<&str>,
-        userprofile: Option<&str>,
-        homedrive: Option<&str>,
-        homepath: Option<&str>,
-        home: Option<&str>,
+impl
+    From<(
+        Option<&str>,
+        Option<&str>,
+        Option<&str>,
+        Option<&str>,
+        Option<&str>,
+    )> for WindowsProfileLayout
+{
+    fn from(
+        (local_app_data, userprofile, homedrive, homepath, home): (
+            Option<&str>,
+            Option<&str>,
+            Option<&str>,
+            Option<&str>,
+            Option<&str>,
+        ),
     ) -> Self {
         let resolved_home = WindowsHomeEnv {
             userprofile,
@@ -31,7 +55,8 @@ impl WindowsProfileLayout {
         }
         .resolve()
         .unwrap_or_else(|| PathBuf::from(r"C:\"));
-        let resolved_local = Self::data_base_for(local_app_data, &resolved_home);
+        let resolved_local =
+            PathBuf::from(WindowsDataBase(local_app_data, resolved_home.as_path()));
         Self {
             local_app_data: resolved_local,
             home: resolved_home,
@@ -39,46 +64,6 @@ impl WindowsProfileLayout {
             product_config_name: Product::config_name().to_string(),
             remote_data_name: Product::remote_data_name().to_string(),
         }
-    }
-
-    pub fn data_base_for(local_app_data: Option<&str>, home: &Path) -> PathBuf {
-        local_app_data
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| home.join("AppData").join("Local"))
-    }
-
-    pub fn home_dir(&self) -> &Path {
-        &self.home
-    }
-
-    pub fn data_base(&self) -> &Path {
-        &self.local_app_data
-    }
-
-    pub fn data_dir(&self) -> PathBuf {
-        self.local_app_data.join(&self.product_data_name)
-    }
-
-    pub fn cache_dir(&self) -> PathBuf {
-        self.data_dir().join("cache")
-    }
-
-    pub fn config_dir(&self) -> PathBuf {
-        self.home.join(&self.product_config_name)
-    }
-
-    pub fn remote_app_data_dir(&self) -> PathBuf {
-        self.local_app_data.join(&self.remote_data_name)
-    }
-
-    pub fn profile_dir(&self, profile: &Profile) -> PathBuf {
-        self.data_dir().join("profiles").join(profile.id())
-    }
-
-    pub fn dpapi_root_path(&self, safe_storage_dir: &Path) -> PathBuf {
-        safe_storage_dir.join("dpapi-root.bin")
     }
 }
 
@@ -126,28 +111,26 @@ pub struct RelocationSpec {
     pub target: PathBuf,
 }
 
-impl RelocationSpec {
-    pub fn new(source: PathBuf, target: PathBuf) -> Self {
-        Self { source, target }
-    }
+impl TryFrom<&RelocationSpec> for () {
+    type Error = RelocationError;
 
-    pub fn validate(&self) -> Result<(), RelocationError> {
-        if self.source.as_os_str().is_empty() || self.target.as_os_str().is_empty() {
+    fn try_from(spec: &RelocationSpec) -> Result<Self, Self::Error> {
+        if spec.source.as_os_str().is_empty() || spec.target.as_os_str().is_empty() {
             return Err(RelocationError::EmptyPath);
         }
-        if self.source.parent().is_none() || self.source.file_name().is_none() {
+        if spec.source.parent().is_none() || spec.source.file_name().is_none() {
             return Err(RelocationError::InvalidSourcePath);
         }
-        if self.target.parent().is_none() || self.target.file_name().is_none() {
+        if spec.target.parent().is_none() || spec.target.file_name().is_none() {
             return Err(RelocationError::InvalidTargetPath);
         }
-        if self.source == self.target {
+        if spec.source == spec.target {
             return Err(RelocationError::SamePath);
         }
-        if self.target.starts_with(&self.source) {
+        if spec.target.starts_with(&spec.source) {
             return Err(RelocationError::TargetInsideSource);
         }
-        for path in [&self.source, &self.target] {
+        for path in [&spec.source, &spec.target] {
             if let Some(raw) = path.to_str()
                 && WindowsPathValidator::new(raw).has_reserved_component()
             {
@@ -161,72 +144,67 @@ impl RelocationSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Profile;
 
     #[test]
     fn resolves_localappdata_data_cache_config_and_profile_layout() {
-        let layout = WindowsProfileLayout::resolve(
+        let layout = WindowsProfileLayout::from((
             Some(r"C:\Users\alice\AppData\Local"),
             Some(r"C:\Users\alice"),
             None,
             None,
             None,
-        );
-        assert_eq!(layout.home_dir(), Path::new(r"C:\Users\alice"));
+        ));
+        assert_eq!(layout.home, Path::new(r"C:\Users\alice"));
         assert_eq!(
-            layout.data_base(),
+            layout.local_app_data,
             Path::new(r"C:\Users\alice\AppData\Local")
         );
+        let data_dir = layout.local_app_data.join(&layout.product_data_name);
         assert_eq!(
-            layout.data_dir(),
+            data_dir,
             PathBuf::from(r"C:\Users\alice\AppData\Local").join(Product::data_name())
         );
         assert_eq!(
-            layout.cache_dir(),
+            data_dir.join("cache"),
             PathBuf::from(r"C:\Users\alice\AppData\Local")
                 .join(Product::data_name())
                 .join("cache")
         );
         assert_eq!(
-            layout.config_dir(),
+            layout.home.join(&layout.product_config_name),
             PathBuf::from(r"C:\Users\alice").join(Product::config_name())
         );
         assert_eq!(
-            layout.remote_app_data_dir(),
+            layout.local_app_data.join(&layout.remote_data_name),
             PathBuf::from(r"C:\Users\alice\AppData\Local").join(Product::remote_data_name())
         );
         assert_eq!(
-            layout.profile_dir(&Profile::named("Work/Team")),
-            layout.data_dir().join("profiles").join("work-team")
+            data_dir
+                .join("profiles")
+                .join(Profile::named("Work/Team").id()),
+            data_dir.join("profiles").join("work-team")
         );
         assert_eq!(
-            layout.profile_dir(&Profile::named("  ")),
-            layout.data_dir().join("profiles").join("personal")
-        );
-        assert_eq!(
-            layout.dpapi_root_path(Path::new(r"C:\Users\alice\AppData\Local\Vmux\safe-storage")),
-            PathBuf::from(r"C:\Users\alice\AppData\Local\Vmux\safe-storage").join("dpapi-root.bin")
+            data_dir.join("profiles").join(Profile::named("  ").id()),
+            data_dir.join("profiles").join("personal")
         );
     }
 
     #[test]
     fn falls_back_to_userprofile_and_homedrive_when_localappdata_missing() {
         let from_userprofile =
-            WindowsProfileLayout::resolve(None, Some(r"C:\Users\bob"), None, None, None);
+            WindowsProfileLayout::from((None, Some(r"C:\Users\bob"), None, None, None));
         assert_eq!(
-            from_userprofile.data_base(),
+            from_userprofile.local_app_data,
             PathBuf::from(r"C:\Users\bob").join("AppData").join("Local")
         );
 
-        let from_homedrive = WindowsProfileLayout::resolve(
-            Some("  "),
-            None,
-            Some("D:"),
-            Some(r"\Users\carol"),
-            None,
-        );
-        assert_eq!(from_homedrive.home_dir(), Path::new(r"D:\Users\carol"));
+        let from_homedrive =
+            WindowsProfileLayout::from((Some("  "), None, Some("D:"), Some(r"\Users\carol"), None));
+        assert_eq!(from_homedrive.home, Path::new(r"D:\Users\carol"));
         assert_eq!(
-            from_homedrive.data_base(),
+            from_homedrive.local_app_data,
             PathBuf::from(r"D:\Users\carol")
                 .join("AppData")
                 .join("Local")
@@ -235,28 +213,34 @@ mod tests {
 
     #[test]
     fn relocation_spec_validates_bounds_and_rejects_reserved_names() {
-        let valid = RelocationSpec::new(
-            PathBuf::from(r"C:\Users\alice\AppData\Local\Vmux\old"),
-            PathBuf::from(r"C:\Users\alice\AppData\Local\Vmux\new"),
-        );
-        assert!(valid.validate().is_ok());
+        let valid = RelocationSpec {
+            source: PathBuf::from(r"C:\Users\alice\AppData\Local\Vmux\old"),
+            target: PathBuf::from(r"C:\Users\alice\AppData\Local\Vmux\new"),
+        };
+        assert!(<()>::try_from(&valid).is_ok());
 
-        let identical = RelocationSpec::new(PathBuf::from("/tmp/same"), PathBuf::from("/tmp/same"));
-        assert!(identical.validate().is_err());
+        let identical = RelocationSpec {
+            source: PathBuf::from("/tmp/same"),
+            target: PathBuf::from("/tmp/same"),
+        };
+        assert!(<()>::try_from(&identical).is_err());
 
-        let nested = RelocationSpec::new(
-            PathBuf::from("/tmp/source"),
-            PathBuf::from("/tmp/source/child"),
-        );
-        assert!(nested.validate().is_err());
+        let nested = RelocationSpec {
+            source: PathBuf::from("/tmp/source"),
+            target: PathBuf::from("/tmp/source/child"),
+        };
+        assert!(<()>::try_from(&nested).is_err());
 
-        let reserved = RelocationSpec::new(
-            PathBuf::from(r"C:\data\source"),
-            PathBuf::from(r"C:\data\CON"),
-        );
-        assert!(reserved.validate().is_err());
+        let reserved = RelocationSpec {
+            source: PathBuf::from(r"C:\data\source"),
+            target: PathBuf::from(r"C:\data\CON"),
+        };
+        assert!(<()>::try_from(&reserved).is_err());
 
-        let empty = RelocationSpec::new(PathBuf::new(), PathBuf::from("/tmp/dst"));
-        assert!(empty.validate().is_err());
+        let empty = RelocationSpec {
+            source: PathBuf::new(),
+            target: PathBuf::from("/tmp/dst"),
+        };
+        assert!(<()>::try_from(&empty).is_err());
     }
 }

@@ -75,47 +75,10 @@ impl RollingLog {
     }
 }
 
-pub struct PanicHook {
-    resolve_path: Box<dyn Fn() -> Option<PathBuf> + Send + Sync>,
-}
+struct CrashRecord(String);
 
-impl PanicHook {
-    pub fn install<F>(log_path: F)
-    where
-        F: Fn() -> Option<PathBuf> + Send + Sync + 'static,
-    {
-        Self {
-            resolve_path: Box::new(log_path),
-        }
-        .register();
-    }
-
-    pub fn install_for_service() {
-        Self::install(|| Some(ServicePaths::current().current_log()));
-    }
-
-    pub fn format_crash_record(
-        ts: &str,
-        thread: &str,
-        location: &str,
-        message: &str,
-        backtrace: &str,
-    ) -> String {
-        format!("[{ts}] PANIC thread={thread} at {location}\n{message}\n{backtrace}\n")
-    }
-
-    fn register(self) {
-        let previous = panic::take_hook();
-        panic::set_hook(Box::new(move |info| {
-            let record = Self::crash_record(info);
-            if let Some(path) = (self.resolve_path)() {
-                Self::append_record(&path, &record);
-            }
-            previous(info);
-        }));
-    }
-
-    fn crash_record(info: &PanicHookInfo<'_>) -> String {
+impl From<&PanicHookInfo<'_>> for CrashRecord {
+    fn from(info: &PanicHookInfo<'_>) -> Self {
         let message = info
             .payload()
             .downcast_ref::<&str>()
@@ -136,10 +99,16 @@ impl PanicHook {
         let backtrace = Backtrace::force_capture().to_string();
         let ts = CivilDateTime::from(Local(WallClock)).to_string();
         let thread = thread::current().name().unwrap_or("<unnamed>").to_string();
-        Self::format_crash_record(&ts, &thread, &location, &message, &backtrace)
+        Self(PanicHook::format_crash_record(
+            &ts, &thread, &location, &message, &backtrace,
+        ))
     }
+}
 
-    fn append_record(file_path: &Path, record: &str) {
+struct CrashRecordAppended(());
+
+impl From<(&Path, &str)> for CrashRecordAppended {
+    fn from((file_path, record): (&Path, &str)) -> Self {
         if let Some(dir) = file_path.parent() {
             let _ = fs::create_dir_all(dir);
         }
@@ -152,6 +121,44 @@ impl PanicHook {
             let _ = file.write_all(record.as_bytes());
             let _ = file.flush();
         }
+        Self(())
+    }
+}
+
+pub struct PanicHook {
+    resolve_path: Box<dyn Fn() -> Option<PathBuf> + Send + Sync>,
+}
+
+impl PanicHook {
+    pub fn install<F>(log_path: F)
+    where
+        F: Fn() -> Option<PathBuf> + Send + Sync + 'static,
+    {
+        let hook = Self {
+            resolve_path: Box::new(log_path),
+        };
+        let previous = panic::take_hook();
+        panic::set_hook(Box::new(move |info| {
+            let record = CrashRecord::from(info).0;
+            if let Some(path) = (hook.resolve_path)() {
+                let _ = CrashRecordAppended::from((path.as_path(), record.as_str()));
+            }
+            previous(info);
+        }));
+    }
+
+    pub fn install_for_service() {
+        Self::install(|| Some(ServicePaths::current().current_log()));
+    }
+
+    pub fn format_crash_record(
+        ts: &str,
+        thread: &str,
+        location: &str,
+        message: &str,
+        backtrace: &str,
+    ) -> String {
+        format!("[{ts}] PANIC thread={thread} at {location}\n{message}\n{backtrace}\n")
     }
 }
 
@@ -217,8 +224,8 @@ mod tests {
     fn append_record_creates_parent_directories_and_writes_crash() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("nested").join("crash.log");
-        PanicHook::append_record(&path, "first\n");
-        PanicHook::append_record(&path, "second\n");
+        let _ = CrashRecordAppended::from((path.as_path(), "first\n"));
+        let _ = CrashRecordAppended::from((path.as_path(), "second\n"));
         assert_eq!(fs::read_to_string(&path).unwrap(), "first\nsecond\n");
     }
 
@@ -239,12 +246,12 @@ mod tests {
         fs::write(&sentinel, "original").unwrap();
         let link = dir.path().join("link.log");
         symlink(&sentinel, &link).unwrap();
-        PanicHook::append_record(&link, "panic\n");
+        let _ = CrashRecordAppended::from((link.as_path(), "panic\n"));
         assert_eq!(fs::read_to_string(&sentinel).unwrap(), "original");
 
         let fifo = dir.path().join("pipe.log");
         let name = CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
-        PanicHook::append_record(&fifo, "panic\n");
+        let _ = CrashRecordAppended::from((fifo.as_path(), "panic\n"));
     }
 }

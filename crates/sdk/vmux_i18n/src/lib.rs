@@ -4,9 +4,11 @@ use std::path::Path;
 use std::str::FromStr;
 use unic_langid::{CharacterDirection, LanguageIdentifier};
 
-use crate::cache::BundleCache;
-use crate::candidates::{FluentCatalog, LocaleCandidates};
-use crate::catalog::{CatalogState, EMBEDDED_CATALOGS};
+use crate::cache::{CurrentTranslation, LocaleTranslation, RegisteredBundle};
+use crate::candidates::{BuiltBundle, FluentCatalog, LocaleAutonym};
+use crate::catalog::{
+    CurrentLocaleApplied, EMBEDDED_CATALOGS, ExternalCatalogGen, GlobalCatalog, PreferredLocale,
+};
 use crate::overrides::OverrideDir;
 
 mod cache;
@@ -19,11 +21,11 @@ mod tests;
 pub const DEFAULT_LOCALE: &str = "en-US";
 
 pub fn translate(id: &str) -> String {
-    BundleCache::translate_current(CatalogState::global(), id, &[])
+    CurrentTranslation::from((GlobalCatalog::default().0, id, [].as_slice())).0
 }
 
 pub fn translate_with(id: &str, args: &[(&str, TranslationValue<'_>)]) -> String {
-    BundleCache::translate_current(CatalogState::global(), id, args)
+    CurrentTranslation::from((GlobalCatalog::default().0, id, args)).0
 }
 
 pub fn translate_humanized(id: &str) -> String {
@@ -31,7 +33,7 @@ pub fn translate_humanized(id: &str) -> String {
     if translated != id {
         return translated;
     }
-    FluentCatalog(id).humanize()
+    String::from(FluentCatalog(id))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,7 +62,7 @@ pub struct Locale(String);
 
 impl Locale {
     pub fn preferred() -> Self {
-        CatalogState::preferred()
+        PreferredLocale::default().0
     }
 
     pub fn requested(override_locale: Option<&str>) -> Self {
@@ -71,7 +73,7 @@ impl Locale {
     }
 
     pub fn current() -> Self {
-        CatalogState::global().current()
+        Self::from(GlobalCatalog::default().0)
     }
 
     pub fn available() -> impl Iterator<Item = Self> {
@@ -79,7 +81,7 @@ impl Locale {
     }
 
     pub fn make_current(&self) {
-        CatalogState::global().make_current(self);
+        let _ = CurrentLocaleApplied::from((GlobalCatalog::default().0, self));
     }
 
     pub fn as_str(&self) -> &str {
@@ -92,7 +94,7 @@ impl Locale {
     }
 
     pub fn name(&self) -> &str {
-        LocaleCandidates(&self.0).autonym()
+        LocaleAutonym::from(self.0.as_str()).0
     }
 
     pub fn translate(&self, id: &str) -> String {
@@ -104,23 +106,23 @@ impl Locale {
         if translated != id {
             translated
         } else {
-            FluentCatalog(id).humanize()
+            String::from(FluentCatalog(id))
         }
     }
 
     pub fn translate_with(&self, id: &str, args: &[(&str, TranslationValue<'_>)]) -> String {
-        BundleCache::translate_for(CatalogState::global(), self, id, args)
+        LocaleTranslation::from((GlobalCatalog::default().0, self, id, args)).0
     }
 
     pub fn load_overrides(&self, dir: &Path) {
-        OverrideDir(dir).load(self);
+        let _ = OverrideDir::from((dir, self));
     }
 
     pub fn register_catalog(&self, source: &str) -> Result<(), CatalogError> {
-        let bundle = FluentCatalog(&self.0).build_bundle(Some(source))?;
-        let state = CatalogState::global();
-        let ext_gen = state.insert_external(&self.0, source);
-        state.with_cache_write(|cache| cache.insert_registered(&self.0, ext_gen, bundle));
+        let bundle = BuiltBundle::try_from((self.0.as_str(), Some(source)))?.0;
+        let state = GlobalCatalog::default().0;
+        let ext_gen = ExternalCatalogGen::from((state, self.0.as_str(), source)).0;
+        let _ = RegisteredBundle::from((state, self.0.as_str(), ext_gen, bundle));
         Ok(())
     }
 }

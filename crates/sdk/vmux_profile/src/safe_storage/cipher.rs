@@ -1,3 +1,4 @@
+use ring::rand::{SecureRandom, SystemRandom};
 use ring::{aead, hkdf};
 use zeroize::Zeroizing;
 
@@ -5,8 +6,6 @@ use super::{
     BROWSER_KEY_LENGTH, BrowserKey, DATA_KEY_LENGTH, DataKey, RootKey, SafeStorageError,
     VaultWrappingKey,
 };
-
-use ring::rand::{SecureRandom, SystemRandom};
 
 const NONCE_LENGTH: usize = 12;
 const ENVELOPE_HEADER: &[u8] = b"vmux-safe-storage-envelope-v1\0";
@@ -20,107 +19,47 @@ pub(super) struct SafeStorageCipher {
     root: RootKey,
 }
 
-struct DerivedKeyLength(usize);
-
-impl SafeStorageCipher {
-    pub(super) fn new(root: RootKey) -> Self {
+impl From<RootKey> for SafeStorageCipher {
+    fn from(root: RootKey) -> Self {
         Self { root }
     }
+}
 
-    pub(super) fn browser_key(&self) -> Result<BrowserKey, SafeStorageError> {
-        let mut bytes = [0_u8; BROWSER_KEY_LENGTH];
-        self.derive(BROWSER_CONTEXT, &[], &mut bytes)?;
-        Ok(BrowserKey::new(bytes))
+struct DerivedKeyLength(usize);
+
+impl hkdf::KeyType for DerivedKeyLength {
+    fn len(&self) -> usize {
+        self.0
     }
+}
 
-    pub(super) fn seal_mcp(
-        &self,
-        account: &str,
-        plaintext: &[u8],
-    ) -> Result<Vec<u8>, SafeStorageError> {
-        let key = self.data_key(MCP_CONTEXT, &[])?;
-        self.seal(key.as_bytes(), account.as_bytes(), plaintext)
-    }
+struct DerivedBytes<const N: usize>([u8; N]);
 
-    pub(super) fn open_mcp(
-        &self,
-        account: &str,
-        envelope: &[u8],
-    ) -> Result<Zeroizing<Vec<u8>>, SafeStorageError> {
-        let key = self.data_key(MCP_CONTEXT, &[])?;
-        self.open(key.as_bytes(), account.as_bytes(), envelope)
-    }
+impl<const N: usize> TryFrom<(&RootKey, &[u8], &[u8])> for DerivedBytes<N> {
+    type Error = SafeStorageError;
 
-    pub(super) fn seal_account(
-        &self,
-        scope: &str,
-        plaintext: &[u8],
-    ) -> Result<Vec<u8>, SafeStorageError> {
-        let key = self.data_key(ACCOUNT_CONTEXT, &[])?;
-        self.seal(key.as_bytes(), scope.as_bytes(), plaintext)
-    }
-
-    pub(super) fn open_account(
-        &self,
-        scope: &str,
-        envelope: &[u8],
-    ) -> Result<Zeroizing<Vec<u8>>, SafeStorageError> {
-        let key = self.data_key(ACCOUNT_CONTEXT, &[])?;
-        self.open(key.as_bytes(), scope.as_bytes(), envelope)
-    }
-
-    pub(super) fn wrap_vault_key(
-        &self,
-        vault_id: &str,
-        plaintext: &[u8],
-    ) -> Result<Vec<u8>, SafeStorageError> {
-        let key = self.vault_wrapping_key(vault_id)?;
-        self.seal(key.as_bytes(), vault_id.as_bytes(), plaintext)
-    }
-
-    pub(super) fn unwrap_vault_key(
-        &self,
-        vault_id: &str,
-        envelope: &[u8],
-    ) -> Result<Zeroizing<Vec<u8>>, SafeStorageError> {
-        let key = self.vault_wrapping_key(vault_id)?;
-        self.open(key.as_bytes(), vault_id.as_bytes(), envelope)
-    }
-
-    fn data_key(&self, label: &[u8], context: &[u8]) -> Result<DataKey, SafeStorageError> {
-        let mut bytes = [0_u8; DATA_KEY_LENGTH];
-        self.derive(label, context, &mut bytes)?;
-        Ok(DataKey::new(bytes))
-    }
-
-    fn vault_wrapping_key(&self, vault_id: &str) -> Result<VaultWrappingKey, SafeStorageError> {
-        let mut bytes = [0_u8; DATA_KEY_LENGTH];
-        self.derive(VAULT_CONTEXT, vault_id.as_bytes(), &mut bytes)?;
-        Ok(VaultWrappingKey::new(bytes))
-    }
-
-    fn derive(
-        &self,
-        label: &[u8],
-        context: &[u8],
-        output: &mut [u8],
-    ) -> Result<(), SafeStorageError> {
-        let prk = hkdf::Salt::new(hkdf::HKDF_SHA256, HKDF_SALT).extract(self.root.as_bytes());
+    fn try_from((root, label, context): (&RootKey, &[u8], &[u8])) -> Result<Self, Self::Error> {
+        let mut output = [0_u8; N];
+        let prk = hkdf::Salt::new(hkdf::HKDF_SHA256, HKDF_SALT).extract(root.as_bytes());
         let info = [label, context];
         let output_key = prk
             .expand(&info, DerivedKeyLength(output.len()))
             .map_err(|_| SafeStorageError::Crypto("failed to derive Vmux Safe Storage key"))?;
         output_key
-            .fill(output)
-            .map_err(|_| SafeStorageError::Crypto("failed to derive Vmux Safe Storage key"))
+            .fill(&mut output)
+            .map_err(|_| SafeStorageError::Crypto("failed to derive Vmux Safe Storage key"))?;
+        Ok(Self(output))
     }
+}
 
-    fn seal(
-        &self,
-        key: &[u8; DATA_KEY_LENGTH],
-        aad: &[u8],
-        plaintext: &[u8],
-    ) -> Result<Vec<u8>, SafeStorageError> {
+struct SealedBytes(Vec<u8>);
+
+impl TryFrom<(&[u8; DATA_KEY_LENGTH], &[u8], &[u8])> for SealedBytes {
+    type Error = SafeStorageError;
+
+    fn try_from(
+        (key, aad, plaintext): (&[u8; DATA_KEY_LENGTH], &[u8], &[u8]),
+    ) -> Result<Self, Self::Error> {
         let key = aead::UnboundKey::new(&aead::AES_256_GCM, key).map_err(|_| {
             SafeStorageError::Crypto("failed to initialize Vmux Safe Storage encryption")
         })?;
@@ -141,15 +80,18 @@ impl SafeStorageCipher {
         envelope.extend_from_slice(ENVELOPE_HEADER);
         envelope.extend_from_slice(&nonce);
         envelope.extend_from_slice(&encrypted);
-        Ok(envelope)
+        Ok(Self(envelope))
     }
+}
 
-    fn open(
-        &self,
-        key: &[u8; DATA_KEY_LENGTH],
-        aad: &[u8],
-        envelope: &[u8],
-    ) -> Result<Zeroizing<Vec<u8>>, SafeStorageError> {
+struct OpenedBytes(Zeroizing<Vec<u8>>);
+
+impl TryFrom<(&[u8; DATA_KEY_LENGTH], &[u8], &[u8])> for OpenedBytes {
+    type Error = SafeStorageError;
+
+    fn try_from(
+        (key, aad, envelope): (&[u8; DATA_KEY_LENGTH], &[u8], &[u8]),
+    ) -> Result<Self, Self::Error> {
         let Some(envelope) = envelope.strip_prefix(ENVELOPE_HEADER) else {
             return Err(SafeStorageError::UnsupportedVersion);
         };
@@ -174,13 +116,125 @@ impl SafeStorageCipher {
             .map_err(|_| SafeStorageError::CorruptEnvelope)?
             .len();
         plaintext.truncate(length);
-        Ok(plaintext)
+        Ok(Self(plaintext))
     }
 }
 
-impl hkdf::KeyType for DerivedKeyLength {
-    fn len(&self) -> usize {
-        self.0
+impl TryFrom<&SafeStorageCipher> for BrowserKey {
+    type Error = SafeStorageError;
+
+    fn try_from(cipher: &SafeStorageCipher) -> Result<Self, Self::Error> {
+        let derived =
+            DerivedBytes::<BROWSER_KEY_LENGTH>::try_from((&cipher.root, BROWSER_CONTEXT, &[][..]))?;
+        Ok(Self::new(derived.0))
+    }
+}
+
+impl TryFrom<(&SafeStorageCipher, &[u8], &[u8])> for DataKey {
+    type Error = SafeStorageError;
+
+    fn try_from(
+        (cipher, label, context): (&SafeStorageCipher, &[u8], &[u8]),
+    ) -> Result<Self, Self::Error> {
+        let derived = DerivedBytes::<DATA_KEY_LENGTH>::try_from((&cipher.root, label, context))?;
+        Ok(Self::new(derived.0))
+    }
+}
+
+impl TryFrom<(&SafeStorageCipher, &str)> for VaultWrappingKey {
+    type Error = SafeStorageError;
+
+    fn try_from((cipher, vault_id): (&SafeStorageCipher, &str)) -> Result<Self, Self::Error> {
+        let derived = DerivedBytes::<DATA_KEY_LENGTH>::try_from((
+            &cipher.root,
+            VAULT_CONTEXT,
+            vault_id.as_bytes(),
+        ))?;
+        Ok(Self::new(derived.0))
+    }
+}
+
+pub(super) struct SealedMcp(pub(super) Vec<u8>);
+
+impl TryFrom<(&SafeStorageCipher, &str, &[u8])> for SealedMcp {
+    type Error = SafeStorageError;
+
+    fn try_from(
+        (cipher, account, plaintext): (&SafeStorageCipher, &str, &[u8]),
+    ) -> Result<Self, Self::Error> {
+        let key = DataKey::try_from((cipher, MCP_CONTEXT, &[][..]))?;
+        SealedBytes::try_from((key.as_bytes(), account.as_bytes(), plaintext))
+            .map(|sealed| Self(sealed.0))
+    }
+}
+
+pub(super) struct OpenedMcp(pub(super) Zeroizing<Vec<u8>>);
+
+impl TryFrom<(&SafeStorageCipher, &str, &[u8])> for OpenedMcp {
+    type Error = SafeStorageError;
+
+    fn try_from(
+        (cipher, account, envelope): (&SafeStorageCipher, &str, &[u8]),
+    ) -> Result<Self, Self::Error> {
+        let key = DataKey::try_from((cipher, MCP_CONTEXT, &[][..]))?;
+        OpenedBytes::try_from((key.as_bytes(), account.as_bytes(), envelope))
+            .map(|opened| Self(opened.0))
+    }
+}
+
+pub(super) struct SealedAccount(pub(super) Vec<u8>);
+
+impl TryFrom<(&SafeStorageCipher, &str, &[u8])> for SealedAccount {
+    type Error = SafeStorageError;
+
+    fn try_from(
+        (cipher, scope, plaintext): (&SafeStorageCipher, &str, &[u8]),
+    ) -> Result<Self, Self::Error> {
+        let key = DataKey::try_from((cipher, ACCOUNT_CONTEXT, &[][..]))?;
+        SealedBytes::try_from((key.as_bytes(), scope.as_bytes(), plaintext))
+            .map(|sealed| Self(sealed.0))
+    }
+}
+
+pub(super) struct OpenedAccount(pub(super) Zeroizing<Vec<u8>>);
+
+impl TryFrom<(&SafeStorageCipher, &str, &[u8])> for OpenedAccount {
+    type Error = SafeStorageError;
+
+    fn try_from(
+        (cipher, scope, envelope): (&SafeStorageCipher, &str, &[u8]),
+    ) -> Result<Self, Self::Error> {
+        let key = DataKey::try_from((cipher, ACCOUNT_CONTEXT, &[][..]))?;
+        OpenedBytes::try_from((key.as_bytes(), scope.as_bytes(), envelope))
+            .map(|opened| Self(opened.0))
+    }
+}
+
+pub(super) struct WrappedVaultKey(pub(super) Vec<u8>);
+
+impl TryFrom<(&SafeStorageCipher, &str, &[u8])> for WrappedVaultKey {
+    type Error = SafeStorageError;
+
+    fn try_from(
+        (cipher, vault_id, plaintext): (&SafeStorageCipher, &str, &[u8]),
+    ) -> Result<Self, Self::Error> {
+        let key = VaultWrappingKey::try_from((cipher, vault_id))?;
+        SealedBytes::try_from((key.as_bytes(), vault_id.as_bytes(), plaintext))
+            .map(|sealed| Self(sealed.0))
+    }
+}
+
+pub(super) struct UnwrappedVaultKey(pub(super) Zeroizing<Vec<u8>>);
+
+impl TryFrom<(&SafeStorageCipher, &str, &[u8])> for UnwrappedVaultKey {
+    type Error = SafeStorageError;
+
+    fn try_from(
+        (cipher, vault_id, envelope): (&SafeStorageCipher, &str, &[u8]),
+    ) -> Result<Self, Self::Error> {
+        let key = VaultWrappingKey::try_from((cipher, vault_id))?;
+        OpenedBytes::try_from((key.as_bytes(), vault_id.as_bytes(), envelope))
+            .map(|opened| Self(opened.0))
     }
 }
 
@@ -195,17 +249,17 @@ mod tests {
             for (index, byte) in root.iter_mut().enumerate() {
                 *byte = index as u8;
             }
-            Self::new(RootKey::new(root))
+            Self::from(RootKey::new(root))
         }
     }
 
     #[test]
     fn derived_keys_are_domain_separated() {
         let cipher = SafeStorageCipher::test_fixture();
-        let browser = cipher.browser_key().unwrap();
-        let mcp = cipher.data_key(MCP_CONTEXT, &[]).unwrap();
-        let first_vault = cipher.vault_wrapping_key("first").unwrap();
-        let second_vault = cipher.vault_wrapping_key("second").unwrap();
+        let browser = BrowserKey::try_from(&cipher).unwrap();
+        let mcp = DataKey::try_from((&cipher, MCP_CONTEXT, &[][..])).unwrap();
+        let first_vault = VaultWrappingKey::try_from((&cipher, "first")).unwrap();
+        let second_vault = VaultWrappingKey::try_from((&cipher, "second")).unwrap();
 
         assert_ne!(browser.as_bytes().as_slice(), mcp.as_bytes().as_slice());
         assert_ne!(mcp.as_bytes(), first_vault.as_bytes());
@@ -215,42 +269,48 @@ mod tests {
     #[test]
     fn encrypted_data_requires_the_matching_domain_and_context() {
         let cipher = SafeStorageCipher::test_fixture();
-        let encrypted = cipher.seal_mcp("personal:linear", b"secret").unwrap();
+        let encrypted = SealedMcp::try_from((&cipher, "personal:linear", b"secret".as_slice()))
+            .unwrap()
+            .0;
 
         assert_eq!(
-            cipher
-                .open_mcp("personal:linear", &encrypted)
+            OpenedMcp::try_from((&cipher, "personal:linear", encrypted.as_slice()))
                 .unwrap()
+                .0
                 .as_slice(),
             b"secret"
         );
-        assert!(cipher.open_mcp("personal:github", &encrypted).is_err());
+        assert!(OpenedMcp::try_from((&cipher, "personal:github", encrypted.as_slice())).is_err());
         assert!(
-            cipher
-                .unwrap_vault_key("personal:linear", &encrypted)
+            UnwrappedVaultKey::try_from((&cipher, "personal:linear", encrypted.as_slice()))
                 .is_err()
         );
-        let device = cipher
-            .seal_account("local/server", b"private device key")
-            .unwrap();
-        assert_eq!(
-            cipher
-                .open_account("local/server", &device)
+        let device =
+            SealedAccount::try_from((&cipher, "local/server", b"private device key".as_slice()))
                 .unwrap()
+                .0;
+        assert_eq!(
+            OpenedAccount::try_from((&cipher, "local/server", device.as_slice()))
+                .unwrap()
+                .0
                 .as_slice(),
             b"private device key"
         );
-        assert!(cipher.open_account("other/server", &device).is_err());
-        assert!(cipher.open_mcp("local/server", &device).is_err());
-        assert!(cipher.open_account("personal:linear", &encrypted).is_err());
+        assert!(OpenedAccount::try_from((&cipher, "other/server", device.as_slice())).is_err());
+        assert!(OpenedMcp::try_from((&cipher, "local/server", device.as_slice())).is_err());
+        assert!(
+            OpenedAccount::try_from((&cipher, "personal:linear", encrypted.as_slice())).is_err()
+        );
     }
 
     #[test]
     fn encrypted_data_rejects_tampering() {
         let cipher = SafeStorageCipher::test_fixture();
-        let mut encrypted = cipher.wrap_vault_key("vault", b"secret").unwrap();
+        let mut encrypted = WrappedVaultKey::try_from((&cipher, "vault", b"secret".as_slice()))
+            .unwrap()
+            .0;
         *encrypted.last_mut().unwrap() ^= 1;
 
-        assert!(cipher.unwrap_vault_key("vault", &encrypted).is_err());
+        assert!(UnwrappedVaultKey::try_from((&cipher, "vault", encrypted.as_slice())).is_err());
     }
 }
