@@ -1,3 +1,8 @@
+#[cfg(target_arch = "wasm32")]
+use std::cell::RefCell;
+#[cfg(target_arch = "wasm32")]
+use std::rc::Rc;
+
 use dioxus::prelude::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -111,8 +116,7 @@ pub fn ThemePicker() -> Element {
     let popup = crate::hooks::use_popup("theme-picker-root");
 
     #[cfg(target_arch = "wasm32")]
-    let media_guard =
-        use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<wasm::MediaGuard>)));
+    let media_guard = use_hook(|| Rc::new(RefCell::new(None::<wasm::MediaGuard>)));
     #[cfg(target_arch = "wasm32")]
     {
         let drop_guard = media_guard.clone();
@@ -234,6 +238,9 @@ fn apply_theme(mode: ThemeMode, preset: ThemePreset) {
 
 #[cfg(target_arch = "wasm32")]
 mod wasm {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
     use dioxus::prelude::{ReadableExt, Signal, WritableExt};
     use wasm_bindgen::JsCast;
     use wasm_bindgen::closure::Closure;
@@ -253,7 +260,7 @@ mod wasm {
 
     pub(super) struct MediaGuard {
         target: web_sys::MediaQueryList,
-        alive: std::rc::Rc<std::cell::Cell<bool>>,
+        alive: Rc<Cell<bool>>,
         callback: Closure<dyn FnMut()>,
     }
 
@@ -289,7 +296,7 @@ mod wasm {
         apply(saved_mode, saved_preset);
 
         if let Ok(Some(mq)) = window.match_media("(prefers-color-scheme: dark)") {
-            let alive = std::rc::Rc::new(std::cell::Cell::new(true));
+            let alive = Rc::new(Cell::new(true));
             let alive_cb = alive.clone();
             let on_change = Closure::<dyn FnMut()>::new(move || {
                 if !alive_cb.get() {

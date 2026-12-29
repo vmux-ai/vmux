@@ -268,6 +268,12 @@ pub fn all_features() -> &'static [FeatureItem] {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::fs;
+    use std::path::Path;
+
+    use vmux_api::deep_link::DeepLinkIntent;
+
     use super::*;
     use crate::demos;
 
@@ -411,7 +417,7 @@ mod tests {
 
     #[test]
     fn every_feature_try_url_is_valid_deep_link_declared_in_feature_ron() {
-        let mut declared_routes = std::collections::BTreeSet::<String>::new();
+        let mut declared_routes = BTreeSet::<String>::new();
         for (_crate_name, raw) in crate::generated::FEATURE_RON_ALL_SOURCES {
             for line in raw.lines() {
                 let trimmed = line.trim();
@@ -446,13 +452,13 @@ mod tests {
                 continue;
             };
             with_try += 1;
-            let parsed = vmux_api::deep_link::DeepLinkIntent::parse(url).unwrap_or_else(|err| {
+            let parsed = DeepLinkIntent::parse(url).unwrap_or_else(|err| {
                 panic!(
                     "feature '{}' try_url '{}' rejected by DeepLinkIntent::parse: {err}",
                     item.slug, url
                 )
             });
-            if let vmux_api::deep_link::DeepLinkIntent::OpenPage { url: page_url } = parsed {
+            if let DeepLinkIntent::OpenPage { url: page_url } = parsed {
                 let host_root = page_url
                     .strip_prefix("vmux://")
                     .and_then(|rest| rest.split('/').next())
@@ -511,11 +517,11 @@ mod tests {
 
     #[test]
     fn related_links_have_distinct_labels_and_valid_targets_on_all_pages() {
-        let feature_slugs: std::collections::BTreeSet<&str> =
+        let feature_slugs: BTreeSet<&str> =
             all_features().iter().map(|f| f.slug.as_str()).collect();
         for locale in [crate::i18n::Locale::EnUs, crate::i18n::Locale::Ja] {
             for item in all_features() {
-                let mut seen = std::collections::BTreeSet::new();
+                let mut seen = BTreeSet::new();
                 for (label, _icon, href) in &item.links {
                     if let Some(target) = href.strip_prefix("/features#") {
                         assert!(
@@ -536,7 +542,7 @@ mod tests {
                 }
             }
             for case in &demos::catalog().use_cases {
-                let mut seen = std::collections::BTreeSet::new();
+                let mut seen = BTreeSet::new();
                 for link in &case.links {
                     if let Some(target) = link.href.strip_prefix("/features#") {
                         assert!(
@@ -562,8 +568,8 @@ mod tests {
 
     #[test]
     fn feature_sections_have_distinct_verified_screenshot_sets() {
-        let public_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("public");
-        let mut seen_sets = std::collections::BTreeMap::<Vec<String>, &str>::new();
+        let public_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("public");
+        let mut seen_sets = BTreeMap::<Vec<String>, &str>::new();
         for item in all_features() {
             let mut srcs = Vec::new();
             match &item.stage {
@@ -572,7 +578,7 @@ mod tests {
                         srcs.push(src.clone());
                     }
                     if frames.len() > 1 {
-                        let unique: std::collections::BTreeSet<&str> =
+                        let unique: BTreeSet<&str> =
                             frames.iter().map(|(s, _)| s.as_str()).collect();
                         assert!(
                             unique.len() > 1,
@@ -621,16 +627,16 @@ mod tests {
 
     #[test]
     fn every_website_screenshot_matches_media_window_aspect_ratio() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("public/screenshots");
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("public/screenshots");
         let target_ratio = 1568.0f64 / 964.0f64;
         let max_delta = 0.02f64;
         let mut checked = 0usize;
-        for entry in std::fs::read_dir(&dir).expect("read screenshots dir") {
+        for entry in fs::read_dir(&dir).expect("read screenshots dir") {
             let path = entry.expect("dir entry").path();
             if path.extension().and_then(|e| e.to_str()) != Some("png") {
                 continue;
             }
-            let bytes = std::fs::read(&path).expect("read png");
+            let bytes = fs::read(&path).expect("read png");
             assert!(
                 bytes.len() >= 24 && bytes.get(..8) == Some(b"\x89PNG\r\n\x1a\n"),
                 "invalid PNG header in {}",
@@ -661,8 +667,8 @@ mod tests {
 
     #[test]
     fn all_features_have_15_locale_step_key_parity_and_unique_headings() {
-        let parse_ftl = |source: &str| -> std::collections::BTreeMap<String, String> {
-            let mut map = std::collections::BTreeMap::new();
+        let parse_ftl = |source: &str| -> BTreeMap<String, String> {
+            let mut map = BTreeMap::new();
             for line in source.lines() {
                 let trimmed = line.trim();
                 if trimmed.is_empty() || trimmed.starts_with('#') {
@@ -678,7 +684,7 @@ mod tests {
         for &locale in crate::i18n::Locale::ALL {
             let ftl = parse_ftl(locale.source());
             for item in all_features() {
-                let mut seen_heads = std::collections::BTreeSet::new();
+                let mut seen_heads = BTreeSet::new();
                 for (idx, step) in item.steps.iter().enumerate() {
                     let n = idx + 1;
                     let head_key = format!("feat-{}-s{n}-head", item.slug);

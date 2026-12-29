@@ -1,3 +1,6 @@
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use dioxus::prelude::*;
 
 pub fn use_is_mac() -> bool {
@@ -66,8 +69,7 @@ pub fn use_video_chapters(
     mounted: bool,
 ) {
     #[cfg(target_arch = "wasm32")]
-    let guards =
-        use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(Vec::<wasm::ListenerGuard>::new())));
+    let guards = use_hook(|| Rc::new(RefCell::new(Vec::<wasm::ListenerGuard>::new())));
     #[cfg(target_arch = "wasm32")]
     {
         let drop_guards = guards.clone();
@@ -106,7 +108,7 @@ pub fn seek_video(video_id: &'static str, seconds: f64) {
 
 pub fn use_section_spy(selector: &'static str, active_id: Signal<String>) {
     #[cfg(target_arch = "wasm32")]
-    let guard = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<wasm::ListenerGuard>)));
+    let guard = use_hook(|| Rc::new(RefCell::new(None::<wasm::ListenerGuard>)));
     #[cfg(target_arch = "wasm32")]
     {
         let guard_drop = guard.clone();
@@ -173,7 +175,7 @@ pub fn use_popup(root_id: &'static str) -> PopupState {
         .map(|ctx| ctx.0)
         .unwrap_or(fallback);
     #[cfg(target_arch = "wasm32")]
-    let guard = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<wasm::ListenerGuard>)));
+    let guard = use_hook(|| Rc::new(RefCell::new(None::<wasm::ListenerGuard>)));
     #[cfg(target_arch = "wasm32")]
     {
         let guard_drop = guard.clone();
@@ -198,9 +200,9 @@ pub fn use_popup(root_id: &'static str) -> PopupState {
 }
 
 pub fn use_escape_key(on_escape: impl FnMut() + 'static) {
-    let callback = use_hook(move || std::rc::Rc::new(std::cell::RefCell::new(on_escape)));
+    let callback = use_hook(move || Rc::new(RefCell::new(on_escape)));
     #[cfg(target_arch = "wasm32")]
-    let guard = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<wasm::ListenerGuard>)));
+    let guard = use_hook(|| Rc::new(RefCell::new(None::<wasm::ListenerGuard>)));
     #[cfg(target_arch = "wasm32")]
     {
         let guard_drop = guard.clone();
@@ -239,6 +241,7 @@ mod wasm {
     use std::rc::Rc;
 
     use dioxus::prelude::{ReadableExt, Signal, WritableExt, spawn};
+    use gloo_net::http::Request;
     use serde::Deserialize;
     use wasm_bindgen::JsCast;
     use wasm_bindgen::closure::Closure;
@@ -897,7 +900,7 @@ mod wasm {
     }
 
     async fn trigger_download() -> Result<(), String> {
-        let response = gloo_net::http::Request::get("/updates.json")
+        let response = Request::get("/updates.json")
             .send()
             .await
             .map_err(|e| e.to_string())?;

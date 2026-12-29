@@ -1,3 +1,4 @@
+use std::fs;
 use std::path::Path;
 
 fn png_header(bytes: &[u8]) -> (u32, u32, u8) {
@@ -373,7 +374,7 @@ fn static_index_html_declares_og_twitter_and_theme_color_fallbacks() {
 fn og_and_favicon_assets_match_dimensions_and_whatsapp_size_budget() {
     let public = Path::new(env!("CARGO_MANIFEST_DIR")).join("public");
 
-    let og_jpg = std::fs::read(public.join("og-v2.jpg")).expect("missing public/og-v2.jpg");
+    let og_jpg = fs::read(public.join("og-v2.jpg")).expect("missing public/og-v2.jpg");
     assert_eq!(jpeg_dimensions(&og_jpg), (1200, 630));
     assert!(
         og_jpg.len() < 200 * 1024,
@@ -381,15 +382,14 @@ fn og_and_favicon_assets_match_dimensions_and_whatsapp_size_budget() {
         og_jpg.len()
     );
 
-    let og_png = std::fs::read(public.join("og.png")).expect("missing public/og.png");
+    let og_png = fs::read(public.join("og.png")).expect("missing public/og.png");
     assert_eq!(png_dimensions(&og_png), (1200, 630));
 
-    let apple_touch = std::fs::read(public.join("apple-touch-icon.png"))
-        .expect("missing public/apple-touch-icon.png");
+    let apple_touch =
+        fs::read(public.join("apple-touch-icon.png")).expect("missing public/apple-touch-icon.png");
     assert_eq!(png_header(&apple_touch), (180, 180, 2));
 
-    let favicon_png =
-        std::fs::read(public.join("favicon.png")).expect("missing public/favicon.png");
+    let favicon_png = fs::read(public.join("favicon.png")).expect("missing public/favicon.png");
     assert_eq!(png_header(&favicon_png), (64, 64, 6));
     let (w, h, light_pixels) = decode_rgba_png(&favicon_png);
     for (cx, cy) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] {
@@ -401,7 +401,7 @@ fn og_and_favicon_assets_match_dimensions_and_whatsapp_size_budget() {
     }
 
     let favicon_dark_png =
-        std::fs::read(public.join("favicon-dark.png")).expect("missing public/favicon-dark.png");
+        fs::read(public.join("favicon-dark.png")).expect("missing public/favicon-dark.png");
     assert_eq!(png_header(&favicon_dark_png), (64, 64, 6));
     let (dw, dh, dark_pixels) = decode_rgba_png(&favicon_dark_png);
     for (cx, cy) in [(0, 0), (dw - 1, 0), (0, dh - 1), (dw - 1, dh - 1)] {
@@ -413,12 +413,11 @@ fn og_and_favicon_assets_match_dimensions_and_whatsapp_size_budget() {
     }
     assert_ne!(light_pixels, dark_pixels);
 
-    let favicon_ico =
-        std::fs::read(public.join("favicon.ico")).expect("missing public/favicon.ico");
+    let favicon_ico = fs::read(public.join("favicon.ico")).expect("missing public/favicon.ico");
     assert_eq!(ico_sizes(&favicon_ico), vec![(16, 16), (32, 32), (48, 48)]);
 
     let favicon_svg =
-        std::fs::read_to_string(public.join("favicon.svg")).expect("missing public/favicon.svg");
+        fs::read_to_string(public.join("favicon.svg")).expect("missing public/favicon.svg");
     assert!(!favicon_svg.contains("<rect"));
     assert!(favicon_svg.contains("@media (prefers-color-scheme: dark)"));
     assert!(favicon_svg.contains("#09090b"));

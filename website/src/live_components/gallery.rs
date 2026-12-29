@@ -326,7 +326,7 @@ mod tests {
 
     #[test]
     fn themes_preview_clicks_preset_swatch_and_resets() {
-        vmux_ui::i18n::Locale::from("en-US").make_current();
+        VmuxLocale::from("en-US").make_current();
         dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
         let mut dom = VirtualDom::new(ThemesPreview);
         let initial = dom.rebuild_to_vec();
@@ -365,7 +365,7 @@ mod tests {
 
     #[test]
     fn localization_preview_switches_arabic_rtl_and_japanese() {
-        vmux_ui::i18n::Locale::from("en-US").make_current();
+        VmuxLocale::from("en-US").make_current();
         dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
         let mut dom = VirtualDom::new(LocalizationPreview);
         let initial = dom.rebuild_to_vec();

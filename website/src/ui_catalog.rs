@@ -521,6 +521,8 @@ pub fn UiCatalog() -> Element {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
 
     #[test]
@@ -628,7 +630,7 @@ mod tests {
             .map(|part| part.split(['"', ';']).next().unwrap_or_default())
             .collect();
         assert_eq!(colors.len(), 5, "expected 5 Avatar swatches: {colors:?}");
-        let unique: std::collections::HashSet<&str> = colors.iter().copied().collect();
+        let unique: HashSet<&str> = colors.iter().copied().collect();
         assert_eq!(
             unique.len(),
             5,

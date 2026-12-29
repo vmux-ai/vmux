@@ -1,6 +1,7 @@
 use dioxus::prelude::*;
 use dioxus_primitives::toast::ToastProvider;
 use vmux_http::seo::PageSeoMetadata;
+use vmux_ui::transport::HostBinding;
 
 use crate::i18n::Locale;
 use crate::lightbox::{LightboxModal, provide_lightbox};
@@ -24,9 +25,7 @@ const UI_DESCRIPTION: &str = "Explore vmux_ui setup, Tailwind CSS v4 semantic to
 
 #[component]
 pub fn App() -> Element {
-    let _ = use_context_provider(|| {
-        vmux_ui::transport::HostBinding::from(crate::web_host::WebPageHost)
-    });
+    let _ = use_context_provider(|| HostBinding::from(crate::web_host::WebPageHost));
     let _ = crate::i18n::provide_locale();
     let _ = crate::hooks::provide_active_popup();
     let _ = provide_lightbox();
