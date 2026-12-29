@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de, ser};
 #[cfg(any(feature = "ecs", test))]
 use sha2::{Digest, Sha256};
 
@@ -117,14 +117,14 @@ impl TryFrom<&[u8]> for Document {
 
 impl Serialize for Document {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let wire = WireDocument::new(self).map_err(serde::ser::Error::custom)?;
+        let wire = WireDocument::new(self).map_err(ser::Error::custom)?;
         wire.serialize(serializer)
     }
 }
 
 impl<'de> Deserialize<'de> for Document {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Self::try_from(WireDocument::deserialize(deserializer)?).map_err(serde::de::Error::custom)
+        Self::try_from(WireDocument::deserialize(deserializer)?).map_err(de::Error::custom)
     }
 }
 

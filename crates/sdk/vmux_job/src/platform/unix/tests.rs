@@ -1,8 +1,10 @@
+use std::fs;
 use std::io;
 use std::os::fd::AsRawFd;
-use std::process::Command;
+use std::process::{self, Command};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use super::{BoundedProcess, Descriptors, OwnedProcessGroup, ProcessGroup};
@@ -51,8 +53,8 @@ fn enforces_output_limit_and_timeout_and_cancellation() {
 
     let canceled = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&canceled);
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(40));
+    thread::spawn(move || {
+        thread::sleep(Duration::from_millis(40));
         flag.store(true, Ordering::Release);
     });
     let mut wait = Command::new("/bin/sleep");
@@ -88,7 +90,7 @@ fn kills_background_grandchild_even_when_pipes_drain_immediately() {
             Instant::now() < deadline,
             "background grandchild {pid} leaked after exit"
         );
-        std::thread::sleep(Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
     }
 }
 
@@ -150,7 +152,7 @@ fn exited_child_is_reaped_instead_of_remaining_a_zombie() {
     let deadline = Instant::now() + Duration::from_secs(2);
     while ProcessGroup::alive(pid) {
         assert!(Instant::now() < deadline, "child was not reaped");
-        std::thread::sleep(Duration::from_millis(5));
+        thread::sleep(Duration::from_millis(5));
     }
     assert!(!ProcessGroup::alive(pid));
 }
@@ -169,7 +171,7 @@ fn process_group_rejects_pid_zero_and_one() {
     assert!(ProcessGroup::of(1).is_err());
     assert!(!ProcessGroup::alive(0));
     assert!(!ProcessGroup::alive(-1));
-    assert!(ProcessGroup::alive(std::process::id() as i32));
+    assert!(ProcessGroup::alive(process::id() as i32));
 }
 
 #[test]
@@ -188,9 +190,9 @@ fn owned_process_group_drop_terminates_and_reaps_descendants() {
     let deadline = Instant::now() + Duration::from_secs(2);
     while !child_pid_file.exists() {
         assert!(Instant::now() < deadline, "grandchild pid not written");
-        std::thread::sleep(Duration::from_millis(5));
+        thread::sleep(Duration::from_millis(5));
     }
-    let descendant = std::fs::read_to_string(&child_pid_file)
+    let descendant = fs::read_to_string(&child_pid_file)
         .unwrap()
         .trim()
         .parse::<i32>()
@@ -203,7 +205,7 @@ fn owned_process_group_drop_terminates_and_reaps_descendants() {
     let reap_deadline = Instant::now() + Duration::from_secs(2);
     while ProcessGroup::alive(leader) || ProcessGroup::alive(descendant) {
         assert!(Instant::now() < reap_deadline, "group survived drop");
-        std::thread::sleep(Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
     }
 }
 
@@ -235,7 +237,7 @@ fn timeout_kills_surviving_descendant_after_leader_reaped_without_kill_group_on_
     let result = BoundedProcess::run(command, options, || false);
     assert!(matches!(result, Err(ProcessError::TimedOut)));
 
-    let descendant = std::fs::read_to_string(&pid_file)
+    let descendant = fs::read_to_string(&pid_file)
         .unwrap()
         .trim()
         .parse::<i32>()
@@ -243,6 +245,6 @@ fn timeout_kills_surviving_descendant_after_leader_reaped_without_kill_group_on_
     let deadline = Instant::now() + Duration::from_secs(2);
     while ProcessGroup::alive(descendant) {
         assert!(Instant::now() < deadline, "descendant survived timeout");
-        std::thread::sleep(Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
     }
 }

@@ -1,4 +1,6 @@
+use std::fs;
 use std::io;
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Plugin, Update};
@@ -138,7 +140,7 @@ impl From<(&Path, &Path)> for RelativeRootPath {
 
 impl From<&Path> for PathSymlinkStatus {
     fn from(path: &Path) -> Self {
-        Self(std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_symlink()))
+        Self(fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_symlink()))
     }
 }
 
@@ -146,7 +148,7 @@ impl TryFrom<(&Path, &Path)> for DirectorySymlink {
     type Error = Error;
 
     fn try_from((original, link): (&Path, &Path)) -> Result<Self, Self::Error> {
-        std::os::unix::fs::symlink(original, link)
+        symlink(original, link)
             .map(|()| Self)
             .map_err(|error| Error::Unavailable(error.to_string()))
     }

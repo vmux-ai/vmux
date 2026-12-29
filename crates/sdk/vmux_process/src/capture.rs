@@ -216,6 +216,8 @@ impl SgrStyle<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::io;
+
     use tokio::sync::broadcast;
 
     use super::*;
@@ -224,12 +226,7 @@ mod tests {
 
     fn make_emulator(cols: u16, rows: u16) -> TerminalEmulator {
         let (tx, _rx) = broadcast::channel(16);
-        TerminalEmulator::new(
-            cols,
-            rows,
-            PtyInputWriter::new(Box::new(std::io::sink())),
-            tx,
-        )
+        TerminalEmulator::new(cols, rows, PtyInputWriter::new(Box::new(io::sink())), tx)
     }
 
     #[test]

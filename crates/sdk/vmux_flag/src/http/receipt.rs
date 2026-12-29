@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::Revision;
@@ -146,7 +148,7 @@ fn validate(
     mut commands: Commands,
 ) {
     let now = now.single().map_or(0, |now| now.0);
-    let mut accepted = std::collections::BTreeMap::new();
+    let mut accepted = BTreeMap::new();
     for receipt in receipts.read() {
         accepted.insert(receipt.provider, receipt);
     }

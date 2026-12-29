@@ -1,6 +1,7 @@
 use std::fmt;
 use std::io;
 use std::path::Path;
+use std::str;
 
 use serde::{Deserialize, Serialize};
 
@@ -397,7 +398,7 @@ impl TryFrom<&[u8]> for HostName {
             .iter()
             .position(|byte| *byte == 0)
             .unwrap_or(bytes.len());
-        let text = std::str::from_utf8(&bytes[..end])
+        let text = str::from_utf8(&bytes[..end])
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
         Self::try_from(text)
     }

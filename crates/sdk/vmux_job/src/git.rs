@@ -38,6 +38,9 @@ impl GitEnv {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+    use std::ffi::OsStr;
+
     use super::*;
 
     #[test]
@@ -47,17 +50,17 @@ mod tests {
             command.env(variable, "leaked");
         }
         GitEnv::scrub(&mut command);
-        let envs: std::collections::BTreeMap<_, _> = command.get_envs().collect();
+        let envs: BTreeMap<_, _> = command.get_envs().collect();
         for variable in GIT_ISOLATED_ENV_VARS {
             assert_eq!(
-                envs.get(std::ffi::OsStr::new(variable)),
+                envs.get(OsStr::new(variable)),
                 Some(&None),
                 "expected {variable} to be scrubbed"
             );
         }
         assert_eq!(
-            envs.get(std::ffi::OsStr::new("GIT_TERMINAL_PROMPT")),
-            Some(&Some(std::ffi::OsStr::new("0")))
+            envs.get(OsStr::new("GIT_TERMINAL_PROMPT")),
+            Some(&Some(OsStr::new("0")))
         );
 
         #[cfg(unix)]

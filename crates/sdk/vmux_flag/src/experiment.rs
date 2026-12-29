@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 
@@ -223,7 +225,7 @@ fn activate(
     mut commands: Commands,
 ) {
     let now = now.single().map_or(0, |now| now.0);
-    let mut accepted = std::collections::BTreeSet::new();
+    let mut accepted = BTreeSet::new();
     for request in requests.read() {
         if request.activation.is_empty()
             || request.activation.len() > 128

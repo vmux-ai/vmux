@@ -1,3 +1,4 @@
+use std::mem;
 use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Plugin, Update};
@@ -213,7 +214,7 @@ fn apply(
         {
             commands.entity(ticket.document).insert((
                 ticket.clone(),
-                Diagnostics(std::mem::take(&mut pending.diagnostics)),
+                Diagnostics(mem::take(&mut pending.diagnostics)),
             ));
         }
         commands.entity(entity).despawn();

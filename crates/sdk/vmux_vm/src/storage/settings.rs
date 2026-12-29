@@ -1,6 +1,9 @@
+use std::error::Error;
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use ron::ser::{self, PrettyConfig};
 use vmux_path::{AtomicFile, BoundedFile, FileCodecError};
 
 use crate::{Settings, SettingsPaths};
@@ -19,7 +22,7 @@ impl SettingsIo {
                 "invalid VM resources",
             ));
         }
-        std::fs::create_dir_all(&settings.directory)?;
+        fs::create_dir_all(&settings.directory)?;
         settings.directory = settings.directory.canonicalize()?;
         settings.shared_directory = settings.shared_directory.canonicalize()?;
         if !settings.shared_directory.is_dir() {
@@ -72,7 +75,7 @@ impl SettingsIo {
         let _ = Self::save(&settings);
         let mut backup = legacy.as_os_str().to_os_string();
         backup.push(".migrated");
-        let _ = std::fs::rename(&legacy, Path::new(&backup));
+        let _ = fs::rename(&legacy, Path::new(&backup));
         Ok(settings)
     }
 
@@ -86,7 +89,7 @@ impl SettingsIo {
             paths.network_socket,
             paths.network_api,
         ] {
-            match std::fs::remove_file(path) {
+            match fs::remove_file(path) {
                 Ok(()) => {}
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {}
                 Err(error) => return Err(error),
@@ -100,11 +103,11 @@ struct SettingsFile(PathBuf);
 
 impl SettingsFile {
     fn write_ron(&self, settings: &Settings) -> io::Result<()> {
-        let pretty = ron::ser::PrettyConfig::new()
+        let pretty = PrettyConfig::new()
             .struct_names(false)
             .separate_tuple_members(true);
         AtomicFile::write_encoded(&self.0, settings, |settings| {
-            ron::ser::to_string_pretty(settings, pretty).map(|mut text| {
+            ser::to_string_pretty(settings, pretty).map(|mut text| {
                 text.push('\n');
                 text
             })
@@ -124,9 +127,7 @@ impl SettingsFile {
             .map_err(Self::codec_error)
     }
 
-    fn codec_error<E: std::error::Error + Send + Sync + 'static>(
-        error: FileCodecError<E>,
-    ) -> io::Error {
+    fn codec_error<E: Error + Send + Sync + 'static>(error: FileCodecError<E>) -> io::Error {
         match error {
             FileCodecError::Io(error) => error,
             FileCodecError::Encode(error) | FileCodecError::Decode(error) => {

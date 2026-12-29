@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,7 +23,7 @@ impl fmt::Display for ContentSearchError {
     }
 }
 
-impl std::error::Error for ContentSearchError {}
+impl Error for ContentSearchError {}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContentSearchConfig {

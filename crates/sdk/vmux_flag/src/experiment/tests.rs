@@ -1,4 +1,7 @@
+use std::collections::BTreeMap;
+use std::fs;
 use std::path::{Path, PathBuf};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use super::*;
@@ -122,7 +125,7 @@ impl Fixture {
                 revision,
                 issued_at: 1000,
                 valid_until: 1100,
-                flags: std::collections::BTreeMap::from([(
+                flags: BTreeMap::from([(
                     "experiment.navigation".into(),
                     Configuration {
                         value: Value::String(value.into()),
@@ -146,7 +149,7 @@ impl Fixture {
                 .iter(self.app.world())
                 .any(|parent| parent.parent() == self.store);
             let decision = self.app.world().get::<Decision<String>>(self.evaluation);
-            let persisted = std::fs::read(&self.path)
+            let persisted = fs::read(&self.path)
                 .ok()
                 .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
             let cached = persisted
@@ -174,7 +177,7 @@ impl Fixture {
                     .get::<EvaluationFailure>(self.evaluation)
                     .map(|failure| failure.0.as_str()),
             );
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
     }
 
@@ -203,7 +206,7 @@ fn sticky_selection_survives_new_configuration_and_offline_restart_until_a_new_g
     fixture.settle("alpha", 2);
     fixture.receive(3, "generation-b", "beta");
     fixture.settle("beta", 3);
-    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let saved: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
     assert_eq!(saved["assignments"].as_array().unwrap().len(), 2);
     assert!(fixture.exposures().is_empty());
 }
@@ -275,7 +278,7 @@ fn assignment_capacity_preserves_live_retention_and_retirement_recovers_only_ina
             Instant::now() < until,
             "capacity refusal was not materialized"
         );
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     let generation = fixture
         .app
@@ -294,7 +297,7 @@ fn assignment_capacity_preserves_live_retention_and_retirement_recovers_only_ina
             revision: 3,
             issued_at: 1000,
             valid_until: 1100,
-            flags: std::collections::BTreeMap::from([
+            flags: BTreeMap::from([
                 ("remote.live".into(), Configuration::boolean(false)),
                 (
                     "experiment.navigation".into(),
@@ -310,7 +313,7 @@ fn assignment_capacity_preserves_live_retention_and_retirement_recovers_only_ina
     });
     loop {
         fixture.app.update();
-        let stored = std::fs::read(&path)
+        let stored = fs::read(&path)
             .ok()
             .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
         if stored.as_ref().is_some_and(|stored| {
@@ -326,7 +329,7 @@ fn assignment_capacity_preserves_live_retention_and_retirement_recovers_only_ina
             Instant::now() < until,
             "assignment capacity prevented the independent durable disable"
         );
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     assert!(
         !fixture
@@ -358,7 +361,7 @@ fn assignment_capacity_preserves_live_retention_and_retirement_recovers_only_ina
             generation: "generation-b".into(),
         });
     fixture.settle("beta", 4);
-    let stored: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let stored: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
     assert_eq!(stored["assignments"].as_array().unwrap().len(), 1);
     assert_eq!(stored["assignments"][0]["generation"], "generation-b");
 }

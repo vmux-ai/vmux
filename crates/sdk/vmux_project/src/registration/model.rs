@@ -1,4 +1,6 @@
 use std::collections::BTreeSet;
+use std::error;
+use std::fmt;
 use std::path::PathBuf;
 
 use bevy_ecs::entity_disabling::Disabled;
@@ -71,8 +73,8 @@ pub enum Error {
     Unavailable(String),
 }
 
-impl std::fmt::Display for Error {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for Error {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Conflict => formatter.write_str("project revision conflict"),
             Self::Duplicate => formatter.write_str("project already exists"),
@@ -83,7 +85,7 @@ impl std::fmt::Display for Error {
     }
 }
 
-impl std::error::Error for Error {}
+impl error::Error for Error {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ticket {

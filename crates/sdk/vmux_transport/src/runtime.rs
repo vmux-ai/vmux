@@ -1,13 +1,18 @@
+use std::io;
+use std::ops::Deref;
+
+use tokio::runtime::Handle;
+
 pub struct SingleWorkerRuntime(vmux_task::TokioRuntime);
 
 impl SingleWorkerRuntime {
-    pub fn new() -> std::io::Result<Self> {
+    pub fn new() -> io::Result<Self> {
         Ok(Self(vmux_task::TokioRuntime::new()))
     }
 }
 
-impl std::ops::Deref for SingleWorkerRuntime {
-    type Target = tokio::runtime::Handle;
+impl Deref for SingleWorkerRuntime {
+    type Target = Handle;
 
     fn deref(&self) -> &Self::Target {
         &self.0.handle

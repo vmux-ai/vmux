@@ -1,8 +1,9 @@
 use std::collections::HashMap;
+use std::error::Error;
 use std::fmt;
 use std::str::FromStr;
 
-use url::Url;
+use url::{Url, form_urlencoded};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PairingLinkError {
@@ -31,7 +32,7 @@ impl fmt::Display for PairingLinkError {
     }
 }
 
-impl std::error::Error for PairingLinkError {}
+impl Error for PairingLinkError {}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PairingLink {
@@ -50,7 +51,7 @@ impl TryFrom<&PairingLink> for PairingWebUrl {
 
     fn try_from(link: &PairingLink) -> Result<Self, Self::Error> {
         let mut url = PairingLink::parse_base(&link.base_url)?;
-        let mut serializer = url::form_urlencoded::Serializer::new(String::new());
+        let mut serializer = form_urlencoded::Serializer::new(String::new());
         for (key, value) in link.query_fields() {
             serializer.append_pair(key, value);
         }
@@ -189,7 +190,7 @@ impl FromStr for PairingLink {
         let (base, params) = if matches!(parsed.scheme(), "http" | "https") {
             let mut params = HashMap::new();
             if let Some(fragment) = parsed.fragment() {
-                for (name, value) in url::form_urlencoded::parse(fragment.as_bytes()) {
+                for (name, value) in form_urlencoded::parse(fragment.as_bytes()) {
                     params
                         .entry(name.into_owned())
                         .or_insert_with(|| value.into_owned());

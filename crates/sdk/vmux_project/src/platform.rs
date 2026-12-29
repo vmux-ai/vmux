@@ -1,3 +1,5 @@
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -47,7 +49,7 @@ impl TryFrom<&Path> for EnsuredDirectory {
     type Error = Error;
 
     fn try_from(path: &Path) -> Result<Self, Self::Error> {
-        std::fs::create_dir_all(path)
+        fs::create_dir_all(path)
             .map(|()| Self)
             .map_err(|error| Error::Unavailable(error.to_string()))
     }
@@ -61,7 +63,7 @@ impl TryFrom<(&Path, &Path)> for ImportedDirectoryLink {
 
     fn try_from((root, selected): (&Path, &Path)) -> Result<Self, Self::Error> {
         let imports = root.join("imported");
-        std::fs::create_dir_all(&imports).map_err(|error| Error::Unavailable(error.to_string()))?;
+        fs::create_dir_all(&imports).map_err(|error| Error::Unavailable(error.to_string()))?;
         let name = selected
             .file_name()
             .and_then(|name| name.to_str())
@@ -75,7 +77,7 @@ impl TryFrom<(&Path, &Path)> for ImportedDirectoryLink {
             if candidate.canonicalize().ok().as_deref() == Some(selected) {
                 return Ok(Self(candidate));
             }
-            if std::fs::symlink_metadata(&candidate).is_ok() {
+            if fs::symlink_metadata(&candidate).is_ok() {
                 continue;
             }
             DirectorySymlink::try_from((selected, candidate.as_path()))?;
@@ -94,12 +96,12 @@ impl TryFrom<(&Path, &Path, &vmux_path::PathIdentity)> for ImportedAliases {
     fn try_from(
         (root, imports, directory): (&Path, &Path, &vmux_path::PathIdentity),
     ) -> Result<Self, Self::Error> {
-        let entries = match std::fs::read_dir(imports) {
+        let entries = match fs::read_dir(imports) {
             Ok(entries) => entries,
             Err(error)
                 if matches!(
                     error.kind(),
-                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                    io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
                 ) =>
             {
                 return Ok(Self(Vec::new()));
@@ -110,7 +112,7 @@ impl TryFrom<(&Path, &Path, &vmux_path::PathIdentity)> for ImportedAliases {
         for entry in entries {
             let entry = entry.map_err(|error| Error::Unavailable(error.to_string()))?;
             let path = entry.path();
-            let Ok(target) = std::fs::read_link(&path) else {
+            let Ok(target) = fs::read_link(&path) else {
                 continue;
             };
             let target = if target.is_absolute() {
@@ -133,6 +135,11 @@ impl TryFrom<(&Path, &Path, &vmux_path::PathIdentity)> for ImportedAliases {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use std::ffi::CString;
+    #[cfg(unix)]
+    use std::os::unix::fs::symlink;
+
     use super::*;
 
     #[test]
@@ -143,33 +150,33 @@ mod tests {
             ProjectStoreFile::try_from(missing.as_path())
                 .unwrap_err()
                 .kind(),
-            std::io::ErrorKind::NotFound
+            io::ErrorKind::NotFound
         );
 
         let regular = dir.path().join("ok.ron");
-        std::fs::write(&regular, "(version: 1)").unwrap();
+        fs::write(&regular, "(version: 1)").unwrap();
         assert_eq!(
             ProjectStoreFile::try_from(regular.as_path()).unwrap().0,
             "(version: 1)"
         );
 
         let oversized = dir.path().join("huge.ron");
-        std::fs::write(&oversized, vec![b'a'; MAX_STORE_BYTES as usize + 1]).unwrap();
+        fs::write(&oversized, vec![b'a'; MAX_STORE_BYTES as usize + 1]).unwrap();
         assert_eq!(
             ProjectStoreFile::try_from(oversized.as_path())
                 .unwrap_err()
                 .kind(),
-            std::io::ErrorKind::InvalidData
+            io::ErrorKind::InvalidData
         );
 
         #[cfg(unix)]
         {
             let link = dir.path().join("link.ron");
-            std::os::unix::fs::symlink(&regular, &link).unwrap();
+            symlink(&regular, &link).unwrap();
             assert!(ProjectStoreFile::try_from(link.as_path()).is_err());
 
             let fifo = dir.path().join("pipe.ron");
-            let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+            let name = CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
             assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
             assert!(ProjectStoreFile::try_from(fifo.as_path()).is_err());
         }

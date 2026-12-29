@@ -2,7 +2,10 @@ use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Child;
+use std::thread;
 use std::time::Duration;
+
+use vmux_job::process::Reaper;
 
 use super::Status;
 use super::preparation::{Owner, Preparation};
@@ -153,7 +156,7 @@ impl ReadinessWait {
                     ),
                 ));
             }
-            std::thread::sleep(Duration::from_millis(250));
+            thread::sleep(Duration::from_millis(250));
         }
     }
 
@@ -167,14 +170,14 @@ impl ReadinessWait {
                 if !stop_sent {
                     stop_sent = probe.request_stop().is_ok();
                 }
-                std::thread::sleep(Duration::from_millis(50));
+                thread::sleep(Duration::from_millis(50));
             }
             if !matches!(child.try_wait(), Ok(Some(_))) {
                 let _ = child.kill();
             }
             let _ = child.wait();
             let _ = locks.wait_retired();
-        } else if let Err(error) = vmux_job::process::Reaper::start(child) {
+        } else if let Err(error) = Reaper::start(child) {
             let _ = probe.request_stop();
             let _ = locks.wait_retired();
             return Err(error);
@@ -199,7 +202,7 @@ impl EngineLocks {
         loop {
             match self.lock_named("engine.lock") {
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock && !deadline.expired() => {
-                    std::thread::sleep(Duration::from_millis(10));
+                    thread::sleep(Duration::from_millis(10));
                 }
                 outcome => return outcome,
             }
@@ -211,7 +214,7 @@ impl EngineLocks {
             match self.lock_named("start.lock") {
                 Ok(lock) => return Ok(lock),
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock && !deadline.expired() => {
-                    std::thread::sleep(Duration::from_millis(25));
+                    thread::sleep(Duration::from_millis(25));
                 }
                 Err(error) => return Err(error),
             }
@@ -230,7 +233,7 @@ impl EngineLocks {
                             "previous VM did not finish cleanup",
                         ));
                     }
-                    std::thread::sleep(Duration::from_millis(100));
+                    thread::sleep(Duration::from_millis(100));
                 }
                 Err(error) => return Err(error),
             }

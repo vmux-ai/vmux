@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fmt;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -57,4 +58,4 @@ impl fmt::Display for QuicEndpointError {
     }
 }
 
-impl std::error::Error for QuicEndpointError {}
+impl Error for QuicEndpointError {}

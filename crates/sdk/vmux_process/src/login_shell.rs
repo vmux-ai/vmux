@@ -1,7 +1,10 @@
 use std::collections::HashSet;
+use std::env;
+use std::mem;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, OnceLock, TryLockError};
+use std::thread;
 use std::time::Duration;
 
 use portable_pty::CommandBuilder;
@@ -29,7 +32,7 @@ pub(crate) struct CurrentProcessEnv;
 impl From<CurrentProcessEnv> for ProcessEnvConfig {
     fn from(_: CurrentProcessEnv) -> Self {
         let mut config = Self::default();
-        for (key, value) in std::env::vars_os() {
+        for (key, value) in env::vars_os() {
             if let Some(name) = key.to_str() {
                 match name {
                     "SHELL" => config.shell = value.to_str().map(str::to_string),
@@ -89,7 +92,7 @@ impl EnvironmentCache {
             match self.capture.try_lock() {
                 Ok(guard) => break guard,
                 Err(TryLockError::Poisoned(error)) => break error.into_inner(),
-                Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(5)),
+                Err(TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(5)),
             }
         };
         if let Some(values) = self.values.get() {
@@ -336,7 +339,7 @@ impl LoginShellEnvironment {
         if CACHE.values.get().is_some() {
             return;
         }
-        let _ = std::thread::Builder::new()
+        let _ = thread::Builder::new()
             .name("login-shell-env-prewarm".to_string())
             .spawn(move || {
                 Self::load(&shell);
@@ -422,7 +425,7 @@ impl LoginShellEnvironment {
     fn dedup(env: &mut Vec<(String, String)>) {
         let mut seen = HashSet::new();
         let mut deduped = Vec::with_capacity(env.len());
-        for (key, value) in std::mem::take(env).into_iter().rev() {
+        for (key, value) in mem::take(env).into_iter().rev() {
             if seen.insert(key.clone()) {
                 deduped.push((key, value));
             }

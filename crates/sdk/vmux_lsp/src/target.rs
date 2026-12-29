@@ -1,3 +1,5 @@
+use std::env::consts;
+
 use crate::package_path::{PackagePath, Sha256Digest};
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -13,7 +15,7 @@ pub struct PlatformTarget(&'static str);
 
 impl PlatformTarget {
     pub fn current() -> Self {
-        Self(match (std::env::consts::OS, std::env::consts::ARCH) {
+        Self(match (consts::OS, consts::ARCH) {
             ("macos", "aarch64") => "darwin_arm64",
             ("macos", "x86_64") => "darwin_x64",
             ("linux", "x86_64") => "linux_x64_gnu",

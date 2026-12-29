@@ -1,3 +1,5 @@
+use std::str;
+
 use vte::{Parser, Perform};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,7 +51,7 @@ impl Perform for Collector {
             if bytes.len() > 4096 {
                 return;
             }
-            let Ok(value) = std::str::from_utf8(&bytes) else {
+            let Ok(value) = str::from_utf8(&bytes) else {
                 return;
             };
             let Ok(url) = url::Url::parse(value) else {
@@ -74,7 +76,7 @@ impl Perform for Collector {
         } else if kind == Some(b"D".as_slice()) {
             let exit = params
                 .get(2)
-                .and_then(|p| std::str::from_utf8(p).ok())
+                .and_then(|p| str::from_utf8(p).ok())
                 .and_then(|s| s.trim().parse::<i32>().ok());
             self.events.push(ShellEvent::CommandEnd(exit));
         }

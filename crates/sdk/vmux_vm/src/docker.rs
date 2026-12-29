@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
+use std::thread;
 use std::time::Duration;
 
 use bevy_ecs::prelude::Message;
@@ -41,7 +42,7 @@ impl Client {
                         return Err(error);
                     }
                     retries += 1;
-                    std::thread::sleep(Duration::from_millis(250));
+                    thread::sleep(Duration::from_millis(250));
                 }
             }
         }

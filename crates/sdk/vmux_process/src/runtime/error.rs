@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fmt;
 
 use vmux_api::ProcessId;
@@ -41,4 +42,4 @@ impl fmt::Display for ProcessRuntimeError {
     }
 }
 
-impl std::error::Error for ProcessRuntimeError {}
+impl Error for ProcessRuntimeError {}

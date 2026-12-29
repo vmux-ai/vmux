@@ -1,3 +1,6 @@
+use std::str;
+
+use vmux_api::service::RUN_OSC;
 use vte::{Parser, Perform};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,16 +46,16 @@ struct Collector {
 
 impl Perform for Collector {
     fn osc_dispatch(&mut self, params: &[&[u8]], _bell_terminated: bool) {
-        if params.first().copied() != Some(vmux_api::service::RUN_OSC.as_bytes()) {
+        if params.first().copied() != Some(RUN_OSC.as_bytes()) {
             return;
         }
         let token = params
             .get(1)
-            .and_then(|p| std::str::from_utf8(p).ok())
+            .and_then(|p| str::from_utf8(p).ok())
             .filter(|t| !t.is_empty());
         let exit = params
             .get(2)
-            .and_then(|p| std::str::from_utf8(p).ok())
+            .and_then(|p| str::from_utf8(p).ok())
             .and_then(|s| s.trim().parse::<i32>().ok());
         if let (Some(token), Some(exit)) = (token, exit) {
             self.markers.push(RunMarker {

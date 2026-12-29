@@ -1,3 +1,5 @@
+use std::task::Wake;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use super::*;
@@ -27,7 +29,7 @@ struct PublicationWake {
     observed: mpsc::SyncSender<(bool, Option<u32>)>,
 }
 
-impl std::task::Wake for PublicationWake {
+impl Wake for PublicationWake {
     fn wake(self: Arc<Self>) {
         let mut task = self.task.lock().unwrap();
         let task = task.as_mut().unwrap();
@@ -82,14 +84,14 @@ fn a_full_queue_rejects_work_and_canceled_queued_work_never_runs() {
     let deadline = Instant::now() + Duration::from_secs(2);
     while running.poll().is_none() {
         assert!(Instant::now() < deadline);
-        std::thread::yield_now();
+        thread::yield_now();
     }
     let mut following = loop {
         if let Some(task) = pool.spawn(None, || 7) {
             break task;
         }
         assert!(Instant::now() < deadline);
-        std::thread::yield_now();
+        thread::yield_now();
     };
     loop {
         if let Some(result) = following.poll() {
@@ -97,7 +99,7 @@ fn a_full_queue_rejects_work_and_canceled_queued_work_never_runs() {
             break;
         }
         assert!(Instant::now() < deadline);
-        std::thread::yield_now();
+        thread::yield_now();
     }
     assert!(matches!(
         executed_rx.try_recv(),
@@ -116,7 +118,7 @@ fn a_panicking_job_returns_failure_and_the_worker_accepts_the_next_job() {
             break;
         }
         assert!(Instant::now() < deadline);
-        std::thread::yield_now();
+        thread::yield_now();
     }
     let mut following = pool.spawn(None, || 9).unwrap();
     loop {
@@ -125,13 +127,13 @@ fn a_panicking_job_returns_failure_and_the_worker_accepts_the_next_job() {
             break;
         }
         assert!(Instant::now() < deadline);
-        std::thread::yield_now();
+        thread::yield_now();
     }
 }
 
 struct PanicWake;
 
-impl std::task::Wake for PanicWake {
+impl Wake for PanicWake {
     fn wake(self: Arc<Self>) {
         panic!("host wake failure");
     }
@@ -159,7 +161,7 @@ fn a_panicking_host_waker_does_not_discard_queued_work() {
             break;
         }
         assert!(Instant::now() < deadline);
-        std::thread::yield_now();
+        thread::yield_now();
     }
     assert_eq!(first.poll().unwrap().unwrap(), 7);
 }
@@ -177,7 +179,7 @@ fn unusable_pools_report_unavailable_instead_of_queue_backpressure() {
 
 struct CapacityNotification(mpsc::Sender<()>);
 
-impl std::task::Wake for CapacityNotification {
+impl Wake for CapacityNotification {
     fn wake(self: Arc<Self>) {
         self.0.send(()).unwrap();
     }
@@ -235,7 +237,7 @@ fn capacity_notifications_wake_sdk_retries_without_changing_native_completion_wa
                 break;
             }
             assert!(Instant::now() < deadline);
-            std::thread::yield_now();
+            thread::yield_now();
         }
     }
 }
@@ -260,7 +262,7 @@ fn cancellation_completion_waits_for_discarded_output_cleanup() {
     let deadline = Instant::now() + Duration::from_secs(3);
     while !task.is_finished() {
         assert!(Instant::now() < deadline);
-        std::thread::yield_now();
+        thread::yield_now();
     }
     assert!(matches!(
         cleaned_rx.try_recv(),
@@ -296,7 +298,7 @@ fn canceled_queued_work_releases_captured_resources_before_completion() {
     let deadline = Instant::now() + Duration::from_secs(3);
     while !queued.is_finished() {
         assert!(Instant::now() < deadline);
-        std::thread::yield_now();
+        thread::yield_now();
     }
     assert!(matches!(
         cleaned_rx.try_recv(),
@@ -317,7 +319,7 @@ fn cancel_discards_an_unpolled_result_after_the_worker_finishes() {
     let deadline = Instant::now() + Duration::from_secs(2);
     while following.poll().is_none() {
         assert!(Instant::now() < deadline);
-        std::thread::yield_now();
+        thread::yield_now();
     }
     canceled.cancel();
     assert!(canceled.poll().is_none());

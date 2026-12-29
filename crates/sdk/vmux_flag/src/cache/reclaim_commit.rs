@@ -1,3 +1,5 @@
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationBundle, Revision};
@@ -46,8 +48,8 @@ fn admit_clear(
         {
             continue;
         }
-        let fresh = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        let fresh = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
             .map_or(now, |time| time.as_secs().max(now));
         let is_current = records.get(clear.record).is_ok_and(|(current, durable)| {
             current.0 == clear.retained_revision && durable.0 == clear.retained_revision

@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicI64};
 use std::sync::{Arc, Mutex};
 
+use bevy_ecs::system::SystemState;
 use lsp_types::ServerCapabilities;
 use vmux_test::TestCorePlugins;
 
@@ -212,7 +213,7 @@ impl Harness {
     }
 
     pub(super) fn request_from(&mut self, owner: Entity) -> Entity {
-        let mut state = bevy_ecs::system::SystemState::<Lookup>::new(self.app.world_mut());
+        let mut state = SystemState::<Lookup>::new(self.app.world_mut());
         let request = state
             .get_mut(self.app.world_mut())
             .unwrap()

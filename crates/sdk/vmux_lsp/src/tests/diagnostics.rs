@@ -1,3 +1,5 @@
+use bevy_ecs::system::SystemState;
+
 use super::{Harness, Probe};
 use crate::*;
 
@@ -283,7 +285,7 @@ fn retained_alias_diagnostics_expire_when_a_competing_document_opens() {
                 .entity_mut(competing_document)
                 .insert(DiagnosticPath("/physical/shared.rs".into()));
         }
-        let mut state = bevy_ecs::system::SystemState::<Lookup>::new(harness.app.world_mut());
+        let mut state = SystemState::<Lookup>::new(harness.app.world_mut());
         assert!(
             state
                 .get_mut(harness.app.world_mut())

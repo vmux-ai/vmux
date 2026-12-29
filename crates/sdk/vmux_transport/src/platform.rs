@@ -2,6 +2,17 @@ use std::future::Future;
 use std::io;
 use std::pin::Pin;
 
+#[cfg(not(any(unix, target_os = "windows")))]
+use tokio::io::DuplexStream;
+#[cfg(not(unix))]
+use tokio::io::{ReadHalf, WriteHalf};
+#[cfg(unix)]
+use tokio::net::UnixStream;
+#[cfg(unix)]
+use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
+#[cfg(target_os = "windows")]
+use tokio::net::windows::named_pipe::NamedPipeClient;
+
 use crate::local_endpoint::PeerCredentials;
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
@@ -14,27 +25,25 @@ mod macos;
 mod windows;
 
 #[cfg(unix)]
-pub type LocalStream = tokio::net::UnixStream;
+pub type LocalStream = UnixStream;
 #[cfg(unix)]
-pub(crate) type LocalReadHalf = tokio::net::unix::OwnedReadHalf;
+pub(crate) type LocalReadHalf = OwnedReadHalf;
 #[cfg(unix)]
-pub(crate) type LocalWriteHalf = tokio::net::unix::OwnedWriteHalf;
+pub(crate) type LocalWriteHalf = OwnedWriteHalf;
 
 #[cfg(target_os = "windows")]
-pub type LocalStream = tokio::net::windows::named_pipe::NamedPipeClient;
+pub type LocalStream = NamedPipeClient;
 #[cfg(target_os = "windows")]
-pub(crate) type LocalReadHalf =
-    tokio::io::ReadHalf<tokio::net::windows::named_pipe::NamedPipeClient>;
+pub(crate) type LocalReadHalf = ReadHalf<NamedPipeClient>;
 #[cfg(target_os = "windows")]
-pub(crate) type LocalWriteHalf =
-    tokio::io::WriteHalf<tokio::net::windows::named_pipe::NamedPipeClient>;
+pub(crate) type LocalWriteHalf = WriteHalf<NamedPipeClient>;
 
 #[cfg(not(any(unix, target_os = "windows")))]
-pub type LocalStream = tokio::io::DuplexStream;
+pub type LocalStream = DuplexStream;
 #[cfg(not(any(unix, target_os = "windows")))]
-pub(crate) type LocalReadHalf = tokio::io::ReadHalf<tokio::io::DuplexStream>;
+pub(crate) type LocalReadHalf = ReadHalf<DuplexStream>;
 #[cfg(not(any(unix, target_os = "windows")))]
-pub(crate) type LocalWriteHalf = tokio::io::WriteHalf<tokio::io::DuplexStream>;
+pub(crate) type LocalWriteHalf = WriteHalf<DuplexStream>;
 
 #[derive(Clone, Copy)]
 pub(crate) struct PlatformQuery(pub(crate) ());
