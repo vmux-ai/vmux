@@ -10,7 +10,7 @@ use vmux_contract::Terminal;
 use vmux_ecs::{ArchivedAt, CreatedAt, Cwd, Description, LastActivatedAt, Order};
 
 #[cfg(all(host, feature = "app"))]
-use changes::{DetailRemovals, QueryUpdates, SessionRemovals, StageProviderRemovals};
+pub(crate) use changes::{CatalogRevision, CatalogTrackSet, CatalogTrackingPlugin};
 #[cfg(all(host, feature = "app"))]
 use summary::ConversationPreview;
 pub use summary::{
@@ -19,7 +19,9 @@ pub use summary::{
 };
 
 #[cfg(all(host, feature = "app"))]
-use crate::model::{ArchiveWrites, ProviderSessionKey, ProviderSessionTombstones, SourceUpdatedAt};
+use crate::model::{
+    ArchiveWritePending, ProviderSessionKey, ProviderSessionTombstones, SourceUpdatedAt,
+};
 #[cfg(all(host, feature = "app"))]
 use crate::{
     AgentConversationTitle, AgentFamily, AgentId, ProviderArchive, ProviderKind, ProviderSessionId,
@@ -78,7 +80,17 @@ pub(crate) struct CatalogSources<'w, 's> {
         With<StageDefinition>,
     >,
     providers: crate::provider::Entries<'w, 's>,
-    operations: ArchiveWrites<'w, 's>,
+    pending_archives: Query<
+        'w,
+        's,
+        (
+            &'static ProviderKind,
+            &'static ProviderSessionId,
+            &'static SourceUpdatedAt,
+            Has<ArchivedAt>,
+        ),
+        (With<ProviderArchive>, With<ArchiveWritePending>),
+    >,
     provider_stages: Query<
         'w,
         's,
@@ -107,34 +119,53 @@ pub(crate) struct CatalogSources<'w, 's> {
 }
 
 #[cfg(all(host, feature = "app"))]
-#[derive(SystemParam)]
-pub struct SessionCatalog<'w, 's> {
-    sources: CatalogSources<'w, 's>,
-    updated: QueryUpdates<'w, 's>,
-    removed_sessions: SessionRemovals<'w, 's>,
-    removed_details: DetailRemovals<'w, 's>,
-    removed_stage_providers: StageProviderRemovals<'w, 's>,
-}
+#[derive(Clone, Copy)]
+struct PendingArchiveAt(Option<i64>);
 
 #[cfg(all(host, feature = "app"))]
-impl SessionCatalog<'_, '_> {
-    pub fn is_changed(&mut self) -> bool {
-        let providers = self.sources.providers.is_changed();
-        let operations = self.sources.operations.is_changed();
-        let tombstones = self.sources.tombstones.is_changed();
-        let updated = self.updated.any();
-        let sessions = self.removed_sessions.any();
-        let details = self.removed_details.any();
-        let stage_providers = self.removed_stage_providers.any();
-        providers || operations || tombstones || updated || sessions || details || stage_providers
-    }
-
-    pub fn snapshot(&self) -> CatalogSnapshot {
-        self.sources.snapshot()
-    }
-
-    pub fn loading(&self) -> bool {
-        self.sources.loading()
+impl<'w, 's>
+    From<(
+        &Query<
+            'w,
+            's,
+            (
+                &'static ProviderKind,
+                &'static ProviderSessionId,
+                &'static SourceUpdatedAt,
+                Has<ArchivedAt>,
+            ),
+            (With<ProviderArchive>, With<ArchiveWritePending>),
+        >,
+        &ProviderSessionKey,
+    )> for PendingArchiveAt
+{
+    fn from(
+        (pending, key): (
+            &Query<
+                'w,
+                's,
+                (
+                    &'static ProviderKind,
+                    &'static ProviderSessionId,
+                    &'static SourceUpdatedAt,
+                    Has<ArchivedAt>,
+                ),
+                (With<ProviderArchive>, With<ArchiveWritePending>),
+            >,
+            &ProviderSessionKey,
+        ),
+    ) -> Self {
+        let mut selected = None;
+        for (kind, id, updated, archived) in pending {
+            if kind != &key.kind || id != &key.id {
+                continue;
+            }
+            if selected.is_some() {
+                return Self(None);
+            }
+            selected = Some(if archived { updated.0.max(1) } else { 0 });
+        }
+        Self(selected)
     }
 }
 
@@ -186,11 +217,7 @@ impl CatalogSources<'_, '_> {
         {
             return Some(target);
         }
-        let target = retained?;
-        if self.id(target).as_deref() == Some(id) {
-            return Some(target);
-        }
-        None
+        retained.filter(|&target| self.id(target).as_deref() == Some(id))
     }
 
     pub(crate) fn id(&self, entity: Entity) -> Option<String> {
@@ -260,7 +287,7 @@ impl CatalogSources<'_, '_> {
                 .unwrap_or_default();
             let archived_at = linked_sessions
                 .get(&entity)
-                .and_then(|key| self.operations.archived_at(key))
+                .and_then(|key| PendingArchiveAt::from((&self.pending_archives, key)).0)
                 .unwrap_or_else(|| archived_at.map_or(0, |value| value.0));
             let linked = linked_sessions.get(&entity);
             rows.push(SessionSummary {
@@ -407,17 +434,18 @@ impl CatalogSources<'_, '_> {
                     || *source_updated_at
                         >= archive.map(ArchiveState::updated_at).unwrap_or_default()
             });
-        let archived_at = if let Some(pending) = self.operations.archived_at(&key) {
-            pending
-        } else if let Some((_, archived_at)) = archive_override {
-            archived_at.unwrap_or_default()
-        } else {
-            match archive {
-                Some(ArchiveState::Archived(at)) if at > 0 => at,
-                Some(ArchiveState::Archived(_)) => session.updated_at.0,
-                Some(ArchiveState::Active(_)) | None => 0,
-            }
-        };
+        let archived_at =
+            if let Some(pending) = PendingArchiveAt::from((&self.pending_archives, &key)).0 {
+                pending
+            } else if let Some((_, archived_at)) = archive_override {
+                archived_at.unwrap_or_default()
+            } else {
+                match archive {
+                    Some(ArchiveState::Archived(at)) if at > 0 => at,
+                    Some(ArchiveState::Archived(_)) => session.updated_at.0,
+                    Some(ArchiveState::Active(_)) | None => 0,
+                }
+            };
         Some(SessionSummary {
             id: format!("{}:{}", session.kind.0, session.id.0),
             kind: session.kind.0.clone(),

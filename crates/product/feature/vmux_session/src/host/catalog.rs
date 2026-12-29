@@ -16,12 +16,9 @@ use vmux_window::dialog::{FolderPickOutcome, FolderPickSpec, NativeDialogPlugin,
 
 use actions::ActionsPlugin;
 use publish::PublishPlugin;
-pub(super) use queries::{CatalogEntities, CatalogViews};
+pub(super) use queries::SessionScopeView;
 pub use queries::{ScopeProjectionRequest, SessionCatalogView, SessionManagerView};
-use queries::{
-    SessionCatalogUiStateComponent, SessionDetailUiStateComponent, SessionDetailView,
-    SessionScopeView,
-};
+use queries::{SessionCatalogUiStateComponent, SessionDetailUiStateComponent, SessionDetailView};
 
 use super::session::SessionView;
 use crate::event::{
@@ -44,6 +41,7 @@ impl Plugin for CatalogPlugin {
         app.init_resource::<DirectoryRevision>()
             .add_plugins((
                 NativeDialogPlugin,
+                crate::catalog::CatalogTrackingPlugin,
                 super::manager::ManagerPlugin,
                 ActionsPlugin,
                 PublishPlugin,
@@ -70,7 +68,10 @@ impl Plugin for CatalogPlugin {
                     .chain()
                     .after(PageOpenSet::HandleKnownPages),
             )
-            .configure_sets(PostUpdate, (RepositoriesSet, PublishSet).chain())
+            .configure_sets(
+                PostUpdate,
+                (crate::catalog::CatalogTrackSet, RepositoriesSet, PublishSet).chain(),
+            )
             .add_observer(create)
             .add_observer(choose_directory)
             .add_observer(open_created)
@@ -211,15 +212,11 @@ impl From<ProjectUrl<'_>> for String {
 
 fn create(
     trigger: On<vmux_ecs::UiEvent<SessionsCreate>>,
-    parents: Query<&ChildOf>,
-    views: CatalogViews,
+    managers: Query<(&ChildOf, Option<&PageMetadata>), With<SessionManagerView>>,
     If(mut pending): If<Single<&mut PendingOpens>>,
     mut requests: MessageWriter<CreateRequest>,
 ) {
-    if !views.manager_contains(trigger.event().page) {
-        return;
-    }
-    let Ok(parent) = parents.get(trigger.event().page) else {
+    let Ok((parent, metadata)) = managers.get(trigger.event().page) else {
         return;
     };
     let request = &trigger.event().payload;
@@ -229,11 +226,13 @@ fn create(
     if !cwd.is_dir() {
         return;
     }
+    let agent =
+        metadata.and_then(|metadata| Route::requested_agent_id(&metadata.url).map(crate::AgentId));
     let request = CreateRequest::new(
         request.name.clone(),
         request.description.clone(),
         cwd,
-        views.agent(trigger.event().page),
+        agent,
     );
     pending.0.insert(request.id.clone(), parent.parent());
     requests.write(request);
@@ -241,13 +240,13 @@ fn create(
 
 fn choose_directory(
     trigger: On<vmux_ecs::UiEvent<SessionsChooseDirectory>>,
-    views: CatalogViews,
+    managers: Query<(), With<SessionManagerView>>,
     pending: Query<&PendingDirectoryPicker>,
     projects: Query<vmux_profile::ProjectsRootQuery, vmux_profile::ProjectsRootFilter>,
     mut commands: Commands,
 ) {
     let webview = trigger.event().page;
-    if !views.manager_contains(webview) || pending.iter().any(|picker| picker.webview == webview) {
+    if !managers.contains(webview) || pending.iter().any(|picker| picker.webview == webview) {
         return;
     }
     let project_root = projects
@@ -394,7 +393,8 @@ impl From<RepositorySnapshot<'_>> for SessionRepositories {
 }
 
 fn observe_repositories(
-    mut catalog: crate::SessionCatalog,
+    mut revision: ResMut<crate::catalog::CatalogRevision>,
+    sources: crate::catalog::CatalogSources,
     mut cache: Option<Single<&mut RepoInfoCache>>,
     active: Query<
         Entity,
@@ -416,7 +416,8 @@ fn observe_repositories(
         ),
     >,
 ) {
-    let catalog_changed = catalog.is_changed();
+    let catalog_changed = revision.repositories_seen != revision.current;
+    revision.repositories_seen = revision.current;
     if active.is_empty() {
         return;
     }
@@ -424,7 +425,7 @@ fn observe_repositories(
     if !catalog_changed && !cache_changed && claimed.is_empty() {
         return;
     }
-    let snapshot = catalog.snapshot();
+    let snapshot = sources.snapshot();
     let Some(cache) = cache.as_mut() else {
         return;
     };

@@ -4,8 +4,9 @@ use vmux_ecs::{CreatedAt, Order};
 
 use super::index::EventIndex;
 use super::materializer::EventMaterializer;
+use super::types::EventSlots;
 use super::types::{ImportedEvent, MaterializationSource, OperationEvent};
-use super::{EventContent, EventIdentity, Retired};
+use super::{EventIdentity, Retired};
 
 impl EventMaterializer<'_, '_> {
     pub(super) fn record_applied_event(
@@ -50,7 +51,7 @@ impl EventMaterializer<'_, '_> {
         if !index.unit_positions.contains_key(&(entity, None))
             && !index.unit_positions.contains_key(&(entity, Some(0)))
         {
-            for slot in EventContent::slots(&event.message) {
+            for slot in Vec::<Option<usize>>::from(EventSlots(&event.message)) {
                 index.unit_positions.insert((entity, slot), slots.len());
                 slots.push((entity, slot));
             }
@@ -71,7 +72,7 @@ impl EventMaterializer<'_, '_> {
         if self.retired.get(entity).is_ok() == retired {
             return;
         }
-        let Ok(content) = self.content.existing.get(entity) else {
+        let Ok(content) = self.existing.get(entity) else {
             return;
         };
         let content = content.clone();

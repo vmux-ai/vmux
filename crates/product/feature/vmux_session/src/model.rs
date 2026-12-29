@@ -16,11 +16,11 @@ use vmux_ecs::{
 };
 
 #[cfg(host)]
-use canonicalize::{CanonicalizationChanges, ProviderSessionCandidate};
+use canonicalize::ProviderSessionCandidate;
 #[cfg(host)]
 pub(crate) use metadata::MetadataPlugin;
 #[cfg(all(host, feature = "app"))]
-pub(crate) use retention::ArchiveWrites;
+pub(crate) use retention::ArchiveWritePending;
 #[cfg(host)]
 pub use retention::ProviderSessionTombstones;
 #[cfg(host)]
@@ -107,12 +107,15 @@ impl Plugin for EntityPlugin {
             WorkspaceStoredPlugin::<LiveViewPolicy>::default(),
             WorkspaceStoredPlugin::<LocalTask>::default(),
         ))
+        .init_resource::<CanonicalizationRevision>()
         .add_message::<CreateRequest>()
         .add_observer(activate)
         .add_systems(Update, create.in_set(CreateSet))
         .add_systems(
             PostUpdate,
             (
+                track_canonicalization_removals,
+                track_canonicalization_changes,
                 canonicalize_provider_sessions,
                 bevy_ecs::schedule::ApplyDeferred,
             )
@@ -216,8 +219,67 @@ fn activate(
 }
 
 #[cfg(host)]
+#[derive(Resource, Default)]
+struct CanonicalizationRevision {
+    current: u64,
+    seen: u64,
+}
+
+#[cfg(host)]
+fn track_canonicalization_removals(
+    mut removed_sessions: RemovedComponents<Session>,
+    mut removed_provider_kinds: RemovedComponents<ProviderKind>,
+    mut removed_provider_ids: RemovedComponents<ProviderSessionId>,
+    mut removed_activated_at: RemovedComponents<LastActivatedAt>,
+    mut removed_stage_changed_at: RemovedComponents<StageChangedAt>,
+    mut removed_archived_at: RemovedComponents<ArchivedAt>,
+    mut revision: ResMut<CanonicalizationRevision>,
+) {
+    let mut changed = false;
+    changed |= removed_sessions.read().count() > 0;
+    changed |= removed_provider_kinds.read().count() > 0;
+    changed |= removed_provider_ids.read().count() > 0;
+    changed |= removed_activated_at.read().count() > 0;
+    changed |= removed_stage_changed_at.read().count() > 0;
+    changed |= removed_archived_at.read().count() > 0;
+    if changed {
+        revision.current = revision.current.wrapping_add(1).max(1);
+    }
+}
+
+#[cfg(host)]
+fn track_canonicalization_changes(
+    sessions: Query<
+        (),
+        (
+            With<Session>,
+            Or<(
+                Added<Session>,
+                Changed<ProviderKind>,
+                Changed<ProviderSessionId>,
+                Changed<LastActivatedAt>,
+                Changed<StageChangedAt>,
+                Changed<ArchivedAt>,
+                Changed<crate::RunState>,
+            )>,
+        ),
+    >,
+    targets: Query<(), Or<(Added<EntityTarget<Session>>, Changed<EntityTarget<Session>>)>>,
+    mut removed_run_state: RemovedComponents<crate::RunState>,
+    mut removed_targets: RemovedComponents<EntityTarget<Session>>,
+    mut revision: ResMut<CanonicalizationRevision>,
+) {
+    let mut changed = !sessions.is_empty() || !targets.is_empty();
+    changed |= removed_run_state.read().count() > 0;
+    changed |= removed_targets.read().count() > 0;
+    if changed {
+        revision.current = revision.current.wrapping_add(1).max(1);
+    }
+}
+
+#[cfg(host)]
 fn canonicalize_provider_sessions(
-    mut changes: CanonicalizationChanges,
+    mut revision: ResMut<CanonicalizationRevision>,
     sessions: Query<
         (
             Entity,
@@ -235,9 +297,10 @@ fn canonicalize_provider_sessions(
     targets: Query<&EntityTarget<Session>>,
     mut commands: Commands,
 ) {
-    if !changes.any() {
+    if revision.seen == revision.current {
         return;
     }
+    revision.seen = revision.current;
     let targeted = targets
         .iter()
         .map(|target| vmux_ecs::EntityTargetOps(*target).entity())

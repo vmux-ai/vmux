@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use bevy_reflect::{Reflect, ReflectDeserialize, ReflectSerialize};
 use serde::{Deserialize, Serialize};
 use vmux_api::session::{
@@ -17,35 +16,36 @@ use vmux_store::Save;
 use super::index::EventIndex;
 use crate::history::{FileFacts, HistoryDiff, Page, Read};
 
-#[derive(SystemParam)]
-pub(super) struct EventContent<'w, 's> {
-    pub(super) existing: Query<'w, 's, &'static mut MessageContent, With<ConversationEvent>>,
-    pub(super) protected: Query<'w, 's, (), With<OperationEvent>>,
-    pub(super) imported: Query<'w, 's, (), With<ImportedEvent>>,
-}
+pub(super) struct EventSlots<'a>(pub(super) &'a Message);
 
-impl EventContent<'_, '_> {
-    pub(super) fn slots(message: &Message) -> Vec<Option<usize>> {
+impl From<EventSlots<'_>> for Vec<Option<usize>> {
+    fn from(EventSlots(message): EventSlots<'_>) -> Self {
         match message {
             Message::Assistant { blocks } => (0..blocks.len()).map(Some).collect(),
             _ => vec![None],
         }
     }
+}
 
-    pub(super) fn slot_count(message: &Message) -> usize {
-        match message {
+#[derive(Clone, Copy)]
+pub(super) struct EventSlotCount(pub(super) usize);
+
+impl From<&Message> for EventSlotCount {
+    fn from(message: &Message) -> Self {
+        Self(match message {
             Message::Assistant { blocks } => blocks.len(),
             _ => 1,
-        }
+        })
     }
+}
 
-    pub(super) fn same_unit(
-        current: &Message,
-        target: Option<usize>,
-        message: &Message,
-        source: Option<usize>,
-    ) -> bool {
-        match (current, target, message, source) {
+pub(super) struct SameEventUnit(pub(super) bool);
+
+impl From<(&Message, Option<usize>, &Message, Option<usize>)> for SameEventUnit {
+    fn from(
+        (current, target, message, source): (&Message, Option<usize>, &Message, Option<usize>),
+    ) -> Self {
+        let same = match (current, target, message, source) {
             (
                 Message::Assistant { blocks: current },
                 Some(target),
@@ -54,10 +54,10 @@ impl EventContent<'_, '_> {
             ) => {
                 let (Some(current), Some(incoming)) = (current.get(target), incoming.get(source))
                 else {
-                    return false;
+                    return Self(false);
                 };
                 if current == incoming {
-                    return true;
+                    return Self(true);
                 }
                 let (
                     AssistantBlock::ToolUse {
@@ -72,13 +72,13 @@ impl EventContent<'_, '_> {
                     },
                 ) = (current, incoming)
                 else {
-                    return false;
+                    return Self(false);
                 };
                 if left != right {
-                    return false;
+                    return Self(false);
                 }
                 if left_args == right_args {
-                    return true;
+                    return Self(true);
                 }
                 serde_json::from_str::<serde_json::Value>(left_args).ok()
                     == serde_json::from_str::<serde_json::Value>(right_args).ok()
@@ -86,17 +86,19 @@ impl EventContent<'_, '_> {
             }
             (_, None, _, None) => HistoryDiff::same(current, message),
             _ => false,
-        }
+        };
+        Self(same)
     }
+}
 
-    pub(super) fn replace_unit(
-        current: &mut Message,
-        target: Option<usize>,
-        message: &Message,
-        source: Option<usize>,
-    ) {
-        if Self::same_unit(current, target, message, source) {
-            return;
+pub(super) struct ReplacedEventUnit;
+
+impl From<(&mut Message, Option<usize>, &Message, Option<usize>)> for ReplacedEventUnit {
+    fn from(
+        (current, target, message, source): (&mut Message, Option<usize>, &Message, Option<usize>),
+    ) -> Self {
+        if SameEventUnit::from((&*current, target, message, source)).0 {
+            return Self;
         }
         match (current, target, message, source) {
             (
@@ -114,6 +116,7 @@ impl EventContent<'_, '_> {
             (current, None, incoming, None) => current.clone_from(incoming),
             _ => {}
         }
+        Self
     }
 }
 

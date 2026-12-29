@@ -1,6 +1,5 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_api::command_bar::PromptRequest;
 use vmux_contract::launcher::{HostsLauncher, InlineTransitionRequested, WorkspaceSelectionState};
 pub use vmux_contract::session::surface::StartRequest;
@@ -24,6 +23,7 @@ impl Plugin for StartPlugin {
             .add_message::<vmux_session::ConversationAppendReceived>()
             .add_plugins(vmux_ecs::UiIpcEventPlugin::<(PromptRequest,)>::default())
             .add_observer(open)
+            .add_observer(activate_started)
             .add_observer(submit_from_command_bar)
             .add_systems(
                 Update,
@@ -38,74 +38,80 @@ impl Plugin for StartPlugin {
     }
 }
 
-#[derive(SystemParam)]
-struct SessionStarter<'w, 's> {
-    page_opens: MessageWriter<'w, PageOpenRequest>,
-    appended: MessageWriter<'w, vmux_session::ConversationAppendReceived>,
-    queues: QueuedPrompts<'w, 's>,
-    commands: Commands<'w, 's>,
+#[derive(Component, Clone, Debug)]
+pub(crate) struct PendingStart(pub(crate) StartRequest);
+
+#[derive(Component)]
+struct CreationOperation(String);
+
+#[derive(EntityEvent)]
+struct ActivateStartedSession {
+    #[event_target]
+    session: Entity,
+    id: SessionId,
+    request: StartRequest,
+    submit_prompt: bool,
 }
 
-impl SessionStarter<'_, '_> {
-    fn submit_initial_prompt(&mut self, session: Entity, id: &SessionId, request: &StartRequest) {
+fn activate_started(
+    trigger: On<ActivateStartedSession>,
+    mut queues: QueuedPrompts,
+    mut commands: Commands,
+) {
+    let session = trigger.session;
+    let id = &trigger.id;
+    let request = &trigger.request;
+    if trigger.submit_prompt {
         if request.setup {
-            self.commands.entity(session).insert((
+            commands.entity(session).insert((
                 vmux_session::RunState::default(),
                 vmux_session::PromptQueue::default(),
                 vmux_session::SetupPending,
             ));
-            return;
-        }
-        self.queues.enqueue(
-            session,
-            request.prompt.clone(),
-            request.attachments.clone(),
-            true,
-        );
-        self.commands.entity(session).insert((
-            vmux_session::RunState::default(),
-            vmux_session::InitialPromptSubmitted,
-        ));
-        self.appended
-            .write(vmux_session::ConversationAppendReceived {
+        } else {
+            queues.enqueue(
+                session,
+                request.prompt.clone(),
+                request.attachments.clone(),
+                true,
+            );
+            commands.entity(session).insert((
+                vmux_session::RunState::default(),
+                vmux_session::InitialPromptSubmitted,
+            ));
+            commands.write_message(vmux_session::ConversationAppendReceived {
                 session: id.clone(),
                 messages: vec![vmux_api::session::Message::user_with_attachments(
                     request.prompt.clone(),
                     request.attachments.clone(),
                 )],
             });
-        if request.background {
-            self.commands
-                .entity(session)
-                .insert(vmux_session::BackgroundWorkflow);
-        }
-        if let Some(title) = AgentConversationTitle::from_prompt(&request.prompt) {
-            self.commands
-                .entity(session)
-                .insert((title, vmux_session::TitlePending));
+            if request.background {
+                commands
+                    .entity(session)
+                    .insert(vmux_session::BackgroundWorkflow);
+            }
+            if let Some(title) = AgentConversationTitle::from_prompt(&request.prompt) {
+                commands
+                    .entity(session)
+                    .insert((title, vmux_session::TitlePending));
+            }
         }
     }
-
-    fn open_target(
-        &mut self,
-        session: Entity,
-        id: &SessionId,
-        target: &PageOpenTarget,
-        setup: bool,
-    ) {
-        if let PageOpenTarget::Stack(stack) = target {
-            self.commands
+    if !request.background {
+        if let PageOpenTarget::Stack(stack) = &request.target {
+            commands
                 .entity(*stack)
                 .insert(EntityTarget::<Session>::new(session));
-            if setup {
-                self.commands
+            if request.setup {
+                commands
                     .entity(*stack)
                     .insert(super::super::onboarding::SetupTarget);
             }
         }
-        self.page_opens.write(PageOpenRequest {
-            target: target.clone(),
-            url: if setup {
+        commands.write_message(PageOpenRequest {
+            target: request.target.clone(),
+            url: if request.setup {
                 Route::Setup.url("vmux")
             } else {
                 Route::Session(id.clone()).url("vmux")
@@ -115,16 +121,9 @@ impl SessionStarter<'_, '_> {
     }
 }
 
-#[derive(Component, Clone, Debug)]
-pub(crate) struct PendingStart(pub(crate) StartRequest);
-
-#[derive(Component)]
-struct CreationOperation(String);
-
 fn start(
     mut requests: PopulatedMessageReader<StartRequest>,
     mut creates: MessageWriter<CreateRequest>,
-    mut starter: SessionStarter,
     sessions: Query<
         (
             Entity,
@@ -134,6 +133,7 @@ fn start(
         With<Session>,
     >,
     pending: Query<(Entity, &PendingStart, &vmux_ecs::OperationState)>,
+    mut commands: Commands,
 ) {
     let mut existing = std::collections::HashMap::new();
     for (entity, id, prompt_submitted) in &sessions {
@@ -151,42 +151,38 @@ fn start(
     for request in requests.read() {
         if let Some(&(session, prompt_submitted)) = existing.get(&request.create.id) {
             if let Some(entity) = active.remove(&request.create.id) {
-                starter.commands.entity(entity).insert((
+                commands.entity(entity).insert((
                     PendingStart(request.clone()),
                     vmux_ecs::OperationState::Succeeded,
                 ));
             } else {
-                let entity = starter
-                    .commands
+                let entity = commands
                     .spawn((
                         vmux_ecs::OperationBundle::try_new("session.start").unwrap(),
                         PendingStart(request.clone()),
                     ))
                     .id();
-                starter
-                    .commands
+                commands
                     .entity(entity)
                     .insert(vmux_ecs::OperationState::Succeeded);
             }
-            if !prompt_submitted {
-                starter.submit_initial_prompt(session, &request.create.id, request);
-                if !request.setup {
-                    existing.insert(request.create.id.clone(), (session, true));
-                }
+            if !prompt_submitted && !request.setup {
+                existing.insert(request.create.id.clone(), (session, true));
             }
-            if !request.background {
-                starter.open_target(session, &request.create.id, &request.target, request.setup);
-            }
+            commands.trigger(ActivateStartedSession {
+                session,
+                id: request.create.id.clone(),
+                request: request.clone(),
+                submit_prompt: !prompt_submitted,
+            });
             continue;
         }
         if let Some(entity) = active.get(&request.create.id) {
-            starter
-                .commands
+            commands
                 .entity(*entity)
                 .insert(PendingStart(request.clone()));
         } else {
-            let entity = starter
-                .commands
+            let entity = commands
                 .spawn((
                     vmux_ecs::OperationBundle::try_new("session.start")
                         .unwrap()
@@ -261,7 +257,7 @@ fn open(
     trigger: On<Created>,
     sessions: Query<(&SessionId, Has<vmux_session::InitialPromptSubmitted>), With<Session>>,
     mut pending: Query<(&PendingStart, &mut vmux_ecs::OperationState)>,
-    mut starter: SessionStarter,
+    mut commands: Commands,
 ) {
     let Ok((id, prompt_submitted)) = sessions.get(trigger.event().entity) else {
         return;
@@ -279,24 +275,27 @@ fn open(
         return;
     };
     *state = vmux_ecs::OperationState::Succeeded;
-    if !prompt_submitted {
-        starter.submit_initial_prompt(trigger.event().entity, &trigger.event().id, &created.0);
-    }
-    if !created.0.background {
-        starter.open_target(
-            trigger.event().entity,
-            &trigger.event().id,
-            &created.0.target,
-            created.0.setup,
-        );
-    }
+    commands.trigger(ActivateStartedSession {
+        session: trigger.event().entity,
+        id: trigger.event().id.clone(),
+        request: created.0.clone(),
+        submit_prompt: !prompt_submitted,
+    });
 }
 
 fn submit_from_command_bar(
     trigger: On<vmux_ecs::UiEvent<PromptRequest>>,
-    target: PromptTarget,
+    nodes: Query<(
+        Has<HostsLauncher>,
+        Option<&ChildOf>,
+        Option<&WorkspaceSelectionState>,
+        Option<&vmux_feature::command::CommandBarWorkDirectory>,
+    )>,
+    contributed_pages: Query<&ContributedPage>,
+    workspace: Single<&CommandBarWorkspaceSnapshot>,
     manifests: Query<&vmux_feature::manifest::FeatureManifest>,
-    mut submission: PromptSubmission,
+    wake: Option<Res<vmux_ecs::JobWake>>,
+    mut commands: Commands,
 ) {
     let webview = trigger.event().page;
     let mut request = trigger.event().payload.clone();
@@ -305,123 +304,86 @@ fn submit_from_command_bar(
     {
         request.text = expanded;
     }
-    submission.submit(webview, &request, &target);
-}
-
-#[derive(SystemParam)]
-struct PromptSubmission<'w, 's> {
-    session_starts: MessageWriter<'w, StartRequest>,
-    page_open_requests: MessageWriter<'w, PageOpenRequest>,
-    inline_transition: MessageWriter<'w, InlineTransitionRequested>,
-    wake: Option<Res<'w, vmux_ecs::JobWake>>,
-    commands: Commands<'w, 's>,
-}
-
-impl PromptSubmission<'_, '_> {
-    fn submit(&mut self, webview: Entity, request: &PromptRequest, target: &PromptTarget) {
-        if target.launcher_hosts.contains(webview)
-            && target
-                .selection_states
-                .get(webview)
-                .is_ok_and(|state| *state != WorkspaceSelectionState::Ready)
-        {
-            return;
-        }
-        let prompt = request.text.trim();
-        let attachments = request
-            .attachments
-            .iter()
-            .filter(|attachment| !attachment.path.is_empty())
-            .map(|attachment| vmux_api::protocol::AgentAttachment {
-                path: attachment.path.clone(),
-                name: attachment.name.clone(),
-                mime_type: attachment.mime_type.clone(),
-                size: attachment.size,
-            })
-            .collect::<Vec<_>>();
-        let inline_stack = target
-            .launcher_hosts
-            .contains(webview)
-            .then(|| target.child_of.get(webview).ok().map(|parent| parent.0))
-            .flatten();
-        let mut opened = false;
-        if (!prompt.is_empty() || !attachments.is_empty())
-            && let Some(stack) = inline_stack.or(target.workspace.stack)
-            && let Some(url) = ContributedPromptUrl::from((
-                target.contributed_pages.iter(),
-                request.target_url.as_deref(),
-            ))
-            .0
-        {
-            let mut created = false;
-            if let Some(agent) = Route::requested_agent_id(&url).map(AgentId) {
-                self.session_starts.write(StartRequest::from_prompt(
-                    prompt,
-                    target.cwd(webview, stack),
-                    agent,
-                    PageOpenTarget::Stack(stack),
-                    attachments.clone(),
-                ));
-                created = true;
-            }
-            if inline_stack == Some(stack)
-                && vmux_api::VmuxRoute::parse(&url)
-                    .is_some_and(|route| route.supports_inline_transition())
+    let webview_node = nodes.get(webview).ok();
+    let is_launcher = webview_node.is_some_and(|(launcher, ..)| launcher);
+    if is_launcher
+        && webview_node
+            .and_then(|(_, _, state, _)| state)
+            .is_some_and(|state| *state != WorkspaceSelectionState::Ready)
+    {
+        return;
+    }
+    let prompt = request.text.trim();
+    let attachments = request
+        .attachments
+        .iter()
+        .filter(|attachment| !attachment.path.is_empty())
+        .map(|attachment| vmux_api::protocol::AgentAttachment {
+            path: attachment.path.clone(),
+            name: attachment.name.clone(),
+            mime_type: attachment.mime_type.clone(),
+            size: attachment.size,
+        })
+        .collect::<Vec<_>>();
+    let inline_stack = is_launcher
+        .then(|| webview_node.and_then(|(_, parent, ..)| parent.map(|p| p.0)))
+        .flatten();
+    let mut opened = false;
+    if (!prompt.is_empty() || !attachments.is_empty())
+        && let Some(stack) = inline_stack.or(workspace.stack)
+        && let Some(url) =
+            ContributedPromptUrl::from((contributed_pages.iter(), request.target_url.as_deref())).0
+    {
+        let mut created = false;
+        if let Some(agent) = Route::requested_agent_id(&url).map(AgentId) {
+            let cwd = if is_launcher && let Some(cwd) = webview_node.and_then(|(_, _, _, cwd)| cwd)
             {
-                self.inline_transition
-                    .write(InlineTransitionRequested { stack, webview });
-                if let Some(wake) = self.wake.as_deref() {
-                    wake.0.wake_by_ref();
-                }
-            }
-            if !created {
-                self.commands
-                    .entity(stack)
-                    .insert(PendingPrompt(prompt.to_string()));
-                if attachments.is_empty() {
-                    self.commands
-                        .entity(stack)
-                        .remove::<PendingPromptAttachments>();
-                } else {
-                    self.commands
-                        .entity(stack)
-                        .insert(PendingPromptAttachments(attachments));
-                }
-                self.page_open_requests.write(PageOpenRequest {
-                    target: PageOpenTarget::Stack(stack),
-                    url,
-                    request_id: None,
-                });
-            }
-            opened = true;
+                std::path::PathBuf::from(&cwd.0)
+            } else {
+                nodes
+                    .get(stack)
+                    .ok()
+                    .and_then(|(_, _, _, cwd)| cwd)
+                    .map(|cwd| std::path::PathBuf::from(&cwd.0))
+                    .or_else(|| workspace.project_root.as_deref().map(Into::into))
+                    .unwrap_or_default()
+            };
+            commands.write_message(StartRequest::from_prompt(
+                prompt,
+                cwd,
+                agent,
+                PageOpenTarget::Stack(stack),
+                attachments.clone(),
+            ));
+            created = true;
         }
-        self.commands
-            .trigger(CommandBarDismiss::new(webview, !opened));
-    }
-}
-
-#[derive(SystemParam)]
-pub(super) struct PromptTarget<'w, 's> {
-    launcher_hosts: Query<'w, 's, (), With<HostsLauncher>>,
-    child_of: Query<'w, 's, &'static ChildOf>,
-    contributed_pages: Query<'w, 's, &'static ContributedPage>,
-    selection_states: Query<'w, 's, &'static WorkspaceSelectionState>,
-    work_directories: Query<'w, 's, &'static vmux_feature::command::CommandBarWorkDirectory>,
-    workspace: Single<'w, 's, &'static CommandBarWorkspaceSnapshot>,
-}
-
-impl PromptTarget<'_, '_> {
-    pub(super) fn cwd(&self, webview: Entity, stack: Entity) -> std::path::PathBuf {
-        if self.launcher_hosts.contains(webview)
-            && let Ok(cwd) = self.work_directories.get(webview)
+        if inline_stack == Some(stack)
+            && vmux_api::VmuxRoute::parse(&url)
+                .is_some_and(|route| route.supports_inline_transition())
         {
-            return std::path::PathBuf::from(&cwd.0);
+            commands.write_message(InlineTransitionRequested { stack, webview });
+            if let Some(wake) = wake.as_deref() {
+                wake.0.wake_by_ref();
+            }
         }
-        self.work_directories
-            .get(stack)
-            .map(|cwd| std::path::PathBuf::from(&cwd.0))
-            .ok()
-            .or_else(|| self.workspace.project_root.as_deref().map(Into::into))
-            .unwrap_or_default()
+        if !created {
+            commands
+                .entity(stack)
+                .insert(PendingPrompt(prompt.to_string()));
+            if attachments.is_empty() {
+                commands.entity(stack).remove::<PendingPromptAttachments>();
+            } else {
+                commands
+                    .entity(stack)
+                    .insert(PendingPromptAttachments(attachments));
+            }
+            commands.write_message(PageOpenRequest {
+                target: PageOpenTarget::Stack(stack),
+                url,
+                request_id: None,
+            });
+        }
+        opened = true;
     }
+    commands.trigger(CommandBarDismiss::new(webview, !opened));
 }

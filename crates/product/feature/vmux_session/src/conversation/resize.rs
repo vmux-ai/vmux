@@ -1,9 +1,9 @@
 use bevy_ecs::prelude::Entity;
 use vmux_api::session::Message;
 
-use super::EventContent;
 use super::index::EventIndex;
 use super::materializer::EventMaterializer;
+use super::types::SameEventUnit;
 
 impl EventMaterializer<'_, '_> {
     pub(super) fn resize(
@@ -19,15 +19,14 @@ impl EventMaterializer<'_, '_> {
             return;
         };
         let single_entity = bindings.iter().all(|(current, _, _)| *current == entity);
-        if self.content.protected.contains(entity) && single_entity {
+        if self.protected.contains(entity) && single_entity {
             return;
         }
         if incoming.len() == bindings.len()
             && bindings.iter().all(|(e, s, t)| {
-                self.content
-                    .existing
+                self.existing
                     .get(*e)
-                    .is_ok_and(|c| EventContent::same_unit(&c.0, *t, message, *s))
+                    .is_ok_and(|c| SameEventUnit::from((&c.0, *t, message, *s)).0)
             })
         {
             return;

@@ -1,12 +1,15 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{EntityTarget, OperationRetained, OperationState, OperationTarget, Uuid};
+use vmux_ecs::{
+    ArchivedAt, EntityTarget, OperationRetained, OperationState, OperationTarget, Uuid,
+};
 
 use super::{
     ArchiveOperation, CleanupOperation, Dispatched, FinishSet, JournalCommitted, NativeAttempt,
     NativeCompleted, PresentationExpired, RestoreOperation, StageOperation,
 };
-use crate::{ProviderKind, ProviderSessionId, ProviderSessionKey, Session, SessionId};
+use crate::model::ArchiveWritePending;
+use crate::{ProviderArchive, ProviderKind, ProviderSessionId, Session, SessionId};
 
 pub(super) struct FinishPlugin;
 
@@ -62,15 +65,33 @@ fn bind_native(
         ),
         (With<Dispatched>, Without<NativeAttempt>),
     >,
-    writes: crate::model::ArchiveWrites,
+    pending_writes: Query<
+        (
+            &ProviderKind,
+            &ProviderSessionId,
+            Has<ArchivedAt>,
+            &ArchiveWritePending,
+        ),
+        With<ProviderArchive>,
+    >,
     mut commands: Commands,
 ) {
     for (entity, operation, kind, id, state) in &operations {
         if !operation.native || *state != OperationState::Running {
             continue;
         }
-        if let Some((revision, archived)) =
-            writes.revision(&ProviderSessionKey::new(kind.clone(), id.clone()))
+        let mut selected = None;
+        for (write_kind, write_id, archived, pending) in &pending_writes {
+            if write_kind != kind || write_id != id {
+                continue;
+            }
+            if selected.is_some() {
+                selected = None;
+                break;
+            }
+            selected = Some((pending.revision, archived));
+        }
+        if let Some((revision, archived)) = selected
             && archived == operation.archived
         {
             commands.entity(entity).insert(NativeAttempt(revision));
@@ -158,7 +179,10 @@ fn archive(
         ),
         With<Dispatched>,
     >,
-    writes: crate::model::ArchiveWrites,
+    pending_writes: Query<
+        (&ProviderKind, &ProviderSessionId),
+        (With<ProviderArchive>, With<ArchiveWritePending>),
+    >,
     mut commands: Commands,
 ) {
     for (entity, operation, state, committed, local, kind, id, expired, attempt, outcome) in
@@ -198,9 +222,11 @@ fn archive(
             }
         }
         if let (Some(kind), Some(id)) = (kind, id)
-            && writes
-                .archived_at(&ProviderSessionKey::new(kind.clone(), id.clone()))
-                .is_some()
+            && pending_writes
+                .iter()
+                .filter(|(write_kind, write_id)| *write_kind == kind && *write_id == id)
+                .count()
+                == 1
         {
             continue;
         }

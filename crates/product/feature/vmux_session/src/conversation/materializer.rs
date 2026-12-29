@@ -4,7 +4,9 @@ use vmux_api::session::ConversationEvent as SerializedEvent;
 use vmux_ecs::CreatedAt;
 
 use super::index::EventIndex;
-use super::types::{EventContent, MaterializationSource, ReplayAlias, TargetBlock};
+use super::types::{
+    ImportedEvent, MaterializationSource, OperationEvent, ReplayAlias, TargetBlock,
+};
 use super::{
     ConversationEvent, EventIdentity, MaterializedEvent, MessageContent, MessageDelivery, Retired,
     SnapshotEvent,
@@ -14,7 +16,9 @@ use crate::{ProviderKind, ProviderSessionId};
 #[derive(SystemParam)]
 pub(super) struct EventMaterializer<'w, 's> {
     pub(super) commands: Commands<'w, 's>,
-    pub(super) content: EventContent<'w, 's>,
+    pub(super) existing: Query<'w, 's, &'static mut MessageContent, With<ConversationEvent>>,
+    pub(super) protected: Query<'w, 's, (), With<OperationEvent>>,
+    pub(super) imported: Query<'w, 's, (), With<ImportedEvent>>,
     pub(super) targets: Query<'w, 's, (Entity, &'static ChildOf, &'static TargetBlock)>,
     pub(super) replay_records: Query<
         'w,

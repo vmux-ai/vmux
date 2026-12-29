@@ -9,7 +9,7 @@ use vmux_window::dialog::{FilePickOutcome, FilePickSpec, NativeDialogPlugin, Nat
 pub use attachments::AttachmentHydrationRequest;
 use attachments::AttachmentsPlugin;
 pub(crate) use hydration::AttachmentMedia;
-use hydration::AttachmentTasks;
+use hydration::{ChatAttachmentDelivery, SpawnAttachmentTask};
 #[cfg(test)]
 use jobs::ClipboardTiff;
 use jobs::{
@@ -216,13 +216,16 @@ fn finish_pick_files(
         Option<&FilePickOutcome>,
         &OperationState,
     )>,
-    mut tasks: AttachmentTasks,
     mut commands: Commands,
 ) {
     for (entity, pick, result, state) in &picks {
         if let Some(result) = result {
             if !result.0.is_empty() {
-                tasks.selected(pick.webview, result.0.clone());
+                commands.trigger(SpawnAttachmentTask {
+                    webview: pick.webview,
+                    delivery: ChatAttachmentDelivery::Selected,
+                    paths: result.0.clone(),
+                });
             }
             commands.entity(entity).despawn();
             continue;
@@ -263,13 +266,17 @@ fn drain_clipboard_tasks(
             With<BlockingTaskFailed<ClipboardImageOutcome>>,
         )>,
     >,
-    mut attachments: AttachmentTasks,
+    mut commands: Commands,
 ) {
     for (entity, pending, outcome, _) in &tasks {
         if let Some(ClipboardImageOutcome(Some(path))) = outcome {
-            attachments.selected(pending.webview, vec![path.clone()]);
+            commands.trigger(SpawnAttachmentTask {
+                webview: pending.webview,
+                delivery: ChatAttachmentDelivery::Selected,
+                paths: vec![path.clone()],
+            });
         }
-        attachments.commands.entity(entity).despawn();
+        commands.entity(entity).despawn();
     }
 }
 

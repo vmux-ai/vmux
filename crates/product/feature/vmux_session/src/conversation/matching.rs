@@ -1,9 +1,10 @@
 use bevy_ecs::prelude::Entity;
 use vmux_api::session::Message;
 
+use super::MessageContent;
 use super::index::EventIndex;
 use super::materializer::EventMaterializer;
-use super::{EventContent, MessageContent};
+use super::types::{EventSlots, SameEventUnit};
 use crate::ProviderSessionKey;
 
 impl EventMaterializer<'_, '_> {
@@ -20,7 +21,7 @@ impl EventMaterializer<'_, '_> {
     ) -> Option<(Vec<(Entity, Option<usize>, Option<usize>)>, usize)> {
         let (session, source, range, unclaimed) = selection;
         let candidates = index.units.get(&session)?;
-        let incoming = EventContent::slots(message);
+        let incoming = Vec::<Option<usize>>::from(EventSlots(message));
         if incoming.is_empty() {
             return None;
         }
@@ -43,10 +44,10 @@ impl EventMaterializer<'_, '_> {
                 {
                     break;
                 }
-                let Ok(content) = self.content.existing.get(*entity) else {
+                let Ok(content) = self.existing.get(*entity) else {
                     break;
                 };
-                if !EventContent::same_unit(&content.0, *target, message, *source_slot) {
+                if !SameEventUnit::from((&content.0, *target, message, *source_slot)).0 {
                     break;
                 }
                 bindings.push((*entity, *source_slot, *target));
@@ -64,12 +65,12 @@ impl EventMaterializer<'_, '_> {
         message: &Message,
     ) -> bool {
         for (_, source, target) in bindings {
-            if EventContent::same_unit(&content.0, *target, message, *source) {
+            if SameEventUnit::from((&content.0, *target, message, *source)).0 {
                 continue;
             }
             for (_, _, other_target) in bindings {
                 if other_target != target
-                    && EventContent::same_unit(&content.0, *other_target, message, *source)
+                    && SameEventUnit::from((&content.0, *other_target, message, *source)).0
                 {
                     return true;
                 }

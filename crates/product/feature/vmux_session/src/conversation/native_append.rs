@@ -1,10 +1,11 @@
 use bevy_ecs::prelude::Entity;
 use vmux_api::session::{ConversationEvent as SerializedEvent, EventId, MemberId, Message};
 
+use super::MessageDelivery;
 use super::index::EventIndex;
 use super::materializer::EventMaterializer;
+use super::types::EventSlots;
 use super::types::MaterializationSource;
-use super::{EventContent, MessageDelivery};
 use crate::history::Read;
 
 impl EventMaterializer<'_, '_> {
@@ -53,7 +54,7 @@ impl EventMaterializer<'_, '_> {
         );
         let entity = index.events[&(session, id)];
         let mut bindings = Vec::new();
-        for slot in EventContent::slots(message) {
+        for slot in Vec::<Option<usize>>::from(EventSlots(message)) {
             bindings.push((entity, slot, slot));
         }
         bindings

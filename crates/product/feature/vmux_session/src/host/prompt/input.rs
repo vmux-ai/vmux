@@ -6,7 +6,7 @@ use vmux_ecs::TextDraft;
 use vmux_session::{AgentConversationTitle, QueuedPrompts, RunState, SessionId};
 use vmux_transport::ServiceRequest;
 
-use super::super::composer::ComposerEditor;
+use super::super::composer::{ComposerApply, ComposerState};
 use super::super::session::{ChatAttachmentProjection, SessionView, SessionViews};
 use crate::event::{
     ChatApproval, ChatCancel, ChatCancelQueuedPrompt, ChatChoiceSelected, ChatClearQueue,
@@ -66,9 +66,13 @@ fn recover(
     }
 }
 
-fn restore(targets: SessionViews, drafts: Populated<&TextDraft>, mut editor: ComposerEditor) {
-    let views: Vec<Entity> = editor.views.iter().collect();
-    for view in views {
+fn restore(
+    targets: SessionViews,
+    drafts: Populated<&TextDraft>,
+    views: Query<(Entity, &ComposerState), With<SessionView>>,
+    mut commands: Commands,
+) {
+    for (view, composer) in &views {
         let Some(session) = targets.session(view) else {
             continue;
         };
@@ -76,17 +80,18 @@ fn restore(targets: SessionViews, drafts: Populated<&TextDraft>, mut editor: Com
             continue;
         };
         if draft.0.is_empty() {
-            editor.commands.entity(session).remove::<TextDraft>();
+            commands.entity(session).remove::<TextDraft>();
             continue;
         }
-        if editor
-            .composers
-            .get(view)
-            .is_ok_and(|composer| !composer.draft.is_empty())
-        {
+        if !composer.draft.is_empty() {
             continue;
         }
-        editor.apply(view, draft.0.clone(), true, true);
+        commands.trigger(ComposerApply {
+            target: view,
+            draft: draft.0.clone(),
+            focus: true,
+            notify: true,
+        });
     }
 }
 
@@ -102,7 +107,7 @@ fn submit(
         Has<vmux_session::SetupPending>,
     )>,
     mut queues: QueuedPrompts,
-    mut editor: ComposerEditor,
+    mut commands: Commands,
 ) {
     let webview = trigger.event().page;
     let raw_text = trigger.event().payload.text.clone();
@@ -143,24 +148,25 @@ fn submit(
     if title.is_none()
         && let Some(title) = AgentConversationTitle::from_prompt(&text)
     {
-        editor
-            .commands
+        commands
             .entity(session)
             .insert((title, vmux_session::TitlePending));
     }
     queues.enqueue(session, text, attachments, false);
-    editor.commands.entity(session).remove::<TextDraft>();
+    commands.entity(session).remove::<TextDraft>();
     if matches!(*state, RunState::Errored) {
         *state = RunState::Idle;
-        editor
-            .commands
-            .entity(session)
-            .remove::<vmux_session::RunError>();
+        commands.entity(session).remove::<vmux_session::RunError>();
     }
-    editor.apply(webview, String::new(), true, true);
+    commands.trigger(ComposerApply {
+        target: webview,
+        draft: String::new(),
+        focus: true,
+        notify: true,
+    });
     if !selected.selected.is_empty() {
         selected.selected.clear();
-        editor.commands.trigger(
+        commands.trigger(
             vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(
                 webview,
                 &crate::event::ChatAttachments {
@@ -273,8 +279,9 @@ fn escape(
         Option<&crate::Authentication>,
     )>,
     mut queues: QueuedPrompts,
-    mut editor: ComposerEditor,
+    composers: Query<&ComposerState, With<SessionView>>,
     mut service_requests: MessageWriter<ServiceRequest>,
+    mut commands: Commands,
 ) {
     let webview = trigger.event().page;
     let Some(session_entity) = targets.session(webview) else {
@@ -287,7 +294,7 @@ fn escape(
     if preparation.is_some_and(|p| p.phase != crate::PreparationPhase::Inactive)
         || authentication.is_some_and(|authentication| authentication.active)
     {
-        editor.commands.trigger(vmux_ecs::UiEvent {
+        commands.trigger(vmux_ecs::UiEvent {
             page: webview,
             payload: crate::onboarding::ChatCancelSetup,
         });
@@ -304,8 +311,7 @@ fn escape(
     };
     if flush && matches!(*state, RunState::Errored) {
         *state = RunState::Idle;
-        editor
-            .commands
+        commands
             .entity(session_entity)
             .remove::<vmux_session::RunError>();
     }
@@ -316,16 +322,17 @@ fn escape(
             },
         )));
     }
-    if !editor.views.contains(webview) {
+    let Ok(composer) = composers.get(webview) else {
         return;
-    }
-    let has_draft = editor
-        .composers
-        .get(webview)
-        .is_ok_and(|composer| !composer.draft.is_empty());
-    if !running && queues.empty(session_entity) && has_draft {
-        editor.commands.entity(session_entity).remove::<TextDraft>();
-        editor.apply(webview, String::new(), true, true);
+    };
+    if !running && queues.empty(session_entity) && !composer.draft.is_empty() {
+        commands.entity(session_entity).remove::<TextDraft>();
+        commands.trigger(ComposerApply {
+            target: webview,
+            draft: String::new(),
+            focus: true,
+            notify: true,
+        });
     }
 }
 

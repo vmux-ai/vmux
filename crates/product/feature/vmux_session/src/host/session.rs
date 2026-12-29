@@ -1,8 +1,6 @@
 #[cfg(host)]
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
-#[cfg(host)]
-use bevy_ecs::system::SystemParam;
 use vmux_api::PageIcon;
 use vmux_api::avatar::IdenticonSpec;
 #[cfg(host)]
@@ -72,10 +70,17 @@ impl Plugin for ChatHostPlugin {
             super::composer::ChatComposerPlugin,
             super::prompt::ChatPromptInputPlugin,
         ))
+        .init_resource::<ActiveTaskRevision>()
         .add_systems(Update, report_tab_identity)
         .add_systems(
             PostUpdate,
-            project_active_task.in_set(vmux_contract::address::AddressProjectionSet),
+            (
+                track_active_task_changes,
+                track_active_task_removals,
+                project_active_task,
+            )
+                .chain()
+                .in_set(vmux_contract::address::AddressProjectionSet),
         );
     }
 }
@@ -126,14 +131,16 @@ fn report_tab_identity(
 }
 
 #[cfg(host)]
-#[derive(SystemParam)]
-struct ActiveTaskChanges<'w, 's> {
-    session_entities: Query<'w, 's, (), With<Session>>,
-    stage_entities: Query<'w, 's, (), With<StageDefinition>>,
-    changed_targets: Query<'w, 's, (), Changed<EntityTarget<Session>>>,
+#[derive(Resource, Default)]
+struct ActiveTaskRevision {
+    current: u64,
+    seen: u64,
+}
+
+#[cfg(host)]
+fn track_active_task_changes(
+    changed_targets: Query<(), Changed<EntityTarget<Session>>>,
     changed_sessions: Query<
-        'w,
-        's,
         (),
         (
             With<Session>,
@@ -145,56 +152,57 @@ struct ActiveTaskChanges<'w, 's> {
             )>,
         ),
     >,
-    changed_stages:
-        Query<'w, 's, (), (With<StageDefinition>, Or<(Changed<StageId>, Changed<Name>)>)>,
-    removed_targets: RemovedComponents<'w, 's, EntityTarget<Session>>,
-    removed_sessions: RemovedComponents<'w, 's, Session>,
-    removed_names: RemovedComponents<'w, 's, Name>,
-    removed_descriptions: RemovedComponents<'w, 's, Description>,
-    removed_stages: RemovedComponents<'w, 's, Stage>,
-    removed_states: RemovedComponents<'w, 's, RunState>,
-    removed_stage_definitions: RemovedComponents<'w, 's, StageDefinition>,
-    removed_stage_ids: RemovedComponents<'w, 's, StageId>,
+    changed_stages: Query<(), (With<StageDefinition>, Or<(Changed<StageId>, Changed<Name>)>)>,
+    mut removed_targets: RemovedComponents<EntityTarget<Session>>,
+    mut removed_sessions: RemovedComponents<Session>,
+    mut removed_stage_definitions: RemovedComponents<StageDefinition>,
+    mut revision: ResMut<ActiveTaskRevision>,
+) {
+    let mut changed =
+        !changed_targets.is_empty() || !changed_sessions.is_empty() || !changed_stages.is_empty();
+    changed |= removed_targets.read().count() > 0;
+    changed |= removed_sessions.read().count() > 0;
+    changed |= removed_stage_definitions.read().count() > 0;
+    if changed {
+        revision.current = revision.current.wrapping_add(1).max(1);
+    }
 }
 
 #[cfg(host)]
-impl ActiveTaskChanges<'_, '_> {
-    fn is_changed(&mut self) -> bool {
-        let mut changed = !self.changed_targets.is_empty()
-            || !self.changed_sessions.is_empty()
-            || !self.changed_stages.is_empty();
-        changed |= Self::drain_removed(&mut self.removed_targets);
-        changed |= Self::drain_removed(&mut self.removed_sessions);
-        changed |= Self::drain_removed(&mut self.removed_stage_definitions);
-        for entity in self.removed_names.read() {
-            changed |=
-                self.session_entities.contains(entity) || self.stage_entities.contains(entity);
-        }
-        for entity in self.removed_descriptions.read() {
-            changed |= self.session_entities.contains(entity);
-        }
-        for entity in self.removed_stages.read() {
-            changed |= self.session_entities.contains(entity);
-        }
-        for entity in self.removed_states.read() {
-            changed |= self.session_entities.contains(entity);
-        }
-        for entity in self.removed_stage_ids.read() {
-            changed |= self.stage_entities.contains(entity);
-        }
-        changed
+fn track_active_task_removals(
+    session_entities: Query<(), With<Session>>,
+    stage_entities: Query<(), With<StageDefinition>>,
+    mut removed_names: RemovedComponents<Name>,
+    mut removed_descriptions: RemovedComponents<Description>,
+    mut removed_stages: RemovedComponents<Stage>,
+    mut removed_states: RemovedComponents<RunState>,
+    mut removed_stage_ids: RemovedComponents<StageId>,
+    mut revision: ResMut<ActiveTaskRevision>,
+) {
+    let mut changed = false;
+    for entity in removed_names.read() {
+        changed |= session_entities.contains(entity) || stage_entities.contains(entity);
     }
-
-    fn drain_removed<T: Component>(removed: &mut RemovedComponents<T>) -> bool {
-        let changed = !removed.is_empty();
-        removed.clear();
-        changed
+    for entity in removed_descriptions.read() {
+        changed |= session_entities.contains(entity);
+    }
+    for entity in removed_stages.read() {
+        changed |= session_entities.contains(entity);
+    }
+    for entity in removed_states.read() {
+        changed |= session_entities.contains(entity);
+    }
+    for entity in removed_stage_ids.read() {
+        changed |= stage_entities.contains(entity);
+    }
+    if changed {
+        revision.current = revision.current.wrapping_add(1).max(1);
     }
 }
 
 #[cfg(host)]
 fn project_active_task(
-    mut changes: ActiveTaskChanges,
+    mut revision: ResMut<ActiveTaskRevision>,
     stacks: Query<(
         Entity,
         &EntityTarget<Session>,
@@ -205,7 +213,9 @@ fn project_active_task(
     stages: Query<(&StageId, &Name), With<StageDefinition>>,
     mut commands: Commands,
 ) {
-    if !changes.is_changed() && stale.is_empty() {
+    let changed = revision.seen != revision.current;
+    revision.seen = revision.current;
+    if !changed && stale.is_empty() {
         return;
     }
     for entity in &stale {

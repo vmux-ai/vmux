@@ -1,7 +1,7 @@
 use super::*;
 use attachments::{ApplyHydratedAttachments, ApplySelectedAttachments};
 use base64::Engine;
-use hydration::AttachmentHydrator;
+use hydration::{HydratedTranscript, HydrationPaths};
 
 #[test]
 fn video_paths_in_user_text_hydrate_without_modifying_the_prompt() {
@@ -52,11 +52,8 @@ fn video_paths_in_user_text_hydrate_without_modifying_the_prompt() {
             .world()
             .get::<ChatAttachmentProjection>(webview)
             .unwrap();
-        assert!(AttachmentHydrator::hydrate_transcript(
-            projection,
-            &mut transcript
-        ));
-        let paths = AttachmentHydrator::hydration_paths(projection, &transcript, &snapshot);
+        assert!(HydratedTranscript::from((projection, &mut transcript)).0);
+        let paths = Vec::from(HydrationPaths(projection, &transcript, &snapshot));
         app.world_mut()
             .get_mut::<crate::host::ChatTranscriptProjection>(webview)
             .unwrap()
@@ -98,7 +95,7 @@ fn video_paths_in_user_text_hydrate_without_modifying_the_prompt() {
         .get::<crate::host::ChatSnapshotProjection>(webview)
         .unwrap()
         .0;
-    assert!(AttachmentHydrator::hydration_paths(projection, transcript, snapshot).is_empty());
+    assert!(Vec::from(HydrationPaths(projection, transcript, snapshot)).is_empty());
 }
 
 #[test]
@@ -361,7 +358,7 @@ fn attachment_projection_deduplicates_requests_and_hydrates_every_surface() {
         snapshot.queued[0].attachments[0].preview_data_url,
         preview.preview_data_url
     );
-    assert!(AttachmentHydrator::hydration_paths(projection, transcript, snapshot).is_empty());
+    assert!(Vec::from(HydrationPaths(projection, transcript, snapshot)).is_empty());
 }
 
 #[test]

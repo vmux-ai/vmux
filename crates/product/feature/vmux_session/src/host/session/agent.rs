@@ -2,7 +2,6 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use serde_json::json;
 use vmux_api::ProcessId;
 use vmux_api::protocol::{
@@ -82,28 +81,6 @@ impl Plugin for AgentProjectionPlugin {
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 #[component(storage = "SparseSet")]
 pub struct ResumeAgentChoice;
-
-#[derive(SystemParam)]
-struct AgentChatTarget<'w, 's> {
-    anchors: Query<'w, 's, (Entity, &'static ProcessId)>,
-    child_of: Query<'w, 's, &'static ChildOf>,
-    targets: Query<'w, 's, &'static EntityTarget<Session>>,
-    session_roots: Query<'w, 's, (), With<AgentSessionRoot>>,
-}
-
-impl AgentChatTarget<'_, '_> {
-    fn resolve(&self, anchor: ProcessId) -> Option<(Entity, Entity)> {
-        let agent = self
-            .anchors
-            .iter()
-            .find_map(|(e, pid)| (*pid == anchor).then_some(e))?;
-        let stack = self.child_of.get(agent).ok()?.parent();
-        let session = vmux_ecs::EntityTargetOps(*self.targets.get(stack).ok()?).entity();
-        self.session_roots
-            .contains(session)
-            .then_some((agent, session))
-    }
-}
 
 fn start(
     mut requests: PopulatedMessageReader<AgentRequestMessage<AgentStartSession>>,
@@ -226,16 +203,25 @@ fn approve(
 
 fn request_user_choice(
     mut requests: PopulatedMessageReader<AgentRequestMessage<AgentRequestUserChoice>>,
-    targets: AgentChatTarget,
-    choices: Query<(), With<PendingAgentChoice>>,
-    views: Query<(), With<SessionView>>,
+    anchors: Query<(Entity, &ProcessId, &ChildOf)>,
+    targets: Query<&EntityTarget<Session>>,
+    session_roots: Query<(), With<AgentSessionRoot>>,
+    views: Query<Has<PendingAgentChoice>, With<SessionView>>,
     mut responses: MessageWriter<AgentCommandResponse>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
-        let result = match targets.resolve(request.payload.anchor) {
+        let resolved = anchors
+            .iter()
+            .find_map(|(e, pid, parent)| (*pid == request.payload.anchor).then_some((e, parent)))
+            .and_then(|(agent, parent)| {
+                let session =
+                    vmux_ecs::EntityTargetOps(*targets.get(parent.parent()).ok()?).entity();
+                session_roots.contains(session).then_some((agent, session))
+            });
+        let result = match resolved {
             None => AgentCommandResult::Error("agent pane not found".to_string()),
-            Some((agent, _)) if choices.contains(agent) => {
+            Some((agent, _)) if views.get(agent) == Ok(true) => {
                 AgentCommandResult::Text(USER_CHOICE_REQUESTED.to_string())
             }
             Some((agent, session)) if views.contains(agent) => {
@@ -264,13 +250,20 @@ fn request_user_choice(
 fn set_title(
     mut requests: PopulatedMessageReader<AgentRequestMessage<AgentSetSessionTitle>>,
     mut responses: MessageWriter<AgentCommandResponse>,
-    targets: AgentChatTarget,
-    sessions: Query<&SessionId, With<Session>>,
+    anchors: Query<(&ProcessId, &ChildOf)>,
+    targets: Query<&EntityTarget<Session>>,
+    sessions: Query<&SessionId, (With<Session>, With<AgentSessionRoot>)>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
-        let result = match targets.resolve(request.payload.anchor) {
-            Some((_, session)) => match sessions.get(session) {
+        let session = anchors
+            .iter()
+            .find_map(|(pid, parent)| (*pid == request.payload.anchor).then_some(parent))
+            .and_then(|parent| {
+                Some(vmux_ecs::EntityTargetOps(*targets.get(parent.parent()).ok()?).entity())
+            });
+        let result = match session {
+            Some(session) => match sessions.get(session) {
                 Ok(session_id) => {
                     let Some(title) =
                         vmux_session::AgentConversationTitle::from_prompt(&request.payload.title)
@@ -286,9 +279,9 @@ fn set_title(
                     ));
                     AgentCommandResult::Ok
                 }
-                Err(_) => {
-                    AgentCommandResult::Error("set_session_title session was not found".to_string())
-                }
+                Err(_) => AgentCommandResult::Error(
+                    "set_session_title requires an active agent conversation".to_string(),
+                ),
             },
             None => AgentCommandResult::Error(
                 "set_session_title requires an active agent conversation".to_string(),

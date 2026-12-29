@@ -16,8 +16,8 @@ use super::super::session::{
     ChatTranscriptProjection, SessionView,
 };
 use super::hydration::{
-    AttachmentHydrator, AttachmentTasks, ChatAttachmentDelivery, ChatAttachmentJobsPlugin,
-    ChatAttachmentOutcome, ChatAttachmentTask,
+    ChatAttachmentDelivery, ChatAttachmentJobsPlugin, ChatAttachmentOutcome, ChatAttachmentTask,
+    HydratedSnapshot, HydratedTranscript, HydrationPaths, SpawnAttachmentTask,
 };
 use super::video::{Source as VideoSource, VideoServer};
 use crate as vmux_session;
@@ -81,7 +81,7 @@ pub(super) struct ApplyHydratedAttachments {
     pub(super) videos: HashMap<String, VideoSource>,
 }
 
-fn attach_paths(trigger: On<vmux_ecs::UiEvent<ChatAttachPaths>>, mut tasks: AttachmentTasks) {
+fn attach_paths(trigger: On<vmux_ecs::UiEvent<ChatAttachPaths>>, mut commands: Commands) {
     let paths = trigger
         .event()
         .payload
@@ -90,13 +90,17 @@ fn attach_paths(trigger: On<vmux_ecs::UiEvent<ChatAttachPaths>>, mut tasks: Atta
         .filter(|path| !path.is_empty())
         .map(PathBuf::from)
         .collect();
-    tasks.selected(trigger.event().page, paths);
+    commands.trigger(SpawnAttachmentTask {
+        webview: trigger.event().page,
+        delivery: ChatAttachmentDelivery::Selected,
+        paths,
+    });
 }
 
 fn hydrate(
     trigger: On<AttachmentHydrationRequest>,
     mut projections: Query<&mut ChatAttachmentProjection, With<SessionView>>,
-    mut tasks: AttachmentTasks,
+    mut commands: Commands,
 ) {
     let request = trigger.event();
     let Ok(mut projection) = projections.get_mut(request.webview) else {
@@ -112,7 +116,11 @@ fn hydrate(
         }
         paths.push(PathBuf::from(path));
     }
-    tasks.spawn(request.webview, ChatAttachmentDelivery::Hydrated, paths);
+    commands.trigger(SpawnAttachmentTask {
+        webview: request.webview,
+        delivery: ChatAttachmentDelivery::Hydrated,
+        paths,
+    });
 }
 
 fn remove(
@@ -252,7 +260,7 @@ fn apply_selected(
             ),
         );
     }
-    let paths = AttachmentHydrator::hydration_paths(&projection, &transcript.state, &snapshot.0);
+    let paths = Vec::from(HydrationPaths(&projection, &transcript.state, &snapshot.0));
     if !paths.is_empty() {
         commands.trigger(AttachmentHydrationRequest { webview, paths });
     }
@@ -304,9 +312,8 @@ fn apply_hydrated(
             selected_changed = true;
         }
     }
-    let transcript_changed =
-        AttachmentHydrator::hydrate_transcript(&projection, &mut transcript.state);
-    let snapshot_changed = AttachmentHydrator::hydrate_snapshot(&projection, &mut snapshot.0);
+    let transcript_changed = HydratedTranscript::from((&*projection, &mut transcript.state)).0;
+    let snapshot_changed = HydratedSnapshot::from((&*projection, &mut snapshot.0)).0;
     if selected_changed {
         commands.trigger(
             vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
@@ -333,7 +340,7 @@ fn apply_hydrated(
             ),
         );
     }
-    let paths = AttachmentHydrator::hydration_paths(&projection, &transcript.state, &snapshot.0);
+    let paths = Vec::from(HydrationPaths(&projection, &transcript.state, &snapshot.0));
     if !paths.is_empty() {
         commands.trigger(AttachmentHydrationRequest { webview, paths });
     }
@@ -353,8 +360,8 @@ fn drain(
         )>,
     >,
     views: Query<(), With<SessionView>>,
-    mut attachment_tasks: AttachmentTasks,
     mut videos: Query<&mut CommandBarVideos, Without<SessionView>>,
+    mut commands: Commands,
 ) {
     let mut inserted_videos: HashMap<Entity, HashMap<String, VideoSource>> = HashMap::new();
     for (entity, mut pending, outcome, failed) in &mut tasks {
@@ -366,14 +373,14 @@ fn drain(
         if views.contains(pending.webview) {
             match pending.delivery {
                 ChatAttachmentDelivery::Selected => {
-                    attachment_tasks.commands.trigger(ApplySelectedAttachments {
+                    commands.trigger(ApplySelectedAttachments {
                         webview: pending.webview,
                         attachments: result.attachments,
                         videos: result.videos,
                     });
                 }
                 ChatAttachmentDelivery::Hydrated => {
-                    attachment_tasks.commands.trigger(ApplyHydratedAttachments {
+                    commands.trigger(ApplyHydratedAttachments {
                         webview: pending.webview,
                         paths: std::mem::take(&mut pending.paths),
                         attachments: result.attachments,
@@ -395,9 +402,10 @@ fn drain(
             let response = ChatAttachments {
                 attachments: result.attachments.clone(),
             };
-            attachment_tasks.commands.trigger(
-                vmux_ecs::UiStateWrite::<CommandBarUiState>::from_event(pending.webview, &response),
-            );
+            commands.trigger(vmux_ecs::UiStateWrite::<CommandBarUiState>::from_event(
+                pending.webview,
+                &response,
+            ));
             if matches!(pending.delivery, ChatAttachmentDelivery::Selected) {
                 let paths = result
                     .attachments
@@ -408,14 +416,17 @@ fn drain(
                     })
                     .map(|attachment| PathBuf::from(&attachment.path))
                     .collect();
-                attachment_tasks.spawn(pending.webview, ChatAttachmentDelivery::Hydrated, paths);
+                commands.trigger(SpawnAttachmentTask {
+                    webview: pending.webview,
+                    delivery: ChatAttachmentDelivery::Hydrated,
+                    paths,
+                });
             }
         }
-        attachment_tasks.commands.entity(entity).despawn();
+        commands.entity(entity).despawn();
     }
     for (webview, videos) in inserted_videos {
-        attachment_tasks
-            .commands
+        commands
             .entity(webview)
             .try_insert(CommandBarVideos(videos));
     }

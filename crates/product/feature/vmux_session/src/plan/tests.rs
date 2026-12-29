@@ -8,7 +8,7 @@ use vmux_api::session::{
 };
 
 use super::{
-    Plan, PlanCommitted, PlanId, PlanItem, PlanProjection, PlanRevision, PlanSource,
+    Plan, PlanCommitted, PlanId, PlanItem, PlanRevision, PlanSnapshotProjection, PlanSource,
     PlanUpdateReceived,
 };
 use crate::{AgentId, CreateRequest, DomainPlugin, Session};
@@ -229,9 +229,11 @@ fn projection_and_derived_summary_survive_session_plan_entity_restoration() {
     assert_eq!(summary.total, 2);
     assert_eq!(summary.current_item.as_deref(), Some("Second"));
 
-    let mut state = bevy_ecs::system::SystemState::<PlanProjection>::new(app.world_mut());
-    let projection = state.get(app.world()).unwrap();
-    let snapshot = projection.snapshot("restored-session").unwrap();
+    let snapshot = &app
+        .world()
+        .get::<PlanSnapshotProjection>(session)
+        .unwrap()
+        .0;
     assert_eq!(snapshot.revision, 3);
     assert_eq!(snapshot.items.len(), 2);
     assert_eq!(snapshot.items[0].content, "First");

@@ -4,7 +4,7 @@ use vmux_api::mcp::{McpServerSelectionRequest, McpServerStatus};
 use vmux_api::prompt_media::InlineMediaQuery;
 use vmux_feature::command::{CommandBindingPlugin, CommandDispatch};
 
-use super::super::composer::ComposerEditor;
+use super::super::composer::{ComposerApply, ComposerState};
 use super::super::session::{ChatSnapshotProjection, PendingAgentChoice};
 use super::types::{
     ChatListChooseBinding, ChatListSelection, ChatLists, ChoiceNumberBinding, ChooseList,
@@ -157,11 +157,12 @@ fn choose_from_ui(trigger: On<vmux_ecs::UiEvent<ChatListChooseRequest>>, mut com
 fn choose(
     trigger: On<ChooseList>,
     lists: ChatLists,
+    composers: Query<&ComposerState>,
     mut selections: Query<&mut ChatListSelection>,
-    mut editor: ComposerEditor,
+    mut commands: Commands,
 ) {
     let caller = trigger.event_target();
-    let Ok(draft) = editor.composers.get(caller).map(|c| c.draft.clone()) else {
+    let Ok(draft) = composers.get(caller).map(|c| c.draft.clone()) else {
         return;
     };
     let Some(list) = lists.active(caller, &draft) else {
@@ -187,7 +188,7 @@ fn choose(
     selection.index = next_index.min(list.len.saturating_sub(1));
     let selected = selection.index;
     if trigger.event().index.is_some() {
-        editor.commands.trigger(
+        commands.trigger(
             vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(
                 caller,
                 &ChatListSelectionState {
@@ -213,7 +214,7 @@ fn choose(
                 2 => ApprovalDecision::Deny,
                 _ => return,
             };
-            editor.commands.trigger(vmux_ecs::UiEvent {
+            commands.trigger(vmux_ecs::UiEvent {
                 page: caller,
                 payload: ChatApproval {
                     call_id: approval.call_id.clone(),
@@ -222,7 +223,7 @@ fn choose(
             });
         }
         ChatListKind::Choice => {
-            editor.commands.trigger(vmux_ecs::UiEvent {
+            commands.trigger(vmux_ecs::UiEvent {
                 page: caller,
                 payload: ChatChoiceSelected {
                     index: selected as u32,
@@ -230,8 +231,8 @@ fn choose(
             });
         }
         ChatListKind::Composer => {
-            if lists.choose_composer_menu(caller, selected, &mut editor.commands) {
-                editor.commands.trigger(DismissSelector { target: caller });
+            if lists.choose_composer_menu(caller, selected, &mut commands) {
+                commands.trigger(DismissSelector { target: caller });
             }
         }
         ChatListKind::Media
@@ -240,9 +241,14 @@ fn choose(
         | ChatListKind::Model
         | ChatListKind::Command => {
             if let Some(Some(next_draft)) =
-                lists.choose_selector(caller, kind, &draft, selected, &mut editor.commands)
+                lists.choose_selector(caller, kind, &draft, selected, &mut commands)
             {
-                editor.apply(caller, next_draft, true, true);
+                commands.trigger(ComposerApply {
+                    target: caller,
+                    draft: next_draft,
+                    focus: true,
+                    notify: true,
+                });
             }
         }
     }

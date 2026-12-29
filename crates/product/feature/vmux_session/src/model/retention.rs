@@ -2,8 +2,6 @@ use std::collections::{HashMap, HashSet};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-#[cfg(feature = "app")]
-use bevy_ecs::system::SystemParam;
 use vmux_api::session::SessionId;
 pub use vmux_contract::session::ProviderSessionTombstones;
 use vmux_ecs::{ArchivedAt, ExternalIdentityIndex};
@@ -46,77 +44,9 @@ struct ArchiveSequence(u64);
 
 #[derive(Component)]
 #[component(storage = "SparseSet")]
-struct ArchiveWritePending {
-    revision: u64,
+pub(crate) struct ArchiveWritePending {
+    pub(crate) revision: u64,
     in_flight: u64,
-}
-
-#[cfg(feature = "app")]
-#[derive(SystemParam)]
-pub(crate) struct ArchiveWrites<'w, 's> {
-    pending: Query<
-        'w,
-        's,
-        (
-            &'static ProviderKind,
-            &'static ProviderSessionId,
-            &'static SourceUpdatedAt,
-            Has<ArchivedAt>,
-            &'static ArchiveWritePending,
-        ),
-        (With<ProviderArchive>, With<ArchiveWritePending>),
-    >,
-    changed: Query<
-        'w,
-        's,
-        (),
-        (
-            With<ProviderArchive>,
-            With<ArchiveWritePending>,
-            Or<(
-                Changed<ArchiveWritePending>,
-                Changed<SourceUpdatedAt>,
-                Changed<ArchivedAt>,
-            )>,
-        ),
-    >,
-    removed: RemovedComponents<'w, 's, ArchiveWritePending>,
-}
-
-#[cfg(feature = "app")]
-impl ArchiveWrites<'_, '_> {
-    pub(crate) fn is_changed(&mut self) -> bool {
-        let removed = self.removed.read().count() > 0;
-        !self.changed.is_empty() || removed
-    }
-
-    pub(crate) fn archived_at(&self, key: &ProviderSessionKey) -> Option<i64> {
-        let mut selected = None;
-        for (kind, id, updated, archived, _) in &self.pending {
-            if kind != &key.kind || id != &key.id {
-                continue;
-            }
-            if selected.is_some() {
-                return None;
-            }
-            selected = Some(if archived { updated.0.max(1) } else { 0 });
-        }
-        selected
-    }
-
-    pub(crate) fn revision(&self, key: &ProviderSessionKey) -> Option<(u64, bool)> {
-        let mut selected = None;
-        for (kind, id, _, archived, pending) in &self.pending {
-            if kind != &key.kind || id != &key.id {
-                continue;
-            }
-            if selected.is_some() {
-                return None;
-            }
-            selected = Some((pending.revision, archived));
-        }
-        selected
-    }
 }
 
 fn archive(

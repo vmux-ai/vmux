@@ -1,10 +1,11 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
-use std::result::Result;
 pub use vmux_contract::session::Record;
 pub use vmux_ecs::revision::{BaseRevision, Revision};
-use vmux_ecs::{ArchivedAt, CreatedAt, Cwd, Description, LastActivatedAt, UnixMillis, Uuid};
+use vmux_ecs::{
+    ArchivedAt, CreatedAt, Cwd, Description, EntityTarget, LastActivatedAt, OperationState,
+    UnixMillis, Uuid,
+};
 use vmux_store::SchemaPlugin;
 
 use record::CreationBundle;
@@ -12,8 +13,10 @@ pub use record::{Creation, Mutation, MutationKind};
 pub use reply::{Committed, Rejected, Rejection};
 pub use vmux_contract::session::mutation::Request;
 
+use crate::provider::{Destination, Entry, Generation, Import, Opened, Source};
 use crate::{
-    AgentConversationTitle, Created, LocalTask, Session, SessionId, Stage, StageChangedAt,
+    AgentConversationTitle, AgentFamily, AgentId, Created, LocalTask, ProviderKind,
+    ProviderSessionId, ProviderSessionTombstones, Session, SessionId, Stage, StageChangedAt,
     StageDefinition, StageId, TitlePending,
 };
 
@@ -42,7 +45,10 @@ impl Plugin for MutationPlugin {
                     .chain()
                     .in_set(CommitSet),
             )
-            .add_observer(commit);
+            .add_observer(commit)
+            .add_observer(verify_lease)
+            .add_observer(apply_commit)
+            .add_observer(record_commit);
     }
 }
 
@@ -67,261 +73,208 @@ pub(crate) struct ReceiveSet;
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct CommitSet;
 
-#[derive(SystemParam)]
-struct Journal<'w, 's> {
-    sessions: Query<'w, 's, (Entity, &'static SessionId, Option<&'static Revision>), With<Session>>,
-    records: Query<
-        'w,
-        's,
-        (
-            &'static Uuid,
-            &'static Revision,
-            &'static Mutation,
-            &'static ChildOf,
-        ),
-        With<Record>,
-    >,
-    stages: Query<'w, 's, &'static StageId, With<StageDefinition>>,
-    ids: Query<'w, 's, &'static SessionId>,
-    imports: crate::provider::ImportLeases<'w, 's>,
+#[derive(Event)]
+struct VerifyLease {
+    request: Request,
+    operation: Entity,
+    entity: Option<Entity>,
+    current: Revision,
+    next: Revision,
 }
 
-impl Journal<'_, '_> {
-    fn session(&self, id: &SessionId) -> Result<Option<Entity>, Rejection> {
-        let mut found = None;
-        for (entity, candidate, _) in &self.sessions {
-            if candidate != id {
-                continue;
-            }
-            if found.replace(entity).is_some() {
-                return Err(Rejection::DuplicateSession);
-            }
-        }
-        Ok(found)
-    }
-
-    fn recorded(
-        &self,
-        request: &Request,
-        entity: Option<Entity>,
-    ) -> Result<Option<Revision>, Rejection> {
-        let mut committed = None;
-        for (id, revision, mutation, owner) in &self.records {
-            if id.0 != request.operation {
-                continue;
-            }
-            if entity != Some(owner.parent())
-                || mutation != &request.mutation
-                || committed.is_some()
-            {
-                return Err(Rejection::OperationConflict);
-            }
-            committed = Some(*revision);
-        }
-        Ok(committed)
-    }
-
-    fn validate(
-        &self,
-        request: &Request,
-        entity: Option<Entity>,
-    ) -> Result<(Revision, Revision), (Rejection, Option<(Revision, Revision)>)> {
-        if let Some(operation) = request.lease
-            && (self.ids.get(operation) != Ok(&request.session) || !self.imports.active(operation))
-        {
-            return Err((Rejection::Canceled, None));
-        }
-        let current = entity
-            .and_then(|entity| {
-                self.sessions
-                    .get(entity)
-                    .ok()
-                    .and_then(|(_, _, revision)| revision)
-            })
-            .copied()
-            .unwrap_or_default();
-        if let Some(expected) = request.expected
-            && expected != current
-        {
-            return Err((Rejection::Stale, Some((expected, current))));
-        }
-        let next = current.next().ok_or((Rejection::RevisionExhausted, None))?;
-        let stage = match (request.mutation.kind == MutationKind::Create)
-            .then_some(request.mutation.creation.as_ref())
-            .flatten()
-        {
-            Some(created) => Some(&created.stage),
-            None if request.mutation.kind == MutationKind::ChangeStage => {
-                request.mutation.stage.as_ref()
-            }
-            None => None,
-        };
-        if let Some(stage) = stage
-            && !self.stages.iter().any(|id| id == stage)
-        {
-            return Err((Rejection::MissingStage, None));
-        }
-        Ok((current, next))
-    }
+#[derive(Event)]
+struct ApplyCommit {
+    request: Request,
+    entity: Option<Entity>,
+    current: Revision,
+    next: Revision,
 }
 
-#[derive(SystemParam)]
-struct CommitOutput<'w, 's> {
-    stages: Query<'w, 's, (Option<&'static Stage>, Option<&'static StageChangedAt>)>,
-    commands: Commands<'w, 's>,
-    committed: MessageWriter<'w, Committed>,
-    rejected: MessageWriter<'w, Rejected>,
-}
-
-impl CommitOutput<'_, '_> {
-    fn reject(&mut self, request: &Request, reason: Rejection) {
-        self.reject_with_revisions(request, reason, None);
+fn commit(
+    event: On<Request>,
+    sessions: Query<(Entity, &SessionId, Option<&Revision>), With<Session>>,
+    records: Query<(&Uuid, &Revision, &Mutation, &ChildOf), With<Record>>,
+    stages: Query<&StageId, With<StageDefinition>>,
+    mut commands: Commands,
+) {
+    let request = event.event();
+    let reject = |reason, expected, actual| Rejected {
+        operation: request.operation.clone(),
+        session: request.session.clone(),
+        reason,
+        expected,
+        actual,
+    };
+    if request.operation.trim().is_empty() {
+        commands.write_message(reject(Rejection::InvalidOperation, None, None));
+        return;
     }
-
-    fn reject_with_revisions(
-        &mut self,
-        request: &Request,
-        reason: Rejection,
-        stale: Option<(Revision, Revision)>,
-    ) {
-        self.rejected.write(Rejected {
-            operation: request.operation.clone(),
-            session: request.session.clone(),
-            reason,
-            expected: stale.map(|(expected, _)| expected),
-            actual: stale.map(|(_, actual)| actual),
-        });
+    let mut entity = None;
+    for (candidate, id, _) in &sessions {
+        if id == &request.session && entity.replace(candidate).is_some() {
+            commands.write_message(reject(Rejection::DuplicateSession, None, None));
+            return;
+        }
     }
-
-    fn commit(&mut self, request: &Request, revision: Revision) {
-        self.committed.write(Committed {
+    let mut recorded = None;
+    for (id, revision, mutation, owner) in &records {
+        if id.0 != request.operation {
+            continue;
+        }
+        if entity != Some(owner.parent()) || mutation != &request.mutation || recorded.is_some() {
+            commands.write_message(reject(Rejection::OperationConflict, None, None));
+            return;
+        }
+        recorded = Some(*revision);
+    }
+    if let Some(revision) = recorded {
+        commands.write_message(Committed {
             operation: request.operation.clone(),
             session: request.session.clone(),
             revision,
         });
+        return;
     }
-
-    fn change(&mut self, request: &Request, entity: Entity) {
-        match request.mutation.kind {
-            MutationKind::Create => {}
-            MutationKind::Rename => {
-                if let Some(name) = &request.mutation.name {
-                    self.commands
-                        .entity(entity)
-                        .insert((
-                            Name::new(name.clone()),
-                            AgentConversationTitle(name.clone()),
-                        ))
-                        .remove::<TitlePending>();
-                }
-            }
-            MutationKind::Describe => {
-                if let Some(description) = &request.mutation.description {
-                    self.commands
-                        .entity(entity)
-                        .insert(Description(description.clone()));
-                }
-            }
-            MutationKind::Summarize => {
-                if let (Some(title), Some(description)) =
-                    (&request.mutation.name, &request.mutation.description)
-                {
-                    self.commands
-                        .entity(entity)
-                        .insert((
-                            Name::new(title.clone()),
-                            AgentConversationTitle(title.clone()),
-                            Description(description.clone()),
-                        ))
-                        .remove::<TitlePending>();
-                }
-            }
-            MutationKind::ChangeWorkspace => {
-                if let Some(cwd) = &request.mutation.cwd {
-                    self.commands.entity(entity).insert(Cwd(cwd.clone()));
-                }
-            }
-            MutationKind::BindAgent => {
-                if let (Some(agent), Some(cwd)) = (&request.mutation.agent, &request.mutation.cwd) {
-                    self.commands
-                        .entity(entity)
-                        .insert((agent.clone(), Cwd(cwd.clone())));
-                }
-            }
-            MutationKind::ChangeStage => {
-                let Some(stage) = &request.mutation.stage else {
-                    return;
-                };
-                let current = self.stages.get(entity).ok();
-                if current
-                    .is_some_and(|(current, _)| current.is_some_and(|current| current.0 == *stage))
-                {
-                    return;
-                }
-                let previous = current
-                    .and_then(|(_, at)| at)
-                    .map(|at| at.0)
-                    .unwrap_or_default();
-                self.commands.entity(entity).insert((
-                    Stage(stage.clone()),
-                    StageChangedAt(UnixMillis::now().0.max(previous.saturating_add(1))),
-                ));
-            }
-            MutationKind::Archive => match request.mutation.archived_at {
-                Some(at) => {
-                    self.commands.entity(entity).insert(ArchivedAt(at.max(1)));
-                }
-                None => {
-                    self.commands.entity(entity).remove::<ArchivedAt>();
-                }
-            },
+    let current = entity
+        .and_then(|e| sessions.get(e).ok().and_then(|(_, _, rev)| rev))
+        .copied()
+        .unwrap_or_default();
+    if let Some(expected) = request.expected
+        && expected != current
+    {
+        commands.write_message(reject(Rejection::Stale, Some(expected), Some(current)));
+        return;
+    }
+    let Some(next) = current.next() else {
+        commands.write_message(reject(Rejection::RevisionExhausted, None, None));
+        return;
+    };
+    let stage = match (request.mutation.kind == MutationKind::Create)
+        .then_some(request.mutation.creation.as_ref())
+        .flatten()
+    {
+        Some(created) => Some(&created.stage),
+        None if request.mutation.kind == MutationKind::ChangeStage => {
+            request.mutation.stage.as_ref()
         }
+        None => None,
+    };
+    if let Some(stage) = stage
+        && !stages.iter().any(|id| id == stage)
+    {
+        commands.write_message(reject(Rejection::MissingStage, None, None));
+        return;
+    }
+    if let Some(operation) = request.lease {
+        commands.trigger(VerifyLease {
+            request: request.clone(),
+            operation,
+            entity,
+            current,
+            next,
+        });
+    } else {
+        commands.trigger(ApplyCommit {
+            request: request.clone(),
+            entity,
+            current,
+            next,
+        });
     }
 }
 
-fn commit(event: On<Request>, journal: Journal, mut output: CommitOutput) {
-    let request = event.event();
-    if request.operation.trim().is_empty() {
-        output.reject(request, Rejection::InvalidOperation);
+fn verify_lease(
+    event: On<VerifyLease>,
+    operations: Query<(
+        &SessionId,
+        &Import,
+        &ChildOf,
+        &EntityTarget<Entry>,
+        &Destination,
+        Option<&Opened>,
+        &OperationState,
+        &ProviderKind,
+        &ProviderSessionId,
+    )>,
+    sources: Query<&Generation, With<Source>>,
+    entries: Query<(&ChildOf, &ProviderKind, &ProviderSessionId, &AgentId), With<Entry>>,
+    nodes: Query<Option<&ChildOf>>,
+    tombstones: ProviderSessionTombstones,
+    mut commands: Commands,
+) {
+    let request = &event.request;
+    let active = operations.get(event.operation).is_ok_and(
+        |(id, import, parent, target, dest, opened, state, kind, sid)| {
+            if *id != request.session
+                || !matches!(state, OperationState::Pending | OperationState::Running)
+            {
+                return false;
+            }
+            let source = parent.parent();
+            sources.get(source).is_ok_and(|g| g.0 == import.generation)
+                && entries
+                    .get(vmux_ecs::EntityTargetOps(*target).entity())
+                    .is_ok_and(|(ep, ek, eid, agent)| {
+                        ep.parent() == source
+                            && kind == ek
+                            && sid == eid
+                            && !tombstones.contains_family(&AgentFamily::of(&agent.0), &sid.0)
+                    })
+                && nodes.contains(dest.stack)
+                && (opened.is_some()
+                    || nodes
+                        .get(dest.origin)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|p| p.parent() == dest.stack))
+                && [dest.pane, dest.space, dest.window]
+                    .into_iter()
+                    .flatten()
+                    .all(|entity| nodes.contains(entity))
+        },
+    );
+    if !active {
+        commands.write_message(Rejected {
+            operation: request.operation.clone(),
+            session: request.session.clone(),
+            reason: Rejection::Canceled,
+            expected: None,
+            actual: None,
+        });
         return;
     }
-    let entity = match journal.session(&request.session) {
-        Ok(entity) => entity,
-        Err(reason) => {
-            output.reject(request, reason);
-            return;
-        }
+    commands.trigger(ApplyCommit {
+        request: request.clone(),
+        entity: event.entity,
+        current: event.current,
+        next: event.next,
+    });
+}
+
+fn apply_commit(
+    event: On<ApplyCommit>,
+    stages: Query<(Option<&Stage>, Option<&StageChangedAt>)>,
+    mut commands: Commands,
+) {
+    let request = &event.request;
+    let reject = |reason| Rejected {
+        operation: request.operation.clone(),
+        session: request.session.clone(),
+        reason,
+        expected: None,
+        actual: None,
     };
-    match journal.recorded(request, entity) {
-        Ok(Some(revision)) => {
-            output.commit(request, revision);
-            return;
-        }
-        Ok(None) => {}
-        Err(reason) => {
-            output.reject(request, reason);
-            return;
-        }
-    }
-    let (current, next) = match journal.validate(request, entity) {
-        Ok(revisions) => revisions,
-        Err((reason, stale)) => {
-            output.reject_with_revisions(request, reason, stale);
-            return;
-        }
-    };
-    let created = (request.mutation.kind == MutationKind::Create)
-        .then_some(request.mutation.creation.as_ref())
+    let m = &request.mutation;
+    let created = (m.kind == MutationKind::Create)
+        .then_some(m.creation.as_ref())
         .flatten();
-    let entity = match (created, entity) {
+    let entity = match (created, event.entity) {
         (Some(_), Some(_)) => {
-            output.reject(request, Rejection::SessionExists);
+            commands.write_message(reject(Rejection::SessionExists));
             return;
         }
         (Some(created), None) => {
-            let mut entity = output
-                .commands
-                .spawn(CreationBundle(created).build(request.session.clone()));
+            let mut entity = commands.spawn(CreationBundle(created).build(request.session.clone()));
             if created.local {
                 entity.insert(LocalTask);
             }
@@ -332,28 +285,107 @@ fn commit(event: On<Request>, journal: Journal, mut output: CommitOutput) {
         }
         (_, Some(entity)) => entity,
         (_, None) => {
-            output.reject(request, Rejection::MissingSession);
+            commands.write_message(reject(Rejection::MissingSession));
             return;
         }
     };
-    output.change(request, entity);
-    output.commands.entity(entity).insert(next);
-    let record = vmux_contract::session::RecordBundle::try_new(
+    let mut target = commands.entity(entity);
+    match m.kind {
+        MutationKind::Create => {}
+        MutationKind::Rename => {
+            if let Some(n) = &m.name {
+                target
+                    .insert((Name::new(n.clone()), AgentConversationTitle(n.clone())))
+                    .remove::<TitlePending>();
+            }
+        }
+        MutationKind::Describe => {
+            if let Some(d) = &m.description {
+                target.insert(Description(d.clone()));
+            }
+        }
+        MutationKind::Summarize => {
+            if let (Some(t), Some(d)) = (&m.name, &m.description) {
+                target
+                    .insert((
+                        Name::new(t.clone()),
+                        AgentConversationTitle(t.clone()),
+                        Description(d.clone()),
+                    ))
+                    .remove::<TitlePending>();
+            }
+        }
+        MutationKind::ChangeWorkspace => {
+            if let Some(cwd) = &m.cwd {
+                target.insert(Cwd(cwd.clone()));
+            }
+        }
+        MutationKind::BindAgent => {
+            if let (Some(agent), Some(cwd)) = (&m.agent, &m.cwd) {
+                target.insert((agent.clone(), Cwd(cwd.clone())));
+            }
+        }
+        MutationKind::ChangeStage => {
+            if let Some(stage) = &m.stage {
+                let current = stages.get(entity).ok();
+                if !current.is_some_and(|(c, _)| c.is_some_and(|c| c.0 == *stage)) {
+                    let prev = current.and_then(|(_, at)| at).map_or(0, |at| at.0);
+                    let next_at = UnixMillis::now().0.max(prev.saturating_add(1));
+                    target.insert((Stage(stage.clone()), StageChangedAt(next_at)));
+                }
+            }
+        }
+        MutationKind::Archive => match m.archived_at {
+            Some(at) => {
+                target.insert(ArchivedAt(at.max(1)));
+            }
+            None => {
+                target.remove::<ArchivedAt>();
+            }
+        },
+    }
+    target.insert(event.next);
+    commands.trigger(RecordCommit {
         entity,
+        request: request.clone(),
+        current: event.current,
+        next: event.next,
+        created: created.is_some(),
+    });
+}
+
+#[derive(EntityEvent)]
+struct RecordCommit {
+    #[event_target]
+    entity: Entity,
+    request: Request,
+    current: Revision,
+    next: Revision,
+    created: bool,
+}
+
+fn record_commit(event: On<RecordCommit>, mut commands: Commands) {
+    let request = &event.request;
+    let record = vmux_contract::session::RecordBundle::try_new(
+        event.entity,
         Uuid(request.operation.clone()),
-        current,
-        next,
+        event.current,
+        event.next,
         CreatedAt(UnixMillis::now().0),
     )
     .unwrap();
-    output.commands.spawn((record, request.mutation.clone()));
-    if request.mutation.kind == MutationKind::Create && request.mutation.creation.is_some() {
-        output.commands.trigger(Created {
-            entity,
+    commands.spawn((record, request.mutation.clone()));
+    if event.created {
+        commands.trigger(Created {
+            entity: event.entity,
             id: request.session.clone(),
         });
     }
-    output.commit(request, next);
+    commands.write_message(Committed {
+        operation: request.operation.clone(),
+        session: request.session.clone(),
+        revision: event.next,
+    });
 }
 
 fn receive(mut requests: PopulatedMessageReader<Request>, mut commands: Commands) {

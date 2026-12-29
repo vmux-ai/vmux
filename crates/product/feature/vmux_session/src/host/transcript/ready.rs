@@ -1,32 +1,18 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
-use vmux_contract::team::Profile;
-use vmux_ecs::{EntityTarget, PageMetadata, UiStateWrite};
-use vmux_session::{
-    AgentConversationTitle, AgentId, AgentTurnMeta, PromptQueue, RunState, Session, SessionId,
-};
+use vmux_ecs::PageMetadata;
 
-use super::context::{ConversationSources, ProjectionInputs, SessionRunDetails};
-use super::{Binding, ChatProjection, ReadySet};
-use crate::event::{ChatAttachments, ChatViewport, ChatViewportState};
-use crate::host::media::hydration::AttachmentHydrator;
+use super::ReadySet;
+use super::context::ProjectChatView;
 use crate::host::{
-    AttachmentHydrationRequest, ChatAttachmentProjection, ChatSnapshotProjection, ChatSynced,
-    ChatTranscriptProjection, ImportedConversation, PendingAgentChoice, SessionView,
-    TranscriptTail,
+    ChatSynced, ChatTranscriptProjection, PendingAgentChoice, SessionView, TranscriptTail,
 };
-use crate::state::{ChatUiState, ChatUiStatePatch};
 
-#[derive(SystemParam)]
-pub(crate) struct TranscriptTailMerger<'w, 's> {
-    pub(crate) transcripts: Query<'w, 's, &'static mut ChatTranscriptProjection>,
-    pub(crate) snapshots: Query<'w, 's, &'static mut ChatSnapshotProjection>,
-    pub(crate) attachments: Query<'w, 's, &'static ChatAttachmentProjection>,
-}
+#[derive(Clone, Copy)]
+pub(crate) struct ReplacedTranscriptTail(pub(crate) bool);
 
-impl TranscriptTailMerger<'_, '_> {
-    pub(crate) fn replace(transcript: &mut ChatTranscriptProjection, tail: TranscriptTail) -> bool {
+impl From<(&mut ChatTranscriptProjection, TranscriptTail)> for ReplacedTranscriptTail {
+    fn from((transcript, tail): (&mut ChatTranscriptProjection, TranscriptTail)) -> Self {
         transcript.tail.clone_from(&tail.items);
         transcript.tail_start = tail.start;
         transcript.state.generation = transcript.state.generation.wrapping_add(1).max(1);
@@ -42,16 +28,21 @@ impl TranscriptTailMerger<'_, '_> {
         ));
         transcript.state.active_subagents = subagents;
         transcript.state.active_tasks = tasks;
-        true
+        Self(true)
     }
+}
 
-    pub(crate) fn merge(transcript: &mut ChatTranscriptProjection, tail: TranscriptTail) -> bool {
+#[derive(Clone, Copy)]
+pub(crate) struct MergedTranscriptTail(pub(crate) bool);
+
+impl From<(&mut ChatTranscriptProjection, TranscriptTail)> for MergedTranscriptTail {
+    fn from((transcript, tail): (&mut ChatTranscriptProjection, TranscriptTail)) -> Self {
         if transcript.state.generation != 0
             && transcript.tail_start == tail.start
             && transcript.tail == tail.items
             && transcript.state.total == tail.total
         {
-            return false;
+            return Self(false);
         }
         let initialized = transcript.state.generation != 0;
         if initialized && tail.total > transcript.state.total {
@@ -114,7 +105,7 @@ impl TranscriptTailMerger<'_, '_> {
         ));
         transcript.state.active_subagents = subagents;
         transcript.state.active_tasks = tasks;
-        true
+        Self(true)
     }
 }
 
@@ -127,153 +118,39 @@ impl Plugin for ReadyPlugin {
     }
 }
 
-type ReadyViewFilter = (
-    With<SessionView>,
-    With<vmux_ecs::page::PageReady>,
-    Without<ChatSynced>,
-);
-
-type SessionProjection = (
-    &'static AgentId,
-    &'static Name,
-    &'static RunState,
-    Option<&'static AgentTurnMeta>,
-    Option<&'static Profile>,
-    &'static PromptQueue,
-    Option<&'static ImportedConversation>,
-    Option<&'static AgentConversationTitle>,
-    Has<vmux_ecs::Loading>,
-);
-
-#[derive(SystemParam)]
-struct ReadyTargets<'w, 's> {
-    views: super::super::session::SessionViews<'w, 's>,
-    child_of: Query<'w, 's, &'static ChildOf>,
-    metadata: Query<'w, 's, &'static PageMetadata>,
-    sessions: Query<'w, 's, SessionProjection>,
-    choices: Query<'w, 's, &'static PendingAgentChoice>,
-    session_ids: Query<'w, 's, &'static SessionId, With<Session>>,
-}
-
-impl ReadyTargets<'_, '_> {
-    fn project(
-        &self,
-        webview: Entity,
-        session_entity: Entity,
-        sources: &ConversationSources<'_, '_>,
-        details: &SessionRunDetails<'_, '_>,
-    ) -> Option<(ChatProjection, Option<ChatViewport>)> {
-        let user_profile = sources.user_profiles.single().ok();
-        let stack = self
-            .child_of
+fn sync_views(
+    pending: Populated<
+        Entity,
+        (
+            With<SessionView>,
+            With<vmux_ecs::page::PageReady>,
+            Without<ChatSynced>,
+        ),
+    >,
+    views: super::super::session::SessionViews,
+    child_of: Query<&ChildOf>,
+    metadata: Query<&PageMetadata>,
+    choices: Query<&PendingAgentChoice>,
+    mut commands: Commands,
+) {
+    for webview in &pending {
+        let Some(session_entity) = views.session(webview) else {
+            continue;
+        };
+        let stack = child_of
             .get(webview)
             .map(ChildOf::parent)
             .unwrap_or(Entity::PLACEHOLDER);
-        let (agent_id, name, state, turn_meta, profile, queue, imported, title, transcript_loading) =
-            self.sessions.get(session_entity).ok()?;
-        let meta = self.metadata.get(stack).ok();
-        let choice = self.choices.get(webview).ok();
-        Some(sources.project(
-            details,
-            ProjectionInputs {
-                session: session_entity,
-                agent_id,
-                name,
-                state,
-                turn_meta,
-                profile,
-                user_profile: user_profile.as_deref(),
-                meta,
-                queue,
-                imported,
-                title,
-                transcript_loading,
-                choice,
-                include_viewport: true,
-            },
-        ))
-    }
-}
-
-fn sync_views(
-    pending: Populated<Entity, ReadyViewFilter>,
-    mut views: TranscriptTailMerger,
-    details: SessionRunDetails,
-    sources: ConversationSources,
-    targets: ReadyTargets,
-    bindings: Query<(Entity, &ChildOf, &EntityTarget<Session>), With<Binding>>,
-    mut commands: Commands,
-) {
-    type Write = UiStateWrite<ChatUiState>;
-    for webview in &pending {
-        let (Ok(mut transcript), Ok(mut snapshot)) = (
-            views.transcripts.get_mut(webview),
-            views.snapshots.get_mut(webview),
-        ) else {
-            continue;
-        };
-        let attachments = views.attachments.get(webview).ok();
-        let Some(session_entity) = targets.views.session(webview) else {
-            continue;
-        };
-        let Some((mut projection, viewport)) =
-            targets.project(webview, session_entity, &sources, &details)
-        else {
-            continue;
-        };
-        let already_bound = bindings.iter().any(|(_, parent, target)| {
-            parent.parent() == webview
-                && vmux_ecs::EntityTargetOps(*target).entity() == session_entity
+        commands.trigger(ProjectChatView {
+            webview,
+            session: session_entity,
+            meta: metadata.get(stack).ok().cloned(),
+            choice: choices.get(webview).ok().cloned(),
+            initialized: false,
+            ready_sync: true,
+            context: [false; 7],
+            now: None,
         });
-        if already_bound {
-            TranscriptTailMerger::merge(&mut transcript, projection.transcript);
-        } else {
-            TranscriptTailMerger::replace(&mut transcript, projection.transcript);
-        }
-        if let Some(attachments) = attachments {
-            AttachmentHydrator::hydrate_transcript(attachments, &mut transcript.state);
-            AttachmentHydrator::hydrate_snapshot(attachments, &mut projection.snapshot);
-        }
-        snapshot.0 = projection.snapshot;
-        let session = targets
-            .session_ids
-            .get(session_entity)
-            .map(|id| id.0.clone())
-            .unwrap_or_default();
-        let viewport_patch = ChatUiStatePatch {
-            viewport: Some(ChatViewportState {
-                session,
-                position: viewport,
-            }),
-            ..Default::default()
-        };
-        commands.trigger(Write::from_event(webview, &viewport_patch));
-        commands.trigger(Write::from_event(webview, &snapshot.0));
-        commands.trigger(Write::from_event(webview, &transcript.state));
-        let attachment_patch = ChatAttachments {
-            attachments: attachments.map(|a| a.selected.clone()).unwrap_or_default(),
-        };
-        commands.trigger(Write::from_event(webview, &attachment_patch));
-        if let Some(attachments) = attachments {
-            let paths =
-                AttachmentHydrator::hydration_paths(attachments, &transcript.state, &snapshot.0);
-            if !paths.is_empty() {
-                commands.trigger(AttachmentHydrationRequest { webview, paths });
-            }
-        }
-        commands.entity(webview).insert(ChatSynced);
-        if !already_bound {
-            for (binding, parent, _) in &bindings {
-                if parent.parent() == webview {
-                    commands.entity(binding).despawn();
-                }
-            }
-            commands.spawn((
-                EntityTarget::<Session>::new(session_entity),
-                ChildOf(webview),
-                Binding,
-            ));
-        }
     }
 }
 

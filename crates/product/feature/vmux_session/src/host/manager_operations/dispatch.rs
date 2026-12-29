@@ -24,54 +24,6 @@ impl Plugin for DispatchPlugin {
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct Accepted<'w, 's> {
-    profiles: Query<'w, 's, vmux_profile::ActiveProfileQuery>,
-    contexts: Query<'w, 's, &'static crate::provider::NativeContext>,
-    sessions: Query<'w, 's, &'static SessionId, With<Session>>,
-    providers: crate::provider::Entries<'w, 's>,
-}
-
-impl Accepted<'_, '_> {
-    fn profile(
-        &self,
-        entity: Entity,
-        target: &EntityTarget<vmux_profile::ActiveProfile>,
-        id: &ProfileId,
-    ) -> bool {
-        let current = self.profiles.single().ok();
-        self.contexts.get(entity).is_ok_and(|context| {
-            *context
-                == crate::provider::NativeContext::capture(
-                    current.as_ref().map(|profile| profile.entity),
-                    current.as_ref().map(|profile| &profile.profile.0),
-                    current.as_ref().map(|profile| &profile.directories.0),
-                )
-        }) && current.as_ref().is_some_and(|profile| {
-            profile.entity == vmux_ecs::EntityTargetOps(*target).entity()
-                && profile.profile.0.id() == id.0
-        })
-    }
-    fn session(&self, target: &OperationTarget, id: &SessionId) -> bool {
-        self.sessions.get(target.entity()) == Ok(id)
-    }
-    fn provider(
-        &self,
-        target: &OperationTarget,
-        source: &EntityTarget<crate::provider::Source>,
-        kind: &ProviderKind,
-        id: &ProviderSessionId,
-    ) -> bool {
-        self.providers
-            .record(target.entity())
-            .is_some_and(|record| {
-                record.source == vmux_ecs::EntityTargetOps(*source).entity()
-                    && record.kind == kind
-                    && record.id == id
-            })
-    }
-}
-
 fn stage(
     operations: Populated<
         (
@@ -81,6 +33,7 @@ fn stage(
             &Uuid,
             &EntityTarget<vmux_profile::ActiveProfile>,
             &ProfileId,
+            &crate::provider::NativeContext,
             &vmux_ecs::Order,
             Option<&OperationTarget>,
             Option<&SessionId>,
@@ -90,13 +43,19 @@ fn stage(
         ),
         Without<Dispatched>,
     >,
-    accepted: Accepted,
-    mut local: MessageWriter<crate::mutation::Request>,
-    mut providers: MessageWriter<ProviderStageChangeRequest>,
+    profiles: Query<vmux_profile::ActiveProfileQuery>,
+    sessions: Query<&SessionId, With<Session>>,
+    providers: crate::provider::Entries,
     mut commands: Commands,
 ) {
+    let current = profiles.single().ok();
+    let active_context = crate::provider::NativeContext::capture(
+        current.as_ref().map(|profile| profile.entity),
+        current.as_ref().map(|profile| &profile.profile.0),
+        current.as_ref().map(|profile| &profile.directories.0),
+    );
     let mut ordered = operations.iter().collect::<Vec<_>>();
-    ordered.sort_by_key(|(entity, _, _, _, _, _, order, ..)| (order.0, *entity));
+    ordered.sort_by_key(|(entity, _, _, _, _, _, _, order, ..)| (order.0, *entity));
     for (
         entity,
         operation,
@@ -104,6 +63,7 @@ fn stage(
         uuid,
         profile,
         profile_id,
+        context,
         _order,
         target,
         id,
@@ -126,7 +86,12 @@ fn stage(
                 .remove::<OperationRetained>();
             continue;
         };
-        if !accepted.profile(entity, profile, profile_id) {
+        let profile_ok = *context == active_context
+            && current.as_ref().is_some_and(|p| {
+                p.entity == vmux_ecs::EntityTargetOps(*profile).entity()
+                    && p.profile.0.id() == profile_id.0
+            });
+        if !profile_ok {
             commands
                 .entity(entity)
                 .insert((Dispatched, OperationState::Canceled))
@@ -134,7 +99,7 @@ fn stage(
             continue;
         }
         if let Some(id) = id {
-            if !accepted.session(target, id) {
+            if sessions.get(target.entity()) != Ok(id) {
                 commands
                     .entity(entity)
                     .insert((Dispatched, OperationState::Canceled))
@@ -146,16 +111,21 @@ fn stage(
                 crate::mutation::Mutation::change_stage(operation.stage.clone()),
             );
             request.operation.clone_from(&uuid.0);
-            local.write(request);
+            commands.write_message(request);
         } else if let (Some(source), Some(kind), Some(id)) = (source, kind, provider_id) {
-            if !accepted.provider(target, source, kind, id) {
+            let valid = providers.record(target.entity()).is_some_and(|record| {
+                record.source == vmux_ecs::EntityTargetOps(*source).entity()
+                    && record.kind == kind
+                    && record.id == id
+            });
+            if !valid {
                 commands
                     .entity(entity)
                     .insert((Dispatched, OperationState::Canceled))
                     .remove::<OperationRetained>();
                 continue;
             }
-            providers.write(ProviderStageChangeRequest {
+            commands.write_message(ProviderStageChangeRequest {
                 kind: kind.clone(),
                 id: id.clone(),
                 stage: operation.stage.clone(),
@@ -178,6 +148,7 @@ fn archive(
             &Uuid,
             &EntityTarget<vmux_profile::ActiveProfile>,
             &ProfileId,
+            &crate::provider::NativeContext,
             &vmux_ecs::Order,
             Option<&OperationTarget>,
             Option<&SessionId>,
@@ -187,19 +158,26 @@ fn archive(
         ),
         Without<Dispatched>,
     >,
-    accepted: Accepted,
-    mut local: MessageWriter<crate::mutation::Request>,
-    mut providers: MessageWriter<ProviderArchiveRequest>,
+    profiles: Query<vmux_profile::ActiveProfileQuery>,
+    sessions: Query<&SessionId, With<Session>>,
+    providers: crate::provider::Entries,
     mut commands: Commands,
 ) {
+    let current = profiles.single().ok();
+    let active_context = crate::provider::NativeContext::capture(
+        current.as_ref().map(|profile| profile.entity),
+        current.as_ref().map(|profile| &profile.profile.0),
+        current.as_ref().map(|profile| &profile.directories.0),
+    );
     let mut ordered = operations.iter().collect::<Vec<_>>();
-    ordered.sort_by_key(|(entity, _, _, _, _, order, ..)| (order.0, *entity));
+    ordered.sort_by_key(|(entity, _, _, _, _, _, order, ..)| (order.0, *entity));
     for (
         entity,
         operation,
         uuid,
         profile,
         profile_id,
+        context,
         _order,
         target,
         id,
@@ -214,14 +192,19 @@ fn archive(
                 .insert((Dispatched, OperationState::Canceled));
             continue;
         };
-        if !accepted.profile(entity, profile, profile_id) {
+        let profile_ok = *context == active_context
+            && current.as_ref().is_some_and(|p| {
+                p.entity == vmux_ecs::EntityTargetOps(*profile).entity()
+                    && p.profile.0.id() == profile_id.0
+            });
+        if !profile_ok {
             commands
                 .entity(entity)
                 .insert((Dispatched, OperationState::Canceled));
             continue;
         }
         if let Some(id) = id {
-            if !accepted.session(target, id) {
+            if sessions.get(target.entity()) != Ok(id) {
                 commands
                     .entity(entity)
                     .insert((Dispatched, OperationState::Canceled));
@@ -234,9 +217,14 @@ fn archive(
                 ),
             );
             request.operation.clone_from(&uuid.0);
-            local.write(request);
+            commands.write_message(request);
         } else if let (Some(source), Some(kind), Some(id)) = (source, kind, provider_id) {
-            if !accepted.provider(target, source, kind, id) {
+            let valid = providers.record(target.entity()).is_some_and(|record| {
+                record.source == vmux_ecs::EntityTargetOps(*source).entity()
+                    && record.kind == kind
+                    && record.id == id
+            });
+            if !valid {
                 commands
                     .entity(entity)
                     .insert((Dispatched, OperationState::Canceled));
@@ -246,7 +234,7 @@ fn archive(
             continue;
         }
         if let (Some(kind), Some(id)) = (kind, provider_id) {
-            providers.write(ProviderArchiveRequest {
+            commands.write_message(ProviderArchiveRequest {
                 kind: kind.clone(),
                 id: id.clone(),
                 archived: operation.archived,
@@ -271,26 +259,41 @@ fn cleanup(
             Option<&ProviderSessionId>,
             &EntityTarget<vmux_profile::ActiveProfile>,
             &ProfileId,
+            &crate::provider::NativeContext,
         ),
         (With<CleanupOperation>, Without<Dispatched>),
     >,
-    accepted: Accepted,
-    mut requests: MessageWriter<crate::CleanupRequest>,
+    profiles: Query<vmux_profile::ActiveProfileQuery>,
+    sessions: Query<&SessionId, With<Session>>,
+    providers: crate::provider::Entries,
     mut commands: Commands,
 ) {
-    for (entity, target, source, session, kind, id, profile, profile_id) in &operations {
-        let current = if target.is_none() {
-            false
-        } else if let (Some(target), Some(session)) = (target, session) {
-            accepted.session(target, session)
+    let current = profiles.single().ok();
+    let active_context = crate::provider::NativeContext::capture(
+        current.as_ref().map(|profile| profile.entity),
+        current.as_ref().map(|profile| &profile.profile.0),
+        current.as_ref().map(|profile| &profile.directories.0),
+    );
+    for (entity, target, source, session, kind, id, profile, profile_id, context) in &operations {
+        let target_ok = if let (Some(target), Some(session)) = (target, session) {
+            sessions.get(target.entity()) == Ok(session)
         } else if let (Some(target), Some(source), Some(kind), Some(id)) =
             (target, source, kind, id)
         {
-            accepted.provider(target, source, kind, id)
+            providers.record(target.entity()).is_some_and(|record| {
+                record.source == vmux_ecs::EntityTargetOps(*source).entity()
+                    && record.kind == kind
+                    && record.id == id
+            })
         } else {
             false
         };
-        if !current || !accepted.profile(entity, profile, profile_id) {
+        let profile_ok = *context == active_context
+            && current.as_ref().is_some_and(|p| {
+                p.entity == vmux_ecs::EntityTargetOps(*profile).entity()
+                    && p.profile.0.id() == profile_id.0
+            });
+        if !target_ok || !profile_ok {
             commands
                 .entity(entity)
                 .insert((Dispatched, OperationState::Canceled))
@@ -310,7 +313,7 @@ fn cleanup(
         } else {
             continue;
         };
-        requests.write(request);
+        commands.write_message(request);
         commands
             .entity(entity)
             .insert((Dispatched, OperationState::Running));
@@ -326,17 +329,28 @@ fn restore(
             &ProviderSessionId,
             &EntityTarget<vmux_profile::ActiveProfile>,
             &ProfileId,
+            &crate::provider::NativeContext,
         ),
         (With<RestoreOperation>, Without<Dispatched>),
     >,
-    accepted: Accepted,
+    profiles: Query<vmux_profile::ActiveProfileQuery>,
     tombstones: Query<(&ProviderKind, &ProviderSessionId), With<crate::ProviderSessionTombstone>>,
-    mut requests: MessageWriter<ProviderSessionRestoreRequest>,
     mut commands: Commands,
 ) {
-    for (entity, target, kind, id, profile, profile_id) in &operations {
+    let current = profiles.single().ok();
+    let active_context = crate::provider::NativeContext::capture(
+        current.as_ref().map(|profile| profile.entity),
+        current.as_ref().map(|profile| &profile.profile.0),
+        current.as_ref().map(|profile| &profile.directories.0),
+    );
+    for (entity, target, kind, id, profile, profile_id, context) in &operations {
+        let profile_ok = *context == active_context
+            && current.as_ref().is_some_and(|p| {
+                p.entity == vmux_ecs::EntityTargetOps(*profile).entity()
+                    && p.profile.0.id() == profile_id.0
+            });
         if tombstones.get(vmux_ecs::EntityTargetOps(*target).entity()) != Ok((kind, id))
-            || !accepted.profile(entity, profile, profile_id)
+            || !profile_ok
         {
             commands
                 .entity(entity)
@@ -344,7 +358,7 @@ fn restore(
                 .remove::<OperationRetained>();
             continue;
         }
-        requests.write(ProviderSessionRestoreRequest {
+        commands.write_message(ProviderSessionRestoreRequest {
             keys: vec![ProviderSessionKey::new(kind.clone(), id.clone())],
         });
         commands

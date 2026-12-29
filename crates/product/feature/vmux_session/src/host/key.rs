@@ -1,4 +1,4 @@
-use super::composer::{ComposerEditor, ComposerState};
+use super::composer::{ComposerApply, ComposerDismissSelector, ComposerState};
 #[cfg(test)]
 use super::model::ModelPickerProjection;
 use super::session::SessionView;
@@ -183,14 +183,14 @@ fn dismiss(
     trigger: On<DismissSelector>,
     menus: Query<&ActiveComposerMenu>,
     mut selections: Query<&mut ChatListSelection>,
-    mut editor: ComposerEditor,
+    views: Query<&ComposerState, With<SessionView>>,
+    mut commands: Commands,
 ) {
     let caller = trigger.event_target();
     if let Ok(menu) = menus.get(caller)
         && menu.menu.is_some()
     {
-        editor
-            .commands
+        commands
             .entity(caller)
             .insert(ActiveComposerMenu::default());
         if let Ok(mut selection) = selections.get_mut(caller)
@@ -201,7 +201,7 @@ fn dismiss(
             selection.identity.clear();
             selection.index = 0;
         }
-        editor.commands.trigger(
+        commands.trigger(
             vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(
                 caller,
                 &ChatComposerMenuState {
@@ -210,16 +210,18 @@ fn dismiss(
                 },
             ),
         );
-        if editor.views.contains(caller)
-            && let Ok(composer) = editor.composers.get(caller)
-        {
-            let draft = composer.draft.clone();
-            editor.apply(caller, draft, true, false);
+        if let Ok(composer) = views.get(caller) {
+            commands.trigger(ComposerApply {
+                target: caller,
+                draft: composer.draft.clone(),
+                focus: true,
+                notify: false,
+            });
         }
         return;
     }
-    if editor.views.contains(caller) {
-        editor.dismiss_selector(caller);
+    if views.contains(caller) {
+        commands.trigger(ComposerDismissSelector { target: caller });
     }
 }
 
