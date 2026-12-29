@@ -4,22 +4,23 @@ use crate::platform::ONBOARDING_SETUP_URL;
 use crate::{Failure, FailureKind};
 use dioxus::core::Task;
 use dioxus::prelude::*;
+use vmux_ui::components::api_key::ApiKeyEntry;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::composer::ComposerFrame;
 use vmux_ui::components::notice::{Notice, NoticeKind};
-use vmux_ui::hooks::send;
+use vmux_ui::hooks::{UiStateBinding, send};
 use vmux_ui::i18n::translate;
 use vmux_ui::navigation::PageNavigation;
+use vmux_ui::platform::Platform;
 
 #[component]
 pub(super) fn ChatFeedback(chat: Chat, #[props(default = rsx! {})] children: Element) -> Element {
     let message = chat.run.error();
     let status = chat.status();
     let kind = Failure(&message).kind();
-    let key_state =
-        try_consume_context::<vmux_ui::hooks::UiStateBinding<crate::onboarding::KeyEntryUiState>>()
-            .map(|binding| binding.state.read().clone())
-            .unwrap_or_default();
+    let key_state = try_consume_context::<UiStateBinding<crate::onboarding::KeyEntryUiState>>()
+        .map(|binding| binding.state.read().clone())
+        .unwrap_or_default();
     let setup_url = ONBOARDING_SETUP_URL.map(str::to_string);
     let mut visible = use_signal(|| true);
     let mut seen = use_signal(|| None::<(String, String)>);
@@ -48,7 +49,7 @@ pub(super) fn ChatFeedback(chat: Chat, #[props(default = rsx! {})] children: Ele
             && observed_failure.provider_message().is_none()
         {
             dismiss_task.set(Some(spawn(async move {
-                vmux_ui::platform::Platform::sleep(5000).await;
+                Platform::sleep(5000).await;
                 visible.set(false);
                 dismiss_task.set(None);
             })));
@@ -135,7 +136,7 @@ pub(super) fn ChatFeedback(chat: Chat, #[props(default = rsx! {})] children: Ele
     rsx! {
         ComposerFrame { notice,
             if shown && Failure(&message).needs_credentials() && !key_state.key_variable.is_empty() {
-                vmux_ui::components::api_key::ApiKeyEntry {
+                ApiKeyEntry {
                     pending: key_state.pending,
                     failed: key_state.failed,
                     accent_color: chat.accent().css,
@@ -158,13 +159,16 @@ mod tests {
     use crate::state::ChatUiState;
     use dioxus::core::{AttributeValue, Mutation, VirtualDom};
     use dioxus_html::{EventData, SerializedHtmlEventConverter, SerializedMouseData};
+    use rkyv::rancor;
     use std::{cell::RefCell, rc::Rc};
+    use tokio::runtime::Builder;
     use vmux_api::{BinEvent, UiStateFrame, command_bar::OpenRequest};
+    use vmux_ui::hooks::use_ui_state;
     use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
 
     #[component]
     fn FeedbackPage() -> Element {
-        vmux_ui::hooks::use_ui_state::<ChatUiState>();
+        use_ui_state::<ChatUiState>();
         let chat = super::super::state::use_chat("session".into());
         rsx! { ChatFeedback { chat } }
     }
@@ -185,7 +189,7 @@ mod tests {
                         send_host.requests.borrow_mut().push("retry".into());
                     } else if id == OpenRequest::id() {
                         let request =
-                            rkyv::from_bytes::<OpenRequest, rkyv::rancor::Error>(bytes).unwrap();
+                            rkyv::from_bytes::<OpenRequest, rancor::Error>(bytes).unwrap();
                         send_host.requests.borrow_mut().push(request.value);
                     }
                     Ok(())
@@ -211,7 +215,7 @@ mod tests {
                     ..Default::default()
                 },
             );
-            let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&frame).unwrap();
+            let bytes = rkyv::to_bytes::<rancor::Error>(&frame).unwrap();
             for listener in &mut *self.listeners.borrow_mut() {
                 listener(&bytes);
             }
@@ -220,10 +224,7 @@ mod tests {
 
     #[test]
     fn failures_hide_protocol_details_and_offer_only_relevant_recovery() {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_time()
-            .build()
-            .unwrap();
+        let runtime = Builder::new_current_thread().enable_time().build().unwrap();
         let _runtime = runtime.enter();
         dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
         for (message, role, label, request) in [

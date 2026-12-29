@@ -4,6 +4,9 @@ use crate::onboarding::{
     ChatAuthenticate, ChatCancelSetup, ChatSaveKey, KeyEntryUiState, OnboardingChooseAgent,
 };
 use dioxus::prelude::*;
+use vmux_api::protocol::AuthenticationMethod;
+use vmux_ui::agent_accent::AgentAccent;
+use vmux_ui::components::api_key::ApiKeyEntry;
 use vmux_ui::components::avatar::ProviderThumbnail;
 use vmux_ui::components::composer::{
     ComposerButton, ComposerFrame, ComposerNotice, PromptComposer, PromptComposerMode, ShortcutHint,
@@ -14,8 +17,9 @@ use vmux_ui::components::progress::{Progress, ProgressIndicator, TaskSteps};
 use vmux_ui::components::prompt::{
     ConversationPrompt, PromptOption, PromptSelection, PromptSelectionChange,
 };
-use vmux_ui::hooks::{UiStateBinding, send};
+use vmux_ui::hooks::{UiStateBinding, send, use_ui_state};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
+use vmux_ui::icon::LineIcon;
 
 #[component]
 pub(super) fn Turn(#[props(default)] agent_name: String, children: Element) -> Element {
@@ -52,16 +56,13 @@ pub(super) fn Welcome(
 
 #[component]
 pub(super) fn ConnectedWelcome(chat: Chat) -> Element {
-    let state = vmux_ui::hooks::use_ui_state::<OnboardingUiState>()
-        .state
-        .read()
-        .clone();
+    let state = use_ui_state::<OnboardingUiState>().state.read().clone();
     rsx! { Welcome { agent_name: chat.header_name(), chat: Some(chat), onboarding: state } }
 }
 
 #[component]
 pub(super) fn Controls(chat: Chat) -> Element {
-    vmux_ui::hooks::use_ui_state::<OnboardingUiState>();
+    use_ui_state::<OnboardingUiState>();
     let onboarding = UiStateBinding::<OnboardingUiState>::use_context()
         .state
         .read()
@@ -82,7 +83,7 @@ pub(super) fn Controls(chat: Chat) -> Element {
     let action = if resumable {
         Some(
             rsx! { ComposerButton { action_title: translate("common-resume"), label: Some(translate("common-resume")),
-                icon: Some(vmux_ui::icon::LineIcon::Play), icon_class: "[&_path]:fill-current".to_string(), enabled: !keys.pending,
+                icon: Some(LineIcon::Play), icon_class: "[&_path]:fill-current".to_string(), enabled: !keys.pending,
                 on_action: move |_| Choice::Retry.choose(),
             } },
         )
@@ -98,7 +99,7 @@ pub(super) fn Controls(chat: Chat) -> Element {
         };
         Some(
             rsx! { ComposerButton { action_title: translate("common-continue"), label: Some(translate("common-continue")),
-                icon: Some(vmux_ui::icon::LineIcon::Play), icon_class: "[&_path]:fill-current".to_string(), enabled: available && !keys.pending,
+                icon: Some(LineIcon::Play), icon_class: "[&_path]:fill-current".to_string(), enabled: available && !keys.pending,
                 on_action: move |_| { if selected() == "key" { chat.request_key_input(true); } else { connection.connect(chat); } },
             } },
         )
@@ -148,7 +149,7 @@ pub(super) fn DisabledComposer(
     #[props(default)] action: Option<Element>,
 ) -> Element {
     let agent_id = chat.map(|chat| chat.agent()).unwrap_or(agent_id);
-    let accent = vmux_ui::agent_accent::AgentAccent::for_agent(&agent_id);
+    let accent = AgentAccent::for_agent(&agent_id);
     rsx! {
         PromptComposer {
             shared_transition: true, input_disabled: true, caret_visible: false,
@@ -291,7 +292,7 @@ fn ConnectionControls(chat: Chat, keys: KeyEntryUiState, mut selected: Signal<St
 
 #[derive(Clone)]
 struct Connection {
-    method: Option<vmux_api::protocol::AuthenticationMethod>,
+    method: Option<AuthenticationMethod>,
     key: bool,
 }
 
@@ -338,7 +339,7 @@ fn SetupComposer(chat: Chat, keys: KeyEntryUiState) -> Element {
         && !keys.key_variable.is_empty()
     {
         return rsx! {
-            vmux_ui::components::api_key::ApiKeyEntry {
+            ApiKeyEntry {
                 pending: keys.pending,
                 failed: keys.failed,
                 accent_color: chat.accent().css,

@@ -1,6 +1,7 @@
 use dioxus::prelude::*;
 use vmux_api::chat::{
     ChatSubagentState, ChatSubagentStatus, ChatSubagentSummary, ChatToolChild, ChatToolChildCall,
+    ChatToolKind,
 };
 use vmux_ui::components::code::ShellCode;
 use vmux_ui::i18n::translate;
@@ -123,11 +124,7 @@ pub(super) fn ToolChildCall(call: ChatToolChildCall) -> Element {
     };
     let exploration = command.as_ref().and_then(|command| command.exploration());
     let label = if !edits.is_empty() {
-        ToolPresentation::for_call(
-            vmux_api::chat::ChatToolKind::WriteFile,
-            &call.fallback_label,
-        )
-        .label
+        ToolPresentation::for_call(ChatToolKind::WriteFile, &call.fallback_label).label
     } else if let Some(steps) = &exploration {
         ToolPresentation::for_exploration(steps).label
     } else {

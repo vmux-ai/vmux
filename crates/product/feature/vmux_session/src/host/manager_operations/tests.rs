@@ -1,3 +1,4 @@
+use std::thread;
 use std::time::Duration;
 
 use super::super::manager_fixture::ManagerFixture;
@@ -100,7 +101,7 @@ fn failed_native_archive_is_not_success_and_rejects_an_unmatched_receipt_after_p
         && Instant::now() < deadline
     {
         fixture.app.update();
-        std::thread::sleep(Duration::from_millis(5));
+        thread::sleep(Duration::from_millis(5));
     }
     assert_eq!(
         fixture.app.world().get::<OperationState>(operation),
@@ -290,7 +291,7 @@ fn delete_and_restore_use_durable_tombstones_after_the_manager_reopens() {
     let deadline = Instant::now() + Duration::from_secs(3);
     while fixture.app.world().get_entity(session).is_ok() && Instant::now() < deadline {
         fixture.app.update();
-        std::thread::sleep(Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
     }
     assert!(fixture.app.world().get_entity(session).is_err());
     fixture.view = fixture

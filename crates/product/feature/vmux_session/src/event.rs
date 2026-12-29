@@ -3,6 +3,7 @@ pub use vmux_contract::session::event::*;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rkyv::rancor;
     use vmux_api::json::JsonValue;
 
     #[test]
@@ -37,8 +38,8 @@ mod tests {
             paused: true,
             ..Default::default()
         };
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&v).unwrap();
-        let back = rkyv::from_bytes::<ChatSnapshot, rkyv::rancor::Error>(&bytes).unwrap();
+        let bytes = rkyv::to_bytes::<rancor::Error>(&v).unwrap();
+        let back = rkyv::from_bytes::<ChatSnapshot, rancor::Error>(&bytes).unwrap();
         assert_eq!(back.status, "streaming");
         assert_eq!(back.conversation_title, "Refine generated summaries");
         assert_eq!(back.queued.len(), 2);
@@ -68,8 +69,8 @@ mod tests {
             active_subagents: 2,
             active_tasks: 3,
         };
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&value).unwrap();
-        let back = rkyv::from_bytes::<ChatTranscriptState, rkyv::rancor::Error>(&bytes).unwrap();
+        let bytes = rkyv::to_bytes::<rancor::Error>(&value).unwrap();
+        let back = rkyv::from_bytes::<ChatTranscriptState, rancor::Error>(&bytes).unwrap();
         assert_eq!((back.generation, back.request_id), (3, 7));
         assert_eq!((back.loaded_start, back.total), (4, 92));
         assert_eq!(back.prepend_revision, 2);
@@ -92,8 +93,8 @@ mod tests {
                 preview_data_url: "data:image/png;base64,cG5n".into(),
             }],
         };
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&value).unwrap();
-        let back = rkyv::from_bytes::<ChatMediaEntries, rkyv::rancor::Error>(&bytes).unwrap();
+        let bytes = rkyv::to_bytes::<rancor::Error>(&value).unwrap();
+        let back = rkyv::from_bytes::<ChatMediaEntries, rancor::Error>(&bytes).unwrap();
         assert_eq!(back.request_id, 7);
         assert_eq!(back.entries[0].name, "screenshot.png");
         assert!(
@@ -106,8 +107,8 @@ mod tests {
     #[test]
     fn chat_choice_selected_rkyv_roundtrip() {
         let value = ChatChoiceSelected { index: 2 };
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&value).unwrap();
-        let back = rkyv::from_bytes::<ChatChoiceSelected, rkyv::rancor::Error>(&bytes).unwrap();
+        let bytes = rkyv::to_bytes::<rancor::Error>(&value).unwrap();
+        let back = rkyv::from_bytes::<ChatChoiceSelected, rancor::Error>(&bytes).unwrap();
 
         assert_eq!(back.index, 2);
     }
@@ -229,8 +230,8 @@ mod tests {
             offset: 0,
             total: 1,
         };
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&v).unwrap();
-        let back = rkyv::from_bytes::<ResumableSessions, rkyv::rancor::Error>(&bytes).unwrap();
+        let bytes = rkyv::to_bytes::<rancor::Error>(&v).unwrap();
+        let back = rkyv::from_bytes::<ResumableSessions, rancor::Error>(&bytes).unwrap();
         assert_eq!(back.request_id, 8);
         assert_eq!(back.query, "auth");
         assert_eq!(back.sessions.len(), 1);

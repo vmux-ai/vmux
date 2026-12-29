@@ -120,6 +120,7 @@ mod tests {
     use crate::state::ChatUiState;
     use crate::ui::state::use_chat;
     use dioxus::core::VirtualDom;
+    use vmux_ui::hooks::use_ui_state;
 
     #[component]
     fn LargeResumeFixture(count: usize, selected: usize) -> Element {
@@ -143,7 +144,7 @@ mod tests {
             }),
             ..Default::default()
         };
-        let mut root = vmux_ui::hooks::use_ui_state::<ChatUiState>().state;
+        let mut root = use_ui_state::<ChatUiState>().state;
         use_hook(move || {
             root.set(state);
         });

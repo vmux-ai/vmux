@@ -1,6 +1,7 @@
 use crate::event::{ChatGoToBranch, ChatSelectWorkspace, ModelOptionEntry, SetAgentEffort};
 use crate::ui::state::Chat;
 use dioxus::prelude::*;
+use vmux_api::protocol::AcpModeOption;
 use vmux_ui::components::composer::{PROMPT_INPUT_ID, PromptFocus};
 use vmux_ui::components::composer_bar::{
     BranchMenuData, ComposerMenus, EffortMenuData, LiveViewMenuData, PermissionMenuData,
@@ -62,9 +63,7 @@ impl From<Chat> for ChatMenuSet {
         let permission = PermissionMenuData {
             modes: permission_state.modes,
             current_mode_id: permission_state.current_mode_id,
-            on_select: EventHandler::new(move |mode: vmux_api::protocol::AcpModeOption| {
-                chat.select_mode(mode.id)
-            }),
+            on_select: EventHandler::new(move |mode: AcpModeOption| chat.select_mode(mode.id)),
         };
         let project = ProjectMenuData {
             projects: context.projects.clone(),

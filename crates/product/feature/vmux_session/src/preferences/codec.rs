@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
+use std::str;
 
+use ron::ser::{self as ron_ser, PrettyConfig};
 use serde::{Deserialize, Serialize};
 use vmux_api::command_bar::{AgentModels, AgentModes};
 use vmux_api::protocol::AcpModeOption;
@@ -99,7 +101,7 @@ impl TryFrom<&[u8]> for StoredSessionPreferences {
     type Error = String;
 
     fn try_from(bytes: &[u8]) -> Result<Self, Self::Error> {
-        let text = std::str::from_utf8(bytes).map_err(|error| error.to_string())?;
+        let text = str::from_utf8(bytes).map_err(|error| error.to_string())?;
         let store: Self = ron::from_str(text).map_err(|error| error.to_string())?;
         if store.version != Self::VERSION {
             return Err(format!(
@@ -115,11 +117,11 @@ impl TryFrom<&StoredSessionPreferences> for Vec<u8> {
     type Error = String;
 
     fn try_from(store: &StoredSessionPreferences) -> Result<Self, Self::Error> {
-        let pretty = ron::ser::PrettyConfig::new()
+        let pretty = PrettyConfig::new()
             .struct_names(false)
             .separate_tuple_members(true);
         let mut text =
-            ron::ser::to_string_pretty(store, pretty).map_err(|error| error.to_string())?;
+            ron_ser::to_string_pretty(store, pretty).map_err(|error| error.to_string())?;
         text.push('\n');
         let bytes = text.into_bytes();
         if bytes.len() > Content::MAX_BYTES {

@@ -8,7 +8,8 @@ use vmux_ecs::{CreatedAt, Order};
 
 use bevy_app::TaskPoolPlugin;
 use bevy_asset::AssetPlugin;
-use vmux_contract::store::WorkspaceStoredPlugin;
+use bevy_ecs::reflect::AppTypeRegistry;
+use vmux_contract::store::{WorkspaceStored, WorkspaceStoredPlugin};
 use vmux_store::{LoadWorldSnapshot, Save, SaveWorldSnapshot};
 
 struct Fixture {
@@ -152,12 +153,8 @@ impl Fixture {
             WorkspaceStoredPlugin::<SessionId>::default(),
             WorkspaceStoredPlugin::<CreatedAt>::default(),
         ));
-        let registry = self
-            .app
-            .world()
-            .resource::<bevy_ecs::reflect::AppTypeRegistry>()
-            .read();
-        let filter = vmux_contract::store::WorkspaceStored::filter(&registry)
+        let registry = self.app.world().resource::<AppTypeRegistry>().read();
+        let filter = WorkspaceStored::filter(&registry)
             .allow::<Save>()
             .allow::<ChildOf>()
             .allow::<Children>()

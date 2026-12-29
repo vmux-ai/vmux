@@ -1,8 +1,10 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::fmt;
 use std::rc::Rc;
 
 use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use dioxus::prelude::*;
 use vmux_api::chat::{ChatTurn, ChatTurnRow};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
@@ -303,7 +305,7 @@ fn ActivityLog(
     active_row_index: Option<u32>,
     rows: Vec<(String, ChatTurnRow)>,
 ) -> Element {
-    let encoded = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&identity);
+    let encoded = URL_SAFE_NO_PAD.encode(&identity);
     let id = format!("chat-log-{turn_index}-{encoded}");
     let label_class = if active {
         "chat-active-shimmer font-medium tabular-nums"
@@ -358,7 +360,7 @@ impl BlockIdentity {
 
     pub(super) fn anchor(index: u32, kind: &str) -> String {
         let id = Self::key(index);
-        let encoded = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(id);
+        let encoded = URL_SAFE_NO_PAD.encode(id);
         format!("chat-{kind}-{encoded}")
     }
 
@@ -416,7 +418,7 @@ fn TurnRow(
     active: bool,
     expanded: bool,
 ) -> Element {
-    let encoded = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&identity);
+    let encoded = URL_SAFE_NO_PAD.encode(&identity);
     let id = if identity.parse::<usize>().is_ok() {
         format!("chat-row-{turn_index}-{encoded}")
     } else {
@@ -442,8 +444,8 @@ pub(super) fn DisclosureIcon() -> Element {
 
 struct Elapsed(u32);
 
-impl std::fmt::Display for Elapsed {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for Elapsed {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.0 >= 60 {
             return write!(formatter, "{}:{:02}", self.0 / 60, self.0 % 60);
         }

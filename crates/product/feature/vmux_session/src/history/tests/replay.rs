@@ -1,4 +1,5 @@
 use super::*;
+use vmux_api::session::ConversationEvent as SerializedEvent;
 
 #[test]
 fn native_history_and_protocol_replay_keep_one_event_identity_in_both_orders() {
@@ -319,18 +320,16 @@ fn native_single_event_shrink_preserves_an_authoritative_operation() {
     fixture
         .app
         .world_mut()
-        .write_message(crate::OperationCommitted(
-            vmux_api::session::ConversationEvent {
-                event_id: identity.event_id,
-                session_id: SessionId::new("canonical"),
-                actor_id: identity.actor_id,
-                client_op_id: identity.client_op_id,
-                server_seq: identity.sequence,
-                created_at_ms: 42,
-                reply_to: identity.reply_to,
-                message: message.clone(),
-            },
-        ));
+        .write_message(crate::OperationCommitted(SerializedEvent {
+            event_id: identity.event_id,
+            session_id: SessionId::new("canonical"),
+            actor_id: identity.actor_id,
+            client_op_id: identity.client_op_id,
+            server_seq: identity.sequence,
+            created_at_ms: 42,
+            reply_to: identity.reply_to,
+            message: message.clone(),
+        }));
     fixture.app.update();
     let operation = fixture.operation(false);
     assert_eq!(
@@ -401,20 +400,18 @@ fn native_group_partial_shrink_preserves_original_multi_block_event_identity() {
             fixture
                 .app
                 .world_mut()
-                .write_message(crate::OperationCommitted(
-                    vmux_api::session::ConversationEvent {
-                        event_id: identity.event_id,
-                        session_id: SessionId::new("canonical"),
-                        actor_id: identity.actor_id,
-                        client_op_id: identity.client_op_id,
-                        server_seq: identity.sequence,
-                        created_at_ms: 42,
-                        reply_to: identity.reply_to,
-                        message: Message::Assistant {
-                            blocks: vec![c.clone(), d.clone()],
-                        },
+                .write_message(crate::OperationCommitted(SerializedEvent {
+                    event_id: identity.event_id,
+                    session_id: SessionId::new("canonical"),
+                    actor_id: identity.actor_id,
+                    client_op_id: identity.client_op_id,
+                    server_seq: identity.sequence,
+                    created_at_ms: 42,
+                    reply_to: identity.reply_to,
+                    message: Message::Assistant {
+                        blocks: vec![c.clone(), d.clone()],
                     },
-                ));
+                }));
             fixture.app.update();
         }
         for blocks in [
@@ -552,18 +549,16 @@ fn native_group_shrink_preserves_an_authoritative_committed_operation() {
     fixture
         .app
         .world_mut()
-        .write_message(crate::OperationCommitted(
-            vmux_api::session::ConversationEvent {
-                event_id: identity.event_id.clone(),
-                session_id: SessionId::new("canonical"),
-                actor_id: identity.actor_id.clone(),
-                client_op_id: identity.client_op_id.clone(),
-                server_seq: identity.sequence,
-                created_at_ms: 42,
-                reply_to: identity.reply_to.clone(),
-                message: second.clone(),
-            },
-        ));
+        .write_message(crate::OperationCommitted(SerializedEvent {
+            event_id: identity.event_id.clone(),
+            session_id: SessionId::new("canonical"),
+            actor_id: identity.actor_id.clone(),
+            client_op_id: identity.client_op_id.clone(),
+            server_seq: identity.sequence,
+            created_at_ms: 42,
+            reply_to: identity.reply_to.clone(),
+            message: second.clone(),
+        }));
     fixture.app.update();
     let operation = fixture.operation(false);
     assert_eq!(

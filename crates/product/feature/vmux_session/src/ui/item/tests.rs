@@ -52,15 +52,18 @@ mod disclosure_tests {
     use super::super::*;
     use dioxus::core::{AttributeValue, Mutation};
     use dioxus::prelude::Event as UiEvent;
+    use dioxus_html::geometry::PixelsSize;
     use dioxus_html::{
         Code, EventData, Key, Location, Modifiers, SerializedHtmlEventConverter,
         SerializedKeyboardData, SerializedMouseData, SerializedResizeData,
     };
+    use rkyv::rancor;
     use std::cell::RefCell;
     use std::rc::Rc;
     use vmux_api::BinEvent;
     use vmux_api::chat::{
-        ChatBlock, ChatToolArguments, ChatToolCall, ChatToolChildCall, ChatTurn, ChatTurnRow,
+        ChatBlock, ChatToolArguments, ChatToolCall, ChatToolChildCall, ChatToolKind, ChatTurn,
+        ChatTurnRow,
     };
     use vmux_api::command_bar::OpenRequest;
     use vmux_api::open_target::{OpenTarget, PaneDirection, PaneOpenMode, PaneTarget};
@@ -127,7 +130,7 @@ mod disclosure_tests {
                     if id == crate::event::ChatToolFileOpen::id() {
                         let request = rkyv::from_bytes::<
                             crate::event::ChatToolFileOpen,
-                            rkyv::rancor::Error,
+                            rancor::Error,
                         >(bytes)
                         .unwrap();
                         host.0.borrow_mut().push(OpenRequest {
@@ -137,9 +140,9 @@ mod disclosure_tests {
                         host.1.borrow_mut().push(request);
                     }
                     if id == OpenRequest::id() {
-                        host.0.borrow_mut().push(
-                            rkyv::from_bytes::<OpenRequest, rkyv::rancor::Error>(bytes).unwrap(),
-                        );
+                        host.0
+                            .borrow_mut()
+                            .push(rkyv::from_bytes::<OpenRequest, rancor::Error>(bytes).unwrap());
                     }
                     Ok(())
                 }),
@@ -155,7 +158,7 @@ mod disclosure_tests {
             ToolCall,
             ToolCallProps {
                 call: ChatToolCall {
-                    kind: vmux_api::chat::ChatToolKind::Command,
+                    kind: ChatToolKind::Command,
                     arguments: arguments.clone(),
                     ..Default::default()
                 },
@@ -167,7 +170,7 @@ mod disclosure_tests {
             ToolChildCall,
             ToolChildCallProps {
                 call: ChatToolChildCall {
-                    kind: vmux_api::chat::ChatToolKind::Command,
+                    kind: ChatToolKind::Command,
                     arguments,
                     ..Default::default()
                 },
@@ -281,7 +284,7 @@ mod disclosure_tests {
     fn folded_reads_and_batches_keep_clickable_file_names() {
         let path = "/work/skills/caveman/SKILL.md";
         let call = ChatToolCall {
-            kind: vmux_api::chat::ChatToolKind::ReadFile,
+            kind: ChatToolKind::ReadFile,
             arguments: ChatToolArguments::Raw(format!(
                 "text(await tools.exec_command({{cmd: \"cat {path}\"}}));"
             )),
@@ -439,7 +442,7 @@ mod disclosure_tests {
             (1600.0, true, false, OpenTarget::InNewStack),
             (1600.0, true, true, OpenTarget::InNewTab),
         ] {
-            let size = dioxus_html::geometry::PixelsSize::new(width, 900.0);
+            let size = PixelsSize::new(width, 900.0);
             dom.runtime().handle_event(
                 "resize",
                 UiEvent::new(
@@ -555,7 +558,7 @@ mod disclosure_tests {
     #[test]
     fn command_rows_show_exploration_steps_and_real_commands_instead_of_the_wrapper() {
         let call = ChatToolCall {
-            kind: vmux_api::chat::ChatToolKind::Command,
+            kind: ChatToolKind::Command,
             arguments: ChatToolArguments::Raw(r#"text(await tools.exec_command({cmd:"sed -n '1,10p' src/host.rs; rg -n 'fixed' crates"}));"#.into()),
             ..Default::default()
         };

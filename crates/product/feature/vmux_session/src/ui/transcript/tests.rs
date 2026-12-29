@@ -64,7 +64,7 @@ fn LargeTranscriptFixture(turn_count: usize, loaded_start: u32, has_older: bool)
         },
         ..Default::default()
     };
-    let binding = vmux_ui::hooks::use_ui_state::<ChatUiState>();
+    let binding = use_ui_state::<ChatUiState>();
     let mut root = binding.state;
     use_hook(move || {
         root.set(state);

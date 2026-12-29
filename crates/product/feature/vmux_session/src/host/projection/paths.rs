@@ -1,3 +1,5 @@
+use std::path::Path;
+
 pub(super) struct ToolArgumentPaths<'a>(pub(super) &'a str);
 
 impl ToolArgumentPaths<'_> {
@@ -23,7 +25,7 @@ impl ToolArgumentPaths<'_> {
             serde_json::Value::Object(map) => map.iter().any(|(key, value)| {
                 matches!(key.as_str(), "path" | "file" | "file_path" | "filename")
                     && value.as_str().is_some_and(|path| {
-                        std::path::Path::new(path)
+                        Path::new(path)
                             .file_name()
                             .and_then(|name| name.to_str())
                             .is_some_and(|name| name.eq_ignore_ascii_case("SKILL.md"))

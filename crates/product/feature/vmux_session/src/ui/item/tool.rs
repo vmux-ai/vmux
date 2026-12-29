@@ -1,14 +1,19 @@
+use std::path::{Path, PathBuf};
+
 use dioxus::prelude::*;
 use vmux_api::chat::{
-    ChatToolArgument, ChatToolArgumentValue, ChatToolArguments, ChatToolCall, ExploreStep,
+    ChatActivityKind, ChatToolArgument, ChatToolArgumentValue, ChatToolArguments, ChatToolCall,
+    ChatToolKind, ExploreStep,
 };
 use vmux_api::command_bar::OpenRequest;
 use vmux_api::open_target::{OpenTarget, PaneDirection, PaneOpenMode, PaneTarget};
+use vmux_ui::clipboard::Clipboard;
 use vmux_ui::components::code::ShellCode;
 use vmux_ui::components::context_menu::{
     ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger,
 };
 use vmux_ui::file_icon::TypeIcon;
+use vmux_ui::hooks::{UiStateBinding, send};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::navigation::NavigationGesture;
 
@@ -193,8 +198,7 @@ pub(super) fn ToolFiles(paths: Vec<String>) -> Element {
 pub(super) fn ToolFileLink(path: String, #[props(default)] read: bool) -> Element {
     let placement = try_consume_context::<FilePlacement>();
     let menu = try_consume_context::<FileMenu>();
-    let binding =
-        try_consume_context::<vmux_ui::hooks::UiStateBinding<crate::state::ChatUiState>>();
+    let binding = try_consume_context::<UiStateBinding<crate::state::ChatUiState>>();
     let cwd = binding
         .map(|binding| binding.state.read().composer.cwd.clone())
         .unwrap_or_default();
@@ -222,7 +226,7 @@ pub(super) fn ToolFileLink(path: String, #[props(default)] read: bool) -> Elemen
                         let width = placement.map(|placement| *placement.0.peek()).unwrap_or(0.0);
                         let target = NavigationGesture::from_mouse(&event).open_target();
                         let open = (target != OpenTarget::InPlace).then_some(target);
-                        let _ = vmux_ui::hooks::send(&crate::event::ChatToolFileOpen { url: clicked_url.clone(), width, open });
+                        let _ = send(&crate::event::ChatToolFileOpen { url: clicked_url.clone(), width, open });
                     },
                     oncontextmenu: move |_| {
                         if let Some(menu) = menu {
@@ -258,7 +262,7 @@ pub(in super::super) fn ToolFileMenu(children: Element) -> Element {
                     index: 3usize,
                     value: "copy-url".to_string(),
                     on_select: move |_: String| {
-                        vmux_ui::clipboard::Clipboard::write(&url);
+                        Clipboard::write(&url);
                     },
                     {translate("common-copy-url")}
                 }
@@ -284,7 +288,7 @@ fn ToolFileOpenItem(index: usize, url: String, target: OpenTarget, label: &'stat
             index,
             value: label.to_string(),
             on_select: move |_: String| {
-                let _ = vmux_ui::hooks::send(&OpenRequest { value: url.clone(), open: Some(target) });
+                let _ = send(&OpenRequest { value: url.clone(), open: Some(target) });
             },
             {translate(label)}
         }
@@ -310,11 +314,11 @@ impl FileReference {
             };
             path
         } else {
-            let path = std::path::PathBuf::from(path);
+            let path = PathBuf::from(path);
             if path.is_absolute() || cwd.is_empty() {
                 path
             } else {
-                std::path::Path::new(cwd).join(path)
+                Path::new(cwd).join(path)
             }
         };
         let displayed = if !cwd.is_empty() {
@@ -324,11 +328,8 @@ impl FileReference {
         };
         let label = if displayed.components().count() > 2 {
             let name = displayed.file_name().unwrap_or_default();
-            match displayed.parent().and_then(std::path::Path::file_name) {
-                Some(parent) => std::path::Path::new(parent)
-                    .join(name)
-                    .to_string_lossy()
-                    .into_owned(),
+            match displayed.parent().and_then(Path::file_name) {
+                Some(parent) => Path::new(parent).join(name).to_string_lossy().into_owned(),
                 None => name.to_string_lossy().into_owned(),
             }
         } else {
@@ -385,11 +386,7 @@ pub(super) fn ToolCall(call: ChatToolCall, #[props(default)] active: bool) -> El
     };
     let exploration = command.as_ref().and_then(|command| command.exploration());
     let label = if !edits.is_empty() {
-        ToolPresentation::for_call(
-            vmux_api::chat::ChatToolKind::WriteFile,
-            &call.fallback_label,
-        )
-        .label
+        ToolPresentation::for_call(ChatToolKind::WriteFile, &call.fallback_label).label
     } else if let Some(steps) = &exploration {
         ToolPresentation::for_exploration(steps).label
     } else {
@@ -397,15 +394,15 @@ pub(super) fn ToolCall(call: ChatToolCall, #[props(default)] active: bool) -> El
     };
     let children = call.children.clone();
     let icon_kind = if !edits.is_empty() {
-        vmux_api::chat::ChatToolKind::WriteFile
+        ChatToolKind::WriteFile
     } else if let Some(steps) = &exploration {
         if steps
             .iter()
             .all(|step| matches!(step, ExploreStep::Read { .. }))
         {
-            vmux_api::chat::ChatToolKind::ReadFile
+            ChatToolKind::ReadFile
         } else {
-            vmux_api::chat::ChatToolKind::Search
+            ChatToolKind::Search
         }
     } else {
         call.kind
@@ -424,7 +421,7 @@ pub(super) fn ToolCall(call: ChatToolCall, #[props(default)] active: bool) -> El
                 file_path: icon_path,
                 kind: icon_kind,
                 shell,
-                activity: if !edits.is_empty() { vmux_api::chat::ChatActivityKind::WriteFile } else if exploration.is_some() { vmux_api::chat::ChatActivityKind::Search } else { call.activity },
+                activity: if !edits.is_empty() { ChatActivityKind::WriteFile } else if exploration.is_some() { ChatActivityKind::Search } else { call.activity },
             }
             div { class: "min-w-0 flex-1",
                 details { open: false, class: "disclosure text-xs text-muted-foreground", "data-vmux-disclosure-key": disclosure,

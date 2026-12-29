@@ -9,7 +9,9 @@ use std::{cell::RefCell, rc::Rc};
 use virtual_list::{TRANSCRIPT_TURN_HEIGHT, TranscriptTurnList};
 use vmux_ui::components::notice_banner::{NoticeBanner, NoticeTone};
 use vmux_ui::components::skeleton::Skeleton;
+use vmux_ui::hooks::use_ui_state;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
+use vmux_ui::scroll::{ScrollIntoView, StickySections};
 
 mod jump_rail;
 mod queued;
@@ -17,7 +19,7 @@ mod virtual_list;
 
 #[component]
 fn SetupReplies(chat: Chat) -> Element {
-    let state = vmux_ui::hooks::use_ui_state::<crate::onboarding::OnboardingUiState>()
+    let state = use_ui_state::<crate::onboarding::OnboardingUiState>()
         .state
         .read()
         .clone();
@@ -68,7 +70,7 @@ pub(super) fn ChatTranscript(
     chat: Chat,
     #[props(default)] reserve_details_toggle: bool,
 ) -> Element {
-    use_hook(vmux_ui::scroll::StickySections::install);
+    use_hook(StickySections::install);
     let section_keys = use_hook(|| Rc::new(RefCell::new(Keys::default())));
     let mut scroll_container = chat.transcript.scroll_container;
     let at_bottom = chat.transcript.at_bottom;
@@ -147,7 +149,7 @@ pub(super) fn ChatTranscript(
                 anchors: turn_anchors,
                 on_jump: move |(turn_index, target): (usize, String)| {
                     chat.transcript.reveal(&target);
-                    vmux_ui::scroll::ScrollIntoView::element_to_smooth(
+                    ScrollIntoView::element_to_smooth(
                         "chat-transcript-virtual-list",
                         turn_index as f64 * TRANSCRIPT_TURN_HEIGHT,
                     );

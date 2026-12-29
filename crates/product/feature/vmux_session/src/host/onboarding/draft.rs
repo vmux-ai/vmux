@@ -1,7 +1,10 @@
 use bevy_app::{App, Plugin, PostUpdate, Startup};
 use bevy_ecs::prelude::*;
+use vmux_api::command_bar::CommandBarPage;
 pub use vmux_contract::session::surface::ProvidersChanged;
+use vmux_feature::command::ContributedPage;
 use vmux_profile::ActiveProfileQuery;
+use vmux_ui::i18n;
 
 use super::OnboardingPhase;
 use crate::onboarding::{AgentOption, SetupReply};
@@ -135,12 +138,12 @@ fn load(profiles: Query<ActiveProfileQuery>, mut commands: Commands) {
         Name::new("Agent setup"),
         draft,
         Catalog::default(),
-        vmux_feature::command::ContributedPage {
+        ContributedPage {
             id: "conversation-setup".into(),
             rank: 1000,
-            page: vmux_api::command_bar::CommandBarPage {
+            page: CommandBarPage {
                 url: "vmux://start/onboarding/agent".into(),
-                title: vmux_ui::i18n::translate("onboarding-setup"),
+                title: i18n::translate("onboarding-setup"),
                 keywords: vec![
                     "onboarding".into(),
                     "setup".into(),

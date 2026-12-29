@@ -1,13 +1,16 @@
 use super::*;
 use crate::event::ChatSnapshot;
 use crate::state::ChatUiState;
-use dioxus::core::{AttributeValue, Mutation, VirtualDom};
+use dioxus::core::{AttributeValue, ElementId, Mutation, VirtualDom};
 use dioxus_html::{
     Code, EventData, Location, Modifiers, SerializedFormData, SerializedHtmlEventConverter,
     SerializedKeyboardData, SerializedMouseData,
 };
+use rkyv::rancor;
+use std::collections::HashSet;
 use std::{cell::RefCell, rc::Rc};
 use vmux_api::BinEvent;
+use vmux_api::command_bar::OpenRequest;
 use vmux_ui::transport::{HostBinding, PageHost};
 
 struct Notice<'a>(&'a str);
@@ -33,7 +36,7 @@ impl<'a> Notice<'a> {
 
 #[derive(Default)]
 struct Dom {
-    inert: std::collections::HashSet<dioxus::core::ElementId>,
+    inert: HashSet<ElementId>,
 }
 
 impl Dom {
@@ -70,11 +73,10 @@ impl Host {
             send: Box::new(move |id, bytes| {
                 if id == ChatAuthenticate::id() {
                     let request =
-                        rkyv::from_bytes::<ChatAuthenticate, rkyv::rancor::Error>(bytes).unwrap();
+                        rkyv::from_bytes::<ChatAuthenticate, rancor::Error>(bytes).unwrap();
                     host.0.borrow_mut().push(request.method_id);
                 } else if id == ChatSaveKey::id() {
-                    let request =
-                        rkyv::from_bytes::<ChatSaveKey, rkyv::rancor::Error>(bytes).unwrap();
+                    let request = rkyv::from_bytes::<ChatSaveKey, rancor::Error>(bytes).unwrap();
                     assert_eq!(request.key.expose(), "private-test-api-key");
                     host.0.borrow_mut().push("key".into());
                 } else if id == crate::event::ChatSubmit::id()
@@ -89,12 +91,8 @@ impl Host {
                     host.0.borrow_mut().push("cancel".into());
                 } else if id == OnboardingChooseAgent::id() {
                     host.0.borrow_mut().push("choose-agent".into());
-                } else if id == vmux_api::command_bar::OpenRequest::id() {
-                    let request = rkyv::from_bytes::<
-                        vmux_api::command_bar::OpenRequest,
-                        rkyv::rancor::Error,
-                    >(bytes)
-                    .unwrap();
+                } else if id == OpenRequest::id() {
+                    let request = rkyv::from_bytes::<OpenRequest, rancor::Error>(bytes).unwrap();
                     host.0.borrow_mut().push(request.value);
                 }
                 Ok(())
@@ -112,7 +110,7 @@ fn Login(
     #[props(default)] key_available: bool,
     #[props(default)] persisted_key_entry: bool,
 ) -> Element {
-    let mut state = vmux_ui::hooks::use_ui_state::<ChatUiState>().state;
+    let mut state = use_ui_state::<ChatUiState>().state;
     use_hook(move || {
         state.set(ChatUiState {
             snapshot: ChatSnapshot {
@@ -123,12 +121,12 @@ fn Login(
                 header_name: "Test ACP".into(),
                 authentication_pending: pending,
                 authentication_methods: vec![
-                    vmux_api::protocol::AuthenticationMethod {
+                    AuthenticationMethod {
                         id: "api-key".into(),
                         name: "API Key".into(),
                         description: String::new(),
                     },
-                    vmux_api::protocol::AuthenticationMethod {
+                    AuthenticationMethod {
                         id: "chat-gpt".into(),
                         name: "ChatGPT".into(),
                         description: String::new(),
@@ -140,7 +138,7 @@ fn Login(
             ..Default::default()
         })
     });
-    let mut key_state = vmux_ui::hooks::use_ui_state::<KeyEntryUiState>().state;
+    let mut key_state = use_ui_state::<KeyEntryUiState>().state;
     use_hook(move || {
         if key_available {
             key_state.set(KeyEntryUiState {
@@ -149,7 +147,7 @@ fn Login(
             });
         }
     });
-    let mut setup = vmux_ui::hooks::use_ui_state::<OnboardingUiState>().state;
+    let mut setup = use_ui_state::<OnboardingUiState>().state;
     use_hook(move || {
         if persisted_key_entry {
             setup.set(OnboardingUiState {
@@ -583,7 +581,7 @@ fn progress_uses_one_label_and_exposes_real_or_indeterminate_installation_progre
 
 #[component]
 fn FailedSetup(#[props(default = true)] setup: bool) -> Element {
-    let mut state = vmux_ui::hooks::use_ui_state::<ChatUiState>().state;
+    let mut state = use_ui_state::<ChatUiState>().state;
     use_hook(move || {
         state.set(ChatUiState {
             snapshot: ChatSnapshot {
@@ -596,7 +594,7 @@ fn FailedSetup(#[props(default = true)] setup: bool) -> Element {
             ..Default::default()
         })
     });
-    vmux_ui::hooks::use_ui_state::<KeyEntryUiState>();
+    use_ui_state::<KeyEntryUiState>();
     let chat = super::super::state::use_chat("failed-setup".into());
     let keys = super::super::keys::use_chat_keys(chat);
     use_context_provider(|| keys);

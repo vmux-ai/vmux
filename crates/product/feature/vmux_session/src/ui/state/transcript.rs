@@ -1,5 +1,7 @@
+use dioxus::html::ScrollBehavior;
 use dioxus::prelude::*;
 use vmux_ui::hooks::send;
+use vmux_ui::scroll::ScrollIntoView;
 
 use super::super::scroll;
 use crate::event::{ChatHistoryMoreRequest, ChatTranscriptState};
@@ -96,11 +98,7 @@ impl Transcript {
 
     pub(in super::super) fn reveal(self, target: &str) {
         self.stop_following();
-        vmux_ui::scroll::ScrollIntoView::section(
-            "chat-scroll",
-            target,
-            dioxus::html::ScrollBehavior::Smooth,
-        );
+        ScrollIntoView::section("chat-scroll", target, ScrollBehavior::Smooth);
     }
 
     pub(in super::super) fn request_history(self) {

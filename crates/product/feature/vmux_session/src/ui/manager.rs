@@ -450,6 +450,8 @@ fn StartSessionButton() -> Element {
 mod tests {
     use super::*;
     #[cfg(feature = "app")]
+    use crate::host::manager_fixture::ManagerFixture as HostManagerFixture;
+    #[cfg(feature = "app")]
     use bevy_ecs::prelude::{Entity, With};
     #[cfg(feature = "app")]
     use dioxus::core::{AttributeValue, ElementId, Mutation};
@@ -459,6 +461,8 @@ mod tests {
         SerializedMouseData,
     };
     #[cfg(feature = "app")]
+    use rkyv::rancor;
+    #[cfg(feature = "app")]
     use std::cell::RefCell;
     #[cfg(feature = "app")]
     use vmux_api::BinEvent;
@@ -467,7 +471,7 @@ mod tests {
 
     #[cfg(feature = "app")]
     struct ManagerHost {
-        fixture: RefCell<crate::host::manager_fixture::ManagerFixture>,
+        fixture: RefCell<HostManagerFixture>,
         listeners: RefCell<Vec<BytesListener>>,
         archived: RefCell<Vec<String>>,
     }
@@ -480,11 +484,9 @@ mod tests {
             HostBinding::new(PageHost {
                 send: Box::new(move |id, bytes| {
                     if id == crate::event::SessionsArchive::id() {
-                        let request = rkyv::from_bytes::<
-                            crate::event::SessionsArchive,
-                            rkyv::rancor::Error,
-                        >(bytes)
-                        .unwrap();
+                        let request =
+                            rkyv::from_bytes::<crate::event::SessionsArchive, rancor::Error>(bytes)
+                                .unwrap();
                         *send_host.archived.borrow_mut() = request.ids.clone();
                         let mut fixture = send_host.fixture.borrow_mut();
                         fixture.input(request);
@@ -503,7 +505,7 @@ mod tests {
         }
         fn new() -> Self {
             Self {
-                fixture: RefCell::new(crate::host::manager_fixture::ManagerFixture::new()),
+                fixture: RefCell::new(HostManagerFixture::new()),
                 listeners: RefCell::new(Vec::new()),
                 archived: RefCell::new(Vec::new()),
             }
@@ -530,7 +532,7 @@ mod tests {
             let state = fixture.update();
             drop(fixture);
             let frame = vmux_api::UiStateFrame::<ManagerUiState, ManagerUiState>::Snapshot(state);
-            let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&frame).unwrap();
+            let bytes = rkyv::to_bytes::<rancor::Error>(&frame).unwrap();
             for listener in self.listeners.borrow_mut().iter_mut() {
                 listener(&bytes);
             }
@@ -548,7 +550,7 @@ mod tests {
     #[cfg(feature = "app")]
     #[component]
     fn ManagerPage() -> Element {
-        vmux_ui::hooks::use_ui_state::<SessionCatalogUiState>();
+        use_ui_state::<SessionCatalogUiState>();
         rsx! { SessionsManager {} }
     }
 

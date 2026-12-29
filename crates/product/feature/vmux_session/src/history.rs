@@ -1,5 +1,6 @@
 use bevy_app::{App, Plugin as BevyPlugin, Update};
 use bevy_ecs::prelude::*;
+use vmux_api::protocol::AgentPromptEnvelope;
 use vmux_api::session::{AssistantBlock, Message};
 pub use vmux_contract::session::history::{
     Applied, Boundary, Committed, FileFacts, MoreRequest, Page, Prepare, Read, Ready, Received,
@@ -70,12 +71,8 @@ impl HistoryDiff<'_> {
                     attachments: y,
                 },
             ) => {
-                let da = vmux_api::protocol::AgentPromptEnvelope::new(a)
-                    .display()
-                    .unwrap_or(a);
-                let db = vmux_api::protocol::AgentPromptEnvelope::new(b)
-                    .display()
-                    .unwrap_or(b);
+                let da = AgentPromptEnvelope::new(a).display().unwrap_or(a);
+                let db = AgentPromptEnvelope::new(b).display().unwrap_or(b);
                 da == db && x == y
             }
             (Message::Assistant { blocks: a }, Message::Assistant { blocks: b }) => {

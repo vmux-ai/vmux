@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use bevy_ecs::prelude::Component;
+use vmux_api::media::MediaKind;
 use vmux_ecs::{TokioRuntime, TokioTaskHandle};
 
 use crate::platform::{FileReadAtBytes, RegularReadFile};
@@ -64,7 +65,7 @@ impl Source {
 
     fn open_at(port: u16, path: &Path) -> io::Result<Self> {
         let (file, size) = RegularReadFile::try_from(path)?.0;
-        let mime = vmux_api::media::MediaKind::mime(&path.to_string_lossy())
+        let mime = MediaKind::mime(&path.to_string_lossy())
             .filter(|mime| mime.starts_with("video/"))
             .ok_or_else(|| io::Error::other("unsupported video source"))?;
         let mime = if path
@@ -315,6 +316,8 @@ impl ByteRange {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     struct Client(url::Url);
@@ -349,7 +352,7 @@ mod tests {
     fn registered_video_serves_seek_ranges_and_revokes_after_drop() {
         let directory = vmux_test::TempDir::new("vmux-session-video").unwrap();
         let path = directory.path().join("clip.mov");
-        std::fs::write(&path, b"0123456789").unwrap();
+        fs::write(&path, b"0123456789").unwrap();
         let runtime = TokioRuntime::new();
         let (handle, task) =
             <(VideoServerHandle, TokioTaskHandle)>::try_from(VideoServerStart(runtime)).unwrap();

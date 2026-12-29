@@ -1,4 +1,5 @@
 use super::*;
+use vmux_api::session::ConversationEvent as SerializedEvent;
 
 #[test]
 fn partial_snapshot_prefix_keeps_its_place_between_new_native_pages() {
@@ -513,20 +514,18 @@ fn stored_aliases_restore_retired_events_and_preserve_operations_and_file_retry(
     fixture
         .app
         .world_mut()
-        .write_message(crate::OperationCommitted(
-            vmux_api::session::ConversationEvent {
-                event_id: identity.event_id.clone(),
-                session_id: SessionId::new("canonical"),
-                actor_id: identity.actor_id.clone(),
-                client_op_id: identity.client_op_id.clone(),
-                server_seq: identity.sequence,
-                created_at_ms: 42,
-                reply_to: identity.reply_to.clone(),
-                message: Message::Assistant {
-                    blocks: vec![c.clone()],
-                },
+        .write_message(crate::OperationCommitted(SerializedEvent {
+            event_id: identity.event_id.clone(),
+            session_id: SessionId::new("canonical"),
+            actor_id: identity.actor_id.clone(),
+            client_op_id: identity.client_op_id.clone(),
+            server_seq: identity.sequence,
+            created_at_ms: 42,
+            reply_to: identity.reply_to.clone(),
+            message: Message::Assistant {
+                blocks: vec![c.clone()],
             },
-        ));
+        }));
     fixture.app.update();
     let operation = fixture.operation(false);
     assert_eq!(

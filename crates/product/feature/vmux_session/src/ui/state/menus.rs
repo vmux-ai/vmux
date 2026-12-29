@@ -1,4 +1,6 @@
 use dioxus::prelude::*;
+use vmux_api::mcp::McpServerEntry;
+use vmux_api::prompt_media::{PromptComposerAttachment, PromptMediaOption};
 use vmux_ui::components::composer::{PROMPT_INPUT_ID, PromptFocus};
 use vmux_ui::components::composer_bar::ComposerMenuKind;
 use vmux_ui::hooks::send;
@@ -48,7 +50,7 @@ impl Chat {
         self.selector.value.read().models.clone()
     }
 
-    pub fn filtered_mcp_servers(&self) -> Vec<vmux_api::mcp::McpServerEntry> {
+    pub fn filtered_mcp_servers(&self) -> Vec<McpServerEntry> {
         self.selector.value.read().mcp_servers.clone()
     }
 
@@ -93,11 +95,11 @@ impl Chat {
         self.selector.value.read().active == Some(ChatListKind::Media)
     }
 
-    pub fn media_options(&self) -> Vec<vmux_api::prompt_media::PromptMediaOption> {
+    pub fn media_options(&self) -> Vec<PromptMediaOption> {
         self.root.read().composer_media.options.clone()
     }
 
-    pub fn composer_attachments(&self) -> Vec<vmux_api::prompt_media::PromptComposerAttachment> {
+    pub fn composer_attachments(&self) -> Vec<PromptComposerAttachment> {
         self.root.read().composer_media.attachments.clone()
     }
 

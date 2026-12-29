@@ -1,11 +1,12 @@
 use vmux_api::chat::{ChatActivityKind, ChatToolKind};
+use vmux_api::session::ToolKind;
 use vmux_ui::LanguageIconPath;
 
 use super::kind::ToolDescriptor;
 use super::paths::ToolArgumentPaths;
 
 pub(super) struct ToolClassification<'a> {
-    pub(super) kind: Option<vmux_api::session::ToolKind>,
+    pub(super) kind: Option<ToolKind>,
     pub(super) name: &'a str,
     pub(super) args: &'a str,
 }
@@ -17,27 +18,19 @@ impl ToolClassification<'_> {
             args: self.args,
         };
         match self.kind {
-            Some(vmux_api::session::ToolKind::Think) if descriptor.is_guardian() => {
-                ChatToolKind::Guardian
-            }
-            Some(vmux_api::session::ToolKind::Read) => {
+            Some(ToolKind::Think) if descriptor.is_guardian() => ChatToolKind::Guardian,
+            Some(ToolKind::Read) => {
                 if ToolArgumentPaths(self.args).reads_skill() {
                     ChatToolKind::ReadSkill
                 } else {
                     ChatToolKind::ReadFile
                 }
             }
-            Some(
-                vmux_api::session::ToolKind::Edit
-                | vmux_api::session::ToolKind::Delete
-                | vmux_api::session::ToolKind::Move,
-            ) => ChatToolKind::WriteFile,
-            Some(vmux_api::session::ToolKind::Search) => ChatToolKind::Search,
-            Some(vmux_api::session::ToolKind::Execute) => ChatToolKind::Command,
-            Some(vmux_api::session::ToolKind::Fetch) => ChatToolKind::Browser,
-            Some(vmux_api::session::ToolKind::Think | vmux_api::session::ToolKind::SwitchMode) => {
-                ChatToolKind::Other
-            }
+            Some(ToolKind::Edit | ToolKind::Delete | ToolKind::Move) => ChatToolKind::WriteFile,
+            Some(ToolKind::Search) => ChatToolKind::Search,
+            Some(ToolKind::Execute) => ChatToolKind::Command,
+            Some(ToolKind::Fetch) => ChatToolKind::Browser,
+            Some(ToolKind::Think | ToolKind::SwitchMode) => ChatToolKind::Other,
             _ => descriptor.kind(),
         }
     }
@@ -48,23 +41,19 @@ impl ToolClassification<'_> {
             .unwrap_or_else(|| self.inferred_activity())
     }
 
-    fn classified_activity(&self, kind: vmux_api::session::ToolKind) -> Option<ChatActivityKind> {
+    fn classified_activity(&self, kind: ToolKind) -> Option<ChatActivityKind> {
         let descriptor = ToolDescriptor {
             name: self.name,
             args: self.args,
         };
         Some(match kind {
-            vmux_api::session::ToolKind::Read => ChatActivityKind::ReadFile,
-            vmux_api::session::ToolKind::Edit
-            | vmux_api::session::ToolKind::Delete
-            | vmux_api::session::ToolKind::Move => ChatActivityKind::WriteFile,
-            vmux_api::session::ToolKind::Search => ChatActivityKind::Search,
-            vmux_api::session::ToolKind::Execute => ChatActivityKind::Command,
-            vmux_api::session::ToolKind::Think if descriptor.is_guardian() => {
-                ChatActivityKind::Guardian
-            }
-            vmux_api::session::ToolKind::Think => ChatActivityKind::Thinking,
-            vmux_api::session::ToolKind::Fetch => ChatActivityKind::Browser,
+            ToolKind::Read => ChatActivityKind::ReadFile,
+            ToolKind::Edit | ToolKind::Delete | ToolKind::Move => ChatActivityKind::WriteFile,
+            ToolKind::Search => ChatActivityKind::Search,
+            ToolKind::Execute => ChatActivityKind::Command,
+            ToolKind::Think if descriptor.is_guardian() => ChatActivityKind::Guardian,
+            ToolKind::Think => ChatActivityKind::Thinking,
+            ToolKind::Fetch => ChatActivityKind::Browser,
             _ => return None,
         })
     }
