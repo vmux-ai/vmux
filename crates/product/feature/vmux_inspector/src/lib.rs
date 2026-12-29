@@ -47,37 +47,32 @@ impl DebugRoute {
             InspectorView::Snapshots => "vmux://debug/snapshots",
         }
     }
+}
 
-    pub fn title_key(self) -> &'static str {
-        match self.view {
-            InspectorView::Plugins => "inspector-tab-plugins",
-            InspectorView::Ecs => "inspector-tab-ecs",
-            InspectorView::Timeline => "inspector-tab-timeline",
-            InspectorView::Snapshots => "inspector-tab-snapshots",
-        }
-    }
-
-    pub(crate) fn page_address(self, url: &str) -> PageAddress {
-        let options = [
-            InspectorView::Plugins,
-            InspectorView::Ecs,
-            InspectorView::Timeline,
-            InspectorView::Snapshots,
-        ]
-        .into_iter()
-        .map(|view| {
-            let route = Self { view };
-            AddressOption {
-                label_key: route.title_key().into(),
+impl From<DebugRoute> for PageAddress {
+    fn from(route: DebugRoute) -> Self {
+        let views = [
+            (InspectorView::Plugins, "inspector-tab-plugins"),
+            (InspectorView::Ecs, "inspector-tab-ecs"),
+            (InspectorView::Timeline, "inspector-tab-timeline"),
+            (InspectorView::Snapshots, "inspector-tab-snapshots"),
+        ];
+        let options = views
+            .into_iter()
+            .map(|(view, label_key)| AddressOption {
+                label_key: label_key.into(),
                 intent: Some(AddressIntent::Navigate {
-                    url: route.url().into(),
+                    url: DebugRoute { view }.url().into(),
                 }),
                 ..Default::default()
-            }
-        })
-        .collect();
-        PageAddress {
-            url: url.to_string(),
+            })
+            .collect();
+        let active_label_key = views
+            .into_iter()
+            .find_map(|(view, key)| (view == route.view).then_some(key))
+            .unwrap_or("inspector-tab-plugins");
+        Self {
+            url: route.url().into(),
             current: AddressOption {
                 label_key: "inspector-title".into(),
                 icon: Some(vmux_api::BuiltinIcon::Activity),
@@ -88,9 +83,9 @@ impl DebugRoute {
             },
             fixed: vec![AddressCrumb {
                 entry: AddressOption {
-                    label_key: self.title_key().into(),
+                    label_key: active_label_key.into(),
                     intent: Some(AddressIntent::Navigate {
-                        url: self.url().into(),
+                        url: route.url().into(),
                     }),
                     ..Default::default()
                 },

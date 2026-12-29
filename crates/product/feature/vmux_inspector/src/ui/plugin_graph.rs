@@ -56,11 +56,19 @@ struct GraphHighlight {
     downstream: HashSet<String>,
 }
 
-impl GraphHighlight {
-    fn compute(
-        selected_id: Option<&str>,
-        by_id: &HashMap<&str, &PluginDescriptorRow>,
-        dependents: &HashMap<&str, Vec<&str>>,
+impl
+    From<(
+        Option<&str>,
+        &HashMap<&str, &PluginDescriptorRow>,
+        &HashMap<&str, Vec<&str>>,
+    )> for GraphHighlight
+{
+    fn from(
+        (selected_id, by_id, dependents): (
+            Option<&str>,
+            &HashMap<&str, &PluginDescriptorRow>,
+            &HashMap<&str, Vec<&str>>,
+        ),
     ) -> Self {
         let Some(sel) = selected_id.filter(|id| by_id.contains_key(*id)) else {
             return Self {
@@ -97,76 +105,43 @@ impl GraphHighlight {
             downstream,
         }
     }
-
-    fn node_state(&self, id: &str) -> NodeHighlight {
-        let Some(sel) = self.selected.as_deref() else {
-            return NodeHighlight::Normal;
-        };
-        if id == sel {
-            NodeHighlight::Selected
-        } else if self.upstream.contains(id) {
-            NodeHighlight::Upstream
-        } else if self.downstream.contains(id) {
-            NodeHighlight::Downstream
-        } else {
-            NodeHighlight::Dimmed
-        }
-    }
-
-    fn edge_state(&self, from: &str, to: &str) -> NodeHighlight {
-        let Some(sel) = self.selected.as_deref() else {
-            return NodeHighlight::Normal;
-        };
-        if (to == sel || self.upstream.contains(to)) && self.upstream.contains(from) {
-            NodeHighlight::Upstream
-        } else if (from == sel || self.downstream.contains(from)) && self.downstream.contains(to) {
-            NodeHighlight::Downstream
-        } else {
-            NodeHighlight::Dimmed
-        }
-    }
 }
 
 struct GraphColumns<'a> {
     by_id: HashMap<&'a str, &'a PluginDescriptorRow>,
     dependents: HashMap<&'a str, Vec<&'a str>>,
+    columns: BTreeMap<usize, Vec<&'a PluginDescriptorRow>>,
 }
 
-impl<'a> GraphColumns<'a> {
-    fn index(plugins: &'a [PluginDescriptorRow]) -> Self {
+impl<'a> From<&'a [PluginDescriptorRow]> for GraphColumns<'a> {
+    fn from(plugins: &'a [PluginDescriptorRow]) -> Self {
         let by_id: HashMap<&str, &PluginDescriptorRow> =
             plugins.iter().map(|p| (p.id.as_str(), p)).collect();
         let mut dependents: HashMap<&str, Vec<&str>> = HashMap::new();
         for plugin in plugins {
+            let id = plugin.id.as_str();
             for dep in &plugin.dependencies {
-                if by_id.contains_key(dep.as_str()) && dep.as_str() != plugin.id.as_str() {
-                    dependents
-                        .entry(dep.as_str())
-                        .or_default()
-                        .push(plugin.id.as_str());
+                if dep.as_str() != id && by_id.contains_key(dep.as_str()) {
+                    dependents.entry(dep.as_str()).or_default().push(id);
                 }
             }
         }
-        Self { by_id, dependents }
-    }
-
-    fn assign_depths(&self, plugins: &'a [PluginDescriptorRow]) -> HashMap<&'a str, usize> {
         let mut depths: HashMap<&str, usize> = plugins.iter().map(|p| (p.id.as_str(), 0)).collect();
         let limit = plugins.len().max(1);
         for _ in 0..limit {
             let mut changed = false;
             for plugin in plugins {
+                let id = plugin.id.as_str();
                 let mut next = 0usize;
                 for dep in &plugin.dependencies {
-                    if dep.as_str() != plugin.id.as_str()
-                        && self.by_id.contains_key(dep.as_str())
-                        && let Some(&dep_depth) = depths.get(dep.as_str())
+                    if dep.as_str() != id
+                        && let Some(&d) = depths.get(dep.as_str())
                     {
-                        next = next.max(dep_depth + 1);
+                        next = next.max(d + 1);
                     }
                 }
                 let capped = next.min(limit);
-                if let Some(slot) = depths.get_mut(plugin.id.as_str())
+                if let Some(slot) = depths.get_mut(id)
                     && capped > *slot
                 {
                     *slot = capped;
@@ -177,77 +152,72 @@ impl<'a> GraphColumns<'a> {
                 break;
             }
         }
-        depths
-    }
-
-    fn ordered(
-        &self,
-        plugins: &'a [PluginDescriptorRow],
-    ) -> BTreeMap<usize, Vec<&'a PluginDescriptorRow>> {
-        let depths = self.assign_depths(plugins);
         let mut columns: BTreeMap<usize, Vec<&PluginDescriptorRow>> = BTreeMap::new();
         for plugin in plugins {
             let depth = depths.get(plugin.id.as_str()).copied().unwrap_or(0);
             columns.entry(depth).or_default().push(plugin);
         }
+        let rank = |role| match role {
+            AdapterRole::Core => 0u8,
+            AdapterRole::Platform => 1,
+            AdapterRole::Adapter => 2,
+            AdapterRole::Feature => 3,
+        };
         let mut row_pos: HashMap<&str, usize> = HashMap::new();
         for (&depth, col) in &mut columns {
+            let mut barycenters: HashMap<&str, f64> = HashMap::new();
+            if depth > 0 {
+                for plugin in col.iter() {
+                    let (mut sum, mut count) = (0.0, 0usize);
+                    for dep in &plugin.dependencies {
+                        if let Some(&row) = row_pos.get(dep.as_str()) {
+                            sum += row as f64;
+                            count += 1;
+                        }
+                    }
+                    let score = if count == 0 {
+                        f64::INFINITY
+                    } else {
+                        sum / (count as f64)
+                    };
+                    barycenters.insert(plugin.id.as_str(), score);
+                }
+            }
             col.sort_by(|a, b| {
                 if depth > 0 {
-                    let ba = Self::barycenter(a, &row_pos);
-                    let bb = Self::barycenter(b, &row_pos);
-                    if let Some(ord) = ba.partial_cmp(&bb)
+                    let ba = barycenters.get(a.id.as_str()).unwrap_or(&f64::INFINITY);
+                    let bb = barycenters.get(b.id.as_str()).unwrap_or(&f64::INFINITY);
+                    if let Some(ord) = ba.partial_cmp(bb)
                         && ord != Ordering::Equal
                     {
                         return ord;
                     }
                 }
-                Self::role_rank(a.adapter_role)
-                    .cmp(&Self::role_rank(b.adapter_role))
+                rank(a.adapter_role)
+                    .cmp(&rank(b.adapter_role))
                     .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
             });
             for (idx, plugin) in col.iter().enumerate() {
                 row_pos.insert(plugin.id.as_str(), idx);
             }
         }
-        columns
-    }
-
-    fn barycenter(plugin: &PluginDescriptorRow, row_pos: &HashMap<&str, usize>) -> f64 {
-        let mut sum = 0.0;
-        let mut count = 0usize;
-        for dep in &plugin.dependencies {
-            if let Some(&row) = row_pos.get(dep.as_str()) {
-                sum += row as f64;
-                count += 1;
-            }
-        }
-        if count == 0 {
-            f64::INFINITY
-        } else {
-            sum / (count as f64)
-        }
-    }
-
-    fn role_rank(role: AdapterRole) -> u8 {
-        match role {
-            AdapterRole::Core => 0,
-            AdapterRole::Platform => 1,
-            AdapterRole::Adapter => 2,
-            AdapterRole::Feature => 3,
+        Self {
+            by_id,
+            dependents,
+            columns,
         }
     }
 }
 
-impl PluginGraphLayout {
-    pub(super) fn build(plugins: &[PluginDescriptorRow], selected_id: Option<&str>) -> Self {
-        let graph = GraphColumns::index(plugins);
-        let columns = graph.ordered(plugins);
-        let highlight = GraphHighlight::compute(selected_id, &graph.by_id, &graph.dependents);
+impl From<(&[PluginDescriptorRow], Option<&str>)> for PluginGraphLayout {
+    fn from((plugins, selected_id): (&[PluginDescriptorRow], Option<&str>)) -> Self {
+        let graph = GraphColumns::from(plugins);
+        let highlight = GraphHighlight::from((selected_id, &graph.by_id, &graph.dependents));
+        let sel = highlight.selected.as_deref();
         let mut nodes = Vec::with_capacity(plugins.len());
         let mut coords: HashMap<&str, (f64, f64)> = HashMap::with_capacity(plugins.len());
         let mut max_rows = 0usize;
-        for (col_idx, (&depth, col)) in columns.iter().enumerate() {
+        for (col_idx, (&depth, col)) in graph.columns.iter().enumerate() {
             max_rows = max_rows.max(col.len());
             let x = CANVAS_PAD + (col_idx as f64) * (NODE_W + COL_GAP);
             for (row_idx, &plugin) in col.iter().enumerate() {
@@ -261,6 +231,15 @@ impl PluginGraphLayout {
                     })
                     .count();
                 let out_count = graph.dependents.get(plugin.id.as_str()).map_or(0, Vec::len);
+                let node_highlight = match sel {
+                    None => NodeHighlight::Normal,
+                    Some(sel) if plugin.id == sel => NodeHighlight::Selected,
+                    Some(_) if highlight.upstream.contains(&plugin.id) => NodeHighlight::Upstream,
+                    Some(_) if highlight.downstream.contains(&plugin.id) => {
+                        NodeHighlight::Downstream
+                    }
+                    Some(_) => NodeHighlight::Dimmed,
+                };
                 nodes.push(GraphNode {
                     plugin: plugin.clone(),
                     depth,
@@ -268,7 +247,7 @@ impl PluginGraphLayout {
                     y,
                     in_count,
                     out_count,
-                    highlight: highlight.node_state(&plugin.id),
+                    highlight: node_highlight,
                 });
             }
         }
@@ -288,6 +267,22 @@ impl PluginGraphLayout {
                 let x1 = x1_left + NODE_W;
                 let y1 = y1_top + NODE_H * 0.5;
                 let span = ((x2 - x1).abs() * 0.48).max(28.0);
+                let edge_highlight = match sel {
+                    None => NodeHighlight::Normal,
+                    Some(sel)
+                        if (plugin.id == sel || highlight.upstream.contains(&plugin.id))
+                            && highlight.upstream.contains(dep.as_str()) =>
+                    {
+                        NodeHighlight::Upstream
+                    }
+                    Some(sel)
+                        if (dep.as_str() == sel || highlight.downstream.contains(dep.as_str()))
+                            && highlight.downstream.contains(&plugin.id) =>
+                    {
+                        NodeHighlight::Downstream
+                    }
+                    Some(_) => NodeHighlight::Dimmed,
+                };
                 edges.push(GraphEdge {
                     id: format!("{dep}->{}", plugin.id),
                     path: format!(
@@ -295,11 +290,11 @@ impl PluginGraphLayout {
                         x1 + span,
                         x2 - span
                     ),
-                    highlight: highlight.edge_state(dep, &plugin.id),
+                    highlight: edge_highlight,
                 });
             }
         }
-        let col_count = columns.len().max(1);
+        let col_count = graph.columns.len().max(1);
         let width = CANVAS_PAD * 2.0
             + (col_count as f64) * NODE_W
             + (col_count.saturating_sub(1) as f64) * COL_GAP;
@@ -320,7 +315,7 @@ pub(super) fn PluginNodeGraph(
     plugins: Vec<PluginDescriptorRow>,
     selected_id: Option<String>,
 ) -> Element {
-    let layout = PluginGraphLayout::build(&plugins, selected_id.as_deref());
+    let layout = PluginGraphLayout::from((plugins.as_slice(), selected_id.as_deref()));
     let canvas_style = format!("width:{:.0}px;height:{:.0}px;", layout.width, layout.height);
     let view_box = format!("0 0 {:.0} {:.0}", layout.width, layout.height);
 
@@ -474,7 +469,7 @@ mod tests {
             ),
             sample_plugin("git", "Git", AdapterRole::Feature, &[]),
         ];
-        let layout = PluginGraphLayout::build(&plugins, Some("account"));
+        let layout = PluginGraphLayout::from((plugins.as_slice(), Some("account")));
         let depth_of = |id: &str| {
             layout
                 .nodes

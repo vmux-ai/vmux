@@ -1,17 +1,23 @@
+use super::super::PaletteContributionRows;
+use super::super::dispatch::PaletteDispatchPlugin;
 use super::files::PaletteFileCompletions;
 use super::matching::PaletteSearchInput;
 use super::mode::{PaletteOpenSpec, PaletteQuery};
 use super::*;
 use crate::CommandPaletteSurface;
+use bevy_app::App;
+use bevy_ecs::prelude::{On, Query, ResMut, Resource};
 use vmux_api::BuiltinIcon;
 use vmux_api::command_bar::{
     AgentModels, AgentModes, CommandBarCommandEntry, CommandBarOpenEvent, CommandBarPage,
-    CommandBarPicker, CommandBarPromptContext, HistoryEntry, PathEntry, SearchEngine,
+    CommandBarPicker, CommandBarPromptContext, CommandPaletteSubmitRequest, HistoryEntry, OpenId,
+    OpenRequest, PathEntry, SearchEngine,
 };
 use vmux_api::open_target::OpenTarget;
 use vmux_api::protocol::AcpModeOption;
 use vmux_api::session::ModelOptionEntry;
 use vmux_api::space::ProjectRow;
+use vmux_cef::prelude::BinIpcEventRawChannel;
 
 struct RowsFixture;
 
@@ -386,6 +392,9 @@ fn asserted_picker_outranks_typed_prefixes_and_seeded_prefix_opens_at_end() {
 
 #[test]
 fn highlighted_file_beats_guessed_url_but_not_explicit_scheme_or_directory() {
+    #[derive(Resource, Default)]
+    struct Opens(Vec<OpenRequest>);
+
     let file = PaletteRow::from(&PathEntry {
         name: "ts/packages/csp/src".into(),
         is_dir: false,
@@ -398,10 +407,65 @@ fn highlighted_file_beats_guessed_url_but_not_explicit_scheme_or_directory() {
         full_path: "/repo/example.com".into(),
         project: "dashboard".into(),
     });
-    assert!(file.beats_guessed_url("index.ts"));
-    assert!(file.beats_guessed_url(" Index.TS "));
-    assert!(!file.beats_guessed_url("https://index.ts"));
-    assert!(!dir.beats_guessed_url("example.com"));
+    for (row, query, expected) in [
+        (
+            file.clone(),
+            "index.ts",
+            "file:///repo/ts/packages/csp/src/index.ts",
+        ),
+        (
+            file.clone(),
+            " Index.TS ",
+            "file:///repo/ts/packages/csp/src/index.ts",
+        ),
+        (file, "https://index.ts", "https://index.ts"),
+        (dir, "example.com", "example.com"),
+    ] {
+        let mut app = App::new();
+        app.init_resource::<BinIpcEventRawChannel>()
+            .init_resource::<Opens>()
+            .add_plugins(PaletteDispatchPlugin)
+            .add_observer(
+                |trigger: On<vmux_ecs::UiEvent<OpenRequest>>,
+                 mut opens: ResMut<Opens>,
+                 _q: Query<()>| {
+                    opens.0.push(trigger.event().payload.clone());
+                },
+            );
+        let open_id = OpenId(1);
+        let page = app
+            .world_mut()
+            .spawn((
+                PaletteOpen(CommandBarOpenEvent {
+                    open_id,
+                    target: Some(OpenTarget::InPlace),
+                    ..Default::default()
+                }),
+                PaletteDraftInput {
+                    open_id,
+                    query: query.into(),
+                    ..Default::default()
+                },
+                PaletteSnapshot {
+                    open_id,
+                    ..Default::default()
+                },
+                PaletteRowsSnapshot {
+                    items: vec![row],
+                    ..Default::default()
+                },
+                PaletteContributionRows::default(),
+            ))
+            .id();
+        app.world_mut().trigger(vmux_ecs::UiEvent {
+            page,
+            payload: CommandPaletteSubmitRequest { open_id },
+        });
+        app.world_mut().flush();
+        let opens = &app.world().resource::<Opens>().0;
+        assert_eq!(opens.len(), 1, "{query}");
+        assert_eq!(opens[0].value, expected, "{query}");
+    }
 }
 
 #[test]
@@ -458,8 +522,12 @@ fn composer_projects_targeted_agent_models_modes_and_working_directory() {
         query: "fix it".into(),
         ..Default::default()
     };
-    let rows =
-        PaletteRowsSnapshot::build(&opened, &draft, &PaletteSnapshot::default(), &draft.query);
+    let rows = PaletteRowsSnapshot::from((
+        &opened,
+        &draft,
+        &PaletteSnapshot::default(),
+        draft.query.as_str(),
+    ));
     let (projection, composer) =
         <(CommandPaletteProjection, CommandPaletteComposer)>::from(PaletteProjectionInput {
             items: &rows.items,
@@ -496,7 +564,7 @@ fn start_surface_stays_empty_until_typed_and_leads_with_selected_agent_for_prose
         ..Default::default()
     };
     let resting =
-        PaletteRowsSnapshot::build(&opened, &resting_draft, &PaletteSnapshot::default(), "");
+        PaletteRowsSnapshot::from((&opened, &resting_draft, &PaletteSnapshot::default(), ""));
     assert!(resting.items.is_empty());
 
     let prose_draft = PaletteDraftInput {
@@ -505,12 +573,12 @@ fn start_surface_stays_empty_until_typed_and_leads_with_selected_agent_for_prose
         target_url: "vmux://sessions/?agent=codex".into(),
         ..Default::default()
     };
-    let prose = PaletteRowsSnapshot::build(
+    let prose = PaletteRowsSnapshot::from((
         &opened,
         &prose_draft,
         &PaletteSnapshot::default(),
-        &prose_draft.query,
-    );
+        prose_draft.query.as_str(),
+    ));
     assert_eq!(
         prose.items[0].prompt_target_url(),
         Some("vmux://sessions/?agent=codex")
@@ -538,7 +606,7 @@ fn offline_space_prefers_local_provider_and_projects_health_metadata() {
         target_url: "vmux://sessions/?agent=codex".into(),
         ..Default::default()
     };
-    let rows = PaletteRowsSnapshot::build(&opened, &draft, &PaletteSnapshot::default(), "");
+    let rows = PaletteRowsSnapshot::from((&opened, &draft, &PaletteSnapshot::default(), ""));
     let (_, composer) =
         <(CommandPaletteProjection, CommandPaletteComposer)>::from(PaletteProjectionInput {
             items: &rows.items,

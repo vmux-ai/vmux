@@ -62,14 +62,12 @@ pub struct DisplayPath(String);
 
 impl DisplayPath {
     pub fn project(path: impl AsRef<Path>) -> String {
-        Self::project_with_home(path.as_ref(), HomeDir::from(()).0.as_deref()).0
+        Self::from((path.as_ref(), HomeDir::from(()).0.as_deref())).0
     }
+}
 
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-
-    fn project_with_home(path: &Path, home: Option<&Path>) -> Self {
+impl From<(&Path, Option<&Path>)> for DisplayPath {
+    fn from((path, home): (&Path, Option<&Path>)) -> Self {
         if let Some(home) = home {
             if let Ok(relative) = path.strip_prefix(home.join(".vmux/projects")) {
                 let relative = relative.strip_prefix("github.com").unwrap_or(relative);
@@ -97,7 +95,7 @@ impl From<DisplayPath> for String {
 
 impl AsRef<str> for DisplayPath {
     fn as_ref(&self) -> &str {
-        self.as_str()
+        &self.0
     }
 }
 
@@ -120,7 +118,7 @@ impl PathIdentity {
         if let Some(resolved) = SymlinkResolver(&anchored).resolve_through_existing_ancestor() {
             return Self(resolved);
         }
-        let normalized = Self::normalize(&anchored);
+        let normalized = Self::lexical(&anchored).0;
         let mut suffix = Vec::new();
         let mut current = normalized.as_path();
         while let Some(name) = current.file_name() {
@@ -140,14 +138,7 @@ impl PathIdentity {
     }
 
     pub fn lexical(path: impl AsRef<Path>) -> Self {
-        Self(Self::normalize(path.as_ref()))
-    }
-
-    pub fn as_path(&self) -> &Path {
-        &self.0
-    }
-
-    fn normalize(path: &Path) -> PathBuf {
+        let path = path.as_ref();
         let mut normalized = PathBuf::new();
         for component in path.components() {
             match component {
@@ -164,14 +155,11 @@ impl PathIdentity {
                 _ => normalized.push(component.as_os_str()),
             }
         }
-        normalized
+        Self(normalized)
     }
 
-    fn through_existing_ancestor(path: &Path) -> Result<Self, ScopedPathError> {
-        SymlinkResolver(path)
-            .resolve_through_existing_ancestor()
-            .map(Self)
-            .ok_or(ScopedPathError::TooManySymlinks)
+    pub fn as_path(&self) -> &Path {
+        &self.0
     }
 }
 
@@ -195,15 +183,19 @@ impl ScopedPath {
         if raw_root.as_os_str().is_empty() {
             return Err(ScopedPathError::OutsideRoot);
         }
-        let root = PathIdentity::through_existing_ancestor(raw_root)?;
+        let root = SymlinkResolver(raw_root)
+            .resolve_through_existing_ancestor()
+            .map(PathIdentity)
+            .ok_or(ScopedPathError::TooManySymlinks)?;
         if root.as_path().as_os_str().is_empty() || !root.as_path().is_absolute() {
             return Err(ScopedPathError::OutsideRoot);
         }
-        let candidate = if path.is_absolute() {
-            PathIdentity::through_existing_ancestor(path)?
-        } else {
-            PathIdentity::through_existing_ancestor(&root.as_path().join(path))?
-        };
+        let joined = (!path.is_absolute()).then(|| root.as_path().join(path));
+        let candidate_path = joined.as_deref().unwrap_or(path);
+        let candidate = SymlinkResolver(candidate_path)
+            .resolve_through_existing_ancestor()
+            .map(PathIdentity)
+            .ok_or(ScopedPathError::TooManySymlinks)?;
         if !candidate.as_path().starts_with(root.as_path()) {
             return Err(ScopedPathError::OutsideRoot);
         }
@@ -284,11 +276,11 @@ mod tests {
     #[test]
     fn relative_parent_components_are_normalized() {
         assert_eq!(
-            PathIdentity::normalize(Path::new("a/b/../c")),
+            PathIdentity::lexical(Path::new("a/b/../c")).as_path(),
             Path::new("a/c")
         );
         assert_eq!(
-            PathIdentity::normalize(Path::new("../../a")),
+            PathIdentity::lexical(Path::new("../../a")).as_path(),
             Path::new("../../a")
         );
     }
@@ -298,24 +290,23 @@ mod tests {
         let home = Path::new("/Users/me");
 
         assert_eq!(
-            DisplayPath::project_with_home(
+            DisplayPath::from((
                 Path::new("/Users/me/.vmux/projects/github.com/vmux-ai/vmux-cloud/.worktrees/one"),
                 Some(home),
-            )
-            .as_str(),
+            ))
+            .as_ref(),
             "vmux-ai/vmux-cloud/.worktrees/one"
         );
         assert_eq!(
-            DisplayPath::project_with_home(
+            DisplayPath::from((
                 Path::new("/Users/me/.vmux/projects/gitlab.com/team/project"),
                 Some(home),
-            )
-            .as_str(),
+            ))
+            .as_ref(),
             "gitlab.com/team/project"
         );
         assert_eq!(
-            DisplayPath::project_with_home(Path::new("/Users/me/Projects/local"), Some(home))
-                .as_str(),
+            DisplayPath::from((Path::new("/Users/me/Projects/local"), Some(home))).as_ref(),
             "~/Projects/local"
         );
     }

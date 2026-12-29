@@ -24,10 +24,57 @@ impl Plugin for PaletteDispatchPlugin {
             CommandPaletteActivateRequest,
         )>::default())
             .add_observer(submit_input)
+            .add_observer(submit_attachment_prompt)
             .add_observer(activate)
             .add_observer(submit_fallback)
             .add_observer(apply_row);
     }
+}
+
+#[derive(EntityEvent)]
+struct SubmitAttachmentPrompt {
+    #[event_target]
+    target: Entity,
+}
+
+fn submit_attachment_prompt(
+    trigger: On<SubmitAttachmentPrompt>,
+    mut palettes: Query<(
+        &PaletteOpen,
+        &mut PaletteDraftInput,
+        &PaletteSnapshot,
+        &PaletteRowsSnapshot,
+    )>,
+    mut commands: Commands,
+) {
+    let target = trigger.event().target;
+    let Ok((opened, mut input, snapshot, rows)) = palettes.get_mut(target) else {
+        return;
+    };
+    let default_target_url = rows
+        .default_target
+        .as_ref()
+        .and_then(PaletteRow::prompt_target_url)
+        .unwrap_or_default();
+    if opened.0.prompt_context.offline_only && default_target_url.is_empty() {
+        return;
+    }
+    if !default_target_url.is_empty() {
+        input.close_revision = input.close_revision.wrapping_add(1).max(1);
+        commands.trigger(CommandBarDismiss::new(target, true));
+    }
+    commands.trigger(vmux_ecs::UiEvent {
+        page: target,
+        payload: PromptRequest {
+            text: String::new(),
+            target_url: (!default_target_url.is_empty()).then(|| default_target_url.to_string()),
+            attachments: snapshot
+                .attachments
+                .iter()
+                .map(ChatSubmitAttachment::from)
+                .collect(),
+        },
+    });
 }
 
 #[derive(EntityEvent)]
@@ -42,7 +89,7 @@ struct DispatchPaletteRow {
 struct SubmitPaletteFallback {
     #[event_target]
     target: Entity,
-    clamped: usize,
+    beats_guessed_url: bool,
 }
 
 fn submit_fallback(
@@ -56,7 +103,7 @@ fn submit_fallback(
     mut commands: Commands,
 ) {
     let target = trigger.event().target;
-    let clamped = trigger.event().clamped;
+    let beats_guessed_url = trigger.event().beats_guessed_url;
     let Ok((opened, mut input, snapshot, rows)) = palettes.get_mut(target) else {
         return;
     };
@@ -120,10 +167,7 @@ fn submit_fallback(
         }
         return;
     }
-    let closes = !rows
-        .items
-        .get(clamped)
-        .is_some_and(|row| row.beats_guessed_url(&input.query))
+    let closes = !beats_guessed_url
         && PaletteQuery(&input.query).opens_typed_url_on_enter(opened.0.target, input.navigating);
     if !closes && (PaletteQuery(&input.query).only_files() || input.query.is_empty()) {
         return;
@@ -204,9 +248,9 @@ fn apply_row(trigger: On<DispatchPaletteRow>, mut commands: Commands) {
 
 fn submit_input(
     trigger: On<vmux_ecs::UiEvent<CommandPaletteSubmitRequest>>,
-    mut palettes: Query<(
+    palettes: Query<(
         &PaletteOpen,
-        &mut PaletteDraftInput,
+        &PaletteDraftInput,
         &PaletteSnapshot,
         &PaletteRowsSnapshot,
         &PaletteContributionRows,
@@ -215,7 +259,7 @@ fn submit_input(
     mut commands: Commands,
 ) {
     let target = trigger.event().page;
-    let Ok((opened, mut input, snapshot, rows, contributed)) = palettes.get_mut(target) else {
+    let Ok((opened, input, snapshot, rows, contributed)) = palettes.get(target) else {
         return;
     };
     let open_id = trigger.event().payload.open_id;
@@ -240,36 +284,31 @@ fn submit_input(
         return;
     }
     let clamped = selected.min(rows.items.len().saturating_sub(1));
-    let default_target_url = rows
-        .default_target
-        .as_ref()
-        .and_then(PaletteRow::prompt_target_url)
-        .unwrap_or_default();
-    let attachments = &snapshot.attachments;
-    if input.surface.is_start() && input.query.trim().is_empty() && !attachments.is_empty() {
-        if opened.0.prompt_context.offline_only && default_target_url.is_empty() {
-            return;
-        }
-        if !default_target_url.is_empty() {
-            input.close_revision = input.close_revision.wrapping_add(1).max(1);
-            commands.trigger(CommandBarDismiss::new(target, true));
-        }
-        let payload = PromptRequest {
-            text: String::new(),
-            target_url: (!default_target_url.is_empty()).then(|| default_target_url.to_string()),
-            attachments: attachments.iter().map(ChatSubmitAttachment::from).collect(),
-        };
-        commands.trigger(vmux_ecs::UiEvent {
-            page: target,
-            payload,
-        });
+    let trimmed = input.query.trim();
+    if input.surface.is_start() && trimmed.is_empty() && !snapshot.attachments.is_empty() {
+        commands.trigger(SubmitAttachmentPrompt { target });
         return;
     }
+    let beats_guessed_url = rows.items.get(clamped).is_some_and(|row| match row.kind {
+        PaletteRowKind::Page => {
+            trimmed.starts_with("vmux://") && row.display.url.starts_with(trimmed)
+        }
+        PaletteRowKind::File => {
+            !row.display.directory
+                && !trimmed.contains("://")
+                && row
+                    .display
+                    .file_path
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or(&row.display.file_path)
+                    .eq_ignore_ascii_case(trimmed)
+        }
+        _ => false,
+    });
     let activate_selected = rows.items.get(clamped).is_some_and(|selected_row| {
         if input.surface.is_start() {
-            if (rows.mode == PaletteMode::Slash && rows.items.is_empty())
-                || input.query.trim().is_empty()
-            {
+            if (rows.mode == PaletteMode::Slash && rows.items.is_empty()) || trimmed.is_empty() {
                 return false;
             }
             if rows.numbered {
@@ -283,22 +322,24 @@ fn submit_input(
         } else if matches!(rows.mode, PaletteMode::Ex) {
             return input.navigating;
         }
-        selected_row.beats_guessed_url(&input.query)
+        beats_guessed_url
             || !PaletteQuery(&input.query)
                 .opens_typed_url_on_enter(opened.0.target, input.navigating)
     });
     if activate_selected {
-        let payload = CommandPaletteActivateRequest {
-            open_id,
-            index: clamped as u32,
-        };
         commands.trigger(vmux_ecs::UiEvent {
             page: target,
-            payload,
+            payload: CommandPaletteActivateRequest {
+                open_id,
+                index: clamped as u32,
+            },
         });
         return;
     }
-    commands.trigger(SubmitPaletteFallback { target, clamped });
+    commands.trigger(SubmitPaletteFallback {
+        target,
+        beats_guessed_url,
+    });
 }
 
 fn activate(

@@ -117,7 +117,7 @@ fn apply(
     let Some(flight) = branch.inflight.as_ref() else {
         return;
     };
-    if flight.open_generation == branch.open.generation()
+    if flight.open_generation == branch.open.generation.0
         && branch.desired == flight.project
         && response.project == flight.project
         && response.request_id == flight.request_id
@@ -144,7 +144,7 @@ fn request_branches(
         let project = branch.desired.clone();
         revision.0 = revision.0.wrapping_add(1).max(1);
         branch.inflight = Some(BranchFlight {
-            open_generation: branch.open.generation(),
+            open_generation: branch.open.generation.0,
             project: project.clone(),
             request_id: revision.0,
         });

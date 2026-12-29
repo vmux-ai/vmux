@@ -106,29 +106,6 @@ impl ClockHandle {
         state.sub_millis_nanos = (total_nanos % 1_000_000) as u32;
         state.unix_millis = state.unix_millis.saturating_add(whole_millis);
     }
-
-    pub fn set_unix_millis(&self, unix_millis: i64) {
-        let state = self
-            .fake
-            .as_ref()
-            .expect("Clock::set_unix_millis requires a fake clock");
-        let mut state = state
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        state.unix_millis = unix_millis;
-        state.sub_millis_nanos = 0;
-    }
-
-    pub fn set_now(&self, monotonic: Instant) {
-        let state = self
-            .fake
-            .as_ref()
-            .expect("Clock::set_now requires a fake clock");
-        let mut state = state
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        state.monotonic = monotonic;
-    }
 }
 
 #[cfg(test)]
@@ -145,9 +122,6 @@ mod tests {
         clock.advance(Duration::from_millis(250));
         assert_eq!(clock.elapsed_since(origin), Duration::from_millis(250));
         assert_eq!(clock.unix_millis(), 1_700_000_000_250);
-        clock.set_unix_millis(1_800_000_000_000);
-        assert_eq!(clock.unix_millis(), 1_800_000_000_000);
-        assert_eq!(clock.elapsed_since(origin), Duration::from_millis(250));
     }
 
     #[test]
@@ -161,9 +135,9 @@ mod tests {
         assert_eq!(clock.unix_millis(), 1_001);
         assert_eq!(clock.elapsed_since(origin), Duration::from_millis(1));
         clock.advance(Duration::from_micros(700));
-        clock.set_unix_millis(2_000);
+        assert_eq!(clock.unix_millis(), 1_001);
         clock.advance(Duration::from_micros(500));
-        assert_eq!(clock.unix_millis(), 2_000);
+        assert_eq!(clock.unix_millis(), 1_002);
     }
 
     #[test]

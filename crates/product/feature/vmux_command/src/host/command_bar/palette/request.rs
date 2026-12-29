@@ -9,7 +9,7 @@ pub(super) struct OpenVersion {
     initialized: bool,
     open_id: OpenId,
     last_opened: u64,
-    generation: RequestGeneration,
+    pub(super) generation: RequestGeneration,
 }
 
 impl OpenVersion {
@@ -36,22 +36,14 @@ impl OpenVersion {
     pub(super) fn matches(&self, open_id: OpenId) -> bool {
         self.initialized && self.open_id == open_id
     }
-
-    pub(super) fn generation(&self) -> u64 {
-        self.generation.current()
-    }
 }
 
 #[derive(Clone, Copy, Default)]
-pub(super) struct RequestGeneration(u64);
+pub(super) struct RequestGeneration(pub(super) u64);
 
 impl RequestGeneration {
     pub(super) fn advance(&mut self) -> u64 {
         self.0 = self.0.wrapping_add(1).max(1);
-        self.0
-    }
-
-    pub(super) fn current(&self) -> u64 {
         self.0
     }
 

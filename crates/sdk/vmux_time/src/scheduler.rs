@@ -82,19 +82,6 @@ impl Deref for DeadlineScheduler {
 pub struct DeadlineSchedulerHandle(Arc<WakeHandle>);
 
 impl DeadlineSchedulerHandle {
-    fn remove_key(state: &mut ScheduleState, key: Key) {
-        let Some(at) = state.owners.remove(&key) else {
-            return;
-        };
-        let Some(entries) = state.deadlines.get_mut(&at) else {
-            return;
-        };
-        entries.remove(&key);
-        if entries.is_empty() {
-            state.deadlines.remove(&at);
-        }
-    }
-
     pub fn pending_count(&self) -> usize {
         self.0
             .shared
@@ -138,8 +125,10 @@ impl DeadlineSchedulerHandle {
             wake.notify_one();
         }
         #[cfg(not(target_family = "wasm"))]
-        if allow_worker && has_work && !state.stopped {
-            WakeWorker::ensure(&self.0.shared, &mut state);
+        if allow_worker && has_work && !state.stopped && state.worker.is_none() {
+            let (pool, task) = WakeWorker(Arc::clone(&self.0.shared)).into();
+            state.pool = Some(pool);
+            state.worker = Some(task);
         }
         #[cfg(target_family = "wasm")]
         let _ = allow_worker;
@@ -154,15 +143,24 @@ impl DeadlineSchedulerHandle {
             return;
         }
         let earliest = state.deadlines.keys().next().copied();
-        Self::remove_key(&mut state, key);
+        if let Some(previous) = state.owners.remove(&key)
+            && let Some(entries) = state.deadlines.get_mut(&previous)
+        {
+            entries.remove(&key);
+            if entries.is_empty() {
+                state.deadlines.remove(&previous);
+            }
+        }
         state.deadlines.entry(at).or_default().insert(key);
         state.owners.insert(key, at);
         if earliest.is_none_or(|earliest| at < earliest) {
             wake.notify_one();
         }
         #[cfg(not(target_family = "wasm"))]
-        if allow_worker && state.waker.is_some() {
-            WakeWorker::ensure(&self.0.shared, &mut state);
+        if allow_worker && state.waker.is_some() && state.worker.is_none() {
+            let (pool, task) = WakeWorker(Arc::clone(&self.0.shared)).into();
+            state.pool = Some(pool);
+            state.worker = Some(task);
         }
         #[cfg(target_family = "wasm")]
         let _ = allow_worker;
@@ -174,7 +172,14 @@ impl DeadlineSchedulerHandle {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let earliest = state.deadlines.keys().next().copied();
-        Self::remove_key(&mut state, key);
+        if let Some(previous) = state.owners.remove(&key)
+            && let Some(entries) = state.deadlines.get_mut(&previous)
+        {
+            entries.remove(&key);
+            if entries.is_empty() {
+                state.deadlines.remove(&previous);
+            }
+        }
         if state.deadlines.keys().next().copied() != earliest {
             wake.notify_one();
         }
@@ -202,88 +207,81 @@ struct ScheduleState {
 struct WakeWorker(Arc<(Mutex<ScheduleState>, Condvar)>);
 
 #[cfg(not(target_family = "wasm"))]
-impl WakeWorker {
-    fn ensure(shared: &Arc<(Mutex<ScheduleState>, Condvar)>, state: &mut ScheduleState) {
-        if state.worker.is_some() {
-            return;
-        }
-        let shared = Arc::clone(shared);
+impl From<WakeWorker> for (bevy_tasks::TaskPool, bevy_tasks::Task<()>) {
+    fn from(worker: WakeWorker) -> Self {
         let pool = bevy_tasks::TaskPoolBuilder::new()
             .num_threads(1)
             .thread_name("vmux-time-wake".to_string())
             .build();
-        let task = pool.spawn(async move { WakeWorker(shared).run() });
-        state.pool = Some(pool);
-        state.worker = Some(task);
-    }
-
-    fn run(&self) {
-        let (mutex, wake) = &*self.0;
-        let mut state = mutex
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        loop {
-            if state.stopped {
-                return;
-            }
-            if state.waker.is_none() {
-                state = wake
-                    .wait(state)
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                continue;
-            }
-            let Some(deadline) = state.deadlines.keys().next().copied() else {
-                state = wake
-                    .wait(state)
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                continue;
-            };
-            let wake_at = deadline.checked_add(COALESCE_WINDOW).unwrap_or(deadline);
-            let delay = wake_at.saturating_duration_since(Instant::now());
-            if !delay.is_zero() {
-                let (next, timeout) = wake
-                    .wait_timeout(state, delay)
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                state = next;
+        let task = pool.spawn(async move {
+            let (mutex, wake) = &*worker.0;
+            let mut state = mutex
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            loop {
                 if state.stopped {
                     return;
                 }
-                if state.waker.is_none()
-                    || !timeout.timed_out()
-                    || state.deadlines.keys().next().copied() != Some(deadline)
-                {
+                if state.waker.is_none() {
+                    state = wake
+                        .wait(state)
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
                     continue;
                 }
-            }
-            let now = Instant::now();
-            let mut fired = false;
-            while state
-                .deadlines
-                .first_key_value()
-                .is_some_and(|(at, _)| *at <= now)
-            {
-                let Some((at, keys)) = state.deadlines.pop_first() else {
-                    break;
+                let Some(deadline) = state.deadlines.keys().next().copied() else {
+                    state = wake
+                        .wait(state)
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    continue;
                 };
-                fired = true;
-                for key in keys {
-                    if state.owners.get(&key) == Some(&at) {
-                        state.owners.remove(&key);
+                let wake_at = deadline.checked_add(COALESCE_WINDOW).unwrap_or(deadline);
+                let delay = wake_at.saturating_duration_since(Instant::now());
+                if !delay.is_zero() {
+                    let (next, timeout) = wake
+                        .wait_timeout(state, delay)
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    state = next;
+                    if state.stopped {
+                        return;
+                    }
+                    if state.waker.is_none()
+                        || !timeout.timed_out()
+                        || state.deadlines.keys().next().copied() != Some(deadline)
+                    {
+                        continue;
                     }
                 }
+                let now = Instant::now();
+                let mut fired = false;
+                while state
+                    .deadlines
+                    .first_key_value()
+                    .is_some_and(|(at, _)| *at <= now)
+                {
+                    let Some((at, keys)) = state.deadlines.pop_first() else {
+                        break;
+                    };
+                    fired = true;
+                    for key in keys {
+                        if state.owners.get(&key) == Some(&at) {
+                            state.owners.remove(&key);
+                        }
+                    }
+                }
+                if !fired {
+                    continue;
+                }
+                let waker = state.waker.clone();
+                drop(state);
+                if let Some(waker) = waker {
+                    let _ = catch_unwind(AssertUnwindSafe(|| waker.wake()));
+                }
+                state = mutex
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
             }
-            if !fired {
-                continue;
-            }
-            let waker = state.waker.clone();
-            drop(state);
-            if let Some(waker) = waker {
-                let _ = catch_unwind(AssertUnwindSafe(|| waker.wake()));
-            }
-            state = mutex
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-        }
+        });
+        (pool, task)
     }
 }
 

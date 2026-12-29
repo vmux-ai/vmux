@@ -52,8 +52,8 @@ impl
                 "reserved conformance API is not authorized for this extension",
             ));
         }
-        let check = ApiPermissionCheck(request);
-        if let Some(permission) = check.required_permission()?
+        let check = ApiPermissionCheck::try_from(request)?;
+        if let Some(permission) = check.required_permission
             && !authorization.permissions.contains(permission)
         {
             return Err(ExtensionApiError::new(
@@ -61,7 +61,7 @@ impl
                 format!("{} requires the {permission} permission", request.namespace),
             ));
         }
-        if check.requires_host_permission() {
+        if check.requires_host_permission {
             AuthorizedHostPermissions::try_from((model, authorization, request))?;
         }
         Ok(Self)
