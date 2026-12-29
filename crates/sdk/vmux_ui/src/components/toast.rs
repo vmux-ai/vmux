@@ -11,17 +11,6 @@ pub enum ToastTone {
     Error,
 }
 
-impl ToastTone {
-    pub const fn accent_class(self) -> &'static str {
-        match self {
-            Self::Info => "bg-primary",
-            Self::Success => "bg-success",
-            Self::Warning => "bg-warning",
-            Self::Error => "bg-destructive",
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ToastItem {
     pub id: String,
@@ -57,12 +46,18 @@ pub fn ToastStack(
                     } else {
                         "status"
                     };
+                    let accent_class = match item.tone {
+                        ToastTone::Info => "bg-primary",
+                        ToastTone::Success => "bg-success",
+                        ToastTone::Warning => "bg-warning",
+                        ToastTone::Error => "bg-destructive",
+                    };
                     rsx! {
                         div {
                             key: "toast-{item.id}",
                             role: item_role,
                             class: "flex items-start gap-2.5 rounded-xl bg-popover p-3 text-ui-xs text-foreground shadow-[var(--shadow-popover)] ring-1 ring-border animate-[vmux-popup-in_180ms_cubic-bezier(0.22,1,0.36,1)] motion-reduce:animate-none",
-                            span { class: cn(["mt-1 size-2 shrink-0 rounded-full", item.tone.accent_class()]) }
+                            span { class: cn(["mt-1 size-2 shrink-0 rounded-full", accent_class]) }
                             div { class: "min-w-0 flex-1 space-y-0.5",
                                 p { class: "font-medium text-foreground", "{item.title}" }
                                 if let Some(detail) = &item.detail {

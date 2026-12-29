@@ -16,45 +16,6 @@ pub enum StructuredValue {
     Object(Vec<(String, StructuredValue)>),
 }
 
-impl StructuredValue {
-    pub const fn type_name(&self) -> &'static str {
-        match self {
-            Self::Null => "null",
-            Self::Bool(_) => "bool",
-            Self::Number(_) => "number",
-            Self::String(_) => "string",
-            Self::Array(_) => "array",
-            Self::Object(_) => "object",
-        }
-    }
-
-    pub const fn type_badge_class(&self) -> &'static str {
-        match self {
-            Self::String(_) => "bg-success-subtle text-success",
-            Self::Number(_) => "bg-info-subtle text-info",
-            Self::Bool(_) => "bg-warning-subtle text-warning",
-            Self::Null => "bg-muted text-muted-foreground",
-            Self::Array(_) => "bg-primary-subtle text-primary",
-            Self::Object(_) => "bg-surface-hover text-foreground-secondary",
-        }
-    }
-
-    pub fn is_container(&self) -> bool {
-        matches!(self, Self::Array(_) | Self::Object(_))
-    }
-
-    pub fn inline_preview(&self) -> String {
-        match self {
-            Self::Null => "null".to_string(),
-            Self::Bool(value) => value.to_string(),
-            Self::Number(value) => value.clone(),
-            Self::String(value) => format!("\"{value}\""),
-            Self::Array(items) => format!("[{}]", items.len()),
-            Self::Object(entries) => format!("{{{}}}", entries.len()),
-        }
-    }
-}
-
 impl From<&serde_json::Value> for StructuredValue {
     fn from(value: &serde_json::Value) -> Self {
         match value {
@@ -132,125 +93,10 @@ pub struct StructuredTreeRow {
     pub expanded: bool,
 }
 
-struct TreeWalkNode {
-    key: String,
-    path: String,
-    segments: Vec<String>,
-    depth: usize,
-}
-
-impl TreeWalkNode {
-    fn child(&self, key: String, path: String) -> Self {
-        let mut segments = self.segments.clone();
-        segments.push(key.clone());
-        Self {
-            key,
-            path,
-            segments,
-            depth: self.depth + 1,
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StructuredTree {
     pub root_label: String,
     pub value: StructuredValue,
-}
-
-impl StructuredTree {
-    pub fn expanded_to_depth(&self, max_depth: usize) -> Vec<String> {
-        let mut out = Vec::new();
-        self.collect_containers(&self.value, &self.root_label, 0, Some(max_depth), &mut out);
-        out
-    }
-
-    pub fn all_container_paths(&self) -> Vec<String> {
-        let mut out = Vec::new();
-        self.collect_containers(&self.value, &self.root_label, 0, None, &mut out);
-        out
-    }
-
-    pub fn visible_rows(&self, expanded: &[String]) -> Vec<StructuredTreeRow> {
-        let mut rows = Vec::new();
-        let root = TreeWalkNode {
-            key: self.root_label.clone(),
-            path: self.root_label.clone(),
-            segments: vec![self.root_label.clone()],
-            depth: 0,
-        };
-        self.push_rows(&self.value, root, expanded, &mut rows);
-        rows
-    }
-
-    fn collect_containers(
-        &self,
-        value: &StructuredValue,
-        path: &str,
-        depth: usize,
-        limit: Option<usize>,
-        out: &mut Vec<String>,
-    ) {
-        if !value.is_container() || limit.is_some_and(|max| depth >= max) {
-            return;
-        }
-        out.push(path.to_string());
-        match value {
-            StructuredValue::Array(items) => {
-                for (i, item) in items.iter().enumerate() {
-                    self.collect_containers(item, &format!("{path}[{i}]"), depth + 1, limit, out);
-                }
-            }
-            StructuredValue::Object(entries) => {
-                for (k, item) in entries {
-                    self.collect_containers(item, &format!("{path}.{k}"), depth + 1, limit, out);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    fn push_rows(
-        &self,
-        value: &StructuredValue,
-        node: TreeWalkNode,
-        expanded: &[String],
-        rows: &mut Vec<StructuredTreeRow>,
-    ) {
-        let expandable = value.is_container();
-        let is_expanded = expandable && expanded.iter().any(|item| item == &node.path);
-        rows.push(StructuredTreeRow {
-            path: node.path.clone(),
-            segments: node.segments.clone(),
-            key: node.key.clone(),
-            depth: node.depth,
-            value_type: value.type_name(),
-            badge_class: value.type_badge_class(),
-            preview: value.inline_preview(),
-            copy_value: value.to_string(),
-            expandable,
-            expanded: is_expanded,
-        });
-        if !is_expanded {
-            return;
-        }
-        match value {
-            StructuredValue::Array(items) => {
-                for (i, item) in items.iter().enumerate() {
-                    let key = format!("[{i}]");
-                    let child = node.child(key.clone(), format!("{}{key}", node.path));
-                    self.push_rows(item, child, expanded, rows);
-                }
-            }
-            StructuredValue::Object(entries) => {
-                for (k, item) in entries {
-                    let child = node.child(k.clone(), format!("{}.{k}", node.path));
-                    self.push_rows(item, child, expanded, rows);
-                }
-            }
-            _ => {}
-        }
-    }
 }
 
 #[component]
@@ -268,16 +114,124 @@ pub fn StructuredDataViewer(
     #[props(default)] copy_value_label: String,
     #[props(default)] class: String,
 ) -> Element {
-    let tree = StructuredTree {
-        root_label: root_label.clone(),
-        value,
+    let collect_containers = |max_depth: Option<usize>| -> Vec<String> {
+        let mut out = Vec::new();
+        let mut stack: Vec<(&StructuredValue, String, usize)> =
+            vec![(&value, root_label.clone(), 0)];
+        while let Some((current, path, depth)) = stack.pop() {
+            let is_container = matches!(
+                current,
+                StructuredValue::Array(_) | StructuredValue::Object(_)
+            );
+            if !is_container || max_depth.is_some_and(|max| depth >= max) {
+                continue;
+            }
+            out.push(path.clone());
+            match current {
+                StructuredValue::Array(items) => {
+                    for (i, item) in items.iter().enumerate().rev() {
+                        stack.push((item, format!("{path}[{i}]"), depth + 1));
+                    }
+                }
+                StructuredValue::Object(entries) => {
+                    for (k, item) in entries.iter().rev() {
+                        stack.push((item, format!("{path}.{k}"), depth + 1));
+                    }
+                }
+                _ => {}
+            }
+        }
+        out
     };
-    let initial_expanded = tree.expanded_to_depth(default_expanded_depth);
-    let initial_path = selected_path.clone().unwrap_or(root_label);
+    let initial_expanded = collect_containers(Some(default_expanded_depth));
+    let initial_path = selected_path.clone().unwrap_or_else(|| root_label.clone());
     let mut expanded_paths = use_signal(move || initial_expanded);
     let mut active_path = use_signal(move || initial_path);
-    let all_paths = tree.all_container_paths();
-    let rows = tree.visible_rows(&expanded_paths.read());
+    let all_paths = collect_containers(None);
+    let expanded = expanded_paths.read();
+    let mut rows = Vec::new();
+    let mut walk: Vec<(&StructuredValue, String, String, Vec<String>, usize)> = vec![(
+        &value,
+        root_label.clone(),
+        root_label.clone(),
+        vec![root_label.clone()],
+        0,
+    )];
+    while let Some((current, key, path, segments, depth)) = walk.pop() {
+        let expandable = matches!(
+            current,
+            StructuredValue::Array(_) | StructuredValue::Object(_)
+        );
+        let is_expanded = expandable && expanded.iter().any(|item| item == &path);
+        let (value_type, badge_class, preview) = match current {
+            StructuredValue::Null => ("null", "bg-muted text-muted-foreground", "null".to_string()),
+            StructuredValue::Bool(flag) => {
+                ("bool", "bg-warning-subtle text-warning", flag.to_string())
+            }
+            StructuredValue::Number(num) => ("number", "bg-info-subtle text-info", num.clone()),
+            StructuredValue::String(text) => (
+                "string",
+                "bg-success-subtle text-success",
+                format!("\"{text}\""),
+            ),
+            StructuredValue::Array(items) => (
+                "array",
+                "bg-primary-subtle text-primary",
+                format!("[{}]", items.len()),
+            ),
+            StructuredValue::Object(entries) => (
+                "object",
+                "bg-surface-hover text-foreground-secondary",
+                format!("{{{}}}", entries.len()),
+            ),
+        };
+        rows.push(StructuredTreeRow {
+            path: path.clone(),
+            segments: segments.clone(),
+            key,
+            depth,
+            value_type,
+            badge_class,
+            preview,
+            copy_value: current.to_string(),
+            expandable,
+            expanded: is_expanded,
+        });
+        if !is_expanded {
+            continue;
+        }
+        match current {
+            StructuredValue::Array(items) => {
+                for (i, item) in items.iter().enumerate().rev() {
+                    let child_key = format!("[{i}]");
+                    let mut child_segments = segments.clone();
+                    child_segments.push(child_key.clone());
+                    walk.push((
+                        item,
+                        child_key.clone(),
+                        format!("{path}{child_key}"),
+                        child_segments,
+                        depth + 1,
+                    ));
+                }
+            }
+            StructuredValue::Object(entries) => {
+                for (k, item) in entries.iter().rev() {
+                    let mut child_segments = segments.clone();
+                    child_segments.push(k.clone());
+                    walk.push((
+                        item,
+                        k.clone(),
+                        format!("{path}.{k}"),
+                        child_segments,
+                        depth + 1,
+                    ));
+                }
+            }
+            _ => {}
+        }
+    }
+    drop(expanded);
     let current_path = match selected_path {
         Some(path) => path,
         None => active_path(),
@@ -286,7 +240,7 @@ pub fn StructuredDataViewer(
         .iter()
         .find(|row| row.path == current_path)
         .map(|row| row.segments.clone())
-        .unwrap_or_else(|| vec![tree.root_label.clone()]);
+        .unwrap_or_else(|| vec![root_label.clone()]);
     let resolved_expand_all = if expand_all_label.is_empty() {
         translate("common-expand")
     } else {
@@ -452,48 +406,62 @@ mod tests {
     use super::*;
     use dioxus::core::VirtualDom;
 
+    #[component]
+    fn FoldingViewerFixture(value: StructuredValue, default_expanded_depth: usize) -> Element {
+        rsx! {
+            StructuredDataViewer {
+                value,
+                default_expanded_depth,
+            }
+        }
+    }
+
     #[test]
     fn structured_value_parses_json_and_flattens_with_folding() {
         let parsed = StructuredValue::try_from(
             r#"{"name":"vmux","ports":[8080,8443],"active":true,"note":null}"#,
         )
         .expect("valid json");
-        let tree = StructuredTree {
-            root_label: "$".into(),
-            value: parsed,
-        };
-        let collapsed = tree.visible_rows(&[]);
-        assert_eq!(collapsed.len(), 1);
-        assert_eq!(collapsed[0].value_type, "object");
-        assert!(!collapsed[0].expanded);
 
-        let depth_one = tree.visible_rows(&tree.expanded_to_depth(1));
-        assert_eq!(depth_one.len(), 5);
-        assert!(
-            depth_one
-                .iter()
-                .any(|row| row.path == "$.name" && row.value_type == "string")
+        let mut collapsed = VirtualDom::new_with_props(
+            FoldingViewerFixture,
+            FoldingViewerFixtureProps {
+                value: parsed.clone(),
+                default_expanded_depth: 0,
+            },
         );
-        assert!(
-            depth_one
-                .iter()
-                .any(|row| row.path == "$.ports" && row.value_type == "array" && !row.expanded)
-        );
+        collapsed.rebuild_in_place();
+        let html = dioxus_ssr::render(&collapsed);
+        assert_eq!(html.matches("role=\"treeitem\"").count(), 1, "{html}");
+        assert!(html.contains("data-type=\"object\""), "{html}");
 
-        let all = tree.visible_rows(&tree.all_container_paths());
-        assert_eq!(all.len(), 7);
-        assert!(
-            all.iter()
-                .any(|row| row.path == "$.ports[0]" && row.value_type == "number")
+        let mut depth_one = VirtualDom::new_with_props(
+            FoldingViewerFixture,
+            FoldingViewerFixtureProps {
+                value: parsed.clone(),
+                default_expanded_depth: 1,
+            },
         );
-        assert!(
-            all.iter()
-                .any(|row| row.path == "$.active" && row.value_type == "bool")
+        depth_one.rebuild_in_place();
+        let html = dioxus_ssr::render(&depth_one);
+        assert_eq!(html.matches("role=\"treeitem\"").count(), 5, "{html}");
+        assert!(html.contains("data-path=\"$.name\""), "{html}");
+        assert!(html.contains("data-path=\"$.ports\""), "{html}");
+        assert!(!html.contains("data-path=\"$.ports[0]\""), "{html}");
+
+        let mut all = VirtualDom::new_with_props(
+            FoldingViewerFixture,
+            FoldingViewerFixtureProps {
+                value: parsed,
+                default_expanded_depth: 4,
+            },
         );
-        assert!(
-            all.iter()
-                .any(|row| row.path == "$.note" && row.value_type == "null")
-        );
+        all.rebuild_in_place();
+        let html = dioxus_ssr::render(&all);
+        assert_eq!(html.matches("role=\"treeitem\"").count(), 7, "{html}");
+        assert!(html.contains("data-path=\"$.ports[0]\""), "{html}");
+        assert!(html.contains("data-path=\"$.active\""), "{html}");
+        assert!(html.contains("data-path=\"$.note\""), "{html}");
     }
 
     #[component]

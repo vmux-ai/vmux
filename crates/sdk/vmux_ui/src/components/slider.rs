@@ -1,27 +1,6 @@
 use crate::cn::cn;
 use dioxus::prelude::*;
 
-#[derive(Clone, Copy)]
-struct SliderScale {
-    min: f64,
-    max: f64,
-    step: f64,
-}
-
-impl SliderScale {
-    fn clamp_snap(self, value: f64) -> f64 {
-        let step = if self.step.is_finite() && self.step > 0.0 {
-            self.step
-        } else {
-            1.0
-        };
-        let safe_value = if value.is_finite() { value } else { self.min };
-        let clamped = safe_value.clamp(self.min, self.max);
-        let steps = ((clamped - self.min) / step).round();
-        (self.min + steps * step).clamp(self.min, self.max)
-    }
-}
-
 #[component]
 pub fn Slider(
     value: f64,
@@ -47,13 +26,14 @@ pub fn Slider(
     } else {
         1.0
     };
-    let scale = SliderScale {
-        min: lo,
-        max: hi,
-        step: step_size,
+    let clamp_snap = move |raw: f64| -> f64 {
+        let safe_value = if raw.is_finite() { raw } else { lo };
+        let clamped = safe_value.clamp(lo, hi);
+        let steps = ((clamped - lo) / step_size).round();
+        (lo + steps * step_size).clamp(lo, hi)
     };
     let span = (hi - lo).max(f64::EPSILON);
-    let current = scale.clamp_snap(value);
+    let current = clamp_snap(value);
     let pct = ((current - lo) / span * 100.0).clamp(0.0, 100.0);
     let formatted_value = if step_size.fract() == 0.0 {
         format!("{:.0}{unit}", current)
@@ -86,7 +66,7 @@ pub fn Slider(
                         if let Ok(parsed) = event.value().parse::<f64>()
                             && parsed.is_finite()
                         {
-                            on_change.call(scale.clamp_snap(parsed));
+                            on_change.call(clamp_snap(parsed));
                         }
                     },
                     onkeydown: move |event: KeyboardEvent| {
@@ -112,7 +92,7 @@ pub fn Slider(
                         };
                         if let Some(target) = next {
                             event.prevent_default();
-                            on_change.call(scale.clamp_snap(target));
+                            on_change.call(clamp_snap(target));
                         }
                     },
                 }
@@ -161,14 +141,15 @@ pub fn RangeSlider(
     } else {
         1.0
     };
-    let scale = SliderScale {
-        min: lo,
-        max: hi,
-        step: step_size,
+    let clamp_snap = move |raw: f64| -> f64 {
+        let safe_value = if raw.is_finite() { raw } else { lo };
+        let clamped = safe_value.clamp(lo, hi);
+        let steps = ((clamped - lo) / step_size).round();
+        (lo + steps * step_size).clamp(lo, hi)
     };
     let span = (hi - lo).max(f64::EPSILON);
-    let raw_start = scale.clamp_snap(start);
-    let raw_end = scale.clamp_snap(end);
+    let raw_start = clamp_snap(start);
+    let raw_end = clamp_snap(end);
     let (cur_start, cur_end) = if raw_start <= raw_end {
         (raw_start, raw_end)
     } else {
@@ -214,7 +195,7 @@ pub fn RangeSlider(
                             && let Ok(parsed) = event.value().parse::<f64>()
                             && parsed.is_finite()
                         {
-                            on_start_change.call(scale.clamp_snap(parsed).min(cur_end));
+                            on_start_change.call(clamp_snap(parsed).min(cur_end));
                         }
                     },
                     onkeydown: move |event: KeyboardEvent| {
@@ -232,7 +213,7 @@ pub fn RangeSlider(
                         };
                         if let Some(target) = next {
                             event.prevent_default();
-                            on_start_change.call(scale.clamp_snap(target).min(cur_end));
+                            on_start_change.call(clamp_snap(target).min(cur_end));
                         }
                     },
                 }
@@ -252,7 +233,7 @@ pub fn RangeSlider(
                             && let Ok(parsed) = event.value().parse::<f64>()
                             && parsed.is_finite()
                         {
-                            on_end_change.call(scale.clamp_snap(parsed).max(cur_start));
+                            on_end_change.call(clamp_snap(parsed).max(cur_start));
                         }
                     },
                     onkeydown: move |event: KeyboardEvent| {
@@ -270,7 +251,7 @@ pub fn RangeSlider(
                         };
                         if let Some(target) = next {
                             event.prevent_default();
-                            on_end_change.call(scale.clamp_snap(target).max(cur_start));
+                            on_end_change.call(clamp_snap(target).max(cur_start));
                         }
                     },
                 }

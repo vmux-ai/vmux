@@ -12,18 +12,6 @@ pub enum TimelineTone {
     Error,
 }
 
-impl TimelineTone {
-    pub const fn dot_class(self) -> &'static str {
-        match self {
-            Self::Neutral => "bg-muted-foreground/50",
-            Self::Primary => "bg-primary",
-            Self::Success => "bg-success",
-            Self::Warning => "bg-warning",
-            Self::Error => "bg-destructive",
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TimelineEntry {
     pub id: String,
@@ -51,7 +39,16 @@ pub fn Timeline(entries: Vec<TimelineEntry>, #[props(default)] class: String) ->
                     key: "tl-{entry.id}",
                     class: "relative space-y-0.5 text-ui-xs",
                     span {
-                        class: cn(["absolute -start-[25px] top-1 size-2.5 rounded-full ring-4 ring-background", entry.tone.dot_class()]),
+                        class: cn([
+                            "absolute -start-[25px] top-1 size-2.5 rounded-full ring-4 ring-background",
+                            match entry.tone {
+                                TimelineTone::Neutral => "bg-muted-foreground/50",
+                                TimelineTone::Primary => "bg-primary",
+                                TimelineTone::Success => "bg-success",
+                                TimelineTone::Warning => "bg-warning",
+                                TimelineTone::Error => "bg-destructive",
+                            },
+                        ]),
                     }
                     div { class: "flex items-baseline justify-between gap-3",
                         p { class: "font-medium text-foreground", "{entry.title}" }

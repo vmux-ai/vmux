@@ -9,26 +9,21 @@ pub enum ScrollOrientation {
     Both,
 }
 
-impl ScrollOrientation {
-    fn overflow_class(self) -> &'static str {
-        match self {
-            Self::Vertical => "overflow-y-auto overflow-x-hidden",
-            Self::Horizontal => "overflow-x-auto overflow-y-hidden",
-            Self::Both => "overflow-auto",
-        }
-    }
-}
-
 #[component]
 pub fn ScrollArea(
     #[props(default)] orientation: ScrollOrientation,
     #[props(default)] class: String,
     children: Element,
 ) -> Element {
+    let overflow_class = match orientation {
+        ScrollOrientation::Vertical => "overflow-y-auto overflow-x-hidden",
+        ScrollOrientation::Horizontal => "overflow-x-auto overflow-y-hidden",
+        ScrollOrientation::Both => "overflow-auto",
+    };
     rsx! {
         div {
             "data-slot": "scroll-area",
-            class: cn(["vmux-scroll-area min-h-0 min-w-0", orientation.overflow_class(), class.as_str()]),
+            class: cn(["vmux-scroll-area min-h-0 min-w-0", overflow_class, class.as_str()]),
             {children}
         }
     }

@@ -13,33 +13,59 @@ pub struct ImeGuard {
     state: CopyValue<ImeState>,
 }
 
+const COMMIT_GRACE_MS: i64 = 60;
+
 impl ImeGuard {
     pub fn active(self) -> bool {
         self.state.peek().composition.active
     }
 
     pub fn start(mut self) {
-        self.state.write().start();
+        let mut state = self.state.write();
+        state.composition = Composition {
+            active: true,
+            committed_at: None,
+        };
+        state.pending_input = None;
     }
 
     pub fn commit(mut self) {
-        self.state.write().commit(Platform::now());
+        let mut state = self.state.write();
+        state.composition = Composition {
+            active: false,
+            committed_at: Some(Platform::now()),
+        };
+        state.pending_input = None;
     }
 
     pub fn input(mut self, value: String) -> Option<String> {
-        self.state.write().input(value)
+        let mut state = self.state.write();
+        if state.composition.active {
+            state.pending_input = Some(value);
+            return None;
+        }
+        state.pending_input = None;
+        Some(value)
     }
 
     pub fn commit_input(mut self) -> Option<String> {
-        self.state.write().commit_input(Platform::now())
+        let mut state = self.state.write();
+        state.composition = Composition {
+            active: false,
+            committed_at: Some(Platform::now()),
+        };
+        state.pending_input.take()
     }
 
     pub fn swallows(mut self, event: &Event<KeyboardData>) -> bool {
         let data = event.data();
-        let verdict = self
-            .state
-            .write()
-            .saw_key(&data.key(), data.is_composing(), Platform::now());
+        let mut state = self.state.write();
+        let verdict = ImeVerdict::from((
+            &mut state.composition,
+            &data.key(),
+            data.is_composing(),
+            Platform::now(),
+        ));
         match verdict {
             ImeVerdict::Editor => false,
             ImeVerdict::Composing => true,
@@ -57,38 +83,6 @@ struct ImeState {
     pending_input: Option<String>,
 }
 
-impl ImeState {
-    fn start(&mut self) {
-        self.composition = self.composition.started();
-        self.pending_input = None;
-    }
-
-    fn commit(&mut self, at: i64) {
-        self.composition = self.composition.committed(at);
-        self.pending_input = None;
-    }
-
-    fn input(&mut self, value: String) -> Option<String> {
-        if self.composition.active {
-            self.pending_input = Some(value);
-            return None;
-        }
-        self.pending_input = None;
-        Some(value)
-    }
-
-    fn commit_input(&mut self, at: i64) -> Option<String> {
-        self.composition = self.composition.committed(at);
-        self.pending_input.take()
-    }
-
-    fn saw_key(&mut self, key: &Key, composing: bool, at: i64) -> ImeVerdict {
-        let (next, verdict) = self.composition.saw_key(key, composing, at);
-        self.composition = next;
-        verdict
-    }
-}
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum ImeVerdict {
     Editor,
@@ -102,62 +96,45 @@ struct Composition {
     committed_at: Option<i64>,
 }
 
-impl Composition {
-    const COMMIT_GRACE_MS: i64 = 60;
-
-    fn started(self) -> Self {
-        Self {
-            active: true,
-            committed_at: None,
-        }
-    }
-
-    fn committed(self, at: i64) -> Self {
-        Self {
-            active: false,
-            committed_at: Some(at),
-        }
-    }
-
-    fn saw_key(self, key: &Key, composing: bool, at: i64) -> (Self, ImeVerdict) {
+impl From<(&mut Composition, &Key, bool, i64)> for ImeVerdict {
+    fn from((composition, key, composing, at): (&mut Composition, &Key, bool, i64)) -> Self {
         if composing {
-            return (self.started(), ImeVerdict::Composing);
-        }
-        let candidate = Self::candidate_window_key(key);
-        if self.active {
-            let verdict = match candidate {
-                true => ImeVerdict::Committed,
-                false => ImeVerdict::Editor,
+            *composition = Composition {
+                active: true,
+                committed_at: None,
             };
-            return (Self::default(), verdict);
+            return Self::Composing;
         }
-        let Some(committed_at) = self.committed_at else {
-            return (self, ImeVerdict::Editor);
-        };
-        if candidate && (0..=Self::COMMIT_GRACE_MS).contains(&at.saturating_sub(committed_at)) {
-            return (Self::default(), ImeVerdict::Committed);
-        }
-        (Self::default(), ImeVerdict::Editor)
-    }
-
-    fn candidate_window_key(key: &Key) -> bool {
-        if let Key::Character(text) = key {
-            return text == " ";
-        }
-        matches!(
-            key,
+        let candidate = match key {
+            Key::Character(text) => text == " ",
             Key::Enter
-                | Key::Escape
-                | Key::Tab
-                | Key::ArrowUp
-                | Key::ArrowDown
-                | Key::ArrowLeft
-                | Key::ArrowRight
-                | Key::Accept
-                | Key::Convert
-                | Key::NonConvert
-                | Key::Process
-        )
+            | Key::Escape
+            | Key::Tab
+            | Key::ArrowUp
+            | Key::ArrowDown
+            | Key::ArrowLeft
+            | Key::ArrowRight
+            | Key::Accept
+            | Key::Convert
+            | Key::NonConvert
+            | Key::Process => true,
+            _ => false,
+        };
+        if composition.active {
+            *composition = Composition::default();
+            return match candidate {
+                true => Self::Committed,
+                false => Self::Editor,
+            };
+        }
+        let Some(committed_at) = composition.committed_at else {
+            return Self::Editor;
+        };
+        *composition = Composition::default();
+        if candidate && (0..=COMMIT_GRACE_MS).contains(&at.saturating_sub(committed_at)) {
+            return Self::Committed;
+        }
+        Self::Editor
     }
 }
 
@@ -165,8 +142,28 @@ impl Composition {
 mod tests {
     use super::*;
 
+    fn started() -> Composition {
+        Composition {
+            active: true,
+            committed_at: None,
+        }
+    }
+
     fn after_commit(at: i64) -> Composition {
-        Composition::default().started().committed(at)
+        Composition {
+            active: false,
+            committed_at: Some(at),
+        }
+    }
+
+    fn saw(
+        mut composition: Composition,
+        key: &Key,
+        composing: bool,
+        at: i64,
+    ) -> (Composition, ImeVerdict) {
+        let verdict = ImeVerdict::from((&mut composition, key, composing, at));
+        (composition, verdict)
     }
 
     #[test]
@@ -174,27 +171,24 @@ mod tests {
         let composed = after_commit(1_000);
 
         assert_eq!(
-            composed.saw_key(&Key::Enter, false, 1_010).1,
+            saw(composed, &Key::Enter, false, 1_010).1,
             ImeVerdict::Committed,
             "macOS reports compositionend before the Enter that caused it, so the key arrives \
              claiming no composition is in flight and would otherwise break the line"
         );
         assert_eq!(
-            Composition::default()
-                .started()
-                .saw_key(&Key::Enter, true, 1_000)
-                .1,
+            saw(started(), &Key::Enter, true, 1_000).1,
             ImeVerdict::Composing
         );
     }
 
     #[test]
     fn one_commit_absorbs_one_key_and_no_more() {
-        let (next, verdict) = after_commit(1_000).saw_key(&Key::Enter, false, 1_005);
+        let (next, verdict) = saw(after_commit(1_000), &Key::Enter, false, 1_005);
 
         assert_eq!(verdict, ImeVerdict::Committed);
         assert_eq!(
-            next.saw_key(&Key::Enter, false, 1_006).1,
+            saw(next, &Key::Enter, false, 1_006).1,
             ImeVerdict::Editor,
             "a reader who commits a conversion and then wants a new line presses Enter twice"
         );
@@ -205,19 +199,15 @@ mod tests {
         let composed = after_commit(1_000);
 
         assert_eq!(
-            composed
-                .saw_key(&Key::Character("a".to_string()), false, 1_005)
-                .1,
+            saw(composed, &Key::Character("a".to_string()), false, 1_005).1,
             ImeVerdict::Editor
         );
         assert_eq!(
-            composed.saw_key(&Key::Backspace, false, 1_005).1,
+            saw(composed, &Key::Backspace, false, 1_005).1,
             ImeVerdict::Editor
         );
         assert_eq!(
-            composed
-                .saw_key(&Key::Character(" ".to_string()), false, 1_005)
-                .1,
+            saw(composed, &Key::Character(" ".to_string()), false, 1_005).1,
             ImeVerdict::Committed,
             "space walks the candidate list on every Japanese IME"
         );
@@ -226,17 +216,20 @@ mod tests {
     #[test]
     fn a_key_arriving_after_the_grace_window_is_the_readers_own() {
         assert_eq!(
-            after_commit(1_000)
-                .saw_key(&Key::Enter, false, 1_000 + Composition::COMMIT_GRACE_MS + 1)
-                .1,
+            saw(
+                after_commit(1_000),
+                &Key::Enter,
+                false,
+                1_000 + COMMIT_GRACE_MS + 1
+            )
+            .1,
             ImeVerdict::Editor
         );
     }
 
     #[test]
     fn a_composition_that_never_ends_clears_on_the_next_ordinary_key() {
-        let stuck = Composition::default().started();
-        let (next, verdict) = stuck.saw_key(&Key::Character("a".to_string()), false, 1_000);
+        let (next, verdict) = saw(started(), &Key::Character("a".to_string()), false, 1_000);
 
         assert_eq!(
             verdict,
@@ -244,15 +237,12 @@ mod tests {
             "a missed compositionend must not swallow ordinary typing forever"
         );
         assert_eq!(next, Composition::default());
-        assert_eq!(
-            next.saw_key(&Key::Enter, false, 1_001).1,
-            ImeVerdict::Editor
-        );
+        assert_eq!(saw(next, &Key::Enter, false, 1_001).1, ImeVerdict::Editor);
     }
 
     #[test]
     fn a_key_seen_while_composing_repairs_a_missed_start() {
-        let (next, verdict) = Composition::default().saw_key(&Key::ArrowDown, true, 1_000);
+        let (next, verdict) = saw(Composition::default(), &Key::ArrowDown, true, 1_000);
 
         assert_eq!(verdict, ImeVerdict::Composing);
         assert!(next.active);
@@ -262,26 +252,26 @@ mod tests {
     fn a_fresh_page_routes_every_key_to_the_editor() {
         for key in [Key::Enter, Key::Escape, Key::Tab, Key::ArrowUp] {
             assert_eq!(
-                Composition::default().saw_key(&key, false, 1_000).1,
+                saw(Composition::default(), &key, false, 1_000).1,
                 ImeVerdict::Editor
             );
         }
     }
 
-    #[test]
-    fn composing_input_waits_for_the_browser_to_commit_it() {
-        let mut ime = ImeState::default();
-        ime.start();
-
-        assert_eq!(ime.input("あ".to_string()), None);
-        assert_eq!(ime.input("あい".to_string()), None);
-        assert_eq!(ime.commit_input(1_000), Some("あい".to_string()));
+    #[component]
+    fn ImeGuardProbe() -> Element {
+        let guard = use_ime_guard();
+        guard.start();
+        assert_eq!(guard.input("あ".to_string()), None);
+        assert_eq!(guard.input("あい".to_string()), None);
+        assert_eq!(guard.commit_input(), Some("あい".to_string()));
+        assert_eq!(guard.input("hello".to_string()), Some("hello".to_string()));
+        rsx! {}
     }
 
     #[test]
-    fn ordinary_input_reaches_the_editor_immediately() {
-        let mut ime = ImeState::default();
-
-        assert_eq!(ime.input("hello".to_string()), Some("hello".to_string()));
+    fn composing_input_waits_for_the_browser_to_commit_it() {
+        let mut dom = VirtualDom::new(ImeGuardProbe);
+        dom.rebuild_in_place();
     }
 }

@@ -13,17 +13,6 @@ pub enum PopoverPlacement {
     Right,
 }
 
-impl PopoverPlacement {
-    fn position_class(self) -> &'static str {
-        match self {
-            Self::Top => "bottom-full left-1/2 mb-2 -translate-x-1/2",
-            Self::Bottom => "top-full left-1/2 mt-2 -translate-x-1/2",
-            Self::Left => "right-full top-1/2 mr-2 -translate-y-1/2",
-            Self::Right => "left-full top-1/2 ml-2 -translate-y-1/2",
-        }
-    }
-}
-
 #[component]
 pub fn Popover(
     open: bool,
@@ -50,6 +39,13 @@ pub fn Popover(
         open,
         EventHandler::new(move |()| on_open_change.call(false)),
     );
+
+    let position_class = match placement {
+        PopoverPlacement::Top => "bottom-full left-1/2 mb-2 -translate-x-1/2",
+        PopoverPlacement::Bottom => "top-full left-1/2 mt-2 -translate-x-1/2",
+        PopoverPlacement::Left => "right-full top-1/2 mr-2 -translate-y-1/2",
+        PopoverPlacement::Right => "left-full top-1/2 ml-2 -translate-y-1/2",
+    };
 
     rsx! {
         div {
@@ -89,7 +85,7 @@ pub fn Popover(
                     onclick: move |event: MouseEvent| event.stop_propagation(),
                     class: cn([
                         "absolute z-[90] min-w-56 rounded-xl border border-border bg-popover p-3.5 text-start text-ui-sm text-foreground shadow-[var(--shadow-popover)] data-[state=open]:animate-[vmux-popup-in_160ms_var(--ease-out)_forwards] data-[state=closed]:pointer-events-none data-[state=closed]:animate-[vmux-popup-out_140ms_ease-in_forwards] motion-reduce:animate-none",
-                        placement.position_class(),
+                        position_class,
                         content_class.as_str(),
                     ]),
                     {children}

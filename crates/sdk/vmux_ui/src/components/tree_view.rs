@@ -24,34 +24,6 @@ pub struct FlatTreeRow {
     pub expanded: bool,
 }
 
-impl FlatTreeRow {
-    pub fn flatten(nodes: &[TreeNode], expanded_ids: &[String]) -> Vec<Self> {
-        let mut out = Vec::new();
-        let mut stack: Vec<(&TreeNode, usize)> = Vec::new();
-        for node in nodes.iter().rev() {
-            stack.push((node, 0));
-        }
-        while let Some((node, depth)) = stack.pop() {
-            let has_children = !node.children.is_empty();
-            let expanded = has_children && expanded_ids.iter().any(|id| id == &node.id);
-            out.push(Self {
-                id: node.id.clone(),
-                label: node.label.clone(),
-                badge: node.badge.clone(),
-                depth,
-                has_children,
-                expanded,
-            });
-            if expanded {
-                for child in node.children.iter().rev() {
-                    stack.push((child, depth + 1));
-                }
-            }
-        }
-        out
-    }
-}
-
 #[component]
 pub fn TreeView(
     nodes: Vec<TreeNode>,
@@ -70,7 +42,28 @@ pub fn TreeView(
     #[props(default)] sticky_indices: Vec<usize>,
     #[props(default)] class: String,
 ) -> Element {
-    let rows = FlatTreeRow::flatten(&nodes, &expanded_ids);
+    let mut rows = Vec::new();
+    let mut stack: Vec<(&TreeNode, usize)> = Vec::new();
+    for node in nodes.iter().rev() {
+        stack.push((node, 0));
+    }
+    while let Some((node, depth)) = stack.pop() {
+        let has_children = !node.children.is_empty();
+        let expanded = has_children && expanded_ids.iter().any(|id| id == &node.id);
+        rows.push(FlatTreeRow {
+            id: node.id.clone(),
+            label: node.label.clone(),
+            badge: node.badge.clone(),
+            depth,
+            has_children,
+            expanded,
+        });
+        if expanded {
+            for child in node.children.iter().rev() {
+                stack.push((child, depth + 1));
+            }
+        }
+    }
     rsx! {
         VirtualTree {
             rows,
@@ -293,6 +286,17 @@ pub fn VirtualTree(
 mod tests {
     use super::*;
 
+    #[component]
+    fn TreeViewExpandProbe(nodes: Vec<TreeNode>, expanded_ids: Vec<String>) -> Element {
+        rsx! {
+            TreeView {
+                nodes,
+                expanded_ids,
+                on_toggle_expand: move |_| {},
+            }
+        }
+    }
+
     #[test]
     fn flat_tree_row_expands_only_listed_branch_ids() {
         let tree = vec![TreeNode {
@@ -320,25 +324,42 @@ mod tests {
             ],
         }];
 
-        let collapsed = FlatTreeRow::flatten(&tree, &[]);
-        assert_eq!(collapsed.len(), 1);
-
-        let root_only = FlatTreeRow::flatten(&tree, &["root".into()]);
-        assert_eq!(
-            root_only
-                .iter()
-                .map(|r| (r.id.as_str(), r.depth))
-                .collect::<Vec<_>>(),
-            vec![("root", 0), ("a", 1), ("b", 1)]
+        let mut collapsed = VirtualDom::new_with_props(
+            TreeViewExpandProbe,
+            TreeViewExpandProbeProps {
+                nodes: tree.clone(),
+                expanded_ids: Vec::new(),
+            },
         );
+        collapsed.rebuild_in_place();
+        let html = dioxus_ssr::render(&collapsed);
+        assert!(html.contains("data-vmux-tree-rows=\"1\""), "{html}");
 
-        let deep = FlatTreeRow::flatten(&tree, &["root".into(), "a".into()]);
-        assert_eq!(
-            deep.iter()
-                .map(|r| (r.id.as_str(), r.depth))
-                .collect::<Vec<_>>(),
-            vec![("root", 0), ("a", 1), ("a1", 2), ("b", 1)]
+        let mut root_only = VirtualDom::new_with_props(
+            TreeViewExpandProbe,
+            TreeViewExpandProbeProps {
+                nodes: tree.clone(),
+                expanded_ids: vec!["root".into()],
+            },
         );
+        root_only.rebuild_in_place();
+        let html = dioxus_ssr::render(&root_only);
+        assert!(html.contains("data-vmux-tree-rows=\"3\""), "{html}");
+        assert!(html.contains("aria-level=\"2\""), "{html}");
+        assert!(!html.contains("A1"), "{html}");
+
+        let mut deep = VirtualDom::new_with_props(
+            TreeViewExpandProbe,
+            TreeViewExpandProbeProps {
+                nodes: tree,
+                expanded_ids: vec!["root".into(), "a".into()],
+            },
+        );
+        deep.rebuild_in_place();
+        let html = dioxus_ssr::render(&deep);
+        assert!(html.contains("data-vmux-tree-rows=\"4\""), "{html}");
+        assert!(html.contains("aria-level=\"3\""), "{html}");
+        assert!(html.contains("A1"), "{html}");
     }
 
     #[component]

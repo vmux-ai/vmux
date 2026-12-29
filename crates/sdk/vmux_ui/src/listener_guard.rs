@@ -14,18 +14,8 @@ impl Clone for ListenerGuard {
 }
 
 impl ListenerGuard {
-    pub(crate) fn new() -> Self {
-        Self {
-            active: Rc::new(Cell::new(true)),
-        }
-    }
-
     pub(crate) fn deactivate(&self) {
         self.active.set(false);
-    }
-
-    fn is_active(&self) -> bool {
-        self.active.get()
     }
 }
 
@@ -46,7 +36,9 @@ impl<F> Clone for GuardedListener<F> {
 impl<F> GuardedListener<F> {
     pub(crate) fn new(callback: F) -> Self {
         Self {
-            guard: ListenerGuard::new(),
+            guard: ListenerGuard {
+                active: Rc::new(Cell::new(true)),
+            },
             callback: Rc::new(RefCell::new(callback)),
         }
     }
@@ -59,7 +51,7 @@ impl<F> GuardedListener<F> {
     where
         F: FnMut(T),
     {
-        if !self.guard.is_active() {
+        if !self.guard.active.get() {
             return false;
         }
         let Ok(mut callback) = self.callback.try_borrow_mut() else {

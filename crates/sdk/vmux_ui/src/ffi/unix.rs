@@ -144,7 +144,20 @@ impl TryFrom<(TerminalOptions, Waker)> for OpenedTerminal {
             return Err(TerminalError::Io(error));
         }
 
-        let size = StdinReader::query_size().unwrap_or((80, 24));
+        let mut winsize = MaybeUninit::<libc::winsize>::zeroed();
+        let size =
+            if unsafe { libc::ioctl(libc::STDOUT_FILENO, libc::TIOCGWINSZ, winsize.as_mut_ptr()) }
+                == 0
+            {
+                let winsize = unsafe { winsize.assume_init() };
+                if winsize.ws_col > 0 && winsize.ws_row > 0 {
+                    (winsize.ws_col, winsize.ws_row)
+                } else {
+                    (80, 24)
+                }
+            } else {
+                (80, 24)
+            };
         let (tx, rx) = ChannelSender::unbounded_with_waker(wake);
         let stop = Arc::new(AtomicBool::new(false));
         let reader = StdinReader {
@@ -153,7 +166,9 @@ impl TryFrom<(TerminalOptions, Waker)> for OpenedTerminal {
             last_size: size,
         };
         IoTaskPool::get_or_init(TaskPool::new)
-            .spawn(async move { reader.run() })
+            .spawn(async move {
+                let () = reader.into();
+            })
             .detach();
 
         Ok(Self(rx, stop, size, restore))
@@ -189,31 +204,27 @@ struct StdinReader {
     last_size: (u16, u16),
 }
 
-impl StdinReader {
-    fn query_size() -> Option<(u16, u16)> {
-        let mut winsize = MaybeUninit::<libc::winsize>::zeroed();
-        let ok =
-            unsafe { libc::ioctl(libc::STDOUT_FILENO, libc::TIOCGWINSZ, winsize.as_mut_ptr()) };
-        if ok != 0 {
-            return None;
-        }
-        let winsize = unsafe { winsize.assume_init() };
-        (winsize.ws_col > 0 && winsize.ws_row > 0).then_some((winsize.ws_col, winsize.ws_row))
-    }
-
-    fn run(mut self) {
+impl From<StdinReader> for () {
+    fn from(mut reader: StdinReader) {
         let mut stdin = io::stdin();
         let mut buffer = [0u8; 4096];
         let mut parser = InputParser::default();
-        while !self.stop.load(Ordering::Acquire) {
-            if let Some(current) = Self::query_size()
-                && current != self.last_size
+        while !reader.stop.load(Ordering::Acquire) {
+            let mut winsize = MaybeUninit::<libc::winsize>::zeroed();
+            if unsafe { libc::ioctl(libc::STDOUT_FILENO, libc::TIOCGWINSZ, winsize.as_mut_ptr()) }
+                == 0
             {
-                self.last_size = current;
-                let _ = self.tx.send(TuiTerminalInput::Resize {
-                    cols: current.0,
-                    rows: current.1,
-                });
+                let winsize = unsafe { winsize.assume_init() };
+                if winsize.ws_col > 0 && winsize.ws_row > 0 {
+                    let current = (winsize.ws_col, winsize.ws_row);
+                    if current != reader.last_size {
+                        reader.last_size = current;
+                        let _ = reader.tx.send(TuiTerminalInput::Resize {
+                            cols: current.0,
+                            rows: current.1,
+                        });
+                    }
+                }
             }
             let mut pfd = libc::pollfd {
                 fd: libc::STDIN_FILENO,
@@ -224,19 +235,19 @@ impl StdinReader {
             let errno = (ready < 0)
                 .then(|| io::Error::last_os_error().raw_os_error())
                 .flatten();
-            match StdinPollOutcome::classify(ready, pfd.revents, errno) {
+            match StdinPollOutcome::from((ready, pfd.revents, errno)) {
                 StdinPollOutcome::Timeout => {
                     for event in parser.flush_pending() {
-                        let _ = self.tx.send(event);
+                        let _ = reader.tx.send(event);
                     }
                     continue;
                 }
                 StdinPollOutcome::Interrupted => continue,
                 StdinPollOutcome::Eof | StdinPollOutcome::Error => {
                     for event in parser.flush_pending() {
-                        let _ = self.tx.send(event);
+                        let _ = reader.tx.send(event);
                     }
-                    let _ = self.tx.send(TuiTerminalInput::Interrupt);
+                    let _ = reader.tx.send(TuiTerminalInput::Interrupt);
                     break;
                 }
                 StdinPollOutcome::Readable => {}
@@ -244,19 +255,19 @@ impl StdinReader {
             match stdin.read(&mut buffer) {
                 Ok(0) => {
                     for event in parser.flush_pending() {
-                        let _ = self.tx.send(event);
+                        let _ = reader.tx.send(event);
                     }
-                    let _ = self.tx.send(TuiTerminalInput::Interrupt);
+                    let _ = reader.tx.send(TuiTerminalInput::Interrupt);
                     break;
                 }
                 Ok(read) => {
                     for event in parser.feed(&buffer[..read]) {
-                        let _ = self.tx.send(event);
+                        let _ = reader.tx.send(event);
                     }
                 }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(_) => {
-                    let _ = self.tx.send(TuiTerminalInput::Interrupt);
+                    let _ = reader.tx.send(TuiTerminalInput::Interrupt);
                     break;
                 }
             }
@@ -273,8 +284,8 @@ enum StdinPollOutcome {
     Error,
 }
 
-impl StdinPollOutcome {
-    fn classify(ready: libc::c_int, revents: libc::c_short, errno: Option<i32>) -> Self {
+impl From<(libc::c_int, libc::c_short, Option<i32>)> for StdinPollOutcome {
+    fn from((ready, revents, errno): (libc::c_int, libc::c_short, Option<i32>)) -> Self {
         if ready == 0 {
             return Self::Timeout;
         }
@@ -317,35 +328,35 @@ mod tests {
     #[test]
     fn classify_poll_result_distinguishes_timeout_readable_eof_and_errors() {
         assert_eq!(
-            StdinPollOutcome::classify(0, 0, None),
+            StdinPollOutcome::from((0, 0, None)),
             StdinPollOutcome::Timeout
         );
         assert_eq!(
-            StdinPollOutcome::classify(1, libc::POLLIN, None),
+            StdinPollOutcome::from((1, libc::POLLIN, None)),
             StdinPollOutcome::Readable
         );
         assert_eq!(
-            StdinPollOutcome::classify(1, libc::POLLIN | libc::POLLHUP, None),
+            StdinPollOutcome::from((1, libc::POLLIN | libc::POLLHUP, None)),
             StdinPollOutcome::Readable
         );
         assert_eq!(
-            StdinPollOutcome::classify(1, libc::POLLHUP, None),
+            StdinPollOutcome::from((1, libc::POLLHUP, None)),
             StdinPollOutcome::Eof
         );
         assert_eq!(
-            StdinPollOutcome::classify(1, libc::POLLERR, None),
+            StdinPollOutcome::from((1, libc::POLLERR, None)),
             StdinPollOutcome::Eof
         );
         assert_eq!(
-            StdinPollOutcome::classify(1, libc::POLLNVAL, None),
+            StdinPollOutcome::from((1, libc::POLLNVAL, None)),
             StdinPollOutcome::Eof
         );
         assert_eq!(
-            StdinPollOutcome::classify(-1, 0, Some(libc::EINTR)),
+            StdinPollOutcome::from((-1, 0, Some(libc::EINTR))),
             StdinPollOutcome::Interrupted
         );
         assert_eq!(
-            StdinPollOutcome::classify(-1, 0, Some(libc::EBADF)),
+            StdinPollOutcome::from((-1, 0, Some(libc::EBADF))),
             StdinPollOutcome::Error
         );
     }

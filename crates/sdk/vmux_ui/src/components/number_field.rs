@@ -3,49 +3,6 @@ use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
 use dioxus::prelude::*;
 
-#[derive(Clone, Copy)]
-struct NumberBounds {
-    min: f64,
-    max: f64,
-    step: f64,
-    precision: u8,
-}
-
-impl NumberBounds {
-    fn new(min: f64, max: f64, step: f64, precision: u8) -> Self {
-        let safe_min = if min.is_finite() { min } else { 0.0 };
-        let safe_max = if max.is_finite() { max } else { 100.0 };
-        let (lo, hi) = if safe_min <= safe_max {
-            (safe_min, safe_max)
-        } else {
-            (safe_max, safe_min)
-        };
-        let step_size = if step.is_finite() && step > 0.0 {
-            step
-        } else {
-            1.0
-        };
-        Self {
-            min: lo,
-            max: hi,
-            step: step_size,
-            precision,
-        }
-    }
-
-    fn clamp_round(self, value: f64) -> f64 {
-        let safe_value = if value.is_finite() { value } else { self.min };
-        let factor = 10_f64.powi(i32::from(self.precision.min(6)));
-        let clamped = safe_value.clamp(self.min, self.max);
-        ((clamped * factor).round() / factor).clamp(self.min, self.max)
-    }
-
-    fn format(self, value: f64) -> String {
-        let prec = usize::from(self.precision.min(6));
-        format!("{value:.prec$}")
-    }
-}
-
 #[component]
 pub fn NumberField(
     value: f64,
@@ -59,13 +16,32 @@ pub fn NumberField(
     on_change: EventHandler<f64>,
     #[props(default)] class: String,
 ) -> Element {
-    let bounds = NumberBounds::new(min, max, step, precision);
-    let current = bounds.clamp_round(value);
-    let formatted = bounds.format(current);
+    let safe_min = if min.is_finite() { min } else { 0.0 };
+    let safe_max = if max.is_finite() { max } else { 100.0 };
+    let (lo, hi) = if safe_min <= safe_max {
+        (safe_min, safe_max)
+    } else {
+        (safe_max, safe_min)
+    };
+    let step_size = if step.is_finite() && step > 0.0 {
+        step
+    } else {
+        1.0
+    };
+    let clamped_prec = precision.min(6);
+    let factor = 10_f64.powi(i32::from(clamped_prec));
+    let clamp_round = move |raw: f64| -> f64 {
+        let safe_value = if raw.is_finite() { raw } else { lo };
+        let clamped = safe_value.clamp(lo, hi);
+        ((clamped * factor).round() / factor).clamp(lo, hi)
+    };
+    let current = clamp_round(value);
+    let prec = usize::from(clamped_prec);
+    let formatted = format!("{current:.prec$}");
     let mut draft = use_signal(|| None::<String>);
     let display_value = draft().unwrap_or_else(|| formatted.clone());
-    let at_min = current <= bounds.min;
-    let at_max = current >= bounds.max;
+    let at_min = current <= lo;
+    let at_max = current >= hi;
 
     rsx! {
         div {
@@ -82,7 +58,7 @@ pub fn NumberField(
                 class: "inline-flex h-full w-7 shrink-0 cursor-pointer items-center justify-center border-e border-border-subtle text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/45 disabled:cursor-not-allowed disabled:opacity-40",
                 onclick: move |_| {
                     if !disabled {
-                        on_change.call(bounds.clamp_round(current - bounds.step));
+                        on_change.call(clamp_round(current - step_size));
                     }
                 },
                 LineIconView { icon: LineIcon::Minus, class: "size-3.5".to_string() }
@@ -95,8 +71,8 @@ pub fn NumberField(
                     disabled,
                     value: "{display_value}",
                     aria_label: (!aria_label.is_empty()).then_some(aria_label),
-                    aria_valuemin: "{bounds.min}",
-                    aria_valuemax: "{bounds.max}",
+                    aria_valuemin: "{lo}",
+                    aria_valuemax: "{hi}",
                     aria_valuenow: "{current}",
                     class: "w-14 border-0 bg-transparent text-center font-mono text-ui-sm tabular-nums text-foreground outline-none disabled:cursor-not-allowed",
                     oninput: move |event: FormEvent| {
@@ -110,7 +86,7 @@ pub fn NumberField(
                         if let Ok(parsed) = event.value().trim().parse::<f64>()
                             && parsed.is_finite()
                         {
-                            on_change.call(bounds.clamp_round(parsed));
+                            on_change.call(clamp_round(parsed));
                         }
                     },
                     onkeydown: move |event: KeyboardEvent| {
@@ -118,17 +94,17 @@ pub fn NumberField(
                             return;
                         }
                         let next = match event.key() {
-                            Key::ArrowUp => Some(current + bounds.step),
-                            Key::ArrowDown => Some(current - bounds.step),
-                            Key::PageUp => Some(current + bounds.step * 10.0),
-                            Key::PageDown => Some(current - bounds.step * 10.0),
-                            Key::Home => Some(bounds.min.min(bounds.max)),
-                            Key::End => Some(bounds.min.max(bounds.max)),
+                            Key::ArrowUp => Some(current + step_size),
+                            Key::ArrowDown => Some(current - step_size),
+                            Key::PageUp => Some(current + step_size * 10.0),
+                            Key::PageDown => Some(current - step_size * 10.0),
+                            Key::Home => Some(lo.min(hi)),
+                            Key::End => Some(lo.max(hi)),
                             _ => None,
                         };
                         if let Some(target) = next {
                             event.prevent_default();
-                            on_change.call(bounds.clamp_round(target));
+                            on_change.call(clamp_round(target));
                         }
                     },
                 }
@@ -143,7 +119,7 @@ pub fn NumberField(
                 class: "inline-flex h-full w-7 shrink-0 cursor-pointer items-center justify-center border-s border-border-subtle text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/45 disabled:cursor-not-allowed disabled:opacity-40",
                 onclick: move |_| {
                     if !disabled {
-                        on_change.call(bounds.clamp_round(current + bounds.step));
+                        on_change.call(clamp_round(current + step_size));
                     }
                 },
                 LineIconView { icon: LineIcon::Plus, class: "size-3.5".to_string() }

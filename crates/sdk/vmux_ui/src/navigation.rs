@@ -37,48 +37,46 @@ impl NavigationGesture {
     }
 }
 
+impl From<PageNavigation> for OpenRequest {
+    fn from(nav: PageNavigation) -> Self {
+        Self {
+            value: nav.url,
+            open: Some(nav.target),
+        }
+    }
+}
+
 impl PageNavigation {
     pub fn click(url: impl Into<String>, event: &MouseEvent) {
         Self::gesture(url, NavigationGesture::from_mouse(event));
     }
 
     pub fn gesture(url: impl Into<String>, gesture: NavigationGesture) {
-        Self {
+        let _ = send(&OpenRequest::from(Self {
             url: url.into(),
             target: gesture.open_target(),
-        }
-        .dispatch();
+        }));
     }
 
     pub fn replace(url: impl Into<String>) {
-        Self {
+        let _ = send(&OpenRequest::from(Self {
             url: url.into(),
             target: OpenTarget::InPlace,
-        }
-        .dispatch();
+        }));
     }
 
     pub fn stack(url: impl Into<String>) {
-        Self {
+        let _ = send(&OpenRequest::from(Self {
             url: url.into(),
             target: OpenTarget::InNewStack,
-        }
-        .dispatch();
+        }));
     }
 
     pub fn tab(url: impl Into<String>) {
-        Self {
+        let _ = send(&OpenRequest::from(Self {
             url: url.into(),
             target: OpenTarget::InNewTab,
-        }
-        .dispatch();
-    }
-
-    fn dispatch(self) {
-        let _ = send(&OpenRequest {
-            value: self.url,
-            open: Some(self.target),
-        });
+        }));
     }
 }
 
@@ -97,14 +95,6 @@ pub struct ListKeyNav {
 }
 
 impl ListKeyNav {
-    pub fn clamped(len: usize, selected: usize) -> Self {
-        Self {
-            len,
-            selected,
-            wrap: false,
-        }
-    }
-
     pub fn wrapping(len: usize, selected: usize) -> Self {
         Self {
             len,
@@ -185,31 +175,36 @@ mod tests {
             ListKeyNav::wrapping(3, 0).intent(&Key::ArrowUp),
             Some(ListNavIntent::Move(2))
         );
+        let clamped = |len, selected| ListKeyNav {
+            len,
+            selected,
+            wrap: false,
+        };
         assert_eq!(
-            ListKeyNav::clamped(3, 2).intent(&Key::ArrowDown),
+            clamped(3, 2).intent(&Key::ArrowDown),
             Some(ListNavIntent::Move(2))
         );
         assert_eq!(
-            ListKeyNav::clamped(3, 0).intent(&Key::ArrowUp),
+            clamped(3, 0).intent(&Key::ArrowUp),
             Some(ListNavIntent::Move(0))
         );
         assert_eq!(
-            ListKeyNav::clamped(3, 1).intent(&Key::Home),
+            clamped(3, 1).intent(&Key::Home),
             Some(ListNavIntent::Move(0))
         );
         assert_eq!(
-            ListKeyNav::clamped(3, 1).intent(&Key::End),
+            clamped(3, 1).intent(&Key::End),
             Some(ListNavIntent::Move(2))
         );
         assert_eq!(
-            ListKeyNav::clamped(3, 1).intent(&Key::Enter),
+            clamped(3, 1).intent(&Key::Enter),
             Some(ListNavIntent::Confirm)
         );
         assert_eq!(
-            ListKeyNav::clamped(0, 0).intent(&Key::Escape),
+            clamped(0, 0).intent(&Key::Escape),
             Some(ListNavIntent::Cancel)
         );
-        assert_eq!(ListKeyNav::clamped(0, 0).intent(&Key::ArrowDown), None);
+        assert_eq!(clamped(0, 0).intent(&Key::ArrowDown), None);
         assert_eq!(
             ListKeyNav::intent_optional(4, None, false, &Key::ArrowDown),
             Some(ListNavIntent::Move(0))

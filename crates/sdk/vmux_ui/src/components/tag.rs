@@ -14,19 +14,6 @@ pub enum TagTone {
     Destructive,
 }
 
-impl TagTone {
-    fn class(self) -> &'static str {
-        match self {
-            Self::Neutral => "bg-surface-subtle text-foreground ring-border",
-            Self::Primary => "bg-primary-subtle text-foreground ring-primary-border",
-            Self::Success => "bg-success-subtle text-success ring-success-border",
-            Self::Info => "bg-info-subtle text-info ring-info-border",
-            Self::Warning => "bg-warning-subtle text-warning ring-warning-border",
-            Self::Destructive => "bg-destructive-subtle text-destructive ring-destructive-border",
-        }
-    }
-}
-
 #[component]
 pub fn Tag(
     label: String,
@@ -35,12 +22,20 @@ pub fn Tag(
     #[props(default)] on_remove: Option<EventHandler<()>>,
     #[props(default)] class: String,
 ) -> Element {
+    let tone_class = match tone {
+        TagTone::Neutral => "bg-surface-subtle text-foreground ring-border",
+        TagTone::Primary => "bg-primary-subtle text-foreground ring-primary-border",
+        TagTone::Success => "bg-success-subtle text-success ring-success-border",
+        TagTone::Info => "bg-info-subtle text-info ring-info-border",
+        TagTone::Warning => "bg-warning-subtle text-warning ring-warning-border",
+        TagTone::Destructive => "bg-destructive-subtle text-destructive ring-destructive-border",
+    };
     rsx! {
         span {
             "data-slot": "tag",
             class: cn([
                 "inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md px-2 text-ui-xs font-medium ring-1 ring-inset transition-colors duration-150",
-                tone.class(),
+                tone_class,
                 class.as_str(),
             ]),
             if let Some(icon) = icon {
