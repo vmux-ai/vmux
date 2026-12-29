@@ -77,69 +77,76 @@ struct ManagerProjection<'a> {
     leaving: &'a HashSet<String>,
 }
 
-impl ManagerProjection<'_> {
-    fn build(self) -> ManagerPresentation {
-        let filters = self.filters.0;
+impl From<ManagerProjection<'_>> for ManagerPresentation {
+    fn from(input: ManagerProjection<'_>) -> Self {
+        let filters = input.filters.0;
         let selected_archived = ManagerFilterOps::archived_selected(filters);
-        let filter_requested = self.query.starts_with('#');
-        let filter_needle = self
+        let filter_requested = input.query.starts_with('#');
+        let filter_needle = input
             .query
             .strip_prefix('#')
-            .unwrap_or_default()
-            .trim()
-            .to_ascii_lowercase();
+            .map(|s| s.trim().to_ascii_lowercase())
+            .unwrap_or_default();
         let search = if filter_requested {
             String::new()
         } else {
-            self.query.trim().to_ascii_lowercase()
+            input.query.trim().to_ascii_lowercase()
         };
         let mut active = Vec::new();
         let mut archived = Vec::new();
-        for session in &self.snapshot.sessions {
+        for session in &input.snapshot.sessions {
             if session.archived_at > 0 {
                 archived.push(session.clone());
-                if !selected_archived && self.leaving.contains(&session.id) {
+                if !selected_archived && input.leaving.contains(&session.id) {
                     active.push(session.clone());
                 }
             } else {
                 active.push(session.clone());
-                if selected_archived && self.leaving.contains(&session.id) {
+                if selected_archived && input.leaving.contains(&session.id) {
                     archived.push(session.clone());
                 }
             }
         }
         let category_groups =
-            ManagerFilterOps::from_catalog(&self.snapshot.stages, &active, &search);
+            ManagerFilterOps::from_catalog(&input.snapshot.stages, &active, &search);
         let mut groups = if selected_archived {
             ManagerFilterOps::filtered(
                 &ManagerFilterOps::archived(&archived, &search),
                 filters,
-                &self.repositories,
+                &input.repositories,
             )
         } else {
-            let groups = ManagerFilterOps::filtered(&category_groups, filters, &self.repositories);
+            let groups = ManagerFilterOps::filtered(&category_groups, filters, &input.repositories);
             if ManagerFilterOps::stage(filters).is_none() {
                 ManagerFilterOps::inbox(&groups)
             } else {
                 groups
             }
         };
-        if self.grid {
+        if input.grid {
             groups.sort_by_key(|group| match group.stage.id.as_str() {
                 "stale" => (0, 0),
                 _ => (1, group.stage.order),
             });
         }
-        let mut visible_ids = HashSet::new();
-        for group in &groups {
-            for session in &group.sessions {
-                visible_ids.insert(session.id.clone());
+        let visible_ids: HashSet<_> = groups
+            .iter()
+            .flat_map(|g| g.sessions.iter().map(|s| s.id.clone()))
+            .collect();
+        let mut project_counts = HashMap::<String, usize>::new();
+        for s in &input.snapshot.sessions {
+            if let Some(repo) = input.repositories.sessions.iter().find(|r| r.id == s.id)
+                && !repo.project.is_empty()
+            {
+                *project_counts.entry(repo.project.clone()).or_default() += 1;
             }
         }
-        ManagerPresentation {
-            query: self.query.to_string(),
+        let mut project_options: Vec<_> = project_counts.into_iter().collect();
+        project_options.sort_by_key(|left| left.0.to_lowercase());
+        Self {
+            query: input.query.to_string(),
             filters: filters.to_vec(),
-            grid: self.grid,
+            grid: input.grid,
             selected_stage: ManagerFilterOps::stage(filters).map(str::to_string),
             selected_archived,
             archived_count: archived.len(),
@@ -147,13 +154,9 @@ impl ManagerProjection<'_> {
             filter_needle,
             visible_sessions: !visible_ids.is_empty(),
             visible_ids,
-            agent_options: ManagerFilterOps::agents(&self.snapshot.sessions),
-            project_options: ManagerFilterOps::projects(
-                &self.snapshot.sessions,
-                &self.repositories,
-            ),
-            snapshot: self.snapshot,
-            repositories: self.repositories,
+            project_options,
+            snapshot: input.snapshot,
+            repositories: input.repositories,
             category_groups,
             groups,
             ..Default::default()
@@ -450,15 +453,28 @@ fn finalize(
         projects_root: projects.single().ok().and_then(|p| p.path().ok()),
         cache: cache.as_mut().map(|cache| cache.bypass_change_detection()),
     });
-    let mut presentation = ManagerProjection {
+    let mut presentation = ManagerPresentation::from(ManagerProjection {
         filters: ManagerFilterOps(&filter_values),
         snapshot,
         repositories,
         query: &payload.query,
         grid: payload.grid,
         leaving: &payload.leaving,
+    });
+    let mut agent_counts = HashMap::<String, usize>::new();
+    for s in &presentation.snapshot.sessions {
+        let agent = if s.agent_name.is_empty() {
+            &s.agent
+        } else {
+            &s.agent_name
+        };
+        if !agent.is_empty() {
+            *agent_counts.entry(agent.clone()).or_default() += 1;
+        }
     }
-    .build();
+    let mut agent_options: Vec<_> = agent_counts.into_iter().collect();
+    agent_options.sort_by_key(|left| left.0.to_lowercase());
+    presentation.agent_options = agent_options;
     presentation.loading = payload.loading && presentation.snapshot.sessions.is_empty();
     for (entity, id) in &payload.member_ids {
         if !presentation.visible_ids.contains(id) {
@@ -473,13 +489,13 @@ fn finalize(
     presentation.selected_ids = take(&mut payload.selected);
     presentation.filter_ids = values.iter().map(|(_, e, _)| e.to_bits()).collect();
     presentation.leaving_ids = take(&mut payload.leaving);
-    let mut restorable = Vec::new();
-    for (kind, id) in &tombstones {
-        restorable.push(ProviderSessionTarget {
-            kind: kind.0.clone(),
+    let mut restorable: Vec<_> = tombstones
+        .iter()
+        .map(|(k, id)| ProviderSessionTarget {
+            kind: k.0.clone(),
             sid: id.0.clone(),
-        });
-    }
+        })
+        .collect();
     restorable.sort_by(|a, b| (&a.kind, &a.sid).cmp(&(&b.kind, &b.sid)));
     presentation.restorable = restorable;
     commands.trigger(UiStateWrite::<ManagerUiState>::from_event(

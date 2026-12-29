@@ -89,10 +89,13 @@ fn bind(
                 next_order: 0,
             },
             kind,
-            FilePath(directory.join(state::KindOps(kind).filename())),
+            FilePath(directory.join("session-preferences.ron")),
             Revision::default(),
             BaseRevision(0),
-            Name::new(state::KindOps(kind).section_name()),
+            Name::new(match kind {
+                Kind::Models => "Agent models",
+                Kind::Modes => "Agent modes",
+            }),
             ChildOf(root),
         ));
     }

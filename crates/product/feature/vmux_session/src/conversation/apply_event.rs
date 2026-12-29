@@ -14,7 +14,7 @@ impl EventMaterializer<'_, '_> {
         session_id: &SessionId,
         messages: &[Message],
     ) {
-        let Some(session) = index.session(session_id) else {
+        let Some(session) = index.sessions.get(session_id).copied() else {
             return;
         };
         let mut sequence = index

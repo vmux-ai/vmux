@@ -4,20 +4,31 @@ use vmux_ecs::{CreatedAt, Cwd, Description, LastActivatedAt};
 
 use crate::{Session, SessionId, Stage, StageChangedAt};
 
-pub(super) struct CreationBundle<'a>(pub(super) &'a Creation);
+#[derive(Bundle)]
+pub(super) struct CreationBundle {
+    session: Session,
+    id: SessionId,
+    name: Name,
+    description: Description,
+    cwd: Cwd,
+    created_at: CreatedAt,
+    last_activated_at: LastActivatedAt,
+    stage: Stage,
+    stage_changed_at: StageChangedAt,
+}
 
-impl CreationBundle<'_> {
-    pub(super) fn build(self, id: SessionId) -> impl Bundle {
-        (
-            Session,
+impl From<(SessionId, &Creation)> for CreationBundle {
+    fn from((id, creation): (SessionId, &Creation)) -> Self {
+        Self {
+            session: Session,
             id,
-            Name::new(self.0.name.clone()),
-            Description(self.0.description.clone()),
-            Cwd(self.0.cwd.clone()),
-            CreatedAt(self.0.created_at),
-            LastActivatedAt(self.0.activated_at),
-            Stage(self.0.stage.clone()),
-            StageChangedAt(self.0.activated_at),
-        )
+            name: Name::new(creation.name.clone()),
+            description: Description(creation.description.clone()),
+            cwd: Cwd(creation.cwd.clone()),
+            created_at: CreatedAt(creation.created_at),
+            last_activated_at: LastActivatedAt(creation.activated_at),
+            stage: Stage(creation.stage.clone()),
+            stage_changed_at: StageChangedAt(creation.activated_at),
+        }
     }
 }

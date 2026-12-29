@@ -10,16 +10,3 @@ pub(super) struct ProviderSessionCandidate {
     pub(super) activated_at: i64,
     pub(super) stage_changed_at: i64,
 }
-
-impl ProviderSessionCandidate {
-    pub(super) fn priority(&self) -> (bool, bool, bool, i64, i64, u32) {
-        (
-            !self.archived,
-            self.active,
-            self.targeted,
-            self.activated_at,
-            self.stage_changed_at,
-            self.entity.index().index(),
-        )
-    }
-}

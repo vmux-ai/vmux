@@ -331,8 +331,10 @@ fn apply_stages(
             && projection.0.active
         {
             projection.0.sessions = page_sessions;
-            projection.0.rows =
-                super::command_bar::ResumeRows::new(&projection.0.sessions, "").project();
+            projection.0.rows = Vec::from(super::command_bar::ResumeRows {
+                sessions: &projection.0.sessions,
+                filter: "",
+            });
             projection.0.total = total;
             projection.0.loading = false;
             commands.trigger(UiStateWrite::<ChatUiState>::from_event(

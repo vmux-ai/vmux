@@ -274,7 +274,8 @@ fn apply_commit(
             return;
         }
         (Some(created), None) => {
-            let mut entity = commands.spawn(CreationBundle(created).build(request.session.clone()));
+            let mut entity =
+                commands.spawn(CreationBundle::from((request.session.clone(), created)));
             if created.local {
                 entity.insert(LocalTask);
             }

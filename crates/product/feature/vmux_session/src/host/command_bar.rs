@@ -248,12 +248,17 @@ fn render_results(
         let mut counts = HashMap::<String, usize>::new();
         let mut emitted = HashMap::<String, usize>::new();
         let mut more_done = HashSet::new();
-        let all = ResumeRows::new(&state.sessions, &state.filter).rows();
+        let all = Vec::<(CommandBarResultItem, ResumableSessionEntry)>::from(ResumeRows {
+            sessions: &state.sessions,
+            filter: &state.filter,
+        });
         for (_, session) in &all {
-            *counts.entry(ResumeSection::of(session).status).or_default() += 1;
+            *counts
+                .entry(ResumeSection::from(session).status)
+                .or_default() += 1;
         }
         for (mut row, session) in all {
-            let section = ResumeSection::of(&session);
+            let section = ResumeSection::from(&session);
             let key = section.status;
             let limit = state
                 .visible
@@ -341,27 +346,41 @@ struct ResumeSection {
 }
 
 pub(super) struct ResumeRows<'a> {
-    sessions: &'a [ResumableSessionEntry],
-    filter: &'a str,
+    pub(super) sessions: &'a [ResumableSessionEntry],
+    pub(super) filter: &'a str,
 }
 
-impl<'a> ResumeRows<'a> {
-    pub(super) fn new(sessions: &'a [ResumableSessionEntry], filter: &'a str) -> Self {
-        Self { sessions, filter }
+impl From<ResumeRows<'_>> for Vec<CommandBarResultItem> {
+    fn from(input: ResumeRows<'_>) -> Self {
+        Vec::<(CommandBarResultItem, ResumableSessionEntry)>::from(input)
+            .into_iter()
+            .map(|(row, _)| row)
+            .collect()
     }
+}
 
-    pub(super) fn project(&self) -> Vec<CommandBarResultItem> {
-        self.rows().into_iter().map(|(row, _)| row).collect()
-    }
-
-    fn rows(&self) -> Vec<(CommandBarResultItem, ResumableSessionEntry)> {
-        let needle = self.filter.to_ascii_lowercase();
+impl From<ResumeRows<'_>> for Vec<(CommandBarResultItem, ResumableSessionEntry)> {
+    fn from(input: ResumeRows<'_>) -> Self {
+        let needle = input.filter.to_ascii_lowercase();
         let mut groups: Vec<(ResumeSection, Vec<ResumableSessionEntry>)> = Vec::new();
-        for session in self.sessions {
-            if !needle.is_empty() && !ResumeRow(session).matches(&needle) {
+        for session in input.sessions {
+            let matched = needle.is_empty()
+                || [
+                    &session.title,
+                    &session.latest,
+                    &session.subtitle,
+                    &session.agent_name,
+                    &session.project,
+                    &session.branch,
+                    &session.stage_name,
+                    &session.runtime,
+                ]
+                .into_iter()
+                .any(|v| v.to_ascii_lowercase().contains(&needle));
+            if !matched {
                 continue;
             }
-            let section = ResumeSection::of(session);
+            let section = ResumeSection::from(session);
             if let Some((_, entries)) = groups.iter_mut().find(|(held, _)| *held == section) {
                 entries.push(session.clone());
             } else {
@@ -373,7 +392,10 @@ impl<'a> ResumeRows<'a> {
         for (mut section, entries) in groups {
             section.count = entries.len();
             for (index, session) in entries.into_iter().enumerate() {
-                let row = ResumeRow(&session).project((index == 0).then_some(&section));
+                let row = CommandBarResultItem::from(ResumeRow {
+                    session: &session,
+                    section: (index == 0).then_some(&section),
+                });
                 rows.push((row, session));
             }
         }
@@ -381,8 +403,8 @@ impl<'a> ResumeRows<'a> {
     }
 }
 
-impl ResumeSection {
-    fn of(session: &ResumableSessionEntry) -> Self {
+impl From<&ResumableSessionEntry> for ResumeSection {
+    fn from(session: &ResumableSessionEntry) -> Self {
         Self {
             status: if session.stale {
                 "stale".to_string()
@@ -409,37 +431,37 @@ impl ResumeSection {
     }
 }
 
-struct ResumeRow<'a>(&'a ResumableSessionEntry);
+struct ResumeRow<'a> {
+    session: &'a ResumableSessionEntry,
+    section: Option<&'a ResumeSection>,
+}
 
-impl ResumeRow<'_> {
-    fn matches(&self, needle: &str) -> bool {
-        let s = self.0;
-        [
-            &s.title,
-            &s.latest,
-            &s.subtitle,
-            &s.agent_name,
-            &s.project,
-            &s.branch,
-            &s.stage_name,
-            &s.runtime,
-        ]
-        .into_iter()
-        .any(|v| v.to_ascii_lowercase().contains(needle))
-    }
-
-    fn project(&self, section: Option<&ResumeSection>) -> CommandBarResultItem {
-        let session = self.0;
-        CommandBarResultItem {
+impl From<ResumeRow<'_>> for CommandBarResultItem {
+    fn from(ResumeRow { session, section }: ResumeRow<'_>) -> Self {
+        let title = session.title.trim();
+        let latest = session.latest.trim();
+        let preview = if latest.is_empty() || latest == title {
+            None
+        } else if title.is_empty() {
+            Some(latest)
+        } else if let Some(remainder) = latest.strip_prefix(title) {
+            let remainder = remainder.trim_start_matches(|character: char| {
+                character.is_whitespace()
+                    || matches!(character, '.' | ':' | '-' | '\u{2014}' | '\u{00b7}' | '|')
+            });
+            (!remainder.is_empty()).then_some(remainder)
+        } else {
+            Some(latest)
+        };
+        Self {
             key: format!("resume:{}:{}", session.kind, session.sid),
             leading: "\u{21ba}".to_string(),
             title: session.title.clone(),
-            subtitle: self.preview_after_title().unwrap_or_default().to_string(),
-            trailing: SessionWhen {
+            subtitle: preview.unwrap_or_default().to_string(),
+            trailing: String::from(SessionWhen {
                 age_seconds: session.age_seconds,
                 updated_at: &session.updated_at,
-            }
-            .label(),
+            }),
             badge: if session.stage_name.is_empty() {
                 String::new()
             } else {
@@ -461,24 +483,6 @@ impl ResumeRow<'_> {
             ..Default::default()
         }
     }
-    fn preview_after_title(&self) -> Option<&str> {
-        let title = self.0.title.trim();
-        let latest = self.0.latest.trim();
-        if latest.is_empty() || latest == title {
-            return None;
-        }
-        if title.is_empty() {
-            return Some(latest);
-        }
-        let Some(remainder) = latest.strip_prefix(title) else {
-            return Some(latest);
-        };
-        let remainder = remainder.trim_start_matches(|character: char| {
-            character.is_whitespace()
-                || matches!(character, '.' | ':' | '-' | '\u{2014}' | '\u{00b7}' | '|')
-        });
-        (!remainder.is_empty()).then_some(remainder)
-    }
 }
 
 struct SessionWhen<'a> {
@@ -486,25 +490,17 @@ struct SessionWhen<'a> {
     updated_at: &'a str,
 }
 
-impl SessionWhen<'_> {
-    fn label(self) -> String {
-        if self.age_seconds >= 86_400 && !self.updated_at.is_empty() {
-            return self
+impl From<SessionWhen<'_>> for String {
+    fn from(when: SessionWhen<'_>) -> Self {
+        if when.age_seconds >= 86_400 && !when.updated_at.is_empty() {
+            return when
                 .updated_at
                 .split_whitespace()
                 .next()
-                .unwrap_or(self.updated_at)
+                .unwrap_or(when.updated_at)
                 .to_string();
         }
-        SessionAge(self.age_seconds).label()
-    }
-}
-
-struct SessionAge(u64);
-
-impl SessionAge {
-    fn label(self) -> String {
-        let (id, count) = match self.0 {
+        let (id, count) = match when.age_seconds {
             s if s < 60 => ("resume-age-now", 0),
             s if s < 3_600 => ("resume-age-minutes", s / 60),
             s if s < 86_400 => ("resume-age-hours", s / 3_600),

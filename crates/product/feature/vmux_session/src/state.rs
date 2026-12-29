@@ -6,11 +6,13 @@ pub use vmux_contract::session::state::{
     SessionDetailUiState, SessionScopeUiState,
 };
 
-pub(crate) struct SessionDetailAddress<'a>(pub(crate) &'a SessionDetailUiState);
+pub(crate) struct SessionDetailAddress<'a> {
+    pub(crate) detail: &'a SessionDetailUiState,
+    pub(crate) url: String,
+}
 
-impl SessionDetailAddress<'_> {
-    pub(crate) fn build(self, url: String) -> PageAddress {
-        let detail = self.0;
+impl From<SessionDetailAddress<'_>> for PageAddress {
+    fn from(SessionDetailAddress { detail, url }: SessionDetailAddress<'_>) -> Self {
         let mut address = PageAddress {
             url,
             current: AddressOption {

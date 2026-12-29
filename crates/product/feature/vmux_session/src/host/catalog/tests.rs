@@ -567,19 +567,17 @@ fn directory_picker_starts_at_the_nearest_existing_directory() {
 #[test]
 fn project_fallback_collapses_managed_worktrees_and_ignores_provider_storage() {
     assert_eq!(
-        SessionProject {
+        String::from(SessionProject {
             path: Path::new("/projects/vmux-cloud/.worktrees/vmx-226"),
             managed: true,
-        }
-        .fallback(),
+        }),
         "vmux-cloud"
     );
     assert_eq!(
-        SessionProject {
+        String::from(SessionProject {
             path: Path::new("/Users/example/.vibe"),
             managed: false,
-        }
-        .fallback(),
+        }),
         ""
     );
 }
@@ -593,11 +591,10 @@ fn project_url_preserves_the_managed_project_identity() {
         }),
         "vmux://projects/github.com/vmux-ai/vmux%20cloud"
     );
-    let root = SessionProject {
+    let root = PathBuf::from(SessionProject {
         path: Path::new("/projects/vmux-cloud/.worktrees/vmx-226"),
         managed: true,
-    }
-    .root();
+    });
     assert_eq!(
         String::from(ProjectUrl {
             root: Some(Path::new("/projects")),

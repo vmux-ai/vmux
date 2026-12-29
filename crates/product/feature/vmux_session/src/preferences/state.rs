@@ -7,24 +7,6 @@ pub use vmux_contract::session::preferences::{
 
 use super::codec::Content;
 
-#[derive(Clone, Copy)]
-pub(crate) struct KindOps(pub(crate) Kind);
-
-impl KindOps {
-    pub(crate) const CANONICAL_FILE: &'static str = "session-preferences.ron";
-
-    pub(crate) fn filename(self) -> &'static str {
-        Self::CANONICAL_FILE
-    }
-
-    pub(crate) fn section_name(self) -> &'static str {
-        match self.0 {
-            Kind::Models => "Agent models",
-            Kind::Modes => "Agent modes",
-        }
-    }
-}
-
 #[derive(Event)]
 pub(crate) struct Loaded {
     pub(crate) file: Entity,

@@ -587,43 +587,31 @@ fn viewport_is_session_scoped_and_restores_the_loaded_history_window_on_revisit(
 #[test]
 fn streaming_snapshots_wait_for_frame_interval() {
     let wait = Some(PushState::STREAM_INTERVAL - std::time::Duration::from_millis(1));
-    assert!(
-        !super::PushSchedule {
-            streaming: true,
-            urgent: false,
-            elapsed: wait
-        }
-        .due()
-    );
-    assert!(
-        super::PushSchedule {
-            streaming: true,
-            urgent: false,
-            elapsed: Some(PushState::STREAM_INTERVAL)
-        }
-        .due()
-    );
+    assert!(!bool::from(super::PushSchedule {
+        streaming: true,
+        urgent: false,
+        elapsed: wait
+    }));
+    assert!(bool::from(super::PushSchedule {
+        streaming: true,
+        urgent: false,
+        elapsed: Some(PushState::STREAM_INTERVAL)
+    }));
 }
 
 #[test]
 fn state_changes_and_completed_turns_push_immediately() {
     let zero = Some(std::time::Duration::ZERO);
-    assert!(
-        super::PushSchedule {
-            streaming: true,
-            urgent: true,
-            elapsed: zero
-        }
-        .due()
-    );
-    assert!(
-        super::PushSchedule {
-            streaming: false,
-            urgent: false,
-            elapsed: zero
-        }
-        .due()
-    );
+    assert!(bool::from(super::PushSchedule {
+        streaming: true,
+        urgent: true,
+        elapsed: zero
+    }));
+    assert!(bool::from(super::PushSchedule {
+        streaming: false,
+        urgent: false,
+        elapsed: zero
+    }));
 }
 
 #[test]

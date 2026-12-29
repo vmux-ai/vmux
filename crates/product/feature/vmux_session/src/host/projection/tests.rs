@@ -72,27 +72,25 @@ fn typed_tool_kind_takes_precedence_over_an_agent_specific_title() {
 fn claude_and_vibe_tool_names_share_command_read_and_search_classification() {
     for name in ["Bash", "run_command", "exec_command"] {
         assert_eq!(
-            ToolDescriptor {
+            ChatToolKind::from(ToolDescriptor {
                 name,
                 args: r#"{"command":"rg foo src"}"#,
-            }
-            .kind(),
+            }),
             ChatToolKind::Command
         );
     }
     for name in ["Read", "read_file", "Read src/main.rs"] {
         assert_eq!(
-            ToolDescriptor {
+            ChatToolKind::from(ToolDescriptor {
                 name,
                 args: r#"{"file_path":"src/main.rs"}"#,
-            }
-            .kind(),
+            }),
             ChatToolKind::ReadFile
         );
     }
     for name in ["Glob", "Grep", "list_directory"] {
         assert_eq!(
-            ToolDescriptor { name, args: "{}" }.kind(),
+            ChatToolKind::from(ToolDescriptor { name, args: "{}" }),
             ChatToolKind::Search
         );
     }

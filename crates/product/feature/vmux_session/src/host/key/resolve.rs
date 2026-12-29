@@ -13,46 +13,25 @@ impl ChatLists<'_, '_> {
                 ..Default::default()
             };
         };
-        let mut state = match active.kind {
-            ChatListKind::Approval
-            | ChatListKind::Choice
-            | ChatListKind::Composer
-            | ChatListKind::Media
-            | ChatListKind::Session => ChatSelectorState {
-                active: Some(active.kind),
-                ..Default::default()
-            },
-            ChatListKind::Mcp => {
-                let SelectorMode::Mcp(query) = SelectorMode::from_draft(draft) else {
-                    return ChatSelectorState::default();
-                };
-                ChatSelectorState {
-                    active: Some(active.kind),
-                    mcp_servers: self.mcp_entries(webview, query),
-                    ..Default::default()
-                }
-            }
-            ChatListKind::Model => {
-                let SelectorMode::Models(query) = SelectorMode::from_draft(draft) else {
-                    return ChatSelectorState::default();
-                };
-                ChatSelectorState {
-                    active: Some(active.kind),
-                    models: self.model_entries(webview, query),
-                    ..Default::default()
-                }
-            }
-            ChatListKind::Command => {
-                let SelectorMode::Commands(query) = SelectorMode::from_draft(draft) else {
-                    return ChatSelectorState::default();
-                };
-                ChatSelectorState {
-                    active: Some(active.kind),
-                    commands: self.command_entries(webview, query),
-                    ..Default::default()
-                }
-            }
+        let mut state = ChatSelectorState {
+            active: Some(active.kind),
+            ..Default::default()
         };
+        match (active.kind, SelectorMode::from(draft)) {
+            (ChatListKind::Mcp, SelectorMode::Mcp(query)) => {
+                state.mcp_servers = self.mcp_entries(webview, query);
+            }
+            (ChatListKind::Model, SelectorMode::Models(query)) => {
+                state.models = self.model_entries(webview, query);
+            }
+            (ChatListKind::Command, SelectorMode::Commands(query)) => {
+                state.commands = self.command_entries(webview, query);
+            }
+            (ChatListKind::Mcp | ChatListKind::Model | ChatListKind::Command, _) => {
+                return ChatSelectorState::default();
+            }
+            _ => {}
+        }
         state.key_context.push("chat".to_string());
         state.key_context.push("chat.list".to_string());
         if matches!(active.kind, ChatListKind::Approval | ChatListKind::Choice) {

@@ -4,42 +4,34 @@ use vmux_project::search::{FileWalkConfig, FuzzyMatcher, WorkspaceFileIndex};
 
 use crate::event::{ChatMediaEntries, ChatMediaEntry};
 
+const MAX_RESULTS: usize = 100;
+const MAX_SCAN: usize = 100_000;
+
 #[derive(Clone)]
 pub(crate) struct ComposerFileQuery {
-    request_id: u64,
-    root: PathBuf,
-    query: String,
+    pub(super) request_id: u64,
+    pub(super) root: PathBuf,
+    pub(super) query: String,
 }
 
-impl ComposerFileQuery {
-    const MAX_RESULTS: usize = 100;
-    const MAX_SCAN: usize = 100_000;
-
-    pub(super) fn new(request_id: u64, root: PathBuf, query: String) -> Self {
-        Self {
-            request_id,
-            root,
-            query,
-        }
-    }
-
-    pub(super) fn execute(self) -> ChatMediaEntries {
-        let decoded = percent_encoding::percent_decode_str(&self.query)
+impl From<ComposerFileQuery> for ChatMediaEntries {
+    fn from(query: ComposerFileQuery) -> Self {
+        let decoded = percent_encoding::percent_decode_str(&query.query)
             .decode_utf8_lossy()
             .trim_start_matches("./")
             .to_string();
         let index = WorkspaceFileIndex::scan(
-            &self.root,
+            &query.root,
             FileWalkConfig {
-                max_entries: Some(Self::MAX_SCAN),
+                max_entries: Some(MAX_SCAN),
                 ..FileWalkConfig::default()
             },
         );
         let matcher = FuzzyMatcher::new(&decoded);
-        let (hits, _) = index.search(&matcher, Self::MAX_RESULTS);
+        let (hits, _) = index.search(&matcher, MAX_RESULTS);
         let mut entries = Vec::with_capacity(hits.len());
         for (_, item) in hits {
-            let path = self.root.join(&item.relative);
+            let path = query.root.join(&item.relative);
             let name = path
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
@@ -63,9 +55,9 @@ impl ComposerFileQuery {
                 preview_data_url: String::new(),
             });
         }
-        ChatMediaEntries {
-            request_id: self.request_id,
-            query: self.query,
+        Self {
+            request_id: query.request_id,
+            query: query.query,
             entries,
         }
     }

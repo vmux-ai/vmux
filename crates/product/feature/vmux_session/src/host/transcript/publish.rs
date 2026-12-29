@@ -69,11 +69,24 @@ fn project(
             event_ids: &conversation.event_ids,
         })
     });
-    if let Some(preparation) = row.preparation.as_deref() {
-        projection.prepare(preparation);
+    if let Some(preparation) = row.preparation.as_deref()
+        && preparation.phase != crate::PreparationPhase::Inactive
+    {
+        projection.snapshot.status = if preparation.phase == crate::PreparationPhase::Installing {
+            "installing"
+        } else {
+            "preparing"
+        }
+        .into();
+        projection.snapshot.error = preparation.detail.clone();
+        projection.snapshot.install_percent = preparation.percent;
     }
-    if let Some(authentication) = row.authentication.as_deref() {
-        projection.authenticate(authentication);
+    if let Some(authentication) = row.authentication.as_deref()
+        && authentication.active
+    {
+        projection.snapshot.status = "authentication".into();
+        projection.snapshot.authentication_methods = authentication.methods.clone();
+        projection.snapshot.authentication_pending = authentication.pending;
     }
     projection.snapshot.setup_pending = row.setup;
     if event.ready_sync {

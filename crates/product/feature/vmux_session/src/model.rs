@@ -332,7 +332,16 @@ fn canonicalize_provider_sessions(
     for group in groups.into_values() {
         let Some(canonical) = group
             .iter()
-            .max_by_key(|candidate| candidate.priority())
+            .max_by_key(|candidate| {
+                (
+                    !candidate.archived,
+                    candidate.active,
+                    candidate.targeted,
+                    candidate.activated_at,
+                    candidate.stage_changed_at,
+                    candidate.entity.index().index(),
+                )
+            })
             .map(|candidate| candidate.entity)
         else {
             continue;

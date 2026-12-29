@@ -42,7 +42,7 @@ impl EventMaterializer<'_, '_> {
         delivery: MessageDelivery,
         source: MaterializationSource,
     ) -> Option<Entity> {
-        let session = index.session(&event.session_id)?;
+        let session = index.sessions.get(&event.session_id).copied()?;
         if source == MaterializationSource::Snapshot {
             Self::normalize_snapshot_event(index, session, &mut event)?;
         }

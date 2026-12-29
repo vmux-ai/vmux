@@ -145,31 +145,34 @@ impl From<DirectoryPicker<'_>> for PathBuf {
     }
 }
 
+#[derive(Clone, Copy)]
 struct SessionProject<'a> {
     path: &'a Path,
     managed: bool,
 }
 
-impl SessionProject<'_> {
-    fn root(&self) -> PathBuf {
-        if self.managed {
-            for ancestor in self.path.ancestors() {
+impl From<SessionProject<'_>> for PathBuf {
+    fn from(project: SessionProject<'_>) -> Self {
+        if project.managed {
+            for ancestor in project.path.ancestors() {
                 if ancestor
                     .file_name()
                     .is_some_and(|name| name == ".worktrees")
                 {
-                    return ancestor.parent().unwrap_or(self.path).to_path_buf();
+                    return ancestor.parent().unwrap_or(project.path).to_path_buf();
                 }
             }
         }
-        self.path.to_path_buf()
+        project.path.to_path_buf()
     }
+}
 
-    fn fallback(&self) -> String {
-        if !self.managed {
+impl From<SessionProject<'_>> for String {
+    fn from(project: SessionProject<'_>) -> Self {
+        if !project.managed {
             return String::new();
         }
-        self.root()
+        PathBuf::from(project)
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default()
@@ -365,11 +368,11 @@ impl From<RepositorySnapshot<'_>> for SessionRepositories {
                         path,
                         managed: session.managed,
                     };
-                    let root = project.root();
+                    let root = PathBuf::from(project);
                     SessionRepository {
                         project_identity: root.to_string_lossy().into_owned(),
                         id: session.id.clone(),
-                        project: project.fallback(),
+                        project: String::from(project),
                         project_url: String::from(ProjectUrl {
                             root: projects_root,
                             path: &root,

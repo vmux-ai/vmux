@@ -26,7 +26,7 @@ impl Plugin for SnapshotPlugin {
 
 fn begin(request: On<SnapshotReceived>, history: SessionHistory, mut commands: Commands) {
     let mut index = history.index(&HashSet::from([request.session.clone()]), true);
-    let Some(session) = index.session(&request.session) else {
+    let Some(session) = index.sessions.get(&request.session).copied() else {
         return;
     };
     let stale = index.snapshot_events.remove(&session).unwrap_or_default();
@@ -83,7 +83,7 @@ fn append(
     let mut index = state
         .p0()
         .index(&HashSet::from([request.session.clone()]), false);
-    if index.session(&request.session).is_none() {
+    if !index.sessions.contains_key(&request.session) {
         return;
     }
     for message in &request.messages {
@@ -110,7 +110,7 @@ fn operation(
 
 impl EventMaterializer<'_, '_> {
     fn replay(&mut self, index: &mut EventIndex, event: SerializedEvent) -> Vec<EventId> {
-        let Some(session) = index.session(&event.session_id) else {
+        let Some(session) = index.sessions.get(&event.session_id).copied() else {
             return Vec::new();
         };
         let source = index.sources.get(&session).cloned();

@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_api::address::{AddressIntent, PageAddressPublish};
+use vmux_api::address::{AddressIntent, PageAddress, PageAddressPublish};
 use vmux_api::open_target::OpenTarget;
 use vmux_contract::page::AddressIntentRequest;
 use vmux_ecs::page::{HostsPage, PrewarmedPage};
@@ -124,7 +124,10 @@ fn sync_stack_fallback(
     let stack = event.stack;
     let (target, work_dir, fallback) = stacks.get(stack).unwrap_or((None, None, None));
     if event.manager_route {
-        let captured = target.map(|t| SessionManagerFallback::capture(t, work_dir));
+        let captured = target.map(|t| SessionManagerFallback {
+            session: vmux_ecs::EntityTargetOps(*t).entity(),
+            work_dir: work_dir.map(|work_dir| work_dir.0.clone()),
+        });
         let mut entity = commands.entity(stack);
         if fallback.is_none()
             && let Some(captured) = captured.clone()
@@ -420,11 +423,19 @@ fn ready(
                 .find_map(|(sid, plan)| (*sid == id).then(|| plan.0.clone())),
             _ => None,
         };
-        let state = NavigationProjection(&snapshot).detail(page, &repositories, plan);
+        let state = SessionDetailUiState::from(NavigationProjection {
+            catalog: &snapshot,
+            page,
+            repos: &repositories,
+            plan,
+        });
         commands.trigger(vmux_ecs::UiEvent {
             page: target,
             payload: PageAddressPublish {
-                address: SessionDetailAddress(&state).build(page.url.clone()),
+                address: PageAddress::from(SessionDetailAddress {
+                    detail: &state,
+                    url: page.url.clone(),
+                }),
             },
         });
         commands.trigger(UiStateWrite::<SessionDetailUiState>::from_event(
@@ -432,7 +443,10 @@ fn ready(
         ));
     }
     if let Some(scope) = scope {
-        let state = ScopeProjection(&scope.0).project(&snapshot);
+        let state = SessionScopeUiState::from(ScopeProjection {
+            path: &scope.0,
+            catalog: &snapshot,
+        });
         commands.trigger(UiStateWrite::<SessionScopeUiState>::from_event(
             target, &state,
         ));
@@ -468,7 +482,11 @@ fn scope_projection(
             current.as_ref().map(|profile| &profile.directories.0),
         ),
     ));
-    let state = ScopeProjection(cwd).project(&sources.snapshot());
+    let snapshot = sources.snapshot();
+    let state = SessionScopeUiState::from(ScopeProjection {
+        path: cwd,
+        catalog: &snapshot,
+    });
     commands.trigger(UiStateWrite::<SessionScopeUiState>::from_event(
         target, &state,
     ));
