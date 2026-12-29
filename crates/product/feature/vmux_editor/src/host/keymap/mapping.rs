@@ -10,8 +10,8 @@ struct MapScope {
     visual: bool,
 }
 
-impl MapScope {
-    fn parse(spec: &str) -> Self {
+impl From<&str> for MapScope {
+    fn from(spec: &str) -> Self {
         let spec = spec.trim();
         if spec.is_empty() {
             return Self {
@@ -26,92 +26,15 @@ impl MapScope {
             visual: spec.contains('v') || spec.contains('x'),
         }
     }
-
-    fn covers(self, mode: EditMode) -> bool {
-        match mode {
-            EditMode::Normal => self.normal,
-            EditMode::Insert | EditMode::Replace => self.insert,
-            _ if mode.is_visual() => self.visual,
-            _ => false,
-        }
-    }
 }
 
-impl KeyInput {
-    fn parse(notation: &str, leader: &str) -> Vec<Self> {
-        let mut keys = Vec::new();
-        let mut rest = notation;
-        while !rest.is_empty() {
-            if let Some(after) = rest.strip_prefix('<')
-                && let Some((name, tail)) = after.split_once('>')
-            {
-                if name.eq_ignore_ascii_case("leader") {
-                    keys.extend(Self::parse(leader, ""));
-                    rest = tail;
-                    continue;
-                }
-                if let Some(key) = Self::named(name) {
-                    keys.push(key);
-                    rest = tail;
-                    continue;
-                }
-            }
-            let mut chars = rest.chars();
-            let Some(character) = chars.next() else {
-                break;
-            };
-            keys.push(Self::plain(&character.to_string()));
-            rest = chars.as_str();
-        }
-        keys
-    }
-
-    fn plain(key: &str) -> Self {
+impl From<&str> for KeyInput {
+    fn from(key: &str) -> Self {
         Self {
             key: key.to_string(),
             mods: Mods::default(),
             repeat: false,
         }
-    }
-
-    fn named(name: &str) -> Option<Self> {
-        let lower = name.to_ascii_lowercase();
-        if let Some(rest) = lower.strip_prefix("c-") {
-            let mut key = Self::plain(rest);
-            key.mods.ctrl = true;
-            return Some(key);
-        }
-        if let Some(rest) = lower.strip_prefix("a-").or(lower.strip_prefix("m-")) {
-            let mut key = Self::plain(rest);
-            key.mods.alt = true;
-            return Some(key);
-        }
-        if let Some(rest) = lower.strip_prefix("d-") {
-            let mut key = Self::plain(rest);
-            key.mods.meta = true;
-            return Some(key);
-        }
-        if let Some(rest) = name.strip_prefix("S-").or(name.strip_prefix("s-")) {
-            let mut key = Self::plain(&rest.to_ascii_uppercase());
-            key.mods.shift = true;
-            return Some(key);
-        }
-        Some(match lower.as_str() {
-            "esc" => Self::plain("Escape"),
-            "cr" | "enter" | "return" => Self::plain("Enter"),
-            "tab" => Self::plain("Tab"),
-            "space" => Self::plain(" "),
-            "bs" => Self::plain("Backspace"),
-            "del" => Self::plain("Delete"),
-            "up" => Self::plain("ArrowUp"),
-            "down" => Self::plain("ArrowDown"),
-            "left" => Self::plain("ArrowLeft"),
-            "right" => Self::plain("ArrowRight"),
-            "lt" => Self::plain("<"),
-            "bar" => Self::plain("|"),
-            "nop" => Self::plain(""),
-            _ => return None,
-        })
     }
 }
 
@@ -133,54 +56,132 @@ pub(crate) struct Mappings {
     entries: Vec<Mapping>,
 }
 
-impl Mappings {
-    pub(crate) fn new(specs: &[KeyMapping], leader: &str) -> Self {
-        let entries = specs
-            .iter()
-            .filter_map(|spec| {
-                let lhs = KeyInput::parse(&spec.lhs, leader);
-                if lhs.is_empty() {
-                    return None;
+impl From<(&[KeyMapping], &str)> for Mappings {
+    fn from((specs, leader): (&[KeyMapping], &str)) -> Self {
+        let mut leader_keys: Vec<KeyInput> = Vec::new();
+        let mut parsed_pairs: Vec<Vec<KeyInput>> = Vec::with_capacity(specs.len() * 2);
+        let mut inputs: Vec<(&str, bool)> = Vec::with_capacity(1 + specs.len() * 2);
+        inputs.push((leader, false));
+        for spec in specs {
+            inputs.push((&spec.lhs, true));
+            inputs.push((&spec.rhs, true));
+        }
+        for (index, (notation, expand_leader)) in inputs.into_iter().enumerate() {
+            let mut keys = Vec::new();
+            let mut rest = notation;
+            while !rest.is_empty() {
+                if let Some(after) = rest.strip_prefix('<')
+                    && let Some((name, tail)) = after.split_once('>')
+                {
+                    if expand_leader && name.eq_ignore_ascii_case("leader") {
+                        keys.extend(leader_keys.iter().cloned());
+                        rest = tail;
+                        continue;
+                    }
+                    let lower = name.to_ascii_lowercase();
+                    let named = if let Some(body) = lower.strip_prefix("c-") {
+                        let mut key = KeyInput::from(body);
+                        key.mods.ctrl = true;
+                        Some(key)
+                    } else if let Some(body) = lower.strip_prefix("a-").or(lower.strip_prefix("m-"))
+                    {
+                        let mut key = KeyInput::from(body);
+                        key.mods.alt = true;
+                        Some(key)
+                    } else if let Some(body) = lower.strip_prefix("d-") {
+                        let mut key = KeyInput::from(body);
+                        key.mods.meta = true;
+                        Some(key)
+                    } else if let Some(body) = name.strip_prefix("S-").or(name.strip_prefix("s-")) {
+                        let mut key = KeyInput::from(body.to_ascii_uppercase().as_str());
+                        key.mods.shift = true;
+                        Some(key)
+                    } else {
+                        match lower.as_str() {
+                            "esc" => Some(KeyInput::from("Escape")),
+                            "cr" | "enter" | "return" => Some(KeyInput::from("Enter")),
+                            "tab" => Some(KeyInput::from("Tab")),
+                            "space" => Some(KeyInput::from(" ")),
+                            "bs" => Some(KeyInput::from("Backspace")),
+                            "del" => Some(KeyInput::from("Delete")),
+                            "up" => Some(KeyInput::from("ArrowUp")),
+                            "down" => Some(KeyInput::from("ArrowDown")),
+                            "left" => Some(KeyInput::from("ArrowLeft")),
+                            "right" => Some(KeyInput::from("ArrowRight")),
+                            "lt" => Some(KeyInput::from("<")),
+                            "bar" => Some(KeyInput::from("|")),
+                            "nop" => Some(KeyInput::from("")),
+                            _ => None,
+                        }
+                    };
+                    if let Some(key) = named {
+                        keys.push(key);
+                        rest = tail;
+                        continue;
+                    }
                 }
-                Some(Mapping {
-                    scope: MapScope::parse(&spec.mode),
+                let mut chars = rest.chars();
+                let Some(character) = chars.next() else {
+                    break;
+                };
+                keys.push(KeyInput::from(character.to_string().as_str()));
+                rest = chars.as_str();
+            }
+            if index == 0 {
+                leader_keys = keys;
+            } else {
+                parsed_pairs.push(keys);
+            }
+        }
+        let mut iter = parsed_pairs.into_iter();
+        let mut entries = Vec::new();
+        for spec in specs {
+            let lhs = iter.next().unwrap_or_default();
+            let rhs = iter.next().unwrap_or_default();
+            if !lhs.is_empty() {
+                entries.push(Mapping {
+                    scope: MapScope::from(spec.mode.as_str()),
                     lhs,
-                    rhs: KeyInput::parse(&spec.rhs, leader),
-                })
-            })
-            .collect();
+                    rhs,
+                });
+            }
+        }
         Self { entries }
     }
+}
 
-    pub(crate) fn is_empty(&self) -> bool {
-        self.entries.is_empty()
-    }
-
-    pub(crate) fn match_keys(&self, mode: EditMode, pending: &[KeyInput]) -> MatchResult {
-        let active = self
-            .entries
-            .iter()
-            .filter(|entry| entry.scope.covers(mode))
-            .filter(|entry| {
-                entry.lhs.len() >= pending.len()
-                    && entry
-                        .lhs
-                        .iter()
-                        .zip(pending)
-                        .all(|(left, right)| left == right)
-            });
+impl From<(&Mappings, EditMode, &[KeyInput])> for MatchResult {
+    fn from((mappings, mode, pending): (&Mappings, EditMode, &[KeyInput])) -> Self {
         let mut longer = false;
-        for entry in active {
+        for entry in &mappings.entries {
+            let covered = match mode {
+                EditMode::Normal => entry.scope.normal,
+                EditMode::Insert | EditMode::Replace => entry.scope.insert,
+                _ if mode.is_visual() => entry.scope.visual,
+                _ => false,
+            };
+            if !covered
+                || entry.lhs.len() < pending.len()
+                || !entry
+                    .lhs
+                    .iter()
+                    .zip(pending)
+                    .all(|(left, right)| left == right)
+            {
+                continue;
+            }
             if entry.lhs.len() == pending.len() {
-                return MatchResult::Expand(entry.rhs.clone());
+                return Self::Expand(entry.rhs.clone());
             }
             longer = true;
         }
-        if longer {
-            MatchResult::Pending
-        } else {
-            MatchResult::Miss
-        }
+        if longer { Self::Pending } else { Self::Miss }
+    }
+}
+
+impl Mappings {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.entries.is_empty()
     }
 }
 
@@ -196,71 +197,79 @@ mod tests {
                 rhs: rhs.into(),
             }
         }
+
+        fn parse(notation: &str, leader: &str) -> Vec<KeyInput> {
+            Self::from((&[Self::spec("n", notation, "")][..], leader))
+                .entries
+                .pop()
+                .map(|entry| entry.lhs)
+                .unwrap_or_default()
+        }
     }
 
     #[test]
     fn notation_expands_leader_and_named_keys() {
-        let keys = KeyInput::parse("<leader>w", " ");
+        let keys = Mappings::parse("<leader>w", " ");
         assert_eq!(keys.len(), 2);
         assert_eq!(keys[0].key, " ");
         assert_eq!(keys[1].key, "w");
 
-        let esc = KeyInput::parse("<Esc>", "");
+        let esc = Mappings::parse("<Esc>", "");
         assert_eq!(esc[0].key, "Escape");
     }
 
     #[test]
     fn modifier_notation_sets_mods() {
-        let keys = KeyInput::parse("<C-x>", "");
+        let keys = Mappings::parse("<C-x>", "");
         assert!(keys[0].mods.ctrl);
         assert_eq!(keys[0].key, "x");
     }
 
     #[test]
     fn an_exact_match_expands_and_a_prefix_pends() {
-        let maps = Mappings::new(
+        let maps = Mappings::from((
             &[
                 Mappings::spec("n", "gh", "^"),
                 Mappings::spec("n", "ghi", "$"),
-            ],
+            ][..],
             " ",
-        );
-        let g = KeyInput::parse("g", "");
+        ));
+        let g = Mappings::parse("g", "");
         assert!(matches!(
-            maps.match_keys(EditMode::Normal, &g),
+            MatchResult::from((&maps, EditMode::Normal, g.as_slice())),
             MatchResult::Pending
         ));
-        let gh = KeyInput::parse("gh", "");
+        let gh = Mappings::parse("gh", "");
         assert!(matches!(
-            maps.match_keys(EditMode::Normal, &gh),
+            MatchResult::from((&maps, EditMode::Normal, gh.as_slice())),
             MatchResult::Expand(_)
         ));
-        let zz = KeyInput::parse("zz", "");
+        let zz = Mappings::parse("zz", "");
         assert!(matches!(
-            maps.match_keys(EditMode::Normal, &zz),
+            MatchResult::from((&maps, EditMode::Normal, zz.as_slice())),
             MatchResult::Miss
         ));
     }
 
     #[test]
     fn scope_limits_which_mode_sees_a_mapping() {
-        let maps = Mappings::new(&[Mappings::spec("i", "jk", "<Esc>")], " ");
-        let j = KeyInput::parse("j", "");
+        let maps = Mappings::from((&[Mappings::spec("i", "jk", "<Esc>")][..], " "));
+        let j = Mappings::parse("j", "");
         assert!(matches!(
-            maps.match_keys(EditMode::Insert, &j),
+            MatchResult::from((&maps, EditMode::Insert, j.as_slice())),
             MatchResult::Pending
         ));
         assert!(matches!(
-            maps.match_keys(EditMode::Normal, &j),
+            MatchResult::from((&maps, EditMode::Normal, j.as_slice())),
             MatchResult::Miss
         ));
     }
 
     #[test]
     fn an_empty_mode_spec_covers_normal_and_visual() {
-        let scope = MapScope::parse("");
-        assert!(scope.covers(EditMode::Normal));
-        assert!(scope.covers(EditMode::Visual));
-        assert!(!scope.covers(EditMode::Insert));
+        let scope = MapScope::from("");
+        assert!(scope.normal);
+        assert!(scope.visual);
+        assert!(!scope.insert);
     }
 }

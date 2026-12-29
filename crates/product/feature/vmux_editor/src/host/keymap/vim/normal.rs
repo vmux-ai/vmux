@@ -1,10 +1,75 @@
 use super::*;
 
+impl From<(PendingMark, char)> for EditCommand {
+    fn from((pending, name): (PendingMark, char)) -> Self {
+        match pending {
+            PendingMark::Set => SetMark(name),
+            PendingMark::GotoExact => GotoMark {
+                name,
+                linewise: false,
+            },
+            PendingMark::GotoLine => GotoMark {
+                name,
+                linewise: true,
+            },
+        }
+    }
+}
+
 impl VimInput<'_> {
     pub(super) fn normal(&mut self, k: &KeyInput) -> Vec<EditCommand> {
         let key = k.key.as_str();
-        if let Some(commands) = self.normal_literal(key) {
-            return commands;
+        if let Some((forward, till)) = self.parser.pending_find.take() {
+            return self.resolve_find(forward, till, key);
+        }
+        if let Some(pending) = self.parser.mark_pending.take() {
+            return Self::single_char(key)
+                .map(|name| vec![EditCommand::from((pending, name))])
+                .unwrap_or_default();
+        }
+        if let Some(record) = self.parser.macro_pending.take() {
+            let Some(reg) = Self::single_char(key) else {
+                return vec![];
+            };
+            if record {
+                self.parser.macro_record = Some((reg, Vec::new()));
+                return vec![];
+            }
+            let Some(reg) = (if reg == '@' {
+                self.parser.last_macro
+            } else {
+                Some(reg)
+            }) else {
+                return vec![];
+            };
+            self.parser.last_macro = Some(reg);
+            let Some(body) = self.parser.macros.get(&reg).cloned() else {
+                return vec![];
+            };
+            let times = self.take_count();
+            if self.parser.replaying {
+                return vec![];
+            }
+            self.parser.replaying = true;
+            let mut out = Vec::new();
+            for _ in 0..times.max(1) {
+                for input in &body {
+                    if let Some(k) = &input.key {
+                        out.extend(self.dispatch(k));
+                    } else if let Some(t) = &input.text {
+                        if self.parser.block_insert.is_some() {
+                            self.parser.block_text.push_str(t);
+                        }
+                        if self.mode == EditMode::Replace {
+                            out.push(OvertypeText(t.clone()));
+                        } else {
+                            out.push(InsertText(t.clone()));
+                        }
+                    }
+                }
+            }
+            self.parser.replaying = false;
+            return out;
         }
         if let Some(commands) = self.normal_prefix(key) {
             return commands;
@@ -13,7 +78,6 @@ impl VimInput<'_> {
             self.parser.g_pending = false;
             return self.normal_g(key);
         }
-
         if self.parser.z_pending {
             self.parser.z_pending = false;
             return match key {
@@ -29,71 +93,24 @@ impl VimInput<'_> {
                 _ => vec![],
             };
         }
-
         if key == "r" && k.mods.ctrl {
-            let n = self.take_count();
-            return repeat_n(Redo, n).collect();
+            return repeat_n(Redo, self.take_count()).collect();
         }
-
         if let Some(m) = Self::motion_for(key) {
-            let n = self.take_count();
-            return repeat_n(Move(m), n).collect();
+            return repeat_n(Move(m), self.take_count()).collect();
         }
-
-        if let Some((operator, op_key)) = Self::operator_for(key) {
+        if let Some((operator, op_key)) = match key {
+            "d" => Some((Operator::Delete, 'd')),
+            "c" => Some((Operator::Change, 'c')),
+            "y" => Some((Operator::Yank, 'y')),
+            ">" => Some((Operator::Indent, '>')),
+            "<" => Some((Operator::Outdent, '<')),
+            "=" => Some((Operator::Indent, '=')),
+            _ => None,
+        } {
             self.start_operator(operator, op_key);
             return vec![];
         }
-
         self.normal_key(key)
-    }
-
-    pub(super) fn normal_literal(&mut self, key: &str) -> Option<Vec<EditCommand>> {
-        if let Some((forward, till)) = self.parser.pending_find.take() {
-            return Some(self.resolve_find(forward, till, key));
-        }
-
-        if let Some(pending) = self.parser.mark_pending.take() {
-            let Some(name) = Self::single_char(key) else {
-                return Some(vec![]);
-            };
-            return Some(match pending {
-                PendingMark::Set => vec![SetMark(name)],
-                PendingMark::GotoExact => vec![GotoMark {
-                    name,
-                    linewise: false,
-                }],
-                PendingMark::GotoLine => vec![GotoMark {
-                    name,
-                    linewise: true,
-                }],
-            });
-        }
-
-        if let Some(record) = self.parser.macro_pending.take() {
-            let Some(reg) = Self::single_char(key) else {
-                return Some(vec![]);
-            };
-            if record {
-                self.parser.macro_record = Some((reg, Vec::new()));
-                return Some(vec![]);
-            }
-            let reg = if reg == '@' {
-                match self.parser.last_macro {
-                    Some(r) => r,
-                    None => return Some(vec![]),
-                }
-            } else {
-                reg
-            };
-            self.parser.last_macro = Some(reg);
-            let Some(body) = self.parser.macros.get(&reg).cloned() else {
-                return Some(vec![]);
-            };
-            let times = self.take_count();
-            return Some(self.replay(&body, times));
-        }
-
-        None
     }
 }

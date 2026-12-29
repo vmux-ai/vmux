@@ -112,8 +112,12 @@ pub struct FileBuffer {
 
 impl FileBuffer {
     pub(super) fn failed(reason: LoadFailure, message: String) -> Self {
+        let marker = match reason {
+            LoadFailure::Fatal => LoadFailure::FATAL,
+            LoadFailure::Undecodable => LoadFailure::UNDECODABLE,
+        };
         Self {
-            language: format!("{}{message}", reason.marker()),
+            language: format!("{marker}{message}"),
         }
     }
 }
@@ -127,13 +131,6 @@ pub(super) enum LoadFailure {
 impl LoadFailure {
     const FATAL: &'static str = "__error__:";
     const UNDECODABLE: &'static str = "__undecodable__:";
-
-    fn marker(self) -> &'static str {
-        match self {
-            Self::Fatal => Self::FATAL,
-            Self::Undecodable => Self::UNDECODABLE,
-        }
-    }
 
     pub(super) fn parse(language: &str) -> Option<(Self, &str)> {
         if let Some(message) = language.strip_prefix(Self::UNDECODABLE) {

@@ -17,10 +17,6 @@ pub struct Mods {
 }
 
 impl Mods {
-    pub fn cmd(&self) -> bool {
-        self.meta || self.ctrl
-    }
-
     pub fn word(&self) -> bool {
         self.alt || self.ctrl
     }

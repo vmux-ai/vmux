@@ -6,21 +6,30 @@ use super::{CodeDirectory, CodeLanding};
 
 struct PdfPageTarget<'a>(&'a str);
 
-impl PdfPageTarget<'_> {
-    fn resolve(
-        self,
-        projects: Result<&Path, String>,
-        knowledge_root: &Path,
-        file_landing: Option<&Path>,
-    ) -> FilePageTarget {
-        let requested = url::Url::parse(self.0).ok().and_then(|parsed| {
+impl
+    From<(
+        PdfPageTarget<'_>,
+        Result<&Path, String>,
+        &Path,
+        Option<&Path>,
+    )> for FilePageTarget
+{
+    fn from(
+        (target, projects, knowledge_root, file_landing): (
+            PdfPageTarget<'_>,
+            Result<&Path, String>,
+            &Path,
+            Option<&Path>,
+        ),
+    ) -> Self {
+        let requested = url::Url::parse(target.0).ok().and_then(|parsed| {
             parsed
                 .query_pairs()
                 .find(|(k, _)| k == "path")
                 .map(|(_, v)| PathBuf::from(v.into_owned()))
         });
         let Some(candidate) = requested else {
-            return FilePageTarget {
+            return Self {
                 path: Some(
                     file_landing
                         .map(Path::to_path_buf)
@@ -30,7 +39,7 @@ impl PdfPageTarget<'_> {
             };
         };
         let Ok(canonical) = candidate.canonicalize() else {
-            return FilePageTarget {
+            return Self {
                 path: None,
                 error: format!("PDF file not found: {}", candidate.display()),
             };
@@ -40,7 +49,7 @@ impl PdfPageTarget<'_> {
                 .extension()
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
         {
-            return FilePageTarget {
+            return Self {
                 path: None,
                 error: "vmux://pdf only opens .pdf files".into(),
             };
@@ -62,12 +71,12 @@ impl PdfPageTarget<'_> {
             });
         }
         if !allowed_roots.iter().any(|root| canonical.starts_with(root)) {
-            return FilePageTarget {
+            return Self {
                 path: None,
                 error: "PDF path is outside allowed workspace and knowledge roots".into(),
             };
         }
-        FilePageTarget {
+        Self {
             path: Some(canonical),
             error: String::new(),
         }
@@ -94,7 +103,12 @@ impl FilePageTarget {
             });
         }
         if url.starts_with("vmux://pdf") {
-            return Some(PdfPageTarget(url).resolve(projects, knowledge_root, file_landing));
+            return Some(Self::from((
+                PdfPageTarget(url),
+                projects,
+                knowledge_root,
+                file_landing,
+            )));
         }
         if !url.starts_with("file:") && !CodeLanding(url).is_root() {
             return None;
