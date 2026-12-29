@@ -31,7 +31,7 @@ pub(crate) fn ActiveSessionPanel(session: ActiveSession) -> Element {
     } = session;
     let projects = LayoutUi::current().use_selector(|state| state.projects.clone())();
     let project =
-        project.unwrap_or_else(|| ActiveWorkspaceProject::available(projects, boundary.as_ref()));
+        project.unwrap_or_else(|| ActiveWorkspaceProject::from((projects, boundary.as_ref())));
     let title = if let Some(task) = task.as_ref().filter(|task| !task.name.trim().is_empty()) {
         task.name.clone()
     } else if page.title.trim().is_empty() {
@@ -88,8 +88,8 @@ pub(crate) fn ActiveSessionPanel(session: ActiveSession) -> Element {
     }
 }
 
-impl ActiveWorkspaceProject {
-    fn available(state: crate::event::TabBoundaryState, boundary: Option<&TabBoundary>) -> Self {
+impl From<(crate::event::TabBoundaryState, Option<&TabBoundary>)> for ActiveWorkspaceProject {
+    fn from((state, boundary): (crate::event::TabBoundaryState, Option<&TabBoundary>)) -> Self {
         let mut choices: Vec<ProjectRow> = Vec::new();
         for row in state.projects {
             if row.depth != 0 || row.missing || row.kind != ProjectRowKind::Project {

@@ -72,11 +72,12 @@ impl TabProjectionData<'_, '_> {
             .and_then(|surface| self.browser_metadata.get(surface).ok())
             .filter(|(_, _, parent)| parent.parent() == stack);
         let pending = self.stack_metadata.get(stack).ok();
-        let page = PagePresentation::resolve(
+        let page = PagePresentation::try_from((
             pending,
             presented.map(|(metadata, _, _)| metadata),
             presented.and_then(|(_, identity, _)| identity),
-        )?;
+        ))
+        .ok()?;
         Some((page.metadata.clone(), page.identity))
     }
 
@@ -108,7 +109,7 @@ impl TabProjectionData<'_, '_> {
             let page = self.active_stack(entity).and_then(|stack| self.page(stack));
             let (page_title, url, icon, bg_color) = match page {
                 Some((metadata, identity)) => (
-                    PagePresentation::from_metadata(&metadata, identity).title,
+                    PagePresentation::from((&metadata, identity)).title,
                     metadata.url,
                     metadata.icon,
                     metadata.bg_color,

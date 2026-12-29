@@ -30,16 +30,24 @@ pub(super) struct ActiveChatList {
     pub(super) initial: usize,
 }
 
-impl ActiveChatList {
-    pub(super) fn key(primary: &str, items: impl IntoIterator<Item = impl AsRef<str>>) -> String {
-        let mut out = format!("{}:{primary}", primary.len());
+impl From<(ChatListKind, &str, Vec<&str>)> for ActiveChatList {
+    fn from((kind, primary, items): (ChatListKind, &str, Vec<&str>)) -> Self {
+        let len = items.len();
+        let mut identity = format!("{}:{primary}", primary.len());
         for item in items {
-            let s = item.as_ref();
-            out.push_str(&format!("|{}:{s}", s.len()));
+            identity.push_str(&format!("|{}:{item}", item.len()));
         }
-        out
+        Self {
+            kind,
+            composer_menu: None,
+            identity,
+            len,
+            initial: 0,
+        }
     }
+}
 
+impl ActiveChatList {
     pub(super) fn composer_menu(&self, index: usize) -> Option<ActiveComposerMenu> {
         let kind = self.composer_menu?;
         Some(ActiveComposerMenu {

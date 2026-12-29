@@ -49,7 +49,7 @@ impl NavigationRows<'_, '_> {
         identity: Option<&PageIdentity>,
         active: bool,
     ) -> StackRow {
-        let title = PagePresentation::from_metadata(metadata, identity).title;
+        let title = PagePresentation::from((metadata, identity)).title;
         let address = match vmux_path::FileUrl::parse(&metadata.url).and_then(|url| url.path()) {
             None if VmuxRoute::parse(&metadata.url).is_some() => {
                 AddressParts::internal(&metadata.url)
@@ -114,8 +114,8 @@ impl NavigationRows<'_, '_> {
                     }
                 }
                 let pending = stack_entry.map(|(m, _)| m);
-                let page = PagePresentation::resolve(pending, Some(metadata), identity)
-                    .unwrap_or_else(|| PagePresentation::from_metadata(metadata, identity));
+                let page = PagePresentation::try_from((pending, Some(metadata), identity))
+                    .unwrap_or_else(|()| PagePresentation::from((metadata, identity)));
                 pending_rows.push((page.metadata.clone(), page.identity.cloned(), is_active));
             }
             for (projected, identity, is_active) in pending_rows {

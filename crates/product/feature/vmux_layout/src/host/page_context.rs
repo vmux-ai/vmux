@@ -112,10 +112,10 @@ fn project_activate(
                 entity.to_bits() == *pane_id && scope.contains_current_space(webview, *entity)
             }) else {
                 context.publish(
-                    ProjectActivationOutcome::from_result(
+                    ProjectActivationOutcome::from((
                         branch.clone(),
                         Err("target pane is unavailable".to_string()),
-                    ),
+                    )),
                     webview,
                     None,
                 );
@@ -136,10 +136,10 @@ fn project_activate(
     };
     let Some(tab_entity) = tab_entity else {
         context.publish(
-            ProjectActivationOutcome::from_result(
+            ProjectActivationOutcome::from((
                 branch.clone(),
                 Err("tab workspace is unavailable".to_string()),
-            ),
+            )),
             webview,
             None,
         );

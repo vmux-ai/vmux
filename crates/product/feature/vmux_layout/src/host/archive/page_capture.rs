@@ -36,24 +36,22 @@ impl Plugin for PageCapturePlugin {
 #[derive(Component, Clone)]
 pub(super) struct PageCaptureIntent {
     source: Option<Entity>,
-    pub(super) workspace: Option<WorkspaceKind>,
+    workspace: Option<WorkspaceKind>,
+    page: ArchivedPage,
+    position: ArchivedPagePosition,
 }
 
-impl PageCaptureIntent {
-    pub(super) fn new(
-        request: &PageArchiveRequest,
-        closed_at: i64,
-        include_empty: bool,
-    ) -> Option<(Self, ArchivedPage, ArchivedPagePosition)> {
-        if request.url.is_empty() && !include_empty {
-            return None;
+impl TryFrom<(&PageArchiveRequest, i64)> for PageCaptureIntent {
+    type Error = ();
+
+    fn try_from((request, closed_at): (&PageArchiveRequest, i64)) -> Result<Self, Self::Error> {
+        if request.url.is_empty() {
+            return Err(());
         }
-        Some((
-            Self {
-                source: request.source,
-                workspace: request.workspace,
-            },
-            ArchivedPage {
+        Ok(Self {
+            source: request.source,
+            workspace: request.workspace,
+            page: ArchivedPage {
                 url: request.url.clone(),
                 title: request.title.clone(),
                 space_id: request.space_id.clone(),
@@ -61,12 +59,12 @@ impl PageCaptureIntent {
                 launch: request.launch.clone(),
                 tab_index: request.tab_index,
             },
-            ArchivedPagePosition {
+            position: ArchivedPagePosition {
                 leaf_pane_id: request.leaf_pane_id.clone(),
                 stack_index: request.stack_index,
                 pane_path: request.pane_path.clone(),
             },
-        ))
+        })
     }
 }
 
@@ -86,7 +84,7 @@ fn stack_close(
         if request.reason != CloseStackReason::ByUser || !seen.insert(request.stack) {
             continue;
         }
-        if let Some(archive) = layout.request(request.stack) {
+        if let Some(archive) = layout.request_page(request.stack, false) {
             writer.write(archive);
         }
     }
@@ -94,12 +92,12 @@ fn stack_close(
 
 fn enqueue(mut reader: PopulatedMessageReader<PageArchiveRequest>, mut commands: Commands) {
     for request in reader.read() {
-        if let Some(bundle) = PageCaptureIntent::new(request, UnixMillis::now().0, false) {
+        if let Ok(intent) = PageCaptureIntent::try_from((request, UnixMillis::now().0)) {
             let operation = commands
                 .spawn((
                     vmux_ecs::OperationBundle::named("archive.capture-page"),
                     vmux_ecs::OperationRetained,
-                    bundle,
+                    intent,
                 ))
                 .id();
             commands.trigger(CapturePage { operation });
@@ -107,15 +105,13 @@ fn enqueue(mut reader: PopulatedMessageReader<PageArchiveRequest>, mut commands:
     }
 }
 
-fn on_page(
-    request: On<CapturePage>,
-    intents: Query<(&PageCaptureIntent, &ArchivedPage, &ArchivedPagePosition)>,
-    mut commands: Commands,
-) {
+fn on_page(request: On<CapturePage>, intents: Query<&PageCaptureIntent>, mut commands: Commands) {
     let operation = request.operation;
-    let Ok((intent, page, position)) = intents.get(operation) else {
+    let Ok(intent) = intents.get(operation) else {
         return;
     };
+    let page = &intent.page;
+    let position = &intent.position;
     let root = commands
         .spawn((
             topology::Root,

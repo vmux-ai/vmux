@@ -269,14 +269,14 @@ fn configuration(
         }
         let Some(branch) = branch else {
             commands.entity(operation).insert((
-                ResolvedBase::native(&default.0),
+                ResolvedBase::from(default.0.as_str()),
                 ResolutionProgress(ResolvePhase::Ready),
             ));
             continue;
         };
         if branch.0.is_empty() {
             commands.entity(operation).insert((
-                ResolvedBase::native(&default.0),
+                ResolvedBase::from(default.0.as_str()),
                 ResolutionProgress(ResolvePhase::Ready),
             ));
             continue;
@@ -313,7 +313,7 @@ fn configuration(
             _ => {
                 commands
                     .entity(operation)
-                    .insert(ResolvedBase::native(&default.0));
+                    .insert(ResolvedBase::from(default.0.as_str()));
                 commands.queue(FinishResolutionStep {
                     operation,
                     job: job.0,
@@ -368,7 +368,7 @@ fn verify(
         };
         commands
             .entity(operation)
-            .insert(ResolvedBase::native(reference));
+            .insert(ResolvedBase::from(reference.as_str()));
         commands.queue(FinishResolutionStep {
             operation,
             job: job.0,

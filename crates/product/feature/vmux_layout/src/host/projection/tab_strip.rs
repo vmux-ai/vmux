@@ -27,8 +27,8 @@ pub(super) struct TabListProjection(pub(super) TabListState);
 #[derive(Component, Clone, Debug, Default, PartialEq)]
 pub(super) struct TabStripProjection(pub(super) TabStripState);
 
-impl TabStripProjection {
-    pub(super) fn from_sources(tabs: &TabListState, header: Option<&HeaderState>) -> Self {
+impl From<(&TabListState, Option<&HeaderState>)> for TabStripProjection {
+    fn from((tabs, header): (&TabListState, Option<&HeaderState>)) -> Self {
         let active_bg_color = header
             .and_then(|header| header.active.as_ref())
             .and_then(|active| active.bg_color.as_ref());
@@ -65,6 +65,13 @@ impl TabStripProjection {
     }
 }
 
+#[cfg(test)]
+impl TabStripProjection {
+    pub(super) fn from_sources(tabs: &TabListState, header: Option<&HeaderState>) -> Self {
+        Self::from((tabs, header))
+    }
+}
+
 fn capture_tab_list(trigger: On<vmux_ecs::UiStateWrite<LayoutUiState>>, mut commands: Commands) {
     let Some(tabs) = &trigger.event().update.tabs else {
         return;
@@ -94,7 +101,7 @@ fn project(
     mut commands: Commands,
 ) {
     for (entity, tabs, header, current) in &layouts {
-        let next = TabStripProjection::from_sources(&tabs.0, header.map(|header| &header.0));
+        let next = TabStripProjection::from((&tabs.0, header.map(|header| &header.0)));
         if current == Some(&next) {
             continue;
         }

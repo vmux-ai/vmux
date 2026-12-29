@@ -4,13 +4,11 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::{SystemParam, SystemState};
 use bevy_window::PrimaryWindow;
-use vmux_contract::SplitAxis;
-use vmux_contract::TabCommandSet;
+use vmux_contract::{ArchivedPage, SplitAxis, TabCommandSet};
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{Active, CreatedAt, Order, UnixMillis};
 
 use super::TabArchiveLayout;
-use super::page_capture::PageCaptureIntent;
 use super::topology;
 use crate::host::command::LayoutRequestSet;
 use crate::pane::{Pane, PaneId, PaneSize, PaneSplit, PaneSplitDirection};
@@ -117,7 +115,16 @@ impl TabCloseLayout<'_, '_> {
                 eligible.push(*sibling);
             }
         }
-        crate::tab::TabSiblings(&eligible).next_after_close(tab)
+        if eligible.len() <= 1 {
+            return None;
+        }
+        let index = eligible.iter().position(|entity| *entity == tab)?;
+        let next = if index + 1 < eligible.len() {
+            eligible[index + 1]
+        } else {
+            eligible[index - 1]
+        };
+        (next != tab).then_some(next)
     }
 
     fn preferred(&self, tab: Entity, siblings: &[Entity], closing: &HashSet<Entity>) -> Entity {
@@ -425,9 +432,13 @@ impl Command for TabPagesCapture {
             let Some(closed_at) = world.get::<CreatedAt>(self.root).map(|created| created.0) else {
                 continue;
             };
-            let Some((intent, metadata, _)) = PageCaptureIntent::new(&request, closed_at, true)
-            else {
-                continue;
+            let metadata = ArchivedPage {
+                url: request.url,
+                title: request.title,
+                space_id: request.space_id,
+                closed_at,
+                launch: request.launch,
+                tab_index: request.tab_index,
             };
             let activated = world.get::<LastActivatedAt>(stack).map_or(0, |time| time.0);
             let page = world
@@ -444,7 +455,7 @@ impl Command for TabPagesCapture {
             if self.active.is_none_or(|(_, time)| activated >= time) {
                 self.active = Some((page, activated));
             }
-            if let Some(workspace) = intent.workspace {
+            if let Some(workspace) = request.workspace {
                 world.entity_mut(page).insert(workspace);
             }
             if let Some(source) = request.source {

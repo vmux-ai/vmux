@@ -119,22 +119,17 @@ pub(super) struct TabArchiveLayout<'w, 's> {
 
 impl TabArchiveLayout<'_, '_> {
     pub(super) fn capture_stack(&self, stack: Entity, commands: &mut Commands) {
-        if let Some(request) = self.request(stack)
-            && let Some(bundle) = PageCaptureIntent::new(&request, UnixMillis::now().0, false)
+        if let Some(request) = self.request_page(stack, false)
+            && let Ok(intent) = PageCaptureIntent::try_from((&request, UnixMillis::now().0))
         {
-            let operation = commands
-                .spawn((
-                    vmux_ecs::OperationBundle::named("archive.capture-page"),
-                    vmux_ecs::OperationRetained,
-                    bundle,
-                ))
-                .id();
+            let op = (
+                vmux_ecs::OperationBundle::named("archive.capture-page"),
+                vmux_ecs::OperationRetained,
+                intent,
+            );
+            let operation = commands.spawn(op).id();
             commands.trigger(CapturePage { operation });
         }
-    }
-
-    fn request(&self, stack: Entity) -> Option<PageArchiveRequest> {
-        self.request_page(stack, false)
     }
 
     fn request_page(&self, stack: Entity, include_empty: bool) -> Option<PageArchiveRequest> {

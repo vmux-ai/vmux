@@ -107,9 +107,11 @@ pub struct CloseTabRequest {
     pub tab: Entity,
 }
 
+#[cfg(test)]
 #[derive(Clone, Copy)]
 pub(crate) struct TabSiblings<'a>(pub(crate) &'a [Entity]);
 
+#[cfg(test)]
 impl TabSiblings<'_> {
     pub(crate) fn next_after_close(self, active: Entity) -> Option<Entity> {
         if self.0.len() <= 1 {
