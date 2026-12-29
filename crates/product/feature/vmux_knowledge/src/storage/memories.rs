@@ -82,7 +82,7 @@ impl From<MarkdownTree<'_>> for Vec<PathBuf> {
                 let path = entry.path();
                 if file_type.is_dir() {
                     stack.push(path);
-                } else if file_type.is_file() && MarkdownPath(&path).is_note() {
+                } else if file_type.is_file() && bool::from(MarkdownPath(&path)) {
                     files.push(path);
                 }
             }

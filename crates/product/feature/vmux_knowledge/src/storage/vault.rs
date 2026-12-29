@@ -1,5 +1,5 @@
 use bevy_ecs::prelude::Component;
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::{Component as PathComponent, Path, PathBuf};
@@ -8,51 +8,102 @@ use vmux_git::worktree::CheckoutInfo;
 
 pub use super::memories::MemoriesDir;
 
+const KNOWLEDGE_SECTIONS: [&str; 5] = ["skills", "memories", "projects", "meetings", "handbook"];
+const LEGACY_KNOWLEDGE_SECTIONS: [&str; 4] = ["decisions", "runbooks", "research", "templates"];
+const MAX_NOTE_BYTES: usize = 2 * 1024 * 1024;
+const MARKDOWN_EXTENSIONS: [&str; 3] = ["md", "markdown", "mdx"];
+const MAX_SKILLS: usize = 64;
+const MAX_EMBEDDED_BYTES: usize = 24 * 1024;
+
 #[derive(Clone, Component)]
 pub struct KnowledgeVault {
     pub root: PathBuf,
 }
 
+#[cfg(feature = "host")]
+pub struct UserKnowledgeVault;
+
+#[cfg(feature = "host")]
+impl From<UserKnowledgeVault> for KnowledgeVault {
+    fn from(_: UserKnowledgeVault) -> Self {
+        Self::from(vmux_profile::Paths::current().config().join("knowledge"))
+    }
+}
+
+impl From<PathBuf> for KnowledgeVault {
+    fn from(root: PathBuf) -> Self {
+        Self { root }
+    }
+}
+
+impl From<&Path> for KnowledgeVault {
+    fn from(root: &Path) -> Self {
+        Self {
+            root: root.to_path_buf(),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
 pub struct VaultIo<'a>(pub &'a Path);
 
-impl VaultIo<'_> {
-    pub(crate) fn ensure(&self) -> io::Result<()> {
-        vmux_path::SecurePath::ensure_private_dir(self.0)?;
-        for directory in KnowledgeVault::KNOWLEDGE_SECTIONS {
-            let path = self.0.join(directory);
+pub(crate) struct EnsuredVault;
+
+impl TryFrom<VaultIo<'_>> for EnsuredVault {
+    type Error = io::Error;
+
+    fn try_from(io: VaultIo<'_>) -> io::Result<Self> {
+        vmux_path::SecurePath::ensure_private_dir(io.0)?;
+        for directory in KNOWLEDGE_SECTIONS {
+            let path = io.0.join(directory);
             vmux_path::SecurePath::ensure_private_dir(&path)?;
         }
-        for directory in KnowledgeVault::LEGACY_KNOWLEDGE_SECTIONS {
-            let _ = fs::remove_dir(self.0.join(directory));
+        for directory in LEGACY_KNOWLEDGE_SECTIONS {
+            let _ = fs::remove_dir(io.0.join(directory));
         }
-        Ok(())
+        Ok(Self)
     }
+}
 
-    #[cfg(feature = "host")]
-    pub(crate) fn ensure_repository(&self) -> Result<(), String> {
-        if fs::metadata(self.0.join(".git")).is_err() {
-            CheckoutInfo::initialize(self.0).map_err(|error| error.0)?;
+#[cfg(feature = "host")]
+pub(crate) struct EnsuredVaultRepository;
+
+#[cfg(feature = "host")]
+impl TryFrom<VaultIo<'_>> for EnsuredVaultRepository {
+    type Error = String;
+
+    fn try_from(io: VaultIo<'_>) -> Result<Self, Self::Error> {
+        if fs::metadata(io.0.join(".git")).is_err() {
+            CheckoutInfo::initialize(io.0).map_err(|error| error.0)?;
         }
-        CheckoutInfo::try_from(self.0)
+        CheckoutInfo::try_from(io.0)
             .map_err(|error| error.0)?
             .ensure_initial_snapshot("Initialize Knowledge vault")
-            .map_err(|error| error.0)
+            .map_err(|error| error.0)?;
+        Ok(Self)
     }
+}
 
-    pub fn skills(&self) -> SkillsDir {
-        SkillsDir(self.0.join("skills"))
+impl From<VaultIo<'_>> for SkillsDir {
+    fn from(io: VaultIo<'_>) -> Self {
+        Self(io.0.join("skills"))
     }
+}
 
-    pub fn memories(&self) -> MemoriesDir {
-        MemoriesDir(self.0.join("memories"))
+impl From<VaultIo<'_>> for MemoriesDir {
+    fn from(io: VaultIo<'_>) -> Self {
+        Self(io.0.join("memories"))
     }
+}
 
-    pub fn write_note(
-        &self,
-        path: Option<&str>,
-        title: &str,
-        content: &str,
-    ) -> Result<PathBuf, String> {
+pub struct WrittenVaultNote(pub PathBuf);
+
+impl TryFrom<(&Path, Option<&str>, &str, &str)> for WrittenVaultNote {
+    type Error = String;
+
+    fn try_from(
+        (root, path, title, content): (&Path, Option<&str>, &str, &str),
+    ) -> Result<Self, Self::Error> {
         let title = title.trim();
         if title.is_empty() || title.chars().count() > 200 {
             return Err("knowledge title must be 1 to 200 characters".to_string());
@@ -61,15 +112,11 @@ impl VaultIo<'_> {
         if content.is_empty() {
             return Err("knowledge content is empty".to_string());
         }
-        if content.len() > KnowledgeVault::MAX_NOTE_BYTES {
+        if content.len() > MAX_NOTE_BYTES {
             return Err("knowledge content exceeds 2 MiB".to_string());
         }
-        let note = NotePath::parse(path, title)?;
-        let destination = NoteDestination {
-            root: self.0,
-            note: &note,
-        }
-        .creatable_file()?;
+        let note = NotePath::try_from((path, title))?;
+        let destination = CreatableNoteFile::try_from(NoteDestination { root, note: &note })?.0;
         let source = format!(
             "---\ntitle: {}\n---\n\n{}\n",
             serde_json::to_string(title).map_err(|error| error.to_string())?,
@@ -77,81 +124,76 @@ impl VaultIo<'_> {
         );
         vmux_path::AtomicFile::write_private(&destination, source.as_bytes())
             .map_err(|error| error.to_string())?;
-        Ok(destination)
+        Ok(Self(destination))
     }
+}
 
-    pub fn patch_note(
-        &self,
-        path: &str,
-        section: Option<&str>,
-        content: &str,
-        replace_section: bool,
-    ) -> Result<PathBuf, String> {
+pub struct PatchedVaultNote(pub PathBuf);
+
+impl TryFrom<(&Path, &str, Option<&str>, &str, bool)> for PatchedVaultNote {
+    type Error = String;
+
+    fn try_from(
+        (root, path, section, content, replace_section): (&Path, &str, Option<&str>, &str, bool),
+    ) -> Result<Self, Self::Error> {
         let content = content.trim();
         if content.is_empty() {
             return Err("knowledge content is empty".to_string());
         }
-        let note = NotePath::parse(Some(path), "note")?;
-        let destination = NoteDestination {
-            root: self.0,
-            note: &note,
-        }
-        .existing_file(path)?;
-        let existing = vmux_path::BoundedFile::read_regular_to_string(
-            &destination,
-            KnowledgeVault::MAX_NOTE_BYTES as u64,
-        )
-        .map_err(|error| {
-            if error.kind() == io::ErrorKind::InvalidData {
-                "knowledge content exceeds 2 MiB".to_string()
-            } else {
-                error.to_string()
-            }
-        })?;
+        let note = NotePath::try_from((Some(path), "note"))?;
+        let destination =
+            ExistingNoteFile::try_from((NoteDestination { root, note: &note }, path))?.0;
+        let existing =
+            vmux_path::BoundedFile::read_regular_to_string(&destination, MAX_NOTE_BYTES as u64)
+                .map_err(|error| {
+                    if error.kind() == io::ErrorKind::InvalidData {
+                        "knowledge content exceeds 2 MiB".to_string()
+                    } else {
+                        error.to_string()
+                    }
+                })?;
         let updated =
             crate::outline::NotePatcher(&existing).apply(section, content, replace_section);
-        if updated.len() > KnowledgeVault::MAX_NOTE_BYTES {
+        if updated.len() > MAX_NOTE_BYTES {
             return Err("knowledge content exceeds 2 MiB".to_string());
         }
         vmux_path::AtomicFile::write_private(&destination, updated.as_bytes())
             .map_err(|error| error.to_string())?;
-        Ok(destination)
+        Ok(Self(destination))
     }
 }
 
-pub(crate) struct VaultNoteOpener<'a>(pub(crate) &'a Path);
+pub(crate) struct OpenedVaultNote(pub(crate) Option<PathBuf>);
 
-impl VaultNoteOpener<'_> {
-    pub(crate) fn open_or_create(
-        &self,
-        requested: &Path,
-        title: &str,
-    ) -> Result<Option<PathBuf>, String> {
-        let Ok(relative) = requested.strip_prefix(self.0) else {
-            return Ok(None);
+impl TryFrom<(&Path, &Path, &str)> for OpenedVaultNote {
+    type Error = String;
+
+    fn try_from((root, requested, title): (&Path, &Path, &str)) -> Result<Self, Self::Error> {
+        let Ok(relative) = requested.strip_prefix(root) else {
+            return Ok(Self(None));
         };
         if requested.exists() {
-            let Ok(canonical_root) = self.0.canonicalize() else {
-                return Ok(None);
+            let Ok(canonical_root) = root.canonicalize() else {
+                return Ok(Self(None));
             };
             let Ok(metadata) = fs::symlink_metadata(requested) else {
-                return Ok(None);
+                return Ok(Self(None));
             };
             if metadata.file_type().is_symlink() || !metadata.is_file() {
-                return Ok(None);
+                return Ok(Self(None));
             }
             let Ok(path) = requested.canonicalize() else {
-                return Ok(None);
+                return Ok(Self(None));
             };
             if !path.starts_with(canonical_root) {
-                return Ok(None);
+                return Ok(Self(None));
             }
-            return Ok(Some(path));
+            return Ok(Self(Some(path)));
         }
         let relative = relative.to_string_lossy();
-        VaultIo(self.0)
-            .write_note(Some(&relative), title, &format!("# {title}"))
-            .map(Some)
+        let body = format!("# {title}");
+        WrittenVaultNote::try_from((root, Some(relative.as_ref()), title, body.as_str()))
+            .map(|written| Self(Some(written.0)))
     }
 }
 
@@ -160,9 +202,15 @@ struct NoteDestination<'a> {
     note: &'a NotePath,
 }
 
-impl NoteDestination<'_> {
-    fn creatable_file(&self) -> Result<PathBuf, String> {
-        let destination = self.parents(true, "")?.join(self.note.file_name());
+struct CreatableNoteFile(PathBuf);
+
+impl TryFrom<NoteDestination<'_>> for CreatableNoteFile {
+    type Error = String;
+
+    fn try_from(target: NoteDestination<'_>) -> Result<Self, Self::Error> {
+        let destination = NoteParentDir::try_from((&target, true, ""))?
+            .0
+            .join(&target.note.file_name);
         match fs::symlink_metadata(&destination) {
             Ok(metadata) if metadata.file_type().is_symlink() => {
                 return Err("knowledge file cannot be a symlink".to_string());
@@ -174,11 +222,19 @@ impl NoteDestination<'_> {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error.to_string()),
         }
-        Ok(destination)
+        Ok(Self(destination))
     }
+}
 
-    fn existing_file(&self, raw_path: &str) -> Result<PathBuf, String> {
-        let destination = self.parents(false, raw_path)?.join(self.note.file_name());
+struct ExistingNoteFile(PathBuf);
+
+impl TryFrom<(NoteDestination<'_>, &str)> for ExistingNoteFile {
+    type Error = String;
+
+    fn try_from((target, raw_path): (NoteDestination<'_>, &str)) -> Result<Self, Self::Error> {
+        let destination = NoteParentDir::try_from((&target, false, raw_path))?
+            .0
+            .join(&target.note.file_name);
         match fs::symlink_metadata(&destination) {
             Ok(metadata) if metadata.file_type().is_symlink() => {
                 return Err("knowledge file cannot be a symlink".to_string());
@@ -186,7 +242,7 @@ impl NoteDestination<'_> {
             Ok(metadata) if !metadata.is_file() => {
                 return Err("knowledge destination is not a file".to_string());
             }
-            Ok(metadata) if metadata.len() > KnowledgeVault::MAX_NOTE_BYTES as u64 => {
+            Ok(metadata) if metadata.len() > MAX_NOTE_BYTES as u64 => {
                 return Err("knowledge content exceeds 2 MiB".to_string());
             }
             Ok(_) => {}
@@ -198,11 +254,19 @@ impl NoteDestination<'_> {
             }
             Err(error) => return Err(error.to_string()),
         }
-        Ok(destination)
+        Ok(Self(destination))
     }
+}
 
-    fn parents(&self, create: bool, raw_path: &str) -> Result<PathBuf, String> {
-        match fs::symlink_metadata(self.root) {
+struct NoteParentDir(PathBuf);
+
+impl TryFrom<(&NoteDestination<'_>, bool, &str)> for NoteParentDir {
+    type Error = String;
+
+    fn try_from(
+        (target, create, raw_path): (&NoteDestination<'_>, bool, &str),
+    ) -> Result<Self, Self::Error> {
+        match fs::symlink_metadata(target.root) {
             Ok(metadata) if metadata.file_type().is_symlink() => {
                 return Err("knowledge root cannot be a symlink".to_string());
             }
@@ -217,15 +281,15 @@ impl NoteDestination<'_> {
             Err(error) => return Err(error.to_string()),
         }
         if create {
-            vmux_path::SecurePath::ensure_private_dir(self.root)
+            vmux_path::SecurePath::ensure_private_dir(target.root)
                 .map_err(|error| error.to_string())?;
         }
-        let canonical_root = self
+        let canonical_root = target
             .root
             .canonicalize()
             .map_err(|error| error.to_string())?;
         let mut parent = canonical_root.clone();
-        for component in self.note.parents() {
+        for component in &target.note.parents {
             parent.push(component);
             match fs::symlink_metadata(&parent) {
                 Ok(metadata) if metadata.file_type().is_symlink() => {
@@ -253,24 +317,7 @@ impl NoteDestination<'_> {
                 return Err("knowledge path escapes the knowledge root".to_string());
             }
         }
-        Ok(parent)
-    }
-}
-
-impl KnowledgeVault {
-    const KNOWLEDGE_SECTIONS: [&'static str; 5] =
-        ["skills", "memories", "projects", "meetings", "handbook"];
-    const LEGACY_KNOWLEDGE_SECTIONS: [&'static str; 4] =
-        ["decisions", "runbooks", "research", "templates"];
-    const MAX_NOTE_BYTES: usize = 2 * 1024 * 1024;
-
-    #[cfg(feature = "host")]
-    pub fn user() -> Self {
-        Self::at(vmux_profile::Paths::current().config().join("knowledge"))
-    }
-
-    pub fn at(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into() }
+        Ok(Self(parent))
     }
 }
 
@@ -279,11 +326,33 @@ struct NotePath {
     file_name: OsString,
 }
 
-impl NotePath {
-    fn parse(requested: Option<&str>, title: &str) -> Result<Self, String> {
+impl TryFrom<(Option<&str>, &str)> for NotePath {
+    type Error = String;
+
+    fn try_from((requested, title): (Option<&str>, &str)) -> Result<Self, Self::Error> {
         let relative = match requested.map(str::trim).filter(|path| !path.is_empty()) {
             Some(path) => PathBuf::from(path),
-            None => PathBuf::from("projects").join(format!("{}.md", Self::slug(title))),
+            None => {
+                let mut slug = String::new();
+                let mut separator = false;
+                for character in title.chars().flat_map(char::to_lowercase) {
+                    if character.is_alphanumeric() {
+                        if separator && !slug.is_empty() {
+                            slug.push('-');
+                        }
+                        slug.push(character);
+                        separator = false;
+                    } else {
+                        separator = true;
+                    }
+                    if slug.chars().count() >= 80 {
+                        break;
+                    }
+                }
+                let trimmed = slug.trim_matches('-');
+                let stem = if trimmed.is_empty() { "note" } else { trimmed };
+                PathBuf::from("projects").join(format!("{stem}.md"))
+            }
         };
         if relative.is_absolute() {
             return Err("knowledge path must be relative".to_string());
@@ -299,13 +368,13 @@ impl NotePath {
             return Err("knowledge path must include a section and file name".to_string());
         }
         let section = components[0].to_string_lossy();
-        if !KnowledgeVault::KNOWLEDGE_SECTIONS.contains(&section.as_ref()) {
+        if !KNOWLEDGE_SECTIONS.contains(&section.as_ref()) {
             return Err(
                 "knowledge path must start with skills, memories, projects, meetings, or handbook"
                     .to_string(),
             );
         }
-        if !MarkdownPath(&relative).is_note() {
+        if !bool::from(MarkdownPath(&relative)) {
             return Err("knowledge file must use .md, .markdown, or .mdx".to_string());
         }
         let Some(file_name) = components.pop() else {
@@ -316,51 +385,17 @@ impl NotePath {
             file_name,
         })
     }
-
-    fn parents(&self) -> &[OsString] {
-        &self.parents
-    }
-
-    fn file_name(&self) -> &OsStr {
-        &self.file_name
-    }
-
-    fn slug(title: &str) -> String {
-        let mut slug = String::new();
-        let mut separator = false;
-        for character in title.chars().flat_map(char::to_lowercase) {
-            if character.is_alphanumeric() {
-                if separator && !slug.is_empty() {
-                    slug.push('-');
-                }
-                slug.push(character);
-                separator = false;
-            } else {
-                separator = true;
-            }
-            if slug.chars().count() >= 80 {
-                break;
-            }
-        }
-        let slug = slug.trim_matches('-');
-        if slug.is_empty() {
-            return "note".to_string();
-        }
-        slug.to_string()
-    }
 }
 
 #[derive(Clone, Copy)]
 pub(super) struct MarkdownPath<'a>(pub(super) &'a Path);
 
-impl MarkdownPath<'_> {
-    const EXTENSIONS: [&'static str; 3] = ["md", "markdown", "mdx"];
-
-    pub(super) fn is_note(self) -> bool {
-        let Some(extension) = self.0.extension().and_then(|value| value.to_str()) else {
+impl From<MarkdownPath<'_>> for bool {
+    fn from(path: MarkdownPath<'_>) -> Self {
+        let Some(extension) = path.0.extension().and_then(|value| value.to_str()) else {
             return false;
         };
-        for candidate in Self::EXTENSIONS {
+        for candidate in MARKDOWN_EXTENSIONS {
             if extension.eq_ignore_ascii_case(candidate) {
                 return true;
             }
@@ -369,25 +404,32 @@ impl MarkdownPath<'_> {
     }
 }
 
-pub struct SkillsDir(PathBuf);
+pub struct SkillsDir(pub PathBuf);
 
-impl SkillsDir {
-    const MAX_SKILLS: usize = 64;
-    const MAX_EMBEDDED_BYTES: usize = 24 * 1024;
-
-    pub fn at(path: impl Into<PathBuf>) -> Self {
-        Self(path.into())
+impl From<PathBuf> for SkillsDir {
+    fn from(path: PathBuf) -> Self {
+        Self(path)
     }
+}
 
-    pub fn into_path(self) -> PathBuf {
-        self.0
+impl From<&Path> for SkillsDir {
+    fn from(path: &Path) -> Self {
+        Self(path.to_path_buf())
     }
+}
 
-    pub fn skills(&self) -> Vec<PathBuf> {
-        let Ok(entries) = fs::read_dir(&self.0) else {
-            return Vec::new();
+impl From<SkillsDir> for PathBuf {
+    fn from(dir: SkillsDir) -> Self {
+        dir.0
+    }
+}
+
+impl From<&SkillsDir> for Vec<PathBuf> {
+    fn from(dir: &SkillsDir) -> Self {
+        let Ok(entries) = fs::read_dir(&dir.0) else {
+            return Self::new();
         };
-        let mut skills = Vec::new();
+        let mut skills = Self::new();
         for entry in entries.flatten() {
             let Ok(file_type) = entry.file_type() else {
                 continue;
@@ -403,29 +445,23 @@ impl SkillsDir {
         skills.sort();
         skills
     }
+}
 
-    pub fn skill_files(&self) -> Vec<PathBuf> {
-        let mut files = Vec::new();
-        for skill in self.skills() {
-            files.push(skill.join("SKILL.md"));
-        }
-        files
-    }
-
-    pub fn prompt(&self) -> String {
-        let mut files = SkillTree(&self.0).files();
-        files.truncate(Self::MAX_SKILLS);
+impl From<&SkillsDir> for String {
+    fn from(dir: &SkillsDir) -> Self {
+        let mut files = Vec::<PathBuf>::from(SkillTree(&dir.0));
+        files.truncate(MAX_SKILLS);
         if files.is_empty() {
-            return String::new();
+            return Self::new();
         }
 
-        let mut prompt = String::from(
+        let mut prompt = Self::from(
             "vmux Knowledge skill instructions are already loaded below for this conversation. Apply them directly. Do not read their SKILL.md files again unless explicitly asked to refresh.\n",
         );
 
         let mut embedded = 0usize;
         for path in files {
-            let remaining = Self::MAX_EMBEDDED_BYTES.saturating_sub(embedded);
+            let remaining = MAX_EMBEDDED_BYTES.saturating_sub(embedded);
             if remaining == 0 {
                 break;
             }
@@ -455,38 +491,37 @@ impl SkillsDir {
 #[derive(Clone, Copy)]
 struct SkillTree<'a>(&'a Path);
 
-impl SkillTree<'_> {
-    fn files(self) -> Vec<PathBuf> {
-        let mut files = Vec::new();
-        self.walk(&mut files);
-        files.sort();
-        files
-    }
-
-    fn walk(self, files: &mut Vec<PathBuf>) {
-        let Ok(entries) = fs::read_dir(self.0) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            let Ok(file_type) = entry.file_type() else {
+impl From<SkillTree<'_>> for Vec<PathBuf> {
+    fn from(tree: SkillTree<'_>) -> Self {
+        let mut files = Self::new();
+        let mut stack = vec![tree.0.to_path_buf()];
+        while let Some(dir) = stack.pop() {
+            let Ok(entries) = fs::read_dir(&dir) else {
                 continue;
             };
-            if file_type.is_symlink() {
-                continue;
-            }
-            let path = entry.path();
-            if file_type.is_dir() {
-                SkillTree(&path).walk(files);
-                continue;
-            }
-            if file_type.is_file()
-                && path
-                    .file_name()
-                    .is_some_and(|name| name.eq_ignore_ascii_case("SKILL.md"))
-            {
-                files.push(path);
+            for entry in entries.flatten() {
+                let Ok(file_type) = entry.file_type() else {
+                    continue;
+                };
+                if file_type.is_symlink() {
+                    continue;
+                }
+                let path = entry.path();
+                if file_type.is_dir() {
+                    stack.push(path);
+                    continue;
+                }
+                if file_type.is_file()
+                    && path
+                        .file_name()
+                        .is_some_and(|name| name.eq_ignore_ascii_case("SKILL.md"))
+                {
+                    files.push(path);
+                }
             }
         }
+        files.sort();
+        files
     }
 }
 
@@ -504,9 +539,10 @@ mod tests {
     #[test]
     fn writes_private_markdown_note_under_projects_by_default() {
         let temp = TempDir::new("vmux-knowledge-vault").unwrap();
-        let path = VaultIo(temp.path())
-            .write_note(None, "YC Startup School", "Useful content")
-            .unwrap();
+        let path =
+            WrittenVaultNote::try_from((temp.path(), None, "YC Startup School", "Useful content"))
+                .unwrap()
+                .0;
         let source = fs::read_to_string(&path).unwrap();
 
         assert_eq!(
@@ -516,24 +552,35 @@ mod tests {
                 .unwrap()
                 .join("projects/yc-startup-school.md")
         );
-        assert_eq!(MarkdownMetadata::parse(&source).title, "YC Startup School");
+        assert_eq!(
+            MarkdownMetadata::from(source.as_str()).title,
+            "YC Startup School"
+        );
         assert!(source.ends_with("Useful content\n"));
     }
 
     #[test]
     fn rejects_knowledge_path_escape_and_non_markdown_files() {
         let temp = TempDir::new("vmux-knowledge-vault").unwrap();
-        let vault = KnowledgeVault::at(temp.path());
+        let vault = KnowledgeVault::from(temp.path());
 
         assert!(
-            VaultIo(&vault.root)
-                .write_note(Some("../outside.md"), "Title", "Body")
-                .is_err()
+            WrittenVaultNote::try_from((
+                vault.root.as_path(),
+                Some("../outside.md"),
+                "Title",
+                "Body",
+            ))
+            .is_err()
         );
         assert!(
-            VaultIo(&vault.root)
-                .write_note(Some("projects/note.txt"), "Title", "Body")
-                .is_err()
+            WrittenVaultNote::try_from((
+                vault.root.as_path(),
+                Some("projects/note.txt"),
+                "Title",
+                "Body",
+            ))
+            .is_err()
         );
     }
 
@@ -546,24 +593,28 @@ mod tests {
         symlink(outside.path(), temp.path().join("projects/linked")).unwrap();
 
         assert!(
-            VaultIo(temp.path())
-                .write_note(Some("projects/linked/note.md"), "Title", "Body")
-                .is_err()
+            WrittenVaultNote::try_from((
+                temp.path(),
+                Some("projects/linked/note.md"),
+                "Title",
+                "Body",
+            ))
+            .is_err()
         );
     }
 
     #[test]
     fn loads_sorted_skill_bodies_without_file_catalog() {
         let temp = TempDir::new("vmux-knowledge-vault").unwrap();
-        let vault = KnowledgeVault::at(temp.path());
-        let skills = VaultIo(&vault.root).skills().into_path();
+        let vault = KnowledgeVault::from(temp.path());
+        let skills = PathBuf::from(SkillsDir::from(VaultIo(&vault.root)));
         let beta = skills.join("beta");
         let alpha = skills.join("alpha");
         fs::create_dir_all(&beta).unwrap();
         fs::create_dir_all(&alpha).unwrap();
         fs::write(beta.join("SKILL.md"), "# Beta").unwrap();
         fs::write(alpha.join("SKILL.md"), "# Alpha").unwrap();
-        let prompt = VaultIo(&vault.root).skills().prompt();
+        let prompt = String::from(&SkillsDir::from(VaultIo(&vault.root)));
         assert!(prompt.find("alpha").unwrap() < prompt.find("beta").unwrap());
         assert!(prompt.contains("# Alpha"));
         assert!(prompt.contains("# Beta"));
@@ -619,12 +670,12 @@ mod tests {
     #[test]
     fn embeds_every_migrated_memory_in_sorted_order() {
         let temp = TempDir::new("vmux-knowledge-vault").unwrap();
-        let vault = KnowledgeVault::at(temp.path());
-        let memories = VaultIo(&vault.root).memories().into_path();
+        let vault = KnowledgeVault::from(temp.path());
+        let memories = MemoriesDir::from(VaultIo(&vault.root)).into_path();
         fs::create_dir_all(memories.join("nested")).unwrap();
         fs::write(memories.join("z.md"), "Zulu").unwrap();
         fs::write(memories.join("nested/a.markdown"), "Alpha").unwrap();
-        let prompt = VaultIo(&vault.root).memories().prompt();
+        let prompt = MemoriesDir::from(VaultIo(&vault.root)).prompt();
         assert!(prompt.find("nested/a.markdown").unwrap() < prompt.find("z.md").unwrap());
         assert!(prompt.contains("Alpha"));
         assert!(prompt.contains("Zulu"));
@@ -633,15 +684,21 @@ mod tests {
     #[test]
     fn patch_note_rejects_oversized_existing_file() {
         let temp = TempDir::new("vmux-knowledge-vault").unwrap();
-        let vault = KnowledgeVault::at(temp.path());
-        VaultIo(&vault.root).ensure().unwrap();
+        let vault = KnowledgeVault::from(temp.path());
+        EnsuredVault::try_from(VaultIo(&vault.root)).unwrap();
         let path = vault.root.join("projects/big.md");
-        let oversized = vec![b'a'; KnowledgeVault::MAX_NOTE_BYTES + 16];
+        let oversized = vec![b'a'; MAX_NOTE_BYTES + 16];
         fs::write(&path, oversized).unwrap();
 
-        let err = VaultIo(&vault.root)
-            .patch_note("projects/big.md", None, "append", false)
-            .unwrap_err();
+        let err = PatchedVaultNote::try_from((
+            vault.root.as_path(),
+            "projects/big.md",
+            None,
+            "append",
+            false,
+        ))
+        .err()
+        .unwrap();
         assert!(err.contains("2 MiB"));
     }
 
@@ -649,13 +706,13 @@ mod tests {
     #[test]
     fn skips_oversized_and_fifo_skills_memories_and_snapshots() {
         let temp = TempDir::new("vmux-knowledge-vault").unwrap();
-        let vault = KnowledgeVault::at(temp.path());
-        let skills = VaultIo(&vault.root).skills().into_path();
+        let vault = KnowledgeVault::from(temp.path());
+        let skills = PathBuf::from(SkillsDir::from(VaultIo(&vault.root)));
         fs::create_dir_all(skills.join("huge")).unwrap();
         fs::create_dir_all(skills.join("ok")).unwrap();
         fs::write(skills.join("huge/SKILL.md"), "x".repeat(30_000)).unwrap();
         fs::write(skills.join("ok/SKILL.md"), "# Ok").unwrap();
-        let prompt = VaultIo(&vault.root).skills().prompt();
+        let prompt = String::from(&SkillsDir::from(VaultIo(&vault.root)));
         assert!(prompt.contains("# Ok"));
         assert!(!prompt.contains("huge"));
 

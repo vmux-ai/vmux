@@ -96,7 +96,7 @@ mod tests {
                 remove: false,
             })
             .unwrap();
-        let metadata = MarkdownMetadata::parse(&with_date);
+        let metadata = MarkdownMetadata::from(with_date.as_str());
         let related = metadata
             .properties
             .iter()

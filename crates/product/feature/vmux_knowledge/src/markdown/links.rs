@@ -10,20 +10,54 @@ use vmux_path::{PathIdentity, ScopedPath};
 #[cfg(test)]
 use crate::KnowledgeResolvedLink;
 
-#[derive(Clone, Copy)]
-pub(crate) struct VaultLinkPath<'a> {
-    root: &'a Path,
-    source: &'a Path,
+struct RelativeLinkPath<'a>(&'a Path, &'a Path, &'a str);
+
+impl From<RelativeLinkPath<'_>> for Option<PathBuf> {
+    fn from(RelativeLinkPath(root, source, target): RelativeLinkPath<'_>) -> Self {
+        let decoded = String::from(LinkText(target.trim()));
+        let relative = Path::new(&decoded);
+        if decoded.is_empty() || relative.is_absolute() {
+            return None;
+        }
+        let base = PathBuf::from(PathIdentity::resolve(source))
+            .parent()
+            .unwrap_or(root)
+            .to_path_buf();
+        let mut normalized = base;
+        for component in relative.components() {
+            match component {
+                PathComponent::CurDir => {}
+                PathComponent::ParentDir => {
+                    if !normalized.pop() {
+                        return None;
+                    }
+                }
+                PathComponent::Normal(segment) => normalized.push(segment),
+                PathComponent::RootDir | PathComponent::Prefix(_) => return None,
+            }
+        }
+        if !normalized.starts_with(root) {
+            return None;
+        }
+        ScopedPath::resolve(root, &normalized)
+            .ok()
+            .map(PathBuf::from)
+    }
 }
 
-impl<'a> VaultLinkPath<'a> {
-    pub(crate) fn new(root: &'a Path, source: &'a Path) -> Self {
-        Self { root, source }
-    }
+#[derive(Clone, Copy)]
+pub(crate) struct MarkdownLinkCandidates<'a> {
+    pub(crate) root: &'a Path,
+    pub(crate) source: &'a Path,
+    pub(crate) target: &'a str,
+}
 
-    pub(crate) fn markdown_candidates(self, target: &str) -> Vec<PathBuf> {
-        let Some(candidate) = self.resolve_relative(target) else {
-            return Vec::new();
+impl From<MarkdownLinkCandidates<'_>> for Vec<PathBuf> {
+    fn from(input: MarkdownLinkCandidates<'_>) -> Self {
+        let Some(candidate) =
+            Option::<PathBuf>::from(RelativeLinkPath(input.root, input.source, input.target))
+        else {
+            return Self::new();
         };
         if candidate
             .extension()
@@ -42,47 +76,24 @@ impl<'a> VaultLinkPath<'a> {
         }
         candidates
     }
+}
 
-    fn resolve_relative(self, target: &str) -> Option<PathBuf> {
-        let decoded = String::from(LinkText(target.trim()));
-        let relative = Path::new(&decoded);
-        if decoded.is_empty() || relative.is_absolute() {
-            return None;
-        }
-        let base = PathBuf::from(PathIdentity::resolve(self.source))
-            .parent()
-            .unwrap_or(self.root)
-            .to_path_buf();
-        let mut normalized = base;
-        for component in relative.components() {
-            match component {
-                PathComponent::CurDir => {}
-                PathComponent::ParentDir => {
-                    if !normalized.pop() {
-                        return None;
-                    }
-                }
-                PathComponent::Normal(segment) => normalized.push(segment),
-                PathComponent::RootDir | PathComponent::Prefix(_) => return None,
-            }
-        }
-        if !normalized.starts_with(self.root) {
-            return None;
-        }
-        ScopedPath::resolve(self.root, &normalized)
-            .ok()
-            .map(PathBuf::from)
-    }
+#[derive(Clone, Copy)]
+pub(crate) struct SafeLinkCandidate<'a>(
+    pub(crate) &'a Path,
+    pub(crate) &'a Path,
+    pub(crate) LinkSyntax,
+    pub(crate) &'a str,
+);
 
-    pub(crate) fn safe_candidate(self, syntax: LinkSyntax, target: &str) -> Option<PathBuf> {
+impl From<SafeLinkCandidate<'_>> for Option<PathBuf> {
+    fn from(SafeLinkCandidate(root, source, syntax, target): SafeLinkCandidate<'_>) -> Self {
         if syntax == LinkSyntax::Markdown {
-            let mut path = self.resolve_relative(target)?;
+            let mut path = Self::from(RelativeLinkPath(root, source, target))?;
             if path.extension().is_none() {
                 path.set_extension("md");
             }
-            return ScopedPath::resolve(self.root, &path)
-                .ok()
-                .map(PathBuf::from);
+            return ScopedPath::resolve(root, &path).ok().map(PathBuf::from);
         }
         let target = Path::new(target);
         if target.is_absolute()
@@ -93,38 +104,39 @@ impl<'a> VaultLinkPath<'a> {
             return None;
         }
         let base = if target.components().count() > 1 {
-            self.root.to_path_buf()
+            root.to_path_buf()
         } else {
-            PathBuf::from(PathIdentity::resolve(self.source))
+            PathBuf::from(PathIdentity::resolve(source))
                 .parent()
-                .unwrap_or(self.root)
+                .unwrap_or(root)
                 .to_path_buf()
         };
         let mut path = base.join(target);
         if path.extension().is_none() {
             path.set_extension("md");
         }
-        ScopedPath::resolve(self.root, &path)
-            .ok()
-            .map(PathBuf::from)
+        ScopedPath::resolve(root, &path).ok().map(PathBuf::from)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct FallbackLinkTitle<'a>(pub(crate) LinkSyntax, pub(crate) &'a str);
+
+impl From<FallbackLinkTitle<'_>> for String {
+    fn from(FallbackLinkTitle(syntax, text): FallbackLinkTitle<'_>) -> Self {
+        if syntax == LinkSyntax::Markdown {
+            Path::new(&Self::from(LinkText(text.trim())))
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned())
+                .unwrap_or_else(|| text.trim().to_string())
+        } else {
+            text.trim().to_string()
+        }
     }
 }
 
 #[derive(Clone, Copy)]
 pub(crate) struct LinkText<'a>(pub(crate) &'a str);
-
-impl LinkText<'_> {
-    pub(crate) fn fallback_title(self, syntax: LinkSyntax) -> String {
-        if syntax == LinkSyntax::Markdown {
-            Path::new(&String::from(Self(self.0.trim())))
-                .file_stem()
-                .map(|stem| stem.to_string_lossy().into_owned())
-                .unwrap_or_else(|| self.0.trim().to_string())
-        } else {
-            self.0.trim().to_string()
-        }
-    }
-}
 
 impl From<LinkText<'_>> for String {
     fn from(text: LinkText<'_>) -> Self {

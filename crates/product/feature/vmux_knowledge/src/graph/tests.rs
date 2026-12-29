@@ -275,7 +275,9 @@ impl GraphFixture {
         let mut hits: Vec<_> = q
             .iter(self.app.world())
             .filter(|(_, _, parent)| parent.parent() == owner)
-            .filter_map(|(note, name, _)| matcher.score(note, name))
+            .filter_map(|(note, name, _)| {
+                Option::<KnowledgeSearchHit>::from(SearchMatch(matcher, note, name))
+            })
             .collect();
         hits.sort_by(|l, r| {
             r.score
@@ -288,7 +290,7 @@ impl GraphFixture {
     }
 
     fn completions(&mut self, owner: Entity, prefix: &str, limit: usize) -> Vec<(String, String)> {
-        let prefix = NoteText(prefix).normalized();
+        let prefix = String::from(NoteText(prefix));
         let mut q = self
             .app
             .world_mut()
@@ -298,15 +300,15 @@ impl GraphFixture {
             if parent.parent() != owner {
                 continue;
             }
-            let title = NoteText(name.as_str()).normalized();
-            let relative = NoteText(&note.relative).normalized();
+            let title = String::from(NoteText(name.as_str()));
+            let relative = String::from(NoteText(&note.relative));
             if prefix.is_empty()
                 || title.contains(&prefix)
                 || relative.contains(&prefix)
                 || note
                     .aliases
                     .iter()
-                    .any(|alias| NoteText(alias).normalized().contains(&prefix))
+                    .any(|alias| String::from(NoteText(alias)).contains(&prefix))
             {
                 values.push((
                     !title.starts_with(&prefix),

@@ -34,9 +34,9 @@ pub(crate) struct KnowledgeNote {
 
 pub(crate) struct NoteText<'a>(pub(crate) &'a str);
 
-impl NoteText<'_> {
-    pub(crate) fn normalized(&self) -> String {
-        let value = self.0.trim();
+impl From<NoteText<'_>> for String {
+    fn from(text: NoteText<'_>) -> Self {
+        let value = text.0.trim();
         let value = [".markdown", ".mdx", ".md"]
             .into_iter()
             .find_map(|extension| value.strip_suffix(extension))
@@ -48,10 +48,14 @@ impl NoteText<'_> {
             .join(" ")
             .to_lowercase()
     }
+}
 
-    pub(super) fn contains_term(&self, term: &str) -> bool {
-        let line = self.0.to_lowercase();
-        let term = term.to_lowercase();
+pub(crate) struct TermMention<'a>(pub(crate) &'a str, pub(crate) &'a str);
+
+impl From<TermMention<'_>> for bool {
+    fn from(TermMention(raw_line, raw_term): TermMention<'_>) -> Self {
+        let line = raw_line.to_lowercase();
+        let term = raw_term.to_lowercase();
         if term.is_empty() {
             return false;
         }
@@ -75,19 +79,20 @@ impl NoteText<'_> {
     }
 }
 
-pub(crate) struct NoteRoot<'a>(pub(crate) &'a Path);
+pub(super) struct RelativeNotePath<'a>(pub(super) &'a Path, pub(super) &'a Path);
 
-impl NoteRoot<'_> {
-    pub(crate) fn relative(&self, path: &Path) -> String {
-        let mut relative = path.strip_prefix(self.0).unwrap_or(path).to_path_buf();
+impl From<RelativeNotePath<'_>> for String {
+    fn from(RelativeNotePath(root, path): RelativeNotePath<'_>) -> Self {
+        let mut relative = path.strip_prefix(root).unwrap_or(path).to_path_buf();
         relative.set_extension("");
         relative.to_string_lossy().replace('\\', "/")
     }
+}
 
-    pub(super) fn capture(
-        &self,
-        file: RawNote,
-    ) -> (KnowledgeNote, Name, Vec<Anchor>, Vec<NoteLink>) {
+pub(super) struct CapturedNote<'a>(pub(super) &'a Path, pub(super) RawNote);
+
+impl From<CapturedNote<'_>> for (KnowledgeNote, Name, Vec<Anchor>, Vec<NoteLink>) {
+    fn from(CapturedNote(root, file): CapturedNote<'_>) -> Self {
         let document = Parser::parse_document(&file.text);
         let title = if !document.frontmatter.title.is_empty() {
             document.frontmatter.title.clone()
@@ -99,9 +104,9 @@ impl NoteRoot<'_> {
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default()
         };
-        let anchors = NoteAnchors(&document).build();
-        let links = NoteLinks(&document).build();
-        let relative = self.relative(&file.path);
+        let anchors = Vec::<Anchor>::from(NoteAnchors(&document));
+        let links = Vec::<NoteLink>::from(NoteLinks(&document));
+        let relative = String::from(RelativeNotePath(root, &file.path));
         let lowercase_text = file.text.to_lowercase();
         (
             KnowledgeNote {
@@ -116,16 +121,20 @@ impl NoteRoot<'_> {
             links,
         )
     }
+}
 
-    pub(super) fn note_keys(note: &KnowledgeNote, title: &str) -> Vec<String> {
+pub(super) struct NoteKeys<'a>(pub(super) &'a KnowledgeNote, pub(super) &'a str);
+
+impl From<NoteKeys<'_>> for Vec<String> {
+    fn from(NoteKeys(note, title): NoteKeys<'_>) -> Self {
         let mut values = vec![note.relative.clone(), title.to_string()];
         if let Some(stem) = note.path.file_stem() {
             values.push(stem.to_string_lossy().into_owned());
         }
         values.extend(note.aliases.clone());
-        let mut keys = Vec::new();
+        let mut keys = Self::new();
         for value in values {
-            let key = NoteText(&value).normalized();
+            let key = String::from(NoteText(&value));
             if !key.is_empty() && !keys.contains(&key) {
                 keys.push(key);
             }
@@ -144,13 +153,13 @@ pub(crate) struct Anchor {
 
 struct NoteAnchors<'a>(&'a MarkdownDocument);
 
-impl NoteAnchors<'_> {
-    fn build(&self) -> Vec<Anchor> {
-        let mut anchors = Vec::new();
+impl From<NoteAnchors<'_>> for Vec<Anchor> {
+    fn from(source: NoteAnchors<'_>) -> Self {
+        let mut anchors = Self::new();
         let mut headings = HashSet::new();
         let mut blocks = HashSet::new();
-        for heading in &self.0.headings {
-            let key = NoteText(&heading.text).normalized();
+        for heading in &source.0.headings {
+            let key = String::from(NoteText(&heading.text));
             if !key.is_empty() && headings.insert(key.clone()) {
                 anchors.push(Anchor {
                     key,
@@ -160,8 +169,8 @@ impl NoteAnchors<'_> {
                 });
             }
         }
-        for block in &self.0.block_anchors {
-            let key = NoteText(&block.id).normalized();
+        for block in &source.0.block_anchors {
+            let key = String::from(NoteText(&block.id));
             if !key.is_empty() && blocks.insert(key.clone()) {
                 anchors.push(Anchor {
                     key,
@@ -175,36 +184,33 @@ impl NoteAnchors<'_> {
     }
 }
 
-pub(super) struct AnchorLookup<'a>(pub(super) &'a str);
+pub(super) struct AnchorLine(pub(super) Option<u32>);
 
-impl AnchorLookup<'_> {
-    pub(super) fn match_line<'a>(
-        &self,
-        anchors: impl Iterator<Item = &'a Anchor> + Clone,
-    ) -> Option<u32> {
-        let (raw_key, block) = match self.0.strip_prefix('^') {
-            Some(anchor) => (anchor, true),
-            None => (self.0, false),
+impl From<(&str, &[&Anchor])> for AnchorLine {
+    fn from((anchor, anchors): (&str, &[&Anchor])) -> Self {
+        let (raw_key, block) = match anchor.strip_prefix('^') {
+            Some(stripped) => (stripped, true),
+            None => (anchor, false),
         };
         let decoded = String::from(LinkText(raw_key));
-        let key = NoteText(&decoded).normalized();
+        let key = String::from(NoteText(&decoded));
         let slug = Heading::slugify(&decoded);
-        for value in anchors.clone() {
+        for value in anchors {
             if value.block == block
                 && (value.key == key || (!block && !slug.is_empty() && value.slug == slug))
             {
-                return Some(value.line);
+                return Self(Some(value.line));
             }
         }
         if block {
-            let fallback = NoteText(&String::from(LinkText(self.0))).normalized();
+            let fallback = String::from(NoteText(&String::from(LinkText(anchor))));
             for value in anchors {
                 if !value.block && value.key == fallback {
-                    return Some(value.line);
+                    return Self(Some(value.line));
                 }
             }
         }
-        None
+        Self(None)
     }
 }
 
@@ -217,10 +223,10 @@ pub(crate) struct NoteLink {
 
 struct NoteLinks<'a>(&'a MarkdownDocument);
 
-impl NoteLinks<'_> {
-    fn build(&self) -> Vec<NoteLink> {
-        let mut links = Vec::new();
-        for link in self.0.internal_links() {
+impl From<NoteLinks<'_>> for Vec<NoteLink> {
+    fn from(source: NoteLinks<'_>) -> Self {
+        let mut links = Self::new();
+        for link in source.0.internal_links() {
             let line = link.line;
             let preview = link.preview.clone();
             links.push(NoteLink {
@@ -273,10 +279,10 @@ mod tests {
 
     #[test]
     fn contains_term_handles_empty_term_and_overlapping_word_boundaries() {
-        assert!(!NoteText("hello").contains_term(""));
-        assert!(NoteText("xa-a-a").contains_term("a-a"));
-        assert!(NoteText("xfoo foo foo").contains_term("foo foo"));
-        assert!(!NoteText("foobar").contains_term("foo"));
+        assert!(!bool::from(TermMention("hello", "")));
+        assert!(bool::from(TermMention("xa-a-a", "a-a")));
+        assert!(bool::from(TermMention("xfoo foo foo", "foo foo")));
+        assert!(!bool::from(TermMention("foobar", "foo")));
     }
 }
 

@@ -8,10 +8,12 @@ use bevy_tasks::{IoTaskPool, Task};
 use vmux_ecs::watch::{FileWatch, FileWatchBatch, FileWatchPlugin, FileWatchSet};
 use vmux_ecs::{Dirty, JobWake, TaskPoll};
 
-use crate::storage::{KnowledgeEnvConfig, ProcessKnowledgeEnv};
+use crate::storage::{
+    EnsuredVault, EnsuredVaultRepository, KnowledgeEnvConfig, ProcessKnowledgeEnv,
+};
 use crate::{
     KnowledgeGraphPlugin, KnowledgeIndex, KnowledgeVault, LiveKnowledge, MaterializeKnowledge,
-    RawSnapshot,
+    RawSnapshot, UserKnowledgeVault,
 };
 
 pub(super) struct KnowledgeIndexPlugin;
@@ -44,7 +46,7 @@ impl Plugin for KnowledgeIndexPlugin {
 }
 
 fn initialize(env: Res<KnowledgeEnvConfig>, mut commands: Commands) {
-    let vault = KnowledgeVault::user();
+    let vault = KnowledgeVault::from(UserKnowledgeVault);
     let entity = commands
         .spawn((
             Name::new("Knowledge index"),
@@ -56,11 +58,11 @@ fn initialize(env: Res<KnowledgeEnvConfig>, mut commands: Commands) {
         ))
         .id();
     let io = crate::VaultIo(&vault.root);
-    if let Err(error) = io.ensure() {
+    if let Err(error) = EnsuredVault::try_from(io) {
         tracing::warn!("knowledge vault initialization failed: {error}");
         return;
     }
-    if let Err(error) = io.ensure_repository() {
+    if let Err(error) = EnsuredVaultRepository::try_from(io) {
         tracing::warn!("knowledge Git initialization failed: {error}");
     }
     if let Err(error) = crate::storage::AgentConfigPaths::sync_vault(&vault, &env) {
@@ -307,7 +309,7 @@ mod tests {
         let outside = TempDir::new("vmux-knowledge-outside").unwrap();
         let root = fixture.directory.path().canonicalize().unwrap();
         fixture.app.world_mut().entity_mut(fixture.owner).insert((
-            KnowledgeVault::at(root.clone()),
+            KnowledgeVault::from(root.clone()),
             FileWatch::recursive(root.clone()),
         ));
 

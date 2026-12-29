@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use bevy_ecs::prelude::Resource;
 
 use super::memories::ExternalMemories;
-use super::vault::{KnowledgeVault, SkillsDir, VaultIo};
+use super::vault::{KnowledgeVault, SkillsDir};
 use links::SyncClaudeSkills;
 
 mod links;
@@ -80,8 +80,7 @@ impl AgentConfigPaths {
     const CODEX_PROJECT_DOC_HEADROOM: usize = 256 * 1024;
 
     pub(crate) fn sync_vault(vault: &KnowledgeVault, env: &KnowledgeEnvConfig) -> io::Result<()> {
-        let io = VaultIo(&vault.root);
-        let (skills, memories) = (io.skills().into_path(), io.memories().into_path());
+        let (skills, memories) = (vault.root.join("skills"), vault.root.join("memories"));
         ExternalMemories::from((memories.clone(), env)).import()?;
         fs::create_dir_all(&skills)?;
         fs::create_dir_all(&memories)?;
@@ -89,7 +88,7 @@ impl AgentConfigPaths {
     }
 
     fn sync(&self, skills_root: &Path, memories_root: &Path, canonical: &Path) -> io::Result<()> {
-        let skills = SkillsDir::at(skills_root).skills();
+        let skills = Vec::<PathBuf>::from(&SkillsDir::from(skills_root));
         let claude_memories = memories_root.join("claude").join("auto");
         let sync_claude_settings = || -> io::Result<()> {
             fs::create_dir_all(&claude_memories)?;

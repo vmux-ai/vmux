@@ -8,7 +8,7 @@ use index::KnowledgeIndexPlugin;
 
 pub(crate) use index::{MatchedAnchorLine, MissingLinkResolution, ResolvedNoteEntity};
 pub(crate) use model::{
-    Anchor, IncomingLinks, KnowledgeNote, LinkTarget, Lookup, NoteLink, NoteText,
+    Anchor, IncomingLinks, KnowledgeNote, LinkTarget, Lookup, NoteLink, NoteText, TermMention,
 };
 pub use model::{
     KnowledgeIndex, KnowledgeReady, LiveKnowledge, MaterializeKnowledge, RetireKnowledge,
@@ -82,7 +82,10 @@ impl From<UnlinkedMentions<'_>> for Vec<KnowledgeBacklink> {
                 continue;
             }
             for (line, value) in note.text.lines().enumerate() {
-                if terms.iter().any(|term| NoteText(value).contains_term(term)) {
+                if terms
+                    .iter()
+                    .any(|term| bool::from(TermMention(value, term)))
+                {
                     results.push(KnowledgeBacklink {
                         path: note.path.clone(),
                         title: name.as_str().to_string(),
@@ -101,13 +104,21 @@ impl From<UnlinkedMentions<'_>> for Vec<KnowledgeBacklink> {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct SearchMatcher<'a> {
     pub(crate) query: &'a str,
     pub(crate) terms: &'a [&'a str],
 }
 
-impl SearchMatcher<'_> {
-    pub(crate) fn score(&self, note: &KnowledgeNote, name: &Name) -> Option<KnowledgeSearchHit> {
+#[derive(Clone, Copy)]
+pub(crate) struct SearchMatch<'a>(
+    pub(crate) SearchMatcher<'a>,
+    pub(crate) &'a KnowledgeNote,
+    pub(crate) &'a Name,
+);
+
+impl From<SearchMatch<'_>> for Option<KnowledgeSearchHit> {
+    fn from(SearchMatch(matcher, note, name): SearchMatch<'_>) -> Self {
         let title = name.as_str().to_lowercase();
         let relative = note.relative.to_lowercase();
         let aliases = note
@@ -115,7 +126,7 @@ impl SearchMatcher<'_> {
             .iter()
             .map(|alias| alias.to_lowercase())
             .collect::<Vec<_>>();
-        if !self.terms.iter().all(|term| {
+        if !matcher.terms.iter().all(|term| {
             title.contains(term)
                 || relative.contains(term)
                 || aliases.iter().any(|alias| alias.contains(term))
@@ -123,15 +134,15 @@ impl SearchMatcher<'_> {
         }) {
             return None;
         }
-        let mut score = if title == self.query {
+        let mut score = if title == matcher.query {
             1000
-        } else if title.starts_with(self.query) {
+        } else if title.starts_with(matcher.query) {
             750
-        } else if title.contains(self.query) {
+        } else if title.contains(matcher.query) {
             600
-        } else if aliases.iter().any(|alias| alias == self.query) {
+        } else if aliases.iter().any(|alias| alias == matcher.query) {
             550
-        } else if relative.contains(self.query) {
+        } else if relative.contains(matcher.query) {
             400
         } else {
             100
@@ -140,7 +151,7 @@ impl SearchMatcher<'_> {
         let mut preview = name.as_str().to_string();
         for (index, value) in note.text.lines().enumerate() {
             let lower = value.to_lowercase();
-            if self.terms.iter().all(|term| lower.contains(term)) {
+            if matcher.terms.iter().all(|term| lower.contains(term)) {
                 line = index as u32;
                 preview = value.trim().chars().take(240).collect();
                 score += 100;
