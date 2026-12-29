@@ -1,6 +1,6 @@
 use std::io::{self, BufRead, BufReader, Write};
 
-use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
+use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
 use url::Url;
 
 use super::error::HttpClientError;
@@ -35,18 +35,18 @@ impl RequestWriter<'_> {
             method.as_str()
         )
         .map_err(|error| HttpClientError::Io(error.to_string()))?;
-        if !headers.contains_key(http::header::USER_AGENT)
+        if !headers.contains_key(header::USER_AGENT)
             && let Some(ua) = self.0
         {
             write!(raw, "User-Agent: {ua}\r\n")
                 .map_err(|error| HttpClientError::Io(error.to_string()))?;
         }
-        if !body.is_empty() && !headers.contains_key(http::header::CONTENT_LENGTH) {
+        if !body.is_empty() && !headers.contains_key(header::CONTENT_LENGTH) {
             write!(raw, "Content-Length: {}\r\n", body.len())
                 .map_err(|error| HttpClientError::Io(error.to_string()))?;
         }
         for (name, value) in headers {
-            if name == http::header::HOST || name == http::header::CONNECTION {
+            if name == header::HOST || name == header::CONNECTION {
                 continue;
             }
             let value = value

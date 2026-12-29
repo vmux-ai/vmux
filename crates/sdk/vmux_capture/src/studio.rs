@@ -1,5 +1,6 @@
+use std::error::Error;
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
@@ -36,7 +37,7 @@ impl fmt::Display for StudioError {
     }
 }
 
-impl std::error::Error for StudioError {}
+impl Error for StudioError {}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrimRange {
@@ -123,7 +124,7 @@ impl StudioExportPlan {
     pub fn r2_upload_args(
         bucket: &str,
         key: &str,
-        local_path: &std::path::Path,
+        local_path: &Path,
         content_type: &str,
     ) -> Vec<String> {
         vec![
@@ -444,7 +445,7 @@ mod tests {
         let r2_args = StudioExportPlan::r2_upload_args(
             "vmux-media",
             &key,
-            std::path::Path::new("/tmp/out.mp4"),
+            Path::new("/tmp/out.mp4"),
             "video/mp4",
         );
         assert!(

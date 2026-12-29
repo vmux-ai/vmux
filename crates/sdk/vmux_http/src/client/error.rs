@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fmt;
 
 use http::StatusCode;
@@ -118,4 +119,4 @@ impl fmt::Display for HttpClientError {
     }
 }
 
-impl std::error::Error for HttpClientError {}
+impl Error for HttpClientError {}

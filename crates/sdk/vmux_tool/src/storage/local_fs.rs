@@ -91,6 +91,9 @@ impl IoFs {
 
 #[cfg(all(test, unix))]
 mod tests {
+    use std::ffi::CString;
+    use std::os::unix::fs::symlink;
+
     use super::*;
 
     #[test]
@@ -101,11 +104,11 @@ mod tests {
         assert_eq!(LocalFs(&regular).read().unwrap(), b"{}");
 
         let link = dir.path().join("link.json");
-        std::os::unix::fs::symlink(&regular, &link).unwrap();
+        symlink(&regular, &link).unwrap();
         assert!(LocalFs(&link).read().is_err());
 
         let fifo = dir.path().join("pipe.json");
-        let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        let name = CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
         assert!(LocalFs(&fifo).read().is_err());
 

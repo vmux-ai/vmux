@@ -1,3 +1,5 @@
+use std::ptr;
+
 use objc2_core_video::{
     CVPixelBuffer, CVPixelBufferGetBaseAddress, CVPixelBufferGetBytesPerRow,
     CVPixelBufferGetHeight, CVPixelBufferGetWidth, CVPixelBufferLockBaseAddress,
@@ -74,7 +76,7 @@ impl TryFrom<&CVPixelBuffer> for BgraPixelBuffer {
                     for row in 0..valid.height as usize {
                         let src = base.add(row * layout.stride);
                         let dst = bytes.as_mut_ptr().add(row * valid.row_bytes);
-                        std::ptr::copy_nonoverlapping(src, dst, valid.row_bytes);
+                        ptr::copy_nonoverlapping(src, dst, valid.row_bytes);
                     }
                     Self {
                         width: valid.width,

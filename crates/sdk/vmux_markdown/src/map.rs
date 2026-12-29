@@ -1,4 +1,6 @@
 use std::f64::consts::PI;
+use std::fmt::Write;
+use std::iter;
 
 pub const MAP_VIEWPORT_WIDTH: f64 = 560.0;
 pub const MAP_VIEWPORT_HEIGHT: f64 = 220.0;
@@ -55,7 +57,7 @@ impl MapStop {
             [day, name, third, fourth, rest @ ..] => {
                 let coords = Self::parse_coords(third);
                 let tail: Vec<&str> = if coords.is_some() {
-                    std::iter::once(*fourth)
+                    iter::once(*fourth)
                         .chain(rest.iter().copied())
                         .filter(|p| !p.is_empty())
                         .collect()
@@ -113,7 +115,7 @@ impl MapStop {
             } else if byte == b' ' {
                 out.push('+');
             } else {
-                let _ = std::fmt::Write::write_fmt(&mut out, format_args!("%{byte:02X}"));
+                let _ = Write::write_fmt(&mut out, format_args!("%{byte:02X}"));
             }
         }
         out

@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fmt;
 
 use super::{FrontmatterMetadata, FrontmatterSlot, PropertyKind};
@@ -23,7 +24,7 @@ impl fmt::Display for FrontmatterEditError {
     }
 }
 
-impl std::error::Error for FrontmatterEditError {}
+impl Error for FrontmatterEditError {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FrontmatterEdit<'a> {

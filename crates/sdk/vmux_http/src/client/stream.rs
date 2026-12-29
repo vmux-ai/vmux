@@ -10,15 +10,19 @@ use std::time::Duration;
 #[cfg(feature = "client-async")]
 use bytes::Bytes;
 #[cfg(feature = "client-async")]
-use http::{HeaderMap, Method, StatusCode};
+use http::{HeaderMap, Method, StatusCode, header};
 #[cfg(feature = "client-async")]
 use http_body_util::Full;
 #[cfg(feature = "client-async")]
 use hyper::body::Incoming;
 #[cfg(feature = "client-async")]
+use hyper::client::conn::http1;
+#[cfg(feature = "client-async")]
 use hyper_util::rt::TokioIo;
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, StreamOwned};
+#[cfg(feature = "client-async")]
+use tokio::{net, time};
 #[cfg(feature = "client-async")]
 use url::Url;
 
@@ -139,9 +143,9 @@ impl IntoFuture for AsyncGet {
             let port = parsed
                 .port_or_known_default()
                 .ok_or_else(|| HttpClientError::UnsupportedScheme(parsed.scheme().to_string()))?;
-            let tcp = tokio::time::timeout(
+            let tcp = time::timeout(
                 self.connect_timeout,
-                tokio::net::TcpStream::connect((host.as_str(), port)),
+                net::TcpStream::connect((host.as_str(), port)),
             )
             .await
             .map_err(|_| HttpClientError::ConnectTimedOut)?
@@ -161,7 +165,7 @@ impl IntoFuture for AsyncGet {
             let mut builder = hyper::Request::builder()
                 .method(Method::GET)
                 .uri(path)
-                .header(http::header::HOST, host_header);
+                .header(header::HOST, host_header);
             for (name, value) in &self.headers {
                 builder = builder.header(name.as_str(), value.as_str());
             }
@@ -170,10 +174,9 @@ impl IntoFuture for AsyncGet {
                 .map_err(|error| HttpClientError::RequestBuild(error.to_string()))?;
             let response = match parsed.scheme() {
                 "http" => {
-                    let (mut sender, conn) =
-                        hyper::client::conn::http1::handshake(TokioIo::new(tcp))
-                            .await
-                            .map_err(|error| HttpClientError::Io(error.to_string()))?;
+                    let (mut sender, conn) = http1::handshake(TokioIo::new(tcp))
+                        .await
+                        .map_err(|error| HttpClientError::Io(error.to_string()))?;
                     tokio::spawn(async move {
                         let _ = conn.await;
                     });
@@ -189,10 +192,9 @@ impl IntoFuture for AsyncGet {
                         .connect(server_name, tcp)
                         .await
                         .map_err(|error| HttpClientError::TlsHandshake(error.to_string()))?;
-                    let (mut sender, conn) =
-                        hyper::client::conn::http1::handshake(TokioIo::new(tls_stream))
-                            .await
-                            .map_err(|error| HttpClientError::Io(error.to_string()))?;
+                    let (mut sender, conn) = http1::handshake(TokioIo::new(tls_stream))
+                        .await
+                        .map_err(|error| HttpClientError::Io(error.to_string()))?;
                     tokio::spawn(async move {
                         let _ = conn.await;
                     });

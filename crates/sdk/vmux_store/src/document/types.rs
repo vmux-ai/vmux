@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fmt;
 use std::marker::PhantomData;
 use std::path::PathBuf;
@@ -78,7 +79,7 @@ impl fmt::Display for DocumentStoreError {
     }
 }
 
-impl std::error::Error for DocumentStoreError {}
+impl Error for DocumentStoreError {}
 
 #[derive(Component)]
 pub struct DocumentStoreConfig<T> {

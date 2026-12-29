@@ -1,3 +1,5 @@
+use std::cmp::Reverse;
+use std::convert::Infallible;
 use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
@@ -108,7 +110,7 @@ impl Command for EvictSnapshotsCommand {
 pub(super) struct ListSnapshotsCommand;
 
 impl Command for ListSnapshotsCommand {
-    type Out = Result<Vec<SnapshotSummary>, std::convert::Infallible>;
+    type Out = Result<Vec<SnapshotSummary>, Infallible>;
 
     fn apply(self, world: &mut World) -> Self::Out {
         let mut rows: Vec<SnapshotSummary> = world
@@ -116,7 +118,7 @@ impl Command for ListSnapshotsCommand {
             .iter(world)
             .map(|(r, c)| SnapshotRow::from((r, *c)).0)
             .collect();
-        rows.sort_by_key(|r| std::cmp::Reverse(r.created_at_ms));
+        rows.sort_by_key(|r| Reverse(r.created_at_ms));
         Ok(rows)
     }
 }
@@ -124,7 +126,7 @@ impl Command for ListSnapshotsCommand {
 pub(super) struct FindSnapshotPayloadCommand(pub(super) String);
 
 impl Command for FindSnapshotPayloadCommand {
-    type Out = Result<Option<Arc<SnapshotData>>, std::convert::Infallible>;
+    type Out = Result<Option<Arc<SnapshotData>>, Infallible>;
 
     fn apply(self, world: &mut World) -> Self::Out {
         Ok(world
@@ -138,7 +140,7 @@ impl Command for FindSnapshotPayloadCommand {
 pub(super) struct DeleteSnapshotCommand(pub(super) String);
 
 impl Command for DeleteSnapshotCommand {
-    type Out = Result<bool, std::convert::Infallible>;
+    type Out = Result<bool, Infallible>;
 
     fn apply(self, world: &mut World) -> Self::Out {
         let found = world
