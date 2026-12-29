@@ -46,11 +46,11 @@ impl SessionRoute {
     pub const SETUP_ROUTE: &'static str = "start/onboarding/agent";
 
     pub fn parse(url: &str) -> Option<Self> {
-        SessionRouteCodec(url).parse()
+        Self::try_from(SessionRouteCodec(url)).ok()
     }
 
     pub fn url(&self, scheme: &str) -> String {
-        SessionRouteUrl(self, scheme).format()
+        String::from(SessionRouteUrl(self, scheme))
     }
 
     pub fn manager_url(value: &str) -> Option<String> {
@@ -96,14 +96,16 @@ impl SessionRoute {
 
 struct SessionRouteCodec<'a>(&'a str);
 
-impl SessionRouteCodec<'_> {
-    fn parse(self) -> Option<SessionRoute> {
-        let parsed = Url::parse(self.0.trim()).ok()?;
-        String::try_from(CustomScheme(parsed.scheme())).ok()?;
+impl TryFrom<SessionRouteCodec<'_>> for SessionRoute {
+    type Error = ();
+
+    fn try_from(input: SessionRouteCodec<'_>) -> Result<Self, Self::Error> {
+        let parsed = Url::parse(input.0.trim()).map_err(|_| ())?;
+        String::try_from(CustomScheme(parsed.scheme()))?;
         if !parsed.username().is_empty() || parsed.password().is_some() || parsed.port().is_some() {
-            return None;
+            return Err(());
         }
-        let host = parsed.host_str()?;
+        let host = parsed.host_str().ok_or(())?;
         let segments = parsed
             .path()
             .split('/')
@@ -114,50 +116,56 @@ impl SessionRouteCodec<'_> {
                 ["onboarding", "agent"]
                     if parsed.fragment().is_none()
                         && (parsed.query().is_none()
-                            || AgentSetupRoute::parse(self.0).is_some()) =>
+                            || AgentSetupRoute::parse(input.0).is_some()) =>
                 {
-                    Some(SessionRoute::Setup)
+                    Ok(Self::Setup)
                 }
-                _ => None,
+                _ => Err(()),
             };
         }
         if !host.eq_ignore_ascii_case("sessions") {
-            return None;
+            return Err(());
         }
         match segments.as_slice() {
-            [] | ["inbox"] => Some(SessionRoute::Manager),
-            ["setup"] if parsed.query().is_none() && parsed.fragment().is_none() => {
-                Some(SessionRoute::Setup)
-            }
+            [] | ["inbox"] => Ok(Self::Manager),
+            ["setup"] if parsed.query().is_none() && parsed.fragment().is_none() => Ok(Self::Setup),
             [id] if parsed.query().is_none() && parsed.fragment().is_none() => {
-                let id = percent_decode_str(id).decode_utf8().ok()?;
+                let id = percent_decode_str(id).decode_utf8().map_err(|_| ())?;
                 if let Some(source) = id.strip_prefix("resume/") {
-                    let (kind, sid) = source.split_once('/')?;
-                    let kind = percent_decode_str(kind).decode_utf8().ok()?.into_owned();
-                    let sid = percent_decode_str(sid).decode_utf8().ok()?.into_owned();
+                    let (kind, sid) = source.split_once('/').ok_or(())?;
+                    let kind = percent_decode_str(kind)
+                        .decode_utf8()
+                        .map_err(|_| ())?
+                        .into_owned();
+                    let sid = percent_decode_str(sid)
+                        .decode_utf8()
+                        .map_err(|_| ())?
+                        .into_owned();
                     if !kind.starts_with("acp:")
                         || kind.len() <= 4
                         || sid.is_empty()
                         || sid.len() > 256
                         || sid.chars().any(char::is_control)
                     {
-                        return None;
+                        return Err(());
                     }
-                    return Some(SessionRoute::Provider { kind, sid });
+                    return Ok(Self::Provider { kind, sid });
                 }
-                (!id.is_empty()).then(|| SessionRoute::Session(SessionId(id.into_owned())))
+                (!id.is_empty())
+                    .then(|| Self::Session(SessionId(id.into_owned())))
+                    .ok_or(())
             }
-            _ => None,
+            _ => Err(()),
         }
     }
 }
 
 struct SessionRouteUrl<'a>(&'a SessionRoute, &'a str);
 
-impl SessionRouteUrl<'_> {
-    fn format(self) -> String {
-        let scheme = self.1.trim().to_ascii_lowercase();
-        match self.0 {
+impl From<SessionRouteUrl<'_>> for String {
+    fn from(input: SessionRouteUrl<'_>) -> Self {
+        let scheme = input.1.trim().to_ascii_lowercase();
+        match input.0 {
             SessionRoute::Manager => format!("{scheme}://sessions/inbox"),
             SessionRoute::Setup => format!("{scheme}://{}", SessionRoute::SETUP_ROUTE),
             SessionRoute::Session(id) => {

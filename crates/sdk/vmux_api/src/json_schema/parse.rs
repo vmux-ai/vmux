@@ -2,126 +2,121 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
 
-use super::{JsonSchema, JsonSchemaError as E, JsonSchemaType};
+use super::{JsonSchema, JsonSchemaError as E, JsonSchemaType, Present};
 
-pub(super) struct JsonSchemaParser {
-    fields: Map<String, Value>,
-}
+pub(super) struct UnvalidatedJsonSchema(pub(super) JsonSchema);
 
-impl JsonSchemaParser {
-    pub(super) fn parse(value: Value) -> Result<JsonSchema, E> {
-        let schema = Self::parse_unvalidated(value)?;
-        schema.validate()?;
-        Ok(schema)
-    }
+impl TryFrom<Value> for UnvalidatedJsonSchema {
+    type Error = E;
 
-    fn parse_unvalidated(value: Value) -> Result<JsonSchema, E> {
-        let Value::Object(fields) = value else {
+    fn try_from(value: Value) -> Result<Self, Self::Error> {
+        let Value::Object(mut fields) = value else {
             return Err(E::SchemaMustBeObject);
         };
-        Self { fields }.finish()
-    }
-
-    fn finish(mut self) -> Result<JsonSchema, E> {
-        let schema_type = JsonSchemaScalarReader(&mut self.fields).schema_type()?;
-        let mut schema = JsonSchema::new(schema_type);
-        schema.description = JsonSchemaScalarReader(&mut self.fields).string("description")?;
-        schema.required = JsonSchemaNestedReader(&mut self.fields).strings("required")?;
-        schema.properties = JsonSchemaNestedReader(&mut self.fields).schemas("properties")?;
-        schema.additional_properties = JsonSchemaScalarReader(&mut self.fields)
-            .boolean("additionalProperties")?
+        let take_string = |fields: &mut Map<String, Value>, name: &'static str| {
+            let Some(value) = fields.remove(name) else {
+                return Ok(None);
+            };
+            let label = if name == "$ref" { "reference" } else { name };
+            value
+                .as_str()
+                .map(str::to_string)
+                .ok_or_else(|| E::ExpectedStringField(label.to_string()))
+                .map(Some)
+        };
+        let take_u64 = |fields: &mut Map<String, Value>, name: &'static str| {
+            fields
+                .remove(name)
+                .map(|value| value.as_u64().ok_or(E::ExpectedUnsignedIntField(name)))
+                .transpose()
+        };
+        let take_i64 = |fields: &mut Map<String, Value>, name: &'static str| {
+            fields
+                .remove(name)
+                .map(|value| value.as_i64().ok_or(E::ExpectedIntField(name)))
+                .transpose()
+        };
+        let schema_type = match fields.remove("type") {
+            None => None,
+            Some(value) => Some(JsonSchemaType::try_from(SchemaTypeValue(value))?),
+        };
+        let mut schema = JsonSchema {
+            schema_type: Present(schema_type),
+            ..JsonSchema::default()
+        };
+        schema.description = take_string(&mut fields, "description")?;
+        schema.required = Vec::<String>::try_from(StringListField(&mut fields, "required"))?;
+        schema.properties =
+            BTreeMap::<String, JsonSchema>::try_from(SchemaMapField(&mut fields, "properties"))?;
+        schema.additional_properties = fields
+            .remove("additionalProperties")
+            .map(|value| {
+                value
+                    .as_bool()
+                    .ok_or(E::ExpectedBooleanField("additionalProperties"))
+            })
+            .transpose()?
             .unwrap_or_default();
-        schema.definitions = JsonSchemaNestedReader(&mut self.fields).schemas("$defs")?;
-        schema.values = JsonSchemaNestedReader(&mut self.fields).strings("enum")?;
-        schema.min_length =
-            JsonSchemaScalarReader(&mut self.fields).unsigned_integer("minLength")?;
-        schema.max_length =
-            JsonSchemaScalarReader(&mut self.fields).unsigned_integer("maxLength")?;
-        schema.minimum = JsonSchemaScalarReader(&mut self.fields).integer("minimum")?;
-        schema.maximum = JsonSchemaScalarReader(&mut self.fields).integer("maximum")?;
-        schema.items = JsonSchemaNestedReader(&mut self.fields)
-            .schema("items")?
-            .map(Box::new);
-        schema.min_items = JsonSchemaScalarReader(&mut self.fields).unsigned_integer("minItems")?;
-        schema.max_items = JsonSchemaScalarReader(&mut self.fields).unsigned_integer("maxItems")?;
-        schema.one_of = JsonSchemaNestedReader(&mut self.fields).alternatives("oneOf")?;
-        schema.any_of = JsonSchemaNestedReader(&mut self.fields).alternatives("anyOf")?;
-        schema.reference = JsonSchemaScalarReader(&mut self.fields).string("$ref")?;
-        schema.constant = JsonSchemaScalarReader(&mut self.fields).string("const")?;
-        if let Some(name) = self.fields.keys().next() {
+        schema.definitions =
+            BTreeMap::<String, JsonSchema>::try_from(SchemaMapField(&mut fields, "$defs"))?;
+        schema.values = Vec::<String>::try_from(StringListField(&mut fields, "enum"))?;
+        schema.min_length = take_u64(&mut fields, "minLength")?;
+        schema.max_length = take_u64(&mut fields, "maxLength")?;
+        schema.minimum = take_i64(&mut fields, "minimum")?;
+        schema.maximum = take_i64(&mut fields, "maximum")?;
+        schema.items = Present(
+            fields
+                .remove("items")
+                .map(|item| Self::try_from(item).map(|parsed| Box::new(parsed.0)))
+                .transpose()?,
+        );
+        schema.min_items = take_u64(&mut fields, "minItems")?;
+        schema.max_items = take_u64(&mut fields, "maxItems")?;
+        schema.one_of = Vec::<JsonSchema>::try_from(AlternativesField(&mut fields, "oneOf"))?;
+        schema.any_of = Vec::<JsonSchema>::try_from(AlternativesField(&mut fields, "anyOf"))?;
+        schema.reference = take_string(&mut fields, "$ref")?;
+        schema.constant = take_string(&mut fields, "const")?;
+        if let Some(name) = fields.keys().next() {
             return Err(E::UnsupportedKeyword(name.clone()));
         }
-        Ok(schema)
+        Ok(Self(schema))
     }
 }
 
-struct JsonSchemaScalarReader<'a>(&'a mut Map<String, Value>);
+struct SchemaTypeValue(Value);
 
-impl JsonSchemaScalarReader<'_> {
-    fn schema_type(&mut self) -> Result<Option<JsonSchemaType>, E> {
-        let Some(value) = self.0.remove("type") else {
-            return Ok(None);
-        };
-        let Some(value) = value.as_str() else {
+impl TryFrom<SchemaTypeValue> for JsonSchemaType {
+    type Error = E;
+
+    fn try_from(input: SchemaTypeValue) -> Result<Self, Self::Error> {
+        let Some(value) = input.0.as_str() else {
             return Err(E::ExpectedStringField("type".to_string()));
         };
-        let schema_type = match value {
-            "object" => JsonSchemaType::Object,
-            "string" => JsonSchemaType::String,
-            "integer" => JsonSchemaType::Integer,
-            "number" => JsonSchemaType::Number,
-            "boolean" => JsonSchemaType::Boolean,
-            "array" => JsonSchemaType::Array,
-            _ => return Err(E::UnsupportedType(value.to_string())),
-        };
-        Ok(Some(schema_type))
-    }
-
-    fn string(&mut self, name: &'static str) -> Result<Option<String>, E> {
-        let Some(value) = self.0.remove(name) else {
-            return Ok(None);
-        };
-        let label = if name == "$ref" { "reference" } else { name };
-        value
-            .as_str()
-            .map(str::to_string)
-            .ok_or_else(|| E::ExpectedStringField(label.to_string()))
-            .map(Some)
-    }
-
-    fn boolean(&mut self, name: &'static str) -> Result<Option<bool>, E> {
-        self.0
-            .remove(name)
-            .map(|v| v.as_bool().ok_or(E::ExpectedBooleanField(name)))
-            .transpose()
-    }
-
-    fn unsigned_integer(&mut self, name: &'static str) -> Result<Option<u64>, E> {
-        self.0
-            .remove(name)
-            .map(|v| v.as_u64().ok_or(E::ExpectedUnsignedIntField(name)))
-            .transpose()
-    }
-
-    fn integer(&mut self, name: &'static str) -> Result<Option<i64>, E> {
-        self.0
-            .remove(name)
-            .map(|v| v.as_i64().ok_or(E::ExpectedIntField(name)))
-            .transpose()
+        match value {
+            "object" => Ok(Self::Object),
+            "string" => Ok(Self::String),
+            "integer" => Ok(Self::Integer),
+            "number" => Ok(Self::Number),
+            "boolean" => Ok(Self::Boolean),
+            "array" => Ok(Self::Array),
+            _ => Err(E::UnsupportedType(value.to_string())),
+        }
     }
 }
 
-struct JsonSchemaNestedReader<'a>(&'a mut Map<String, Value>);
+struct StringListField<'a>(&'a mut Map<String, Value>, &'static str);
 
-impl JsonSchemaNestedReader<'_> {
-    fn strings(&mut self, name: &str) -> Result<Vec<String>, E> {
-        let Some(value) = self.0.remove(name) else {
-            return Ok(Vec::new());
+impl TryFrom<StringListField<'_>> for Vec<String> {
+    type Error = E;
+
+    fn try_from(input: StringListField<'_>) -> Result<Self, Self::Error> {
+        let Some(value) = input.0.remove(input.1) else {
+            return Ok(Self::new());
         };
         let Value::Array(values) = value else {
             return Err(E::ExpectedArrayField(None));
         };
-        let mut strings = Vec::with_capacity(values.len());
+        let mut strings = Self::with_capacity(values.len());
         for value in values {
             let Value::String(value) = value else {
                 return Err(E::ExpectedStringArrayValues);
@@ -130,38 +125,43 @@ impl JsonSchemaNestedReader<'_> {
         }
         Ok(strings)
     }
+}
 
-    fn schemas(&mut self, name: &str) -> Result<BTreeMap<String, JsonSchema>, E> {
-        let Some(value) = self.0.remove(name) else {
-            return Ok(BTreeMap::new());
+struct SchemaMapField<'a>(&'a mut Map<String, Value>, &'static str);
+
+impl TryFrom<SchemaMapField<'_>> for BTreeMap<String, JsonSchema> {
+    type Error = E;
+
+    fn try_from(input: SchemaMapField<'_>) -> Result<Self, Self::Error> {
+        let Some(value) = input.0.remove(input.1) else {
+            return Ok(Self::new());
         };
         let Value::Object(values) = value else {
             return Err(E::ExpectedPropertiesObject);
         };
-        let mut schemas = BTreeMap::new();
+        let mut schemas = Self::new();
         for (name, value) in values {
-            schemas.insert(name, JsonSchemaParser::parse_unvalidated(value)?);
+            schemas.insert(name, UnvalidatedJsonSchema::try_from(value)?.0);
         }
         Ok(schemas)
     }
+}
 
-    fn schema(&mut self, name: &str) -> Result<Option<JsonSchema>, E> {
-        self.0
-            .remove(name)
-            .map(JsonSchemaParser::parse_unvalidated)
-            .transpose()
-    }
+struct AlternativesField<'a>(&'a mut Map<String, Value>, &'static str);
 
-    fn alternatives(&mut self, name: &'static str) -> Result<Vec<JsonSchema>, E> {
-        let Some(value) = self.0.remove(name) else {
-            return Ok(Vec::new());
+impl TryFrom<AlternativesField<'_>> for Vec<JsonSchema> {
+    type Error = E;
+
+    fn try_from(input: AlternativesField<'_>) -> Result<Self, Self::Error> {
+        let Some(value) = input.0.remove(input.1) else {
+            return Ok(Self::new());
         };
         let Value::Array(values) = value else {
-            return Err(E::ExpectedArrayField(Some(name)));
+            return Err(E::ExpectedArrayField(Some(input.1)));
         };
-        let mut schemas = Vec::with_capacity(values.len());
+        let mut schemas = Self::with_capacity(values.len());
         for value in values {
-            schemas.push(JsonSchemaParser::parse_unvalidated(value)?);
+            schemas.push(UnvalidatedJsonSchema::try_from(value)?.0);
         }
         Ok(schemas)
     }

@@ -104,34 +104,49 @@ impl DeepLinkIntent {
         let scheme =
             String::try_from(CustomScheme(scheme)).map_err(|_| DeepLinkError::InvalidScheme)?;
         let trimmed = raw.trim();
-        let rest = DeepLinkParser(trimmed)
-            .strip_scheme(&scheme)
+        let rest = trimmed
+            .split_once("://")
+            .and_then(|(found, rest)| found.eq_ignore_ascii_case(&scheme).then_some(rest))
             .ok_or(DeepLinkError::InvalidScheme)?;
         let (path_part, query_part) = match rest.split_once('?') {
             Some((path, query)) => (path, Some(query)),
             None => (rest, None),
         };
         let route = path_part.trim_matches('/').to_ascii_lowercase();
-        let params = DeepLinkParser(query_part.unwrap_or("")).parse_query();
+        let params = Vec::<(String, String)>::from(DeepLinkQuery(query_part.unwrap_or("")));
+        let find_param = |name: &str| {
+            params
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.trim().to_string())
+                .filter(|value| !value.is_empty())
+        };
+        let validate_identifier = |value: String| -> Result<String, DeepLinkError> {
+            if value.len() > 128 || value.chars().any(char::is_control) {
+                return Err(DeepLinkError::InvalidControlChar);
+            }
+            Ok(value)
+        };
         match route.as_str() {
             "run" => {
-                let prompt = params
-                    .iter()
-                    .find(|(key, _)| key == "prompt")
-                    .map(|(_, value)| value.trim().to_string())
-                    .filter(|value| !value.is_empty())
-                    .ok_or(DeepLinkError::MissingPrompt)?;
-                DeepLinkParser(&prompt).validate_prompt()?;
-                let url = match DeepLinkParser::find_param(&params, "url") {
-                    Some(raw_url) => Some(DeepLinkParser(&raw_url).validate_http_url()?),
+                let prompt = find_param("prompt").ok_or(DeepLinkError::MissingPrompt)?;
+                if prompt.len() > MAX_DEEP_LINK_PROMPT_BYTES {
+                    return Err(DeepLinkError::PromptTooLong);
+                }
+                if prompt
+                    .chars()
+                    .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\r' | '\t'))
+                {
+                    return Err(DeepLinkError::InvalidControlChar);
+                }
+                let url = match find_param("url") {
+                    Some(raw_url) => Some(String::try_from(HttpDeepLink(&raw_url))?),
                     None => None,
                 };
-                let workflow = DeepLinkParser::find_param(&params, "workflow")
-                    .map(|value| DeepLinkParser(&value).validate_identifier())
+                let workflow = find_param("workflow")
+                    .map(validate_identifier)
                     .transpose()?;
-                let agent = DeepLinkParser::find_param(&params, "agent")
-                    .map(|value| DeepLinkParser(&value).validate_identifier())
-                    .transpose()?;
+                let agent = find_param("agent").map(validate_identifier).transpose()?;
                 Ok(Self::RunPrompt {
                     prompt,
                     url,
@@ -140,13 +155,15 @@ impl DeepLinkIntent {
                 })
             }
             "open" => {
-                let raw_url =
-                    DeepLinkParser::find_param(&params, "url").ok_or(DeepLinkError::MissingUrl)?;
-                let url = DeepLinkParser(&raw_url).validate_http_url()?;
+                let raw_url = find_param("url").ok_or(DeepLinkError::MissingUrl)?;
+                let url = String::try_from(HttpDeepLink(&raw_url))?;
                 Ok(Self::OpenUrl { url })
             }
             _ => {
-                let url = DeepLinkParser(rest).validate_internal_page(&scheme)?;
+                let url = String::try_from(InternalPageDeepLink {
+                    rest,
+                    scheme: &scheme,
+                })?;
                 Ok(Self::OpenPage { url })
             }
         }
@@ -219,54 +236,12 @@ impl TryFrom<CustomScheme<'_>> for String {
     }
 }
 
-struct DeepLinkParser<'a>(&'a str);
+struct DeepLinkQuery<'a>(&'a str);
 
-impl<'a> DeepLinkParser<'a> {
-    fn strip_scheme(&self, expected: &str) -> Option<&'a str> {
-        let (scheme, rest) = self.0.split_once("://")?;
-        scheme.eq_ignore_ascii_case(expected).then_some(rest)
-    }
-
-    fn find_param(params: &[(String, String)], name: &str) -> Option<String> {
-        params
-            .iter()
-            .find(|(key, _)| key == name)
-            .map(|(_, value)| value.trim().to_string())
-            .filter(|value| !value.is_empty())
-    }
-
-    fn validate_prompt(&self) -> Result<(), DeepLinkError> {
-        if self.0.len() > MAX_DEEP_LINK_PROMPT_BYTES {
-            return Err(DeepLinkError::PromptTooLong);
-        }
-        if self
-            .0
-            .chars()
-            .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\r' | '\t'))
-        {
-            return Err(DeepLinkError::InvalidControlChar);
-        }
-        Ok(())
-    }
-
-    fn validate_identifier(&self) -> Result<String, DeepLinkError> {
-        if self.0.len() > 128 || self.0.chars().any(char::is_control) {
-            return Err(DeepLinkError::InvalidControlChar);
-        }
-        Ok(self.0.to_string())
-    }
-
-    fn validate_http_url(&self) -> Result<String, DeepLinkError> {
-        DeepLinkTarget(self.0).validate_http_url()
-    }
-
-    fn validate_internal_page(&self, scheme: &str) -> Result<String, DeepLinkError> {
-        DeepLinkTarget(self.0).validate_internal_page(scheme)
-    }
-
-    fn parse_query(&self) -> Vec<(String, String)> {
-        let query = self.0.split('#').next().unwrap_or(self.0);
-        let mut pairs = Vec::new();
+impl From<DeepLinkQuery<'_>> for Vec<(String, String)> {
+    fn from(input: DeepLinkQuery<'_>) -> Self {
+        let query = input.0.split('#').next().unwrap_or(input.0);
+        let mut pairs = Self::new();
         for part in query.split('&') {
             if part.is_empty() {
                 continue;
@@ -296,19 +271,21 @@ impl<'a> DeepLinkParser<'a> {
     }
 }
 
-struct DeepLinkTarget<'a>(&'a str);
+struct HttpDeepLink<'a>(&'a str);
 
-impl DeepLinkTarget<'_> {
-    fn validate_http_url(&self) -> Result<String, DeepLinkError> {
-        if self.0.len() > MAX_DEEP_LINK_URL_BYTES
-            || self
+impl TryFrom<HttpDeepLink<'_>> for String {
+    type Error = DeepLinkError;
+
+    fn try_from(input: HttpDeepLink<'_>) -> Result<Self, Self::Error> {
+        if input.0.len() > MAX_DEEP_LINK_URL_BYTES
+            || input
                 .0
                 .chars()
                 .any(|ch| ch.is_control() || ch.is_whitespace())
         {
             return Err(DeepLinkError::InvalidTargetUrl);
         }
-        let parsed = Url::parse(self.0).map_err(|_| DeepLinkError::InvalidTargetUrl)?;
+        let parsed = Url::parse(input.0).map_err(|_| DeepLinkError::InvalidTargetUrl)?;
         if !matches!(parsed.scheme(), "http" | "https")
             || !parsed.has_host()
             || !parsed.username().is_empty()
@@ -316,17 +293,26 @@ impl DeepLinkTarget<'_> {
         {
             return Err(DeepLinkError::InvalidTargetUrl);
         }
-        Ok(self.0.to_string())
+        Ok(input.0.to_string())
     }
+}
 
-    fn validate_internal_page(&self, scheme: &str) -> Result<String, DeepLinkError> {
-        if self.0.len() + scheme.len() + 3 > MAX_DEEP_LINK_URL_BYTES {
+struct InternalPageDeepLink<'a> {
+    rest: &'a str,
+    scheme: &'a str,
+}
+
+impl TryFrom<InternalPageDeepLink<'_>> for String {
+    type Error = DeepLinkError;
+
+    fn try_from(input: InternalPageDeepLink<'_>) -> Result<Self, Self::Error> {
+        if input.rest.len() + input.scheme.len() + 3 > MAX_DEEP_LINK_URL_BYTES {
             return Err(DeepLinkError::InvalidTargetUrl);
         }
-        if self.0.chars().any(char::is_control) {
+        if input.rest.chars().any(char::is_control) {
             return Err(DeepLinkError::InvalidControlChar);
         }
-        let authority_and_path = self.0.split(['?', '#']).next().unwrap_or(self.0);
+        let authority_and_path = input.rest.split(['?', '#']).next().unwrap_or(input.rest);
         if authority_and_path.contains('\\') {
             return Err(DeepLinkError::InvalidTargetUrl);
         }
@@ -339,7 +325,7 @@ impl DeepLinkTarget<'_> {
             return Err(DeepLinkError::UnsupportedRoute);
         }
         for segment in path.split('/') {
-            let decoded = String::from(PercentCodec {
+            let decoded = Self::from(PercentCodec {
                 raw: segment,
                 plus_as_space: false,
             });
@@ -353,9 +339,9 @@ impl DeepLinkTarget<'_> {
                 return Err(DeepLinkError::InvalidTargetUrl);
             }
         }
-        let suffix = self.0.get(raw_host.len()..).unwrap_or_default();
-        if let Some(rest) = self.0.get(authority_and_path.len()..)
-            && String::from(PercentCodec {
+        let suffix = input.rest.get(raw_host.len()..).unwrap_or_default();
+        if let Some(rest) = input.rest.get(authority_and_path.len()..)
+            && Self::from(PercentCodec {
                 raw: rest,
                 plus_as_space: false,
             })
@@ -365,14 +351,14 @@ impl DeepLinkTarget<'_> {
             return Err(DeepLinkError::InvalidControlChar);
         }
         let normalized = if suffix.is_empty() {
-            format!("{scheme}://{host}/")
+            format!("{}://{host}/", input.scheme)
         } else if suffix.starts_with('?') || suffix.starts_with('#') {
-            format!("{scheme}://{host}/{suffix}")
+            format!("{}://{host}/{suffix}", input.scheme)
         } else {
-            format!("{scheme}://{host}{suffix}")
+            format!("{}://{host}{suffix}", input.scheme)
         };
         let parsed = Url::parse(&normalized).map_err(|_| DeepLinkError::InvalidTargetUrl)?;
-        if !parsed.scheme().eq_ignore_ascii_case(scheme)
+        if !parsed.scheme().eq_ignore_ascii_case(input.scheme)
             || parsed.host_str().is_none()
             || !parsed.username().is_empty()
             || parsed.password().is_some()

@@ -13,42 +13,36 @@ impl TryFrom<SendKeysInput<'_>> for Vec<u8> {
             return Err("--literal and --hex cannot be combined".to_string());
         }
         if input.hex {
-            return input.parse_hex();
+            let mut out = Vec::new();
+            for token in input.tokens {
+                for part in token.split_whitespace() {
+                    let trimmed = part
+                        .strip_prefix("0x")
+                        .or_else(|| part.strip_prefix("0X"))
+                        .unwrap_or(part);
+                    if trimmed.is_empty()
+                        || trimmed.len() > 2
+                        || !trimmed.bytes().all(|b| b.is_ascii_hexdigit())
+                    {
+                        return Err(format!("invalid hex byte: {part}"));
+                    }
+                    let value = u8::from_str_radix(trimmed, 16)
+                        .map_err(|_| format!("invalid hex byte: {part}"))?;
+                    out.push(value);
+                }
+            }
+            if out.is_empty() {
+                return Err("hex input is empty".to_string());
+            }
+            return Ok(out);
         }
         let mut out = Vec::new();
         for token in input.tokens {
             if input.literal {
                 out.extend_from_slice(token.as_bytes());
             } else {
-                out.extend_from_slice(&TmuxKeyToken(token).translate()?);
+                out.extend_from_slice(&Self::try_from(TmuxKeyToken(token))?);
             }
-        }
-        Ok(out)
-    }
-}
-
-impl SendKeysInput<'_> {
-    fn parse_hex(self) -> Result<Vec<u8>, String> {
-        let mut out = Vec::new();
-        for token in self.tokens {
-            for part in token.split_whitespace() {
-                let trimmed = part
-                    .strip_prefix("0x")
-                    .or_else(|| part.strip_prefix("0X"))
-                    .unwrap_or(part);
-                if trimmed.is_empty()
-                    || trimmed.len() > 2
-                    || !trimmed.bytes().all(|b| b.is_ascii_hexdigit())
-                {
-                    return Err(format!("invalid hex byte: {part}"));
-                }
-                let value = u8::from_str_radix(trimmed, 16)
-                    .map_err(|_| format!("invalid hex byte: {part}"))?;
-                out.push(value);
-            }
-        }
-        if out.is_empty() {
-            return Err("hex input is empty".to_string());
         }
         Ok(out)
     }
@@ -56,9 +50,11 @@ impl SendKeysInput<'_> {
 
 struct TmuxKeyToken<'a>(&'a str);
 
-impl TmuxKeyToken<'_> {
-    fn translate(self) -> Result<Vec<u8>, String> {
-        let token = self.0;
+impl TryFrom<TmuxKeyToken<'_>> for Vec<u8> {
+    type Error = String;
+
+    fn try_from(input: TmuxKeyToken<'_>) -> Result<Self, Self::Error> {
+        let token = input.0;
         let (mut rest, mut ctrl, mut meta, mut shift) = (token, false, false, false);
         while let Some((flag, next)) = rest
             .strip_prefix("C-")
@@ -73,7 +69,7 @@ impl TmuxKeyToken<'_> {
             rest = next;
         }
         if !ctrl && !meta && !shift {
-            if let Some(bytes) = NamedTmuxKey(token).bytes() {
+            if let Some(bytes) = Option::<&'static [u8]>::from(NamedKeyBytes(token)) {
                 return Ok(bytes.to_vec());
             }
             if let Some(num) = token.strip_prefix('F')
@@ -88,27 +84,25 @@ impl TmuxKeyToken<'_> {
             return Err(format!("unknown key name: {token}"));
         }
         if ctrl && shift {
-            let nav = NamedTmuxKey(rest)
-                .csi_nav_final()
+            let nav = Option::<char>::from(CsiNavFinal(rest))
                 .ok_or_else(|| format!("unknown key name: {token}"))?;
             let modifier = 1 + 1 + u8::from(meta) * 2 + 4;
             return Ok(format!("\x1b[1;{modifier}{nav}").into_bytes());
         }
         let inner = if ctrl {
-            if let Some(byte) = Self(rest).ctrl_byte() {
+            if let Some(byte) = Option::<u8>::from(CtrlKeyByte(rest)) {
                 vec![byte]
-            } else if let Some(nav) = NamedTmuxKey(rest).csi_nav_final() {
+            } else if let Some(nav) = Option::<char>::from(CsiNavFinal(rest)) {
                 let modifier = 1 + u8::from(meta) * 2 + 4;
                 return Ok(format!("\x1b[1;{modifier}{nav}").into_bytes());
             } else {
                 return Err(format!("unknown key name: {token}"));
             }
         } else if shift {
-            NamedTmuxKey(rest)
-                .shift_bytes()
+            Option::<&'static [u8]>::from(ShiftKeyBytes(rest))
                 .map(|bytes| bytes.to_vec())
                 .ok_or_else(|| format!("unknown key name: {token}"))?
-        } else if let Some(named) = NamedTmuxKey(rest).bytes() {
+        } else if let Some(named) = Option::<&'static [u8]>::from(NamedKeyBytes(rest)) {
             named.to_vec()
         } else if rest.chars().count() == 1 {
             rest.as_bytes().to_vec()
@@ -124,9 +118,13 @@ impl TmuxKeyToken<'_> {
             Ok(inner)
         }
     }
+}
 
-    fn ctrl_byte(self) -> Option<u8> {
-        let rest = self.0;
+struct CtrlKeyByte<'a>(&'a str);
+
+impl From<CtrlKeyByte<'_>> for Option<u8> {
+    fn from(input: CtrlKeyByte<'_>) -> Self {
+        let rest = input.0;
         if rest.eq_ignore_ascii_case("Space") || rest == "@" {
             return Some(0x00);
         }
@@ -147,11 +145,11 @@ impl TmuxKeyToken<'_> {
     }
 }
 
-struct NamedTmuxKey<'a>(&'a str);
+struct CsiNavFinal<'a>(&'a str);
 
-impl NamedTmuxKey<'_> {
-    fn csi_nav_final(self) -> Option<char> {
-        match self.0 {
+impl From<CsiNavFinal<'_>> for Option<char> {
+    fn from(input: CsiNavFinal<'_>) -> Self {
+        match input.0 {
             "Up" => Some('A'),
             "Down" => Some('B'),
             "Right" => Some('C'),
@@ -161,9 +159,13 @@ impl NamedTmuxKey<'_> {
             _ => None,
         }
     }
+}
 
-    fn shift_bytes(self) -> Option<&'static [u8]> {
-        match self.0 {
+struct ShiftKeyBytes<'a>(&'a str);
+
+impl From<ShiftKeyBytes<'_>> for Option<&'static [u8]> {
+    fn from(input: ShiftKeyBytes<'_>) -> Self {
+        match input.0 {
             "Tab" => Some(b"\x1b[Z"),
             "Up" => Some(b"\x1b[1;2A"),
             "Down" => Some(b"\x1b[1;2B"),
@@ -174,8 +176,13 @@ impl NamedTmuxKey<'_> {
             _ => None,
         }
     }
-    fn bytes(self) -> Option<&'static [u8]> {
-        match self.0 {
+}
+
+struct NamedKeyBytes<'a>(&'a str);
+
+impl From<NamedKeyBytes<'_>> for Option<&'static [u8]> {
+    fn from(input: NamedKeyBytes<'_>) -> Self {
+        match input.0 {
             "Escape" => Some(b"\x1b"),
             "Enter" => Some(b"\r"),
             "Tab" => Some(b"\t"),
@@ -252,7 +259,7 @@ mod tests {
         ];
         for (input, expected) in cases {
             assert_eq!(
-                TmuxKeyToken(input).translate().as_deref(),
+                Vec::<u8>::try_from(TmuxKeyToken(input)).as_deref(),
                 Ok(*expected),
                 "key {input}"
             );
@@ -309,6 +316,6 @@ mod tests {
             );
         }
         let repeated = format!("C-{}a", "M-".repeat(10_000));
-        assert!(TmuxKeyToken(&repeated).translate().is_err());
+        assert!(Vec::<u8>::try_from(TmuxKeyToken(&repeated)).is_err());
     }
 }

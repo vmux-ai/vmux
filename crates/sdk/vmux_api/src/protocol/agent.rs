@@ -329,41 +329,41 @@ impl<'a> AgentPromptEnvelope<'a> {
     }
 
     pub fn split(self) -> Option<(&'a str, &'a str)> {
-        self.split_length_delimited().or_else(|| {
-            let body = self.body()?;
-            let separator = format!(
-                "{}{}",
-                Self::PRIVATE_CONTEXT_CLOSING_TAG,
-                Self::PRIVATE_CONTEXT_PROMPT_MARKER
-            );
-            body.rsplit_once(&separator)
-        })
+        let body = Option::<&'a str>::from(PrivateContextBody(self.0))?;
+        if let Some((length, rest)) = body.split_once('\n')
+            && let Some(context_len) = length
+                .strip_prefix(Self::PRIVATE_CONTEXT_LENGTH_PREFIX)
+                .and_then(|value| value.parse::<usize>().ok())
+            && let Some(context) = rest.get(..context_len)
+            && let Some(display) = rest
+                .get(context_len..)?
+                .strip_prefix(Self::PRIVATE_CONTEXT_CLOSING_TAG)
+                .and_then(|after| after.strip_prefix(Self::PRIVATE_CONTEXT_PROMPT_MARKER))
+        {
+            return Some((context, display));
+        }
+        let separator = format!(
+            "{}{}",
+            Self::PRIVATE_CONTEXT_CLOSING_TAG,
+            Self::PRIVATE_CONTEXT_PROMPT_MARKER
+        );
+        body.rsplit_once(&separator)
     }
 
     pub fn has_private_context(self) -> bool {
-        self.body()
+        Option::<&'a str>::from(PrivateContextBody(self.0))
             .is_some_and(|body| body.contains(Self::PRIVATE_CONTEXT_CLOSING_TAG))
     }
+}
 
-    fn body(self) -> Option<&'a str> {
-        self.0
-            .find(Self::PRIVATE_CONTEXT_PREFIX)
-            .and_then(|start| self.0.get(start + Self::PRIVATE_CONTEXT_PREFIX.len()..))?
+struct PrivateContextBody<'a>(&'a str);
+
+impl<'a> From<PrivateContextBody<'a>> for Option<&'a str> {
+    fn from(input: PrivateContextBody<'a>) -> Self {
+        let start = input.0.find(AgentPromptEnvelope::PRIVATE_CONTEXT_PREFIX)?;
+        input
+            .0
+            .get(start + AgentPromptEnvelope::PRIVATE_CONTEXT_PREFIX.len()..)?
             .strip_prefix('\n')
-    }
-
-    fn split_length_delimited(self) -> Option<(&'a str, &'a str)> {
-        let body = self.body()?;
-        let (length, body) = body.split_once('\n')?;
-        let context_len = length
-            .strip_prefix(Self::PRIVATE_CONTEXT_LENGTH_PREFIX)?
-            .parse::<usize>()
-            .ok()?;
-        let context = body.get(..context_len)?;
-        let display = body
-            .get(context_len..)?
-            .strip_prefix(Self::PRIVATE_CONTEXT_CLOSING_TAG)?
-            .strip_prefix(Self::PRIVATE_CONTEXT_PROMPT_MARKER)?;
-        Some((context, display))
     }
 }

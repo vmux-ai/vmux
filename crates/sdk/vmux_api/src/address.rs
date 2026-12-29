@@ -136,7 +136,8 @@ impl PageAddress {
         for crumbs in [&mut next.fixed, &mut next.paths, &mut next.symbols] {
             for crumb in crumbs {
                 for option in &crumb.options {
-                    if option.navigates_to(url) {
+                    if matches!(&option.intent, Some(AddressIntent::Navigate { url: target }) if target == url)
+                    {
                         crumb.entry = option.clone();
                         selected = true;
                         break;
@@ -188,10 +189,6 @@ impl crate::UiStateProjection<PageAddressUiStatePatch> for PageAddressUiState {
 }
 
 impl AddressOption {
-    fn navigates_to(&self, url: &str) -> bool {
-        matches!(&self.intent, Some(AddressIntent::Navigate { url: target }) if target == url)
-    }
-
     pub fn file(label: String, path: String, is_dir: bool) -> Self {
         Self {
             label,
@@ -201,11 +198,6 @@ impl AddressOption {
             intent: Some(AddressIntent::File { path }),
             ..Default::default()
         }
-    }
-
-    pub fn identity(mut self, identity: String) -> Self {
-        self.identity = identity;
-        self
     }
 }
 

@@ -13,14 +13,14 @@ pub enum ExploreStep {
     List { path: String },
 }
 
-struct CommandText<'a>(&'a str);
+struct UnquotedRedirection<'a>(&'a str);
 
-impl CommandText<'_> {
-    fn has_unquoted_redirection(&self) -> bool {
+impl From<UnquotedRedirection<'_>> for bool {
+    fn from(input: UnquotedRedirection<'_>) -> Self {
         let mut in_single = false;
         let mut in_double = false;
         let mut escaped = false;
-        for ch in self.0.chars() {
+        for ch in input.0.chars() {
             if escaped {
                 escaped = false;
                 continue;
@@ -43,11 +43,15 @@ impl CommandText<'_> {
         }
         false
     }
+}
 
-    fn join_directory(&self, directory: &Path) -> String {
-        let dir = directory.to_string_lossy();
-        if dir.is_empty() || self.0.starts_with('/') || Path::new(self.0).is_absolute() {
-            return self.0.to_string();
+struct JoinedPath<'a>(&'a str, &'a Path);
+
+impl From<JoinedPath<'_>> for String {
+    fn from(input: JoinedPath<'_>) -> Self {
+        let dir = input.1.to_string_lossy();
+        if dir.is_empty() || input.0.starts_with('/') || Path::new(input.0).is_absolute() {
+            return input.0.to_string();
         }
         let bytes = dir.as_bytes();
         let is_windows_dir = dir.starts_with("\\\\")
@@ -62,13 +66,13 @@ impl CommandText<'_> {
                 '\\'
             };
             let trimmed = dir.trim_end_matches(['/', '\\']);
-            format!("{trimmed}{sep}{}", self.0)
+            format!("{trimmed}{sep}{}", input.0)
         } else {
             let trimmed = dir.trim_end_matches('/');
             if trimmed.is_empty() {
-                format!("/{}", self.0)
+                format!("/{}", input.0)
             } else {
-                format!("{trimmed}/{}", self.0)
+                format!("{trimmed}/{}", input.0)
             }
         }
     }
@@ -77,8 +81,13 @@ impl CommandText<'_> {
 impl ExploreStep {
     pub(crate) fn commands(source: &str) -> Option<Vec<Self>> {
         let (mut steps, mut directory) = (Vec::new(), PathBuf::new());
-        for command in Source(source).parts() {
-            Self::parse_command(command, &mut directory, &mut steps)?;
+        for command in Vec::<&str>::from(SourceParts(source)) {
+            <()>::try_from(ParsedCommand {
+                command,
+                directory: &mut directory,
+                steps: &mut steps,
+            })
+            .ok()?;
         }
         (!steps.is_empty()).then_some(steps)
     }
@@ -87,38 +96,54 @@ impl ExploreStep {
         let path = match self {
             Self::Read { path } | Self::List { path } | Self::Search { path, .. } => path,
         };
-        *path = CommandText(path).join_directory(directory);
+        *path = String::from(JoinedPath(path, directory));
     }
+}
 
-    fn parse_command(command: &str, directory: &mut PathBuf, steps: &mut Vec<Self>) -> Option<()> {
+struct ParsedCommand<'a> {
+    command: &'a str,
+    directory: &'a mut PathBuf,
+    steps: &'a mut Vec<ExploreStep>,
+}
+
+impl TryFrom<ParsedCommand<'_>> for () {
+    type Error = ();
+
+    fn try_from(input: ParsedCommand<'_>) -> Result<Self, Self::Error> {
+        let ParsedCommand {
+            command,
+            directory,
+            steps,
+        } = input;
         if command.contains("$(")
             || command.contains('`')
-            || CommandText(command).has_unquoted_redirection()
+            || bool::from(UnquotedRedirection(command))
         {
-            return None;
+            return Err(());
         }
-        let words = Vec::<String>::try_from(CommandArgs(command)).ok()?;
+        let words = Vec::<String>::try_from(CommandArgs(command))?;
         let Some(program) = words.first() else {
-            return Some(());
+            return Ok(());
         };
         let program_name = program.rsplit('/').next().unwrap_or(program);
         if matches!(program_name, "bash" | "sh" | "zsh") {
             let argument = words
                 .iter()
-                .position(|word| matches!(word.as_str(), "-c" | "-lc" | "-ic" | "-lic" | "-ilc"))?;
-            for mut step in Self::commands(words.get(argument + 1)?)? {
+                .position(|word| matches!(word.as_str(), "-c" | "-lc" | "-ic" | "-lic" | "-ilc"))
+                .ok_or(())?;
+            for mut step in ExploreStep::commands(words.get(argument + 1).ok_or(())?).ok_or(())? {
                 step.in_directory(directory);
                 steps.push(step);
             }
-            return Some(());
+            return Ok(());
         }
         if program_name == "cd" {
-            let path = words.get(1)?;
+            let path = words.get(1).ok_or(())?;
             if words.len() != 2 || path == "-" {
-                return None;
+                return Err(());
             }
-            *directory = PathBuf::from(CommandText(path).join_directory(directory));
-            return Some(());
+            *directory = PathBuf::from(String::from(JoinedPath(path, directory)));
+            return Ok(());
         }
         const FIND_MUT: &[&str] = &[
             "-delete", "-exec", "-execdir", "-ok", "-okdir", "-fls", "-fprint", "-fprint0",
@@ -131,33 +156,32 @@ impl ExploreStep {
         let find_mut =
             program_name == "find" && words[1..].iter().any(|w| FIND_MUT.contains(&w.as_str()));
         if sed_in_place || find_mut {
-            return None;
+            return Err(());
         }
-        let parsed = Vec::<Self>::try_from(ProgramInvocation {
+        let parsed = Vec::<ExploreStep>::try_from(ProgramInvocation {
             program: program_name,
             words: &words,
-        })
-        .ok()?;
+        })?;
         for mut step in parsed {
             step.in_directory(directory);
             steps.push(step);
         }
-        Some(())
+        Ok(())
     }
 }
 
 pub(crate) struct Source<'a>(pub(crate) &'a str);
 
-impl<'a> Source<'a> {
+impl Source<'_> {
     pub(crate) fn shell(&self) -> Option<String> {
         let raw = self.0.trim();
         if raw.starts_with('{') {
-            return JsLiteral(raw).string_property(&["shell"]);
+            return Option::<String>::from(JsObjectProperty(raw, &["shell"]));
         }
         if !Self(raw).is_script() {
             return None;
         }
-        let calls = ScriptCalls::parse(raw);
+        let calls = ScriptCalls::from(raw);
         let shell = calls.shells.first()?.as_ref()?;
         if calls
             .shells
@@ -175,12 +199,13 @@ impl<'a> Source<'a> {
             return None;
         }
         if raw.starts_with('{')
-            && let Some(command) = JsLiteral(raw).object()
+            && let Some(command) =
+                Option::<String>::from(JsObjectProperty(raw, &["cmd", "command", "script"]))
         {
             return Some(command);
         }
         if Self(raw).is_script() {
-            let calls = ScriptCalls::parse(raw);
+            let calls = ScriptCalls::from(raw);
             if !calls.commands.is_empty() {
                 return Some(calls.commands.join("\n"));
             }
@@ -189,7 +214,7 @@ impl<'a> Source<'a> {
     }
 
     pub(crate) fn edited_paths(&self) -> Vec<String> {
-        ScriptCalls::parse(self.0).edits
+        ScriptCalls::from(self.0).edits
     }
 
     pub(crate) fn is_script(&self) -> bool {
@@ -201,27 +226,33 @@ impl<'a> Source<'a> {
     pub(crate) fn file_paths(&self) -> Vec<String> {
         let raw = self.0.trim();
         if Self(raw).is_script() {
-            return ScriptCalls::parse(raw).files;
+            return ScriptCalls::from(raw).files;
         }
         if raw.starts_with('{') {
-            let Some(command) = JsLiteral(raw).object() else {
+            let Some(command) =
+                Option::<String>::from(JsObjectProperty(raw, &["cmd", "command", "script"]))
+            else {
                 return Vec::new();
             };
-            let directory = JsLiteral(raw).string_property(&["workdir", "cwd"]);
-            return ScriptCalls::command_files(&command, directory.as_deref());
+            let directory = Option::<String>::from(JsObjectProperty(raw, &["workdir", "cwd"]));
+            return Vec::<String>::from(CommandFiles(&command, directory.as_deref()));
         }
-        ScriptCalls::command_files(raw, None)
+        Vec::<String>::from(CommandFiles(raw, None))
     }
+}
 
-    fn parts(&self) -> Vec<&'a str> {
-        let source = self.0;
-        let mut parts = Vec::new();
+struct SourceParts<'a>(&'a str);
+
+impl<'a> From<SourceParts<'a>> for Vec<&'a str> {
+    fn from(input: SourceParts<'a>) -> Self {
+        let source = input.0;
+        let mut parts = Self::new();
         let mut start = 0;
         let mut cursor = 0;
         while let Some(remaining) = source.get(cursor..)
             && let Some(character) = remaining.chars().next()
         {
-            if let Some(length) = JsLiteral(remaining).quoted_length() {
+            if let Some(length) = Option::<usize>::from(JsQuotedLength(remaining)) {
                 cursor += length;
                 continue;
             }
@@ -257,9 +288,12 @@ struct ScriptCalls {
     files: Vec<String>,
 }
 
-impl ScriptCalls {
-    fn command_files(command: &str, directory: Option<&str>) -> Vec<String> {
-        let mut files = Vec::new();
+struct CommandFiles<'a>(&'a str, Option<&'a str>);
+
+impl From<CommandFiles<'_>> for Vec<String> {
+    fn from(input: CommandFiles<'_>) -> Self {
+        let CommandFiles(command, directory) = input;
+        let mut files = Self::new();
         if Source(command).is_script() {
             for path in Source(command).file_paths() {
                 let mut step = ExploreStep::Read { path };
@@ -285,8 +319,10 @@ impl ScriptCalls {
         }
         files
     }
+}
 
-    fn parse(raw: &str) -> Self {
+impl From<&str> for ScriptCalls {
+    fn from(raw: &str) -> Self {
         let mut calls = Self::default();
         let mut cursor = 0;
         while let Some(remaining) = raw.get(cursor..)
@@ -296,16 +332,16 @@ impl ScriptCalls {
                 cursor += remaining.find('\n').unwrap_or(remaining.len());
                 continue;
             }
-            if let Some(length) = JsLiteral(remaining).quoted_length() {
+            if let Some(length) = Option::<usize>::from(JsQuotedLength(remaining)) {
                 cursor += length;
                 continue;
             }
             if let Some(arguments) = remaining.strip_prefix("tools.apply_patch(") {
                 let arguments = arguments.trim_start();
-                if let Some(length) = JsLiteral(arguments).quoted_length() {
+                if let Some(length) = Option::<usize>::from(JsQuotedLength(arguments)) {
                     if let Some(patch) = arguments
                         .get(..length)
-                        .and_then(|slice| JsLiteral(slice).string())
+                        .and_then(|slice| Option::<String>::from(JsStringLiteral(slice)))
                     {
                         for line in patch.lines() {
                             for prefix in
@@ -324,15 +360,22 @@ impl ScriptCalls {
             if let Some(arguments) = remaining.strip_prefix("tools.exec_command(") {
                 let arguments = arguments.trim_start();
                 if arguments.starts_with('{') {
-                    let length = JsLiteral(arguments).value_length();
+                    let length = usize::from(JsValueLength(arguments));
                     let arg_obj = arguments.get(..length).unwrap_or_default();
-                    let literal = JsLiteral(arg_obj);
-                    if let Some(command) = literal.object() {
-                        calls.shells.push(literal.string_property(&["shell"]));
-                        let directory = literal.string_property(&["workdir", "cwd"]);
-                        calls
-                            .files
-                            .extend(Self::command_files(&command, directory.as_deref()));
+                    if let Some(command) = Option::<String>::from(JsObjectProperty(
+                        arg_obj,
+                        &["cmd", "command", "script"],
+                    )) {
+                        calls.shells.push(Option::<String>::from(JsObjectProperty(
+                            arg_obj,
+                            &["shell"],
+                        )));
+                        let directory =
+                            Option::<String>::from(JsObjectProperty(arg_obj, &["workdir", "cwd"]));
+                        calls.files.extend(Vec::<String>::from(CommandFiles(
+                            &command,
+                            directory.as_deref(),
+                        )));
                         calls.commands.push(command);
                     }
                     cursor = raw.len() - arguments.len() + length;
@@ -345,39 +388,39 @@ impl ScriptCalls {
     }
 }
 
-struct JsLiteral<'a>(&'a str);
+struct JsObjectProperty<'a>(&'a str, &'a [&'a str]);
 
-impl JsLiteral<'_> {
-    fn object(&self) -> Option<String> {
-        self.string_property(&["cmd", "command", "script"])
-    }
-
-    fn string_property(&self, names: &[&str]) -> Option<String> {
-        let mut remaining = self.0.strip_prefix('{')?.trim_start();
+impl From<JsObjectProperty<'_>> for Option<String> {
+    fn from(input: JsObjectProperty<'_>) -> Self {
+        let JsObjectProperty(raw, names) = input;
+        let mut remaining = raw.strip_prefix('{')?.trim_start();
         while !remaining.is_empty() && !remaining.starts_with('}') {
-            let key_length = JsLiteral(remaining)
-                .quoted_length()
+            let key_length = Option::<usize>::from(JsQuotedLength(remaining))
                 .unwrap_or_else(|| remaining.find(':').unwrap_or(remaining.len()));
             let (raw_key, after_key) = remaining.split_at_checked(key_length)?;
             let key = raw_key.trim().trim_matches(['\'', '"']);
             remaining = after_key.trim_start().strip_prefix(':')?.trim_start();
-            let length = JsLiteral(remaining).value_length();
+            let length = usize::from(JsValueLength(remaining));
             let (raw_value, after_value) = remaining.split_at_checked(length)?;
             if names.contains(&key) {
-                return JsLiteral(raw_value).string();
+                return Self::from(JsStringLiteral(raw_value));
             }
             remaining = after_value.trim_start().strip_prefix(',')?.trim_start();
         }
         None
     }
+}
 
-    fn quoted_length(&self) -> Option<usize> {
-        let quote = self.0.chars().next()?;
+struct JsQuotedLength<'a>(&'a str);
+
+impl From<JsQuotedLength<'_>> for Option<usize> {
+    fn from(input: JsQuotedLength<'_>) -> Self {
+        let quote = input.0.chars().next()?;
         if !matches!(quote, '\'' | '"' | '`') {
             return None;
         }
         let mut escaped = false;
-        for (index, character) in self.0.char_indices().skip(1) {
+        for (index, character) in input.0.char_indices().skip(1) {
             if escaped {
                 escaped = false;
                 continue;
@@ -392,17 +435,21 @@ impl JsLiteral<'_> {
         }
         None
     }
+}
 
-    fn value_length(&self) -> usize {
-        if let Some(length) = self.quoted_length() {
+struct JsValueLength<'a>(&'a str);
+
+impl From<JsValueLength<'_>> for usize {
+    fn from(input: JsValueLength<'_>) -> Self {
+        if let Some(length) = Option::<Self>::from(JsQuotedLength(input.0)) {
             return length;
         }
         let mut depth = 0usize;
         let mut cursor = 0;
-        while let Some(remaining) = self.0.get(cursor..)
+        while let Some(remaining) = input.0.get(cursor..)
             && let Some(character) = remaining.chars().next()
         {
-            if let Some(length) = JsLiteral(remaining).quoted_length() {
+            if let Some(length) = Option::<Self>::from(JsQuotedLength(remaining)) {
                 cursor += length;
                 continue;
             }
@@ -423,12 +470,16 @@ impl JsLiteral<'_> {
         }
         cursor
     }
+}
 
-    fn string(&self) -> Option<String> {
-        if self.0.starts_with('"') {
-            return serde_json::from_str(self.0).ok();
+struct JsStringLiteral<'a>(&'a str);
+
+impl From<JsStringLiteral<'_>> for Option<String> {
+    fn from(input: JsStringLiteral<'_>) -> Self {
+        if input.0.starts_with('"') {
+            return serde_json::from_str(input.0).ok();
         }
-        let content = self.0.strip_prefix('\'')?.strip_suffix('\'')?;
+        let content = input.0.strip_prefix('\'')?.strip_suffix('\'')?;
         let mut characters = content.chars();
         let mut value = String::new();
         while let Some(character) = characters.next() {
@@ -512,23 +563,23 @@ text(await tools.exec_command({cmd:'ls tests'}));"#;
     #[test]
     fn join_directory_preserves_posix_backslashes_and_windows_separators() {
         assert_eq!(
-            CommandText("file.rs").join_directory(Path::new(r"/tmp/a\")),
+            String::from(JoinedPath("file.rs", Path::new(r"/tmp/a\"))),
             r"/tmp/a\/file.rs"
         );
         assert_eq!(
-            CommandText("src/lib.rs").join_directory(Path::new("/work/repo")),
+            String::from(JoinedPath("src/lib.rs", Path::new("/work/repo"))),
             "/work/repo/src/lib.rs"
         );
         assert_eq!(
-            CommandText("src\\lib.rs").join_directory(Path::new(r"C:\work\repo")),
+            String::from(JoinedPath("src\\lib.rs", Path::new(r"C:\work\repo"))),
             r"C:\work\repo\src\lib.rs"
         );
         assert_eq!(
-            CommandText("a.rs").join_directory(Path::new(r"C:\")),
+            String::from(JoinedPath("a.rs", Path::new(r"C:\"))),
             r"C:\a.rs"
         );
         assert_eq!(
-            CommandText("a.rs").join_directory(Path::new(r"\\server\share")),
+            String::from(JoinedPath("a.rs", Path::new(r"\\server\share"))),
             r"\\server\share\a.rs"
         );
     }

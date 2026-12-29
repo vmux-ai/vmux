@@ -2,24 +2,38 @@ use std::collections::BTreeMap;
 
 pub use crate::json_schema_type::JsonSchemaType;
 pub use error::JsonSchemaError;
-use parse::JsonSchemaParser;
+use parse::UnvalidatedJsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use validate::{JsonSchemaDefinitionCheck, JsonSchemaValueCheck};
+use validate::{DefinitionValidation, ValueValidation};
 
 mod error;
 mod parse;
 mod validate;
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct Present<T>(Option<T>);
+
+impl<T> Default for Present<T> {
+    fn default() -> Self {
+        Self(None)
+    }
+}
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Present<T> {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        T::deserialize(deserializer).map(|value| Self(Some(value)))
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct JsonSchema {
-    #[serde(
-        rename = "type",
-        default,
-        deserialize_with = "JsonSchema::deserialize_type"
-    )]
-    schema_type: Option<JsonSchemaType>,
+    #[serde(rename = "type", default)]
+    schema_type: Present<JsonSchemaType>,
     #[serde(default)]
     description: Option<String>,
     #[serde(default)]
@@ -40,8 +54,8 @@ pub struct JsonSchema {
     minimum: Option<i64>,
     #[serde(default)]
     maximum: Option<i64>,
-    #[serde(default, deserialize_with = "JsonSchema::deserialize_items")]
-    items: Option<Box<JsonSchema>>,
+    #[serde(default)]
+    items: Present<Box<JsonSchema>>,
     #[serde(default)]
     min_items: Option<u64>,
     #[serde(default)]
@@ -67,28 +81,10 @@ impl Serialize for JsonSchema {
 
 impl JsonSchema {
     pub fn object() -> Self {
-        Self::new(Some(JsonSchemaType::Object))
-    }
-
-    pub fn string() -> Self {
-        Self::new(Some(JsonSchemaType::String))
-    }
-
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    pub fn optional(mut self, name: impl Into<String>, schema: Self) -> Self {
-        self.properties.insert(name.into(), schema);
-        self
-    }
-
-    pub fn required(mut self, name: impl Into<String>, schema: Self) -> Self {
-        let name = name.into();
-        self.required.push(name.clone());
-        self.properties.insert(name, schema);
-        self
+        Self {
+            schema_type: Present(Some(JsonSchemaType::Object)),
+            ..Self::default()
+        }
     }
 
     pub fn set_property_description(&mut self, name: &str, description: impl Into<String>) {
@@ -98,48 +94,22 @@ impl JsonSchema {
     }
 
     pub fn validate(&self) -> Result<(), JsonSchemaError> {
-        JsonSchemaDefinitionCheck { root: self }.check(self, &mut Vec::new(), 0)
+        <()>::try_from(DefinitionValidation {
+            root: self,
+            schema: self,
+            active_refs: &mut Vec::new(),
+            depth: 0,
+        })
     }
 
     pub fn validate_value(&self, value: &Value) -> Result<(), JsonSchemaError> {
-        JsonSchemaValueCheck { root: self }.check(self, value, &mut Vec::new(), 0)
-    }
-
-    fn deserialize_type<'de, D>(deserializer: D) -> Result<Option<JsonSchemaType>, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        JsonSchemaType::deserialize(deserializer).map(Some)
-    }
-
-    fn deserialize_items<'de, D>(deserializer: D) -> Result<Option<Box<Self>>, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        Self::deserialize(deserializer).map(|schema| Some(Box::new(schema)))
-    }
-
-    fn new(schema_type: Option<JsonSchemaType>) -> Self {
-        Self {
-            schema_type,
-            description: None,
-            required: Vec::new(),
-            properties: BTreeMap::new(),
-            additional_properties: false,
-            definitions: BTreeMap::new(),
-            values: Vec::new(),
-            min_length: None,
-            max_length: None,
-            minimum: None,
-            maximum: None,
-            items: None,
-            min_items: None,
-            max_items: None,
-            one_of: Vec::new(),
-            any_of: Vec::new(),
-            reference: None,
-            constant: None,
-        }
+        <()>::try_from(ValueValidation {
+            root: self,
+            schema: self,
+            value,
+            active_refs: &mut Vec::new(),
+            depth: 0,
+        })
     }
 }
 
@@ -147,30 +117,33 @@ impl TryFrom<Value> for JsonSchema {
     type Error = JsonSchemaError;
 
     fn try_from(value: Value) -> Result<Self, Self::Error> {
-        JsonSchemaParser::parse(value)
+        let schema = UnvalidatedJsonSchema::try_from(value)?.0;
+        schema.validate()?;
+        Ok(schema)
     }
 }
 
 impl From<&JsonSchema> for Value {
     fn from(schema: &JsonSchema) -> Self {
         let mut object = Map::new();
-        if let Some(schema_type) = schema.schema_type {
+        if let Some(schema_type) = schema.schema_type.0 {
             object.insert(
                 "type".to_string(),
-                Self::String(schema_type.json_name().to_string()),
+                Self::String(<&'static str>::from(schema_type).to_string()),
             );
         }
         if let Some(description) = &schema.description {
             object.insert("description".to_string(), Self::String(description.clone()));
         }
-        let has_object_shape = schema.schema_type == Some(JsonSchemaType::Object)
+        let has_object_shape = schema.schema_type.0 == Some(JsonSchemaType::Object)
             || !schema.properties.is_empty()
             || !schema.required.is_empty();
         if has_object_shape {
             if !schema.required.is_empty() {
                 object.insert("required".to_string(), serde_json::json!(schema.required));
             }
-            if schema.schema_type == Some(JsonSchemaType::Object) || !schema.properties.is_empty() {
+            if schema.schema_type.0 == Some(JsonSchemaType::Object) || !schema.properties.is_empty()
+            {
                 let properties = schema
                     .properties
                     .iter()
@@ -206,7 +179,7 @@ impl From<&JsonSchema> for Value {
         if let Some(maximum) = schema.maximum {
             object.insert("maximum".to_string(), Self::from(maximum));
         }
-        if let Some(items) = &schema.items {
+        if let Some(items) = &schema.items.0 {
             object.insert("items".to_string(), Self::from(items.as_ref()));
         }
         if let Some(min_items) = schema.min_items {
@@ -243,7 +216,11 @@ mod tests {
 
     #[test]
     fn typed_object_schema_rejects_unknown_and_invalid_fields() {
-        let schema = JsonSchema::object().optional("url", JsonSchema::string());
+        let schema = JsonSchema::try_from(serde_json::json!({
+            "type": "object",
+            "properties": { "url": { "type": "string" } }
+        }))
+        .unwrap();
 
         assert!(schema.validate_value(&serde_json::json!({})).is_ok());
         assert!(
@@ -266,7 +243,12 @@ mod tests {
 
     #[test]
     fn typed_schema_serializes_as_json_schema() {
-        let schema = JsonSchema::object().required("url", JsonSchema::string());
+        let schema = JsonSchema::try_from(serde_json::json!({
+            "type": "object",
+            "required": ["url"],
+            "properties": { "url": { "type": "string" } }
+        }))
+        .unwrap();
 
         assert_eq!(
             serde_json::to_value(schema).unwrap(),
@@ -305,5 +287,23 @@ mod tests {
             serde_json::json!({ "type": "string" })
         );
         assert_eq!(serialized["additionalProperties"], serde_json::json!(false));
+    }
+
+    #[test]
+    fn serde_deserialization_accepts_present_fields_and_rejects_null_type_or_items() {
+        let parsed: JsonSchema = serde_json::from_value(serde_json::json!({
+            "type": "Array",
+            "items": { "type": "String" }
+        }))
+        .unwrap();
+        assert_eq!(parsed.schema_type.0, Some(JsonSchemaType::Array));
+        assert_eq!(
+            parsed.items.0.as_deref().and_then(|s| s.schema_type.0),
+            Some(JsonSchemaType::String)
+        );
+        assert!(serde_json::from_value::<JsonSchema>(serde_json::json!({ "type": null })).is_err());
+        assert!(
+            serde_json::from_value::<JsonSchema>(serde_json::json!({ "items": null })).is_err()
+        );
     }
 }

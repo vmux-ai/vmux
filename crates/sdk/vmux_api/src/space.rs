@@ -65,32 +65,28 @@ impl SpaceRow {
         } else {
             &self.name
         };
-        source
-            .split('/')
-            .map(Self::display_segment)
-            .collect::<Vec<_>>()
-            .join(" / ")
-    }
-
-    fn display_segment(segment: &str) -> String {
-        let mut output = String::new();
-        let mut capitalize = true;
-        for character in segment.chars() {
-            if character == '-' || character == '_' || character.is_whitespace() {
-                if !output.ends_with(' ') && !output.is_empty() {
-                    output.push(' ');
+        let mut segments = Vec::new();
+        for segment in source.split('/') {
+            let mut output = String::new();
+            let mut capitalize = true;
+            for character in segment.chars() {
+                if character == '-' || character == '_' || character.is_whitespace() {
+                    if !output.ends_with(' ') && !output.is_empty() {
+                        output.push(' ');
+                    }
+                    capitalize = true;
+                    continue;
                 }
-                capitalize = true;
-                continue;
+                if capitalize {
+                    output.extend(character.to_uppercase());
+                    capitalize = false;
+                } else {
+                    output.push(character);
+                }
             }
-            if capitalize {
-                output.extend(character.to_uppercase());
-                capitalize = false;
-            } else {
-                output.push(character);
-            }
+            segments.push(output.trim().to_string());
         }
-        output.trim().to_string()
+        segments.join(" / ")
     }
 }
 

@@ -27,23 +27,13 @@ pub struct ControlToken(ZeroizedString);
 
 impl ControlToken {
     pub fn new(value: String) -> Result<Self, ControlTokenError> {
-        let token = Self(ZeroizedString(value));
-        if !token.valid() {
+        if value.is_empty()
+            || value.len() > 4096
+            || !value.bytes().all(|byte| byte.is_ascii_graphic())
+        {
             return Err(ControlTokenError::Invalid);
         }
-        Ok(token)
-    }
-
-    pub fn valid(&self) -> bool {
-        if self.0.0.is_empty() || self.0.0.len() > 4096 {
-            return false;
-        }
-        for byte in self.0.0.bytes() {
-            if !byte.is_ascii_graphic() {
-                return false;
-            }
-        }
-        true
+        Ok(Self(ZeroizedString(value)))
     }
 
     pub fn as_str(&self) -> &str {
@@ -92,7 +82,10 @@ pub struct ControlLease {
 
 impl ControlLease {
     pub fn valid(&self) -> bool {
-        self.token.valid()
+        let token = self.token.as_str();
+        !token.is_empty()
+            && token.len() <= 4096
+            && token.bytes().all(|byte| byte.is_ascii_graphic())
             && !self.account_id.is_nil()
             && !self.device_id.is_nil()
             && !self.workspace_id.is_nil()

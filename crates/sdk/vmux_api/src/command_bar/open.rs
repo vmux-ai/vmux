@@ -13,10 +13,6 @@ impl OpenId {
         self.0 != Self::NONE.0
     }
 
-    pub const fn should_reset_input(self, current: Self) -> bool {
-        !self.is_open() || current.0 != self.0
-    }
-
     pub const fn should_refocus(self, last_focused: Self) -> bool {
         last_focused.0 != self.0
     }
