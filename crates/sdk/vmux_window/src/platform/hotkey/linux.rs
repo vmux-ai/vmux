@@ -1,8 +1,9 @@
-use std::env;
 use std::ffi::{c_char, c_int, c_uint, c_ulong, c_void};
 use std::mem::transmute;
 use std::process::{Command, id as process_id};
 use std::ptr::null;
+
+use vmux_path::EnvText;
 
 use super::linux_codec::{
     LinuxHotkeySpec, LinuxPortalBindCommand, LinuxPortalCommand, LinuxPortalSessionPath,
@@ -131,15 +132,8 @@ impl TryFrom<(HotkeyChord, u32)> for NativeHotkeyHandle {
     type Error = String;
 
     fn try_from((chord, id): (HotkeyChord, u32)) -> Result<Self, Self::Error> {
-        let mut has_wayland = false;
-        let mut has_x11 = false;
-        for (key, value) in env::vars_os() {
-            if key == "WAYLAND_DISPLAY" && !value.is_empty() {
-                has_wayland = true;
-            } else if key == "DISPLAY" && !value.is_empty() {
-                has_x11 = true;
-            }
-        }
+        let has_wayland = EnvText::from("WAYLAND_DISPLAY").0.is_some();
+        let has_x11 = EnvText::from("DISPLAY").0.is_some();
         if !has_wayland && !has_x11 {
             return Err(
                 "no Linux display session (WAYLAND_DISPLAY and DISPLAY are unset)".to_string(),

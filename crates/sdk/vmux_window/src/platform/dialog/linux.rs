@@ -1,6 +1,7 @@
-use std::env;
 use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio, id};
+
+use vmux_path::EnvText;
 
 use super::linux_codec::{
     LinuxAlertExit, LinuxAlertTool, LinuxCommandSpec, LinuxKdialogAlertCommand,
@@ -21,13 +22,9 @@ struct LinuxDisplaySession {
 
 impl Default for LinuxDisplaySession {
     fn default() -> Self {
-        let mut active = false;
-        for (key, value) in env::vars_os() {
-            if (key == "WAYLAND_DISPLAY" || key == "DISPLAY") && !value.is_empty() {
-                active = true;
-                break;
-            }
-        }
+        let active = ["WAYLAND_DISPLAY", "DISPLAY"]
+            .into_iter()
+            .any(|key| EnvText::from(key).0.is_some());
         Self { active }
     }
 }

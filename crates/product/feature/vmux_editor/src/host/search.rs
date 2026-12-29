@@ -266,7 +266,7 @@ fn spawn_page(
         output
     });
     commands.entity(operation).insert((
-        OperationBundle::try_new("editor.search").unwrap().running(),
+        OperationBundle::named("editor.search").running(),
         OperationTarget::new(view),
         ChildOf(view),
         SearchRun {

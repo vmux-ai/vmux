@@ -24,13 +24,22 @@ pub(super) struct ApplyPlugin;
 
 impl Plugin for ApplyPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (drain, materialize, finish, ApplyDeferred, wake)
-                .chain()
-                .in_set(Stage::Apply),
-        );
+            (Phase::Commit, Phase::Wake).chain().in_set(Stage::Apply),
+        )
+        .add_systems(
+            Update,
+            (drain, materialize, finish).chain().in_set(Phase::Commit),
+        )
+        .add_systems(Update, (ApplyDeferred, wake).chain().in_set(Phase::Wake));
     }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Phase {
+    Commit,
+    Wake,
 }
 
 fn drain(

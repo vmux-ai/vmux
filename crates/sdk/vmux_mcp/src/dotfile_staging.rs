@@ -43,16 +43,26 @@ impl Plugin for DotfileImportPlugin {
                 .chain()
                 .in_set(vmux_tool::ToolTaskSet::Start),
         )
-        .add_systems(
+        .configure_sets(
             Update,
-            (
-                (accept, cancel, cancel_children).chain(),
-                (begin, loaded).chain(),
-            )
+            (AdmitPhase::Intake, AdmitPhase::Load)
                 .chain()
                 .in_set(Stage::Admit),
-        );
+        )
+        .add_systems(
+            Update,
+            (accept, cancel, cancel_children)
+                .chain()
+                .in_set(AdmitPhase::Intake),
+        )
+        .add_systems(Update, (begin, loaded).chain().in_set(AdmitPhase::Load));
     }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum AdmitPhase {
+    Intake,
+    Load,
 }
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]

@@ -29,7 +29,7 @@ pub(super) struct PendingMigration {
 pub(super) struct MigrationOutcome(pub(super) Result<(), String>);
 
 #[derive(Component)]
-struct Active;
+struct Migrating;
 
 fn cancel(
     requests: Query<(Entity, &vmux_ecs::OperationState), (With<PendingMigration>, Idle)>,
@@ -44,7 +44,7 @@ fn cancel(
         }
         commands
             .entity(entity)
-            .remove::<(Active, PendingMigration, Migrated, TaskError<Migrated>)>()
+            .remove::<(Migrating, PendingMigration, Migrated, TaskError<Migrated>)>()
             .insert(MigrationOutcome(Err(
                 "tool storage migration canceled".into()
             )));
@@ -52,7 +52,10 @@ fn cancel(
 }
 
 fn begin(
-    requests: Query<(Entity, &Paths, &PendingMigration), (With<StoreLease>, Without<Active>, Idle)>,
+    requests: Query<
+        (Entity, &Paths, &PendingMigration),
+        (With<StoreLease>, Without<Migrating>, Idle),
+    >,
     mut commands: Commands,
 ) {
     for (entity, paths, request) in &requests {
@@ -62,7 +65,7 @@ fn begin(
             .entity(entity)
             .remove::<(MigrationOutcome, Migrated, TaskError<Migrated>)>()
             .insert((
-                Active,
+                Migrating,
                 IoTask::spawn(async move {
                     if for_write {
                         LegacyToolsMigration(&config_dir)
@@ -83,7 +86,7 @@ fn begin(
 fn finish(
     requests: Query<
         (Entity, Option<&Migrated>, Option<&TaskError<Migrated>>),
-        (With<Active>, Idle),
+        (With<Migrating>, Idle),
     >,
     mut commands: Commands,
 ) {
@@ -95,7 +98,7 @@ fn finish(
         };
         commands
             .entity(entity)
-            .remove::<(Active, PendingMigration, Migrated, TaskError<Migrated>)>()
+            .remove::<(Migrating, PendingMigration, Migrated, TaskError<Migrated>)>()
             .insert(MigrationOutcome(result));
     }
 }

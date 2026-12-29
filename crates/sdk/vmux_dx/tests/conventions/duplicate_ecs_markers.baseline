@@ -5,7 +5,6 @@ crates/sdk/vmux_mcp/src/dotfile_ops.rs|Selected
 crates/sdk/vmux_mcp/src/storage.rs|LocalFs
 crates/sdk/vmux_project/src/registration/model.rs|Archived
 crates/sdk/vmux_tool/src/storage/local_fs.rs|LocalFs
-crates/sdk/vmux_tool/src/storage/migration.rs|Active
 crates/sdk/vmux_tool/src/storage/read.rs|Active
 crates/sdk/vmux_tool/src/storage/write.rs|Active
 crates/sdk/vmux_tool/src/tool_inventory.rs|Selected

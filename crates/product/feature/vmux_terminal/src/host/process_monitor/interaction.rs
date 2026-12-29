@@ -24,9 +24,9 @@ pub(super) struct MonitorInteractionPlugin;
 
 impl Plugin for MonitorInteractionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(process_navigate)
-            .add_observer(process_kill)
-            .add_observer(process_kill_all)
+        app.add_observer(navigate_to_process)
+            .add_observer(kill_process)
+            .add_observer(kill_all_processes)
             .add_observer(search);
     }
 }
@@ -50,7 +50,7 @@ fn search(
         .insert(Dirty::<ProcessMonitorView>::new());
 }
 
-fn process_navigate(
+fn navigate_to_process(
     trigger: On<UiEvent<ProcessNavigateEvent>>,
     process_index: Single<&TerminalProcessIndex>,
     terminals: Query<&ChildOf, With<Terminal>>,
@@ -89,7 +89,7 @@ fn process_navigate(
     commands.spawn((ReattachedTerminalBundle::new(process_id), ChildOf(tab)));
 }
 
-fn process_kill(
+fn kill_process(
     trigger: On<UiEvent<ProcessKillEvent>>,
     service_processes: Query<(Entity, &ProcessId), With<ServiceProcess>>,
     runtime: Query<Entity, With<ProcessMonitor>>,
@@ -126,7 +126,7 @@ fn process_kill(
     }
 }
 
-fn process_kill_all(
+fn kill_all_processes(
     _trigger: On<UiEvent<ProcessKillAllEvent>>,
     service_processes: Query<(Entity, &ProcessId), With<ServiceProcess>>,
     runtime: Query<Entity, With<ProcessMonitor>>,

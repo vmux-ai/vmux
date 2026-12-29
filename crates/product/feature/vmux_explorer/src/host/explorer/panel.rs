@@ -26,9 +26,16 @@ impl Plugin for PanelPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, spawn_defaults)
             .add_plugins(WorkspaceStoredPlugin::<StackExplorerVisibility>::default())
+            .configure_sets(Update, (Phase::Prepare, Phase::Sync).chain())
             .add_systems(
                 Update,
-                (load_defaults, ApplyDeferred, mark_document, reflow, emit).chain(),
+                (load_defaults, ApplyDeferred)
+                    .chain()
+                    .in_set(Phase::Prepare),
+            )
+            .add_systems(
+                Update,
+                (mark_document, reflow, emit).chain().in_set(Phase::Sync),
             )
             .add_observer(reset_sent)
             .add_observer(apply_visibility)
@@ -45,6 +52,12 @@ impl Plugin for PanelPlugin {
             .add_observer(viewport_width)
             .add_observer(width);
     }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Phase {
+    Prepare,
+    Sync,
 }
 
 fn spawn_defaults(mut commands: Commands) {

@@ -54,7 +54,15 @@ fn submit_file(
     for (entity, media, home, owner, uuid, loan) in &media {
         let path = match media.phase {
             MediaPhase::Candidate => PathBuf::from(MediaCandidate(media, &home.raw)),
-            MediaPhase::Directory => media.directory.clone().unwrap(),
+            MediaPhase::Directory => {
+                let Some(directory) = media.directory.clone() else {
+                    commands
+                        .entity(entity)
+                        .insert(Response(SharedResponse::Media(Vec::new())));
+                    continue;
+                };
+                directory
+            }
             _ => continue,
         };
         let native = commands
@@ -146,7 +154,12 @@ fn submit_directory(
         if !matches!(media.phase, MediaPhase::Open) {
             continue;
         }
-        let directory = media.directory.clone().unwrap();
+        let Some(directory) = media.directory.clone() else {
+            commands
+                .entity(entity)
+                .insert(Response(SharedResponse::Media(Vec::new())));
+            continue;
+        };
         let native = commands
             .spawn((
                 Output::spawn_blocking(
