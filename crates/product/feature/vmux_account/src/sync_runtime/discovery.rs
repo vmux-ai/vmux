@@ -136,7 +136,7 @@ fn enumerate(
         }
         let entity = commands
             .spawn((
-                OperationBundle::try_new("account.profile-list").unwrap(),
+                OperationBundle::named("account.profile-list"),
                 Reading,
                 origin,
                 SentOn {
@@ -213,9 +213,9 @@ fn receive_list(
             continue;
         }
         for record in entities {
-            let name = super::RemoteProfileRecord(&record)
-                .name(origin.account)
-                .unwrap();
+            let Ok(name) = super::RemoteProfileRecord(&record).name(origin.account) else {
+                continue;
+            };
             let existing = remote
                 .iter()
                 .find(|(_, id, parent, _, _)| {

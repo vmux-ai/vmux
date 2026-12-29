@@ -41,7 +41,7 @@ impl Command for SpawnSpace {
                         .iter(world)
                         .any(|(_, n)| n.is_some_and(|n| n.as_str() == c))
                 })
-                .expect("unique planet name")
+                .unwrap_or_else(|| PLANETS[start].to_string())
         } else {
             self.requested_name
         };
@@ -52,8 +52,7 @@ impl Command for SpawnSpace {
             (2usize..)
                 .map(|n| SpaceId(format!("{}-{n}", base.0)))
                 .find(|c| !spaces.iter(world).any(|(e, _)| e == c))
-                .expect("unique space id")
-                .0
+                .map_or(base.0, |c| c.0)
         };
         let to_deactivate: Vec<Entity> = world
             .query_filtered::<(Entity, &ChildOf), (With<Space>, With<Active>)>()

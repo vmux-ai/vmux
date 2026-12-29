@@ -17,21 +17,33 @@ use crate::profile::{Account, Binding, Failure, Owner, Profile, ProfileBundle, S
 #[cfg(feature = "profile-sync")]
 use crate::sync::{CheckpointChange, ExpectedScope};
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum StagePhase {
+    Validate,
+    Prepare,
+}
+
 pub(super) struct StagePlugin;
 
 impl bevy_app::Plugin for StagePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                validate_scope,
-                validate_name,
-                select,
-                prepare_binding,
-                prepare,
-            )
+            (StagePhase::Validate, StagePhase::Prepare)
                 .chain()
                 .in_set(Set::Prepare),
+        )
+        .add_systems(
+            Update,
+            (validate_scope, validate_name, select)
+                .chain()
+                .in_set(StagePhase::Validate),
+        )
+        .add_systems(
+            Update,
+            (prepare_binding, prepare)
+                .chain()
+                .in_set(StagePhase::Prepare),
         );
     }
 }

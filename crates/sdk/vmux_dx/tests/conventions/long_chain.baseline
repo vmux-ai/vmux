@@ -1,18 +1,10 @@
-crates/product/feature/vmux_account/src/connection/handshake.rs|1
-crates/product/feature/vmux_account/src/control/session.rs|1
-crates/product/feature/vmux_account/src/mutations/intake.rs|1
-crates/product/feature/vmux_account/src/mutations/stage.rs|1
-crates/product/feature/vmux_account/src/relay.rs|1
 crates/product/feature/vmux_account/src/sync_runtime/conflicts.rs|1
 crates/product/feature/vmux_account/src/sync_runtime/inventory.rs|1
-crates/product/feature/vmux_account/src/sync_runtime/settlement.rs|1
 crates/product/feature/vmux_account/src/sync_runtime/transfer.rs|1
 crates/product/feature/vmux_acp/src/approval.rs|1
 crates/product/feature/vmux_acp/src/host/acp/installed.rs|1
 crates/product/feature/vmux_acp/src/host/acp/installed_launch.rs|1
 crates/product/feature/vmux_acp/src/host/acp/inventory.rs|1
-crates/product/feature/vmux_bookmark/src/host/entry.rs|1
-crates/product/feature/vmux_bookmark/src/host/folder.rs|1
 crates/product/feature/vmux_editor/src/host/file_loading.rs|1
 crates/product/feature/vmux_explorer/src/host/explorer/panel.rs|1
 crates/product/feature/vmux_explorer/src/host/explorer/tree/sync.rs|1
@@ -23,7 +15,6 @@ crates/product/feature/vmux_extension/src/core/resolve.rs|1
 crates/product/feature/vmux_extension/src/host/broker/ingress.rs|1
 crates/product/feature/vmux_extension/src/host/broker/outbound.rs|1
 crates/product/feature/vmux_extension/src/install.rs|1
-crates/product/feature/vmux_inspector/src/host/service_bridge.rs|1
 crates/product/feature/vmux_remote/src/host/lifecycle.rs|1
 crates/product/feature/vmux_service/src/host/control/operation.rs|1
 crates/product/feature/vmux_service/src/host/plugin.rs|1
@@ -32,9 +23,6 @@ crates/product/feature/vmux_session/src/host/manager_operations/finish.rs|1
 crates/product/feature/vmux_session/src/host/onboarding/views.rs|1
 crates/product/feature/vmux_session/src/model/retention.rs|1
 crates/product/feature/vmux_session/src/preferences.rs|1
-crates/product/feature/vmux_simulator/src/host/attachment/provision.rs|1
-crates/product/feature/vmux_simulator/src/host/attachment/session.rs|1
-crates/product/feature/vmux_simulator/src/host/input/control.rs|1
 crates/product/feature/vmux_space/src/host/agent_workspace/checkout.rs|1
 crates/product/feature/vmux_space/src/settings/policy.rs|1
 crates/product/feature/vmux_terminal/src/host/plugin/update.rs|1

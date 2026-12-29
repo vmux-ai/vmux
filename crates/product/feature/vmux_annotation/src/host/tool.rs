@@ -35,9 +35,9 @@ impl Plugin for AnnotationToolPlugin {
         .add_systems(
             Update,
             (
-                dispatch_list.pipe(apply_queries),
-                dispatch_add.pipe(apply_queries),
-                dispatch_resolve.pipe(apply_queries),
+                request_list.pipe(apply_queries),
+                request_add.pipe(apply_queries),
+                request_resolve.pipe(apply_queries),
             )
                 .in_set(ToolCallSet::Dispatch),
         )
@@ -98,7 +98,7 @@ struct AgentAnnotationResolve {
     id: String,
 }
 
-fn dispatch_list(
+fn request_list(
     calls: Populated<Entity, AddedTool<AnnotationListTool>>,
 ) -> Vec<(Entity, Result<AgentRequest, String>)> {
     let mut outcomes = Vec::new();
@@ -111,7 +111,7 @@ fn dispatch_list(
     outcomes
 }
 
-fn dispatch_add(
+fn request_add(
     calls: Populated<(Entity, &AnnotationAddTool), AddedTool<AnnotationAddTool>>,
 ) -> Vec<(Entity, Result<AgentRequest, String>)> {
     let mut outcomes = Vec::new();
@@ -131,7 +131,7 @@ fn dispatch_add(
     outcomes
 }
 
-fn dispatch_resolve(
+fn request_resolve(
     calls: Populated<(Entity, &AnnotationResolveTool), AddedTool<AnnotationResolveTool>>,
 ) -> Vec<(Entity, Result<AgentRequest, String>)> {
     let mut outcomes = Vec::new();

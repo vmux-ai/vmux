@@ -65,7 +65,7 @@ fn submit_create(
         let checkout = commands
             .spawn((
                 Name::new("Agent generated checkout"),
-                OperationBundle::try_new("agent.checkout.create").expect("fixed checkout kind"),
+                OperationBundle::named("agent.checkout.create"),
                 OperationRetained,
                 OperationTarget::new(input.tab),
                 OperationTargetRevision(revision),
@@ -107,7 +107,7 @@ fn submit_branch(
         let checkout = commands
             .spawn((
                 Name::new("Agent named checkout"),
-                OperationBundle::try_new("agent.checkout.branch").expect("fixed checkout kind"),
+                OperationBundle::named("agent.checkout.branch"),
                 OperationRetained,
                 OperationTarget::new(input.tab),
                 OperationTargetRevision(revision),

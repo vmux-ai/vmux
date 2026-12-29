@@ -4,6 +4,7 @@ use bevy_app::{App, Startup, Update};
 use bevy_ecs::prelude::*;
 use vmux_flag::http::{Endpoint, HttpPlugin};
 use vmux_flag::{InstallationScope, ReleaseProvider, RuntimePlugin};
+use vmux_path::EnvText;
 
 #[cfg(feature = "feature-flags")]
 mod admin;
@@ -26,26 +27,14 @@ pub(crate) struct ProcessReleaseFlagsEnv;
 
 impl From<ProcessReleaseFlagsEnv> for ReleaseFlagsEnvConfig {
     fn from(_: ProcessReleaseFlagsEnv) -> Self {
-        let mut config = Self::default();
-        for (key, value) in std::env::vars() {
-            if key == vmux_flag::ENV_VAR {
-                config.flag_overrides_raw = Some(value);
-            } else {
-                match key.as_str() {
-                    "VMUX_RELEASE_FLAGS_ENDPOINT" => config.release_flags_endpoint = Some(value),
-                    "VMUX_RELEASE_FLAGS_ENVIRONMENT" => {
-                        config.release_flags_environment = Some(value);
-                    }
-                    "VMUX_FEATURE_ADMIN_ENDPOINT" => config.feature_admin_endpoint = Some(value),
-                    "VMUX_FEATURE_ADMIN_TOKEN" => config.feature_admin_token = Some(value),
-                    "VMUX_FEATURE_ADMIN_ENVIRONMENT" => {
-                        config.feature_admin_environment = Some(value);
-                    }
-                    _ => {}
-                }
-            }
+        Self {
+            flag_overrides_raw: EnvText::from(vmux_flag::ENV_VAR).0,
+            release_flags_endpoint: EnvText::from("VMUX_RELEASE_FLAGS_ENDPOINT").0,
+            release_flags_environment: EnvText::from("VMUX_RELEASE_FLAGS_ENVIRONMENT").0,
+            feature_admin_endpoint: EnvText::from("VMUX_FEATURE_ADMIN_ENDPOINT").0,
+            feature_admin_token: EnvText::from("VMUX_FEATURE_ADMIN_TOKEN").0,
+            feature_admin_environment: EnvText::from("VMUX_FEATURE_ADMIN_ENVIRONMENT").0,
         }
-        config
     }
 }
 
@@ -128,9 +117,7 @@ fn configure_release(
         *policy = vmux_flag::OverridePolicy::development();
     }
     let mut environment = "production".to_string();
-    let mut endpoint = Some(
-        Endpoint::new("https://api.vmux.ai/v1/flags/snapshot").expect("compiled release endpoint"),
-    );
+    let mut endpoint = Endpoint::new("https://api.vmux.ai/v1/flags/snapshot").ok();
     if matches!(vmux_profile::BUILD_PROFILE, "dev" | "local")
         && let Some(url) = env_config.release_flags_endpoint.as_deref()
     {

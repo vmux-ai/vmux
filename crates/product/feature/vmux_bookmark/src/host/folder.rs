@@ -15,25 +15,44 @@ use super::request::{
 };
 use super::undo::DeletedFolder;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum FolderStage {
+    Add,
+    Reparent,
+    Remove,
+    Mutate,
+}
+
 pub(super) struct FolderPlugin;
 
 impl Plugin for FolderPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
             (
-                add,
-                ApplyDeferred,
-                reparent,
-                ApplyDeferred,
-                remove,
-                ApplyDeferred,
-                rename,
-                toggle,
+                FolderStage::Add,
+                FolderStage::Reparent,
+                FolderStage::Remove,
+                FolderStage::Mutate,
             )
                 .chain()
                 .in_set(FolderPhase),
-        );
+        )
+        .add_systems(
+            Update,
+            (add, ApplyDeferred).chain().in_set(FolderStage::Add),
+        )
+        .add_systems(
+            Update,
+            (reparent, ApplyDeferred)
+                .chain()
+                .in_set(FolderStage::Reparent),
+        )
+        .add_systems(
+            Update,
+            (remove, ApplyDeferred).chain().in_set(FolderStage::Remove),
+        )
+        .add_systems(Update, (rename, toggle).chain().in_set(FolderStage::Mutate));
     }
 }
 

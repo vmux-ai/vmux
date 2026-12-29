@@ -23,6 +23,13 @@ use crate::mutations::{NoUpload, WriteRequest};
 use crate::sync::{Origin, Pending};
 use crate::{Account, Owner, Profile, Root, Set, SyncEnabled};
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum SettlementStage {
+    Reset,
+    Acknowledge,
+    Conflict,
+}
+
 pub(super) struct SettlementPlugin;
 
 impl bevy_app::Plugin for SettlementPlugin {
@@ -30,6 +37,16 @@ impl bevy_app::Plugin for SettlementPlugin {
         app.add_plugins(SettlementJobsPlugin)
             .add_observer(on_sync_pause)
             .add_observer(on_discovery_pause)
+            .configure_sets(
+                Update,
+                (
+                    SettlementStage::Reset,
+                    SettlementStage::Acknowledge,
+                    SettlementStage::Conflict,
+                )
+                    .chain()
+                    .in_set(SyncPhase::Settlement),
+            )
             .add_systems(
                 Update,
                 define
@@ -45,15 +62,21 @@ impl bevy_app::Plugin for SettlementPlugin {
             )
             .add_systems(
                 Update,
-                (
-                    reset.run_if(any_with_component::<Origin>),
-                    receive_ack,
-                    retry_ack,
-                    receive_conflict,
-                    retry_conflict,
-                )
+                reset
+                    .run_if(any_with_component::<Origin>)
+                    .in_set(SettlementStage::Reset),
+            )
+            .add_systems(
+                Update,
+                (receive_ack, retry_ack)
                     .chain()
-                    .in_set(SyncPhase::Settlement),
+                    .in_set(SettlementStage::Acknowledge),
+            )
+            .add_systems(
+                Update,
+                (receive_conflict, retry_conflict)
+                    .chain()
+                    .in_set(SettlementStage::Conflict),
             );
     }
 }
@@ -70,12 +93,14 @@ fn define(
     mut commands: Commands,
 ) {
     let (source, manifest) = source_manifest.into_inner();
-    let (index, declaration) = manifest
+    let Some((index, declaration)) = manifest
         .flags
         .iter()
         .enumerate()
         .find(|(_, declaration)| declaration.key == crate::PROFILE_SYNC_FLAG)
-        .expect("Profile sync declaration");
+    else {
+        return;
+    };
     commands.spawn((
         ProfileSyncToggle,
         crate::flag_registry::BridgedToggle,

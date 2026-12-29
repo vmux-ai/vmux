@@ -10,15 +10,31 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationState, Order};
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ProvisionStage {
+    Discover,
+    Boot,
+}
+
 pub(super) struct AttachmentProvisionPlugin;
 
 impl Plugin for AttachmentProvisionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (probe, materialize, select, boot, wait_boot)
+            (ProvisionStage::Discover, ProvisionStage::Boot)
                 .chain()
                 .in_set(ProvisionSet),
+        )
+        .add_systems(
+            Update,
+            (probe, materialize, select)
+                .chain()
+                .in_set(ProvisionStage::Discover),
+        )
+        .add_systems(
+            Update,
+            (boot, wait_boot).chain().in_set(ProvisionStage::Boot),
         );
     }
 }

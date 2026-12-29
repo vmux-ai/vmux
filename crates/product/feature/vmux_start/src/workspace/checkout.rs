@@ -76,8 +76,7 @@ fn pick(
                 Name::new("Launcher branch selection"),
                 vmux_ecs::Active,
                 LauncherCheckout,
-                OperationBundle::try_new("launcher.checkout")
-                    .expect("fixed launcher checkout kind"),
+                OperationBundle::named("launcher.checkout"),
                 OperationRetained,
                 OperationTarget::new(webview),
                 OperationTargetRevision(revision),

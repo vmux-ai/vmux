@@ -15,18 +15,50 @@ use super::{
 use crate::wire::Request;
 use crate::{Account, Binding, Failure, LinkRequest, Location, Root};
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum HandshakeStage {
+    Prepare,
+    Authorize,
+    Authenticate,
+    Finalize,
+}
+
 pub(super) struct HandshakePlugin;
 
 impl bevy_app::Plugin for HandshakePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
             (
-                guard, key, prepare, authorize, poll, register, challenge, verify, lookup, bind,
-                reject,
+                HandshakeStage::Prepare,
+                HandshakeStage::Authorize,
+                HandshakeStage::Authenticate,
+                HandshakeStage::Finalize,
             )
                 .chain()
                 .in_set(Flow::Progress),
+        )
+        .add_systems(
+            Update,
+            (guard, key, prepare)
+                .chain()
+                .in_set(HandshakeStage::Prepare),
+        )
+        .add_systems(
+            Update,
+            (authorize, poll, register)
+                .chain()
+                .in_set(HandshakeStage::Authorize),
+        )
+        .add_systems(
+            Update,
+            (challenge, verify, lookup)
+                .chain()
+                .in_set(HandshakeStage::Authenticate),
+        )
+        .add_systems(
+            Update,
+            (bind, reject).chain().in_set(HandshakeStage::Finalize),
         );
     }
 }

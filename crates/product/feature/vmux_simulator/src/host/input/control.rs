@@ -14,21 +14,40 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::Selected;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ControlStage {
+    Touch,
+    Keyboard,
+}
+
 pub(super) struct SimulatorControlPlugin;
 
 impl Plugin for SimulatorControlPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             PostUpdate,
-            (
-                handle_tap_requests.pipe(send_responses),
-                handle_swipe_requests.pipe(send_responses),
-                handle_type_text_requests.pipe(send_responses),
-                handle_key_press_requests.pipe(send_responses),
-                handle_button_press_requests.pipe(send_responses),
-            )
+            (ControlStage::Touch, ControlStage::Keyboard)
                 .chain()
                 .in_set(ControlInputSet),
+        )
+        .add_systems(
+            PostUpdate,
+            (
+                apply_tap_requests.pipe(send_responses),
+                apply_swipe_requests.pipe(send_responses),
+            )
+                .chain()
+                .in_set(ControlStage::Touch),
+        )
+        .add_systems(
+            PostUpdate,
+            (
+                apply_type_text_requests.pipe(send_responses),
+                apply_key_press_requests.pipe(send_responses),
+                apply_button_press_requests.pipe(send_responses),
+            )
+                .chain()
+                .in_set(ControlStage::Keyboard),
         );
     }
 }
@@ -68,7 +87,7 @@ impl DeviceCoordinates {
     }
 }
 
-fn handle_tap_requests(
+fn apply_tap_requests(
     mut requests: PopulatedMessageReader<SimulatorTapRequest>,
     active: Query<Entity, With<Selected<SimulatorPlugin>>>,
     attachments: Query<
@@ -120,7 +139,7 @@ fn handle_tap_requests(
     responses
 }
 
-fn handle_swipe_requests(
+fn apply_swipe_requests(
     mut requests: PopulatedMessageReader<SimulatorSwipeRequest>,
     active: Query<Entity, With<Selected<SimulatorPlugin>>>,
     attachments: Query<
@@ -174,7 +193,7 @@ fn handle_swipe_requests(
     responses
 }
 
-fn handle_type_text_requests(
+fn apply_type_text_requests(
     mut requests: PopulatedMessageReader<SimulatorTypeTextRequest>,
     mut inputs: MessageWriter<SimulatorInputRequest>,
     active: Query<Entity, With<Selected<SimulatorPlugin>>>,
@@ -216,7 +235,7 @@ fn handle_type_text_requests(
     responses
 }
 
-fn handle_key_press_requests(
+fn apply_key_press_requests(
     mut requests: PopulatedMessageReader<SimulatorKeyPressRequest>,
     mut inputs: MessageWriter<SimulatorInputRequest>,
     active: Query<Entity, With<Selected<SimulatorPlugin>>>,
@@ -258,7 +277,7 @@ fn handle_key_press_requests(
     responses
 }
 
-fn handle_button_press_requests(
+fn apply_button_press_requests(
     mut requests: PopulatedMessageReader<SimulatorButtonPressRequest>,
     mut inputs: MessageWriter<SimulatorInputRequest>,
     active: Query<Entity, With<Selected<SimulatorPlugin>>>,

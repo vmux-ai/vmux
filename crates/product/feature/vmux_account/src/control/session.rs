@@ -17,15 +17,31 @@ use crate::connection::{
 use crate::wire::{Request, Response};
 use crate::{Account, Binding, Location, Root};
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum SessionStage {
+    Setup,
+    Connect,
+}
+
 pub(super) struct SessionPlugin;
 
 impl bevy_app::Plugin for SessionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (retire, configure, stored, open, handshake)
+            (SessionStage::Setup, SessionStage::Connect)
                 .chain()
                 .in_set(Phase::Session),
+        )
+        .add_systems(
+            Update,
+            (retire, configure, stored)
+                .chain()
+                .in_set(SessionStage::Setup),
+        )
+        .add_systems(
+            Update,
+            (open, handshake).chain().in_set(SessionStage::Connect),
         );
     }
 }
@@ -150,7 +166,7 @@ fn configure(
         let data = context.data.clone();
         let entity = commands
             .spawn((
-                OperationBundle::try_new("account.control").expect("static operation kind"),
+                OperationBundle::named("account.control"),
                 Peer,
                 NativePeer,
                 Step::Key,
