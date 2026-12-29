@@ -84,7 +84,11 @@ impl SettingsSection for AgentSettings {
 
     fn normalize(&mut self) {
         for config in &mut self.acp {
-            config.normalize();
+            for arg in &mut config.args {
+                if arg == "@zed-industries/codex-acp@latest" {
+                    *arg = "@agentclientprotocol/codex-acp@latest".to_string();
+                }
+            }
         }
     }
 
@@ -114,16 +118,6 @@ pub struct AcpAgentConfig {
     pub cwd: Option<PathBuf>,
     #[serde(default)]
     pub version: Option<String>,
-}
-
-impl AcpAgentConfig {
-    pub(crate) fn normalize(&mut self) {
-        for arg in &mut self.args {
-            if arg == "@zed-industries/codex-acp@latest" {
-                *arg = "@agentclientprotocol/codex-acp@latest".to_string();
-            }
-        }
-    }
 }
 
 #[cfg(test)]
