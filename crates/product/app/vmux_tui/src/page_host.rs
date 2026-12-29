@@ -6,7 +6,8 @@ use bevy_app::{App, AppExit, Plugin};
 use bevy_ecs::prelude::{ChildOf, Entity, With};
 use vmux_api::{BinEvent, PageReady, UiEventPermissions};
 use vmux_contract::git_url::{BuiltGitPageUrl, ParsedGitUrl};
-use vmux_ecs::cli::{CliInvocation, CliOutcome};
+use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation, CliOutcome};
+use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{PagePresented, RegisteredUiPermissions, UiReceiveRaw, UiSurface};
 use vmux_feature::manifest::{FeatureManifest, Page as ManifestPage};
 use vmux_git::event::RepositoryRequest;
@@ -88,8 +89,8 @@ impl PageLaunch {
 
     pub(crate) fn from_git(invocation: &CliInvocation) -> Result<Self, String> {
         let path = PathBuf::from(Self::resolve_workspace(invocation)?);
-        let commit = vmux_ecs::cli::CliArgValue::from((invocation, "commit")).0;
-        let panel = match vmux_ecs::cli::CliArgValue::from((invocation, "view")).0 {
+        let commit = CliArgValue::from((invocation, "commit")).0;
+        let panel = match CliArgValue::from((invocation, "view")).0 {
             Some(route) => {
                 Panel::from_route(route).ok_or_else(|| format!("unknown git view `{route}`"))?
             }
@@ -101,22 +102,22 @@ impl PageLaunch {
             .ok_or_else(|| format!("cannot build git page URL for {}", path.display()))?;
         Ok(Self::open_url(
             url,
-            !vmux_ecs::cli::CliFlag::from((invocation, "no-mouse")).0,
+            !CliFlag::from((invocation, "no-mouse")).0,
         ))
     }
 
     pub(crate) fn from_open(invocation: &CliInvocation) -> Result<Self, String> {
-        let url = vmux_ecs::cli::CliArgValue::from((invocation, "url"))
+        let url = CliArgValue::from((invocation, "url"))
             .0
             .ok_or_else(|| "vmux tui open requires a URL".to_string())?;
         Ok(Self::open_url(
             url,
-            !vmux_ecs::cli::CliFlag::from((invocation, "no-mouse")).0,
+            !CliFlag::from((invocation, "no-mouse")).0,
         ))
     }
 
     pub(crate) fn resolve_workspace(invocation: &CliInvocation) -> Result<String, String> {
-        let raw_path = match vmux_ecs::cli::CliArgOsValue::from((invocation, "path")).0 {
+        let raw_path = match CliArgOsValue::from((invocation, "path")).0 {
             Some(path) => {
                 let candidate = PathBuf::from(path);
                 if candidate.is_absolute() {
@@ -143,7 +144,7 @@ impl PageLaunch {
         let palette = ThemeStore::load().palette();
         let mut app = App::new();
         app.add_plugins((
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_feature::RegistryPlugin,
             vmux_job::JobsPlugin,
             TuiDomPlugin::interactive(options).with_palette(palette),

@@ -4,7 +4,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use quinn::{Connection, ConnectionError, Endpoint as QuinnEndpoint, RecvStream};
+use rkyv::rancor;
+use rkyv::util::AlignedVec;
 use tokio::sync::Mutex;
+use tokio::time;
 use vmux_api::protocol::{SharedEvent, SharedFailure, SharedMessage};
 use vmux_transport::framing::{Frame, FrameStream, RoundTripError};
 use vmux_transport::quic::endpoint::{QuicAddress, Trust};
@@ -94,9 +97,9 @@ impl From<&Frame> for StreamFrame {
         let Ok(body) = frame.body_of(MessageType::SESSION_EVENT) else {
             return Self::Malformed;
         };
-        let mut aligned = rkyv::util::AlignedVec::<16>::with_capacity(body.len());
+        let mut aligned = AlignedVec::<16>::with_capacity(body.len());
         aligned.extend_from_slice(body);
-        rkyv::from_bytes::<SharedEvent, rkyv::rancor::Error>(&aligned)
+        rkyv::from_bytes::<SharedEvent, rancor::Error>(&aligned)
             .map_or(Self::Malformed, |event| Self::Event(Box::new(event)))
     }
 }
@@ -132,8 +135,7 @@ impl Dialled {
         endpoint: &Endpoint,
         credential: &Mutex<ClientCredential>,
     ) -> Result<Self, QuicError> {
-        match tokio::time::timeout(Self::DIAL_TIMEOUT, Self::open_inner(endpoint, credential)).await
-        {
+        match time::timeout(Self::DIAL_TIMEOUT, Self::open_inner(endpoint, credential)).await {
             Ok(result) => result,
             Err(_) => Err(QuicError::Transport(translate_with(
                 "mobile-error-no-answer",
@@ -363,13 +365,13 @@ pub(crate) struct Subscription {
 impl Subscription {
     async fn open(connection: Connection, sid: &str) -> Result<Self, QuicError> {
         let sid = sid.to_string();
-        tokio::time::timeout(Duration::from_secs(15), async {
+        time::timeout(Duration::from_secs(15), async {
             let (mut send, recv) = connection
                 .open_bi()
                 .await
                 .map_err(|error| QuicError::Transport(error.to_string()))?;
             let request = SharedMessage::AgentAttach { sid };
-            let body = rkyv::to_bytes::<rkyv::rancor::Error>(&request)
+            let body = rkyv::to_bytes::<rancor::Error>(&request)
                 .map_err(|error| QuicError::Transport(error.to_string()))?;
             let frame = Frame::new(MessageType::SESSION_EVENTS, body.to_vec());
             FrameStream::CONTROL
@@ -419,6 +421,10 @@ impl Subscription {
 
 #[cfg(test)]
 mod tests {
+    use tokio::runtime::Builder;
+    use tokio::task;
+    use vmux_ui::i18n::Locale;
+
     use super::*;
 
     #[test]
@@ -439,7 +445,7 @@ mod tests {
 
     #[test]
     fn a_refusal_explains_what_to_do() {
-        vmux_ui::i18n::Locale::from("en-US").make_current();
+        Locale::from("en-US").make_current();
         assert_eq!(
             QuicError::Refused(SharedFailure::NoDesktop).to_string(),
             "Open the Vmux window on your Mac."
@@ -452,10 +458,7 @@ mod tests {
 
     #[test]
     fn sealing_while_connection_mutex_is_held_refuses_new_connections_and_drains() {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
+        let runtime = Builder::new_current_thread().enable_all().build().unwrap();
         runtime.block_on(async {
             let credentials = Credentials {
                 base_url: "https://127.0.0.1:8787".to_string(),
@@ -474,7 +477,7 @@ mod tests {
             let drain = tokio::spawn(async move {
                 drain_session.close_and_drain().await;
             });
-            tokio::task::yield_now().await;
+            task::yield_now().await;
             assert!(!drain.is_finished());
 
             drop(held);

@@ -1,7 +1,11 @@
+use std::env;
+
 use serde::{Deserialize, Serialize};
+use vmux_api::avatar::IdenticonVariant;
 pub use vmux_contract::ColorScheme;
 use vmux_feature::settings::SettingsSection;
 pub use vmux_feature::settings::{DefaultShell, MonospaceFont};
+use vmux_ui::theme::ThemePreset;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -44,8 +48,8 @@ impl SettingsSection for GeneralSettings {
 #[serde(default)]
 pub struct AppearanceSettings {
     pub mode: ColorScheme,
-    pub preset: vmux_ui::theme::ThemePreset,
-    pub project_icon: vmux_api::avatar::IdenticonVariant,
+    pub preset: ThemePreset,
+    pub project_icon: IdenticonVariant,
     pub locale: String,
 }
 
@@ -53,8 +57,8 @@ impl Default for AppearanceSettings {
     fn default() -> Self {
         Self {
             mode: ColorScheme::Device,
-            preset: vmux_ui::theme::ThemePreset::Default,
-            project_icon: vmux_api::avatar::IdenticonVariant::Marble,
+            preset: ThemePreset::Default,
+            project_icon: IdenticonVariant::Marble,
             locale: "system".to_string(),
         }
     }
@@ -68,6 +72,6 @@ pub(super) struct ProcessDefaultShell;
 
 impl From<ProcessDefaultShell> for DefaultShell {
     fn from(_: ProcessDefaultShell) -> Self {
-        Self(std::env::var("SHELL").unwrap_or_else(|_| Self::default().0))
+        Self(env::var("SHELL").unwrap_or_else(|_| Self::default().0))
     }
 }

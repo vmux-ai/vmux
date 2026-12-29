@@ -1,6 +1,8 @@
+use std::env;
 use std::path::{Path, PathBuf};
-use std::process::Child;
+use std::process::{self, Child};
 use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::Duration;
 
 use bevy_app::prelude::*;
@@ -79,7 +81,7 @@ impl Drop for SimulatorRecordingState {
                         stopped = true;
                         break;
                     }
-                    Ok(None) => std::thread::sleep(Duration::from_millis(40)),
+                    Ok(None) => thread::sleep(Duration::from_millis(40)),
                     Err(_) => return,
                 }
             }
@@ -121,10 +123,10 @@ pub(super) struct TempMediaPath(pub(super) &'static str, pub(super) &'static str
 
 impl From<TempMediaPath> for PathBuf {
     fn from(spec: TempMediaPath) -> Self {
-        std::env::temp_dir().join(format!(
+        env::temp_dir().join(format!(
             "vmux-simulator-{}-{}-{}.{}",
             spec.0,
-            std::process::id(),
+            process::id(),
             uuid::Uuid::new_v4().simple(),
             spec.1,
         ))
@@ -465,6 +467,7 @@ mod tests {
         SimulatorToggleLogsRequest,
     };
     use vmux_api::BinEvent;
+    use vmux_api::page::UiEventPermissions;
 
     #[test]
     fn logs_ui_events_toggle_filter_and_clear_state() {
@@ -536,7 +539,7 @@ mod tests {
                 vmux_ecs::UiIpcEpoch(1),
             ))
             .id();
-        app.world_mut().spawn(vmux_api::page::UiEventPermissions {
+        app.world_mut().spawn(UiEventPermissions {
             url: "vmux://simulator/",
             owns_subtree: true,
             permissions: &[

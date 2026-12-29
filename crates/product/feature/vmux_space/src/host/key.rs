@@ -186,7 +186,7 @@ mod tests {
 
         fn issue(app: &mut App, caller: Entity, id: &str) {
             app.world_mut()
-                .resource_mut::<bevy_ecs::message::Messages<CommandInvocation>>()
+                .resource_mut::<Messages<CommandInvocation>>()
                 .write(CommandInvocation::new(caller, id));
             app.update();
         }

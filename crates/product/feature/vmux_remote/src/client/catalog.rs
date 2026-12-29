@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 
 use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
 use bevy_ecs::component::Component;
@@ -188,7 +189,7 @@ fn reconcile_sessions(
             seen.insert(session.id.clone());
             let details = RemoteSessionDetails::from(session);
             let order = Order(index as u32);
-            let cwd_path = std::path::PathBuf::from(&session.cwd);
+            let cwd_path = PathBuf::from(&session.cwd);
             let created_ms = i64::try_from(session.created_at_ms).unwrap_or(i64::MAX);
             if let Some(&entity) = by_id.get(&session.id)
                 && let Ok((_, _, _, mut name, mut cwd, mut current_order, mut created, mut current)) =
@@ -330,7 +331,7 @@ fn update_session(
             if name.as_str() != event.session.name {
                 *name = Name::new(event.session.name.clone());
             }
-            let cwd_path = std::path::PathBuf::from(&event.session.cwd);
+            let cwd_path = PathBuf::from(&event.session.cwd);
             if cwd.0 != cwd_path {
                 cwd.0 = cwd_path;
             }

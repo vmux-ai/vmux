@@ -338,9 +338,12 @@ impl SettingsSectionNavigation {
 mod tests {
     use super::*;
     use dioxus::core::{Mutation, VirtualDom};
-    use dioxus::html::{EventData, SerializedScrollData};
+    use dioxus::html::{self, EventData, SerializedScrollData};
+    use rkyv::rancor;
     use std::cell::{Cell, RefCell};
-    use std::future::Future;
+    use std::future::{self, Future};
+    use std::pin;
+    use std::task;
     use vmux_api::address::PageAddressPublish;
     use vmux_api::page_location::PageLocationRequest;
     use vmux_api::{BinEvent, UiStateFrame};
@@ -365,13 +368,11 @@ mod tests {
                 send: Box::new(move |id, bytes| {
                     if id == PageLocationRequest::id() {
                         let request =
-                            rkyv::from_bytes::<PageLocationRequest, rkyv::rancor::Error>(bytes)
-                                .unwrap();
+                            rkyv::from_bytes::<PageLocationRequest, rancor::Error>(bytes).unwrap();
                         send_host.locations.borrow_mut().push(request.fragment);
                     } else if id == PageAddressPublish::id() {
                         let request =
-                            rkyv::from_bytes::<PageAddressPublish, rkyv::rancor::Error>(bytes)
-                                .unwrap();
+                            rkyv::from_bytes::<PageAddressPublish, rancor::Error>(bytes).unwrap();
                         send_host.addresses.borrow_mut().push(request.address);
                     }
                     Ok(())
@@ -385,9 +386,9 @@ mod tests {
                 }),
                 measure: Some(Box::new(move |query| match query {
                     HostMeasurement::SectionAtTop { .. } => {
-                        Box::pin(std::future::ready(Some(measure_host.section.get())))
+                        Box::pin(future::ready(Some(measure_host.section.get())))
                     }
-                    _ => Box::pin(std::future::ready(None)),
+                    _ => Box::pin(future::ready(None)),
                 })),
                 effect: Some(Box::new(move |effect| {
                     if let HostEffect::ScrollSection { element, .. } = effect {
@@ -399,7 +400,7 @@ mod tests {
         }
         fn publish(&self, state: SettingsUiState) {
             let frame = UiStateFrame::<SettingsUiState, SettingsUiState>::Snapshot(state);
-            let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&frame).unwrap();
+            let bytes = rkyv::to_bytes::<rancor::Error>(&frame).unwrap();
             self.receive(SettingsUiState::id(), &bytes);
         }
 
@@ -416,8 +417,8 @@ mod tests {
 
         fn settle(dom: &mut VirtualDom) {
             for _ in 0..8 {
-                let mut context = std::task::Context::from_waker(std::task::Waker::noop());
-                let _ = std::pin::pin!(dom.wait_for_work()).poll(&mut context);
+                let mut context = task::Context::from_waker(task::Waker::noop());
+                let _ = pin::pin!(dom.wait_for_work()).poll(&mut context);
                 dom.render_immediate_to_vec();
             }
         }
@@ -425,7 +426,7 @@ mod tests {
 
     #[test]
     fn scrolling_settings_updates_the_breadcrumb_and_location_without_replaying_scroll() {
-        dioxus::html::set_event_converter(Box::new(dioxus::html::SerializedHtmlEventConverter));
+        html::set_event_converter(Box::new(html::SerializedHtmlEventConverter));
         let host = Rc::new(SettingsHost::default());
         let mut dom = VirtualDom::new(Page);
         dom.provide_root_context(host.binding());
@@ -455,7 +456,7 @@ mod tests {
             });
         }
         let frame = UiStateFrame::<SettingsUiState, SettingsUiState>::Snapshot(state);
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&frame).unwrap();
+        let bytes = rkyv::to_bytes::<rancor::Error>(&frame).unwrap();
         host.receive(SettingsUiState::id(), &bytes);
         SettingsHost::settle(&mut dom);
         host.locations.borrow_mut().clear();
@@ -481,7 +482,7 @@ mod tests {
                 fragment: "spaces".to_string(),
             },
         );
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&frame).unwrap();
+        let bytes = rkyv::to_bytes::<rancor::Error>(&frame).unwrap();
         host.receive(PageLocationUiState::id(), &bytes);
         SettingsHost::settle(&mut dom);
         assert!(host.scrolls.borrow().is_empty());

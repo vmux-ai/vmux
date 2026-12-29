@@ -5,6 +5,7 @@ use bevy_ecs::prelude::*;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
+use std::thread;
 
 #[derive(Component)]
 pub(crate) struct SimulatorClipboard {
@@ -18,7 +19,7 @@ impl SimulatorClipboard {
             udid: device.udid.clone(),
         };
         let (sender, receiver) = mpsc::channel();
-        std::thread::Builder::new()
+        thread::Builder::new()
             .name("vmux-simulator-clipboard".into())
             .spawn(move || runner.run(receiver))?;
         Ok(Self { sender })

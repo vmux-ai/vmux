@@ -1,3 +1,5 @@
+use std::mem;
+
 use crate::input::{CsiInput, RawKeyInput};
 
 use super::command_parse::TuiPromptTokens;
@@ -242,7 +244,7 @@ impl PromptHistoryBrowse<'_> {
                 *self.input = self.history[idx + 1].clone();
             } else {
                 *self.history_index = None;
-                *self.input = std::mem::take(self.draft);
+                *self.input = mem::take(self.draft);
             }
         }
         *self.cursor = self.input.chars().count();

@@ -1,4 +1,5 @@
 use std::collections::hash_map::DefaultHasher;
+use std::fmt;
 use std::hash::{Hash, Hasher};
 
 use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
@@ -50,8 +51,8 @@ pub enum MobileScreenRoute {
     Team,
 }
 
-impl std::fmt::Display for MobileScreenRoute {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for MobileScreenRoute {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Start => f.write_str("Start"),
             Self::Session => f.write_str("Session"),

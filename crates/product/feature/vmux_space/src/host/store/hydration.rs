@@ -1,6 +1,8 @@
 use bevy_asset::AssetServer;
 use std::collections::HashSet;
+use std::io;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use bevy_app::prelude::*;
 use bevy_ecs::entity::EntityHashMap;
@@ -296,8 +298,8 @@ pub(super) struct StoreFiles<'a>(pub(super) &'a Path);
 
 impl StoreFiles<'_> {
     fn preserve_restore_failure(&self) -> RestoreFailure {
-        let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos();
         let backup = self.0.with_extension(format!("ron.restore-failed-{stamp}"));
@@ -318,7 +320,7 @@ impl StoreFiles<'_> {
         }
     }
 
-    fn copy_restore_backup(&self, backup: &Path) -> std::io::Result<()> {
+    fn copy_restore_backup(&self, backup: &Path) -> io::Result<()> {
         let body = StoreBytes::try_from(self.0)?.0;
         AtomicFile::write(backup, &body)?;
         let version = self.version_path();
@@ -326,7 +328,7 @@ impl StoreFiles<'_> {
             Ok(StoreBytes(version)) => {
                 AtomicFile::write(StoreFiles(backup).backup_version_path(), &version)
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
             Err(error) => Err(error),
         }
     }
@@ -350,7 +352,7 @@ impl StoreFiles<'_> {
             .and_then(|value| value.0.trim().parse::<u32>().ok())
     }
 
-    pub(super) fn backup_for_reset(&self) -> std::io::Result<PathBuf> {
+    pub(super) fn backup_for_reset(&self) -> io::Result<PathBuf> {
         ResetBackupPath::try_from((self.0, self.version_path().as_path(), STORE_SCHEMA_VERSION))
             .map(|backup| backup.0)
     }

@@ -1,3 +1,4 @@
+use std::mem;
 use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::Entity;
@@ -203,7 +204,7 @@ impl TuiPromptTokens<'_> {
                 None if ch == '\'' || ch == '"' => quote = Some(ch),
                 None if ch.is_whitespace() => {
                     if !cur.is_empty() {
-                        out.push(std::mem::take(&mut cur));
+                        out.push(mem::take(&mut cur));
                     }
                 }
                 None => cur.push(ch),

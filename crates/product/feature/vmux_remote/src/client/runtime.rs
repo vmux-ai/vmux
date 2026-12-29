@@ -1,5 +1,6 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
+use std::mem;
 use std::rc::Rc;
 
 use bevy_app::{App, Plugin as BevyPlugin, PluginsState};
@@ -8,9 +9,13 @@ use bevy_ecs::message::{Message, PopulatedMessageReader};
 use bevy_ecs::name::Name;
 use bevy_ecs::schedule::ScheduleLabel;
 use bevy_ecs::system::{If, Single};
+#[cfg(test)]
+use bevy_ecs::world::World;
 use bevy_window::AppLifecycle;
 use vmux_api::page::UiStateEmit;
 use vmux_ui::hooks::transport::BytesListener;
+
+use crate::client::actions::MountRetired;
 
 pub struct RuntimePlugin;
 
@@ -55,7 +60,7 @@ impl RuntimeInner {
             if runtime.finished {
                 return;
             }
-            for action in std::mem::take(&mut *self.deferred.borrow_mut()) {
+            for action in mem::take(&mut *self.deferred.borrow_mut()) {
                 action(&mut runtime);
             }
             if !matches!(
@@ -67,7 +72,7 @@ impl RuntimeInner {
             let turn_lifecycle = runtime.lifecycle;
             let turn_generation = runtime.lifecycle_generation;
             runtime.app.update();
-            for action in std::mem::take(&mut *self.deferred.borrow_mut()) {
+            for action in mem::take(&mut *self.deferred.borrow_mut()) {
                 action(&mut runtime);
             }
             runtime.app.world_mut().run_schedule(CollectUiStateEmits);
@@ -76,7 +81,7 @@ impl RuntimeInner {
                 world
                     .query::<&mut PendingUiEmits>()
                     .single_mut(world)
-                    .map(|mut pending| std::mem::take(&mut pending.0))
+                    .map(|mut pending| mem::take(&mut pending.0))
                     .unwrap_or_default()
             };
             if turn_lifecycle == AppLifecycle::WillSuspend
@@ -247,7 +252,7 @@ impl RuntimeHandle {
 
     pub fn unmount(&self, mount: MountId) {
         self.0.listeners.borrow_mut().unmount(mount);
-        self.send(crate::client::actions::MountRetired(mount));
+        self.send(MountRetired(mount));
     }
 
     pub fn report_lifecycle(&self, lifecycle: AppLifecycle) {
@@ -269,16 +274,13 @@ impl RuntimeHandle {
     }
 
     #[cfg(test)]
-    pub(crate) fn with_world<R>(&self, read: impl FnOnce(&bevy_ecs::world::World) -> R) -> R {
+    pub(crate) fn with_world<R>(&self, read: impl FnOnce(&World) -> R) -> R {
         let runtime = self.0.state.borrow();
         read(runtime.app.world())
     }
 
     #[cfg(test)]
-    pub(crate) fn with_world_mut<R>(
-        &self,
-        mutate: impl FnOnce(&mut bevy_ecs::world::World) -> R,
-    ) -> R {
+    pub(crate) fn with_world_mut<R>(&self, mutate: impl FnOnce(&mut World) -> R) -> R {
         let mut runtime = self.0.state.borrow_mut();
         mutate(runtime.app.world_mut())
     }
@@ -297,7 +299,7 @@ mod tests {
     use bevy_app::{AppExit, Update};
     use bevy_ecs::message::MessageReader;
     use bevy_ecs::resource::Resource;
-    use bevy_ecs::system::ResMut;
+    use bevy_ecs::system::{NonSend, ResMut};
 
     #[derive(Resource, Default)]
     struct Turns(usize);
@@ -315,7 +317,7 @@ mod tests {
             let mut app = App::new();
             app.add_plugins(RuntimePlugin)
                 .add_message::<Ping>()
-                .add_message::<crate::client::actions::MountRetired>()
+                .add_message::<MountRetired>()
                 .init_resource::<Turns>()
                 .init_resource::<Pings>()
                 .add_systems(
@@ -464,12 +466,12 @@ mod tests {
         let handle_slot: Rc<RefCell<Option<RuntimeHandle>>> = Rc::new(RefCell::new(None));
         let mut app = App::new();
         app.add_plugins(RuntimePlugin)
-            .add_message::<crate::client::actions::MountRetired>()
+            .add_message::<MountRetired>()
             .init_resource::<Turns>()
             .insert_non_send(TestHandleSlot(handle_slot.clone()))
             .add_systems(
                 Update,
-                |mut turns: ResMut<Turns>, slot: bevy_ecs::system::NonSend<TestHandleSlot>| {
+                |mut turns: ResMut<Turns>, slot: NonSend<TestHandleSlot>| {
                     turns.0 += 1;
                     if turns.0 == 2
                         && let Some(runtime) = slot.0.borrow().clone()
@@ -498,12 +500,12 @@ mod tests {
         let handle_slot: Rc<RefCell<Option<RuntimeHandle>>> = Rc::new(RefCell::new(None));
         let mut app = App::new();
         app.add_plugins(RuntimePlugin)
-            .add_message::<crate::client::actions::MountRetired>()
+            .add_message::<MountRetired>()
             .init_resource::<Turns>()
             .insert_non_send(TestHandleSlot(handle_slot.clone()))
             .add_systems(
                 Update,
-                |mut turns: ResMut<Turns>, slot: bevy_ecs::system::NonSend<TestHandleSlot>| {
+                |mut turns: ResMut<Turns>, slot: NonSend<TestHandleSlot>| {
                     turns.0 += 1;
                     if turns.0 == 1
                         && let Some(runtime) = slot.0.borrow().clone()

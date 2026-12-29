@@ -1,3 +1,5 @@
+use std::mem;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{
@@ -63,7 +65,7 @@ impl SharedEventIngest<'_> {
                 if session.run_status != RunStatusKind::Streaming
                     && !session.streaming_delta.is_empty()
                 {
-                    let finished = std::mem::take(&mut session.streaming_delta);
+                    let finished = mem::take(&mut session.streaming_delta);
                     session.messages.push(TranscriptEntry {
                         kind: TranscriptKind::Assistant,
                         title: String::new(),
@@ -164,7 +166,7 @@ fn session(
                 } if session.active_session_id.as_deref() == Some(sid.as_str()) => {
                     session.active_acp_session_id = Some(acp_session_id.clone());
                     session.phase = StartPhase::Active;
-                    let queued = std::mem::take(&mut session.pending_prompts);
+                    let queued = mem::take(&mut session.pending_prompts);
                     for prompt in queued {
                         session.run_status = RunStatusKind::Streaming;
                         let preferred_mode = (!session.selected_mode.is_empty())

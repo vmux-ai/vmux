@@ -7,6 +7,7 @@ use vmux_contract::layout::space::Space;
 use vmux_contract::layout::space::SpaceId;
 #[cfg(test)]
 use vmux_contract::layout::window::WindowHost;
+use vmux_contract::layout::window::{FocusedWindow, WindowHierarchy};
 use vmux_ecs::{DomainSet, PipelinePlugin};
 use vmux_feature::command::CommandBarContextSnapshot;
 
@@ -29,8 +30,8 @@ fn spawn(mut commands: Commands) {
 
 fn update(
     spaces: Query<(Entity, &Name, Has<vmux_ecs::Active>), With<Space>>,
-    focused_window: vmux_contract::layout::window::FocusedWindow,
-    hierarchy: vmux_contract::layout::window::WindowHierarchy,
+    focused_window: FocusedWindow,
+    hierarchy: WindowHierarchy,
     mut state: Single<&mut CommandBarContextSnapshot>,
 ) {
     let mut label = String::new();

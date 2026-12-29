@@ -242,6 +242,7 @@ fn delete(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vmux_api::protocol::AgentRequestId;
     use vmux_contract::agent::{AgentReply, CommandOrigin};
 
     #[test]
@@ -256,8 +257,8 @@ mod tests {
         app.world_mut()
             .spawn((Space, SpaceId("work".into()), Name::new("Work")));
 
-        let rename_id = vmux_api::protocol::AgentRequestId::new();
-        let delete_id = vmux_api::protocol::AgentRequestId::new();
+        let rename_id = AgentRequestId::new();
+        let delete_id = AgentRequestId::new();
 
         app.world_mut().write_message(AgentRequestMessage {
             reply: AgentReply::new(rename_id),

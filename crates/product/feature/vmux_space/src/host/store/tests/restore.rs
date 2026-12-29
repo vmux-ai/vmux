@@ -1,19 +1,22 @@
-use bevy_asset::AssetPlugin;
-use bevy_reflect::prelude::*;
 use std::collections::HashSet;
+use std::fs;
 use std::path::PathBuf;
 
+use bevy_asset::AssetPlugin;
 use bevy_reflect::PartialReflect;
+use bevy_reflect::prelude::*;
 use bevy_world_serialization::{DynamicEntity, DynamicWorld};
 use vmux_api::session::Message;
+use vmux_contract::agent::AgentRequestDispatchPlugin;
 use vmux_contract::layout::pane::PaneId;
 use vmux_contract::layout::space::SpaceId;
 use vmux_contract::session::{ConversationEvent, MessageContent, Session, SessionId};
 use vmux_contract::store::{WorkspaceRestoreValidator, WorkspaceStoredPlugin};
+use vmux_ecs::time;
 use vmux_ecs::{CreatedAt, PrimitivesPlugin};
 use vmux_path::AtomicFile;
 
-use super::super::hydration::WorkspaceLoaded;
+use super::super::hydration::{StoreFiles, WorkspaceLoaded};
 use super::super::recovery::WorkspaceLoad;
 use super::super::schema::STORE_SCHEMA_VERSION;
 use super::super::snapshot::SnapshotWriter;
@@ -135,17 +138,11 @@ fn duplicate_restored_ids_are_rejected_before_live_state_is_replaced() {
                 .resource::<Messages<LayoutRestoreRequest>>()
                 .is_empty()
         );
-        assert_eq!(std::fs::read_to_string(&fixture.path).unwrap(), body);
-        assert_eq!(std::fs::read_to_string(fixture.preserved()).unwrap(), body);
+        assert_eq!(fs::read_to_string(&fixture.path).unwrap(), body);
+        assert_eq!(fs::read_to_string(fixture.preserved()).unwrap(), body);
         assert_eq!(
-            std::fs::read_to_string(
-                super::super::hydration::StoreFiles(&fixture.preserved()).backup_version_path(),
-            )
-            .unwrap(),
-            std::fs::read_to_string(
-                super::super::hydration::StoreFiles(&fixture.path).version_path(),
-            )
-            .unwrap()
+            fs::read_to_string(StoreFiles(&fixture.preserved()).backup_version_path(),).unwrap(),
+            fs::read_to_string(StoreFiles(&fixture.path).version_path(),).unwrap()
         );
     }
 }
@@ -225,7 +222,7 @@ fn failed_materialization_removes_partial_entities_and_preserves_the_store() {
             .resource::<Messages<LayoutRestoreRequest>>()
             .is_empty()
     );
-    assert_eq!(std::fs::read_to_string(fixture.preserved()).unwrap(), body);
+    assert_eq!(fs::read_to_string(fixture.preserved()).unwrap(), body);
     let restore = fixture
         .app
         .world()
@@ -241,7 +238,7 @@ fn restored_timestamp_only_session_children_are_removed_without_losing_conversat
         return;
     }
     let mut fixture = WorkspaceSaveFixture::new("empty-session-children");
-    std::fs::write(&fixture.path, "original workspace snapshot").unwrap();
+    fs::write(&fixture.path, "original workspace snapshot").unwrap();
     let session = fixture.app.world_mut().spawn(Session).id();
     let empty = fixture
         .app
@@ -309,7 +306,7 @@ fn restored_timestamp_only_session_children_are_removed_without_losing_conversat
         .path
         .with_extension("ron.before-empty-session-children");
     assert_eq!(
-        std::fs::read_to_string(backup).unwrap(),
+        fs::read_to_string(backup).unwrap(),
         "original workspace snapshot"
     );
 }
@@ -321,18 +318,18 @@ fn newer_store_schema_is_preserved_and_startup_refused() {
     }
     let _home = HomeEnvGuard::use_temp_home("newer-store-is-preserved-on-startup");
     let store = Paths::current().store().join("store.ron");
-    let version = super::super::hydration::StoreFiles(&store).version_path();
+    let version = StoreFiles(&store).version_path();
     let newer = (STORE_SCHEMA_VERSION + 1).to_string();
     for body in [b"(resources: {}, entities: {})".as_slice(), &[0xff]] {
-        std::fs::write(&store, body).unwrap();
-        std::fs::write(&version, &newer).unwrap();
+        fs::write(&store, body).unwrap();
+        fs::write(&version, &newer).unwrap();
         let mut app = App::new();
         app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_plugins(WorkspaceStorePlugin);
         app.world_mut().spawn(test_settings());
         app.update();
-        assert_eq!(std::fs::read_to_string(&version).unwrap(), newer);
-        assert_eq!(std::fs::read(&store).unwrap(), body);
+        assert_eq!(fs::read_to_string(&version).unwrap(), newer);
+        assert_eq!(fs::read(&store).unwrap(), body);
         assert!(app.world().contains_resource::<WorkspaceLoadRefused>());
         assert_eq!(app.should_exit(), Some(AppExit::error()));
     }
@@ -345,10 +342,10 @@ fn incompatible_store_is_backed_up_before_starting_a_new_workspace() {
     }
     let _home = HomeEnvGuard::use_temp_home("incompatible-store-is-backed-up-on-startup");
     let store = Paths::current().store().join("store.ron");
-    let version = super::super::hydration::StoreFiles(&store).version_path();
+    let version = StoreFiles(&store).version_path();
     let original = store_body_with_key("vmux_desktop::ghost::DoesNotExist");
-    std::fs::write(&store, &original).unwrap();
-    std::fs::write(&version, STORE_SCHEMA_VERSION.to_string()).unwrap();
+    fs::write(&store, &original).unwrap();
+    fs::write(&version, STORE_SCHEMA_VERSION.to_string()).unwrap();
 
     let mut app = App::new();
     app.add_plugins((
@@ -361,7 +358,7 @@ fn incompatible_store_is_backed_up_before_starting_a_new_workspace() {
     app.update();
 
     let backup = store.with_extension(format!("ron.pre-v{STORE_SCHEMA_VERSION}.0"));
-    assert_eq!(std::fs::read_to_string(&backup).unwrap(), original);
+    assert_eq!(fs::read_to_string(&backup).unwrap(), original);
     assert!(!store.exists());
     assert!(!app.world().contains_resource::<WorkspaceLoadRefused>());
     assert_eq!(app.should_exit(), None);
@@ -370,15 +367,15 @@ fn incompatible_store_is_backed_up_before_starting_a_new_workspace() {
     app.world_mut().write_message(AppExit::Success);
     app.update();
     assert!(
-        std::fs::read_to_string(&store)
+        fs::read_to_string(&store)
             .unwrap()
             .contains("New workspace")
     );
     assert_eq!(
-        super::super::hydration::StoreFiles(&store).schema_version(),
+        StoreFiles(&store).schema_version(),
         Some(STORE_SCHEMA_VERSION)
     );
-    assert_eq!(std::fs::read_to_string(&backup).unwrap(), original);
+    assert_eq!(fs::read_to_string(&backup).unwrap(), original);
 }
 
 #[test]
@@ -388,25 +385,25 @@ fn missing_older_and_invalid_schema_versions_recover_without_overwriting_backups
     }
     let _home = HomeEnvGuard::use_temp_home("older-workspace-schema-backups");
     let store = Paths::current().store().join("store.ron");
-    let store_version = super::super::hydration::StoreFiles(&store).version_path();
+    let store_version = StoreFiles(&store).version_path();
     for (sequence, version) in [None, Some("3"), Some("invalid")].into_iter().enumerate() {
         if let Some(version) = version {
-            std::fs::write(&store_version, version).unwrap();
+            fs::write(&store_version, version).unwrap();
         }
         let original = format!("(resources: {{}}, entities: {{}})\n{sequence}");
-        std::fs::write(&store, &original).unwrap();
+        fs::write(&store, &original).unwrap();
         let mut app = App::new();
         app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
             .add_plugins(WorkspaceStorePlugin);
         app.world_mut().spawn(test_settings());
         app.update();
         let backup = store.with_extension(format!("ron.pre-v{STORE_SCHEMA_VERSION}.{sequence}"));
-        assert_eq!(std::fs::read_to_string(&backup).unwrap(), original);
+        assert_eq!(fs::read_to_string(&backup).unwrap(), original);
         let mut schema = backup.as_os_str().to_owned();
         schema.push(".version");
         let schema = PathBuf::from(schema);
         if let Some(version) = version {
-            assert_eq!(std::fs::read_to_string(schema).unwrap(), version);
+            assert_eq!(fs::read_to_string(schema).unwrap(), version);
         } else {
             assert!(!schema.exists());
         }
@@ -415,7 +412,7 @@ fn missing_older_and_invalid_schema_versions_recover_without_overwriting_backups
         assert_eq!(app.should_exit(), None);
     }
     assert_eq!(
-        std::fs::read_to_string(
+        fs::read_to_string(
             store.with_extension(format!("ron.pre-v{STORE_SCHEMA_VERSION}.1.version"))
         )
         .unwrap(),
@@ -430,19 +427,19 @@ fn failed_schema_backup_refuses_startup_without_removing_the_original_store() {
     }
     let _home = HomeEnvGuard::use_temp_home("failed-workspace-schema-backup");
     let store = Paths::current().store().join("store.ron");
-    let version = super::super::hydration::StoreFiles(&store).version_path();
+    let version = StoreFiles(&store).version_path();
     let original = "(resources: {}, entities: {})";
-    std::fs::write(&store, original).unwrap();
-    std::fs::write(&version, "3").unwrap();
-    std::fs::create_dir(store.with_extension(format!("ron.pre-v{STORE_SCHEMA_VERSION}.0.version")))
+    fs::write(&store, original).unwrap();
+    fs::write(&version, "3").unwrap();
+    fs::create_dir(store.with_extension(format!("ron.pre-v{STORE_SCHEMA_VERSION}.0.version")))
         .unwrap();
     let mut app = App::new();
     app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_plugins(WorkspaceStorePlugin);
     app.world_mut().spawn(test_settings());
     app.update();
-    assert_eq!(std::fs::read_to_string(&store).unwrap(), original);
-    assert_eq!(std::fs::read_to_string(&version).unwrap(), "3");
+    assert_eq!(fs::read_to_string(&store).unwrap(), original);
+    assert_eq!(fs::read_to_string(&version).unwrap(), "3");
     assert!(app.world().contains_resource::<WorkspaceLoadRefused>());
     assert_eq!(app.should_exit(), Some(AppExit::error()));
 }
@@ -454,11 +451,11 @@ fn truncated_and_invalid_registered_components_recover_from_current_schema_store
     }
     let _home = HomeEnvGuard::use_temp_home("invalid-current-workspace-store");
     let store = Paths::current().store().join("store.ron");
-    let version = super::super::hydration::StoreFiles(&store).version_path();
+    let version = StoreFiles(&store).version_path();
     let invalid_component = store_body_with_key("bevy_ecs::name::Name");
     for body in ["(resources: {}, entities: {", invalid_component.as_str()] {
-        std::fs::write(&store, body).unwrap();
-        std::fs::write(&version, STORE_SCHEMA_VERSION.to_string()).unwrap();
+        fs::write(&store, body).unwrap();
+        fs::write(&version, STORE_SCHEMA_VERSION.to_string()).unwrap();
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
@@ -474,8 +471,8 @@ fn truncated_and_invalid_registered_components_recover_from_current_schema_store
             .single(app.world())
             .unwrap();
         let backup = failure.backup.as_ref().unwrap();
-        assert_eq!(std::fs::read_to_string(backup).unwrap(), body);
-        assert_eq!(std::fs::read_to_string(&store).unwrap(), body);
+        assert_eq!(fs::read_to_string(backup).unwrap(), body);
+        assert_eq!(fs::read_to_string(&store).unwrap(), body);
         assert!(!app.world().contains_resource::<WorkspaceLoadRefused>());
         assert_eq!(app.should_exit(), None);
         let restore = app
@@ -499,9 +496,9 @@ fn cold_start_requests_layout_materialization_for_the_bootstrap_space() {
         (
             bevy_app::TaskPoolPlugin::default(),
             bevy_time::TimePlugin,
-            vmux_ecs::time::TimePlugin,
+            time::TimePlugin,
             vmux_ecs::UiIpcPlugin,
-            vmux_contract::agent::AgentRequestDispatchPlugin,
+            AgentRequestDispatchPlugin,
             vmux_feature::RegistryPlugin,
         ),
         AssetPlugin::default(),
@@ -514,7 +511,7 @@ fn cold_start_requests_layout_materialization_for_the_bootstrap_space() {
 
     let mut spaces: Vec<(String, String, bool)> = app
         .world_mut()
-        .query_filtered::<(&SpaceId, &Name, Has<vmux_ecs::Active>), With<vmux_contract::layout::space::Space>>()
+        .query_filtered::<(&SpaceId, &Name, Has<vmux_ecs::Active>), With<Space>>()
         .iter(app.world())
         .map(|(id, name, active)| (id.0.clone(), name.as_str().to_owned(), active))
         .collect();
@@ -529,7 +526,7 @@ fn cold_start_requests_layout_materialization_for_the_bootstrap_space() {
     );
     assert_eq!(
         app.world_mut()
-            .resource_mut::<Messages<vmux_contract::layout::LayoutRestoreRequest>>()
+            .resource_mut::<Messages<LayoutRestoreRequest>>()
             .drain()
             .count(),
         1,

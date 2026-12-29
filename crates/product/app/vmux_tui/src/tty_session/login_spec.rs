@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fmt;
 
 use bevy_ecs::prelude::Component;
@@ -70,7 +71,7 @@ impl fmt::Display for LoginSessionValidationError {
     }
 }
 
-impl std::error::Error for LoginSessionValidationError {}
+impl Error for LoginSessionValidationError {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LoginSessionInvocation {

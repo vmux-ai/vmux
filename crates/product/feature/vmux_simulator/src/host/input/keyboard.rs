@@ -5,6 +5,7 @@ use bevy_ecs::prelude::*;
 use std::io;
 use std::path::PathBuf;
 use std::sync::mpsc;
+use std::thread;
 
 #[derive(Clone)]
 pub(super) struct AxeKeyboardStep {
@@ -60,7 +61,7 @@ impl SimulatorKeyboard {
             udid: device.udid.clone(),
         };
         let (sender, receiver) = mpsc::channel();
-        std::thread::Builder::new()
+        thread::Builder::new()
             .name("vmux-simulator-keyboard".into())
             .spawn(move || runner.run(receiver))?;
         Ok(Self { sender })

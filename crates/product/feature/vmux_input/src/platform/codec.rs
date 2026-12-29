@@ -1,3 +1,6 @@
+#[cfg(any(target_os = "linux", test))]
+use std::mem;
+
 #[cfg(test)]
 use bevy_input::keyboard::KeyCode;
 use serde::{Deserialize, Serialize};
@@ -340,7 +343,7 @@ impl From<&LinuxModifierMask> for KeyModifiers {
             .iter()
             .any(|opt| opt == "altwin:swap_lalt_lwin" || opt == "altwin:swap_alt_win");
         if swap_alt_win {
-            std::mem::swap(&mut alt, &mut super_key);
+            mem::swap(&mut alt, &mut super_key);
         }
         Self {
             ctrl: (mask.raw_state & X11_CONTROL_MASK) != 0,

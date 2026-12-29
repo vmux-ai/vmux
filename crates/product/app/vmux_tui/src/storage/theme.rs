@@ -1,7 +1,10 @@
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::process;
+use std::str;
 
+use ron::ser::{self, PrettyConfig};
 use serde::{Deserialize, Serialize};
 use vmux_path::AtomicFile;
 use vmux_ui::tui::theme::{BarPosition, ThemePreset};
@@ -124,7 +127,7 @@ impl ThemeStore {
             return None;
         }
         let bytes = file.read_regular_bounded(MAX_SHARED_SETTINGS_BYTES).ok()?;
-        let source = std::str::from_utf8(&bytes).ok()?;
+        let source = str::from_utf8(&bytes).ok()?;
         SharedSettings::new(source).parse()
     }
 }
@@ -159,7 +162,7 @@ impl ThemeStorageFile {
     fn read_stored_checked(&self) -> io::Result<Option<StoredPreferences>> {
         match BoundedConfigFile(&self.0).read_bounded(MAX_CONFIG_BYTES) {
             Ok(bytes) => {
-                let text = std::str::from_utf8(&bytes)
+                let text = str::from_utf8(&bytes)
                     .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
                 let prefs = ron::from_str::<StoredPreferences>(text)
                     .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
@@ -171,10 +174,10 @@ impl ThemeStorageFile {
     }
 
     fn write_stored(&self, prefs: &StoredPreferences) -> io::Result<()> {
-        let pretty = ron::ser::PrettyConfig::new()
+        let pretty = PrettyConfig::new()
             .struct_names(false)
             .separate_tuple_members(true);
-        let mut text = ron::ser::to_string_pretty(prefs, pretty).map_err(io::Error::other)?;
+        let mut text = ser::to_string_pretty(prefs, pretty).map_err(io::Error::other)?;
         text.push('\n');
         BoundedConfigFile(&self.0).write_atomic(text.as_bytes())
     }
@@ -260,7 +263,7 @@ impl BoundedConfigFile<'_> {
             let seq = AtomicFile::next_temp_sequence();
             let temp = self
                 .0
-                .with_extension(format!("{}.{seq}.ron.tmp", std::process::id()));
+                .with_extension(format!("{}.{seq}.ron.tmp", process::id()));
             match fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)

@@ -354,7 +354,7 @@ mod tests {
     use vmux_layout::state::LayoutUiState;
 
     use super::*;
-    use crate::render::frame::{FrameCanvas, FramePowerOverlays};
+    use crate::render::frame::{FrameCanvas, FrameOverlays, FramePowerOverlays};
     use crate::theme::{BarPosition, ThemePreset};
     use crate::world::PaneView;
 
@@ -408,7 +408,7 @@ mod tests {
             (BarPosition::Top, None, false, &[]),
             (ThemePreset::Nord, None, false),
             (false, false, false),
-            crate::render::frame::FrameOverlays {
+            FrameOverlays {
                 power,
                 ..Default::default()
             },

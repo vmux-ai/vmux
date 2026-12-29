@@ -7,7 +7,7 @@ use bevy_ecs::name::Name;
 use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, If, Populated, Query, Single};
-use vmux_api::session::SessionId;
+use vmux_api::session::{RemoteSession, SessionId};
 use vmux_contract::session::remote::{ChatRuntime, Conversation, LiveTurn, Log, LogSession};
 use vmux_ecs::{CreatedAt, Cwd, Order};
 use vmux_ui::nav::{DeclareTab, GoBack, NavigationSnapshot, PopToRoot, PushRoute};
@@ -17,7 +17,7 @@ use super::{
     SelectedSession, SessionAdmitPhase, SessionClosed, SessionGeneration, SessionInvalidateSet,
     SessionOpened, StreamConnected, StreamRestartPending, SwitchTabIntent,
 };
-use crate::client::catalog::{RemoteSessionDetails, RemoteSessionItem};
+use crate::client::catalog::{RemoteSessionDetails, RemoteSessionItem, SessionWire};
 use crate::client::connection::{
     ActiveConnectionHandle, ConnectionSource, MobileRoot, SourceInvalidated,
 };
@@ -196,7 +196,7 @@ fn open(
             if parent.parent() == source && id == target_sid {
                 matched = Some((
                     entity,
-                    vmux_api::session::RemoteSession::from(crate::client::catalog::SessionWire {
+                    RemoteSession::from(SessionWire {
                         details,
                         id,
                         name,
@@ -330,7 +330,7 @@ mod tests {
     use crate::client::connection::ActiveConnectionHandle;
     use crate::client::io::ConnectionHandle;
     use bevy_app::App;
-    use vmux_api::session::{RemoteSession, RemoteStatus};
+    use vmux_api::session::RemoteStatus;
     use vmux_contract::session::remote::{
         Agents, Attach, Attachments, Browsed, Models, PublishComposerEffect, RemoveAttachment,
         Reported, RepublishChatUiState, Submitted,

@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
-use std::ptr::NonNull;
+use std::ptr::{self, NonNull};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -317,7 +317,7 @@ fn publish(
             let consumed = queue.enqueue(unsafe { event.as_ref() });
             let _ = proxy.send_event(WinitUserEvent::WakeUp);
             if consumed {
-                std::ptr::null_mut()
+                ptr::null_mut()
             } else {
                 event.as_ptr()
             }
@@ -397,7 +397,7 @@ impl From<&NSEvent> for MacosEventWindow {
                     let view = unsafe { &*handle.ns_view.as_ptr().cast::<NSView>() };
                     if view
                         .window()
-                        .is_some_and(|current| std::ptr::eq(&*current, &*window))
+                        .is_some_and(|current| ptr::eq(&*current, &*window))
                     {
                         return Some(*entity);
                     }
