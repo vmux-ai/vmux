@@ -23,7 +23,7 @@ impl Plugin for SimulatorNativeKeyPlugin {
                     .chain()
                     .after(SimulatorFocusSet),
             )
-            .add_systems(Update, handle_native_key.in_set(DomainSet::Domain));
+            .add_systems(Update, route_native_key.in_set(DomainSet::Domain));
     }
 }
 
@@ -152,7 +152,7 @@ fn sync_native_key_bindings(
     }
 }
 
-fn handle_native_key(
+fn route_native_key(
     mut inputs: PopulatedMessageReader<NativeKeyInput>,
     bindings: Query<
         (

@@ -25,7 +25,6 @@ crates/product/feature/vmux_extension/src/host/broker/outbound.rs|1
 crates/product/feature/vmux_extension/src/install.rs|1
 crates/product/feature/vmux_input/src/pointer.rs|1
 crates/product/feature/vmux_inspector/src/host/service_bridge.rs|1
-crates/product/feature/vmux_remote/src/client/actions/composer.rs|1
 crates/product/feature/vmux_remote/src/host/lifecycle.rs|1
 crates/product/feature/vmux_service/src/host/control/operation.rs|1
 crates/product/feature/vmux_service/src/host/plugin.rs|1

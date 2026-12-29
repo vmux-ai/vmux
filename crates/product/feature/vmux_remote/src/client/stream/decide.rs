@@ -109,9 +109,7 @@ fn advance(
                 continue;
             }
             commands.spawn((
-                OperationBundle::try_new("mobile.stream.reset")
-                    .unwrap()
-                    .running(),
+                OperationBundle::named("mobile.stream.reset").running(),
                 OperationRetained,
                 StreamResetOp {
                     owner,
@@ -131,9 +129,7 @@ fn advance(
             }
             let cancel = StreamCancel::default();
             commands.spawn((
-                OperationBundle::try_new("mobile.stream.read")
-                    .unwrap()
-                    .running(),
+                OperationBundle::named("mobile.stream.read").running(),
                 OperationRetained,
                 StreamReadOp {
                     owner,
@@ -160,9 +156,7 @@ fn advance(
             commands.entity(owner).remove::<StreamReconnectDeadline>();
         }
         commands.spawn((
-            OperationBundle::try_new("mobile.stream.open")
-                .unwrap()
-                .running(),
+            OperationBundle::named("mobile.stream.open").running(),
             OperationRetained,
             StreamOpenOp {
                 owner,

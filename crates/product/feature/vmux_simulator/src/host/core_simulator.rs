@@ -117,16 +117,16 @@ fn update_hardware_keyboard(
 ) {
     let poll = TaskPoll(wake.as_deref());
     for (_, _, mut state) in &mut devices {
-        let completed = state
-            .pending
-            .as_mut()
-            .and_then(|pending| poll.poll(&mut pending.task));
-        if let Some(result) = completed {
-            let pending = state.pending.take().unwrap();
+        let Some(mut pending) = state.pending.take() else {
+            continue;
+        };
+        if let Some(result) = poll.poll(&mut pending.task) {
             match result {
                 Ok(()) => state.enabled = pending.enabled,
                 Err(error) => tracing::error!("could not change simulator keyboard mode: {error}"),
             }
+        } else {
+            state.pending = Some(pending);
         }
     }
 

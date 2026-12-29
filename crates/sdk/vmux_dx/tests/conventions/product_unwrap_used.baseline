@@ -35,16 +35,6 @@ crates/product/feature/vmux_knowledge/src/graph.rs|1
 crates/product/feature/vmux_knowledge/src/graph/index.rs|1
 crates/product/feature/vmux_layout/src/host/archive/restore.rs|5
 crates/product/feature/vmux_layout/src/host/archive/restore/allocation.rs|9
-crates/product/feature/vmux_remote/src/client/actions/composer.rs|6
-crates/product/feature/vmux_remote/src/client/actions/polling.rs|2
-crates/product/feature/vmux_remote/src/client/actions/receipts.rs|1
-crates/product/feature/vmux_remote/src/client/connection.rs|5
-crates/product/feature/vmux_remote/src/client/connection/handshake.rs|1
-crates/product/feature/vmux_remote/src/client/connection/lifecycle.rs|1
-crates/product/feature/vmux_remote/src/client/connection/sync.rs|2
-crates/product/feature/vmux_remote/src/client/io/credentials.rs|2
-crates/product/feature/vmux_remote/src/client/session/launch.rs|1
-crates/product/feature/vmux_remote/src/client/stream/decide.rs|3
 crates/product/feature/vmux_service/src/host/client.rs|1
 crates/product/feature/vmux_session/src/conversation/patch.rs|1
 crates/product/feature/vmux_session/src/conversation/slice.rs|2
@@ -55,8 +45,6 @@ crates/product/feature/vmux_session/src/mutation.rs|1
 crates/product/feature/vmux_session/src/preferences/sync.rs|3
 crates/product/feature/vmux_session/src/ui/conversation.rs|1
 crates/product/feature/vmux_simulator/src/host/attachment.rs|1
-crates/product/feature/vmux_simulator/src/host/core_simulator.rs|1
-crates/product/feature/vmux_simulator/src/host/media_tools.rs|5
 crates/product/feature/vmux_space/src/host/project.rs|1
 crates/product/feature/vmux_space/src/host/store/persistence.rs|1
 crates/product/feature/vmux_space/src/host/store/recovery.rs|1

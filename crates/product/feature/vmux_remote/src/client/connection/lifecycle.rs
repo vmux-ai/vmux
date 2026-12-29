@@ -43,7 +43,7 @@ impl BevyPlugin for ConnectionLifecyclePlugin {
                 (
                     admit_pair,
                     admit_disconnect,
-                    handle_unauthorized,
+                    invalidate_unauthorized,
                     cancel_scan,
                 )
                     .chain()
@@ -109,9 +109,7 @@ fn spawn_root(
         }
     };
     commands.spawn((
-        OperationBundle::try_new("mobile.credentials.load")
-            .unwrap()
-            .running(),
+        OperationBundle::named("mobile.credentials.load").running(),
         OperationRetained,
         CredentialsLoadOp { source, epoch },
         LoadCredentialsJob { path: path.0 },
@@ -346,7 +344,7 @@ fn admit_disconnect(
     });
 }
 
-fn handle_unauthorized(
+fn invalidate_unauthorized(
     mut unauthorized: PopulatedMessageReader<SourceUnauthorized>,
     mut sources: Query<
         (

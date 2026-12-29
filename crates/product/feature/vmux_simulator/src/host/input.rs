@@ -44,8 +44,8 @@ impl Plugin for SimulatorInputPlugin {
         .add_systems(
             PostUpdate,
             (
-                handle_button_requests.run_if(on_message::<HardwareButtonRequest>),
-                handle_clipboard_requests.run_if(on_message::<SimulatorClipboardRequest>),
+                forward_button_requests.run_if(on_message::<HardwareButtonRequest>),
+                forward_clipboard_requests.run_if(on_message::<SimulatorClipboardRequest>),
             )
                 .chain()
                 .in_set(DirectInputSet),
@@ -296,7 +296,7 @@ fn software_keyboard(
     });
 }
 
-fn handle_button_requests(
+fn forward_button_requests(
     mut requests: MessageReader<HardwareButtonRequest>,
     mut inputs: MessageWriter<SimulatorInputRequest>,
 ) {
@@ -308,7 +308,7 @@ fn handle_button_requests(
     }
 }
 
-fn handle_clipboard_requests(
+fn forward_clipboard_requests(
     mut requests: MessageReader<SimulatorClipboardRequest>,
     mut inputs: MessageWriter<ClipboardInputRequest>,
 ) {

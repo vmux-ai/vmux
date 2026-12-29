@@ -2,7 +2,7 @@ use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::{MessageWriter, PopulatedMessageReader};
 use bevy_ecs::query::With;
-use bevy_ecs::schedule::IntoScheduleConfigs;
+use bevy_ecs::schedule::{IntoScheduleConfigs, SystemSet};
 use bevy_ecs::system::{Commands, If, Query, Single};
 use vmux_api::prompt_media::{ChatAttachment, InlineMediaQuery};
 use vmux_api::session::{AgentAttachment, RemoteEvent, RemoteStatus, SessionId};
@@ -27,23 +27,42 @@ use crate::client::session::{SelectedSession, SessionGeneration};
 
 pub(super) struct ActionsComposerPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ComposerAdmitPhase {
+    Draft,
+    Submission,
+    Controls,
+}
+
 impl BevyPlugin for ActionsComposerPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             PreUpdate,
             (
-                admit_draft,
-                admit_attach,
-                admit_remove_attachment,
-                admit_submit,
-                admit_cancel,
-                admit_escape,
-                admit_approve,
-                admit_select_model,
-                admit_set_effort,
+                ComposerAdmitPhase::Draft,
+                ComposerAdmitPhase::Submission,
+                ComposerAdmitPhase::Controls,
             )
                 .chain()
                 .in_set(ActionsAdmitPhase::Composer),
+        )
+        .add_systems(
+            PreUpdate,
+            (admit_draft, admit_attach, admit_remove_attachment)
+                .chain()
+                .in_set(ComposerAdmitPhase::Draft),
+        )
+        .add_systems(
+            PreUpdate,
+            (admit_submit, admit_cancel, admit_escape)
+                .chain()
+                .in_set(ComposerAdmitPhase::Submission),
+        )
+        .add_systems(
+            PreUpdate,
+            (admit_approve, admit_select_model, admit_set_effort)
+                .chain()
+                .in_set(ComposerAdmitPhase::Controls),
         );
     }
 }
@@ -177,9 +196,7 @@ fn admit_submit(
         }
         submitted.write(Submitted);
         commands.spawn((
-            OperationBundle::try_new("mobile.chat.submit")
-                .unwrap()
-                .running(),
+            OperationBundle::named("mobile.chat.submit").running(),
             OperationRetained,
             PromptSendOp {
                 source: source.entity,
@@ -217,9 +234,7 @@ fn admit_cancel(
         return;
     };
     commands.spawn((
-        OperationBundle::try_new("mobile.chat.cancel")
-            .unwrap()
-            .running(),
+        OperationBundle::named("mobile.chat.cancel").running(),
         OperationRetained,
         ScopedActionOp {
             source: source.entity,
@@ -279,9 +294,7 @@ fn admit_escape(
         return;
     };
     commands.spawn((
-        OperationBundle::try_new("mobile.chat.cancel")
-            .unwrap()
-            .running(),
+        OperationBundle::named("mobile.chat.cancel").running(),
         OperationRetained,
         ScopedActionOp {
             source: source.entity,
@@ -311,9 +324,7 @@ fn admit_approve(
     for intent in intents.read() {
         reported.write(Reported(RemoteEvent::Approval { approval: None }));
         commands.spawn((
-            OperationBundle::try_new("mobile.chat.approve")
-                .unwrap()
-                .running(),
+            OperationBundle::named("mobile.chat.approve").running(),
             OperationRetained,
             ScopedActionOp {
                 source: source.entity,
@@ -344,9 +355,7 @@ fn admit_select_model(
     };
     for intent in intents.read() {
         commands.spawn((
-            OperationBundle::try_new("mobile.chat.select_model")
-                .unwrap()
-                .running(),
+            OperationBundle::named("mobile.chat.select_model").running(),
             OperationRetained,
             ScopedActionOp {
                 source: source.entity,
@@ -376,9 +385,7 @@ fn admit_set_effort(
     };
     for intent in intents.read() {
         commands.spawn((
-            OperationBundle::try_new("mobile.chat.set_effort")
-                .unwrap()
-                .running(),
+            OperationBundle::named("mobile.chat.set_effort").running(),
             OperationRetained,
             ScopedActionOp {
                 source: source.entity,

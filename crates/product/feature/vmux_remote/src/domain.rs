@@ -45,12 +45,14 @@ fn define(
     let provider = *provider;
     let scope = *scope;
     let (source, manifest) = source.into_inner();
-    let (index, declaration) = manifest
+    let Some((index, declaration)) = manifest
         .flags
         .iter()
         .enumerate()
         .find(|(_, declaration)| declaration.key == "remote.live")
-        .expect("Live declaration");
+    else {
+        return;
+    };
     commands.spawn((
         Live,
         Definition::bundle(provider, source, index, scope, declaration),

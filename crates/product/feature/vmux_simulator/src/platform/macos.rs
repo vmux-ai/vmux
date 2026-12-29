@@ -1,4 +1,4 @@
-use std::ffi::{CStr, CString};
+use std::ffi::CStr;
 use std::process::{Child, Command, ExitStatus};
 use std::sync::OnceLock;
 
@@ -164,10 +164,8 @@ impl CoreSimulatorDevice<'_> {
         static LOADED: OnceLock<Result<(), String>> = OnceLock::new();
         LOADED
             .get_or_init(|| {
-                let path = CString::new(
-                    "/Library/Developer/PrivateFrameworks/CoreSimulator.framework/CoreSimulator",
-                )
-                .expect("CoreSimulator path has no null bytes");
+                let path =
+                    c"/Library/Developer/PrivateFrameworks/CoreSimulator.framework/CoreSimulator";
                 let handle =
                     unsafe { libc::dlopen(path.as_ptr(), libc::RTLD_NOW | libc::RTLD_GLOBAL) };
                 if !handle.is_null() {
