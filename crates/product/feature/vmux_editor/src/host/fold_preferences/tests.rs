@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use super::*;
 use vmux_ecs::OperationState;
 
@@ -35,9 +37,8 @@ impl Fixture {
         let expand = query
             .iter(self.app.world())
             .find_map(|(id, collapsed, parent)| {
-                (parent.parent() == self.ticket.owner
-                    && id.0 == std::path::Path::new("/files/shared.rs"))
-                .then(|| collapsed.0.clone())
+                (parent.parent() == self.ticket.owner && id.0 == Path::new("/files/shared.rs"))
+                    .then(|| collapsed.0.clone())
             })
             .unwrap_or_default();
         self.app.world_mut().write_message(UpdateRequest {
@@ -292,7 +293,7 @@ fn roots_isolate_file_identity_and_view_deltas_compose() {
     let mut first = None;
     let mut second = None;
     for (id, collapsed, parent) in query.iter(fixture.app.world()) {
-        if id.0 == std::path::Path::new("/files/shared.rs") {
+        if id.0 == Path::new("/files/shared.rs") {
             if parent.parent() == fixture.ticket.owner {
                 first = Some(collapsed.0.clone());
             } else if parent.parent() == ticket.owner {

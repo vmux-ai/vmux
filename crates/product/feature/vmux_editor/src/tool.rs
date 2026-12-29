@@ -4,6 +4,7 @@ use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
 use serde_json::Value;
+use std::env;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use url::Url;
@@ -174,7 +175,7 @@ impl OpenFileTarget<'_> {
     }
 
     fn scoped_cwd_path(requested: &Path) -> Result<PathBuf, String> {
-        let scope = std::env::current_dir()
+        let scope = env::current_dir()
             .and_then(|path| path.canonicalize())
             .map_err(|error| format!("cannot resolve current directory: {error}"))?;
         Self::resolve_path(&scope, requested).ok_or_else(|| {
@@ -198,7 +199,7 @@ struct FileToolExecution<'a> {
 impl FileToolExecution<'_> {
     async fn working_directory(&self) -> Result<PathBuf, String> {
         if self.anchor.is_none() && self.target.is_none() {
-            return std::env::current_dir()
+            return env::current_dir()
                 .and_then(|path| path.canonicalize())
                 .map_err(|error| format!("cannot resolve current directory: {error}"));
         }

@@ -1,3 +1,4 @@
+use std::convert::Infallible;
 use std::marker::PhantomData;
 use vmux_cef::prelude::HostWindow;
 
@@ -222,7 +223,7 @@ fn allocate(world: &mut World, prepared: &mut QueryState<Entity, With<Prepared>>
 pub(super) struct OrderedChildren(pub(super) Entity);
 
 impl Command for OrderedChildren {
-    type Out = Result<Vec<Entity>, std::convert::Infallible>;
+    type Out = Result<Vec<Entity>, Infallible>;
 
     fn apply(self, world: &mut World) -> Self::Out {
         let mut children = world
@@ -244,7 +245,7 @@ impl Command for OrderedChildren {
 pub(super) struct FirstLeaf(pub(super) Entity);
 
 impl Command for FirstLeaf {
-    type Out = Result<Option<Entity>, std::convert::Infallible>;
+    type Out = Result<Option<Entity>, Infallible>;
 
     fn apply(self, world: &mut World) -> Self::Out {
         let mut pending = vec![self.0];
@@ -364,7 +365,7 @@ impl<T: Component> Command for InsertChildAt<T> {
 pub(super) struct InSpace(pub(super) Entity, pub(super) Entity);
 
 impl Command for InSpace {
-    type Out = Result<bool, std::convert::Infallible>;
+    type Out = Result<bool, Infallible>;
 
     fn apply(self, world: &mut World) -> Self::Out {
         let mut current = self.0;
@@ -422,7 +423,7 @@ impl Command for RefuseRestore {
 pub(super) struct ArchivedPages(pub(super) Entity);
 
 impl Command for ArchivedPages {
-    type Out = Result<Vec<Entity>, std::convert::Infallible>;
+    type Out = Result<Vec<Entity>, Infallible>;
 
     fn apply(self, world: &mut World) -> Self::Out {
         let mut nodes = vec![self.0];

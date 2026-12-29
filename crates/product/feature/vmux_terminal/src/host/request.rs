@@ -1,6 +1,9 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
+use vmux_contract::layout::pane::LeafPane;
+use vmux_contract::layout::stack::FocusedStack;
+use vmux_contract::space::WorkspaceCwd;
 use vmux_ecs::ProcessId;
 use vmux_transport::ServiceMessageSet;
 
@@ -41,7 +44,7 @@ pub struct RunShellRequest {
 
 fn send(
     mut reader: PopulatedMessageReader<TerminalSendRequest>,
-    focus: vmux_contract::layout::stack::FocusedStack,
+    focus: FocusedStack,
     process_index: Single<&TerminalProcessIndex>,
     terminals: Query<(Entity, &ProcessId, &ChildOf), LiveTerminal>,
     mut terminal_inputs: MessageWriter<QueueTerminalInput>,
@@ -81,8 +84,8 @@ fn send(
 
 fn shell(
     mut reader: PopulatedMessageReader<RunShellRequest>,
-    focus: vmux_contract::layout::stack::FocusedStack,
-    panes: Query<Entity, vmux_contract::layout::pane::LeafPane>,
+    focus: FocusedStack,
+    panes: Query<Entity, LeafPane>,
     terminals: Query<(Entity, &ProcessId, &ChildOf), LiveTerminal>,
     mut terminal_inputs: MessageWriter<QueueTerminalInput>,
     mut terminal_stack_spawns: Option<MessageWriter<TerminalStackSpawnRequest>>,
@@ -115,7 +118,7 @@ fn shell(
         let Some(pane) = focus.pane.filter(|pane| panes.contains(*pane)) else {
             continue;
         };
-        let Ok(cwd) = vmux_contract::space::WorkspaceCwd::try_from(cwd.as_str()) else {
+        let Ok(cwd) = WorkspaceCwd::try_from(cwd.as_str()) else {
             continue;
         };
         let cwd = Option::from(cwd);
@@ -135,6 +138,7 @@ fn shell(
 mod tests {
     use super::*;
     use crate::Terminal;
+    use crate::host::input_queue::PendingInputProbe;
     use vmux_contract::layout::stack::{ActiveStack, LocalActiveStackBundle};
 
     #[test]
@@ -167,7 +171,7 @@ mod tests {
         app.update();
 
         assert_eq!(
-            crate::host::input_queue::PendingInputProbe::pending_input(app.world_mut(), terminal),
+            PendingInputProbe::pending_input(app.world_mut(), terminal),
             vec![b"echo hi\r".to_vec()]
         );
     }

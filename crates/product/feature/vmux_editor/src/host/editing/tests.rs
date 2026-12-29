@@ -3,7 +3,13 @@ use crate::host::status::SharedFileViewMode;
 use vmux_ecs::UiEvent;
 
 mod edit_flow_tests {
+    use std::path::PathBuf;
+
     use super::*;
+    use crate::edit::buffer::TextBuffer;
+    use crate::edit::document::{Mode, Revision};
+    use crate::edit::{Document, EditMode};
+    use crate::keymap::vim::{VimInput, VimKeymap};
     use crate::keymap::{KeyInput, Mods};
 
     #[test]
@@ -52,24 +58,17 @@ mod edit_flow_tests {
         app.add_plugins((document::DocumentPlugin, input::InputPlugin));
         let entity = app
             .world_mut()
-            .spawn(crate::edit::Document::new(
-                std::path::PathBuf::from("a.txt"),
+            .spawn(Document::new(
+                PathBuf::from("a.txt"),
                 "Plain Text".into(),
                 "one\ntwo\nthree\n",
-                crate::edit::EditMode::Normal,
+                EditMode::Normal,
             ))
             .id();
         for key in ["d", "d"] {
-            let mode = app
-                .world()
-                .get::<crate::edit::document::Mode>(entity)
-                .unwrap()
-                .value;
-            let commands = crate::keymap::vim::VimInput {
-                parser: &mut app
-                    .world_mut()
-                    .get_mut::<crate::keymap::vim::VimKeymap>(entity)
-                    .unwrap(),
+            let mode = app.world().get::<Mode>(entity).unwrap().value;
+            let commands = VimInput {
+                parser: &mut app.world_mut().get_mut::<VimKeymap>(entity).unwrap(),
                 mode,
             }
             .record_and_dispatch(&KeyInput {
@@ -80,11 +79,9 @@ mod edit_flow_tests {
             EditRequest::new(entity, commands).emit_world(app.world_mut());
         }
         assert_eq!(
-            (app.world()
-                .get::<crate::edit::buffer::TextBuffer>(entity)
-                .unwrap())
-            .rope
-            .to_string(),
+            (app.world().get::<TextBuffer>(entity).unwrap())
+                .rope
+                .to_string(),
             "two\nthree\n"
         );
     }
@@ -95,29 +92,22 @@ mod edit_flow_tests {
         app.add_plugins((document::DocumentPlugin, input::InputPlugin));
         let entity = app
             .world_mut()
-            .spawn(crate::edit::Document::new(
-                std::path::PathBuf::from("a.txt"),
+            .spawn(Document::new(
+                PathBuf::from("a.txt"),
                 "Plain Text".into(),
                 "",
-                crate::edit::EditMode::Insert,
+                EditMode::Insert,
             ))
             .id();
         EditRequest::new(entity, vec![EditCommand::InsertText("hello".into())])
             .emit_world(app.world_mut());
         assert_eq!(
-            (app.world()
-                .get::<crate::edit::buffer::TextBuffer>(entity)
-                .unwrap())
-            .rope
-            .to_string(),
+            (app.world().get::<TextBuffer>(entity).unwrap())
+                .rope
+                .to_string(),
             "hello"
         );
-        assert!(
-            app.world()
-                .get::<crate::edit::document::Revision>(entity)
-                .unwrap()
-                .dirty
-        );
+        assert!(app.world().get::<Revision>(entity).unwrap().dirty);
     }
 
     #[test]
@@ -186,27 +176,36 @@ mod edit_flow_tests {
 }
 
 mod input_lifecycle_tests {
+    use std::fs;
     use std::path::PathBuf;
 
     use super::*;
+    use crate::EditorSettings;
+    use crate::edit::buffer::TextBuffer;
+    use crate::edit::document::{Revision, SearchState};
     use crate::edit::{Document, EditMode};
-    use crate::host::editor::{FileDocumentRevision, FileView};
+    use crate::encoding::EncodingPlugin;
+    use crate::host::editor::{Edit, FileDocumentRevision, FileView};
     use crate::host::file_lifecycle::{FileLifecyclePlugin, FileLoadTask};
     use crate::host::media::MediaPlugin;
-    use vmux_test::{App as TestApp, EntityLeakAssertion};
+    use crate::host::navigation::{CheckoutPreview, NavigationPlugin};
+    use vmux_api::editor::WordWrap;
+    use vmux_ecs::{PageMetadata, UiIpcPlugin};
+    use vmux_feature::settings::SettingsSection;
+    use vmux_test::{App as TestApp, EntityLeakAssertion, TempDir};
 
     struct Fixture {
         app: App,
         entity: Entity,
-        directory: vmux_test::TempDir,
+        directory: TempDir,
     }
 
     impl Fixture {
         fn new() -> Self {
-            let directory = vmux_test::TempDir::new("vmux-ed-src-host-editing-tests").unwrap();
+            let directory = TempDir::new("vmux-ed-src-host-editing-tests").unwrap();
             let path = directory.path().join("input.rs");
-            std::fs::write(&path, "original\n").unwrap();
-            let settings = crate::EditorSettings {
+            fs::write(&path, "original\n").unwrap();
+            let settings = EditorSettings {
                 keymap: KeymapKind::Vim,
                 ..Default::default()
             };
@@ -214,19 +213,16 @@ mod input_lifecycle_tests {
             app.add_plugins((
                 bevy_app::TaskPoolPlugin::default(),
                 bevy_time::TimePlugin,
-                vmux_ecs::UiIpcPlugin,
+                UiIpcPlugin,
                 vmux_job::JobsPlugin,
             ))
             .add_plugins((
                 FileLifecyclePlugin,
-                crate::host::navigation::NavigationPlugin,
+                NavigationPlugin,
                 EditorPlugin,
-                crate::encoding::EncodingPlugin,
+                EncodingPlugin,
             ));
-            <crate::EditorSettings as vmux_feature::settings::SettingsSection>::set_in(
-                settings,
-                app.world_mut(),
-            );
+            <EditorSettings as SettingsSection>::set_in(settings, app.world_mut());
             app.world_mut().insert_non_send(Browsers::default());
             app.world_mut()
                 .query::<&mut ClipboardHandle>()
@@ -243,11 +239,11 @@ mod input_lifecycle_tests {
                         top_row: 0,
                         rows: 0,
                         wrap_columns: 0,
-                        word_wrap: vmux_api::editor::WordWrap::Off,
+                        word_wrap: WordWrap::Off,
                         word_wrap_column: 80,
                         scroll_revision: 0,
                     },
-                    vmux_ecs::PageMetadata::default(),
+                    PageMetadata::default(),
                 ))
                 .id();
             FileLoadTask::settle(&mut app, entity);
@@ -294,13 +290,9 @@ mod input_lifecycle_tests {
         }
 
         fn buffer(&self) -> String {
-            (self
-                .app
-                .world()
-                .get::<crate::edit::buffer::TextBuffer>(self.entity)
-                .unwrap())
-            .rope
-            .to_string()
+            (self.app.world().get::<TextBuffer>(self.entity).unwrap())
+                .rope
+                .to_string()
         }
 
         fn reopen(&mut self) {
@@ -353,7 +345,7 @@ mod input_lifecycle_tests {
         EditRequest::new(fixture.entity, vec![EditCommand::Save])
             .emit_world(fixture.app.world_mut());
         assert_eq!(
-            std::fs::read_to_string(fixture.directory.path().join("input.rs")).unwrap(),
+            fs::read_to_string(fixture.directory.path().join("input.rs")).unwrap(),
             fixture.buffer()
         );
         fixture.key(revision, "u");
@@ -361,13 +353,13 @@ mod input_lifecycle_tests {
         fixture.key(revision, "i");
         fixture.text(revision, "branch:");
         fixture.flush();
-        let saved = std::fs::read_to_string(fixture.directory.path().join("input.rs")).unwrap();
+        let saved = fs::read_to_string(fixture.directory.path().join("input.rs")).unwrap();
         assert_ne!(fixture.buffer(), saved);
         assert!(
             fixture
                 .app
                 .world()
-                .get::<crate::edit::document::Revision>(fixture.entity)
+                .get::<Revision>(fixture.entity)
                 .unwrap()
                 .dirty
         );
@@ -406,7 +398,7 @@ mod input_lifecycle_tests {
         fixture.flush();
         assert_eq!(fixture.buffer(), "original\n");
         assert_eq!(
-            crate::host::editor::Edit::read(fixture.app.world(), fixture.entity)
+            Edit::read(fixture.app.world(), fixture.entity)
                 .unwrap()
                 .core
                 .primary()
@@ -417,7 +409,7 @@ mod input_lifecycle_tests {
             fixture
                 .app
                 .world()
-                .get::<crate::edit::document::SearchState>(fixture.entity)
+                .get::<SearchState>(fixture.entity)
                 .unwrap()
                 .query
                 .is_none()
@@ -433,7 +425,7 @@ mod input_lifecycle_tests {
         let previous = fixture
             .app
             .world()
-            .get::<crate::edit::document::Revision>(fixture.entity)
+            .get::<Revision>(fixture.entity)
             .unwrap()
             .identity;
         EditRequest::new(
@@ -466,14 +458,16 @@ mod input_lifecycle_tests {
         let mut fixture = Fixture::new();
         let revision = fixture.revision();
         let path = fixture.directory.path().join("input.rs");
-        fixture.app.world_mut().entity_mut(fixture.entity).insert(
-            crate::host::navigation::CheckoutPreview(FileCheckoutState {
+        fixture
+            .app
+            .world_mut()
+            .entity_mut(fixture.entity)
+            .insert(CheckoutPreview(FileCheckoutState {
                 path: path.to_string_lossy().into_owned(),
                 repository: fixture.directory.path().to_string_lossy().into_owned(),
                 checkout: fixture.directory.path().to_string_lossy().into_owned(),
                 read_only: true,
-            }),
-        );
+            }));
         fixture.key(revision, "i");
         fixture.text(revision, "refused");
         fixture.flush();
@@ -482,7 +476,7 @@ mod input_lifecycle_tests {
             .app
             .world_mut()
             .entity_mut(fixture.entity)
-            .remove::<crate::host::navigation::CheckoutPreview>();
+            .remove::<CheckoutPreview>();
         fixture.key(revision, "Escape");
         fixture.flush();
         fixture.key(revision, ".");
@@ -494,7 +488,7 @@ mod input_lifecycle_tests {
             !fixture
                 .app
                 .world()
-                .get::<crate::edit::document::Revision>(fixture.entity)
+                .get::<Revision>(fixture.entity)
                 .unwrap()
                 .dirty
         );

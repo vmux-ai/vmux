@@ -1,8 +1,11 @@
+use std::slice;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
 use vmux_api::protocol::{AgentPayload, AgentReadProcessOutput, AgentRequest, ProcessId};
 use vmux_api::target::TargetSpec;
+use vmux_api::terminal_keys::SendKeysInput;
 use vmux_ecs::{HostShell, ProcessAnchor, ToolCallSet};
 use vmux_feature::manifest::FeaturePlugin;
 
@@ -328,8 +331,8 @@ fn dispatch(
             let result = if args.text.is_empty() {
                 Ok(Vec::new())
             } else {
-                Vec::<u8>::try_from(vmux_api::terminal_keys::SendKeysInput {
-                    tokens: std::slice::from_ref(&args.text),
+                Vec::<u8>::try_from(SendKeysInput {
+                    tokens: slice::from_ref(&args.text),
                     literal: args.literal,
                     hex: args.hex,
                 })

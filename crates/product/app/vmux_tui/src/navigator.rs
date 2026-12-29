@@ -53,6 +53,7 @@ pub struct FileNavigator {
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::slice;
 
     use bevy_ecs::prelude::*;
     use bevy_ecs::system::RunSystemOnce;
@@ -191,7 +192,7 @@ mod tests {
 
         send_key(&mut world, b"/");
         for byte in b"match" {
-            send_key(&mut world, std::slice::from_ref(byte));
+            send_key(&mut world, slice::from_ref(byte));
         }
         let (consumed, _) = send_key(&mut world, b"\x1b[13u");
         assert_eq!(consumed, 5);

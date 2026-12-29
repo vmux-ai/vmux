@@ -1,25 +1,35 @@
-use super::dispatch::RequestsPlugin;
-use super::offers::CodeActionsPlugin;
-use super::reporting::DiagnosticsPlugin;
-use super::*;
-use crate::EditorSettings;
-use crate::lsp::PathDiagnostics;
+use std::env::{self, consts::EXE_SUFFIX};
+use std::fs;
+use std::io::ErrorKind;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicI64};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use bevy_ecs::system::SystemState;
 use vmux_cef::prelude::Browsers;
-use vmux_contract::event::FileLine;
-use vmux_contract::event::StyledSpan;
+use vmux_contract::event::{FileLine, FoldGutter, StyledSpan};
 use vmux_ecs::OperationBundle;
+use vmux_feature::manifest::FeaturePlugin;
 use vmux_lsp::{
     DocumentBinding, DocumentPath, Lookup, Root as WorkspaceRoot, Server, ServerBinding, Transport,
     lsp_types,
 };
 
+use super::dispatch::RequestsPlugin;
+use super::offers::CodeActionsPlugin;
+use super::reporting::DiagnosticsPlugin;
+use super::*;
+use crate::EditorSettings;
 use crate::edit::EditMode;
 use crate::edit::highlight_cache::HighlightCache;
-use crate::host::editor::FileView;
+use crate::host::editor::{Edit, EditorBundle, FileView};
 use crate::host::keymap::EditorKeymap;
+use crate::lsp::manager_page::PackageInstallRequest;
 use crate::lsp::registry;
-use crate::lsp::{LspDiagnosticsInbox, LspDiagnosticsSender, OpenDoc};
-use std::path::PathBuf;
+use crate::lsp::server_request::ServerRequestPlugin;
+use crate::lsp::{LspDiagnosticsInbox, LspDiagnosticsSender, OpenDoc, PathDiagnostics};
 
 pub(crate) struct DocumentFixture {
     pub(crate) document: Entity,
@@ -44,10 +54,7 @@ impl DocumentFixture {
                 version: protocol_version,
             },
         ));
-        let version = crate::host::editor::Edit::read(world, owner)
-            .unwrap()
-            .core
-            .content_version();
+        let version = Edit::read(world, owner).unwrap().core.content_version();
         world.entity_mut(owner).insert((
             ServerBinding::new(source.server),
             LspSynced(version, protocol_version),
@@ -81,11 +88,8 @@ impl DocumentFixture {
     }
 
     pub(crate) fn origin(&self, world: &mut World, owner: Entity, path: &Path) -> LspOrigin {
-        let mut state = bevy_ecs::system::SystemState::<(
-            Lookup,
-            Query<SnapshotView>,
-            Query<OpenDocParent>,
-        )>::new(world);
+        let mut state =
+            SystemState::<(Lookup, Query<SnapshotView>, Query<OpenDocParent>)>::new(world);
         let (stamp, snapshot) = {
             let (lookup, views, documents) = state.get_mut(world).unwrap();
             let row = views.get(owner).unwrap();
@@ -132,10 +136,10 @@ impl ProbeTransport {
         let handle = vmux_lsp::TransportHandle::new(
             outgoing_tx,
             replies,
-            std::sync::Arc::new(std::sync::atomic::AtomicI64::new(1)),
+            Arc::new(AtomicI64::new(1)),
             capabilities,
-            std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            Some(std::sync::Arc::new(outgoing_rx.clone())),
+            Arc::new(AtomicBool::new(false)),
+            Some(Arc::new(outgoing_rx.clone())),
         );
         (Transport::new(handle), outgoing_rx)
     }
@@ -159,7 +163,7 @@ struct RestartFixture {
 impl RestartFixture {
     fn new() -> Self {
         let directory = vmux_test::TempDir::new("vmux-ed-lsp-restart").unwrap();
-        let executable = std::env::current_exe().unwrap();
+        let executable = env::current_exe().unwrap();
         let dependencies = executable.parent().expect("test executable directory");
         assert_eq!(
             dependencies.file_name().unwrap(),
@@ -169,7 +173,7 @@ impl RestartFixture {
         let server = dependencies
             .parent()
             .unwrap()
-            .join(format!("vmux_mock_lsp{}", std::env::consts::EXE_SUFFIX));
+            .join(format!("vmux_mock_lsp{}", EXE_SUFFIX));
         assert!(
             server.is_file(),
             "missing Rust LSP fixture; run cargo test --locked -p vmux_editor host::lsp::manager::tests without --lib"
@@ -184,27 +188,27 @@ impl RestartFixture {
             vmux_test::TestCorePlugins,
             vmux_job::JobsPlugin,
             vmux_feature::RegistryPlugin,
-            vmux_feature::manifest::FeaturePlugin::new(crate::Feature::MANIFEST),
-            crate::lsp::server_request::ServerRequestPlugin,
+            FeaturePlugin::new(crate::Feature::MANIFEST),
+            ServerRequestPlugin,
             vmux_lsp::LspPlugin,
             ManagerPlugin,
         ))
         .insert_non_send(Browsers::default())
-        .add_message::<crate::lsp::manager_page::PackageInstallRequest>();
+        .add_message::<PackageInstallRequest>();
         app.world_mut().spawn(settings);
         app.add_plugins(registry::RegistryPlugin::<crate::Feature>::default());
         let roots = [directory.path().join("one"), directory.path().join("two")];
         let mut views = Vec::new();
         for root in &roots {
-            std::fs::create_dir(root).unwrap();
-            std::fs::create_dir(root.join(".git")).unwrap();
+            fs::create_dir(root).unwrap();
+            fs::create_dir(root.join(".git")).unwrap();
             let path = root.join("main.rs");
-            std::fs::write(&path, "disk text\n").unwrap();
+            fs::write(&path, "disk text\n").unwrap();
             views.push(
                 app.world_mut()
                     .spawn((
                         FileView { path: path.clone() },
-                        crate::host::editor::EditorBundle::new(
+                        EditorBundle::new(
                             crate::edit::Document::new(
                                 path.clone(),
                                 "Rust".into(),
@@ -227,10 +231,10 @@ impl RestartFixture {
     }
 
     fn message(&mut self, root: usize, method: &str, count: usize) -> serde_json::Value {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             self.app.update();
-            match std::fs::read_to_string(self.roots[root].join("lsp-wire.jsonl")) {
+            match fs::read_to_string(self.roots[root].join("lsp-wire.jsonl")) {
                 Ok(records) => {
                     let mut found = Vec::new();
                     for record in records.lines() {
@@ -243,14 +247,14 @@ impl RestartFixture {
                         return found.pop().unwrap();
                     }
                 }
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) if error.kind() == ErrorKind::NotFound => {}
                 Err(error) => panic!("wire recording: {error}"),
             }
             assert!(
-                std::time::Instant::now() < deadline,
+                Instant::now() < deadline,
                 "missing {method} message {count} from root {root}"
             );
-            std::thread::sleep(std::time::Duration::from_millis(5));
+            thread::sleep(Duration::from_millis(5));
         }
     }
 }
@@ -263,7 +267,7 @@ impl DiagnosticFixture {
     fn fline(no: u32, text: &str) -> FileLine {
         FileLine {
             line_no: no,
-            fold: vmux_contract::event::FoldGutter::None,
+            fold: FoldGutter::None,
             spans: vec![StyledSpan {
                 text: text.into(),
                 fg: [0, 0, 0],
@@ -351,7 +355,7 @@ impl DiagnosticFixture {
                 .world_mut()
                 .spawn((
                     FileView { path: path.clone() },
-                    crate::host::editor::EditorBundle::new(
+                    EditorBundle::new(
                         core,
                         HighlightCache::plain(&path),
                         crate::fold::FoldState::default(),
@@ -458,7 +462,7 @@ impl RequestFixture {
                 FileView {
                     path: "/workspace/file.rs".into(),
                 },
-                crate::host::editor::EditorBundle::new(
+                EditorBundle::new(
                     crate::edit::Document::new(
                         "/workspace/file.rs".into(),
                         "Rust".into(),
@@ -481,16 +485,14 @@ impl RequestFixture {
     }
 
     fn pending(&mut self) -> (Entity, crossbeam_channel::Sender<serde_json::Value>) {
-        let buffer = crate::host::editor::Edit::read(self.app.world(), self.view)
+        let buffer = Edit::read(self.app.world(), self.view)
             .unwrap()
             .core
             .content_version();
         let (buffers, request) = {
-            let mut state = bevy_ecs::system::SystemState::<(
-                Lookup,
-                Query<SnapshotView>,
-                Query<OpenDocParent>,
-            )>::new(self.app.world_mut());
+            let mut state = SystemState::<(Lookup, Query<SnapshotView>, Query<OpenDocParent>)>::new(
+                self.app.world_mut(),
+            );
             let (lookup, views, documents) = state.get_mut(self.app.world_mut()).unwrap();
             (
                 CapturedBuffers::from((self.server, &views, &documents)).0,
@@ -509,7 +511,7 @@ impl RequestFixture {
             let id = *pending.keys().max().unwrap();
             pending.remove(&id).unwrap()
         };
-        let mut lookup = bevy_ecs::system::SystemState::<Lookup>::new(self.app.world_mut());
+        let mut lookup = SystemState::<Lookup>::new(self.app.world_mut());
         let core = lookup
             .get_mut(self.app.world_mut())
             .unwrap()

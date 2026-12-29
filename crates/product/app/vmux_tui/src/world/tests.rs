@@ -1,21 +1,30 @@
+use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use bevy_ecs::system::SystemState;
 use bevy_input::ButtonState;
 use bevy_input::keyboard::KeyboardInput;
-use vmux_api::protocol::ClientMessage;
-use vmux_api::protocol::ProcessId;
-use vmux_ecs::{PageMetadata, UiEvent, UiState};
+use vmux_api::protocol::{ClientMessage, ProcessId};
+use vmux_api::space::{SpaceAttachRequest, SpaceCreateRequest};
+use vmux_contract::store::{WorkspaceSaveRequest, WorkspaceStore};
+use vmux_ecs::{
+    BevyError, EcsResult, ErrorHandlerPlugin, FallbackErrorHandler, PageMetadata, UiEvent, UiState,
+};
+use vmux_feature::settings::SettingsSection;
 use vmux_layout::event::TabCreateRequest;
-use vmux_setting::SettingPlugin;
 use vmux_setting::event::SettingsRequest;
+use vmux_setting::{SettingPlugin, SettingsDocument};
 use vmux_shortcut::PendingPrefix;
-use vmux_transport::ServiceRequest;
+use vmux_space::StartupDir;
+use vmux_terminal::{SavedTerminalProcess, TerminalTheme};
+use vmux_transport::{ServiceDetaching, ServicePersistent, ServiceRequest};
 
 use super::*;
 use crate::input::DecodedKey;
-use crate::theme::ThemePreset;
+use crate::theme::{Theme, ThemePreset};
 
 fn boot_test_app(cols: u16, rows: u16, store_root: PathBuf, config: DesktopConfig) -> App {
     let mut app = App::new();
@@ -92,7 +101,7 @@ fn workspace_store_persists_and_restores_active_space_across_tui_sessions() {
     };
     first.world_mut().trigger(UiEvent {
         page: webview,
-        payload: vmux_api::space::SpaceCreateRequest {
+        payload: SpaceCreateRequest {
             name: "mistral".into(),
         },
     });
@@ -101,17 +110,15 @@ fn workspace_store_persists_and_restores_active_space_across_tui_sessions() {
     }
     let save_path = first
         .world_mut()
-        .query_filtered::<&vmux_store::StorePath, With<vmux_store::AutoSave<vmux_contract::store::WorkspaceStore>>>()
+        .query_filtered::<&vmux_store::StorePath, With<vmux_store::AutoSave<WorkspaceStore>>>()
         .iter(first.world())
         .next()
         .expect("WorkspaceStore must be registered")
         .0
         .clone();
-    first
-        .world_mut()
-        .write_message(vmux_contract::store::WorkspaceSaveRequest {
-            path: save_path.clone(),
-        });
+    first.world_mut().write_message(WorkspaceSaveRequest {
+        path: save_path.clone(),
+    });
     first.update();
     assert!(save_path.is_file(), "store.ron must be persisted on save");
     drop(first);
@@ -136,16 +143,16 @@ fn headless_desktop_plugins_project_ui_state_and_handle_shortcuts() {
         dir.path().to_path_buf(),
         DesktopConfig::for_test(dir.path()),
     );
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let deadline = Instant::now() + Duration::from_secs(3);
     while (projection_pane_count(&mut app) == 0
         || projection_focused_terminal(&mut app).is_none()
         || projection_layout_ui(&mut app).is_none_or(|ui| {
             ui.tab_strip.is_none() || ui.side_sheet.is_none() || ui.spaces.spaces.is_empty()
         }))
-        && std::time::Instant::now() < deadline
+        && Instant::now() < deadline
     {
         app.update();
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
     }
     let ui = projection_layout_ui(&mut app).expect("LayoutUiState must materialize headlessly");
     assert!(projection_pane_count(&mut app) >= 1);
@@ -165,9 +172,9 @@ fn headless_desktop_plugins_project_ui_state_and_handle_shortcuts() {
         w: 100,
         h: 30,
     };
-    let pty_deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let pty_deadline = Instant::now() + Duration::from_secs(3);
     let mut saw_output = false;
-    while !saw_output && std::time::Instant::now() < pty_deadline {
+    while !saw_output && Instant::now() < pty_deadline {
         app.update();
         let views = projection_pane_views(&mut app, ws, false);
         saw_output = views.iter().any(|view| {
@@ -179,7 +186,7 @@ fn headless_desktop_plugins_project_ui_state_and_handle_shortcuts() {
                 })
             })
         });
-        std::thread::sleep(std::time::Duration::from_millis(15));
+        thread::sleep(Duration::from_millis(15));
     }
     assert!(saw_output, "TerminalUiState must project real PTY output");
     let views = projection_pane_views(&mut app, ws, false);
@@ -251,7 +258,7 @@ fn exiting_sole_shell_process_requests_tui_exit() {
         dir.path().to_path_buf(),
         DesktopConfig::for_test(dir.path()),
     );
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let deadline = Instant::now() + Duration::from_secs(3);
     while projection_focused_terminal(&mut app)
         .and_then(|(entity, _)| {
             app.world()
@@ -259,10 +266,10 @@ fn exiting_sole_shell_process_requests_tui_exit() {
                 .and_then(|state| state.retained.as_ref())
         })
         .is_none()
-        && std::time::Instant::now() < deadline
+        && Instant::now() < deadline
     {
         app.update();
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
     }
     let (_, pid) = projection_focused_terminal(&mut app).expect("terminal must spawn");
     app.world_mut()
@@ -270,17 +277,17 @@ fn exiting_sole_shell_process_requests_tui_exit() {
             process_id: pid,
             data: b"exit\r".to_vec(),
         }));
-    let exit_deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let exit_deadline = Instant::now() + Duration::from_secs(3);
     while !app
         .world_mut()
         .query::<&CommandTracker>()
         .single(app.world())
         .unwrap()
         .exit_requested
-        && std::time::Instant::now() < exit_deadline
+        && Instant::now() < exit_deadline
     {
         app.update();
-        std::thread::sleep(std::time::Duration::from_millis(15));
+        thread::sleep(Duration::from_millis(15));
     }
     assert!(
         app.world_mut()
@@ -300,23 +307,23 @@ fn closing_one_of_two_panes_keeps_tui_open() {
         dir.path().to_path_buf(),
         DesktopConfig::for_test(dir.path()),
     );
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-    while projection_focused_terminal(&mut app).is_none() && std::time::Instant::now() < deadline {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while projection_focused_terminal(&mut app).is_none() && Instant::now() < deadline {
         app.update();
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
     }
     let (_, pid1) = projection_focused_terminal(&mut app).expect("first pane terminal must spawn");
     press_key(&mut app, b"\x02");
     press_key(&mut app, b"\"");
-    let split_deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-    while projection_pane_count(&mut app) < 2 && std::time::Instant::now() < split_deadline {
+    let split_deadline = Instant::now() + Duration::from_secs(3);
+    while projection_pane_count(&mut app) < 2 && Instant::now() < split_deadline {
         app.update();
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(projection_pane_count(&mut app), 2);
-    let term_deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let term_deadline = Instant::now() + Duration::from_secs(5);
     let mut pid2 = None;
-    while std::time::Instant::now() < term_deadline {
+    while Instant::now() < term_deadline {
         app.update();
         if let Some((entity, pid)) = projection_focused_terminal(&mut app)
             && pid != pid1
@@ -329,26 +336,26 @@ fn closing_one_of_two_panes_keeps_tui_open() {
             pid2 = Some(pid);
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
     }
     let pid2 = pid2.expect("second pane terminal must spawn");
-    let close_deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
-    let mut last_send = std::time::Instant::now() - std::time::Duration::from_secs(1);
-    while projection_pane_count(&mut app) > 1 && std::time::Instant::now() < close_deadline {
-        if last_send.elapsed() >= std::time::Duration::from_millis(250) {
+    let close_deadline = Instant::now() + Duration::from_secs(15);
+    let mut last_send = Instant::now() - Duration::from_secs(1);
+    while projection_pane_count(&mut app) > 1 && Instant::now() < close_deadline {
+        if last_send.elapsed() >= Duration::from_millis(250) {
             app.world_mut()
                 .write_message(ServiceRequest(ClientMessage::ProcessInput {
                     process_id: pid2,
                     data: b"exit\r".to_vec(),
                 }));
-            last_send = std::time::Instant::now();
+            last_send = Instant::now();
         }
         app.update();
-        std::thread::sleep(std::time::Duration::from_millis(15));
+        thread::sleep(Duration::from_millis(15));
     }
     for _ in 0..20 {
         app.update();
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(projection_pane_count(&mut app), 1);
     assert!(
@@ -362,17 +369,17 @@ fn closing_one_of_two_panes_keeps_tui_open() {
 
     press_key(&mut app, b"\x02");
     press_key(&mut app, b"%");
-    let split_again = std::time::Instant::now() + std::time::Duration::from_secs(3);
-    while projection_pane_count(&mut app) < 2 && std::time::Instant::now() < split_again {
+    let split_again = Instant::now() + Duration::from_secs(3);
+    while projection_pane_count(&mut app) < 2 && Instant::now() < split_again {
         app.update();
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(projection_pane_count(&mut app), 2);
     press_key(&mut app, b"\x02");
     press_key(&mut app, b"X");
     for _ in 0..16 {
         app.update();
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(projection_pane_count(&mut app), 1);
     assert!(
@@ -401,9 +408,9 @@ fn loads_registered_projects_from_vmux_project_filesystem_plugin() {
     );
     fs::write(projects_dir.join(".projects.ron"), store).unwrap();
     let mut app = boot_test_app(100, 30, root.clone(), DesktopConfig::for_test(&root));
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let deadline = Instant::now() + Duration::from_secs(3);
     let mut labels = Vec::new();
-    while std::time::Instant::now() < deadline {
+    while Instant::now() < deadline {
         app.update();
         if let Some(ui) = projection_layout_ui(&mut app) {
             labels = ui
@@ -416,7 +423,7 @@ fn loads_registered_projects_from_vmux_project_filesystem_plugin() {
                 break;
             }
         }
-        std::thread::sleep(std::time::Duration::from_millis(15));
+        thread::sleep(Duration::from_millis(15));
     }
     labels.sort();
     assert_eq!(labels, vec!["Alpha".to_string(), "Beta".to_string()]);
@@ -431,14 +438,14 @@ fn closing_tab_removes_it_from_projected_tab_strip() {
         dir.path().to_path_buf(),
         DesktopConfig::for_test(dir.path()),
     );
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let deadline = Instant::now() + Duration::from_secs(3);
     while projection_layout_ui(&mut app)
         .and_then(|ui| ui.tab_strip)
         .is_none_or(|strip| strip.tabs.is_empty())
-        && std::time::Instant::now() < deadline
+        && Instant::now() < deadline
     {
         app.update();
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(
         projection_layout_ui(&mut app)
@@ -494,10 +501,10 @@ fn narrow_nested_vertical_split_does_not_panic_and_zoom_is_tab_scoped() {
         dir.path().to_path_buf(),
         DesktopConfig::for_test(dir.path()),
     );
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-    while projection_pane_count(&mut app) == 0 && std::time::Instant::now() < deadline {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while projection_pane_count(&mut app) == 0 && Instant::now() < deadline {
         app.update();
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
     }
     press_key(&mut app, b"\x02");
     press_key(&mut app, b"%");
@@ -586,7 +593,7 @@ fn headless_settings_ui_projects_sections_and_applies_live_updates() {
     });
     app.update();
     assert!(
-        <LayoutSettings as vmux_feature::settings::SettingsSection>::get_in(app.world_mut())
+        <LayoutSettings as SettingsSection>::get_in(app.world_mut())
             .unwrap()
             .pane
             .gap
@@ -600,12 +607,8 @@ fn headless_settings_ui_projects_sections_and_applies_live_updates() {
         },
     });
     app.update();
-    let terminal =
-        <vmux_terminal::TerminalSettings as vmux_feature::settings::SettingsSection>::get_in(
-            app.world_mut(),
-        )
-        .unwrap();
-    let resolved = vmux_terminal::TerminalTheme::resolve_from(terminal, &terminal.default_theme);
+    let terminal = <TerminalSettings as SettingsSection>::get_in(app.world_mut()).unwrap();
+    let resolved = TerminalTheme::resolve_from(terminal, &terminal.default_theme);
     assert_eq!(
         ThemePreset::parse(&resolved.color_scheme),
         Some(ThemePreset::TokyoNight)
@@ -620,9 +623,9 @@ fn settings_spaces_seed_without_duplicating_bootstrap_space_and_survive_restore(
     let mut cfg = DesktopConfig::for_test(dir.path());
     if let Some(spaces) = cfg.spaces.as_mut() {
         spaces.spaces.clear();
-        vmux_space::SpaceProjectRecord {
+        SpaceProjectRecord {
             space_id: "mistral".to_string(),
-            project: vmux_space::SpaceProject::at(dir.path().to_string_lossy().into_owned()),
+            project: SpaceProject::at(dir.path().to_string_lossy().into_owned()),
         }
         .remember_into(spaces);
         spaces
@@ -637,8 +640,7 @@ fn settings_spaces_seed_without_duplicating_bootstrap_space_and_survive_restore(
         .iter(first.world())
         .map(|id| id.0.clone())
         .collect();
-    let unique: std::collections::HashSet<String> =
-        space_ids.iter().map(|id| id.to_ascii_lowercase()).collect();
+    let unique: HashSet<String> = space_ids.iter().map(|id| id.to_ascii_lowercase()).collect();
     assert_eq!(
         space_ids.len(),
         unique.len(),
@@ -669,7 +671,7 @@ fn settings_spaces_seed_without_duplicating_bootstrap_space_and_survive_restore(
     };
     first.world_mut().trigger(UiEvent {
         page: webview,
-        payload: vmux_api::space::SpaceCreateRequest {
+        payload: SpaceCreateRequest {
             name: "alpha".into(),
         },
     });
@@ -678,17 +680,15 @@ fn settings_spaces_seed_without_duplicating_bootstrap_space_and_survive_restore(
     }
     let save_path = first
         .world_mut()
-        .query_filtered::<&vmux_store::StorePath, With<vmux_store::AutoSave<vmux_contract::store::WorkspaceStore>>>()
+        .query_filtered::<&vmux_store::StorePath, With<vmux_store::AutoSave<WorkspaceStore>>>()
         .iter(first.world())
         .next()
         .expect("WorkspaceStore must be registered")
         .0
         .clone();
-    first
-        .world_mut()
-        .write_message(vmux_contract::store::WorkspaceSaveRequest {
-            path: save_path.clone(),
-        });
+    first.world_mut().write_message(WorkspaceSaveRequest {
+        path: save_path.clone(),
+    });
     first.update();
     assert!(save_path.is_file());
     drop(first);
@@ -717,9 +717,9 @@ fn tui_and_desktop_share_spaces_active_space_and_projects_via_settings() {
     let mut desktop_cfg = DesktopConfig::for_test(dir.path());
     let mut shared = desktop_cfg.spaces.take().unwrap();
     shared.spaces.clear();
-    vmux_space::SpaceProjectRecord {
+    SpaceProjectRecord {
         space_id: "mistral".to_string(),
-        project: vmux_space::SpaceProject::at(proj_dir.to_string_lossy().into_owned()),
+        project: SpaceProject::at(proj_dir.to_string_lossy().into_owned()),
     }
     .remember_into(&mut shared);
     if let Some(entry) = shared.spaces.get_mut("mistral") {
@@ -728,9 +728,9 @@ fn tui_and_desktop_share_spaces_active_space_and_projects_via_settings() {
         entry.profile = Some("tui-test".into());
         entry.active = true;
     }
-    vmux_space::SpaceProjectRecord {
+    SpaceProjectRecord {
         space_id: "vmux".to_string(),
-        project: vmux_space::SpaceProject::at(dir.path().to_string_lossy().into_owned()),
+        project: SpaceProject::at(dir.path().to_string_lossy().into_owned()),
     }
     .remember_into(&mut shared);
     if let Some(entry) = shared.spaces.get_mut("vmux") {
@@ -740,11 +740,7 @@ fn tui_and_desktop_share_spaces_active_space_and_projects_via_settings() {
     }
     let config_dir = tui_store.join("config");
     fs::create_dir_all(&config_dir).unwrap();
-    let entries = vmux_feature::settings::SettingsSection::sparse_ron_entries(
-        &shared,
-        &vmux_space::SpaceConfig::default(),
-    )
-    .unwrap();
+    let entries = SettingsSection::sparse_ron_entries(&shared, &SpaceConfig::default()).unwrap();
     let body = entries
         .into_iter()
         .map(|(k, v)| format!("    {k}: {v},"))
@@ -785,14 +781,12 @@ fn tui_and_desktop_share_spaces_active_space_and_projects_via_settings() {
         .expect("an active space must exist");
     assert_eq!(active.id, "mistral");
     assert_eq!(active.name, "Mistral");
-    let spaces = <vmux_space::SpaceConfig as vmux_feature::settings::SettingsSection>::get_in(
-        tui.world_mut(),
-    )
-    .unwrap()
-    .clone();
+    let spaces = <SpaceConfig as SettingsSection>::get_in(tui.world_mut())
+        .unwrap()
+        .clone();
     let doc = tui
         .world_mut()
-        .query::<&vmux_setting::SettingsDocument>()
+        .query::<&SettingsDocument>()
         .iter(tui.world())
         .next()
         .cloned();
@@ -801,7 +795,7 @@ fn tui_and_desktop_share_spaces_active_space_and_projects_via_settings() {
         .and_then(|doc| doc.values.get("terminal"))
         .and_then(|terminal| terminal.get("startup_dir"))
         .and_then(serde_json::Value::as_str);
-    let resolved = vmux_space::StartupDir::resolve(&spaces.spaces, global_dir, "mistral", None)
+    let resolved = StartupDir::resolve(&spaces.spaces, global_dir, "mistral", None)
         .and_then(|dir| dir.path.canonicalize().ok());
     assert_eq!(resolved, proj_dir.canonicalize().ok());
 
@@ -815,7 +809,7 @@ fn tui_and_desktop_share_spaces_active_space_and_projects_via_settings() {
     };
     tui.world_mut().trigger(UiEvent {
         page: webview,
-        payload: vmux_api::space::SpaceAttachRequest {
+        payload: SpaceAttachRequest {
             space_id: "vmux".into(),
         },
     });
@@ -846,7 +840,7 @@ fn tui_and_desktop_share_spaces_active_space_and_projects_via_settings() {
         "switching to a space with zero tabs must spawn a visible terminal pane instead of showing a blank screen"
     );
     assert_eq!(
-        crate::theme::Theme::short_title("Terminal (/Users/demo/vmux)", 20),
+        Theme::short_title("Terminal (/Users/demo/vmux)", 20),
         "vmux"
     );
 }
@@ -864,7 +858,7 @@ fn detach_live_terminals_emits_detach_only_for_persistent_service_and_persists_p
     let (_, pid) = projection_focused_terminal(&mut app).expect("focused terminal must exist");
     let saved_on_stack = app
         .world_mut()
-        .query::<&vmux_terminal::SavedTerminalProcess>()
+        .query::<&SavedTerminalProcess>()
         .iter(app.world())
         .any(|saved| saved.process_id == pid.to_string());
     assert!(
@@ -875,27 +869,23 @@ fn detach_live_terminals_emits_detach_only_for_persistent_service_and_persists_p
     app.world_mut().write_message(TuiDetachRequest);
     app.update();
     assert!(
-        app.world()
-            .get_resource::<vmux_transport::ServiceDetaching>()
-            .is_none(),
+        app.world().get_resource::<ServiceDetaching>().is_none(),
         "embedded mode must not enter ServiceDetaching"
     );
 
-    app.world_mut().spawn(vmux_transport::ServicePersistent);
+    app.world_mut().spawn(ServicePersistent);
     app.world_mut().write_message(TuiDetachRequest);
     app.update();
     assert!(
-        app.world()
-            .get_resource::<vmux_transport::ServiceDetaching>()
-            .is_some(),
+        app.world().get_resource::<ServiceDetaching>().is_some(),
         "persistent daemon mode must mark ServiceDetaching on detach"
     );
 }
 
 #[test]
 fn tui_runtime_installs_error_handler_and_handles_fallible_system() {
-    fn fail_update() -> vmux_ecs::EcsResult {
-        Err(vmux_ecs::BevyError::warning("recoverable tui failure"))
+    fn fail_update() -> EcsResult {
+        Err(BevyError::warning("recoverable tui failure"))
     }
 
     let dir = vmux_test::TempDir::new("vmux-tui-error-handler").unwrap();
@@ -908,9 +898,6 @@ fn tui_runtime_installs_error_handler_and_handles_fallible_system() {
     app.add_systems(Update, fail_update);
     app.update();
 
-    assert!(app.is_plugin_added::<vmux_ecs::ErrorHandlerPlugin>());
-    assert!(
-        app.world()
-            .contains_resource::<vmux_ecs::FallbackErrorHandler>()
-    );
+    assert!(app.is_plugin_added::<ErrorHandlerPlugin>());
+    assert!(app.world().contains_resource::<FallbackErrorHandler>());
 }

@@ -1,11 +1,18 @@
+use std::collections::HashSet;
+use std::thread;
+use std::time::{Duration, Instant};
+
 use super::*;
+use crate::edit::Document;
 use crate::host::edit::{EditMode, highlight_cache::HighlightCache};
-use crate::host::fold::{FoldRegion, FoldState};
+use crate::host::editor::{Edit, EditorBundle};
+use crate::host::fold::{FoldHeaderToggled, FoldRegion, FoldRegionsUpdated, FoldState};
 use crate::host::fold_filesystem::FileStore;
-use crate::host::fold_preferences::{LoadRequest, Snapshot};
+use crate::host::fold_preferences::{LoadRequest, Loaded, Snapshot};
 use bevy_app::Plugin as BevyPlugin;
 use bevy_app::prelude::App;
 use bevy_ecs::prelude::{Commands, Component, Entity, Query, World};
+use vmux_profile::Profile;
 use vmux_test::{TempDir, TestCorePlugins};
 
 struct Fixture {
@@ -35,15 +42,12 @@ fn materialize(pending: Query<(Entity, &PendingEditor)>, mut commands: Commands)
     for (entity, pending) in &pending {
         let source = pending.0;
         commands.queue(move |world: &mut World| {
-            let Some(editor) = world
-                .entity_mut(source)
-                .take::<crate::host::editor::EditorBundle>()
-            else {
+            let Some(editor) = world.entity_mut(source).take::<EditorBundle>() else {
                 return;
             };
             world
                 .entity_mut(entity)
-                .remove::<crate::host::editor::EditorBundle>()
+                .remove::<EditorBundle>()
                 .insert(editor)
                 .remove::<PendingEditor>();
             world.despawn(source);
@@ -66,26 +70,22 @@ impl Fixture {
         .unwrap();
         app.add_plugins((TestCorePlugins, FoldStorePlugin, MaterializationPlugin));
         app.world_mut()
-            .spawn((Root(root), ActiveProfile(vmux_profile::Profile::current())));
+            .spawn((Root(root), ActiveProfile(Profile::current())));
         let mut views = Vec::new();
         for _ in 0..2 {
-            let core = crate::edit::Document::new(
+            let core = Document::new(
                 path.clone(),
                 "Rust".into(),
                 "first:\n  one\nsecond:\n  two\n",
                 EditMode::Normal,
             );
             let mut folds = FoldState::default();
-            let _ = crate::host::fold::FoldRegionsUpdated::from((&mut folds, &core.buffer.rope));
+            let _ = FoldRegionsUpdated::from((&mut folds, &core.buffer.rope));
             views.push(
                 app.world_mut()
                     .spawn((
                         FileView { path: path.clone() },
-                        crate::host::editor::EditorBundle::new(
-                            core,
-                            HighlightCache::plain(&path),
-                            folds,
-                        ),
+                        EditorBundle::new(core, HighlightCache::plain(&path), folds),
                     ))
                     .id(),
             );
@@ -107,27 +107,22 @@ impl Fixture {
     }
 
     fn restore(&mut self) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let deadline = Instant::now() + Duration::from_secs(2);
         loop {
             self.app.update();
-            if self
-                .app
-                .world()
-                .get::<crate::host::fold_preferences::Loaded>(self.ticket.owner)
-                .is_some()
-            {
+            if self.app.world().get::<Loaded>(self.ticket.owner).is_some() {
                 break;
             }
             assert!(
-                std::time::Instant::now() < deadline,
+                Instant::now() < deadline,
                 "fold preferences did not restore"
             );
-            std::thread::sleep(std::time::Duration::from_millis(5));
+            thread::sleep(Duration::from_millis(5));
         }
     }
 
     fn snapshot(&mut self) -> Snapshot {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let deadline = Instant::now() + Duration::from_secs(2);
         loop {
             self.app.update();
             let state = self.app.world().get::<State>(self.ticket.owner).unwrap();
@@ -139,11 +134,8 @@ impl Fixture {
             if state.dirty.is_none() && state.saving.is_none() {
                 return FileStore::read(&self.ticket.path).unwrap();
             }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "fold preferences did not save"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(5));
+            assert!(Instant::now() < deadline, "fold preferences did not save");
+            thread::sleep(Duration::from_millis(5));
         }
     }
 
@@ -155,23 +147,21 @@ impl Fixture {
                 end: start + 1,
             })
             .collect();
-        let mut editor =
-            crate::host::editor::Edit::get_mut(self.app.world_mut(), self.views[index]).unwrap();
-        let _ = crate::host::fold::FoldRegionsUpdated::from((&mut *editor.folds, regions));
+        let mut editor = Edit::get_mut(self.app.world_mut(), self.views[index]).unwrap();
+        let _ = FoldRegionsUpdated::from((&mut *editor.folds, regions));
     }
 
     fn toggle(&mut self, index: usize, line: u32) {
-        let mut editor =
-            crate::host::editor::Edit::get_mut(self.app.world_mut(), self.views[index]).unwrap();
-        let _ = crate::host::fold::FoldHeaderToggled::from((&mut *editor.folds, line));
+        let mut editor = Edit::get_mut(self.app.world_mut(), self.views[index]).unwrap();
+        let _ = FoldHeaderToggled::from((&mut *editor.folds, line));
         self.app
             .world_mut()
             .entity_mut(self.views[index])
             .insert(Dirty::<FoldState>::new());
     }
 
-    fn collapsed(&self, index: usize) -> std::collections::HashSet<u32> {
-        crate::host::editor::Edit::read(self.app.world(), self.views[index])
+    fn collapsed(&self, index: usize) -> HashSet<u32> {
+        Edit::read(self.app.world(), self.views[index])
             .unwrap()
             .folds
             .collapsed
@@ -190,11 +180,8 @@ fn changing_local_regions_does_not_expand_stored_folds_in_other_views() {
         }
         fixture.toggle(0, 2);
         fixture.app.update();
-        assert_eq!(fixture.collapsed(0), std::collections::HashSet::from([2]));
-        assert_eq!(
-            fixture.collapsed(1),
-            std::collections::HashSet::from([0, 2])
-        );
+        assert_eq!(fixture.collapsed(0), HashSet::from([2]));
+        assert_eq!(fixture.collapsed(1), HashSet::from([0, 2]));
         let path = fixture
             .app
             .world()
@@ -213,10 +200,10 @@ fn stored_folds_apply_when_their_regions_arrive_without_a_preference_revision() 
     fixture.regions(0, &[0]);
     fixture.restore();
     assert!(fixture.collapsed(0).is_empty());
-    assert_eq!(fixture.collapsed(1), std::collections::HashSet::from([2]));
+    assert_eq!(fixture.collapsed(1), HashSet::from([2]));
     fixture.regions(0, &[0, 2]);
     fixture.app.update();
-    assert_eq!(fixture.collapsed(0), std::collections::HashSet::from([2]));
+    assert_eq!(fixture.collapsed(0), HashSet::from([2]));
 }
 
 #[test]
@@ -226,14 +213,8 @@ fn separate_native_views_share_changes_without_copying_local_fold_regions() {
     fixture.toggle(0, 0);
     fixture.toggle(1, 2);
     fixture.app.update();
-    assert_eq!(
-        fixture.collapsed(0),
-        std::collections::HashSet::from([0, 2])
-    );
-    assert_eq!(
-        fixture.collapsed(1),
-        std::collections::HashSet::from([0, 2])
-    );
+    assert_eq!(fixture.collapsed(0), HashSet::from([0, 2]));
+    assert_eq!(fixture.collapsed(1), HashSet::from([0, 2]));
     let snapshot = fixture.snapshot();
     let path = fixture
         .app
@@ -250,16 +231,10 @@ fn a_local_fold_intent_survives_pending_restore_and_preserves_other_stored_lines
     let mut fixture = Fixture::new(&[2]);
     fixture.toggle(0, 0);
     fixture.restore();
-    assert_eq!(fixture.collapsed(0), std::collections::HashSet::from([0]));
+    assert_eq!(fixture.collapsed(0), HashSet::from([0]));
     fixture.app.update();
-    assert_eq!(
-        fixture.collapsed(0),
-        std::collections::HashSet::from([0, 2])
-    );
-    assert_eq!(
-        fixture.collapsed(1),
-        std::collections::HashSet::from([0, 2])
-    );
+    assert_eq!(fixture.collapsed(0), HashSet::from([0, 2]));
+    assert_eq!(fixture.collapsed(1), HashSet::from([0, 2]));
 }
 
 #[test]
@@ -291,19 +266,19 @@ fn reloading_the_same_file_projects_its_durable_folds_into_the_new_editor() {
         .unwrap()
         .path
         .clone();
-    let core = crate::edit::Document::new(
+    let core = Document::new(
         path.clone(),
         "Rust".into(),
         "first:\n  one\nsecond:\n  two\n",
         EditMode::Normal,
     );
     let mut folds = FoldState::default();
-    let _ = crate::host::fold::FoldRegionsUpdated::from((&mut folds, &core.buffer.rope));
+    let _ = FoldRegionsUpdated::from((&mut folds, &core.buffer.rope));
     let source = fixture
         .app
         .world_mut()
         .spawn((
-            crate::host::editor::EditorBundle::new(core, HighlightCache::plain(&path), folds),
+            EditorBundle::new(core, HighlightCache::plain(&path), folds),
             ChildOf(entity),
         ))
         .id();
@@ -313,8 +288,5 @@ fn reloading_the_same_file_projects_its_durable_folds_into_the_new_editor() {
         .entity_mut(entity)
         .insert(PendingEditor(source));
     fixture.app.update();
-    assert_eq!(
-        fixture.collapsed(0),
-        std::collections::HashSet::from([0, 2])
-    );
+    assert_eq!(fixture.collapsed(0), HashSet::from([0, 2]));
 }

@@ -1,14 +1,19 @@
+use std::fs;
+use std::path::PathBuf;
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use vmux_cef::prelude::Browsers;
 
 use vmux_ecs::Operation;
 use vmux_job::blocking::{BlockingPool, BlockingRuntime, BlockingTask, Lane};
-use vmux_profile::ActiveProfile;
+use vmux_profile::{ActiveProfile, Profile};
 use vmux_test::{JobWake as TestJobWake, TempDir};
 
+use super::super::editor::Edit;
+use super::super::file_lifecycle::FileLifecyclePlugin;
 use super::super::fold_filesystem::{FileStore, FileWake};
 use super::super::fold_preferences::{Root, Snapshot};
+use super::super::fold_store::FoldStorePlugin;
 
 use super::*;
 
@@ -61,7 +66,7 @@ impl Host {
         let path = directory.write_file(name, content).unwrap();
         let (job_wake, wake) = TestJobWake::channel(64);
         let mut app = App::new();
-        app.add_plugins(super::super::file_lifecycle::FileLifecyclePlugin)
+        app.add_plugins(FileLifecyclePlugin)
             .insert_non_send(Browsers::default())
             .insert_resource(job_wake)
             .insert_resource(BlockingRuntime::new(
@@ -100,7 +105,7 @@ impl Host {
 #[test]
 fn loaded_editor_projects_fold_preferences_from_the_same_native_runtime() {
     let mut host = Host::new("file.rs", "fn main() {\n    work();\n}\n");
-    let path = std::path::PathBuf::from(vmux_path::PathIdentity::resolve(
+    let path = PathBuf::from(vmux_path::PathIdentity::resolve(
         host.directory.path().join("file.rs"),
     ));
     let store = host.directory.path().join("folds.ron");
@@ -113,25 +118,22 @@ fn loaded_editor_projects_fold_preferences_from_the_same_native_runtime() {
     .unwrap();
     let wake = host.app.world().resource::<JobWake>().0.clone();
     host.app
-        .add_plugins(super::super::fold_store::FoldStorePlugin)
+        .add_plugins(FoldStorePlugin)
         .insert_resource(FileWake(wake));
     host.app
         .world_mut()
-        .spawn((Root(store), ActiveProfile(vmux_profile::Profile::current())));
+        .spawn((Root(store), ActiveProfile(Profile::current())));
     host.app.update();
     host.ready();
     loop {
-        let editor = crate::host::editor::Edit::read(host.app.world(), host.view).unwrap();
+        let editor = Edit::read(host.app.world(), host.view).unwrap();
         if editor.folds.collapsed.contains(&0) {
             break;
         }
         host.frame();
     }
     assert_eq!(
-        (crate::host::editor::Edit::read(host.app.world(), host.view)
-            .unwrap()
-            .core
-            .buffer)
+        (Edit::read(host.app.world(), host.view).unwrap().core.buffer)
             .rope
             .to_string(),
         "fn main() {\n    work();\n}\n"
@@ -144,10 +146,7 @@ fn real_file_publication_finishes_using_only_native_woken_frames() {
     host.app.update();
     host.ready();
     assert_eq!(
-        (crate::host::editor::Edit::read(host.app.world(), host.view)
-            .unwrap()
-            .core
-            .buffer)
+        (Edit::read(host.app.world(), host.view).unwrap().core.buffer)
             .rope
             .to_string(),
         "fn main() {}\n"
@@ -158,7 +157,7 @@ fn real_file_publication_finishes_using_only_native_woken_frames() {
 fn path_replacement_refuses_a_submitted_read_for_the_previous_file() {
     let mut host = Host::new("previous.rs", "previous\n");
     let latest = host.directory.path().join("latest.rs");
-    std::fs::write(&latest, "latest\n").unwrap();
+    fs::write(&latest, "latest\n").unwrap();
     host.inspected();
     let worker = BlockedWorker::new(host.app.world().resource::<BlockingRuntime>());
     host.app.update();
@@ -171,10 +170,7 @@ fn path_replacement_refuses_a_submitted_read_for_the_previous_file() {
     worker.release();
     host.ready();
     assert_eq!(
-        (crate::host::editor::Edit::read(host.app.world(), host.view)
-            .unwrap()
-            .core
-            .buffer)
+        (Edit::read(host.app.world(), host.view).unwrap().core.buffer)
             .rope
             .to_string(),
         "latest\n"
@@ -201,7 +197,7 @@ fn canceling_the_accepted_operation_stops_its_page_load_without_retry() {
     worker.release();
     host.ready();
     host.frame();
-    assert!(crate::host::editor::Edit::read(host.app.world(), host.view).is_none());
+    assert!(Edit::read(host.app.world(), host.view).is_none());
     assert!(
         LoadFailure::parse(
             &host
@@ -231,10 +227,10 @@ fn view_removal_keeps_native_drain_owned_until_the_submitted_read_retires() {
         .count();
     assert!(retained > 0);
     worker.release();
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         let timeout = deadline
-            .checked_duration_since(std::time::Instant::now())
+            .checked_duration_since(Instant::now())
             .expect("native file read did not retire before its deadline");
         host.wake.recv_timeout(timeout).unwrap();
         host.app.update();
@@ -254,8 +250,8 @@ fn view_removal_keeps_native_drain_owned_until_the_submitted_read_retires() {
 #[test]
 fn directory_loading_applies_native_entries_in_directories_first_name_order() {
     let mut host = Host::new("b.txt", "");
-    std::fs::write(host.directory.path().join("a.txt"), "").unwrap();
-    std::fs::create_dir(host.directory.path().join("zdir")).unwrap();
+    fs::write(host.directory.path().join("a.txt"), "").unwrap();
+    fs::create_dir(host.directory.path().join("zdir")).unwrap();
     host.app
         .world_mut()
         .get_mut::<FileView>(host.view)
@@ -290,7 +286,7 @@ fn file_growth_is_refused_by_the_accepted_native_read_limit() {
             },
         ))
         .id();
-    std::fs::write(&path, "123456789").unwrap();
+    fs::write(&path, "123456789").unwrap();
     host.app.update();
     while host.app.world().get::<BytesOutcome>(job).is_none() {
         host.frame();
@@ -303,5 +299,5 @@ fn file_growth_is_refused_by_the_accepted_native_read_limit() {
             .0
             .is_err()
     );
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), "123456789");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "123456789");
 }

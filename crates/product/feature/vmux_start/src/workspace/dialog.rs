@@ -5,6 +5,7 @@ use bevy_ecs::prelude::*;
 use vmux_api::command_bar::StartSelectWorkspace;
 use vmux_contract::launcher::{HostsLauncher, WorkspaceSelectionError, WorkspaceSelectionState};
 use vmux_ecs::{OperationBundle, OperationState, OperationTarget, PageMetadata, UiEvent};
+use vmux_git::worktree::CheckoutInfo;
 use vmux_i18n::translate;
 use vmux_window::dialog::{
     DialogButtons, FolderPickOutcome, FolderPickSpec, MessageDialogOutcome, MessageDialogSpec,
@@ -265,7 +266,7 @@ fn initialize_git(
     let Some(task) = runtime
         .operations
         .try_spawn(wake, move || {
-            vmux_git::worktree::CheckoutInfo::initialize(&init_path)
+            CheckoutInfo::initialize(&init_path)
                 .map(|_| ())
                 .map_err(|error| error.0)
         })

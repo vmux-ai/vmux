@@ -1,15 +1,20 @@
-use super::bridge::{
-    BranchQuery, BranchRead, BranchSubscriber, RefsComplete, RegistrationsComplete,
-};
-use super::*;
+use std::fs;
+#[cfg(unix)]
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc;
 use std::time::Duration;
+
 use vmux_api::command_bar::{CommandBarUiState, StartProjectBranches};
 use vmux_ecs::{OperationState, PageMetadata, UiEvent};
 use vmux_git::GitTask;
 use vmux_test::{Driver, TempDir};
+
+use super::bridge::{
+    BranchQuery, BranchRead, BranchSubscriber, RefsComplete, RegistrationsComplete,
+};
+use super::*;
 
 struct Repository {
     _root: TempDir,
@@ -227,8 +232,8 @@ impl MetadataSwap {
             }) {
                 continue;
             }
-            std::fs::rename(&swap.target, &swap.backup).unwrap();
-            std::fs::rename(&swap.replacement, &swap.target).unwrap();
+            fs::rename(&swap.target, &swap.backup).unwrap();
+            fs::rename(&swap.replacement, &swap.target).unwrap();
             commands.entity(entity).despawn();
         }
     }
@@ -259,18 +264,18 @@ fn a_temporarily_retargeted_alias_stays_refused_after_native_drain() {
     let path = repo.path().to_path_buf();
     let temporary = TempDir::new("vmux-start-alias").unwrap();
     let alias = temporary.join("project");
-    std::os::unix::fs::symlink(&path, &alias).unwrap();
+    symlink(&path, &alias).unwrap();
     let mut pages = BranchPages::new(repo);
     let blocked = pages.blocked();
     let page = pages.page();
     pages.request(page, &alias, 1);
     let operation = pages.operation(page);
     pages.0.update();
-    std::fs::remove_file(&alias).unwrap();
-    std::os::unix::fs::symlink(other.path(), &alias).unwrap();
+    fs::remove_file(&alias).unwrap();
+    symlink(other.path(), &alias).unwrap();
     pages.0.update();
-    std::fs::remove_file(&alias).unwrap();
-    std::os::unix::fs::symlink(&path, &alias).unwrap();
+    fs::remove_file(&alias).unwrap();
+    symlink(&path, &alias).unwrap();
     pages.0.update();
     drop(blocked);
     assert!(pages.wait(page, 1).branches.is_empty());
@@ -288,7 +293,7 @@ fn refusing_one_alias_does_not_refuse_its_shared_repository_subscriber() {
     let path = repo.path().to_path_buf();
     let temporary = TempDir::new("vmux-start-alias").unwrap();
     let alias = temporary.join("project");
-    std::os::unix::fs::symlink(&path, &alias).unwrap();
+    symlink(&path, &alias).unwrap();
     let mut pages = BranchPages::new(repo);
     let blocked = pages.blocked();
     let refused = pages.page();
@@ -297,11 +302,11 @@ fn refusing_one_alias_does_not_refuse_its_shared_repository_subscriber() {
     pages.request(accepted, &path, 1);
     let operation = pages.operation(refused);
     pages.0.update();
-    std::fs::remove_file(&alias).unwrap();
-    std::os::unix::fs::symlink(other.path(), &alias).unwrap();
+    fs::remove_file(&alias).unwrap();
+    symlink(other.path(), &alias).unwrap();
     pages.0.update();
-    std::fs::remove_file(&alias).unwrap();
-    std::os::unix::fs::symlink(&path, &alias).unwrap();
+    fs::remove_file(&alias).unwrap();
+    symlink(&path, &alias).unwrap();
     pages.0.update();
     drop(blocked);
     assert!(pages.wait(refused, 1).branches.is_empty());
@@ -323,7 +328,7 @@ fn repository_metadata_replacement_before_publication_refuses_subdirectory_refs(
     let repo = Repository::new();
     let other = Repository::new();
     let path = repo.path().join("nested");
-    std::fs::create_dir(&path).unwrap();
+    fs::create_dir(&path).unwrap();
     let mut pages = BranchPages::new(repo);
     pages.swap_metadata_before_publish(other.path());
     let page = pages.page();
@@ -486,12 +491,12 @@ fn retargeting_an_accepted_alias_refuses_foreign_ref_publication() {
     second.run(&["branch", "foreign"]);
     let temporary = TempDir::new("vmux-start-alias").unwrap();
     let alias = temporary.join("project");
-    std::os::unix::fs::symlink(first.path(), &alias).unwrap();
+    symlink(first.path(), &alias).unwrap();
     let mut pages = BranchPages::new(first);
     let page = pages.page();
     pages.request(page, &alias, 1);
-    std::fs::remove_file(&alias).unwrap();
-    std::os::unix::fs::symlink(second.path(), &alias).unwrap();
+    fs::remove_file(&alias).unwrap();
+    symlink(second.path(), &alias).unwrap();
     assert!(pages.wait(page, 1).branches.is_empty());
 }
 

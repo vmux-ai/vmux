@@ -1,5 +1,8 @@
 use bevy_app::{App, PostUpdate};
 use bevy_ecs::prelude::*;
+use vmux_api::session::SetupReadinessUiState;
+use vmux_contract::store::WorkspaceRestore;
+use vmux_ecs::page::{HostsPage, PrewarmedPage};
 use vmux_ecs::{PageOpenTarget, UiStatePlugin};
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 use vmux_profile::{ProjectsRootFilter, ProjectsRootQuery};
@@ -34,7 +37,7 @@ impl bevy_app::Plugin for OnboardingPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             UiStatePlugin::<OnboardingUiState>::default(),
-            UiStatePlugin::<vmux_api::session::SetupReadinessUiState>::default(),
+            UiStatePlugin::<SetupReadinessUiState>::default(),
             UiStatePlugin::<crate::onboarding::KeyEntryUiState>::default(),
             UiIpcEventPlugin::<(OnboardingConnect, OnboardingChooseAgent)>::default(),
             UiIpcEventPlugin::<(ChatKeyEntryChanged, crate::event::ChatRetrySession)>::default(),
@@ -80,8 +83,8 @@ fn begin(
         With<crate::Session>,
     >,
     pending: Query<(), With<crate::SetupPending>>,
-    restore: Query<&vmux_contract::store::WorkspaceRestore>,
-    pages: Query<(&vmux_ecs::PageMetadata, &ChildOf), With<vmux_ecs::page::HostsPage>>,
+    restore: Query<&WorkspaceRestore>,
+    pages: Query<(&vmux_ecs::PageMetadata, &ChildOf), With<HostsPage>>,
     stacks: Query<
         (&vmux_ecs::PageMetadata, Has<vmux_ecs::Active>),
         With<vmux_contract::PageNavigation>,
@@ -192,7 +195,7 @@ fn connect(
             Has<super::SessionView>,
             Option<&crate::onboarding::KeyPending>,
         ),
-        (With<SetupView>, Without<vmux_ecs::page::PrewarmedPage>),
+        (With<SetupView>, Without<PrewarmedPage>),
     >,
     targets: Query<(), With<SetupTarget>>,
     If(state): If<Single<(&mut Draft, &Catalog)>>,

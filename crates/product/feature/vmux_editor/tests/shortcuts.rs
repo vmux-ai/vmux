@@ -1,10 +1,15 @@
 #![cfg(feature = "host")]
 
+use std::fs;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy_app::App;
 use vmux_api::editor::KeymapKind;
 use vmux_cef::prelude::Browsers;
+use vmux_ecs::page::{HostHistoryTraversed, PagePlugin};
+use vmux_ecs::time::TimePlugin as EcsTimePlugin;
+use vmux_ecs::watch::{FileWatchBatch, FileWatchReconciled};
 use vmux_editor::edit::buffer::TextBuffer;
 use vmux_editor::edit::document::{Carets, Revision};
 use vmux_editor::fold::{FoldRegion, FoldState};
@@ -13,26 +18,28 @@ use vmux_feature::command::{
     Binding, CommandDefinition, CommandInvocation, CommandRuntimePlugin, KeyCombo, KeyContext,
     Keymap, Shortcut, Source, When,
 };
+use vmux_feature::settings::SettingsSection;
+use vmux_tool::io::ObservationIoPlugin;
 
 fn editor_shortcut_app() -> App {
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
         bevy_time::TimePlugin,
-        vmux_ecs::time::TimePlugin,
+        EcsTimePlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_ecs::page::PagePlugin,
+        PagePlugin,
         vmux_feature::RegistryPlugin,
         CommandRuntimePlugin,
         vmux_job::JobsPlugin,
-        vmux_tool::io::ObservationIoPlugin,
+        ObservationIoPlugin,
         vmux_lsp::LspPlugin,
         EditorPlugin,
     ))
     .add_message::<vmux_contract::ColorSchemeChanged>()
-    .add_message::<vmux_ecs::watch::FileWatchBatch>()
-    .add_message::<vmux_ecs::watch::FileWatchReconciled>()
-    .add_message::<vmux_ecs::page::HostHistoryTraversed>();
+    .add_message::<FileWatchBatch>()
+    .add_message::<FileWatchReconciled>()
+    .add_message::<HostHistoryTraversed>();
     app.world_mut().insert_non_send(Browsers::default());
     app.finish();
     app.cleanup();
@@ -206,10 +213,10 @@ fn editor_shortcuts_respect_live_rebinding_overrides() {
 fn editor_commands_dispatch_canonical_document_and_fold_mutations() {
     let dir = vmux_test::TempDir::new("vmux-editor-shortcuts").expect("tempdir");
     let path = dir.path().join("sample.rs");
-    std::fs::write(&path, "fn main() {\n    let x = 1;\n}\n").unwrap();
+    fs::write(&path, "fn main() {\n    let x = 1;\n}\n").unwrap();
 
     let mut app = editor_shortcut_app();
-    <EditorSettings as vmux_feature::settings::SettingsSection>::set_in(
+    <EditorSettings as SettingsSection>::set_in(
         EditorSettings {
             keymap: KeymapKind::Vscode,
             ..Default::default()
@@ -230,7 +237,7 @@ fn editor_commands_dispatch_canonical_document_and_fold_mutations() {
             "timed out waiting for FileView load"
         );
         app.update();
-        std::thread::sleep(Duration::from_millis(5));
+        thread::sleep(Duration::from_millis(5));
     }
     app.world_mut()
         .get_mut::<FoldState>(editor)

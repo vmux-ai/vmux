@@ -1,3 +1,5 @@
+use std::mem;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_input::prelude::*;
@@ -89,7 +91,7 @@ fn receive(
         capture.routed.clear();
     }
     let mut mailbox = inbox.0.0.lock().unwrap_or_else(|error| error.into_inner());
-    if std::mem::take(&mut mailbox.reset) {
+    if mem::take(&mut mailbox.reset) {
         for (window, _) in &windows {
             writer.write(PointerInput::cancel(window));
         }

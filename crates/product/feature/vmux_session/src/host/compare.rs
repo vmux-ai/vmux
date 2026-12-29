@@ -1,3 +1,4 @@
+use std::env;
 use std::path::PathBuf;
 use vmux_ecs::UiIpcEventPlugin;
 
@@ -9,6 +10,7 @@ use vmux_contract::agent::{
     AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
 use vmux_ecs::{PageOpenId, PageOpenTarget};
+use vmux_feature::command::CommandBarWorkspaceSnapshot;
 use vmux_session::{AgentId, Route};
 
 use super::session::StartRequest;
@@ -77,11 +79,7 @@ impl TryFrom<(&str, &[String], Option<&str>)> for ComparePlan {
             None => vmux_path::UserHome::current()
                 .map(PathBuf::from)
                 .filter(|path| path.is_absolute())
-                .or_else(|| {
-                    std::env::current_dir()
-                        .ok()
-                        .filter(|path| path.is_absolute())
-                })
+                .or_else(|| env::current_dir().ok().filter(|path| path.is_absolute()))
                 .unwrap_or_else(|| PathBuf::from("/")),
         };
         Ok(Self {
@@ -94,7 +92,7 @@ impl TryFrom<(&str, &[String], Option<&str>)> for ComparePlan {
 
 fn on_ui(
     trigger: On<vmux_ecs::UiEvent<SessionsCompare>>,
-    workspace: Option<Single<&vmux_feature::command::CommandBarWorkspaceSnapshot>>,
+    workspace: Option<Single<&CommandBarWorkspaceSnapshot>>,
     mut starts: MessageWriter<StartRequest>,
 ) {
     let payload = &trigger.event().payload;
@@ -127,7 +125,7 @@ fn on_ui(
 
 fn on_agent(
     mut requests: PopulatedMessageReader<AgentRequestMessage<AgentCompareSessions>>,
-    workspace: Option<Single<&vmux_feature::command::CommandBarWorkspaceSnapshot>>,
+    workspace: Option<Single<&CommandBarWorkspaceSnapshot>>,
     mut starts: MessageWriter<StartRequest>,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
@@ -181,6 +179,8 @@ fn on_agent(
 
 #[cfg(test)]
 mod tests {
+    use vmux_contract::agent::AgentRequestDispatchPlugin;
+
     use super::*;
 
     #[test]
@@ -232,7 +232,7 @@ mod tests {
             .add_message::<AgentCommandResponse>()
             .add_plugins((
                 vmux_ecs::UiIpcPlugin,
-                vmux_contract::agent::AgentRequestDispatchPlugin,
+                AgentRequestDispatchPlugin,
                 CompareSessionsPlugin,
             ));
         let page = app.world_mut().spawn_empty().id();

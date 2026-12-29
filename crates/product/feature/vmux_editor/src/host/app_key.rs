@@ -1,4 +1,4 @@
-use crate::host::editor::EditReadOnly;
+use crate::host::editor::{EditReadOnly, FileView};
 use bevy_app::prelude::*;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::*;
@@ -11,6 +11,7 @@ use vmux_contract::event::{
     FileEncoding, FileEncodingReopenRequest, FileEncodingSaveRequest, FileIndent, FileLineEnding,
     FileShapeSet, FileStatusPickerOpen,
 };
+use vmux_contract::layout::stack::FocusedStack;
 use vmux_ecs::{DomainSet, PipelinePlugin, UiEvent, UiIpcEventPlugin};
 use vmux_feature::command::{
     CommandBarDismiss, CommandBarOpenRequest, CommandBindingPlugin, CommandDispatch,
@@ -20,13 +21,12 @@ use vmux_feature::command::{
 use vmux_feature::manifest::FeaturePlugin;
 
 use crate::host::editing::FileFindOpenRequest;
-use crate::host::editor::FileView;
 use crate::host::panel::{
     FilePanelChooseRequest, FilePanelDismissRequest, FilePanelNextRequest, FilePanelPreviousRequest,
 };
 use crate::host::picker::EditorPicks;
 use crate::host::shape::BufferShape;
-use crate::picker::EditorPicker;
+use crate::picker::{EditorPicker, EditorPickerId};
 use vmux_i18n::Locale;
 
 pub(crate) struct KeyPlugin;
@@ -248,7 +248,7 @@ fn open_status_picker(
         return;
     }
     let picker = &trigger.event().payload.picker;
-    if !crate::picker::EditorPickerId(&picker.0).is_owned() {
+    if !EditorPickerId(&picker.0).is_owned() {
         return;
     }
     let locale = locales
@@ -264,7 +264,7 @@ fn open_status_picker(
 
 fn pick_status(
     trigger: On<UiEvent<PickRequest>>,
-    focus: vmux_contract::layout::stack::FocusedStack,
+    focus: FocusedStack,
     locales: Query<&ResolvedLocale>,
     mut picked: MessageWriter<FileStatusPicked>,
     mut open: MessageWriter<CommandBarOpenRequest>,
@@ -396,8 +396,9 @@ fn apply_status_picks(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
     use std::sync::{Arc, Mutex};
-    use vmux_feature::command::CommandInvocation;
+    use vmux_feature::command::{CommandInvocation, CommandRuntimePlugin};
 
     struct Echo {
         app: App,
@@ -415,7 +416,7 @@ mod tests {
             app.add_plugins((
                 bevy_app::TaskPoolPlugin::default(),
                 bevy_time::TimePlugin,
-                vmux_feature::command::CommandRuntimePlugin,
+                CommandRuntimePlugin,
             ))
             .add_plugins(KeyPlugin)
             .add_message::<FileStatusPicked>()
@@ -431,7 +432,7 @@ mod tests {
         fn issue(&mut self, caller: Entity, id: &str) {
             self.app
                 .world_mut()
-                .resource_mut::<bevy_ecs::message::Messages<CommandInvocation>>()
+                .resource_mut::<Messages<CommandInvocation>>()
                 .write(CommandInvocation::new(caller, id));
             self.app.update();
         }
@@ -473,7 +474,7 @@ mod tests {
             app.add_plugins((
                 bevy_app::TaskPoolPlugin::default(),
                 bevy_time::TimePlugin,
-                vmux_feature::command::CommandRuntimePlugin,
+                CommandRuntimePlugin,
             ))
             .add_plugins(KeyPlugin)
             .add_message::<FileStatusPicked>()
@@ -490,7 +491,7 @@ mod tests {
                 .app
                 .world_mut()
                 .spawn(FileView {
-                    path: std::path::PathBuf::from("/tmp/a.txt"),
+                    path: PathBuf::from("/tmp/a.txt"),
                 })
                 .id();
             let stack = self
@@ -505,7 +506,7 @@ mod tests {
         fn submit(&mut self, stack: Option<Entity>, pick: CommandBarPick) {
             self.app
                 .world_mut()
-                .resource_mut::<bevy_ecs::message::Messages<FileStatusPicked>>()
+                .resource_mut::<Messages<FileStatusPicked>>()
                 .write(FileStatusPicked { stack, pick });
             self.app.update();
         }

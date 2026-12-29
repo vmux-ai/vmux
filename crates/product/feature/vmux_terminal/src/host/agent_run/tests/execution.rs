@@ -1,20 +1,31 @@
+use std::env;
+use std::fs;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+#[cfg(unix)]
+use std::process;
 
-use crate::settings::{TerminalSettings, TerminalTheme};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{
     AgentCommandResult, AgentPayload, AgentRequest, AgentRequestId, ProcessId,
 };
+use vmux_api::service::RUN_OSC;
 use vmux_api::terminal::CursorStyle;
 use vmux_contract::AgentPaneDirection;
 use vmux_contract::agent::{
-    AgentCommandResponse, AgentReply, AgentRequestBlocked, AgentRequestInput, CommandOrigin,
+    AgentCommandResponse, AgentReply, AgentRequestBlocked, AgentRequestDispatchPlugin,
+    AgentRequestInput, CommandOrigin,
 };
 use vmux_contract::layout::pane::{Pane, PaneSplit, PlaceStackRequest, SpawnCounter};
+use vmux_contract::layout::space::{Space, SpaceId};
+use vmux_contract::layout::stack::Stack;
+use vmux_contract::layout::tab::Tab;
 use vmux_contract::space::WorkspaceCwd;
+use vmux_feature::settings::SettingsSection;
 use vmux_profile::ProjectsDirectory;
+use vmux_test::{Driver, TempDir};
 
 use super::super::dispatch::{AllocateRun, PreparedRun};
 use super::super::targeting::RunTerminalCandidate;
@@ -22,9 +33,10 @@ use super::super::{
     AgentRun, AgentRunPlugin, AgentRunShell, AgentRunWithPlacementOverride, PlacementMode,
 };
 use super::{NativeSpawns, PlacementFixture, test_settings};
+use crate::host::plugin::attach::test_placement::TestPlacementPlugin;
 use crate::launch::TerminalLaunch;
+use crate::settings::{TerminalSettings, TerminalTheme};
 use crate::{Terminal, TerminalReinputRequest, TerminalStackSpawnRequest};
-use vmux_test::{Driver, TempDir};
 
 #[test]
 fn same_frame_agent_input_uses_one_placed_stack_and_one_native_spawn() {
@@ -129,8 +141,8 @@ fn agent_run_is_handled_by_the_terminal_feature() {
         .add_message::<TerminalStackSpawnRequest>()
         .add_message::<TerminalReinputRequest>()
         .add_plugins((
-            vmux_contract::agent::AgentRequestDispatchPlugin,
-            crate::host::plugin::attach::test_placement::TestPlacementPlugin,
+            AgentRequestDispatchPlugin,
+            TestPlacementPlugin,
             AgentRunPlugin,
         ));
     app.world_mut().spawn(test_settings());
@@ -142,7 +154,7 @@ fn agent_run_is_handled_by_the_terminal_feature() {
         TerminalLaunch {
             command: "/bin/zsh".to_string(),
             args: Vec::new(),
-            cwd: std::env::temp_dir().to_string_lossy().into_owned(),
+            cwd: env::temp_dir().to_string_lossy().into_owned(),
             env: Vec::new(),
         },
     ));
@@ -197,8 +209,8 @@ fn agent_run_resolves_layout_target_without_anchor() {
         .add_message::<TerminalStackSpawnRequest>()
         .add_message::<TerminalReinputRequest>()
         .add_plugins((
-            vmux_contract::agent::AgentRequestDispatchPlugin,
-            crate::host::plugin::attach::test_placement::TestPlacementPlugin,
+            AgentRequestDispatchPlugin,
+            TestPlacementPlugin,
             AgentRunPlugin,
         ));
     app.world_mut().spawn(test_settings());
@@ -206,8 +218,8 @@ fn agent_run_resolves_layout_target_without_anchor() {
     let space = app
         .world_mut()
         .spawn((
-            vmux_contract::layout::space::Space,
-            vmux_contract::layout::space::SpaceId("work".into()),
+            Space,
+            SpaceId("work".into()),
             Name::new("Work"),
             vmux_ecs::Active,
         ))
@@ -215,7 +227,7 @@ fn agent_run_resolves_layout_target_without_anchor() {
     let tab = app
         .world_mut()
         .spawn((
-            vmux_contract::layout::tab::Tab {
+            Tab {
                 name: "dev".into(),
                 startup_dir: None,
             },
@@ -226,10 +238,7 @@ fn agent_run_resolves_layout_target_without_anchor() {
     let pane = app.world_mut().spawn((Pane, ChildOf(tab))).id();
     let stack = app
         .world_mut()
-        .spawn((
-            vmux_contract::layout::stack::Stack::default(),
-            ChildOf(pane),
-        ))
+        .spawn((Stack::default(), ChildOf(pane)))
         .id();
     let process_id = ProcessId::default();
     app.world_mut().spawn((
@@ -238,7 +247,7 @@ fn agent_run_resolves_layout_target_without_anchor() {
         TerminalLaunch {
             command: "/bin/zsh".to_string(),
             args: Vec::new(),
-            cwd: std::env::temp_dir().to_string_lossy().into_owned(),
+            cwd: env::temp_dir().to_string_lossy().into_owned(),
             env: Vec::new(),
         },
         ChildOf(stack),
@@ -291,7 +300,7 @@ fn projects_directory_is_created_and_contains_only_its_tree() {
 
     assert!(projects.contains(&projects.path().join("github.com/vmux-ai/vmux")));
     assert!(!projects.contains(root.path()));
-    assert!(std::path::PathBuf::from(projects).is_dir());
+    assert!(PathBuf::from(projects).is_dir());
 }
 
 #[test]
@@ -323,7 +332,7 @@ fn run_terminal_cwd_requires_tab_or_agent_workspace() {
 
 #[test]
 fn run_terminal_cwd_rejects_invalid_stored_tab_directory() {
-    let agent_dir = std::env::temp_dir();
+    let agent_dir = env::temp_dir();
 
     assert!(
         WorkspaceCwd::resolve(Some("/no/such/vmux-tab-workspace"), agent_dir.to_str()).is_err()
@@ -544,15 +553,13 @@ fn pending_run_terminal_spawn_uses_selected_shell() {
     let mut fixture = PlacementFixture::new();
     let fake_shell_dir = TempDir::new("vmux-nu-shell").unwrap();
     let fake_nu = fake_shell_dir.path().join("nu");
-    std::fs::write(&fake_nu, "#!/bin/sh\n").unwrap();
+    fs::write(&fake_nu, "#!/bin/sh\n").unwrap();
     #[cfg(unix)]
-    std::fs::set_permissions(&fake_nu, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(&fake_nu, fs::Permissions::from_mode(0o755)).unwrap();
     let fake_nu_path = fake_nu.to_string_lossy().into_owned();
-    <TerminalSettings as vmux_feature::settings::SettingsSection>::get_mut_in(
-        fixture.app.world_mut(),
-    )
-    .unwrap()
-    .themes = vec![
+    <TerminalSettings as SettingsSection>::get_mut_in(fixture.app.world_mut())
+        .unwrap()
+        .themes = vec![
         serde_json::from_value(serde_json::json!({ "name": "default", "shell": fake_nu_path }))
             .unwrap(),
     ];
@@ -596,7 +603,7 @@ fn pending_run_terminal_spawn_rejects_changed_cwd() {
     fixture.app.add_observer(
         move |_: On<PlaceStackRequest>,
               mut launches: Query<&mut TerminalLaunch>,
-              mut tabs: Query<&mut vmux_contract::layout::tab::Tab>| {
+              mut tabs: Query<&mut Tab>| {
             if let Ok(mut launch) = launches.get_mut(owner) {
                 launch.cwd = new_cwd.clone();
             }
@@ -683,12 +690,12 @@ fn run_placement_policy_honors_user_opt_out() {
 #[test]
 fn command_with_marker_handles_trailing_semicolon_and_comment() {
     let token = "tok42";
-    let expected = format!("\x1b]{};{token};0\x07", vmux_api::service::RUN_OSC);
+    let expected = format!("\x1b]{RUN_OSC};{token};0\x07");
     for command in ["echo hi;", "true # trailing comment"] {
         let script = AgentRunShell("/bin/sh").command_with_marker(command, token, false);
         #[cfg(unix)]
         {
-            let output = std::process::Command::new("/bin/sh")
+            let output = process::Command::new("/bin/sh")
                 .arg("-c")
                 .arg(&script)
                 .output()

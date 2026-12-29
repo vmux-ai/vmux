@@ -1,5 +1,6 @@
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
+use std::thread;
 
 use bevy_app::prelude::*;
 use bevy_app::prelude::{App, Plugin};
@@ -16,8 +17,8 @@ use vmux_contract::event::{
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{IoTask, IoTaskPlugin, TaskError, UiEvent, UiIpcEventPlugin};
 
-use crate::host::directory::FileDirectoryNavigation;
-use crate::host::editor::FileView;
+use crate::host::directory::{FileDirectoryNavigation, SelectedDirEntry, VisibleDirEntries};
+use crate::host::editor::{FileView, FileViewPath};
 use crate::host::file_lifecycle::{EditorFileLoadedSet, FileDir};
 use crate::host::highlight::HighlightScheme;
 use crate::host::preview::{PreviewImage, PreviewSource};
@@ -109,8 +110,7 @@ fn sync_allowlist(
     let Some(allowlist) = allowlist.as_deref_mut() else {
         return;
     };
-    let mut paths: std::collections::HashSet<PathBuf> =
-        media.iter().map(|file| file.path.clone()).collect();
+    let mut paths: HashSet<PathBuf> = media.iter().map(|file| file.path.clone()).collect();
     for dir in &dirs {
         for entry in &dir.entries {
             paths.insert(PathBuf::from(&entry.path));
@@ -136,7 +136,7 @@ fn send_initial(
             &FileMediaEvent {
                 kind: media.kind,
                 mime: media.mime.clone(),
-                url: crate::host::editor::FileViewPath(&file.path).raw_media_url(),
+                url: FileViewPath(&file.path).raw_media_url(),
                 abs_path: file.path.to_string_lossy().into_owned(),
             },
         ));
@@ -228,7 +228,7 @@ fn load_file_preview(
         let Ok((directory, navigation)) = directories.get(entity) else {
             return;
         };
-        if !super::directory::SelectedDirEntry::from((navigation, directory))
+        if !SelectedDirEntry::from((navigation, directory))
             .0
             .is_some_and(|entry| entry.path == request.path)
         {
@@ -286,9 +286,7 @@ fn load_file_preview(
     if let PreviewKind::Dir(entries) = &mut kind
         && let Some(navigation) = selected_navigation
     {
-        *entries =
-            super::directory::VisibleDirEntries::from((entries.as_slice(), navigation.show_hidden))
-                .0;
+        *entries = VisibleDirEntries::from((entries.as_slice(), navigation.show_hidden)).0;
     }
     commands.trigger(FilePreviewReady {
         webview: entity,
@@ -424,7 +422,7 @@ fn file_open_external(
     }
     let mut command = ExternalOpenCommand::from(path.as_path()).0;
     if let Ok(mut child) = command.spawn() {
-        let _ = std::thread::Builder::new()
+        let _ = thread::Builder::new()
             .name("vmux-open-external".into())
             .spawn(move || {
                 let _ = child.wait();

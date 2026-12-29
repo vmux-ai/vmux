@@ -216,6 +216,8 @@ impl From<(&vmux_flag::Spec, &vmux_flag::State, bool)> for FlagRowSnapshot {
 
 #[cfg(test)]
 mod tests {
+    use rkyv::rancor::Error as RkyvError;
+
     use super::*;
 
     #[test]
@@ -246,8 +248,8 @@ mod tests {
             items: Vec::new(),
         };
 
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&state).unwrap();
-        let decoded = rkyv::from_bytes::<SettingsUiState, rkyv::rancor::Error>(&bytes).unwrap();
+        let bytes = rkyv::to_bytes::<RkyvError>(&state).unwrap();
+        let decoded = rkyv::from_bytes::<SettingsUiState, RkyvError>(&bytes).unwrap();
 
         assert_eq!(decoded, state);
     }

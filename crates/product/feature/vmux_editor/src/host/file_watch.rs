@@ -75,6 +75,8 @@ fn select(
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::slice;
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
@@ -82,6 +84,7 @@ mod tests {
     use vmux_ecs::watch::{FileWatchEvent, FileWatchEventKind, FileWatchReconciled, Watching};
     use vmux_test::{Driver, JobWake, TempDir};
 
+    use super::super::editor::Edit;
     use super::super::file_lifecycle::{FileLifecyclePlugin, FileLoadTask};
     use super::*;
 
@@ -115,7 +118,7 @@ mod tests {
 
         fn open(&mut self, name: &str) -> Entity {
             let path = self.directory.path().join(name);
-            std::fs::write(&path, "original\n").unwrap();
+            fs::write(&path, "original\n").unwrap();
             let view = self.app.world_mut().spawn(FileView { path }).id();
             FileLoadTask::settle(&mut self.app, view);
             view
@@ -147,7 +150,7 @@ mod tests {
         let directory = fixture.directory.path().canonicalize().unwrap();
         assert_eq!(
             fixture.registrations().as_slice(),
-            std::slice::from_ref(&directory)
+            slice::from_ref(&directory)
         );
         fixture.app.world_mut().despawn(first);
         fixture.app.update();
@@ -189,7 +192,7 @@ mod tests {
             )
             .map(|fact| fact.path.clone())
             .collect();
-        assert_eq!(roots.as_slice(), std::slice::from_ref(&directory));
+        assert_eq!(roots.as_slice(), slice::from_ref(&directory));
         assert_eq!(fixture.registrations(), [directory]);
     }
 
@@ -198,18 +201,18 @@ mod tests {
     fn native_deleted_and_recreated_directory_watches_reload_later_edits() {
         let mut fixture = Fixture::new();
         let directory = fixture.directory.path().join("recreated");
-        std::fs::create_dir(&directory).unwrap();
+        fs::create_dir(&directory).unwrap();
         let view = fixture.open("recreated/file.txt");
         fixture.discard_wakes();
-        std::fs::remove_dir_all(&directory).unwrap();
+        fs::remove_dir_all(&directory).unwrap();
         fixture.wake.recv_timeout(Duration::from_secs(5)).unwrap();
-        std::fs::create_dir(&directory).unwrap();
+        fs::create_dir(&directory).unwrap();
         let path = directory.join("file.txt");
-        std::fs::write(&path, "recreated\n").unwrap();
+        fs::write(&path, "recreated\n").unwrap();
         fixture.app.update();
         FileLoadTask::settle(&mut fixture.app, view);
         fixture.discard_wakes();
-        std::fs::write(&path, "later\n").unwrap();
+        fs::write(&path, "later\n").unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             fixture
@@ -217,7 +220,7 @@ mod tests {
                 .recv_timeout(deadline.saturating_duration_since(Instant::now()))
                 .unwrap();
             fixture.app.update();
-            if crate::host::editor::Edit::read(fixture.app.world(), view)
+            if Edit::read(fixture.app.world(), view)
                 .is_some_and(|editor| editor.core.buffer.rope == "later\n")
             {
                 break;
@@ -230,9 +233,9 @@ mod tests {
         let mut fixture = Fixture::new();
         let view = fixture.open("first.txt");
         let next = fixture.directory.path().join("next");
-        std::fs::create_dir(&next).unwrap();
+        fs::create_dir(&next).unwrap();
         let path = next.join("next.txt");
-        std::fs::write(&path, "next\n").unwrap();
+        fs::write(&path, "next\n").unwrap();
         fixture
             .app
             .world_mut()
@@ -248,13 +251,13 @@ mod tests {
         let mut fixture = Fixture::new();
         let view = fixture.open("file.txt");
         fixture.discard_wakes();
-        std::fs::write(fixture.directory.path().join("file.txt"), "changed\n").unwrap();
+        fs::write(fixture.directory.path().join("file.txt"), "changed\n").unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
             fixture.wake.recv_timeout(remaining).unwrap();
             fixture.app.update();
-            if crate::host::editor::Edit::read(fixture.app.world(), view)
+            if Edit::read(fixture.app.world(), view)
                 .is_some_and(|editor| editor.core.buffer.rope == "changed\n")
             {
                 break;
@@ -266,7 +269,7 @@ mod tests {
     fn access_observations_do_not_retire_a_loaded_editor() {
         let mut fixture = Fixture::new();
         let view = fixture.open("file.txt");
-        let _ = std::fs::read_to_string(fixture.directory.path().join("file.txt")).unwrap();
+        let _ = fs::read_to_string(fixture.directory.path().join("file.txt")).unwrap();
         fixture
             .app
             .world_mut()
@@ -276,10 +279,7 @@ mod tests {
             ));
         fixture.app.update();
         assert_eq!(
-            (crate::host::editor::Edit::read(fixture.app.world(), view)
-                .unwrap()
-                .core
-                .buffer)
+            (Edit::read(fixture.app.world(), view).unwrap().core.buffer)
                 .rope
                 .to_string(),
             "original\n"
@@ -301,19 +301,16 @@ mod tests {
             fixture.registrations(),
             [fixture.directory.path().canonicalize().unwrap()]
         );
-        std::fs::create_dir(&parent).unwrap();
-        std::fs::write(&path, "created\n").unwrap();
+        fs::create_dir(&parent).unwrap();
+        fs::write(&path, "created\n").unwrap();
         Driver(&mut fixture.app)
             .drive_until(Duration::from_secs(5), |world| {
-                crate::host::editor::Edit::read(world, view).is_some()
+                Edit::read(world, view).is_some()
             })
             .expect("created file did not load");
         assert_eq!(fixture.registrations(), [parent.canonicalize().unwrap()]);
         assert_eq!(
-            (crate::host::editor::Edit::read(fixture.app.world(), view)
-                .unwrap()
-                .core
-                .buffer)
+            (Edit::read(fixture.app.world(), view).unwrap().core.buffer)
                 .rope
                 .to_string(),
             "created\n"

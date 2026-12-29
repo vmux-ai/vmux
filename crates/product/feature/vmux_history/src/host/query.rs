@@ -1,7 +1,10 @@
+use std::cmp::{Ordering, Reverse};
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::Changed as ComponentChanged;
 use bevy_ecs::system::Commands as WorldCommands;
+use vmux_api::command_bar::CommandBarUiState;
 use vmux_contract::event::HistoryOpenIntent;
 use vmux_contract::{Url, Visit, VisitCount, VisitedUrl};
 use vmux_ecs::{CreatedAt, LastVisitedAt, PageMetadata, UiEvent, UiIpcEventPlugin};
@@ -252,7 +255,7 @@ fn populate_pages(
                     scored.push((score, url_entity, last.0));
                 }
             }
-            scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+            scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(Ordering::Equal));
             ordered.extend(scored.into_iter().map(|(_, entity, last)| (entity, last)));
         } else {
             for (created, visited) in &visits {
@@ -260,7 +263,7 @@ fn populate_pages(
                     ordered.push((visited.0, created.0));
                 }
             }
-            ordered.sort_by_key(|(_, created)| std::cmp::Reverse(*created));
+            ordered.sort_by_key(|(_, created)| Reverse(*created));
         }
         let total = ordered.len();
         ordered.truncate(state.limit as usize);
@@ -370,7 +373,7 @@ fn suggestions_request(
             scored.push((score, url_entity, last.0));
         }
     }
-    scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(Ordering::Equal));
     scored.truncate(req.limit as usize);
     let mut entries = Vec::with_capacity(scored.len());
     for (_, url_entity, created) in scored {
@@ -387,9 +390,7 @@ fn suggestions_request(
             last_visited_at: last.0,
         });
     }
-    commands.trigger(vmux_ecs::UiStateWrite::<
-        vmux_api::command_bar::CommandBarUiState,
-    >::from_event(
+    commands.trigger(vmux_ecs::UiStateWrite::<CommandBarUiState>::from_event(
         trigger.event_target(),
         &HistorySuggestionsResponse {
             request_id: req.request_id,

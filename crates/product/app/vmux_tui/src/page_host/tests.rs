@@ -1,8 +1,17 @@
+use std::mem;
+
 use bevy_app::{App, AppExit, Last};
 use bevy_ecs::prelude::{MessageReader, ResMut, Resource};
+use vmux_api::page::UiPermissionQuery;
 use vmux_api::protocol::ClientMessage;
+use vmux_ecs::PageMetadata;
+use vmux_ecs::time::TimePlugin;
+use vmux_git::event::{FileGitBranchesRequest, RepositorySummaryRequest, StageRequest};
+use vmux_git::state::RepositoryUiState;
 use vmux_transport::{ServiceConnected, ServiceRequest};
 use vmux_ui::tui::{TuiKeyCode, TuiKeyEvent, TuiKeyModifiers, TuiPlugin, TuiTerminalInput};
+
+use crate::workspace_tui::contract::{ContainersTuiKeyRequest, EditorTuiKeyRequest};
 
 use super::*;
 
@@ -23,7 +32,7 @@ fn sessions_route_registers_permissions_under_sessions_url() {
     let mut app = App::new();
     app.init_resource::<CapturedRequests>()
         .add_plugins((
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_feature::RegistryPlugin,
             vmux_job::JobsPlugin,
             TuiPlugin::headless(100, 30),
@@ -44,7 +53,7 @@ fn sessions_route_registers_permissions_under_sessions_url() {
     for _ in 0..4 {
         app.update();
     }
-    let requests = std::mem::take(&mut app.world_mut().resource_mut::<CapturedRequests>().0);
+    let requests = mem::take(&mut app.world_mut().resource_mut::<CapturedRequests>().0);
     assert!(
         requests.iter().any(|msg| matches!(
             msg,
@@ -100,7 +109,7 @@ fn scriptable_start_formats_plain_stdout_without_tty_or_json() {
 fn git_route_derives_title_and_least_privilege_permissions_from_feature_manifest() {
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_feature::RegistryPlugin,
         vmux_job::JobsPlugin,
         TuiPlugin::headless(100, 30),
@@ -112,7 +121,7 @@ fn git_route_derives_title_and_least_privilege_permissions_from_feature_manifest
 
     let title = app
         .world()
-        .get::<vmux_ecs::PageMetadata>(page)
+        .get::<PageMetadata>(page)
         .expect("page metadata")
         .title
         .clone();
@@ -123,32 +132,17 @@ fn git_route_derives_title_and_least_privilege_permissions_from_feature_manifest
         let mut query = world.query::<&UiEventPermissions>();
         query.iter(world).copied().collect()
     };
+    assert!(UiPermissionQuery::new(url, RepositoryUiState::PERMISSION).allowed_by(&permissions));
+    assert!(UiPermissionQuery::new(url, StageRequest::PERMISSION).allowed_by(&permissions));
     assert!(
-        vmux_api::page::UiPermissionQuery::new(url, vmux_git::state::RepositoryUiState::PERMISSION)
-            .allowed_by(&permissions)
+        UiPermissionQuery::new(url, RepositorySummaryRequest::PERMISSION).allowed_by(&permissions)
     );
     assert!(
-        vmux_api::page::UiPermissionQuery::new(url, vmux_git::event::StageRequest::PERMISSION)
-            .allowed_by(&permissions)
-    );
-    assert!(
-        vmux_api::page::UiPermissionQuery::new(
-            url,
-            vmux_git::event::RepositorySummaryRequest::PERMISSION,
-        )
-        .allowed_by(&permissions)
-    );
-    assert!(
-        !vmux_api::page::UiPermissionQuery::new(
-            url,
-            vmux_git::event::FileGitBranchesRequest::PERMISSION,
-        )
-        .allowed_by(&permissions),
+        !UiPermissionQuery::new(url, FileGitBranchesRequest::PERMISSION).allowed_by(&permissions),
         "git:// must not receive editor-only permissions excluded from git vmux.ron"
     );
     assert!(
-        !vmux_api::page::UiPermissionQuery::new(url, StartInitRequest::PERMISSION)
-            .allowed_by(&permissions),
+        !UiPermissionQuery::new(url, StartInitRequest::PERMISSION).allowed_by(&permissions),
         "git:// must not receive Start page permissions"
     );
 }
@@ -157,7 +151,7 @@ fn git_route_derives_title_and_least_privilege_permissions_from_feature_manifest
 fn workspace_route_scopes_permissions_to_its_own_plugin() {
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_feature::RegistryPlugin,
         vmux_job::JobsPlugin,
         TuiPlugin::headless(100, 30),
@@ -172,26 +166,16 @@ fn workspace_route_scopes_permissions_to_its_own_plugin() {
         query.iter(world).copied().collect()
     };
     assert!(
-        vmux_api::page::UiPermissionQuery::new(
-            EDITOR_PAGE_URL,
-            crate::workspace_tui::contract::EditorTuiKeyRequest::PERMISSION,
-        )
-        .allowed_by(&permissions)
+        UiPermissionQuery::new(EDITOR_PAGE_URL, EditorTuiKeyRequest::PERMISSION)
+            .allowed_by(&permissions)
     );
     assert!(
-        !vmux_api::page::UiPermissionQuery::new(
-            EDITOR_PAGE_URL,
-            crate::workspace_tui::contract::ContainersTuiKeyRequest::PERMISSION,
-        )
-        .allowed_by(&permissions),
+        !UiPermissionQuery::new(EDITOR_PAGE_URL, ContainersTuiKeyRequest::PERMISSION)
+            .allowed_by(&permissions),
         "editor page must not receive sibling workspace page permissions"
     );
     assert!(
-        !vmux_api::page::UiPermissionQuery::new(
-            EDITOR_PAGE_URL,
-            vmux_git::event::StageRequest::PERMISSION,
-        )
-        .allowed_by(&permissions),
+        !UiPermissionQuery::new(EDITOR_PAGE_URL, StageRequest::PERMISSION).allowed_by(&permissions),
         "editor page must not receive git permissions"
     );
 }

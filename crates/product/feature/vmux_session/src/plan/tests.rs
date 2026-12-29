@@ -2,7 +2,9 @@ use std::path::PathBuf;
 use vmux_ecs::time::TimePlugin;
 
 use bevy_app::App;
+use bevy_ecs::hierarchy::ChildOf;
 use bevy_ecs::message::Messages;
+use bevy_ecs::name::Name;
 use vmux_api::session::{
     PlanEntryUpdate, PlanItemPriority, PlanItemStatus, PlanSummary, SessionId,
 };
@@ -184,11 +186,7 @@ fn projection_and_derived_summary_survive_session_plan_entity_restoration() {
     let session_id = SessionId("restored-session".to_string());
     let session = app
         .world_mut()
-        .spawn((
-            Session,
-            session_id.clone(),
-            bevy_ecs::name::Name::new("Restored"),
-        ))
+        .spawn((Session, session_id.clone(), Name::new("Restored")))
         .id();
     let plan = app
         .world_mut()
@@ -202,24 +200,24 @@ fn projection_and_derived_summary_survive_session_plan_entity_restoration() {
                 conversation_id: "c-1".to_string(),
                 agent_scope: "root".to_string(),
             },
-            bevy_ecs::hierarchy::ChildOf(session),
+            ChildOf(session),
         ))
         .id();
     app.world_mut().spawn((
         PlanItem,
         super::PlanItemId("i-2".to_string()),
-        bevy_ecs::name::Name::new("Second"),
+        Name::new("Second"),
         vmux_ecs::Order(1),
         PlanItemStatus::InProgress,
-        bevy_ecs::hierarchy::ChildOf(plan),
+        ChildOf(plan),
     ));
     app.world_mut().spawn((
         PlanItem,
         super::PlanItemId("i-1".to_string()),
-        bevy_ecs::name::Name::new("First"),
+        Name::new("First"),
         vmux_ecs::Order(0),
         PlanItemStatus::Completed,
-        bevy_ecs::hierarchy::ChildOf(plan),
+        ChildOf(plan),
     ));
     app.update();
 

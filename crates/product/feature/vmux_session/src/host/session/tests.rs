@@ -1,19 +1,22 @@
 use super::*;
 use crate::event::ChatItem;
+use crate::host::transcript::{MergedTranscriptTail, TranscriptPlugin};
 use crate::state::ChatUiState;
 #[cfg(host)]
 use bevy_ecs::system::RunSystemOnce;
-use std::path::Path;
+use bevy_ecs::system::SystemState;
+use std::path::{Path, PathBuf};
 use vmux_api::command_bar::{CommandBarPage, PromptRequest};
 use vmux_api::protocol::{
-    AgentPayload, AgentRequest, AgentRequestId, ApprovalDecision, ClientMessage, SharedMessage,
+    AgentAttachment, AgentPayload, AgentPromptEnvelope, AgentRequest, AgentRequestId,
+    ApprovalDecision, ClientMessage, SharedMessage,
 };
 use vmux_api::session::{AssistantBlock, EventId, MemberId, Message};
 use vmux_contract::PendingPromptAttachments;
 use vmux_contract::agent::{AgentRequestDispatchPlugin, AgentRequestInput, CommandOrigin};
 use vmux_contract::launcher::InlineTransitionRequested;
 use vmux_feature::RegistryPlugin;
-use vmux_feature::command::{CommandBarWorkDirectory, ContributedPage};
+use vmux_feature::command::{CommandBarWorkDirectory, CommandRuntimePlugin, ContributedPage};
 use vmux_session::{
     ConversationAppendReceived, ConversationEvent, EventIdentity, MessageContent, RunApproval,
     RunState, SetupPending, TitlePending,
@@ -28,7 +31,7 @@ impl StartFixture {
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             (TestCorePlugins, AgentRequestDispatchPlugin),
-            (RegistryPlugin, vmux_feature::command::CommandRuntimePlugin),
+            (RegistryPlugin, CommandRuntimePlugin),
             (crate::QueuePlugin, vmux_job::JobsPlugin, ChatHostPlugin),
         ))
         .add_message::<CreateRequest>()
@@ -39,7 +42,7 @@ impl StartFixture {
     fn request(&mut self, prompt: &str, stack: Entity) -> (Entity, SessionId) {
         let request = StartRequest::from_prompt(
             prompt,
-            std::path::PathBuf::new(),
+            PathBuf::new(),
             AgentId("mock".into()),
             PageOpenTarget::Stack(stack),
             Vec::new(),
@@ -169,7 +172,7 @@ fn replaying_reserved_start_request_never_duplicates_session_or_initial_prompt()
     let first_request = StartRequest::from_prompt_with_id(
         reserved.clone(),
         "hello world",
-        std::path::PathBuf::from("/tmp"),
+        PathBuf::from("/tmp"),
         AgentId("codex".into()),
         PageOpenTarget::Stack(stack),
         Vec::new(),
@@ -231,7 +234,7 @@ fn only_the_matching_creation_rejection_marks_the_start_failed() {
         crate::mutation::Mutation::create(crate::mutation::Creation {
             name: "start".into(),
             description: String::new(),
-            cwd: std::path::PathBuf::new(),
+            cwd: PathBuf::new(),
             agent: None,
             stage: crate::StageId("active".into()),
             created_at: 1,
@@ -307,7 +310,7 @@ fn session_views_resolve_the_page_before_runtime_attachment_and_ignore_stale_tar
             },
         ))
         .id();
-    let mut lookup = bevy_ecs::system::SystemState::<SessionViews>::new(&mut world);
+    let mut lookup = SystemState::<SessionViews>::new(&mut world);
     assert_eq!(lookup.get(&world).unwrap().session(view), Some(actual));
     world.entity_mut(stack).remove::<EntityTarget<Session>>();
     assert_eq!(lookup.get(&world).unwrap().session(view), Some(actual));
@@ -395,7 +398,7 @@ fn canonical_prepend_preserves_the_visible_items_and_generation() {
     projection.state.items = items.clone();
     projection.tail_start = 464;
     projection.tail = items[464..].to_vec();
-    let _ = crate::host::transcript::MergedTranscriptTail::from((
+    let _ = MergedTranscriptTail::from((
         &mut projection,
         TranscriptTail {
             items: items[464..].to_vec(),
@@ -421,7 +424,7 @@ fn created_session_publishes_the_initial_prompt_before_agent_attachment() {
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         TestCorePlugins,
         (crate::history::HistoryPlugin, crate::QueuePlugin),
-        (StartPlugin, crate::host::transcript::TranscriptPlugin),
+        (StartPlugin, TranscriptPlugin),
         vmux_ecs::UiStatePlugin::<ChatUiState>::default(),
     ))
     .init_resource::<Published>()
@@ -433,10 +436,10 @@ fn created_session_publishes_the_initial_prompt_before_agent_attachment() {
         .resource_mut::<Messages<StartRequest>>()
         .write(StartRequest::from_prompt(
             "Fix session startup",
-            std::path::PathBuf::new(),
+            PathBuf::new(),
             AgentId("mock".into()),
             PageOpenTarget::Stack(stack),
-            vec![vmux_api::protocol::AgentAttachment {
+            vec![AgentAttachment {
                 path: "/tmp/screenshot.png".into(),
                 name: "screenshot.png".into(),
                 mime_type: "image/png".into(),
@@ -518,7 +521,7 @@ fn created_session_publishes_the_initial_prompt_before_agent_attachment() {
             messages: vec![
                 Message::user_with_attachments(prompt.1, prompt.2),
                 Message::Assistant {
-                    blocks: vec![vmux_api::session::AssistantBlock::Text("Started".into())],
+                    blocks: vec![AssistantBlock::Text("Started".into())],
                 },
             ],
         });
@@ -670,7 +673,7 @@ fn host_title_finalization_updates_pending_session_on_idle() {
             reply_to: None,
         },
         MessageContent(Message::Assistant {
-            blocks: vec![vmux_api::session::AssistantBlock::Text(
+            blocks: vec![AssistantBlock::Text(
                 "Fixed the terminal resize ordering in the layout system.".into(),
             )],
         }),
@@ -737,7 +740,7 @@ fn host_title_finalization_fills_description_without_overwriting_native_title() 
             reply_to: None,
         },
         MessageContent(Message::Assistant {
-            blocks: vec![vmux_api::session::AssistantBlock::Text(
+            blocks: vec![AssistantBlock::Text(
                 "Created the responsive landing page layout.".into(),
             )],
         }),
@@ -814,7 +817,7 @@ fn setup_opens_a_session_without_creating_user_content() {
     app.add_message::<StartRequest>();
     let stack = app.world_mut().spawn_empty().id();
     app.world_mut().write_message(StartRequest::for_setup(
-        std::path::PathBuf::new(),
+        PathBuf::new(),
         AgentId("mock".into()),
         PageOpenTarget::Stack(stack),
     ));
@@ -881,7 +884,7 @@ fn host_title_finalization_strips_handoff_context_envelope() {
         ))
         .id();
     let actor_id = MemberId::local(&session_id);
-    let wrapped = vmux_api::protocol::AgentPromptEnvelope::compose(
+    let wrapped = AgentPromptEnvelope::compose(
         "Summarize the release checklist",
         Some("VMUX CLI: Control Vmux via the vmux CLI."),
     );

@@ -449,8 +449,15 @@ fn project(
 
 #[cfg(test)]
 mod tests {
+    use vmux_api::UiEventPermissions;
+    use vmux_ecs::ui::UiEmitEvent;
+    use vmux_ecs::{
+        PageMetadata, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision, UiIpcPlugin,
+        UiIpcReady, UiPlugin, UiState,
+    };
+
+    use super::super::{PendingApproval, START_PAGE_URL, START_PERMISSIONS};
     use super::*;
-    use vmux_ecs::{PageMetadata, UiState};
 
     #[test]
     fn cancel_turn_during_starting_closes_session_and_resets_phase() {
@@ -495,18 +502,15 @@ mod tests {
     #[test]
     fn project_updates_when_service_connection_changes() {
         let mut app = App::new();
-        app.add_plugins((
-            vmux_ecs::UiIpcPlugin,
-            vmux_ecs::UiPlugin::<StartTuiUiState, ()>::default(),
-        ))
-        .add_observer(|trigger: On<vmux_ecs::ui::UiEmitEvent>| {
-            trigger.event().receipt.mark_delivered();
-        })
-        .add_systems(Update, project);
-        app.world_mut().spawn(vmux_api::UiEventPermissions {
-            url: super::super::START_PAGE_URL,
+        app.add_plugins((UiIpcPlugin, UiPlugin::<StartTuiUiState, ()>::default()))
+            .add_observer(|trigger: On<UiEmitEvent>| {
+                trigger.event().receipt.mark_delivered();
+            })
+            .add_systems(Update, project);
+        app.world_mut().spawn(UiEventPermissions {
+            url: START_PAGE_URL,
             owns_subtree: true,
-            permissions: super::super::START_PERMISSIONS,
+            permissions: START_PERMISSIONS,
         });
         let mut session = StartSession::from_init(&StartInitRequest {
             workspace: "/tmp".to_string(),
@@ -523,12 +527,12 @@ mod tests {
             .spawn((
                 session,
                 UiState::<StartTuiUiState>::default(),
-                vmux_ecs::UiIpcGeneration(1),
-                vmux_ecs::UiIpcNavigationRevision(1),
-                vmux_ecs::UiIpcEpoch(1),
-                vmux_ecs::UiIpcReady,
+                UiIpcGeneration(1),
+                UiIpcNavigationRevision(1),
+                UiIpcEpoch(1),
+                UiIpcReady,
                 PageMetadata {
-                    url: super::super::START_PAGE_URL.to_string(),
+                    url: START_PAGE_URL.to_string(),
                     ..Default::default()
                 },
             ))
@@ -562,11 +566,8 @@ mod tests {
     #[test]
     fn service_disconnect_clears_inflight_state_and_stops_animation() {
         let mut app = App::new();
-        app.add_plugins((
-            vmux_ecs::UiIpcPlugin,
-            vmux_ecs::UiPlugin::<StartTuiUiState, ()>::default(),
-        ))
-        .add_systems(Update, project);
+        app.add_plugins((UiIpcPlugin, UiPlugin::<StartTuiUiState, ()>::default()))
+            .add_systems(Update, project);
         app.world_mut().spawn((
             Name::new("TuiAnimationActive"),
             TuiAnimationActive::default(),
@@ -584,7 +585,7 @@ mod tests {
         session.run_status = RunStatusKind::Streaming;
         session.active_session_id = Some("sid-1".to_string());
         session.pending_prompts.push("queued".to_string());
-        session.pending_approval = Some(crate::start_tui::PendingApproval {
+        session.pending_approval = Some(PendingApproval {
             call_id: "c1".into(),
             tool_name: "bash".into(),
             args_preview: "ls".into(),

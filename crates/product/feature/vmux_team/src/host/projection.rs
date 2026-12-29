@@ -450,6 +450,7 @@ fn sync_profiles(
 mod tests {
     use super::*;
     use uuid::Uuid;
+    use vmux_api::team::TeamAgentSubtitle;
     use vmux_contract::agent::AgentRequestDispatchPlugin;
     use vmux_profile::{Paths, Profile as StoredProfile, ProfileDirectories};
 
@@ -501,24 +502,18 @@ mod tests {
     fn space_profile_labels_follow_restored_and_refreshed_canonical_names() {
         let mut app = App::new();
         app.add_plugins((AgentRequestDispatchPlugin, ProjectionPlugin));
-        let root = app
-            .world_mut()
-            .spawn((vmux_contract::account::Root, Active, vmux_ecs::Ready))
-            .id();
-        let account = app
-            .world_mut()
-            .spawn((vmux_contract::account::Account, ChildOf(root)))
-            .id();
+        let root = app.world_mut().spawn((Root, Active, Ready)).id();
+        let account = app.world_mut().spawn((Account, ChildOf(root))).id();
         app.world_mut()
             .spawn(ActiveProfile(StoredProfile::named("personal")));
         let canonical = app
             .world_mut()
             .spawn((
-                vmux_contract::account::Profile,
+                AccountProfile,
                 vmux_ecs::Uuid(Uuid::new_v4().to_string()),
                 ProfileId("personal".into()),
                 Name::new("Restored"),
-                vmux_contract::account::Owner(account),
+                Owner(account),
             ))
             .id();
         let space = app
@@ -587,10 +582,7 @@ mod tests {
             Some("work")
         );
         assert_eq!(presentation.0.agents.len(), 1);
-        assert_eq!(
-            presentation.0.agents[0].subtitle,
-            vmux_api::team::TeamAgentSubtitle::Role
-        );
+        assert_eq!(presentation.0.agents[0].subtitle, TeamAgentSubtitle::Role);
     }
 
     #[test]

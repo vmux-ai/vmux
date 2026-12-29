@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::convert::Infallible;
 use std::marker::PhantomData;
 use vmux_cef::prelude::HostWindow;
 
@@ -201,7 +202,7 @@ struct ReattachAllocation {
 }
 
 impl Command for ReattachAllocation {
-    type Out = Result<Option<Entity>, std::convert::Infallible>;
+    type Out = Result<Option<Entity>, Infallible>;
 
     fn apply(self, world: &mut World) -> Self::Out {
         let Self {
@@ -307,7 +308,7 @@ struct PromotionCheck {
 }
 
 impl Command for PromotionCheck {
-    type Out = Result<bool, std::convert::Infallible>;
+    type Out = Result<bool, Infallible>;
 
     fn apply(self, world: &mut World) -> Self::Out {
         let Self {

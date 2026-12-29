@@ -1,6 +1,9 @@
+use std::fs;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
+use vmux_api::space::ProjectRow;
 use vmux_contract::event::team::TeamMemberRow;
 use vmux_contract::git_url::GIT_PAGE_URL;
 use vmux_contract::page::ActiveTaskProjection;
@@ -367,7 +370,7 @@ fn active_terminal_does_not_present_a_stale_agent() {
 
 #[test]
 fn active_project_choices_reuse_projected_repository_identity() {
-    let active = vmux_api::space::ProjectRow {
+    let active = ProjectRow {
         path: "/repo/vmux/.worktrees/vmx-226".into(),
         label: "vmux".into(),
         display_path: "/repo/vmux".into(),
@@ -375,7 +378,7 @@ fn active_project_choices_reuse_projected_repository_identity() {
         is_worktree: true,
         ..Default::default()
     };
-    let duplicate = vmux_api::space::ProjectRow {
+    let duplicate = ProjectRow {
         path: "/repo/vmux".into(),
         label: "vmux".into(),
         display_path: "/repo/vmux".into(),
@@ -399,7 +402,7 @@ fn active_project_choices_reuse_projected_repository_identity() {
 fn git_selection_keeps_a_nested_projects_pending_branch() {
     let repository = vmux_test::TempDir::new("vmux-layout-active").unwrap();
     let nested = repository.path().join("crates/app");
-    std::fs::create_dir_all(&nested).unwrap();
+    fs::create_dir_all(&nested).unwrap();
     let pending = crate::page_context::PendingWorkspaceSelection::from((
         nested.to_string_lossy().into_owned(),
         "feature".into(),

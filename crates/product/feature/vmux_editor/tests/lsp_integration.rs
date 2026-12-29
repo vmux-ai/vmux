@@ -1,4 +1,6 @@
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use vmux_lsp::client::ServerClient;
@@ -14,7 +16,7 @@ struct Mock {
 impl Mock {
     fn open(name: &str, dir: &Path) -> Self {
         let file = dir.join(name);
-        std::fs::write(&file, "fn x() {}\n").unwrap();
+        fs::write(&file, "fn x() {}\n").unwrap();
 
         let spec = ServerSpec::new(
             env!("CARGO_BIN_EXE_vmux_mock_lsp").to_string(),
@@ -36,7 +38,7 @@ impl Mock {
         }
     }
 
-    fn await_message(&self, wanted: &str) -> (std::path::PathBuf, String) {
+    fn await_message(&self, wanted: &str) -> (PathBuf, String) {
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut seen = Vec::new();
         loop {
@@ -52,7 +54,7 @@ impl Mock {
                 Instant::now() < deadline,
                 "no {wanted:?} within timeout; saw {seen:?}"
             );
-            std::thread::sleep(Duration::from_millis(20));
+            thread::sleep(Duration::from_millis(20));
         }
     }
 }

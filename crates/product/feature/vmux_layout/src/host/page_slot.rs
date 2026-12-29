@@ -1,10 +1,12 @@
+use std::time::Instant;
+
 use bevy_app::prelude::*;
 use bevy_ecs::entity::EntityHashSet;
 use bevy_ecs::prelude::*;
 use vmux_cef::prelude::BinIpcBlocked;
 use vmux_contract::PageNavigation;
 use vmux_ecs::page::{HostsPage, PageReady};
-use vmux_ecs::time::{Deadline, DeadlinePlugin, TimeWake};
+use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimeWake};
 use vmux_ecs::{CascadeRemovePlugin, PageMetadata, PagePresented};
 use vmux_flex::prelude::Visibility;
 
@@ -284,11 +286,11 @@ fn refresh_pending(
 fn expire(
     mut transitions: Populated<(&Current, &mut Transition, Option<&Layer>)>,
     handoffs: Query<&SurfaceHandoff>,
-    clock: Option<Res<vmux_ecs::time::Clock>>,
+    clock: Option<Res<Clock>>,
 ) {
     let now = clock
         .as_deref()
-        .map_or_else(std::time::Instant::now, |clock| clock.now());
+        .map_or_else(Instant::now, |clock| clock.now());
     for (current, mut transition, layer) in &mut transitions {
         let terminal = matches!(transition.phase, Phase::Committed | Phase::Failed);
         let timed_out = !terminal && transition.deadline.is_some_and(|deadline| now >= deadline);
@@ -350,12 +352,12 @@ fn schedule_deadline_wake(
         (Entity, &Transition),
         Or<(Changed<Transition>, Without<Deadline<PageSlotTimeout>>)>,
     >,
-    clock: Option<Res<vmux_ecs::time::Clock>>,
+    clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
     let now = clock
         .as_deref()
-        .map_or_else(std::time::Instant::now, |clock| clock.now());
+        .map_or_else(Instant::now, |clock| clock.now());
     for (entity, transition) in &changed {
         let terminal = matches!(transition.phase, Phase::Committed | Phase::Failed);
         let timed_out = !terminal && transition.deadline.is_some_and(|deadline| now >= deadline);

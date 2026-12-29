@@ -116,16 +116,22 @@ impl SanitizedTerminalText<'_> {
 
 #[cfg(test)]
 mod sanitize_tests {
-    use super::super::boxed_pane::BoxedPaneCanvas;
-    use super::super::space_switcher::SpaceSwitcherCanvas;
-    use super::super::status_bar::StatusBarCanvas;
-    use super::{SanitizedTerminalText, SidebarCanvas};
-    use crate::theme::{Theme, ThemePreset};
-    use crate::world::{PaneView, Rect};
+    use std::slice;
+
     use bevy_ecs::prelude::Entity;
     use vmux_api::space::{SpaceRow, SpacesListEvent};
     use vmux_layout::event::{SideSheetPane, SideSheetState, StackNode};
     use vmux_layout::state::LayoutUiState;
+
+    use crate::session::{SpacePickerModal, SpacePickerMode};
+    use crate::theme::{Theme, ThemePreset};
+    use crate::world::{PaneView, Rect};
+
+    use super::super::HitMap;
+    use super::super::boxed_pane::BoxedPaneCanvas;
+    use super::super::space_switcher::SpaceSwitcherCanvas;
+    use super::super::status_bar::StatusBarCanvas;
+    use super::{SanitizedTerminalText, SidebarCanvas};
 
     #[test]
     fn strips_osc_and_csi_control_sequences_from_untrusted_text() {
@@ -179,15 +185,15 @@ mod sanitize_tests {
             out: &mut out,
             theme,
         }
-        .draw(rect, &ui, std::slice::from_ref(&pane), false, false);
+        .draw(rect, &ui, slice::from_ref(&pane), false, false);
         BoxedPaneCanvas {
             out: &mut out,
             theme,
         }
         .draw_boxed_pane(&pane);
-        let picker = crate::session::SpacePickerModal {
+        let picker = SpacePickerModal {
             selected: 0,
-            mode: crate::session::SpacePickerMode::Browse,
+            mode: SpacePickerMode::Browse,
         };
         SpaceSwitcherCanvas {
             out: &mut out,
@@ -254,7 +260,7 @@ mod sanitize_tests {
         };
         let mut out = String::new();
         let theme = Theme::new(ThemePreset::GithubLight, true);
-        let mut hits = super::super::HitMap::default();
+        let mut hits = HitMap::default();
         SidebarCanvas {
             out: &mut out,
             theme,
@@ -288,7 +294,7 @@ mod sanitize_tests {
                 h: 1,
             },
             &ui,
-            std::slice::from_ref(&pane),
+            slice::from_ref(&pane),
             false,
             false,
         );
@@ -316,7 +322,7 @@ mod sanitize_tests {
                 h: 1,
             },
             &ui,
-            std::slice::from_ref(&temp_pane),
+            slice::from_ref(&temp_pane),
             false,
             false,
         );

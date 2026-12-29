@@ -1,12 +1,21 @@
+#[cfg(unix)]
+use std::ffi::CString;
+use std::path::Path;
+use std::thread;
+
 use bevy_ecs::system::SystemState;
+use vmux_feature::settings::SettingsSection;
+use vmux_layout::pane::SynchronizePanes;
+use vmux_layout::tab::Tab;
 
 use super::*;
 use crate::navigator::{FileNavigator, NavigatorMode};
-use crate::render::FrameRects;
+use crate::render::frame::{FrameCanvas, FrameOverlays};
+use crate::render::{FrameLayout, FrameRects};
 use crate::settings::SettingsModal;
 use crate::world::{DesktopConfig, TuiRuntimePlugin};
 
-fn boot_session_app(cols: u16, rows: u16, dir: &std::path::Path) -> App {
+fn boot_session_app(cols: u16, rows: u16, dir: &Path) -> App {
     let mut app = App::new();
     app.add_plugins((
         TuiRuntimePlugin {
@@ -38,7 +47,7 @@ fn boot_session_app(cols: u16, rows: u16, dir: &std::path::Path) -> App {
         if count > 0 || Instant::now() >= deadline {
             break;
         }
-        std::thread::sleep(Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
     }
     app
 }
@@ -58,7 +67,7 @@ fn sync_hit_map(app: &mut App, pane_gap: bool) -> (Option<Rect>, HitMap) {
         let sidebar_open = ui.layout.map(|l| l.side_sheet_open).unwrap_or(true);
         let header_open = ui.layout.map(|l| l.header_open).unwrap_or(true);
         let FrameRects(_, _, ws) = FrameRects::from((
-            crate::render::FrameLayout { cols, rows },
+            FrameLayout { cols, rows },
             sidebar_open,
             header_open,
             bar_position,
@@ -70,18 +79,18 @@ fn sync_hit_map(app: &mut App, pane_gap: bool) -> (Option<Rect>, HitMap) {
     let sidebar_open = ui.layout.map(|l| l.side_sheet_open).unwrap_or(true);
     let header_open = ui.layout.map(|l| l.header_open).unwrap_or(true);
     let FrameRects(side, _, _) = FrameRects::from((
-        crate::render::FrameLayout { cols, rows },
+        FrameLayout { cols, rows },
         sidebar_open,
         header_open,
         bar_position,
         sidebar_width,
     ));
-    let (_, hits) = crate::render::frame::FrameCanvas { cols, rows }.build(
+    let (_, hits) = FrameCanvas { cols, rows }.build(
         (&ui, &panes, &dividers),
         (bar_position, sidebar_width, false, &[]),
         (ThemePreset::default(), None, true),
         (pane_gap, false, false),
-        crate::render::frame::FrameOverlays::default(),
+        FrameOverlays::default(),
     );
     let window = app
         .world_mut()
@@ -393,11 +402,9 @@ fn leader_colon_new_creates_space_with_bound_project_dir() {
             .map(|s| s.name)
     };
     assert_eq!(active_space.as_deref(), Some("mistral"));
-    let spaces = <vmux_space::SpaceConfig as vmux_feature::settings::SettingsSection>::get_in(
-        app.world_mut(),
-    )
-    .unwrap()
-    .clone();
+    let spaces = <vmux_space::SpaceConfig as SettingsSection>::get_in(app.world_mut())
+        .unwrap()
+        .clone();
     let doc = app
         .world_mut()
         .query::<&vmux_setting::SettingsDocument>()
@@ -431,7 +438,7 @@ fn leader_bracket_enters_copy_mode_selects_and_renders_scroll_badge() {
         if ready {
             break;
         }
-        std::thread::sleep(Duration::from_millis(15));
+        thread::sleep(Duration::from_millis(15));
     }
     send_input(&mut app, b"\x02");
     for _ in 0..3 {
@@ -450,14 +457,14 @@ fn leader_bracket_enters_copy_mode_selects_and_renders_scroll_badge() {
             entered = true;
             break;
         }
-        std::thread::sleep(Duration::from_millis(15));
+        thread::sleep(Duration::from_millis(15));
     }
     assert!(entered, "leader + [ must enter terminal copy mode");
 
     send_input(&mut app, b"vll");
     for _ in 0..6 {
         app.update();
-        std::thread::sleep(Duration::from_millis(15));
+        thread::sleep(Duration::from_millis(15));
     }
     let has_badge = {
         let mut state: SystemState<LayoutProjection> = SystemState::new(app.world_mut());
@@ -470,7 +477,7 @@ fn leader_bracket_enters_copy_mode_selects_and_renders_scroll_badge() {
             h: 20,
         };
         let (panes, dividers, _) = projection.pane_views(ws, false);
-        let (frame, _) = crate::render::frame::FrameCanvas {
+        let (frame, _) = FrameCanvas {
             cols: 100,
             rows: 24,
         }
@@ -479,7 +486,7 @@ fn leader_bracket_enters_copy_mode_selects_and_renders_scroll_badge() {
             (BarPosition::Top, None, false, &[]),
             (ThemePreset::Nord, None, true),
             (false, false, false),
-            crate::render::frame::FrameOverlays::default(),
+            FrameOverlays::default(),
         );
         frame.contains('[') && frame.contains('/') && frame.contains(']')
     };
@@ -501,7 +508,7 @@ fn leader_bracket_enters_copy_mode_selects_and_renders_scroll_badge() {
             exited = true;
             break;
         }
-        std::thread::sleep(Duration::from_millis(15));
+        thread::sleep(Duration::from_millis(15));
     }
     assert!(exited, "pressing q must exit copy mode");
 }
@@ -526,7 +533,7 @@ fn prompt_supports_cursor_editing_history_completion_settings_and_tmux_commands(
     }
     let renamed = app
         .world_mut()
-        .query::<&vmux_layout::tab::Tab>()
+        .query::<&Tab>()
         .iter(app.world())
         .any(|tab| tab.name == "ops");
     assert!(renamed, ":rename-window must update the active tab name");
@@ -555,7 +562,7 @@ fn prompt_supports_cursor_editing_history_completion_settings_and_tmux_commands(
         app.update();
     }
     assert_eq!(
-        <LayoutSettings as vmux_feature::settings::SettingsSection>::get_in(app.world_mut())
+        <LayoutSettings as SettingsSection>::get_in(app.world_mut())
             .unwrap()
             .pane
             .gap,
@@ -583,7 +590,7 @@ fn prompt_supports_cursor_editing_history_completion_settings_and_tmux_commands(
         .clone();
     assert!(err.is_some(), "invalid set-option must show error");
     assert_eq!(
-        <LayoutSettings as vmux_feature::settings::SettingsSection>::get_in(app.world_mut())
+        <LayoutSettings as SettingsSection>::get_in(app.world_mut())
             .unwrap()
             .pane
             .gap,
@@ -613,7 +620,7 @@ fn prompt_supports_cursor_editing_history_completion_settings_and_tmux_commands(
     }
     let synced_tabs = app
         .world_mut()
-        .query_filtered::<Entity, With<vmux_layout::pane::SynchronizePanes>>()
+        .query_filtered::<Entity, With<SynchronizePanes>>()
         .iter(app.world())
         .count();
     assert_eq!(synced_tabs, 1, "sync-panes on must mark active tab synced");
@@ -687,7 +694,7 @@ fn prompt_supports_cursor_editing_history_completion_settings_and_tmux_commands(
     #[cfg(unix)]
     {
         let fifo_path = dir.path().join("pipe.fifo");
-        let c_path = std::ffi::CString::new(fifo_path.to_str().unwrap()).unwrap();
+        let c_path = CString::new(fifo_path.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) }, 0);
         let fifo_cmd = format!("\x15pipe-pane {}\r", fifo_path.display());
         send_input(&mut app, fifo_cmd.as_bytes());

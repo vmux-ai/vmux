@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::time::Instant;
 
 use bevy_app::{App, Plugin, Update};
@@ -157,7 +158,7 @@ fn expire_presentation(
     let now = clock
         .as_deref()
         .map_or_else(Instant::now, |clock| clock.now());
-    let mut views = std::collections::HashSet::new();
+    let mut views = HashSet::new();
     for (entity, deadline, operation) in &operations {
         if deadline.0 > now {
             continue;

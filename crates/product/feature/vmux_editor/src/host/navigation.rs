@@ -8,6 +8,8 @@ use vmux_contract::layout::tab::{Tab, TabHierarchy, TabWorkspace, TabWorktree};
 use vmux_git::RepoInfoCache;
 use vmux_path::PathIdentity;
 
+use crate::lsp::manager::LspGoto;
+
 mod checkout;
 mod goto;
 
@@ -15,7 +17,7 @@ pub(crate) struct NavigationPlugin;
 
 impl Plugin for NavigationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<crate::lsp::manager::LspGoto>()
+        app.add_message::<LspGoto>()
             .add_message::<RecordVisitRequest>()
             .add_plugins((checkout::CheckoutPlugin, goto::GotoPlugin));
     }
@@ -223,18 +225,24 @@ struct Resume {
 
 #[cfg(test)]
 mod tests {
-    use crate::host::editor::FileView;
-    use crate::host::viewport::FileViewport;
     use std::path::Path;
+    use std::sync::{Arc, Mutex};
+
+    use rkyv::rancor::Error as RkyvError;
+    use vmux_api::BinEvent;
+    use vmux_api::editor::{KeymapKind, WordWrap};
+    use vmux_cef::prelude::Browsers;
+    use vmux_contract::event::FileUiState;
     use vmux_ecs::PageMetadata;
 
     use super::*;
     use crate::edit::highlight_cache::HighlightCache;
+    use crate::edit::{Document, EditCommand, EditMode};
+    use crate::fold::FoldState;
+    use crate::host::editor::{Edit, EditorBundle, FileView};
+    use crate::host::viewport::FileViewport;
     use crate::keymap::EditorKeymap;
-    use std::sync::{Arc, Mutex};
-    use vmux_api::BinEvent;
-    use vmux_cef::prelude::Browsers;
-    use vmux_contract::event::FileUiState;
+    use crate::lsp::manager::DocumentFixture;
 
     struct GotoSession {
         app: App,
@@ -247,22 +255,13 @@ mod tests {
             let text = (0..600)
                 .map(|index| format!("let v{index} = {index};\n"))
                 .collect::<String>();
-            let core = crate::edit::Document::new(
-                path.to_path_buf(),
-                "Rust".into(),
-                &text,
-                crate::edit::EditMode::Normal,
-            );
-            let edit = crate::host::editor::EditorBundle::new(
-                core,
-                HighlightCache::new(path),
-                crate::fold::FoldState::default(),
-            );
+            let core = Document::new(path.to_path_buf(), "Rust".into(), &text, EditMode::Normal);
+            let edit = EditorBundle::new(core, HighlightCache::new(path), FoldState::default());
             let emitted = Arc::new(Mutex::new(Vec::new()));
             let sink = emitted.clone();
             let mut app = App::new();
             app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-                .add_message::<crate::lsp::manager::LspGoto>()
+                .add_message::<LspGoto>()
                 .add_plugins((
                     NavigationPlugin,
                     vmux_ecs::UiStatePlugin::<FileUiState>::default(),
@@ -277,7 +276,7 @@ mod tests {
                             FileUiState,
                             <FileUiState as vmux_api::UiState>::Update,
                         >,
-                        rkyv::rancor::Error,
+                        RkyvError,
                     >(trigger.event().payload.as_ref())
                     .unwrap();
                     let mut list = sink.lock().unwrap();
@@ -304,11 +303,11 @@ mod tests {
                         top_row: 0,
                         rows: 40,
                         wrap_columns: 0,
-                        word_wrap: vmux_api::editor::WordWrap::Off,
+                        word_wrap: WordWrap::Off,
                         word_wrap_column: 80,
                         scroll_revision: 0,
                     },
-                    EditorKeymap(vmux_api::editor::KeymapKind::Vscode),
+                    EditorKeymap(KeymapKind::Vscode),
                     vmux_ecs::UiIpcGeneration(1),
                     vmux_ecs::UiIpcNavigationRevision(1),
                     vmux_ecs::UiIpcEpoch(1),
@@ -341,15 +340,13 @@ mod tests {
                 .expect("a file view")
                 .path
                 .clone();
-            self.app
-                .world_mut()
-                .write_message(crate::lsp::manager::LspGoto {
-                    entity,
-                    path,
-                    line,
-                    utf16_col: 0,
-                    origin: None,
-                });
+            self.app.world_mut().write_message(LspGoto {
+                entity,
+                path,
+                line,
+                utf16_col: 0,
+                origin: None,
+            });
             self.app.update();
         }
     }
@@ -359,49 +356,35 @@ mod tests {
         for change in 0..3 {
             let path = Path::new("/tmp/goto.rs");
             let mut fixture = GotoSession::scrolled_to_the_top_of(path);
-            let scope = crate::lsp::manager::DocumentFixture::open(
-                fixture.app.world_mut(),
-                fixture.view,
-                path,
-                1,
-            );
+            let scope = DocumentFixture::open(fixture.app.world_mut(), fixture.view, path, 1);
             let origin = scope.origin(fixture.app.world_mut(), fixture.view, path);
-            fixture
-                .app
-                .world_mut()
-                .write_message(crate::lsp::manager::LspGoto {
-                    entity: fixture.view,
-                    path: path.into(),
-                    line: 5,
-                    utf16_col: 0,
-                    origin: Some(origin),
-                });
+            fixture.app.world_mut().write_message(LspGoto {
+                entity: fixture.view,
+                path: path.into(),
+                line: 5,
+                utf16_col: 0,
+                origin: Some(origin),
+            });
             match change {
                 0 => {}
                 1 => {
-                    crate::host::editor::Edit::get_mut(fixture.app.world_mut(), fixture.view)
+                    Edit::get_mut(fixture.app.world_mut(), fixture.view)
                         .unwrap()
                         .core
-                        .apply(crate::edit::EditCommand::InsertText("mine".into()));
+                        .apply(EditCommand::InsertText("mine".into()));
                 }
                 2 => {
                     fixture.app.world_mut().entity_mut(scope.document).despawn();
-                    crate::lsp::manager::DocumentFixture::open(
-                        fixture.app.world_mut(),
-                        fixture.view,
-                        path,
-                        1,
-                    );
+                    DocumentFixture::open(fixture.app.world_mut(), fixture.view, path, 1);
                 }
                 _ => unreachable!(),
             }
-            let before = crate::host::editor::Edit::read(fixture.app.world(), fixture.view)
+            let before = Edit::read(fixture.app.world(), fixture.view)
                 .unwrap()
                 .core
                 .primary();
             fixture.app.update();
-            let editor =
-                crate::host::editor::Edit::read(fixture.app.world(), fixture.view).unwrap();
+            let editor = Edit::read(fixture.app.world(), fixture.view).unwrap();
             if change == 0 {
                 assert_eq!(editor.core.cursor_pos().line, 5);
             } else {

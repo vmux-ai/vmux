@@ -1,3 +1,10 @@
+use std::collections::HashSet;
+use std::env;
+use std::ffi::OsString;
+use std::fs;
+use std::process;
+use std::sync::{Mutex, MutexGuard};
+
 use super::*;
 use crate::{Header, cef::LayoutCef, pane::Pane, stack::Stack};
 use bevy_ecs::relationship::Relationship;
@@ -199,22 +206,22 @@ fn scaffold_builds_tab_pane_stack_under_space() {
     assert_eq!(app.world().get::<ChildOf>(stack).unwrap().get(), pane);
 }
 
-static HOME_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static HOME_ENV_LOCK: Mutex<()> = Mutex::new(());
 
 struct HomeEnvGuard {
-    _guard: std::sync::MutexGuard<'static, ()>,
-    old_home: Option<std::ffi::OsString>,
+    _guard: MutexGuard<'static, ()>,
+    old_home: Option<OsString>,
 }
 
 impl HomeEnvGuard {
     fn use_temp_home(name: &str) -> Self {
         let guard = HOME_ENV_LOCK.lock().expect("home env lock");
-        let old_home = std::env::var_os("HOME");
-        let home = std::env::temp_dir().join(format!("vmux-test-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
-        std::fs::create_dir_all(&home).expect("create temp home");
+        let old_home = env::var_os("HOME");
+        let home = env::temp_dir().join(format!("vmux-test-{name}-{}", process::id()));
+        let _ = fs::remove_dir_all(&home);
+        fs::create_dir_all(&home).expect("create temp home");
         unsafe {
-            std::env::set_var("HOME", &home);
+            env::set_var("HOME", &home);
         }
         Self {
             _guard: guard,
@@ -227,9 +234,9 @@ impl Drop for HomeEnvGuard {
     fn drop(&mut self) {
         unsafe {
             if let Some(home) = &self.old_home {
-                std::env::set_var("HOME", home);
+                env::set_var("HOME", home);
             } else {
-                std::env::remove_var("HOME");
+                env::remove_var("HOME");
             }
         }
     }
@@ -325,9 +332,8 @@ fn setup_spawns_one_layout_root_per_native_window() {
         .query_filtered::<(&HostWindow, &Viewport), With<VmuxWindow>>()
         .iter(app.world())
         .map(|(host, viewport)| (host.0, viewport.0))
-        .collect::<std::collections::HashSet<_>>();
-    let expected: std::collections::HashSet<_> =
-        [(first, first), (second, second)].into_iter().collect();
+        .collect::<HashSet<_>>();
+    let expected: HashSet<_> = [(first, first), (second, second)].into_iter().collect();
     assert_eq!(hosts, expected);
 }
 

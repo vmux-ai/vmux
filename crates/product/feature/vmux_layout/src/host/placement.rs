@@ -2,11 +2,14 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::Commands;
 use vmux_api::open_target::PaneDirection;
+use vmux_api::protocol::{AgentCommandResult, AgentRequestId};
+use vmux_contract::agent::{AgentCommandResponse, AgentReply, AgentRequestApplySet};
 pub use vmux_contract::layout::pane::{
     PlaceStackRequest, PlacementAdmissionSet, PlacementCommitSet, PlacementStarting, StackPlaced,
 };
 use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState, Order};
 
+use crate::host::command::LayoutRequestSet;
 use crate::pane::{OpenBesideRequest, Pane};
 use crate::stack::Stack;
 
@@ -23,15 +26,15 @@ impl Plugin for PlacementPlugin {
         app.init_resource::<Sequence>()
             .add_message::<OpenBesideRequest>()
             .add_message::<vmux_ecs::PageOpenRequest>()
-            .add_message::<vmux_contract::agent::AgentCommandResponse>()
+            .add_message::<AgentCommandResponse>()
             .add_observer(admit_stack)
             .add_systems(Startup, ensure_counter.after(crate::LayoutStartupSet::Post))
             .add_systems(
                 Update,
                 admit_open
                     .in_set(PlacementAdmissionSet)
-                    .in_set(crate::host::command::LayoutRequestSet::Handle)
-                    .after(vmux_contract::agent::AgentRequestApplySet),
+                    .in_set(LayoutRequestSet::Handle)
+                    .after(AgentRequestApplySet),
             )
             .add_plugins(commit::PlacementCommitPlugin);
     }
@@ -86,7 +89,7 @@ fn admit_open(
     topology: PlacementTopology,
     mut sequence: ResMut<Sequence>,
     mut commands: Commands,
-    mut responses: MessageWriter<vmux_contract::agent::AgentCommandResponse>,
+    mut responses: MessageWriter<AgentCommandResponse>,
 ) {
     for request in requests.read() {
         let scope_and_next = topology
@@ -104,12 +107,8 @@ fn admit_open(
             Err(message) => {
                 if let Some(request_id) = request.request_id {
                     responses.write(
-                        vmux_contract::agent::AgentReply::new(vmux_api::protocol::AgentRequestId(
-                            request_id,
-                        ))
-                        .response(
-                            vmux_api::protocol::AgentCommandResult::Error(message.into()),
-                        ),
+                        AgentReply::new(AgentRequestId(request_id))
+                            .response(AgentCommandResult::Error(message.into())),
                     );
                 }
                 continue;

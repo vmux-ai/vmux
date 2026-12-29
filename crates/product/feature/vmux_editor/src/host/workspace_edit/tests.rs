@@ -1,14 +1,25 @@
-use crate::edit::EditCommand;
+use std::collections::HashMap;
+use std::fs;
+#[cfg(unix)]
+use std::os::unix::fs::symlink;
 use std::path::Path;
+
+use vmux_api::editor::{KeymapKind, WordWrap};
 use vmux_cef::prelude::Browsers;
 
 use super::*;
 use crate::FileView;
-use crate::edit::EditMode;
 use crate::edit::highlight_cache::HighlightCache;
-use crate::host::editing::ClipboardHandle;
+use crate::edit::{Document, EditCommand, EditMode};
+use crate::host::editing::{ClipboardHandle, EditExecutionPlugin};
+use crate::host::editor::{Edit, EditorBundle};
 use crate::host::keymap::EditorKeymap;
 use crate::host::viewport::FileViewport;
+use crate::lsp::manager::DocumentFixture;
+use crate::lsp::server_request::{
+    ApplyEditInput, ReplyHandle, ServerInputSender, ServerRequestPlugin,
+};
+use crate::lsp::wire::RequestId;
 
 struct ApplyEdit {
     app: App,
@@ -21,13 +32,12 @@ impl ApplyEdit {
 
     fn renamed(path: &Path, panes: usize) -> Self {
         let (mut app, views) = Self::bare(path, panes);
-        app.world_mut()
-            .write_message(crate::lsp::manager::LspRequestedEdit {
-                entity: views[0],
-                root: path.parent().unwrap_or(path).to_path_buf(),
-                result: Ok(Self::renaming(path)),
-                origin: None,
-            });
+        app.world_mut().write_message(LspRequestedEdit {
+            entity: views[0],
+            root: path.parent().unwrap_or(path).to_path_buf(),
+            result: Ok(Self::renaming(path)),
+            origin: None,
+        });
         let (_outgoing, sent) = crossbeam_channel::unbounded();
         Self { app, views, sent }
     }
@@ -41,16 +51,13 @@ impl ApplyEdit {
         let (outgoing, sent) = crossbeam_channel::unbounded();
         let inputs = {
             let world = app.world_mut();
-            let mut senders = world.query::<&crate::lsp::server_request::ServerInputSender>();
+            let mut senders = world.query::<&ServerInputSender>();
             senders.single(world).unwrap().clone()
         };
         inputs
             .apply_edits
-            .send(crate::lsp::server_request::ApplyEditInput {
-                reply: crate::lsp::server_request::ReplyHandle::new(
-                    crate::lsp::wire::RequestId::Number(1000),
-                    outgoing,
-                ),
+            .send(ApplyEditInput {
+                reply: ReplyHandle::new(RequestId::Number(1000), outgoing),
                 root: path.parent().unwrap_or(path).to_path_buf(),
                 server: None,
                 transport: None,
@@ -68,8 +75,8 @@ impl ApplyEdit {
                 bevy_time::TimePlugin,
                 vmux_test::TestCorePlugins,
             ),
-            crate::lsp::server_request::ServerRequestPlugin,
-            super::super::editing::EditExecutionPlugin,
+            ServerRequestPlugin,
+            EditExecutionPlugin,
             WorkspaceEditPlugin,
         ));
         app.world_mut()
@@ -81,7 +88,7 @@ impl ApplyEdit {
 
         let mut views = Vec::new();
         for _ in 0..panes {
-            let core = crate::edit::Document::new(
+            let core = Document::new(
                 path.to_path_buf(),
                 "Rust".into(),
                 Self::BEFORE,
@@ -93,17 +100,17 @@ impl ApplyEdit {
                         FileView {
                             path: path.to_path_buf(),
                         },
-                        crate::host::editor::EditorBundle::new(
+                        EditorBundle::new(
                             core,
                             HighlightCache::new(path),
                             crate::fold::FoldState::default(),
                         ),
-                        EditorKeymap(vmux_api::editor::KeymapKind::Vscode),
+                        EditorKeymap(KeymapKind::Vscode),
                         FileViewport {
                             top_row: 0,
                             rows: 0,
                             wrap_columns: 0,
-                            word_wrap: vmux_api::editor::WordWrap::default(),
+                            word_wrap: WordWrap::default(),
                             word_wrap_column: 80,
                             scroll_revision: 0,
                         },
@@ -137,7 +144,7 @@ impl ApplyEdit {
             new_text: text.to_string(),
         };
         let uri: lsp_types::Uri = format!("file://{}", path.display()).parse().unwrap();
-        let mut changes = std::collections::HashMap::new();
+        let mut changes = HashMap::new();
         changes.insert(uri, vec![edit(8, 13, "3"), edit(0, 3, "1")]);
         lsp_types::WorkspaceEdit {
             changes: Some(changes),
@@ -146,16 +153,13 @@ impl ApplyEdit {
     }
 
     fn text(&self, entity: Entity) -> String {
-        (crate::host::editor::Edit::read(self.app.world(), entity)
-            .unwrap()
-            .core
-            .buffer)
+        (Edit::read(self.app.world(), entity).unwrap().core.buffer)
             .rope
             .to_string()
     }
 
     fn undo(&mut self, entity: Entity) {
-        crate::host::editor::Edit::get_mut(self.app.world_mut(), entity)
+        Edit::get_mut(self.app.world_mut(), entity)
             .unwrap()
             .core
             .apply(EditCommand::Undo);
@@ -168,8 +172,8 @@ fn a_versioned_edit_resolves_the_open_document_through_its_file_alias() {
     let temp = vmux_test::TempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
     let path = temp.path().join("main.rs");
     let alias = temp.path().join("alias.rs");
-    std::fs::write(&path, ApplyEdit::BEFORE).unwrap();
-    std::os::unix::fs::symlink(&path, &alias).unwrap();
+    fs::write(&path, ApplyEdit::BEFORE).unwrap();
+    symlink(&path, &alias).unwrap();
     let request = lsp_types::WorkspaceEdit {
         document_changes: Some(lsp_types::DocumentChanges::Edits(vec![
             lsp_types::TextDocumentEdit {
@@ -193,18 +197,18 @@ fn a_versioned_edit_resolves_the_open_document_through_its_file_alias() {
         ..Default::default()
     };
     let mut edit = ApplyEdit::with_workspace_edit(&alias, 1, request);
-    crate::lsp::manager::DocumentFixture::open(edit.app.world_mut(), edit.views[0], &alias, 1);
+    DocumentFixture::open(edit.app.world_mut(), edit.views[0], &alias, 1);
     edit.app.update();
     assert_eq!(edit.sent.try_recv().unwrap()["result"]["applied"], true);
     assert_eq!(edit.text(edit.views[0]), "replacement two three\n");
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), ApplyEdit::BEFORE);
+    assert_eq!(fs::read_to_string(&path).unwrap(), ApplyEdit::BEFORE);
 }
 
 #[test]
 fn an_ambiguous_open_document_version_refuses_the_whole_edit() {
     let temp = vmux_test::TempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
     let path = temp.path().join("main.rs");
-    std::fs::write(&path, ApplyEdit::BEFORE).unwrap();
+    fs::write(&path, ApplyEdit::BEFORE).unwrap();
     let request = lsp_types::WorkspaceEdit {
         document_changes: Some(lsp_types::DocumentChanges::Edits(vec![
             lsp_types::TextDocumentEdit {
@@ -229,14 +233,14 @@ fn an_ambiguous_open_document_version_refuses_the_whole_edit() {
     };
     let mut edit = ApplyEdit::with_workspace_edit(&path, 2, request);
     for view in &edit.views {
-        crate::lsp::manager::DocumentFixture::open(edit.app.world_mut(), *view, &path, 2);
+        DocumentFixture::open(edit.app.world_mut(), *view, &path, 2);
     }
     edit.app.update();
     assert_eq!(edit.sent.try_recv().unwrap()["result"]["applied"], false);
     for view in edit.views.clone() {
         assert_eq!(edit.text(view), ApplyEdit::BEFORE);
     }
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), ApplyEdit::BEFORE);
+    assert_eq!(fs::read_to_string(&path).unwrap(), ApplyEdit::BEFORE);
 }
 
 #[test]
@@ -245,8 +249,8 @@ fn unversioned_multi_document_edits_preserve_changes_to_affected_buffers() {
         let temp = vmux_test::TempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
         let source = temp.path().join("source.rs");
         let target = temp.path().join("target.rs");
-        std::fs::write(&source, ApplyEdit::BEFORE).unwrap();
-        std::fs::write(&target, "abc\n").unwrap();
+        fs::write(&source, ApplyEdit::BEFORE).unwrap();
+        fs::write(&target, "abc\n").unwrap();
         let (app, views) = ApplyEdit::bare(&source, 2);
         let (_outgoing, sent) = crossbeam_channel::unbounded();
         let mut fixture = ApplyEdit { app, views, sent };
@@ -256,27 +260,16 @@ fn unversioned_multi_document_edits_preserve_changes_to_affected_buffers() {
             FileView {
                 path: target.clone(),
             },
-            crate::host::editor::EditorBundle::new(
-                crate::edit::Document::new(
-                    target.clone(),
-                    "Rust".into(),
-                    "abc\n",
-                    EditMode::Normal,
-                ),
+            EditorBundle::new(
+                Document::new(target.clone(), "Rust".into(), "abc\n", EditMode::Normal),
                 HighlightCache::new(&target),
                 crate::fold::FoldState::default(),
             ),
         ));
-        let first =
-            crate::lsp::manager::DocumentFixture::open(fixture.app.world_mut(), owner, &source, 1);
-        let second = crate::lsp::manager::DocumentFixture::open(
-            fixture.app.world_mut(),
-            affected,
-            &target,
-            1,
-        );
+        let first = DocumentFixture::open(fixture.app.world_mut(), owner, &source, 1);
+        let second = DocumentFixture::open(fixture.app.world_mut(), affected, &target, 1);
         if mode >= 2 {
-            crate::host::editor::Edit::get_mut(fixture.app.world_mut(), affected)
+            Edit::get_mut(fixture.app.world_mut(), affected)
                 .unwrap()
                 .core
                 .apply(EditCommand::InsertText("X".into()));
@@ -286,7 +279,7 @@ fn unversioned_multi_document_edits_preserve_changes_to_affected_buffers() {
         }
         let origin = first.origin(fixture.app.world_mut(), owner, &source);
         if mode == 1 {
-            crate::host::editor::Edit::get_mut(fixture.app.world_mut(), affected)
+            Edit::get_mut(fixture.app.world_mut(), affected)
                 .unwrap()
                 .core
                 .apply(EditCommand::InsertText("X".into()));
@@ -298,8 +291,8 @@ fn unversioned_multi_document_edits_preserve_changes_to_affected_buffers() {
                 .version = 2;
         }
         if mode == 3 {
-            std::fs::write(&target, "Xabc\n").unwrap();
-            crate::host::editor::Edit::get_mut(fixture.app.world_mut(), affected)
+            fs::write(&target, "Xabc\n").unwrap();
+            Edit::get_mut(fixture.app.world_mut(), affected)
                 .unwrap()
                 .core
                 .mark_saved();
@@ -326,15 +319,12 @@ fn unversioned_multi_document_edits_preserve_changes_to_affected_buffers() {
             ])),
             ..Default::default()
         };
-        fixture
-            .app
-            .world_mut()
-            .write_message(crate::lsp::manager::LspRequestedEdit {
-                entity: owner,
-                root: temp.path().into(),
-                result: Ok(edit),
-                origin: Some(origin),
-            });
+        fixture.app.world_mut().write_message(LspRequestedEdit {
+            entity: owner,
+            root: temp.path().into(),
+            result: Ok(edit),
+            origin: Some(origin),
+        });
         fixture.app.update();
         assert_eq!(
             fixture.text(affected),
@@ -346,7 +336,7 @@ fn unversioned_multi_document_edits_preserve_changes_to_affected_buffers() {
         );
         assert_eq!(fixture.text(owner), ApplyEdit::BEFORE);
         assert_eq!(
-            std::fs::read_to_string(&target).unwrap(),
+            fs::read_to_string(&target).unwrap(),
             if mode == 3 { "Xabc\n" } else { "abc\n" }
         );
     }
@@ -357,24 +347,20 @@ fn server_edits_and_replies_refuse_replaced_transports_on_the_same_entity() {
     for replaced in [false, true] {
         let temp = vmux_test::TempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
         let path = temp.path().join("main.rs");
-        std::fs::write(&path, ApplyEdit::BEFORE).unwrap();
+        fs::write(&path, ApplyEdit::BEFORE).unwrap();
         let (mut app, views) = ApplyEdit::bare(&path, 1);
-        let fixture =
-            crate::lsp::manager::DocumentFixture::open(app.world_mut(), views[0], &path, 1);
+        let fixture = DocumentFixture::open(app.world_mut(), views[0], &path, 1);
         let identity = fixture.replace_transport(app.world_mut());
         let (outgoing, sent) = crossbeam_channel::unbounded();
         let inputs = {
             let world = app.world_mut();
-            let mut senders = world.query::<&crate::lsp::server_request::ServerInputSender>();
+            let mut senders = world.query::<&ServerInputSender>();
             senders.single(world).unwrap().clone()
         };
         inputs
             .apply_edits
-            .send(crate::lsp::server_request::ApplyEditInput {
-                reply: crate::lsp::server_request::ReplyHandle::new(
-                    crate::lsp::wire::RequestId::Number(1000),
-                    outgoing,
-                ),
+            .send(ApplyEditInput {
+                reply: ReplyHandle::new(RequestId::Number(1000), outgoing),
                 root: temp.path().into(),
                 server: Some(fixture.server),
                 transport: Some(identity),
@@ -397,7 +383,7 @@ fn server_edits_and_replies_refuse_replaced_transports_on_the_same_entity() {
                 "1 two 3\n"
             }
         );
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), ApplyEdit::BEFORE);
+        assert_eq!(fs::read_to_string(&path).unwrap(), ApplyEdit::BEFORE);
         let reply = edit.sent.try_recv().unwrap();
         if replaced {
             assert_eq!(reply["error"]["code"], -32800);
@@ -412,26 +398,23 @@ fn queued_edits_refuse_changed_buffers_rebindings_and_server_replacement() {
     for change in 0..6 {
         let temp = vmux_test::TempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
         let path = temp.path().join("main.rs");
-        std::fs::write(&path, ApplyEdit::BEFORE).unwrap();
+        fs::write(&path, ApplyEdit::BEFORE).unwrap();
         let (app, views) = ApplyEdit::bare(&path, 1);
         let (_outgoing, sent) = crossbeam_channel::unbounded();
         let mut edit = ApplyEdit { app, views, sent };
         let view = edit.views[0];
-        let fixture =
-            crate::lsp::manager::DocumentFixture::open(edit.app.world_mut(), view, &path, 1);
+        let fixture = DocumentFixture::open(edit.app.world_mut(), view, &path, 1);
         let origin = fixture.origin(edit.app.world_mut(), view, &path);
-        edit.app
-            .world_mut()
-            .write_message(crate::lsp::manager::LspRequestedEdit {
-                entity: view,
-                root: temp.path().into(),
-                result: Ok(ApplyEdit::renaming(&path)),
-                origin: Some(origin),
-            });
+        edit.app.world_mut().write_message(LspRequestedEdit {
+            entity: view,
+            root: temp.path().into(),
+            result: Ok(ApplyEdit::renaming(&path)),
+            origin: Some(origin),
+        });
         match change {
             0 => {}
             1 | 2 => {
-                crate::host::editor::Edit::get_mut(edit.app.world_mut(), view)
+                Edit::get_mut(edit.app.world_mut(), view)
                     .unwrap()
                     .core
                     .apply(EditCommand::InsertText("MINE ".into()));
@@ -441,25 +424,23 @@ fn queued_edits_refuse_changed_buffers_rebindings_and_server_replacement() {
             }
             3 => {
                 edit.app.world_mut().entity_mut(fixture.document).despawn();
-                crate::lsp::manager::DocumentFixture::open(edit.app.world_mut(), view, &path, 1);
+                DocumentFixture::open(edit.app.world_mut(), view, &path, 1);
             }
             4 => {
                 edit.app.world_mut().entity_mut(fixture.server).despawn();
-                crate::lsp::manager::DocumentFixture::open(edit.app.world_mut(), view, &path, 1);
+                DocumentFixture::open(edit.app.world_mut(), view, &path, 1);
             }
             5 => {
                 let mut second = ApplyEdit::renaming(&path);
                 for changes in second.changes.as_mut().unwrap().values_mut() {
                     changes[0].new_text = "SECOND".into();
                 }
-                edit.app
-                    .world_mut()
-                    .write_message(crate::lsp::manager::LspRequestedEdit {
-                        entity: view,
-                        root: temp.path().into(),
-                        result: Ok(second),
-                        origin: Some(origin),
-                    });
+                edit.app.world_mut().write_message(LspRequestedEdit {
+                    entity: view,
+                    root: temp.path().into(),
+                    result: Ok(second),
+                    origin: Some(origin),
+                });
             }
             _ => unreachable!(),
         }
@@ -473,7 +454,7 @@ fn queued_edits_refuse_changed_buffers_rebindings_and_server_replacement() {
                 before
             }
         );
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), ApplyEdit::BEFORE);
+        assert_eq!(fs::read_to_string(&path).unwrap(), ApplyEdit::BEFORE);
     }
 }
 
@@ -481,7 +462,7 @@ fn queued_edits_refuse_changed_buffers_rebindings_and_server_replacement() {
 fn a_rename_reply_edits_the_panes_the_way_an_apply_edit_request_does() {
     let temp = vmux_test::TempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
     let path = temp.path().join("main.rs");
-    std::fs::write(&path, ApplyEdit::BEFORE).unwrap();
+    fs::write(&path, ApplyEdit::BEFORE).unwrap();
 
     let mut edit = ApplyEdit::renamed(&path, 2);
     edit.app.update();
@@ -495,7 +476,7 @@ fn a_rename_reply_edits_the_panes_the_way_an_apply_edit_request_does() {
 fn apply_edit_reaches_every_pane_showing_the_file() {
     let temp = vmux_test::TempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
     let path = temp.path().join("main.rs");
-    std::fs::write(&path, ApplyEdit::BEFORE).unwrap();
+    fs::write(&path, ApplyEdit::BEFORE).unwrap();
 
     let mut edit = ApplyEdit::with_edit(&path, 2);
     edit.app.update();
@@ -503,7 +484,7 @@ fn apply_edit_reaches_every_pane_showing_the_file() {
     for view in edit.views.clone() {
         assert_eq!(edit.text(view), "1 two 3\n");
         assert!(
-            crate::host::editor::Edit::read(edit.app.world(), view)
+            Edit::read(edit.app.world(), view)
                 .unwrap()
                 .core
                 .revision
@@ -512,7 +493,7 @@ fn apply_edit_reaches_every_pane_showing_the_file() {
         );
     }
     assert_eq!(
-        std::fs::read_to_string(&path).unwrap(),
+        fs::read_to_string(&path).unwrap(),
         ApplyEdit::BEFORE,
         "an open document is edited in the buffer, not written behind the user"
     );
@@ -522,7 +503,7 @@ fn apply_edit_reaches_every_pane_showing_the_file() {
 fn the_whole_edit_undoes_in_one_step() {
     let temp = vmux_test::TempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
     let path = temp.path().join("main.rs");
-    std::fs::write(&path, ApplyEdit::BEFORE).unwrap();
+    fs::write(&path, ApplyEdit::BEFORE).unwrap();
 
     let mut edit = ApplyEdit::with_edit(&path, 1);
     edit.app.update();
@@ -537,11 +518,11 @@ fn the_whole_edit_undoes_in_one_step() {
 fn panes_that_have_drifted_apart_are_refused_rather_than_corrupted() {
     let temp = vmux_test::TempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
     let path = temp.path().join("main.rs");
-    std::fs::write(&path, ApplyEdit::BEFORE).unwrap();
+    fs::write(&path, ApplyEdit::BEFORE).unwrap();
 
     let mut edit = ApplyEdit::with_edit(&path, 2);
     let second = edit.views[1];
-    crate::host::editor::Edit::get_mut(edit.app.world_mut(), second)
+    Edit::get_mut(edit.app.world_mut(), second)
         .unwrap()
         .core
         .apply(EditCommand::InsertText("MINE ".to_string()));
@@ -568,7 +549,7 @@ fn panes_that_have_drifted_apart_are_refused_rather_than_corrupted() {
 fn the_server_is_told_the_edit_applied() {
     let temp = vmux_test::TempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
     let path = temp.path().join("main.rs");
-    std::fs::write(&path, ApplyEdit::BEFORE).unwrap();
+    fs::write(&path, ApplyEdit::BEFORE).unwrap();
 
     let mut edit = ApplyEdit::with_edit(&path, 1);
     edit.app.update();
@@ -582,12 +563,12 @@ fn the_server_is_told_the_edit_applied() {
 fn a_document_no_pane_shows_is_edited_on_disk() {
     let temp = vmux_test::TempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
     let path = temp.path().join("closed.rs");
-    std::fs::write(&path, ApplyEdit::BEFORE).unwrap();
+    fs::write(&path, ApplyEdit::BEFORE).unwrap();
 
     let mut edit = ApplyEdit::with_edit(&path, 0);
     edit.app.update();
 
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), "1 two 3\n");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "1 two 3\n");
     assert_eq!(edit.sent.try_recv().unwrap()["result"]["applied"], true);
 }
 
@@ -597,12 +578,12 @@ fn a_later_invalid_document_leaves_earlier_documents_untouched() {
     let temp = vmux_test::TempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
     let first = temp.path().join("a.rs");
     let invalid = temp.path().join("z.rs");
-    std::fs::write(&first, ApplyEdit::BEFORE).unwrap();
-    std::fs::write(&invalid, ApplyEdit::BEFORE).unwrap();
+    fs::write(&first, ApplyEdit::BEFORE).unwrap();
+    fs::write(&invalid, ApplyEdit::BEFORE).unwrap();
 
     let uri =
         |path: &Path| -> lsp_types::Uri { format!("file://{}", path.display()).parse().unwrap() };
-    let mut changes = std::collections::HashMap::new();
+    let mut changes = HashMap::new();
     changes.insert(
         uri(&first),
         vec![lsp_types::TextEdit {
@@ -661,11 +642,8 @@ fn a_later_invalid_document_leaves_earlier_documents_untouched() {
 
     edit.app.update();
 
-    assert_eq!(std::fs::read_to_string(&first).unwrap(), ApplyEdit::BEFORE);
-    assert_eq!(
-        std::fs::read_to_string(&invalid).unwrap(),
-        ApplyEdit::BEFORE
-    );
+    assert_eq!(fs::read_to_string(&first).unwrap(), ApplyEdit::BEFORE);
+    assert_eq!(fs::read_to_string(&invalid).unwrap(), ApplyEdit::BEFORE);
     let reply = edit.sent.try_recv().unwrap();
     assert_eq!(reply["result"]["applied"], false);
 }
@@ -674,7 +652,7 @@ fn a_later_invalid_document_leaves_earlier_documents_untouched() {
 fn multiple_text_document_edits_for_the_same_file_fold_sequentially() {
     let temp = vmux_test::TempDir::new("vmux-ed-ost-workspace-edit-tests").unwrap();
     let path = temp.path().join("main.rs");
-    std::fs::write(&path, ApplyEdit::BEFORE).unwrap();
+    fs::write(&path, ApplyEdit::BEFORE).unwrap();
 
     let uri: lsp_types::Uri = url::Url::from_file_path(&path)
         .unwrap()
@@ -723,5 +701,5 @@ fn multiple_text_document_edits_for_the_same_file_fold_sequentially() {
     let mut closed = ApplyEdit::with_workspace_edit(&path, 0, request);
     closed.app.update();
     assert_eq!(closed.sent.try_recv().unwrap()["result"]["applied"], true);
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), "FIRST two THIRD\n");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "FIRST two THIRD\n");
 }

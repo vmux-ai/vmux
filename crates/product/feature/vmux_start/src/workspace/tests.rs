@@ -1,13 +1,18 @@
-use super::dialog::{FolderPicked, InitializeGitRequested, InitializeGitTask, InitializePrompt};
-use super::*;
+use std::fs;
 use std::path::Path;
+use std::process;
+use std::thread;
 use std::time::Duration;
+
 use vmux_ecs::{OperationBundle, OperationTarget, OperationTargetRevision, UiEvent};
 use vmux_git::worktree;
 use vmux_git::worktree::{PreparedCheckout, SelectBranchCheckout};
 use vmux_store::Save;
 use vmux_store::snapshot::SaveEntity;
 use vmux_test::{Driver, TempDir, TestCorePlugins};
+
+use super::dialog::{FolderPicked, InitializeGitRequested, InitializeGitTask, InitializePrompt};
+use super::*;
 
 #[derive(Resource, Default)]
 struct Published(CommandBarWorkspaceSelection);
@@ -110,7 +115,7 @@ impl Composers {
     }
 
     fn git(&self, args: &[&str]) {
-        let output = std::process::Command::new("git")
+        let output = process::Command::new("git")
             .args(args)
             .current_dir(self.original.path())
             .output()
@@ -287,7 +292,7 @@ fn a_pending_worktree_lease_suspends_the_launcher_io_task_until_ready() {
         .expect("managed worktree root")
         .0
         .clone();
-    std::fs::create_dir_all(&root).unwrap();
+    fs::create_dir_all(&root).unwrap();
     let root = root.join("..").join("worktrees");
     let world = composers.app.world_mut();
     world
@@ -348,7 +353,7 @@ fn a_pending_worktree_lease_suspends_the_launcher_io_task_until_ready() {
                 .is_some_and(|state| *state != WorkspaceSelectionState::Ready)
         );
         assert_eq!(composers.cwd(composers.first), composers.original.path());
-        std::thread::sleep(Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
     }
     composers
         .app

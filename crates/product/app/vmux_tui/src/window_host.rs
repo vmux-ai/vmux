@@ -1,5 +1,6 @@
 use std::env;
 use std::path::PathBuf;
+use std::process;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use bevy_app::prelude::*;
@@ -11,7 +12,7 @@ use vmux_path::{DirectoryTreeCreated, DirectoryTreeRemoved};
 use crate::grid::TuiGrid;
 use crate::render::RenderedFrame;
 use crate::session::{TuiDisplay, TuiInputQueue, TuiSessionPlugin};
-use crate::theme::{Rgb, Theme, ThemePreset, ThemeStore};
+use crate::theme::{Palette, Rgb, Theme, ThemePreset, ThemeStore};
 use crate::world::{DesktopConfig, TuiRuntimePlugin};
 
 static NEXT_WINDOW_HOST_ID: AtomicU64 = AtomicU64::new(1);
@@ -45,7 +46,7 @@ impl TuiWindowHost {
         let cols = cols.max(20);
         let rows = rows.max(6);
         let id = NEXT_WINDOW_HOST_ID.fetch_add(1, Ordering::Relaxed);
-        let store_dir = env::temp_dir().join(format!("vmux-tui-win-{}-{id}", std::process::id()));
+        let store_dir = env::temp_dir().join(format!("vmux-tui-win-{}-{id}", process::id()));
         let store_guard = StoreDirGuard::from(store_dir.clone());
         let saved_theme = ThemeStore::load_explicit();
         let is_explicit = explicit_theme.is_some() || saved_theme.is_some();
@@ -170,7 +171,7 @@ impl TuiWindowHostMut<'_> {
         self.current_palette().bg
     }
 
-    fn current_palette(self) -> crate::theme::Palette {
+    fn current_palette(self) -> Palette {
         let world = self.0.app.world_mut();
         let mut displays = world.query_filtered::<&TuiDisplay, With<PrimaryWindow>>();
         let theme = displays
@@ -184,9 +185,11 @@ impl TuiWindowHostMut<'_> {
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::thread;
     use std::time::{Duration, Instant};
 
     use crate::render::HitMap;
+    use crate::theme::BarPosition;
     use crate::world::PaneRect;
 
     use super::*;
@@ -211,7 +214,7 @@ mod tests {
             TuiSessionPlugin {
                 cols,
                 rows,
-                bar_position: crate::theme::BarPosition::Top,
+                bar_position: BarPosition::Top,
                 sidebar_width: None,
                 theme,
                 explicit_theme: true,
@@ -241,7 +244,7 @@ mod tests {
             if stepped && has_pane_rect {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(10));
+            thread::sleep(Duration::from_millis(10));
         }
         assert!(stepped);
         assert!(has_pane_rect);

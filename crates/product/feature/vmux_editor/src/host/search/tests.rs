@@ -1,9 +1,13 @@
+use std::fs;
 use std::path::Path;
-use vmux_cef::prelude::Browsers;
+use std::thread;
+use std::time::{Duration, Instant};
 
-use super::*;
+use vmux_cef::prelude::Browsers;
 use vmux_contract::event::ExplorerSearchRequest;
 use vmux_test::{TempDir, TestCorePlugins};
+
+use super::*;
 
 #[derive(Resource, Default)]
 struct CapturedResults(Vec<ExplorerSearchCompleted>);
@@ -66,7 +70,7 @@ impl SearchFixture {
     }
 
     fn wait_completed(&mut self) -> ExplorerSearchCompleted {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             self.app.update();
             if let Some(found) = self
@@ -78,20 +82,17 @@ impl SearchFixture {
             {
                 return found;
             }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "search did not complete"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(1));
+            assert!(Instant::now() < deadline, "search did not complete");
+            thread::sleep(Duration::from_millis(1));
         }
     }
 
     fn write(&mut self, relative: &str, body: &str) -> &mut Self {
         let path = self.dir.path().join(relative);
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).expect("parent");
+            fs::create_dir_all(parent).expect("parent");
         }
-        std::fs::write(path, body).expect("write");
+        fs::write(path, body).expect("write");
         self
     }
 
@@ -109,7 +110,7 @@ impl SearchFixture {
             case_sensitive: request.case_sensitive,
             whole_word: request.whole_word,
         });
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             self.app.update();
             if let Some(found) = self
@@ -121,11 +122,8 @@ impl SearchFixture {
             {
                 return found;
             }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "search did not complete"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(1));
+            assert!(Instant::now() < deadline, "search did not complete");
+            thread::sleep(Duration::from_millis(1));
         }
     }
 
@@ -180,7 +178,7 @@ fn a_gitignored_file_is_not_searched() {
 fn a_binary_file_is_skipped_but_its_text_neighbour_is_not() {
     let mut project = SearchFixture::new();
     project.write("keep.txt", "needle");
-    std::fs::write(project.dir.path().join("blob.bin"), b"need\0le needle").expect("blob");
+    fs::write(project.dir.path().join("blob.bin"), b"need\0le needle").expect("blob");
 
     assert_eq!(project.hits("needle"), vec!["keep.txt:1".to_string()]);
 }
@@ -290,7 +288,7 @@ fn clearing_search_cancels_active_search_and_drops_late_results() {
         });
     for _ in 0..50 {
         project.app.update();
-        std::thread::sleep(std::time::Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     assert!(
         project
@@ -514,7 +512,7 @@ fn query_change_cancels_stale_in_flight_search_and_delivers_only_latest_generati
     assert_eq!(completed.files.len(), 20);
     for _ in 0..20 {
         project.app.update();
-        std::thread::sleep(std::time::Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     assert!(
         project

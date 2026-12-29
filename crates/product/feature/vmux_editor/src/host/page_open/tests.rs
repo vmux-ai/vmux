@@ -1,27 +1,32 @@
-use super::*;
+use std::fs;
+use std::iter;
+use std::sync::atomic::Ordering;
+
 use bevy_ecs::message::Messages;
 use vmux_contract::event::FileOpenEvent;
-use vmux_ecs::PageOpenId;
-use vmux_ecs::UiEvent;
+use vmux_contract::layout::space::{EffectiveStartupDir, Space};
+use vmux_contract::layout::surface::{SurfacePaintReady, SurfacePresentationReady};
+use vmux_contract::layout::tab::{Tab, TabWorkspace, TabWorktree};
+use vmux_ecs::page::{
+    ArchiveCaptureRequest, ArchiveRestoreRequest, CloseItemRequest, PagePlugin, PageReady,
+    ReopenItemRequest,
+};
+use vmux_ecs::{PageOpenId, UiEvent};
 
 use super::super::explorer::{ExplorerState, TabsPlugin};
 use super::super::file_lifecycle::FileDir;
+use super::*;
 use crate::host::navigation::NavigationPlugin;
 
 struct PageOpenFixture;
 
 fn commit_ready_handoffs(
     ready: Query<
+        (Entity, &ChildOf, &SurfaceHandoff, Option<&PageMetadata>),
         (
-            Entity,
-            &ChildOf,
-            &vmux_contract::layout::surface::SurfaceHandoff,
-            Option<&vmux_ecs::PageMetadata>,
-        ),
-        (
-            With<vmux_ecs::page::PageReady>,
-            With<vmux_contract::layout::surface::SurfacePaintReady>,
-            With<vmux_contract::layout::surface::SurfacePresentationReady>,
+            With<PageReady>,
+            With<SurfacePaintReady>,
+            With<SurfacePresentationReady>,
         ),
     >,
     mut commands: Commands,
@@ -30,14 +35,13 @@ fn commit_ready_handoffs(
         for previous in &handoff.previous {
             commands.entity(*previous).try_despawn();
         }
-        commands.entity(surface).remove::<(
-            vmux_contract::layout::surface::SurfaceHandoff,
-            vmux_ecs::PageTransition,
-        )>();
+        commands
+            .entity(surface)
+            .remove::<(SurfaceHandoff, PageTransition)>();
         commands
             .entity(parent.parent())
-            .remove::<vmux_contract::layout::surface::Transition>()
-            .insert(vmux_contract::layout::surface::Current {
+            .remove::<Transition>()
+            .insert(Current {
                 surface: Some(surface),
                 metadata: metadata.cloned().unwrap_or_default(),
             });
@@ -52,7 +56,7 @@ impl PageOpenFixture {
                 bevy_app::TaskPoolPlugin::default(),
                 bevy_time::TimePlugin,
                 vmux_test::TestCorePlugins,
-                vmux_ecs::page::PagePlugin,
+                PagePlugin,
             ),
             NavigationPlugin,
             TabsPlugin,
@@ -107,17 +111,12 @@ impl EditorStack {
             .get::<Children>(self.stack)
             .unwrap()
             .iter()
-            .find(|child| {
-                self.app
-                    .world()
-                    .get::<vmux_contract::layout::surface::SurfaceHandoff>(*child)
-                    .is_some()
-            });
+            .find(|child| self.app.world().get::<SurfaceHandoff>(*child).is_some());
         if let Some(incoming) = incoming {
             self.app.world_mut().entity_mut(incoming).insert((
-                vmux_ecs::page::PageReady {},
-                vmux_contract::layout::surface::SurfacePaintReady,
-                vmux_contract::layout::surface::SurfacePresentationReady,
+                PageReady {},
+                SurfacePaintReady,
+                SurfacePresentationReady,
             ));
             self.app.update();
         }
@@ -188,9 +187,7 @@ fn file_open_records_history_visit() {
     let stack = app.world_mut().spawn_empty().id();
     PageOpenFixture::spawn(&mut app, stack, "file:///etc/hostname#L3");
     app.update();
-    let messages = app
-        .world()
-        .resource::<Messages<vmux_contract::event::RecordVisitRequest>>();
+    let messages = app.world().resource::<Messages<RecordVisitRequest>>();
     let mut cursor = messages.get_cursor();
     let recorded: Vec<_> = cursor.read(messages).collect();
     assert_eq!(recorded.len(), 1);
@@ -203,21 +200,21 @@ fn inner_editor_close_and_reopen_keep_the_page_and_page_archive_restores_all_tab
     let mut stack = EditorStack::showing("file:///tmp/first.rs");
     stack.open("file:///tmp/second.rs");
     let page = stack.page();
-    let close = vmux_ecs::page::CloseItemRequest::new(page);
+    let close = CloseItemRequest::new(page);
     stack.app.world_mut().trigger(close.clone());
     stack.app.world_mut().flush();
     stack.app.update();
-    assert!(close.handled.load(std::sync::atomic::Ordering::Acquire));
+    assert!(close.handled.load(Ordering::Acquire));
     assert_eq!(stack.pages(), vec![page]);
     assert_eq!(
         stack.open_editors(page),
         vec![PathBuf::from("/tmp/first.rs")]
     );
-    let reopen = vmux_ecs::page::ReopenItemRequest::new(page, 0);
+    let reopen = ReopenItemRequest::new(page, 0);
     stack.app.world_mut().trigger(reopen.clone());
     stack.app.world_mut().flush();
     stack.app.update();
-    assert!(reopen.handled.load(std::sync::atomic::Ordering::Acquire));
+    assert!(reopen.handled.load(Ordering::Acquire));
     assert_eq!(
         stack.open_editors(page),
         vec![
@@ -226,22 +223,16 @@ fn inner_editor_close_and_reopen_keep_the_page_and_page_archive_restores_all_tab
         ]
     );
     let archive = stack.app.world_mut().spawn_empty().id();
-    stack
-        .app
-        .world_mut()
-        .trigger(vmux_ecs::page::ArchiveCaptureRequest {
-            archive,
-            source: page,
-        });
+    stack.app.world_mut().trigger(ArchiveCaptureRequest {
+        archive,
+        source: page,
+    });
     stack.app.world_mut().flush();
     stack.app.world_mut().entity_mut(page).despawn();
-    stack
-        .app
-        .world_mut()
-        .trigger(vmux_ecs::page::ArchiveRestoreRequest {
-            stack: stack.stack,
-            archive,
-        });
+    stack.app.world_mut().trigger(ArchiveRestoreRequest {
+        stack: stack.stack,
+        archive,
+    });
     stack.app.world_mut().flush();
     stack.open("file:///tmp/second.rs");
     let restored = stack.page();
@@ -272,14 +263,14 @@ fn files_root_uses_projects_only_without_a_working_directory() {
 fn code_page_opens_the_readme_in_the_owning_spaces_working_directory() {
     let working = vmux_test::TempDir::new("vmux-ed-src-host-page-open-tests").unwrap();
     let readme = working.path().join("README.md");
-    std::fs::write(&readme, "# Workspace\n").unwrap();
-    std::fs::create_dir(working.path().join("src")).unwrap();
-    std::fs::write(working.path().join("src/main.rs"), "fn main() {}\n").unwrap();
+    fs::write(&readme, "# Workspace\n").unwrap();
+    fs::create_dir(working.path().join("src")).unwrap();
+    fs::write(working.path().join("src/main.rs"), "fn main() {}\n").unwrap();
     let mut stack = EditorStack::empty();
     let tab = stack
         .app
         .world_mut()
-        .spawn(vmux_contract::layout::tab::Tab {
+        .spawn(Tab {
             name: "Workspace".to_string(),
             startup_dir: Some(working.path().to_string_lossy().into_owned()),
         })
@@ -294,10 +285,7 @@ fn code_page_opens_the_readme_in_the_owning_spaces_working_directory() {
 
     let page = stack.page();
     assert_eq!(stack.path(page), readme);
-    assert_eq!(
-        stack.url(page),
-        crate::host::editor::FileViewPath(&readme).url()
-    );
+    assert_eq!(stack.url(page), FileViewPath(&readme).url());
     stack.open("vmux://files/");
     let page = stack.page();
     assert_eq!(stack.path(page), working.path().join("README.md"));
@@ -307,21 +295,21 @@ fn code_page_opens_the_readme_in_the_owning_spaces_working_directory() {
 fn code_bookmark_uses_the_spaces_project_instead_of_the_legacy_root_directory() {
     let project = vmux_test::TempDir::new("vmux-ed-src-host-page-open-tests").unwrap();
     let readme = project.path().join("README.md");
-    std::fs::write(&readme, "# Project\n").unwrap();
+    fs::write(&readme, "# Project\n").unwrap();
     let mut stack = EditorStack::empty();
     let space = stack
         .app
         .world_mut()
         .spawn((
-            vmux_contract::layout::space::Space,
-            vmux_contract::layout::space::EffectiveStartupDir(Some(project.path().to_path_buf())),
+            Space,
+            EffectiveStartupDir(Some(project.path().to_path_buf())),
         ))
         .id();
     let tab = stack
         .app
         .world_mut()
         .spawn((
-            vmux_contract::layout::tab::Tab {
+            Tab {
                 name: "Project".into(),
                 startup_dir: Some("/".into()),
             },
@@ -342,22 +330,22 @@ fn code_bookmark_uses_the_spaces_project_instead_of_the_legacy_root_directory() 
 fn code_bookmark_opens_the_selected_worktrees_readme() {
     let repository = vmux_test::TempDir::new("vmux-ed-src-host-page-open-tests").unwrap();
     let checkout = vmux_test::TempDir::new("vmux-ed-src-host-page-open-tests").unwrap();
-    std::fs::write(repository.path().join("README.md"), "# Main\n").unwrap();
+    fs::write(repository.path().join("README.md"), "# Main\n").unwrap();
     let readme = checkout.path().join("README.md");
-    std::fs::write(&readme, "# Feature\n").unwrap();
+    fs::write(&readme, "# Feature\n").unwrap();
     let mut stack = EditorStack::empty();
     let tab = stack
         .app
         .world_mut()
         .spawn((
-            vmux_contract::layout::tab::Tab {
+            Tab {
                 name: "Project".into(),
                 startup_dir: Some("/".into()),
             },
-            vmux_contract::layout::tab::TabWorkspace {
+            TabWorkspace {
                 project_dir: repository.path().to_string_lossy().into_owned(),
             },
-            vmux_contract::layout::tab::TabWorktree {
+            TabWorktree {
                 repo_root: repository.path().to_string_lossy().into_owned(),
                 checkout_dir: checkout.path().to_string_lossy().into_owned(),
                 branch: "feature".into(),
@@ -379,7 +367,7 @@ fn code_bookmark_opens_the_selected_worktrees_readme() {
 fn project_code_entry_prefers_readme_without_changing_directory_navigation() {
     let directory = vmux_test::TempDir::new("vmux-ed-src-host-page-open-tests").unwrap();
     let readme = directory.path().join("README.md");
-    std::fs::write(&readme, "# Project").unwrap();
+    fs::write(&readme, "# Project").unwrap();
     let url = vmux_path::FileUrl::from_path(directory.path(), None, None, None);
     let normal =
         FilePageTarget::resolve(&url, Ok(directory.path()), directory.path(), None, None).unwrap();
@@ -399,9 +387,9 @@ fn project_code_entry_prefers_readme_without_changing_directory_navigation() {
 fn code_landing_uses_an_entry_file_then_the_directory_without_a_readme() {
     let working = vmux_test::TempDir::new("vmux-ed-src-host-page-open-tests").unwrap();
     assert_eq!(CodeDirectory(working.path()).select(), working.path());
-    std::fs::create_dir(working.path().join("src")).unwrap();
+    fs::create_dir(working.path().join("src")).unwrap();
     let entry = working.path().join("src/main.rs");
-    std::fs::write(&entry, "fn main() {}\n").unwrap();
+    fs::write(&entry, "fn main() {}\n").unwrap();
     assert_eq!(CodeDirectory(working.path()).select(), entry);
 }
 
@@ -440,11 +428,7 @@ fn opening_editor_retains_the_previous_surface_until_paint() {
     app.update();
 
     assert!(app.world().get_entity(previous).is_ok());
-    assert!(
-        app.world()
-            .get::<vmux_contract::layout::surface::SurfaceBlocked>(previous)
-            .is_some()
-    );
+    assert!(app.world().get::<SurfaceBlocked>(previous).is_some());
     let incoming = app
         .world()
         .get::<Children>(stack)
@@ -453,11 +437,7 @@ fn opening_editor_retains_the_previous_surface_until_paint() {
         .find(|child| *child != previous)
         .unwrap();
     assert!(app.world().get::<FileView>(incoming).is_some());
-    assert!(
-        app.world()
-            .get::<vmux_contract::layout::surface::SurfaceHandoff>(incoming)
-            .is_some()
-    );
+    assert!(app.world().get::<SurfaceHandoff>(incoming).is_some());
     assert_eq!(
         app.world().get::<Visibility>(incoming),
         Some(&Visibility::Hidden)
@@ -489,11 +469,11 @@ fn opening_another_file_navigates_the_editor_already_in_the_stack() {
 
 #[test]
 fn knowledge_page_opens_its_landing_note() {
-    let mut stack = EditorStack::showing(vmux_contract::knowledge::KNOWLEDGE_PAGE_URL);
+    let mut stack = EditorStack::showing(KNOWLEDGE_PAGE_URL);
     let page = stack.page();
-    let root = vmux_profile::Paths::current().config().join("knowledge");
+    let root = Paths::current().config().join("knowledge");
     let expected = KnowledgeLanding(&root)
-        .select(std::iter::empty())
+        .select(iter::empty())
         .unwrap_or(root);
 
     assert_eq!(
@@ -501,14 +481,14 @@ fn knowledge_page_opens_its_landing_note() {
         Some(expected)
     );
     assert_eq!(
-        stack.app.world().get::<vmux_contract::WorkspaceKind>(page),
-        Some(&vmux_contract::WorkspaceKind::Knowledge)
+        stack.app.world().get::<WorkspaceKind>(page),
+        Some(&WorkspaceKind::Knowledge)
     );
 }
 
 #[test]
 fn opening_the_same_knowledge_file_as_code_updates_its_workspace_context() {
-    let mut stack = EditorStack::showing(vmux_contract::knowledge::KNOWLEDGE_PAGE_URL);
+    let mut stack = EditorStack::showing(KNOWLEDGE_PAGE_URL);
     let page = stack.page();
     let file_url = stack.url(page);
 
@@ -516,15 +496,12 @@ fn opening_the_same_knowledge_file_as_code_updates_its_workspace_context() {
 
     assert_eq!(stack.pages(), vec![page]);
     assert_eq!(
-        stack.app.world().get::<vmux_contract::WorkspaceKind>(page),
-        Some(&vmux_contract::WorkspaceKind::Editor)
+        stack.app.world().get::<WorkspaceKind>(page),
+        Some(&WorkspaceKind::Editor)
     );
     assert_eq!(
-        stack
-            .app
-            .world()
-            .get::<vmux_contract::WorkspaceKind>(stack.stack),
-        Some(&vmux_contract::WorkspaceKind::Editor)
+        stack.app.world().get::<WorkspaceKind>(stack.stack),
+        Some(&WorkspaceKind::Editor)
     );
 }
 
@@ -532,14 +509,14 @@ fn opening_the_same_knowledge_file_as_code_updates_its_workspace_context() {
 fn restoring_a_knowledge_file_accepts_task_or_stack_restore_ownership() {
     let directory = vmux_test::TempDir::new("vmux-ed-src-host-page-open-tests").unwrap();
     let path = directory.path().join("note.md");
-    std::fs::write(&path, "# Note\n").unwrap();
+    fs::write(&path, "# Note\n").unwrap();
     for restore_on_stack in [false, true] {
         let mut stack = EditorStack::empty();
         stack
             .app
             .world_mut()
             .entity_mut(stack.stack)
-            .insert(vmux_contract::WorkspaceKind::Knowledge);
+            .insert(WorkspaceKind::Knowledge);
         let url = vmux_path::FileUrl::from_path(&path, None, None, None);
         let task = PageOpenFixture::task(&mut stack.app, stack.stack, &url);
         if restore_on_stack {
@@ -558,8 +535,8 @@ fn restoring_a_knowledge_file_accepts_task_or_stack_restore_ownership() {
 
         let page = stack.page();
         assert_eq!(
-            stack.app.world().get::<vmux_contract::WorkspaceKind>(page),
-            Some(&vmux_contract::WorkspaceKind::Knowledge)
+            stack.app.world().get::<WorkspaceKind>(page),
+            Some(&WorkspaceKind::Knowledge)
         );
     }
 }
@@ -569,8 +546,8 @@ fn knowledge_landing_prefers_the_most_recent_note() {
     let root = vmux_test::TempDir::new("vmux-ed-src-host-page-open-tests").unwrap();
     let older = root.path().join("older.md");
     let recent = root.path().join("recent.md");
-    std::fs::write(&older, "older").unwrap();
-    std::fs::write(&recent, "recent").unwrap();
+    fs::write(&older, "older").unwrap();
+    fs::write(&recent, "recent").unwrap();
     let older_metadata = PageMetadata {
         url: vmux_path::FileUrl::from_path(&older, None, None, None),
         ..Default::default()
@@ -598,17 +575,17 @@ fn knowledge_landing_prefers_the_most_recent_note() {
 fn knowledge_landing_uses_welcome_before_the_directory() {
     let root = vmux_test::TempDir::new("vmux-ed-src-host-page-open-tests").unwrap();
     let welcome = root.path().join("welcome.md");
-    std::fs::write(&welcome, "welcome").unwrap();
+    fs::write(&welcome, "welcome").unwrap();
 
     assert_eq!(
-        KnowledgeLanding(root.path()).select(std::iter::empty()),
+        KnowledgeLanding(root.path()).select(iter::empty()),
         Some(welcome)
     );
 }
 
 #[test]
 fn selecting_a_note_updates_the_file_url() {
-    let mut stack = EditorStack::showing(vmux_contract::knowledge::KNOWLEDGE_PAGE_URL);
+    let mut stack = EditorStack::showing(KNOWLEDGE_PAGE_URL);
     let page = stack.page();
 
     stack.select(page, Path::new("/tmp/note.md"));

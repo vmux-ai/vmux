@@ -3,8 +3,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use tokio::runtime::Handle;
 use tokio::sync::mpsc as tokio_mpsc;
 use tokio::task::JoinHandle;
+use tokio::time;
 use vmux_api::protocol::{
     AgentCommandResult, AgentPayload, AgentRequest, AgentRequestId, AgentTuiWindowOpen,
     ClientMessage, ProcessId, ServiceMessage,
@@ -36,7 +38,7 @@ impl TuiWindowRequest {
         };
         let request_id = AgentRequestId::new();
         runtime.handle.block_on(async move {
-            let conn = tokio::time::timeout(
+            let conn = time::timeout(
                 Duration::from_millis(500),
                 ServiceConnection::connect(&socket),
             )
@@ -50,7 +52,7 @@ impl TuiWindowRequest {
             })
             .await
             .map_err(|error| error.to_string())?;
-            let reply = tokio::time::timeout(Duration::from_millis(1500), async {
+            let reply = time::timeout(Duration::from_millis(1500), async {
                 while let Ok(Some(message)) = conn.recv().await {
                     if let ServiceMessage::AgentCommandResult {
                         request_id: id,
@@ -94,11 +96,11 @@ impl Drop for ServiceDriver {
         if let Ok(mut handle) = self.driver.lock()
             && let Some(driver) = handle.take()
         {
-            if tokio::runtime::Handle::try_current().is_ok() {
+            if Handle::try_current().is_ok() {
                 driver.abort();
             } else if self.is_daemon {
                 self.runtime.handle.block_on(async {
-                    let _ = tokio::time::timeout(Duration::from_millis(500), driver).await;
+                    let _ = time::timeout(Duration::from_millis(500), driver).await;
                 });
             } else {
                 let _ = self.runtime.handle.block_on(driver);
@@ -113,7 +115,7 @@ impl Drop for ServiceDriver {
         if let Ok(mut handle) = self.worker.lock()
             && let Some(worker) = handle.take()
         {
-            if tokio::runtime::Handle::try_current().is_ok() {
+            if Handle::try_current().is_ok() {
                 worker.abort();
             } else {
                 let _ = self.runtime.handle.block_on(worker);
@@ -142,14 +144,14 @@ impl DaemonConnector {
         }
         let runtime = self.0;
         let connection = runtime.handle.block_on(async {
-            let conn = tokio::time::timeout(
+            let conn = time::timeout(
                 Duration::from_millis(120),
                 ServiceConnection::connect(&socket),
             )
             .await
             .ok()?
             .ok()?;
-            let probed = tokio::time::timeout(Duration::from_millis(200), async {
+            let probed = time::timeout(Duration::from_millis(200), async {
                 conn.send(&ClientMessage::ListProcesses).await.ok()?;
                 conn.recv().await.ok()?
             })

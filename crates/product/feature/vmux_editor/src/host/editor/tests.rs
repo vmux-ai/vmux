@@ -1,16 +1,34 @@
-use super::*;
-use bevy_app::App;
-use vmux_cef::prelude::Browsers;
-use vmux_contract::event::{
-    FileEncoding, FileEncodingReopenRequest, FileEncodingSaveRequest, FileOpenEvent,
-};
-use vmux_ecs::PageMetadata;
-use vmux_ecs::UiEvent;
+use std::fs;
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
 
-use crate::host::edit::EditCommand;
-use crate::host::editing::{ClipboardHandle, EditExecutionPlugin};
+use super::*;
+use bevy_app::{App, TaskPoolPlugin};
+use vmux_api::UiState;
+use vmux_api::editor::WordWrap;
+use vmux_cef::prelude::Browsers;
+use vmux_contract::FileUiStateWrite;
+use vmux_contract::event::{
+    FileDocumentKind, FileEncoding, FileEncodingReopenRequest, FileEncodingSaveRequest,
+    FileOpenEvent, FileUiState,
+};
+use vmux_contract::layout::tab::{Tab, TabWorkspace};
+use vmux_ecs::page::{ArchiveCaptureRequest, ArchiveRestoreRequest, PageReady};
+use vmux_ecs::{PageMetadata, UiEvent};
+use vmux_feature::settings::SettingsSection;
+use vmux_test::{TempDir, TestCorePlugins};
+
+use crate::EditorSettings;
+use crate::encoding::EncodingPlugin;
+use crate::host::edit::{EditCommand, Motion};
+use crate::host::editing::{ClipboardHandle, EditExecutionPlugin, EditRequest};
+use crate::host::explorer::{ExplorerState, RestoreEditors, TabsPlugin};
 use crate::host::file_lifecycle::{FileBuffer, FileLifecyclePlugin, FileLoadTask, LoadFailure};
+use crate::host::keymap::EditorKeymap;
 use crate::host::navigation::NavigationPlugin;
+use crate::host::parked_edits::Parked;
+use crate::host::status::{FileInitialMetaSent, StatusPlugin};
 
 #[test]
 fn document_revision_changes_only_when_the_path_changes() {
@@ -19,18 +37,10 @@ fn document_revision_changes_only_when_the_path_changes() {
     };
     let mut revision = FileDocumentRevision::default();
 
-    let _ = crate::host::editor::FilePathReplaced::from((
-        &mut view,
-        &mut revision,
-        PathBuf::from("/w/src/main.rs"),
-    ));
+    let _ = FilePathReplaced::from((&mut view, &mut revision, PathBuf::from("/w/src/main.rs")));
     assert_eq!(revision.0, 1);
 
-    let _ = crate::host::editor::FilePathReplaced::from((
-        &mut view,
-        &mut revision,
-        PathBuf::from("/w/src/lib.rs"),
-    ));
+    let _ = FilePathReplaced::from((&mut view, &mut revision, PathBuf::from("/w/src/lib.rs")));
     assert_eq!(revision.0, 2);
 }
 
@@ -44,35 +54,35 @@ fn document_kind_is_owned_by_the_file_view() {
     };
 
     assert_eq!(
-        crate::host::editor::FileViewPath(&markdown.path).document_kind(),
-        vmux_contract::event::FileDocumentKind::Markdown
+        FileViewPath(&markdown.path).document_kind(),
+        FileDocumentKind::Markdown
     );
     assert_eq!(
-        crate::host::editor::FileViewPath(&source.path).document_kind(),
-        vmux_contract::event::FileDocumentKind::Text
+        FileViewPath(&source.path).document_kind(),
+        FileDocumentKind::Text
     );
 }
 
 struct Session {
     app: App,
     entity: Entity,
-    dir: vmux_test::TempDir,
-    rendered: std::sync::Arc<std::sync::Mutex<Vec<vmux_contract::event::FileUiState>>>,
+    dir: TempDir,
+    rendered: Arc<Mutex<Vec<FileUiState>>>,
 }
 
 impl Session {
     fn open(first: &str) -> Self {
-        let dir = vmux_test::TempDir::new("vmux-ed-session").unwrap();
+        let dir = TempDir::new("vmux-ed-session").unwrap();
         let mut app = App::new();
         app.add_plugins((
-            bevy_app::TaskPoolPlugin::default(),
+            TaskPoolPlugin::default(),
             bevy_time::TimePlugin,
-            vmux_test::TestCorePlugins,
+            TestCorePlugins,
             vmux_job::JobsPlugin,
         ))
         .add_plugins(NavigationPlugin)
         .add_plugins(FileLifecyclePlugin)
-        .add_plugins((EditExecutionPlugin, crate::encoding::EncodingPlugin));
+        .add_plugins((EditExecutionPlugin, EncodingPlugin));
         app.world_mut().insert_non_send(Browsers::default());
         app.world_mut()
             .query::<&mut ClipboardHandle>()
@@ -90,7 +100,7 @@ impl Session {
                     top_row: 0,
                     rows: 0,
                     wrap_columns: 0,
-                    word_wrap: vmux_api::editor::WordWrap::default(),
+                    word_wrap: WordWrap::default(),
                     word_wrap_column: 80,
                     scroll_revision: 0,
                 },
@@ -101,24 +111,24 @@ impl Session {
             app,
             entity,
             dir,
-            rendered: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+            rendered: Arc::new(Mutex::new(Vec::new())),
         }
     }
 
     fn write(&self, name: &str, text: &str) {
-        std::fs::write(self.dir.path().join(name), text).unwrap();
+        fs::write(self.dir.path().join(name), text).unwrap();
     }
 
     fn write_bytes(&self, name: &str, bytes: &[u8]) {
-        std::fs::write(self.dir.path().join(name), bytes).unwrap();
+        fs::write(self.dir.path().join(name), bytes).unwrap();
     }
 
     fn bytes(&self, name: &str) -> Vec<u8> {
-        std::fs::read(self.dir.path().join(name)).unwrap()
+        fs::read(self.dir.path().join(name)).unwrap()
     }
 
     fn encoding(&self) -> FileEncoding {
-        crate::host::editor::Edit::read(self.app.world(), self.entity)
+        Edit::read(self.app.world(), self.entity)
             .expect("a loaded buffer")
             .core
             .buffer
@@ -164,23 +174,19 @@ impl Session {
     fn present(&mut self) {
         let rendered = self.rendered.clone();
         self.app
-            .add_plugins(crate::host::status::StatusPlugin)
-            .add_observer(move |request: On<vmux_contract::FileUiStateWrite>| {
-                let state = <vmux_contract::event::FileUiState as vmux_api::UiState>::from_updates(
-                    None,
-                    vec![request.update.clone()],
-                );
+            .add_plugins(StatusPlugin)
+            .add_observer(move |request: On<FileUiStateWrite>| {
+                let state =
+                    <FileUiState as UiState>::from_updates(None, vec![request.update.clone()]);
                 if state.document.meta.is_some() {
                     rendered.lock().unwrap().push(state);
                 }
             });
-        <crate::EditorSettings as vmux_feature::settings::SettingsSection>::ensure_in(
-            self.app.world_mut(),
-        );
+        <EditorSettings as SettingsSection>::ensure_in(self.app.world_mut());
         self.app
             .world_mut()
             .entity_mut(self.entity)
-            .insert(vmux_ecs::page::PageReady);
+            .insert(PageReady);
         self.app
             .world_mut()
             .get_mut::<FileViewport>(self.entity)
@@ -197,16 +203,13 @@ impl Session {
     }
 
     fn type_into_buffer(&mut self, text: &str) {
-        crate::host::editing::EditRequest::new(
-            self.entity,
-            vec![EditCommand::InsertText(text.to_string())],
-        )
-        .emit_world(self.app.world_mut());
+        EditRequest::new(self.entity, vec![EditCommand::InsertText(text.to_string())])
+            .emit_world(self.app.world_mut());
         self.app.world_mut().flush();
     }
 
     fn text(&self) -> String {
-        (crate::host::editor::Edit::read(self.app.world(), self.entity)
+        (Edit::read(self.app.world(), self.entity)
             .unwrap()
             .core
             .buffer)
@@ -215,8 +218,7 @@ impl Session {
     }
 
     fn undo(&mut self) {
-        crate::host::editing::EditRequest::new(self.entity, vec![EditCommand::Undo])
-            .emit_world(self.app.world_mut());
+        EditRequest::new(self.entity, vec![EditCommand::Undo]).emit_world(self.app.world_mut());
         self.app.world_mut().flush();
     }
 
@@ -275,8 +277,7 @@ fn failed_save_with_encoding_preserves_buffer_encoding_and_allows_subsequent_sav
     assert_eq!(session.bytes("main.txt"), "price: 10€\n".as_bytes());
 
     session.type_into_buffer("!");
-    crate::host::editing::EditRequest::new(session.entity, vec![EditCommand::Save])
-        .emit_world(session.app.world_mut());
+    EditRequest::new(session.entity, vec![EditCommand::Save]).emit_world(session.app.world_mut());
     session.app.world_mut().flush();
     assert_eq!(session.encoding(), FileEncoding::Utf8);
     assert_eq!(session.bytes("main.txt"), "!price: 10€\n".as_bytes());
@@ -286,19 +287,19 @@ fn failed_save_with_encoding_preserves_buffer_encoding_and_allows_subsequent_sav
 fn preview_mode_rejects_save_with_encoding_without_mutating_encoding() {
     let mut session = Session::open("main.txt");
     session.write("main.txt", "hello\n");
-    std::fs::create_dir(session.dir.path().join(".git")).unwrap();
+    fs::create_dir(session.dir.path().join(".git")).unwrap();
     let checkout = session.dir.path().join(".worktrees/task");
-    std::fs::create_dir_all(&checkout).unwrap();
-    std::fs::write(checkout.join(".git"), "gitdir: ../../.git/worktrees/task\n").unwrap();
+    fs::create_dir_all(&checkout).unwrap();
+    fs::write(checkout.join(".git"), "gitdir: ../../.git/worktrees/task\n").unwrap();
     let tab = session
         .app
         .world_mut()
         .spawn((
-            vmux_contract::layout::tab::Tab {
+            Tab {
                 name: "Task".to_string(),
                 startup_dir: Some(checkout.to_string_lossy().into_owned()),
             },
-            vmux_contract::layout::tab::TabWorkspace {
+            TabWorkspace {
                 project_dir: session.dir.path().to_string_lossy().into_owned(),
             },
         ))
@@ -341,7 +342,7 @@ fn a_file_that_would_not_decode_can_be_reopened_from_the_failure_itself() {
 
     assert_eq!(session.failure(), Some(LoadFailure::Undecodable));
     assert!(
-        crate::host::editor::Edit::read(session.app.world(), session.entity).is_none(),
+        Edit::read(session.app.world(), session.entity).is_none(),
         "no buffer is loaded, so the footer chooser has nothing to hang off"
     );
 
@@ -412,19 +413,19 @@ fn returning_to_a_file_keeps_its_undo_history() {
 fn another_checkout_refuses_typing_and_save_until_it_is_the_spaces_checkout() {
     let mut session = Session::open("main.rs");
     session.write("main.rs", "original\n");
-    std::fs::create_dir(session.dir.path().join(".git")).unwrap();
+    fs::create_dir(session.dir.path().join(".git")).unwrap();
     let checkout = session.dir.path().join(".worktrees/task");
-    std::fs::create_dir_all(&checkout).unwrap();
-    std::fs::write(checkout.join(".git"), "gitdir: ../../.git/worktrees/task\n").unwrap();
+    fs::create_dir_all(&checkout).unwrap();
+    fs::write(checkout.join(".git"), "gitdir: ../../.git/worktrees/task\n").unwrap();
     let tab = session
         .app
         .world_mut()
         .spawn((
-            vmux_contract::layout::tab::Tab {
+            Tab {
                 name: "Task".to_string(),
                 startup_dir: Some(checkout.to_string_lossy().into_owned()),
             },
-            vmux_contract::layout::tab::TabWorkspace {
+            TabWorkspace {
                 project_dir: session.dir.path().to_string_lossy().into_owned(),
             },
         ))
@@ -436,21 +437,19 @@ fn another_checkout_refuses_typing_and_save_until_it_is_the_spaces_checkout() {
         .insert(ChildOf(tab));
     session.settle();
     session.type_into_buffer("BLOCKED");
-    crate::host::editing::EditRequest::new(session.entity, vec![EditCommand::Save])
-        .emit_world(session.app.world_mut());
+    EditRequest::new(session.entity, vec![EditCommand::Save]).emit_world(session.app.world_mut());
     session.app.world_mut().flush();
     assert_eq!(session.text(), "original\n");
     assert_eq!(session.bytes("main.rs"), b"original\n");
     session
         .app
         .world_mut()
-        .get_mut::<vmux_contract::layout::tab::Tab>(tab)
+        .get_mut::<Tab>(tab)
         .unwrap()
         .startup_dir = Some(session.dir.path().to_string_lossy().into_owned());
     session.app.update();
     session.type_into_buffer("ALLOWED");
-    crate::host::editing::EditRequest::new(session.entity, vec![EditCommand::Save])
-        .emit_world(session.app.world_mut());
+    EditRequest::new(session.entity, vec![EditCommand::Save]).emit_world(session.app.world_mut());
     session.app.world_mut().flush();
     assert_eq!(session.bytes("main.rs"), b"ALLOWEDoriginal\n");
     session.write(".worktrees/task/other.rs", "feature\n");
@@ -462,18 +461,18 @@ fn another_checkout_refuses_typing_and_save_until_it_is_the_spaces_checkout() {
 #[test]
 fn archiving_the_editor_moves_unsaved_buffers_and_undo_without_saving() {
     let mut session = Session::open("main.rs");
-    session.app.add_plugins(crate::host::explorer::TabsPlugin);
+    session.app.add_plugins(TabsPlugin);
     session
         .app
         .world_mut()
         .entity_mut(session.entity)
-        .insert(crate::host::explorer::ExplorerState::default());
+        .insert(ExplorerState::default());
     session
         .app
         .world_mut()
         .get_mut::<PageMetadata>(session.entity)
         .unwrap()
-        .url = crate::host::editor::FileViewPath(&session.dir.path().join("main.rs")).url();
+        .url = FileViewPath(&session.dir.path().join("main.rs")).url();
     session.write("main.rs", "original\n");
     session.write("lib.rs", "other\n");
     session.settle();
@@ -482,38 +481,29 @@ fn archiving_the_editor_moves_unsaved_buffers_and_undo_without_saving() {
     session.navigate_to("main.rs");
     let missing = session.app.world_mut().spawn_empty().id();
     session.app.world_mut().despawn(missing);
-    session
-        .app
-        .world_mut()
-        .trigger(vmux_ecs::page::ArchiveCaptureRequest {
-            archive: missing,
-            source: session.entity,
-        });
+    session.app.world_mut().trigger(ArchiveCaptureRequest {
+        archive: missing,
+        source: session.entity,
+    });
     session.app.world_mut().flush();
     assert_eq!(session.text(), "EDIToriginal\n");
     let archive = session.app.world_mut().spawn_empty().id();
-    session
-        .app
-        .world_mut()
-        .trigger(vmux_ecs::page::ArchiveCaptureRequest {
-            archive,
-            source: session.entity,
-        });
+    session.app.world_mut().trigger(ArchiveCaptureRequest {
+        archive,
+        source: session.entity,
+    });
     session.app.world_mut().flush();
     session.app.world_mut().entity_mut(session.entity).despawn();
-    session
-        .app
-        .world_mut()
-        .trigger(vmux_ecs::page::ArchiveRestoreRequest {
-            stack: missing,
-            archive,
-        });
+    session.app.world_mut().trigger(ArchiveRestoreRequest {
+        stack: missing,
+        archive,
+    });
     session.app.world_mut().flush();
     let stack = session.app.world_mut().spawn_empty().id();
     session
         .app
         .world_mut()
-        .trigger(vmux_ecs::page::ArchiveRestoreRequest { stack, archive });
+        .trigger(ArchiveRestoreRequest { stack, archive });
     session.app.world_mut().flush();
     let view = session
         .app
@@ -526,27 +516,24 @@ fn archiving_the_editor_moves_unsaved_buffers_and_undo_without_saving() {
                 top_row: 0,
                 rows: 20,
                 wrap_columns: 0,
-                word_wrap: vmux_api::editor::WordWrap::default(),
+                word_wrap: WordWrap::default(),
                 word_wrap_column: 80,
                 scroll_revision: 0,
             },
             PageMetadata::default(),
-            crate::host::explorer::ExplorerState::default(),
+            ExplorerState::default(),
         ))
         .id();
-    session
-        .app
-        .world_mut()
-        .trigger(crate::host::explorer::RestoreEditors {
-            stack,
-            view: missing,
-        });
+    session.app.world_mut().trigger(RestoreEditors {
+        stack,
+        view: missing,
+    });
     session.app.world_mut().flush();
     session
         .app
         .world_mut()
         .commands()
-        .queue(crate::host::explorer::RestoreEditors { stack, view });
+        .queue(RestoreEditors { stack, view });
     session.app.world_mut().flush();
     session.entity = view;
     assert_eq!(session.text(), "EDIToriginal\n");
@@ -580,14 +567,14 @@ fn returning_to_a_loaded_tab_restores_and_projects_the_document_before_an_update
         session
             .app
             .world()
-            .get::<crate::host::keymap::EditorKeymap>(session.entity)
+            .get::<EditorKeymap>(session.entity)
             .is_some()
     );
     assert!(
         session
             .app
             .world()
-            .get::<crate::host::status::FileInitialMetaSent>(session.entity)
+            .get::<FileInitialMetaSent>(session.entity)
             .is_some()
     );
     let documents = session.rendered.lock().unwrap().clone();
@@ -626,7 +613,7 @@ fn a_file_changed_while_parked_is_reloaded() {
     assert_eq!(session.text(), "before\n");
 
     session.navigate_to("lib.rs");
-    std::thread::sleep(std::time::Duration::from_millis(10));
+    thread::sleep(Duration::from_millis(10));
     session.write("main.rs", "changed on disk\n");
     session.navigate_to("main.rs");
 
@@ -642,7 +629,7 @@ fn unsaved_edits_survive_a_file_changing_while_parked() {
 
     session.type_into_buffer("MINE");
     session.navigate_to("lib.rs");
-    std::thread::sleep(std::time::Duration::from_millis(10));
+    thread::sleep(Duration::from_millis(10));
     session.write("main.rs", "theirs\n");
     session.navigate_to("main.rs");
 
@@ -706,20 +693,17 @@ fn least_recent_clean_buffer_reloads_after_capacity_eviction() {
         session.write(&format!("{index}.rs"), "first\nsecond\n");
     }
     session.settle();
-    crate::host::editing::EditRequest::new(
-        session.entity,
-        vec![EditCommand::Move(crate::host::edit::Motion::GotoLine(1))],
-    )
-    .emit_world(session.app.world_mut());
+    EditRequest::new(session.entity, vec![EditCommand::Move(Motion::GotoLine(1))])
+        .emit_world(session.app.world_mut());
     session.app.world_mut().flush();
-    let line = crate::host::editor::Edit::read(session.app.world(), session.entity)
+    let line = Edit::read(session.app.world(), session.entity)
         .unwrap()
         .cursor_line();
     assert_eq!(line, 1);
     session.navigate_to("1.rs");
     session.navigate_to("0.rs");
     assert_eq!(
-        crate::host::editor::Edit::read(session.app.world(), session.entity)
+        Edit::read(session.app.world(), session.entity)
             .unwrap()
             .cursor_line(),
         line
@@ -729,7 +713,7 @@ fn least_recent_clean_buffer_reloads_after_capacity_eviction() {
     }
     session.navigate_to("0.rs");
     assert_eq!(
-        crate::host::editor::Edit::read(session.app.world(), session.entity)
+        Edit::read(session.app.world(), session.entity)
             .unwrap()
             .cursor_line(),
         0
@@ -740,12 +724,12 @@ fn least_recent_clean_buffer_reloads_after_capacity_eviction() {
 #[test]
 fn archive_transfers_unsaved_buffers_and_retirement_releases_them() {
     let mut session = Session::open("main.rs");
-    session.app.add_plugins(crate::host::explorer::TabsPlugin);
+    session.app.add_plugins(TabsPlugin);
     session
         .app
         .world_mut()
         .entity_mut(session.entity)
-        .insert(crate::host::explorer::ExplorerState::default());
+        .insert(ExplorerState::default());
     session.write("main.rs", "main\n");
     session.write("other.rs", "other\n");
     session.settle();
@@ -758,20 +742,17 @@ fn archive_transfers_unsaved_buffers_and_retirement_releases_them() {
         .get::<FileViewport>(session.entity)
         .unwrap();
     let archive = session.app.world_mut().spawn_empty().id();
-    session
-        .app
-        .world_mut()
-        .trigger(vmux_ecs::page::ArchiveCaptureRequest {
-            archive,
-            source: session.entity,
-        });
+    session.app.world_mut().trigger(ArchiveCaptureRequest {
+        archive,
+        source: session.entity,
+    });
     session.app.world_mut().flush();
     session.app.world_mut().despawn(session.entity);
     let stack = session.app.world_mut().spawn_empty().id();
     session
         .app
         .world_mut()
-        .trigger(vmux_ecs::page::ArchiveRestoreRequest { archive, stack });
+        .trigger(ArchiveRestoreRequest { archive, stack });
     session.app.world_mut().flush();
     session.app.world_mut().despawn(archive);
     session.entity = session
@@ -783,17 +764,13 @@ fn archive_transfers_unsaved_buffers_and_retirement_releases_them() {
             },
             viewport,
             PageMetadata::default(),
-            crate::host::explorer::ExplorerState::default(),
+            ExplorerState::default(),
         ))
         .id();
-    session
-        .app
-        .world_mut()
-        .commands()
-        .trigger(crate::host::explorer::RestoreEditors {
-            stack,
-            view: session.entity,
-        });
+    session.app.world_mut().commands().trigger(RestoreEditors {
+        stack,
+        view: session.entity,
+    });
     session.app.world_mut().flush();
     session.app.world_mut().despawn(stack);
     session.settle();
@@ -801,9 +778,6 @@ fn archive_transfers_unsaved_buffers_and_retirement_releases_them() {
     session.navigate_to("main.rs");
     assert_eq!(session.text(), "first:main\n");
     session.app.world_mut().despawn(session.entity);
-    let mut parked = session
-        .app
-        .world_mut()
-        .query::<&crate::host::parked_edits::Parked>();
+    let mut parked = session.app.world_mut().query::<&Parked>();
     assert_eq!(parked.iter(session.app.world()).count(), 0);
 }

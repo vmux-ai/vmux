@@ -6,6 +6,8 @@ use vmux_api::avatar::IdenticonSpec;
 #[cfg(host)]
 use vmux_api::session::ActiveTask;
 #[cfg(host)]
+use vmux_contract::address::AddressProjectionSet;
+#[cfg(host)]
 use vmux_contract::page::ActiveTaskProjection;
 use vmux_ecs::{Description, EntityTarget, PageIdentity};
 use vmux_session::{AgentConversationTitle, Session, SessionId};
@@ -80,7 +82,7 @@ impl Plugin for ChatHostPlugin {
                 project_active_task,
             )
                 .chain()
-                .in_set(vmux_contract::address::AddressProjectionSet),
+                .in_set(AddressProjectionSet),
         );
     }
 }

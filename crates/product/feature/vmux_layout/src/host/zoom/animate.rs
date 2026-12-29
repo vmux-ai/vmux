@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
@@ -240,7 +242,7 @@ fn animate(
                 .entity(tab)
                 .insert(Deadline::<PaneZoomAnimation>::after(
                     &clock,
-                    std::time::Duration::from_millis(16),
+                    Duration::from_millis(16),
                 ));
         }
     }

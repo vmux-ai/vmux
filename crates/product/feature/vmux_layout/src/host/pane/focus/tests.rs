@@ -1,5 +1,9 @@
+use std::thread;
+use std::time::Duration;
+
 use super::*;
 use crate::{
+    host::command::LayoutRequestPlugin,
     pane::{PaneSplit, PaneSplitDirection},
     stack::Stack,
     tab::Tab,
@@ -13,6 +17,7 @@ use vmux_ecs::PointerSet;
 use vmux_ecs::input::{
     PointerButtons, PointerCapture, PointerInput, PointerState, PointerTransition, PointerUpdated,
 };
+use vmux_feature::settings::SettingsSection;
 
 struct TestPointerPlugin;
 
@@ -107,9 +112,7 @@ impl FocusFixture {
         ))
         .insert_resource(ButtonInput::<KeyCode>::default())
         .insert_resource(ButtonInput::<MouseButton>::default());
-        <crate::settings::LayoutSettings as vmux_feature::settings::SettingsSection>::ensure_in(
-            app.world_mut(),
-        );
+        <crate::settings::LayoutSettings as SettingsSection>::ensure_in(app.world_mut());
         app.world_mut().spawn(PrimaryWindow);
         Self { app }
     }
@@ -122,7 +125,7 @@ impl FocusFixture {
             TestPointerPlugin,
             crate::LayoutPlugin { runtime: false },
             LayoutContractPlugin,
-            crate::host::command::LayoutRequestPlugin,
+            LayoutRequestPlugin,
             FocusPlugin,
             crate::active::ActivePlugin,
             crate::stack::StackPlugin,
@@ -132,9 +135,7 @@ impl FocusFixture {
         .add_message::<bevy_window::WindowFocused>()
         .insert_resource(ButtonInput::<KeyCode>::default())
         .insert_resource(ButtonInput::<MouseButton>::default());
-        <crate::settings::LayoutSettings as vmux_feature::settings::SettingsSection>::ensure_in(
-            app.world_mut(),
-        );
+        <crate::settings::LayoutSettings as SettingsSection>::ensure_in(app.world_mut());
         Self { app }
     }
 
@@ -208,13 +209,13 @@ fn select_right_picks_most_recently_active_among_overlapping_neighbors() {
         .world_mut()
         .entity_mut(bottom)
         .insert(LastActivatedAt::now());
-    std::thread::sleep(std::time::Duration::from_millis(2));
+    thread::sleep(Duration::from_millis(2));
     fixture
         .app
         .world_mut()
         .entity_mut(top)
         .insert(LastActivatedAt::now());
-    std::thread::sleep(std::time::Duration::from_millis(2));
+    thread::sleep(Duration::from_millis(2));
     fixture
         .app
         .world_mut()
@@ -327,7 +328,7 @@ fn select_left_picks_left_neighbor_in_horizontal_split() {
         .world_mut()
         .entity_mut(right)
         .insert(LastActivatedAt::now());
-    std::thread::sleep(std::time::Duration::from_millis(2));
+    thread::sleep(Duration::from_millis(2));
 
     fixture.select(PaneDirection::Left);
 
