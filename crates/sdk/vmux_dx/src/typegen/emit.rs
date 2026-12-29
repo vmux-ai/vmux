@@ -12,46 +12,34 @@ pub struct TypeScriptModule {
 
 impl From<&ContractSchema> for TypeScriptModule {
     fn from(schema: &ContractSchema) -> Self {
-        let mut writer = ModuleWriter::default();
+        let mut out = String::new();
         for (index, item) in schema.types.values().enumerate() {
             if index > 0 {
-                writer.out.push('\n');
+                out.push('\n');
             }
-            writer.write_contract_type(item);
+            let _ = write!(out, "{}", ContractTypeDecl(item));
         }
         if !schema.ui_events.is_empty() {
-            if !writer.out.is_empty() {
-                writer.out.push('\n');
+            if !out.is_empty() {
+                out.push('\n');
             }
-            writer.out.push_str("export interface VmuxUiEventMap {\n");
+            out.push_str("export interface VmuxUiEventMap {\n");
             for entry in schema.ui_events.values() {
-                let _ = writeln!(
-                    writer.out,
-                    "  {}: {};",
-                    QuotedLiteral(&entry.id),
-                    entry.type_name
-                );
+                let _ = writeln!(out, "  {}: {};", QuotedLiteral(&entry.id), entry.type_name);
             }
-            writer.out.push_str("}\n");
+            out.push_str("}\n");
         }
         if !schema.ui_states.is_empty() {
-            if !writer.out.is_empty() {
-                writer.out.push('\n');
+            if !out.is_empty() {
+                out.push('\n');
             }
-            writer.out.push_str("export interface VmuxUiStateMap {\n");
+            out.push_str("export interface VmuxUiStateMap {\n");
             for entry in schema.ui_states.values() {
-                let _ = writeln!(
-                    writer.out,
-                    "  {}: {};",
-                    QuotedLiteral(&entry.id),
-                    entry.type_name
-                );
+                let _ = writeln!(out, "  {}: {};", QuotedLiteral(&entry.id), entry.type_name);
             }
-            writer.out.push_str("}\n");
+            out.push_str("}\n");
         }
-        Self {
-            content: writer.out,
-        }
+        Self { content: out }
     }
 }
 
@@ -97,13 +85,11 @@ impl fmt::Display for TypeScriptModule {
     }
 }
 
-#[derive(Default)]
-struct ModuleWriter {
-    out: String,
-}
+struct ContractTypeDecl<'a>(&'a ContractType);
 
-impl ModuleWriter {
-    fn write_contract_type(&mut self, item: &ContractType) {
+impl fmt::Display for ContractTypeDecl<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let item = self.0;
         let mut generics = String::new();
         if !item.type_params.is_empty() {
             generics.push('<');
@@ -112,12 +98,16 @@ impl ModuleWriter {
         }
         match &item.body {
             TypeBody::Interface(shape) if shape.flattened.is_empty() => {
-                let _ = write!(self.out, "export interface {}{}", item.name, generics);
-                self.write_block_fields(shape);
-                self.out.push('\n');
+                writeln!(
+                    f,
+                    "export interface {}{}{}",
+                    item.name,
+                    generics,
+                    BlockFields(shape)
+                )
             }
             TypeBody::Interface(shape) => {
-                let _ = write!(self.out, "export type {}{} = ", item.name, generics);
+                write!(f, "export type {}{} = ", item.name, generics)?;
                 let mut parts = Vec::new();
                 if !shape.fields.is_empty() {
                     parts.push(InlineObject(shape).to_string());
@@ -125,61 +115,64 @@ impl ModuleWriter {
                 for flat in &shape.flattened {
                     parts.push(AtomicType(flat).to_string());
                 }
-                self.out.push_str(&parts.join(" & "));
-                self.out.push_str(";\n");
+                writeln!(f, "{};", parts.join(" & "))
             }
             TypeBody::Alias(ty) => {
-                let _ = writeln!(
-                    self.out,
+                writeln!(
+                    f,
                     "export type {}{} = {};",
                     item.name,
                     generics,
                     FormattedType(ty)
-                );
+                )
             }
             TypeBody::Union(members) => {
-                let _ = write!(self.out, "export type {}{}", item.name, generics);
+                write!(f, "export type {}{}", item.name, generics)?;
                 let multiline = members.len() > 1
                     && members
                         .iter()
                         .any(|ty| matches!(ty, TsType::Object(_) | TsType::Intersection(_)));
                 if multiline {
-                    self.out.push_str(" =\n");
+                    f.write_str(" =\n")?;
                     for (index, member) in members.iter().enumerate() {
                         let suffix = if index + 1 == members.len() { ";" } else { "" };
-                        let _ = writeln!(self.out, "  | {}{suffix}", FormattedType(member));
+                        writeln!(f, "  | {}{suffix}", FormattedType(member))?;
                     }
+                    Ok(())
                 } else {
-                    self.out.push_str(" = ");
+                    f.write_str(" = ")?;
                     for (index, member) in members.iter().enumerate() {
                         if index > 0 {
-                            self.out.push_str(" | ");
+                            f.write_str(" | ")?;
                         }
-                        let _ = write!(self.out, "{}", FormattedType(member));
+                        write!(f, "{}", FormattedType(member))?;
                     }
-                    self.out.push_str(";\n");
+                    f.write_str(";\n")
                 }
             }
         }
     }
+}
 
-    fn write_block_fields(&mut self, shape: &StructShape) {
-        if shape.fields.is_empty() {
-            self.out.push_str(" {}");
-            return;
+struct BlockFields<'a>(&'a StructShape);
+
+impl fmt::Display for BlockFields<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.0.fields.is_empty() {
+            return f.write_str(" {}");
         }
-        self.out.push_str(" {\n");
-        for field in &shape.fields {
+        f.write_str(" {\n")?;
+        for field in &self.0.fields {
             let opt = if field.optional { "?" } else { "" };
-            let _ = writeln!(
-                self.out,
+            writeln!(
+                f,
                 "  {}{}: {};",
                 PropertyKey(&field.name),
                 opt,
                 FormattedType(&field.ty)
-            );
+            )?;
         }
-        self.out.push('}');
+        f.write_char('}')
     }
 }
 

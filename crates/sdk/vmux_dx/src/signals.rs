@@ -67,20 +67,6 @@ impl Group {
         }
     }
 
-    pub fn disarm(&mut self) {
-        self.guard.armed = false;
-        if let Some(index) = self.guard.slot.take() {
-            let _ = crate::platform::SignalSlotDisarmed::from((index, self.guard.pid));
-        }
-    }
-
-    pub fn terminate_and_disarm(&mut self) {
-        if self.guard.armed {
-            let _ = crate::platform::SignalGroupTerminated::from(self.guard.pid);
-            self.disarm();
-        }
-    }
-
     pub(crate) fn wait(
         &mut self,
         child: &mut Child,
@@ -88,23 +74,27 @@ impl Group {
         cancel: &vmux_job::CancelToken,
     ) -> io::Result<ExitStatus> {
         loop {
-            if crate::platform::ChildExited::try_from(child.id()).map(|value| value.0)? {
-                if kill_stragglers {
-                    self.terminate_and_disarm();
+            let terminate =
+                if crate::platform::ChildExited::try_from(child.id()).map(|value| value.0)? {
+                    kill_stragglers
+                } else if crate::platform::SignalChecked::try_from(())
+                    .map(|value| value.0)
+                    .is_err()
+                    || cancel.is_canceled()
+                {
+                    true
                 } else {
-                    self.disarm();
-                }
-                return child.wait();
+                    thread::sleep(Duration::from_millis(20));
+                    continue;
+                };
+            if terminate && self.guard.armed {
+                let _ = crate::platform::SignalGroupTerminated::from(self.guard.pid);
             }
-            if crate::platform::SignalChecked::try_from(())
-                .map(|value| value.0)
-                .is_err()
-                || cancel.is_canceled()
-            {
-                self.terminate_and_disarm();
-                return child.wait();
+            self.guard.armed = false;
+            if let Some(index) = self.guard.slot.take() {
+                let _ = crate::platform::SignalSlotDisarmed::from((index, self.guard.pid));
             }
-            thread::sleep(Duration::from_millis(20));
+            return child.wait();
         }
     }
 }
@@ -113,6 +103,22 @@ impl Group {
 mod tests {
     use std::os::unix::process::CommandExt;
     use std::process::Command;
+
+    use super::Group;
+
+    fn disarm(group: &mut Group) {
+        group.guard.armed = false;
+        if let Some(index) = group.guard.slot.take() {
+            let _ = crate::platform::SignalSlotDisarmed::from((index, group.guard.pid));
+        }
+    }
+
+    fn terminate_and_disarm(group: &mut Group) {
+        if group.guard.armed {
+            let _ = crate::platform::SignalGroupTerminated::from(group.guard.pid);
+            disarm(group);
+        }
+    }
 
     #[test]
     fn concurrent_groups_do_not_overwrite_each_other_and_disarm_does_not_kill() {
@@ -136,7 +142,7 @@ mod tests {
         assert!(crate::platform::SignalTracked::from(second_pid).0);
         assert!(crate::platform::SignalPending::from(()).1);
 
-        first_group.disarm();
+        disarm(&mut first_group);
         drop(first_group);
 
         assert!(!crate::platform::SignalTracked::from(first_pid).0);
@@ -146,7 +152,7 @@ mod tests {
 
         let _ = first.kill();
         let _ = first.wait();
-        second_group.terminate_and_disarm();
+        terminate_and_disarm(&mut second_group);
         let _ = second.wait();
         assert!(!crate::platform::SignalTracked::from(second_pid).0);
     }
