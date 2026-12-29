@@ -1,4 +1,4 @@
-use std::fmt::Write as _;
+use serde_json::{Map, Value};
 
 use crate::review::ReviewDraftComment;
 
@@ -29,47 +29,26 @@ impl GitHubReviewPayload<'_> {
         if summary.is_empty() && self.comments.is_empty() && event != "APPROVE" {
             return Err("Add a review summary or at least one inline comment".to_string());
         }
-        let mut payload = String::from("{\"body\":");
-        Self::push_json_string(&mut payload, summary);
-        payload.push_str(",\"event\":");
-        Self::push_json_string(&mut payload, event);
-        payload.push_str(",\"comments\":[");
-        for (index, comment) in self.comments.iter().enumerate() {
-            if index > 0 {
-                payload.push(',');
-            }
+        let mut comments = Vec::with_capacity(self.comments.len());
+        for comment in self.comments {
             let side = if comment.side.eq_ignore_ascii_case("LEFT") {
                 "LEFT"
             } else {
                 "RIGHT"
             };
-            payload.push_str("{\"path\":");
-            Self::push_json_string(&mut payload, &comment.path);
-            let _ = write!(payload, ",\"line\":{},\"side\":", comment.line);
-            Self::push_json_string(&mut payload, side);
-            payload.push_str(",\"body\":");
-            Self::push_json_string(&mut payload, &comment.body);
-            payload.push('}');
+            let mut entry = Map::new();
+            entry.insert("path".to_string(), Value::String(comment.path.clone()));
+            entry.insert("line".to_string(), Value::from(comment.line));
+            entry.insert("side".to_string(), Value::String(side.to_string()));
+            entry.insert("body".to_string(), Value::String(comment.body.clone()));
+            comments.push(Value::Object(entry));
         }
-        payload.push_str("]}");
+        let mut object = Map::new();
+        object.insert("body".to_string(), Value::String(summary.to_string()));
+        object.insert("event".to_string(), Value::String(event.to_string()));
+        object.insert("comments".to_string(), Value::Array(comments));
+        let payload = serde_json::to_string(&Value::Object(object))
+            .map_err(|error| format!("failed to serialize GitHub review payload: {error}"))?;
         Ok((pr_number, payload))
-    }
-
-    fn push_json_string(out: &mut String, text: &str) {
-        out.push('"');
-        for ch in text.chars() {
-            match ch {
-                '"' => out.push_str("\\\""),
-                '\\' => out.push_str("\\\\"),
-                '\n' => out.push_str("\\n"),
-                '\r' => out.push_str("\\r"),
-                '\t' => out.push_str("\\t"),
-                c if (c as u32) < 0x20 => {
-                    let _ = write!(out, "\\u{:04x}", c as u32);
-                }
-                c => out.push(c),
-            }
-        }
-        out.push('"');
     }
 }

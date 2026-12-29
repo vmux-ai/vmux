@@ -21,16 +21,18 @@ pub struct RepositoryName(pub String);
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct CheckedOutBranch(pub String);
 
-impl Panel {
-    pub fn icon(self) -> vmux_api::BuiltinIcon {
-        match self {
-            Self::Files => vmux_api::BuiltinIcon::Files,
-            Self::Branches => vmux_api::BuiltinIcon::Branch,
-            Self::Commits => vmux_api::BuiltinIcon::GitCommit,
-            Self::Stash => vmux_api::BuiltinIcon::Archive,
+impl From<Panel> for vmux_api::BuiltinIcon {
+    fn from(panel: Panel) -> Self {
+        match panel {
+            Panel::Files => Self::Files,
+            Panel::Branches => Self::Branch,
+            Panel::Commits => Self::GitCommit,
+            Panel::Stash => Self::Archive,
         }
     }
+}
 
+impl Panel {
     pub fn route(self) -> &'static str {
         match self {
             Self::Files => "changes",

@@ -1,9 +1,8 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use crate::event::{DiffLine, GitDiffRow, GitDiffViewport};
 
 use super::layout_update::{DiffFingerprint, DiffFingerprints};
-use super::section::DiffPresentation;
 use super::section_body::DiffRowHeight;
 
 #[derive(Clone, Default, PartialEq)]
@@ -11,25 +10,25 @@ pub(super) struct DiffLayout {
     pub(super) sections: Vec<DiffSection>,
 }
 
-impl DiffLayout {
-    pub(super) fn group(
-        lines: &[DiffLine],
-        rows: &[GitDiffRow],
-        expected_paths: &[String],
-        fingerprints: &DiffFingerprints,
-        hunk_controls: bool,
+impl
+    From<(
+        &[DiffLine],
+        &[GitDiffRow],
+        &[String],
+        &DiffFingerprints,
+        bool,
+    )> for DiffLayout
+{
+    fn from(
+        (lines, rows, expected_paths, fingerprints, hunk_controls): (
+            &[DiffLine],
+            &[GitDiffRow],
+            &[String],
+            &DiffFingerprints,
+            bool,
+        ),
     ) -> Self {
-        let sections = Self::group_rows(lines, rows, fingerprints, hunk_controls);
-        Self::ordered(sections, expected_paths)
-    }
-
-    pub(super) fn group_rows(
-        lines: &[DiffLine],
-        rows: &[GitDiffRow],
-        fingerprints: &DiffFingerprints,
-        hunk_controls: bool,
-    ) -> Vec<DiffSection> {
-        let mut sections: Vec<DiffSection> = Vec::new();
+        let mut grouped: Vec<DiffSection> = Vec::new();
         for row in rows {
             let file_path = match row {
                 GitDiffRow::Line(index) => lines
@@ -39,40 +38,42 @@ impl DiffLayout {
                 GitDiffRow::Gap { .. } => None,
             };
             if let Some(file_path) = file_path {
-                let fingerprint = fingerprints.get(&file_path);
-                let mut section = DiffSection::new(Some(file_path), fingerprint);
+                let fingerprint = fingerprints.0.get(&file_path).copied();
+                let mut section = DiffSection::from((Some(file_path), fingerprint));
                 section.source_start = row.start();
                 section.source_end = row.end();
-                sections.push(section);
+                grouped.push(section);
                 continue;
             }
-            if sections.is_empty() {
-                let mut section = DiffSection::new(None, None);
+            if grouped.is_empty() {
+                let mut section = DiffSection::from((None, None));
                 section.source_start = row.start();
-                sections.push(section);
+                grouped.push(section);
             }
-            if let Some(section) = sections.last_mut() {
+            if let Some(section) = grouped.last_mut() {
                 let hunk_control = match row {
                     GitDiffRow::Line(index) => {
                         hunk_controls
-                            && DiffPresentation::hunk_end(lines, *index as usize).is_some()
+                            && lines
+                                .get(*index as usize)
+                                .and_then(|line| line.hunk)
+                                .is_some_and(|hunk| {
+                                    lines.get(*index as usize + 1).and_then(|next| next.hunk)
+                                        != Some(hunk)
+                                })
                     }
                     GitDiffRow::Gap { .. } => false,
                 };
-                section.push(*row, hunk_control);
+                section.extend([(*row, hunk_control)]);
             }
         }
-        sections
-    }
-
-    fn ordered(sections: Vec<DiffSection>, expected_paths: &[String]) -> Self {
         if expected_paths.is_empty() {
-            return Self { sections };
+            return Self { sections: grouped };
         }
         let mut loaded = HashMap::new();
         let mut loaded_order = Vec::new();
         let mut loose = Vec::new();
-        for section in sections {
+        for section in grouped {
             match section.file_path.as_ref() {
                 Some(path) => {
                     loaded_order.push(path.clone());
@@ -87,7 +88,7 @@ impl DiffLayout {
             sections.push(
                 loaded
                     .remove(path)
-                    .unwrap_or_else(|| DiffSection::placeholder(path.clone())),
+                    .unwrap_or_else(|| DiffSection::from(path.clone())),
             );
         }
         for path in loaded_order {
@@ -96,6 +97,19 @@ impl DiffLayout {
             }
         }
         Self { sections }
+    }
+}
+
+#[cfg(test)]
+impl DiffLayout {
+    pub(super) fn group(
+        lines: &[DiffLine],
+        rows: &[GitDiffRow],
+        expected_paths: &[String],
+        fingerprints: &DiffFingerprints,
+        hunk_controls: bool,
+    ) -> Self {
+        Self::from((lines, rows, expected_paths, fingerprints, hunk_controls))
     }
 }
 
@@ -118,6 +132,120 @@ pub(super) struct DiffLayoutCache {
     pub(super) changed_from: usize,
 }
 
+impl
+    From<(
+        &mut DiffLayoutCache,
+        Option<&GitDiffViewport>,
+        &[GitDiffRow],
+        &[String],
+        &DiffFingerprints,
+        Option<u32>,
+        bool,
+    )> for DiffLayoutRevision
+{
+    fn from(
+        (cache, viewport, rows, expected_paths, fingerprints, rows_from, hunk_controls): (
+            &mut DiffLayoutCache,
+            Option<&GitDiffViewport>,
+            &[GitDiffRow],
+            &[String],
+            &DiffFingerprints,
+            Option<u32>,
+            bool,
+        ),
+    ) -> Self {
+        let Some(viewport) = viewport else {
+            if !cache.has_viewport
+                && cache.expected_paths == expected_paths
+                && cache.hunk_controls == hunk_controls
+            {
+                return Self {
+                    version: cache.version,
+                    changed_from: cache.changed_from,
+                };
+            }
+            let pending = DiffLayout::from((
+                &[][..],
+                &[][..],
+                expected_paths,
+                fingerprints,
+                hunk_controls,
+            ));
+            if cache.layout.sections != pending.sections {
+                cache.layout = pending;
+                cache.changed_from = 0;
+                cache.version = cache.version.wrapping_add(1).max(1);
+            }
+            cache.hunk_controls = hunk_controls;
+            cache.generation = 0;
+            cache.has_viewport = false;
+            cache.revision = 0;
+            cache.first_line = 0;
+            cache.expected_paths.clear();
+            cache.expected_paths.extend_from_slice(expected_paths);
+            return Self {
+                version: cache.version,
+                changed_from: cache.changed_from,
+            };
+        };
+        if cache.has_viewport
+            && cache.generation == viewport.generation
+            && cache.revision == viewport.revision
+            && cache.first_line == viewport.first_line
+            && cache.expected_paths == expected_paths
+            && cache.hunk_controls == hunk_controls
+            && rows_from.is_some()
+        {
+            return Self {
+                version: cache.version,
+                changed_from: cache.changed_from,
+            };
+        }
+        let append_rows_from = rows_from.filter(|_| {
+            cache.has_viewport
+                && cache.generation == viewport.generation
+                && cache.first_line == viewport.first_line
+                && viewport.revision > cache.revision
+                && cache.expected_paths == expected_paths
+                && cache.hunk_controls == hunk_controls
+        });
+        cache.changed_from = if let Some(rows_from) = append_rows_from {
+            Self::from((
+                &mut cache.layout,
+                viewport.lines.as_slice(),
+                rows,
+                expected_paths,
+                fingerprints,
+                rows_from,
+                hunk_controls,
+            ))
+            .changed_from
+        } else {
+            cache.layout = DiffLayout::from((
+                viewport.lines.as_slice(),
+                rows,
+                expected_paths,
+                fingerprints,
+                hunk_controls,
+            ));
+            0
+        };
+        cache.hunk_controls = hunk_controls;
+        cache.generation = viewport.generation;
+        cache.has_viewport = true;
+        cache.revision = viewport.revision;
+        cache.first_line = viewport.first_line;
+        cache.expected_paths.clear();
+        cache.expected_paths.extend_from_slice(expected_paths);
+        cache.version = cache.version.wrapping_add(1).max(1);
+        Self {
+            version: cache.version,
+            changed_from: cache.changed_from,
+        }
+    }
+}
+
+#[cfg(test)]
 impl DiffLayoutCache {
     pub(super) fn update(
         &mut self,
@@ -128,81 +256,15 @@ impl DiffLayoutCache {
         rows_from: Option<u32>,
         hunk_controls: bool,
     ) -> DiffLayoutRevision {
-        let Some(viewport) = viewport else {
-            if !self.has_viewport
-                && self.expected_paths == expected_paths
-                && self.hunk_controls == hunk_controls
-            {
-                return self.revision();
-            }
-            let pending = DiffLayout::group(&[], &[], expected_paths, fingerprints, hunk_controls);
-            if self.layout.sections != pending.sections {
-                self.layout = pending;
-                self.changed_from = 0;
-                self.version = self.version.wrapping_add(1).max(1);
-            }
-            self.hunk_controls = hunk_controls;
-            self.generation = 0;
-            self.has_viewport = false;
-            self.revision = 0;
-            self.first_line = 0;
-            self.expected_paths.clear();
-            self.expected_paths.extend_from_slice(expected_paths);
-            return self.revision();
-        };
-        if self.has_viewport
-            && self.generation == viewport.generation
-            && self.revision == viewport.revision
-            && self.first_line == viewport.first_line
-            && self.expected_paths == expected_paths
-            && self.hunk_controls == hunk_controls
-            && rows_from.is_some()
-        {
-            return self.revision();
-        }
-        let append_rows_from = rows_from.filter(|_| {
-            self.has_viewport
-                && self.generation == viewport.generation
-                && self.first_line == viewport.first_line
-                && viewport.revision > self.revision
-                && self.expected_paths == expected_paths
-                && self.hunk_controls == hunk_controls
-        });
-        self.changed_from = if let Some(rows_from) = append_rows_from {
-            self.layout.rebuild_from(
-                &viewport.lines,
-                rows,
-                expected_paths,
-                fingerprints,
-                rows_from,
-                hunk_controls,
-            )
-        } else {
-            self.layout = DiffLayout::group(
-                &viewport.lines,
-                rows,
-                expected_paths,
-                fingerprints,
-                hunk_controls,
-            );
-            0
-        };
-        self.hunk_controls = hunk_controls;
-        self.generation = viewport.generation;
-        self.has_viewport = true;
-        self.revision = viewport.revision;
-        self.first_line = viewport.first_line;
-        self.expected_paths.clear();
-        self.expected_paths.extend_from_slice(expected_paths);
-        self.version = self.version.wrapping_add(1).max(1);
-        self.revision()
-    }
-
-    fn revision(&self) -> DiffLayoutRevision {
-        DiffLayoutRevision {
-            version: self.version,
-            changed_from: self.changed_from,
-        }
+        DiffLayoutRevision::from((
+            self,
+            viewport,
+            rows,
+            expected_paths,
+            fingerprints,
+            rows_from,
+            hunk_controls,
+        ))
     }
 }
 
@@ -217,8 +279,8 @@ pub(super) struct DiffSection {
     pub(super) source_end: u32,
 }
 
-impl DiffSection {
-    pub(super) fn new(file_path: Option<String>, fingerprint: Option<DiffFingerprint>) -> Self {
+impl From<(Option<String>, Option<DiffFingerprint>)> for DiffSection {
+    fn from((file_path, fingerprint): (Option<String>, Option<DiffFingerprint>)) -> Self {
         Self {
             file_path,
             fingerprint,
@@ -229,8 +291,10 @@ impl DiffSection {
             source_end: 0,
         }
     }
+}
 
-    pub(super) fn placeholder(file_path: String) -> Self {
+impl From<String> for DiffSection {
+    fn from(file_path: String) -> Self {
         Self {
             file_path: Some(file_path),
             fingerprint: None,
@@ -241,18 +305,31 @@ impl DiffSection {
             source_end: 0,
         }
     }
+}
 
-    pub(super) fn push(&mut self, row: GitDiffRow, hunk_control: bool) {
-        let base = self.row_offsets.last().copied().unwrap_or_default();
-        self.rows.push(row);
-        self.row_offsets
-            .push(base + DiffRowHeight(row).px(hunk_control));
-        self.source_end = self.source_end.max(row.end());
+impl Extend<(GitDiffRow, bool)> for DiffSection {
+    fn extend<T: IntoIterator<Item = (GitDiffRow, bool)>>(&mut self, iter: T) {
+        for (row, hunk_control) in iter {
+            let base = self.row_offsets.last().copied().unwrap_or_default();
+            self.rows.push(row);
+            self.row_offsets
+                .push(base + f64::from(DiffRowHeight(row, hunk_control)));
+            self.source_end = self.source_end.max(row.end());
+        }
+    }
+}
+
+#[cfg(test)]
+impl DiffSection {
+    pub(super) fn new(file_path: Option<String>, fingerprint: Option<DiffFingerprint>) -> Self {
+        Self::from((file_path, fingerprint))
     }
 
-    pub(super) fn collapsed(&self, identity: &str, collapsed: &HashSet<String>) -> bool {
-        self.file_path
-            .as_ref()
-            .is_some_and(|path| collapsed.contains(&format!("{identity}\0{path}")))
+    pub(super) fn placeholder(file_path: String) -> Self {
+        Self::from(file_path)
+    }
+
+    pub(super) fn push(&mut self, row: GitDiffRow, hunk_control: bool) {
+        self.extend([(row, hunk_control)]);
     }
 }

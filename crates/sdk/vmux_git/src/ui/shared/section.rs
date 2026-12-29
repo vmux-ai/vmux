@@ -9,79 +9,7 @@ use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
 
-use crate::event::{DiffKind, DiffLine, DiffRevealRequest, HunkRequest, StyledSpan};
-
-pub(super) struct DiffPresentation(DiffKind);
-
-impl From<DiffKind> for DiffPresentation {
-    fn from(kind: DiffKind) -> Self {
-        Self(kind)
-    }
-}
-
-impl DiffPresentation {
-    fn span_style(span: &StyledSpan) -> String {
-        let [lr, lg, lb] = span.light_fg;
-        let [dr, dg, db] = span.dark_fg;
-        let mut s =
-            format!("--syntax-light:rgb({lr},{lg},{lb});--syntax-dark:rgb({dr},{dg},{db});");
-        if span.bold {
-            s.push_str("font-weight:700;");
-        }
-        if span.italic {
-            s.push_str("font-style:italic;");
-        }
-        s
-    }
-
-    fn opt_no(n: Option<u32>) -> String {
-        n.map(|v| v.to_string()).unwrap_or_default()
-    }
-
-    pub(super) fn hunk_end(lines: &[DiffLine], index: usize) -> Option<u32> {
-        let hunk = lines.get(index)?.hunk?;
-        (lines.get(index + 1).and_then(|line| line.hunk) != Some(hunk)).then_some(hunk)
-    }
-
-    fn sign(&self) -> &'static str {
-        match self.0 {
-            DiffKind::Add => DiffTone::Added.sign(),
-            DiffKind::Remove => DiffTone::Deleted.sign(),
-            DiffKind::Staged => DiffTone::Staged.sign(),
-            DiffKind::Context | DiffKind::Hunk => " ",
-        }
-    }
-
-    fn row_class(&self) -> &'static str {
-        match self.0 {
-            DiffKind::Add => "bg-git-added hover:bg-git-added-hover",
-            DiffKind::Remove => "bg-git-removed hover:bg-git-removed-hover",
-            DiffKind::Staged => "bg-git-staged hover:bg-git-staged-hover",
-            DiffKind::Hunk => "bg-git-hunk",
-            DiffKind::Context => "hover:bg-foreground/[0.025]",
-        }
-    }
-
-    fn text_class(&self) -> &'static str {
-        match self.0 {
-            DiffKind::Add => "text-git-added-foreground",
-            DiffKind::Remove => "text-git-removed-foreground",
-            DiffKind::Staged => "text-git-staged-foreground",
-            DiffKind::Hunk => "text-git-hunk-foreground",
-            DiffKind::Context => "text-muted-foreground",
-        }
-    }
-
-    fn gutter_class(&self) -> &'static str {
-        match self.0 {
-            DiffKind::Add => "bg-git-added-gutter",
-            DiffKind::Remove => "bg-git-removed-gutter",
-            DiffKind::Staged => "bg-git-staged-gutter",
-            DiffKind::Hunk => "bg-git-hunk-gutter",
-            DiffKind::Context => "bg-foreground/[0.025]",
-        }
-    }
-}
+use crate::event::{DiffKind, DiffLine, DiffRevealRequest, HunkRequest};
 
 #[component]
 pub(super) fn DiffLineRow(
@@ -93,7 +21,40 @@ pub(super) fn DiffLineRow(
     section_file_path: Option<String>,
     path_bytes: Vec<u8>,
 ) -> Element {
-    let presentation = DiffPresentation::from(line.kind);
+    let (sign, row_class, text_class, gutter_class) = match line.kind {
+        DiffKind::Add => (
+            DiffTone::Added.sign(),
+            "bg-git-added hover:bg-git-added-hover",
+            "text-git-added-foreground",
+            "bg-git-added-gutter",
+        ),
+        DiffKind::Remove => (
+            DiffTone::Deleted.sign(),
+            "bg-git-removed hover:bg-git-removed-hover",
+            "text-git-removed-foreground",
+            "bg-git-removed-gutter",
+        ),
+        DiffKind::Staged => (
+            DiffTone::Staged.sign(),
+            "bg-git-staged hover:bg-git-staged-hover",
+            "text-git-staged-foreground",
+            "bg-git-staged-gutter",
+        ),
+        DiffKind::Hunk => (
+            " ",
+            "bg-git-hunk",
+            "text-git-hunk-foreground",
+            "bg-git-hunk-gutter",
+        ),
+        DiffKind::Context => (
+            " ",
+            "hover:bg-foreground/[0.025]",
+            "text-muted-foreground",
+            "bg-foreground/[0.025]",
+        ),
+    };
+    let old_no = line.old_no.map(|v| v.to_string()).unwrap_or_default();
+    let new_no = line.new_no.map(|v| v.to_string()).unwrap_or_default();
     let annotate_target = if line.kind != DiffKind::Hunk {
         if let Some(new_no) = line.new_no {
             Some((AnnotationDiffSide::Right, new_no))
@@ -114,21 +75,21 @@ pub(super) fn DiffLineRow(
         .collect();
     rsx! {
         div {
-            div { class: "group flex min-w-max whitespace-pre transition-colors {presentation.row_class()}",
-                span { class: "flex shrink-0 select-none {presentation.gutter_class()}",
+            div { class: "group flex min-w-max whitespace-pre transition-colors {row_class}",
+                span { class: "flex shrink-0 select-none {gutter_class}",
                     span {
                         class: "flex shrink-0 items-center justify-end px-2 text-right tabular-nums text-muted-foreground/45 group-hover:text-muted-foreground/75",
                         style: "width:calc(var(--cw, 1ch) * {gutter_width} + 1rem);",
-                        "{DiffPresentation::opt_no(line.old_no)}"
+                        "{old_no}"
                     }
                     span {
                         class: "flex shrink-0 items-center justify-end px-2 text-right tabular-nums text-muted-foreground/55 group-hover:text-muted-foreground/85",
                         style: "width:calc(var(--cw, 1ch) * {gutter_width} + 1rem);",
-                        "{DiffPresentation::opt_no(line.new_no)}"
+                        "{new_no}"
                     }
                     if let Some((side, line_no)) = annotate_target {
-                        span { class: "relative flex w-6 shrink-0 items-center justify-center font-semibold {presentation.text_class()}",
-                            span { class: "group-hover:opacity-0", "{presentation.sign()}" }
+                        span { class: "relative flex w-6 shrink-0 items-center justify-center font-semibold {text_class}",
+                            span { class: "group-hover:opacity-0", "{sign}" }
                             button {
                                 r#type: "button",
                                 title: translate("annotate-pick-page"),
@@ -156,13 +117,13 @@ pub(super) fn DiffLineRow(
                         }
                     } else {
                         span {
-                            class: "flex w-6 shrink-0 items-center justify-center font-semibold {presentation.text_class()}",
-                            "{presentation.sign()}"
+                            class: "flex w-6 shrink-0 items-center justify-center font-semibold {text_class}",
+                            "{sign}"
                         }
                     }
                 }
                 if line.kind == DiffKind::Hunk {
-                    span { class: "min-w-0 px-2 pr-8 font-medium {presentation.text_class()}",
+                    span { class: "min-w-0 px-2 pr-8 font-medium {text_class}",
                         for (j, styled) in line.spans.iter().enumerate() {
                             span { key: "{j}", "{styled.text}" }
                         }
@@ -170,7 +131,22 @@ pub(super) fn DiffLineRow(
                 } else {
                     span { class: "min-w-0 px-2 pr-8",
                         for (j, styled) in line.spans.iter().enumerate() {
-                            span { key: "{j}", class: "syntax-token", style: "{DiffPresentation::span_style(styled)}", "{styled.text}" }
+                            {
+                                let [lr, lg, lb] = styled.light_fg;
+                                let [dr, dg, db] = styled.dark_fg;
+                                let mut span_style = format!(
+                                    "--syntax-light:rgb({lr},{lg},{lb});--syntax-dark:rgb({dr},{dg},{db});"
+                                );
+                                if styled.bold {
+                                    span_style.push_str("font-weight:700;");
+                                }
+                                if styled.italic {
+                                    span_style.push_str("font-style:italic;");
+                                }
+                                rsx! {
+                                    span { key: "{j}", class: "syntax-token", style: "{span_style}", "{styled.text}" }
+                                }
+                            }
                         }
                     }
                 }
@@ -251,22 +227,16 @@ pub(super) struct DiffGapRange {
 }
 
 impl DiffGapRange {
-    fn hidden(&self) -> u32 {
-        self.end.saturating_sub(self.start)
-    }
-
-    fn chunk(&self) -> u32 {
-        self.hidden().min(DiffRevealRequest::CHUNK)
-    }
-
     pub(super) fn previous(&self) -> Option<(u32, u32)> {
-        (self.hidden() > self.chunk() && self.end < self.total)
-            .then(|| (self.end - self.chunk(), self.end))
+        let hidden = self.end.saturating_sub(self.start);
+        let chunk = hidden.min(DiffRevealRequest::CHUNK);
+        (hidden > chunk && self.end < self.total).then(|| (self.end - chunk, self.end))
     }
 
     pub(super) fn next(&self) -> Option<(u32, u32)> {
-        (self.hidden() > self.chunk() && self.start > 0)
-            .then(|| (self.start, self.start + self.chunk()))
+        let hidden = self.end.saturating_sub(self.start);
+        let chunk = hidden.min(DiffRevealRequest::CHUNK);
+        (hidden > chunk && self.start > 0).then(|| (self.start, self.start + chunk))
     }
 }
 
@@ -280,8 +250,8 @@ pub(super) fn DiffGap(
     gutter_width: usize,
 ) -> Element {
     let range = DiffGapRange { start, end, total };
-    let hidden = range.hidden();
-    let chunk = range.chunk();
+    let hidden = end.saturating_sub(start);
+    let chunk = hidden.min(DiffRevealRequest::CHUNK);
     let previous = range.previous();
     let next = range.next();
     let show_all = translate_with(
