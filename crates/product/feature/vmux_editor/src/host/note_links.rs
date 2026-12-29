@@ -1,78 +1,69 @@
 use std::path::PathBuf;
-use std::slice::Iter;
 
 use vmux_contract::event::{NoteBlock, NoteBlockKind, NoteInline, NoteLinkTarget};
+use vmux_markdown::DocumentLink;
 
 pub(crate) struct NoteBlockLinkCollector<'a>(pub(crate) &'a mut Vec<(bool, String)>);
 
 impl NoteBlockLinkCollector<'_> {
     pub(crate) fn collect(blocks: &[NoteBlock]) -> Vec<(bool, String)> {
         let mut links = Vec::new();
-        let mut collector = NoteBlockLinkCollector(&mut links);
-        for block in blocks {
-            collector.visit_block(&block.block);
+        let collector = NoteBlockLinkCollector(&mut links);
+        let mut block_stack: Vec<&NoteBlockKind> = blocks.iter().rev().map(|b| &b.block).collect();
+        let mut inline_stack: Vec<&NoteInline> = Vec::new();
+        while let Some(block) = block_stack.pop() {
+            match block {
+                NoteBlockKind::Heading { inlines, .. } | NoteBlockKind::Paragraph { inlines } => {
+                    inline_stack.extend(inlines.iter().rev());
+                }
+                NoteBlockKind::List { items, .. } => {
+                    for item in items.iter().rev() {
+                        block_stack.extend(item.blocks.iter().rev());
+                    }
+                }
+                NoteBlockKind::BlockQuote { blocks } => {
+                    block_stack.extend(blocks.iter().rev());
+                }
+                NoteBlockKind::Table { header, rows, .. } => {
+                    for row in rows.iter().rev() {
+                        for cell in row.iter().rev() {
+                            inline_stack.extend(cell.iter().rev());
+                        }
+                    }
+                    for cell in header.iter().rev() {
+                        inline_stack.extend(cell.iter().rev());
+                    }
+                }
+                NoteBlockKind::CodeBlock { .. }
+                | NoteBlockKind::ThematicBreak
+                | NoteBlockKind::Html { .. } => {}
+            }
+            while let Some(inline) = inline_stack.pop() {
+                match inline {
+                    NoteInline::Strong(children)
+                    | NoteInline::Emph(children)
+                    | NoteInline::Strike(children) => inline_stack.extend(children.iter().rev()),
+                    NoteInline::Link {
+                        href,
+                        inlines: children,
+                        knowledge,
+                    } => {
+                        if let Some(target) = knowledge {
+                            collector.0.push((true, target.target.clone()));
+                        } else if DocumentLink::is_internal_markdown_href(href, false) {
+                            collector.0.push((false, href.clone()));
+                        }
+                        inline_stack.extend(children.iter().rev());
+                    }
+                    NoteInline::Text(_)
+                    | NoteInline::Code(_)
+                    | NoteInline::Image { .. }
+                    | NoteInline::SoftBreak
+                    | NoteInline::HardBreak => {}
+                }
+            }
         }
         links
-    }
-
-    fn visit_block(&mut self, block: &NoteBlockKind) {
-        match block {
-            NoteBlockKind::Heading { inlines, .. } | NoteBlockKind::Paragraph { inlines } => {
-                self.visit_inlines(inlines);
-            }
-            NoteBlockKind::List { items, .. } => {
-                for item in items {
-                    for child in &item.blocks {
-                        self.visit_block(child);
-                    }
-                }
-            }
-            NoteBlockKind::BlockQuote { blocks } => {
-                for child in blocks {
-                    self.visit_block(child);
-                }
-            }
-            NoteBlockKind::Table { header, rows, .. } => {
-                for cell in header {
-                    self.visit_inlines(cell);
-                }
-                for row in rows {
-                    for cell in row {
-                        self.visit_inlines(cell);
-                    }
-                }
-            }
-            NoteBlockKind::CodeBlock { .. }
-            | NoteBlockKind::ThematicBreak
-            | NoteBlockKind::Html { .. } => {}
-        }
-    }
-
-    fn visit_inlines(&mut self, inlines: &[NoteInline]) {
-        for inline in inlines {
-            match inline {
-                NoteInline::Strong(children)
-                | NoteInline::Emph(children)
-                | NoteInline::Strike(children) => self.visit_inlines(children),
-                NoteInline::Link {
-                    href,
-                    inlines: children,
-                    knowledge,
-                } => {
-                    self.visit_inlines(children);
-                    if let Some(target) = knowledge {
-                        self.0.push((true, target.target.clone()));
-                    } else if vmux_markdown::DocumentLink::is_internal_markdown_href(href, false) {
-                        self.0.push((false, href.clone()));
-                    }
-                }
-                NoteInline::Text(_)
-                | NoteInline::Code(_)
-                | NoteInline::Image { .. }
-                | NoteInline::SoftBreak
-                | NoteInline::HardBreak => {}
-            }
-        }
     }
 }
 
@@ -81,88 +72,76 @@ pub(crate) struct NoteBlockLinkApplier<'a>(pub(crate) &'a mut [NoteBlock]);
 impl NoteBlockLinkApplier<'_> {
     pub(crate) fn apply(self, resolved: &[(PathBuf, String, Option<u32>, bool)]) {
         let mut iter = resolved.iter();
-        for block in self.0 {
-            Self::apply_block(&mut block.block, &mut iter);
-        }
-    }
-
-    fn apply_block<'a>(
-        block: &mut NoteBlockKind,
-        iter: &mut Iter<'a, (PathBuf, String, Option<u32>, bool)>,
-    ) {
-        match block {
-            NoteBlockKind::Heading { inlines, .. } | NoteBlockKind::Paragraph { inlines } => {
-                Self::apply_inlines(inlines, iter);
-            }
-            NoteBlockKind::List { items, .. } => {
-                for item in items {
-                    for child in &mut item.blocks {
-                        Self::apply_block(child, iter);
+        let mut block_stack: Vec<&mut NoteBlockKind> =
+            self.0.iter_mut().rev().map(|b| &mut b.block).collect();
+        let mut inline_stack: Vec<&mut NoteInline> = Vec::new();
+        while let Some(block) = block_stack.pop() {
+            match block {
+                NoteBlockKind::Heading { inlines, .. } | NoteBlockKind::Paragraph { inlines } => {
+                    inline_stack.extend(inlines.iter_mut().rev());
+                }
+                NoteBlockKind::List { items, .. } => {
+                    for item in items.iter_mut().rev() {
+                        block_stack.extend(item.blocks.iter_mut().rev());
                     }
                 }
-            }
-            NoteBlockKind::BlockQuote { blocks } => {
-                for child in blocks {
-                    Self::apply_block(child, iter);
+                NoteBlockKind::BlockQuote { blocks } => {
+                    block_stack.extend(blocks.iter_mut().rev());
                 }
-            }
-            NoteBlockKind::Table { header, rows, .. } => {
-                for cell in header {
-                    Self::apply_inlines(cell, iter);
-                }
-                for row in rows {
-                    for cell in row {
-                        Self::apply_inlines(cell, iter);
-                    }
-                }
-            }
-            NoteBlockKind::CodeBlock { .. }
-            | NoteBlockKind::ThematicBreak
-            | NoteBlockKind::Html { .. } => {}
-        }
-    }
-
-    fn apply_inlines<'a>(
-        inlines: &mut [NoteInline],
-        iter: &mut Iter<'a, (PathBuf, String, Option<u32>, bool)>,
-    ) {
-        for inline in inlines {
-            match inline {
-                NoteInline::Strong(children)
-                | NoteInline::Emph(children)
-                | NoteInline::Strike(children) => Self::apply_inlines(children, iter),
-                NoteInline::Link {
-                    href,
-                    inlines: children,
-                    knowledge,
-                } => {
-                    Self::apply_inlines(children, iter);
-                    if let Some(target) = knowledge.as_mut() {
-                        if let Some((path, title, line, exists)) = iter.next() {
-                            target.path = path.to_string_lossy().into_owned();
-                            target.line = *line;
-                            target.exists = *exists;
-                            if children.is_empty() && !title.is_empty() {
-                                children.push(NoteInline::Text(title.clone()));
-                            }
+                NoteBlockKind::Table { header, rows, .. } => {
+                    for row in rows.iter_mut().rev() {
+                        for cell in row.iter_mut().rev() {
+                            inline_stack.extend(cell.iter_mut().rev());
                         }
-                    } else if vmux_markdown::DocumentLink::is_internal_markdown_href(href, false)
-                        && let Some((path, _, line, exists)) = iter.next()
-                    {
-                        *knowledge = Some(NoteLinkTarget {
-                            target: href.clone(),
-                            path: path.to_string_lossy().into_owned(),
-                            line: *line,
-                            exists: *exists,
-                            embed: false,
-                        });
+                    }
+                    for cell in header.iter_mut().rev() {
+                        inline_stack.extend(cell.iter_mut().rev());
                     }
                 }
-                NoteInline::Text(_)
-                | NoteInline::Code(_)
-                | NoteInline::Image { .. }
-                | NoteInline::SoftBreak
-                | NoteInline::HardBreak => {}
+                NoteBlockKind::CodeBlock { .. }
+                | NoteBlockKind::ThematicBreak
+                | NoteBlockKind::Html { .. } => {}
+            }
+            while let Some(inline) = inline_stack.pop() {
+                match inline {
+                    NoteInline::Strong(children)
+                    | NoteInline::Emph(children)
+                    | NoteInline::Strike(children) => {
+                        inline_stack.extend(children.iter_mut().rev());
+                    }
+                    NoteInline::Link {
+                        href,
+                        inlines: children,
+                        knowledge,
+                    } => {
+                        if let Some(target) = knowledge.as_mut() {
+                            if let Some((path, title, line, exists)) = iter.next() {
+                                target.path = path.to_string_lossy().into_owned();
+                                target.line = *line;
+                                target.exists = *exists;
+                                if children.is_empty() && !title.is_empty() {
+                                    children.push(NoteInline::Text(title.clone()));
+                                }
+                            }
+                        } else if DocumentLink::is_internal_markdown_href(href, false)
+                            && let Some((path, _, line, exists)) = iter.next()
+                        {
+                            *knowledge = Some(NoteLinkTarget {
+                                target: href.clone(),
+                                path: path.to_string_lossy().into_owned(),
+                                line: *line,
+                                exists: *exists,
+                                embed: false,
+                            });
+                        }
+                        inline_stack.extend(children.iter_mut().rev());
+                    }
+                    NoteInline::Text(_)
+                    | NoteInline::Code(_)
+                    | NoteInline::Image { .. }
+                    | NoteInline::SoftBreak
+                    | NoteInline::HardBreak => {}
+                }
             }
         }
     }

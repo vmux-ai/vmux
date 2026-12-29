@@ -19,7 +19,13 @@ impl WrapView {
         viewport_columns: u16,
         word_wrap_column: u16,
     ) -> Self {
-        let columns = Self::resolve_columns(mode, viewport_columns, word_wrap_column);
+        let columns = match mode {
+            WordWrap::Off => 0,
+            WordWrap::On => viewport_columns,
+            WordWrap::WordWrapColumn => word_wrap_column.max(1),
+            WordWrap::Bounded if viewport_columns == 0 => 0,
+            WordWrap::Bounded => viewport_columns.min(word_wrap_column.max(1)),
+        };
         let mut lines = Vec::new();
         let mut row = 0u32;
         for line_no in 0..LineCount::from(rope).0 as u32 {
@@ -87,56 +93,42 @@ impl WrapView {
     }
 
     pub fn selections(&self, selections: impl IntoIterator<Item = SelSpan>) -> Vec<SelSpan> {
-        selections
-            .into_iter()
-            .flat_map(|selection| self.wrap_selection(selection))
-            .collect()
-    }
-
-    fn wrap_selection(&self, sel: SelSpan) -> Vec<SelSpan> {
-        let Ok(index) = self.lines.binary_search_by_key(&sel.line, |l| l.line_no) else {
-            return Vec::new();
-        };
-        let line = &self.lines[index];
-        if self.columns == 0 {
-            return vec![SelSpan {
-                row: line.row,
-                ..sel
-            }];
-        }
-        let cols = self.columns as u32;
-        let first = sel.start / cols;
-        let last = match sel.end {
-            u32::MAX => line.rows.saturating_sub(1) as u32,
-            end if end > sel.start => end.saturating_sub(1) / cols,
-            _ => first,
-        };
-        (first..=last)
-            .map(|seg| {
+        let mut out = Vec::new();
+        for sel in selections {
+            let Ok(index) = self.lines.binary_search_by_key(&sel.line, |l| l.line_no) else {
+                continue;
+            };
+            let line = &self.lines[index];
+            if self.columns == 0 {
+                out.push(SelSpan {
+                    row: line.row,
+                    ..sel
+                });
+                continue;
+            }
+            let cols = self.columns as u32;
+            let first = sel.start / cols;
+            let last = match sel.end {
+                u32::MAX => line.rows.saturating_sub(1) as u32,
+                end if end > sel.start => end.saturating_sub(1) / cols,
+                _ => first,
+            };
+            for seg in first..=last {
                 let start = if seg == first { sel.start % cols } else { 0 };
                 let end = match (sel.end == u32::MAX || seg < last, sel.end % cols) {
                     (true, _) => u32::MAX,
                     (false, 0) if sel.end > sel.start => cols,
                     (false, rem) => rem,
                 };
-                SelSpan {
+                out.push(SelSpan {
                     line: sel.line,
                     row: line.row + seg,
                     start,
                     end,
-                }
-            })
-            .collect()
-    }
-
-    fn resolve_columns(mode: WordWrap, viewport: u16, column: u16) -> u16 {
-        match mode {
-            WordWrap::Off => 0,
-            WordWrap::On => viewport,
-            WordWrap::WordWrapColumn => column.max(1),
-            WordWrap::Bounded if viewport == 0 => 0,
-            WordWrap::Bounded => viewport.min(column.max(1)),
+                });
+            }
         }
+        out
     }
 }
 
@@ -147,14 +139,28 @@ mod tests {
 
     #[test]
     fn vscode_wrap_modes_resolve_columns() {
-        assert_eq!(WrapView::resolve_columns(WordWrap::Off, 120, 80), 0);
-        assert_eq!(WrapView::resolve_columns(WordWrap::On, 120, 80), 120);
+        let rope = Rope::from("x");
+        let folds = FoldView::from((&FoldState::default(), 1));
         assert_eq!(
-            WrapView::resolve_columns(WordWrap::WordWrapColumn, 120, 80),
+            WrapView::new(&rope, &folds, WordWrap::Off, 120, 80).columns(),
+            0
+        );
+        assert_eq!(
+            WrapView::new(&rope, &folds, WordWrap::On, 120, 80).columns(),
+            120
+        );
+        assert_eq!(
+            WrapView::new(&rope, &folds, WordWrap::WordWrapColumn, 120, 80).columns(),
             80
         );
-        assert_eq!(WrapView::resolve_columns(WordWrap::Bounded, 120, 80), 80);
-        assert_eq!(WrapView::resolve_columns(WordWrap::Bounded, 60, 80), 60);
+        assert_eq!(
+            WrapView::new(&rope, &folds, WordWrap::Bounded, 120, 80).columns(),
+            80
+        );
+        assert_eq!(
+            WrapView::new(&rope, &folds, WordWrap::Bounded, 60, 80).columns(),
+            60
+        );
     }
 
     #[test]

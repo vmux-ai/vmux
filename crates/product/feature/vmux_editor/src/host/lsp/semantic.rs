@@ -29,10 +29,6 @@ impl From<Vec<SemanticToken>> for SemanticHighlight {
 }
 
 impl SemanticHighlight {
-    pub fn is_empty(&self) -> bool {
-        self.by_line.is_empty()
-    }
-
     pub fn apply(&self, line: u32, spans: Vec<StyledSpan>, dark: bool) -> Vec<StyledSpan> {
         let Some(tokens) = self.by_line.get(&line) else {
             return spans;
@@ -41,11 +37,43 @@ impl SemanticHighlight {
         if chars.is_empty() {
             return spans;
         }
+        static DARK: OnceLock<[[u8; 3]; 7]> = OnceLock::new();
+        static LIGHT: OnceLock<[[u8; 3]; 7]> = OnceLock::new();
+        let palette = *(if dark { &DARK } else { &LIGHT }).get_or_init(|| {
+            let theme = EditorHighlighter::theme(dark);
+            let highlighter = Highlighter::new(theme);
+            let mut resolved = [[0u8; 3]; 7];
+            for (slot, kind) in SemanticKind::ALL.iter().enumerate() {
+                let mut stack = ScopeStack::new();
+                if let Ok(scope) = kind.scope().parse() {
+                    stack.push(scope);
+                }
+                let style = highlighter.style_for_stack(stack.as_slice());
+                resolved[slot] = [style.foreground.r, style.foreground.g, style.foreground.b];
+            }
+            resolved
+        });
         let mut overrides: Vec<Option<[u8; 3]>> = vec![None; chars.len()];
         for (utf16_start, utf16_len, kind) in tokens {
-            let start = Self::char_index(&chars, *utf16_start);
-            let end = Self::char_index(&chars, utf16_start.saturating_add(*utf16_len));
-            let colour = SemanticHighlight::colour(*kind, dark);
+            let target_end = utf16_start.saturating_add(*utf16_len);
+            let mut start = chars.len();
+            let mut end = chars.len();
+            let mut seen = 0u32;
+            for (index, ch) in chars.iter().enumerate() {
+                if start == chars.len() && seen >= *utf16_start {
+                    start = index;
+                }
+                if seen >= target_end {
+                    end = index;
+                    break;
+                }
+                seen += ch.len_utf16() as u32;
+            }
+            let slot = SemanticKind::ALL
+                .iter()
+                .position(|candidate| candidate == kind)
+                .unwrap_or_default();
+            let colour = palette[slot];
             for slot in overrides.iter_mut().take(end.min(chars.len())).skip(start) {
                 *slot = Some(colour);
             }
@@ -83,45 +111,6 @@ impl SemanticHighlight {
         }
         out
     }
-
-    fn colour(kind: SemanticKind, dark: bool) -> [u8; 3] {
-        let slot = SemanticKind::ALL
-            .iter()
-            .position(|candidate| *candidate == kind)
-            .unwrap_or_default();
-        Self::resolved(dark)[slot]
-    }
-
-    fn resolved(dark: bool) -> [[u8; 3]; 7] {
-        static DARK: OnceLock<[[u8; 3]; 7]> = OnceLock::new();
-        static LIGHT: OnceLock<[[u8; 3]; 7]> = OnceLock::new();
-        let cell = if dark { &DARK } else { &LIGHT };
-        *cell.get_or_init(|| {
-            let theme = EditorHighlighter::theme(dark);
-            let highlighter = Highlighter::new(theme);
-            let mut out = [[0u8; 3]; 7];
-            for (slot, kind) in SemanticKind::ALL.iter().enumerate() {
-                let mut stack = ScopeStack::new();
-                if let Ok(scope) = kind.scope().parse() {
-                    stack.push(scope);
-                }
-                let style = highlighter.style_for_stack(stack.as_slice());
-                out[slot] = [style.foreground.r, style.foreground.g, style.foreground.b];
-            }
-            out
-        })
-    }
-
-    fn char_index(chars: &[char], utf16: u32) -> usize {
-        let mut seen = 0u32;
-        for (index, ch) in chars.iter().enumerate() {
-            if seen >= utf16 {
-                return index;
-            }
-            seen += ch.len_utf16() as u32;
-        }
-        chars.len()
-    }
 }
 
 #[cfg(test)]
@@ -136,6 +125,17 @@ mod tests {
                 bold: false,
                 italic: false,
             }
+        }
+
+        fn colour(kind: SemanticKind, dark: bool) -> [u8; 3] {
+            let theme = EditorHighlighter::theme(dark);
+            let highlighter = Highlighter::new(theme);
+            let mut stack = ScopeStack::new();
+            if let Ok(scope) = kind.scope().parse() {
+                stack.push(scope);
+            }
+            let style = highlighter.style_for_stack(stack.as_slice());
+            [style.foreground.r, style.foreground.g, style.foreground.b]
         }
     }
 

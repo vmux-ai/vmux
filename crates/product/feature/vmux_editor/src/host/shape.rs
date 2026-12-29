@@ -64,10 +64,24 @@ impl BufferShape {
                 line_ending,
             };
         }
+        let mut best = 4;
+        let mut best_hits = 0;
+        for candidate in Self::WIDTHS.iter().rev() {
+            let mut hits = 0;
+            for width in &widths {
+                if *width % usize::from(*candidate) == 0 {
+                    hits += 1;
+                }
+            }
+            if hits > best_hits {
+                best_hits = hits;
+                best = *candidate;
+            }
+        }
         Self {
             indent: FileIndent {
                 spaces: true,
-                width: Self::common_width(&widths),
+                width: best,
             },
             line_ending,
         }
@@ -110,24 +124,6 @@ impl BufferShape {
             }
         }
         out
-    }
-
-    fn common_width(widths: &[usize]) -> u16 {
-        let mut best = 4;
-        let mut best_hits = 0;
-        for candidate in Self::WIDTHS.iter().rev() {
-            let mut hits = 0;
-            for width in widths {
-                if *width % usize::from(*candidate) == 0 {
-                    hits += 1;
-                }
-            }
-            if hits > best_hits {
-                best_hits = hits;
-                best = *candidate;
-            }
-        }
-        best
     }
 }
 
