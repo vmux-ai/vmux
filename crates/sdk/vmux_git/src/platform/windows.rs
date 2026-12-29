@@ -92,7 +92,7 @@ impl TryFrom<&File> for WorktreeFileLocked {
     type Error = GitError;
 
     fn try_from(file: &File) -> Result<Self, Self::Error> {
-        let mut overlapped = Overlapped::zeroed();
+        let mut overlapped = Overlapped::default();
         let ok = unsafe {
             LockFileEx(
                 file.as_raw_handle(),
@@ -115,7 +115,7 @@ impl TryFrom<&File> for WorktreeFileLocked {
 
 impl From<&File> for WorktreeFileUnlocked {
     fn from(file: &File) -> Self {
-        let mut overlapped = Overlapped::zeroed();
+        let mut overlapped = Overlapped::default();
         let _ = unsafe { UnlockFileEx(file.as_raw_handle(), 0, 1, 0, &mut overlapped) };
         Self(())
     }
@@ -186,8 +186,8 @@ struct Overlapped {
     event: *mut c_void,
 }
 
-impl Overlapped {
-    fn zeroed() -> Self {
+impl Default for Overlapped {
+    fn default() -> Self {
         Self {
             internal: 0,
             internal_high: 0,

@@ -38,19 +38,28 @@ pub(in crate::host) struct CachedGitPage {
     pub(in crate::host) watch: Option<GitWatchSubscription>,
 }
 
-impl CachedGitPage {
-    const CAPACITY: usize = 4;
+impl
+    TryFrom<(
+        &mut GitState,
+        &PageControllerState,
+        Option<GitWatchSubscription>,
+        Option<&PageRepositorySource>,
+    )> for CachedGitPage
+{
+    type Error = ();
 
-    fn capture(
-        state: &mut GitState,
-        controller: &PageControllerState,
-        watch: Option<GitWatchSubscription>,
-        source: Option<&PageRepositorySource>,
-    ) -> Option<Self> {
+    fn try_from(
+        (state, controller, watch, source): (
+            &mut GitState,
+            &PageControllerState,
+            Option<GitWatchSubscription>,
+            Option<&PageRepositorySource>,
+        ),
+    ) -> Result<Self, Self::Error> {
         if state.snapshot.loading || state.snapshot.repository.is_none() {
-            return None;
+            return Err(());
         }
-        let repository = state.snapshot.repository.as_ref()?;
+        let repository = state.snapshot.repository.as_ref().ok_or(())?;
         let mut aliases = Vec::new();
         for path in [
             &state.snapshot.workspace,
@@ -99,19 +108,12 @@ impl CachedGitPage {
         controller.branch_draft.clear();
         controller.commit_pending.clear();
         controller.operations = Default::default();
-        Some(Self {
+        Ok(Self {
             aliases,
             snapshot,
             controller,
             watch,
         })
-    }
-
-    fn restoring(mut self) -> Self {
-        self.snapshot.loading = true;
-        self.snapshot.fetching = false;
-        self.controller.operations = Default::default();
-        self
     }
 }
 
@@ -157,16 +159,19 @@ impl RetainedPages<'_, '_, '_> {
             if !matches {
                 continue;
             }
-            let restored = CachedGitPage {
+            let mut restored = CachedGitPage {
                 aliases: entry.cached.aliases.clone(),
                 snapshot: entry.cached.snapshot.clone(),
                 controller: entry.cached.controller.clone(),
                 watch: entry.cached.watch.take(),
             };
+            restored.snapshot.loading = true;
+            restored.snapshot.fetching = false;
+            restored.controller.operations = Default::default();
             entry.touched.0 = Instant::now();
             return Some((
                 entry.entity,
-                restored.restoring(),
+                restored,
                 entry.source.cloned(),
                 entry.diff.map(|diff| GitDiffQuery {
                     loading: false,
@@ -193,9 +198,10 @@ fn evict_retained_pages(
         retained.push((touched.0, entity, root));
     }
     retained.sort_by_key(|(touched, _, _)| std::cmp::Reverse(*touched));
+    const CAPACITY: usize = 4;
     let mut roots = Vec::new();
     for (_, entity, root) in retained {
-        if roots.contains(&root) || roots.len() >= CachedGitPage::CAPACITY {
+        if roots.contains(&root) || roots.len() >= CAPACITY {
             commands.entity(entity).despawn();
         } else {
             roots.push(root);
@@ -232,7 +238,8 @@ fn cache_removed_page(
         let (diff, branch_files, budget) = queries.get(owner).unwrap_or_default();
         let retain_diff = !state.snapshot.diff_loading;
         let retain_branch_files = !state.snapshot.branch_files_loading;
-        if let Some(cached) = CachedGitPage::capture(&mut state, controller, subscription, source) {
+        if let Ok(cached) = CachedGitPage::try_from((&mut *state, controller, subscription, source))
+        {
             let mut retained = commands.spawn((
                 Name::new("git.retained.page"),
                 cached,

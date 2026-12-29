@@ -67,26 +67,6 @@ struct DirectoryLoadOutput {
     preview: Option<DirectoryListing>,
 }
 
-impl DirectoryLoadOutput {
-    fn read(path: &Path, came_from: &str, show_hidden: bool) -> Self {
-        let listing = DirectoryListing::read(path);
-        let entries = listing.visible_entries(show_hidden);
-        let selected = entries
-            .iter()
-            .position(|entry| entry.path == came_from)
-            .unwrap_or(0);
-        let preview = listing
-            .visible_entry(show_hidden, selected)
-            .filter(|entry| entry.is_dir)
-            .map(|entry| DirectoryListing::read(Path::new(&entry.path)));
-        Self {
-            listing,
-            selected,
-            preview,
-        }
-    }
-}
-
 #[derive(Component, Clone)]
 pub(super) struct PendingDirectoryPreview {
     pub(super) revision: u64,
@@ -170,7 +150,21 @@ fn start_loads(
         let Some(task) = runtime
             .interactive
             .try_spawn(wake.clone(), move || {
-                DirectoryLoadOutput::read(&request.path, &request.came_from, request.show_hidden)
+                let listing = DirectoryListing::read(&request.path);
+                let entries = listing.visible_entries(request.show_hidden);
+                let selected = entries
+                    .iter()
+                    .position(|entry| entry.path == request.came_from)
+                    .unwrap_or(0);
+                let preview = listing
+                    .visible_entry(request.show_hidden, selected)
+                    .filter(|entry| entry.is_dir)
+                    .map(|entry| DirectoryListing::read(Path::new(&entry.path)));
+                DirectoryLoadOutput {
+                    listing,
+                    selected,
+                    preview,
+                }
             })
             .ok()
         else {

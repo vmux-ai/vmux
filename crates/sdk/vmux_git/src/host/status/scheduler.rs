@@ -95,29 +95,12 @@ struct GitStatusRequestInput {
     prepare_watch: bool,
 }
 
-impl GitStatusRequestInput {
-    fn identity(&self) -> GitStatusRequestIdentity {
-        GitStatusRequestIdentity {
-            webview: self.webview,
-            document: self.document,
-            revision: self.revision,
-        }
-    }
-
-    fn non_repository(self) -> GitStatusResult {
-        let status = RepositoryQuery(&self.path).non_repository_status();
-        GitStatusResult {
-            identity: self.identity(),
-            status: Ok(status),
-            watch: Ok(None),
-        }
-    }
-
-    fn failed(self, message: String) -> GitStatusResult {
-        GitStatusResult {
-            identity: self.identity(),
-            status: Err(message),
-            watch: Ok(None),
+impl From<&GitStatusRequestInput> for GitStatusRequestIdentity {
+    fn from(input: &GitStatusRequestInput) -> Self {
+        Self {
+            webview: input.webview,
+            document: input.document,
+            revision: input.revision,
         }
     }
 }
@@ -146,8 +129,8 @@ struct GitStatusResults {
     values: Vec<GitStatusResult>,
 }
 
-impl GitStatusResults {
-    fn read(requests: Vec<GitStatusRequestInput>) -> Self {
+impl From<Vec<GitStatusRequestInput>> for GitStatusResults {
+    fn from(requests: Vec<GitStatusRequestInput>) -> Self {
         let mut values = Vec::new();
         let mut repositories = HashMap::<PathBuf, (Repository, Vec<GitStatusRequestInput>)>::new();
         for request in requests {
@@ -165,61 +148,64 @@ impl GitStatusResults {
                         .push(request);
                 }
                 Err(error) if RepositoryQuery(&request.path).has_repository() => {
-                    values.push(request.failed(error.0));
+                    values.push(GitStatusResult {
+                        identity: GitStatusRequestIdentity::from(&request),
+                        status: Err(error.0),
+                        watch: Ok(None),
+                    });
                 }
-                Err(_) => values.push(request.non_repository()),
+                Err(_) => {
+                    let status = RepositoryQuery(&request.path).non_repository_status();
+                    values.push(GitStatusResult {
+                        identity: GitStatusRequestIdentity::from(&request),
+                        status: Ok(status),
+                        watch: Ok(None),
+                    });
+                }
             }
         }
         for (_, (repository, requests)) in repositories {
-            values.extend(Self::read_repository(repository, requests));
+            let prepare_watch = requests.iter().any(|request| request.prepare_watch);
+            let watch = if prepare_watch {
+                GitWatchSubscription::read(&repository.0)
+                    .map(Some)
+                    .map_err(|error| error.0)
+            } else {
+                Ok(None)
+            };
+            let paths = requests
+                .iter()
+                .map(|request| request.path.clone())
+                .collect::<Vec<_>>();
+            match crate::core::repository::GitCatalogPage::statuses(&repository.0, &paths) {
+                Ok(events) => {
+                    for (request, mut status) in requests.into_iter().zip(events) {
+                        if request.dirty {
+                            status.file_status = match status.file_status {
+                                FileStatus::Clean => FileStatus::Modified,
+                                FileStatus::Staged => FileStatus::StagedModified,
+                                value => value,
+                            };
+                        }
+                        values.push(GitStatusResult {
+                            identity: GitStatusRequestIdentity::from(&request),
+                            status: Ok(status),
+                            watch: watch.clone(),
+                        });
+                    }
+                }
+                Err(error) => {
+                    for request in requests {
+                        values.push(GitStatusResult {
+                            identity: GitStatusRequestIdentity::from(&request),
+                            status: Err(error.0.clone()),
+                            watch: watch.clone(),
+                        });
+                    }
+                }
+            }
         }
         Self { values }
-    }
-
-    fn read_repository(
-        repository: Repository,
-        requests: Vec<GitStatusRequestInput>,
-    ) -> Vec<GitStatusResult> {
-        let prepare_watch = requests.iter().any(|request| request.prepare_watch);
-        let watch = if prepare_watch {
-            GitWatchSubscription::read(&repository.0)
-                .map(Some)
-                .map_err(|error| error.0)
-        } else {
-            Ok(None)
-        };
-        let paths = requests
-            .iter()
-            .map(|request| request.path.clone())
-            .collect::<Vec<_>>();
-        match crate::core::repository::GitCatalogPage::statuses(&repository.0, &paths) {
-            Ok(events) => requests
-                .into_iter()
-                .zip(events)
-                .map(|(request, mut status)| {
-                    if request.dirty {
-                        status.file_status = match status.file_status {
-                            FileStatus::Clean => FileStatus::Modified,
-                            FileStatus::Staged => FileStatus::StagedModified,
-                            value => value,
-                        };
-                    }
-                    GitStatusResult {
-                        identity: request.identity(),
-                        status: Ok(status),
-                        watch: watch.clone(),
-                    }
-                })
-                .collect(),
-            Err(error) => requests
-                .into_iter()
-                .map(|request| GitStatusResult {
-                    identity: request.identity(),
-                    status: Err(error.0.clone()),
-                    watch: watch.clone(),
-                })
-                .collect(),
-        }
     }
 }
 
@@ -446,7 +432,7 @@ fn submit_requests(
     for (key, requests) in batches {
         let identities = requests
             .iter()
-            .map(GitStatusRequestInput::identity)
+            .map(GitStatusRequestIdentity::from)
             .collect::<Vec<_>>();
         let pending = identities
             .iter()
@@ -454,7 +440,7 @@ fn submit_requests(
             .collect::<Vec<_>>();
         let Some(task) = runtime
             .interactive
-            .try_spawn(wake.clone(), move || GitStatusResults::read(requests))
+            .try_spawn(wake.clone(), move || GitStatusResults::from(requests))
             .ok()
         else {
             continue;
