@@ -1,4 +1,5 @@
 use std::future::Future;
+use std::mem;
 use std::pin::pin;
 use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
@@ -34,16 +35,12 @@ pub struct TuiDom {
 pub(crate) struct TuiDomMut<'a>(pub(crate) &'a mut TuiDom);
 
 impl TuiDom {
-    pub fn mount(component: TuiPageComponent, navigation_revision: u64) -> Self {
-        Self::mount_with_palette(component, navigation_revision, TuiPalette::default())
-    }
-
     pub fn mount_with_palette(
         component: TuiPageComponent,
         navigation_revision: u64,
         palette: TuiPalette,
     ) -> Self {
-        let host = Rc::new(TuiPageHost::new(navigation_revision));
+        let host = Rc::new(TuiPageHost::from(navigation_revision));
         let snapshots = UiStateSnapshots::default();
         let dom = VirtualDom::from(PageMountConfig {
             component,
@@ -75,15 +72,36 @@ impl TuiDom {
     }
 
     pub fn deliver_host_bytes(&self, id: &str, bytes: &[u8]) -> bool {
-        self.host.deliver(id, bytes)
+        let mut listeners = {
+            let mut state = self.host.state.borrow_mut();
+            let Some(entries) = state.listeners.get_mut(id) else {
+                return false;
+            };
+            mem::take(entries)
+        };
+        let mut delivered = false;
+        let mut retained = Vec::with_capacity(listeners.len());
+        for mut listener in listeners.drain(..) {
+            delivered = true;
+            if listener(bytes) {
+                retained.push(listener);
+            }
+        }
+        if !retained.is_empty() {
+            let mut state = self.host.state.borrow_mut();
+            let slot = state.listeners.entry(id.to_string()).or_default();
+            retained.append(slot);
+            *slot = retained;
+        }
+        delivered
     }
 
     pub fn drain_outbound(&self) -> Vec<(String, Vec<u8>)> {
-        self.host.drain_outbound()
+        mem::take(&mut self.host.state.borrow_mut().outbound)
     }
 
     pub fn drain_effects(&self) -> Vec<TuiEffect> {
-        self.host.drain_effects()
+        mem::take(&mut self.host.state.borrow_mut().effects)
     }
 
     pub(super) fn active_text_input(&self, modal: Option<ElementId>) -> Option<ElementId> {
@@ -133,31 +151,6 @@ impl<'a> TuiDomMut<'a> {
         self.0.dom.rebuild(&mut self.0.tree);
         self.0.snapshots.finish_restore();
         self.0.rebuilt = true;
-        TuiDomMut(self.0).arm_waker(waker);
-    }
-
-    pub fn render(self, waker: &Waker) -> bool {
-        if !self.0.rebuilt {
-            TuiDomMut(self.0).rebuild(waker);
-            return true;
-        }
-        if !TuiDomMut(&mut *self.0).has_work(waker) {
-            return self.0.tree.is_dirty();
-        }
-        self.0.dom.render_immediate(&mut self.0.tree);
-        TuiDomMut(self.0).arm_waker(waker);
-        true
-    }
-
-    fn has_work(self, waker: &Waker) -> bool {
-        let mut context = Context::from_waker(waker);
-        matches!(
-            pin!(self.0.dom.wait_for_work()).poll(&mut context),
-            Poll::Ready(())
-        )
-    }
-
-    fn arm_waker(self, waker: &Waker) {
         let mut context = Context::from_waker(waker);
         if pin!(self.0.dom.wait_for_work())
             .poll(&mut context)
@@ -165,5 +158,29 @@ impl<'a> TuiDomMut<'a> {
         {
             waker.wake_by_ref();
         }
+    }
+
+    pub fn render(self, waker: &Waker) -> bool {
+        if !self.0.rebuilt {
+            TuiDomMut(self.0).rebuild(waker);
+            return true;
+        }
+        let mut context = Context::from_waker(waker);
+        let has_work = matches!(
+            pin!(self.0.dom.wait_for_work()).poll(&mut context),
+            Poll::Ready(())
+        );
+        if !has_work {
+            return self.0.tree.is_dirty();
+        }
+        self.0.dom.render_immediate(&mut self.0.tree);
+        let mut context = Context::from_waker(waker);
+        if pin!(self.0.dom.wait_for_work())
+            .poll(&mut context)
+            .is_ready()
+        {
+            waker.wake_by_ref();
+        }
+        true
     }
 }

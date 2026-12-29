@@ -53,18 +53,26 @@ impl SectionNavigation {
     pub fn select(mut self, target: String, fragment: String) {
         self.active.set(target.clone());
         self.reveal.write().request(target, ScrollBehavior::Smooth);
-        self.publish(fragment);
+        if let Ok(PublishedLocation(request)) =
+            PublishedLocation::try_from((&mut *self.cursor.write(), fragment))
+        {
+            let _ = crate::hooks::send(&request);
+        }
     }
 
     pub fn follow(mut self, target: String, fragment: String) {
         if *self.active.peek() != target {
             self.active.set(target);
         }
-        self.publish(fragment);
+        if let Ok(PublishedLocation(request)) =
+            PublishedLocation::try_from((&mut *self.cursor.write(), fragment))
+        {
+            let _ = crate::hooks::send(&request);
+        }
     }
 
     pub fn receive(mut self, fragment: &str, target: String) -> bool {
-        if !self.cursor.write().receive(fragment) {
+        if !ReceivedLocation::from((&mut *self.cursor.write(), fragment)).0 {
             return false;
         }
         self.active.set(target.clone());
@@ -77,13 +85,6 @@ impl SectionNavigation {
         self.reveal.set(Target::default());
         self.cursor.set(LocationCursor::default());
     }
-
-    fn publish(mut self, fragment: String) {
-        if !self.cursor.write().publish(&fragment) {
-            return;
-        }
-        let _ = crate::hooks::send(&PageLocationRequest { fragment });
-    }
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -93,34 +94,46 @@ struct LocationCursor {
     pending: VecDeque<String>,
 }
 
-impl LocationCursor {
-    fn publish(&mut self, fragment: &str) -> bool {
-        if self.current == fragment {
-            return false;
-        }
-        self.current = fragment.to_string();
-        self.pending.push_back(fragment.to_string());
-        while self.pending.len() > 64 {
-            self.pending.pop_front();
-        }
-        true
-    }
+struct PublishedLocation(PageLocationRequest);
 
-    fn receive(&mut self, fragment: &str) -> bool {
-        if self.received.as_deref() == Some(fragment) {
-            return false;
+impl TryFrom<(&mut LocationCursor, String)> for PublishedLocation {
+    type Error = ();
+
+    fn try_from((cursor, fragment): (&mut LocationCursor, String)) -> Result<Self, Self::Error> {
+        if cursor.current == fragment {
+            return Err(());
         }
-        self.received = Some(fragment.to_string());
-        if let Some(index) = self.pending.iter().position(|pending| pending == fragment) {
-            self.pending.drain(..=index);
-            return false;
+        cursor.current = fragment.clone();
+        cursor.pending.push_back(fragment.clone());
+        while cursor.pending.len() > 64 {
+            cursor.pending.pop_front();
         }
-        if self.current == fragment {
-            return false;
+        Ok(Self(PageLocationRequest { fragment }))
+    }
+}
+
+struct ReceivedLocation(bool);
+
+impl From<(&mut LocationCursor, &str)> for ReceivedLocation {
+    fn from((cursor, fragment): (&mut LocationCursor, &str)) -> Self {
+        if cursor.received.as_deref() == Some(fragment) {
+            return Self(false);
         }
-        self.pending.clear();
-        self.current = fragment.to_string();
-        true
+        cursor.received = Some(fragment.to_string());
+        if let Some(index) = cursor
+            .pending
+            .iter()
+            .position(|pending| pending == fragment)
+        {
+            cursor.pending.drain(..=index);
+            return Self(false);
+        }
+        if cursor.current == fragment {
+            return Self(false);
+        }
+        cursor.pending.clear();
+        cursor.current = fragment.to_string();
+        Self(true)
     }
 }
 
@@ -205,18 +218,19 @@ impl ScrollPreload {
             .scroll_height()
             .saturating_sub(event.scroll_top() as i32)
             .saturating_sub(event.client_height());
-        remaining <= self.distance(event)
+        let distance = event
+            .client_height()
+            .saturating_mul(self.viewports)
+            .max(self.minimum);
+        remaining <= distance
     }
 
     pub fn reached_start(self, event: &ScrollData) -> bool {
-        event.scroll_top() <= f64::from(self.distance(event))
-    }
-
-    fn distance(self, event: &ScrollData) -> i32 {
-        event
+        let distance = event
             .client_height()
             .saturating_mul(self.viewports)
-            .max(self.minimum)
+            .max(self.minimum);
+        event.scroll_top() <= f64::from(distance)
     }
 }
 
@@ -225,10 +239,11 @@ pub struct ScrollIntoView<'a>(&'a str);
 impl<'a> ScrollIntoView<'a> {
     pub async fn section_at_top(container: &'a str) -> Option<u32> {
         let target = Self(container);
-        let answer = crate::transport::HostBinding::with_current(|host| {
-            host.measure(crate::transport::HostMeasurement::SectionAtTop {
+        let answer = crate::transport::HostBinding::with_current(|host| match &host.measure {
+            Some(handler) => handler(crate::transport::HostMeasurement::SectionAtTop {
                 container: target.0.to_string(),
-            })
+            }),
+            None => Box::pin(ready(None)),
         })
         .unwrap_or_else(|_| Box::pin(ready(None)));
         answer.await
@@ -248,16 +263,6 @@ impl<'a> ScrollIntoView<'a> {
         crate::transport::HostBinding::emit_effect(crate::transport::HostEffect::ScrollIntoView {
             element: target.0.to_string(),
         });
-        true
-    }
-
-    pub fn nearest_vertical(element_id: &'a str) -> bool {
-        let target = Self(element_id);
-        crate::transport::HostBinding::emit_effect(
-            crate::transport::HostEffect::ScrollIntoViewVertical {
-                element: target.0.to_string(),
-            },
-        );
         true
     }
 
@@ -301,14 +306,11 @@ pub struct ScrollRetention(crate::transport::HostBinding);
 impl ScrollRetention {
     pub fn preserve_next_render() {
         if let Some(host) = crate::transport::HostBinding::current() {
-            Self(host).preserve();
+            let retention = Self(host);
+            if let Some(handler) = &retention.0.0.effect {
+                handler(crate::transport::HostEffect::PreserveScroll);
+            }
         }
-    }
-
-    fn preserve(self) {
-        self.0
-            .0
-            .effect(crate::transport::HostEffect::PreserveScroll);
     }
 }
 
@@ -322,15 +324,7 @@ impl Default for StickySections {
 
 impl StickySections {
     pub fn install() {
-        Self::default().apply();
-    }
-
-    pub fn runtime() -> &'static str {
-        Self::default().0
-    }
-
-    fn apply(&self) {
-        crate::transport::HostBinding::run_script(self.0.to_string());
+        crate::transport::HostBinding::run_script(Self::default().0.to_string());
     }
 }
 
@@ -355,7 +349,7 @@ mod tests {
                 .stdin
                 .take()
                 .unwrap()
-                .write_all(StickySections::runtime().as_bytes())
+                .write_all(StickySections::default().0.as_bytes())
                 .unwrap();
             let result = child.wait_with_output().unwrap();
             assert!(
@@ -374,22 +368,22 @@ mod tests {
     #[test]
     fn local_scroll_updates_do_not_replay_as_navigation_when_the_host_echoes_them() {
         let mut cursor = LocationCursor::default();
-        assert!(!cursor.receive(""));
-        assert!(cursor.publish("L10"));
-        assert!(cursor.publish("L20"));
-        assert!(!cursor.receive("L10"));
-        assert!(!cursor.receive("L20"));
-        assert!(cursor.receive("L10"));
-        assert!(!cursor.receive("L10"));
+        assert!(!ReceivedLocation::from((&mut cursor, "")).0);
+        assert!(PublishedLocation::try_from((&mut cursor, "L10".to_string())).is_ok());
+        assert!(PublishedLocation::try_from((&mut cursor, "L20".to_string())).is_ok());
+        assert!(!ReceivedLocation::from((&mut cursor, "L10")).0);
+        assert!(!ReceivedLocation::from((&mut cursor, "L20")).0);
+        assert!(ReceivedLocation::from((&mut cursor, "L10")).0);
+        assert!(!ReceivedLocation::from((&mut cursor, "L10")).0);
     }
 
     #[test]
     fn coalesced_location_updates_acknowledge_the_earlier_scroll_sections() {
         let mut cursor = LocationCursor::default();
-        assert!(cursor.publish("L10"));
-        assert!(cursor.publish("L20"));
-        assert!(!cursor.receive("L20"));
-        assert!(cursor.receive("L10"));
-        assert!(!cursor.publish("L10"));
+        assert!(PublishedLocation::try_from((&mut cursor, "L10".to_string())).is_ok());
+        assert!(PublishedLocation::try_from((&mut cursor, "L20".to_string())).is_ok());
+        assert!(!ReceivedLocation::from((&mut cursor, "L20")).0);
+        assert!(ReceivedLocation::from((&mut cursor, "L10")).0);
+        assert!(PublishedLocation::try_from((&mut cursor, "L10".to_string())).is_err());
     }
 }

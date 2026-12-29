@@ -78,8 +78,10 @@ pub struct TerminalDriver {
     restore: Arc<TerminalRestore>,
 }
 
-impl TerminalDriver {
-    pub fn new(options: TerminalOptions, wake: Waker) -> Result<Self, TerminalError> {
+impl TryFrom<(TerminalOptions, Waker)> for TerminalDriver {
+    type Error = TerminalError;
+
+    fn try_from((options, wake): (TerminalOptions, Waker)) -> Result<Self, Self::Error> {
         let OpenedTerminal(inputs, stop, initial_size, restore) =
             OpenedTerminal::try_from((options, wake))?;
         Ok(Self {
