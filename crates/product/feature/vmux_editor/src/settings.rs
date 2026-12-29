@@ -5,6 +5,8 @@ use ron::ser;
 use serde::{Deserialize, Serialize};
 use vmux_api::editor::{KeyMapping, KeymapKind, TreeWidth, WordWrap};
 #[cfg(feature = "host")]
+use vmux_contract::event::ExplorerPanelConfig;
+#[cfg(feature = "host")]
 use vmux_feature::settings::{SettingsError, SettingsSection};
 
 pub const EXPLORER_DEFAULT_WIDTH: u32 = TreeWidth::DEFAULT;
@@ -90,15 +92,16 @@ pub struct ExplorerSettings {
     pub width: Option<u32>,
 }
 
-impl ExplorerSettings {
-    pub fn visible(&self) -> bool {
-        self.visible.unwrap_or(false)
-    }
-
-    pub fn width(&self) -> u32 {
-        self.width
-            .unwrap_or(EXPLORER_DEFAULT_WIDTH)
-            .clamp(EXPLORER_MIN_WIDTH, EXPLORER_MAX_WIDTH)
+#[cfg(feature = "host")]
+impl From<&ExplorerSettings> for ExplorerPanelConfig {
+    fn from(settings: &ExplorerSettings) -> Self {
+        Self {
+            default_visible: settings.visible.unwrap_or(false),
+            width: settings
+                .width
+                .unwrap_or(EXPLORER_DEFAULT_WIDTH)
+                .clamp(EXPLORER_MIN_WIDTH, EXPLORER_MAX_WIDTH),
+        }
     }
 }
 
@@ -139,7 +142,10 @@ mod tests {
         assert_eq!(settings.keymap, KeymapKind::Vim);
         assert_eq!(settings.word_wrap, WordWrap::WordWrapColumn);
         assert_eq!(settings.word_wrap_column, 100);
-        assert_eq!(settings.explorer.width(), EXPLORER_MAX_WIDTH);
+        assert_eq!(
+            ExplorerPanelConfig::from(&settings.explorer).width,
+            EXPLORER_MAX_WIDTH
+        );
     }
 
     #[test]

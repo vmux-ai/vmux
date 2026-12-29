@@ -7,8 +7,9 @@ use vmux_ui::hooks::send;
 use super::frame::EditorLoadingSkeleton;
 use super::model::WorkspaceState;
 use super::{PointerDrag, SCROLL_ID};
+use crate::event::DocumentTextInput;
 use crate::ui::editor::{EditorLines, StickyScope};
-use crate::ui::input::{EditorFocus, EditorInput, PreeditField};
+use crate::ui::input::{EditorFocus, EditorInput};
 use crate::ui::menu::{CodeActionMenu, RenameInput};
 use crate::ui::text_geometry::{ColumnRuler, RowRuler};
 use crate::ui::text_style::StyledSpanStyle;
@@ -58,9 +59,15 @@ pub(super) fn WorkspaceTextPane(
     } else {
         160.0
     };
-    let preedit = PreeditField::from(ws.ime);
-    let txtcol = preedit.text_color();
-    let field_caret = preedit.caret_class();
+    let ime_active = ws.ime.active();
+    let txtcol = match ime_active {
+        true => "inherit",
+        false => "transparent",
+    };
+    let field_caret = match ime_active {
+        true => "",
+        false => "caret-transparent",
+    };
     rsx! {
         div {
             id: SCROLL_ID,
@@ -241,7 +248,7 @@ pub(super) fn WorkspaceTextPane(
                             }
                         }
                     }
-                    if !preedit.owns_caret() {
+                    if !ime_active {
                         div {
                             key: "{cursor_key}",
                             class: "pointer-events-none absolute z-20 rounded-[1px] opacity-0 group-focus-within/editor:opacity-100",
@@ -282,13 +289,33 @@ pub(super) fn WorkspaceTextPane(
                         oncompositionstart: move |_| ws.ime.start(),
                         oncompositionend: move |event: Event<CompositionData>| {
                             ws.ime.commit();
-                            EditorInput(document_revision).commit(ws.typed, event.data().data());
+                            let text = event.data().data();
+                            if !text.is_empty()
+                                && send(&DocumentTextInput {
+                                    revision: document_revision,
+                                    text,
+                                })
+                                .is_ok()
+                            {
+                                let mut typed = ws.typed;
+                                typed.set(String::new());
+                            }
                         },
                         oninput: move |event: Event<FormData>| {
                             if ws.ime.active() {
                                 return;
                             }
-                            EditorInput(document_revision).commit(ws.typed, event.value());
+                            let text = event.value();
+                            if !text.is_empty()
+                                && send(&DocumentTextInput {
+                                    revision: document_revision,
+                                    text,
+                                })
+                                .is_ok()
+                            {
+                                let mut typed = ws.typed;
+                                typed.set(String::new());
+                            }
                         },
                         onkeydown: move |e: Event<KeyboardData>| {
                             e.stop_propagation();

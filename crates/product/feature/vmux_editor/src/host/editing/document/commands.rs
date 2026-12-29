@@ -264,6 +264,14 @@ fn on_swap_selection(trigger: On<SwapSelectionRequest>, mut commands: Commands) 
     });
 }
 
+pub(crate) struct ObjectSelected;
+
+pub(crate) struct OccurrencesSelected;
+
+pub(crate) struct CaretsCollapsed;
+
+pub(crate) struct VerticalCaretAdded;
+
 fn on_select_object(trigger: On<SelectObjectRequest>, mut commands: Commands) {
     let event = trigger.event();
     let object = event.object;
@@ -272,7 +280,10 @@ fn on_select_object(trigger: On<SelectObjectRequest>, mut commands: Commands) {
         document: event.document,
         flags: PER_CARET | PREVIEW_ALLOWED,
         accepted_text: None,
-        op: move |core: &mut EditCoreItem<'_, '_>| core.select_object(object),
+        op: move |core: &mut EditCoreItem<'_, '_>| {
+            let _ = ObjectSelected::from((core, object));
+            (false, None)
+        },
     });
 }
 
@@ -282,7 +293,10 @@ fn on_select_occurrences(trigger: On<SelectOccurrencesRequest>, mut commands: Co
         document: trigger.event().document,
         flags: PREVIEW_ALLOWED,
         accepted_text: None,
-        op: |core: &mut EditCoreItem<'_, '_>| core.select_occurrences(),
+        op: |core: &mut EditCoreItem<'_, '_>| {
+            let _ = OccurrencesSelected::from(core);
+            (false, None)
+        },
     });
 }
 
@@ -292,7 +306,10 @@ fn on_collapse_carets(trigger: On<CollapseCaretsRequest>, mut commands: Commands
         document: trigger.event().document,
         flags: PREVIEW_ALLOWED,
         accepted_text: None,
-        op: |core: &mut EditCoreItem<'_, '_>| core.collapse(),
+        op: |core: &mut EditCoreItem<'_, '_>| {
+            let _ = CaretsCollapsed::from(core);
+            (false, None)
+        },
     });
 }
 
@@ -304,7 +321,10 @@ fn on_add_caret(trigger: On<AddCaretRequest>, mut commands: Commands) {
         document: event.document,
         flags: PREVIEW_ALLOWED,
         accepted_text: None,
-        op: move |core: &mut EditCoreItem<'_, '_>| core.add_caret(direction),
+        op: move |core: &mut EditCoreItem<'_, '_>| {
+            let _ = VerticalCaretAdded::from((core, direction));
+            (false, None)
+        },
     });
 }
 

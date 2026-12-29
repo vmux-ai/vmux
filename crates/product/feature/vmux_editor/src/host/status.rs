@@ -134,7 +134,7 @@ fn send_initial_text_meta(
     mut commands: Commands,
 ) {
     for entity in &files {
-        commands.trigger(DocumentRenderRequest::new(entity));
+        commands.trigger(DocumentRenderRequest::from(entity));
     }
 }
 
@@ -144,8 +144,8 @@ pub(crate) struct DocumentRenderRequest {
     entity: Entity,
 }
 
-impl DocumentRenderRequest {
-    pub(crate) fn new(entity: Entity) -> Self {
+impl From<Entity> for DocumentRenderRequest {
+    fn from(entity: Entity) -> Self {
         Self { entity }
     }
 }
@@ -191,10 +191,10 @@ fn render_document(
             ..Default::default()
         },
     ));
-    commands.trigger(CursorRenderRequest::new(entity));
+    commands.trigger(CursorRenderRequest::from(entity));
     commands.entity(entity).insert(FileInitialMetaSent);
     if edit.is_note() {
-        commands.trigger(super::note::RenderRequest::new(entity));
+        commands.trigger(super::note::RenderRequest::from(entity));
     }
 }
 

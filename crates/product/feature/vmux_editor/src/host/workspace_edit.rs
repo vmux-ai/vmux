@@ -35,10 +35,10 @@ fn apply_lsp(
     mut commands: Commands,
 ) {
     for (request, awaiting) in &requests {
-        commands.queue(ApplyWorkspaceEdit::from_server(request, awaiting));
+        commands.queue(ApplyWorkspaceEdit::from((request, awaiting)));
     }
     for rename in renames.read() {
-        commands.queue(ApplyWorkspaceEdit::from_rename(rename));
+        commands.queue(ApplyWorkspaceEdit::from(rename));
     }
 }
 
@@ -53,8 +53,8 @@ struct ApplyWorkspaceEdit {
     result: Result<lsp_types::WorkspaceEdit, String>,
 }
 
-impl ApplyWorkspaceEdit {
-    fn from_server(request: Entity, awaiting: &AwaitingApplyEdit) -> Self {
+impl From<(Entity, &AwaitingApplyEdit)> for ApplyWorkspaceEdit {
+    fn from((request, awaiting): (Entity, &AwaitingApplyEdit)) -> Self {
         Self {
             request: Some(request),
             target: None,
@@ -65,8 +65,10 @@ impl ApplyWorkspaceEdit {
             result: Ok(awaiting.params.edit.clone()),
         }
     }
+}
 
-    fn from_rename(rename: &LspRequestedEdit) -> Self {
+impl From<&LspRequestedEdit> for ApplyWorkspaceEdit {
+    fn from(rename: &LspRequestedEdit) -> Self {
         Self {
             request: None,
             target: Some(rename.entity),

@@ -2,9 +2,8 @@ use dioxus::prelude::*;
 use vmux_api::editor::EditMode;
 use vmux_ui::focus::FocusClaim;
 use vmux_ui::hooks::{PressedKey, send};
-use vmux_ui::ime::ImeGuard;
 
-use crate::event::{DocumentKeyInput, DocumentTextInput};
+use crate::event::DocumentKeyInput;
 
 #[derive(Clone, Copy)]
 pub(crate) struct EditorFocus {
@@ -34,21 +33,6 @@ impl EditorFocus {
 pub(super) struct EditorInput(pub(super) u64);
 
 impl EditorInput {
-    pub(super) fn commit(self, mut field: Signal<String>, text: String) {
-        if text.is_empty() {
-            return;
-        }
-        if send(&DocumentTextInput {
-            revision: self.0,
-            text,
-        })
-        .is_err()
-        {
-            return;
-        }
-        field.set(String::new());
-    }
-
     pub(super) fn forward_key(self, event: &Event<KeyboardData>, mode: EditMode) -> bool {
         let Some(stroke) = PressedKey::new(&event.data()).stroke() else {
             return false;
@@ -62,34 +46,5 @@ impl EditorInput {
             stroke,
         });
         true
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) struct PreeditField(bool);
-
-impl From<ImeGuard> for PreeditField {
-    fn from(ime: ImeGuard) -> Self {
-        Self(ime.active())
-    }
-}
-
-impl PreeditField {
-    pub(super) fn text_color(self) -> &'static str {
-        match self.0 {
-            true => "inherit",
-            false => "transparent",
-        }
-    }
-
-    pub(super) fn caret_class(self) -> &'static str {
-        match self.0 {
-            true => "",
-            false => "caret-transparent",
-        }
-    }
-
-    pub(super) fn owns_caret(self) -> bool {
-        self.0
     }
 }

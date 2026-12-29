@@ -5,29 +5,17 @@ pub struct Product {
 }
 
 impl Product {
-    pub const fn current() -> Self {
-        Self {
-            build_profile: crate::BUILD_PROFILE,
-            git_hash: crate::GIT_HASH,
-        }
-    }
-
     pub fn display_name() -> String {
-        let current = Self::current();
-        match current.build_profile {
+        match crate::BUILD_PROFILE {
             "release" => Self::name().into(),
-            "local" => format!("{} ({})", Self::name(), current.git_hash),
-            "dev" => format!("{} Dev ({})", Self::name(), current.git_hash),
+            "local" => format!("{} ({})", Self::name(), crate::GIT_HASH),
+            "dev" => format!("{} Dev ({})", Self::name(), crate::GIT_HASH),
             other => format!("{} ({other})", Self::name()),
         }
     }
 
     pub const fn name() -> &'static str {
         env!("VMUX_HOST_NAME")
-    }
-
-    pub const fn namespace() -> &'static str {
-        env!("VMUX_HOST_NAMESPACE")
     }
 
     pub const fn tray_icon() -> &'static [u8] {
@@ -44,14 +32,6 @@ impl Product {
 
     pub const fn service_name() -> &'static str {
         env!("VMUX_HOST_SERVICE_NAME")
-    }
-
-    pub const fn bundle_id() -> &'static str {
-        env!("VMUX_HOST_BUNDLE_ID")
-    }
-
-    pub const fn mobile_id() -> &'static str {
-        env!("VMUX_HOST_MOBILE_ID")
     }
 
     pub const fn remote_data_name() -> &'static str {
@@ -72,10 +52,6 @@ impl Product {
 
     pub const fn runtime_stem() -> &'static str {
         env!("VMUX_HOST_RUNTIME_STEM")
-    }
-
-    pub const fn cli_id() -> &'static str {
-        env!("VMUX_HOST_CLI_ID")
     }
 
     pub const fn keychain_service() -> &'static str {

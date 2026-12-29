@@ -7,6 +7,7 @@ use vmux_ui::i18n::translate;
 
 use super::SCROLL_ID;
 use super::model::WorkspaceState;
+use crate::event::DocumentTextInput;
 use crate::ui::input::{EditorFocus, EditorInput};
 use crate::ui::note::{NoteBlankLine, NoteBlockView, NoteCursor, NoteProperties};
 
@@ -175,13 +176,33 @@ pub(super) fn WorkspaceNotePane(
                     oncompositionstart: move |_| ws.ime.start(),
                     oncompositionend: move |event: Event<CompositionData>| {
                         ws.ime.commit();
-                        EditorInput(document_revision).commit(ws.typed, event.data().data());
+                        let text = event.data().data();
+                        if !text.is_empty()
+                            && send(&DocumentTextInput {
+                                revision: document_revision,
+                                text,
+                            })
+                            .is_ok()
+                        {
+                            let mut typed = ws.typed;
+                            typed.set(String::new());
+                        }
                     },
                     oninput: move |event: Event<FormData>| {
                         if ws.ime.active() {
                             return;
                         }
-                        EditorInput(document_revision).commit(ws.typed, event.value());
+                        let text = event.value();
+                        if !text.is_empty()
+                            && send(&DocumentTextInput {
+                                revision: document_revision,
+                                text,
+                            })
+                            .is_ok()
+                        {
+                            let mut typed = ws.typed;
+                            typed.set(String::new());
+                        }
                     },
                     onkeydown: move |event: Event<KeyboardData>| {
                         event.stop_propagation();

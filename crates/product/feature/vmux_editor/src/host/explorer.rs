@@ -90,10 +90,7 @@ fn sync_settings(
     let Some(settings) = settings.iter().next() else {
         return;
     };
-    let next = ExplorerPanelConfig {
-        default_visible: settings.explorer.visible(),
-        width: settings.explorer.width(),
-    };
+    let next = ExplorerPanelConfig::from(&settings.explorer);
     match current.iter_mut().next() {
         Some(mut existing) => {
             if *existing != next {

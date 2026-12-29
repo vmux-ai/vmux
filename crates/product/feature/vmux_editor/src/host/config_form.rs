@@ -127,7 +127,7 @@ fn invalidate_on_buffer_change(
             continue;
         }
         let text = edit.core.buffer.rope.to_string();
-        let hash = TextDigest(&text).hash();
+        let hash = TextDigest::from(text.as_str()).0;
         match fp {
             Some(mut current) => {
                 if current.0 != hash {
@@ -169,7 +169,7 @@ fn send(
             continue;
         }
         let text = edit.core.buffer.rope.to_string();
-        let hash = TextDigest(&text).hash();
+        let hash = TextDigest::from(text.as_str()).0;
         let event = match ConfigFormatCodec(format).parse(&text) {
             Ok((_, root)) => ConfigFormatCodec(format).project(revision.0, &root),
             Err(error) => FileConfigEvent {
@@ -186,15 +186,15 @@ fn send(
     }
 }
 
-struct TextDigest<'a>(&'a str);
+struct TextDigest(u64);
 
-impl TextDigest<'_> {
-    fn hash(self) -> u64 {
+impl From<&str> for TextDigest {
+    fn from(text: &str) -> Self {
         let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-        for byte in self.0.as_bytes() {
+        for byte in text.as_bytes() {
             h ^= u64::from(*byte);
             h = h.wrapping_mul(0x0100_0000_01b3);
         }
-        h
+        Self(h)
     }
 }

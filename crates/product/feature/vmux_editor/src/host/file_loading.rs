@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationBundle, OperationState, OperationTarget};
 use vmux_job::{BlockingTaskFailed, BlockingTaskRunning, JobSet};
 
-use super::edit::highlight_cache::HighlightCache;
+use super::edit::highlight_cache::{HighlightCache, PlainHighlightCache};
 use super::editor::{Editor, EditorBundle, FileDocumentRevision, FileView};
 use super::explorer::OutlineRows;
 pub(super) use super::file_jobs::FileLoadTask;
@@ -432,8 +432,8 @@ fn loaded(
             revision.0 = revision.0.wrapping_add(1).max(1);
         }
         let highlight = match heavy {
-            true => HighlightCache::plain_with_scheme(path, dark),
-            false => HighlightCache::new_with_scheme(path, dark),
+            true => PlainHighlightCache::from((path, dark)).0,
+            false => HighlightCache::from((path, dark)),
         };
         let mut core = crate::edit::Document::new(
             path.to_path_buf(),

@@ -333,7 +333,7 @@ fn put_repeats_with_a_count() {
     c.mode.value = EditMode::Normal;
     c.registers
         .slots
-        .insert(Registers::UNNAMED, RegisterValue::charwise("X"));
+        .insert(Registers::UNNAMED, RegisterValue::from("X"));
     c.set_caret(0);
     c.apply(EditCommand::Put {
         before: false,
@@ -456,7 +456,7 @@ fn yank_and_paste() {
     c.apply(EditCommand::Select(Motion::Right));
     c.apply(EditCommand::Select(Motion::Right));
     let out = c.apply(Fixture::op(Operator::Yank, Target::Selection));
-    assert_eq!(out.yank, Some(RegisterValue::charwise("abc")));
+    assert_eq!(out.yank, Some(RegisterValue::from("abc")));
     c.mode.value = EditMode::Insert;
     c.set_caret(6);
     c.apply(Fixture::put(true));
@@ -501,7 +501,7 @@ fn paste_after_vs_before_in_normal() {
     let mut c = c_fixture.core();
     c.registers
         .slots
-        .insert(Registers::UNNAMED, RegisterValue::charwise("X"));
+        .insert(Registers::UNNAMED, RegisterValue::from("X"));
     c.mode.value = EditMode::Normal;
     c.set_caret(0);
     c.apply(Fixture::put(false));
@@ -510,7 +510,7 @@ fn paste_after_vs_before_in_normal() {
     let mut c2 = c2_fixture.core();
     c2.registers
         .slots
-        .insert(Registers::UNNAMED, RegisterValue::charwise("X"));
+        .insert(Registers::UNNAMED, RegisterValue::from("X"));
     c2.mode.value = EditMode::Normal;
     c2.set_caret(0);
     c2.apply(Fixture::put(true));
@@ -523,7 +523,7 @@ fn repeated_pastes_undo_one_at_a_time() {
     let mut c = c_fixture.core();
     c.registers
         .slots
-        .insert(Registers::UNNAMED, RegisterValue::charwise("X"));
+        .insert(Registers::UNNAMED, RegisterValue::from("X"));
     c.mode.value = EditMode::Normal;
     c.set_caret(0);
     c.apply(Fixture::put(false));

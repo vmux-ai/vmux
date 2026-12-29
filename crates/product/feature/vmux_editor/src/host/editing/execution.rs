@@ -116,7 +116,7 @@ fn project(
         commands.trigger(ViewportRenderRequest::new(entity));
     }
     if text_changed || cursor_stale || fold_changed {
-        commands.trigger(CursorRenderRequest::new(entity));
+        commands.trigger(CursorRenderRequest::from(entity));
         if ParsedNote::supports(&edit.core.buffer.path) {
             commands.entity(entity).remove::<NoteSent>();
         }

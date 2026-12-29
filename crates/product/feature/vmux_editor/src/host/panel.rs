@@ -32,43 +32,56 @@ struct CompletionSource {
     line: u32,
 }
 
-impl CompletionSource {
-    fn content(&self, edit: &EditReadOnlyItem<'_, '_>) -> Option<FilePanelContent> {
+struct CompletionProjected;
+
+impl
+    From<(
+        &CompletionSource,
+        &EditReadOnlyItem<'_, '_>,
+        &mut Option<FilePanelContent>,
+    )> for CompletionProjected
+{
+    fn from(
+        (source, edit, out): (
+            &CompletionSource,
+            &EditReadOnlyItem<'_, '_>,
+            &mut Option<FilePanelContent>,
+        ),
+    ) -> Self {
+        *out = None;
         let head = edit.core.primary().head;
-        let (line, caret) = {
-            let BufferCoords(line, col) = BufferCoords::from((edit.core.buffer, head));
-            (line, col)
-        };
-        if line as u32 != self.line {
-            return None;
+        let BufferCoords(line, caret) = BufferCoords::from((edit.core.buffer, head));
+        if line as u32 != source.line {
+            return Self;
         }
         let line_text = LineSlice::from((&edit.core.buffer.rope, line))
             .0
             .into_iter()
             .filter(|character| *character != '\n' && *character != '\r')
             .collect::<Vec<_>>();
-        let from = self.replace_from_col as usize;
+        let from = source.replace_from_col as usize;
         if from > caret || from > line_text.len() {
-            return None;
+            return Self;
         }
         let prefix = line_text[from..caret.min(line_text.len())]
             .iter()
             .collect::<String>()
             .to_lowercase();
         let mut items = Vec::new();
-        for item in &self.items {
+        for item in &source.items {
             if item.label.to_lowercase().starts_with(&prefix) {
                 items.push(item.clone());
             }
         }
         if items.is_empty() {
-            return None;
+            return Self;
         }
-        Some(FilePanelContent::Completion {
+        *out = Some(FilePanelContent::Completion {
             items,
-            replace_from_col: self.replace_from_col,
-            line: self.line,
-        })
+            replace_from_col: source.replace_from_col,
+            line: source.line,
+        });
+        Self
     }
 }
 
@@ -124,24 +137,6 @@ pub(super) struct CompletionResult {
 }
 
 impl CompletionResult {
-    pub(super) fn from_knowledge(
-        entity: Entity,
-        entries: Vec<(String, String)>,
-        replace_from_col: u32,
-        line: u32,
-    ) -> Self {
-        let mut items = Vec::new();
-        for (title, relative) in entries {
-            items.push(CompletionItem {
-                label: title.clone(),
-                insert_text: format!("{title}]]"),
-                detail: relative,
-                kind: "knowledge".to_string(),
-            });
-        }
-        Self::new(entity, items, replace_from_col, line)
-    }
-
     pub(super) fn new(
         entity: Entity,
         items: Vec<CompletionItem>,

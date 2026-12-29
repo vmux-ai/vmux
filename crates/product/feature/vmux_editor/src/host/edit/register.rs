@@ -14,14 +14,22 @@ pub struct RegisterValue {
     pub kind: RegisterKind,
 }
 
-impl RegisterValue {
-    pub fn charwise(text: impl Into<String>) -> Self {
+impl From<String> for RegisterValue {
+    fn from(text: String) -> Self {
         Self {
-            text: text.into(),
+            text,
             kind: RegisterKind::Charwise,
         }
     }
+}
 
+impl From<&str> for RegisterValue {
+    fn from(text: &str) -> Self {
+        Self::from(text.to_string())
+    }
+}
+
+impl RegisterValue {
     pub fn linewise(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
@@ -143,7 +151,7 @@ mod tests {
     #[test]
     fn yank_populates_unnamed_and_zero() {
         let mut r = Registers::default();
-        let _ = RegisterYank::from((&mut r, None, RegisterValue::charwise("hi")));
+        let _ = RegisterYank::from((&mut r, None, RegisterValue::from("hi")));
         assert_eq!(RegisterLookup::from((&r, None)).0.unwrap().text, "hi");
         assert_eq!(RegisterLookup::from((&r, Some('0'))).0.unwrap().text, "hi");
     }
@@ -167,7 +175,7 @@ mod tests {
     #[test]
     fn small_delete_avoids_the_numbered_ring() {
         let mut r = Registers::default();
-        let _ = RegisterDelete::from((&mut r, None, RegisterValue::charwise("ab")));
+        let _ = RegisterDelete::from((&mut r, None, RegisterValue::from("ab")));
         assert_eq!(
             RegisterLookup::from((&r, Some(Registers::SMALL_DELETE)))
                 .0
@@ -181,11 +189,11 @@ mod tests {
     #[test]
     fn blackhole_discards_without_touching_unnamed() {
         let mut r = Registers::default();
-        let _ = RegisterYank::from((&mut r, None, RegisterValue::charwise("keep")));
+        let _ = RegisterYank::from((&mut r, None, RegisterValue::from("keep")));
         let _ = RegisterDelete::from((
             &mut r,
             Some(Registers::BLACKHOLE),
-            RegisterValue::charwise("gone"),
+            RegisterValue::from("gone"),
         ));
         assert_eq!(RegisterLookup::from((&r, None)).0.unwrap().text, "keep");
     }
@@ -193,8 +201,8 @@ mod tests {
     #[test]
     fn uppercase_register_appends() {
         let mut r = Registers::default();
-        let _ = RegisterYank::from((&mut r, Some('a'), RegisterValue::charwise("one")));
-        let _ = RegisterYank::from((&mut r, Some('A'), RegisterValue::charwise("two")));
+        let _ = RegisterYank::from((&mut r, Some('a'), RegisterValue::from("one")));
+        let _ = RegisterYank::from((&mut r, Some('A'), RegisterValue::from("two")));
         assert_eq!(
             RegisterLookup::from((&r, Some('a'))).0.unwrap().text,
             "onetwo"
@@ -204,8 +212,8 @@ mod tests {
     #[test]
     fn yank_to_a_named_register_keeps_zero_untouched() {
         let mut r = Registers::default();
-        let _ = RegisterYank::from((&mut r, None, RegisterValue::charwise("zero")));
-        let _ = RegisterYank::from((&mut r, Some('b'), RegisterValue::charwise("named")));
+        let _ = RegisterYank::from((&mut r, None, RegisterValue::from("zero")));
+        let _ = RegisterYank::from((&mut r, Some('b'), RegisterValue::from("named")));
         assert_eq!(
             RegisterLookup::from((&r, Some('0'))).0.unwrap().text,
             "zero"

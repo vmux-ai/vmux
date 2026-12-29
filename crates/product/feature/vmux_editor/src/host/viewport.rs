@@ -15,6 +15,7 @@ use vmux_path::PathIdentity;
 use crate::host::edit::Selection;
 use crate::host::edit::buffer::{BufferCoords, BufferOffset, LineStart};
 use crate::host::edit::highlight_cache::{HighlightSchemeUpdated, HighlightedLines};
+use crate::host::editing::document::CaretsCollapsed;
 use crate::host::editor::{Edit, EditItem, FileView};
 use crate::host::file_lifecycle::EditorFileLoadedSet;
 use crate::host::fold::{
@@ -143,7 +144,7 @@ impl From<(&FileViewport, &mut EditItem<'_, '_>)> for ScrolledCursorMoved {
             edit.core.carets.selections = vec![Selection { anchor, head: at }];
             return Self(true);
         }
-        edit.core.collapse_carets();
+        let _ = CaretsCollapsed::from(&mut edit.core);
         edit.core.set_caret(at);
         Self(true)
     }
@@ -260,8 +261,8 @@ pub(crate) struct CursorRenderRequest {
     entity: Entity,
 }
 
-impl CursorRenderRequest {
-    pub(crate) fn new(entity: Entity) -> Self {
+impl From<Entity> for CursorRenderRequest {
+    fn from(entity: Entity) -> Self {
         Self { entity }
     }
 }
@@ -349,7 +350,7 @@ fn render_cursor(
         },
     ));
     if edit.is_note() {
-        commands.trigger(super::note::RenderRequest::new(entity));
+        commands.trigger(super::note::RenderRequest::from(entity));
     }
 }
 
@@ -370,7 +371,7 @@ fn rehighlight_on_color_scheme(
         let _ = HighlightSchemeUpdated::from((&mut *edit.hl, dark));
         if edit.is_note() {
             edit.refresh_parsed_note();
-            commands.trigger(super::note::RenderRequest::new(entity));
+            commands.trigger(super::note::RenderRequest::from(entity));
         }
         commands.trigger(ViewportRenderRequest::new(entity));
     }
@@ -412,7 +413,7 @@ fn sync_wrap_settings(
             }
             commands.trigger(ViewportRenderRequest::new(entity));
             if has_keymap {
-                commands.trigger(CursorRenderRequest::new(entity));
+                commands.trigger(CursorRenderRequest::from(entity));
             }
         }
     }
@@ -439,7 +440,7 @@ fn file_resize(
         edit.core.viewport.top_row = viewport.top_row;
         commands.trigger(ViewportRenderRequest::new(entity));
         if has_keymap {
-            commands.trigger(CursorRenderRequest::new(entity));
+            commands.trigger(CursorRenderRequest::from(entity));
         }
     }
 }
@@ -461,7 +462,7 @@ fn file_scroll(
         return;
     }
     commands.trigger(ViewportRenderRequest::new(entity));
-    commands.trigger(CursorRenderRequest::new(entity));
+    commands.trigger(CursorRenderRequest::from(entity));
 }
 
 fn file_fold_toggle(
@@ -482,7 +483,7 @@ fn file_fold_toggle(
         edit.core.set_caret(at);
     }
     commands.trigger(ViewportRenderRequest::new(entity));
-    commands.trigger(CursorRenderRequest::new(entity));
+    commands.trigger(CursorRenderRequest::from(entity));
     commands.entity(entity).insert(Dirty::<FoldState>::new());
 }
 
@@ -519,7 +520,7 @@ fn apply_lsp_folds(
         let _ = FoldRegionsUpdated::from((&mut *edit.folds, regions));
         edit.sync_fold_view();
         commands.trigger(ViewportRenderRequest::new(fold.entity));
-        commands.trigger(CursorRenderRequest::new(fold.entity));
+        commands.trigger(CursorRenderRequest::from(fold.entity));
     }
 }
 

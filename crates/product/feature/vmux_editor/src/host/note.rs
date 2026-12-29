@@ -82,7 +82,7 @@ fn send(
     mut commands: Commands,
 ) {
     for entity in &pending {
-        commands.trigger(RenderRequest::new(entity));
+        commands.trigger(RenderRequest::from(entity));
     }
 }
 
@@ -92,8 +92,8 @@ pub(crate) struct RenderRequest {
     entity: Entity,
 }
 
-impl RenderRequest {
-    pub(crate) fn new(entity: Entity) -> Self {
+impl From<Entity> for RenderRequest {
+    fn from(entity: Entity) -> Self {
         Self { entity }
     }
 }

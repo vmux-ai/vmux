@@ -56,34 +56,54 @@ struct ResolvedFileOpen {
     page_url: String,
 }
 
-struct PageOpenUrl<'a>(&'a str);
+struct ResolvedPageUrl(String);
 
-impl PageOpenUrl<'_> {
-    fn resolve(&self, restored: bool, path: &Path) -> String {
-        let (clean, fragment) = match self.0.split_once('#') {
+impl From<(&str, bool, &Path)> for ResolvedPageUrl {
+    fn from((raw, restored, path): (&str, bool, &Path)) -> Self {
+        let (clean, fragment) = match raw.split_once('#') {
             Some((base, frag)) if !frag.is_empty() => (base, Some(frag)),
             Some((base, _)) => (base, None),
-            None => (self.0, None),
+            None => (raw, None),
         };
         let knowledge = KNOWLEDGE_PAGE_URL.trim_end_matches('/');
-        if CodeLanding(clean).is_root() || restored || clean.trim_end_matches('/') == knowledge {
-            FileViewPath(path).url()
-        } else if let Some(fragment) = fragment
-            && url::Url::parse(clean)
-                .is_ok_and(|url| url.scheme() == "vmux" && url.host_str() == Some("pdf"))
-        {
-            format!("{clean}#{fragment}")
-        } else {
-            clean.to_string()
-        }
+        Self(
+            if CodeLanding(clean).is_root() || restored || clean.trim_end_matches('/') == knowledge
+            {
+                FileViewPath(path).url()
+            } else if let Some(fragment) = fragment
+                && url::Url::parse(clean)
+                    .is_ok_and(|url| url.scheme() == "vmux" && url.host_str() == Some("pdf"))
+            {
+                format!("{clean}#{fragment}")
+            } else {
+                clean.to_string()
+            },
+        )
     }
 }
 
-#[derive(Clone, Copy)]
-struct FileViewBundle(WorkspaceKind);
+#[derive(Bundle)]
+struct FileViewBundle {
+    file: FileView,
+    workspace: WorkspaceKind,
+    viewport: FileViewport,
+    explorer: ExplorerState,
+    browser: Browser,
+    windowed: WebviewWindowed,
+    native_focus: WebviewWindowedNativeFocus,
+    opaque_background: WebviewOpaqueWindowedBackground,
+    metadata: PageMetadata,
+    hosts_page: vmux_ecs::page::HostsPage,
+    binds_editing_chords: vmux_ecs::page::BindsEditingChords,
+    history: vmux_ecs::page::HostHistory,
+    size: WebviewSize,
+    transform: Transform,
+    node: Node,
+    visibility: Visibility,
+}
 
-impl FileViewBundle {
-    fn build(self, url: &str, path: PathBuf) -> impl Bundle {
+impl From<(WorkspaceKind, &str, PathBuf)> for FileViewBundle {
+    fn from((workspace, url, path): (WorkspaceKind, &str, PathBuf)) -> Self {
         let file = FileView { path };
         let icon = FileViewPath(&file.path).page_icon();
         let title = if url.starts_with("vmux://") {
@@ -91,47 +111,43 @@ impl FileViewBundle {
         } else {
             FileViewPath(&file.path).page_title()
         };
-        (
-            (
-                file,
-                self.0,
-                FileViewport {
-                    top_row: 0,
-                    rows: 0,
-                    wrap_columns: 0,
-                    word_wrap: vmux_api::editor::WordWrap::default(),
-                    word_wrap_column: 80,
-                    scroll_revision: 0,
-                },
-                ExplorerState::default(),
-                Browser,
-                WebviewWindowed,
-                WebviewWindowedNativeFocus,
-                WebviewOpaqueWindowedBackground,
-                PageMetadata {
-                    title,
-                    url: url.to_string(),
-                    icon,
-                    bg_color: None,
-                },
-                vmux_ecs::page::HostsPage,
-                vmux_ecs::page::BindsEditingChords,
-                vmux_ecs::page::HostHistory::default(),
-            ),
-            (
-                WebviewSize(Vec2::new(1280.0, 720.0)),
-                Transform::default(),
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(0.0),
-                    right: Val::Px(0.0),
-                    top: Val::Px(0.0),
-                    bottom: Val::Px(0.0),
-                    ..Default::default()
-                },
-                Visibility::Visible,
-            ),
-        )
+        Self {
+            file,
+            workspace,
+            viewport: FileViewport {
+                top_row: 0,
+                rows: 0,
+                wrap_columns: 0,
+                word_wrap: vmux_api::editor::WordWrap::default(),
+                word_wrap_column: 80,
+                scroll_revision: 0,
+            },
+            explorer: ExplorerState::default(),
+            browser: Browser,
+            windowed: WebviewWindowed,
+            native_focus: WebviewWindowedNativeFocus,
+            opaque_background: WebviewOpaqueWindowedBackground,
+            metadata: PageMetadata {
+                title,
+                url: url.to_string(),
+                icon,
+                bg_color: None,
+            },
+            hosts_page: vmux_ecs::page::HostsPage,
+            binds_editing_chords: vmux_ecs::page::BindsEditingChords,
+            history: vmux_ecs::page::HostHistory::default(),
+            size: WebviewSize(Vec2::new(1280.0, 720.0)),
+            transform: Transform::default(),
+            node: Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(0.0),
+                right: Val::Px(0.0),
+                top: Val::Px(0.0),
+                bottom: Val::Px(0.0),
+                ..Default::default()
+            },
+            visibility: Visibility::Visible,
+        }
     }
 }
 
@@ -215,7 +231,8 @@ fn resolve_file_target(
         } else {
             WorkspaceKind::Editor
         };
-        let page_url = PageOpenUrl(&task.url).resolve(restored.is_some(), &path);
+        let page_url =
+            ResolvedPageUrl::from((task.url.as_str(), restored.is_some(), path.as_path())).0;
         commands.entity(task.stack).insert(workspace_kind);
         if !path.is_dir() {
             let title = FileViewPath(&path).page_title();
@@ -309,7 +326,11 @@ fn open_resolved_file(
                 .then(|| renderers.take("file://", entity))
                 .flatten();
             let bundle = (
-                FileViewBundle(resolved.workspace).build(&resolved.page_url, resolved.path.clone()),
+                FileViewBundle::from((
+                    resolved.workspace,
+                    resolved.page_url.as_str(),
+                    resolved.path.clone(),
+                )),
                 ChildOf(task.stack),
             );
             let view = match renderer {
@@ -394,13 +415,18 @@ impl KnowledgeLanding<'_> {
         self,
         visits: impl Iterator<Item = (&'a PageMetadata, &'a LastVisitedAt)>,
     ) -> Option<PathBuf> {
+        let is_note = |path: &Path| {
+            path.extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| matches!(extension, "md" | "markdown" | "mdx"))
+        };
         let mut recent = None;
         for (metadata, visited) in visits {
             let Some(path) = vmux_path::FileUrl::parse(&metadata.url).and_then(|url| url.path())
             else {
                 continue;
             };
-            if !path.starts_with(self.0) || !path.is_file() || !Self::is_note(&path) {
+            if !path.starts_with(self.0) || !path.is_file() || !is_note(&path) {
                 continue;
             }
             if recent
@@ -422,12 +448,6 @@ impl KnowledgeLanding<'_> {
             max_entries: None,
             ..vmux_project::search::FileWalkConfig::default()
         }
-        .find_first(self.0, |path, is_dir| !is_dir && Self::is_note(path))
-    }
-
-    fn is_note(path: &Path) -> bool {
-        path.extension()
-            .and_then(|extension| extension.to_str())
-            .is_some_and(|extension| matches!(extension, "md" | "markdown" | "mdx"))
+        .find_first(self.0, |path, is_dir| !is_dir && is_note(path))
     }
 }

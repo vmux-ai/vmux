@@ -335,128 +335,20 @@ impl Paths {
 }
 
 impl Storage<'_> {
-    pub fn tools_manifest(self) -> PathBuf {
-        self.0.config().join("tools.ron")
-    }
-
-    pub fn legacy_tools_manifest(self) -> PathBuf {
-        self.0.config().join("tools").join("tools.toml")
-    }
-
-    pub fn legacy_registry_manifest(self) -> PathBuf {
-        self.0.config().join("tools").join("registry.toml")
-    }
-
-    pub fn mcp_config(self) -> PathBuf {
-        self.0.config().join("mcp.ron")
-    }
-
-    pub fn mcp_local_config(self) -> PathBuf {
-        self.0.config().join("mcp.local.ron")
-    }
-
-    pub fn mcp_trust(self) -> PathBuf {
-        self.0.profile().join("mcp-trust.ron")
-    }
-
-    pub fn tui_config(self) -> PathBuf {
-        self.0.config().join("cli").join("tui.ron")
-    }
-
-    pub fn legacy_tui_config(self) -> PathBuf {
-        self.0.config().join("cli").join("tui.json")
-    }
-
     pub fn session_preferences(self) -> PathBuf {
         self.0.profile().join("session-preferences.ron")
-    }
-
-    pub fn legacy_onboarding(self) -> PathBuf {
-        self.0.profile().join("onboarding.json")
-    }
-
-    pub fn legacy_agent_models(self) -> PathBuf {
-        self.0.profile().join("agent-models.json")
-    }
-
-    pub fn legacy_agent_modes(self) -> PathBuf {
-        self.0.profile().join("agent-modes.json")
     }
 
     pub fn agent_approvals(self) -> PathBuf {
         self.0.profile().join("agent-approvals.ron")
     }
 
-    pub fn legacy_agent_approvals(self) -> PathBuf {
-        self.0.profile().join("agent-approvals.json")
-    }
-
     pub fn container_settings(self) -> PathBuf {
         self.0.shared_data().join("containers").join("settings.ron")
     }
 
-    pub fn legacy_container_settings(self) -> PathBuf {
-        self.0
-            .shared_data()
-            .join("containers")
-            .join("settings.json")
-    }
-
-    pub fn container_inventory(self) -> PathBuf {
-        self.0
-            .shared_data()
-            .join("containers")
-            .join("inventory.json")
-    }
-
-    pub fn container_engine_state(self) -> PathBuf {
-        self.0
-            .shared_data()
-            .join("containers")
-            .join("engine-state.json")
-    }
-
-    pub fn accounts_db(self) -> PathBuf {
-        self.0.shared_data().join("accounts.sqlite")
-    }
-
-    pub fn bookmarks(self) -> PathBuf {
-        self.0.profile().join("bookmarks.ron")
-    }
-
-    pub fn folds(self) -> PathBuf {
-        self.0.profile().join("folds.ron")
-    }
-
-    pub fn media_permissions(self) -> PathBuf {
-        self.0.profile().join("media_permissions.ron")
-    }
-
     pub fn window_state(self) -> PathBuf {
         self.0.profile().join("window-state.json")
-    }
-
-    pub fn projects_manifest(self) -> PathBuf {
-        self.0.projects().join(".projects.ron")
-    }
-
-    pub fn extensions_index(self) -> PathBuf {
-        self.0.extensions().join("index.json")
-    }
-
-    pub fn agents_registry(self) -> PathBuf {
-        self.0.agents().join("registry.json")
-    }
-
-    pub fn lsp_registry(self) -> PathBuf {
-        self.0.lsp().join("registries").join("registry.json")
-    }
-
-    pub fn flags_cache(self, role: &str) -> PathBuf {
-        self.0
-            .application_data()
-            .join("flags")
-            .join(format!("{role}.json"))
     }
 
     pub fn flag_overrides(self) -> PathBuf {
@@ -491,13 +383,6 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let paths = Paths::isolated_at(Profile::named("work"), root.path().to_path_buf());
         let storage = paths.storage();
-        assert_eq!(storage.tools_manifest(), paths.config().join("tools.ron"));
-        assert_eq!(
-            storage.legacy_tools_manifest(),
-            paths.config().join("tools/tools.toml")
-        );
-        assert_eq!(storage.mcp_config(), paths.config().join("mcp.ron"));
-        assert_eq!(storage.tui_config(), paths.config().join("cli/tui.ron"));
         assert_eq!(
             storage.session_preferences(),
             paths.profile().join("session-preferences.ron")
@@ -509,6 +394,10 @@ mod tests {
         assert_eq!(
             storage.container_settings(),
             paths.shared_data().join("containers/settings.ron")
+        );
+        assert_eq!(
+            storage.window_state(),
+            paths.profile().join("window-state.json")
         );
         assert_eq!(
             storage.flag_overrides(),
