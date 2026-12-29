@@ -1,12 +1,11 @@
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, de};
 use vmux_api::protocol::{AcpSpawnWithMcp, ClientMessage, ManagedMcpServer};
 use vmux_contract::event::InstallPhase;
 use vmux_contract::session::{AgentId, SessionId};
 use vmux_ecs::{Cwd, ProcessAnchor};
 use vmux_os::installer::archive::ArchiveKind;
-use vmux_os::installer::package_path::{PackagePath, Sha256Digest};
+use vmux_os::installer::package_path::PackagePath;
 
 use super::environment::AcpEnvConfig;
 use super::mcp::McpLaunchSpec;
@@ -177,31 +176,6 @@ impl PackageDist {
 }
 
 impl BinaryTarget {
-    pub(super) fn deserialize_sha256<'de, D>(
-        deserializer: D,
-    ) -> Result<Option<Sha256Digest>, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let value = Option::<String>::deserialize(deserializer)?;
-        value
-            .map(|value| Sha256Digest::try_from(value.as_str()).map_err(de::Error::custom))
-            .transpose()
-    }
-
-    pub(super) fn serialize_sha256<S>(
-        value: &Option<Sha256Digest>,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        match value {
-            Some(digest) => serializer.serialize_some(digest.as_ref()),
-            None => serializer.serialize_none(),
-        }
-    }
-
     pub(super) fn archive_filename(&self) -> &str {
         let path = self
             .archive

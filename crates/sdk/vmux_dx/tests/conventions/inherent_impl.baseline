@@ -104,9 +104,8 @@ crates/product/feature/vmux_acp/src/acp/session.rs|AcpSessions|9
 crates/product/feature/vmux_acp/src/acp/state.rs|AcpWake|1
 crates/product/feature/vmux_acp/src/acp/transport.rs|AcpTransport|1
 crates/product/feature/vmux_acp/src/acp/transport/mcp.rs|AcpMcpServers|1
-crates/product/feature/vmux_acp/src/acp/transport/policy.rs|ToolApprovalPolicy|3
-crates/product/feature/vmux_acp/src/acp/transport/prompt.rs|PromptBuilder|2
-crates/product/feature/vmux_acp/src/acp/transport/prompt.rs|PromptDispatch|3
+crates/product/feature/vmux_acp/src/acp/transport/policy.rs|ToolApprovalPolicy|1
+crates/product/feature/vmux_acp/src/acp/transport/prompt.rs|PromptDispatch|2
 crates/product/feature/vmux_acp/src/acp/transport/prompt.rs|SessionConfigDispatch|2
 crates/product/feature/vmux_acp/src/acp/transport/protocol.rs|AcpAttachment|1
 crates/product/feature/vmux_acp/src/acp/transport/protocol.rs|AcpFsScope|1
@@ -140,13 +139,13 @@ crates/product/feature/vmux_acp/src/host/acp/environment.rs|AcpEnvironment|2
 crates/product/feature/vmux_acp/src/host/acp/environment.rs|LoopbackEndpoint|4
 crates/product/feature/vmux_acp/src/host/acp/install/delivery.rs|ManagedMcpList|1
 crates/product/feature/vmux_acp/src/host/acp/installed.rs|Checked|1
-crates/product/feature/vmux_acp/src/host/acp/installer.rs|BinaryTarget|4
+crates/product/feature/vmux_acp/src/host/acp/installer.rs|BinaryTarget|2
 crates/product/feature/vmux_acp/src/host/acp/installer.rs|InstallState|2
 crates/product/feature/vmux_acp/src/host/acp/installer.rs|PackageDist|1
 crates/product/feature/vmux_acp/src/host/acp/installer.rs|SpawnMessage|1
 crates/product/feature/vmux_acp/src/host/acp/mcp.rs|McpLaunchSpec|8
 crates/product/feature/vmux_acp/src/host/acp/package/plan.rs|ResolvedAgent|1
-crates/product/feature/vmux_acp/src/host/acp/registry_target.rs|Distribution|4
+crates/product/feature/vmux_acp/src/host/acp/registry_target.rs|Distribution|3
 crates/product/feature/vmux_acp/src/host/approval.rs|ApprovalToolName|1
 crates/product/feature/vmux_acp/src/host/attachment.rs|AcpAgentAttachment|1
 crates/product/feature/vmux_acp/src/host/attachment.rs|AcpResume|1
