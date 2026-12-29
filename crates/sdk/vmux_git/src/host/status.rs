@@ -1,3 +1,4 @@
+use std::task::Waker;
 use std::time::{Duration, Instant};
 
 use bevy_app::{App, Plugin, Update};
@@ -45,14 +46,9 @@ const DIFF_CONTEXT_LINES: usize = 3;
 
 pub(super) const STATUS_DEBOUNCE: Duration = Duration::from_millis(120);
 
-impl From<(&mut FileGit, Duration, Option<std::task::Waker>, bool)> for GitStatusRefresh {
+impl From<(&mut FileGit, Duration, Option<Waker>, bool)> for GitStatusRefresh {
     fn from(
-        (file, delay, wake, discover_repository): (
-            &mut FileGit,
-            Duration,
-            Option<std::task::Waker>,
-            bool,
-        ),
+        (file, delay, wake, discover_repository): (&mut FileGit, Duration, Option<Waker>, bool),
     ) -> Self {
         file.generation = file.generation.wrapping_add(1).max(1);
         Self {
@@ -111,10 +107,8 @@ impl From<(&mut FileGit, GitFileStatus)> for FileGitStatusApplied {
 
 pub(super) struct FileGitResultApplied(pub(super) GitStatusRefresh);
 
-impl From<(&mut FileGit, GitOperationResult, Option<std::task::Waker>)> for FileGitResultApplied {
-    fn from(
-        (file, event, wake): (&mut FileGit, GitOperationResult, Option<std::task::Waker>),
-    ) -> Self {
+impl From<(&mut FileGit, GitOperationResult, Option<Waker>)> for FileGitResultApplied {
+    fn from((file, event, wake): (&mut FileGit, GitOperationResult, Option<Waker>)) -> Self {
         if event.operation == "commit" {
             if event.ok && file.state.commit_message.trim() == file.state.commit_pending {
                 file.state.commit_message.clear();
@@ -240,6 +234,8 @@ impl From<&mut FileGit> for FileGitDiffProjected {
 
 #[cfg(test)]
 mod tests {
+    use std::thread;
+
     use super::*;
     use crate::DiffSource;
     use crate::host::repository::test_repo;
@@ -324,7 +320,7 @@ mod tests {
                 assert!(!second.state.has_diff);
                 return;
             }
-            std::thread::sleep(Duration::from_millis(2));
+            thread::sleep(Duration::from_millis(2));
         }
         panic!("Git status batch did not complete");
     }
@@ -444,7 +440,7 @@ mod tests {
             if published {
                 return;
             }
-            std::thread::sleep(Duration::from_millis(2));
+            thread::sleep(Duration::from_millis(2));
         }
         panic!("file git status did not publish");
     }

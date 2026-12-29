@@ -1,3 +1,4 @@
+use std::fs;
 #[cfg(unix)]
 use std::fs::OpenOptions;
 #[cfg(unix)]
@@ -156,7 +157,7 @@ fn discard_preserves_ignored_files() {
     let wt = repo.path().join(".worktrees/feat");
     let checkout = CheckoutInfo::try_from(repo.path()).unwrap();
     checkout.add_worktree(&wt, "vmux/feat", "main").unwrap();
-    std::fs::create_dir_all(wt.join(".cache")).unwrap();
+    fs::create_dir_all(wt.join(".cache")).unwrap();
     test_repo::write(&wt, ".cache/secret.txt", "keep\n");
 
     let error = checkout
@@ -270,7 +271,7 @@ fn add_existing_recovers_only_the_same_stale_registration() {
     let wt = repo.path().join(".worktrees/feat");
     let checkout = CheckoutInfo::try_from(repo.path()).unwrap();
     checkout.add_worktree(&wt, "vmux/feat", "main").unwrap();
-    std::fs::remove_dir_all(&wt).unwrap();
+    fs::remove_dir_all(&wt).unwrap();
 
     let recovered = checkout
         .add_existing_worktree(&wt, "vmux/feat", "main")
@@ -294,7 +295,7 @@ fn add_existing_rejects_branch_registered_elsewhere() {
     let second = repo.path().join(".worktrees/second");
     let checkout = CheckoutInfo::try_from(repo.path()).unwrap();
     checkout.add_worktree(&first, "vmux/feat", "main").unwrap();
-    std::fs::create_dir_all(second.parent().unwrap()).unwrap();
+    fs::create_dir_all(second.parent().unwrap()).unwrap();
 
     let error = checkout
         .add_existing_worktree(&second, "vmux/feat", "main")
@@ -342,7 +343,7 @@ fn repository_init_makes_the_selected_directory_a_checkout() {
 fn initial_snapshot_commits_existing_files_once() {
     let repository = tempfile::tempdir().unwrap();
     let checkout = CheckoutInfo::initialize(repository.path()).unwrap();
-    std::fs::write(repository.path().join("note.md"), "# Note\n").unwrap();
+    fs::write(repository.path().join("note.md"), "# Note\n").unwrap();
 
     checkout.ensure_initial_snapshot("Initialize").unwrap();
     checkout.ensure_initial_snapshot("Ignored").unwrap();
@@ -394,7 +395,7 @@ fn branch_holders_ignore_deleted_worktree_checkouts() {
     let wt = repo.path().join(".worktrees/feat");
     let checkout = CheckoutInfo::try_from(repo.path()).unwrap();
     checkout.add_worktree(&wt, "vmux/feat", "main").unwrap();
-    std::fs::remove_dir_all(&wt).unwrap();
+    fs::remove_dir_all(&wt).unwrap();
 
     let holder = checkout
         .branch_holders()

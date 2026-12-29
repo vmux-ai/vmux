@@ -3,6 +3,8 @@ use std::collections::HashSet;
 use std::fs::File;
 #[cfg(feature = "ui")]
 use std::io::{Seek, SeekFrom};
+#[cfg(not(any(feature = "ui", test)))]
+use std::marker::PhantomData;
 use std::path::Path;
 #[cfg(any(feature = "ui", test))]
 use std::path::PathBuf;
@@ -30,7 +32,7 @@ use super::review_diff::ReviewDiffDocument;
 #[derive(Clone, Copy)]
 pub(crate) struct BranchPaths<'a>(
     #[cfg(any(feature = "ui", test))] pub(crate) &'a Path,
-    #[cfg(not(any(feature = "ui", test)))] std::marker::PhantomData<&'a Path>,
+    #[cfg(not(any(feature = "ui", test)))] PhantomData<&'a Path>,
 );
 
 impl BranchPaths<'_> {

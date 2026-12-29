@@ -412,6 +412,8 @@ impl RepoRelativePath<'_> {
 
 #[cfg(test)]
 pub(crate) mod test_repo {
+    use std::fs;
+
     use super::*;
 
     pub fn run(dir: &Path, args: &[&str]) {
@@ -436,7 +438,7 @@ pub(crate) mod test_repo {
 
     pub fn write(dir: &Path, rel: &str, contents: &str) -> PathBuf {
         let path = dir.join(rel);
-        std::fs::write(&path, contents).unwrap();
+        fs::write(&path, contents).unwrap();
         path
     }
 }

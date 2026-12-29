@@ -264,6 +264,8 @@ fn publish(
 
 #[cfg(test)]
 mod tests {
+    use std::thread;
+
     use super::*;
     use crate::host::repository::test_repo;
 
@@ -327,7 +329,7 @@ mod tests {
                     Instant::now() < deadline,
                     "repository summary never settled"
                 );
-                std::thread::sleep(Duration::from_millis(5));
+                thread::sleep(Duration::from_millis(5));
             }
         }
     }

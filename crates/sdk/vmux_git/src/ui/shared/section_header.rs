@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use dioxus::prelude::*;
+use vmux_ui::animation::Height;
 use vmux_ui::components::button::{Button, ButtonVariant};
 use vmux_ui::components::checkbox::{Checkbox, CheckboxTone};
 use vmux_ui::components::sheet::SheetHeaderChevron;
@@ -93,9 +94,8 @@ impl DiffViewState {
         identity: &str,
         onviewedchange: Option<EventHandler<usize>>,
     ) {
-        vmux_ui::animation::Height::transition(height_element);
-        let mut viewed_files = self.viewed_files;
-        let mut collapsed_files = self.collapsed_files;
+        Height::transition(height_element);
+        let (mut viewed_files, mut collapsed_files) = (self.viewed_files, self.collapsed_files);
         let mut viewed = viewed_files.write();
         let mut collapsed = collapsed_files.write();
         viewed.toggle(key, fingerprint, checked, &mut collapsed);
@@ -105,7 +105,7 @@ impl DiffViewState {
     }
 
     pub(super) fn toggle_collapsed(&self, key: &str, height_element: &str) {
-        vmux_ui::animation::Height::transition(height_element);
+        Height::transition(height_element);
         let mut collapsed_files = self.collapsed_files;
         let mut files = collapsed_files.write();
         if !files.remove(key) {

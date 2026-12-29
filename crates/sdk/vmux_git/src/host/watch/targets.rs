@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use bevy_ecs::prelude::Entity;
 use vmux_path::PathIdentity;
 
+use crate::core::repository::RepoRelativePath;
+
 #[cfg(test)]
 use super::super::repository::Repository;
 #[cfg(any(feature = "ui", test))]
@@ -269,7 +271,7 @@ impl GitWatchRelevanceBatch {
     pub(super) fn read(self) -> GitWatchRelevanceOutput {
         let mut output = GitWatchRelevanceOutput::default();
         for (root, candidates) in self.0 {
-            if !crate::core::repository::RepoRelativePath(&root)
+            if !RepoRelativePath(&root)
                 .has_unignored_changes(candidates.changed.iter().map(PathBuf::as_path))
             {
                 continue;

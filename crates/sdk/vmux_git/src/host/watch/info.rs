@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::task::Waker;
 use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::*;
@@ -203,7 +204,7 @@ pub struct RepoInfoCache {
     pub store: RepoInfoStore,
     pub(super) next_gc: Instant,
     pub(super) watch_cursor: usize,
-    pub(super) wake: Option<std::task::Waker>,
+    pub(super) wake: Option<Waker>,
 }
 
 impl RepoInfoCache {
@@ -218,7 +219,7 @@ impl RepoInfoCache {
     pub(super) const WATCH_TARGET_LIMIT: usize = 128;
     pub(super) const CANONICAL_CAP: usize = 4096;
 
-    pub(super) fn new(wake: Option<std::task::Waker>) -> Self {
+    pub(super) fn new(wake: Option<Waker>) -> Self {
         Self {
             store: RepoInfoStore {
                 maintenance_dirty: true,

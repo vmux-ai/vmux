@@ -1,10 +1,12 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy_app::App;
 use bevy_ecs::prelude::DetectChangesMut;
 use vmux_ecs::UiEvent;
+use vmux_ecs::time::TimePlugin;
 
 use crate::event::{
     CatalogNextRequest, CatalogRetryRequest, CommitEntry, GitCatalog, RepositorySnapshot,
@@ -56,7 +58,7 @@ fn commit(index: usize) -> CommitEntry {
 fn catalog_app() -> App {
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::UiIpcPlugin,
         vmux_job::JobsPlugin,
         vmux_ecs::UiStatePlugin::<RepositoryUiState>::default(),
@@ -87,7 +89,7 @@ fn drive_until(app: &mut App, mut done: impl FnMut(&App) -> bool) {
         if done(app) {
             return;
         }
-        std::thread::sleep(Duration::from_millis(5));
+        thread::sleep(Duration::from_millis(5));
     }
     panic!("timed out waiting for catalog task");
 }
@@ -497,7 +499,7 @@ fn fetch_gated_catalog(
     if repo == Path::new("/tmp/slow-repo") {
         let deadline = Instant::now() + Duration::from_secs(2);
         while SLOW_GATE.load(Ordering::SeqCst) && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(2));
+            thread::sleep(Duration::from_millis(2));
         }
         return Ok(GitCatalogPage::Commits(vec![commit(900 + offset)], false));
     }

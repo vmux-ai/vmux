@@ -1,8 +1,12 @@
+use std::fs::{self, OpenOptions};
 use std::os::fd::AsRawFd;
 use std::process::Command;
+use std::sync::mpsc;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use vmux_ecs::{OperationBundle, OperationState, OperationTarget};
+use vmux_job::blocking::{BlockingRuntime, Lane};
 
 use super::super::*;
 use super::fixture::CheckoutFixture;
@@ -11,7 +15,7 @@ use super::fixture::CheckoutFixture;
 fn repository_mutation_lock_is_held_until_worktree_creation_finishes() {
     let mut fixture = CheckoutFixture::new();
     fixture.wait_for_creation();
-    let lock = std::fs::OpenOptions::new()
+    let lock = OpenOptions::new()
         .read(true)
         .write(true)
         .open(fixture.repository.path().join(".git/vmux-worktrees.lock"))
@@ -27,7 +31,7 @@ fn repository_mutation_lock_is_held_until_worktree_creation_finishes() {
             Instant::now() < deadline,
             "repository mutation lock was not released after worktree creation finished"
         );
-        std::thread::sleep(Duration::from_millis(5));
+        thread::sleep(Duration::from_millis(5));
     }
     assert!(
         activation
@@ -55,15 +59,15 @@ fn checkout_lock_retry_progresses_while_the_long_io_lane_is_busy() {
     fixture.release_creation();
     let mut tasks = Vec::new();
     let mut releases = Vec::new();
-    let (entered, started) = std::sync::mpsc::channel();
+    let (entered, started) = mpsc::channel();
     for _ in 0..2 {
-        let (release, waiting) = std::sync::mpsc::channel();
+        let (release, waiting) = mpsc::channel();
         let entered = entered.clone();
         let task = fixture
             .app
             .world()
-            .resource::<vmux_job::blocking::BlockingRuntime>()
-            .try_spawn(vmux_job::blocking::Lane::Long, None, move || {
+            .resource::<BlockingRuntime>()
+            .try_spawn(Lane::Long, None, move || {
                 entered.send(()).unwrap();
                 let _ = waiting.recv_timeout(Duration::from_secs(10));
             })
@@ -74,7 +78,7 @@ fn checkout_lock_retry_progresses_while_the_long_io_lane_is_busy() {
     for _ in 0..2 {
         started.recv_timeout(Duration::from_secs(1)).unwrap();
     }
-    let lock = std::fs::OpenOptions::new()
+    let lock = OpenOptions::new()
         .create(true)
         .truncate(false)
         .read(true)
@@ -97,7 +101,7 @@ fn checkout_lock_retry_progresses_while_the_long_io_lane_is_busy() {
             Instant::now() < deadline,
             "checkout did not wait for the repository lock"
         );
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     drop(lock);
     let activation = fixture.finish_creation();
@@ -160,7 +164,7 @@ fn native_cleanup_hold_survives_target_removal_until_its_owner_releases_it() {
             fixture.app.world().get::<OperationState>(fixture.operation),
             Some(&OperationState::Canceled)
         );
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     fixture.app.world_mut().write_message(ReleaseCheckout {
         operation: fixture.operation,
@@ -188,7 +192,7 @@ fn a_lost_native_hold_owner_retains_the_checkout_and_its_branch() {
     fixture.cancel();
     assert_eq!(fixture.complete(), OperationState::Canceled);
     assert_eq!(
-        std::fs::read(activation.execution_dir.join("seed.txt")).unwrap(),
+        fs::read(activation.execution_dir.join("seed.txt")).unwrap(),
         b"seed\n"
     );
     assert!(
@@ -235,10 +239,7 @@ fn canceled_create_does_not_start_repository_mutation() {
     );
     assert!(branches.status.success());
     assert_eq!(String::from_utf8(branches.stdout).unwrap().trim(), "main");
-    assert_eq!(
-        std::fs::read_dir(fixture.storage.path()).unwrap().count(),
-        0
-    );
+    assert_eq!(fs::read_dir(fixture.storage.path()).unwrap().count(), 0);
 }
 
 #[test]
@@ -270,7 +271,7 @@ fn cancel_during_git_add_drains_before_cleaning_the_created_checkout() {
     );
     assert!(!branch.status.success());
     assert_eq!(
-        std::fs::read_dir(checkout.parent().unwrap().join(".leases"))
+        fs::read_dir(checkout.parent().unwrap().join(".leases"))
             .unwrap()
             .count(),
         0
@@ -304,17 +305,17 @@ fn cancel_removes_only_a_clean_uncommitted_checkout() {
 fn canceled_checkout_retains_tracked_untracked_and_ignored_files() {
     for name in ["seed.txt", "untracked.txt", "ignored.txt"] {
         let mut fixture = CheckoutFixture::new();
-        std::fs::write(
+        fs::write(
             fixture.repository.path().join(".git/info/exclude"),
             "ignored.txt\n",
         )
         .unwrap();
         let activation = fixture.finish_creation();
-        std::fs::write(activation.execution_dir.join(name), "user work\n").unwrap();
+        fs::write(activation.execution_dir.join(name), "user work\n").unwrap();
         fixture.cancel();
         assert_eq!(fixture.complete(), OperationState::Canceled);
         assert_eq!(
-            std::fs::read_to_string(activation.execution_dir.join(name)).unwrap(),
+            fs::read_to_string(activation.execution_dir.join(name)).unwrap(),
             "user work\n"
         );
         let branch = fixture.git(&activation.execution_dir, &["branch", "--show-current"]);
@@ -324,7 +325,7 @@ fn canceled_checkout_retains_tracked_untracked_and_ignored_files() {
             "vmux/work"
         );
         assert_eq!(
-            std::fs::read_dir(activation.execution_dir.parent().unwrap().join(".leases"))
+            fs::read_dir(activation.execution_dir.parent().unwrap().join(".leases"))
                 .unwrap()
                 .count(),
             1
@@ -336,7 +337,7 @@ fn canceled_checkout_retains_tracked_untracked_and_ignored_files() {
 fn canceled_checkout_retains_commits_created_after_preparation() {
     let mut fixture = CheckoutFixture::new();
     let activation = fixture.finish_creation();
-    std::fs::write(activation.execution_dir.join("seed.txt"), "user commit\n").unwrap();
+    fs::write(activation.execution_dir.join("seed.txt"), "user commit\n").unwrap();
     assert!(
         fixture
             .git(&activation.execution_dir, &["add", "seed.txt"])
@@ -365,7 +366,7 @@ fn canceled_checkout_retains_commits_created_after_preparation() {
     assert!(after.status.success());
     assert_eq!(before.stdout, after.stdout);
     assert_eq!(
-        std::fs::read_to_string(activation.execution_dir.join("seed.txt")).unwrap(),
+        fs::read_to_string(activation.execution_dir.join("seed.txt")).unwrap(),
         "user commit\n"
     );
 }
@@ -375,14 +376,14 @@ fn canceled_checkout_does_not_delete_a_replacement_directory() {
     let mut fixture = CheckoutFixture::new();
     let activation = fixture.finish_creation();
     let retained = activation.execution_dir.with_extension("original");
-    std::fs::rename(&activation.execution_dir, &retained).unwrap();
-    std::fs::create_dir(&activation.execution_dir).unwrap();
-    std::fs::write(activation.execution_dir.join("user.txt"), "replacement\n").unwrap();
+    fs::rename(&activation.execution_dir, &retained).unwrap();
+    fs::create_dir(&activation.execution_dir).unwrap();
+    fs::write(activation.execution_dir.join("user.txt"), "replacement\n").unwrap();
     fixture.cancel();
     assert_eq!(fixture.complete(), OperationState::Canceled);
     assert!(retained.join("seed.txt").is_file());
     assert_eq!(
-        std::fs::read_to_string(activation.execution_dir.join("user.txt")).unwrap(),
+        fs::read_to_string(activation.execution_dir.join("user.txt")).unwrap(),
         "replacement\n"
     );
 }
@@ -414,8 +415,8 @@ fn removing_the_request_target_cancels_and_cleans_its_checkout() {
 fn failure_after_git_creates_the_checkout_drains_and_retains_unverified_ownership() {
     let mut fixture = CheckoutFixture::new();
     let hook = fixture.repository.path().join(".git/hooks/post-checkout");
-    let script = std::fs::read_to_string(&hook).unwrap();
-    std::fs::write(&hook, format!("{script}exit 1\n")).unwrap();
+    let script = fs::read_to_string(&hook).unwrap();
+    fs::write(&hook, format!("{script}exit 1\n")).unwrap();
     fixture.wait_for_creation();
     let checkout = fixture.checkout_path();
     fixture.release_creation();
@@ -446,7 +447,7 @@ fn failed_add_retains_an_externally_created_checkout() {
             Instant::now() < deadline,
             "checkout reservation did not complete"
         );
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     let path = fixture
         .app

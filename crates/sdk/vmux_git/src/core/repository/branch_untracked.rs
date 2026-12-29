@@ -1,7 +1,9 @@
+use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use crate::core::command::GitCommand;
+use crate::core::parse::DiffHeaderPath;
 
 use super::branch_diff::BranchDiff;
 use super::branch_highlight::BranchCheckout;
@@ -19,7 +21,7 @@ impl BranchUntracked<'_> {
         merge_base: &str,
         prefix: &Path,
         paths: &[PathBuf],
-        output: &mut std::fs::File,
+        output: &mut File,
     ) -> Result<(), GitError> {
         let reference = GitRepositoryCmd(self.0).revision(reference)?;
         let merge_base = GitRepositoryCmd(self.0).revision(merge_base)?;
@@ -75,15 +77,15 @@ impl BranchUntracked<'_> {
 
     pub(super) fn append_diff(
         self,
-        output: &mut std::fs::File,
+        output: &mut File,
         prefix: &Path,
         path: &Path,
     ) -> Result<(), GitError> {
         BranchPaths::separate_spool(output)?;
         let content = BranchCheckout(self.0).read_diff_file(path)?;
         let display = prefix.join(path).to_string_lossy().into_owned();
-        let left = crate::core::parse::DiffHeaderPath::format_segment("a/", &display);
-        let right = crate::core::parse::DiffHeaderPath::format_segment("b/", &display);
+        let left = DiffHeaderPath::format_segment("a/", &display);
+        let right = DiffHeaderPath::format_segment("b/", &display);
         writeln!(output, "diff --git {left} {right}")
             .and_then(|_| writeln!(output, "--- /dev/null"))
             .and_then(|_| writeln!(output, "+++ {right}"))

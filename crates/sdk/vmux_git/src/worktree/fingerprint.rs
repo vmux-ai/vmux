@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::str;
 use std::time::SystemTime;
 
 use vmux_path::{BoundedFile, CanonicalPath, LinkMetadata};
@@ -114,7 +115,7 @@ impl TryFrom<&CheckoutInfo> for CheckoutFingerprint {
             .map(|bytes| bytes.0);
         let common_dir = match commondir.as_deref() {
             Some(bytes) => {
-                let value = std::str::from_utf8(bytes).map_err(|_| ())?.trim();
+                let value = str::from_utf8(bytes).map_err(|_| ())?.trim();
                 let path = PathBuf::from(value);
                 let path = if path.is_absolute() {
                     path
@@ -141,20 +142,24 @@ impl TryFrom<&CheckoutInfo> for CheckoutFingerprint {
 
 #[cfg(all(test, unix))]
 mod tests {
+    use std::ffi::CString;
+    use std::fs;
+    use std::os::unix::fs::symlink;
+
     use super::*;
 
     #[test]
     fn read_regular_bytes_rejects_fifo_and_symlink_without_blocking() {
         let dir = vmux_test::TestTempDir::new("vmux-worktree-fingerprint").unwrap();
         let fifo = dir.path().join("HEAD");
-        let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        let c_fifo = CString::new(fifo.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
         assert!(GitMetaBytes::try_from(fifo.as_path()).is_err());
 
         let real = dir.path().join("real");
-        std::fs::write(&real, b"ref: refs/heads/main\n").unwrap();
+        fs::write(&real, b"ref: refs/heads/main\n").unwrap();
         let link = dir.path().join("link");
-        std::os::unix::fs::symlink(&real, &link).unwrap();
+        symlink(&real, &link).unwrap();
         assert!(GitMetaBytes::try_from(link.as_path()).is_err());
         assert_eq!(
             GitMetaBytes::try_from(real.as_path())

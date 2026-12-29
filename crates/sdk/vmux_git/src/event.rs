@@ -1,4 +1,6 @@
 use std::fmt::Write;
+#[cfg(any(feature = "ui", test))]
+use std::path::Path;
 
 pub use vmux_api::git::{
     DiffKind, DiffLine, FileGitBranch, FileGitState, FileStatus, GitCatalog, GitDiffRow,
@@ -443,7 +445,7 @@ pub struct RepositorySummaryRequest {
 impl RepositorySnapshot {
     pub(crate) fn loading(request: &RepositoryRequest) -> Self {
         let repo_name = if request.label.trim().is_empty() {
-            std::path::Path::new(&request.path)
+            Path::new(&request.path)
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_else(|| request.path.clone())

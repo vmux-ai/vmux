@@ -45,6 +45,7 @@ impl Runtime {
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, mpsc};
+    use std::thread;
     use std::time::{Duration, Instant};
 
     use super::*;
@@ -64,12 +65,12 @@ mod tests {
                 if let Ok(task) = runtime.interactive.try_spawn(None, move || {
                     let current = active.fetch_add(1, Ordering::SeqCst) + 1;
                     maximum.fetch_max(current, Ordering::SeqCst);
-                    std::thread::sleep(Duration::from_millis(5));
+                    thread::sleep(Duration::from_millis(5));
                     active.fetch_sub(1, Ordering::SeqCst);
                 }) {
                     break task;
                 }
-                std::thread::yield_now();
+                thread::yield_now();
             };
             tasks.push(Some(task));
         }
@@ -81,7 +82,7 @@ mod tests {
                 }
             }
             assert!(Instant::now() < deadline);
-            std::thread::yield_now();
+            thread::yield_now();
         }
         assert_eq!(
             maximum.load(Ordering::SeqCst),
@@ -113,7 +114,7 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(2);
         while !marker.exists() {
             assert!(Instant::now() < deadline);
-            std::thread::sleep(Duration::from_millis(10));
+            thread::sleep(Duration::from_millis(10));
         }
         drop(task);
         let (elapsed, result) = done_rx.recv_timeout(Duration::from_secs(2)).unwrap();
@@ -142,7 +143,7 @@ mod tests {
                 break value.unwrap();
             }
             assert!(Instant::now() < deadline);
-            std::thread::yield_now();
+            thread::yield_now();
         };
         assert_eq!(value, 7);
         release_tx.send(()).unwrap();
@@ -170,7 +171,7 @@ mod tests {
                 break value.unwrap();
             }
             assert!(Instant::now() < deadline);
-            std::thread::yield_now();
+            thread::yield_now();
         };
         assert_eq!(value, 7);
         release_tx.send(()).unwrap();

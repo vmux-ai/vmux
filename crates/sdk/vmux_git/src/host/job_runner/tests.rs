@@ -1,5 +1,8 @@
+use std::mem;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
@@ -56,14 +59,14 @@ fn app() -> App {
 }
 
 fn captured(app: &mut App) -> CapturedOutputs {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    while std::time::Instant::now() < deadline {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while Instant::now() < deadline {
         app.update();
         let mut captured = app.world_mut().resource_mut::<CapturedOutputs>();
         if !captured.diffs.is_empty() || !captured.operations.is_empty() {
-            return std::mem::take(&mut *captured);
+            return mem::take(&mut *captured);
         }
-        std::thread::sleep(std::time::Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     panic!("git job did not finish");
 }

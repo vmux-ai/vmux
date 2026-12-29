@@ -231,7 +231,9 @@ impl MainWorktreeRoot<'_> {
 
 #[cfg(all(test, unix))]
 mod tests {
+    use std::ffi::CString;
     use std::fs;
+    use std::os::unix::fs::symlink;
 
     use super::*;
 
@@ -241,10 +243,10 @@ mod tests {
         let git_dir = dir.path().join(".git");
         fs::create_dir_all(&git_dir).unwrap();
         let fifo_head = git_dir.join("HEAD");
-        let c_head = std::ffi::CString::new(fifo_head.to_str().unwrap()).unwrap();
+        let c_head = CString::new(fifo_head.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_head.as_ptr(), 0o600) }, 0);
         let fifo_common = git_dir.join("commondir");
-        let c_common = std::ffi::CString::new(fifo_common.to_str().unwrap()).unwrap();
+        let c_common = CString::new(fifo_common.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_common.as_ptr(), 0o600) }, 0);
 
         assert_eq!(RepoLabel::branch_in(&git_dir), None);
@@ -253,7 +255,7 @@ mod tests {
         let real_head = dir.path().join("real-head");
         fs::write(&real_head, "ref: refs/heads/main\n").unwrap();
         fs::remove_file(&fifo_head).unwrap();
-        std::os::unix::fs::symlink(&real_head, &fifo_head).unwrap();
+        symlink(&real_head, &fifo_head).unwrap();
         assert_eq!(RepoLabel::branch_in(&git_dir), None);
     }
 }

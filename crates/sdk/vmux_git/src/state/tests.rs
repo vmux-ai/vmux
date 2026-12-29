@@ -1,5 +1,7 @@
-use super::*;
+use rkyv::rancor;
 use vmux_api::ProjectRow;
+
+use super::*;
 
 #[test]
 fn repository_selection_replaces_stale_content_immediately() {
@@ -268,8 +270,8 @@ fn snapshot_round_trips_through_ui_state() {
             .into(),
         ],
     );
-    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&event).unwrap();
-    let decoded = rkyv::from_bytes::<RepositoryUiState, rkyv::rancor::Error>(&bytes).unwrap();
+    let bytes = rkyv::to_bytes::<rancor::Error>(&event).unwrap();
+    let decoded = rkyv::from_bytes::<RepositoryUiState, rancor::Error>(&bytes).unwrap();
 
     assert_eq!(
         decoded
@@ -397,8 +399,8 @@ fn diff_append_update_stays_bounded() {
             .into(),
         ],
     );
-    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&event).unwrap();
-    let decoded = rkyv::from_bytes::<RepositoryUiState, rkyv::rancor::Error>(&bytes).unwrap();
+    let bytes = rkyv::to_bytes::<rancor::Error>(&event).unwrap();
+    let decoded = rkyv::from_bytes::<RepositoryUiState, rancor::Error>(&bytes).unwrap();
 
     assert!(decoded.snapshot.diff_loading);
     assert_eq!(decoded.snapshot.diff_viewport.unwrap().lines.len(), 2);
@@ -461,8 +463,8 @@ fn diff_append_batch_preserves_every_update() {
             .into(),
         ],
     );
-    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&event).unwrap();
-    let decoded = rkyv::from_bytes::<RepositoryUiState, rkyv::rancor::Error>(&bytes).unwrap();
+    let bytes = rkyv::to_bytes::<rancor::Error>(&event).unwrap();
+    let decoded = rkyv::from_bytes::<RepositoryUiState, rancor::Error>(&bytes).unwrap();
 
     assert!(decoded.snapshot.diff_loading);
     assert_eq!(decoded.snapshot.diff_viewport.unwrap().lines.len(), 2);

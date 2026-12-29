@@ -1,3 +1,4 @@
+use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy_app::{App, Update};
@@ -45,7 +46,7 @@ fn page_watch_subscription_exists_only_while_the_page_is_active() {
         {
             break;
         }
-        std::thread::sleep(Duration::from_millis(5));
+        thread::sleep(Duration::from_millis(5));
     }
     assert!(
         app.world()

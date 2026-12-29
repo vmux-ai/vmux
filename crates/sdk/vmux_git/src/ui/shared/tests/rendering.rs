@@ -3,13 +3,18 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use dioxus::core::{AttributeValue, Mutation, Mutations, VirtualDom};
-use dioxus::html::{EventData, SerializedMouseData, SerializedScrollData};
+use dioxus::core::{
+    AttributeValue, DynamicNode, Mutation, Mutations, TemplateNode, VNode, VirtualDom,
+};
+use dioxus::html::{
+    EventData, SerializedHtmlEventConverter, SerializedMouseData, SerializedScrollData,
+    set_event_converter,
+};
 use dioxus::prelude::*;
 use vmux_api::BinEvent;
 use vmux_ui::i18n::translate;
 use vmux_ui::scroll::Target;
-use vmux_ui::transport::{HostBinding, HostEffect, PageHost};
+use vmux_ui::transport::{HostBinding, HostEffect, HostPayload, PageHost};
 
 use crate::event::{DiffKind, DiffLine, DiffSeekRequest, GitDiffRow, GitDiffViewport, StyledSpan};
 
@@ -295,7 +300,7 @@ fn FoldingDiff() -> Element {
 
 #[test]
 fn file_selection_scrolls_smoothly_and_can_select_the_same_file_again() {
-    dioxus::html::set_event_converter(Box::new(dioxus::html::SerializedHtmlEventConverter));
+    set_event_converter(Box::new(SerializedHtmlEventConverter));
     let requests = Rc::new(ScrollRequests::default());
     let probe = RevealProbe::default();
     let mut dom = VirtualDom::new(FoldingDiff);
@@ -353,7 +358,7 @@ fn file_selection_scrolls_smoothly_and_can_select_the_same_file_again() {
 
 #[test]
 fn folding_and_marking_viewed_retain_the_header_without_an_unconditional_scroll() {
-    dioxus::html::set_event_converter(Box::new(dioxus::html::SerializedHtmlEventConverter));
+    set_event_converter(Box::new(SerializedHtmlEventConverter));
     for label in ["git-viewed", "common-collapse"] {
         let requests = Rc::new(ScrollRequests::default());
         let mut dom = VirtualDom::new(FoldingDiff);
@@ -412,7 +417,7 @@ fn folding_and_marking_viewed_retain_the_header_without_an_unconditional_scroll(
 
 #[test]
 fn scrolling_loaded_diff_renders_rows_without_another_host_update() {
-    dioxus::html::set_event_converter(Box::new(dioxus::html::SerializedHtmlEventConverter));
+    set_event_converter(Box::new(SerializedHtmlEventConverter));
     let mut dom = VirtualDom::new(ScrollingDiff);
     let initial = dom.rebuild_to_vec();
     let scroll_node = initial
@@ -449,7 +454,7 @@ fn scrolling_loaded_diff_renders_rows_without_another_host_update() {
 
 #[test]
 fn growing_an_earlier_file_keeps_the_current_file_in_the_rendered_window() {
-    dioxus::html::set_event_converter(Box::new(dioxus::html::SerializedHtmlEventConverter));
+    set_event_converter(Box::new(SerializedHtmlEventConverter));
     let requests = Rc::new(ScrollRequests::default());
     let probe = Rc::new(RefCell::new(None));
     let mut dom = VirtualDom::new_with_props(
@@ -505,7 +510,7 @@ fn dom_contains_text(dom: &VirtualDom, target: &str) -> bool {
     vnode_contains_text(dom, scope.root_node(), target)
 }
 
-fn vnode_contains_text(dom: &VirtualDom, node: &dioxus::core::VNode, target: &str) -> bool {
+fn vnode_contains_text(dom: &VirtualDom, node: &VNode, target: &str) -> bool {
     for root in node.template.roots {
         if template_node_contains_text(root, target) {
             return true;
@@ -513,14 +518,14 @@ fn vnode_contains_text(dom: &VirtualDom, node: &dioxus::core::VNode, target: &st
     }
     for (index, dynamic) in node.dynamic_nodes.iter().enumerate() {
         let matched = match dynamic {
-            dioxus::core::DynamicNode::Text(text) => text.value.contains(target),
-            dioxus::core::DynamicNode::Component(component) => component
+            DynamicNode::Text(text) => text.value.contains(target),
+            DynamicNode::Component(component) => component
                 .mounted_scope(index, node, dom)
                 .is_some_and(|scope| vnode_contains_text(dom, scope.root_node(), target)),
-            dioxus::core::DynamicNode::Fragment(children) => children
+            DynamicNode::Fragment(children) => children
                 .iter()
                 .any(|child| vnode_contains_text(dom, child, target)),
-            dioxus::core::DynamicNode::Placeholder(_) => false,
+            DynamicNode::Placeholder(_) => false,
         };
         if matched {
             return true;
@@ -529,10 +534,10 @@ fn vnode_contains_text(dom: &VirtualDom, node: &dioxus::core::VNode, target: &st
     false
 }
 
-fn template_node_contains_text(node: &dioxus::core::TemplateNode, target: &str) -> bool {
+fn template_node_contains_text(node: &TemplateNode, target: &str) -> bool {
     match node {
-        dioxus::core::TemplateNode::Text { text } => text.contains(target),
-        dioxus::core::TemplateNode::Element { children, .. } => children
+        TemplateNode::Text { text } => text.contains(target),
+        TemplateNode::Element { children, .. } => children
             .iter()
             .any(|child| template_node_contains_text(child, target)),
         _ => false,
@@ -541,7 +546,7 @@ fn template_node_contains_text(node: &dioxus::core::TemplateNode, target: &str) 
 
 #[test]
 fn scrolling_to_a_pending_file_requests_that_file_without_navigation() {
-    dioxus::html::set_event_converter(Box::new(dioxus::html::SerializedHtmlEventConverter));
+    set_event_converter(Box::new(SerializedHtmlEventConverter));
     let requests = Rc::new(ReadRequests::default());
     let probe = Rc::new(RefCell::new(None));
     let mut dom = VirtualDom::new_with_props(
@@ -585,8 +590,8 @@ fn scrolling_to_a_pending_file_requests_that_file_without_navigation() {
     let sent = requests.0.borrow();
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].0, DiffSeekRequest::id());
-    let vmux_ui::transport::HostPayload(request) =
-        vmux_ui::transport::HostPayload::<DiffSeekRequest>::try_from(sent[0].1.as_slice()).unwrap();
+    let HostPayload(request) =
+        HostPayload::<DiffSeekRequest>::try_from(sent[0].1.as_slice()).unwrap();
     assert_eq!(request.path, "second.rs");
     assert_eq!((request.generation, request.revision), (1, 1));
 }

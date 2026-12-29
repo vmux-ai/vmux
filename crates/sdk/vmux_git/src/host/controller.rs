@@ -1,6 +1,7 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
+use vmux_api::page_location::PageLocationUiState;
 
 use crate::event::RepositorySnapshot;
 use crate::state::{BranchCheckout, BranchCollection, PageControllerState, Panel, SelectionReveal};
@@ -93,7 +94,7 @@ impl
             &mut PageControllerState,
         ),
     ) -> Self {
-        let fragment = vmux_api::page_location::PageLocationUiState::from_url(url).fragment;
+        let fragment = PageLocationUiState::from_url(url).fragment;
         let document = url.split('#').next().unwrap_or(url);
         if cursor.fragment != fragment
             || cursor.document != document
