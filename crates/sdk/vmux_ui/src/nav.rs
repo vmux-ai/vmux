@@ -19,6 +19,13 @@ pub mod components;
 pub mod pattern;
 pub mod router;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ApplyPhase {
+    Tabs,
+    Stack,
+    Modal,
+}
+
 #[vmux_ecs::phantom_default]
 pub struct NavigationPlugin<R>(PhantomData<fn() -> R>);
 
@@ -35,19 +42,29 @@ impl<R: Clone + PartialEq + Send + Sync + 'static> Plugin for NavigationPlugin<R
                 Update,
                 (NavigationSet::Apply, NavigationSet::Project).chain(),
             )
-            .add_systems(
+            .configure_sets(
                 Update,
-                (
-                    declare_tabs::<R>,
-                    select_tab::<R>,
-                    push_route::<R>,
-                    go_back::<R>,
-                    pop_to_root::<R>,
-                    present_route::<R>,
-                    dismiss_modal::<R>,
-                )
+                (ApplyPhase::Tabs, ApplyPhase::Stack, ApplyPhase::Modal)
                     .chain()
                     .in_set(NavigationSet::Apply),
+            )
+            .add_systems(
+                Update,
+                (declare_tabs::<R>, select_tab::<R>)
+                    .chain()
+                    .in_set(ApplyPhase::Tabs),
+            )
+            .add_systems(
+                Update,
+                (push_route::<R>, go_back::<R>, pop_to_root::<R>)
+                    .chain()
+                    .in_set(ApplyPhase::Stack),
+            )
+            .add_systems(
+                Update,
+                (present_route::<R>, dismiss_modal::<R>)
+                    .chain()
+                    .in_set(ApplyPhase::Modal),
             )
             .add_systems(Update, project_snapshot::<R>.in_set(NavigationSet::Project));
     }

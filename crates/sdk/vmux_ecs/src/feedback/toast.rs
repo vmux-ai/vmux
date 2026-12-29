@@ -10,6 +10,12 @@ use crate::UnixMillis;
 #[vmux_ecs::system_set]
 pub struct ToastSet;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ToastPhase {
+    Mutate,
+    Resolve,
+}
+
 pub struct ToastPlugin;
 
 impl Plugin for ToastPlugin {
@@ -39,17 +45,30 @@ impl Plugin for ToastPlugin {
             .add_message::<DismissAllToasts>()
             .add_message::<TriggerToastAction>()
             .add_message::<ToastActionTriggered>()
+            .configure_sets(
+                Update,
+                (ToastPhase::Mutate, ToastPhase::Resolve)
+                    .chain()
+                    .in_set(ToastSet),
+            )
             .add_systems(
                 Update,
                 (
                     push.run_if(on_message::<PushToast>),
                     dismiss.run_if(on_message::<DismissToast>),
                     dismiss_all.run_if(on_message::<DismissAllToasts>),
+                )
+                    .chain()
+                    .in_set(ToastPhase::Mutate),
+            )
+            .add_systems(
+                Update,
+                (
                     trigger_action.run_if(on_message::<TriggerToastAction>),
                     expire,
                 )
                     .chain()
-                    .in_set(ToastSet),
+                    .in_set(ToastPhase::Resolve),
             );
     }
 }

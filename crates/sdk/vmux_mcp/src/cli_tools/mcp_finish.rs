@@ -8,22 +8,33 @@ use super::{
 };
 use crate::platform::OpenedExternalUrl;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum FinishPhase {
+    Read,
+    Apply,
+}
+
 pub(super) struct McpFinishPlugin;
 
 impl Plugin for McpFinishPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                complete_list,
-                advance_trust,
-                complete_auth,
-                complete_doctor,
-                complete_sync,
-                complete_mutation,
-            )
+            (FinishPhase::Read, FinishPhase::Apply)
                 .chain()
                 .in_set(Stage::CompleteMcp),
+        )
+        .add_systems(
+            Update,
+            (complete_list, advance_trust, complete_auth)
+                .chain()
+                .in_set(FinishPhase::Read),
+        )
+        .add_systems(
+            Update,
+            (complete_doctor, complete_sync, complete_mutation)
+                .chain()
+                .in_set(FinishPhase::Apply),
         );
     }
 }

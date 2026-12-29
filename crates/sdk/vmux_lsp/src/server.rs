@@ -6,6 +6,13 @@ use vmux_ecs::{Cwd, OperationBundle, OperationCompleted, OperationState, Operati
 
 use crate::{Document, DocumentConnection, Root, Server, ServerKey, Set, Transport};
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ServerPhase {
+    Control,
+    Launch,
+    Monitor,
+}
+
 pub(crate) struct ServersPlugin;
 
 impl Plugin for ServersPlugin {
@@ -13,21 +20,24 @@ impl Plugin for ServersPlugin {
         app.add_message::<RestartServer>()
             .add_message::<StopServer>()
             .add_message::<LaunchServer>()
-            .add_systems(
+            .configure_sets(
                 Update,
                 (
-                    reset,
-                    restart,
-                    stop,
-                    cancel_start,
-                    accept,
-                    finish,
-                    poll,
-                    retire,
+                    ServerPhase::Control,
+                    ServerPhase::Launch,
+                    ServerPhase::Monitor,
                 )
                     .chain()
                     .in_set(Set::Servers),
-            );
+            )
+            .add_systems(
+                Update,
+                (reset, restart, stop, cancel_start)
+                    .chain()
+                    .in_set(ServerPhase::Control),
+            )
+            .add_systems(Update, (accept, finish).chain().in_set(ServerPhase::Launch))
+            .add_systems(Update, (poll, retire).chain().in_set(ServerPhase::Monitor));
     }
 }
 

@@ -5,6 +5,12 @@ use bevy_ecs::prelude::*;
 
 use vmux_ecs::{Disabled, Order};
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ComboboxPhase {
+    Filter,
+    Selection,
+}
+
 pub struct ComboboxPlugin;
 
 impl Plugin for ComboboxPlugin {
@@ -15,17 +21,21 @@ impl Plugin for ComboboxPlugin {
             .add_message::<ComboboxClearSelectionRequest>()
             .add_message::<ComboboxStepHighlightRequest>()
             .configure_sets(Update, ComboboxSet::Apply)
-            .add_systems(
+            .configure_sets(
                 Update,
-                (
-                    set_open,
-                    set_query,
-                    toggle_select,
-                    clear_selection,
-                    step_highlight,
-                )
+                (ComboboxPhase::Filter, ComboboxPhase::Selection)
                     .chain()
                     .in_set(ComboboxSet::Apply),
+            )
+            .add_systems(
+                Update,
+                (set_open, set_query).chain().in_set(ComboboxPhase::Filter),
+            )
+            .add_systems(
+                Update,
+                (toggle_select, clear_selection, step_highlight)
+                    .chain()
+                    .in_set(ComboboxPhase::Selection),
             );
     }
 }

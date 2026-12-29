@@ -19,24 +19,35 @@ use crate::oauth::{
     OauthTokenClient, OauthTransport as Http, PkceVerifier, TokenResponse,
 };
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum HandshakePhase {
+    Authorize,
+    Exchange,
+}
+
 pub(super) struct HandshakePlugin;
 
 impl Plugin for HandshakePlugin {
     fn build(&self, app: &mut App) {
         app.world_mut()
             .get_resource_or_insert_with(|| McpEnvConfig::from(ProcessMcpEnv));
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                device_authorize,
-                consent,
-                callback,
-                device_poll,
-                exchange,
-                account,
-            )
+            (HandshakePhase::Authorize, HandshakePhase::Exchange)
                 .chain()
                 .in_set(Stage::Handshake),
+        )
+        .add_systems(
+            Update,
+            (device_authorize, consent, callback)
+                .chain()
+                .in_set(HandshakePhase::Authorize),
+        )
+        .add_systems(
+            Update,
+            (device_poll, exchange, account)
+                .chain()
+                .in_set(HandshakePhase::Exchange),
         );
     }
 }

@@ -20,29 +20,50 @@ use crate::viewport::{
     Mode, ProcessTerminalMode, ProcessViewport, Snapshot, Update as ProcessUpdate, ViewportFrame,
 };
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum InteractSet {
+    Input,
+    Viewport,
+    Control,
+    Selection,
+}
+
 pub(super) struct InteractPlugin;
 
 impl Plugin for InteractPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
             (
-                subscribe,
-                input,
-                change_directory,
-                mouse_wheel,
-                scroll_window,
-                resize,
-                list,
-                kill,
-                snapshot,
-                set_selection,
-                extend_selection,
-                select_word,
-                select_line,
+                InteractSet::Input,
+                InteractSet::Viewport,
+                InteractSet::Control,
+                InteractSet::Selection,
             )
                 .chain()
                 .in_set(ProcessStepSet::Interact),
+        )
+        .add_systems(
+            Update,
+            (subscribe, input, change_directory)
+                .chain()
+                .in_set(InteractSet::Input),
+        )
+        .add_systems(
+            Update,
+            (mouse_wheel, scroll_window, resize)
+                .chain()
+                .in_set(InteractSet::Viewport),
+        )
+        .add_systems(
+            Update,
+            (list, kill, snapshot).chain().in_set(InteractSet::Control),
+        )
+        .add_systems(
+            Update,
+            (set_selection, extend_selection, select_word, select_line)
+                .chain()
+                .in_set(InteractSet::Selection),
         );
     }
 }

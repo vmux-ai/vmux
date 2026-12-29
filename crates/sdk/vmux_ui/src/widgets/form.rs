@@ -4,6 +4,12 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::Dirty;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum FormInputPhase {
+    Field,
+    Status,
+}
+
 pub struct FormPlugin;
 
 impl Plugin for FormPlugin {
@@ -21,11 +27,21 @@ impl Plugin for FormPlugin {
                 Update,
                 (FormSet::Input, FormSet::Validate, FormSet::Submit).chain(),
             )
-            .add_systems(
+            .configure_sets(
                 Update,
-                (register_field, change_field, blur_field, set_error, reset)
+                (FormInputPhase::Field, FormInputPhase::Status)
                     .chain()
                     .in_set(FormSet::Input),
+            )
+            .add_systems(
+                Update,
+                (register_field, change_field, blur_field)
+                    .chain()
+                    .in_set(FormInputPhase::Field),
+            )
+            .add_systems(
+                Update,
+                (set_error, reset).chain().in_set(FormInputPhase::Status),
             )
             .add_systems(Update, validate.in_set(FormSet::Validate))
             .add_systems(

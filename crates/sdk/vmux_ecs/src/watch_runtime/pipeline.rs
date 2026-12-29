@@ -58,7 +58,7 @@ impl Plugin for WatchPipelinePlugin {
                 (ingest_suppressions, ApplyDeferred)
                     .chain()
                     .in_set(WatchPipelineSet::Ingest),
-                process_events.in_set(WatchPipelineSet::Process),
+                route_events.in_set(WatchPipelineSet::Process),
                 flush_coalesced.in_set(WatchPipelineSet::Flush),
             ),
         );
@@ -310,7 +310,7 @@ fn ingest_suppressions(
     }
 }
 
-fn process_events(
+fn route_events(
     mut events: MessageReader<NormalizedEvent>,
     mut suppressions: SuppressionStore,
     mut router: WatchRouter,

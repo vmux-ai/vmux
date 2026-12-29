@@ -3,6 +3,12 @@ use bevy_ecs::prelude::*;
 
 use vmux_ecs::Disabled;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum MenuPhase {
+    Navigation,
+    Selection,
+}
+
 pub struct MenuStatePlugin;
 
 impl Plugin for MenuStatePlugin {
@@ -13,17 +19,23 @@ impl Plugin for MenuStatePlugin {
             .add_message::<MenuToggleCheckRequest>()
             .add_message::<MenuSelectRadioRequest>()
             .configure_sets(Update, MenuStateSet::Apply)
-            .add_systems(
+            .configure_sets(
                 Update,
-                (
-                    set_open,
-                    open_submenu,
-                    close_submenu,
-                    toggle_check,
-                    select_radio,
-                )
+                (MenuPhase::Navigation, MenuPhase::Selection)
                     .chain()
                     .in_set(MenuStateSet::Apply),
+            )
+            .add_systems(
+                Update,
+                (set_open, open_submenu, close_submenu)
+                    .chain()
+                    .in_set(MenuPhase::Navigation),
+            )
+            .add_systems(
+                Update,
+                (toggle_check, select_radio)
+                    .chain()
+                    .in_set(MenuPhase::Selection),
             );
     }
 }

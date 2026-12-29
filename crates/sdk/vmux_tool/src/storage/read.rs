@@ -8,17 +8,35 @@ use super::{
     AcquiredLease, Failure, Idle, Reading, RetainedHere, Store, StoreLease, ToolsManifest,
 };
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ReadPhase {
+    Acquire,
+    Load,
+    Brewfile,
+}
+
 pub(super) struct ReadPlugin;
 
 impl Plugin for ReadPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                cancel, begin, lease, migrate, read, decode, brewfile, reconcile, write, finish,
-            )
+            (ReadPhase::Acquire, ReadPhase::Load, ReadPhase::Brewfile)
                 .chain()
                 .in_set(ReadSet),
+        )
+        .add_systems(
+            Update,
+            (cancel, begin, lease, migrate)
+                .chain()
+                .in_set(ReadPhase::Acquire),
+        )
+        .add_systems(Update, (read, decode).chain().in_set(ReadPhase::Load))
+        .add_systems(
+            Update,
+            (brewfile, reconcile, write, finish)
+                .chain()
+                .in_set(ReadPhase::Brewfile),
         );
     }
 }

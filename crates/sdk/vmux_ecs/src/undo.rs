@@ -14,12 +14,19 @@ use crate::UnixMillis;
 #[vmux_ecs::system_set(typed)]
 pub struct UndoSet(TypeId);
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct UndoHistoryPhase(TypeId);
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct UndoToastPhase(TypeId);
+
 #[vmux_ecs::phantom_default]
 pub struct UndoPlugin<T: Clone + Send + Sync + 'static>(PhantomData<fn() -> T>);
 
 impl<T: Clone + Send + Sync + 'static> Plugin for UndoPlugin<T> {
     fn build(&self, app: &mut App) {
         let set = UndoSet::of::<T>();
+        let ty = TypeId::of::<T>();
         let world = app.world_mut();
         let entity = world
             .query_filtered::<Entity, With<UndoStack<T>>>()
@@ -43,6 +50,12 @@ impl<T: Clone + Send + Sync + 'static> Plugin for UndoPlugin<T> {
             .add_message::<UndoApplied<T>>()
             .add_message::<RedoApplied<T>>()
             .add_message::<DismissUndoToast<T>>()
+            .configure_sets(
+                Update,
+                (UndoHistoryPhase(ty), UndoToastPhase(ty))
+                    .chain()
+                    .in_set(set),
+            )
             .add_systems(
                 Update,
                 (
@@ -50,11 +63,18 @@ impl<T: Clone + Send + Sync + 'static> Plugin for UndoPlugin<T> {
                     undo::<T>.run_if(on_message::<UndoRequest<T>>),
                     redo::<T>.run_if(on_message::<RedoRequest<T>>),
                     clear::<T>.run_if(on_message::<ClearUndo<T>>),
+                )
+                    .chain()
+                    .in_set(UndoHistoryPhase(ty)),
+            )
+            .add_systems(
+                Update,
+                (
                     dismiss_toast::<T>.run_if(on_message::<DismissUndoToast<T>>),
                     expire_toast::<T>,
                 )
                     .chain()
-                    .in_set(set),
+                    .in_set(UndoToastPhase(ty)),
             );
     }
 }

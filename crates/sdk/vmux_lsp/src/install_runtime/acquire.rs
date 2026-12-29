@@ -20,15 +20,33 @@ use crate::archive::ArchiveKind;
 use crate::install_io::{DownloadOutcome, Extract, ExtractOutcome, MakeExecutable};
 use crate::package_path::PackagePath;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum AcquirePhase {
+    Toolchain,
+    Artifact,
+}
+
 pub(super) struct AcquirePlugin;
 
 impl Plugin for AcquirePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (executed, toolchain, downloaded, extracted, executable)
+            (AcquirePhase::Toolchain, AcquirePhase::Artifact)
                 .chain()
                 .in_set(InstallStage::Acquire),
+        )
+        .add_systems(
+            Update,
+            (executed, toolchain)
+                .chain()
+                .in_set(AcquirePhase::Toolchain),
+        )
+        .add_systems(
+            Update,
+            (downloaded, extracted, executable)
+                .chain()
+                .in_set(AcquirePhase::Artifact),
         );
     }
 }

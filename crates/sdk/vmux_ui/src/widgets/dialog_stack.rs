@@ -4,6 +4,14 @@ use bevy_ecs::schedule::ApplyDeferred;
 
 use vmux_ecs::Order;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum DialogPhase {
+    Open,
+    Close,
+    Escape,
+    DismissAll,
+}
+
 pub struct DialogStackPlugin;
 
 impl Plugin for DialogStackPlugin {
@@ -13,20 +21,30 @@ impl Plugin for DialogStackPlugin {
             .add_message::<DialogEscapeRequest>()
             .add_message::<DialogDismissAllRequest>()
             .configure_sets(Update, DialogStackSet::Apply)
-            .add_systems(
+            .configure_sets(
                 Update,
                 (
-                    open,
-                    ApplyDeferred,
-                    close,
-                    ApplyDeferred,
-                    escape,
-                    ApplyDeferred,
-                    dismiss_all,
+                    DialogPhase::Open,
+                    DialogPhase::Close,
+                    DialogPhase::Escape,
+                    DialogPhase::DismissAll,
                 )
                     .chain()
                     .in_set(DialogStackSet::Apply),
-            );
+            )
+            .add_systems(
+                Update,
+                (open, ApplyDeferred).chain().in_set(DialogPhase::Open),
+            )
+            .add_systems(
+                Update,
+                (close, ApplyDeferred).chain().in_set(DialogPhase::Close),
+            )
+            .add_systems(
+                Update,
+                (escape, ApplyDeferred).chain().in_set(DialogPhase::Escape),
+            )
+            .add_systems(Update, dismiss_all.in_set(DialogPhase::DismissAll));
     }
 }
 

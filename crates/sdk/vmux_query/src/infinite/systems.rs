@@ -102,7 +102,7 @@ where
         .add_systems(
             Update,
             (
-                dispatch_initial::<Q, K, C, P, E>,
+                fetch_initial::<Q, K, C, P, E>,
                 fetch_next::<Q, K, C, P, E>,
                 fetch_previous::<Q, K, C, P, E>,
             )
@@ -152,7 +152,7 @@ where
                         }
                     }
                 })
-                .after(dispatch_initial::<Q, K, C, P, E>)
+                .after(fetch_initial::<Q, K, C, P, E>)
                 .in_set(QuerySet::Dispatch),
             );
         }
@@ -192,7 +192,7 @@ impl From<(Entity, InfinitePageDirection, i64)> for InfiniteInFlight {
     }
 }
 
-fn dispatch_initial<Q, K, C, P, E>(
+fn fetch_initial<Q, K, C, P, E>(
     mut requests: MessageReader<InfiniteFetchRequest<Q, K>>,
     mut entries: Query<(
         Entity,

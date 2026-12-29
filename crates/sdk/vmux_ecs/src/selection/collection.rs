@@ -11,6 +11,12 @@ use bevy_ecs::prelude::*;
 #[vmux_ecs::system_set(typed)]
 pub struct CollectionSelectionSet(TypeId);
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct SelectionItemPhase(TypeId);
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct SelectionBulkPhase(TypeId);
+
 #[vmux_ecs::phantom_default]
 pub struct CollectionSelectionPlugin<Id: Eq + Hash + Clone + Send + Sync + 'static = Entity>(
     PhantomData<fn() -> Id>,
@@ -29,6 +35,7 @@ impl<Id: Eq + Hash + Clone + Send + Sync + 'static> Plugin for CollectionSelecti
             return;
         }
         let set = CollectionSelectionSet::of::<Id>();
+        let ty = TypeId::of::<Id>();
         app.add_message::<SelectSingle<Id>>()
             .add_message::<ToggleSelection<Id>>()
             .add_message::<SelectRange<Id>>()
@@ -36,18 +43,31 @@ impl<Id: Eq + Hash + Clone + Send + Sync + 'static> Plugin for CollectionSelecti
             .add_message::<ClearSelection<Id>>()
             .add_message::<PruneSelection<Id>>()
             .add_message::<SelectionChanged<Id>>()
+            .configure_sets(
+                Update,
+                (SelectionItemPhase(ty), SelectionBulkPhase(ty))
+                    .chain()
+                    .in_set(set),
+            )
             .add_systems(
                 Update,
                 (
                     apply_single::<Id>.run_if(on_message::<SelectSingle<Id>>),
                     toggle::<Id>.run_if(on_message::<ToggleSelection<Id>>),
                     apply_range::<Id>.run_if(on_message::<SelectRange<Id>>),
+                )
+                    .chain()
+                    .in_set(SelectionItemPhase(ty)),
+            )
+            .add_systems(
+                Update,
+                (
                     apply_all::<Id>.run_if(on_message::<SelectAll<Id>>),
                     clear::<Id>.run_if(on_message::<ClearSelection<Id>>),
                     prune::<Id>.run_if(on_message::<PruneSelection<Id>>),
                 )
                     .chain()
-                    .in_set(set),
+                    .in_set(SelectionBulkPhase(ty)),
             );
     }
 }

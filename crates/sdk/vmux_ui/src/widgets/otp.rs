@@ -3,6 +3,12 @@ use bevy_ecs::prelude::*;
 
 use vmux_ecs::Disabled;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum OtpPhase {
+    Edit,
+    Focus,
+}
+
 pub struct OtpInputPlugin;
 
 impl Plugin for OtpInputPlugin {
@@ -13,12 +19,17 @@ impl Plugin for OtpInputPlugin {
             .add_message::<OtpClearRequest>()
             .add_message::<OtpFocusSlotRequest>()
             .configure_sets(Update, OtpInputSet::Apply)
-            .add_systems(
+            .configure_sets(
                 Update,
-                (type_char, paste, backspace, clear, focus_slot)
+                (OtpPhase::Edit, OtpPhase::Focus)
                     .chain()
                     .in_set(OtpInputSet::Apply),
-            );
+            )
+            .add_systems(
+                Update,
+                (type_char, paste, backspace).chain().in_set(OtpPhase::Edit),
+            )
+            .add_systems(Update, (clear, focus_slot).chain().in_set(OtpPhase::Focus));
     }
 }
 

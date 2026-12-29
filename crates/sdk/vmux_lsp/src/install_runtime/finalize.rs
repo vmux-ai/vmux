@@ -22,15 +22,31 @@ use super::{
 use crate::activation::{self, Activation};
 use crate::store::Receipt;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum FinalizePhase {
+    Commit,
+    Observe,
+}
+
 pub(super) struct FinalizePlugin;
 
 impl Plugin for FinalizePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (receipt, receipted, activated, linked, progress, retry)
+            (FinalizePhase::Commit, FinalizePhase::Observe)
                 .chain()
                 .in_set(InstallStage::Finalize),
+        )
+        .add_systems(
+            Update,
+            (receipt, receipted, activated, linked)
+                .chain()
+                .in_set(FinalizePhase::Commit),
+        )
+        .add_systems(
+            Update,
+            (progress, retry).chain().in_set(FinalizePhase::Observe),
         )
         .add_systems(
             PostUpdate,
