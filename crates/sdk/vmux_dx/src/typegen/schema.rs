@@ -12,18 +12,11 @@ pub struct TypegenError {
     pub message: String,
 }
 
-impl TypegenError {
-    pub fn new(message: impl Into<String>) -> Self {
+impl From<String> for TypegenError {
+    fn from(message: String) -> Self {
         Self {
             source: None,
-            message: message.into(),
-        }
-    }
-
-    pub fn with_source(source: impl Into<String>, message: impl Into<String>) -> Self {
-        Self {
-            source: Some(source.into()),
-            message: message.into(),
+            message,
         }
     }
 }
@@ -45,15 +38,6 @@ pub struct SourceUnit {
     pub source: String,
 }
 
-impl SourceUnit {
-    pub fn new(name: impl Into<String>, source: impl Into<String>) -> Self {
-        Self {
-            name: name.into(),
-            source: source.into(),
-        }
-    }
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SourceBatch {
     pub units: Vec<SourceUnit>,
@@ -65,12 +49,11 @@ impl SourceBatch {
     }
 
     pub fn with_source(mut self, name: impl Into<String>, source: impl Into<String>) -> Self {
-        self.push(name, source);
+        self.units.push(SourceUnit {
+            name: name.into(),
+            source: source.into(),
+        });
         self
-    }
-
-    pub fn push(&mut self, name: impl Into<String>, source: impl Into<String>) {
-        self.units.push(SourceUnit::new(name, source));
     }
 }
 
@@ -98,7 +81,7 @@ impl TryFrom<&str> for ContractSchema {
 
     fn try_from(source: &str) -> Result<Self, Self::Error> {
         let file = syn::parse_file(source)
-            .map_err(|error| TypegenError::new(format!("failed to parse Rust source: {error}")))?;
+            .map_err(|error| TypegenError::from(format!("failed to parse Rust source: {error}")))?;
         Self::try_from(&file)
     }
 }
@@ -119,12 +102,16 @@ impl TryFrom<&SourceBatch> for ContractSchema {
     fn try_from(batch: &SourceBatch) -> Result<Self, Self::Error> {
         let mut extractor = ContractExtractor::default();
         for unit in &batch.units {
-            let file = syn::parse_file(&unit.source).map_err(|error| {
-                TypegenError::with_source(&unit.name, format!("failed to parse source: {error}"))
+            let file = syn::parse_file(&unit.source).map_err(|error| TypegenError {
+                source: Some(unit.name.clone()),
+                message: format!("failed to parse source: {error}"),
             })?;
             extractor
                 .extract_file(&file)
-                .map_err(|error| TypegenError::with_source(&unit.name, error.message))?;
+                .map_err(|error| TypegenError {
+                    source: Some(unit.name.clone()),
+                    message: error.message,
+                })?;
         }
         Ok(extractor.schema)
     }

@@ -33,7 +33,7 @@ impl<'a> DxThemePrefs<'a> {
         {
             return preset;
         }
-        self.config_path()
+        Option::<PathBuf>::from(self)
             .and_then(|path| {
                 BoundedFile::read_optional_regular_to_string(path, MAX_CONFIG_BYTES).ok()
             })
@@ -44,7 +44,7 @@ impl<'a> DxThemePrefs<'a> {
     }
 
     pub(super) fn save(self, preset: ThemePreset) -> io::Result<()> {
-        let Some(path) = self.config_path() else {
+        let Some(path) = Option::<PathBuf>::from(self) else {
             return Ok(());
         };
         let mut prefs = BoundedFile::read_optional_regular_to_string(&path, MAX_CONFIG_BYTES)
@@ -60,16 +60,19 @@ impl<'a> DxThemePrefs<'a> {
         text.push('\n');
         AtomicFile::write(path, text.as_bytes())
     }
+}
 
-    fn config_path(self) -> Option<PathBuf> {
-        if let Some(path) = self
+impl From<DxThemePrefs<'_>> for Option<PathBuf> {
+    fn from(prefs: DxThemePrefs<'_>) -> Self {
+        if let Some(path) = prefs
             .0
             .get("VMUX_CLI_TUI_CONFIG")
             .filter(|value| !value.is_empty())
         {
             return Some(PathBuf::from(path));
         }
-        self.0
+        prefs
+            .0
             .get("HOME")
             .filter(|value| !value.is_empty())
             .map(|home| PathBuf::from(home).join(".vmux/cli/tui.ron"))

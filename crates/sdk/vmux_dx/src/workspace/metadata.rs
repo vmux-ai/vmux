@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::io::Read;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -13,7 +14,7 @@ pub struct MetadataFile(pub PathBuf);
 
 impl MetadataFile {
     pub fn cargo(&self) -> Result<Option<Declaration>> {
-        let value: toml::Value = toml::from_str(&self.text()?)?;
+        let value: toml::Value = toml::from_str(&String::try_from(self)?)?;
         let Some(configuration) = value
             .get("workspace")
             .and_then(|value| value.get("metadata"))
@@ -26,18 +27,22 @@ impl MetadataFile {
     }
 
     pub fn feature(&self) -> Result<FeatureManifest> {
-        Ok(FeatureManifest::try_parse(&self.text()?)?)
+        Ok(FeatureManifest::try_parse(&String::try_from(self)?)?)
     }
+}
 
-    fn text(&self) -> Result<String> {
-        let (file, metadata) =
-            crate::platform::OpenedReadNonblockCloexecWithMetadata::try_from(self.0.as_ref())
+impl TryFrom<&MetadataFile> for String {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(file: &MetadataFile) -> Result<Self> {
+        let (handle, metadata) =
+            crate::platform::OpenedReadNonblockCloexecWithMetadata::try_from(file.0.as_ref())
                 .map(|value| value.0)?;
         if !metadata.is_file() {
             return Err("Workspace CLI metadata must be a regular file".into());
         }
-        let mut text = String::new();
-        file.take(1024 * 1024 + 1).read_to_string(&mut text)?;
+        let mut text = Self::new();
+        handle.take(1024 * 1024 + 1).read_to_string(&mut text)?;
         if text.len() > 1024 * 1024 {
             return Err("Workspace CLI metadata exceeds 1 MiB".into());
         }

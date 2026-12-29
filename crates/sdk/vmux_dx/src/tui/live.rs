@@ -101,34 +101,32 @@ fn poll_input(
     let visible = usize::from(crate::platform::TerminalSize::from(()).0.1)
         .saturating_sub(6)
         .max(1);
-    let max_scroll = ProgressFeed::global()
-        .recent_logs()
+    let max_scroll = Vec::<String>::from(ProgressFeed::global())
         .len()
         .saturating_sub(visible);
-    let key_controller = LiveKeyController(max_scroll);
     for input in polled {
-        if let Some(alt_screen) = key_controller.apply(input, &mut hud) {
+        if let Some(alt_screen) = LiveKeyController::from((max_scroll, input, &mut **hud)).0 {
             let _ = io.ensure_active(alt_screen);
         }
     }
 }
 
 #[derive(Clone, Copy)]
-struct LiveKeyController(usize);
+struct LiveKeyController(Option<bool>);
 
-impl LiveKeyController {
-    fn apply(self, input: CockpitInput, hud: &mut Hud) -> Option<bool> {
+impl From<(usize, CockpitInput, &mut Hud)> for LiveKeyController {
+    fn from((max_scroll, input, hud): (usize, CockpitInput, &mut Hud)) -> Self {
         match input {
             CockpitInput::ToggleExpand => {
                 hud.expanded = !hud.expanded;
                 if hud.expanded {
                     hud.follow_logs = true;
                 }
-                return Some(hud.expanded);
+                return Self(Some(hud.expanded));
             }
             CockpitInput::Escape if hud.expanded => {
                 hud.expanded = false;
-                return Some(false);
+                return Self(Some(false));
             }
             CockpitInput::ToggleSidebar if hud.expanded => {
                 hud.sidebar_open = !hud.sidebar_open;
@@ -148,7 +146,7 @@ impl LiveKeyController {
                 if hud.focus_logs {
                     if hud.follow_logs {
                         hud.follow_logs = false;
-                        hud.log_scroll = self.0;
+                        hud.log_scroll = max_scroll;
                     }
                     hud.log_scroll = hud.log_scroll.saturating_sub(1);
                 } else {
@@ -157,8 +155,8 @@ impl LiveKeyController {
             }
             CockpitInput::Down if hud.expanded => {
                 if hud.focus_logs && !hud.follow_logs {
-                    hud.log_scroll = (hud.log_scroll + 1).min(self.0);
-                    if hud.log_scroll >= self.0 {
+                    hud.log_scroll = (hud.log_scroll + 1).min(max_scroll);
+                    if hud.log_scroll >= max_scroll {
                         hud.follow_logs = true;
                     }
                 } else if !hud.focus_logs {
@@ -168,7 +166,7 @@ impl LiveKeyController {
             CockpitInput::ToggleFollow if hud.expanded => {
                 hud.follow_logs = !hud.follow_logs;
                 if !hud.follow_logs {
-                    hud.log_scroll = self.0;
+                    hud.log_scroll = max_scroll;
                 }
             }
             CockpitInput::Interrupt => {
@@ -176,7 +174,7 @@ impl LiveKeyController {
             }
             _ => {}
         }
-        None
+        Self(None)
     }
 }
 
@@ -239,7 +237,7 @@ fn render_expanded(
     let (completed, total) = root_opt.map_or((0, 0), |root| StepCounts::from((&all_steps, root)).0);
     let steps = OrderedLiveSteps::from((&all_steps, root_opt)).0;
     let (cols, rows) = crate::platform::TerminalSize::from(()).0;
-    let logs = ProgressFeed::global().recent_logs();
+    let logs = Vec::<String>::from(ProgressFeed::global());
     let frame = ExpandedLiveView {
         mode: TerminalMode {
             width: cols,
@@ -256,7 +254,7 @@ fn render_expanded(
             .map_or(Duration::ZERO, |s| now.saturating_duration_since(s.started)),
         completed,
         total,
-        compiled_crates: ProgressFeed::global().compiled_count(),
+        compiled_crates: u32::from(ProgressFeed::global()),
         active_banner: active_banner
             .as_ref()
             .map(|(n, d, dur)| (*n, d.as_deref(), *dur)),
@@ -347,7 +345,7 @@ fn render_inline(
     let (completed, total) = root_opt.map_or((0, 0), |root| StepCounts::from((&all_steps, root)).0);
     let steps = OrderedLiveSteps::from((&all_steps, root_opt)).0;
     let (cols, _) = crate::platform::TerminalSize::from(()).0;
-    let logs = ProgressFeed::global().recent_logs();
+    let logs = Vec::<String>::from(ProgressFeed::global());
     let block = LiveBoxRenderer {
         mode: TerminalMode {
             width: cols,
@@ -362,7 +360,7 @@ fn render_inline(
             .map_or(Duration::ZERO, |s| now.saturating_duration_since(s.started)),
         completed,
         total,
-        compiled_crates: ProgressFeed::global().compiled_count(),
+        compiled_crates: u32::from(ProgressFeed::global()),
         active_banner: active_banner
             .as_ref()
             .map(|(n, d, dur)| (*n, d.as_deref(), *dur)),

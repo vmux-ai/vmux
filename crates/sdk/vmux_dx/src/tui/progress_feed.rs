@@ -9,7 +9,7 @@ use crate::environment::Environment;
 
 const MAX_RECENT_LOGS: usize = 500;
 
-static FEED: LazyLock<ProgressFeed> = LazyLock::new(ProgressFeed::new);
+static FEED: LazyLock<ProgressFeed> = LazyLock::new(ProgressFeed::default);
 
 pub(crate) struct ProgressFeed {
     quiet: AtomicBool,
@@ -21,8 +21,8 @@ pub(crate) struct ProgressFeed {
     failure_tail: Mutex<Vec<String>>,
 }
 
-impl ProgressFeed {
-    fn new() -> Self {
+impl Default for ProgressFeed {
+    fn default() -> Self {
         let verbose = Environment::current()
             .get("VMUX_VERBOSE")
             .is_some_and(|v| !v.is_empty() && v != "0" && !v.eq_ignore_ascii_case("false"));
@@ -36,7 +36,24 @@ impl ProgressFeed {
             failure_tail: Mutex::new(Vec::new()),
         }
     }
+}
 
+impl From<&ProgressFeed> for u32 {
+    fn from(feed: &ProgressFeed) -> Self {
+        feed.compiled.load(Ordering::Acquire)
+    }
+}
+
+impl From<&ProgressFeed> for Vec<String> {
+    fn from(feed: &ProgressFeed) -> Self {
+        feed.recent_logs
+            .lock()
+            .map(|logs| logs.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+}
+
+impl ProgressFeed {
     pub(crate) fn global() -> &'static Self {
         &FEED
     }
@@ -88,19 +105,8 @@ impl ProgressFeed {
         self.detail.lock().ok().and_then(|guard| guard.clone())
     }
 
-    pub(crate) fn compiled_count(&self) -> u32 {
-        self.compiled.load(Ordering::Acquire)
-    }
-
-    pub(crate) fn recent_logs(&self) -> Vec<String> {
-        self.recent_logs
-            .lock()
-            .map(|logs| logs.iter().cloned().collect())
-            .unwrap_or_default()
-    }
-
     pub(crate) fn push_recent_log(&self, raw: &str) {
-        let cleaned = AnsiText(raw).strip();
+        let cleaned = String::from(AnsiText(raw));
         let trimmed = cleaned.trim();
         if trimmed.is_empty() {
             return;
@@ -127,63 +133,57 @@ impl ProgressFeed {
     }
 
     pub(crate) fn observe_line(&self, raw: &str) -> Option<String> {
-        CargoLineObserver(self).observe(raw)
+        Option::<String>::from(CargoLineObserver(self, raw))
     }
 }
 
-#[derive(Clone, Copy)]
-struct CargoLineObserver<'a>(&'a ProgressFeed);
+struct CargoLineObserver<'a>(&'a ProgressFeed, &'a str);
 
-impl CargoLineObserver<'_> {
-    fn observe(self, raw: &str) -> Option<String> {
-        if let Some(parsed) = self.observe_cargo_json(raw.trim()) {
-            return parsed;
+impl From<CargoLineObserver<'_>> for Option<String> {
+    fn from(CargoLineObserver(feed, raw): CargoLineObserver<'_>) -> Self {
+        if let Ok(value) = serde_json::from_str::<Value>(raw.trim())
+            && let Some(reason) = value.get("reason").and_then(Value::as_str)
+        {
+            match reason {
+                "compiler-artifact" => {
+                    let name = value
+                        .get("target")
+                        .and_then(|t| t.get("name"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("crate");
+                    let fresh = value.get("fresh").and_then(Value::as_bool).unwrap_or(false);
+                    if !fresh {
+                        let count = feed.compiled.fetch_add(1, Ordering::AcqRel) + 1;
+                        let line = format!("Compiled {name}");
+                        feed.push_recent_log(&line);
+                        if let Ok(mut guard) = feed.detail.lock() {
+                            *guard = Some(format!("Compiling {name} ({count} built)"));
+                        }
+                    }
+                    return None;
+                }
+                "build-script-executed" | "build-finished" => return None,
+                "compiler-message" => {
+                    let rendered = value
+                        .get("message")
+                        .and_then(|m| m.get("rendered"))
+                        .and_then(Value::as_str)
+                        .map(|text| text.trim_end_matches(['\r', '\n']).to_owned());
+                    if let Some(first) = rendered.as_deref().and_then(|t| t.lines().next()) {
+                        feed.push_recent_log(first);
+                    }
+                    return rendered.filter(|text| !text.is_empty());
+                }
+                _ => {}
+            }
         }
-        self.0.push_recent_log(raw);
+        feed.push_recent_log(raw);
         if let Some(summary) = AnsiText(raw).extract_status() {
             let inc = u32::from(summary.starts_with("Compiling "));
-            self.0.compiled.fetch_add(inc, Ordering::AcqRel);
-            let _ = self.0.detail.lock().map(|mut guard| *guard = Some(summary));
+            feed.compiled.fetch_add(inc, Ordering::AcqRel);
+            let _ = feed.detail.lock().map(|mut guard| *guard = Some(summary));
         }
         Some(raw.to_owned())
-    }
-
-    fn observe_cargo_json(self, trimmed: &str) -> Option<Option<String>> {
-        let value: Value = serde_json::from_str(trimmed).ok()?;
-        let reason = value.get("reason")?.as_str()?;
-        match reason {
-            "compiler-artifact" => {
-                let name = value
-                    .get("target")
-                    .and_then(|t| t.get("name"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("crate");
-                let fresh = value.get("fresh").and_then(Value::as_bool).unwrap_or(false);
-                if !fresh {
-                    let count = self.0.compiled.fetch_add(1, Ordering::AcqRel) + 1;
-                    let line = format!("Compiled {name}");
-                    self.0.push_recent_log(&line);
-                    if let Ok(mut guard) = self.0.detail.lock() {
-                        *guard = Some(format!("Compiling {name} ({count} built)"));
-                    }
-                }
-                Some(None)
-            }
-            "build-script-executed" => Some(None),
-            "compiler-message" => {
-                let rendered = value
-                    .get("message")
-                    .and_then(|m| m.get("rendered"))
-                    .and_then(Value::as_str)
-                    .map(|text| text.trim_end_matches(['\r', '\n']).to_owned());
-                if let Some(first) = rendered.as_deref().and_then(|t| t.lines().next()) {
-                    self.0.push_recent_log(first);
-                }
-                Some(rendered.filter(|text| !text.is_empty()))
-            }
-            "build-finished" => Some(None),
-            _ => None,
-        }
     }
 }
 
@@ -191,7 +191,7 @@ pub(super) struct AnsiText<'a>(pub(super) &'a str);
 
 impl AnsiText<'_> {
     pub(super) fn extract_status(self) -> Option<String> {
-        let cleaned = self.strip();
+        let cleaned = String::from(self);
         let trimmed = cleaned.trim();
         if trimmed.is_empty() {
             return None;
@@ -227,10 +227,12 @@ impl AnsiText<'_> {
         }
         None
     }
+}
 
-    fn strip(self) -> String {
-        let mut out = String::with_capacity(self.0.len());
-        let mut chars = self.0.chars().peekable();
+impl From<AnsiText<'_>> for String {
+    fn from(ansi: AnsiText<'_>) -> Self {
+        let mut out = Self::with_capacity(ansi.0.len());
+        let mut chars = ansi.0.chars().peekable();
         while let Some(ch) = chars.next() {
             if ch == '\x1b' && chars.peek() == Some(&'[') {
                 chars.next();

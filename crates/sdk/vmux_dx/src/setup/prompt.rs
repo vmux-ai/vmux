@@ -1,9 +1,12 @@
+use std::error::Error;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::result;
 
 use super::SetupOnboarding;
-use super::worktree::{BranchName, ManagedWorktree, WorktreeInspector};
+use super::worktree::{
+    BranchName, CreatedWorktree, ListedWorktrees, ManagedWorktree, WorktreeInspector,
+};
 use crate::Result;
 use crate::environment::Environment;
 use crate::tui_render::TerminalMode;
@@ -29,12 +32,8 @@ impl OnboardingPrompt<'_> {
         input: &mut R,
         output: &mut W,
     ) -> Result<SetupOnboarding> {
-        let inspector = WorktreeInspector {
-            root: self.root,
-            env: self.env,
-        };
-        let (is_linked, current_branch, owner, repo) = inspector.inspect_context();
-        let worktrees = inspector.list_worktrees();
+        let context = WorktreeInspector::from((self.root, self.env));
+        let worktrees = ListedWorktrees::from((self.root, self.env)).0;
         let theme = crate::tui_render::TerminalModeOps(self.mode).theme();
         writeln!(
             output,
@@ -56,22 +55,14 @@ impl OnboardingPrompt<'_> {
                 switched_worktree: false,
             });
         }
-        let branch_label = current_branch.as_deref().unwrap_or("detached HEAD");
-        if is_linked {
+        let branch_label = context.current_branch.as_deref().unwrap_or("detached HEAD");
+        let question = if context.is_linked {
             writeln!(
                 output,
                 "  Current worktree: {} ({branch_label})",
                 self.root.display()
             )?;
-            if PromptReader(input).yes_no(output, "Continue setup in this worktree?", true)? {
-                return Ok(SetupOnboarding {
-                    interactive: true,
-                    worktree: self.root.to_path_buf(),
-                    branch: current_branch,
-                    created_worktree: false,
-                    switched_worktree: false,
-                });
-            }
+            "Continue setup in this worktree?"
         } else {
             writeln!(
                 output,
@@ -80,77 +71,110 @@ impl OnboardingPrompt<'_> {
             )?;
             writeln!(
                 output,
-                "  Feature worktrees live under ~/.vmux/worktrees/{owner}/{repo}/<name>."
+                "  Feature worktrees live under ~/.vmux/worktrees/{}/{}/<name>.",
+                context.owner, context.repo
             )?;
-            if !PromptReader(input).yes_no(
-                output,
-                "Create or switch to a feature worktree?",
-                true,
-            )? {
-                return Ok(SetupOnboarding {
-                    interactive: true,
-                    worktree: self.root.to_path_buf(),
-                    branch: current_branch,
-                    created_worktree: false,
-                    switched_worktree: false,
-                });
+            "Create or switch to a feature worktree?"
+        };
+        let accepted = loop {
+            write!(output, "  {question} [Y/n]: ")?;
+            output.flush()?;
+            let mut line = String::new();
+            if input.read_line(&mut line)? == 0 {
+                return Err("Setup canceled".into());
             }
+            match line.trim().to_ascii_lowercase().as_str() {
+                "" | "y" | "yes" => break true,
+                "n" | "no" => break false,
+                _ => writeln!(output, "  Please enter y or n.")?,
+            }
+        };
+        if context.is_linked == accepted {
+            return Ok(SetupOnboarding {
+                interactive: true,
+                worktree: self.root.to_path_buf(),
+                branch: context.current_branch,
+                created_worktree: false,
+                switched_worktree: false,
+            });
         }
-        WorktreeSelector {
-            root: self.root,
-            env: self.env,
-            owner: &owner,
-            repo: &repo,
-            worktrees: &worktrees,
-        }
-        .select_or_create(&inspector, input, output)
+        WorktreeSelector::try_from((
+            self,
+            context.owner.as_str(),
+            context.repo.as_str(),
+            worktrees.as_slice(),
+            input as &mut dyn BufRead,
+            output as &mut dyn Write,
+        ))
+        .map(|selected| selected.0)
     }
 }
 
-struct WorktreeSelector<'a> {
-    root: &'a Path,
-    env: &'a Environment,
-    owner: &'a str,
-    repo: &'a str,
-    worktrees: &'a [(Option<String>, PathBuf)],
-}
+struct WorktreeSelector(SetupOnboarding);
 
-impl WorktreeSelector<'_> {
-    fn select_or_create<R: BufRead, W: Write>(
-        &self,
-        inspector: &WorktreeInspector<'_>,
-        input: &mut R,
-        output: &mut W,
-    ) -> Result<SetupOnboarding> {
-        let home = PathBuf::from(self.env.required("HOME")?);
+impl
+    TryFrom<(
+        &OnboardingPrompt<'_>,
+        &str,
+        &str,
+        &[(Option<String>, PathBuf)],
+        &mut dyn BufRead,
+        &mut dyn Write,
+    )> for WorktreeSelector
+{
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (prompt, owner, repo, worktrees, input, output): (
+            &OnboardingPrompt<'_>,
+            &str,
+            &str,
+            &[(Option<String>, PathBuf)],
+            &mut dyn BufRead,
+            &mut dyn Write,
+        ),
+    ) -> Result<Self> {
+        let home = PathBuf::from(prompt.env.required("HOME")?);
         loop {
-            let branch = PromptReader(input).branch(output, DEFAULT_BRANCH)?;
-            if let Some((_, existing_path)) = self
-                .worktrees
+            let branch = loop {
+                write!(output, "  Branch name [{DEFAULT_BRANCH}]: ")?;
+                output.flush()?;
+                let mut line = String::new();
+                if input.read_line(&mut line)? == 0 {
+                    return Err("Setup canceled".into());
+                }
+                let raw = line.trim();
+                let candidate = if raw.is_empty() { DEFAULT_BRANCH } else { raw };
+                match BranchName::try_from(candidate) {
+                    Ok(BranchName(valid)) => break valid,
+                    Err(message) => writeln!(output, "  {message}")?,
+                }
+            };
+            if let Some((_, existing_path)) = worktrees
                 .iter()
                 .find(|(existing_branch, _)| existing_branch.as_deref() == Some(branch.as_str()))
             {
                 let canonical = existing_path
                     .canonicalize()
                     .unwrap_or_else(|_| existing_path.clone());
-                let switched = canonical != self.root;
+                let switched = canonical != prompt.root;
                 writeln!(
                     output,
                     "  Using existing worktree: {} ({branch})",
                     canonical.display()
                 )?;
-                return Ok(SetupOnboarding {
+                return Ok(Self(SetupOnboarding {
                     interactive: true,
                     worktree: canonical,
                     branch: Some(branch),
                     created_worktree: false,
                     switched_worktree: switched,
-                });
+                }));
             }
             let destination = PathBuf::from(ManagedWorktree {
                 home: &home,
-                owner: self.owner,
-                repo: self.repo,
+                owner,
+                repo,
                 branch: &branch,
             });
             if destination.exists() {
@@ -161,58 +185,25 @@ impl WorktreeSelector<'_> {
                 )?;
                 continue;
             }
-            let created = inspector.create(&destination, &branch)?;
+            let created = CreatedWorktree::try_from((
+                prompt.root,
+                prompt.env,
+                destination.as_path(),
+                branch.as_str(),
+            ))?
+            .0;
             writeln!(
                 output,
                 "  Created worktree: {} (branch {branch})",
                 created.display()
             )?;
-            return Ok(SetupOnboarding {
+            return Ok(Self(SetupOnboarding {
                 interactive: true,
                 worktree: created,
                 branch: Some(branch),
                 created_worktree: true,
                 switched_worktree: true,
-            });
-        }
-    }
-}
-
-struct PromptReader<'a, R>(&'a mut R);
-
-impl<R: BufRead> PromptReader<'_, R> {
-    fn yes_no<W: Write>(self, output: &mut W, question: &str, default: bool) -> Result<bool> {
-        let hint = if default { "[Y/n]" } else { "[y/N]" };
-        loop {
-            write!(output, "  {question} {hint}: ")?;
-            output.flush()?;
-            let mut line = String::new();
-            if self.0.read_line(&mut line)? == 0 {
-                return Err("Setup canceled".into());
-            }
-            match line.trim().to_ascii_lowercase().as_str() {
-                "" => return Ok(default),
-                "y" | "yes" => return Ok(true),
-                "n" | "no" => return Ok(false),
-                _ => writeln!(output, "  Please enter y or n.")?,
-            }
-        }
-    }
-
-    fn branch<W: Write>(self, output: &mut W, default: &str) -> Result<String> {
-        loop {
-            write!(output, "  Branch name [{default}]: ")?;
-            output.flush()?;
-            let mut line = String::new();
-            if self.0.read_line(&mut line)? == 0 {
-                return Err("Setup canceled".into());
-            }
-            let raw = line.trim();
-            let candidate = if raw.is_empty() { default } else { raw };
-            match BranchName::try_from(candidate) {
-                Ok(BranchName(valid)) => return Ok(valid),
-                Err(message) => writeln!(output, "  {message}")?,
-            }
+            }));
         }
     }
 }
@@ -226,41 +217,6 @@ pub(crate) struct HealthSummary<'a> {
 }
 
 impl HealthSummary<'_> {
-    pub(crate) fn next_command(&self) -> String {
-        let branch_arg = self
-            .branch
-            .filter(|value| !value.is_empty())
-            .map(|value| format!(" {value}"))
-            .unwrap_or_default();
-        let profile_arg = if self.profile == "dev" {
-            String::new()
-        } else {
-            format!(" -p {}", self.profile)
-        };
-        let action = if self.platform == "desktop" {
-            format!("vmux build{branch_arg}{profile_arg} && vmux desktop{branch_arg}{profile_arg}")
-        } else {
-            format!(
-                "vmux build -P {}{branch_arg}{profile_arg} && vmux run -P {}{branch_arg}{profile_arg}",
-                self.platform, self.platform
-            )
-        };
-        if self.switched {
-            let text = self.worktree.display().to_string();
-            let escaped = if text
-                .chars()
-                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '/' | '.' | '_' | '-' | '~'))
-            {
-                text
-            } else {
-                format!("'{}'", text.replace('\'', "'\\''"))
-            };
-            format!("cd {escaped} && {action}")
-        } else {
-            action
-        }
-    }
-
     pub(crate) fn verify_environment(
         &self,
         checks: &[(String, result::Result<String, String>)],
@@ -303,7 +259,38 @@ impl HealthSummary<'_> {
         if missing_required {
             return Err("Development tools are incomplete".into());
         }
-        let next = self.next_command();
+        let branch_arg = self
+            .branch
+            .filter(|value| !value.is_empty())
+            .map(|value| format!(" {value}"))
+            .unwrap_or_default();
+        let profile_arg = if self.profile == "dev" {
+            String::new()
+        } else {
+            format!(" -p {}", self.profile)
+        };
+        let action = if self.platform == "desktop" {
+            format!("vmux build{branch_arg}{profile_arg} && vmux desktop{branch_arg}{profile_arg}")
+        } else {
+            format!(
+                "vmux build -P {}{branch_arg}{profile_arg} && vmux run -P {}{branch_arg}{profile_arg}",
+                self.platform, self.platform
+            )
+        };
+        let next = if self.switched {
+            let text = self.worktree.display().to_string();
+            let escaped = if text
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '/' | '.' | '_' | '-' | '~'))
+            {
+                text
+            } else {
+                format!("'{}'", text.replace('\'', "'\\''"))
+            };
+            format!("cd {escaped} && {action}")
+        } else {
+            action
+        };
         writeln!(output, "\nSetup summary:")?;
         writeln!(output, "  worktree: {}", self.worktree.display())?;
         if let Some(branch) = self.branch {

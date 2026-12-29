@@ -27,7 +27,7 @@ impl TryFrom<&str> for CaseConvention {
             "SCREAMING_SNAKE_CASE" => Ok(Self::ScreamingSnake),
             "kebab-case" => Ok(Self::Kebab),
             "SCREAMING-KEBAB-CASE" => Ok(Self::ScreamingKebab),
-            other => Err(TypegenError::new(format!(
+            other => Err(TypegenError::from(format!(
                 "unsupported serde rename_all convention `{other}`"
             ))),
         }
@@ -37,29 +37,13 @@ impl TryFrom<&str> for CaseConvention {
 impl CaseConvention {
     pub fn apply(self, ident: &str) -> String {
         let raw = ident.strip_prefix("r#").unwrap_or(ident);
-        match self {
-            Self::Lower => raw.to_ascii_lowercase(),
-            Self::Upper => raw.to_ascii_uppercase(),
-            Self::Pascal => Self::join_pascal(&Self::split_words(raw), false),
-            Self::Camel => Self::join_pascal(&Self::split_words(raw), true),
-            Self::Snake => Self::join_delimited(&Self::split_words(raw), '_', false),
-            Self::ScreamingSnake => Self::join_delimited(&Self::split_words(raw), '_', true),
-            Self::Kebab => Self::join_delimited(&Self::split_words(raw), '-', false),
-            Self::ScreamingKebab => Self::join_delimited(&Self::split_words(raw), '-', true),
+        if self == Self::Lower {
+            return raw.to_ascii_lowercase();
         }
-    }
-
-    pub(crate) fn inferred_event_id(ident: &str, version: u16) -> String {
-        let snake = Self::Snake.apply(ident);
-        let stem = snake
-            .strip_suffix("_request")
-            .or_else(|| snake.strip_suffix("_event"))
-            .unwrap_or(&snake);
-        format!("{stem}@{version}")
-    }
-
-    fn split_words(input: &str) -> Vec<String> {
-        let chars: Vec<char> = input.chars().collect();
+        if self == Self::Upper {
+            return raw.to_ascii_uppercase();
+        }
+        let chars: Vec<char> = raw.chars().collect();
         let mut words = Vec::new();
         let mut current = String::new();
         for (index, &ch) in chars.iter().enumerate() {
@@ -91,39 +75,53 @@ impl CaseConvention {
         if !current.is_empty() {
             words.push(current);
         }
-        words
-    }
-
-    fn join_pascal(words: &[String], lower_first: bool) -> String {
         let mut out = String::new();
-        for (index, word) in words.iter().enumerate() {
-            if lower_first && index == 0 {
-                out.push_str(&word.to_ascii_lowercase());
-                continue;
-            }
-            let mut chars = word.chars();
-            if let Some(first) = chars.next() {
-                out.push(first.to_ascii_uppercase());
-                for ch in chars {
-                    out.push(ch.to_ascii_lowercase());
+        match self {
+            Self::Pascal | Self::Camel => {
+                let lower_first = self == Self::Camel;
+                for (index, word) in words.iter().enumerate() {
+                    if lower_first && index == 0 {
+                        out.push_str(&word.to_ascii_lowercase());
+                        continue;
+                    }
+                    let mut word_chars = word.chars();
+                    if let Some(first) = word_chars.next() {
+                        out.push(first.to_ascii_uppercase());
+                        for ch in word_chars {
+                            out.push(ch.to_ascii_lowercase());
+                        }
+                    }
                 }
             }
+            Self::Snake | Self::ScreamingSnake | Self::Kebab | Self::ScreamingKebab => {
+                let separator = if matches!(self, Self::Snake | Self::ScreamingSnake) {
+                    '_'
+                } else {
+                    '-'
+                };
+                let upper = matches!(self, Self::ScreamingSnake | Self::ScreamingKebab);
+                for (index, word) in words.iter().enumerate() {
+                    if index > 0 {
+                        out.push(separator);
+                    }
+                    if upper {
+                        out.push_str(&word.to_ascii_uppercase());
+                    } else {
+                        out.push_str(&word.to_ascii_lowercase());
+                    }
+                }
+            }
+            Self::Lower | Self::Upper => {}
         }
         out
     }
 
-    fn join_delimited(words: &[String], separator: char, upper: bool) -> String {
-        let mut out = String::new();
-        for (index, word) in words.iter().enumerate() {
-            if index > 0 {
-                out.push(separator);
-            }
-            if upper {
-                out.push_str(&word.to_ascii_uppercase());
-            } else {
-                out.push_str(&word.to_ascii_lowercase());
-            }
-        }
-        out
+    pub(crate) fn inferred_event_id(ident: &str, version: u16) -> String {
+        let snake = Self::Snake.apply(ident);
+        let stem = snake
+            .strip_suffix("_request")
+            .or_else(|| snake.strip_suffix("_event"))
+            .unwrap_or(&snake);
+        format!("{stem}@{version}")
     }
 }

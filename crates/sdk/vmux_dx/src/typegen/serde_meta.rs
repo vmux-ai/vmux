@@ -17,7 +17,7 @@ impl TryFrom<&ParseNestedMeta<'_>> for SerdeMetaValue {
             let value = meta
                 .value()
                 .and_then(|stream| stream.parse::<Lit>())
-                .map_err(|error| TypegenError::new(format!("invalid serde literal: {error}")))?;
+                .map_err(|error| TypegenError::from(format!("invalid serde literal: {error}")))?;
             let text = match value {
                 Lit::Str(lit) => Some(lit.value()),
                 _ => None,
@@ -37,7 +37,7 @@ impl TryFrom<&ParseNestedMeta<'_>> for SerdeMetaValue {
                 }
                 Ok(())
             })
-            .map_err(|error| TypegenError::new(format!("invalid serde nested meta: {error}")))?;
+            .map_err(|error| TypegenError::from(format!("invalid serde nested meta: {error}")))?;
             return Ok(Self { text });
         }
         Ok(Self { text: None })
@@ -58,76 +58,6 @@ pub(crate) struct SerdeMetaScanner {
     pub(crate) optional_on_none: bool,
 }
 
-impl SerdeMetaScanner {
-    fn scan_meta(&mut self, meta: &ParseNestedMeta<'_>) -> Result<(), TypegenError> {
-        if meta.path.is_ident("rename") {
-            if let Some(value) = SerdeMetaValue::try_from(meta)?.text {
-                self.rename = Some(value);
-            }
-            return Ok(());
-        }
-        if meta.path.is_ident("rename_all") {
-            if let Some(value) = SerdeMetaValue::try_from(meta)?.text {
-                self.rename_all = Some(CaseConvention::try_from(value.as_str())?);
-            }
-            return Ok(());
-        }
-        if meta.path.is_ident("rename_all_fields") {
-            if let Some(value) = SerdeMetaValue::try_from(meta)?.text {
-                self.rename_all_fields = Some(CaseConvention::try_from(value.as_str())?);
-            }
-            return Ok(());
-        }
-        if meta.path.is_ident("tag") {
-            self.tag = SerdeMetaValue::try_from(meta)?.text;
-            return Ok(());
-        }
-        if meta.path.is_ident("content") {
-            self.content = SerdeMetaValue::try_from(meta)?.text;
-            return Ok(());
-        }
-        if meta.path.is_ident("untagged") {
-            self.untagged = true;
-            return Ok(());
-        }
-        if meta.path.is_ident("transparent") {
-            self.transparent = true;
-            return Ok(());
-        }
-        if meta.path.is_ident("skip") || meta.path.is_ident("skip_serializing") {
-            self.skip = true;
-            return Ok(());
-        }
-        if meta.path.is_ident("flatten") {
-            self.flatten = true;
-            return Ok(());
-        }
-        if meta.path.is_ident("skip_serializing_if") {
-            if let Some(path_str) = SerdeMetaValue::try_from(meta)?.text
-                && path_str.contains("is_none")
-            {
-                self.optional_on_none = true;
-            }
-            return Ok(());
-        }
-        if meta.input.peek(Token![=]) {
-            let _ = meta
-                .value()
-                .and_then(|stream| stream.parse::<Expr>())
-                .map_err(|error| TypegenError::new(format!("invalid serde value: {error}")))?;
-        } else if meta.input.peek(Paren) {
-            meta.parse_nested_meta(|nested| {
-                if nested.input.peek(Token![=]) {
-                    let _ = nested.value()?.parse::<Expr>();
-                }
-                Ok(())
-            })
-            .map_err(|error| TypegenError::new(format!("invalid serde list: {error}")))?;
-        }
-        Ok(())
-    }
-}
-
 impl TryFrom<&[Attribute]> for SerdeMetaScanner {
     type Error = TypegenError;
 
@@ -139,7 +69,66 @@ impl TryFrom<&[Attribute]> for SerdeMetaScanner {
             }
             let mut parse_error: Option<TypegenError> = None;
             let result = attr.parse_nested_meta(|meta| {
-                if let Err(err) = scanner.scan_meta(&meta) {
+                let outcome: Result<(), TypegenError> = if meta.path.is_ident("rename") {
+                    SerdeMetaValue::try_from(&meta).map(|v| {
+                        if let Some(value) = v.text {
+                            scanner.rename = Some(value);
+                        }
+                    })
+                } else if meta.path.is_ident("rename_all") {
+                    SerdeMetaValue::try_from(&meta).and_then(|v| {
+                        if let Some(value) = v.text {
+                            scanner.rename_all = Some(CaseConvention::try_from(value.as_str())?);
+                        }
+                        Ok(())
+                    })
+                } else if meta.path.is_ident("rename_all_fields") {
+                    SerdeMetaValue::try_from(&meta).and_then(|v| {
+                        if let Some(value) = v.text {
+                            scanner.rename_all_fields =
+                                Some(CaseConvention::try_from(value.as_str())?);
+                        }
+                        Ok(())
+                    })
+                } else if meta.path.is_ident("tag") {
+                    SerdeMetaValue::try_from(&meta).map(|v| scanner.tag = v.text)
+                } else if meta.path.is_ident("content") {
+                    SerdeMetaValue::try_from(&meta).map(|v| scanner.content = v.text)
+                } else if meta.path.is_ident("untagged") {
+                    scanner.untagged = true;
+                    Ok(())
+                } else if meta.path.is_ident("transparent") {
+                    scanner.transparent = true;
+                    Ok(())
+                } else if meta.path.is_ident("skip") || meta.path.is_ident("skip_serializing") {
+                    scanner.skip = true;
+                    Ok(())
+                } else if meta.path.is_ident("flatten") {
+                    scanner.flatten = true;
+                    Ok(())
+                } else if meta.path.is_ident("skip_serializing_if") {
+                    SerdeMetaValue::try_from(&meta).map(|v| {
+                        if v.text.is_some_and(|path_str| path_str.contains("is_none")) {
+                            scanner.optional_on_none = true;
+                        }
+                    })
+                } else if meta.input.peek(Token![=]) {
+                    meta.value()
+                        .and_then(|stream| stream.parse::<Expr>())
+                        .map(|_| ())
+                        .map_err(|e| TypegenError::from(format!("invalid serde value: {e}")))
+                } else if meta.input.peek(Paren) {
+                    meta.parse_nested_meta(|nested| {
+                        if nested.input.peek(Token![=]) {
+                            let _ = nested.value()?.parse::<Expr>();
+                        }
+                        Ok(())
+                    })
+                    .map_err(|e| TypegenError::from(format!("invalid serde list: {e}")))
+                } else {
+                    Ok(())
+                };
+                if let Err(err) = outcome {
                     parse_error = Some(err);
                 }
                 Ok(())
@@ -148,7 +137,7 @@ impl TryFrom<&[Attribute]> for SerdeMetaScanner {
                 return Err(err);
             }
             result
-                .map_err(|error| TypegenError::new(format!("invalid serde attribute: {error}")))?;
+                .map_err(|error| TypegenError::from(format!("invalid serde attribute: {error}")))?;
         }
         Ok(scanner)
     }
