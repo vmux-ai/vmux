@@ -1,7 +1,11 @@
 use bevy_app::prelude::*;
 use bevy_ecs::archetype::ArchetypeId;
+use bevy_ecs::change_detection::Tick;
+use bevy_ecs::entity::{EntityHashMap, EntityHashSet};
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
+use bevy_ecs::resource::IsResource;
+use bevy_ecs::system::SystemChangeTick;
 use bevy_ecs::world::EntityRef;
 use bevy_time::prelude::*;
 use vmux_api::RoutePattern;
@@ -19,11 +23,21 @@ pub(crate) struct PageDiscoveryPlugin;
 
 impl Plugin for PageDiscoveryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, discover_claims.in_set(PageDiscoverySet))
-            .add_observer(mark_candidate_added::<HostsPage>)
-            .add_observer(mark_candidate_removed::<HostsPage>)
-            .add_observer(mark_candidate_added::<LayoutCef>)
-            .add_observer(mark_candidate_removed::<LayoutCef>);
+        app.add_systems(
+            Update,
+            (
+                begin_discovery,
+                collect_candidates,
+                discover_claims,
+                refresh_handoff_timeouts,
+            )
+                .chain()
+                .in_set(PageDiscoverySet),
+        )
+        .add_observer(mark_candidate_added::<HostsPage>)
+        .add_observer(mark_candidate_removed::<HostsPage>)
+        .add_observer(mark_candidate_added::<LayoutCef>)
+        .add_observer(mark_candidate_removed::<LayoutCef>);
         if app
             .world_mut()
             .query::<&OpenScratch>()
@@ -99,11 +113,11 @@ impl PageClaim {
 #[derive(Default)]
 pub(crate) struct PageDiscovery {
     registrations: Vec<PageRegistration>,
-    claims: bevy_ecs::entity::EntityHashMap<PageClaim>,
-    candidates: bevy_ecs::entity::EntityHashSet,
+    claims: EntityHashMap<PageClaim>,
+    candidates: EntityHashSet,
     pub(crate) wanted: Vec<(Entity, PageRegistration, (u8, usize), bool)>,
     pub(crate) released: Vec<Entity>,
-    retry: bevy_ecs::entity::EntityHashSet,
+    retry: EntityHashSet,
 }
 
 impl PageDiscovery {
@@ -123,8 +137,8 @@ impl PageDiscovery {
         candidate: EntityRef<'_>,
         host_window: Option<Entity>,
         force: bool,
-        last_run: bevy_ecs::change_detection::Tick,
-        this_run: bevy_ecs::change_detection::Tick,
+        last_run: Tick,
+        this_run: Tick,
     ) -> Option<(PageRegistration, (u8, usize), bool)> {
         let entity = candidate.id();
         let archetype = candidate.archetype().id();
@@ -194,29 +208,17 @@ impl PageDiscovery {
 #[derive(Component, Default)]
 pub(crate) struct OpenScratch {
     initialized: bool,
+    full_scan: bool,
+    force_all: bool,
     pub(crate) reported_waiting: bool,
     pub(crate) generations: u64,
     pub(crate) discovery: PageDiscovery,
     page_candidates: Vec<Entity>,
     tree: Vec<Entity>,
-    seen: bevy_ecs::entity::EntityHashSet,
-    forced: bevy_ecs::entity::EntityHashSet,
-    current_active: bevy_ecs::entity::EntityHashSet,
-    pub(crate) active_waiting: bevy_ecs::entity::EntityHashSet,
-}
-
-#[derive(bevy_ecs::system::SystemParam)]
-struct OpenChanges<'w, 's> {
-    registrations: Query<'w, 's, Ref<'static, PageRegistration>>,
-    host_tree: Query<'w, 's, Entity, Or<(Changed<HostWindow>, Changed<ChildOf>)>>,
-    presentations: Query<'w, 's, (), Changed<PresentationLayer>>,
-    dirty: Query<'w, 's, Entity, With<Dirty<PageRegistration>>>,
-    removed_registrations: RemovedComponents<'w, 's, PageRegistration>,
-    removed_host_windows: RemovedComponents<'w, 's, HostWindow>,
-    removed_parents: RemovedComponents<'w, 's, ChildOf>,
-    removed_hosted: RemovedComponents<'w, 's, HostsPage>,
-    removed_layout: RemovedComponents<'w, 's, LayoutCef>,
-    ticks: bevy_ecs::system::SystemChangeTick,
+    seen: EntityHashSet,
+    forced: EntityHashSet,
+    current_active: EntityHashSet,
+    pub(crate) active_waiting: EntityHashSet,
 }
 
 fn mark_candidate_added<C: Component>(event: On<Add<C>>, mut commands: Commands) {
@@ -231,37 +233,127 @@ fn mark_candidate_removed<C: Component>(event: On<Remove<C>>, mut commands: Comm
         .try_insert(Dirty::<PageRegistration>::new());
 }
 
-fn discover_claims(
+fn begin_discovery(
+    registrations: Query<Ref<PageRegistration>>,
+    presentations: Query<(), Changed<PresentationLayer>>,
+    mut removed_registrations: RemovedComponents<PageRegistration>,
+    mut removed_host_windows: RemovedComponents<HostWindow>,
+    mut removed_parents: RemovedComponents<ChildOf>,
+    mut scratch: Single<&mut OpenScratch>,
+) {
+    let OpenScratch {
+        initialized,
+        full_scan,
+        force_all,
+        discovery,
+        page_candidates,
+        tree,
+        seen,
+        forced,
+        current_active,
+        ..
+    } = &mut **scratch;
+    let registration_removed = removed_registrations.read().count() > 0;
+    let registrations_changed = !*initialized
+        || registrations
+            .iter()
+            .any(|registration| registration.is_changed())
+        || registration_removed;
+    if registrations_changed {
+        discovery.refresh_registrations(registrations.iter().map(|value| *value));
+    }
+    let presentation_changed = presentations.iter().next().is_some();
+    let host_tree_removed =
+        removed_host_windows.read().count() > 0 || removed_parents.read().count() > 0;
+    *full_scan =
+        !*initialized || registrations_changed || presentation_changed || host_tree_removed;
+    *force_all = presentation_changed || host_tree_removed;
+    *initialized = true;
+    discovery.wanted.clear();
+    discovery.released.clear();
+    page_candidates.clear();
+    tree.clear();
+    seen.clear();
+    forced.clear();
+    current_active.clear();
+}
+
+fn collect_candidates(
     mut state: ParamSet<(
+        Query<EntityRef, (Without<IsResource>, Without<OpenScratch>)>,
         Query<
-            EntityRef,
-            (
-                Without<bevy_ecs::resource::IsResource>,
-                Without<OpenScratch>,
-            ),
-        >,
-        Query<&mut SurfaceHandoff>,
-        Query<
-            EntityRef,
+            Entity,
             (
                 Or<(With<HostsPage>, With<LayoutCef>)>,
-                Without<bevy_ecs::resource::IsResource>,
+                Without<IsResource>,
                 Without<OpenScratch>,
             ),
         >,
         Query<Entity, Or<(Changed<PageMetadata>, Changed<SurfaceHandoff>)>>,
     )>,
-    mut changes: OpenChanges,
-    frame_queries: WindowFrameQueries,
-    time: Res<Time>,
+    host_tree: Query<Entity, Or<(Changed<HostWindow>, Changed<ChildOf>)>>,
+    dirty: Query<Entity, With<Dirty<PageRegistration>>>,
+    mut removed_hosted: RemovedComponents<HostsPage>,
+    mut removed_layout: RemovedComponents<LayoutCef>,
     mut scratch: Single<&mut OpenScratch>,
     mut commands: Commands,
 ) {
-    let full_scan = changes.collect_candidates(&mut state, &mut scratch, &mut commands);
+    let OpenScratch {
+        full_scan,
+        force_all,
+        discovery,
+        page_candidates,
+        tree,
+        forced,
+        ..
+    } = &mut **scratch;
+    tree.extend(host_tree.iter());
+    if !tree.is_empty() {
+        let entities = state.p0();
+        while let Some(entity) = tree.pop() {
+            if discovery.candidates.contains(&entity) {
+                page_candidates.push(entity);
+                forced.insert(entity);
+            }
+            let Ok(entity) = entities.get(entity) else {
+                continue;
+            };
+            if let Some(children) = entity.get::<Children>() {
+                tree.extend(children.iter());
+            }
+        }
+    }
+    if *full_scan {
+        let candidates = state.p1();
+        page_candidates.extend(candidates.iter());
+        if *force_all {
+            forced.extend(page_candidates.iter().copied());
+        }
+    } else {
+        page_candidates.extend(discovery.retry.drain());
+        page_candidates.extend(state.p2().iter());
+        page_candidates.extend(dirty.iter());
+    }
+    page_candidates.extend(removed_hosted.read());
+    page_candidates.extend(removed_layout.read());
+    for entity in dirty.iter() {
+        if let Ok(mut entity) = commands.get_entity(entity) {
+            entity.try_remove::<Dirty<PageRegistration>>();
+        }
+    }
+}
+
+fn discover_claims(
+    entities: Query<EntityRef, (Without<IsResource>, Without<OpenScratch>)>,
+    ticks: SystemChangeTick,
+    frame_queries: WindowFrameQueries,
+    mut scratch: Single<&mut OpenScratch>,
+) {
     if scratch.page_candidates.is_empty() {
         return;
     }
     let OpenScratch {
+        full_scan,
         discovery,
         page_candidates,
         seen,
@@ -270,81 +362,92 @@ fn discover_claims(
         active_waiting,
         ..
     } = &mut **scratch;
-    let (last_run, this_run) = (changes.ticks.last_run(), changes.ticks.this_run());
-    {
-        let entities = state.p0();
-        for &entity in page_candidates.iter() {
-            if seen.contains(&entity) {
-                continue;
+    let full_scan = *full_scan;
+    let (last_run, this_run) = (ticks.last_run(), ticks.this_run());
+    for &entity in page_candidates.iter() {
+        if seen.contains(&entity) {
+            continue;
+        }
+        let Some(candidate) = entities
+            .get(entity)
+            .ok()
+            .filter(|c| c.contains::<HostsPage>() || c.contains::<LayoutCef>())
+        else {
+            discovery.claims.remove(&entity);
+            discovery.candidates.remove(&entity);
+            active_waiting.remove(&entity);
+            continue;
+        };
+        seen.insert(entity);
+        discovery.candidates.insert(entity);
+        if matches!(
+            frame_queries.presentation(entity),
+            PresentationLayer::Current | PresentationLayer::Incoming
+        ) {
+            current_active.insert(entity);
+        }
+        let mut host_window = None;
+        let mut current = entity;
+        while let Ok(item) = entities.get(current) {
+            if let Some(host) = item.get::<HostWindow>() {
+                host_window = Some(host.0);
+                break;
             }
-            let Some(candidate) = entities
-                .get(entity)
-                .ok()
-                .filter(|c| c.contains::<HostsPage>() || c.contains::<LayoutCef>())
-            else {
-                discovery.claims.remove(&entity);
-                discovery.candidates.remove(&entity);
-                active_waiting.remove(&entity);
-                continue;
+            let Some(parent) = item.get::<ChildOf>().map(Relationship::get) else {
+                break;
             };
-            seen.insert(entity);
-            discovery.candidates.insert(entity);
-            if matches!(
-                frame_queries.presentation(entity),
-                PresentationLayer::Current | PresentationLayer::Incoming
-            ) {
-                current_active.insert(entity);
-            }
-            let mut host_window = None;
-            let mut current = entity;
-            while let Ok(item) = entities.get(current) {
-                if let Some(host) = item.get::<HostWindow>() {
-                    host_window = Some(host.0);
-                    break;
-                }
-                let Some(parent) = item.get::<ChildOf>().map(Relationship::get) else {
-                    break;
-                };
-                current = parent;
-            }
-            let claimed = discovery.claim(
-                candidate,
-                host_window,
-                forced.contains(&entity),
-                last_run,
-                this_run,
-            );
-            if let Some((registration, priority, changed)) = claimed {
-                discovery
-                    .wanted
-                    .push((entity, registration, priority, changed));
-            } else if !discovery.claims.contains_key(&entity)
-                && candidate.contains::<HostedSurface>()
-            {
-                discovery.released.push(entity);
-            }
+            current = parent;
+        }
+        let claimed = discovery.claim(
+            candidate,
+            host_window,
+            forced.contains(&entity),
+            last_run,
+            this_run,
+        );
+        if let Some((registration, priority, changed)) = claimed {
+            discovery
+                .wanted
+                .push((entity, registration, priority, changed));
+        } else if !discovery.claims.contains_key(&entity) && candidate.contains::<HostedSurface>() {
+            discovery.released.push(entity);
         }
     }
     if full_scan {
         discovery.claims.retain(|entity, _| seen.contains(entity));
         discovery.candidates.clone_from(seen);
     }
+}
+
+fn refresh_handoff_timeouts(
+    mut handoffs: Query<&mut SurfaceHandoff>,
+    time: Res<Time>,
+    mut scratch: Single<&mut OpenScratch>,
+) {
+    if scratch.page_candidates.is_empty() {
+        return;
+    }
+    let OpenScratch {
+        full_scan,
+        discovery,
+        seen,
+        current_active,
+        active_waiting,
+        ..
+    } = &mut **scratch;
     let now = Time::elapsed(&time);
-    {
-        let mut handoffs = state.p1();
-        for (entity, _, _, _) in &discovery.wanted {
-            let active = current_active.contains(entity);
-            let newly_active = active && !active_waiting.contains(entity);
-            let Ok(mut handoff) = handoffs.get_mut(*entity) else {
-                continue;
-            };
-            let timed_out = now >= handoff.started_at.saturating_add(SurfaceHandoff::TIMEOUT);
-            if !handoff.navigation_started && (newly_active || !active && timed_out) {
-                handoff.started_at = now;
-            }
+    for (entity, _, _, _) in &discovery.wanted {
+        let active = current_active.contains(entity);
+        let newly_active = active && !active_waiting.contains(entity);
+        let Ok(mut handoff) = handoffs.get_mut(*entity) else {
+            continue;
+        };
+        let timed_out = now >= handoff.started_at.saturating_add(SurfaceHandoff::TIMEOUT);
+        if !handoff.navigation_started && (newly_active || !active && timed_out) {
+            handoff.started_at = now;
         }
     }
-    if full_scan {
+    if *full_scan {
         std::mem::swap(active_waiting, current_active);
     } else {
         for entity in seen.iter().copied() {
@@ -354,101 +457,5 @@ fn discover_claims(
                 active_waiting.remove(&entity);
             }
         }
-    }
-}
-
-impl OpenChanges<'_, '_> {
-    fn collect_candidates(
-        &mut self,
-        state: &mut ParamSet<(
-            Query<
-                EntityRef,
-                (
-                    Without<bevy_ecs::resource::IsResource>,
-                    Without<OpenScratch>,
-                ),
-            >,
-            Query<&mut SurfaceHandoff>,
-            Query<
-                EntityRef,
-                (
-                    Or<(With<HostsPage>, With<LayoutCef>)>,
-                    Without<bevy_ecs::resource::IsResource>,
-                    Without<OpenScratch>,
-                ),
-            >,
-            Query<Entity, Or<(Changed<PageMetadata>, Changed<SurfaceHandoff>)>>,
-        )>,
-        scratch: &mut OpenScratch,
-        commands: &mut Commands,
-    ) -> bool {
-        let OpenScratch {
-            initialized,
-            discovery,
-            page_candidates,
-            tree,
-            seen,
-            forced,
-            current_active,
-            ..
-        } = scratch;
-        let registration_removed = self.removed_registrations.read().count() > 0;
-        let registrations_changed = !*initialized
-            || self
-                .registrations
-                .iter()
-                .any(|registration| registration.is_changed())
-            || registration_removed;
-        if registrations_changed {
-            discovery.refresh_registrations(self.registrations.iter().map(|value| *value));
-        }
-        let presentation_changed = self.presentations.iter().next().is_some();
-        let host_tree_removed =
-            self.removed_host_windows.read().count() > 0 || self.removed_parents.read().count() > 0;
-        let full_scan =
-            !*initialized || registrations_changed || presentation_changed || host_tree_removed;
-        *initialized = true;
-        discovery.wanted.clear();
-        discovery.released.clear();
-        page_candidates.clear();
-        tree.clear();
-        seen.clear();
-        forced.clear();
-        current_active.clear();
-        tree.extend(self.host_tree.iter());
-        if !tree.is_empty() {
-            let entities = state.p0();
-            while let Some(entity) = tree.pop() {
-                if discovery.candidates.contains(&entity) {
-                    page_candidates.push(entity);
-                    forced.insert(entity);
-                }
-                let Ok(entity) = entities.get(entity) else {
-                    continue;
-                };
-                if let Some(children) = entity.get::<Children>() {
-                    tree.extend(children.iter());
-                }
-            }
-        }
-        if full_scan {
-            let candidates = state.p2();
-            page_candidates.extend(candidates.iter().map(|candidate| candidate.id()));
-            if presentation_changed || host_tree_removed {
-                forced.extend(page_candidates.iter().copied());
-            }
-        } else {
-            page_candidates.extend(discovery.retry.drain());
-            page_candidates.extend(state.p3().iter());
-            page_candidates.extend(self.dirty.iter());
-        }
-        page_candidates.extend(self.removed_hosted.read());
-        page_candidates.extend(self.removed_layout.read());
-        for entity in self.dirty.iter() {
-            if let Ok(mut entity) = commands.get_entity(entity) {
-                entity.try_remove::<Dirty<PageRegistration>>();
-            }
-        }
-        full_scan
     }
 }

@@ -1,23 +1,30 @@
+use std::path::PathBuf;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, AgentQueryResult, AgentRequestId, ClientMessage};
+use vmux_api::target::TargetSpec;
 use vmux_contract::browser::{
-    BrowserClickRequest, BrowserConsoleMessagesRequest, BrowserFillRequest, BrowserHoverRequest,
-    BrowserInteractResponse, BrowserPressKeyRequest, BrowserScrollRequest, BrowserScrollResponse,
-    BrowserSelectRequest, BrowserSnapshotRequest, BrowserSnapshotResponse, BrowserWaitForRequest,
-    BrowserWaitForResponse, ConsoleMessagesReply, NavigationSnapshotReply,
+    BrowserConsoleMessagesRequest, BrowserInteractResponse, BrowserScrollResponse,
+    BrowserSnapshotRequest, BrowserSnapshotResponse, BrowserWaitForRequest, BrowserWaitForResponse,
+    ConsoleMessagesReply, NavigationSnapshotReply,
 };
-use vmux_contract::layout::{stack::ActivatePane, target::LayoutTargets};
-use vmux_profile::{ProjectsRootFilter, ProjectsRootQuery};
+use vmux_contract::layout::pane::Pane;
+use vmux_contract::layout::space::SpaceHierarchy;
+use vmux_contract::layout::stack::Stack;
+use vmux_contract::layout::tab::{Retiring, TabHierarchy};
+use vmux_contract::layout::target::LayoutTargets;
+use vmux_ecs::ProcessId;
+use vmux_profile::{ProjectsRootError, ProjectsRootFilter, ProjectsRootQuery};
 use vmux_tool::{AgentWorkingDirectory, QueryMessage};
 use vmux_transport::ServiceRequest;
 
-use super::super::agent_pane::AgentBrowserResolve;
+use super::super::agent_pane::{AgentBrowserPaneResolution, AgentBrowserTarget, AgentPaneSyncSet};
 use super::{
-    AgentBrowserClick, AgentBrowserConsoleMessages, AgentBrowserFill, AgentBrowserHover,
-    AgentBrowserPressKey, AgentBrowserReadPage, AgentBrowserScroll, AgentBrowserSelect,
-    AgentBrowserSnapshot, AgentBrowserWaitFor,
+    AgentBrowserConsoleMessages, AgentBrowserReadPage, AgentBrowserSnapshot, AgentBrowserWaitFor,
 };
+use crate::page_read::PageReadRequest;
+use crate::targets::{BrowserTarget, BrowserTargetKind};
 
 pub(super) struct QueriesPlugin;
 
@@ -29,17 +36,12 @@ impl Plugin for QueriesPlugin {
                 (
                     route_snapshot,
                     route_page_read,
-                    route_scroll,
-                    route_click,
-                    route_fill,
-                    route_press_key,
-                    route_hover,
-                    route_select,
                     route_wait_for,
                     route_console_messages,
                 )
+                    .after(AgentPaneSyncSet)
                     .before(crate::BrowserSystemSet::Scroll),
-                answer_working_directory,
+                answer_working_directory.after(AgentPaneSyncSet),
                 (
                     forward_snapshot_responses,
                     forward_scroll_responses,
@@ -56,15 +58,45 @@ impl Plugin for QueriesPlugin {
 
 fn route_snapshot(
     mut queries: PopulatedMessageReader<QueryMessage<AgentBrowserSnapshot>>,
-    mut snapshots: MessageWriter<BrowserSnapshotRequest>,
-    mut activate: MessageWriter<ActivatePane>,
-    browse: AgentBrowserResolve,
-    mut service_requests: MessageWriter<ServiceRequest>,
+    agents: Query<(&ProcessId, &AgentBrowserTarget)>,
+    nodes: Query<(Has<Pane>, Has<Stack>, Has<Retiring>)>,
+    spaces: SpaceHierarchy,
+    mut commands: Commands,
 ) {
     for request in queries.read() {
-        let Some(resolved) = browse.resolve_pane(&request.payload.pane, &request.payload.anchor)
-        else {
-            service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
+        let resolved =
+            match (&request.payload.pane, request.payload.anchor) {
+                (Some(pane), Some(anchor)) => agents
+                    .iter()
+                    .find(|(pid, _)| **pid == anchor)
+                    .and_then(|(_, agent)| {
+                        agent.agent_pane?;
+                        let parsed = BrowserTarget::try_from(pane.as_str()).ok()?;
+                        let (is_pane, is_stack, retiring) = nodes.get(parsed.entity).ok()?;
+                        let valid = (parsed.kind == BrowserTargetKind::Pane && is_pane)
+                            || (parsed.kind == BrowserTargetKind::Stack && is_stack && !retiring);
+                        (valid && agent.agent_space == spaces.get(parsed.entity)).then(|| {
+                            AgentBrowserPaneResolution {
+                                pane: Some(pane.clone()),
+                                activation: None,
+                            }
+                        })
+                    }),
+                (Some(pane), None) => Some(AgentBrowserPaneResolution {
+                    pane: Some(pane.clone()),
+                    activation: None,
+                }),
+                (None, Some(anchor)) => agents
+                    .iter()
+                    .find(|(pid, _)| **pid == anchor)
+                    .and_then(|(_, agent)| agent.claimed_resolution.clone()),
+                (None, None) => Some(AgentBrowserPaneResolution {
+                    pane: None,
+                    activation: None,
+                }),
+            };
+        let Some(resolved) = resolved else {
+            commands.write_message(ServiceRequest(ClientMessage::AgentQueryResult(
                 AgentQueryResult::text(
                     request.request_id,
                     Err("browser snapshot target is unavailable".to_string()),
@@ -72,10 +104,10 @@ fn route_snapshot(
             )));
             continue;
         };
-        if let Some(request) = resolved.activation {
-            activate.write(request);
+        if let Some(activation) = resolved.activation {
+            commands.write_message(activation);
         }
-        snapshots.write(BrowserSnapshotRequest {
+        commands.write_message(BrowserSnapshotRequest {
             request_id: request.request_id.0,
             pane: resolved.pane,
             webview: None,
@@ -85,15 +117,45 @@ fn route_snapshot(
 
 fn route_page_read(
     mut queries: PopulatedMessageReader<QueryMessage<AgentBrowserReadPage>>,
-    mut page_reads: MessageWriter<crate::page_read::PageReadRequest>,
-    mut activate: MessageWriter<ActivatePane>,
-    browse: AgentBrowserResolve,
-    mut service_requests: MessageWriter<ServiceRequest>,
+    agents: Query<(&ProcessId, &AgentBrowserTarget)>,
+    nodes: Query<(Has<Pane>, Has<Stack>, Has<Retiring>)>,
+    spaces: SpaceHierarchy,
+    mut commands: Commands,
 ) {
     for request in queries.read() {
-        let Some(resolved) = browse.resolve_pane(&request.payload.pane, &request.payload.anchor)
-        else {
-            service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
+        let resolved =
+            match (&request.payload.pane, request.payload.anchor) {
+                (Some(pane), Some(anchor)) => agents
+                    .iter()
+                    .find(|(pid, _)| **pid == anchor)
+                    .and_then(|(_, agent)| {
+                        agent.agent_pane?;
+                        let parsed = BrowserTarget::try_from(pane.as_str()).ok()?;
+                        let (is_pane, is_stack, retiring) = nodes.get(parsed.entity).ok()?;
+                        let valid = (parsed.kind == BrowserTargetKind::Pane && is_pane)
+                            || (parsed.kind == BrowserTargetKind::Stack && is_stack && !retiring);
+                        (valid && agent.agent_space == spaces.get(parsed.entity)).then(|| {
+                            AgentBrowserPaneResolution {
+                                pane: Some(pane.clone()),
+                                activation: None,
+                            }
+                        })
+                    }),
+                (Some(pane), None) => Some(AgentBrowserPaneResolution {
+                    pane: Some(pane.clone()),
+                    activation: None,
+                }),
+                (None, Some(anchor)) => agents
+                    .iter()
+                    .find(|(pid, _)| **pid == anchor)
+                    .and_then(|(_, agent)| agent.claimed_resolution.clone()),
+                (None, None) => Some(AgentBrowserPaneResolution {
+                    pane: None,
+                    activation: None,
+                }),
+            };
+        let Some(resolved) = resolved else {
+            commands.write_message(ServiceRequest(ClientMessage::AgentQueryResult(
                 AgentQueryResult::text(
                     request.request_id,
                     Err("browser page read target is unavailable".to_string()),
@@ -102,9 +164,9 @@ fn route_page_read(
             continue;
         };
         if let Some(activation) = resolved.activation {
-            activate.write(activation);
+            commands.write_message(activation);
         }
-        page_reads.write(crate::page_read::PageReadRequest {
+        commands.write_message(PageReadRequest {
             request_id: request.request_id.0,
             pane: resolved.pane,
             max_steps: request.payload.max_steps,
@@ -112,197 +174,47 @@ fn route_page_read(
     }
 }
 
-fn route_scroll(
-    mut queries: PopulatedMessageReader<QueryMessage<AgentBrowserScroll>>,
-    mut scrolls: MessageWriter<BrowserScrollRequest>,
-    mut activate: MessageWriter<ActivatePane>,
-    browse: AgentBrowserResolve,
-    mut service_requests: MessageWriter<ServiceRequest>,
-) {
-    for request in queries.read() {
-        let Some(resolved) = browse.resolve_pane(&request.payload.pane, &request.payload.anchor)
-        else {
-            service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-                AgentQueryResult::text(
-                    request.request_id,
-                    Err("browser scroll target is unavailable".to_string()),
-                ),
-            )));
-            continue;
-        };
-        if let Some(request) = resolved.activation {
-            activate.write(request);
-        }
-        scrolls.write(BrowserScrollRequest {
-            request_id: request.request_id.0,
-            pane: resolved.pane,
-            to: request.payload.to.clone(),
-            delta: request.payload.delta,
-            reference: request.payload.reference,
-        });
-    }
-}
-
-fn route_click(
-    mut queries: PopulatedMessageReader<QueryMessage<AgentBrowserClick>>,
-    mut clicks: MessageWriter<BrowserClickRequest>,
-    mut activate: MessageWriter<ActivatePane>,
-    browse: AgentBrowserResolve,
-    mut service_requests: MessageWriter<ServiceRequest>,
-) {
-    for request in queries.read() {
-        let Some(resolved) = browse.resolve_pane(&request.payload.pane, &request.payload.anchor)
-        else {
-            service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-                AgentQueryResult::text(
-                    request.request_id,
-                    Err("browser click target is unavailable".to_string()),
-                ),
-            )));
-            continue;
-        };
-        if let Some(activation) = resolved.activation {
-            activate.write(activation);
-        }
-        clicks.write(BrowserClickRequest {
-            request_id: request.request_id.0,
-            pane: resolved.pane,
-            reference: request.payload.reference,
-        });
-    }
-}
-
-fn route_fill(
-    mut queries: PopulatedMessageReader<QueryMessage<AgentBrowserFill>>,
-    mut fills: MessageWriter<BrowserFillRequest>,
-    mut activate: MessageWriter<ActivatePane>,
-    browse: AgentBrowserResolve,
-    mut service_requests: MessageWriter<ServiceRequest>,
-) {
-    for request in queries.read() {
-        let Some(resolved) = browse.resolve_pane(&request.payload.pane, &request.payload.anchor)
-        else {
-            service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-                AgentQueryResult::text(
-                    request.request_id,
-                    Err("browser fill target is unavailable".to_string()),
-                ),
-            )));
-            continue;
-        };
-        if let Some(activation) = resolved.activation {
-            activate.write(activation);
-        }
-        fills.write(BrowserFillRequest {
-            request_id: request.request_id.0,
-            pane: resolved.pane,
-            reference: request.payload.reference,
-            value: request.payload.value.clone(),
-            submit: request.payload.submit,
-        });
-    }
-}
-
-fn route_press_key(
-    mut queries: PopulatedMessageReader<QueryMessage<AgentBrowserPressKey>>,
-    mut press_keys: MessageWriter<BrowserPressKeyRequest>,
-    mut activate: MessageWriter<ActivatePane>,
-    browse: AgentBrowserResolve,
-    mut service_requests: MessageWriter<ServiceRequest>,
-) {
-    for request in queries.read() {
-        let Some(resolved) = browse.resolve_pane(&request.payload.pane, &request.payload.anchor)
-        else {
-            service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-                AgentQueryResult::text(
-                    request.request_id,
-                    Err("browser press_key target is unavailable".to_string()),
-                ),
-            )));
-            continue;
-        };
-        if let Some(activation) = resolved.activation {
-            activate.write(activation);
-        }
-        press_keys.write(BrowserPressKeyRequest {
-            request_id: request.request_id.0,
-            pane: resolved.pane,
-            key: request.payload.key.clone(),
-            reference: request.payload.reference,
-        });
-    }
-}
-
-fn route_hover(
-    mut queries: PopulatedMessageReader<QueryMessage<AgentBrowserHover>>,
-    mut hovers: MessageWriter<BrowserHoverRequest>,
-    mut activate: MessageWriter<ActivatePane>,
-    browse: AgentBrowserResolve,
-    mut service_requests: MessageWriter<ServiceRequest>,
-) {
-    for request in queries.read() {
-        let Some(resolved) = browse.resolve_pane(&request.payload.pane, &request.payload.anchor)
-        else {
-            service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-                AgentQueryResult::text(
-                    request.request_id,
-                    Err("browser hover target is unavailable".to_string()),
-                ),
-            )));
-            continue;
-        };
-        if let Some(activation) = resolved.activation {
-            activate.write(activation);
-        }
-        hovers.write(BrowserHoverRequest {
-            request_id: request.request_id.0,
-            pane: resolved.pane,
-            reference: request.payload.reference,
-        });
-    }
-}
-
-fn route_select(
-    mut queries: PopulatedMessageReader<QueryMessage<AgentBrowserSelect>>,
-    mut selects: MessageWriter<BrowserSelectRequest>,
-    mut activate: MessageWriter<ActivatePane>,
-    browse: AgentBrowserResolve,
-    mut service_requests: MessageWriter<ServiceRequest>,
-) {
-    for request in queries.read() {
-        let Some(resolved) = browse.resolve_pane(&request.payload.pane, &request.payload.anchor)
-        else {
-            service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-                AgentQueryResult::text(
-                    request.request_id,
-                    Err("browser select target is unavailable".to_string()),
-                ),
-            )));
-            continue;
-        };
-        if let Some(activation) = resolved.activation {
-            activate.write(activation);
-        }
-        selects.write(BrowserSelectRequest {
-            request_id: request.request_id.0,
-            pane: resolved.pane,
-            reference: request.payload.reference,
-            value: request.payload.value.clone(),
-        });
-    }
-}
-
 fn route_wait_for(
     mut queries: PopulatedMessageReader<QueryMessage<AgentBrowserWaitFor>>,
-    mut waits: MessageWriter<BrowserWaitForRequest>,
-    mut activate: MessageWriter<ActivatePane>,
-    browse: AgentBrowserResolve,
-    mut service_requests: MessageWriter<ServiceRequest>,
+    agents: Query<(&ProcessId, &AgentBrowserTarget)>,
+    nodes: Query<(Has<Pane>, Has<Stack>, Has<Retiring>)>,
+    spaces: SpaceHierarchy,
+    mut commands: Commands,
 ) {
     for request in queries.read() {
-        let Some(resolved) = browse.resolve_pane(&request.payload.pane, &request.payload.anchor)
-        else {
-            service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
+        let resolved =
+            match (&request.payload.pane, request.payload.anchor) {
+                (Some(pane), Some(anchor)) => agents
+                    .iter()
+                    .find(|(pid, _)| **pid == anchor)
+                    .and_then(|(_, agent)| {
+                        agent.agent_pane?;
+                        let parsed = BrowserTarget::try_from(pane.as_str()).ok()?;
+                        let (is_pane, is_stack, retiring) = nodes.get(parsed.entity).ok()?;
+                        let valid = (parsed.kind == BrowserTargetKind::Pane && is_pane)
+                            || (parsed.kind == BrowserTargetKind::Stack && is_stack && !retiring);
+                        (valid && agent.agent_space == spaces.get(parsed.entity)).then(|| {
+                            AgentBrowserPaneResolution {
+                                pane: Some(pane.clone()),
+                                activation: None,
+                            }
+                        })
+                    }),
+                (Some(pane), None) => Some(AgentBrowserPaneResolution {
+                    pane: Some(pane.clone()),
+                    activation: None,
+                }),
+                (None, Some(anchor)) => agents
+                    .iter()
+                    .find(|(pid, _)| **pid == anchor)
+                    .and_then(|(_, agent)| agent.claimed_resolution.clone()),
+                (None, None) => Some(AgentBrowserPaneResolution {
+                    pane: None,
+                    activation: None,
+                }),
+            };
+        let Some(resolved) = resolved else {
+            commands.write_message(ServiceRequest(ClientMessage::AgentQueryResult(
                 AgentQueryResult::text(
                     request.request_id,
                     Err("browser wait_for target is unavailable".to_string()),
@@ -311,9 +223,9 @@ fn route_wait_for(
             continue;
         };
         if let Some(activation) = resolved.activation {
-            activate.write(activation);
+            commands.write_message(activation);
         }
-        waits.write(BrowserWaitForRequest {
+        commands.write_message(BrowserWaitForRequest {
             request_id: request.request_id.0,
             pane: resolved.pane,
             text: request.payload.text.clone(),
@@ -324,15 +236,45 @@ fn route_wait_for(
 
 fn route_console_messages(
     mut queries: PopulatedMessageReader<QueryMessage<AgentBrowserConsoleMessages>>,
-    mut console: MessageWriter<BrowserConsoleMessagesRequest>,
-    mut activate: MessageWriter<ActivatePane>,
-    browse: AgentBrowserResolve,
-    mut service_requests: MessageWriter<ServiceRequest>,
+    agents: Query<(&ProcessId, &AgentBrowserTarget)>,
+    nodes: Query<(Has<Pane>, Has<Stack>, Has<Retiring>)>,
+    spaces: SpaceHierarchy,
+    mut commands: Commands,
 ) {
     for request in queries.read() {
-        let Some(resolved) = browse.resolve_pane(&request.payload.pane, &request.payload.anchor)
-        else {
-            service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
+        let resolved =
+            match (&request.payload.pane, request.payload.anchor) {
+                (Some(pane), Some(anchor)) => agents
+                    .iter()
+                    .find(|(pid, _)| **pid == anchor)
+                    .and_then(|(_, agent)| {
+                        agent.agent_pane?;
+                        let parsed = BrowserTarget::try_from(pane.as_str()).ok()?;
+                        let (is_pane, is_stack, retiring) = nodes.get(parsed.entity).ok()?;
+                        let valid = (parsed.kind == BrowserTargetKind::Pane && is_pane)
+                            || (parsed.kind == BrowserTargetKind::Stack && is_stack && !retiring);
+                        (valid && agent.agent_space == spaces.get(parsed.entity)).then(|| {
+                            AgentBrowserPaneResolution {
+                                pane: Some(pane.clone()),
+                                activation: None,
+                            }
+                        })
+                    }),
+                (Some(pane), None) => Some(AgentBrowserPaneResolution {
+                    pane: Some(pane.clone()),
+                    activation: None,
+                }),
+                (None, Some(anchor)) => agents
+                    .iter()
+                    .find(|(pid, _)| **pid == anchor)
+                    .and_then(|(_, agent)| agent.claimed_resolution.clone()),
+                (None, None) => Some(AgentBrowserPaneResolution {
+                    pane: None,
+                    activation: None,
+                }),
+            };
+        let Some(resolved) = resolved else {
+            commands.write_message(ServiceRequest(ClientMessage::AgentQueryResult(
                 AgentQueryResult::text(
                     request.request_id,
                     Err("browser console_messages target is unavailable".to_string()),
@@ -341,9 +283,9 @@ fn route_console_messages(
             continue;
         };
         if let Some(activation) = resolved.activation {
-            activate.write(activation);
+            commands.write_message(activation);
         }
-        console.write(BrowserConsoleMessagesRequest {
+        commands.write_message(BrowserConsoleMessagesRequest {
             request_id: request.request_id.0,
             pane: resolved.pane,
             level: request.payload.level.clone(),
@@ -354,7 +296,8 @@ fn route_console_messages(
 
 fn answer_working_directory(
     mut requests: PopulatedMessageReader<QueryMessage<AgentWorkingDirectory>>,
-    browse: AgentBrowserResolve,
+    agents: Query<(&ProcessId, &AgentBrowserTarget)>,
+    tabs: TabHierarchy,
     targets: LayoutTargets,
     projects: Query<ProjectsRootQuery, ProjectsRootFilter>,
     mut service_requests: MessageWriter<ServiceRequest>,
@@ -367,7 +310,7 @@ fn answer_working_directory(
             .map(str::trim)
             .filter(|value| !value.is_empty())
         {
-            vmux_api::target::TargetSpec::parse(raw_target)
+            TargetSpec::parse(raw_target)
                 .map_err(|error| error.to_string())
                 .and_then(|spec| {
                     targets
@@ -380,19 +323,29 @@ fn answer_working_directory(
                         .ok_or_else(|| format!("target '{raw_target}' has no pane"))
                 })
         } else if let Some(anchor) = request.payload.anchor {
-            browse
-                .agent_pane(anchor)
+            agents
+                .iter()
+                .find(|(pid, _)| **pid == anchor)
+                .and_then(|(_, agent)| agent.agent_pane)
                 .ok_or_else(|| "agent pane not found".to_string())
         } else {
             Err("agent pane not found".to_string())
         };
         let result = pane.and_then(|pane| {
-            if let Some(path) = browse.working_directory_for_pane(pane) {
+            let startup_dir = tabs.startup_dir(pane).and_then(|raw| {
+                let path = PathBuf::from(raw.trim());
+                if !path.is_absolute() {
+                    return None;
+                }
+                let canonical = path.canonicalize().ok()?;
+                canonical.is_dir().then_some(canonical)
+            });
+            if let Some(path) = startup_dir {
                 Ok(path.to_string_lossy().into_owned())
             } else {
                 projects
                     .single()
-                    .map_err(vmux_profile::ProjectsRootError::from)
+                    .map_err(ProjectsRootError::from)
                     .and_then(|item| item.path())
                     .map(|path| path.to_string_lossy().into_owned())
                     .map_err(|error| error.to_string())

@@ -5,12 +5,17 @@ use vmux_contract::browser::{
     BrowserEvaluateRequest, BrowserEvaluateResponse, BrowserNetworkRequestsRequest,
     NetworkRequestsReply,
 };
-use vmux_contract::layout::stack::ActivatePane;
+use vmux_contract::layout::pane::Pane;
+use vmux_contract::layout::space::SpaceHierarchy;
+use vmux_contract::layout::stack::Stack;
+use vmux_contract::layout::tab::Retiring;
+use vmux_ecs::ProcessId;
 use vmux_tool::QueryMessage;
 use vmux_transport::ServiceRequest;
 
-use super::super::agent_pane::AgentBrowserResolve;
+use super::super::agent_pane::{AgentBrowserPaneResolution, AgentBrowserTarget, AgentPaneSyncSet};
 use super::{AgentBrowserEvaluate, AgentBrowserNetworkRequests};
+use crate::targets::{BrowserTarget, BrowserTargetKind};
 
 pub(super) struct DevToolsQueriesPlugin;
 
@@ -19,7 +24,9 @@ impl Plugin for DevToolsQueriesPlugin {
         app.add_systems(
             PostUpdate,
             (
-                (route_network_requests, route_evaluate).before(crate::BrowserSystemSet::Scroll),
+                (route_network_requests, route_evaluate)
+                    .after(AgentPaneSyncSet)
+                    .before(crate::BrowserSystemSet::Scroll),
                 (forward_network_responses, forward_evaluate_responses)
                     .after(crate::BrowserSystemSet::Snapshot),
             ),
@@ -29,15 +36,45 @@ impl Plugin for DevToolsQueriesPlugin {
 
 fn route_network_requests(
     mut queries: PopulatedMessageReader<QueryMessage<AgentBrowserNetworkRequests>>,
-    mut network_requests: MessageWriter<BrowserNetworkRequestsRequest>,
-    mut activate: MessageWriter<ActivatePane>,
-    browse: AgentBrowserResolve,
-    mut service_requests: MessageWriter<ServiceRequest>,
+    agents: Query<(&ProcessId, &AgentBrowserTarget)>,
+    nodes: Query<(Has<Pane>, Has<Stack>, Has<Retiring>)>,
+    spaces: SpaceHierarchy,
+    mut commands: Commands,
 ) {
     for request in queries.read() {
-        let Some(resolved) = browse.resolve_pane(&request.payload.pane, &request.payload.anchor)
-        else {
-            service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
+        let resolved =
+            match (&request.payload.pane, request.payload.anchor) {
+                (Some(pane), Some(anchor)) => agents
+                    .iter()
+                    .find(|(pid, _)| **pid == anchor)
+                    .and_then(|(_, agent)| {
+                        agent.agent_pane?;
+                        let parsed = BrowserTarget::try_from(pane.as_str()).ok()?;
+                        let (is_pane, is_stack, retiring) = nodes.get(parsed.entity).ok()?;
+                        let valid = (parsed.kind == BrowserTargetKind::Pane && is_pane)
+                            || (parsed.kind == BrowserTargetKind::Stack && is_stack && !retiring);
+                        (valid && agent.agent_space == spaces.get(parsed.entity)).then(|| {
+                            AgentBrowserPaneResolution {
+                                pane: Some(pane.clone()),
+                                activation: None,
+                            }
+                        })
+                    }),
+                (Some(pane), None) => Some(AgentBrowserPaneResolution {
+                    pane: Some(pane.clone()),
+                    activation: None,
+                }),
+                (None, Some(anchor)) => agents
+                    .iter()
+                    .find(|(pid, _)| **pid == anchor)
+                    .and_then(|(_, agent)| agent.claimed_resolution.clone()),
+                (None, None) => Some(AgentBrowserPaneResolution {
+                    pane: None,
+                    activation: None,
+                }),
+            };
+        let Some(resolved) = resolved else {
+            commands.write_message(ServiceRequest(ClientMessage::AgentQueryResult(
                 AgentQueryResult::text(
                     request.request_id,
                     Err("browser network_requests target is unavailable".to_string()),
@@ -46,9 +83,9 @@ fn route_network_requests(
             continue;
         };
         if let Some(activation) = resolved.activation {
-            activate.write(activation);
+            commands.write_message(activation);
         }
-        network_requests.write(BrowserNetworkRequestsRequest {
+        commands.write_message(BrowserNetworkRequestsRequest {
             request_id: request.request_id.0,
             pane: resolved.pane,
             resource_type: request.payload.resource_type.clone(),
@@ -60,15 +97,45 @@ fn route_network_requests(
 
 fn route_evaluate(
     mut queries: PopulatedMessageReader<QueryMessage<AgentBrowserEvaluate>>,
-    mut evaluates: MessageWriter<BrowserEvaluateRequest>,
-    mut activate: MessageWriter<ActivatePane>,
-    browse: AgentBrowserResolve,
-    mut service_requests: MessageWriter<ServiceRequest>,
+    agents: Query<(&ProcessId, &AgentBrowserTarget)>,
+    nodes: Query<(Has<Pane>, Has<Stack>, Has<Retiring>)>,
+    spaces: SpaceHierarchy,
+    mut commands: Commands,
 ) {
     for request in queries.read() {
-        let Some(resolved) = browse.resolve_pane(&request.payload.pane, &request.payload.anchor)
-        else {
-            service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
+        let resolved =
+            match (&request.payload.pane, request.payload.anchor) {
+                (Some(pane), Some(anchor)) => agents
+                    .iter()
+                    .find(|(pid, _)| **pid == anchor)
+                    .and_then(|(_, agent)| {
+                        agent.agent_pane?;
+                        let parsed = BrowserTarget::try_from(pane.as_str()).ok()?;
+                        let (is_pane, is_stack, retiring) = nodes.get(parsed.entity).ok()?;
+                        let valid = (parsed.kind == BrowserTargetKind::Pane && is_pane)
+                            || (parsed.kind == BrowserTargetKind::Stack && is_stack && !retiring);
+                        (valid && agent.agent_space == spaces.get(parsed.entity)).then(|| {
+                            AgentBrowserPaneResolution {
+                                pane: Some(pane.clone()),
+                                activation: None,
+                            }
+                        })
+                    }),
+                (Some(pane), None) => Some(AgentBrowserPaneResolution {
+                    pane: Some(pane.clone()),
+                    activation: None,
+                }),
+                (None, Some(anchor)) => agents
+                    .iter()
+                    .find(|(pid, _)| **pid == anchor)
+                    .and_then(|(_, agent)| agent.claimed_resolution.clone()),
+                (None, None) => Some(AgentBrowserPaneResolution {
+                    pane: None,
+                    activation: None,
+                }),
+            };
+        let Some(resolved) = resolved else {
+            commands.write_message(ServiceRequest(ClientMessage::AgentQueryResult(
                 AgentQueryResult::text(
                     request.request_id,
                     Err("browser evaluate target is unavailable".to_string()),
@@ -77,9 +144,9 @@ fn route_evaluate(
             continue;
         };
         if let Some(activation) = resolved.activation {
-            activate.write(activation);
+            commands.write_message(activation);
         }
-        evaluates.write(BrowserEvaluateRequest {
+        commands.write_message(BrowserEvaluateRequest {
             request_id: request.request_id.0,
             pane: resolved.pane,
             expression: request.payload.expression.clone(),

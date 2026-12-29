@@ -2,9 +2,10 @@ use attach::{ErrorPageAttachment, PageAttachPlugin};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
-use bevy_ecs::system::SystemParam;
 use bevy_time::prelude::*;
 use resolve::PageResolvePlugin;
+use std::time::Duration;
+use vmux_api::VmuxRoute;
 use vmux_cef::prelude::{RequestReload, WebviewRendererTerminatedReceiver};
 use vmux_contract::layout::stack::Stack;
 use vmux_contract::layout::surface::StackSurface;
@@ -74,8 +75,8 @@ struct RendererRecovery {
 
 impl RendererRecovery {
     const MAX_ATTEMPTS: u8 = 3;
-    const RESET_AFTER: std::time::Duration = std::time::Duration::from_secs(30);
-    const RETRY_BASE: std::time::Duration = std::time::Duration::from_millis(250);
+    const RESET_AFTER: Duration = Duration::from_secs(30);
+    const RETRY_BASE: Duration = Duration::from_millis(250);
 
     fn after(previous: Option<&Self>, now: std::time::Instant) -> Self {
         let attempts = previous
@@ -209,27 +210,6 @@ fn apply_pending_navigation(
     }
 }
 
-#[derive(SystemParam)]
-pub(crate) struct PageClock<'w> {
-    real_time: Option<Res<'w, Time<Real>>>,
-    virtual_time: Option<Res<'w, Time>>,
-    clock: Option<Res<'w, Clock>>,
-}
-
-impl PageClock<'_> {
-    pub(crate) fn uptime(&self) -> std::time::Duration {
-        self.real_time
-            .as_deref()
-            .map(Time::elapsed)
-            .or_else(|| self.virtual_time.as_deref().map(Time::elapsed))
-            .unwrap_or_default()
-    }
-
-    pub(crate) fn clock(&self) -> Option<&Clock> {
-        self.clock.as_deref()
-    }
-}
-
 fn respond_open_tasks(
     tasks: Populated<
         (
@@ -241,14 +221,18 @@ fn respond_open_tasks(
         ),
         With<PageOpenHandled>,
     >,
-    time: PageClock,
+    real_time: Option<Res<Time<Real>>>,
+    virtual_time: Option<Res<Time>>,
+    clock: Option<Res<Clock>>,
     surfaces: StackSurface,
     stacks: Query<(&PageNavigation, Option<&ChildOf>)>,
-    mut pending_navigation: MessageWriter<PendingNavigationUpdate>,
     mut commands: Commands,
-    mut service_requests: MessageWriter<vmux_transport::ServiceRequest>,
 ) {
-    let now = time.uptime();
+    let now = real_time
+        .as_deref()
+        .map(Time::elapsed)
+        .or_else(|| virtual_time.as_deref().map(Time::elapsed))
+        .unwrap_or_default();
     for (entity, task, error, await_snapshot, has_deadline) in &tasks {
         let stack_entry = stacks.get(task.stack).ok();
         let current = stack_entry.is_some_and(|(navigation, _)| navigation.0 == task.id);
@@ -256,7 +240,7 @@ fn respond_open_tasks(
             if let Some(response) = PageOpenResponse(task.request_id)
                 .service_request(Err("page open superseded by a newer request".to_string()))
             {
-                service_requests.write(response);
+                commands.write_message(response);
             }
             commands.entity(entity).despawn();
             continue;
@@ -266,14 +250,14 @@ fn respond_open_tasks(
             if let Some(response) =
                 PageOpenResponse(task.request_id).service_request(Err(error.message.clone()))
             {
-                service_requests.write(response);
+                commands.write_message(response);
             }
             commands.entity(entity).despawn();
             continue;
         }
         let Some(await_snapshot) = await_snapshot else {
             if let Some(response) = PageOpenResponse(task.request_id).service_request(Ok(())) {
-                service_requests.write(response);
+                commands.write_message(response);
             }
             commands.entity(entity).despawn();
             continue;
@@ -283,7 +267,7 @@ fn respond_open_tasks(
             let pane = stack_entry
                 .and_then(|(_, child_of)| child_of)
                 .map(|child_of| child_of.get().to_bits().to_string());
-            pending_navigation.write(PendingNavigationUpdate::for_page_open(
+            commands.write_message(PendingNavigationUpdate::for_page_open(
                 webview,
                 request_id,
                 await_snapshot.started,
@@ -292,8 +276,8 @@ fn respond_open_tasks(
                 task.id,
             ));
             commands.entity(entity).despawn();
-        } else if now.saturating_sub(await_snapshot.started) >= std::time::Duration::from_secs(10) {
-            let outcome = if vmux_api::VmuxRoute::parse(&task.url).is_some()
+        } else if now.saturating_sub(await_snapshot.started) >= Duration::from_secs(10) {
+            let outcome = if VmuxRoute::parse(&task.url).is_some()
                 && surfaces.current(task.stack).is_some()
             {
                 Ok(())
@@ -301,12 +285,12 @@ fn respond_open_tasks(
                 Err("page opened without a snapshot-capable webview".to_string())
             };
             if let Some(response) = PageOpenResponse(task.request_id).service_request(outcome) {
-                service_requests.write(response);
+                commands.write_message(response);
             }
             commands.entity(entity).despawn();
-        } else if !has_deadline && let Some(clock) = time.clock() {
+        } else if !has_deadline && let Some(clock) = clock.as_deref() {
             let elapsed = now.saturating_sub(await_snapshot.started);
-            let remaining = std::time::Duration::from_secs(10).saturating_sub(elapsed);
+            let remaining = Duration::from_secs(10).saturating_sub(elapsed);
             commands
                 .entity(entity)
                 .insert(Deadline::<PageOpenDeadline>::after(clock, remaining));

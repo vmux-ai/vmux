@@ -1,4 +1,4 @@
-use crate::native_history::HistoryClaims;
+use crate::native_history::{HistoryClaimRequest, HistoryInvalidate};
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{
     Commands, Component, Entity, IntoScheduleConfigs, MessageReader, MessageWriter, NonSend, Or,
@@ -12,7 +12,7 @@ use vmux_contract::layout::surface::{Browser, SurfaceBlocked};
 use vmux_ecs::{CascadeRemovePlugin, DomainSet, PipelinePlugin};
 use vmux_page::HistorySwipe;
 
-use crate::{NavigationOperation, NavigationRequest, WebviewLoadCompleted};
+use crate::{NavigationOperation, WebviewLoadCompleted};
 
 pub(crate) struct HistorySwipePlugin;
 
@@ -67,11 +67,14 @@ fn invalidate(
     browsers: NonSend<Browsers>,
     #[cfg(test)] test_urls: Option<Res<tests::TestDocumentUrls>>,
     mut installations: Query<(Entity, &mut Installation), With<Browser>>,
-    mut history: HistoryClaims,
+    mut commands: Commands,
 ) {
     for event in navigated.read() {
         if event.is_main_frame {
-            history.invalidate(event.webview, event.at);
+            commands.trigger(HistoryInvalidate {
+                surface: event.webview,
+                at: event.at,
+            });
             if let Ok((_, mut installation)) = installations.get_mut(event.webview) {
                 installation.token.clear();
             }
@@ -96,10 +99,13 @@ fn install(
     browsers: NonSend<Browsers>,
     #[cfg(test)] test_urls: Option<Res<tests::TestDocumentUrls>>,
     mut installations: Query<&mut Installation, With<Browser>>,
-    mut history: HistoryClaims,
+    mut commands: Commands,
 ) {
     for event in loaded.read() {
-        history.invalidate(event.webview, event.at);
+        commands.trigger(HistoryInvalidate {
+            surface: event.webview,
+            at: event.at,
+        });
         let Ok(mut current) = installations.get_mut(event.webview) else {
             continue;
         };
@@ -136,8 +142,7 @@ fn dispatch(
     #[cfg(test)] test_urls: Option<Res<tests::TestDocumentUrls>>,
     installations: Query<&Installation, With<Browser>>,
     blocked: Query<(), Or<(With<BinIpcBlocked>, With<SurfaceBlocked>)>>,
-    mut requests: MessageWriter<NavigationRequest>,
-    mut history: HistoryClaims,
+    mut commands: Commands,
 ) {
     for event in events.read() {
         if blocked.contains(event.webview) {
@@ -166,16 +171,18 @@ fn dispatch(
             HistorySwipeDirection::Back => NavigationOperation::Back,
             HistorySwipeDirection::Forward => NavigationOperation::Forward,
         };
-        if !history.claim(event.webview, operation, event.at) {
-            continue;
-        }
-        requests.write(NavigationRequest::surface(event.webview, operation));
+        commands.trigger(HistoryClaimRequest {
+            surface: event.webview,
+            operation,
+            at: event.at,
+        });
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::NavigationRequest;
     use crate::present::PaneFrame;
     use bevy_ecs::message::{MessageCursor, Messages};
     use bevy_ecs::prelude::{ChildOf, Resource};

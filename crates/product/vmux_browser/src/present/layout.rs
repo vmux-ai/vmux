@@ -257,16 +257,16 @@ impl Command for ApplyChildTransform {
     }
 }
 
-type ChildTransformInput<'a> = (
-    (Entity, bool, Entity, Entity),
-    (ComputedNode, Vec2, &'a ComputedNode),
-    (PresentationLayer, bool, bool, bool),
-    (bool, bool, bool),
-    Option<&'a HistorySwipeVisualOffset>,
-    (bool, bool),
-);
-
-impl From<ChildTransformInput<'_>> for ApplyChildTransform {
+impl<'a>
+    From<(
+        (Entity, bool, Entity, Entity),
+        (ComputedNode, Vec2, &'a ComputedNode),
+        (PresentationLayer, bool, bool, bool),
+        (bool, bool, bool),
+        Option<&'a HistorySwipeVisualOffset>,
+        (bool, bool),
+    )> for ApplyChildTransform
+{
     fn from(
         (
             (browser, presented, parent, glass_entity),
@@ -275,7 +275,14 @@ impl From<ChildTransformInput<'_>> for ApplyChildTransform {
             (is_status, is_side_sheet, is_modal),
             history_swipe_visual,
             (is_layout_cef, is_windowed),
-        ): ChildTransformInput<'_>,
+        ): (
+            (Entity, bool, Entity, Entity),
+            (ComputedNode, Vec2, &'a ComputedNode),
+            (PresentationLayer, bool, bool, bool),
+            (bool, bool, bool),
+            Option<&'a HistorySwipeVisualOffset>,
+            (bool, bool),
+        ),
     ) -> Self {
         let size_px = computed.size;
         let is_active_stack = matches!(

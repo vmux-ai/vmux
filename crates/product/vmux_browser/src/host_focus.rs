@@ -197,36 +197,32 @@ fn compute_intent(
     }
 }
 
-#[derive(Component, Default)]
+#[derive(Component, Clone, Copy, Default)]
 struct WindowedFocus {
     surface: Option<Entity>,
     layout_view: bool,
+    pending_target: Option<Entity>,
+    pending_release: Option<Entity>,
 }
 
-fn initialize(
-    windows: Populated<Entity, (With<Window>, Without<WindowedFocus>)>,
-    mut commands: Commands,
-) {
-    for window in &windows {
-        commands.entity(window).insert(WindowedFocus::default());
-    }
-}
-
-#[derive(bevy_ecs::system::SystemParam)]
-struct WindowedFocusPlan<'w, 's> {
-    intent: Single<'w, 's, &'static HostFocusIntent>,
-    focused_window: FocusedWindow<'w, 's>,
-    windows: Query<'w, 's, (Entity, &'static mut WindowedFocus), With<Window>>,
-}
-
-impl WindowedFocusPlan<'_, '_> {
-    fn step(
-        focus: &mut WindowedFocus,
-        intent: HostFocusIntent,
-        has_browser: bool,
-        has_native_focus: Option<bool>,
-        selected: Option<Entity>,
-    ) -> (Option<Entity>, Option<Entity>) {
+impl
+    From<(
+        WindowedFocus,
+        HostFocusIntent,
+        bool,
+        Option<bool>,
+        Option<Entity>,
+    )> for WindowedFocus
+{
+    fn from(
+        (mut focus, intent, has_browser, has_native_focus, selected): (
+            WindowedFocus,
+            HostFocusIntent,
+            bool,
+            Option<bool>,
+            Option<Entity>,
+        ),
+    ) -> Self {
         let previous = focus.surface;
         let is_layout_view = intent.kind == HostFocusTarget::LayoutView;
         let reclaiming = focus.layout_view && !is_layout_view;
@@ -253,12 +249,31 @@ impl WindowedFocusPlan<'_, '_> {
         } else {
             previous
         };
-        (target, release)
+        Self {
+            surface: focus.surface,
+            layout_view: focus.layout_view,
+            pending_target: target,
+            pending_release: release,
+        }
     }
 }
 
-fn apply_windowed(mut plan: WindowedFocusPlan, browsers: NonSend<Browsers>) {
-    let intent = **plan.intent;
+fn initialize(
+    windows: Populated<Entity, (With<Window>, Without<WindowedFocus>)>,
+    mut commands: Commands,
+) {
+    for window in &windows {
+        commands.entity(window).insert(WindowedFocus::default());
+    }
+}
+
+fn apply_windowed(
+    intent: Single<&HostFocusIntent>,
+    focused_window: FocusedWindow,
+    mut windows: Query<(Entity, &mut WindowedFocus), With<Window>>,
+    browsers: NonSend<Browsers>,
+) {
+    let intent = **intent;
     let windowed = (intent.kind == HostFocusTarget::Windowed)
         .then_some(intent.entity)
         .flatten();
@@ -269,28 +284,22 @@ fn apply_windowed(mut plan: WindowedFocusPlan, browsers: NonSend<Browsers>) {
         ),
         None => (false, None),
     };
-    let active_window = plan.focused_window.entity();
+    let active_window = focused_window.entity();
     let selected = match windowed {
         Some(surface) if active_window.is_some() && has_browser => Some(surface),
         _ => None,
     };
     let mut focus_target = None;
-    for (window, mut focus) in &mut plan.windows {
-        let (target, release) = if Some(window) == active_window {
-            WindowedFocusPlan::step(&mut focus, intent, has_browser, has_native_focus, selected)
+    for (window, mut focus) in &mut windows {
+        *focus = if Some(window) == active_window {
+            WindowedFocus::from((*focus, intent, has_browser, has_native_focus, selected))
         } else {
-            WindowedFocusPlan::step(
-                &mut focus,
-                HostFocusIntent::winit_host(),
-                false,
-                None,
-                selected,
-            )
+            WindowedFocus::from((*focus, HostFocusIntent::winit_host(), false, None, selected))
         };
-        if let Some(previous) = release {
+        if let Some(previous) = focus.pending_release.take() {
             browsers.set_windowed_focus(&previous, false);
         }
-        if let Some(webview) = target {
+        if let Some(webview) = focus.pending_target.take() {
             focus_target = Some(webview);
         }
     }

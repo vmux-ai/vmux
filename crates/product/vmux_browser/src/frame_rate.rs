@@ -17,8 +17,13 @@ use vmux_contract::layout::{Header, LAYOUT_UI_STATE_ID, SideSheet};
 use vmux_contract::overlay::{OverlayShownInline, OverlayState, WindowOverlay};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 
-use crate::host::{CefPointerRegions, LayoutFrameRateState, LayoutPointerCapture};
-use crate::input::{CefHoverPosition, PointerDispatch, PointerEffect, WindowPointerRegions};
+use crate::host::{
+    CefPointerHitCheck, CefPointerHitRegions, LayoutFrameRateState, LayoutPointerCapture,
+};
+use crate::input::{
+    CefHoverPosition, PointerDispatch, PointerEffect, PointerRegionsSyncSet, PointerSendSet,
+    WindowPointerRegions,
+};
 use vmux_ecs::KeyboardOwner;
 use vmux_ecs::input::{PointerCapture, PointerState, PointerUpdated};
 use vmux_flex::prelude::*;
@@ -43,7 +48,8 @@ impl Plugin for FrameRatePlugin {
                     keep_asset_replies_moving,
                 )
                     .chain()
-                    .before(crate::input::PointerSendSet),
+                    .after(PointerRegionsSyncSet)
+                    .before(PointerSendSet),
             );
     }
 }
@@ -57,15 +63,19 @@ fn keep_asset_replies_moving(
 
 fn refresh_layout_hover(
     mut effects: MessageWriter<PointerDispatch>,
-    pointers: Query<(&Window, &PointerState, &PointerCapture)>,
+    pointers: Query<(
+        &Window,
+        &PointerState,
+        &PointerCapture,
+        Option<&CefPointerHitRegions>,
+    )>,
     mut layouts: Populated<(Entity, &HostWindow, &mut CefHoverPosition), With<LayoutCef>>,
-    regions: CefPointerRegions,
     captures: Query<(), (With<LayoutCef>, LayoutPointerCapture)>,
     suppress: Query<&SuppressPointerInput>,
 ) {
     let suppressed = suppress.iter().any(|state| state.0);
     for (layout, host, mut hover) in &mut layouts {
-        let Ok((window, pointer, capture)) = pointers.get(host.0) else {
+        let Ok((window, pointer, capture, regions)) = pointers.get(host.0) else {
             continue;
         };
         let owner = capture.claim.owner;
@@ -77,9 +87,9 @@ fn refresh_layout_hover(
         let inside = enabled
             && (owner == Some(layout)
                 || captures.contains(layout)
-                || pointer
-                    .position_px
-                    .is_some_and(|position| regions.contains(host.0, position)));
+                || pointer.position_px.is_some_and(|position| {
+                    regions.is_some_and(|regions| bool::from(CefPointerHitCheck(regions, position)))
+                }));
         if hover.inside == inside && hover.position == position {
             continue;
         }

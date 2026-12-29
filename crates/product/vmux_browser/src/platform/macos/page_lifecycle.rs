@@ -13,6 +13,7 @@ use vmux_ecs::PageMetadata;
 use vmux_page::{LifecycleUpdate, PageInteractiveState};
 
 use super::native_focus::{HostedSurface, HostedSurfaceGeneration};
+use crate::native_history::{HistoryClaimRequest, HistoryInvalidate};
 use vmux_page::webview::mailbox::{
     CoalescedMetadata, DrainedLifecycle, PageLifecycleBatchEnvelope, PageLifecycleEnvelope,
     PageLifecycleReceiver, PageMetadataReceiver,
@@ -105,7 +106,7 @@ fn invalidate_documents(
         &BinIpcEpoch,
         &BinIpcNavigationRevision,
     )>,
-    mut history: crate::native_history::HistoryClaims,
+    mut commands: Commands,
 ) {
     let semantic: Vec<_> = semantic.read().collect();
     for envelope in batches.read() {
@@ -136,7 +137,10 @@ fn invalidate_documents(
             }
         }
         if latest_navigation == key.navigation_revision {
-            history.invalidate(key.webview, at);
+            commands.trigger(HistoryInvalidate {
+                surface: key.webview,
+                at,
+            });
         }
     }
 }
@@ -153,7 +157,6 @@ fn apply_semantic(
     hierarchy: WindowHierarchy,
     layouts: Query<(Entity, &HostWindow), With<LayoutCef>>,
     If(mut open_dropdown): If<Single<&mut OpenPageDropdown>>,
-    mut history: crate::native_history::HistoryClaims,
     mut commands: Commands,
 ) {
     for envelope in semantic.read() {
@@ -170,7 +173,10 @@ fn apply_semantic(
                     continue;
                 }
                 navigation.0 = revision;
-                history.invalidate(envelope.webview, envelope.at);
+                commands.trigger(HistoryInvalidate {
+                    surface: envelope.webview,
+                    at: envelope.at,
+                });
                 page.navigation_revision = page.navigation_revision.max(revision);
                 page.hydration_frame_count = None;
                 continue;
@@ -189,13 +195,11 @@ fn apply_semantic(
                     vmux_page::HistoryDirection::Back => crate::NavigationOperation::Back,
                     vmux_page::HistoryDirection::Forward => crate::NavigationOperation::Forward,
                 };
-                if !history.claim(envelope.webview, operation, envelope.at) {
-                    continue;
-                }
-                commands.write_message(crate::NavigationRequest::surface(
-                    envelope.webview,
+                commands.trigger(HistoryClaimRequest {
+                    surface: envelope.webview,
                     operation,
-                ));
+                    at: envelope.at,
+                });
                 continue;
             }
             LifecycleUpdate::DropdownOpened => open_dropdown

@@ -1,20 +1,18 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::Commands;
-use bevy_math::prelude::*;
 use bevy_window::Window;
+use std::collections::BTreeMap;
 use vmux_cef::prelude::HostWindow;
 use vmux_cef::prelude::WebviewSource;
 use vmux_contract::layout::WindowDragRegionEvent;
 use vmux_contract::layout::surface::LayoutCef;
 use vmux_contract::layout::window::{VmuxWindow, WindowHierarchy};
 use vmux_contract::overlay::{OverlayShownInline, OverlayState, WindowOverlay};
-use vmux_ecs::UiEvent;
 use vmux_ecs::page::HostsPage;
-use vmux_flex::prelude::{ComputedNode, Display, LayoutSystems, Node, Visibility};
-use vmux_page::webview::{
-    ClippedDragRegion, DragRegionHit, PublishedWindowDragRegions, WindowDragRegion,
-};
+use vmux_ecs::{KeyboardOwner, UiEvent};
+use vmux_flex::prelude::{ComputedNode, Display, LayoutSystems, Node, NodeRect, Visibility};
+use vmux_page::webview::{ClippedDragRegion, PublishedWindowDragRegions, WindowDragRegion};
 
 use crate::host::LayoutPointerCapture;
 
@@ -41,7 +39,7 @@ impl Plugin for WindowDragPlugin {
 }
 
 #[derive(Component, Default)]
-struct ReportedWindowDragRegions(std::collections::BTreeMap<String, WindowDragRegionEvent>);
+struct ReportedWindowDragRegions(BTreeMap<String, WindowDragRegionEvent>);
 
 fn initialize_regions(
     webviews: Populated<
@@ -75,32 +73,97 @@ fn region(
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-pub struct WindowDragRegions<'w, 's> {
-    reported: Query<'w, 's, (Entity, &'static ReportedWindowDragRegions)>,
-    viewports: Query<'w, 's, (Entity, &'static ComputedNode), With<VmuxWindow>>,
-    hierarchy: WindowHierarchy<'w, 's>,
+fn publish_region(
+    reported: Query<(Entity, &ReportedWindowDragRegions)>,
+    viewports: Query<(Entity, &ComputedNode), With<VmuxWindow>>,
+    hierarchy: WindowHierarchy,
     overlays: Query<
-        'w,
-        's,
         (
             Entity,
-            Option<&'static Node>,
-            Option<&'static Visibility>,
-            Has<vmux_ecs::KeyboardOwner>,
+            Option<&Node>,
+            Option<&Visibility>,
+            Has<KeyboardOwner>,
             Has<OverlayShownInline>,
         ),
         With<WindowOverlay>,
     >,
-    captures: Query<'w, 's, &'static HostWindow, (With<LayoutCef>, LayoutPointerCapture)>,
+    captures: Query<&HostWindow, (With<LayoutCef>, LayoutPointerCapture)>,
+    windows: Query<Entity, With<Window>>,
+    If(mut published): If<Single<&mut PublishedWindowDragRegions>>,
+) {
+    published.allowed.clear();
+    published.blocked.clear();
+    for window in &windows {
+        let blocked = captures.iter().any(|host| host.0 == window)
+            || overlays
+                .iter()
+                .any(|(entity, node, visibility, keyboard, inline)| {
+                    !hierarchy.get(entity).is_some_and(|owner| owner != window)
+                        && OverlayState::resolve(
+                            node.map_or(Display::Flex, |node| node.display),
+                            visibility.copied().unwrap_or_default(),
+                            keyboard,
+                            inline,
+                        )
+                        .owns_input()
+                });
+        if blocked {
+            continue;
+        }
+        for (viewport_entity, viewport) in &viewports {
+            if hierarchy.get(viewport_entity) != Some(window) {
+                continue;
+            }
+            let rect = NodeRect::from(*viewport);
+            if rect.is_empty() {
+                continue;
+            }
+            for (page, reported) in &reported {
+                if hierarchy.get(page) != Some(window) {
+                    continue;
+                }
+                for report in reported.0.values() {
+                    if !report.left.is_finite()
+                        || !report.top.is_finite()
+                        || !report.width.is_finite()
+                        || !report.height.is_finite()
+                    {
+                        continue;
+                    }
+                    let Some(region) = Option::<WindowDragRegion>::from(ClippedDragRegion {
+                        left: report.left,
+                        top: report.top,
+                        width: report.width,
+                        height: report.height,
+                        bounds_min: rect.min(),
+                        bounds_max: rect.max(),
+                        scale: rect.scale(),
+                    }) else {
+                        continue;
+                    };
+                    if report.blocked {
+                        published.blocked.push((window, region));
+                    } else {
+                        published.allowed.push((window, region));
+                    }
+                }
+            }
+        }
+    }
 }
 
-impl WindowDragRegions<'_, '_> {
-    fn from_report(
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy_math::prelude::Vec2;
+    use vmux_contract::layout::window::WindowHost;
+    use vmux_page::webview::{DragPointQuery, DragRegionHit};
+
+    fn clip_report(
         reported: &WindowDragRegionEvent,
         header: ComputedNode,
     ) -> Option<WindowDragRegion> {
-        let rect = vmux_flex::NodeRect::from(header);
+        let rect = NodeRect::from(header);
         if rect.is_empty()
             || !reported.left.is_finite()
             || !reported.top.is_finite()
@@ -119,104 +182,6 @@ impl WindowDragRegions<'_, '_> {
             scale: rect.scale(),
         })
     }
-
-    fn blocked(&self, window: Entity) -> bool {
-        if self.captures.iter().any(|host| host.0 == window) {
-            return true;
-        }
-        for (entity, node, visibility, keyboard, inline) in &self.overlays {
-            if self
-                .hierarchy
-                .get(entity)
-                .is_some_and(|owner| owner != window)
-            {
-                continue;
-            }
-            if OverlayState::resolve(
-                node.map_or(Display::Flex, |node| node.display),
-                visibility.copied().unwrap_or_default(),
-                keyboard,
-                inline,
-            )
-            .owns_input()
-            {
-                return true;
-            }
-        }
-        false
-    }
-
-    pub fn contains(&self, window: Entity, position: Vec2) -> bool {
-        if self.blocked(window) {
-            return false;
-        }
-        let mut allowed = false;
-        for (viewport_entity, viewport) in &self.viewports {
-            if self.hierarchy.get(viewport_entity) != Some(window) {
-                continue;
-            }
-            for (page, reported) in &self.reported {
-                if self.hierarchy.get(page) != Some(window) {
-                    continue;
-                }
-                for report in reported.0.values() {
-                    let Some(region) = WindowDragRegions::from_report(report, *viewport) else {
-                        continue;
-                    };
-                    if !bool::from(DragRegionHit(region, position.x, position.y)) {
-                        continue;
-                    }
-                    if report.blocked {
-                        return false;
-                    }
-                    allowed = true;
-                }
-            }
-        }
-        allowed
-    }
-}
-
-fn publish_region(
-    regions: WindowDragRegions,
-    windows: Query<Entity, With<Window>>,
-    If(mut published): If<Single<&mut PublishedWindowDragRegions>>,
-) {
-    published.allowed.clear();
-    published.blocked.clear();
-    for window in &windows {
-        if regions.blocked(window) {
-            continue;
-        }
-        for (viewport_entity, viewport) in &regions.viewports {
-            if regions.hierarchy.get(viewport_entity) != Some(window) {
-                continue;
-            }
-            for (page, reported) in &regions.reported {
-                if regions.hierarchy.get(page) != Some(window) {
-                    continue;
-                }
-                for report in reported.0.values() {
-                    let Some(region) = WindowDragRegions::from_report(report, *viewport) else {
-                        continue;
-                    };
-                    if report.blocked {
-                        published.blocked.push((window, region));
-                    } else {
-                        published.allowed.push((window, region));
-                    }
-                }
-            }
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use bevy_ecs::system::RunSystemOnce;
-    use vmux_contract::layout::window::WindowHost;
-    use vmux_page::webview::DragPointQuery;
 
     struct HeaderNode;
 
@@ -244,7 +209,7 @@ mod tests {
             height: 40.0,
         };
 
-        let region = WindowDragRegions::from_report(&reported, header).expect("region");
+        let region = clip_report(&reported, header).expect("region");
 
         assert_eq!(region.left_px, 600.0);
         assert_eq!(region.top_px, 16.0);
@@ -259,7 +224,7 @@ mod tests {
     fn a_region_reaching_past_the_header_is_clipped_to_it() {
         let header = HeaderNode::at(Vec2::ZERO, Vec2::new(1000.0, 168.0), 0.5);
 
-        let region = WindowDragRegions::from_report(
+        let region = clip_report(
             &WindowDragRegionEvent {
                 id: "trailing".to_string(),
                 removed: false,
@@ -282,7 +247,7 @@ mod tests {
         let header = HeaderNode::at(Vec2::ZERO, Vec2::new(200.0, 84.0), 1.0);
 
         assert_eq!(
-            WindowDragRegions::from_report(
+            clip_report(
                 &WindowDragRegionEvent {
                     id: "trailing".to_string(),
                     removed: false,
@@ -292,12 +257,12 @@ mod tests {
                     width: 100.0,
                     height: 40.0,
                 },
-                header
+                header,
             ),
             None
         );
         assert_eq!(
-            WindowDragRegions::from_report(
+            clip_report(
                 &WindowDragRegionEvent {
                     id: "trailing".to_string(),
                     removed: false,
@@ -307,7 +272,7 @@ mod tests {
                     width: 0.0,
                     height: 40.0,
                 },
-                header
+                header,
             ),
             None
         );
@@ -438,23 +403,13 @@ mod tests {
             .world_mut()
             .spawn((
                 WindowOverlay,
-                vmux_ecs::KeyboardOwner,
+                KeyboardOwner,
                 Node::default(),
                 Visibility::Visible,
                 ChildOf(parent),
             ))
             .id();
         app.update();
-        let allowed = app
-            .world_mut()
-            .run_system_once(move |regions: WindowDragRegions| {
-                [
-                    regions.contains(first, Vec2::new(50.0, 20.0)),
-                    regions.contains(second, Vec2::new(50.0, 20.0)),
-                ]
-            })
-            .unwrap();
-        assert_eq!(allowed, [false, true]);
         let published = app
             .world_mut()
             .query::<&PublishedWindowDragRegions>()
@@ -465,16 +420,6 @@ mod tests {
         assert!(bool::from(DragPointQuery(&published, second, 50.0, 20.0)));
         app.world_mut().entity_mut(overlay).remove::<ChildOf>();
         app.update();
-        let allowed = app
-            .world_mut()
-            .run_system_once(move |regions: WindowDragRegions| {
-                [
-                    regions.contains(first, Vec2::new(50.0, 20.0)),
-                    regions.contains(second, Vec2::new(50.0, 20.0)),
-                ]
-            })
-            .unwrap();
-        assert_eq!(allowed, [false, false]);
         let published = app
             .world_mut()
             .query::<&PublishedWindowDragRegions>()

@@ -4,7 +4,6 @@ use bevy_ecs::prelude::{
     MessageReader, MessageWriter, Name, NonSend, On, Populated, PopulatedMessageReader, Query,
     Remove, Res, SystemSet, With, Without,
 };
-use bevy_ecs::system::SystemParam;
 use bevy_math::prelude::Vec2;
 use bevy_window::WindowResized;
 use bevy_window::prelude::Window;
@@ -55,32 +54,11 @@ struct Resize {
     window: Option<Entity>,
 }
 
-#[derive(SystemParam)]
-struct Windows<'w, 's> {
-    hierarchy: WindowHierarchy<'w, 's>,
-    windows: Query<'w, 's, &'static Window>,
-    focused: FocusedWindow<'w, 's>,
-}
-
-impl Windows<'_, '_> {
-    fn matches(current: Resize, previous: Resize) -> bool {
-        current.size == previous.size
-            && (current.scale - previous.scale).abs() < 0.01
-            && current.window == previous.window
-    }
-
-    fn target(&self, owner: Entity, size: Vec2) -> Resize {
-        let window = self.hierarchy.get(owner).or(self.focused.entity());
-        let scale = window
-            .and_then(|entity| self.windows.get(entity).ok())
-            .map(|window| window.resolution.scale_factor())
-            .filter(|scale| scale.is_finite() && *scale > 0.0)
-            .unwrap_or(1.0);
-        Resize {
-            size,
-            scale,
-            window,
-        }
+impl PartialEq for Resize {
+    fn eq(&self, other: &Self) -> bool {
+        self.size == other.size
+            && (self.scale - other.scale).abs() < 0.01
+            && self.window == other.window
     }
 }
 
@@ -136,14 +114,15 @@ fn request(
         (With<Browser>, Without<WindowOverlay>),
     >,
     attempts: Query<&Resize>,
-    windows: Windows,
+    hierarchy: WindowHierarchy,
+    windows: Query<&Window>,
+    focused: FocusedWindow,
     mut resized: MessageReader<WindowResized>,
-    mut requests: MessageWriter<ResizeRequested>,
-    mut wakes: MessageWriter<WakeRequested>,
     mut commands: Commands,
 ) {
     let force = resized.read().count() > 0;
     let mut newly_waiting = false;
+    let focused_window = focused.entity();
     for (owner, size, available, mut receipt) in &mut owners {
         if force {
             receipt.applied = None;
@@ -169,17 +148,24 @@ fn request(
         if receipt.waiting {
             receipt.waiting = false;
         }
-        let target = windows.target(owner, size.0);
-        if receipt
-            .applied
-            .is_some_and(|previous| Windows::matches(target, previous))
-        {
+        let window = hierarchy.get(owner).or(focused_window);
+        let scale = window
+            .and_then(|entity| windows.get(entity).ok())
+            .map(|window| window.resolution.scale_factor())
+            .filter(|scale| scale.is_finite() && *scale > 0.0)
+            .unwrap_or(1.0);
+        let target = Resize {
+            size: size.0,
+            scale,
+            window,
+        };
+        if receipt.applied.is_some_and(|previous| target == previous) {
             continue;
         }
         if let Some(attempt) = receipt.pending {
             if attempts
                 .get(attempt)
-                .is_ok_and(|previous| Windows::matches(target, *previous))
+                .is_ok_and(|previous| target == *previous)
             {
                 continue;
             }
@@ -195,10 +181,10 @@ fn request(
             ))
             .id();
         receipt.pending = Some(attempt);
-        requests.write(ResizeRequested(attempt));
+        commands.write_message(ResizeRequested(attempt));
     }
     if newly_waiting {
-        wakes.write(WakeRequested);
+        commands.write_message(WakeRequested);
     }
 }
 
@@ -231,11 +217,13 @@ fn confirm(
         (&WebviewSize, &Available, &mut Receipt),
         (With<Browser>, Without<WindowOverlay>),
     >,
-    windows: Windows,
-    mut wakes: MessageWriter<WakeRequested>,
+    hierarchy: WindowHierarchy,
+    windows: Query<&Window>,
+    focused: FocusedWindow,
     mut commands: Commands,
 ) {
     let mut submitted_any = false;
+    let focused_window = focused.entity();
     for event in completed.read() {
         let Ok((target, parent)) = attempts.get(event.attempt) else {
             continue;
@@ -250,15 +238,23 @@ fn confirm(
             continue;
         }
         receipt.pending = None;
-        if event.submitted
-            && available.0
-            && Windows::matches(windows.target(owner, size.0), *target)
-        {
+        let window = hierarchy.get(owner).or(focused_window);
+        let scale = window
+            .and_then(|entity| windows.get(entity).ok())
+            .map(|window| window.resolution.scale_factor())
+            .filter(|scale| scale.is_finite() && *scale > 0.0)
+            .unwrap_or(1.0);
+        let current = Resize {
+            size: size.0,
+            scale,
+            window,
+        };
+        if event.submitted && available.0 && current == *target {
             receipt.applied = Some(*target);
         }
     }
     if submitted_any {
-        wakes.write(WakeRequested);
+        commands.write_message(WakeRequested);
     }
 }
 

@@ -1,14 +1,14 @@
 use std::fmt::Write;
 
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
+use bevy_ecs::query::{QueryData, QueryFilter};
 use vmux_contract::browser::{
     BrowserInteractResponse, BrowserScrollResponse, BrowserSnapshotResponse,
     NavigationSnapshotReply,
 };
-use vmux_contract::layout::surface::Browser;
 
 use crate::page_backend::PageDocRevision;
+use crate::scroll::{InteractSnapshotResponseRoute, ScrollSnapshotResponseRoute};
 
 #[derive(Component)]
 pub(super) struct NavigationSnapshotRoute {
@@ -53,177 +53,60 @@ pub(super) struct SnapshotRouteTarget {
     pub(super) explicit_target: bool,
 }
 
-#[derive(SystemParam)]
-pub(super) struct SnapshotRouteQueries<'w, 's> {
-    routes: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static SnapshotResponseRoute,
-            Option<&'static SnapshotRouteTarget>,
-        ),
-    >,
-    navigation: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static NavigationSnapshotRoute,
-            Option<&'static SnapshotRouteTarget>,
-        ),
-    >,
-    scroll: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static crate::scroll::ScrollSnapshotResponseRoute,
-            Option<&'static SnapshotRouteTarget>,
-        ),
-    >,
-    interact: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static crate::scroll::InteractSnapshotResponseRoute,
-            Option<&'static SnapshotRouteTarget>,
-        ),
-    >,
-    pub(super) revisions: Query<'w, 's, &'static PageDocRevision>,
-    metadata: Query<
-        'w,
-        's,
-        (
-            Option<&'static vmux_ecs::PageMetadata>,
-            Option<&'static ChildOf>,
-        ),
-    >,
-    stack_meta: Query<'w, 's, &'static vmux_ecs::PageMetadata>,
+#[derive(QueryData)]
+pub(super) struct SnapshotRouteEntry {
+    pub(super) entity: Entity,
+    pub(super) response: Option<&'static SnapshotResponseRoute>,
+    pub(super) navigation: Option<&'static NavigationSnapshotRoute>,
+    pub(super) scroll: Option<&'static ScrollSnapshotResponseRoute>,
+    pub(super) interact: Option<&'static InteractSnapshotResponseRoute>,
+    pub(super) target: Option<&'static SnapshotRouteTarget>,
 }
 
-impl SnapshotRouteQueries<'_, '_> {
-    pub(super) fn find(
-        &self,
-        request_id: [u8; 16],
-        webview: Entity,
-        doc_revision: PageDocRevision,
-    ) -> Option<(u8, Entity, bool)> {
-        let matches = |t: Option<&SnapshotRouteTarget>| {
-            t.is_none_or(|t| t.webview == webview && t.doc_revision == doc_revision)
-        };
-        if let Some((entity, _, target)) = self
-            .navigation
-            .iter()
-            .find(|(_, r, t)| r.request_id == request_id && matches(*t))
-        {
-            return Some((0, entity, target.is_some_and(|t| t.explicit_target)));
-        }
-        if let Some((entity, _, target)) = self
-            .scroll
-            .iter()
-            .find(|(_, r, t)| r.request_id == request_id && matches(*t))
-        {
-            return Some((1, entity, target.is_some_and(|t| t.explicit_target)));
-        }
-        if let Some((entity, _, target)) = self
-            .interact
-            .iter()
-            .find(|(_, r, t)| r.request_id == request_id && matches(*t))
-        {
-            return Some((2, entity, target.is_some_and(|t| t.explicit_target)));
-        }
-        self.routes
-            .iter()
-            .find(|(_, r, t)| r.request_id == request_id && matches(*t))
-            .map(|(entity, _, target)| (3, entity, target.is_some_and(|t| t.explicit_target)))
-    }
-
-    pub(super) fn pending_route(&self, request_id: [u8; 16]) -> Option<(u8, Entity)> {
-        if let Some((entity, _, _)) = self
-            .navigation
-            .iter()
-            .find(|(_, r, _)| r.request_id == request_id)
-        {
-            return Some((0, entity));
-        }
-        if let Some((entity, _, _)) = self
-            .scroll
-            .iter()
-            .find(|(_, r, _)| r.request_id == request_id)
-        {
-            return Some((1, entity));
-        }
-        self.interact
-            .iter()
-            .find(|(_, r, _)| r.request_id == request_id)
-            .map(|(entity, _, _)| (2, entity))
-    }
-
-    pub(super) fn missing_routes(
-        &self,
-        browsers: &Query<(), With<Browser>>,
-    ) -> Vec<(u8, Entity, [u8; 16])> {
-        let mut missing = Vec::new();
-        for (entity, route, target) in &self.routes {
-            if target.is_some_and(|t| !browsers.contains(t.webview)) {
-                missing.push((3, entity, route.request_id));
-            }
-        }
-        for (entity, route, target) in &self.navigation {
-            if target.is_some_and(|t| !browsers.contains(t.webview)) {
-                missing.push((0, entity, route.request_id));
-            }
-        }
-        for (entity, route, target) in &self.scroll {
-            if target.is_some_and(|t| !browsers.contains(t.webview)) {
-                missing.push((1, entity, route.request_id));
-            }
-        }
-        for (entity, route, target) in &self.interact {
-            if target.is_some_and(|t| !browsers.contains(t.webview)) {
-                missing.push((2, entity, route.request_id));
-            }
-        }
-        missing
-    }
-
-    pub(super) fn native_vmux_fallback(&self, webview: Entity) -> Option<String> {
-        let (own, parent) = self.metadata.get(webview).ok()?;
-        let meta = own
-            .or_else(|| self.stack_meta.get(parent?.parent()).ok())
-            .filter(|m| vmux_api::VmuxRoute::parse(&m.url).is_some())?;
-        Some(serde_json::json!({ "url": meta.url, "title": meta.title }).to_string())
-    }
+#[derive(QueryFilter)]
+pub(super) struct AnySnapshotRoute {
+    _route: Or<(
+        With<SnapshotResponseRoute>,
+        With<NavigationSnapshotRoute>,
+        With<ScrollSnapshotResponseRoute>,
+        With<InteractSnapshotResponseRoute>,
+    )>,
 }
 
-#[derive(SystemParam)]
-pub(super) struct SnapshotRouteReplies<'w> {
-    writer: MessageWriter<'w, BrowserSnapshotResponse>,
-    navigation_writer: MessageWriter<'w, NavigationSnapshotReply>,
-    scroll_writer: MessageWriter<'w, BrowserScrollResponse>,
-    interact_writer: MessageWriter<'w, BrowserInteractResponse>,
+pub(super) struct SnapshotRouteReply {
+    pub(super) kind: u8,
+    pub(super) request_id: [u8; 16],
+    pub(super) result: Result<String, String>,
 }
 
-impl SnapshotRouteReplies<'_> {
-    pub(super) fn send(&mut self, kind: u8, request_id: [u8; 16], result: Result<String, String>) {
-        match kind {
+impl Command for SnapshotRouteReply {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        match self.kind {
             0 => {
-                self.navigation_writer
-                    .write(NavigationSnapshotReply { request_id, result });
+                world.write_message(NavigationSnapshotReply {
+                    request_id: self.request_id,
+                    result: self.result,
+                });
             }
             1 => {
-                self.scroll_writer
-                    .write(BrowserScrollResponse { request_id, result });
+                world.write_message(BrowserScrollResponse {
+                    request_id: self.request_id,
+                    result: self.result,
+                });
             }
             2 => {
-                self.interact_writer
-                    .write(BrowserInteractResponse { request_id, result });
+                world.write_message(BrowserInteractResponse {
+                    request_id: self.request_id,
+                    result: self.result,
+                });
             }
             _ => {
-                self.writer
-                    .write(BrowserSnapshotResponse { request_id, result });
+                world.write_message(BrowserSnapshotResponse {
+                    request_id: self.request_id,
+                    result: self.result,
+                });
             }
         }
     }

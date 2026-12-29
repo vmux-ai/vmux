@@ -1,7 +1,7 @@
 use super::*;
 use crate::NavigationRequest;
 use bevy_app::prelude::{App, Plugin};
-use bevy_ecs::prelude::{MessageReader, MessageWriter};
+use bevy_ecs::prelude::MessageReader;
 use vmux_cef::prelude::HostWindow;
 use vmux_contract::layout::surface::{Browser, Current, SurfaceBlocked};
 use vmux_contract::layout::window::WindowHost;
@@ -36,24 +36,22 @@ struct Invalidate {
     at: Instant,
 }
 
-fn claim(
-    mut requests: MessageReader<Claim>,
-    mut history: HistoryClaims,
-    mut navigations: MessageWriter<NavigationRequest>,
-) {
+fn claim(mut requests: MessageReader<Claim>, mut commands: Commands) {
     for request in requests.read() {
-        if history.claim(request.surface, request.operation, request.at) {
-            navigations.write(NavigationRequest::surface(
-                request.surface,
-                request.operation,
-            ));
-        }
+        commands.trigger(HistoryClaimRequest {
+            surface: request.surface,
+            operation: request.operation,
+            at: request.at,
+        });
     }
 }
 
-fn invalidate(mut requests: MessageReader<Invalidate>, mut history: HistoryClaims) {
+fn invalidate(mut requests: MessageReader<Invalidate>, mut commands: Commands) {
     for request in requests.read() {
-        history.invalidate(request.surface, request.at);
+        commands.trigger(HistoryInvalidate {
+            surface: request.surface,
+            at: request.at,
+        });
     }
 }
 

@@ -7,13 +7,16 @@ use vmux_contract::browser::{
     BrowserPressKeyRequest, BrowserScrollRequest, BrowserScrollResponse, BrowserSelectRequest,
     BrowserSnapshotRequest,
 };
-use vmux_ecs::PageMetadata;
+use vmux_contract::layout::pane::LeafPane;
+use vmux_contract::layout::stack::{FocusedStack, LayoutFocus, LiveStack};
+use vmux_contract::layout::surface::{Browser, StackSurface, SurfaceBlocked};
+use vmux_contract::terminal::{ProcessExited, Terminal};
+use vmux_ecs::{LastActivatedAt, PageMetadata, PageTransition};
 
 use crate::page_backend::{PageDocRevision, PageScriptDispatch};
 use crate::snapshot::LastSnapshotRefs;
-use crate::targets::{BrowserTarget, BrowserTargetKind, BrowserTargets};
+use crate::targets::{BrowserTarget, BrowserTargetKind};
 pub use vmux_contract::browser::SensitivePaneMask;
-use vmux_contract::layout::stack::FocusedStack;
 use vmux_page::webview::cookie_consent::{AUTO_REJECT_COOKIE_BANNERS_JS, CookieConsentUrl};
 use vmux_page::webview::scripts::{
     ClickScript, FillScript, HoverScript, InteractionScript, KeyChordScript, ScrollScript,
@@ -25,7 +28,13 @@ pub(crate) struct ScrollPlugin;
 #[derive(SystemParam)]
 pub(crate) struct PageInteractionTargets<'w, 's> {
     active: FocusedStack<'w, 's>,
-    targets: BrowserTargets<'w, 's>,
+    panes: Query<'w, 's, Entity, LeafPane>,
+    stacks: Query<'w, 's, (Entity, &'static LastActivatedAt), LiveStack>,
+    focus: LayoutFocus<'w, 's>,
+    surfaces: StackSurface<'w, 's>,
+    browsers:
+        Query<'w, 's, (&'static ChildOf, Has<SurfaceBlocked>, Has<PageTransition>), With<Browser>>,
+    terminals: Query<'w, 's, (), (With<Terminal>, Without<ProcessExited>)>,
     metadata: Query<'w, 's, &'static PageMetadata>,
     masked: Query<'w, 's, (), With<SensitivePaneMask>>,
     refs_q: Query<'w, 's, &'static LastSnapshotRefs>,
@@ -33,38 +42,62 @@ pub(crate) struct PageInteractionTargets<'w, 's> {
 }
 
 impl PageInteractionTargets<'_, '_> {
+    fn is_settled_webview(&self, webview: Entity) -> bool {
+        let Ok((parent, blocked, transitioning)) = self.browsers.get(webview) else {
+            return false;
+        };
+        !blocked && !transitioning && self.surfaces.is_settled(parent.parent(), webview)
+    }
+
     pub(crate) fn resolve_target(
         &self,
         webview: Option<Entity>,
         pane: Option<&str>,
     ) -> Option<Entity> {
         if let Some(webview) = webview {
-            return self.targets.is_settled_webview(webview).then_some(webview);
+            return self.is_settled_webview(webview).then_some(webview);
         }
         let resolved_pane = |pane: Option<&str>| {
             let target = match pane {
-                Some(target) => self.targets.target(target),
+                Some(raw) => BrowserTarget::try_from(raw)
+                    .ok()
+                    .filter(|target| match target.kind {
+                        BrowserTargetKind::Pane => self.panes.contains(target.entity),
+                        BrowserTargetKind::Stack => self.stacks.contains(target.entity),
+                    }),
                 None => self
                     .active
                     .local()
                     .pane
-                    .filter(|pane| self.targets.contains_pane(*pane))
+                    .filter(|pane| self.panes.contains(*pane))
                     .map(|entity| BrowserTarget {
                         kind: BrowserTargetKind::Pane,
                         entity,
                     }),
             }?;
-            self.targets
-                .webview(target)
-                .filter(|webview| self.targets.is_settled_webview(*webview))
+            let stack = match target.kind {
+                BrowserTargetKind::Pane => self.focus.stack(target.entity),
+                BrowserTargetKind::Stack => Some(target.entity),
+            }?;
+            let entity = self.surfaces.current(stack)?;
+            (!self.terminals.contains(entity) && self.is_settled_webview(entity)).then_some(entity)
         };
         if pane.is_some() {
             return resolved_pane(pane);
         }
         resolved_pane(None).or_else(|| {
-            self.targets
-                .most_recent_webview()
-                .filter(|webview| self.targets.is_settled_webview(*webview))
+            self.stacks
+                .iter()
+                .filter_map(|(stack, timestamp)| {
+                    let entity = self.surfaces.current(stack)?;
+                    if self.terminals.contains(entity) {
+                        return None;
+                    }
+                    Some((entity, timestamp.0))
+                })
+                .max_by_key(|&(_, timestamp)| timestamp)
+                .map(|(entity, _)| entity)
+                .filter(|webview| self.is_settled_webview(*webview))
         })
     }
 

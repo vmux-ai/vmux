@@ -25,11 +25,8 @@ crates/product/feature/vmux_shortcut/src/claim.rs|MissingKeyContext
 crates/product/feature/vmux_shortcut/src/claim.rs|PageHost
 crates/product/feature/vmux_simulator/src/host/attachment.rs|Attaching
 crates/product/feature/vmux_simulator/src/host/input/control.rs|ControlAttachmentData
-crates/product/vmux_browser/src/host.rs|LayoutPointerCapture
-crates/product/vmux_browser/src/input.rs|ButtonDispatchInput
 crates/product/vmux_browser/src/present.rs|LayoutKeyboardCapture
 crates/product/vmux_browser/src/present.rs|LayoutKeyboardHost
-crates/product/vmux_browser/src/present/layout.rs|ChildTransformInput
 crates/product/vmux_contract/src/layout/space.rs|SpaceRow
 crates/sdk/vmux_db/src/lib.rs|AnchorlessMemory
 crates/sdk/vmux_db/src/lib.rs|CompletedOpFilter

@@ -1,5 +1,5 @@
 #[cfg(feature = "host")]
-use appearance::BrowserTheme;
+use appearance::AcceptLanguageList;
 #[cfg(feature = "host")]
 use bevy_app::prelude::*;
 #[cfg(feature = "host")]
@@ -13,8 +13,6 @@ pub use command::{
     NavigationOperation, NavigationRequest, OpenRequest, ShowDevToolsRequest, ZoomChange,
     ZoomRequest,
 };
-#[cfg(feature = "host")]
-pub use host::AgentBrowserResolve;
 #[cfg(feature = "host")]
 pub use host_focus::{HostFocusIntent, HostFocusTarget};
 #[cfg(feature = "host")]
@@ -61,8 +59,6 @@ pub use vmux_page::webview::{
 };
 #[cfg(feature = "host")]
 use vmux_profile::{Environment, Paths, Profile};
-#[cfg(feature = "host")]
-pub use window_drag::WindowDragRegions;
 
 #[vmux_feature::manifest]
 pub(crate) struct Feature;
@@ -320,7 +316,7 @@ impl Plugin for BrowserPlugin {
             .map(|appearance| appearance.locale.clone())
             .unwrap_or_else(|| "system".to_string());
         let startup_locale = vmux_ui::i18n::Locale::requested(Some(&startup_locale_raw));
-        let startup_accept_language_list = BrowserTheme::accept_language_list(&startup_locale);
+        let startup_accept_language_list = AcceptLanguageList::from(&startup_locale).0;
         app.add_plugins((
             BrowserSettingsPlugin,
             cef_bridge::CefUiBridgePlugin,

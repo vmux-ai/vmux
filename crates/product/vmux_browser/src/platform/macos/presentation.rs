@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
+use bevy_ecs::query::QueryData;
 use bevy_window::prelude::*;
 use bevy_winit::{EventLoopProxyWrapper, WinitUserEvent};
 use vmux_cef::prelude::HostWindow;
@@ -12,9 +12,9 @@ use vmux_contract::layout::tab::Layer as PresentationLayer;
 use vmux_contract::layout::{
     LayoutSettings, NativeSelectionCommitted, NativeSurfaceReused, PendingWebviewReveal,
 };
-use vmux_ecs::CascadeRemovePlugin;
 use vmux_ecs::page::{HostsPage, PageReady};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
+use vmux_ecs::{CascadeRemovePlugin, PagePresented, PageTransition, UiStateFlushSet};
 use vmux_page::{PagePlacement, PlatformWebView, SiblingOrder, WryWebViews};
 
 use super::native_focus::{HostedSurface, HostedSurfaceGeneration};
@@ -59,7 +59,7 @@ impl Plugin for SurfacePresentationPlugin {
             )
                 .chain()
                 .in_set(NativeSurfaceSet::Place)
-                .after(vmux_ecs::UiStateFlushSet)
+                .after(UiStateFlushSet)
                 .after(crate::BrowserSystemSet::SyncWindowedFrames),
         )
         .add_systems(
@@ -84,7 +84,7 @@ pub(super) struct PresentationCompleted {
     pub(super) cached: bool,
 }
 
-#[derive(bevy_ecs::query::QueryData)]
+#[derive(QueryData)]
 #[query_data(mutable)]
 struct HostedPresentation {
     entity: Entity,
@@ -93,121 +93,116 @@ struct HostedPresentation {
     generation: &'static HostedSurfaceGeneration,
     handoff: Option<&'static SurfaceHandoff>,
     opacity: Option<&'static SurfaceOpacity>,
+    frame: Option<&'static PaneFrame>,
+    ring: Option<&'static FocusRing>,
+    all_corners: Option<&'static AllCorners>,
+    warm_spare: Has<WarmPageSpare>,
     paint_ready: Has<SurfacePaintReady>,
     ready: Has<PageReady>,
-    presented: Has<vmux_ecs::PagePresented>,
+    presented: Has<PagePresented>,
     blocked: Has<SurfaceBlocked>,
-    transitioning: Has<vmux_ecs::PageTransition>,
+    transitioning: Has<PageTransition>,
     revealing: Has<PendingWebviewReveal>,
 }
 
-#[derive(SystemParam)]
-pub(super) struct Placement<'w, 's> {
-    ready_spares: Query<'w, 's, (), (With<WarmPageSpare>, With<PageReady>)>,
-    frames: Query<'w, 's, &'static PaneFrame>,
-    rings: Query<'w, 's, &'static FocusRing>,
-    corners: Query<'w, 's, &'static AllCorners>,
-    windows: Query<'w, 's, &'static Window>,
-    capturing: Query<'w, 's, &'static HostWindow, (With<LayoutCef>, LayoutPointerCapture)>,
-    settings: Query<'w, 's, &'static LayoutSettings>,
-    frame_queries: WindowFrameQueries<'w, 's>,
+pub(super) struct PaintsInFront(pub(super) bool);
+
+impl From<PagePlacement> for PaintsInFront {
+    fn from(placement: PagePlacement) -> Self {
+        Self(matches!(
+            placement,
+            PagePlacement::Layout | PagePlacement::Modal
+        ))
+    }
 }
 
-impl Placement<'_, '_> {
-    fn presentation(
-        &self,
-        entity: Entity,
-        page: &HostedSurface,
-        handoff: Option<&SurfaceHandoff>,
-        opacity: Option<&SurfaceOpacity>,
-        paint_ready: bool,
-    ) -> SurfacePresentation {
-        if self.ready_spares.contains(entity) {
-            return SurfacePresentation::Hidden;
+pub(super) struct PointerOrder(pub(super) Option<SiblingOrder>);
+
+impl From<(PagePlacement, bool, bool, PresentationLayer)> for PointerOrder {
+    fn from(
+        (placement, capturing, pending, presentation): (
+            PagePlacement,
+            bool,
+            bool,
+            PresentationLayer,
+        ),
+    ) -> Self {
+        if capturing && placement == PagePlacement::Pane {
+            return Self(Some(SiblingOrder::Back));
         }
-        let window = self.windows.get(page.window).ok();
-        let Some(frame) = self.frame(page.placement, entity, window) else {
-            return SurfacePresentation::Hidden;
+        match presentation {
+            PresentationLayer::Retained => return Self(Some(SiblingOrder::Front)),
+            PresentationLayer::Incoming => return Self(Some(SiblingOrder::Back)),
+            PresentationLayer::Current | PresentationLayer::Hidden => {}
+        }
+        if pending {
+            return Self(Some(SiblingOrder::Front));
+        }
+        Self(match placement {
+            PagePlacement::Layout if !capturing => Some(SiblingOrder::Back),
+            PagePlacement::Layout | PagePlacement::Modal => Some(SiblingOrder::Front),
+            PagePlacement::Pane => Some(SiblingOrder::Front),
+        })
+    }
+}
+
+struct NextSurfacePresentation(SurfacePresentation);
+
+impl<'a>
+    From<(
+        &'a HostedPresentationItem<'_, '_>,
+        Option<&'a Window>,
+        bool,
+        f64,
+        PresentationLayer,
+    )> for NextSurfacePresentation
+{
+    fn from(
+        (item, window, capturing, radius, layer): (
+            &'a HostedPresentationItem<'_, '_>,
+            Option<&'a Window>,
+            bool,
+            f64,
+            PresentationLayer,
+        ),
+    ) -> Self {
+        if item.warm_spare && item.ready {
+            return Self(SurfacePresentation::Hidden);
+        }
+        let placement = item.page.placement;
+        let frame = match placement {
+            PagePlacement::Layout => window.map(|window| PaneFrame {
+                left: 0.0,
+                top: 0.0,
+                width: window.width(),
+                height: window.height(),
+            }),
+            PagePlacement::Pane | PagePlacement::Modal => item.frame.copied(),
         };
-        let all_corners = self.corners.get(entity).is_ok_and(|corners| corners.0);
-        let ring = self.rings.get(entity).copied().unwrap_or_default();
-        let capturing = self.capturing.iter().any(|host| host.0 == page.window);
-        let pending = handoff.is_some_and(|h| !h.retain_visible);
-        let opacity = if handoff.is_some_and(|h| !paint_ready && !h.retain_visible) {
+        let Some(frame) = frame else {
+            return Self(SurfacePresentation::Hidden);
+        };
+        let pending = item.handoff.is_some_and(|h| !h.retain_visible);
+        let opacity = if item
+            .handoff
+            .is_some_and(|h| !item.paint_ready && !h.retain_visible)
+        {
             0.0
         } else {
-            match opacity {
+            match item.opacity {
                 Some(opacity) => opacity.0,
                 None if pending => 0.0,
                 None => 1.0,
             }
         };
-        SurfacePresentation::Visible {
+        Self(SurfacePresentation::Visible {
             frame,
-            radius: self
-                .settings
-                .iter()
-                .next()
-                .map_or(LayoutSettings::default().radius, |settings| settings.radius)
-                as f64,
+            radius,
             opacity,
-            all_corners,
-            ring,
-            order: Self::pointer_order(
-                page.placement,
-                capturing,
-                pending,
-                self.frame_queries.presentation(entity),
-            ),
-        }
-    }
-
-    pub(super) fn paints_in_front(placement: PagePlacement) -> bool {
-        matches!(placement, PagePlacement::Layout | PagePlacement::Modal)
-    }
-
-    pub(super) fn pointer_order(
-        placement: PagePlacement,
-        capturing: bool,
-        pending: bool,
-        presentation: PresentationLayer,
-    ) -> Option<SiblingOrder> {
-        if capturing && placement == PagePlacement::Pane {
-            return Some(SiblingOrder::Back);
-        }
-        match presentation {
-            PresentationLayer::Retained => return Some(SiblingOrder::Front),
-            PresentationLayer::Incoming => return Some(SiblingOrder::Back),
-            PresentationLayer::Current | PresentationLayer::Hidden => {}
-        }
-        if pending {
-            return Some(SiblingOrder::Front);
-        }
-        match placement {
-            PagePlacement::Layout if !capturing => Some(SiblingOrder::Back),
-            PagePlacement::Layout | PagePlacement::Modal => Some(SiblingOrder::Front),
-            PagePlacement::Pane => Some(SiblingOrder::Front),
-        }
-    }
-
-    fn frame(
-        &self,
-        placement: PagePlacement,
-        entity: Entity,
-        window: Option<&Window>,
-    ) -> Option<PaneFrame> {
-        match placement {
-            PagePlacement::Layout => {
-                let window = window?;
-                Some(PaneFrame {
-                    left: 0.0,
-                    top: 0.0,
-                    width: window.width(),
-                    height: window.height(),
-                })
-            }
-            PagePlacement::Pane | PagePlacement::Modal => self.frames.get(entity).ok().copied(),
-        }
+            all_corners: item.all_corners.is_some_and(|corners| corners.0),
+            ring: item.ring.copied().unwrap_or_default(),
+            order: PointerOrder::from((placement, capturing, pending, layer)).0,
+        })
     }
 }
 
@@ -263,11 +258,19 @@ fn collect(
 fn place(
     If(views): If<NonSend<WryWebViews>>,
     mut hosted: Populated<HostedPresentation, With<HostsPage>>,
-    lookup: Placement,
+    windows: Query<&Window>,
+    capturing: Query<&HostWindow, (With<LayoutCef>, LayoutPointerCapture)>,
+    settings: Query<&LayoutSettings>,
+    frame_queries: WindowFrameQueries,
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
     let now = clock.now();
+    let radius = settings
+        .iter()
+        .next()
+        .map_or(LayoutSettings::default().radius, |settings| settings.radius)
+        as f64;
     for mut item in &mut hosted {
         let entity = item.entity;
         let Some(surface) = views.active.get(&entity) else {
@@ -275,13 +278,15 @@ fn place(
         };
         let native = PlatformWebView(&surface.raw);
         let pending = item.handoff.is_some_and(|h| !h.retain_visible);
-        let next = lookup.presentation(
-            entity,
-            &item.page,
-            item.handoff,
-            item.opacity,
-            item.paint_ready,
-        );
+        let layer = frame_queries.presentation(entity);
+        let next = NextSurfacePresentation::from((
+            &item,
+            windows.get(item.page.window).ok(),
+            capturing.iter().any(|host| host.0 == item.page.window),
+            radius,
+            layer,
+        ))
+        .0;
         let reusable = item.ready
             && item.presented
             && item.handoff.is_none()
@@ -290,7 +295,7 @@ fn place(
             && !item.revealing
             && !views.replacements.contains_key(&entity);
         let cached = reusable
-            && lookup.frame_queries.presentation(entity) == PresentationLayer::Incoming
+            && layer == PresentationLayer::Incoming
             && item.history.cached.is_some_and(|cached| {
                 cached.matches(
                     item.generation.0,
