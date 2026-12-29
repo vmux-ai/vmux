@@ -15,9 +15,24 @@ pub struct WireReply {
     pub(crate) receiver: crossbeam_channel::Receiver<Value>,
 }
 
-impl WireReply {
-    pub fn new(id: i64, receiver: crossbeam_channel::Receiver<Value>) -> Self {
-        Self { id, receiver }
+pub(crate) struct CancelledWireRequest;
+
+impl From<(&TransportHandle, i64)> for CancelledWireRequest {
+    fn from((handle, id): (&TransportHandle, i64)) -> Self {
+        let removed = handle
+            .pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&id)
+            .is_some();
+        if removed {
+            let _ = handle.outgoing.send(serde_json::json!({
+                "jsonrpc": "2.0",
+                "method": "$/cancelRequest",
+                "params": { "id": id },
+            }));
+        }
+        Self
     }
 }
 
@@ -72,27 +87,7 @@ impl TransportHandle {
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .remove(&id);
         }
-        WireReply::new(id, receiver)
-    }
-
-    pub fn notify(&self, method: &str, params: Value) {
-        let _ = self.outgoing.send(serde_json::json!({
-            "jsonrpc": "2.0",
-            "method": method,
-            "params": params,
-        }));
-    }
-
-    pub fn cancel(&self, id: i64) {
-        let removed = self
-            .pending
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .remove(&id)
-            .is_some();
-        if removed {
-            self.notify("$/cancelRequest", serde_json::json!({ "id": id }));
-        }
+        WireReply { id, receiver }
     }
 
     pub fn capabilities(&self) -> &ServerCapabilities {
@@ -108,24 +103,27 @@ impl TransportHandle {
     }
 
     pub fn did_open(&self, uri: &str, language: &str, version: i32, text: &str) {
-        self.notify(
-            "textDocument/didOpen",
-            serde_json::json!({ "textDocument": { "uri": uri, "languageId": language, "version": version, "text": text } }),
-        );
+        let _ = self.outgoing.send(serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": { "textDocument": { "uri": uri, "languageId": language, "version": version, "text": text } },
+        }));
     }
 
     pub fn did_change(&self, uri: &str, version: i32, text: &str) {
-        self.notify(
-            "textDocument/didChange",
-            serde_json::json!({ "textDocument": { "uri": uri, "version": version }, "contentChanges": [{ "text": text }] }),
-        );
+        let _ = self.outgoing.send(serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didChange",
+            "params": { "textDocument": { "uri": uri, "version": version }, "contentChanges": [{ "text": text }] },
+        }));
     }
 
     pub fn did_close(&self, uri: &str) {
-        self.notify(
-            "textDocument/didClose",
-            serde_json::json!({ "textDocument": { "uri": uri } }),
-        );
+        let _ = self.outgoing.send(serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didClose",
+            "params": { "textDocument": { "uri": uri } },
+        }));
     }
 }
 
@@ -199,7 +197,10 @@ impl<'a> Capabilities<'a> {
                 )
             }
             "textDocument/completion" => caps.completion_provider.is_some(),
-            "textDocument/definition" => Self::offered(&caps.definition_provider),
+            "textDocument/definition" => matches!(
+                caps.definition_provider,
+                Some(lsp_types::OneOf::Left(true) | lsp_types::OneOf::Right(_))
+            ),
             "textDocument/declaration" => match &caps.declaration_provider {
                 Some(lsp_types::DeclarationCapability::Simple(enabled)) => *enabled,
                 Some(_) => true,
@@ -215,22 +216,27 @@ impl<'a> Capabilities<'a> {
                 Some(_) => true,
                 None => false,
             },
-            "textDocument/references" => Self::offered(&caps.references_provider),
-            "textDocument/documentSymbol" => Self::offered(&caps.document_symbol_provider),
-            "textDocument/rename" => Self::offered(&caps.rename_provider),
-            "textDocument/formatting" => Self::offered(&caps.document_formatting_provider),
-            "textDocument/rangeFormatting" => {
-                Self::offered(&caps.document_range_formatting_provider)
-            }
+            "textDocument/references" => matches!(
+                caps.references_provider,
+                Some(lsp_types::OneOf::Left(true) | lsp_types::OneOf::Right(_))
+            ),
+            "textDocument/documentSymbol" => matches!(
+                caps.document_symbol_provider,
+                Some(lsp_types::OneOf::Left(true) | lsp_types::OneOf::Right(_))
+            ),
+            "textDocument/rename" => matches!(
+                caps.rename_provider,
+                Some(lsp_types::OneOf::Left(true) | lsp_types::OneOf::Right(_))
+            ),
+            "textDocument/formatting" => matches!(
+                caps.document_formatting_provider,
+                Some(lsp_types::OneOf::Left(true) | lsp_types::OneOf::Right(_))
+            ),
+            "textDocument/rangeFormatting" => matches!(
+                caps.document_range_formatting_provider,
+                Some(lsp_types::OneOf::Left(true) | lsp_types::OneOf::Right(_))
+            ),
             _ => true,
-        }
-    }
-
-    fn offered<T>(provider: &Option<lsp_types::OneOf<bool, T>>) -> bool {
-        match provider {
-            Some(lsp_types::OneOf::Left(yes)) => *yes,
-            Some(lsp_types::OneOf::Right(_)) => true,
-            None => false,
         }
     }
 }

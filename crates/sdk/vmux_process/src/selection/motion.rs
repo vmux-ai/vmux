@@ -8,233 +8,193 @@ enum CopyModeCharClass {
     Punct,
 }
 
-pub(super) struct WordMotion<'a> {
-    emulator: &'a TerminalEmulator,
-    cols: u16,
-    rows: u16,
-}
-
-impl<'a> WordMotion<'a> {
-    pub(super) fn new(emulator: &'a TerminalEmulator, cols: u16, rows: u16) -> Self {
-        Self {
-            emulator,
-            cols,
-            rows,
-        }
-    }
-
-    fn char_class(&self, col: u16, row: u16, big_word: bool) -> CopyModeCharClass {
-        let Some(ch) = self.emulator.cell_char(col, row) else {
-            return CopyModeCharClass::Space;
+impl From<(&TerminalEmulator, u16, u16, bool)> for CopyModeCharClass {
+    fn from((emulator, col, row, big_word): (&TerminalEmulator, u16, u16, bool)) -> Self {
+        let Some(ch) = emulator.cell_char(col, row) else {
+            return Self::Space;
         };
         if ch.is_whitespace() {
-            CopyModeCharClass::Space
+            Self::Space
         } else if big_word || SelectionBounds::is_word_char(ch) {
-            CopyModeCharClass::Word
+            Self::Word
         } else {
-            CopyModeCharClass::Punct
+            Self::Punct
         }
-    }
-
-    fn pos_to_index(&self, col: u16, row: u16) -> usize {
-        row as usize * self.cols as usize + col as usize
-    }
-
-    fn index_to_pos(&self, idx: usize) -> (u16, u16) {
-        let cols = self.cols.max(1) as usize;
-        let max_idx = (self.rows.max(1) as usize * cols).saturating_sub(1);
-        let idx = idx.min(max_idx);
-        ((idx % cols) as u16, (idx / cols) as u16)
-    }
-
-    pub(super) fn forward(&self, col: u16, row: u16, big_word: bool) -> (u16, u16) {
-        let max_idx = (self.rows.max(1) as usize * self.cols.max(1) as usize).saturating_sub(1);
-        let mut idx = self.pos_to_index(col, row).min(max_idx);
-        if idx >= max_idx {
-            return self.index_to_pos(idx);
-        }
-        let (c, r) = self.index_to_pos(idx);
-        let cls = self.char_class(c, r, big_word);
-        if cls != CopyModeCharClass::Space {
-            while idx < max_idx {
-                let (nc, nr) = self.index_to_pos(idx + 1);
-                if self.char_class(nc, nr, big_word) != cls {
-                    break;
-                }
-                idx += 1;
-            }
-        }
-        while idx < max_idx {
-            let (nc, nr) = self.index_to_pos(idx + 1);
-            if self.char_class(nc, nr, big_word) != CopyModeCharClass::Space {
-                idx += 1;
-                break;
-            }
-            idx += 1;
-        }
-        self.index_to_pos(idx)
-    }
-
-    pub(super) fn backward(&self, col: u16, row: u16, big_word: bool) -> (u16, u16) {
-        let mut idx = self.pos_to_index(col, row);
-        if idx == 0 {
-            return self.index_to_pos(0);
-        }
-        idx -= 1;
-        while idx > 0 {
-            let (c, r) = self.index_to_pos(idx);
-            if self.char_class(c, r, big_word) != CopyModeCharClass::Space {
-                break;
-            }
-            idx -= 1;
-        }
-        let (c, r) = self.index_to_pos(idx);
-        let cls = self.char_class(c, r, big_word);
-        while idx > 0 {
-            let (pc, pr) = self.index_to_pos(idx - 1);
-            if self.char_class(pc, pr, big_word) != cls {
-                break;
-            }
-            idx -= 1;
-        }
-        self.index_to_pos(idx)
     }
 }
 
-pub(super) struct WordEndMotion<'a>(WordMotion<'a>);
+pub(super) struct WordMotion<'a>(
+    pub(super) &'a TerminalEmulator,
+    pub(super) (u16, u16),
+    pub(super) (u16, u16),
+    pub(super) bool,
+    pub(super) bool,
+);
 
-impl<'a> WordEndMotion<'a> {
-    pub(super) fn new(emulator: &'a TerminalEmulator, cols: u16, rows: u16) -> Self {
-        Self(WordMotion::new(emulator, cols, rows))
-    }
-
-    pub(super) fn forward(&self, col: u16, row: u16, big_word: bool) -> (u16, u16) {
-        let max_idx = (self.0.rows.max(1) as usize * self.0.cols.max(1) as usize).saturating_sub(1);
-        let mut idx = self.0.pos_to_index(col, row).min(max_idx);
-        if idx >= max_idx {
-            return self.0.index_to_pos(idx);
-        }
-        let (c, r) = self.0.index_to_pos(idx);
-        let cls = self.0.char_class(c, r, big_word);
-        if cls != CopyModeCharClass::Space {
-            let (nc, nr) = self.0.index_to_pos(idx + 1);
-            if self.0.char_class(nc, nr, big_word) == cls {
-                while idx < max_idx {
-                    let (nc, nr) = self.0.index_to_pos(idx + 1);
-                    if self.0.char_class(nc, nr, big_word) != cls {
-                        break;
-                    }
+impl From<WordMotion<'_>> for (u16, u16) {
+    fn from(
+        WordMotion(emulator, (cols, rows), (col, row), big_word, forward): WordMotion<'_>,
+    ) -> Self {
+        let stride = cols.max(1) as usize;
+        let max_idx = (rows.max(1) as usize * stride).saturating_sub(1);
+        let index_to_pos = |idx: usize| -> (u16, u16) {
+            let clamped = idx.min(max_idx);
+            ((clamped % stride) as u16, (clamped / stride) as u16)
+        };
+        let char_class = |idx: usize| -> CopyModeCharClass {
+            let (c, r) = index_to_pos(idx);
+            CopyModeCharClass::from((emulator, c, r, big_word))
+        };
+        let mut idx = row as usize * cols as usize + col as usize;
+        if forward {
+            idx = idx.min(max_idx);
+            if idx >= max_idx {
+                return index_to_pos(idx);
+            }
+            let cls = char_class(idx);
+            if cls != CopyModeCharClass::Space {
+                while idx < max_idx && char_class(idx + 1) == cls {
                     idx += 1;
                 }
-                return self.0.index_to_pos(idx);
             }
-        }
-        while idx < max_idx {
-            let (nc, nr) = self.0.index_to_pos(idx + 1);
-            if self.0.char_class(nc, nr, big_word) != CopyModeCharClass::Space {
+            while idx < max_idx {
                 idx += 1;
-                break;
-            }
-            idx += 1;
-        }
-        let (c, r) = self.0.index_to_pos(idx);
-        let cls = self.0.char_class(c, r, big_word);
-        while idx < max_idx {
-            let (nc, nr) = self.0.index_to_pos(idx + 1);
-            if self.0.char_class(nc, nr, big_word) != cls {
-                break;
-            }
-            idx += 1;
-        }
-        self.0.index_to_pos(idx)
-    }
-
-    pub(super) fn backward(&self, col: u16, row: u16, big_word: bool) -> (u16, u16) {
-        let mut idx = self.0.pos_to_index(col, row);
-        if idx == 0 {
-            return self.0.index_to_pos(0);
-        }
-        let (c, r) = self.0.index_to_pos(idx);
-        let cur_cls = self.0.char_class(c, r, big_word);
-        if cur_cls != CopyModeCharClass::Space {
-            while idx > 0 {
-                let (pc, pr) = self.0.index_to_pos(idx - 1);
-                if self.0.char_class(pc, pr, big_word) != cur_cls {
+                if char_class(idx) != CopyModeCharClass::Space {
                     break;
                 }
+            }
+            return index_to_pos(idx);
+        }
+        if idx == 0 {
+            return index_to_pos(0);
+        }
+        idx -= 1;
+        while idx > 0 && char_class(idx) == CopyModeCharClass::Space {
+            idx -= 1;
+        }
+        let cls = char_class(idx);
+        while idx > 0 && char_class(idx - 1) == cls {
+            idx -= 1;
+        }
+        index_to_pos(idx)
+    }
+}
+
+pub(super) struct WordEndMotion<'a>(
+    pub(super) &'a TerminalEmulator,
+    pub(super) (u16, u16),
+    pub(super) (u16, u16),
+    pub(super) bool,
+    pub(super) bool,
+);
+
+impl From<WordEndMotion<'_>> for (u16, u16) {
+    fn from(
+        WordEndMotion(emulator, (cols, rows), (col, row), big_word, forward): WordEndMotion<'_>,
+    ) -> Self {
+        let stride = cols.max(1) as usize;
+        let max_idx = (rows.max(1) as usize * stride).saturating_sub(1);
+        let index_to_pos = |idx: usize| -> (u16, u16) {
+            let clamped = idx.min(max_idx);
+            ((clamped % stride) as u16, (clamped / stride) as u16)
+        };
+        let char_class = |idx: usize| -> CopyModeCharClass {
+            let (c, r) = index_to_pos(idx);
+            CopyModeCharClass::from((emulator, c, r, big_word))
+        };
+        let mut idx = row as usize * cols as usize + col as usize;
+        if forward {
+            idx = idx.min(max_idx);
+            if idx >= max_idx {
+                return index_to_pos(idx);
+            }
+            let cls = char_class(idx);
+            if cls != CopyModeCharClass::Space && char_class(idx + 1) == cls {
+                while idx < max_idx && char_class(idx + 1) == cls {
+                    idx += 1;
+                }
+                return index_to_pos(idx);
+            }
+            while idx < max_idx {
+                idx += 1;
+                if char_class(idx) != CopyModeCharClass::Space {
+                    break;
+                }
+            }
+            let cls = char_class(idx);
+            while idx < max_idx && char_class(idx + 1) == cls {
+                idx += 1;
+            }
+            return index_to_pos(idx);
+        }
+        if idx == 0 {
+            return index_to_pos(0);
+        }
+        let cur_cls = char_class(idx);
+        if cur_cls != CopyModeCharClass::Space {
+            while idx > 0 && char_class(idx - 1) == cur_cls {
                 idx -= 1;
             }
         }
         if idx == 0 {
-            return self.0.index_to_pos(0);
+            return index_to_pos(0);
         }
         idx -= 1;
-        while idx > 0 {
-            let (c, r) = self.0.index_to_pos(idx);
-            if self.0.char_class(c, r, big_word) != CopyModeCharClass::Space {
-                break;
-            }
+        while idx > 0 && char_class(idx) == CopyModeCharClass::Space {
             idx -= 1;
         }
-        self.0.index_to_pos(idx)
+        index_to_pos(idx)
     }
 }
 
-pub(super) struct ParagraphMotion<'a> {
-    emulator: &'a TerminalEmulator,
-    cols: u16,
-    rows: u16,
-}
+pub(super) struct ParagraphMotion<'a>(
+    pub(super) &'a TerminalEmulator,
+    pub(super) (u16, u16),
+    pub(super) (u16, u16),
+    pub(super) bool,
+);
 
-impl<'a> ParagraphMotion<'a> {
-    pub(super) fn new(emulator: &'a TerminalEmulator, cols: u16, rows: u16) -> Self {
-        Self {
-            emulator,
-            cols,
-            rows,
+impl From<ParagraphMotion<'_>> for (u16, u16) {
+    fn from(
+        ParagraphMotion(emulator, (cols, rows), (col, row), forward): ParagraphMotion<'_>,
+    ) -> Self {
+        let row_is_blank = |r: u16| -> bool {
+            let (_, screen_lines, _) = emulator.dimensions();
+            if (r as usize) >= screen_lines {
+                return true;
+            }
+            let line_idx = i32::from(r) - emulator.display_offset();
+            EmulatorRow::from((emulator, line_idx))
+                .0
+                .is_none_or(|line| line.cells.iter().all(|cell| cell.ch.is_whitespace()))
+        };
+        if !forward {
+            if row == 0 {
+                return (col.min(cols.saturating_sub(1)), 0);
+            }
+            let mut target = row.saturating_sub(1);
+            while target > 0 && row_is_blank(target) {
+                target -= 1;
+            }
+            while target > 0 && !row_is_blank(target.saturating_sub(1)) {
+                target -= 1;
+            }
+            return (emulator.first_non_blank_col(target), target);
         }
-    }
-
-    fn row_is_blank(&self, row: u16) -> bool {
-        let (_, screen_lines, _) = self.emulator.dimensions();
-        if (row as usize) >= screen_lines {
-            return true;
-        }
-        let line_idx = i32::from(row) - self.emulator.display_offset();
-        EmulatorRow::from((self.emulator, line_idx))
-            .0
-            .is_none_or(|line| line.cells.iter().all(|cell| cell.ch.is_whitespace()))
-    }
-
-    pub(super) fn prev(&self, col: u16, row: u16) -> (u16, u16) {
-        if row == 0 {
-            return (col.min(self.cols.saturating_sub(1)), 0);
-        }
-        let mut target = row.saturating_sub(1);
-        while target > 0 && self.row_is_blank(target) {
-            target -= 1;
-        }
-        while target > 0 && !self.row_is_blank(target.saturating_sub(1)) {
-            target -= 1;
-        }
-        (self.emulator.first_non_blank_col(target), target)
-    }
-
-    pub(super) fn next(&self, col: u16, row: u16) -> (u16, u16) {
-        let max_row = self.rows.saturating_sub(1);
+        let max_row = rows.saturating_sub(1);
         if row >= max_row {
-            return (col.min(self.cols.saturating_sub(1)), max_row);
+            return (col.min(cols.saturating_sub(1)), max_row);
         }
         let mut target = row + 1;
-        while target < max_row && self.row_is_blank(target) {
+        while target < max_row && row_is_blank(target) {
             target += 1;
         }
-        while target < max_row && !self.row_is_blank(target) {
+        while target < max_row && !row_is_blank(target) {
             target += 1;
         }
-        while target < max_row && self.row_is_blank(target) {
+        while target < max_row && row_is_blank(target) {
             target += 1;
         }
-        (self.emulator.first_non_blank_col(target), target)
+        (emulator.first_non_blank_col(target), target)
     }
 }

@@ -71,11 +71,25 @@ impl ShellIntegration<'_> {
             return;
         };
         let _ = CreatedDirectory::try_from(self.0);
+        let write_atomic = |path: &Path, content: &[u8]| -> io::Result<()> {
+            if BoundedFile::read_optional_regular(path, content.len() as u64)
+                .ok()
+                .flatten()
+                .is_some_and(|existing| existing == content)
+            {
+                return Ok(());
+            }
+            AtomicFile::write(path, content)
+        };
+        let prepend_args = |args: &mut Vec<String>, mut head: Vec<String>| {
+            head.append(args);
+            *args = head;
+        };
         match shell {
             Shell::Bash => {
                 let rc = self.0.join("bashrc");
-                if Self::write_atomic(&rc, BASH_RC.as_bytes()).is_ok() {
-                    Self::prepend_args(
+                if write_atomic(&rc, BASH_RC.as_bytes()).is_ok() {
+                    prepend_args(
                         args,
                         vec!["--rcfile".to_string(), rc.to_string_lossy().into_owned()],
                     );
@@ -84,9 +98,9 @@ impl ShellIntegration<'_> {
             Shell::Zsh => {
                 let zdir = self.0.join("zsh");
                 if CreatedDirectory::try_from(zdir.as_path()).is_ok()
-                    && Self::write_atomic(&zdir.join(".zshenv"), ZSH_ZSHENV.as_bytes()).is_ok()
-                    && Self::write_atomic(&zdir.join(".zprofile"), ZSH_ZPROFILE.as_bytes()).is_ok()
-                    && Self::write_atomic(&zdir.join(".zshrc"), ZSH_ZSHRC.as_bytes()).is_ok()
+                    && write_atomic(&zdir.join(".zshenv"), ZSH_ZSHENV.as_bytes()).is_ok()
+                    && write_atomic(&zdir.join(".zprofile"), ZSH_ZPROFILE.as_bytes()).is_ok()
+                    && write_atomic(&zdir.join(".zshrc"), ZSH_ZSHRC.as_bytes()).is_ok()
                 {
                     let isolated = vmux_profile::Paths::current().isolated();
                     let orig = env
@@ -106,20 +120,28 @@ impl ShellIntegration<'_> {
                             })
                         })
                         .unwrap_or_default();
-                    Self::set_env(env, "__VMUX_ZDOTDIR_ORIG", orig);
-                    Self::set_env(env, "ZDOTDIR", zdir.to_string_lossy().into_owned());
+                    for (key, value) in [
+                        ("__VMUX_ZDOTDIR_ORIG", orig),
+                        ("ZDOTDIR", zdir.to_string_lossy().into_owned()),
+                    ] {
+                        if let Some(entry) = env.iter_mut().find(|(current, _)| current == key) {
+                            entry.1 = value;
+                        } else {
+                            env.push((key.to_string(), value));
+                        }
+                    }
                 }
             }
             Shell::Fish => {
-                Self::prepend_args(
+                prepend_args(
                     args,
                     vec!["--init-command".to_string(), FISH_INIT.to_string()],
                 );
             }
             Shell::Nu => {
                 let config = self.0.join("config.nu");
-                if Self::write_atomic(&config, NuConfig(env).render().as_bytes()).is_ok() {
-                    Self::prepend_args(
+                if write_atomic(&config, NuConfig::from(env.as_slice()).0.as_bytes()).is_ok() {
+                    prepend_args(
                         args,
                         vec![
                             "--config".to_string(),
@@ -130,41 +152,16 @@ impl ShellIntegration<'_> {
             }
         }
     }
-
-    fn write_atomic(path: &Path, content: &[u8]) -> io::Result<()> {
-        if BoundedFile::read_optional_regular(path, content.len() as u64)
-            .ok()
-            .flatten()
-            .is_some_and(|existing| existing == content)
-        {
-            return Ok(());
-        }
-        AtomicFile::write(path, content)
-    }
-
-    fn set_env(env: &mut Vec<(String, String)>, key: &str, value: String) {
-        if let Some(entry) = env.iter_mut().find(|(current, _)| current == key) {
-            entry.1 = value;
-        } else {
-            env.push((key.to_string(), value));
-        }
-    }
-
-    fn prepend_args(args: &mut Vec<String>, mut head: Vec<String>) {
-        head.append(args);
-        *args = head;
-    }
 }
 
-struct NuConfig<'a>(&'a [(String, String)]);
+struct NuConfig(String);
 
-impl NuConfig<'_> {
-    fn dir(&self) -> Option<PathBuf> {
+impl From<&[(String, String)]> for NuConfig {
+    fn from(env: &[(String, String)]) -> Self {
         let isolated = vmux_profile::Paths::current().isolated();
         let process_env = (!isolated).then(|| ProcessEnvConfig::from(CurrentProcessEnv));
         let lookup = |name: &str, fallback: Option<&Path>| {
-            self.0
-                .iter()
+            env.iter()
                 .rev()
                 .find(|(key, _)| key == name)
                 .map(|(_, value)| value.as_str())
@@ -172,42 +169,39 @@ impl NuConfig<'_> {
                 .map(PathBuf::from)
                 .or_else(|| fallback.map(Path::to_path_buf))
         };
-        if let Some(dir) = lookup(
+        let dir = lookup(
             "NU_CONFIG_DIR",
             process_env
                 .as_ref()
                 .and_then(|env| env.nu_config_dir.as_deref()),
-        ) {
-            return Some(dir);
-        }
-        if let Some(xdg) = lookup(
-            "XDG_CONFIG_HOME",
-            process_env
-                .as_ref()
-                .and_then(|env| env.xdg_config_home.as_deref()),
-        ) {
-            return Some(xdg.join("nushell"));
-        }
-        let home = lookup(
-            "HOME",
-            process_env.as_ref().and_then(|env| env.home.as_deref()),
-        )?;
-        Some(NuDefaultConfigBase::from(home.as_path()).0.join("nushell"))
-    }
-
-    fn render(&self) -> String {
-        let Some(path) = self
-            .dir()
+        )
+        .or_else(|| {
+            lookup(
+                "XDG_CONFIG_HOME",
+                process_env
+                    .as_ref()
+                    .and_then(|env| env.xdg_config_home.as_deref()),
+            )
+            .map(|xdg| xdg.join("nushell"))
+        })
+        .or_else(|| {
+            lookup(
+                "HOME",
+                process_env.as_ref().and_then(|env| env.home.as_deref()),
+            )
+            .map(|home| NuDefaultConfigBase::from(home.as_path()).0.join("nushell"))
+        });
+        let Some(path) = dir
             .map(|dir| dir.join("config.nu"))
             .filter(|path| ExistingPath::from(path.as_path()).0)
         else {
-            return NU_HOOKS.to_string();
+            return Self(NU_HOOKS.to_string());
         };
         let escaped = path
             .to_string_lossy()
             .replace('\\', "\\\\")
             .replace('"', "\\\"");
-        format!("source \"{escaped}\"\n{NU_HOOKS}")
+        Self(format!("source \"{escaped}\"\n{NU_HOOKS}"))
     }
 }
 

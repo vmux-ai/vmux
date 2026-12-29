@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::slice;
 
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::Component;
@@ -37,7 +38,7 @@ impl PackageCatalog<'_> {
             serde_json::from_str(self.0).map_err(|error| error.to_string())?;
         let mut packages = Vec::with_capacity(entries.len());
         for entry in &entries {
-            if let Ok(package) = PackageEntry(entry).parse() {
+            if let Ok(package) = Package::try_from(PackageEntry(entry)) {
                 packages.push(package);
             }
         }
@@ -47,9 +48,10 @@ impl PackageCatalog<'_> {
 
 struct PackageEntry<'a>(&'a Value);
 
-impl PackageEntry<'_> {
-    fn parse(self) -> Result<Package, String> {
-        let value = self.0;
+impl TryFrom<PackageEntry<'_>> for Package {
+    type Error = String;
+
+    fn try_from(PackageEntry(value): PackageEntry<'_>) -> Result<Self, Self::Error> {
         let name = value
             .get("name")
             .and_then(Value::as_str)
@@ -62,7 +64,31 @@ impl PackageEntry<'_> {
             .and_then(Value::as_str)
             .ok_or_else(|| format!("{name}: source id is missing"))?
             .to_string();
-        Ok(Package {
+        let mut bin = BTreeMap::new();
+        match value.get("bin") {
+            Some(Value::Object(values)) => {
+                for (bin_name, bin_value) in values {
+                    if let Some(path) = bin_value.as_str() {
+                        bin.insert(
+                            PackageName::try_from(bin_name.as_str())
+                                .map_err(|error| error.to_string())?,
+                            path.to_string(),
+                        );
+                    }
+                }
+            }
+            Some(Value::String(bin_value)) => {
+                let (bin_name, path) = bin_value
+                    .split_once(':')
+                    .unwrap_or((bin_value.as_str(), bin_value.as_str()));
+                bin.insert(
+                    PackageName::try_from(bin_name).map_err(|error| error.to_string())?,
+                    path.to_string(),
+                );
+            }
+            _ => {}
+        }
+        Ok(Self {
             name: PackageName::try_from(name).map_err(|error| error.to_string())?,
             description: value
                 .get("description")
@@ -70,47 +96,19 @@ impl PackageEntry<'_> {
                 .unwrap_or("")
                 .trim()
                 .to_string(),
-            languages: PackageAssets::strings(value.get("languages")),
-            categories: PackageAssets::strings(value.get("categories")),
+            languages: JsonStrings::from(value.get("languages")).0,
+            categories: JsonStrings::from(value.get("categories")).0,
             source_id,
-            assets: PackageAssets::assets(source.get("asset"))?,
-            bin: Self::bin(value.get("bin"))?,
+            assets: PackageAssets::try_from(source.get("asset"))?.0,
+            bin,
         })
-    }
-
-    fn bin(value: Option<&Value>) -> Result<BTreeMap<PackageName, String>, String> {
-        let mut bin = BTreeMap::new();
-        match value {
-            Some(Value::Object(values)) => {
-                for (name, value) in values {
-                    if let Some(path) = value.as_str() {
-                        bin.insert(
-                            PackageName::try_from(name.as_str())
-                                .map_err(|error| error.to_string())?,
-                            path.to_string(),
-                        );
-                    }
-                }
-            }
-            Some(Value::String(value)) => {
-                let (name, path) = value
-                    .split_once(':')
-                    .unwrap_or((value.as_str(), value.as_str()));
-                bin.insert(
-                    PackageName::try_from(name).map_err(|error| error.to_string())?,
-                    path.to_string(),
-                );
-            }
-            _ => {}
-        }
-        Ok(bin)
     }
 }
 
-struct PackageAssets<'a>(&'a Value);
+struct JsonStrings(Vec<String>);
 
-impl PackageAssets<'_> {
-    fn strings(value: Option<&Value>) -> Vec<String> {
+impl From<Option<&Value>> for JsonStrings {
+    fn from(value: Option<&Value>) -> Self {
         match value {
             Some(Value::Array(values)) => {
                 let mut strings = Vec::new();
@@ -119,63 +117,56 @@ impl PackageAssets<'_> {
                         strings.push(value.to_string());
                     }
                 }
-                strings
+                Self(strings)
             }
-            Some(Value::String(value)) => vec![value.clone()],
-            _ => Vec::new(),
+            Some(Value::String(value)) => Self(vec![value.clone()]),
+            _ => Self(Vec::new()),
         }
     }
+}
 
-    fn digest(value: &Value) -> Result<Option<Sha256Digest>, String> {
-        for key in ["sha256", "digest", "checksum", "integrity"] {
-            let Some(value) = value.get(key).and_then(Value::as_str) else {
+struct PackageAssets(Vec<Asset>);
+
+impl TryFrom<Option<&Value>> for PackageAssets {
+    type Error = String;
+
+    fn try_from(value: Option<&Value>) -> Result<Self, Self::Error> {
+        let entries: &[Value] = match value {
+            Some(Value::Array(values)) => values.as_slice(),
+            Some(value @ Value::Object(_)) => slice::from_ref(value),
+            _ => return Ok(Self(Vec::new())),
+        };
+        let mut assets = Vec::new();
+        for entry in entries {
+            let targets = JsonStrings::from(entry.get("target")).0;
+            let Some(file) = entry.get("file").and_then(Value::as_str) else {
                 continue;
             };
-            return Sha256Digest::try_from(value)
-                .map(Some)
-                .map_err(|error| error.to_string());
-        }
-        Ok(None)
-    }
-
-    fn asset(self) -> Result<Vec<Asset>, String> {
-        let value = self.0;
-        let targets = Self::strings(value.get("target"));
-        let Some(file) = value.get("file").and_then(Value::as_str) else {
-            return Ok(Vec::new());
-        };
-        let file = PackagePath::try_from(file).map_err(|error| error.to_string())?;
-        let bin = value
-            .get("bin")
-            .and_then(Value::as_str)
-            .map(PackagePath::try_from)
-            .transpose()
-            .map_err(|error| error.to_string())?;
-        let sha256 = Self::digest(value)?;
-        let mut assets = Vec::new();
-        for target in targets {
-            assets.push(Asset {
-                target,
-                file: file.clone(),
-                bin: bin.clone(),
-                sha256: sha256.clone(),
-            });
-        }
-        Ok(assets)
-    }
-
-    fn assets(value: Option<&Value>) -> Result<Vec<Asset>, String> {
-        match value {
-            Some(Value::Array(values)) => {
-                let mut assets = Vec::new();
-                for value in values {
-                    assets.extend(PackageAssets(value).asset()?);
-                }
-                Ok(assets)
+            let file = PackagePath::try_from(file).map_err(|error| error.to_string())?;
+            let bin = entry
+                .get("bin")
+                .and_then(Value::as_str)
+                .map(PackagePath::try_from)
+                .transpose()
+                .map_err(|error| error.to_string())?;
+            let mut sha256 = None;
+            for key in ["sha256", "digest", "checksum", "integrity"] {
+                let Some(raw) = entry.get(key).and_then(Value::as_str) else {
+                    continue;
+                };
+                sha256 = Some(Sha256Digest::try_from(raw).map_err(|error| error.to_string())?);
+                break;
             }
-            Some(value @ Value::Object(_)) => PackageAssets(value).asset(),
-            _ => Ok(Vec::new()),
+            for target in targets {
+                assets.push(Asset {
+                    target,
+                    file: file.clone(),
+                    bin: bin.clone(),
+                    sha256: sha256.clone(),
+                });
+            }
         }
+        Ok(Self(assets))
     }
 }
 
