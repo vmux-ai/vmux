@@ -33,7 +33,7 @@ use vmux_tool::io::ObservationIoPlugin;
 
 struct ArchiveEditorFixture {
     app: App,
-    directory: vmux_test::TestTempDir,
+    directory: vmux_test::TempDir,
     stack: Entity,
     window: Entity,
 }
@@ -82,7 +82,7 @@ impl ArchiveEditorFixture {
     }
 
     fn new() -> Self {
-        let directory = vmux_test::TestTempDir::new("vmux-desktop-archive").unwrap();
+        let directory = vmux_test::TempDir::new("vmux-desktop-archive").unwrap();
         let path = directory.write_file("archive.txt", "original\n").unwrap();
         let settings = vmux_editor::EditorSettings {
             keymap: KeymapKind::Vim,

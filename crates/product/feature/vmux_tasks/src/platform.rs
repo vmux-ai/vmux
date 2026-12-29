@@ -205,13 +205,13 @@ mod tests {
     use std::ffi::CString;
     use std::os::unix::fs::symlink;
 
-    use vmux_test::TestTempDir;
+    use vmux_test::TempDir;
 
     use super::*;
 
     #[test]
     fn list_skips_symlinks_fifos_and_oversized_and_delete_removes_dangling_symlink() {
-        let temp = TestTempDir::new("vmux-tasks-list").unwrap();
+        let temp = TempDir::new("vmux-tasks-list").unwrap();
         let dir = temp.create_dir(".vmux/tasks").unwrap();
         let outside = temp
             .write_file("secret.md", "---\nid: secret\ntitle: Secret\n---\n")

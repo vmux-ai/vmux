@@ -9,9 +9,8 @@ use vmux_ecs::{IoTask, TaskError};
 use vmux_time::Clock;
 
 use crate::{
-    QueryCacheCancel, QueryCacheClient, QueryCacheFetch, QueryCacheInvalidate, QueryCacheMeta,
-    QueryCachePlugin, QueryCacheSubscription, QueryFetchPending, QueryInvalidateTag, QueryPhase,
-    QueryPolicy,
+    CacheCancel, CacheClient, CacheFetch, CacheInvalidate, CacheMeta, CacheSubscription,
+    FetchPending, InvalidateTag, Phase, Policy, QueryCachePlugin,
 };
 
 #[derive(Component, Clone, Debug, PartialEq, Eq, Hash)]
@@ -27,7 +26,7 @@ struct FetchCount(Arc<AtomicUsize>);
 struct FailUntil(usize);
 
 fn sync_fetch(
-    pending: Query<(Entity, &GreetingKey), Added<QueryFetchPending<Greeting>>>,
+    pending: Query<(Entity, &GreetingKey), Added<FetchPending<Greeting>>>,
     count: Res<FetchCount>,
     mut commands: Commands,
 ) {
@@ -40,7 +39,7 @@ fn sync_fetch(
 }
 
 fn async_fetch(
-    pending: Query<(Entity, &GreetingKey), Added<QueryFetchPending<Greeting>>>,
+    pending: Query<(Entity, &GreetingKey), Added<FetchPending<Greeting>>>,
     count: Res<FetchCount>,
     mut commands: Commands,
 ) {
@@ -55,7 +54,7 @@ fn async_fetch(
 }
 
 fn flaky_fetch(
-    pending: Query<(Entity, &GreetingKey), Added<QueryFetchPending<Greeting>>>,
+    pending: Query<(Entity, &GreetingKey), Added<FetchPending<Greeting>>>,
     count: Res<FetchCount>,
     fail_until: Res<FailUntil>,
     mut commands: Commands,
@@ -103,7 +102,7 @@ fn sync_fetch_deduplicates_and_swr_revalidates_after_stale_ms() {
         .add_systems(Update, sync_fetch);
 
     app.world_mut()
-        .run_system_once(|mut client: QueryCacheClient<GreetingKey, Greeting>| {
+        .run_system_once(|mut client: CacheClient<GreetingKey, Greeting>| {
             client.fetch(GreetingKey("vmux".into()));
             client.fetch(GreetingKey("vmux".into()));
         })
@@ -113,12 +112,12 @@ fn sync_fetch_deduplicates_and_swr_revalidates_after_stale_ms() {
 
     let (phase, value, revision) = app
         .world_mut()
-        .run_system_once(|client: QueryCacheClient<GreetingKey, Greeting>| {
+        .run_system_once(|client: CacheClient<GreetingKey, Greeting>| {
             let (phase, value, meta) = client.entry(&GreetingKey("vmux".into())).unwrap();
             (phase, value.cloned(), meta.revision)
         })
         .unwrap();
-    assert_eq!(phase, QueryPhase::Ready);
+    assert_eq!(phase, Phase::Ready);
     assert_eq!(value, Some(Greeting("Hello, vmux #1!".into())));
     assert_eq!(revision, 1);
     assert_eq!(
@@ -130,7 +129,7 @@ fn sync_fetch_deduplicates_and_swr_revalidates_after_stale_ms() {
     );
 
     app.world_mut()
-        .run_system_once(|mut client: QueryCacheClient<GreetingKey, Greeting>| {
+        .run_system_once(|mut client: CacheClient<GreetingKey, Greeting>| {
             client.fetch(GreetingKey("vmux".into()));
         })
         .unwrap();
@@ -147,7 +146,7 @@ fn sync_fetch_deduplicates_and_swr_revalidates_after_stale_ms() {
         .resource::<Clock>()
         .advance(Duration::from_millis(31_000));
     app.world_mut()
-        .run_system_once(|mut client: QueryCacheClient<GreetingKey, Greeting>| {
+        .run_system_once(|mut client: CacheClient<GreetingKey, Greeting>| {
             client.fetch(GreetingKey("vmux".into()));
         })
         .unwrap();
@@ -156,12 +155,12 @@ fn sync_fetch_deduplicates_and_swr_revalidates_after_stale_ms() {
 
     let (phase, value, revision) = app
         .world_mut()
-        .run_system_once(|client: QueryCacheClient<GreetingKey, Greeting>| {
+        .run_system_once(|client: CacheClient<GreetingKey, Greeting>| {
             let (phase, value, meta) = client.entry(&GreetingKey("vmux".into())).unwrap();
             (phase, value.cloned(), meta.revision)
         })
         .unwrap();
-    assert_eq!(phase, QueryPhase::Ready);
+    assert_eq!(phase, Phase::Ready);
     assert_eq!(value, Some(Greeting("Hello, vmux #2!".into())));
     assert_eq!(revision, 2);
 }
@@ -179,7 +178,7 @@ fn async_io_task_resolves_directly_into_value_component() {
         .add_systems(Update, async_fetch);
 
     app.world_mut()
-        .run_system_once(|mut client: QueryCacheClient<GreetingKey, Greeting>| {
+        .run_system_once(|mut client: CacheClient<GreetingKey, Greeting>| {
             client.fetch(GreetingKey("async".into()));
         })
         .unwrap();
@@ -187,12 +186,12 @@ fn async_io_task_resolves_directly_into_value_component() {
     wait_until(&mut app, |world| {
         world
             .iter_entities()
-            .any(|entity| entity.get::<QueryPhase>() == Some(&QueryPhase::Ready))
+            .any(|entity| entity.get::<Phase>() == Some(&Phase::Ready))
     });
 
     let value = app
         .world_mut()
-        .run_system_once(|client: QueryCacheClient<GreetingKey, Greeting>| {
+        .run_system_once(|client: CacheClient<GreetingKey, Greeting>| {
             client.data(&GreetingKey("async".into())).cloned()
         })
         .unwrap();
@@ -216,16 +215,16 @@ fn retry_backoff_recovers_after_transient_errors() {
 
     app.world_mut()
         .run_system_once(
-            |mut writer: MessageWriter<QueryCacheFetch<GreetingKey, Greeting>>| {
-                writer.write(QueryCacheFetch {
+            |mut writer: MessageWriter<CacheFetch<GreetingKey, Greeting>>| {
+                writer.write(CacheFetch {
                     key: GreetingKey("flaky".into()),
                     force: false,
                     managed: false,
-                    policy: Some(QueryPolicy {
+                    policy: Some(Policy {
                         retry_max: 2,
                         retry_base_ms: 100,
                         retry_max_ms: 1_000,
-                        ..QueryPolicy::default()
+                        ..Policy::default()
                     }),
                     tags: Vec::new(),
                     marker: std::marker::PhantomData,
@@ -238,12 +237,12 @@ fn retry_backoff_recovers_after_transient_errors() {
     app.update();
     let (phase, error) = app
         .world_mut()
-        .run_system_once(|client: QueryCacheClient<GreetingKey, Greeting>| {
+        .run_system_once(|client: CacheClient<GreetingKey, Greeting>| {
             let (phase, _, meta) = client.entry(&GreetingKey("flaky".into())).unwrap();
             (phase, meta.error.clone())
         })
         .unwrap();
-    assert_eq!(phase, QueryPhase::Pending);
+    assert_eq!(phase, Phase::Pending);
     assert_eq!(error.as_deref(), Some("temporary failure #1"));
 
     app.world()
@@ -267,12 +266,12 @@ fn retry_backoff_recovers_after_transient_errors() {
 
     let (phase, value, error) = app
         .world_mut()
-        .run_system_once(|client: QueryCacheClient<GreetingKey, Greeting>| {
+        .run_system_once(|client: CacheClient<GreetingKey, Greeting>| {
             let (phase, value, meta) = client.entry(&GreetingKey("flaky".into())).unwrap();
             (phase, value.cloned(), meta.error.clone())
         })
         .unwrap();
-    assert_eq!(phase, QueryPhase::Ready);
+    assert_eq!(phase, Phase::Ready);
     assert_eq!(value, Some(Greeting("Recovered flaky on #3".into())));
     assert_eq!(error, None);
 }
@@ -293,12 +292,12 @@ fn subscription_tag_invalidation_cancel_and_gc_eviction() {
 
     let subscriber = app
         .world_mut()
-        .spawn(QueryCacheSubscription::<GreetingKey, Greeting> {
+        .spawn(CacheSubscription::<GreetingKey, Greeting> {
             key: GreetingKey("tagged".into()),
             force: false,
-            policy: Some(QueryPolicy {
+            policy: Some(Policy {
                 gc_ms: 500,
-                ..QueryPolicy::default()
+                ..Policy::default()
             }),
             tags: vec!["greetings".into()],
             marker: std::marker::PhantomData,
@@ -316,8 +315,8 @@ fn subscription_tag_invalidation_cancel_and_gc_eviction() {
     );
 
     app.world_mut()
-        .run_system_once(|mut writer: MessageWriter<QueryInvalidateTag>| {
-            writer.write(QueryInvalidateTag::from("greetings"));
+        .run_system_once(|mut writer: MessageWriter<InvalidateTag>| {
+            writer.write(InvalidateTag::from("greetings"));
         })
         .unwrap();
     app.update();
@@ -332,23 +331,21 @@ fn subscription_tag_invalidation_cancel_and_gc_eviction() {
 
     app.world_mut()
         .run_system_once(
-            |mut invalidate: MessageWriter<QueryCacheInvalidate<GreetingKey, Greeting>>,
-             mut cancel: MessageWriter<QueryCacheCancel<GreetingKey, Greeting>>| {
-                invalidate.write(QueryCacheInvalidate::from(Some(GreetingKey(
-                    "tagged".into(),
-                ))));
-                cancel.write(QueryCacheCancel::from(GreetingKey("tagged".into())));
+            |mut invalidate: MessageWriter<CacheInvalidate<GreetingKey, Greeting>>,
+             mut cancel: MessageWriter<CacheCancel<GreetingKey, Greeting>>| {
+                invalidate.write(CacheInvalidate::from(Some(GreetingKey("tagged".into()))));
+                cancel.write(CacheCancel::from(GreetingKey("tagged".into())));
             },
         )
         .unwrap();
     app.update();
     let phase = app
         .world_mut()
-        .run_system_once(|client: QueryCacheClient<GreetingKey, Greeting>| {
+        .run_system_once(|client: CacheClient<GreetingKey, Greeting>| {
             client.entry(&GreetingKey("tagged".into())).unwrap().0
         })
         .unwrap();
-    assert_eq!(phase, QueryPhase::Ready);
+    assert_eq!(phase, Phase::Ready);
 
     app.world_mut().entity_mut(subscriber).despawn();
     app.update();
@@ -360,7 +357,7 @@ fn subscription_tag_invalidation_cancel_and_gc_eviction() {
 
     let remaining = app
         .world_mut()
-        .query::<&QueryCacheMeta<Greeting>>()
+        .query::<&CacheMeta<Greeting>>()
         .iter(app.world())
         .count();
     assert_eq!(remaining, 0);

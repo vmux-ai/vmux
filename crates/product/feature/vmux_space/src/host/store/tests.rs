@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::time::Clock;
-use vmux_test::{TestCorePlugins, TestDriver, TestTempDir};
+use vmux_test::{Driver, TempDir, TestCorePlugins};
 
 use crate::settings::SpaceConfig;
 
@@ -22,7 +22,7 @@ static ENV_LOCK: Mutex<()> = Mutex::new(());
 
 struct HomeEnvGuard {
     _guard: MutexGuard<'static, ()>,
-    _home: TestTempDir,
+    _home: TempDir,
     old_home: Option<OsString>,
     old_tmpdir: Option<OsString>,
 }
@@ -34,7 +34,7 @@ impl HomeEnvGuard {
         if std::env::var("VMUX_STORE_TEST_CHILD").as_deref() == Ok(name) {
             return false;
         }
-        let home = TestTempDir::new("vmux-space-home").expect("isolated test home");
+        let home = TempDir::new("vmux-space-home").expect("isolated test home");
         let output = std::process::Command::new(std::env::current_exe().expect("test executable"))
             .args(["--exact", name, "--nocapture", "--test-threads=1"])
             .env("VMUX_STORE_TEST_CHILD", name)
@@ -62,7 +62,7 @@ impl HomeEnvGuard {
         let guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let old_home = std::env::var_os("HOME");
         let old_tmpdir = std::env::var_os("TMPDIR");
-        let home = TestTempDir::new(&format!("vmux-space-{name}")).expect("create temp home");
+        let home = TempDir::new(&format!("vmux-space-{name}")).expect("create temp home");
         unsafe {
             std::env::set_var("HOME", home.path());
             std::env::set_var("TMPDIR", home.path());
@@ -118,7 +118,7 @@ impl WorkspaceSaveFixture {
         if self.app.world().get::<PendingWrite>(store).is_none() {
             return;
         }
-        TestDriver(&mut self.app)
+        Driver(&mut self.app)
             .drive_until(Duration::from_secs(3), |world| {
                 world.get::<PendingWrite>(store).is_none()
             })
@@ -128,7 +128,7 @@ impl WorkspaceSaveFixture {
     fn new(name: &str) -> Self {
         let home = HomeEnvGuard::use_temp_home(name);
         let mut app = App::new();
-        let clock = TestDriver(&mut app).init_harness(1_700_000_000_000);
+        let clock = Driver(&mut app).init_harness(1_700_000_000_000);
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             WorkspaceStorePlugin,

@@ -2,17 +2,17 @@ use super::*;
 use crate::{RawNote, RawSnapshot};
 use bevy_ecs::system::RunSystemOnce;
 use vmux_contract::event::{NoteBlockKind, NoteInline};
-use vmux_test::TestTempDir;
+use vmux_test::TempDir;
 
 struct GraphFixture {
-    directory: TestTempDir,
+    directory: TempDir,
     app: App,
     owner: Entity,
 }
 
 impl GraphFixture {
     fn new() -> Self {
-        let directory = TestTempDir::new("vmux-knowledge-graph").unwrap();
+        let directory = TempDir::new("vmux-knowledge-graph").unwrap();
         directory
             .write_file(
                 "projects/alpha.md",

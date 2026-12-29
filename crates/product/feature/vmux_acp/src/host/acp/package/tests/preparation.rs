@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn removing_a_package_preserves_foreign_or_replaced_bin_entries() {
     for replacement in ["owned", "relative", "foreign", "file"] {
-        let directory = TestTempDir::new("vmux-acp-remove").unwrap();
+        let directory = TempDir::new("vmux-acp-remove").unwrap();
         let store = PackageStore::from(directory.path());
         let foo = PackageName::try_from("foo").unwrap();
         let bar = PackageName::try_from("bar").unwrap();
@@ -73,7 +73,7 @@ fn removing_a_package_preserves_foreign_or_replaced_bin_entries() {
                 },
             ))
             .id();
-        TestDriver(&mut app)
+        Driver(&mut app)
             .drive_until(Duration::from_secs(3), |world| {
                 world.get::<Released>(operation).is_some()
             })
@@ -425,7 +425,7 @@ fn canceled_download_keeps_its_staging_and_lease_until_native_io_drains() {
             .world_mut()
             .entity_mut(fixture.operation)
             .insert(OperationTarget::new(owner));
-        TestDriver(&mut fixture.app)
+        Driver(&mut fixture.app)
             .drive_until(Duration::from_secs(5), |_| entered.try_recv().is_ok())
             .expect("download did not start");
         let staging = fixture
@@ -467,7 +467,7 @@ fn canceled_download_keeps_its_staging_and_lease_until_native_io_drains() {
             },
         )
         .unwrap();
-        TestDriver(&mut fixture.app)
+        Driver(&mut fixture.app)
             .drive_until(Duration::from_secs(5), |_| {
                 native_entered.try_recv().is_ok()
             })
@@ -538,7 +538,7 @@ fn canceled_download_keeps_its_staging_and_lease_until_native_io_drains() {
                     .is_none()
             );
         }
-        TestDriver(&mut fixture.app)
+        Driver(&mut fixture.app)
             .drive_until(Duration::from_secs(5), |world| {
                 world.get::<Released>(removal).is_some()
             })

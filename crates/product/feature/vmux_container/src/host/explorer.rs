@@ -189,7 +189,7 @@ mod tests {
 
     #[test]
     fn poll_http_tasks_registers_job_wake_on_pending_task() {
-        let (wake, wakes) = vmux_test::TestJobWake::channel(8);
+        let (wake, wakes) = vmux_test::JobWake::channel(8);
         let mut app = App::new();
         app.add_plugins((
             vmux_test::TestCorePlugins,

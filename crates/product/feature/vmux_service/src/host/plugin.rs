@@ -503,13 +503,13 @@ fn reconnect_disconnected(
 
 #[cfg(test)]
 mod tests {
-    use vmux_test::{TestJobWake, TestTempDir};
+    use vmux_test::{JobWake as TestJobWake, TempDir};
 
     use super::*;
 
     #[test]
     fn quitting_during_daemon_startup_waits_for_and_stops_the_owned_child() {
-        let directory = TestTempDir::new("vmux-svc-startup-quit").unwrap();
+        let directory = TempDir::new("vmux-svc-startup-quit").unwrap();
         let socket = directory.path().join("own.sock");
         let lock = directory.path().join("own.lock");
         let child = std::process::Command::new("/bin/sleep")
@@ -569,7 +569,7 @@ mod tests {
     #[test]
     fn final_application_frame_stops_its_service_while_restart_preserves_it() {
         for restarting in [false, true] {
-            let directory = TestTempDir::new("vmux-svc-final-frame").unwrap();
+            let directory = TempDir::new("vmux-svc-final-frame").unwrap();
             let socket = directory.path().join("own.sock");
             let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
             if restarting {
@@ -670,7 +670,7 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn connect_worker_wakes_bevy_promptly_after_sending_connect_result() {
-        let directory = TestTempDir::new("vmux-svc-connect-wake").unwrap();
+        let directory = TempDir::new("vmux-svc-connect-wake").unwrap();
         let _guard = DataDirGuard::set(directory.path());
         let socket = crate::ServicePaths::current().socket();
         std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
@@ -714,7 +714,7 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn repeated_relaunch_backs_off_and_surfaces_service_unavailable() {
-        let directory = TestTempDir::new("vmux-svc-backoff").unwrap();
+        let directory = TempDir::new("vmux-svc-backoff").unwrap();
         let _guard = DataDirGuard::set(directory.path());
 
         let mut app = App::new();

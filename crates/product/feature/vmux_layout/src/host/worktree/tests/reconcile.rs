@@ -23,7 +23,7 @@ fn sanitize_slug_normalizes() {
 #[test]
 fn create_worktree_blocking_uses_repository_hashed_global_root() {
     let repo = init_repo();
-    let managed_root = vmux_test::TestTempDir::new("vmux-layout-reconcile").unwrap();
+    let managed_root = vmux_test::TempDir::new("vmux-layout-reconcile").unwrap();
     let activation = CheckoutFixture::new(repo.path(), managed_root.path())
         .create("Auth Refactor")
         .unwrap();
@@ -50,7 +50,7 @@ fn create_worktree_blocking_uses_repository_hashed_global_root() {
 #[test]
 fn create_worktree_for_branch_uses_exact_valid_branch() {
     let repo = init_repo();
-    let managed_root = vmux_test::TestTempDir::new("vmux-layout-reconcile").unwrap();
+    let managed_root = vmux_test::TempDir::new("vmux-layout-reconcile").unwrap();
 
     let activation = CheckoutFixture::new(repo.path(), managed_root.path())
         .branch("vmux/fix-dashboard-tests")
@@ -69,12 +69,12 @@ fn create_worktree_for_branch_uses_exact_valid_branch() {
 
 #[test]
 fn create_worktree_for_branch_initializes_unborn_repository() {
-    let repo = vmux_test::TestTempDir::new("vmux-layout-reconcile").unwrap();
+    let repo = vmux_test::TempDir::new("vmux-layout-reconcile").unwrap();
     git(repo.path(), &["init", "-q", "-b", "main"]);
     git(repo.path(), &["config", "user.email", "t@example.com"]);
     git(repo.path(), &["config", "user.name", "Test"]);
     git(repo.path(), &["config", "commit.gpgsign", "false"]);
-    let managed_root = vmux_test::TestTempDir::new("vmux-layout-reconcile").unwrap();
+    let managed_root = vmux_test::TempDir::new("vmux-layout-reconcile").unwrap();
 
     let activation = CheckoutFixture::new(repo.path(), managed_root.path())
         .branch("feat/izakaya-website")
@@ -101,7 +101,7 @@ fn create_worktree_for_branch_initializes_unborn_repository() {
 fn create_worktree_from_repository_marked_bare() {
     let repo = init_repo();
     git(repo.path(), &["config", "core.bare", "true"]);
-    let managed_root = vmux_test::TestTempDir::new("vmux-layout-reconcile").unwrap();
+    let managed_root = vmux_test::TempDir::new("vmux-layout-reconcile").unwrap();
 
     let activation = CheckoutFixture::new(repo.path(), managed_root.path())
         .branch("vmux/bare-source")
@@ -120,7 +120,7 @@ fn create_worktree_from_repository_marked_bare() {
 #[test]
 fn create_worktree_for_branch_rejects_existing_or_invalid_branch() {
     let repo = init_repo();
-    let managed_root = vmux_test::TestTempDir::new("vmux-layout-reconcile").unwrap();
+    let managed_root = vmux_test::TempDir::new("vmux-layout-reconcile").unwrap();
     git(repo.path(), &["branch", "vmux/existing"]);
 
     let existing = CheckoutFixture::new(repo.path(), managed_root.path())
@@ -154,7 +154,7 @@ fn create_worktree_preserves_nested_project_directory() {
     std::fs::write(nested.join("main.rs"), "fn main() {}\n").unwrap();
     git(repo.path(), &["add", "crates/app/main.rs"]);
     git(repo.path(), &["commit", "-qm", "nested project"]);
-    let managed_root = vmux_test::TestTempDir::new("vmux-layout-reconcile").unwrap();
+    let managed_root = vmux_test::TempDir::new("vmux-layout-reconcile").unwrap();
 
     let activation = CheckoutFixture::new(&nested, managed_root.path())
         .create("nested")
@@ -167,7 +167,7 @@ fn create_worktree_preserves_nested_project_directory() {
 #[test]
 fn checkout_allocation_skips_existing_branch_name() {
     let repo = init_repo();
-    let managed = vmux_test::TestTempDir::new("vmux-layout-reconcile").unwrap();
+    let managed = vmux_test::TempDir::new("vmux-layout-reconcile").unwrap();
     git(repo.path(), &["branch", "vmux/feat"]);
     let activation = CheckoutFixture::new(repo.path(), managed.path())
         .create("feat")
@@ -185,7 +185,7 @@ fn checkout_allocation_skips_existing_branch_name() {
 fn an_interrupted_restore_with_a_ready_checkout_releases_deferred_page_open() {
     for superseded in [false, true] {
         let repo = init_repo();
-        let managed = vmux_test::TestTempDir::new("vmux-layout-reconcile").unwrap();
+        let managed = vmux_test::TempDir::new("vmux-layout-reconcile").unwrap();
         let activation = CheckoutFixture::new(repo.path(), managed.path())
             .create("ready")
             .unwrap();
@@ -262,7 +262,7 @@ fn an_interrupted_restore_with_a_ready_checkout_releases_deferred_page_open() {
 #[test]
 fn reconcile_recovers_missing_worktree_without_dropping_metadata() {
     let repo = init_repo();
-    let managed_root = vmux_test::TestTempDir::new("vmux-layout-reconcile").unwrap();
+    let managed_root = vmux_test::TempDir::new("vmux-layout-reconcile").unwrap();
     let activation = CheckoutFixture::new(repo.path(), managed_root.path())
         .create("recover")
         .unwrap();
@@ -315,7 +315,7 @@ fn reconcile_recovers_missing_worktree_without_dropping_metadata() {
 #[test]
 fn recovery_recreates_pruned_managed_registration() {
     let repo = init_repo();
-    let managed_root = vmux_test::TestTempDir::new("vmux-layout-reconcile").unwrap();
+    let managed_root = vmux_test::TempDir::new("vmux-layout-reconcile").unwrap();
     let activation = CheckoutFixture::new(repo.path(), managed_root.path())
         .create("recover")
         .unwrap();
@@ -386,11 +386,11 @@ fn reconcile_keeps_metadata_when_recovery_fails() {
 #[test]
 fn recovery_rejects_unregistered_path_outside_managed_root() {
     let repo = init_repo();
-    let managed_root = vmux_test::TestTempDir::new("vmux-layout-reconcile").unwrap();
+    let managed_root = vmux_test::TempDir::new("vmux-layout-reconcile").unwrap();
     let activation = CheckoutFixture::new(repo.path(), managed_root.path())
         .create("managed")
         .unwrap();
-    let outside_parent = vmux_test::TestTempDir::new("vmux-layout-reconcile").unwrap();
+    let outside_parent = vmux_test::TempDir::new("vmux-layout-reconcile").unwrap();
     let outside = outside_parent.path().join("escape");
     let mut metadata = activation.metadata;
     metadata.checkout_dir = outside.to_string_lossy().into_owned();
@@ -419,12 +419,12 @@ fn managed_project_directory_cannot_escape_through_symlink() {
     std::fs::write(nested.join("main.rs"), "fn main() {}\n").unwrap();
     git(repo.path(), &["add", "crates/app/main.rs"]);
     git(repo.path(), &["commit", "-qm", "nested project"]);
-    let managed_root = vmux_test::TestTempDir::new("vmux-layout-reconcile").unwrap();
+    let managed_root = vmux_test::TempDir::new("vmux-layout-reconcile").unwrap();
     let activation = CheckoutFixture::new(&nested, managed_root.path())
         .create("managed")
         .unwrap();
     std::fs::remove_dir_all(&activation.execution_dir).unwrap();
-    let outside = vmux_test::TestTempDir::new("vmux-layout-reconcile").unwrap();
+    let outside = vmux_test::TempDir::new("vmux-layout-reconcile").unwrap();
     symlink(outside.path(), &activation.execution_dir).unwrap();
     let tab = Tab {
         name: "managed".into(),
@@ -444,7 +444,7 @@ fn managed_project_directory_cannot_escape_through_symlink() {
 #[test]
 fn restore_reconciles_at_most_one_worktree_per_frame() {
     let repo = init_repo();
-    let managed_root = vmux_test::TestTempDir::new("vmux-layout-reconcile").unwrap();
+    let managed_root = vmux_test::TempDir::new("vmux-layout-reconcile").unwrap();
     let first = CheckoutFixture::new(repo.path(), managed_root.path())
         .create("first")
         .unwrap();

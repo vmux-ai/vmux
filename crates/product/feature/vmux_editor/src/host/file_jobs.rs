@@ -291,7 +291,7 @@ mod tests {
             vmux_job::JobsPlugin,
             FileJobsPlugin,
         ));
-        let dir = vmux_test::TestTempDir::new("vmux-ed-file-jobs").unwrap();
+        let dir = vmux_test::TempDir::new("vmux-ed-file-jobs").unwrap();
         let fifo = dir.join("pipe");
         let cname = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(cname.as_ptr(), 0o600) }, 0);

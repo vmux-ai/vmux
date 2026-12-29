@@ -151,14 +151,14 @@ struct DiagnosticFixture {
 
 struct RestartFixture {
     app: App,
-    _directory: vmux_test::TestTempDir,
+    _directory: vmux_test::TempDir,
     roots: [PathBuf; 2],
     views: [Entity; 2],
 }
 
 impl RestartFixture {
     fn new() -> Self {
-        let directory = vmux_test::TestTempDir::new("vmux-ed-lsp-restart").unwrap();
+        let directory = vmux_test::TempDir::new("vmux-ed-lsp-restart").unwrap();
         let executable = std::env::current_exe().unwrap();
         let dependencies = executable.parent().expect("test executable directory");
         assert_eq!(

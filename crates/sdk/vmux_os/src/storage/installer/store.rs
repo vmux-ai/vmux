@@ -277,7 +277,7 @@ mod tests {
     #[cfg(unix)]
     use std::os::unix::fs as unix_fs;
 
-    use vmux_test::TestTempDir;
+    use vmux_test::TempDir;
 
     use super::*;
 
@@ -297,7 +297,7 @@ mod tests {
 
     #[test]
     fn write_read_installed_roundtrip() {
-        let tmp = TestTempDir::new("vmux-os-store").unwrap();
+        let tmp = TempDir::new("vmux-os-store").unwrap();
         let store = PackageStore::from(tmp.path());
         let name = PackageName::try_from("foo").unwrap();
         let pkgdir = PackageDir::from((&store, &name)).0;
@@ -318,7 +318,7 @@ mod tests {
 
     #[test]
     fn removing_a_package_directory_preserves_the_bin_namespace() {
-        let tmp = TestTempDir::new("vmux-os-store").unwrap();
+        let tmp = TempDir::new("vmux-os-store").unwrap();
         let store = PackageStore::from(tmp.path());
         let name = PackageName::try_from("foo").unwrap();
         let bin_name = PackageName::try_from("foo").unwrap();
@@ -347,7 +347,7 @@ mod tests {
 
     #[test]
     fn resolution_prefers_managed_then_path_then_missing() {
-        let tmp = TestTempDir::new("vmux-os-store").unwrap();
+        let tmp = TempDir::new("vmux-os-store").unwrap();
         let store = PackageStore::from(tmp.path());
         let name = PackageName::try_from("foo").unwrap();
         let bin_name = PackageName::try_from("foo").unwrap();
@@ -376,7 +376,7 @@ mod tests {
 
     #[test]
     fn invalid_or_mismatched_receipts_are_ignored() {
-        let tmp = TestTempDir::new("vmux-os-store").unwrap();
+        let tmp = TempDir::new("vmux-os-store").unwrap();
         let store = PackageStore::from(tmp.path());
         let name = PackageName::try_from("foo").unwrap();
         let dir = PackageDir::from((&store, &name)).0;
@@ -400,7 +400,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn dangling_symlink_in_bin_dir_is_not_managed() {
-        let tmp = TestTempDir::new("vmux-os-store").unwrap();
+        let tmp = TempDir::new("vmux-os-store").unwrap();
         let store = PackageStore::from(tmp.path());
         let bin_dir = PackageLayout::from(&store).bin_dir;
         fs::create_dir_all(&bin_dir).unwrap();
@@ -418,7 +418,7 @@ mod tests {
 
     #[test]
     fn absolute_and_relative_paths_are_not_resolved_as_managed() {
-        let tmp = TestTempDir::new("vmux-os-store").unwrap();
+        let tmp = TempDir::new("vmux-os-store").unwrap();
         let store = PackageStore::from(tmp.path());
         let plain_file = tmp.path().join("plain-file");
         fs::write(&plain_file, b"not-executable").unwrap();
@@ -435,7 +435,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn read_receipt_and_is_installed_reject_symlinks_and_fifos() {
-        let tmp = TestTempDir::new("vmux-os-store").unwrap();
+        let tmp = TempDir::new("vmux-os-store").unwrap();
         let store = PackageStore::from(tmp.path());
         let name = PackageName::try_from("demo").unwrap();
         let pkg_dir = PackageDir::from((&store, &name)).0;

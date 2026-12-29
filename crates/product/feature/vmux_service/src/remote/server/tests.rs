@@ -5,7 +5,7 @@ use crate::host::server::{
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
-use vmux_test::TestTempDir;
+use vmux_test::TempDir;
 use vmux_transport::service::ServiceConnection;
 use vmux_transport::service_peer::CodeRequirement;
 
@@ -14,12 +14,12 @@ struct Fixture {
     root: Entity,
     connection: Arc<ServiceConnection>,
     exited: mpsc::Receiver<()>,
-    _directory: TestTempDir,
+    _directory: TempDir,
 }
 
 impl Fixture {
     async fn new() -> Self {
-        let directory = TestTempDir::new("vmux-svc-remote").unwrap();
+        let directory = TempDir::new("vmux-svc-remote").unwrap();
         let socket = directory.join("service.sock");
         let listener = tokio::net::UnixListener::bind(&socket).unwrap();
         let binary = std::env::current_exe().unwrap();

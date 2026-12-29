@@ -256,7 +256,7 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn managed_linter_runs_via_store_resolution_and_path_env() {
-        let tmp = vmux_test::TestTempDir::new("vmux-ed-src-host-lsp-lint").unwrap();
+        let tmp = vmux_test::TempDir::new("vmux-ed-src-host-lsp-lint").unwrap();
         let store = crate::store::PackageStore::from(tmp.path());
         let bin_dir = crate::store::PackageLayout::from(&store).bin_dir;
         std::fs::create_dir_all(&bin_dir).unwrap();

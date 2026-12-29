@@ -5,7 +5,7 @@ use vmux_git::worktree;
 
 use super::super::*;
 use crate::tab::{Tab, TabWorktree};
-use vmux_test::{TestCorePlugins, TestTempDir};
+use vmux_test::{TempDir, TestCorePlugins};
 
 #[derive(Resource)]
 pub(super) struct ObservationInput {
@@ -29,8 +29,8 @@ pub(super) fn git(dir: &Path, args: &[&str]) {
     assert!(status.success(), "git {args:?} failed");
 }
 
-pub(super) fn init_repo() -> TestTempDir {
-    let dir = TestTempDir::new("vmux-layout-repo").unwrap();
+pub(super) fn init_repo() -> TempDir {
+    let dir = TempDir::new("vmux-layout-repo").unwrap();
     let p = dir.path();
     git(p, &["init", "-q", "-b", "main"]);
     git(p, &["config", "user.email", "t@example.com"]);

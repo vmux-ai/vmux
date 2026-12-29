@@ -8,7 +8,7 @@ use vmux_ecs::{Active, Operation};
 use vmux_job::BlockingTaskFailed;
 use vmux_time::{Clock, Deadline};
 
-use crate::{QueryGcDeadline, QueryGcTimer, QueryPhase, QueryPolicy, QueryRetryTimer, QuerySet};
+use crate::{GcDeadline, Phase, Policy, QueryGcTimer, QueryRetryTimer, QuerySet};
 
 use super::types::{
     InfiniteInFlight, InfinitePageDirection, InfinitePages, InfiniteQueryKey, InfiniteRetryAt,
@@ -66,8 +66,8 @@ fn collect<Q, C, P, E>(
     mut entries: Query<(
         Entity,
         &mut InfinitePages<Q, P, C, E>,
-        &mut QueryPhase,
-        &QueryPolicy,
+        &mut Phase,
+        &Policy,
         &InfiniteInFlight,
         Has<Active>,
     )>,
@@ -129,7 +129,7 @@ fn collect<Q, C, P, E>(
                         (pages.error, pages.failed_direction) = (None, None);
                         pages.fetched_at_ms = Some(clock.unix_millis());
                         pages.revision = pages.revision.saturating_add(1);
-                        *phase = QueryPhase::Ready;
+                        *phase = Phase::Ready;
                         None
                     }
                     Err(error) => Some(error.clone()),
@@ -160,12 +160,12 @@ fn collect<Q, C, P, E>(
                         ),
                     ));
                     *phase = if pages.pages.is_empty() {
-                        QueryPhase::Pending
+                        Phase::Pending
                     } else {
-                        QueryPhase::Refreshing
+                        Phase::Refreshing
                     };
                 } else {
-                    *phase = QueryPhase::Error;
+                    *phase = Phase::Error;
                 }
             }
             break;
@@ -180,21 +180,14 @@ fn evict<Q, K>(
     inactive: Query<
         (
             Entity,
-            &QueryPolicy,
-            Option<&QueryGcDeadline>,
+            &Policy,
+            Option<&GcDeadline>,
             Option<&InfiniteInFlight>,
             Has<InfiniteRetryAt>,
         ),
         (With<InfiniteQueryKey<Q, K>>, Without<Active>),
     >,
-    active_deadlines: Query<
-        Entity,
-        (
-            With<InfiniteQueryKey<Q, K>>,
-            With<Active>,
-            With<QueryGcDeadline>,
-        ),
-    >,
+    active_deadlines: Query<Entity, (With<InfiniteQueryKey<Q, K>>, With<Active>, With<GcDeadline>)>,
     clock: Res<Clock>,
     mut commands: Commands,
 ) where
@@ -205,7 +198,7 @@ fn evict<Q, K>(
     for entity in &active_deadlines {
         commands
             .entity(entity)
-            .remove::<(QueryGcDeadline, Deadline<QueryGcTimer>)>();
+            .remove::<(GcDeadline, Deadline<QueryGcTimer>)>();
     }
     for (entity, policy, deadline, in_flight, has_retry) in &inactive {
         if has_retry {
@@ -223,7 +216,7 @@ fn evict<Q, K>(
             None => {
                 let gc_ms = policy.gc_ms.max(0);
                 commands.entity(entity).insert((
-                    QueryGcDeadline {
+                    GcDeadline {
                         expires_at_ms: now.saturating_add(gc_ms),
                     },
                     Deadline::<QueryGcTimer>::after(&clock, Duration::from_millis(gc_ms as u64)),

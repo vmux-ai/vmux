@@ -1,4 +1,4 @@
-use crate::QueryPhase;
+use crate::Phase;
 
 use super::types::{InfiniteInFlight, InfinitePageDirection, InfinitePages};
 
@@ -33,7 +33,7 @@ impl<T, E> Default for PagedListSnapshot<T, E> {
 
 impl<Q, T, C, E>
     From<(
-        QueryPhase,
+        Phase,
         &InfinitePages<Q, Vec<T>, C, E>,
         Option<&InfiniteInFlight>,
     )> for PagedListSnapshot<T, E>
@@ -45,7 +45,7 @@ where
 {
     fn from(
         (phase, pages, in_flight): (
-            QueryPhase,
+            Phase,
             &InfinitePages<Q, Vec<T>, C, E>,
             Option<&InfiniteInFlight>,
         ),
@@ -63,7 +63,7 @@ where
                 ),
                 active.direction == InfinitePageDirection::Previous,
             ),
-            None if matches!(phase, QueryPhase::Pending | QueryPhase::Refreshing) => (
+            None if matches!(phase, Phase::Pending | Phase::Refreshing) => (
                 pages.failed_direction != Some(InfinitePageDirection::Previous),
                 pages.failed_direction == Some(InfinitePageDirection::Previous),
             ),
@@ -76,21 +76,21 @@ where
             has_prev: pages.has_prev,
             loading_more,
             loading_prev,
-            failed: phase == QueryPhase::Error,
+            failed: phase == Phase::Error,
             error: pages.error.clone(),
             revision: pages.revision,
         }
     }
 }
 
-impl<Q, T, C, E> From<(QueryPhase, &InfinitePages<Q, Vec<T>, C, E>)> for PagedListSnapshot<T, E>
+impl<Q, T, C, E> From<(Phase, &InfinitePages<Q, Vec<T>, C, E>)> for PagedListSnapshot<T, E>
 where
     Q: Send + Sync + 'static,
     T: Clone + Send + Sync + 'static,
     C: Clone + Eq + Send + Sync + 'static,
     E: Clone + Send + Sync + 'static,
 {
-    fn from((phase, pages): (QueryPhase, &InfinitePages<Q, Vec<T>, C, E>)) -> Self {
+    fn from((phase, pages): (Phase, &InfinitePages<Q, Vec<T>, C, E>)) -> Self {
         Self::from((phase, pages, None))
     }
 }

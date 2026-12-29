@@ -9,10 +9,10 @@ use std::time::Duration;
 use vmux_api::command_bar::{CommandBarUiState, StartProjectBranches};
 use vmux_ecs::{OperationState, PageMetadata, UiEvent};
 use vmux_git::GitTask;
-use vmux_test::{TestDriver, TestTempDir};
+use vmux_test::{Driver, TempDir};
 
 struct Repository {
-    _root: TestTempDir,
+    _root: TempDir,
     path: PathBuf,
 }
 
@@ -22,7 +22,7 @@ impl Repository {
     }
 
     fn with_suffix(suffix: &str) -> Self {
-        let root = TestTempDir::new("vmux-start-repo").unwrap();
+        let root = TempDir::new("vmux-start-repo").unwrap();
         let path = if suffix.is_empty() {
             root.path().to_path_buf()
         } else {
@@ -146,7 +146,7 @@ impl BranchPages {
     }
 
     fn wait(&mut self, owner: Entity, request_id: u64) -> StartProjectBranches {
-        TestDriver(&mut self.0)
+        Driver(&mut self.0)
             .drive_until(Duration::from_secs(5), |world| {
                 world
                     .resource::<Received>()
@@ -257,7 +257,7 @@ fn a_temporarily_retargeted_alias_stays_refused_after_native_drain() {
     let repo = Repository::new();
     let other = Repository::new();
     let path = repo.path().to_path_buf();
-    let temporary = TestTempDir::new("vmux-start-alias").unwrap();
+    let temporary = TempDir::new("vmux-start-alias").unwrap();
     let alias = temporary.join("project");
     std::os::unix::fs::symlink(&path, &alias).unwrap();
     let mut pages = BranchPages::new(repo);
@@ -286,7 +286,7 @@ fn refusing_one_alias_does_not_refuse_its_shared_repository_subscriber() {
     let repo = Repository::new();
     let other = Repository::new();
     let path = repo.path().to_path_buf();
-    let temporary = TestTempDir::new("vmux-start-alias").unwrap();
+    let temporary = TempDir::new("vmux-start-alias").unwrap();
     let alias = temporary.join("project");
     std::os::unix::fs::symlink(&path, &alias).unwrap();
     let mut pages = BranchPages::new(repo);
@@ -339,7 +339,7 @@ fn repository_metadata_replacement_before_publication_refuses_subdirectory_refs(
 #[test]
 fn both_repository_subscribers_receive_actual_refs_and_checkout_holders() {
     let repo = Repository::new();
-    let linked = TestTempDir::new("vmux-start-linked").unwrap();
+    let linked = TempDir::new("vmux-start-linked").unwrap();
     let path = linked.join("linked");
     repo.run(&[
         "worktree",
@@ -462,11 +462,11 @@ fn the_last_closed_owner_retains_native_work_until_drain() {
         .single(pages.0.world())
         .unwrap();
     pages.0.world_mut().despawn(page);
-    TestDriver(&mut pages.0).update_n(2);
+    Driver(&mut pages.0).update_n(2);
     assert!(pages.0.world().get_entity(read).is_ok());
     assert!(pages.0.world().get_entity(operation).is_ok());
     drop(blocked);
-    TestDriver(&mut pages.0)
+    Driver(&mut pages.0)
         .drive_until(Duration::from_secs(5), |world| {
             world.get_entity(read).is_err()
         })
@@ -484,7 +484,7 @@ fn retargeting_an_accepted_alias_refuses_foreign_ref_publication() {
     let first = Repository::new();
     let second = Repository::new();
     second.run(&["branch", "foreign"]);
-    let temporary = TestTempDir::new("vmux-start-alias").unwrap();
+    let temporary = TempDir::new("vmux-start-alias").unwrap();
     let alias = temporary.join("project");
     std::os::unix::fs::symlink(first.path(), &alias).unwrap();
     let mut pages = BranchPages::new(first);
@@ -519,7 +519,7 @@ fn a_replaced_page_does_not_receive_an_old_branch_response() {
         .url = "vmux://knowledge/".into();
     pages.0.update();
     drop(blocked);
-    TestDriver(&mut pages.0)
+    Driver(&mut pages.0)
         .drive_until(Duration::from_secs(5), |world| {
             !world
                 .iter_entities()

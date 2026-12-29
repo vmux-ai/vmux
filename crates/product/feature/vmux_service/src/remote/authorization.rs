@@ -379,12 +379,12 @@ fn revalidate_authorizations(
 #[cfg(test)]
 mod tests {
     use tokio::sync::{mpsc, oneshot};
-    use vmux_test::TestTempDir;
+    use vmux_test::TempDir;
 
     use super::*;
 
     struct AuthorityFixture {
-        _directory: TestTempDir,
+        _directory: TempDir,
         store: RemoteAuthorizationStore,
         app: App,
         authority: Entity,
@@ -392,7 +392,7 @@ mod tests {
 
     impl AuthorityFixture {
         fn new() -> Self {
-            let directory = TestTempDir::new("vmux-svc-auth").unwrap();
+            let directory = TempDir::new("vmux-svc-auth").unwrap();
             let store = RemoteAuthorizationStore::new(directory.join("authorizations.ron"));
             let (wake, _) = mpsc::unbounded_channel();
             let (_client, bundle) =

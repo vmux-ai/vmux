@@ -478,7 +478,7 @@ mod tests {
 
     #[derive(Resource)]
     struct NativeInputs {
-        directory: vmux_test::TestTempDir,
+        directory: vmux_test::TempDir,
         npm: bool,
         catalog_version: u8,
     }
@@ -604,7 +604,7 @@ mod tests {
                 NativeInputsPlugin,
             ))
             .insert_resource(NativeInputs {
-                directory: vmux_test::TestTempDir::new("vmux-ed-src-host-lsp-inventory").unwrap(),
+                directory: vmux_test::TempDir::new("vmux-ed-src-host-lsp-inventory").unwrap(),
                 npm,
                 catalog_version: 2,
             });
@@ -710,7 +710,7 @@ mod tests {
             .directory
             .path()
             .to_path_buf();
-        let retained = vmux_test::TestTempDir::new("vmux-ed-src-host-lsp-inventory").unwrap();
+        let retained = vmux_test::TempDir::new("vmux-ed-src-host-lsp-inventory").unwrap();
         let original = retained.path().join("original");
         std::fs::rename(&path, &original).unwrap();
         std::fs::write(&path, b"foreign file").unwrap();

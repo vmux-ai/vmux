@@ -1,9 +1,9 @@
 use std::fs;
 
 use vmux_test::{
-    GoldenDiffPlugin, GoldenDiffReport, GoldenError, GoldenImageCheck, GoldenImageDiffOutcome,
+    App, GoldenDiffPlugin, GoldenDiffReport, GoldenError, GoldenImageCheck, GoldenImageDiffOutcome,
     GoldenImageDiffRequest, GoldenMode, GoldenTextCheck, GoldenTextDiff, GoldenTextDiffOutcome,
-    GoldenTextDiffRequest, GoldenTolerance, RgbaImage, TempDirEnvironment, TempDirPlugin, TestApp,
+    GoldenTextDiffRequest, GoldenTolerance, RgbaImage, TempDirEnvironment, TempDirPlugin,
 };
 
 fn solid_rgba(width: u32, height: u32, pixel: [u8; 4]) -> RgbaImage {
@@ -107,7 +107,7 @@ fn rgba_golden_diff_checks_exact_match_tolerance_dimensions_and_diff_pixels() {
 
 #[test]
 fn file_backed_image_and_text_goldens_support_verify_and_update_modes() {
-    let harness = TestApp::new(3_000).with_plugin(TempDirPlugin::new("vmux-golden"));
+    let harness = App::new(3_000).with_plugin(TempDirPlugin::new("vmux-golden"));
     let dir = harness.assert_resource::<TempDirEnvironment>();
     let image_path = dir.join("snapshots/button.rgba");
     let text_path = dir.join("snapshots/card.ron");
@@ -194,7 +194,7 @@ fn file_backed_image_and_text_goldens_support_verify_and_update_modes() {
 
 #[test]
 fn golden_diff_plugin_evaluates_image_and_text_requests_in_ecs() {
-    let mut harness = TestApp::new(4_000)
+    let mut harness = App::new(4_000)
         .with_plugin(GoldenDiffPlugin)
         .with_plugin(GoldenDiffPlugin);
     assert_eq!(GoldenMode::default(), GoldenMode::Verify);

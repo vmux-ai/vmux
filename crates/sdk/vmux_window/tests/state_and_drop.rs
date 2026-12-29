@@ -4,7 +4,7 @@ use std::time::Duration;
 use bevy_app::App;
 use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::{Entity, MessageWriter, On, ResMut, Resource};
-use vmux_test::{TestDriver, TestTempDir};
+use vmux_test::{Driver, TempDir};
 use vmux_window::file_drop::{
     FileDragCancelled, FileDragDropped, FileDragHovered, FileDragOutCompleted,
     FileDragOutDispatched, FileDropPosition, FileHoverState, PendingFileDragOut,
@@ -33,12 +33,12 @@ fn set_window_state_path(app: &mut App, path: PathBuf) {
 }
 
 fn wait_for<M: bevy_ecs::message::Message>(app: &mut App) -> Vec<M> {
-    TestDriver(app)
+    Driver(app)
         .drive_until(Duration::from_secs(5), |world| {
             !world.resource::<Messages<M>>().is_empty()
         })
         .unwrap();
-    TestDriver(app).drain_messages::<M>()
+    Driver(app).drain_messages::<M>()
 }
 
 #[test]
@@ -184,7 +184,7 @@ fn record_geometry_clamps_undersized_rejects_zero_and_syncs_keyed_window() {
 
 #[test]
 fn save_and_reload_round_trip_across_fresh_app() {
-    let dir = TestTempDir::new("vmux-window-state").unwrap();
+    let dir = TempDir::new("vmux-window-state").unwrap();
     let state_path = dir.join("nested").join("windows.json");
 
     let main_geometry = PersistedWindowGeometry {
@@ -231,7 +231,7 @@ fn save_and_reload_round_trip_across_fresh_app() {
     );
     assert!(!window_state_store(&mut writer_app).dirty);
     assert!(
-        TestDriver(&mut writer_app)
+        Driver(&mut writer_app)
             .drain_messages::<StateIoFailed>()
             .is_empty()
     );
@@ -265,7 +265,7 @@ fn save_and_reload_round_trip_across_fresh_app() {
 
 #[test]
 fn load_handles_missing_corrupt_json_and_zero_sized_entries() {
-    let dir = TestTempDir::new("vmux-window-state").unwrap();
+    let dir = TempDir::new("vmux-window-state").unwrap();
     let missing_path = dir.join("does-not-exist.json");
 
     let mut app = App::new();
@@ -278,7 +278,7 @@ fn load_handles_missing_corrupt_json_and_zero_sized_entries() {
         vec![StatesLoaded { count: 0 }]
     );
     assert!(
-        TestDriver(&mut app)
+        Driver(&mut app)
             .drain_messages::<StateIoFailed>()
             .is_empty()
     );
@@ -438,7 +438,7 @@ fn file_drag_out_validates_paths_dispatches_and_completes_via_observer_hook() {
     });
     app.update();
 
-    let rejected = TestDriver(&mut app).drain_messages::<FileDragOutCompleted>();
+    let rejected = Driver(&mut app).drain_messages::<FileDragOutCompleted>();
     assert_eq!(rejected.len(), 2);
     assert!(
         rejected
@@ -455,7 +455,7 @@ fn file_drag_out_validates_paths_dispatches_and_completes_via_observer_hook() {
     });
     app.update();
 
-    let completed = TestDriver(&mut app).drain_messages::<FileDragOutCompleted>();
+    let completed = Driver(&mut app).drain_messages::<FileDragOutCompleted>();
     assert_eq!(
         completed,
         vec![FileDragOutCompleted {
@@ -490,7 +490,7 @@ fn file_drag_out_tracks_pending_state_and_rejects_concurrent_drag_on_same_window
             paths: paths.clone()
         })
     );
-    let dispatched = TestDriver(&mut app).drain_messages::<FileDragOutDispatched>();
+    let dispatched = Driver(&mut app).drain_messages::<FileDragOutDispatched>();
     assert_eq!(
         dispatched,
         vec![FileDragOutDispatched {
@@ -502,7 +502,7 @@ fn file_drag_out_tracks_pending_state_and_rejects_concurrent_drag_on_same_window
     app.world_mut()
         .write_message(StartFileDragOutRequest { window, paths });
     app.update();
-    let busy = TestDriver(&mut app).drain_messages::<FileDragOutCompleted>();
+    let busy = Driver(&mut app).drain_messages::<FileDragOutCompleted>();
     assert_eq!(busy.len(), 1);
     assert!(!busy[0].accepted);
     assert!(busy[0].error.is_some());

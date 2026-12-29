@@ -128,8 +128,8 @@ fn canonical_visits_order_paginate_and_ignore_removed_urls() {
     assert_eq!(feed.next_cursor, Some(2));
     assert_eq!(feed.total_hint, Some(3));
     assert_eq!(
-        fixture.app.world().get::<QueryPhase>(fixture.page),
-        Some(&QueryPhase::Ready)
+        fixture.app.world().get::<Phase>(fixture.page),
+        Some(&Phase::Ready)
     );
 
     fixture.app.world_mut().trigger(UiEvent {

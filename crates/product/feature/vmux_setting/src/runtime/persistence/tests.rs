@@ -7,7 +7,7 @@ use bevy_ecs::message::Messages;
 use vmux_ecs::time::{Clock, Debounce};
 use vmux_ecs::watch::{FileWatchEvent, FileWatchEventKind, FileWatchPlugin, SuppressWatchPath};
 use vmux_feature::settings::{SettingsSection, SettingsSectionPlugin};
-use vmux_test::TestTempDir;
+use vmux_test::TempDir;
 
 fn save_test_app() -> (App, Clock) {
     let clock = Clock::fake(1_000);
@@ -67,7 +67,7 @@ fn request_settings_save_sets_due() {
 
 #[test]
 fn flush_writes_after_due_elapses() {
-    let dir = TestTempDir::new("vmux-setting-flush").unwrap();
+    let dir = TempDir::new("vmux-setting-flush").unwrap();
     let config = dir.join("settings.ron");
     let (mut app, clock) = save_test_app();
     let runtime = app
@@ -90,7 +90,7 @@ fn flush_writes_after_due_elapses() {
 
 #[test]
 fn flush_skips_before_due() {
-    let dir = TestTempDir::new("vmux-setting-skip").unwrap();
+    let dir = TempDir::new("vmux-setting-skip").unwrap();
     let config = dir.join("settings.ron");
     let (mut app, clock) = save_test_app();
     let runtime = app
@@ -112,11 +112,11 @@ fn flush_skips_before_due() {
 
 #[test]
 fn reload_settings_reacts_only_to_matching_watch_events() {
-    let dir = TestTempDir::new("vmux-setting-reload").unwrap();
+    let dir = TempDir::new("vmux-setting-reload").unwrap();
     let config = dir
         .write_file("settings.ron", r#"(appearance: (mode: dark))"#)
         .unwrap();
-    let other = TestTempDir::new("vmux-setting-other").unwrap();
+    let other = TempDir::new("vmux-setting-other").unwrap();
 
     let (mut app, _clock) = save_test_app();
     app.add_plugins(FileWatchPlugin).add_systems(
@@ -187,7 +187,7 @@ fn reload_settings_reacts_only_to_matching_watch_events() {
 
 #[test]
 fn reload_settings_loads_locale_overrides_from_config_locales_dir() {
-    let dir = TestTempDir::new("vmux-setting-locales").unwrap();
+    let dir = TempDir::new("vmux-setting-locales").unwrap();
     dir.write_file("locales/en-IE.ftl", "menu-edit = Reloaded Edit\n")
         .unwrap();
     let config = dir
@@ -253,7 +253,7 @@ fn request_settings_save_schedules_reactive_deadline_wake() {
 
 #[test]
 fn flush_settings_save_on_exit_persists_pending_debounce_immediately() {
-    let dir = TestTempDir::new("vmux-setting-exit").unwrap();
+    let dir = TempDir::new("vmux-setting-exit").unwrap();
     let config = dir.join("settings.ron");
     let (mut app, clock) = save_test_app();
     AppearanceSettings::get_mut_in(app.world_mut())
@@ -283,7 +283,7 @@ fn flush_settings_save_on_exit_persists_pending_debounce_immediately() {
 
 #[test]
 fn exit_flush_preserves_app_exit_for_other_last_systems_and_should_exit() {
-    let dir = TestTempDir::new("vmux-setting-exit-keep").unwrap();
+    let dir = TempDir::new("vmux-setting-exit-keep").unwrap();
     let config = dir.join("settings.ron");
     let (mut app, _clock) = save_test_app();
     app.world_mut()

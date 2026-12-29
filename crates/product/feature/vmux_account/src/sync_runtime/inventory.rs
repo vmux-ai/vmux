@@ -12,7 +12,7 @@ use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
 };
 #[cfg(test)]
-use vmux_test::TestDriver;
+use vmux_test::Driver;
 
 use super::store::SyncDb;
 use super::{
@@ -486,7 +486,7 @@ pub(super) fn run_load_for_test(request: Load) -> Result<Loaded, String> {
             PendingLoad,
         ))
         .id();
-    TestDriver(&mut app)
+    Driver(&mut app)
         .drive_until(Duration::from_secs(5), |world| {
             world.get::<LoadOutcome>(entity).is_some()
         })

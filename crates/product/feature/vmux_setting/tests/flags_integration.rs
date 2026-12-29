@@ -22,7 +22,7 @@ use vmux_setting::event::{
 };
 use vmux_setting::state::{FlagRowSnapshot, FlagRowSource, FlagRowValue, SettingsFlagsUiState};
 use vmux_setting::{SettingPlugin, SettingToolPlugin, Settings, SettingsFlagsPlugin};
-use vmux_test::{TestCorePlugins, TestDriver, TestPageHandle};
+use vmux_test::{Driver, PageHandle, TestCorePlugins};
 use vmux_tool::{Invocation, QueryCall, QueryRequest, ToolRegistryPlugin};
 use vmux_transport::ServiceRequest;
 use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
@@ -88,7 +88,7 @@ fn flags_app() -> (App, Entity) {
         FlagPlugin,
         SettingsFlagsPlugin,
     ));
-    let page = TestPageHandle::spawn(
+    let page = PageHandle::spawn(
         &mut app,
         "vmux://settings/",
         &[SettingsFlagsUiState::PERMISSION],
@@ -138,7 +138,7 @@ fn invoke_mcp_tool(
     let agent_request = app
         .world()
         .get::<QueryCall>(invocation)
-        .expect("ToolQuery inserted by FlagToolPlugin")
+        .expect("QueryCall inserted by FlagToolPlugin")
         .0
         .clone()
         .expect("valid AgentRequest");
@@ -148,7 +148,7 @@ fn invoke_mcp_tool(
         query: agent_request,
     });
     app.update();
-    let reply = TestDriver(app)
+    let reply = Driver(app)
         .drain_messages::<ServiceRequest>()
         .into_iter()
         .find_map(|ServiceRequest(msg)| match msg {
@@ -195,7 +195,7 @@ fn settings_flags_panel_toggles_and_resets_live() {
     );
     app.update();
 
-    let initial = TestPageHandle(page)
+    let initial = PageHandle(page)
         .last_state::<SettingsFlagsUiState>(&mut app)
         .unwrap();
     assert_eq!(initial.total_count, 3);
@@ -237,7 +237,7 @@ fn settings_flags_panel_toggles_and_resets_live() {
     });
     app.update();
 
-    let changes = TestDriver(&mut app).drain_messages::<ValueChanged>();
+    let changes = Driver(&mut app).drain_messages::<ValueChanged>();
     assert_eq!(changes.len(), 3);
     assert!(changes.iter().any(|change| {
         change.key.0 == "labs.alpha"
@@ -246,7 +246,7 @@ fn settings_flags_panel_toggles_and_resets_live() {
             && change.source == Source::Local
     }));
 
-    let overridden = TestPageHandle(page)
+    let overridden = PageHandle(page)
         .last_state::<SettingsFlagsUiState>(&mut app)
         .unwrap();
     let alpha = overridden
@@ -284,7 +284,7 @@ fn settings_flags_panel_toggles_and_resets_live() {
         },
     });
     app.update();
-    let filtered = TestPageHandle(page)
+    let filtered = PageHandle(page)
         .last_state::<SettingsFlagsUiState>(&mut app)
         .unwrap();
     assert_eq!(filtered.total_count, 3);
@@ -305,7 +305,7 @@ fn settings_flags_panel_toggles_and_resets_live() {
     });
     app.update();
 
-    let reset_state = TestPageHandle(page)
+    let reset_state = PageHandle(page)
         .last_state::<SettingsFlagsUiState>(&mut app)
         .unwrap();
     let alpha_after = reset_state
@@ -345,7 +345,7 @@ fn env_override_locks_ui_and_beats_local_override() {
     );
     app.update();
 
-    let snapshot = TestPageHandle(page)
+    let snapshot = PageHandle(page)
         .last_state::<SettingsFlagsUiState>(&mut app)
         .unwrap();
     assert_eq!(snapshot.rows.len(), 1);
@@ -480,7 +480,7 @@ fn mcp_flags_tools_list_and_override_reactively() {
         .unwrap();
     assert!(flag_enabled);
 
-    let ui_after_set = TestPageHandle(page)
+    let ui_after_set = PageHandle(page)
         .last_state::<SettingsFlagsUiState>(&mut app)
         .unwrap();
     let ui_child = ui_after_set
@@ -535,7 +535,7 @@ fn mcp_flags_tools_list_and_override_reactively() {
     assert_eq!(reset_row.value, FlagRowValue::Bool(false));
     assert_eq!(reset_row.source, FlagRowSource::Default);
 
-    let ui_after_reset = TestPageHandle(page)
+    let ui_after_reset = PageHandle(page)
         .last_state::<SettingsFlagsUiState>(&mut app)
         .unwrap();
     let ui_child_reset = ui_after_reset

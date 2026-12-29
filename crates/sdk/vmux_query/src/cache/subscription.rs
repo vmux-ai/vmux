@@ -6,9 +6,9 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::Active;
 
-use crate::{QuerySet, QuerySubscriptionManaged};
+use crate::{QuerySet, SubscriptionManaged};
 
-use super::types::{QueryCacheFetch, QueryCacheMeta, QueryCacheSubscription};
+use super::types::{CacheFetch, CacheMeta, CacheSubscription};
 
 #[vmux_ecs::phantom_default]
 pub(super) struct QueryCacheSubscriptionPlugin<
@@ -41,16 +41,10 @@ fn sync_entries<
     V: Component + Clone,
     E: Clone + Send + Sync + 'static,
 >(
-    all_subscriptions: Query<&QueryCacheSubscription<K, V>>,
-    changed_subscriptions: Query<
-        &QueryCacheSubscription<K, V>,
-        Changed<QueryCacheSubscription<K, V>>,
-    >,
-    entries: Query<
-        (Entity, &K, Has<Active>, Has<QuerySubscriptionManaged>),
-        With<QueryCacheMeta<V, E>>,
-    >,
-    mut fetch_writer: MessageWriter<QueryCacheFetch<K, V>>,
+    all_subscriptions: Query<&CacheSubscription<K, V>>,
+    changed_subscriptions: Query<&CacheSubscription<K, V>, Changed<CacheSubscription<K, V>>>,
+    entries: Query<(Entity, &K, Has<Active>, Has<SubscriptionManaged>), With<CacheMeta<V, E>>>,
+    mut fetch_writer: MessageWriter<CacheFetch<K, V>>,
     mut commands: Commands,
 ) {
     let mut live_keys = HashSet::new();
@@ -58,7 +52,7 @@ fn sync_entries<
         live_keys.insert(subscription.key.clone());
     }
     for subscription in &changed_subscriptions {
-        fetch_writer.write(QueryCacheFetch {
+        fetch_writer.write(CacheFetch {
             key: subscription.key.clone(),
             force: subscription.force,
             managed: true,
@@ -72,7 +66,7 @@ fn sync_entries<
             if !is_active || !is_managed {
                 commands
                     .entity(entity)
-                    .insert((Active, QuerySubscriptionManaged));
+                    .insert((Active, SubscriptionManaged));
             }
         } else if is_managed && is_active {
             commands.entity(entity).remove::<Active>();

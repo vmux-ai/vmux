@@ -260,7 +260,7 @@ mod tests {
     use std::os::unix::fs::symlink;
     use std::time::{Duration, Instant};
 
-    use vmux_test::{TestJobWake, TestTempDir};
+    use vmux_test::{JobWake, TempDir};
 
     use super::*;
 
@@ -283,8 +283,8 @@ mod tests {
 
     #[test]
     fn headless_stage_execution_drains_pipes_and_wakes_on_signals() {
-        let dir = TestTempDir::new("vmux-wf-drain").unwrap();
-        let (wake, wakes) = TestJobWake::channel(64);
+        let dir = TempDir::new("vmux-wf-drain").unwrap();
+        let (wake, wakes) = JobWake::channel(64);
         let (tx, rx) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let jobs = vec![sample_job(
@@ -322,7 +322,7 @@ mod tests {
     #[cfg(feature = "host")]
     #[test]
     fn canceled_continue_on_error_step_reports_canceled_not_succeeded() {
-        let dir = TestTempDir::new("vmux-wf-cancel-continue").unwrap();
+        let dir = TempDir::new("vmux-wf-cancel-continue").unwrap();
         let (tx, rx) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let cancel_bg = Arc::clone(&cancel);
@@ -365,7 +365,7 @@ mod tests {
     #[cfg(all(unix, feature = "host"))]
     #[test]
     fn cancel_terminates_grandchild_processes_promptly() {
-        let dir = TestTempDir::new("vmux-wf-cancel-tree").unwrap();
+        let dir = TempDir::new("vmux-wf-cancel-tree").unwrap();
         let (tx, rx) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let cancel_bg = Arc::clone(&cancel);
@@ -410,7 +410,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn list_and_read_yaml_reject_symlinks_and_fifos_and_step_reaps_background_descendant() {
-        let dir = TestTempDir::new("vmux-wf-symlink").unwrap();
+        let dir = TempDir::new("vmux-wf-symlink").unwrap();
         let wf_dir = dir.create_dir(".vmux/workflows").unwrap();
         let fifo = wf_dir.join("pipe.yml");
         let c_fifo = CString::new(fifo.to_str().unwrap()).unwrap();

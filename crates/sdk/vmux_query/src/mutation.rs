@@ -7,7 +7,7 @@ use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
 };
 
-use crate::{QueryInvalidateTag, QueryRuntimePlugin, QuerySet};
+use crate::{InvalidateTag, QueryRuntimePlugin, QuerySet};
 
 #[vmux_ecs::plugin(requires(QueryRuntimePlugin), non_unique, configure)]
 pub struct MutationPlugin<
@@ -106,7 +106,7 @@ where
                 Update,
                 (move |mut completed: MessageReader<MutationCompleted<M, O>>,
                        records: Query<&MutationRecord<M, I, O, R, E>>,
-                       mut invalidations: MessageWriter<QueryInvalidateTag>,
+                       mut invalidations: MessageWriter<InvalidateTag>,
                        wake: Option<Res<JobWake>>| {
                     let mut invalidated = false;
                     for event in completed.read() {
@@ -114,7 +114,7 @@ where
                             continue;
                         };
                         for tag in extract_tags(&record.input, &event.output) {
-                            invalidations.write(QueryInvalidateTag { tag });
+                            invalidations.write(InvalidateTag { tag });
                             invalidated = true;
                         }
                     }
@@ -363,7 +363,7 @@ fn collect<M, I, O, R, E>(
     )>,
     mut completed_writer: MessageWriter<MutationCompleted<M, O>>,
     mut failed_writer: MessageWriter<MutationFailed<M, R, E>>,
-    mut invalidations: MessageWriter<QueryInvalidateTag>,
+    mut invalidations: MessageWriter<InvalidateTag>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) where
@@ -388,7 +388,7 @@ fn collect<M, I, O, R, E>(
                         record.output = Some(output.clone());
                         *phase = MutationPhase::Succeeded;
                         for tag in record.invalidate_tags.iter().cloned() {
-                            invalidations.write(QueryInvalidateTag { tag });
+                            invalidations.write(InvalidateTag { tag });
                             invalidated = true;
                         }
                         completed_writer.write(MutationCompleted {

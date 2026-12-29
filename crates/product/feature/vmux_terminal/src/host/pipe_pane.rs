@@ -248,7 +248,7 @@ mod tests {
     use super::*;
     use crate::host::input_queue::InputQueuePlugin;
     use vmux_contract::layout::stack::{ActiveStack, LocalActiveStackBundle};
-    use vmux_test::{TestDriver, TestTempDir};
+    use vmux_test::{Driver, TempDir};
 
     fn pipe_pane_app() -> (App, Entity, ProcessId) {
         let mut app = App::new();
@@ -275,7 +275,7 @@ mod tests {
 
     #[test]
     fn pipe_pane_streams_output_to_file_and_closes_on_toggle_off() {
-        let dir = TestTempDir::new("vmux-pipe-pane").unwrap();
+        let dir = TempDir::new("vmux-pipe-pane").unwrap();
         let file_path = dir.join("pane.log");
         let (mut app, terminal, pid) = pipe_pane_app();
 
@@ -291,7 +291,7 @@ mod tests {
         });
         app.update();
 
-        TestDriver(&mut app)
+        Driver(&mut app)
             .drive_until(Duration::from_secs(2), |_| {
                 std::fs::read_to_string(&file_path)
                     .map(|s| s.contains("hello pipe"))
@@ -308,7 +308,7 @@ mod tests {
 
     #[test]
     fn pipe_pane_cleans_up_and_notifies_on_io_error() {
-        let dir = TestTempDir::new("vmux-pipe-pane-err").unwrap();
+        let dir = TempDir::new("vmux-pipe-pane-err").unwrap();
         let invalid_path = dir.join("missing-parent").join("pane.log");
         let (mut app, terminal, _) = pipe_pane_app();
 
@@ -317,7 +317,7 @@ mod tests {
         });
         app.update();
 
-        TestDriver(&mut app)
+        Driver(&mut app)
             .drive_until(Duration::from_secs(2), |world| {
                 world.get::<PipePaneState>(terminal).is_none()
                     && world
@@ -325,7 +325,7 @@ mod tests {
                         .is_some_and(|messages| !messages.is_empty())
             })
             .expect("pipe IO error should notify and clean up");
-        assert!(!TestDriver(&mut app).drain_messages::<OsNotify>().is_empty());
+        assert!(!Driver(&mut app).drain_messages::<OsNotify>().is_empty());
         assert!(app.world().get::<PipePaneState>(terminal).is_none());
     }
 }

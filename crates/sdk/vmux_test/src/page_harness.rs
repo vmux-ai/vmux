@@ -11,17 +11,17 @@ use vmux_ecs::{
     PageMetadata, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision, UiPageReady, UiReceiveRaw,
 };
 
-use crate::{RecordedEmit, TestPage};
+use crate::{Page, RecordedEmit};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TestPageHandle(pub Entity);
+pub struct PageHandle(pub Entity);
 
-impl TestPageHandle {
+impl PageHandle {
     pub fn spawn(app: &mut App, url: &'static str, permissions: &'static [&'static str]) -> Self {
         let entity = app
             .world_mut()
             .spawn((
-                TestPage,
+                Page,
                 UiIpcGeneration(1),
                 UiIpcNavigationRevision(1),
                 UiIpcEpoch(1),

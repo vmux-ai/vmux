@@ -416,7 +416,7 @@ mod tests {
 
     #[test]
     fn the_recorded_registration_does_not_outlive_its_session() {
-        let directory = vmux_test::TestTempDir::new("vmux-svc-dialer-reg").expect("temp dir");
+        let directory = vmux_test::TempDir::new("vmux-svc-dialer-reg").expect("temp dir");
         let path = directory.join("remote-relay-registration");
         let claimed = RegisteredDevice::recorded_at(&path);
         assert!(path.exists());
@@ -431,7 +431,7 @@ mod tests {
 
     #[tokio::test]
     async fn aborting_the_dialer_withdraws_the_registration() {
-        let directory = vmux_test::TestTempDir::new("vmux-svc-dialer-abort").expect("temp dir");
+        let directory = vmux_test::TempDir::new("vmux-svc-dialer-abort").expect("temp dir");
         let path = directory.join("remote-relay-registration");
 
         let claimed = path.clone();

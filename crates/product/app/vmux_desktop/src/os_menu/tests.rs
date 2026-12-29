@@ -13,7 +13,7 @@ use vmux_contract::agent::AgentRequestDispatchPlugin;
 use vmux_ecs::time::TimePlugin;
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_layout::tab::TabClosed;
-use vmux_test::{TestDriver, TestJobWake, TestTempDir};
+use vmux_test::{Driver, JobWake, TempDir};
 use vmux_window::menu::{
     About, Entry, EventSender, MenuBar, MenuPlugin, NativeMenuPlugin, Predefined, Separator,
     Submenu,
@@ -215,7 +215,7 @@ fn root_menu_titles_use_requested_locale() {
 
 #[test]
 fn os_menu_applies_custom_ftl_overrides_from_resolved_locale() {
-    let dir = TestTempDir::new("vmux-desktop-menu").unwrap();
+    let dir = TempDir::new("vmux-desktop-menu").unwrap();
     dir.write_file(
         "en-AU.ftl",
         "menu-file = Custom File\nmenu-edit = Custom Edit\nmenu-view = Custom View\nmenu-window = Custom Window\nmenu-help = Custom Help\n",
@@ -314,7 +314,7 @@ fn command_menu_selection_emits_command_invocation() {
 #[test]
 fn startup_menu_bar_routes_command_events_and_wakes_job_wake() {
     let mut app = os_menu_app();
-    let (job_wake, wakes) = TestJobWake::channel(16);
+    let (job_wake, wakes) = JobWake::channel(16);
     app.insert_resource(job_wake);
     app.world_mut().run_schedule(PreStartup);
     app.world_mut().spawn(CommandDefinition::new(
@@ -331,7 +331,7 @@ fn startup_menu_bar_routes_command_events_and_wakes_job_wake() {
     assert_eq!(wakes.try_iter().count(), 1);
 
     app.world_mut().run_schedule(Update);
-    let invocations = TestDriver(&mut app).drain_messages::<CommandInvocation>();
+    let invocations = Driver(&mut app).drain_messages::<CommandInvocation>();
     assert_eq!(
         invocations,
         vec![CommandInvocation::new(

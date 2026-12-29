@@ -1,6 +1,6 @@
 use vmux_ecs::TaskError;
 use vmux_ecs::time::{Clock, Deadline};
-use vmux_test::TestDriver;
+use vmux_test::Driver;
 
 use super::*;
 
@@ -14,7 +14,7 @@ fn update_status(app: &mut App) -> UpdateStatus {
 
 fn test_app(config: UpdateConfig, policy: UpdatePolicy) -> (App, Clock) {
     let mut app = App::new();
-    let clock = TestDriver(&mut app).init_harness(1_000);
+    let clock = Driver(&mut app).init_harness(1_000);
     app.world_mut().spawn((Name::new("Update policy"), policy));
     app.add_plugins(UpdatePlugin::new(config));
     (app, clock)

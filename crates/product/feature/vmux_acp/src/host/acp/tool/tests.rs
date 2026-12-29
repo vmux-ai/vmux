@@ -9,7 +9,7 @@ use vmux_ecs::{OperationBundle, OperationRetained};
 use vmux_os::installer::package_path::PackageName;
 use vmux_os::installer::store::PackageStore;
 use vmux_profile::{ActiveProfile, Paths, Profile, ProfileDirectories};
-use vmux_test::{TestDriver, TestJobWake, TestTempDir};
+use vmux_test::{Driver, JobWake, TempDir};
 use vmux_tool::state::AdoptRequest;
 use vmux_tool::{OperationFailed, OperationSucceeded};
 
@@ -95,13 +95,13 @@ struct Fixture {
     provider: Entity,
     store: Store,
     gate: Option<IoGate>,
-    _directory: TestTempDir,
+    _directory: TempDir,
 }
 
 #[cfg(test)]
 impl Fixture {
     fn new() -> Self {
-        let directory = TestTempDir::new("vmux-acp-tool").unwrap();
+        let directory = TempDir::new("vmux-acp-tool").unwrap();
         bevy_tasks::IoTaskPool::get_or_init(|| {
             bevy_tasks::TaskPoolBuilder::new().num_threads(2).build()
         });
@@ -220,24 +220,24 @@ impl Fixture {
     }
 
     fn notifications(&mut self) -> std::sync::mpsc::Receiver<()> {
-        let (wake, events) = TestJobWake::channel(64);
+        let (wake, events) = JobWake::channel(64);
         self.app.insert_resource(wake);
         events
     }
 
     fn configured(&mut self) {
-        TestDriver(&mut self.app)
+        Driver(&mut self.app)
             .drive_until(Duration::from_secs(3), |world| {
                 !world.resource::<Effects>().configured.is_empty()
             })
             .expect("configuration was not requested");
-        TestDriver(&mut self.app).update_n(3);
+        Driver(&mut self.app).update_n(3);
     }
 
     fn finish(&mut self) {
         self.gate.take();
         let operation = self.operation;
-        TestDriver(&mut self.app)
+        Driver(&mut self.app)
             .drive_until(Duration::from_secs(3), |world| {
                 world.get::<Selection>(operation).is_none()
             })

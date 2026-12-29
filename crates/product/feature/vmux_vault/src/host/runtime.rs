@@ -486,7 +486,7 @@ mod tests {
     use vmux_ecs::time::Clock;
     use vmux_ecs::time::TimePlugin;
     use vmux_ecs::watch::{FileWatchEvent, FileWatchEventKind};
-    use vmux_test::{TestDriver, TestJobWake};
+    use vmux_test::{Driver, JobWake as TestJobWake};
 
     use super::*;
 
@@ -698,7 +698,7 @@ mod tests {
             ))
             .id();
 
-        TestDriver(&mut app)
+        Driver(&mut app)
             .drive_until(std::time::Duration::from_secs(5), |world| {
                 world.get_entity(scan).is_err()
             })

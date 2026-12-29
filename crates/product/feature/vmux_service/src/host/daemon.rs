@@ -83,13 +83,13 @@ impl DaemonIdentity {
 
 #[cfg(test)]
 mod tests {
-    use vmux_test::TestTempDir;
+    use vmux_test::TempDir;
 
     use super::*;
 
     #[test]
     fn executable_identity_changes_when_file_changes() {
-        let dir = TestTempDir::new("vmux-svc-identity").unwrap();
+        let dir = TempDir::new("vmux-svc-identity").unwrap();
         let path = dir.write_file("binary", b"old").unwrap();
         let old_identity = DaemonIdentity::try_from(path.as_path()).expect("old identity");
 

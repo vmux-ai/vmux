@@ -13,7 +13,7 @@ use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
 };
 #[cfg(test)]
-use vmux_test::TestDriver;
+use vmux_test::Driver;
 
 use super::settlement::{Acknowledge, PendingAcknowledge, PendingSaveConflict, SaveConflict};
 use super::store::{SyncDb, SyncTx};
@@ -442,7 +442,7 @@ pub(super) fn run_seal_for_test(request: Seal) -> Result<Pending, String> {
             request,
         ))
         .id();
-    TestDriver(&mut app)
+    Driver(&mut app)
         .drive_until(Duration::from_secs(5), |world| {
             world.get::<SealOutcome>(entity).is_some()
         })

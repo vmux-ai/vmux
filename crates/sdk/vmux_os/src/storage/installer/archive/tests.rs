@@ -10,7 +10,7 @@ use std::process::Command;
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use tar::{Builder, EntryType, Header};
-use vmux_test::TestTempDir;
+use vmux_test::TempDir;
 use zip::write::FileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
@@ -32,7 +32,7 @@ fn kind_detection() {
 
 #[test]
 fn extracts_gz_single_file() {
-    let tmp = TestTempDir::new("vmux-os-archive").unwrap();
+    let tmp = TempDir::new("vmux-os-archive").unwrap();
     let gz = tmp.path().join("payload.gz");
     {
         let file = File::create(&gz).unwrap();
@@ -53,7 +53,7 @@ fn extracts_gz_single_file() {
 
 #[test]
 fn extracts_zip() {
-    let tmp = TestTempDir::new("vmux-os-archive").unwrap();
+    let tmp = TempDir::new("vmux-os-archive").unwrap();
     let zip_path = tmp.path().join("a.zip");
     {
         let file = File::create(&zip_path).unwrap();
@@ -78,7 +78,7 @@ fn extracts_zip() {
 #[test]
 fn extracted_zip_helpers_remain_executable() {
     for host in [3, 19] {
-        let tmp = TestTempDir::new("vmux-os-archive").unwrap();
+        let tmp = TempDir::new("vmux-os-archive").unwrap();
         let zip_path = tmp.path().join("agent.zip");
         let file = File::create(&zip_path).unwrap();
         let mut writer = ZipWriter::new(file);
@@ -118,7 +118,7 @@ fn extracted_zip_helpers_remain_executable() {
 
 #[test]
 fn extracts_tar_gz_with_root_directory_entry() {
-    let tmp = TestTempDir::new("vmux-os-archive").unwrap();
+    let tmp = TempDir::new("vmux-os-archive").unwrap();
     let tar_path = tmp.path().join("agent.tar.gz");
     {
         let file = File::create(&tar_path).unwrap();
@@ -157,7 +157,7 @@ fn extracts_tar_gz_with_root_directory_entry() {
 #[cfg(unix)]
 #[test]
 fn extracts_safe_tar_links() {
-    let tmp = TestTempDir::new("vmux-os-archive").unwrap();
+    let tmp = TempDir::new("vmux-os-archive").unwrap();
     let tar_path = tmp.path().join("agent.tar.gz");
     {
         let file = File::create(&tar_path).unwrap();
@@ -223,7 +223,7 @@ fn extracts_safe_tar_links() {
 
 #[test]
 fn rejects_escaping_tar_link() {
-    let tmp = TestTempDir::new("vmux-os-archive").unwrap();
+    let tmp = TempDir::new("vmux-os-archive").unwrap();
     let tar_path = tmp.path().join("agent.tar.gz");
     {
         let file = File::create(&tar_path).unwrap();
@@ -256,7 +256,7 @@ fn rejects_escaping_tar_link() {
 
 #[test]
 fn rejects_zip_path_traversal() {
-    let tmp = TestTempDir::new("vmux-os-archive").unwrap();
+    let tmp = TempDir::new("vmux-os-archive").unwrap();
     let zip_path = tmp.path().join("a.zip");
     {
         let file = File::create(&zip_path).unwrap();
@@ -281,7 +281,7 @@ fn rejects_zip_path_traversal() {
 
 #[test]
 fn rejects_unsafe_single_file_name() {
-    let tmp = TestTempDir::new("vmux-os-archive").unwrap();
+    let tmp = TempDir::new("vmux-os-archive").unwrap();
     let file = tmp.path().join("payload");
     fs::write(&file, b"payload").unwrap();
     let dest = tmp.path().join("out");
@@ -299,7 +299,7 @@ fn rejects_unsafe_single_file_name() {
 
 #[test]
 fn rejects_zip_exceeding_actual_expanded_size_even_with_spoofed_header() {
-    let tmp = TestTempDir::new("vmux-os-archive").unwrap();
+    let tmp = TempDir::new("vmux-os-archive").unwrap();
     let zip_path = tmp.path().join("bomb.zip");
     {
         let file = File::create(&zip_path).unwrap();
@@ -341,7 +341,7 @@ fn rejects_zip_exceeding_actual_expanded_size_even_with_spoofed_header() {
 #[cfg(unix)]
 #[test]
 fn extract_rejects_symlinks_and_fifos() {
-    let tmp = TestTempDir::new("vmux-os-archive").unwrap();
+    let tmp = TempDir::new("vmux-os-archive").unwrap();
     let target = tmp.path().join("payload");
     fs::write(&target, b"data").unwrap();
     let link = tmp.path().join("link");

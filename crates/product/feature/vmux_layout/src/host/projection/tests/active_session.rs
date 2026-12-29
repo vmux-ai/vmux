@@ -397,7 +397,7 @@ fn active_project_choices_reuse_projected_repository_identity() {
 
 #[test]
 fn git_selection_keeps_a_nested_projects_pending_branch() {
-    let repository = vmux_test::TestTempDir::new("vmux-layout-active").unwrap();
+    let repository = vmux_test::TempDir::new("vmux-layout-active").unwrap();
     let nested = repository.path().join("crates/app");
     std::fs::create_dir_all(&nested).unwrap();
     let pending = crate::page_context::PendingWorkspaceSelection::from((

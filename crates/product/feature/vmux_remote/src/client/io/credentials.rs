@@ -430,7 +430,7 @@ mod tests {
     use std::time::Duration;
 
     use vmux_ecs::TokioRuntimePlugin;
-    use vmux_test::{TestDriver, TestTempDir};
+    use vmux_test::{Driver, TempDir};
     use vmux_transport::{ClientCredential, DeviceId};
 
     use super::*;
@@ -443,7 +443,7 @@ mod tests {
     }
 
     fn wait_component<T: Component>(app: &mut App, entity: Entity) -> &T {
-        TestDriver(app)
+        Driver(app)
             .drive_until(Duration::from_secs(5), |world| {
                 world.get::<T>(entity).is_some()
             })
@@ -453,7 +453,7 @@ mod tests {
 
     #[test]
     fn credential_write_and_remove_failures_are_observable() {
-        let dir = TestTempDir::new("vmux-remote-cred-fail").unwrap();
+        let dir = TempDir::new("vmux-remote-cred-fail").unwrap();
         let directory_target = dir.create_dir("as-dir").unwrap();
         let credentials = Credentials {
             base_url: "https://mac.example.ts.net".to_string(),
@@ -493,7 +493,7 @@ mod tests {
 
     #[test]
     fn legacy_pairing_json_migrates_to_ron_with_backup() {
-        let dir = TestTempDir::new("vmux-remote-cred-migrate").unwrap();
+        let dir = TempDir::new("vmux-remote-cred-migrate").unwrap();
         let canonical = dir.join("pairing.ron");
         let original = Credentials {
             base_url: "https://mac.example.ts.net".to_string(),
@@ -528,7 +528,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn load_rejects_symlinks_fifos_and_oversized_files() {
-        let dir = TestTempDir::new("vmux-remote-cred-reject").unwrap();
+        let dir = TempDir::new("vmux-remote-cred-reject").unwrap();
         let mut app = test_app();
 
         let missing = app

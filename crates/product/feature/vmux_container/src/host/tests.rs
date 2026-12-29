@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use vmux_api::{BinEvent, UiEventPermissions};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{KeyboardOwner, PageMetadata, Revision, UiEvent, UiStateWrite};
-use vmux_test::{TestCorePlugins, TestDriver, TestTempDir};
+use vmux_test::{Driver, TempDir, TestCorePlugins};
 use vmux_vm::{EngineClient, Phase, Settings, Status};
 
 use crate::ContainerPlugin;
@@ -27,7 +27,7 @@ fn container_app() -> App {
 
 #[test]
 fn unreadable_configuration_is_visible_and_cannot_start_or_overwrite_an_engine() {
-    let directory = TestTempDir::new("vc").unwrap();
+    let directory = TempDir::new("vc").unwrap();
     let bytes = b"invalid persisted settings";
     let config = directory.write_file("settings.ron", bytes).unwrap();
     let mut app = container_app();
@@ -104,7 +104,7 @@ fn unreadable_configuration_is_visible_and_cannot_start_or_overwrite_an_engine()
 
 #[test]
 fn typed_configuration_persists_and_projects_the_accepted_operation() {
-    let directory = TestTempDir::new("vc").unwrap();
+    let directory = TempDir::new("vc").unwrap();
     let mut settings = Settings::new(directory.join("engine"), directory.path());
     settings.cpus = 1;
     let settings = EngineClient::new(settings).configure().unwrap();
@@ -133,7 +133,7 @@ fn typed_configuration_persists_and_projects_the_accepted_operation() {
             memory_mib: 2048,
         },
     });
-    TestDriver(&mut app)
+    Driver(&mut app)
         .drive_until(Duration::from_secs(3), |world| {
             world.get::<ConfigurationRevision>(engine).unwrap().0 != 0
         })
@@ -162,7 +162,7 @@ fn typed_configuration_persists_and_projects_the_accepted_operation() {
 #[test]
 fn log_retry_clears_its_failure_and_preserves_other_completion_errors() {
     for interrupted in [false, true] {
-        let directory = TestTempDir::new("vc").unwrap();
+        let directory = TempDir::new("vc").unwrap();
         let settings = Settings::new(directory.path(), directory.path());
         let mut app = container_app();
         let engine = app
@@ -257,7 +257,7 @@ fn idle_projection_sleeps_but_changes_and_page_ready_deliver_current_state() {
         .init_resource::<Delivery>()
         .add_observer(record_write)
         .add_observer(record_frame);
-    let directory = TestTempDir::new("vc").unwrap();
+    let directory = TempDir::new("vc").unwrap();
     let settings = Settings::new(directory.path(), directory.path());
     let engine = app
         .world_mut()

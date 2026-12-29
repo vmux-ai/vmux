@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_profile::{ActiveProfile, Paths, Profile, ProfileDirectories};
-use vmux_test::{RecordedUiState, TestCorePlugins, TestTempDir, UiStateRecorderPlugin};
+use vmux_test::{RecordedUiState, TempDir, TestCorePlugins, UiStateRecorderPlugin};
 
 use crate::provider::{
     ArchiveObservedAt, Capability, ConversationTitle, Entry, Generation, LastPrompt, Origin, Source,
@@ -11,12 +11,12 @@ use crate::state::ManagerUiState;
 pub(crate) struct ManagerFixture {
     pub app: App,
     pub view: Entity,
-    pub directory: TestTempDir,
+    pub directory: TempDir,
 }
 
 impl Default for ManagerFixture {
     fn default() -> Self {
-        let directory = TestTempDir::new("vmux-session-manager").unwrap();
+        let directory = TempDir::new("vmux-session-manager").unwrap();
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),

@@ -4,7 +4,7 @@ use std::time::Duration;
 use bevy_app::App;
 use bevy_ecs::prelude::{Component, Name};
 use vmux_ecs::{OperationBundle, OperationCompleted, OperationState};
-use vmux_test::{TestApp, TestDriver};
+use vmux_test::{App as TestApp, Driver};
 
 #[derive(Component)]
 struct LeakedMarker;
@@ -28,7 +28,7 @@ fn operation_plugin_has_zero_entity_leaks_over_100_cycles() {
             app.world().get::<OperationState>(op),
             Some(&OperationState::Succeeded)
         );
-        TestDriver(app).advance(Duration::from_secs(301));
+        Driver(app).advance(Duration::from_secs(301));
         app.update();
     });
 }

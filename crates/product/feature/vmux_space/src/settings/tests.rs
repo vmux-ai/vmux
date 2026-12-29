@@ -47,7 +47,7 @@ fn legacy_child_project_folds_into_parent_checkout() {
 
 #[test]
 fn startup_dir_resolves_tab_then_space_then_global_with_worktree_fallback() {
-    let tmp = vmux_test::TestTempDir::new("vmux-space-settings").unwrap();
+    let tmp = vmux_test::TempDir::new("vmux-space-settings").unwrap();
     let tab_dir = tmp.create_dir("tab").unwrap();
     let space_dir = tmp.create_dir("space").unwrap();
     let global_dir = tmp.create_dir("global").unwrap();

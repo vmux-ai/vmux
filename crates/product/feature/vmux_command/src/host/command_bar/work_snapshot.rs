@@ -191,11 +191,11 @@ fn recent(
 mod tests {
     use super::*;
     use vmux_ecs::CreatedAt;
-    use vmux_test::TestTempDir;
+    use vmux_test::TempDir;
 
     #[test]
     fn work_dirs_list_open_pane_dir_contents() {
-        let root = TestTempDir::new("vmux-cmd-work-pane").unwrap();
+        let root = TempDir::new("vmux-cmd-work-pane").unwrap();
         root.write_file("a.txt", "").unwrap();
         root.create_dir("sub").unwrap();
         let cwd = root.path().to_string_lossy().to_string();
@@ -227,7 +227,7 @@ mod tests {
 
     #[test]
     fn work_dirs_include_vmux_managed_worktree() {
-        let base = TestTempDir::new("vmux-cmd-work-wt").unwrap();
+        let base = TempDir::new("vmux-cmd-work-wt").unwrap();
         let root = base.create_dir(".vmux/worktrees/repo/task").unwrap();
         base.write_file(".vmux/worktrees/repo/task/changed.rs", "")
             .unwrap();
@@ -252,7 +252,7 @@ mod tests {
 
     #[test]
     fn work_dirs_list_acp_agent_cwd_contents() {
-        let root = TestTempDir::new("vmux-cmd-work-acp").unwrap();
+        let root = TempDir::new("vmux-cmd-work-acp").unwrap();
         root.write_file("notes.md", "").unwrap();
         let cwd = root.path().to_string_lossy().to_string();
 
@@ -277,7 +277,7 @@ mod tests {
 
     #[test]
     fn replaced_work_snapshot_entity_rebuilds_directories_and_recent_files() {
-        let root = TestTempDir::new("vmux-cmd-work-replace").unwrap();
+        let root = TempDir::new("vmux-cmd-work-replace").unwrap();
         root.write_file("fresh.rs", "").unwrap();
         let mut app = App::new();
         app.add_plugins(WorkSnapshotPlugin);

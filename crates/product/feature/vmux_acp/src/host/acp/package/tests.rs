@@ -16,7 +16,7 @@ use vmux_os::installer::http::{ArtifactHttpPlugin, Get, GetOutcome};
 use vmux_os::installer::store::{
     BinLinkRequest, BinLinked, PackageDir, PackageLayout, ReceiptWritten, StoredReceipt,
 };
-use vmux_test::{TestDriver, TestJobWake, TestTempDir};
+use vmux_test::{Driver, JobWake, TempDir};
 
 use super::super::registry::{BinaryTarget, Distribution, PackageDist};
 use super::jobs::Staging;
@@ -30,7 +30,7 @@ struct HeldOutcome;
 
 struct Fixture {
     app: App,
-    directory: TestTempDir,
+    directory: TempDir,
     operation: Entity,
 }
 
@@ -106,7 +106,7 @@ fn obstruct_restore(
 
 impl Fixture {
     fn binary(url: String) -> Self {
-        let directory = TestTempDir::new("vmux-acp-package").unwrap();
+        let directory = TempDir::new("vmux-acp-package").unwrap();
         let mut app = App::new();
         app.add_plugins((
             vmux_job::JobsPlugin,
@@ -144,14 +144,14 @@ impl Fixture {
     }
 
     fn notifications(&mut self) -> std::sync::mpsc::Receiver<()> {
-        let (wake, events) = TestJobWake::channel(64);
+        let (wake, events) = JobWake::channel(64);
         self.app.insert_resource(wake);
         events
     }
 
     fn finish(&mut self) {
         let operation = self.operation;
-        TestDriver(&mut self.app)
+        Driver(&mut self.app)
             .drive_until(Duration::from_secs(10), |world| {
                 world.get::<Released>(operation).is_some() || world.get_entity(operation).is_err()
             })

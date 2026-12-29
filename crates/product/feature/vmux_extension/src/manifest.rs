@@ -440,7 +440,7 @@ mod tests {
 
     #[test]
     fn prepare_unpacked_overwrites_mismatched_or_non_string_key() {
-        let dir = vmux_test::TestTempDir::new("vmux-ext-manifest").unwrap();
+        let dir = vmux_test::TempDir::new("vmux-ext-manifest").unwrap();
         let manifest_path = dir
             .write_file(
                 "manifest.json",

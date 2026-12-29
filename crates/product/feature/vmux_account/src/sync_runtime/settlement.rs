@@ -379,7 +379,7 @@ mod tests {
     use std::time::Duration;
 
     use uuid::Uuid;
-    use vmux_test::TestDriver;
+    use vmux_test::Driver;
 
     use super::*;
     use crate::sync_runtime::Outbound;
@@ -387,7 +387,7 @@ mod tests {
 
     fn sync_app() -> App {
         let mut app = App::new();
-        TestDriver(&mut app).init_harness(0);
+        Driver(&mut app).init_harness(0);
         app.add_plugins((
             vmux_job::JobsPlugin,
             vmux_flag::RuntimePlugin,
@@ -427,7 +427,7 @@ mod tests {
                 PendingAcknowledge,
             ))
             .id();
-        TestDriver(&mut app)
+        Driver(&mut app)
             .drive_until(Duration::from_secs(5), |world| {
                 world.entity(entity).contains::<Delayed>()
             })
@@ -438,7 +438,7 @@ mod tests {
         assert!(app.world().entity(entity).contains::<Deadline<SyncPause>>());
         assert!(!app.world().entity(entity).contains::<PendingAcknowledge>());
 
-        TestDriver(&mut app).advance(Duration::from_secs(10));
+        Driver(&mut app).advance(Duration::from_secs(10));
         assert!(app.world().entity(entity).contains::<PendingAcknowledge>());
     }
 
@@ -473,7 +473,7 @@ mod tests {
         app.update();
         assert!(app.world().entity(root).contains::<Delayed>());
 
-        TestDriver(&mut app).advance(Duration::from_secs(2));
+        Driver(&mut app).advance(Duration::from_secs(2));
         assert!(!app.world().entity(root).contains::<Delayed>());
         assert!(app.world().entity(root).contains::<Enumerated>());
         assert!(
@@ -482,7 +482,7 @@ mod tests {
                 .contains::<crate::sync_runtime::DiscoveryDelayed>()
         );
 
-        TestDriver(&mut app).advance(Duration::from_secs(4));
+        Driver(&mut app).advance(Duration::from_secs(4));
         assert!(
             !app.world()
                 .entity(root)

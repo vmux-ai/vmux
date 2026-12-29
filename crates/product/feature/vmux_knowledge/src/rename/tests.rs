@@ -5,7 +5,7 @@ use std::time::Duration;
 use super::*;
 use crate::graph::KnowledgeNote;
 use crate::{KnowledgeIndex, MaterializeKnowledge, RawSnapshot};
-use vmux_test::{TestDriver, TestTempDir};
+use vmux_test::{Driver, TempDir};
 
 #[derive(Resource, Default)]
 struct Completed(Option<Result<(), String>>);
@@ -17,7 +17,7 @@ impl Completed {
 }
 
 struct RenameFixture {
-    directory: TestTempDir,
+    directory: TempDir,
     app: App,
     owner: Entity,
     old: PathBuf,
@@ -26,7 +26,7 @@ struct RenameFixture {
 
 impl RenameFixture {
     fn new() -> Self {
-        let directory = TestTempDir::new("vmux-knowledge-rename").unwrap();
+        let directory = TempDir::new("vmux-knowledge-rename").unwrap();
         directory
             .write_file(
                 "projects/alpha.md",
@@ -93,7 +93,7 @@ impl RenameFixture {
     }
 
     fn finish(&mut self) -> Result<(), String> {
-        let _ = TestDriver(&mut self.app).drive_until(Duration::from_secs(3), |world| {
+        let _ = Driver(&mut self.app).drive_until(Duration::from_secs(3), |world| {
             world.resource::<Completed>().0.is_some()
         });
         assert_eq!(

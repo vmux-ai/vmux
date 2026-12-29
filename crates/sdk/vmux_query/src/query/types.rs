@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_job::Lane;
 
-use crate::{QueryPhase, QueryPolicy};
+use crate::{Phase, Policy};
 
 #[derive(Component)]
 pub(super) struct PendingQueryFetch<
@@ -28,14 +28,12 @@ pub(super) struct QueryTaskOutcome<
 }
 
 #[derive(Component, Debug, PartialEq, Eq)]
-pub struct QueryKey<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> {
+pub struct Key<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> {
     pub key: K,
     pub marker: PhantomData<fn() -> Q>,
 }
 
-impl<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> Clone
-    for QueryKey<Q, K>
-{
+impl<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> Clone for Key<Q, K> {
     fn clone(&self) -> Self {
         Self {
             key: self.key.clone(),
@@ -44,9 +42,7 @@ impl<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> Clo
     }
 }
 
-impl<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> From<K>
-    for QueryKey<Q, K>
-{
+impl<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> From<K> for Key<Q, K> {
     fn from(key: K) -> Self {
         Self {
             key,
@@ -56,7 +52,7 @@ impl<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> Fro
 }
 
 #[derive(Component, Debug, PartialEq, Eq)]
-pub struct QuerySnapshot<
+pub struct Snapshot<
     Q: Send + Sync + 'static,
     V: Clone + Send + Sync + 'static,
     E: Clone + Send + Sync + 'static = String,
@@ -69,7 +65,7 @@ pub struct QuerySnapshot<
 }
 
 impl<Q: Send + Sync + 'static, V: Clone + Send + Sync + 'static, E: Clone + Send + Sync + 'static>
-    Clone for QuerySnapshot<Q, V, E>
+    Clone for Snapshot<Q, V, E>
 {
     fn clone(&self) -> Self {
         Self {
@@ -83,7 +79,7 @@ impl<Q: Send + Sync + 'static, V: Clone + Send + Sync + 'static, E: Clone + Send
 }
 
 impl<Q: Send + Sync + 'static, V: Clone + Send + Sync + 'static, E: Clone + Send + Sync + 'static>
-    Default for QuerySnapshot<Q, V, E>
+    Default for Snapshot<Q, V, E>
 {
     fn default() -> Self {
         Self {
@@ -97,38 +93,37 @@ impl<Q: Send + Sync + 'static, V: Clone + Send + Sync + 'static, E: Clone + Send
 }
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct QueryInFlight {
+pub struct InFlight {
     pub job: Entity,
     pub attempt: u32,
     pub started_at_ms: i64,
 }
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct QueryRetryAt {
+pub struct RetryAt {
     pub retry_at_ms: i64,
     pub attempt: u32,
 }
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct QueryGcDeadline {
+pub struct GcDeadline {
     pub expires_at_ms: i64,
 }
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct QuerySubscriptionManaged;
+pub struct SubscriptionManaged;
 
 #[derive(Component, Debug, PartialEq, Eq)]
-pub struct QuerySubscription<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static>
-{
+pub struct Subscription<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> {
     pub key: K,
     pub force: bool,
-    pub policy: Option<QueryPolicy>,
+    pub policy: Option<Policy>,
     pub tags: Vec<String>,
     pub marker: PhantomData<fn() -> Q>,
 }
 
 impl<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> Clone
-    for QuerySubscription<Q, K>
+    for Subscription<Q, K>
 {
     fn clone(&self) -> Self {
         Self {
@@ -142,7 +137,7 @@ impl<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> Clo
 }
 
 impl<Q: Send + Sync + 'static, K: Clone + Default + Eq + Hash + Send + Sync + 'static> Default
-    for QuerySubscription<Q, K>
+    for Subscription<Q, K>
 {
     fn default() -> Self {
         Self {
@@ -156,7 +151,7 @@ impl<Q: Send + Sync + 'static, K: Clone + Default + Eq + Hash + Send + Sync + 's
 }
 
 impl<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> From<K>
-    for QuerySubscription<Q, K>
+    for Subscription<Q, K>
 {
     fn from(key: K) -> Self {
         Self {
@@ -170,18 +165,17 @@ impl<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> Fro
 }
 
 #[derive(Message, Debug)]
-pub struct QueryFetchRequest<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static>
-{
+pub struct FetchRequest<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> {
     pub key: K,
     pub force: bool,
     pub managed: bool,
-    pub policy: Option<QueryPolicy>,
+    pub policy: Option<Policy>,
     pub tags: Vec<String>,
     pub marker: PhantomData<fn() -> Q>,
 }
 
 impl<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> Clone
-    for QueryFetchRequest<Q, K>
+    for FetchRequest<Q, K>
 {
     fn clone(&self) -> Self {
         Self {
@@ -196,7 +190,7 @@ impl<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> Clo
 }
 
 impl<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> From<K>
-    for QueryFetchRequest<Q, K>
+    for FetchRequest<Q, K>
 {
     fn from(key: K) -> Self {
         Self {
@@ -211,16 +205,13 @@ impl<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> Fro
 }
 
 #[derive(Message, Debug)]
-pub struct QueryCancelRequest<
-    Q: Send + Sync + 'static,
-    K: Clone + Eq + Hash + Send + Sync + 'static,
-> {
+pub struct CancelRequest<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> {
     pub key: K,
     pub marker: PhantomData<fn() -> Q>,
 }
 
 impl<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> Clone
-    for QueryCancelRequest<Q, K>
+    for CancelRequest<Q, K>
 {
     fn clone(&self) -> Self {
         Self {
@@ -231,7 +222,7 @@ impl<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> Clo
 }
 
 impl<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> From<K>
-    for QueryCancelRequest<Q, K>
+    for CancelRequest<Q, K>
 {
     fn from(key: K) -> Self {
         Self {
@@ -242,14 +233,14 @@ impl<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> Fro
 }
 
 #[derive(Message, Debug)]
-pub struct QueryInvalidate<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> {
+pub struct Invalidate<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> {
     pub key: Option<K>,
     pub refetch_active: bool,
     pub marker: PhantomData<fn() -> Q>,
 }
 
 impl<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> Clone
-    for QueryInvalidate<Q, K>
+    for Invalidate<Q, K>
 {
     fn clone(&self) -> Self {
         Self {
@@ -261,7 +252,7 @@ impl<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> Clo
 }
 
 impl<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> From<Option<K>>
-    for QueryInvalidate<Q, K>
+    for Invalidate<Q, K>
 {
     fn from(key: Option<K>) -> Self {
         Self {
@@ -273,7 +264,7 @@ impl<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> Fro
 }
 
 #[derive(SystemParam)]
-pub struct QueryClient<
+pub struct Client<
     'w,
     's,
     Q: Send + Sync + 'static,
@@ -285,17 +276,17 @@ pub struct QueryClient<
         'w,
         's,
         (
-            &'static QueryKey<Q, K>,
-            &'static QueryPhase,
-            &'static QuerySnapshot<Q, V, E>,
+            &'static Key<Q, K>,
+            &'static Phase,
+            &'static Snapshot<Q, V, E>,
         ),
     >,
-    fetch_writer: MessageWriter<'w, QueryFetchRequest<Q, K>>,
-    cancel_writer: MessageWriter<'w, QueryCancelRequest<Q, K>>,
-    invalidate_writer: MessageWriter<'w, QueryInvalidate<Q, K>>,
+    fetch_writer: MessageWriter<'w, FetchRequest<Q, K>>,
+    cancel_writer: MessageWriter<'w, CancelRequest<Q, K>>,
+    invalidate_writer: MessageWriter<'w, Invalidate<Q, K>>,
 }
 
-impl<Q, K, V, E> QueryClient<'_, '_, Q, K, V, E>
+impl<Q, K, V, E> Client<'_, '_, Q, K, V, E>
 where
     Q: Send + Sync + 'static,
     K: Clone + Eq + Hash + Send + Sync + 'static,
@@ -303,11 +294,11 @@ where
     E: Clone + Send + Sync + 'static,
 {
     pub fn fetch(&mut self, key: K) {
-        self.fetch_writer.write(QueryFetchRequest::from(key));
+        self.fetch_writer.write(FetchRequest::from(key));
     }
 
     pub fn force_fetch(&mut self, key: K) {
-        self.fetch_writer.write(QueryFetchRequest {
+        self.fetch_writer.write(FetchRequest {
             key,
             force: true,
             managed: false,
@@ -318,14 +309,14 @@ where
     }
 
     pub fn cancel(&mut self, key: K) {
-        self.cancel_writer.write(QueryCancelRequest::from(key));
+        self.cancel_writer.write(CancelRequest::from(key));
     }
 
     pub fn invalidate(&mut self, key: Option<K>) {
-        self.invalidate_writer.write(QueryInvalidate::from(key));
+        self.invalidate_writer.write(Invalidate::from(key));
     }
 
-    pub fn snapshot(&self, key: &K) -> Option<(QueryPhase, &QuerySnapshot<Q, V, E>)> {
+    pub fn snapshot(&self, key: &K) -> Option<(Phase, &Snapshot<Q, V, E>)> {
         self.entries
             .iter()
             .find(|(entry_key, _, _)| &entry_key.key == key)

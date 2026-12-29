@@ -1,4 +1,4 @@
-use vmux_test::TestDriver;
+use vmux_test::Driver;
 
 use super::*;
 use crate::host::acp::{
@@ -379,7 +379,7 @@ fn retired_install_keeps_native_ownership_until_completion() {
     );
     release.send(()).unwrap();
     let job = fixture.job;
-    TestDriver(&mut fixture.app)
+    Driver(&mut fixture.app)
         .drive_until(std::time::Duration::from_secs(5), |world| {
             world.get::<AcpInstallJob>(job).is_none()
         })
@@ -392,7 +392,7 @@ fn retired_install_keeps_native_ownership_until_completion() {
 
 #[test]
 fn cached_registry_roundtrips_and_corrupt_cache_settles_without_panicking() {
-    let dir = vmux_test::TestTempDir::new("vmux-acp-registry-cache").unwrap();
+    let dir = vmux_test::TempDir::new("vmux-acp-registry-cache").unwrap();
     let paths = Paths::at(Profile::named("test"), dir.path().to_path_buf());
     let cache = paths.agents().join("registry.json");
 
@@ -437,7 +437,7 @@ fn cached_registry_roundtrips_and_corrupt_cache_settles_without_panicking() {
             .to_vec(),
     )))));
 
-    TestDriver(&mut app)
+    Driver(&mut app)
         .drive_until(std::time::Duration::from_secs(5), |world| {
             world
                 .get::<Catalog>(entity)
@@ -454,7 +454,7 @@ fn cached_registry_roundtrips_and_corrupt_cache_settles_without_panicking() {
     );
 
     let (mut offline, offline_entity) = build_app(GetOutcome(Err("offline".into())));
-    TestDriver(&mut offline)
+    Driver(&mut offline)
         .drive_until(std::time::Duration::from_secs(5), |world| {
             world
                 .get::<Catalog>(offline_entity)
@@ -473,7 +473,7 @@ fn cached_registry_roundtrips_and_corrupt_cache_settles_without_panicking() {
 
     std::fs::write(&cache, [0xff, 0xfe, 0x80]).unwrap();
     let (mut corrupt, corrupt_entity) = build_app(GetOutcome(Err("offline".into())));
-    TestDriver(&mut corrupt)
+    Driver(&mut corrupt)
         .drive_until(std::time::Duration::from_secs(5), |world| {
             world
                 .get::<Catalog>(corrupt_entity)

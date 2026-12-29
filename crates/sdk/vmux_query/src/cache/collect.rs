@@ -7,11 +7,9 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{Active, IoTask, TaskError};
 use vmux_time::{Clock, Deadline};
 
-use crate::{
-    QueryGcDeadline, QueryGcTimer, QueryPhase, QueryPolicy, QueryRetryAt, QueryRetryTimer, QuerySet,
-};
+use crate::{GcDeadline, Phase, Policy, QueryGcTimer, QueryRetryTimer, QuerySet, RetryAt};
 
-use super::types::{QueryCacheMeta, QueryFetchPending};
+use super::types::{CacheMeta, FetchPending};
 
 #[vmux_ecs::phantom_default]
 pub(super) struct QueryCacheCollectPlugin<
@@ -49,10 +47,10 @@ fn resolve_values<
     E: Clone + Send + Sync + 'static,
 >(
     mut entries: Query<
-        (Entity, &mut QueryCacheMeta<V, E>, &mut QueryPhase),
+        (Entity, &mut CacheMeta<V, E>, &mut Phase),
         (
             With<K>,
-            With<QueryFetchPending<V>>,
+            With<FetchPending<V>>,
             Changed<V>,
             Without<IoTask<V, E>>,
         ),
@@ -65,10 +63,10 @@ fn resolve_values<
         meta.error = None;
         meta.fetched_at_ms = Some(now);
         meta.revision = meta.revision.saturating_add(1);
-        *phase = QueryPhase::Ready;
+        *phase = Phase::Ready;
         commands
             .entity(entity)
-            .remove::<(QueryFetchPending<V>, TaskError<V, E>)>();
+            .remove::<(FetchPending<V>, TaskError<V, E>)>();
     }
 }
 
@@ -81,10 +79,10 @@ fn resolve_errors<
         (
             Entity,
             &TaskError<V, E>,
-            &mut QueryCacheMeta<V, E>,
-            &mut QueryPhase,
-            &QueryPolicy,
-            &QueryFetchPending<V>,
+            &mut CacheMeta<V, E>,
+            &mut Phase,
+            &Policy,
+            &FetchPending<V>,
             Has<V>,
         ),
         (With<K>, Without<IoTask<V, E>>),
@@ -101,7 +99,7 @@ fn resolve_errors<
         meta.error = Some(error);
         commands
             .entity(entity)
-            .remove::<(QueryFetchPending<V>, TaskError<V, E>)>();
+            .remove::<(FetchPending<V>, TaskError<V, E>)>();
         if pending.attempt <= policy.retry_max {
             let shift = pending.attempt.saturating_sub(1).min(30);
             let factor = 1_i64.checked_shl(shift).unwrap_or(i64::MAX);
@@ -110,19 +108,19 @@ fn resolve_errors<
                 .saturating_mul(factor)
                 .min(policy.retry_max_ms.max(base));
             commands.entity(entity).insert((
-                QueryRetryAt {
+                RetryAt {
                     retry_at_ms: now.saturating_add(delay),
                     attempt: pending.attempt.saturating_add(1),
                 },
                 Deadline::<QueryRetryTimer>::after(&clock, Duration::from_millis(delay as u64)),
             ));
             *phase = if has_value {
-                QueryPhase::Refreshing
+                Phase::Refreshing
             } else {
-                QueryPhase::Pending
+                Phase::Pending
             };
         } else {
-            *phase = QueryPhase::Error;
+            *phase = Phase::Error;
         }
     }
 }
@@ -133,21 +131,16 @@ fn evict<
     E: Clone + Send + Sync + 'static,
 >(
     inactive: Query<
-        (
-            Entity,
-            &QueryPolicy,
-            Option<&QueryGcDeadline>,
-            Has<QueryFetchPending<V>>,
-        ),
-        (With<K>, With<QueryCacheMeta<V, E>>, Without<Active>),
+        (Entity, &Policy, Option<&GcDeadline>, Has<FetchPending<V>>),
+        (With<K>, With<CacheMeta<V, E>>, Without<Active>),
     >,
     active_deadlines: Query<
         Entity,
         (
             With<K>,
-            With<QueryCacheMeta<V, E>>,
+            With<CacheMeta<V, E>>,
             With<Active>,
-            With<QueryGcDeadline>,
+            With<GcDeadline>,
         ),
     >,
     clock: Res<Clock>,
@@ -157,7 +150,7 @@ fn evict<
     for entity in &active_deadlines {
         commands
             .entity(entity)
-            .remove::<(QueryGcDeadline, Deadline<QueryGcTimer>)>();
+            .remove::<(GcDeadline, Deadline<QueryGcTimer>)>();
     }
     for (entity, policy, deadline, is_pending) in &inactive {
         if is_pending {
@@ -170,7 +163,7 @@ fn evict<
             None => {
                 let gc_ms = policy.gc_ms.max(0);
                 commands.entity(entity).insert((
-                    QueryGcDeadline {
+                    GcDeadline {
                         expires_at_ms: now.saturating_add(gc_ms),
                     },
                     Deadline::<QueryGcTimer>::after(&clock, Duration::from_millis(gc_ms as u64)),

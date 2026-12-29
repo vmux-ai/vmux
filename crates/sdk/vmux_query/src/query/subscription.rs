@@ -8,7 +8,7 @@ use vmux_ecs::Active;
 
 use crate::QuerySet;
 
-use super::types::{QueryFetchRequest, QueryKey, QuerySubscription, QuerySubscriptionManaged};
+use super::types::{FetchRequest, Key, Subscription, SubscriptionManaged};
 
 #[vmux_ecs::phantom_default]
 pub(super) struct QuerySubscriptionPlugin<
@@ -34,15 +34,10 @@ where
 }
 
 fn sync_subscriptions<Q, K>(
-    all_subscriptions: Query<&QuerySubscription<Q, K>>,
-    changed_subscriptions: Query<&QuerySubscription<Q, K>, Changed<QuerySubscription<Q, K>>>,
-    entries: Query<(
-        Entity,
-        &QueryKey<Q, K>,
-        Has<Active>,
-        Has<QuerySubscriptionManaged>,
-    )>,
-    mut fetch_writer: MessageWriter<QueryFetchRequest<Q, K>>,
+    all_subscriptions: Query<&Subscription<Q, K>>,
+    changed_subscriptions: Query<&Subscription<Q, K>, Changed<Subscription<Q, K>>>,
+    entries: Query<(Entity, &Key<Q, K>, Has<Active>, Has<SubscriptionManaged>)>,
+    mut fetch_writer: MessageWriter<FetchRequest<Q, K>>,
     mut commands: Commands,
 ) where
     Q: Send + Sync + 'static,
@@ -54,7 +49,7 @@ fn sync_subscriptions<Q, K>(
     }
 
     for subscription in &changed_subscriptions {
-        fetch_writer.write(QueryFetchRequest {
+        fetch_writer.write(FetchRequest {
             key: subscription.key.clone(),
             force: subscription.force,
             managed: true,
@@ -69,7 +64,7 @@ fn sync_subscriptions<Q, K>(
             if !is_active || !is_managed {
                 commands
                     .entity(entity)
-                    .insert((Active, QuerySubscriptionManaged));
+                    .insert((Active, SubscriptionManaged));
             }
         } else if is_managed && is_active {
             commands.entity(entity).remove::<Active>();

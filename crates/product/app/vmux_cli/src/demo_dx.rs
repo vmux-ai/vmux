@@ -249,7 +249,7 @@ mod tests {
 
     #[test]
     fn demo_cli_review_emits_json_review_pack() {
-        let dir = vmux_test::TestTempDir::new("vmux-cli-demo-review").expect("tempdir");
+        let dir = vmux_test::TempDir::new("vmux-cli-demo-review").expect("tempdir");
         let root = dir.path();
         fs::create_dir_all(root.join("website/public/demos")).expect("demos dir");
         fs::write(

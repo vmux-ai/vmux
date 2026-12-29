@@ -10,15 +10,15 @@ use vmux_flag::{
     CloudFlagRule, CloudSnapshot, Context, EnvOverrides, Flags, Key, MatchOperator, RolloutRule,
     SetLocalFlagOverrideRequest, Source, TargetingRule, Value, ValueChanged,
 };
-use vmux_test::{EventRecorder, EventRecorderPlugin, ScheduleAmbiguityPlugin, TestApp};
+use vmux_test::{App, EventRecorder, EventRecorderPlugin, ScheduleAmbiguityPlugin};
 
 struct AccountFlagsFixture {
-    app: TestApp,
+    app: App,
 }
 
 impl AccountFlagsFixture {
     fn core() -> Self {
-        let mut app = TestApp::default().with_plugins((
+        let mut app = App::default().with_plugins((
             ScheduleAmbiguityPlugin::IGNORE,
             AccountPlugin::core(),
             EventRecorderPlugin::<ValueChanged>::default(),
@@ -347,7 +347,7 @@ fn account_cloud_targeting_and_identity_bucketing_recompute_reactively() {
 #[cfg(feature = "release-flags")]
 #[test]
 fn release_flags_plugin_syncs_installation_and_account_identity_into_vmux_flag_context() {
-    let mut app = TestApp::default().with_plugin(ScheduleAmbiguityPlugin::IGNORE);
+    let mut app = App::default().with_plugin(ScheduleAmbiguityPlugin::IGNORE);
     app.world_mut().spawn((
         Name::new("Flag writer role"),
         vmux_account::flags::WriterRole::Daemon,

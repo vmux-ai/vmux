@@ -34,7 +34,7 @@ fn capture_startup_dir(
 #[test]
 fn observation_rebinds_managed_tab_to_same_repo_checkout() {
     let repo = init_repo();
-    let managed_root = vmux_test::TestTempDir::new("vmux-layout-observe").unwrap();
+    let managed_root = vmux_test::TempDir::new("vmux-layout-observe").unwrap();
     let managed = CheckoutFixture::new(repo.path(), managed_root.path())
         .create("managed")
         .unwrap();
@@ -82,7 +82,7 @@ fn observation_rebinds_managed_tab_to_same_repo_checkout() {
 #[test]
 fn observation_rebinds_before_same_frame_consumers() {
     let repo = init_repo();
-    let managed_root = vmux_test::TestTempDir::new("vmux-layout-observe").unwrap();
+    let managed_root = vmux_test::TempDir::new("vmux-layout-observe").unwrap();
     let managed = CheckoutFixture::new(repo.path(), managed_root.path())
         .create("managed")
         .unwrap();
@@ -125,7 +125,7 @@ fn observation_rebinds_before_same_frame_consumers() {
 #[test]
 fn observation_rebinds_repeatedly_within_same_repo() {
     let repo = init_repo();
-    let managed_root = vmux_test::TestTempDir::new("vmux-layout-observe").unwrap();
+    let managed_root = vmux_test::TempDir::new("vmux-layout-observe").unwrap();
     let first = CheckoutFixture::new(repo.path(), managed_root.path())
         .create("first")
         .unwrap();
@@ -531,7 +531,7 @@ fn repeated_directory_observations_keep_each_tabs_latest_checkout() {
 #[test]
 fn observation_ignores_non_utf8_checkout_root() {
     let current = init_repo();
-    let observed_parent = vmux_test::TestTempDir::new("vmux-layout-observe").unwrap();
+    let observed_parent = vmux_test::TempDir::new("vmux-layout-observe").unwrap();
     let observed = observed_parent
         .path()
         .join(OsString::from_vec(b"repo-\xff".to_vec()));
@@ -571,7 +571,7 @@ fn observation_ignores_non_utf8_checkout_root() {
 fn observation_ignores_unrelated_and_invalid_paths() {
     let repo = init_repo();
     let other = init_repo();
-    let non_git = vmux_test::TestTempDir::new("vmux-layout-observe").unwrap();
+    let non_git = vmux_test::TempDir::new("vmux-layout-observe").unwrap();
     let non_git_file = non_git.path().join("file.txt");
     std::fs::write(&non_git_file, "x").unwrap();
     let missing = repo.path().join("missing.txt");
@@ -636,7 +636,7 @@ fn observation_rebinds_to_different_repo_on_edit() {
 
 #[test]
 fn observation_rebinds_from_non_git_directory_on_edit() {
-    let current = vmux_test::TestTempDir::new("vmux-layout-observe").unwrap();
+    let current = vmux_test::TempDir::new("vmux-layout-observe").unwrap();
     let observed = init_repo();
     let expected = observed
         .path()
@@ -669,7 +669,7 @@ fn observation_rebinds_from_non_git_directory_on_edit() {
 
 #[test]
 fn observation_keeps_non_git_directory_on_read() {
-    let current = vmux_test::TestTempDir::new("vmux-layout-observe").unwrap();
+    let current = vmux_test::TempDir::new("vmux-layout-observe").unwrap();
     let observed = init_repo();
     let original = current
         .path()
@@ -707,7 +707,7 @@ fn relative_observation_is_ignored() {
 
 #[test]
 fn observation_keeps_missing_current_directory_on_edit() {
-    let current = vmux_test::TestTempDir::new("vmux-layout-observe").unwrap();
+    let current = vmux_test::TempDir::new("vmux-layout-observe").unwrap();
     let original = current.path().to_string_lossy().into_owned();
     drop(current);
     let observed = init_repo();

@@ -56,13 +56,13 @@ fn document_kind_is_owned_by_the_file_view() {
 struct Session {
     app: App,
     entity: Entity,
-    dir: vmux_test::TestTempDir,
+    dir: vmux_test::TempDir,
     rendered: std::sync::Arc<std::sync::Mutex<Vec<vmux_contract::event::FileUiState>>>,
 }
 
 impl Session {
     fn open(first: &str) -> Self {
-        let dir = vmux_test::TestTempDir::new("vmux-ed-session").unwrap();
+        let dir = vmux_test::TempDir::new("vmux-ed-session").unwrap();
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),

@@ -115,8 +115,8 @@ pub(super) fn test_app_at(root: std::path::PathBuf, space: &str) -> App {
 }
 
 #[cfg(test)]
-pub(super) fn test_app(prefix: &str, space: &str) -> (App, vmux_test::TestTempDir) {
-    let dir = vmux_test::TestTempDir::new(prefix).unwrap();
+pub(super) fn test_app(prefix: &str, space: &str) -> (App, vmux_test::TempDir) {
+    let dir = vmux_test::TempDir::new(prefix).unwrap();
     let app = test_app_at(dir.path().to_path_buf(), space);
     (app, dir)
 }

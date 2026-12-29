@@ -14,7 +14,7 @@ use vmux_session::event::{ManagerSelectionChanged, SessionsArchive};
 use vmux_session::host::SessionManagerView;
 use vmux_session::state::ManagerUiState;
 use vmux_session::{RunState, Session, SessionId, SessionPlugin, Stage, StageChangedAt, StageId};
-use vmux_test::{RecordedUiState, TestCorePlugins, TestTempDir, UiStateRecorderPlugin};
+use vmux_test::{RecordedUiState, TempDir, TestCorePlugins, UiStateRecorderPlugin};
 
 #[derive(Resource, Default)]
 struct RecordedSessionShortcuts {
@@ -39,8 +39,8 @@ fn record_archive(
     ));
 }
 
-fn session_command_app() -> (App, TestTempDir) {
-    let directory = TestTempDir::new("vmux-session-shortcuts").unwrap();
+fn session_command_app() -> (App, TempDir) {
+    let directory = TempDir::new("vmux-session-shortcuts").unwrap();
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),

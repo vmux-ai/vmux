@@ -12,7 +12,7 @@ use vmux_feature::RegistryPlugin;
 use vmux_feature::command::CommandRuntimePlugin;
 use vmux_profile::{Paths, Product};
 use vmux_store::{AutoSave, StorePath};
-use vmux_test::{ScheduleAmbiguityPlugin, TestApp};
+use vmux_test::{App, ScheduleAmbiguityPlugin};
 
 use crate::store::BookmarkStore;
 
@@ -24,12 +24,12 @@ mod input;
 mod undo;
 
 struct BookmarkFixture {
-    app: TestApp,
+    app: App,
 }
 
 impl BookmarkFixture {
     fn new() -> Self {
-        let app = TestApp::default().with_plugins((
+        let app = App::default().with_plugins((
             ScheduleAmbiguityPlugin::IGNORE,
             TaskPoolPlugin::default(),
             bevy_time::TimePlugin,
@@ -40,7 +40,7 @@ impl BookmarkFixture {
     }
 
     fn full() -> Self {
-        let mut app = TestApp::default().with_plugins((
+        let mut app = App::default().with_plugins((
             ScheduleAmbiguityPlugin::IGNORE,
             TaskPoolPlugin::default(),
             bevy_time::TimePlugin,
@@ -112,7 +112,7 @@ impl BookmarkFixture {
 }
 
 impl Deref for BookmarkFixture {
-    type Target = TestApp;
+    type Target = App;
 
     fn deref(&self) -> &Self::Target {
         &self.app

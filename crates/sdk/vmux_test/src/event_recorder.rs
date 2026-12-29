@@ -43,14 +43,14 @@ fn record_event<E: Event + Clone>(trigger: On<E>, mut recorder: ResMut<EventReco
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::TestApp;
+    use crate::App;
 
     #[derive(Event, Clone, Debug, PartialEq, Eq)]
     struct SampleEvent(u32);
 
     #[test]
     fn event_recorder_captures_triggered_events_idempotently() {
-        let mut harness = TestApp::default()
+        let mut harness = App::default()
             .with_plugin(EventRecorderPlugin::<SampleEvent>::default())
             .with_plugin(EventRecorderPlugin::<SampleEvent>::default());
         harness.world_mut().trigger(SampleEvent(1));

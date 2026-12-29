@@ -80,21 +80,21 @@ mod tests {
 
     use vmux_cef::prelude::Browsers;
     use vmux_ecs::watch::{FileWatchEvent, FileWatchEventKind, FileWatchReconciled, Watching};
-    use vmux_test::{TestDriver, TestJobWake, TestTempDir};
+    use vmux_test::{Driver, JobWake, TempDir};
 
     use super::super::file_lifecycle::{FileLifecyclePlugin, FileLoadTask};
     use super::*;
 
     struct Fixture {
         app: App,
-        directory: TestTempDir,
+        directory: TempDir,
         wake: mpsc::Receiver<()>,
     }
 
     impl Fixture {
         fn new() -> Self {
-            let directory = TestTempDir::new("vmux-ed-watch").unwrap();
-            let (job_wake, wake) = TestJobWake::channel(64);
+            let directory = TempDir::new("vmux-ed-watch").unwrap();
+            let (job_wake, wake) = JobWake::channel(64);
             let mut app = App::new();
             app.add_plugins((
                 (
@@ -303,7 +303,7 @@ mod tests {
         );
         std::fs::create_dir(&parent).unwrap();
         std::fs::write(&path, "created\n").unwrap();
-        TestDriver(&mut fixture.app)
+        Driver(&mut fixture.app)
             .drive_until(Duration::from_secs(5), |world| {
                 crate::host::editor::Edit::read(world, view).is_some()
             })

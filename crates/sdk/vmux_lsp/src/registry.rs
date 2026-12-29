@@ -348,7 +348,7 @@ mod tests {
 
     #[test]
     fn workspace_root_finds_marker_ancestor() {
-        let tmp = vmux_test::TestTempDir::new("vmux-lsp-registry").unwrap();
+        let tmp = vmux_test::TempDir::new("vmux-lsp-registry").unwrap();
         let root = tmp.path();
         std::fs::write(root.join("Cargo.toml"), "").unwrap();
         let nested = root.join("crates").join("a").join("src");
@@ -367,7 +367,7 @@ mod tests {
 
     #[test]
     fn workspace_root_falls_back_to_start() {
-        let tmp = vmux_test::TestTempDir::new("vmux-lsp-registry").unwrap();
+        let tmp = vmux_test::TempDir::new("vmux-lsp-registry").unwrap();
         let start = tmp.path().join("no").join("markers");
         std::fs::create_dir_all(&start).unwrap();
         assert_eq!(

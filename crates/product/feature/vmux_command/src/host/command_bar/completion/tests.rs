@@ -6,7 +6,7 @@ use vmux_cef::prelude::Browsers;
 use vmux_ecs::UiStateWrite;
 use vmux_ecs::search::{Ready, Request, SearchPlugin, State};
 use vmux_ecs::time::TimePlugin;
-use vmux_test::{TestDriver, TestJobWake, TestTempDir};
+use vmux_test::{Driver, JobWake, TempDir};
 
 fn completion_app(roots: CommandBarProjectRoots) -> (App, Entity) {
     let mut app = App::new();
@@ -120,7 +120,7 @@ impl WalkFixture {
 
 #[test]
 fn path_query_lists_directories_then_visible_files_then_hidden_files() {
-    let root = TestTempDir::new("vmux-cmd-path-query").unwrap();
+    let root = TempDir::new("vmux-cmd-path-query").unwrap();
     root.create_dir("folder").unwrap();
     root.write_file("file", "").unwrap();
     root.write_file(".hidden", "").unwrap();
@@ -133,7 +133,7 @@ fn path_query_lists_directories_then_visible_files_then_hidden_files() {
             query: format!("{}/", root.path().display()),
         },
     });
-    TestDriver(&mut app)
+    Driver(&mut app)
         .drive_until(Duration::from_secs(2), |world| {
             find_response(world, surface, 1, 0).is_some()
         })
@@ -417,7 +417,7 @@ fn a_folder_named_by_the_query_outranks_every_file_inside_it() {
 
 #[test]
 fn the_walk_indexes_folders_beside_the_files_they_hold() {
-    let dir = TestTempDir::new("vmux-cmd-walk-folders").unwrap();
+    let dir = TempDir::new("vmux-cmd-walk-folders").unwrap();
     dir.create_dir(".git").unwrap();
     dir.write_file("apps/mobile/index.ts", "").unwrap();
 
@@ -439,7 +439,7 @@ fn the_walk_indexes_folders_beside_the_files_they_hold() {
 
 #[test]
 fn the_walk_obeys_gitignore_instead_of_a_hardcoded_name_list() {
-    let dir = TestTempDir::new("vmux-cmd-walk-ignore").unwrap();
+    let dir = TempDir::new("vmux-cmd-walk-ignore").unwrap();
     dir.create_dir(".git").unwrap();
     dir.write_file(".gitignore", "generated/\n").unwrap();
     dir.write_file("generated/noise.rs", "").unwrap();
@@ -477,11 +477,11 @@ fn a_walk_that_hits_its_ceiling_drops_the_rest_and_owns_up_to_it() {
 
 #[test]
 fn canonical_root_entities_walk_and_answer_waiting_surfaces() {
-    let one = TestTempDir::new("vmux-cmd-root-one").unwrap();
+    let one = TempDir::new("vmux-cmd-root-one").unwrap();
     one.create_dir(".git").unwrap();
     one.write_file("alpha/marker_one.rs", "").unwrap();
 
-    let two = TestTempDir::new("vmux-cmd-root-two").unwrap();
+    let two = TempDir::new("vmux-cmd-root-two").unwrap();
     two.create_dir(".git").unwrap();
     two.write_file("beta/marker_two.rs", "").unwrap();
 
@@ -500,7 +500,7 @@ fn canonical_root_entities_walk_and_answer_waiting_surfaces() {
             query: "marker".to_string(),
         },
     });
-    TestDriver(&mut app)
+    Driver(&mut app)
         .drive_until(Duration::from_secs(2), |world| {
             find_response(world, surface, 7, 2).is_some()
         })
@@ -546,11 +546,11 @@ fn forward_path_search(trigger: On<Ready<PathSearch>>, mut commands: Commands) {
 
 #[test]
 fn search_debounce_starts_filesystem_path_completion_and_wakes_loop() {
-    let root = TestTempDir::new("vmux-cmd-debounce").unwrap();
+    let root = TempDir::new("vmux-cmd-debounce").unwrap();
     root.create_dir("folder").unwrap();
     root.write_file("file", "").unwrap();
 
-    let (wake, wakes) = TestJobWake::channel(16);
+    let (wake, wakes) = JobWake::channel(16);
     let (mut app, surface) = completion_app(CommandBarProjectRoots::default());
     app.insert_resource(wake)
         .add_plugins(SearchPlugin::<PathSearch>::new(Duration::from_millis(1)))
@@ -573,7 +573,7 @@ fn search_debounce_starts_filesystem_path_completion_and_wakes_loop() {
     assert!(app.world().get::<PendingPathCompletion>(surface).is_none());
     assert!(wakes.try_recv().is_ok());
 
-    TestDriver(&mut app)
+    Driver(&mut app)
         .drive_until(Duration::from_secs(2), |world| {
             find_response(world, surface, 1, 0).is_some()
         })

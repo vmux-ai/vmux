@@ -351,11 +351,11 @@ impl InitialDirCandidates<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmux_test::TestTempDir;
+    use vmux_test::TempDir;
 
     #[test]
     fn resolve_initial_dir_falls_through_non_directory_candidates() {
-        let dir = TestTempDir::new("vmux-start-dialog").unwrap();
+        let dir = TempDir::new("vmux-start-dialog").unwrap();
         let file = dir.write_file("not-a-dir", "x").unwrap();
         let current = dir.create_dir("current").unwrap();
         let home = dir.create_dir("home").unwrap();

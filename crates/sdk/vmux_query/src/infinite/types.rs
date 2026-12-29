@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_job::Lane;
 
-use crate::{QueryPhase, QueryPolicy};
+use crate::{Phase, Policy};
 
 use super::paged::PagedListSnapshot;
 
@@ -184,7 +184,7 @@ pub struct InfiniteQuerySubscription<
 > {
     pub key: K,
     pub force: bool,
-    pub policy: Option<QueryPolicy>,
+    pub policy: Option<Policy>,
     pub max_pages: Option<usize>,
     pub tags: Vec<String>,
     pub marker: PhantomData<fn() -> Q>,
@@ -243,7 +243,7 @@ pub struct InfiniteFetchRequest<
     pub key: K,
     pub force: bool,
     pub managed: bool,
-    pub policy: Option<QueryPolicy>,
+    pub policy: Option<Policy>,
     pub max_pages: Option<usize>,
     pub tags: Vec<String>,
     pub marker: PhantomData<fn() -> Q>,
@@ -432,7 +432,7 @@ impl<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> Fro
     }
 }
 
-pub type InfinitePagesView<'a, Q, P, C, E = String> = (QueryPhase, &'a InfinitePages<Q, P, C, E>);
+pub type InfinitePagesView<'a, Q, P, C, E = String> = (Phase, &'a InfinitePages<Q, P, C, E>);
 
 #[derive(SystemParam)]
 pub struct InfiniteQueryClient<
@@ -449,7 +449,7 @@ pub struct InfiniteQueryClient<
         's,
         (
             &'static InfiniteQueryKey<Q, K>,
-            &'static QueryPhase,
+            &'static Phase,
             &'static InfinitePages<Q, P, C, E>,
             Option<&'static InfiniteInFlight>,
         ),

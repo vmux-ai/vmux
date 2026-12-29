@@ -364,13 +364,13 @@ impl TryFrom<(&[ParsedJob], &HashMap<&str, usize>, Option<&str>)> for SelectedIn
 
 #[cfg(test)]
 mod tests {
-    use vmux_test::TestTempDir;
+    use vmux_test::TempDir;
 
     use super::*;
 
     #[test]
     fn dag_assigns_parallel_stages_and_detects_cycles() {
-        let dir = TestTempDir::new("vmux-wf-plan").unwrap();
+        let dir = TempDir::new("vmux-wf-plan").unwrap();
         dir.write_file(
             ".vmux/workflows/ci.yml",
             r#"

@@ -349,14 +349,14 @@ mod tests {
 
     struct Fixture {
         app: App,
-        directory: vmux_test::TestTempDir,
+        directory: vmux_test::TempDir,
         store: PackageStore,
         operation: Entity,
     }
 
     impl Fixture {
         fn new() -> Self {
-            let directory = vmux_test::TestTempDir::new("vmux-ed-src-host-lsp-removal").unwrap();
+            let directory = vmux_test::TempDir::new("vmux-ed-src-host-lsp-removal").unwrap();
             let store = PackageStore::from(directory.path());
             let name = PackageName::try_from("server").unwrap();
             let package_dir = PackageDir::from((&store, &name)).0;

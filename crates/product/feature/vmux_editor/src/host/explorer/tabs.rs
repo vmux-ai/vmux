@@ -641,7 +641,7 @@ mod tests {
 
     #[test]
     fn open_editors_track_on_navigate_and_close() {
-        let tmp = vmux_test::TestTempDir::new("vmux-ed-tabs").unwrap();
+        let tmp = vmux_test::TempDir::new("vmux-ed-tabs").unwrap();
         let dir = tmp.path().join("src");
         fs::create_dir(&dir).unwrap();
         let mut app = App::new();

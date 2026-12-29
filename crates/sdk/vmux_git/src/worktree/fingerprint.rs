@@ -150,7 +150,7 @@ mod tests {
 
     #[test]
     fn read_regular_bytes_rejects_fifo_and_symlink_without_blocking() {
-        let dir = vmux_test::TestTempDir::new("vmux-worktree-fingerprint").unwrap();
+        let dir = vmux_test::TempDir::new("vmux-worktree-fingerprint").unwrap();
         let fifo = dir.path().join("HEAD");
         let c_fifo = CString::new(fifo.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);

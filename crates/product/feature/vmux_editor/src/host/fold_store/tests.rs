@@ -6,13 +6,13 @@ use crate::host::fold_preferences::{LoadRequest, Snapshot};
 use bevy_app::Plugin as BevyPlugin;
 use bevy_app::prelude::App;
 use bevy_ecs::prelude::{Commands, Component, Entity, Query, World};
-use vmux_test::{TestCorePlugins, TestTempDir};
+use vmux_test::{TempDir, TestCorePlugins};
 
 struct Fixture {
     app: App,
     ticket: Ticket,
     views: Vec<Entity>,
-    directory: TestTempDir,
+    directory: TempDir,
 }
 
 #[derive(Component)]
@@ -53,7 +53,7 @@ fn materialize(pending: Query<(Entity, &PendingEditor)>, mut commands: Commands)
 
 impl Fixture {
     fn new(lines: &[u32]) -> Self {
-        let directory = TestTempDir::new("vmux-ed-fold-store").unwrap();
+        let directory = TempDir::new("vmux-ed-fold-store").unwrap();
         let path = directory.path().canonicalize().unwrap().join("shared.rs");
         let mut app = App::new();
         let root = directory.join("folds.ron");

@@ -5,8 +5,8 @@ use vmux_job::{JobsPlugin, Lane};
 use vmux_time::{DeadlinePlugin, TimePlugin};
 
 pub use cache::{
-    QueryCacheCancel, QueryCacheClient, QueryCacheFetch, QueryCacheInvalidate, QueryCacheMeta,
-    QueryCachePlugin, QueryCacheSubscription, QueryFetchPending,
+    CacheCancel, CacheClient, CacheFetch, CacheInvalidate, CacheMeta, CacheSubscription,
+    FetchPending, QueryCachePlugin,
 };
 pub use infinite::{
     FetchNextPage, FetchPreviousPage, InfiniteCancelRequest, InfiniteFetchRequest,
@@ -28,9 +28,8 @@ pub use optimistic::{
     OptimisticRolledBack, OptimisticState, RollbackOptimisticRequest,
 };
 pub use query::{
-    QueryCancelRequest, QueryClient, QueryFetchRequest, QueryGcDeadline, QueryInFlight,
-    QueryInvalidate, QueryKey, QueryPlugin, QueryRetryAt, QuerySnapshot, QuerySubscription,
-    QuerySubscriptionManaged,
+    CancelRequest, Client, FetchRequest, GcDeadline, InFlight, Invalidate, Key, QueryPlugin,
+    RetryAt, Snapshot, Subscription, SubscriptionManaged,
 };
 pub use schedule::QuerySet;
 
@@ -54,12 +53,12 @@ pub(crate) struct QueryGcTimer;
         DeadlinePlugin<QueryGcTimer>,
         schedule::QuerySchedulePlugin,
     ),
-    messages(QueryInvalidateTag),
+    messages(InvalidateTag),
 )]
 pub struct QueryRuntimePlugin;
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum QueryPhase {
+pub enum Phase {
     #[default]
     Idle,
     Pending,
@@ -69,7 +68,7 @@ pub enum QueryPhase {
 }
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct QueryPolicy {
+pub struct Policy {
     pub stale_ms: i64,
     pub gc_ms: i64,
     pub retry_max: u32,
@@ -78,7 +77,7 @@ pub struct QueryPolicy {
     pub lane: Lane,
 }
 
-impl Default for QueryPolicy {
+impl Default for Policy {
     fn default() -> Self {
         Self {
             stale_ms: 30_000,
@@ -92,22 +91,22 @@ impl Default for QueryPolicy {
 }
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
-pub struct QueryTags {
+pub struct Tags {
     pub tags: Vec<String>,
 }
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
-pub struct QueryInvalidateTag {
+pub struct InvalidateTag {
     pub tag: String,
 }
 
-impl From<String> for QueryInvalidateTag {
+impl From<String> for InvalidateTag {
     fn from(tag: String) -> Self {
         Self { tag }
     }
 }
 
-impl From<&str> for QueryInvalidateTag {
+impl From<&str> for InvalidateTag {
     fn from(tag: &str) -> Self {
         Self {
             tag: tag.to_string(),

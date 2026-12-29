@@ -396,14 +396,14 @@ impl From<u32> for TestProcessStateLabel {
 
 #[cfg(test)]
 mod tests {
-    use vmux_test::TestTempDir;
+    use vmux_test::TempDir;
 
     use super::*;
 
     #[test]
     fn reconcile_plist_at_writes_when_missing() {
         let agent = LaunchAgent::for_profile("dev");
-        let directory = TestTempDir::new("vmux-svc-macos-missing").unwrap();
+        let directory = TempDir::new("vmux-svc-macos-missing").unwrap();
         let plist = directory.join("service.plist");
         let bin = PathBuf::from("/usr/local/bin/vmux_service");
         let log = PathBuf::from("/tmp/vmux-dev.log");
@@ -420,7 +420,7 @@ mod tests {
     #[test]
     fn reconcile_plist_at_rewrites_when_binary_path_drifts() {
         let agent = LaunchAgent::for_profile("dev");
-        let directory = TestTempDir::new("vmux-svc-macos-bin").unwrap();
+        let directory = TempDir::new("vmux-svc-macos-bin").unwrap();
         let log = PathBuf::from("/tmp/vmux-dev.log");
         let old_bin = PathBuf::from("/old/worktree/target/debug/vmux_service");
         let new_bin = PathBuf::from("/new/worktree/target/debug/vmux_service");
@@ -447,7 +447,7 @@ mod tests {
     #[test]
     fn reconcile_plist_at_rewrites_when_env_var_key_drifts() {
         let agent = LaunchAgent::for_profile("dev");
-        let directory = TestTempDir::new("vmux-svc-macos-env").unwrap();
+        let directory = TempDir::new("vmux-svc-macos-env").unwrap();
         let bin = PathBuf::from("/usr/local/bin/vmux_service");
         let log = PathBuf::from("/tmp/vmux-dev.log");
         let legacy_xml = agent
@@ -479,7 +479,7 @@ mod tests {
     #[test]
     fn reconcile_plist_at_no_op_when_matching() {
         let agent = LaunchAgent::for_profile("dev");
-        let directory = TestTempDir::new("vmux-svc-macos-noop").unwrap();
+        let directory = TempDir::new("vmux-svc-macos-noop").unwrap();
         let bin = PathBuf::from("/usr/local/bin/vmux_service");
         let log = PathBuf::from("/tmp/vmux-dev.log");
         let xml = agent.plist_xml(&bin, &log);

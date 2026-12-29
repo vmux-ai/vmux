@@ -131,7 +131,7 @@ mod tests {
         ArchivedItems, RedoRequest, RestoreLatestArchived, ToastQueue, TriggerToastAction, UiEvent,
         UndoRequest, UndoToast,
     };
-    use vmux_test::{TestCorePlugins, TestTempDir};
+    use vmux_test::{TempDir, TestCorePlugins};
 
     use super::*;
     use crate::host::board::BoardPlugin;
@@ -157,7 +157,7 @@ mod tests {
 
     #[test]
     fn delete_task_records_undo_and_archive_and_restores_cleanly() {
-        let dir = TestTempDir::new("vmux-tasks-undo").unwrap();
+        let dir = TempDir::new("vmux-tasks-undo").unwrap();
         let (mut app, entity) = board_app(dir.path());
 
         app.world_mut().trigger(UiEvent {
@@ -240,7 +240,7 @@ mod tests {
 
     #[test]
     fn delete_task_pushes_global_undo_toast_and_action_restores_task() {
-        let dir = TestTempDir::new("vmux-tasks-undo-toast").unwrap();
+        let dir = TempDir::new("vmux-tasks-undo-toast").unwrap();
         let (mut app, entity) = board_app(dir.path());
 
         app.world_mut().trigger(UiEvent {

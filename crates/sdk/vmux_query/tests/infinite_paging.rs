@@ -10,7 +10,7 @@ use bevy_ecs::system::RunSystemOnce;
 use vmux_job::JobsPlugin;
 use vmux_query::{
     InfiniteInFlight, InfinitePageOutput, InfinitePages, InfiniteQueryClient, InfiniteQueryKey,
-    InfiniteQueryPlugin, InfiniteQuerySubscription, PagedListSnapshot, QueryPhase, QueryPolicy,
+    InfiniteQueryPlugin, InfiniteQuerySubscription, PagedListSnapshot, Phase, Policy,
     QueryRuntimePlugin,
 };
 use vmux_time::{Clock, TimePlugin};
@@ -71,9 +71,9 @@ fn max_pages_sliding_window_evicts_oldest_and_preserves_cursor_consistency() {
 
     wait_until(&mut app, |world| {
         world
-            .query::<(&InfiniteQueryKey<WindowFeed, String>, &QueryPhase)>()
+            .query::<(&InfiniteQueryKey<WindowFeed, String>, &Phase)>()
             .iter(world)
-            .any(|(k, p)| k.key == "repo" && *p == QueryPhase::Ready)
+            .any(|(k, p)| k.key == "repo" && *p == Phase::Ready)
     });
 
     for expected_rev in [2_u64, 3_u64] {
@@ -88,12 +88,12 @@ fn max_pages_sliding_window_evicts_oldest_and_preserves_cursor_consistency() {
             world
                 .query::<(
                     &InfiniteQueryKey<WindowFeed, String>,
-                    &QueryPhase,
+                    &Phase,
                     &InfinitePages<WindowFeed, Vec<String>, u32>,
                 )>()
                 .iter(world)
                 .any(|(k, p, pages)| {
-                    k.key == "repo" && *p == QueryPhase::Ready && pages.revision == expected_rev
+                    k.key == "repo" && *p == Phase::Ready && pages.revision == expected_rev
                 })
         });
     }
@@ -139,11 +139,11 @@ fn max_pages_sliding_window_evicts_oldest_and_preserves_cursor_consistency() {
         world
             .query::<(
                 &InfiniteQueryKey<WindowFeed, String>,
-                &QueryPhase,
+                &Phase,
                 &InfinitePages<WindowFeed, Vec<String>, u32>,
             )>()
             .iter(world)
-            .any(|(k, p, pages)| k.key == "repo" && *p == QueryPhase::Ready && pages.revision == 4)
+            .any(|(k, p, pages)| k.key == "repo" && *p == Phase::Ready && pages.revision == 4)
     });
 
     let back_snapshot = app
@@ -242,7 +242,7 @@ fn subscription_key_change_cancels_inflight_and_resets_cursor_for_new_key() {
         )
         .unwrap();
     assert!(!old_still_in_flight);
-    assert_eq!(old_phase, Some(QueryPhase::Idle));
+    assert_eq!(old_phase, Some(Phase::Idle));
 
     let _ = tx.send(());
 
@@ -250,12 +250,12 @@ fn subscription_key_change_cancels_inflight_and_resets_cursor_for_new_key() {
         world
             .query::<(
                 &InfiniteQueryKey<SwitchFeed, String>,
-                &QueryPhase,
+                &Phase,
                 &InfinitePages<SwitchFeed, Vec<String>, u32>,
             )>()
             .iter(world)
             .any(|(k, p, pages)| {
-                k.key == "fast-new" && *p == QueryPhase::Ready && pages.pages.len() == 1
+                k.key == "fast-new" && *p == Phase::Ready && pages.pages.len() == 1
             })
     });
 
@@ -322,9 +322,9 @@ fn duplicate_scroll_triggers_are_deduplicated_same_frame_and_in_flight() {
 
     wait_until(&mut app, |world| {
         world
-            .query::<(&InfiniteQueryKey<DedupeFeed, String>, &QueryPhase)>()
+            .query::<(&InfiniteQueryKey<DedupeFeed, String>, &Phase)>()
             .iter(world)
-            .any(|(k, p)| k.key == "list" && *p == QueryPhase::Ready)
+            .any(|(k, p)| k.key == "list" && *p == Phase::Ready)
     });
     assert_eq!(DEDUPE_CALLS.load(Ordering::Acquire), 1);
 
@@ -368,11 +368,11 @@ fn duplicate_scroll_triggers_are_deduplicated_same_frame_and_in_flight() {
         world
             .query::<(
                 &InfiniteQueryKey<DedupeFeed, String>,
-                &QueryPhase,
+                &Phase,
                 &InfinitePages<DedupeFeed, Vec<String>, u32>,
             )>()
             .iter(world)
-            .any(|(k, p, pages)| k.key == "list" && *p == QueryPhase::Ready && pages.revision == 2)
+            .any(|(k, p, pages)| k.key == "list" && *p == Phase::Ready && pages.revision == 2)
     });
 
     assert_eq!(DEDUPE_CALLS.load(Ordering::Acquire), 2);
@@ -411,11 +411,11 @@ fn inline_page_failure_and_retry_preserve_already_loaded_items() {
         JobsPlugin,
         QueryRuntimePlugin,
         InfiniteQueryPlugin::<FlakyPageFeed, String, u32, Vec<String>>::new(fetch_flaky_page)
-            .with_policy(QueryPolicy {
+            .with_policy(Policy {
                 retry_max: 1,
                 retry_base_ms: 100,
                 retry_max_ms: 500,
-                ..QueryPolicy::default()
+                ..Policy::default()
             }),
     ));
     app.insert_resource(Clock::fake(40_000));
@@ -429,9 +429,9 @@ fn inline_page_failure_and_retry_preserve_already_loaded_items() {
         .unwrap();
     wait_until(&mut app, |world| {
         world
-            .query::<(&InfiniteQueryKey<FlakyPageFeed, String>, &QueryPhase)>()
+            .query::<(&InfiniteQueryKey<FlakyPageFeed, String>, &Phase)>()
             .iter(world)
-            .any(|(k, p)| k.key == "commits" && *p == QueryPhase::Ready)
+            .any(|(k, p)| k.key == "commits" && *p == Phase::Ready)
     });
 
     app.world_mut()
@@ -459,9 +459,9 @@ fn inline_page_failure_and_retry_preserve_already_loaded_items() {
 
     wait_until(&mut app, |world| {
         world
-            .query::<(&InfiniteQueryKey<FlakyPageFeed, String>, &QueryPhase)>()
+            .query::<(&InfiniteQueryKey<FlakyPageFeed, String>, &Phase)>()
             .iter(world)
-            .any(|(k, p)| k.key == "commits" && *p == QueryPhase::Error)
+            .any(|(k, p)| k.key == "commits" && *p == Phase::Error)
     });
 
     let failed_snapshot = app
@@ -493,13 +493,11 @@ fn inline_page_failure_and_retry_preserve_already_loaded_items() {
         world
             .query::<(
                 &InfiniteQueryKey<FlakyPageFeed, String>,
-                &QueryPhase,
+                &Phase,
                 &InfinitePages<FlakyPageFeed, Vec<String>, u32>,
             )>()
             .iter(world)
-            .any(|(k, p, pages)| {
-                k.key == "commits" && *p == QueryPhase::Ready && pages.pages.len() == 2
-            })
+            .any(|(k, p, pages)| k.key == "commits" && *p == Phase::Ready && pages.pages.len() == 2)
     });
 
     let recovered = app

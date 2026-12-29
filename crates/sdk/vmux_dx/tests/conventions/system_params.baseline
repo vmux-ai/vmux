@@ -173,9 +173,9 @@ crates/sdk/vmux_process/src/plugin/poll.rs|ProcessPoll
 crates/sdk/vmux_project/src/filesystem.rs|FileOwners
 crates/sdk/vmux_project/src/registration.rs|Registrations
 crates/sdk/vmux_project/src/registration/commit.rs|WriteEffects
-crates/sdk/vmux_query/src/cache/types.rs|QueryCacheClient
+crates/sdk/vmux_query/src/cache/types.rs|CacheClient
 crates/sdk/vmux_query/src/infinite/types.rs|InfiniteQueryClient
-crates/sdk/vmux_query/src/query/types.rs|QueryClient
+crates/sdk/vmux_query/src/query/types.rs|Client
 crates/sdk/vmux_sdk/src/web.rs|WebResponder
 crates/sdk/vmux_store/src/validate.rs|StoreValidators
 crates/sdk/vmux_time/src/deadline.rs|DeadlineSync

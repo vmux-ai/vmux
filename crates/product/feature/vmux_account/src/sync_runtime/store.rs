@@ -177,17 +177,17 @@ mod tests {
         Acknowledge, SaveConflict, run_acknowledge_for_test, run_save_conflict_for_test,
     };
     use crate::sync_runtime::transfer::{Seal, run_seal_for_test};
-    use vmux_test::TestTempDir;
+    use vmux_test::TempDir;
 
     struct Fixture {
-        directory: TestTempDir,
+        directory: TempDir,
         origin: Origin,
     }
 
     impl Fixture {
         fn new() -> Self {
             Self {
-                directory: TestTempDir::new("vmux-account-store").unwrap(),
+                directory: TempDir::new("vmux-account-store").unwrap(),
                 origin: Origin {
                     server: "localhost:18788".into(),
                     account: Uuid::new_v4(),

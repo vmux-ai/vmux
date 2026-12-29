@@ -260,7 +260,7 @@ mod tests {
     use bevy_window::prelude::Window;
     use std::sync::mpsc;
     use vmux_ecs::time::TimePlugin;
-    use vmux_test::TestJobWake;
+    use vmux_test::JobWake as TestJobWake;
 
     struct Fixture {
         app: App,

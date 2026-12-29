@@ -8,7 +8,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, TaskPool};
 use vmux_ecs::{OperationBundle, OperationRetained, OperationTarget};
-use vmux_test::{TestDriver, TestTempDir};
+use vmux_test::{Driver, TempDir};
 
 use crate::host::connect::{ConnectActive, ConnectPendingClaim, ConnectRemoteMode};
 use crate::host::key::{KeyCanceled, KeyPermissions, KeyPort, LockVault, VaultKey};
@@ -23,9 +23,9 @@ use super::{IsolatedKeyFixture, VaultHarness};
 
 #[test]
 fn plaintext_remote_history_is_rejected() {
-    let root = TestTempDir::new("vmux-vault-lifecycle").unwrap();
-    let seed = TestTempDir::new("vmux-vault-lifecycle").unwrap();
-    let remote_dir = TestTempDir::new("vmux-vault-lifecycle").unwrap();
+    let root = TempDir::new("vmux-vault-lifecycle").unwrap();
+    let seed = TempDir::new("vmux-vault-lifecycle").unwrap();
+    let remote_dir = TempDir::new("vmux-vault-lifecycle").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
     VaultHarness::git(seed.path(), &["init", "-b", "main"]).unwrap();
@@ -57,9 +57,9 @@ fn plaintext_remote_history_is_rejected() {
 
 #[test]
 fn existing_vault_uses_the_remote_default_branch() {
-    let seed = TestTempDir::new("vmux-vault-lifecycle").unwrap();
-    let root = TestTempDir::new("vmux-vault-lifecycle").unwrap();
-    let remote_dir = TestTempDir::new("vmux-vault-lifecycle").unwrap();
+    let seed = TempDir::new("vmux-vault-lifecycle").unwrap();
+    let root = TempDir::new("vmux-vault-lifecycle").unwrap();
+    let remote_dir = TempDir::new("vmux-vault-lifecycle").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
     std::fs::write(seed.path().join("settings.ron"), "(remote: true)\n").unwrap();
@@ -109,8 +109,8 @@ fn existing_vault_uses_the_remote_default_branch() {
 
 #[test]
 fn cloud_folder_creates_an_encrypted_bare_vault_repository() {
-    let root = TestTempDir::new("vmux-vault-lifecycle").unwrap();
-    let cloud = TestTempDir::new("vmux-vault-lifecycle").unwrap();
+    let root = TempDir::new("vmux-vault-lifecycle").unwrap();
+    let cloud = TempDir::new("vmux-vault-lifecycle").unwrap();
     let repo = VaultHarness::prepare_repo(root.path());
     std::fs::write(root.path().join("settings.ron"), "()\n").unwrap();
     let mut harness = VaultHarness::new(
@@ -136,7 +136,7 @@ fn cloud_folder_creates_an_encrypted_bare_vault_repository() {
 
 #[test]
 fn recovery_key_unlocks_knowledge_and_tools_on_a_new_device() {
-    let first_dir = TestTempDir::new("vmux-vault-lifecycle").unwrap();
+    let first_dir = TempDir::new("vmux-vault-lifecycle").unwrap();
     std::fs::create_dir_all(first_dir.path().join("knowledge")).unwrap();
     std::fs::create_dir_all(first_dir.path().join("tools")).unwrap();
     std::fs::write(first_dir.path().join("knowledge/private.md"), "# Private\n").unwrap();
@@ -168,13 +168,13 @@ fn recovery_key_unlocks_knowledge_and_tools_on_a_new_device() {
     );
     let port = first.app.world().get::<KeyPort>(op).unwrap().clone();
     let handle = std::thread::spawn(move || recovery.create(generated, &port));
-    TestDriver(&mut first.app)
+    Driver(&mut first.app)
         .drive_until(Duration::from_secs(5), |_| handle.is_finished())
         .unwrap();
     handle.join().unwrap().unwrap();
     first.app.world_mut().despawn(op);
 
-    let remote_dir = TestTempDir::new("vmux-vault-lifecycle").unwrap();
+    let remote_dir = TempDir::new("vmux-vault-lifecycle").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
     VaultHarness::git(
@@ -184,7 +184,7 @@ fn recovery_key_unlocks_knowledge_and_tools_on_a_new_device() {
     .unwrap();
     VaultHarness::git(&first_repo, &["push", "-u", "origin", "main"]).unwrap();
 
-    let second_dir = TestTempDir::new("vmux-vault-lifecycle").unwrap();
+    let second_dir = TempDir::new("vmux-vault-lifecycle").unwrap();
     let second_repo = VaultHarness::prepare_repo(second_dir.path());
     let second_fixture = IsolatedKeyFixture::empty(second_dir.path().join("keys"));
     let mut second = VaultHarness::new(second_dir.path(), second_repo, second_fixture.clone());
@@ -216,8 +216,8 @@ fn recovery_key_unlocks_knowledge_and_tools_on_a_new_device() {
 #[cfg(unix)]
 #[test]
 fn sync_retries_exactly_twice_on_remote_change_refusal() {
-    let root = TestTempDir::new("vmux-vault-lifecycle").unwrap();
-    let remote_dir = TestTempDir::new("vmux-vault-lifecycle").unwrap();
+    let root = TempDir::new("vmux-vault-lifecycle").unwrap();
+    let remote_dir = TempDir::new("vmux-vault-lifecycle").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
     std::fs::write(root.path().join("settings.ron"), "(v: 1)\n").unwrap();
@@ -262,8 +262,8 @@ fn sync_retries_exactly_twice_on_remote_change_refusal() {
 #[cfg(unix)]
 #[test]
 fn fatal_push_refusal_does_not_retry() {
-    let root = TestTempDir::new("vmux-vault-lifecycle").unwrap();
-    let remote_dir = TestTempDir::new("vmux-vault-lifecycle").unwrap();
+    let root = TempDir::new("vmux-vault-lifecycle").unwrap();
+    let remote_dir = TempDir::new("vmux-vault-lifecycle").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
     std::fs::write(root.path().join("settings.ron"), "(v: 1)\n").unwrap();
@@ -293,7 +293,7 @@ fn fatal_push_refusal_does_not_retry() {
 #[test]
 fn concurrent_local_edit_is_preserved_without_overwrite() {
     IoTaskPool::get_or_init(TaskPool::new);
-    let root = TestTempDir::new("vmux-vault-lifecycle").unwrap();
+    let root = TempDir::new("vmux-vault-lifecycle").unwrap();
     let target_path = root.path().join("settings.ron");
     std::fs::write(&target_path, "(v: 1)\n").unwrap();
     let local_captured = VaultSync(root.path()).collect().unwrap();
@@ -328,7 +328,7 @@ fn concurrent_local_edit_is_preserved_without_overwrite() {
             ReconcileSpawning,
         ))
         .id();
-    TestDriver(&mut app)
+    Driver(&mut app)
         .drive_until(Duration::from_secs(5), |world| {
             world.get::<ReconcileDone>(session).is_some()
         })
@@ -343,7 +343,7 @@ fn concurrent_local_edit_is_preserved_without_overwrite() {
 
 #[test]
 fn stale_origin_compensation_leaves_replacement_origin_intact() {
-    let root = TestTempDir::new("vmux-vault-lifecycle").unwrap();
+    let root = TempDir::new("vmux-vault-lifecycle").unwrap();
     let repo = VaultHarness::prepare_repo(root.path());
     VaultHarness::git(&repo, &["remote", "add", "origin", "/previous/origin.git"]).unwrap();
     let mut harness = VaultHarness::new(
@@ -361,8 +361,8 @@ fn stale_origin_compensation_leaves_replacement_origin_intact() {
         "/previous/origin.git"
     );
 
-    let seed = TestTempDir::new("vmux-vault-lifecycle").unwrap();
-    let remote_dir = TestTempDir::new("vmux-vault-lifecycle").unwrap();
+    let seed = TempDir::new("vmux-vault-lifecycle").unwrap();
+    let remote_dir = TempDir::new("vmux-vault-lifecycle").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
     VaultHarness::git(seed.path(), &["init", "-b", "main"]).unwrap();
@@ -394,7 +394,7 @@ fn stale_origin_compensation_leaves_replacement_origin_intact() {
         ConnectPendingClaim,
     ));
     let mut replaced = false;
-    TestDriver(&mut harness.app)
+    Driver(&mut harness.app)
         .drive_until(Duration::from_secs(10), |world| {
             if !replaced
                 && VaultHarness::git(&repo, &["remote", "get-url", "origin"])
@@ -426,7 +426,7 @@ fn stale_origin_compensation_leaves_replacement_origin_intact() {
 
 #[test]
 fn canceled_before_claim_never_runs_sync() {
-    let root = TestTempDir::new("vmux-vault-lifecycle").unwrap();
+    let root = TempDir::new("vmux-vault-lifecycle").unwrap();
     let repo = VaultHarness::prepare_repo(root.path());
     let mut harness = VaultHarness::new(
         root.path(),
@@ -447,8 +447,8 @@ fn canceled_before_claim_never_runs_sync() {
 
 #[test]
 fn durable_local_state_failure_is_never_acknowledged_as_success() {
-    let root = TestTempDir::new("vmux-vault-lifecycle").unwrap();
-    let remote_dir = TestTempDir::new("vmux-vault-lifecycle").unwrap();
+    let root = TempDir::new("vmux-vault-lifecycle").unwrap();
+    let remote_dir = TempDir::new("vmux-vault-lifecycle").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
     std::fs::write(root.path().join("settings.ron"), "(v: 1)\n").unwrap();
@@ -469,8 +469,8 @@ fn durable_local_state_failure_is_never_acknowledged_as_success() {
 
 #[test]
 fn locking_vault_mid_sync_refuses_replacement_and_drains() {
-    let root = TestTempDir::new("vmux-vault-lifecycle").unwrap();
-    let remote_dir = TestTempDir::new("vmux-vault-lifecycle").unwrap();
+    let root = TempDir::new("vmux-vault-lifecycle").unwrap();
+    let remote_dir = TempDir::new("vmux-vault-lifecycle").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
     std::fs::write(root.path().join("settings.ron"), "(v: 1)\n").unwrap();
@@ -496,8 +496,8 @@ fn locking_vault_mid_sync_refuses_replacement_and_drains() {
 
 #[test]
 fn concurrent_sync_operations_serialize_on_repo_claim() {
-    let root = TestTempDir::new("vmux-vault-lifecycle").unwrap();
-    let remote_dir = TestTempDir::new("vmux-vault-lifecycle").unwrap();
+    let root = TempDir::new("vmux-vault-lifecycle").unwrap();
+    let remote_dir = TempDir::new("vmux-vault-lifecycle").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
     std::fs::write(root.path().join("settings.ron"), "(v: 1)\n").unwrap();

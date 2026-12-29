@@ -161,7 +161,7 @@ fn dispatch(
 mod tests {
     use bevy_ecs::schedule::{NodeId, Schedules};
     use vmux_layout::active_pane::{ActiveStack, LocalActiveStackBundle};
-    use vmux_test::TestJobWake;
+    use vmux_test::JobWake as TestJobWake;
 
     use super::*;
 

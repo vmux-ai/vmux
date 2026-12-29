@@ -194,7 +194,7 @@ mod tests {
 
     use crate::Page;
     use crate::host::{PageHostPlugin, PageLifecycle};
-    use vmux_test::{TestCorePlugins, TestDriver, TestTempDir};
+    use vmux_test::{Driver, TempDir, TestCorePlugins};
 
     #[component]
     fn StyledView() -> Element {
@@ -212,7 +212,7 @@ mod tests {
 
     #[test]
     fn editing_watched_stylesheet_evaluates_hot_reload_script_and_emits_event() {
-        let dir = TestTempDir::new("vmux-page-hot-reload").unwrap();
+        let dir = TempDir::new("vmux-page-hot-reload").unwrap();
         let css_path = dir.write_file("theme.css", "body{color:white;}").unwrap();
 
         let mut app = App::new();
@@ -238,7 +238,7 @@ mod tests {
         app.update();
 
         std::fs::write(&css_path, "body{color:lime;}").unwrap();
-        TestDriver(&mut app)
+        Driver(&mut app)
             .drive_until(Duration::from_secs(5), |world| {
                 world.resource::<ReloadCount>().0 > 0
             })

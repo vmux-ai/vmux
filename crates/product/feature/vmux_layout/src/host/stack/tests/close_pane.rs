@@ -46,7 +46,7 @@ fn closing_last_stack_keeps_tab_workspace_without_hiding_the_current_page() {
             Active,
         ))
         .id();
-    let worktree = vmux_test::TestTempDir::new("vmux-layout-close-pane").unwrap();
+    let worktree = vmux_test::TempDir::new("vmux-layout-close-pane").unwrap();
     app.world_mut().entity_mut(space).insert((
         crate::space::EffectiveStartupDir(Some(worktree.path().to_path_buf())),
         vmux_contract::EffectiveStartupUrl("vmux://start/".to_string()),

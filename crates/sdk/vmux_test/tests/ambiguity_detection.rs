@@ -8,7 +8,9 @@ use vmux_ecs::{PrimitivesPlugin, ShutdownSet};
 use vmux_job::{BlockingTaskPlugin, JobsPlugin};
 use vmux_store::{AutoSavePlugin, AutoSaveSet, DocumentPlugin};
 use vmux_task::{IoTaskPlugin, TaskPlugin};
-use vmux_test::{ScheduleAmbiguityPlugin, ScheduleAmbiguityReport, TestApp, TestCorePlugins};
+use vmux_test::{
+    App as TestApp, ScheduleAmbiguityPlugin, ScheduleAmbiguityReport, TestCorePlugins,
+};
 use vmux_time::{DeadlinePlugin, RateLimitPlugin, TimePlugin};
 
 #[derive(Resource, Default)]

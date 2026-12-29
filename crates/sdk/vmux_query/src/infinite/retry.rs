@@ -7,7 +7,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{Active, OperationBundle};
 use vmux_time::{Clock, Deadline};
 
-use crate::{QueryPhase, QueryPolicy, QueryRetryTimer, QuerySet};
+use crate::{Phase, Policy, QueryRetryTimer, QuerySet};
 
 use super::types::{
     InfiniteInFlight, InfinitePageDirection, InfinitePages, InfiniteQueryKey, InfiniteRetryAt,
@@ -58,8 +58,8 @@ fn failed<Q, K, C, P, E>(
             Entity,
             &InfiniteQueryKey<Q, K>,
             &mut InfinitePages<Q, P, C, E>,
-            &mut QueryPhase,
-            &QueryPolicy,
+            &mut Phase,
+            &Policy,
         ),
         Without<InfiniteInFlight>,
     >,
@@ -77,7 +77,7 @@ fn failed<Q, K, C, P, E>(
     for request in requests.read() {
         for (entity, entry_key, mut pages, mut phase, policy) in &mut entries {
             if entry_key.key != request.key
-                || matches!(*phase, QueryPhase::Pending | QueryPhase::Refreshing)
+                || matches!(*phase, Phase::Pending | Phase::Refreshing)
                 || !started.insert(entity)
             {
                 continue;
@@ -110,9 +110,9 @@ fn failed<Q, K, C, P, E>(
                 ))
                 .id();
             *phase = if pages.pages.is_empty() {
-                QueryPhase::Pending
+                Phase::Pending
             } else {
-                QueryPhase::Refreshing
+                Phase::Refreshing
             };
             commands
                 .entity(entity)
@@ -133,8 +133,8 @@ fn due<Q, K, C, P, E>(
             Entity,
             &InfiniteQueryKey<Q, K>,
             &InfinitePages<Q, P, C, E>,
-            &mut QueryPhase,
-            &QueryPolicy,
+            &mut Phase,
+            &Policy,
             &InfiniteRetryAt,
         ),
         (Without<InfiniteInFlight>, With<Active>),
@@ -176,9 +176,9 @@ fn due<Q, K, C, P, E>(
             ))
             .id();
         *phase = if pages.pages.is_empty() {
-            QueryPhase::Pending
+            Phase::Pending
         } else {
-            QueryPhase::Refreshing
+            Phase::Refreshing
         };
         commands
             .entity(entity)

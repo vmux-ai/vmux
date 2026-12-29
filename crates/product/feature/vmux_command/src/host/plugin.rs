@@ -235,7 +235,7 @@ mod tests {
     use bevy_ecs::message::Messages;
     use bevy_input::keyboard::KeyCode;
     use vmux_api::input::KeyModifiers;
-    use vmux_test::{TestDriver, TestJobWake};
+    use vmux_test::{Driver, JobWake as TestJobWake};
 
     use super::*;
     use crate::{Binding, Modifiers, Shortcut, Source, When};
@@ -279,7 +279,7 @@ mod tests {
             total_wakes < 20,
             "settlement requested {total_wakes} unpaced updates"
         );
-        TestDriver(&mut app).update_n(10);
+        Driver(&mut app).update_n(10);
         std::thread::sleep(Duration::from_millis(20));
         assert!(wakes.try_recv().is_err());
     }

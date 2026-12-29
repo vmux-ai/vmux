@@ -383,13 +383,13 @@ impl From<ChannelOutbox> for Outbox {
 
 #[cfg(test)]
 mod tests {
-    use vmux_test::TestTempDir;
+    use vmux_test::TempDir;
 
     use super::*;
 
     #[test]
     fn resolves_custom_stylesheet_directory_assets_and_blocks_traversal() {
-        let temp = TestTempDir::new("vmux-page-assets").unwrap();
+        let temp = TempDir::new("vmux-page-assets").unwrap();
         let asset_dir = temp.create_dir("assets").unwrap();
         temp.write_file("assets/app.js", b"console.log(1);")
             .unwrap();
@@ -429,7 +429,7 @@ mod tests {
 
         #[cfg(unix)]
         {
-            let outside_dir = TestTempDir::new("vmux-page-outside").unwrap();
+            let outside_dir = TempDir::new("vmux-page-outside").unwrap();
             let outside = outside_dir.write_file("outside.txt", b"secret").unwrap();
             let link = asset_dir.join("escape.txt");
             std::os::unix::fs::symlink(&outside, &link).unwrap();

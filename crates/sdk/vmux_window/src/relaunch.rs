@@ -203,7 +203,7 @@ mod tests {
     #[test]
     fn bundled_restart_preserves_the_copied_data_root_without_shell_evaluation() {
         let exe = Path::new("/Applications/Vmux.app/Contents/MacOS/vmux_desktop");
-        let directory = vmux_test::TestTempDir::new("vmux-relaunch").unwrap();
+        let directory = vmux_test::TempDir::new("vmux-relaunch").unwrap();
         let launcher = directory
             .write_file(
                 "open",

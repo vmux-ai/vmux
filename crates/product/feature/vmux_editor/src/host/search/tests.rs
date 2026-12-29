@@ -3,7 +3,7 @@ use vmux_cef::prelude::Browsers;
 
 use super::*;
 use vmux_contract::event::ExplorerSearchRequest;
-use vmux_test::{TestCorePlugins, TestTempDir};
+use vmux_test::{TempDir, TestCorePlugins};
 
 #[derive(Resource, Default)]
 struct CapturedResults(Vec<ExplorerSearchCompleted>);
@@ -12,14 +12,14 @@ struct CapturedResults(Vec<ExplorerSearchCompleted>);
 struct CapturedPagination(Vec<ExplorerSearchPaginationUiState>);
 
 struct SearchFixture {
-    dir: TestTempDir,
+    dir: TempDir,
     app: App,
     view: Entity,
 }
 
 impl SearchFixture {
     fn new() -> Self {
-        let dir = TestTempDir::new("vmux-ed-search").expect("tempdir");
+        let dir = TempDir::new("vmux-ed-search").expect("tempdir");
         dir.create_dir(".git").expect("git");
         let anchor = dir.write_file("anchor.rs", "").expect("anchor");
         let mut app = App::new();

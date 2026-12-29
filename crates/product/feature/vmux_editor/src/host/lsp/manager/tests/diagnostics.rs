@@ -572,7 +572,7 @@ fn diagnostics_map_through_editor() {
 
 #[test]
 fn lint_diagnostics_sender_wakes_loop_and_drains_into_view() {
-    let tmp = vmux_test::TestTempDir::new("vmux-ed-lint").unwrap();
+    let tmp = vmux_test::TempDir::new("vmux-ed-lint").unwrap();
     let path = tmp.write_file("sample.py", "import os\n").unwrap();
     let mut app = App::new();
     let (_outbox, inbox) = LspDiagnosticsSender::channel();
@@ -589,7 +589,7 @@ fn lint_diagnostics_sender_wakes_loop_and_drains_into_view() {
         .spawn(crate::lsp::LintDiagnosticsInbox(lint_rx));
     let view = app.world_mut().spawn(FileView { path: path.clone() }).id();
 
-    let (wake, wakes) = vmux_test::TestJobWake::channel(4);
+    let (wake, wakes) = vmux_test::JobWake::channel(4);
     let diag = vmux_contract::event::FileDiagnostic {
         line: 0,
         start_col: 0,

@@ -193,17 +193,17 @@ mod input_lifecycle_tests {
     use crate::host::editor::{FileDocumentRevision, FileView};
     use crate::host::file_lifecycle::{FileLifecyclePlugin, FileLoadTask};
     use crate::host::media::MediaPlugin;
-    use vmux_test::{EntityLeakAssertion, TestApp};
+    use vmux_test::{App as TestApp, EntityLeakAssertion};
 
     struct Fixture {
         app: App,
         entity: Entity,
-        directory: vmux_test::TestTempDir,
+        directory: vmux_test::TempDir,
     }
 
     impl Fixture {
         fn new() -> Self {
-            let directory = vmux_test::TestTempDir::new("vmux-ed-src-host-editing-tests").unwrap();
+            let directory = vmux_test::TempDir::new("vmux-ed-src-host-editing-tests").unwrap();
             let path = directory.path().join("input.rs");
             std::fs::write(&path, "original\n").unwrap();
             let settings = crate::EditorSettings {

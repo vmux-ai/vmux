@@ -451,12 +451,12 @@ fn sync_snapshot(mut sessions: Populated<(&mut Session, &mut Snapshot)>) {
 
 #[cfg(test)]
 mod tests {
-    use vmux_test::TestTempDir;
+    use vmux_test::TempDir;
 
     use super::*;
 
-    fn write_two_workflows(prefix: &str) -> TestTempDir {
-        let dir = TestTempDir::new(prefix).unwrap();
+    fn write_two_workflows(prefix: &str) -> TempDir {
+        let dir = TempDir::new(prefix).unwrap();
         for (file, name) in [("alpha.yml", "Alpha"), ("beta.yml", "Beta")] {
             dir.write_file(
                 format!(".vmux/workflows/{file}"),

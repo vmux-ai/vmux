@@ -2,23 +2,23 @@
 
 Deterministic headless Bevy ECS and UI surface testing harness for Vmux Framework.
 
-Part of [`vmux_sdk`](https://crates.io/crates/vmux_sdk) (`MIT OR Apache-2.0`). `vmux_test` pairs a controllable fake `Clock`, schedule ambiguity checks, entity leak assertions, message/event/UI-state recorders, temporary directories, and an in-memory `TestPage` IPC transport so plugins can be tested end to end without launching a GUI window.
+Part of [`vmux_sdk`](https://crates.io/crates/vmux_sdk) (`MIT OR Apache-2.0`). `vmux_test` pairs a controllable fake `Clock`, schedule ambiguity checks, entity leak assertions, message/event/UI-state recorders, temporary directories, and an in-memory `Page` IPC transport so plugins can be tested end to end without launching a GUI window.
 
 ## Quickstart
 
 ```rust
 use std::time::Duration;
-use bevy_app::{App, Plugin};
-use vmux_test::{FakeClockPlugin, TestApp};
+use bevy_app::{App as BevyApp, Plugin};
+use vmux_test::{App, FakeClockPlugin};
 
 struct DemoPlugin;
 
 impl Plugin for DemoPlugin {
-    fn build(&self, _app: &mut App) {}
+    fn build(&self, _app: &mut BevyApp) {}
 }
 
 fn run_test() {
-    let mut app = TestApp::new(FakeClockPlugin::DEFAULT_UNIX_MILLIS)
+    let mut app = App::new(FakeClockPlugin::DEFAULT_UNIX_MILLIS)
         .with_plugin(DemoPlugin);
     app.update_n(2);
     app.advance(Duration::from_secs(5));
@@ -32,16 +32,16 @@ fn run_test() {
 
 | Feature | Default | Description |
 | --- | --- | --- |
-| `http-bridge` | No | Enables `TestHttpApp` and `TestHttpBridge` for testing `vmux_http` UI bridge sessions |
+| `http-bridge` | No | Enables `HttpApp` and `HttpBridge` for testing `vmux_http` UI bridge sessions |
 
 When consuming through [`vmux_sdk`](https://crates.io/crates/vmux_sdk), enable the `test-harness` feature flag (`vmux_sdk::test`).
 
 ## Core ECS Surface
 
-- **Harness & drivers**: `TestApp`, `TestDriver`, `TestPageHandle`, `TestHarnessError`, `TestHttpApp` (`http-bridge`), `TestHttpBridge` (`http-bridge`).
+- **Harness & drivers**: `App`, `Driver`, `PageHandle`, `TestHarnessError`, `HttpApp` (`http-bridge`), `HttpBridge` (`http-bridge`).
 - **Plugins & plugin groups**: `TestCorePlugins`, `TestPagePlugin`, `FakeClockPlugin`, `ScheduleAmbiguityPlugin`, `EventRecorderPlugin`, `MessageRecorderPlugin`, `UiStateRecorderPlugin`, `TempDirPlugin`.
-- **Components & assertions**: `TestPage`, `TestPageReject`, `RecordedEmit`, `RecordedUiState`, `EntityLeakAssertion`, `EntityLeakCheck`, `ScheduleAmbiguityReport`.
-- **Fixtures & mocks**: `MockHttpServer`, `MockHttpRequests`, `TempDirEnvironment`, `TestTempDir`, `TestJobWake`.
+- **Components & assertions**: `Page`, `PageReject`, `RecordedEmit`, `RecordedUiState`, `EntityLeakAssertion`, `EntityLeakCheck`, `ScheduleAmbiguityReport`.
+- **Fixtures & mocks**: `MockHttpServer`, `MockHttpRequests`, `TempDirEnvironment`, `TempDir`, `JobWake`.
 
 ## Documentation
 

@@ -11,7 +11,7 @@ use vmux_ecs::record::Record;
 use vmux_ecs::{Operation, OperationState, WakeOnAddPlugin};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
 #[cfg(test)]
-use vmux_test::TestDriver;
+use vmux_test::Driver;
 
 use super::TaskOwner;
 use super::store::{SyncDb, SyncTx};
@@ -210,7 +210,7 @@ pub(super) fn run_acknowledge_for_test(request: Acknowledge) -> Result<Checkpoin
             PendingAcknowledge,
         ))
         .id();
-    TestDriver(&mut app)
+    Driver(&mut app)
         .drive_until(Duration::from_secs(5), |world| {
             world.get::<AcknowledgeOutcome>(entity).is_some()
         })
@@ -240,7 +240,7 @@ pub(super) fn run_save_conflict_for_test(request: SaveConflict) -> Result<(), St
             PendingSaveConflict,
         ))
         .id();
-    TestDriver(&mut app)
+    Driver(&mut app)
         .drive_until(Duration::from_secs(5), |world| {
             world.get::<SaveConflictOutcome>(entity).is_some()
         })

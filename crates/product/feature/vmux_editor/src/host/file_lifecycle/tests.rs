@@ -17,7 +17,7 @@ use vmux_ecs::watch::{
 };
 use vmux_job::JobsPlugin;
 use vmux_lsp::{LspPlugin, lsp_types};
-use vmux_test::{TestCorePlugins, TestTempDir};
+use vmux_test::{TempDir, TestCorePlugins};
 
 use super::*;
 use crate::EditorSettings;
@@ -62,7 +62,7 @@ impl FileView {
 
 #[test]
 fn missing_file_view_loads_when_file_is_created() {
-    let temp = TestTempDir::new("vmux-ed-src-host-file-lifecycle").unwrap();
+    let temp = TempDir::new("vmux-ed-src-host-file-lifecycle").unwrap();
     let parent = temp.path().join("created-after-open");
     let path = parent.join("file.txt");
     let mut app = FileView::test_app();
@@ -101,7 +101,7 @@ fn missing_file_view_loads_when_file_is_created() {
 
 #[test]
 fn navigating_to_another_directory_reloads_its_entries() {
-    let temp = TestTempDir::new("vmux-ed-src-host-file-lifecycle").unwrap();
+    let temp = TempDir::new("vmux-ed-src-host-file-lifecycle").unwrap();
     let first = temp.path().join("first");
     fs::create_dir(&first).unwrap();
     fs::write(first.join("first.txt"), "").unwrap();
@@ -141,7 +141,7 @@ fn file_reload_requested_uses_sparse_set_storage() {
 
 #[test]
 fn lsp_edits_commit_with_the_file_watch_and_document_pipeline_installed() {
-    let directory = TestTempDir::new("vmux-ed-writes-lsp").unwrap();
+    let directory = TempDir::new("vmux-ed-writes-lsp").unwrap();
     let path = directory.write_file("file.txt", "one two three\n").unwrap();
     let mut app = App::new();
     app.add_plugins((
@@ -227,7 +227,7 @@ fn lsp_edits_commit_with_the_file_watch_and_document_pipeline_installed() {
 #[cfg(unix)]
 #[test]
 fn completed_write_keeps_its_identity_when_the_path_becomes_a_symlink() {
-    let directory = TestTempDir::new("vmux-ed-writes-sym").unwrap();
+    let directory = TempDir::new("vmux-ed-writes-sym").unwrap();
     let written = directory.write_file("written.txt", "saved").unwrap();
     let target = directory.write_file("target.txt", "external").unwrap();
     let identity = written.canonicalize().unwrap();
@@ -250,7 +250,7 @@ fn completed_write_keeps_its_identity_when_the_path_becomes_a_symlink() {
 
 #[test]
 fn out_of_order_writes_reuse_a_recent_receipt_until_it_expires() {
-    let directory = TestTempDir::new("vmux-ed-writes-order").unwrap();
+    let directory = TempDir::new("vmux-ed-writes-order").unwrap();
     let path = directory.join("file.txt");
     let clock = Clock::fake_at(Instant::now(), 1_700_000_000_000);
     let mut app = App::new();
@@ -282,7 +282,7 @@ fn out_of_order_writes_reuse_a_recent_receipt_until_it_expires() {
 
 #[test]
 fn editor_save_suppresses_its_callback_and_expiry_allows_an_external_reload() {
-    let directory = TestTempDir::new("vmux-ed-writes-save").unwrap();
+    let directory = TempDir::new("vmux-ed-writes-save").unwrap();
     let path = directory.write_file("file.txt", "original\n").unwrap();
     let clock = Clock::fake_at(Instant::now(), 1_700_000_000_000);
     let mut app = App::new();

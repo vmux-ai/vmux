@@ -15,8 +15,8 @@ mod tree;
 struct ExplorerApp;
 
 impl ExplorerApp {
-    fn git_repo() -> vmux_test::TestTempDir {
-        let tmp = vmux_test::TestTempDir::new("vmux-exp-src-host-explorer-tests").unwrap();
+    fn git_repo() -> vmux_test::TempDir {
+        let tmp = vmux_test::TempDir::new("vmux-exp-src-host-explorer-tests").unwrap();
         fs::create_dir(tmp.path().join(".git")).unwrap();
         fs::create_dir(tmp.path().join("src")).unwrap();
         fs::write(tmp.path().join("README.md"), "# hi\n").unwrap();

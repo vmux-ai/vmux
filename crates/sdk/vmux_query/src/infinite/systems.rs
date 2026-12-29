@@ -9,8 +9,8 @@ use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet};
 use vmux_time::{Clock, Deadline};
 
 use crate::{
-    QueryGcDeadline, QueryGcTimer, QueryPhase, QueryPolicy, QueryRetryTimer, QueryRuntimePlugin,
-    QuerySet, QuerySubscriptionManaged, QueryTags,
+    GcDeadline, Phase, Policy, QueryGcTimer, QueryRetryTimer, QueryRuntimePlugin, QuerySet,
+    SubscriptionManaged, Tags,
 };
 
 use super::collect::InfiniteCollectPlugin;
@@ -44,7 +44,7 @@ pub struct InfiniteQueryPlugin<
     E: Clone + From<String> + Send + Sync + 'static = String,
 > {
     fetch_page: InfinitePageFetchFn<K, C, P, E>,
-    policy: QueryPolicy,
+    policy: Policy,
     tags: Option<fn(&K) -> Vec<String>>,
     marker: PhantomData<fn() -> Q>,
 }
@@ -60,7 +60,7 @@ where
     pub fn new(fetch_page: InfinitePageFetchFn<K, C, P, E>) -> Self {
         Self {
             fetch_page,
-            policy: QueryPolicy::default(),
+            policy: Policy::default(),
             tags: None,
             marker: PhantomData,
         }
@@ -70,7 +70,7 @@ where
         Self::new(fetch_page)
     }
 
-    pub fn with_policy(mut self, policy: QueryPolicy) -> Self {
+    pub fn with_policy(mut self, policy: Policy) -> Self {
         self.policy = policy;
         self
     }
@@ -143,7 +143,7 @@ where
             app.add_systems(
                 Update,
                 (move |mut added: Query<
-                    (&InfiniteQueryKey<Q, K>, &mut QueryTags),
+                    (&InfiniteQueryKey<Q, K>, &mut Tags),
                     Added<InfiniteQueryKey<Q, K>>,
                 >| {
                     for (entry_key, mut tags) in &mut added {
@@ -161,7 +161,7 @@ where
 
 #[derive(Component)]
 struct InfiniteQueryDefaults<Q: Send + Sync + 'static> {
-    policy: QueryPolicy,
+    policy: Policy,
     marker: PhantomData<fn() -> Q>,
 }
 
@@ -198,9 +198,9 @@ fn dispatch_initial<Q, K, C, P, E>(
         Entity,
         &InfiniteQueryKey<Q, K>,
         &mut InfinitePages<Q, P, C, E>,
-        &mut QueryPhase,
-        &mut QueryPolicy,
-        &mut QueryTags,
+        &mut Phase,
+        &mut Policy,
+        &mut Tags,
         Option<&InfiniteInFlight>,
     )>,
     defaults: Single<&InfiniteQueryDefaults<Q>>,
@@ -246,9 +246,9 @@ fn dispatch_initial<Q, K, C, P, E>(
                 tags.tags = request.tags.clone();
             }
             let mut ec = commands.entity(entity);
-            ec.remove::<(QueryGcDeadline, Deadline<QueryGcTimer>)>();
+            ec.remove::<(GcDeadline, Deadline<QueryGcTimer>)>();
             if request.managed {
-                ec.insert((Active, QuerySubscriptionManaged));
+                ec.insert((Active, SubscriptionManaged));
             }
             let fresh = pages
                 .fetched_at_ms
@@ -266,9 +266,9 @@ fn dispatch_initial<Q, K, C, P, E>(
                 .id();
             (pages.error, pages.failed_direction) = (None, None);
             *phase = if pages.pages.is_empty() {
-                QueryPhase::Pending
+                Phase::Pending
             } else {
-                QueryPhase::Refreshing
+                Phase::Refreshing
             };
             let flight = InfiniteInFlight::from((job, InfinitePageDirection::Initial, now));
             commands
@@ -288,7 +288,7 @@ fn dispatch_initial<Q, K, C, P, E>(
                 max_pages: request.max_pages,
                 ..InfinitePages::default()
             };
-            let tags = QueryTags {
+            let tags = Tags {
                 tags: request.tags.clone(),
             };
             let flight = InfiniteInFlight::from((job, InfinitePageDirection::Initial, now));
@@ -296,13 +296,13 @@ fn dispatch_initial<Q, K, C, P, E>(
                 Active,
                 InfiniteQueryKey::<Q, K>::from(request.key.clone()),
                 pages,
-                QueryPhase::Pending,
+                Phase::Pending,
                 policy,
                 tags,
                 flight,
             ));
             if request.managed {
-                spawned.insert(QuerySubscriptionManaged);
+                spawned.insert(SubscriptionManaged);
             }
         }
     }
@@ -315,8 +315,8 @@ fn fetch_next<Q, K, C, P, E>(
             Entity,
             &InfiniteQueryKey<Q, K>,
             &mut InfinitePages<Q, P, C, E>,
-            &mut QueryPhase,
-            &QueryPolicy,
+            &mut Phase,
+            &Policy,
         ),
         Without<InfiniteInFlight>,
     >,
@@ -335,7 +335,7 @@ fn fetch_next<Q, K, C, P, E>(
         for (entity, entry_key, mut pages, mut phase, policy) in &mut entries {
             if entry_key.key != request.key
                 || !pages.has_next
-                || matches!(*phase, QueryPhase::Pending | QueryPhase::Refreshing)
+                || matches!(*phase, Phase::Pending | Phase::Refreshing)
                 || !started.insert(entity)
             {
                 continue;
@@ -356,7 +356,7 @@ fn fetch_next<Q, K, C, P, E>(
                     },
                 ))
                 .id();
-            *phase = QueryPhase::Refreshing;
+            *phase = Phase::Refreshing;
             commands
                 .entity(entity)
                 .remove::<(InfiniteRetryAt, Deadline<QueryRetryTimer>)>()
@@ -377,8 +377,8 @@ fn fetch_previous<Q, K, C, P, E>(
             Entity,
             &InfiniteQueryKey<Q, K>,
             &mut InfinitePages<Q, P, C, E>,
-            &mut QueryPhase,
-            &QueryPolicy,
+            &mut Phase,
+            &Policy,
         ),
         Without<InfiniteInFlight>,
     >,
@@ -397,7 +397,7 @@ fn fetch_previous<Q, K, C, P, E>(
         for (entity, entry_key, mut pages, mut phase, policy) in &mut entries {
             if entry_key.key != request.key
                 || !pages.has_prev
-                || matches!(*phase, QueryPhase::Pending | QueryPhase::Refreshing)
+                || matches!(*phase, Phase::Pending | Phase::Refreshing)
                 || !started.insert(entity)
             {
                 continue;
@@ -418,7 +418,7 @@ fn fetch_previous<Q, K, C, P, E>(
                     },
                 ))
                 .id();
-            *phase = QueryPhase::Refreshing;
+            *phase = Phase::Refreshing;
             commands
                 .entity(entity)
                 .remove::<(InfiniteRetryAt, Deadline<QueryRetryTimer>)>()

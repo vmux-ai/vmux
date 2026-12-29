@@ -82,10 +82,12 @@ pub use vmux_page::{
 pub use vmux_page::{MobileConfig, MobilePlugin, MobileRuntime};
 #[cfg(feature = "query")]
 pub use vmux_query::{
-    FetchNextPage, InfiniteQueryClient, InfiniteQueryKey, InfiniteQueryPlugin,
-    InfiniteQuerySubscription, MutationPlugin, MutationRequest, PagedListSnapshot, QueryClient,
-    QueryFetchRequest, QueryInvalidate, QueryInvalidateTag, QueryKey, QueryPhase, QueryPlugin,
-    QueryPolicy, QuerySet, QuerySnapshot, QuerySubscription, QueryTags,
+    Client as QueryClient, FetchNextPage, FetchRequest as QueryFetchRequest, InfiniteQueryClient,
+    InfiniteQueryKey, InfiniteQueryPlugin, InfiniteQuerySubscription,
+    Invalidate as QueryInvalidate, InvalidateTag as QueryInvalidateTag, Key as QueryKey,
+    MutationPlugin, MutationRequest, PagedListSnapshot, Phase as QueryPhase, Policy as QueryPolicy,
+    QueryPlugin, QuerySet, Snapshot as QuerySnapshot, Subscription as QuerySubscription,
+    Tags as QueryTags,
 };
 #[cfg(any(
     feature = "window",
@@ -103,7 +105,8 @@ pub use vmux_store::{
 };
 #[cfg(feature = "test")]
 pub use vmux_test::{
-    RecordedUiState, TestApp, TestDriver, TestPageHandle, TestPagePlugin, UiStateRecorderPlugin,
+    App as TestApp, Driver as TestDriver, PageHandle as TestPageHandle, RecordedUiState,
+    TestPagePlugin, UiStateRecorderPlugin,
 };
 #[cfg(feature = "ui")]
 pub use vmux_ui::hooks::{

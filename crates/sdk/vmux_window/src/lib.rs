@@ -529,7 +529,7 @@ fn attach_native_menu(
 mod tests {
     use super::*;
     use bevy_ecs::message::Messages;
-    use vmux_test::{TestCorePlugins, TestDriver};
+    use vmux_test::{Driver, TestCorePlugins};
 
     #[test]
     fn primary_window_receives_host_marker_and_configured_resolution() {
@@ -558,7 +558,7 @@ mod tests {
 
         app.world_mut()
             .write_message(OpenWindowRequest::new("Secondary"));
-        TestDriver(&mut app).update_n(2);
+        Driver(&mut app).update_n(2);
 
         let world = app.world_mut();
         assert_eq!(world.query::<&Window>().iter(world).count(), 2);

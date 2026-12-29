@@ -451,7 +451,7 @@ mod tests {
 
     #[test]
     fn preview_thumbnails_stay_bounded_with_oldest_first_eviction() {
-        let mut harness = vmux_test::TestApp::new(1_000).with_plugin(MediaPlugin);
+        let mut harness = vmux_test::App::new(1_000).with_plugin(MediaPlugin);
         let root = PathBuf::from("/tmp/gallery");
         let webview = harness
             .app
@@ -520,7 +520,7 @@ mod tests {
 
     #[test]
     fn preview_thumbnails_clear_when_directory_root_changes() {
-        let mut harness = vmux_test::TestApp::new(1_000).with_plugin(MediaPlugin);
+        let mut harness = vmux_test::App::new(1_000).with_plugin(MediaPlugin);
         let dir_a = PathBuf::from("/tmp/dir_a");
         let dir_b = PathBuf::from("/tmp/dir_b");
         let dir_c = PathBuf::from("/tmp/dir_c");

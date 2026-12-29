@@ -6,7 +6,7 @@ use vmux_contract::layout::window::WindowHost;
 use vmux_feature::settings::SettingsSaveRequest;
 use vmux_git::worktree;
 use vmux_profile::{ActiveProfile, Paths, Profile as EcsProfile, ProfileDirectories};
-use vmux_test::{TestCorePlugins, TestTempDir};
+use vmux_test::{TempDir, TestCorePlugins};
 
 use crate::settings::{GlobalStartupUrl, SpaceConfig, SpaceKey, SpaceOverrides, SpaceProject};
 
@@ -147,7 +147,7 @@ impl IdentityFixture {
 #[test]
 fn bootstrap_preserves_profile_identity_and_refuses_existing_or_restored_spaces() {
     if std::env::var_os("VMUX_SPACE_BOOTSTRAP_ORACLE").is_none() {
-        let directory = TestTempDir::new("vmux-space-bootstrap").unwrap();
+        let directory = TempDir::new("vmux-space-bootstrap").unwrap();
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",

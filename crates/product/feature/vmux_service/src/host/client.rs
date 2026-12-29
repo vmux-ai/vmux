@@ -330,14 +330,14 @@ impl ServiceDrain {
 
 #[cfg(test)]
 mod tests {
-    use vmux_test::TestJobWake;
+    use vmux_test::JobWake;
 
     use super::*;
 
     #[test]
     fn forwarding_burst_wakes_consumer_once_until_drain() {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let (wake, wakes) = TestJobWake::channel(16);
+        let (wake, wakes) = JobWake::channel(16);
         let notifier = ServiceNotifier::new(Some(wake.0));
 
         assert!(notifier.forward(

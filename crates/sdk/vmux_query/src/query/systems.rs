@@ -11,15 +11,13 @@ use vmux_job::{
 };
 use vmux_time::{Clock, Deadline};
 
-use crate::{
-    QueryGcTimer, QueryPhase, QueryPolicy, QueryRetryTimer, QueryRuntimePlugin, QuerySet, QueryTags,
-};
+use crate::{Phase, Policy, QueryGcTimer, QueryRetryTimer, QueryRuntimePlugin, QuerySet, Tags};
 
 use super::invalidate::QueryInvalidatePlugin;
 use super::subscription::QuerySubscriptionPlugin;
 use super::types::{
-    PendingQueryFetch, QueryFetchRequest, QueryGcDeadline, QueryInFlight, QueryKey, QueryRetryAt,
-    QuerySnapshot, QuerySubscriptionManaged, QueryTaskOutcome,
+    FetchRequest, GcDeadline, InFlight, Key, PendingQueryFetch, QueryTaskOutcome, RetryAt,
+    Snapshot, SubscriptionManaged,
 };
 
 #[vmux_ecs::plugin(requires(QueryRuntimePlugin), non_unique, configure)]
@@ -30,7 +28,7 @@ pub struct QueryPlugin<
     E: Clone + From<String> + Send + Sync + 'static = String,
 > {
     fetch: fn(K) -> Result<V, E>,
-    policy: QueryPolicy,
+    policy: Policy,
     tags: Option<fn(&K) -> Vec<String>>,
     marker: PhantomData<fn() -> Q>,
 }
@@ -45,7 +43,7 @@ where
     pub fn new(fetch: fn(K) -> Result<V, E>) -> Self {
         Self {
             fetch,
-            policy: QueryPolicy::default(),
+            policy: Policy::default(),
             tags: None,
             marker: PhantomData,
         }
@@ -55,7 +53,7 @@ where
         Self::new(fetch)
     }
 
-    pub fn with_policy(mut self, policy: QueryPolicy) -> Self {
+    pub fn with_policy(mut self, policy: Policy) -> Self {
         self.policy = policy;
         self
     }
@@ -88,7 +86,7 @@ where
             QuerySubscriptionPlugin::<Q, K>::default(),
             QueryInvalidatePlugin::<Q, K, V, E>::default(),
         ))
-        .add_message::<QueryFetchRequest<Q, K>>()
+        .add_message::<FetchRequest<Q, K>>()
         .add_systems(
             Update,
             (dispatch::<Q, K, V, E>, retry_due::<Q, K, V, E>)
@@ -129,10 +127,7 @@ where
         if let Some(extract_tags) = self.tags {
             app.add_systems(
                 Update,
-                (move |mut added: Query<
-                    (&QueryKey<Q, K>, &mut QueryTags),
-                    Added<QueryKey<Q, K>>,
-                >| {
+                (move |mut added: Query<(&Key<Q, K>, &mut Tags), Added<Key<Q, K>>>| {
                     for (entry_key, mut tags) in &mut added {
                         if tags.tags.is_empty() {
                             tags.tags = extract_tags(&entry_key.key);
@@ -148,20 +143,20 @@ where
 
 #[derive(Component)]
 struct QueryDefaults<Q: Send + Sync + 'static> {
-    policy: QueryPolicy,
+    policy: Policy,
     marker: PhantomData<fn() -> Q>,
 }
 
 fn dispatch<Q, K, V, E>(
-    mut requests: MessageReader<QueryFetchRequest<Q, K>>,
+    mut requests: MessageReader<FetchRequest<Q, K>>,
     mut entries: Query<(
         Entity,
-        &QueryKey<Q, K>,
-        &QuerySnapshot<Q, V, E>,
-        &mut QueryPhase,
-        &mut QueryPolicy,
-        &mut QueryTags,
-        Option<&QueryInFlight>,
+        &Key<Q, K>,
+        &Snapshot<Q, V, E>,
+        &mut Phase,
+        &mut Policy,
+        &mut Tags,
+        Option<&InFlight>,
     )>,
     defaults: Single<&QueryDefaults<Q>>,
     clock: Res<Clock>,
@@ -190,9 +185,9 @@ fn dispatch<Q, K, V, E>(
                 tags.tags = request.tags.clone();
             }
             let mut entity_commands = commands.entity(entity);
-            entity_commands.remove::<(QueryGcDeadline, Deadline<QueryGcTimer>)>();
+            entity_commands.remove::<(GcDeadline, Deadline<QueryGcTimer>)>();
             if request.managed {
-                entity_commands.insert((Active, QuerySubscriptionManaged));
+                entity_commands.insert((Active, SubscriptionManaged));
             }
             let fresh = snapshot
                 .fetched_at_ms
@@ -214,14 +209,14 @@ fn dispatch<Q, K, V, E>(
                 ))
                 .id();
             *phase = if snapshot.data.is_some() {
-                QueryPhase::Refreshing
+                Phase::Refreshing
             } else {
-                QueryPhase::Pending
+                Phase::Pending
             };
             commands
                 .entity(entity)
-                .remove::<(QueryRetryAt, Deadline<QueryRetryTimer>)>()
-                .insert(QueryInFlight {
+                .remove::<(RetryAt, Deadline<QueryRetryTimer>)>()
+                .insert(InFlight {
                     job,
                     attempt: 1,
                     started_at_ms: now,
@@ -242,21 +237,21 @@ fn dispatch<Q, K, V, E>(
                 .id();
             let mut spawned = commands.spawn((
                 Active,
-                QueryKey::<Q, K>::from(request.key.clone()),
-                QuerySnapshot::<Q, V, E>::default(),
-                QueryPhase::Pending,
+                Key::<Q, K>::from(request.key.clone()),
+                Snapshot::<Q, V, E>::default(),
+                Phase::Pending,
                 policy,
-                QueryTags {
+                Tags {
                     tags: request.tags.clone(),
                 },
-                QueryInFlight {
+                InFlight {
                     job,
                     attempt: 1,
                     started_at_ms: now,
                 },
             ));
             if request.managed {
-                spawned.insert(QuerySubscriptionManaged);
+                spawned.insert(SubscriptionManaged);
             }
         }
     }
@@ -266,13 +261,13 @@ fn retry_due<Q, K, V, E>(
     mut entries: Query<
         (
             Entity,
-            &QueryKey<Q, K>,
-            &QuerySnapshot<Q, V, E>,
-            &mut QueryPhase,
-            &QueryPolicy,
-            &QueryRetryAt,
+            &Key<Q, K>,
+            &Snapshot<Q, V, E>,
+            &mut Phase,
+            &Policy,
+            &RetryAt,
         ),
-        (Without<QueryInFlight>, With<Active>),
+        (Without<InFlight>, With<Active>),
     >,
     clock: Res<Clock>,
     mut commands: Commands,
@@ -298,14 +293,14 @@ fn retry_due<Q, K, V, E>(
             ))
             .id();
         *phase = if snapshot.data.is_some() {
-            QueryPhase::Refreshing
+            Phase::Refreshing
         } else {
-            QueryPhase::Pending
+            Phase::Pending
         };
         commands
             .entity(entity)
-            .remove::<(QueryRetryAt, Deadline<QueryRetryTimer>)>()
-            .insert(QueryInFlight {
+            .remove::<(RetryAt, Deadline<QueryRetryTimer>)>()
+            .insert(InFlight {
                 job,
                 attempt: scheduled.attempt,
                 started_at_ms: now,
@@ -330,10 +325,10 @@ fn collect<Q, V, E>(
     >,
     mut entries: Query<(
         Entity,
-        &mut QuerySnapshot<Q, V, E>,
-        &mut QueryPhase,
-        &QueryPolicy,
-        &QueryInFlight,
+        &mut Snapshot<Q, V, E>,
+        &mut Phase,
+        &Policy,
+        &InFlight,
         Has<Active>,
     )>,
     clock: Res<Clock>,
@@ -351,7 +346,7 @@ fn collect<Q, V, E>(
                 continue;
             }
             matched = true;
-            commands.entity(entity).remove::<QueryInFlight>();
+            commands.entity(entity).remove::<InFlight>();
             commands.entity(job_entity).try_despawn();
             let failure = if let Some(outcome) = outcome {
                 match &outcome.result {
@@ -360,7 +355,7 @@ fn collect<Q, V, E>(
                         snapshot.error = None;
                         snapshot.fetched_at_ms = Some(now);
                         snapshot.revision = snapshot.revision.saturating_add(1);
-                        *phase = QueryPhase::Ready;
+                        *phase = Phase::Ready;
                         None
                     }
                     Err(error) => Some(error.clone()),
@@ -378,7 +373,7 @@ fn collect<Q, V, E>(
                         .saturating_mul(factor)
                         .min(policy.retry_max_ms.max(base));
                     commands.entity(entity).insert((
-                        QueryRetryAt {
+                        RetryAt {
                             retry_at_ms: now.saturating_add(delay),
                             attempt: in_flight.attempt.saturating_add(1),
                         },
@@ -388,12 +383,12 @@ fn collect<Q, V, E>(
                         ),
                     ));
                     *phase = if snapshot.data.is_some() {
-                        QueryPhase::Refreshing
+                        Phase::Refreshing
                     } else {
-                        QueryPhase::Pending
+                        Phase::Pending
                     };
                 } else {
-                    *phase = QueryPhase::Error;
+                    *phase = Phase::Error;
                 }
             }
             break;
@@ -408,14 +403,14 @@ fn evict<Q, K>(
     inactive: Query<
         (
             Entity,
-            &QueryPolicy,
-            Option<&QueryGcDeadline>,
-            Option<&QueryInFlight>,
-            Has<QueryRetryAt>,
+            &Policy,
+            Option<&GcDeadline>,
+            Option<&InFlight>,
+            Has<RetryAt>,
         ),
-        (With<QueryKey<Q, K>>, Without<Active>),
+        (With<Key<Q, K>>, Without<Active>),
     >,
-    active_deadlines: Query<Entity, (With<QueryKey<Q, K>>, With<Active>, With<QueryGcDeadline>)>,
+    active_deadlines: Query<Entity, (With<Key<Q, K>>, With<Active>, With<GcDeadline>)>,
     clock: Res<Clock>,
     mut commands: Commands,
 ) where
@@ -426,13 +421,13 @@ fn evict<Q, K>(
     for entity in &active_deadlines {
         commands
             .entity(entity)
-            .remove::<(QueryGcDeadline, Deadline<QueryGcTimer>)>();
+            .remove::<(GcDeadline, Deadline<QueryGcTimer>)>();
     }
     for (entity, policy, deadline, in_flight, has_retry) in &inactive {
         if has_retry {
             commands
                 .entity(entity)
-                .remove::<(QueryRetryAt, Deadline<QueryRetryTimer>)>();
+                .remove::<(RetryAt, Deadline<QueryRetryTimer>)>();
         }
         if in_flight.is_some() {
             continue;
@@ -444,7 +439,7 @@ fn evict<Q, K>(
             None => {
                 let gc_ms = policy.gc_ms.max(0);
                 commands.entity(entity).insert((
-                    QueryGcDeadline {
+                    GcDeadline {
                         expires_at_ms: now.saturating_add(gc_ms),
                     },
                     Deadline::<QueryGcTimer>::after(&clock, Duration::from_millis(gc_ms as u64)),

@@ -270,7 +270,7 @@ fn publish(
 mod tests {
     use super::*;
     use vmux_api::protocol::ServiceMessage;
-    use vmux_test::TestDriver;
+    use vmux_test::Driver;
     use vmux_transport::ServiceInbound;
 
     struct TerminalFixture {
@@ -374,7 +374,7 @@ mod tests {
             .clone()
             .unwrap();
         fixture.request(intent);
-        let requests = TestDriver(&mut fixture.app).drain_messages::<ServiceRequest>();
+        let requests = Driver(&mut fixture.app).drain_messages::<ServiceRequest>();
         assert!(requests.iter().any(|request| matches!(&request.0, ClientMessage::ChangeProcessDirectory { process_id, cwd, path } if *process_id == fixture.process_id && cwd == "/current" && path == "/current/next")));
         fixture.receive(ServiceMessage::ProcessDirectory {
             process_id: fixture.process_id,
@@ -421,7 +421,7 @@ mod tests {
         fixture.request(AddressIntent::TerminalDirectory {
             path: "/current/late".into(),
         });
-        let requests = TestDriver(&mut fixture.app).drain_messages::<ServiceRequest>();
+        let requests = Driver(&mut fixture.app).drain_messages::<ServiceRequest>();
         assert!(
             !requests
                 .iter()

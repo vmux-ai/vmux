@@ -4,8 +4,8 @@ use super::*;
 #[test]
 #[ignore = "requires an explicitly selected isolated local Account and approval service"]
 fn two_native_clients_sync_through_the_local_account_without_application_launch() {
-    let first_data = TestTempDir::new("vmux-account-sync").unwrap();
-    let second_data = TestTempDir::new("vmux-account-sync").unwrap();
+    let first_data = TempDir::new("vmux-account-sync").unwrap();
+    let second_data = TempDir::new("vmux-account-sync").unwrap();
     let mut first = Fixture::at(first_data.path());
     first.transfer();
     first.native();
@@ -73,7 +73,7 @@ fn two_native_clients_sync_through_the_local_account_without_application_launch(
 
 #[test]
 fn synchronized_names_refuse_oversized_utf8_without_losing_offline_edits() {
-    let data = TestTempDir::new("vmux-account-sync").unwrap();
+    let data = TempDir::new("vmux-account-sync").unwrap();
     let mut fixture = Fixture::at(data.path());
     fixture.gateway(Uuid::from_u128(99), true);
     fixture.connect();
@@ -126,7 +126,7 @@ fn malformed_remote_pages_are_rejected_before_any_profile_or_cursor_is_published
         "name",
         "tombstone",
     ] {
-        let data = TestTempDir::new("vmux-account-sync").unwrap();
+        let data = TempDir::new("vmux-account-sync").unwrap();
         let mut fixture = Fixture::at(data.path());
         fixture.transfer();
         fixture.gateway(Uuid::from_u128(99), true);
@@ -187,7 +187,7 @@ fn malformed_remote_pages_are_rejected_before_any_profile_or_cursor_is_published
 #[cfg(feature = "profile-sync")]
 #[test]
 fn enabling_transfer_honors_saved_consent_without_uploading_unselected_profiles() {
-    let data = TestTempDir::new("vmux-account-sync").unwrap();
+    let data = TempDir::new("vmux-account-sync").unwrap();
     let mut fixture = Fixture::at(data.path());
     fixture.gateway(Uuid::from_u128(99), true);
     fixture.connect();
@@ -222,7 +222,7 @@ fn enabling_transfer_honors_saved_consent_without_uploading_unselected_profiles(
 #[cfg(feature = "profile-sync")]
 #[test]
 fn restart_reaches_a_later_profile_without_reseeding_a_truncated_outbox() {
-    let data = TestTempDir::new("vmux-account-sync").unwrap();
+    let data = TempDir::new("vmux-account-sync").unwrap();
     let mut fixture = Fixture::at(data.path());
     fixture.transfer();
     fixture.gateway(Uuid::from_u128(99), true);
@@ -283,20 +283,20 @@ fn restart_reaches_a_later_profile_without_reseeding_a_truncated_outbox() {
 #[cfg(feature = "profile-sync")]
 #[test]
 fn enabling_admission_again_restarts_remote_listing_on_the_same_connection() {
-    let data = TestTempDir::new("vmux-account-sync").unwrap();
+    let data = TempDir::new("vmux-account-sync").unwrap();
     let mut fixture = Fixture::at(data.path());
     fixture.transfer();
     fixture.gateway(Uuid::from_u128(99), true);
     fixture.connect();
     let connection = fixture.phase(Phase::Connected);
-    TestDriver(&mut fixture.app)
+    Driver(&mut fixture.app)
         .drive_until(Duration::from_secs(5), |world| {
             !world
                 .resource::<Messages<crate::sync::ListRequest>>()
                 .is_empty()
         })
         .unwrap();
-    let request = TestDriver(&mut fixture.app)
+    let request = Driver(&mut fixture.app)
         .drain_messages::<crate::sync::ListRequest>()
         .into_iter()
         .next()
@@ -335,7 +335,7 @@ fn development_approval_accepts_ipv6_loopback_and_refuses_remote_plaintext() {
         ("::1", "http://user:secret@[::1]:18791/devices", false),
         ("accounts.example", "https://accounts.example/devices", true),
     ] {
-        let data = TestTempDir::new("vmux-account-sync").unwrap();
+        let data = TempDir::new("vmux-account-sync").unwrap();
         let mut fixture = Fixture::at(data.path());
         fixture.gateway(Uuid::from_u128(99), false);
         fixture
@@ -361,7 +361,7 @@ fn development_approval_accepts_ipv6_loopback_and_refuses_remote_plaintext() {
             },
         ));
         let root = fixture.root;
-        TestDriver(&mut fixture.app)
+        Driver(&mut fixture.app)
             .drive_until(Duration::from_secs(5), |world| {
                 world.get::<crate::ConnectionError>(root).is_some()
                     || world.get::<Phase>(connection) == Some(&Phase::AwaitingApproval)
@@ -381,7 +381,7 @@ fn development_approval_accepts_ipv6_loopback_and_refuses_remote_plaintext() {
 #[cfg(feature = "profile-sync")]
 #[test]
 fn conflict_resolution_waits_for_failed_conflict_writes_to_recover() {
-    let data = TestTempDir::new("vmux-account-sync").unwrap();
+    let data = TempDir::new("vmux-account-sync").unwrap();
     let mut fixture = Fixture::at(data.path());
     fixture.transfer();
     fixture.gateway(Uuid::from_u128(99), true);
@@ -449,7 +449,7 @@ fn conflict_resolution_waits_for_failed_conflict_writes_to_recover() {
 #[cfg(feature = "profile-sync")]
 #[test]
 fn remote_conflict_resolution_rejects_stale_intent_and_rolls_back_a_failed_checkpoint() {
-    let data = TestTempDir::new("vmux-account-sync").unwrap();
+    let data = TempDir::new("vmux-account-sync").unwrap();
     let mut fixture = Fixture::at(data.path());
     fixture.transfer();
     fixture.gateway(Uuid::from_u128(99), true);
@@ -520,7 +520,7 @@ fn remote_conflict_resolution_rejects_stale_intent_and_rolls_back_a_failed_check
             remote_revision: 4,
             conflict_id: conflict,
         });
-    TestDriver(&mut fixture.app)
+    Driver(&mut fixture.app)
         .drive_until(Duration::from_secs(8), |world| {
             let messages = world.resource::<Messages<MutationCompleted>>();
             messages
@@ -529,7 +529,7 @@ fn remote_conflict_resolution_rejects_stale_intent_and_rolls_back_a_failed_check
                 .any(|result| result.result.is_err())
         })
         .expect("failed adoption was not reported");
-    let _ = TestDriver(&mut fixture.app).drain_messages::<MutationCompleted>();
+    let _ = Driver(&mut fixture.app).drain_messages::<MutationCompleted>();
     assert_eq!(fixture.profile("personal"), current);
     assert_eq!(fixture.conflict(profile), conflict);
     let retained: Vec<String> = database
@@ -567,7 +567,7 @@ fn remote_conflict_resolution_rejects_stale_intent_and_rolls_back_a_failed_check
 #[cfg(feature = "profile-sync")]
 #[test]
 fn edits_during_a_send_use_the_acknowledged_base_and_keep_the_committed_local_name() {
-    let data = TestTempDir::new("vmux-account-sync").unwrap();
+    let data = TempDir::new("vmux-account-sync").unwrap();
     let mut fixture = Fixture::at(data.path());
     fixture.transfer();
     fixture.gateway(Uuid::from_u128(99), true);
@@ -601,7 +601,7 @@ fn edits_during_a_send_use_the_acknowledged_base_and_keep_the_committed_local_na
 #[cfg(feature = "profile-sync")]
 #[test]
 fn revoking_consent_closes_the_dispatch_of_an_already_prepared_frame() {
-    let data = TestTempDir::new("vmux-account-sync").unwrap();
+    let data = TempDir::new("vmux-account-sync").unwrap();
     let mut fixture = Fixture::at(data.path());
     fixture.transfer();
     fixture.gateway(Uuid::from_u128(99), true);
@@ -673,7 +673,7 @@ fn revoking_consent_closes_the_dispatch_of_an_already_prepared_frame() {
 #[cfg(feature = "profile-sync")]
 #[test]
 fn remote_import_updates_and_tombstones_preserve_local_account_identity_and_files() {
-    let data = TestTempDir::new("vmux-account-sync").unwrap();
+    let data = TempDir::new("vmux-account-sync").unwrap();
     let mut fixture = Fixture::at(data.path());
     let local_account = fixture.account().1;
     fixture.transfer();
@@ -699,7 +699,7 @@ fn remote_import_updates_and_tombstones_preserve_local_account_identity_and_file
     fixture.listed(vec![fixture.received(profile, 2, Some("Changed remotely"))]);
     assert_eq!(fixture.imported(profile, "Changed remotely").1, directory);
     fixture.listed(vec![fixture.received(profile, 3, None)]);
-    TestDriver(&mut fixture.app)
+    Driver(&mut fixture.app)
         .drive_until(Duration::from_secs(8), |world| {
             !world
                 .get::<SyncEnabled>(entity)

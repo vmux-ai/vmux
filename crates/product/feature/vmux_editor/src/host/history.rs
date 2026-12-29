@@ -75,12 +75,12 @@ mod tests {
     struct Editor {
         app: App,
         view: Entity,
-        dir: vmux_test::TestTempDir,
+        dir: vmux_test::TempDir,
     }
 
     impl Editor {
         fn opened(name: &str) -> Self {
-            let dir = vmux_test::TestTempDir::new("vmux-ed-src-host-history").unwrap();
+            let dir = vmux_test::TempDir::new("vmux-ed-src-host-history").unwrap();
             let mut app = App::new();
             app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
                 .add_plugins(vmux_ecs::page::PagePlugin)

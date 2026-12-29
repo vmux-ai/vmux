@@ -248,7 +248,7 @@ fn clear_shell(
 mod tests {
     use super::*;
 
-    use vmux_test::{RecordedUiState, TestApp};
+    use vmux_test::{App as TestApp, RecordedUiState};
 
     #[test]
     fn arm_shell_schedules_and_clears_loading_deadline() {

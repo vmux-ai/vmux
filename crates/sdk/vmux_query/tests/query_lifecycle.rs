@@ -9,10 +9,10 @@ use bevy_ecs::system::RunSystemOnce;
 use vmux_ecs::Active;
 use vmux_job::JobsPlugin;
 use vmux_query::{
-    InfinitePageOutput, InfinitePages, InfiniteQueryClient, InfiniteQueryKey, InfiniteQueryPlugin,
-    InfiniteQuerySubscription, MutationCompleted, MutationFailed, MutationPhase, MutationPlugin,
-    MutationRecord, MutationRequest, QueryClient, QueryInFlight, QueryInvalidateTag, QueryKey,
-    QueryPhase, QueryPlugin, QueryPolicy, QueryRuntimePlugin, QuerySnapshot, QuerySubscription,
+    Client, InFlight, InfinitePageOutput, InfinitePages, InfiniteQueryClient, InfiniteQueryKey,
+    InfiniteQueryPlugin, InfiniteQuerySubscription, InvalidateTag, Key, MutationCompleted,
+    MutationFailed, MutationPhase, MutationPlugin, MutationRecord, MutationRequest, Phase, Policy,
+    QueryPlugin, QueryRuntimePlugin, Snapshot, Subscription,
 };
 use vmux_time::{Clock, TimePlugin};
 
@@ -25,12 +25,12 @@ fn fetch_item(key: u32) -> Result<String, String> {
     Ok(format!("item-{key}-v{count}"))
 }
 
-fn item_policy() -> QueryPolicy {
-    QueryPolicy {
+fn item_policy() -> Policy {
+    Policy {
         stale_ms: 1_000,
         gc_ms: 5_000,
         retry_max: 0,
-        ..QueryPolicy::default()
+        ..Policy::default()
     }
 }
 
@@ -70,14 +70,14 @@ fn fetch_flaky(key: u32) -> Result<String, String> {
     }
 }
 
-fn flaky_policy() -> QueryPolicy {
-    QueryPolicy {
+fn flaky_policy() -> Policy {
+    Policy {
         stale_ms: 1_000,
         gc_ms: 5_000,
         retry_max: 2,
         retry_base_ms: 250,
         retry_max_ms: 1_000,
-        ..QueryPolicy::default()
+        ..Policy::default()
     }
 }
 
@@ -87,12 +87,12 @@ fn fetch_failing(_key: u32) -> Result<String, String> {
     Err("hard-error".to_string())
 }
 
-fn failing_policy() -> QueryPolicy {
-    QueryPolicy {
+fn failing_policy() -> Policy {
+    Policy {
         retry_max: 1,
         retry_base_ms: 100,
         retry_max_ms: 500,
-        ..QueryPolicy::default()
+        ..Policy::default()
     }
 }
 
@@ -150,22 +150,14 @@ fn wait_until(app: &mut App, mut predicate: impl FnMut(&mut World) -> bool) {
     }
 }
 
-fn query_phase<Q, K, V, E>(
-    world: &mut World,
-    key: &K,
-) -> Option<(Entity, QueryPhase, QuerySnapshot<Q, V, E>)>
+fn query_phase<Q, K, V, E>(world: &mut World, key: &K) -> Option<(Entity, Phase, Snapshot<Q, V, E>)>
 where
     Q: Send + Sync + 'static,
     K: Clone + Eq + Hash + Send + Sync + 'static,
     V: Clone + Send + Sync + 'static,
     E: Clone + Send + Sync + 'static,
 {
-    let mut query = world.query::<(
-        Entity,
-        &QueryKey<Q, K>,
-        &QueryPhase,
-        &QuerySnapshot<Q, V, E>,
-    )>();
+    let mut query = world.query::<(Entity, &Key<Q, K>, &Phase, &Snapshot<Q, V, E>)>();
     for (entity, entry_key, phase, snapshot) in query.iter(world) {
         if &entry_key.key == key {
             return Some((entity, *phase, snapshot.clone()));
@@ -190,20 +182,20 @@ fn query_caches_fresh_hits_performs_swr_refreshes_on_tag_invalidation_and_evicts
     app.insert_resource(Clock::fake(10_000));
 
     app.world_mut()
-        .run_system_once(|mut client: QueryClient<SwrItemQuery, u32, String>| client.fetch(42))
+        .run_system_once(|mut client: Client<SwrItemQuery, u32, String>| client.fetch(42))
         .unwrap();
     wait_until(&mut app, |world| {
         query_phase::<SwrItemQuery, u32, String, String>(world, &42)
-            .is_some_and(|(_, phase, _)| phase == QueryPhase::Ready)
+            .is_some_and(|(_, phase, _)| phase == Phase::Ready)
     });
     let (entity, phase, first) =
         query_phase::<SwrItemQuery, u32, String, String>(app.world_mut(), &42).unwrap();
-    assert_eq!(phase, QueryPhase::Ready);
+    assert_eq!(phase, Phase::Ready);
     assert_eq!(first.revision, 1);
     let calls_after_first = SWR_CALLS.load(Ordering::Acquire);
 
     app.world_mut()
-        .run_system_once(|mut client: QueryClient<SwrItemQuery, u32, String>| client.fetch(42))
+        .run_system_once(|mut client: Client<SwrItemQuery, u32, String>| client.fetch(42))
         .unwrap();
     app.update();
     assert_eq!(SWR_CALLS.load(Ordering::Acquire), calls_after_first);
@@ -214,25 +206,24 @@ fn query_caches_fresh_hits_performs_swr_refreshes_on_tag_invalidation_and_evicts
     let (swr_tx, swr_rx) = std::sync::mpsc::channel();
     *SWR_GATE.lock().unwrap() = Some(swr_rx);
     app.world_mut()
-        .run_system_once(|mut client: QueryClient<SwrItemQuery, u32, String>| client.fetch(42))
+        .run_system_once(|mut client: Client<SwrItemQuery, u32, String>| client.fetch(42))
         .unwrap();
     app.update();
     let (_, swr_phase, swr_snapshot) =
         query_phase::<SwrItemQuery, u32, String, String>(app.world_mut(), &42).unwrap();
-    assert_eq!(swr_phase, QueryPhase::Refreshing);
+    assert_eq!(swr_phase, Phase::Refreshing);
     assert_eq!(swr_snapshot.data, first.data);
     let _ = swr_tx.send(());
 
     wait_until(&mut app, |world| {
         query_phase::<SwrItemQuery, u32, String, String>(world, &42)
-            .is_some_and(|(_, p, s)| p == QueryPhase::Ready && s.revision == 2)
+            .is_some_and(|(_, p, s)| p == Phase::Ready && s.revision == 2)
     });
 
-    app.world_mut()
-        .write_message(QueryInvalidateTag::from("swr:42"));
+    app.world_mut().write_message(InvalidateTag::from("swr:42"));
     wait_until(&mut app, |world| {
         query_phase::<SwrItemQuery, u32, String, String>(world, &42)
-            .is_some_and(|(_, p, s)| p == QueryPhase::Ready && s.revision == 3)
+            .is_some_and(|(_, p, s)| p == Phase::Ready && s.revision == 3)
     });
 
     app.world_mut().entity_mut(entity).remove::<Active>();
@@ -260,10 +251,10 @@ fn query_retries_with_deterministic_backoff_and_settles_on_permanent_error() {
     app.insert_resource(Clock::fake(20_000));
 
     app.world_mut()
-        .run_system_once(|mut client: QueryClient<FlakyQuery, u32, String>| client.fetch(7))
+        .run_system_once(|mut client: Client<FlakyQuery, u32, String>| client.fetch(7))
         .unwrap();
     wait_until(&mut app, |world| {
-        let mut q = world.query::<(&QueryKey<FlakyQuery, u32>, Option<&QueryInFlight>)>();
+        let mut q = world.query::<(&Key<FlakyQuery, u32>, Option<&InFlight>)>();
         q.iter(world)
             .any(|(k, inflight)| k.key == 7 && inflight.is_none())
     });
@@ -275,7 +266,7 @@ fn query_retries_with_deterministic_backoff_and_settles_on_permanent_error() {
     wait_until(&mut app, |world| {
         FLAKY_CALLS.load(Ordering::Acquire) >= 2
             && world
-                .query::<(&QueryKey<FlakyQuery, u32>, Option<&QueryInFlight>)>()
+                .query::<(&Key<FlakyQuery, u32>, Option<&InFlight>)>()
                 .iter(world)
                 .any(|(k, inflight)| k.key == 7 && inflight.is_none())
     });
@@ -285,18 +276,18 @@ fn query_retries_with_deterministic_backoff_and_settles_on_permanent_error() {
         .advance(Duration::from_millis(500));
     wait_until(&mut app, |world| {
         query_phase::<FlakyQuery, u32, String, String>(world, &7)
-            .is_some_and(|(_, phase, _)| phase == QueryPhase::Ready)
+            .is_some_and(|(_, phase, _)| phase == Phase::Ready)
     });
     let (_, _, recovered) =
         query_phase::<FlakyQuery, u32, String, String>(app.world_mut(), &7).unwrap();
     assert_eq!(recovered.data.as_deref(), Some("recovered-7-on-3"));
 
     app.world_mut()
-        .run_system_once(|mut client: QueryClient<FailingQuery, u32, String>| client.fetch(9))
+        .run_system_once(|mut client: Client<FailingQuery, u32, String>| client.fetch(9))
         .unwrap();
     wait_until(&mut app, |world| {
         world
-            .query::<(&QueryKey<FailingQuery, u32>, Option<&QueryInFlight>)>()
+            .query::<(&Key<FailingQuery, u32>, Option<&InFlight>)>()
             .iter(world)
             .any(|(k, inflight)| k.key == 9 && inflight.is_none())
     });
@@ -305,7 +296,7 @@ fn query_retries_with_deterministic_backoff_and_settles_on_permanent_error() {
         .advance(Duration::from_millis(150));
     wait_until(&mut app, |world| {
         query_phase::<FailingQuery, u32, String, String>(world, &9)
-            .is_some_and(|(_, phase, _)| phase == QueryPhase::Error)
+            .is_some_and(|(_, phase, _)| phase == Phase::Error)
     });
     let (_, _, failed) =
         query_phase::<FailingQuery, u32, String, String>(app.world_mut(), &9).unwrap();
@@ -339,27 +330,27 @@ fn query_cancel_and_explicit_invalidate_work_cleanly() {
     app.insert_resource(Clock::fake(30_000));
 
     app.world_mut()
-        .run_system_once(|mut client: QueryClient<BlockedQuery, u32, String>| client.fetch(11))
+        .run_system_once(|mut client: Client<BlockedQuery, u32, String>| client.fetch(11))
         .unwrap();
     app.update();
     app.world_mut()
-        .run_system_once(|mut client: QueryClient<BlockedQuery, u32, String>| client.cancel(11))
+        .run_system_once(|mut client: Client<BlockedQuery, u32, String>| client.cancel(11))
         .unwrap();
     app.update();
     let _ = tx.send(());
     app.update();
     let (_, phase, _) =
         query_phase::<BlockedQuery, u32, String, String>(app.world_mut(), &11).unwrap();
-    assert_eq!(phase, QueryPhase::Idle);
+    assert_eq!(phase, Phase::Idle);
 
     app.world_mut()
-        .run_system_once(|mut client: QueryClient<BlockedQuery, u32, String>| {
+        .run_system_once(|mut client: Client<BlockedQuery, u32, String>| {
             client.invalidate(Some(11))
         })
         .unwrap();
     wait_until(&mut app, |world| {
         query_phase::<BlockedQuery, u32, String, String>(world, &11)
-            .is_some_and(|(_, p, _)| p == QueryPhase::Ready)
+            .is_some_and(|(_, p, _)| p == Phase::Ready)
     });
 }
 
@@ -385,11 +376,11 @@ fn infinite_query_appends_next_pages_and_prepends_previous_pages() {
     wait_until(&mut app, |world| {
         let mut q = world.query::<(
             &InfiniteQueryKey<FeedQuery, String>,
-            &QueryPhase,
+            &Phase,
             &InfinitePages<FeedQuery, Vec<String>, u32>,
         )>();
         q.iter(world).any(|(k, p, pages)| {
-            k.key == "timeline" && *p == QueryPhase::Ready && pages.pages.len() == 1
+            k.key == "timeline" && *p == Phase::Ready && pages.pages.len() == 1
         })
     });
 
@@ -403,11 +394,11 @@ fn infinite_query_appends_next_pages_and_prepends_previous_pages() {
     wait_until(&mut app, |world| {
         let mut q = world.query::<(
             &InfiniteQueryKey<FeedQuery, String>,
-            &QueryPhase,
+            &Phase,
             &InfinitePages<FeedQuery, Vec<String>, u32>,
         )>();
         q.iter(world).any(|(k, p, pages)| {
-            k.key == "timeline" && *p == QueryPhase::Ready && pages.pages.len() == 2
+            k.key == "timeline" && *p == Phase::Ready && pages.pages.len() == 2
         })
     });
 
@@ -421,11 +412,11 @@ fn infinite_query_appends_next_pages_and_prepends_previous_pages() {
     wait_until(&mut app, |world| {
         let mut q = world.query::<(
             &InfiniteQueryKey<FeedQuery, String>,
-            &QueryPhase,
+            &Phase,
             &InfinitePages<FeedQuery, Vec<String>, u32>,
         )>();
         q.iter(world).any(|(k, p, pages)| {
-            k.key == "timeline" && *p == QueryPhase::Ready && pages.pages.len() == 3
+            k.key == "timeline" && *p == Phase::Ready && pages.pages.len() == 3
         })
     });
 
@@ -460,11 +451,11 @@ fn mutation_invalidates_matching_queries_on_success_and_emits_rollback_on_failur
     app.insert_resource(Clock::fake(50_000));
 
     app.world_mut()
-        .run_system_once(|mut client: QueryClient<ItemQuery, u32, String>| client.fetch(5))
+        .run_system_once(|mut client: Client<ItemQuery, u32, String>| client.fetch(5))
         .unwrap();
     wait_until(&mut app, |world| {
         query_phase::<ItemQuery, u32, String, String>(world, &5)
-            .is_some_and(|(_, p, s)| p == QueryPhase::Ready && s.revision == 1)
+            .is_some_and(|(_, p, s)| p == Phase::Ready && s.revision == 1)
     });
 
     app.world_mut()
@@ -478,7 +469,7 @@ fn mutation_invalidates_matching_queries_on_success_and_emits_rollback_on_failur
         .unwrap();
     wait_until(&mut app, |world| {
         query_phase::<ItemQuery, u32, String, String>(world, &5)
-            .is_some_and(|(_, p, s)| p == QueryPhase::Ready && s.revision == 2)
+            .is_some_and(|(_, p, s)| p == Phase::Ready && s.revision == 2)
     });
 
     let completed_count = app
@@ -566,7 +557,7 @@ fn query_subscription_component_drives_auto_fetch_key_switch_and_despawn_gc_in_e
     let page = app
         .world_mut()
         .spawn((
-            QuerySubscription::<ItemQuery, u32> {
+            Subscription::<ItemQuery, u32> {
                 key: 101,
                 force: false,
                 policy: None,
@@ -576,10 +567,10 @@ fn query_subscription_component_drives_auto_fetch_key_switch_and_despawn_gc_in_e
             InfiniteQuerySubscription::<FeedQuery, String> {
                 key: "sub-feed".to_string(),
                 force: false,
-                policy: Some(QueryPolicy {
+                policy: Some(Policy {
                     stale_ms: 1_000,
                     gc_ms: 5_000,
-                    ..QueryPolicy::default()
+                    ..Policy::default()
                 }),
                 max_pages: None,
                 tags: Vec::new(),
@@ -590,28 +581,28 @@ fn query_subscription_component_drives_auto_fetch_key_switch_and_despawn_gc_in_e
 
     wait_until(&mut app, |world| {
         query_phase::<ItemQuery, u32, String, String>(world, &101)
-            .is_some_and(|(_, p, _)| p == QueryPhase::Ready)
+            .is_some_and(|(_, p, _)| p == Phase::Ready)
             && world
                 .query::<(
                     &InfiniteQueryKey<FeedQuery, String>,
-                    &QueryPhase,
+                    &Phase,
                     &InfinitePages<FeedQuery, Vec<String>, u32>,
                 )>()
                 .iter(world)
                 .any(|(k, p, pages)| {
-                    k.key == "sub-feed" && *p == QueryPhase::Ready && pages.pages.len() == 1
+                    k.key == "sub-feed" && *p == Phase::Ready && pages.pages.len() == 1
                 })
     });
 
     app.world_mut()
         .entity_mut(page)
-        .get_mut::<QuerySubscription<ItemQuery, u32>>()
+        .get_mut::<Subscription<ItemQuery, u32>>()
         .unwrap()
         .key = 202;
 
     wait_until(&mut app, |world| {
         query_phase::<ItemQuery, u32, String, String>(world, &202)
-            .is_some_and(|(_, p, _)| p == QueryPhase::Ready)
+            .is_some_and(|(_, p, _)| p == Phase::Ready)
     });
 
     app.world()
@@ -649,19 +640,19 @@ fn query_worker_panic_surfaces_as_error_via_blocking_task_plugin() {
         TimePlugin,
         JobsPlugin,
         QueryRuntimePlugin,
-        QueryPlugin::<PanickingQuery, u32, String>::new(fetch_panicking).with_policy(QueryPolicy {
+        QueryPlugin::<PanickingQuery, u32, String>::new(fetch_panicking).with_policy(Policy {
             retry_max: 0,
-            ..QueryPolicy::default()
+            ..Policy::default()
         }),
     ));
     app.insert_resource(Clock::fake(70_000));
 
     app.world_mut()
-        .run_system_once(|mut client: QueryClient<PanickingQuery, u32, String>| client.fetch(1))
+        .run_system_once(|mut client: Client<PanickingQuery, u32, String>| client.fetch(1))
         .unwrap();
     wait_until(&mut app, |world| {
         query_phase::<PanickingQuery, u32, String, String>(world, &1)
-            .is_some_and(|(_, phase, _)| phase == QueryPhase::Error)
+            .is_some_and(|(_, phase, _)| phase == Phase::Error)
     });
     let (_, _, snapshot) =
         query_phase::<PanickingQuery, u32, String, String>(app.world_mut(), &1).unwrap();

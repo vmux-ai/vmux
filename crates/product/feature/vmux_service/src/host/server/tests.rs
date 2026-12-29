@@ -5,14 +5,14 @@ use crate::platform::{
 };
 use vmux_api::protocol::{ClientMessage, ProcessId, ServiceMessage};
 use vmux_process::Service;
-use vmux_test::TestTempDir;
+use vmux_test::TempDir;
 use vmux_transport::service::{ServiceCodec, ServiceProtocolHandle};
 
 #[cfg(target_os = "macos")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn native_local_peer_is_materialized_before_dispatch_without_disabling_legacy_protocols() {
     for trusted in [true, false] {
-        let directory = TestTempDir::new("vmux-svc-peer").unwrap();
+        let directory = TempDir::new("vmux-svc-peer").unwrap();
         let socket = directory.join("service.sock");
         let listener = UnixListener::bind(&socket).unwrap();
         let binary = if trusted {
@@ -198,7 +198,7 @@ async fn run_test_server(listener: UnixListener, wake: mpsc::UnboundedSender<()>
 
 #[tokio::test]
 async fn shutdown_message_breaks_run_server() {
-    let dir = TestTempDir::new("vmux-svc-shutdown").unwrap();
+    let dir = TempDir::new("vmux-svc-shutdown").unwrap();
     let sock = dir.join("test.sock");
     let listener = tokio::net::UnixListener::bind(&sock).unwrap();
 
@@ -244,7 +244,7 @@ async fn await_child_pid(pidfile: &std::path::Path) -> Option<u32> {
 
 #[tokio::test]
 async fn client_disconnect_reaps_created_processes() {
-    let dir = TestTempDir::new("vmux-svc-reap").unwrap();
+    let dir = TempDir::new("vmux-svc-reap").unwrap();
     let sock = dir.join("reap.sock");
     let pidfile = dir.join("child.pid");
     let listener = tokio::net::UnixListener::bind(&sock).unwrap();
@@ -307,7 +307,7 @@ async fn client_disconnect_reaps_created_processes() {
 
 #[tokio::test]
 async fn a_client_that_dies_mid_frame_still_has_its_processes_reaped() {
-    let dir = TestTempDir::new("vmux-svc-torn").unwrap();
+    let dir = TempDir::new("vmux-svc-torn").unwrap();
     let sock = dir.join("torn.sock");
     let pidfile = dir.join("child.pid");
     let listener = tokio::net::UnixListener::bind(&sock).unwrap();
@@ -384,7 +384,7 @@ fn daemon_plugin_initializes_update_schedule_with_reap_after_control() {
 
 #[tokio::test]
 async fn persistent_process_survives_client_disconnect_and_dies_on_explicit_kill() {
-    let dir = TestTempDir::new("vmux-svc-persist").unwrap();
+    let dir = TempDir::new("vmux-svc-persist").unwrap();
     let sock = dir.join("persist.sock");
     let pidfile = dir.join("child.pid");
     let listener = tokio::net::UnixListener::bind(&sock).unwrap();

@@ -13,7 +13,7 @@ impl Fixture {
         app.add_plugins((vmux_test::TestCorePlugins, FoldPlugin));
         let root = app.world_mut().spawn(Root("/store/folds.ron".into())).id();
         app.update();
-        let ticket = vmux_test::TestDriver(&mut app)
+        let ticket = vmux_test::Driver(&mut app)
             .drain_messages::<LoadRequest>()
             .into_iter()
             .next()

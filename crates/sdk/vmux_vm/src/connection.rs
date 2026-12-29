@@ -388,14 +388,14 @@ fn shutdown(
 
 #[cfg(test)]
 mod tests {
-    use vmux_test::{TestDriver, TestTempDir};
+    use vmux_test::{Driver, TempDir};
 
     use super::*;
     use crate::{EnginePlugin, SettingsIo};
 
     #[test]
     fn accepted_stop_retires_an_unresponsive_guest_after_the_shutdown_deadline() {
-        let directory = TestTempDir::new("vm").unwrap();
+        let directory = TempDir::new("vm").unwrap();
         let mut settings = Settings::new(directory.join("engine"), directory.path());
         SettingsIo::validate(&mut settings).unwrap();
         let lease = crate::process::Lease::new(&settings.directory, "engine.lock").unwrap();
@@ -415,7 +415,7 @@ mod tests {
         ));
         app.update();
         let client = std::thread::spawn(move || crate::EngineClient::new(settings).request_stop());
-        TestDriver(&mut app)
+        Driver(&mut app)
             .drive_until(Duration::from_secs(3), |world| {
                 world.get::<Phase>(engine) == Some(&Phase::Stopping)
             })
@@ -425,7 +425,7 @@ mod tests {
             .get_mut::<StopWindow>(engine)
             .unwrap()
             .deadline = Instant::now() - Duration::from_secs(1);
-        TestDriver(&mut app)
+        Driver(&mut app)
             .drive_until(Duration::from_secs(3), |world| {
                 world.get::<crate::process::Lease>(engine).is_none()
             })
@@ -450,7 +450,7 @@ mod tests {
             ),
             (io::ErrorKind::PermissionDenied, None, Some("read failed")),
         ] {
-            let directory = TestTempDir::new("vm").unwrap();
+            let directory = TempDir::new("vm").unwrap();
             let settings = Settings::new(directory.path(), directory.path());
             let paths = SettingsPaths::from(&settings);
             let ports = PortForwarder::new(&paths.socket, &paths.network_api);
@@ -478,7 +478,7 @@ mod tests {
                     .entity_mut(entity)
                     .insert(ConnectionIssue(previous.into()));
             }
-            TestDriver(&mut app)
+            Driver(&mut app)
                 .drive_until(Duration::from_secs(3), |world| {
                     world.get::<PortsTask>(entity).is_none()
                 })

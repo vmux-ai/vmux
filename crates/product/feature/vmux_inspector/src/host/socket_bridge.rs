@@ -381,12 +381,12 @@ mod tests {
     use vmux_api::inspect::{
         ConnectionStatus, PluginGraphSnapshot, RuntimeKind, SnapshotData, TracePage,
     };
-    use vmux_test::TestTempDir;
+    use vmux_test::TempDir;
 
     #[cfg(unix)]
     #[test]
     fn discovers_live_socket_and_reaps_dead_pid_socket() {
-        let dir = TestTempDir::new("vmux-inspector-live").unwrap();
+        let dir = TempDir::new("vmux-inspector-live").unwrap();
         let live_path = dir.join(format!("cli-{}.sock", std::process::id()));
         let _listener = crate::platform::bind_private_for_test(&live_path).unwrap();
         let mode = std::fs::metadata(&live_path).unwrap().permissions().mode() & 0o777;
@@ -402,7 +402,7 @@ mod tests {
 
     #[test]
     fn post_mortem_snapshot_round_trips_as_offline_read_only() {
-        let dir = TestTempDir::new("vmux-inspector-pm").unwrap();
+        let dir = TempDir::new("vmux-inspector-pm").unwrap();
         let path = dir.join("run.snapshot.json");
         let archive = PostMortemArchive(PostMortemSnapshot {
             runtime: RuntimeTargetRow {
@@ -437,7 +437,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn load_post_mortem_rejects_fifo_and_symlink_without_blocking() {
-        let dir = TestTempDir::new("vmux-inspector-fifo").unwrap();
+        let dir = TempDir::new("vmux-inspector-fifo").unwrap();
         let fifo = dir.join("pipe.snapshot.json");
         let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);

@@ -2,7 +2,7 @@ use super::*;
 
 #[cfg(unix)]
 use std::os::unix::fs::symlink;
-use vmux_test::TestTempDir;
+use vmux_test::TempDir;
 
 fn paths(root: &Path) -> AgentConfigPaths {
     AgentConfigPaths {
@@ -21,7 +21,7 @@ fn paths(root: &Path) -> AgentConfigPaths {
 #[cfg(unix)]
 #[test]
 fn syncs_native_agent_config_and_points_agents_at_canonical() {
-    let temp = TestTempDir::new("vmux-knowledge-agent-config").unwrap();
+    let temp = TempDir::new("vmux-knowledge-agent-config").unwrap();
     let paths = paths(temp.path());
     let skills = temp.path().join("knowledge/skills");
     let memories = temp.path().join("knowledge/memories");
@@ -136,7 +136,7 @@ fn syncs_native_agent_config_and_points_agents_at_canonical() {
 #[cfg(unix)]
 #[test]
 fn link_instructions_skips_missing_path_when_vault_empty() {
-    let temp = TestTempDir::new("vmux-knowledge-agent-config").unwrap();
+    let temp = TempDir::new("vmux-knowledge-agent-config").unwrap();
     let canonical = temp.path().join("knowledge/AGENTS.md");
     let path = temp.path().join("claude/CLAUDE.md");
 
@@ -150,7 +150,7 @@ fn link_instructions_skips_missing_path_when_vault_empty() {
 #[cfg(unix)]
 #[test]
 fn link_instructions_wires_missing_path_when_canonical_has_content() {
-    let temp = TestTempDir::new("vmux-knowledge-agent-config").unwrap();
+    let temp = TempDir::new("vmux-knowledge-agent-config").unwrap();
     let canonical = temp.path().join("knowledge/AGENTS.md");
     fs::create_dir_all(canonical.parent().unwrap()).unwrap();
     fs::write(&canonical, "shared config\n").unwrap();
@@ -165,7 +165,7 @@ fn link_instructions_wires_missing_path_when_canonical_has_content() {
 #[cfg(unix)]
 #[test]
 fn link_instructions_migrates_preamble_backs_up_and_is_idempotent() {
-    let temp = TestTempDir::new("vmux-knowledge-agent-config").unwrap();
+    let temp = TempDir::new("vmux-knowledge-agent-config").unwrap();
     let canonical = temp.path().join("knowledge/AGENTS.md");
     let path = temp.path().join("claude/CLAUDE.md");
     fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -202,7 +202,7 @@ fn link_instructions_migrates_preamble_backs_up_and_is_idempotent() {
 #[cfg(unix)]
 #[test]
 fn link_instructions_keeps_existing_canonical_content() {
-    let temp = TestTempDir::new("vmux-knowledge-agent-config").unwrap();
+    let temp = TempDir::new("vmux-knowledge-agent-config").unwrap();
     let canonical = temp.path().join("knowledge/AGENTS.md");
     fs::create_dir_all(canonical.parent().unwrap()).unwrap();
     fs::write(&canonical, "shared config\n").unwrap();
@@ -227,7 +227,7 @@ fn link_instructions_keeps_existing_canonical_content() {
 #[cfg(unix)]
 #[test]
 fn link_instructions_leaves_pristine_user_file_untouched() {
-    let temp = TestTempDir::new("vmux-knowledge-agent-config").unwrap();
+    let temp = TempDir::new("vmux-knowledge-agent-config").unwrap();
     let canonical = temp.path().join("knowledge/AGENTS.md");
     let path = temp.path().join("claude/CLAUDE.md");
     fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -255,7 +255,7 @@ fn link_instructions_leaves_pristine_user_file_untouched() {
 #[cfg(unix)]
 #[test]
 fn link_instructions_leaves_foreign_symlink_untouched() {
-    let temp = TestTempDir::new("vmux-knowledge-agent-config").unwrap();
+    let temp = TempDir::new("vmux-knowledge-agent-config").unwrap();
     let canonical = temp.path().join("knowledge/AGENTS.md");
     let dotfiles = temp.path().join("dotfiles/CLAUDE.md");
     fs::create_dir_all(dotfiles.parent().unwrap()).unwrap();
@@ -306,7 +306,7 @@ fn rejects_incomplete_managed_sections() {
 #[cfg(unix)]
 #[test]
 fn preserves_nonempty_native_memory_directory() {
-    let temp = TestTempDir::new("vmux-knowledge-agent-config").unwrap();
+    let temp = TempDir::new("vmux-knowledge-agent-config").unwrap();
     let source = temp.path().join("codex/memories");
     let target = temp.path().join("knowledge/codex/local");
     fs::create_dir_all(&source).unwrap();
@@ -323,7 +323,7 @@ fn preserves_nonempty_native_memory_directory() {
 
 #[test]
 fn toml_sync_skips_array_comments_and_ignores_prefixed_keys() {
-    let temp = TestTempDir::new("vmux-knowledge-agent-config").unwrap();
+    let temp = TempDir::new("vmux-knowledge-agent-config").unwrap();
     let vibe_config = temp.path().join("vibe/config.toml");
     let codex_config = temp.path().join("codex/config.toml");
     let skills = temp.path().join("knowledge/skills");

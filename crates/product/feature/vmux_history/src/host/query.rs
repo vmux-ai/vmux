@@ -5,7 +5,7 @@ use bevy_ecs::system::Commands as WorldCommands;
 use vmux_contract::event::HistoryOpenIntent;
 use vmux_contract::{Url, Visit, VisitCount, VisitedUrl};
 use vmux_ecs::{CreatedAt, LastVisitedAt, PageMetadata, UiEvent, UiIpcEventPlugin};
-use vmux_query::{InfinitePages, InfiniteQuerySubscription, PagedListSnapshot, QueryPhase};
+use vmux_query::{InfinitePages, InfiniteQuerySubscription, PagedListSnapshot, Phase};
 
 use crate::event::{
     HistoryClearAllRequest, HistoryClearConfirmRequest, HistoryDeleteRequest, HistoryEntry,
@@ -63,7 +63,7 @@ fn request(
         &mut HistoryPageState,
         &mut InfiniteQuerySubscription<HistoryFeed, Option<String>>,
         &mut InfinitePages<HistoryFeed, Vec<HistoryEntry>, usize>,
-        &mut QueryPhase,
+        &mut Phase,
     )>,
 ) {
     let Ok((mut state, mut subscription, mut feed_pages, mut phase)) =
@@ -89,12 +89,12 @@ fn request(
     feed_pages.has_next = false;
     feed_pages.has_prev = false;
     feed_pages.total_hint = None;
-    *phase = QueryPhase::Pending;
+    *phase = Phase::Pending;
 }
 
 fn load_more(
     trigger: On<UiEvent<HistoryLoadMoreRequest>>,
-    mut pages: Query<(&mut HistoryPageState, &mut QueryPhase)>,
+    mut pages: Query<(&mut HistoryPageState, &mut Phase)>,
 ) {
     let Ok((mut state, mut phase)) = pages.get_mut(trigger.event_target()) else {
         return;
@@ -105,7 +105,7 @@ fn load_more(
     state.has_more = false;
     state.loading_more = true;
     state.limit = state.limit.saturating_add(HISTORY_PAGE_SIZE);
-    *phase = QueryPhase::Refreshing;
+    *phase = Phase::Refreshing;
 }
 
 fn select_request(
@@ -221,7 +221,7 @@ fn populate_pages(
             &HistoryPageState,
             &mut InfiniteQuerySubscription<HistoryFeed, Option<String>>,
             &mut InfinitePages<HistoryFeed, Vec<HistoryEntry>, usize>,
-            &mut QueryPhase,
+            &mut Phase,
         ),
         ComponentChanged<HistoryPageState>,
     >,
@@ -298,7 +298,7 @@ fn populate_pages(
         feed_pages.total_hint = u32::try_from(total).ok();
         feed_pages.fetched_at_ms = Some(now);
         feed_pages.revision = feed_pages.revision.saturating_add(1);
-        *phase = QueryPhase::Ready;
+        *phase = Phase::Ready;
     }
 }
 
@@ -308,7 +308,7 @@ fn emit_pages(
             Entity,
             &mut HistoryPageState,
             &InfinitePages<HistoryFeed, Vec<HistoryEntry>, usize>,
-            &QueryPhase,
+            &Phase,
         ),
         ComponentChanged<HistoryPageState>,
     >,

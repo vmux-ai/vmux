@@ -389,7 +389,7 @@ mod tests {
 
     #[test]
     fn unpacks_crx3_to_dir() {
-        let dir = vmux_test::TestTempDir::new("vmux-ext-crx").unwrap();
+        let dir = vmux_test::TempDir::new("vmux-ext-crx").unwrap();
         let crx = CrxArchive::make_crx3(&CrxArchive::make_zip());
         CrxArchive::new(crx).unpack(dir.path()).unwrap();
         let manifest = fs::read_to_string(dir.join("manifest.json")).unwrap();
@@ -399,7 +399,7 @@ mod tests {
 
     #[test]
     fn rejects_bad_magic() {
-        let dir = vmux_test::TestTempDir::new("vmux-ext-crx-bad").unwrap();
+        let dir = vmux_test::TempDir::new("vmux-ext-crx-bad").unwrap();
         assert!(
             CrxArchive::new(b"NOPExxxxxxxxxxxx".to_vec())
                 .unpack(dir.path())

@@ -1,7 +1,7 @@
 use std::ops::{Deref, DerefMut};
 use std::time::Duration;
 
-use bevy_app::{App, Plugin, PluginGroup, Plugins};
+use bevy_app::{App as BevyApp, Plugin, PluginGroup, Plugins};
 use bevy_ecs::message::Message;
 use bevy_ecs::prelude::{Entity, Resource, World};
 use rkyv::api::high::{HighDeserializer, HighSerializer, HighValidator};
@@ -11,37 +11,37 @@ use rkyv::util::AlignedVec;
 use vmux_api::{UiEvent as UiEventContract, UiState as UiStateContract, UiStateFrame};
 
 use crate::{
-    EntityLeakAssertion, FakeClockPlugin, RecordedUiState, ScheduleAmbiguityPlugin,
-    TestCorePlugins, TestDriver, TestHarnessError, TestPageHandle, UiStateRecorderPlugin,
+    Driver, EntityLeakAssertion, FakeClockPlugin, PageHandle, RecordedUiState,
+    ScheduleAmbiguityPlugin, TestCorePlugins, TestHarnessError, UiStateRecorderPlugin,
 };
 
-pub struct TestApp {
-    pub app: App,
+pub struct App {
+    pub app: BevyApp,
 }
 
-impl Default for TestApp {
+impl Default for App {
     fn default() -> Self {
         Self::new(FakeClockPlugin::DEFAULT_UNIX_MILLIS)
     }
 }
 
-impl Deref for TestApp {
-    type Target = App;
+impl Deref for App {
+    type Target = BevyApp;
 
     fn deref(&self) -> &Self::Target {
         &self.app
     }
 }
 
-impl DerefMut for TestApp {
+impl DerefMut for App {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.app
     }
 }
 
-impl TestApp {
+impl App {
     pub fn new(start_unix_millis: i64) -> Self {
-        let mut app = App::new();
+        let mut app = BevyApp::new();
         app.add_plugins((
             FakeClockPlugin::at(start_unix_millis),
             TestCorePlugins.set(ScheduleAmbiguityPlugin::ERROR),
@@ -69,7 +69,7 @@ impl TestApp {
         url: &'static str,
         permissions: &'static [&'static str],
     ) -> Entity {
-        TestPageHandle::spawn(&mut self.app, url, permissions).0
+        PageHandle::spawn(&mut self.app, url, permissions).0
     }
 
     pub fn send<M: Message>(&mut self, message: M) {
@@ -78,11 +78,11 @@ impl TestApp {
     }
 
     pub fn update_n(&mut self, frames: usize) {
-        TestDriver(&mut self.app).update_n(frames);
+        Driver(&mut self.app).update_n(frames);
     }
 
     pub fn advance(&mut self, duration: Duration) {
-        TestDriver(&mut self.app).advance(duration);
+        Driver(&mut self.app).advance(duration);
     }
 
     pub fn tick_until(
@@ -90,10 +90,10 @@ impl TestApp {
         max_ticks: usize,
         predicate: impl FnMut(&World) -> bool,
     ) -> Result<usize, TestHarnessError> {
-        TestDriver(&mut self.app).tick_until(max_ticks, predicate)
+        Driver(&mut self.app).tick_until(max_ticks, predicate)
     }
 
-    pub fn assert_no_leaks(&mut self, cycles: usize, cycle: impl FnMut(&mut App)) {
+    pub fn assert_no_leaks(&mut self, cycles: usize, cycle: impl FnMut(&mut BevyApp)) {
         let _ = EntityLeakAssertion::from((&mut self.app, cycles, cycle));
     }
 
@@ -107,7 +107,7 @@ impl TestApp {
     }
 
     pub fn drain_messages<M: Message>(&mut self) -> Vec<M> {
-        TestDriver(&mut self.app).drain_messages::<M>()
+        Driver(&mut self.app).drain_messages::<M>()
     }
 
     pub fn send_ui_event<E>(&mut self, page: Entity, event: &E)
@@ -117,7 +117,7 @@ impl TestApp {
                 HighSerializer<AlignedVec, ArenaHandle<'a>, rkyv::rancor::Error>,
             >,
     {
-        TestPageHandle(page).send_event(&mut self.app, event);
+        PageHandle(page).send_event(&mut self.app, event);
         self.app.update();
     }
 
@@ -128,7 +128,7 @@ impl TestApp {
         <UiStateFrame<S, S::Update> as rkyv::Archive>::Archived: rkyv::Deserialize<UiStateFrame<S, S::Update>, HighDeserializer<rkyv::rancor::Error>>
             + for<'a> CheckBytes<HighValidator<'a, rkyv::rancor::Error>>,
     {
-        TestPageHandle(page).last_state::<S>(&mut self.app)
+        PageHandle(page).last_state::<S>(&mut self.app)
     }
 
     pub fn recorded_ui_state<S: UiStateContract>(&self, page: Entity) -> Option<&S::Update> {
@@ -183,7 +183,7 @@ mod tests {
     struct HarnessCounterPlugin;
 
     impl Plugin for HarnessCounterPlugin {
-        fn build(&self, app: &mut App) {
+        fn build(&self, app: &mut BevyApp) {
             app.init_resource::<CounterTotal>()
                 .init_resource::<FrameCount>()
                 .add_message::<FrameTicked>()
@@ -204,7 +204,7 @@ mod tests {
 
     #[test]
     fn test_app_harness_drives_fake_clock_ui_events_and_state_recording() {
-        let mut harness = TestApp::new(10_000)
+        let mut harness = App::new(10_000)
             .with_plugin(HarnessCounterPlugin)
             .record_ui_state::<HarnessCounterState>();
         let page = harness.spawn_page(
@@ -230,7 +230,7 @@ mod tests {
 
     #[test]
     fn test_app_tick_until_succeeds_and_reports_bound_exceeded() {
-        let mut harness = TestApp::new(1_000).with_plugins((HarnessCounterPlugin,));
+        let mut harness = App::new(1_000).with_plugins((HarnessCounterPlugin,));
         let frames = harness
             .tick_until(5, |world| world.resource::<FrameCount>().0 == 3)
             .expect("frame count should reach 3");

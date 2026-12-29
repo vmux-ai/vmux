@@ -224,7 +224,7 @@ mod tests {
 
     #[test]
     fn tray_menu_uses_custom_ftl_overrides_from_resolved_locale() {
-        let dir = vmux_test::TestTempDir::new("vmux-desktop-tray").unwrap();
+        let dir = vmux_test::TempDir::new("vmux-desktop-tray").unwrap();
         dir.write_file(
             "en-NZ.ftl",
             "tray-open-window = Custom Open\ntray-quit = Custom Quit\n",
@@ -248,7 +248,7 @@ mod tests {
 
         app.world_mut().run_schedule(Update);
 
-        let updates = vmux_test::TestDriver(&mut app).drain_messages::<TrayItemUpdate>();
+        let updates = vmux_test::Driver(&mut app).drain_messages::<TrayItemUpdate>();
         assert!(updates.iter().any(|update| {
             update.id == ITEM_TOGGLE && update.label.as_deref() == Some("Custom Open")
         }));
@@ -323,13 +323,13 @@ mod tests {
         app.update();
 
         assert_eq!(
-            vmux_test::TestDriver(&mut app)
+            vmux_test::Driver(&mut app)
                 .drain_messages::<HideAllWindowsRequest>()
                 .len(),
             1
         );
         assert_eq!(
-            vmux_test::TestDriver(&mut app)
+            vmux_test::Driver(&mut app)
                 .drain_messages::<QuitRequest>()
                 .len(),
             1
@@ -345,7 +345,7 @@ mod tests {
         app.update();
 
         assert_eq!(
-            vmux_test::TestDriver(&mut app)
+            vmux_test::Driver(&mut app)
                 .drain_messages::<ShowAllWindowsRequest>()
                 .len(),
             1

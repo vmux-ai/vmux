@@ -628,7 +628,7 @@ mod tests {
 
     #[test]
     fn path_check_rejects_filesystem_root_cwd_bypass() {
-        let base = vmux_test::TestTempDir::new("vmux-sim-path").unwrap();
+        let base = vmux_test::TempDir::new("vmux-sim-path").unwrap();
         let temp_root = base.create_dir("temp").unwrap();
         let outside = base.create_dir("outside").unwrap();
         let outside_file = outside.join("secret.txt");
