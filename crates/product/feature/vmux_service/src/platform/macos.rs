@@ -24,11 +24,11 @@ use crate::bundle::{AppBundle, EMBEDDED_AGENT_PLIST};
 use crate::cleanup::LegacyRegistrations;
 use crate::pairing::PreparedPairing;
 use crate::registry::{Backend, RegistrationError, RegistrationStep};
+use crate::storage::file::RemoteExposureUpdated;
 use crate::storage::pairing::RelayStorage;
 use crate::storage::service::ServiceFs;
 use crate::{
-    DaemonBinary, LaunchAgent, RemoteAuthorizationStore, RemoteAuthorizationStoreIo,
-    RemoteExposureIo, RemotePaths,
+    DaemonBinary, LaunchAgent, RemoteAuthorizationStore, RemoteAuthorizationStoreIo, RemotePaths,
 };
 
 pub(crate) const SUPPORTS_SERVICE_CONTROL: bool = true;
@@ -38,110 +38,152 @@ pub(crate) struct ManagedAgent(Option<LaunchAgent>);
 #[derive(Clone, Copy)]
 struct LaunchctlArgs<'a>(&'a [&'a OsStr]);
 
-impl LaunchctlArgs<'_> {
-    fn run(self) -> io::Result<ExitStatus> {
-        Command::new("launchctl").args(self.0).status()
+struct LaunchctlStatus(ExitStatus);
+
+impl TryFrom<LaunchctlArgs<'_>> for LaunchctlStatus {
+    type Error = io::Error;
+
+    fn try_from(args: LaunchctlArgs<'_>) -> io::Result<Self> {
+        Command::new("launchctl").args(args.0).status().map(Self)
     }
 }
 
 #[derive(Clone, Copy)]
 struct LaunchdPlist<'a>(&'a Path);
 
-impl LaunchdPlist<'_> {
-    fn bootstrap(self) -> io::Result<()> {
+struct BootstrappedPlist;
+
+impl TryFrom<LaunchdPlist<'_>> for BootstrappedPlist {
+    type Error = io::Error;
+
+    fn try_from(plist: LaunchdPlist<'_>) -> io::Result<Self> {
         let domain = format!("gui/{}", unsafe { libc::getuid() });
-        let status = LaunchctlArgs(&[
+        let status = LaunchctlStatus::try_from(LaunchctlArgs(&[
             OsStr::new("bootstrap"),
             OsStr::new(&domain),
-            self.0.as_os_str(),
-        ])
-        .run()?;
+            plist.0.as_os_str(),
+        ]))?
+        .0;
         if !status.success() {
             tracing::warn!(code = ?status.code(), "launchctl bootstrap exited nonzero");
         }
-        Ok(())
+        Ok(Self)
     }
 }
 
-#[derive(Clone, Copy)]
-pub(crate) struct LaunchdAgent<'a>(pub(crate) &'a LaunchAgent);
+struct ReconciledPlist(bool);
 
-impl LaunchdAgent<'_> {
-    pub(crate) fn install(self, binary_path: &Path) -> io::Result<PathBuf> {
-        let plist = self.0.plist_path()?;
-        fs::create_dir_all(ServicePaths::dir())?;
-        fs::create_dir_all(ServicePaths::log_dir())?;
-        let log = ServicePaths::current().log();
-        self.reconcile_plist(&plist, binary_path, &log)?;
-        LaunchdPlist(&plist).bootstrap()?;
-        Ok(plist)
-    }
+impl TryFrom<(&LaunchAgent, &Path, &Path, &Path)> for ReconciledPlist {
+    type Error = io::Error;
 
-    pub(crate) fn uninstall(self) -> io::Result<()> {
-        let plist = self.0.plist_path()?;
-        if plist.exists() {
-            let _ = self.bootout();
-            ServiceFs(&plist).remove_file()?;
-        }
-        Ok(())
-    }
-
-    pub(crate) fn bootout(self) -> io::Result<()> {
-        let target = format!("gui/{}/{}", unsafe { libc::getuid() }, self.0.label());
-        let status = LaunchctlArgs(&[OsStr::new("bootout"), OsStr::new(&target)]).run()?;
-        if !status.success() {
-            tracing::warn!(code = ?status.code(), "launchctl bootout exited nonzero");
-        }
-        Ok(())
-    }
-
-    pub(crate) fn ensure_running(self, binary_path: &Path) -> io::Result<()> {
-        fs::create_dir_all(ServicePaths::dir())?;
-        fs::create_dir_all(ServicePaths::log_dir())?;
-        let plist = self.0.plist_path()?;
-        let log = ServicePaths::current().log();
-        let rewrote = self.reconcile_plist(&plist, binary_path, &log)?;
-        if rewrote {
-            let _ = self.bootout();
-        }
-        LaunchdPlist(&plist).bootstrap()?;
-        self.kickstart()
-    }
-
-    pub(crate) fn kickstart(self) -> io::Result<()> {
-        let target = format!("gui/{}/{}", unsafe { libc::getuid() }, self.0.label());
-        let status = LaunchctlArgs(&[
-            OsStr::new("kickstart"),
-            OsStr::new("-k"),
-            OsStr::new(&target),
-        ])
-        .run()?;
-        if !status.success() {
-            tracing::warn!(code = ?status.code(), "launchctl kickstart exited nonzero");
-        }
-        Ok(())
-    }
-
-    pub(crate) fn reconcile_plist(
-        self,
-        plist: &Path,
-        binary_path: &Path,
-        log_path: &Path,
-    ) -> io::Result<bool> {
-        let desired = self.0.plist_xml(binary_path, log_path);
+    fn try_from(
+        (agent, plist, binary_path, log_path): (&LaunchAgent, &Path, &Path, &Path),
+    ) -> io::Result<Self> {
+        let desired = agent.plist_xml(binary_path, log_path);
         let current = match ServiceFs(plist).read_to_string() {
             Ok(s) => Some(s),
             Err(e) if e.kind() == io::ErrorKind::NotFound => None,
             Err(e) => return Err(e),
         };
         if current.as_deref() == Some(desired.as_str()) {
-            return Ok(false);
+            return Ok(Self(false));
         }
         if let Some(parent) = plist.parent() {
             fs::create_dir_all(parent)?;
         }
         ServiceFs(plist).write(desired)?;
-        Ok(true)
+        Ok(Self(true))
+    }
+}
+
+struct BootedOutAgent;
+
+impl TryFrom<&LaunchAgent> for BootedOutAgent {
+    type Error = io::Error;
+
+    fn try_from(agent: &LaunchAgent) -> io::Result<Self> {
+        let target = format!("gui/{}/{}", unsafe { libc::getuid() }, agent.label());
+        let status = LaunchctlStatus::try_from(LaunchctlArgs(&[
+            OsStr::new("bootout"),
+            OsStr::new(&target),
+        ]))?
+        .0;
+        if !status.success() {
+            tracing::warn!(code = ?status.code(), "launchctl bootout exited nonzero");
+        }
+        Ok(Self)
+    }
+}
+
+struct KickstartedAgent;
+
+impl TryFrom<&LaunchAgent> for KickstartedAgent {
+    type Error = io::Error;
+
+    fn try_from(agent: &LaunchAgent) -> io::Result<Self> {
+        let target = format!("gui/{}/{}", unsafe { libc::getuid() }, agent.label());
+        let status = LaunchctlStatus::try_from(LaunchctlArgs(&[
+            OsStr::new("kickstart"),
+            OsStr::new("-k"),
+            OsStr::new(&target),
+        ]))?
+        .0;
+        if !status.success() {
+            tracing::warn!(code = ?status.code(), "launchctl kickstart exited nonzero");
+        }
+        Ok(Self)
+    }
+}
+
+struct InstalledAgent(PathBuf);
+
+impl TryFrom<(&LaunchAgent, &Path)> for InstalledAgent {
+    type Error = io::Error;
+
+    fn try_from((agent, binary_path): (&LaunchAgent, &Path)) -> io::Result<Self> {
+        let plist = agent.plist_path()?;
+        fs::create_dir_all(ServicePaths::dir())?;
+        fs::create_dir_all(ServicePaths::log_dir())?;
+        let log = ServicePaths::current().log();
+        let _ = ReconciledPlist::try_from((agent, plist.as_path(), binary_path, log.as_path()))?;
+        let _ = BootstrappedPlist::try_from(LaunchdPlist(&plist))?;
+        Ok(Self(plist))
+    }
+}
+
+struct UninstalledAgent;
+
+impl TryFrom<&LaunchAgent> for UninstalledAgent {
+    type Error = io::Error;
+
+    fn try_from(agent: &LaunchAgent) -> io::Result<Self> {
+        let plist = agent.plist_path()?;
+        if plist.exists() {
+            let _ = BootedOutAgent::try_from(agent);
+            ServiceFs(&plist).remove_file()?;
+        }
+        Ok(Self)
+    }
+}
+
+struct RunningAgent;
+
+impl TryFrom<(&LaunchAgent, &Path)> for RunningAgent {
+    type Error = io::Error;
+
+    fn try_from((agent, binary_path): (&LaunchAgent, &Path)) -> io::Result<Self> {
+        fs::create_dir_all(ServicePaths::dir())?;
+        fs::create_dir_all(ServicePaths::log_dir())?;
+        let plist = agent.plist_path()?;
+        let log = ServicePaths::current().log();
+        let rewrote =
+            ReconciledPlist::try_from((agent, plist.as_path(), binary_path, log.as_path()))?.0;
+        if rewrote {
+            let _ = BootedOutAgent::try_from(agent);
+        }
+        let _ = BootstrappedPlist::try_from(LaunchdPlist(&plist))?;
+        let _ = KickstartedAgent::try_from(agent)?;
+        Ok(Self)
     }
 }
 
@@ -171,7 +213,7 @@ impl TryFrom<&ManagedAgent> for ManagedAgentBootedOut {
         let Some(agent) = &agent.0 else {
             return Ok(Self(false));
         };
-        LaunchdAgent(agent).bootout()?;
+        let _ = BootedOutAgent::try_from(agent)?;
         Ok(Self(true))
     }
 }
@@ -221,15 +263,16 @@ impl TryFrom<(&Backend, &DaemonBinary)> for ServiceRegistered {
                     .register()
                     .map_err(RegistrationError::from),
                 RegistrationStep::KickstartEmbeddedAgent => {
-                    LaunchdAgent(&LaunchAgent::for_profile("release"))
-                        .kickstart()
+                    KickstartedAgent::try_from(&LaunchAgent::for_profile("release"))
+                        .map(|_| ())
                         .map_err(RegistrationError::from)
                 }
-                RegistrationStep::EnsureLaunchAgent => {
-                    LaunchdAgent(&LaunchAgent::for_profile(ServicePaths::build_profile()))
-                        .ensure_running(&binary.0)
-                        .map_err(RegistrationError::from)
-                }
+                RegistrationStep::EnsureLaunchAgent => RunningAgent::try_from((
+                    &LaunchAgent::for_profile(ServicePaths::build_profile()),
+                    binary.0.as_path(),
+                ))
+                .map(|_| ())
+                .map_err(RegistrationError::from),
             };
             step_result?;
         }
@@ -240,7 +283,8 @@ impl TryFrom<(&Backend, &DaemonBinary)> for ServiceRegistered {
 impl From<&str> for LegacyAgentBootedOut {
     fn from(label: &str) -> Self {
         let target = format!("gui/{}/{label}", unsafe { libc::getuid() });
-        let _ = LaunchctlArgs(&[OsStr::new("bootout"), OsStr::new(&target)]).run();
+        let _ =
+            LaunchctlStatus::try_from(LaunchctlArgs(&[OsStr::new("bootout"), OsStr::new(&target)]));
         Self(())
     }
 }
@@ -252,7 +296,7 @@ impl TryFrom<()> for CliBeforeStop {
         let detached = ServicePaths::build_profile() != "release"
             || SessionEnvironment::requires_inherited_service_environment();
         if !detached {
-            LaunchdAgent(&LaunchAgent::current()).bootout()?;
+            let _ = BootedOutAgent::try_from(&LaunchAgent::current())?;
         }
         Ok(Self(()))
     }
@@ -271,7 +315,7 @@ impl TryFrom<(fn() -> bool, fn() -> io::Result<()>)> for CliStartService {
         if detached {
             Reaper::start(DetachedServiceChild::try_from(binary.0.as_path())?.0)?;
         } else {
-            LaunchdAgent(&LaunchAgent::current()).ensure_running(&binary.0)?;
+            let _ = RunningAgent::try_from((&LaunchAgent::current(), binary.0.as_path()))?;
         }
         wait_live()?;
         Ok(Self(0))
@@ -283,7 +327,7 @@ impl TryFrom<()> for CliInstallService {
 
     fn try_from((): ()) -> io::Result<Self> {
         let binary = DaemonBinary::current()?;
-        let plist = LaunchdAgent(&LaunchAgent::current()).install(&binary.0)?;
+        let plist = InstalledAgent::try_from((&LaunchAgent::current(), binary.0.as_path()))?.0;
         println!("installed: {}", plist.display());
         Ok(Self(0))
     }
@@ -294,7 +338,7 @@ impl TryFrom<()> for CliUninstallService {
 
     fn try_from((): ()) -> io::Result<Self> {
         let agent = LaunchAgent::current();
-        LaunchdAgent(&agent).uninstall()?;
+        let _ = UninstalledAgent::try_from(&agent)?;
         let plist = agent.plist_path()?;
         println!("uninstalled: {}", plist.display());
         Ok(Self(0))
@@ -308,7 +352,7 @@ impl TryFrom<bool> for CliRemotePair {
         let agent = LaunchAgent::current();
         if reset {
             let remote = RemotePaths::current();
-            let _ = LaunchdAgent(&agent).bootout();
+            let _ = BootedOutAgent::try_from(&agent);
             let _ = fs::remove_file(remote.relay_token());
             let _ = RemoteAuthorizationStoreIo(&RemoteAuthorizationStore::current()).reset();
             let _ = fs::remove_file(remote.relay_device());
@@ -317,8 +361,8 @@ impl TryFrom<bool> for CliRemotePair {
         }
         let prepared =
             PreparedPairing::prepare(&RemoteAuthorizationStore::current(), Duration::from_secs(5))?;
-        LaunchdAgent(&agent).ensure_running(&DaemonBinary::current()?.0)?;
-        RemoteExposureIo::set_enabled(true)?;
+        let _ = RunningAgent::try_from((&agent, DaemonBinary::current()?.0.as_path()))?;
+        let _ = RemoteExposureUpdated::try_from(Some(true))?;
         let relay_storage = RelayStorage(prepared.relay);
         let deadline = Instant::now() + Duration::from_secs(20);
         let pairing_url = loop {
@@ -408,13 +452,14 @@ mod tests {
         let bin = PathBuf::from("/usr/local/bin/vmux_service");
         let log = PathBuf::from("/tmp/vmux-dev.log");
 
-        let rewrote = LaunchdAgent(&agent)
-            .reconcile_plist(&plist, &bin, &log)
-            .expect("reconcile");
+        let rewrote =
+            ReconciledPlist::try_from((&agent, plist.as_path(), bin.as_path(), log.as_path()))
+                .expect("reconcile")
+                .0;
 
         assert!(rewrote, "expected reconcile to report write");
         let on_disk = std::fs::read_to_string(&plist).expect("plist exists");
-        assert_eq!(on_disk, agent.plist_xml(&bin, &log));
+        assert_eq!(on_disk, agent.plist_xml(bin.as_path(), log.as_path()));
     }
 
     #[test]
@@ -425,12 +470,16 @@ mod tests {
         let old_bin = PathBuf::from("/old/worktree/target/debug/vmux_service");
         let new_bin = PathBuf::from("/new/worktree/target/debug/vmux_service");
         let plist = directory
-            .write_file("service.plist", agent.plist_xml(&old_bin, &log))
+            .write_file(
+                "service.plist",
+                agent.plist_xml(old_bin.as_path(), log.as_path()),
+            )
             .expect("seed plist");
 
-        let rewrote = LaunchdAgent(&agent)
-            .reconcile_plist(&plist, &new_bin, &log)
-            .expect("reconcile");
+        let rewrote =
+            ReconciledPlist::try_from((&agent, plist.as_path(), new_bin.as_path(), log.as_path()))
+                .expect("reconcile")
+                .0;
 
         assert!(rewrote, "expected reconcile to rewrite drifted plist");
         let on_disk = std::fs::read_to_string(&plist).expect("plist exists");
@@ -451,15 +500,16 @@ mod tests {
         let bin = PathBuf::from("/usr/local/bin/vmux_service");
         let log = PathBuf::from("/tmp/vmux-dev.log");
         let legacy_xml = agent
-            .plist_xml(&bin, &log)
+            .plist_xml(bin.as_path(), log.as_path())
             .replace("VMUX_BUILD_PROFILE", "VMUX_PROFILE");
         let plist = directory
             .write_file("service.plist", &legacy_xml)
             .expect("seed legacy plist");
 
-        let rewrote = LaunchdAgent(&agent)
-            .reconcile_plist(&plist, &bin, &log)
-            .expect("reconcile");
+        let rewrote =
+            ReconciledPlist::try_from((&agent, plist.as_path(), bin.as_path(), log.as_path()))
+                .expect("reconcile")
+                .0;
 
         assert!(
             rewrote,
@@ -482,7 +532,7 @@ mod tests {
         let directory = TempDir::new("vmux-svc-macos-noop").unwrap();
         let bin = PathBuf::from("/usr/local/bin/vmux_service");
         let log = PathBuf::from("/tmp/vmux-dev.log");
-        let xml = agent.plist_xml(&bin, &log);
+        let xml = agent.plist_xml(bin.as_path(), log.as_path());
         let plist = directory
             .write_file("service.plist", &xml)
             .expect("seed matching plist");
@@ -492,9 +542,10 @@ mod tests {
             .expect("mtime");
 
         std::thread::sleep(std::time::Duration::from_millis(10));
-        let rewrote = LaunchdAgent(&agent)
-            .reconcile_plist(&plist, &bin, &log)
-            .expect("reconcile");
+        let rewrote =
+            ReconciledPlist::try_from((&agent, plist.as_path(), bin.as_path(), log.as_path()))
+                .expect("reconcile")
+                .0;
 
         assert!(!rewrote, "expected reconcile to skip matching plist");
         let mtime_after = std::fs::metadata(&plist)

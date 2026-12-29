@@ -59,11 +59,13 @@ pub(crate) mod live {
     use super::super::*;
     use super::spawn_with_identity;
     use crate::RemoteAuthorizationStore;
-    use crate::remote::authorization::{AuthorizationChannels, RemoteAuthorizationPlugin};
+    use crate::remote::authorization::{AuthorizationAuthorityBundle, RemoteAuthorizationPlugin};
+    use crate::wake::ServiceWake;
     use bevy_app::App;
     use bevy_ecs::prelude::Name;
     use std::net::Ipv4Addr;
     use std::sync::Arc;
+    use std::sync::atomic::Ordering;
     use tokio::sync::mpsc;
     use vmux_api::protocol::{SharedEvent, SharedFailure, SharedMessage, SharedResponse};
     use vmux_transport::DeviceId;
@@ -110,9 +112,12 @@ pub(crate) mod live {
                 .ensure()
                 .unwrap();
             let (wake, mut wake_inbox) = mpsc::unbounded_channel();
-            let (authorizations, authorization_runtime) =
-                AuthorizationChannels::with_store(authorization_store.clone())
-                    .open_with_store(wake);
+            let (authorizations, auth_receivers) =
+                RemoteAuthorizations::open_with_waker(ServiceWake::waker(wake));
+            let authorization_runtime = (
+                AuthorizationAuthorityBundle::from(authorization_store.path.clone()),
+                auth_receivers,
+            );
             let authorization_runtime = std::thread::spawn(move || {
                 let mut authorization_app = App::new();
                 authorization_app.add_plugins((
@@ -138,7 +143,9 @@ pub(crate) mod live {
                 }
             });
             let (session_wake, _) = mpsc::unbounded_channel();
-            let (sessions, _) = SessionPublisher::channel(session_wake);
+            let (session_senders, _) =
+                SessionSenders::open_with_waker(ServiceWake::waker(session_wake.clone()));
+            let sessions = SessionPublisher::from((session_senders, session_wake));
             let state = RemoteState {
                 device_id: DeviceId::new(uuid::Uuid::new_v4().to_string()),
                 relay_token: Arc::from("a1.aabb.ccdd"),
@@ -539,8 +546,10 @@ pub(crate) mod live {
             .expect("ensure store");
         let (wake, _wakes) = mpsc::unbounded_channel();
         let (authorizations, _runtime) =
-            AuthorizationChannels::with_store(store).open_with_store(wake.clone());
-        let (sessions, _channels) = SessionPublisher::channel(wake);
+            RemoteAuthorizations::open_with_waker(ServiceWake::waker(wake.clone()));
+        let (session_senders, _channels) =
+            SessionSenders::open_with_waker(ServiceWake::waker(wake.clone()));
+        let sessions = SessionPublisher::from((session_senders, wake));
         let state = RemoteState {
             device_id: DeviceId::new("desk-stop-test"),
             relay_token: Arc::from("a1.1111.2222"),
@@ -551,12 +560,12 @@ pub(crate) mod live {
         let (liveness_tx, liveness_rx) = watch::channel(true);
 
         let accept_task = tokio::spawn(async move {
-            let _lease = state.sessions.registration();
+            let _lease = RegistrationLease::from(&state.sessions);
             inner.accept(state, liveness_rx, control).await;
         });
 
         let until = std::time::Instant::now() + Duration::from_secs(2);
-        while !sessions.registered() {
+        while !sessions.registered.load(Ordering::Acquire) {
             assert!(
                 std::time::Instant::now() < until,
                 "registration lease was not acquired"
@@ -570,7 +579,7 @@ pub(crate) mod live {
             .expect("InnerEndpoint::accept hung after liveness stopped")
             .expect("accept task panicked");
         assert!(
-            !sessions.registered(),
+            !sessions.registered.load(Ordering::Acquire),
             "registration lease must drop when accept exits"
         );
 

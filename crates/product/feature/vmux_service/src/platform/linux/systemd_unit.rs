@@ -71,8 +71,14 @@ impl ServiceUnitSpec {
             other => format!("{base}-service-{other}.service"),
         }
     }
+}
 
-    fn validate_unit_name(name: &str) -> Result<(), ServiceUnitError> {
+struct ValidatedUnitName;
+
+impl TryFrom<&str> for ValidatedUnitName {
+    type Error = ServiceUnitError;
+
+    fn try_from(name: &str) -> Result<Self, Self::Error> {
         let Some(stem) = name.strip_suffix(".service") else {
             return Err(ServiceUnitError::InvalidUnitName);
         };
@@ -83,17 +89,29 @@ impl ServiceUnitSpec {
         {
             return Err(ServiceUnitError::InvalidUnitName);
         }
-        Ok(())
+        Ok(Self)
     }
+}
 
-    fn format_directive_value(value: &str) -> Result<String, ServiceUnitError> {
+struct DirectiveValue(String);
+
+impl TryFrom<&str> for DirectiveValue {
+    type Error = ServiceUnitError;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
         if value.chars().any(|ch| matches!(ch, '\0' | '\n' | '\r')) {
             return Err(ServiceUnitError::ControlCharacter);
         }
-        Ok(value.replace('%', "%%"))
+        Ok(Self(value.replace('%', "%%")))
     }
+}
 
-    fn format_exec_arg(value: &str) -> Result<String, ServiceUnitError> {
+struct ExecArg(String);
+
+impl TryFrom<&str> for ExecArg {
+    type Error = ServiceUnitError;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
         if value.chars().any(|ch| matches!(ch, '\0' | '\n' | '\r')) {
             return Err(ServiceUnitError::ControlCharacter);
         }
@@ -117,10 +135,16 @@ impl ServiceUnitSpec {
         if needs_quotes {
             out.push('"');
         }
-        Ok(out)
+        Ok(Self(out))
     }
+}
 
-    fn format_env_entry(key: &str, value: &str) -> Result<String, ServiceUnitError> {
+struct EnvEntry(String);
+
+impl TryFrom<(&str, &str)> for EnvEntry {
+    type Error = ServiceUnitError;
+
+    fn try_from((key, value): (&str, &str)) -> Result<Self, Self::Error> {
         let valid_key = !key.is_empty()
             && key.bytes().enumerate().all(|(idx, byte)| {
                 matches!(
@@ -145,18 +169,12 @@ impl ServiceUnitSpec {
             }
         }
         escaped.push('"');
-        Ok(escaped)
+        Ok(Self(escaped))
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct ServiceUnit(String);
-
-impl ServiceUnit {
-    pub(super) fn as_str(&self) -> &str {
-        &self.0
-    }
-}
 
 impl fmt::Display for ServiceUnit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -174,7 +192,7 @@ impl TryFrom<&ServiceUnitSpec> for ServiceUnit {
     type Error = ServiceUnitError;
 
     fn try_from(spec: &ServiceUnitSpec) -> Result<Self, Self::Error> {
-        ServiceUnitSpec::validate_unit_name(&spec.unit_name)?;
+        let _ = ValidatedUnitName::try_from(spec.unit_name.as_str())?;
         if spec.binary.as_os_str().is_empty() {
             return Err(ServiceUnitError::EmptyBinaryPath);
         }
@@ -184,20 +202,20 @@ impl TryFrom<&ServiceUnitSpec> for ServiceUnit {
         if !spec.log_path.is_absolute() {
             return Err(ServiceUnitError::RelativeLogPath);
         }
-        let description = ServiceUnitSpec::format_directive_value(&spec.description)?;
+        let description = DirectiveValue::try_from(spec.description.as_str())?.0;
         let binary_str = spec.binary.to_string_lossy();
         let mut exec_parts = Vec::with_capacity(1 + spec.args.len());
-        exec_parts.push(ServiceUnitSpec::format_exec_arg(&binary_str)?);
+        exec_parts.push(ExecArg::try_from(binary_str.as_ref())?.0);
         for arg in &spec.args {
-            exec_parts.push(ServiceUnitSpec::format_exec_arg(arg)?);
+            exec_parts.push(ExecArg::try_from(arg.as_str())?.0);
         }
         let exec_start = exec_parts.join(" ");
-        let profile_env = ServiceUnitSpec::format_env_entry("VMUX_BUILD_PROFILE", &spec.profile)?;
+        let profile_env = EnvEntry::try_from(("VMUX_BUILD_PROFILE", spec.profile.as_str()))?.0;
         let mut extra_envs = Vec::with_capacity(spec.environment.len());
         for (key, value) in &spec.environment {
-            extra_envs.push(ServiceUnitSpec::format_env_entry(key, value)?);
+            extra_envs.push(EnvEntry::try_from((key.as_str(), value.as_str()))?.0);
         }
-        let log_value = ServiceUnitSpec::format_directive_value(&spec.log_path.to_string_lossy())?;
+        let log_value = DirectiveValue::try_from(spec.log_path.to_string_lossy().as_ref())?.0;
 
         let mut content = String::new();
         content.push_str("[Unit]\n");
@@ -223,11 +241,10 @@ impl TryFrom<&ServiceUnitSpec> for ServiceUnit {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct SystemdUserDir(pub(super) PathBuf);
 
-impl SystemdUserDir {
-    pub(super) fn resolve(
-        xdg_config_home: Option<&OsStr>,
-        home: Option<&OsStr>,
-    ) -> io::Result<Self> {
+impl TryFrom<(Option<&OsStr>, Option<&OsStr>)> for SystemdUserDir {
+    type Error = io::Error;
+
+    fn try_from((xdg_config_home, home): (Option<&OsStr>, Option<&OsStr>)) -> io::Result<Self> {
         if let Some(xdg) = xdg_config_home
             && !xdg.is_empty()
             && Path::new(xdg).is_absolute()
@@ -249,17 +266,19 @@ impl SystemdUserDir {
             "neither XDG_CONFIG_HOME nor HOME environment variable is set",
         ))
     }
+}
 
+impl SystemdUserDir {
     pub(super) fn current() -> io::Result<Self> {
         let home = vmux_path::UserHome::current().map(PathBuf::from);
         let xdg_config_home = crate::storage::pairing::ServiceEnvConfig::from(
             crate::storage::pairing::ProcessServiceEnv,
         )
         .xdg_config_home;
-        Self::resolve(
+        Self::try_from((
             xdg_config_home.as_deref(),
             home.as_deref().map(Path::as_os_str),
-        )
+        ))
     }
 
     pub(super) fn unit_path(&self, unit_name: &str) -> PathBuf {
@@ -282,13 +301,13 @@ impl SystemdUnitFile {
             Err(error) if error.kind() == io::ErrorKind::NotFound => None,
             Err(error) => return Err(error),
         };
-        if current.as_deref() == Some(unit.as_str()) {
+        if current.as_deref() == Some(unit.as_ref()) {
             return Ok(false);
         }
         if let Some(parent) = self.path.parent() {
             fs::create_dir_all(parent)?;
         }
-        ServiceFs(&self.path).write(unit.as_str())?;
+        ServiceFs(&self.path).write(unit.as_ref())?;
         Ok(true)
     }
 
@@ -329,7 +348,7 @@ mod tests {
             Path::new("/tmp/vmux-dev.log"),
         );
         let unit = ServiceUnit::try_from(&spec).expect("valid unit");
-        let text = unit.as_str();
+        let text = unit.as_ref();
         assert!(text.contains("[Unit]\n"));
         assert!(text.contains("After=default.target\n"));
         assert!(text.contains("[Service]\n"));
@@ -361,7 +380,7 @@ mod tests {
         spec.environment = vec![("VMUX_TAG".to_string(), "a\"b\\c%d".to_string())];
 
         let unit = ServiceUnit::try_from(&spec).expect("escaped unit");
-        let text = unit.as_str();
+        let text = unit.as_ref();
         assert!(text.contains("Description=Vmux 100%% Daemon\n"));
         assert!(text.contains(
             "ExecStart=\"/opt/Vmux \\\"Lab\\\"/bin/vmux_service\" --dir \"/home/user/my $$dir\\\\path\" \"%%h/spec\" \"\"\n"
@@ -424,10 +443,10 @@ mod tests {
 
     #[test]
     fn systemd_user_dir_resolves_xdg_config_home_with_home_fallback() {
-        let xdg = SystemdUserDir::resolve(
+        let xdg = SystemdUserDir::try_from((
             Some(OsStr::new("/custom/xdg")),
             Some(OsStr::new("/home/alice")),
-        )
+        ))
         .unwrap();
         assert_eq!(xdg.0, PathBuf::from("/custom/xdg/systemd/user"));
         assert_eq!(
@@ -435,10 +454,10 @@ mod tests {
             PathBuf::from("/custom/xdg/systemd/user/vmux-service.service")
         );
 
-        let relative_xdg = SystemdUserDir::resolve(
+        let relative_xdg = SystemdUserDir::try_from((
             Some(OsStr::new("relative/xdg")),
             Some(OsStr::new("/home/alice")),
-        )
+        ))
         .unwrap();
         assert_eq!(
             relative_xdg.0,
@@ -446,13 +465,14 @@ mod tests {
         );
 
         let empty_xdg =
-            SystemdUserDir::resolve(Some(OsStr::new("")), Some(OsStr::new("/home/alice"))).unwrap();
+            SystemdUserDir::try_from((Some(OsStr::new("")), Some(OsStr::new("/home/alice"))))
+                .unwrap();
         assert_eq!(
             empty_xdg.0,
             PathBuf::from("/home/alice/.config/systemd/user")
         );
 
-        let missing = SystemdUserDir::resolve(None, None).unwrap_err();
+        let missing = SystemdUserDir::try_from((None, None)).unwrap_err();
         assert_eq!(missing.kind(), io::ErrorKind::NotFound);
 
         if std::env::var_os("HOME").is_some() || std::env::var_os("XDG_CONFIG_HOME").is_some() {
@@ -464,7 +484,8 @@ mod tests {
     #[test]
     fn unit_file_reconcile_writes_skips_matching_rewrites_drift_and_removes() {
         let directory = vmux_test::TempDir::new("vmux-svc-systemd").unwrap();
-        let unit_dir = SystemdUserDir::resolve(Some(directory.path().as_os_str()), None).unwrap();
+        let unit_dir =
+            SystemdUserDir::try_from((Some(directory.path().as_os_str()), None)).unwrap();
         let spec_v1 = ServiceUnitSpec::for_profile(
             "dev",
             Path::new("/opt/v1/vmux_service"),
@@ -475,7 +496,7 @@ mod tests {
         let file = SystemdUnitFile::new(path.clone());
 
         assert!(file.reconcile(&unit_v1).unwrap());
-        assert_eq!(fs::read_to_string(&path).unwrap(), unit_v1.as_str());
+        assert_eq!(fs::read_to_string(&path).unwrap(), unit_v1.as_ref());
 
         let mtime_before = fs::metadata(&path).unwrap().modified().unwrap();
         std::thread::sleep(std::time::Duration::from_millis(10));
@@ -490,7 +511,7 @@ mod tests {
         );
         let unit_v2 = ServiceUnit::try_from(&spec_v2).unwrap();
         assert!(file.reconcile(&unit_v2).unwrap());
-        assert_eq!(fs::read_to_string(&path).unwrap(), unit_v2.as_str());
+        assert_eq!(fs::read_to_string(&path).unwrap(), unit_v2.as_ref());
 
         assert!(file.remove().unwrap());
         assert!(!path.exists());

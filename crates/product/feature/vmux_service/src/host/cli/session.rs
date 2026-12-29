@@ -9,7 +9,10 @@ use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_ecs::cli::{CliInvocation, CliOutcome, CliWake};
 
 use super::attach::AttachSession;
-use super::daemon_client::{DaemonProcessMatcher, DaemonSessionClient, SessionListFormatter};
+use super::daemon_client::{
+    DaemonConnect, DaemonProcessCreate, DaemonProcessList, MatchedDaemonProcess,
+    SessionListFormatter,
+};
 use crate::platform::StdinIsTty;
 
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
@@ -113,13 +116,16 @@ fn list(
             });
             continue;
         };
-        let client = DaemonSessionClient { profile };
         let (sender, receiver) = oneshot::channel();
         let wake = wake.as_deref().cloned();
         drop(runtime.0.spawn(async move {
-            let outcome = match client.list_processes().await {
+            let outcome = match (DaemonProcessList { profile }).await {
                 Ok(processes) => Ok(SessionCliOutcome {
-                    text: SessionListFormatter(&processes).format(json_out),
+                    text: SessionListFormatter {
+                        processes: &processes,
+                        json_out,
+                    }
+                    .to_string(),
                     exit_code: 0,
                 }),
                 Err(error) => Err(error),
@@ -187,7 +193,6 @@ fn create(
             });
             continue;
         };
-        let client = DaemonSessionClient { profile };
         let (sender, receiver) = oneshot::channel();
         let wake = wake.as_deref().cloned();
         drop(runtime.0.spawn(async move {
@@ -206,22 +211,22 @@ fn create(
                 if let Some(label) = name.as_deref() {
                     env.push(("VMUX_SESSION_NAME".to_string(), label.to_string()));
                 }
-                let pid = client
-                    .create_process(
+                let pid = DaemonProcessCreate {
+                    profile,
+                    process_id,
+                    request: ClientMessage::CreateProcess {
                         process_id,
-                        ClientMessage::CreateProcess {
-                            process_id,
-                            command: program.clone(),
-                            args,
-                            cwd: cwd.clone(),
-                            env,
-                            cols,
-                            rows,
-                            persistent: true,
-                            history_limit: None,
-                        },
-                    )
-                    .await?;
+                        command: program.clone(),
+                        args,
+                        cwd: cwd.clone(),
+                        env,
+                        cols,
+                        rows,
+                        persistent: true,
+                        history_limit: None,
+                    },
+                }
+                .await?;
                 let text = if json_out {
                     json!({ "ok": true, "id": process_id.to_string(), "pid": pid, "name": name, "shell": program, "cwd": cwd, "cols": cols, "rows": rows }).to_string()
                 } else {
@@ -270,16 +275,18 @@ fn attach(
             });
             continue;
         };
-        let client = DaemonSessionClient {
-            profile: profile.clone(),
-        };
         let (sender, receiver) = oneshot::channel();
         let wake = wake.as_deref().cloned();
         drop(runtime.0.spawn(async move {
             let outcome = async move {
-                let processes = client.list_processes().await?;
+                let processes = DaemonProcessList {
+                    profile: profile.clone(),
+                }
+                .await?;
                 let chosen = match target.as_deref() {
-                    Some(raw) => DaemonProcessMatcher(&processes).find(raw)?.clone(),
+                    Some(raw) => MatchedDaemonProcess::try_from((processes.as_slice(), raw))?
+                        .0
+                        .clone(),
                     None => processes
                         .last()
                         .cloned()
@@ -292,7 +299,6 @@ fn attach(
                     profile,
                     process_id: chosen.id,
                 }
-                .run()
                 .await?;
                 let text = if json_out {
                     json!({ "ok": true, "detached": chosen.id.to_string() }).to_string()
@@ -352,19 +358,25 @@ fn kill(
             });
             continue;
         };
-        let client = DaemonSessionClient { profile };
         let (sender, receiver) = oneshot::channel();
         let wake = wake.as_deref().cloned();
         drop(runtime.0.spawn(async move {
             let outcome = async move {
-                let processes = client.list_processes().await?;
+                let processes = DaemonProcessList {
+                    profile: profile.clone(),
+                }
+                .await?;
                 let ids: Vec<ProcessId> = if all {
                     processes.iter().map(|proc| proc.id).collect()
                 } else {
                     let raw = target.as_deref().unwrap_or_default();
-                    vec![DaemonProcessMatcher(&processes).find(raw)?.id]
+                    vec![
+                        MatchedDaemonProcess::try_from((processes.as_slice(), raw))?
+                            .0
+                            .id,
+                    ]
                 };
-                let conn = client.connect().await?;
+                let conn = DaemonConnect { profile }.await?;
                 for &process_id in &ids {
                     conn.send(&ClientMessage::KillProcess { process_id })
                         .await
@@ -421,14 +433,15 @@ fn check_exists(
             });
             continue;
         };
-        let client = DaemonSessionClient { profile };
         let (sender, receiver) = oneshot::channel();
         let wake = wake.as_deref().cloned();
         drop(runtime.0.spawn(async move {
             let outcome = async move {
-                let processes = client.list_processes().await?;
+                let processes = DaemonProcessList { profile }.await?;
                 let matched = match target.as_deref() {
-                    Some(raw) => DaemonProcessMatcher(&processes).find(raw).ok().cloned(),
+                    Some(raw) => MatchedDaemonProcess::try_from((processes.as_slice(), raw))
+                        .ok()
+                        .map(|matched| matched.0.clone()),
                     None => processes.first().cloned(),
                 };
                 match matched {

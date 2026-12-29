@@ -22,7 +22,9 @@ use vmux_transport::{
     ServiceRequest, ServiceUnavailable, ShutdownSet,
 };
 
-use super::client::{ServiceClient, ServiceHandle, ServiceWake};
+use super::client::{
+    ConnectedServiceHandle, ServiceClient, ServiceDrain, ServiceHandle, ServiceRunning, ServiceWake,
+};
 use super::retry::ServiceConnectRetry;
 
 #[derive(Component)]
@@ -149,11 +151,12 @@ fn shutdown(
             "Vmux service did not finish startup before shutdown",
         ))
     } else {
-        crate::RuntimeHandoff::shutdown_runtime(
-            &lifetime.socket,
-            &lifetime.lock,
+        crate::storage::handoff::RuntimeShutdown::try_from((
+            lifetime.socket.as_path(),
+            lifetime.lock.as_path(),
             deadline.saturating_duration_since(std::time::Instant::now()),
-        )
+        ))
+        .map(|_| ())
     };
     let mut result = if lifetime.child.is_none()
         && let Err(error) = &result
@@ -165,11 +168,12 @@ fn shutdown(
                 | std::io::ErrorKind::BrokenPipe
         ) {
         match ManagedAgentBootedOut::try_from(&lifetime.managed).map(|booted| booted.0) {
-            Ok(true) => crate::RuntimeHandoff::shutdown_runtime(
-                &lifetime.socket,
-                &lifetime.lock,
+            Ok(true) => crate::storage::handoff::RuntimeShutdown::try_from((
+                lifetime.socket.as_path(),
+                lifetime.lock.as_path(),
                 std::time::Duration::from_secs(3),
-            ),
+            ))
+            .map(|_| ()),
             Ok(false) => result,
             Err(error) => Err(error),
         }
@@ -202,7 +206,7 @@ fn start(mut commands: Commands, wake: Option<Res<JobWake>>) {
         ServiceWakeCallback(wake),
         PendingServiceRequests::default(),
     ));
-    if ServiceHandle::service_running() {
+    if ServiceRunning::from(()).0 {
         tracing::info!("service already running");
         if let Ok(binary) = DaemonBinary::current() {
             service.insert(binary);
@@ -329,7 +333,7 @@ fn start_connection(
             if std::thread::Builder::new()
                 .name("service-connect-worker".into())
                 .spawn(move || {
-                    let _ = sender.send(ServiceHandle::connect(wake.clone()));
+                    let _ = sender.send(ConnectedServiceHandle::from(wake.clone()).0);
                     if let Some(wake) = &wake {
                         wake.wake_by_ref();
                     }
@@ -344,7 +348,7 @@ fn start_connection(
             }
         } else if let (Some(binary), Some(lifetime)) = (binary, lifetime.as_deref_mut())
             && lifetime.child.is_none()
-            && !ServiceHandle::service_running()
+            && !ServiceRunning::from(()).0
         {
             let reg = Backend::requires_registration(binary, crate::ServicePaths::build_profile());
             if !(reg && lifetime.launched) {
@@ -447,7 +451,7 @@ fn send_requests(
 ) {
     let (entity, client, mut pending) = runtime.into_inner();
     while let Some(message) = pending.0.front().cloned() {
-        if !client.0.send(message) {
+        if client.0.cmd_tx.send(message).is_err() {
             commands.entity(entity).insert(ServiceDisconnected);
             return;
         }
@@ -463,7 +467,7 @@ fn receive_messages(
     mut commands: Commands,
 ) {
     let (entity, client, wake) = *client;
-    let drained = client.0.drain_with_status();
+    let drained = ServiceDrain::from(&client.0);
     for message in drained.messages {
         inbound.write(ServiceInbound(message));
     }

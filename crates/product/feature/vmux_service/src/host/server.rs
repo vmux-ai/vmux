@@ -13,8 +13,11 @@ use vmux_transport::{Executor, Register, Wake};
 pub use super::peer::TrustedDesktop;
 use super::peer::{ClientPeer, DesktopPeer, PendingClient};
 use crate::platform::EffectiveUid;
-use crate::remote::authorization::AuthorizationChannels;
+use crate::remote::authorization::{
+    AuthorizationAuthorityBundle, RemoteAuthorizationStore, RemoteAuthorizations,
+};
 use crate::remote::client_operation::ClientOperations;
+use crate::wake::ServiceWake;
 use connection::{Connection, ConnectionRuntime};
 use listener::Listener as ListenerDriver;
 use vmux_transport::service::{RemoteOperationHandle, ServiceProtocolHandle};
@@ -90,7 +93,12 @@ fn prepare(
         }
         let (processes, process_runtime) = Runtime::new(wake.0.clone());
         let (client_operations, client_operation_runtime) = ClientOperations::new(wake.0.clone());
-        let (authorizations, authorization_runtime) = AuthorizationChannels::open(wake.0.clone());
+        let (authorizations, auth_receivers) =
+            RemoteAuthorizations::open_with_waker(ServiceWake::waker(wake.0.clone()));
+        let authorization_runtime = (
+            AuthorizationAuthorityBundle::from(RemoteAuthorizationStore::current().path),
+            auth_receivers,
+        );
         commands.entity(entity).insert((
             Name::new("vmux service"),
             RuntimeHandle(processes.clone()),
@@ -223,23 +231,29 @@ fn dispatch_clients(
         let Some(stream) = pending.0.take() else {
             continue;
         };
-        let mut client = ConnectionRuntime::new(
-            processes.0.clone(),
-            Vec::new(),
-            shutdown.0.clone(),
-            started_at.0,
-        )
-        .admitted(admitted)
-        .observations(
-            observations
+        let mut bound_protocols = Vec::with_capacity(protocols.0.len());
+        for protocol in &protocols.0 {
+            bound_protocols.push(
+                protocol
+                    .clone()
+                    .bind_local(entity.to_bits(), peer.0, admitted),
+            );
+        }
+        let client = ConnectionRuntime {
+            processes: processes.0.clone(),
+            protocols: bound_protocols,
+            shutdown: shutdown.0.clone(),
+            started_at: started_at.0,
+            observations: observations
                 .get(parent.parent())
                 .ok()
                 .map(|source| source.0.subscribe()),
-        );
-        for protocol in &protocols.0 {
-            client = client.with_local(entity.to_bits(), protocol.clone(), peer.0, admitted);
-        }
-        let connection = Connection::new(stream, client);
+            admitted,
+        };
+        let connection = Connection {
+            stream,
+            runtime: client,
+        };
         let wake = wake.0.clone();
         let task = executor.0.spawn(async move {
             if let Err(error) = connection.await {

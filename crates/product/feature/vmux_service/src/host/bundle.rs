@@ -1,10 +1,10 @@
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AppBundle(PathBuf);
+pub struct AppBundle(pub PathBuf);
 
-impl AppBundle {
-    pub fn path(&self) -> &Path {
+impl AsRef<Path> for AppBundle {
+    fn as_ref(&self) -> &Path {
         &self.0
     }
 }

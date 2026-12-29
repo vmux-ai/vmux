@@ -4,16 +4,17 @@ use std::io;
 use std::path::Path;
 use std::time::Duration;
 
-use super::file::{PrivateFile, RemoteFs};
+use super::credential::WaitedAccountRelayCredential;
+use super::file::{PrivateFileWritten, RemoteFileText};
 use crate::remote::pairing::{PairingInfo, PersistedRelay, PreparedPairing, Relay};
-use crate::{AccountRelayCredential, RemoteAuthorizationStore, RemotePaths};
+use crate::{RemoteAuthorizationStore, RemotePaths};
 
 impl PreparedPairing {
     pub fn prepare(
         authorizations: &RemoteAuthorizationStore,
         timeout: Duration,
     ) -> io::Result<Self> {
-        let _credential = AccountRelayCredential::wait(timeout)?;
+        let _credential = WaitedAccountRelayCredential::try_from(timeout)?.0;
         let pairing_token = crate::RemoteAuthorizationStoreIo(authorizations).pairing_token()?;
         let relay = RelayStorage::from_env();
         RelayStorage(relay.clone()).persist()?;
@@ -73,7 +74,9 @@ impl RelayStorage {
 
     pub(crate) fn configured() -> Relay {
         let path = RemotePaths::current().relay_url();
-        let persisted = RemoteFs::read_to_string(&path).ok();
+        let persisted = RemoteFileText::try_from(path.as_path())
+            .ok()
+            .map(|text| text.0);
         let relay = Relay::configured_from(RelayEnv::default().0.as_deref(), persisted.as_deref());
 
         if let Some(recorded) = &persisted
@@ -92,7 +95,11 @@ impl RelayStorage {
 
     pub(crate) fn persist(&self) -> io::Result<()> {
         let path = RemotePaths::current().relay_url();
-        PrivateFile::new(path).write(PersistedRelay::from(&self.0).contents())
+        let _ = PrivateFileWritten::try_from((
+            path.as_path(),
+            PersistedRelay::from(&self.0).contents().as_bytes(),
+        ))?;
+        Ok(())
     }
 
     pub(crate) fn base_url(&self) -> Result<Option<String>, String> {
@@ -149,7 +156,7 @@ impl RemoteRegistration {
     }
 
     fn read(path: &Path) -> Option<String> {
-        let contents = RemoteFs::read_to_string(path).ok()?;
+        let contents = RemoteFileText::try_from(path).ok()?.0;
         let trimmed = contents.trim();
         (!trimmed.is_empty()).then(|| trimmed.to_string())
     }

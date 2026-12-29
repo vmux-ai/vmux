@@ -2,14 +2,14 @@ use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use super::file::RemoteFs;
+use super::file::RemoteFileText;
 use crate::platform::NonblockingLockFlags;
 
 pub(crate) struct ServiceFs<'a>(pub(crate) &'a Path);
 
 impl ServiceFs<'_> {
     pub(crate) fn read_to_string(&self) -> io::Result<String> {
-        RemoteFs::read_to_string(self.0)
+        RemoteFileText::try_from(self.0).map(|text| text.0)
     }
 
     pub(crate) fn write(&self, contents: impl AsRef<[u8]>) -> io::Result<()> {

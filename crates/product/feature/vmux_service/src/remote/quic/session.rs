@@ -1,16 +1,12 @@
-use bevy_app::App;
-use bevy_ecs::prelude::Bundle;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::mpsc;
 use vmux_ecs::channel::ChannelSender;
 use vmux_transport::DeviceId;
 
-use crate::wake::ServiceWake;
-
 #[vmux_ecs::channels]
 #[derive(Clone)]
-struct SessionSenders {
+pub(crate) struct SessionSenders {
     started: ChannelSender<SessionStarted>,
     ended: ChannelSender<SessionEnded>,
 }
@@ -18,74 +14,57 @@ struct SessionSenders {
 #[derive(Clone)]
 pub(crate) struct SessionPublisher {
     senders: SessionSenders,
-    wake: mpsc::UnboundedSender<()>,
-    registered: Arc<AtomicBool>,
-    unentitled: Arc<AtomicBool>,
+    pub(crate) wake: mpsc::UnboundedSender<()>,
+    pub(crate) registered: Arc<AtomicBool>,
+    pub(crate) unentitled: Arc<AtomicBool>,
 }
 
-impl SessionPublisher {
-    pub(crate) fn add_channels(app: &mut App) {
-        SessionSenders::add_channels(app);
-    }
-
-    pub(crate) fn channel(wake: mpsc::UnboundedSender<()>) -> (Self, impl Bundle) {
-        let (senders, receivers) =
-            SessionSenders::open_with_waker(ServiceWake::waker(wake.clone()));
-        (
-            Self {
-                senders,
-                wake,
-                registered: Arc::new(AtomicBool::new(false)),
-                unentitled: Arc::new(AtomicBool::new(false)),
-            },
-            receivers,
-        )
-    }
-
-    pub(crate) fn registered(&self) -> bool {
-        self.registered.load(Ordering::Acquire)
-    }
-
-    pub(crate) fn unentitled(&self) -> bool {
-        self.unentitled.load(Ordering::Acquire)
-    }
-
-    pub(crate) fn mark_unentitled(&self) {
-        self.unentitled.store(true, Ordering::Release);
-        let _ = self.wake.send(());
-    }
-
-    pub(crate) fn clear_unentitled(&self) {
-        self.unentitled.store(false, Ordering::Release);
-        self.notify_wake();
-    }
-
-    pub(crate) fn notify_wake(&self) {
-        let _ = self.wake.send(());
-    }
-
-    pub(crate) fn registration(&self) -> RegistrationLease {
-        self.unentitled.store(false, Ordering::Release);
-        self.registered.store(true, Ordering::Release);
-        let _ = self.wake.send(());
-        RegistrationLease {
-            registered: self.registered.clone(),
-            wake: self.wake.clone(),
+impl From<(SessionSenders, mpsc::UnboundedSender<()>)> for SessionPublisher {
+    fn from((senders, wake): (SessionSenders, mpsc::UnboundedSender<()>)) -> Self {
+        Self {
+            senders,
+            wake,
+            registered: Arc::new(AtomicBool::new(false)),
+            unentitled: Arc::new(AtomicBool::new(false)),
         }
     }
+}
 
-    pub(super) fn open(&self, id: usize, device: DeviceId) -> SessionLease {
-        let _ = self.senders.started.send(SessionStarted { id, device });
-        SessionLease {
-            id,
-            ended: self.senders.ended.clone(),
-        }
+pub(crate) struct UnentitledMarked;
+
+impl From<&SessionPublisher> for UnentitledMarked {
+    fn from(publisher: &SessionPublisher) -> Self {
+        publisher.unentitled.store(true, Ordering::Release);
+        let _ = publisher.wake.send(());
+        Self
+    }
+}
+
+pub(crate) struct UnentitledCleared;
+
+impl From<&SessionPublisher> for UnentitledCleared {
+    fn from(publisher: &SessionPublisher) -> Self {
+        publisher.unentitled.store(false, Ordering::Release);
+        let _ = publisher.wake.send(());
+        Self
     }
 }
 
 pub(crate) struct RegistrationLease {
     registered: Arc<AtomicBool>,
     wake: mpsc::UnboundedSender<()>,
+}
+
+impl From<&SessionPublisher> for RegistrationLease {
+    fn from(publisher: &SessionPublisher) -> Self {
+        publisher.unentitled.store(false, Ordering::Release);
+        publisher.registered.store(true, Ordering::Release);
+        let _ = publisher.wake.send(());
+        Self {
+            registered: publisher.registered.clone(),
+            wake: publisher.wake.clone(),
+        }
+    }
 }
 
 impl Drop for RegistrationLease {
@@ -109,6 +88,19 @@ pub(super) struct SessionLease {
     ended: ChannelSender<SessionEnded>,
 }
 
+impl From<(&SessionPublisher, usize, DeviceId)> for SessionLease {
+    fn from((publisher, id, device): (&SessionPublisher, usize, DeviceId)) -> Self {
+        let _ = publisher
+            .senders
+            .started
+            .send(SessionStarted { id, device });
+        Self {
+            id,
+            ended: publisher.senders.ended.clone(),
+        }
+    }
+}
+
 impl Drop for SessionLease {
     fn drop(&mut self) {
         let _ = self.ended.send(SessionEnded { id: self.id });
@@ -118,14 +110,17 @@ impl Drop for SessionLease {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wake::ServiceWake;
 
     #[test]
     fn clear_unentitled_and_notify_wake_signal_the_wake_channel() {
         let (wake_tx, mut wake_rx) = mpsc::unbounded_channel();
-        let (publisher, _channels) = SessionPublisher::channel(wake_tx);
-        publisher.clear_unentitled();
+        let (senders, _channels) =
+            SessionSenders::open_with_waker(ServiceWake::waker(wake_tx.clone()));
+        let publisher = SessionPublisher::from((senders, wake_tx));
+        let _ = UnentitledCleared::from(&publisher);
         assert!(wake_rx.try_recv().is_ok());
-        publisher.notify_wake();
+        let _ = publisher.wake.send(());
         assert!(wake_rx.try_recv().is_ok());
     }
 }

@@ -12,11 +12,12 @@ use vmux_ecs::JobWake;
 use vmux_job::{AsyncTaskCompleted, AsyncTaskFailed, AsyncTaskPlugin, Lane, PendingAsyncTask};
 
 use crate::pairing::{PreparedPairing, Relay};
-use crate::storage::pairing::RelayStorage;
-use crate::{
-    AccountRelayCredentialIo, RemoteAuthorizationStore, RemoteAuthorizationStoreIo,
-    RemoteExposureIo,
+use crate::storage::credential::{
+    CurrentAccountRelayCredentialCleared, CurrentAccountRelayCredentialWritten,
 };
+use crate::storage::file::{PersistedRemoteExposure, RemoteExposureUpdated};
+use crate::storage::pairing::RelayStorage;
+use crate::{RemoteAuthorizationStore, RemoteAuthorizationStoreIo};
 
 pub(super) struct RemoteStoragePlugin;
 
@@ -79,7 +80,7 @@ fn bootstrap(mut commands: Commands) {
     let devices = RemoteAuthorizationStoreIo(&authorizations)
         .devices()
         .unwrap_or_default();
-    let persisted_enabled = RemoteExposureIo::persisted();
+    let persisted_enabled = PersistedRemoteExposure::from(()).0;
     commands.spawn((
         Name::new("Remote host bootstrap"),
         RemoteHostBootstrap {
@@ -97,18 +98,18 @@ fn sync_account_credential(
     let mut wrote = false;
     for request in requests.read() {
         let ok = match &request.credential {
-            Some(credential) => match AccountRelayCredentialIo::write_current(
+            Some(credential) => match CurrentAccountRelayCredentialWritten::try_from((
                 &credential.device_id,
-                &credential.assertion,
-            ) {
-                Ok(()) => true,
+                credential.assertion.as_str(),
+            )) {
+                Ok(_) => true,
                 Err(error) => {
                     tracing::warn!(%error, "remote: failed to persist account relay assertion");
                     false
                 }
             },
             None => {
-                AccountRelayCredentialIo::clear_current();
+                let _ = CurrentAccountRelayCredentialCleared::from(());
                 true
             }
         };
@@ -131,10 +132,7 @@ fn set_exposure(
 ) {
     let mut wrote = false;
     for request in requests.read() {
-        let outcome = match request.enabled {
-            Some(enabled) => RemoteExposureIo::set_enabled(enabled),
-            None => RemoteExposureIo::clear(),
-        };
+        let outcome = RemoteExposureUpdated::try_from(request.enabled).map(|_| ());
         results.write(RemoteExposureSaved {
             target: request.target,
             generation: request.generation,

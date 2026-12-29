@@ -7,7 +7,7 @@ use tokio::net::UnixStream;
 use vmux_transport::service_peer::{CodeRequirement, LocalPeer};
 
 use crate::platform::EffectiveUid;
-use crate::storage::file::RemoteFs;
+use crate::storage::file::BundleFileText;
 
 #[derive(Component)]
 pub struct TrustedDesktop {
@@ -55,9 +55,9 @@ struct BundleExecutable<'a>(&'a Path);
 
 impl BundleExecutable<'_> {
     fn resolve(&self) -> PathBuf {
-        let executable = RemoteFs::read_bundle_to_string(&self.0.join("Contents/Info.plist"))
+        let executable = BundleFileText::try_from(self.0.join("Contents/Info.plist").as_path())
             .ok()
-            .and_then(|plist| Self::parse_plist_executable(&plist).map(str::to_owned))
+            .and_then(|plist| Self::parse_plist_executable(&plist.0).map(str::to_owned))
             .unwrap_or_else(|| "vmux_desktop".to_string());
         self.0.join("Contents/MacOS").join(executable)
     }

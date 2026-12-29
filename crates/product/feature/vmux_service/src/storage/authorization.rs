@@ -15,7 +15,7 @@ use vmux_ecs::channel::SpawnSender;
 use vmux_path::{BoundedFile, FileCodecError};
 use vmux_transport::{ClientCredential, DeviceId};
 
-use super::file::{PrivateFile, RemoteFs};
+use super::file::{MAX_REMOTE_READ_BYTES, PrivateFileWritten};
 use crate::RemotePaths;
 use crate::platform::LockedAuthorizationFile;
 
@@ -199,7 +199,7 @@ impl AuthorizationFile {
 
     pub(crate) fn read(path: &Path) -> io::Result<Option<(u64, StoredAuthorizations)>> {
         let target = Self(path.to_path_buf());
-        BoundedFile::read_optional_decoded(&target.0, RemoteFs::MAX_READ_BYTES, |bytes| {
+        BoundedFile::read_optional_decoded(&target.0, MAX_REMOTE_READ_BYTES, |bytes| {
             let text =
                 str::from_utf8(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
             let parsed =
@@ -225,7 +225,7 @@ impl AuthorizationFile {
         }
         for legacy in [target.0.with_extension(""), target.0.with_extension("json")] {
             let Some(parsed) =
-                BoundedFile::read_optional_decoded(&legacy, RemoteFs::MAX_READ_BYTES, |bytes| {
+                BoundedFile::read_optional_decoded(&legacy, MAX_REMOTE_READ_BYTES, |bytes| {
                     serde_json::from_slice::<StoredAuthorizations>(bytes)
                 })
                 .map_err(|error| match error {
@@ -255,7 +255,7 @@ impl AuthorizationFile {
             "{}\n",
             ser::to_string_pretty(file, pretty).map_err(io::Error::other)?
         );
-        PrivateFile::new(target.0).write(text.as_bytes())?;
+        let _ = PrivateFileWritten::try_from((target.0.as_path(), text.as_bytes()))?;
         Ok(Self::fingerprint(text.as_bytes()))
     }
 

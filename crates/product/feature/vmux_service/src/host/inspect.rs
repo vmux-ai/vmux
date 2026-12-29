@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use tokio::sync::{mpsc, oneshot};
@@ -81,75 +79,58 @@ struct InspectDriver {
     wake: mpsc::UnboundedSender<()>,
 }
 
-impl InspectDriver {
-    fn new(wake: mpsc::UnboundedSender<()>) -> (Self, InspectInbox) {
-        let (tx, rx) = mpsc::channel(32);
-        (Self { tx, wake }, InspectInbox(rx))
-    }
-}
-
 impl From<InspectDriver> for ServiceProtocolHandle {
     fn from(driver: InspectDriver) -> Self {
         Self::new(move |local, outbound| {
-            let connection = Arc::new(InspectConnection {
-                local: local.is_some(),
-                driver: driver.clone(),
-                outbound,
-            });
+            let is_local = local.is_some();
+            let driver = driver.clone();
             ServiceProtocolConnection::stateless(move |message| {
-                let conn = Arc::clone(&connection);
-                Box::pin(async move { conn.dispatch(message).await })
-            })
-        })
-    }
-}
-
-struct InspectConnection {
-    local: bool,
-    driver: InspectDriver,
-    outbound: mpsc::UnboundedSender<ServiceMessage>,
-}
-
-impl InspectConnection {
-    async fn dispatch(&self, message: ClientMessage) -> Result<(), ClientMessage> {
-        match message {
-            ClientMessage::InspectRequest {
-                correlation_id,
-                payload_json,
-            } => {
-                if !self.local {
-                    let _ = self.outbound.send(ServiceMessage::InspectResponse {
-                        correlation_id,
-                        payload_json: None,
-                        error: Some("service inspection requires local IPC".to_string()),
-                    });
-                    return Ok(());
-                }
-                let (reply, result) = oneshot::channel();
-                let input = InspectInput {
-                    payload_json,
-                    reply,
-                };
-                if self.driver.tx.send(input).await.is_ok() {
-                    let _ = self.driver.wake.send(());
-                    if let Ok((payload_json, error)) = result.await {
-                        let _ = self.outbound.send(ServiceMessage::InspectResponse {
+                let driver = driver.clone();
+                let outbound = outbound.clone();
+                Box::pin(async move {
+                    match message {
+                        ClientMessage::InspectRequest {
                             correlation_id,
                             payload_json,
-                            error,
-                        });
+                        } => {
+                            if !is_local {
+                                let _ = outbound.send(ServiceMessage::InspectResponse {
+                                    correlation_id,
+                                    payload_json: None,
+                                    error: Some(
+                                        "service inspection requires local IPC".to_string(),
+                                    ),
+                                });
+                                return Ok(());
+                            }
+                            let (reply, result) = oneshot::channel();
+                            let input = InspectInput {
+                                payload_json,
+                                reply,
+                            };
+                            if driver.tx.send(input).await.is_ok() {
+                                let _ = driver.wake.send(());
+                                if let Ok((payload_json, error)) = result.await {
+                                    let _ = outbound.send(ServiceMessage::InspectResponse {
+                                        correlation_id,
+                                        payload_json,
+                                        error,
+                                    });
+                                }
+                            } else {
+                                let _ = outbound.send(ServiceMessage::InspectResponse {
+                                    correlation_id,
+                                    payload_json: None,
+                                    error: Some("service inspect queue unavailable".to_string()),
+                                });
+                            }
+                        }
+                        other => return Err(other),
                     }
-                } else {
-                    let _ = self.outbound.send(ServiceMessage::InspectResponse {
-                        correlation_id,
-                        payload_json: None,
-                        error: Some("service inspect queue unavailable".to_string()),
-                    });
-                }
-            }
-            other => return Err(other),
-        }
-        Ok(())
+                    Ok(())
+                })
+            })
+        })
     }
 }
 
@@ -180,9 +161,13 @@ fn register(
     mut commands: Commands,
 ) {
     for (entity, wake, mut protocols) in &mut daemons {
-        let (driver, inbox) = InspectDriver::new(wake.0.clone());
+        let (tx, rx) = mpsc::channel(32);
+        let driver = InspectDriver {
+            tx,
+            wake: wake.0.clone(),
+        };
         protocols.0.push(ServiceProtocolHandle::from(driver));
-        commands.entity(entity).insert(inbox);
+        commands.entity(entity).insert(InspectInbox(rx));
     }
 }
 

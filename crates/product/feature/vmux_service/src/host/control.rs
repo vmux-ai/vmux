@@ -120,27 +120,29 @@ struct HelloReply {
 #[derive(Component)]
 struct LeaseReply(CredentialReply);
 
-struct OfferCheck<'a>(&'a CredentialOffer);
+struct ValidatedOffer;
 
-impl OfferCheck<'_> {
-    fn validate(&self, now: u64) -> Result<(), CredentialOutcome> {
-        if self.0.version != 1 {
+impl TryFrom<(&CredentialOffer, u64)> for ValidatedOffer {
+    type Error = CredentialOutcome;
+
+    fn try_from((offer, now): (&CredentialOffer, u64)) -> Result<Self, CredentialOutcome> {
+        if offer.version != 1 {
             return Err(CredentialOutcome::Unsupported);
         }
-        if self.0.operation_id.is_nil()
-            || self.0.source_generation == 0
-            || self.0.source_revision == 0
-            || !self.0.lease.valid()
+        if offer.operation_id.is_nil()
+            || offer.source_generation == 0
+            || offer.source_revision == 0
+            || !offer.lease.valid()
         {
             return Err(CredentialOutcome::Invalid);
         }
-        if self.0.lease.expires_at <= now {
+        if offer.lease.expires_at <= now {
             return Err(CredentialOutcome::Expired);
         }
-        if self.0.lease.expires_at > now.saturating_add(300) {
+        if offer.lease.expires_at > now.saturating_add(300) {
             return Err(CredentialOutcome::Invalid);
         }
-        Ok(())
+        Ok(Self)
     }
 }
 

@@ -17,7 +17,7 @@ fn detects_not_bundled_when_target_debug() {
 fn bundle_root_resolves_app_path() {
     let exe = PathBuf::from("/Applications/Vmux.app/Contents/MacOS/Vmux");
     assert_eq!(
-        AppBundle::try_from(exe.as_path()).unwrap().path(),
+        AppBundle::try_from(exe.as_path()).unwrap().as_ref(),
         PathBuf::from("/Applications/Vmux.app").as_path()
     );
 }

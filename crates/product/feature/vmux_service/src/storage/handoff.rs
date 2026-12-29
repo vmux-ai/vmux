@@ -1,3 +1,4 @@
+use std::io;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -13,48 +14,11 @@ pub struct RuntimeHandoff {
 }
 
 impl RuntimeHandoff {
-    pub(crate) fn shutdown_runtime(
-        socket: &Path,
-        lock: &Path,
-        timeout: Duration,
-    ) -> std::io::Result<()> {
-        let handoff = Self {
-            deadline: Instant::now() + timeout,
-        };
-        let Some(lock) = ServiceFs(lock).open_nonblocking_lock()? else {
-            return SocketShutdown {
-                socket,
-                deadline: handoff.deadline,
-            }
-            .send();
-        };
-        if !ServiceLockFile(&lock).is_file()? {
-            return Err(std::io::Error::other("invalid service lock"));
-        }
-        SocketShutdown {
-            socket,
-            deadline: handoff.deadline,
-        }
-        .send()?;
-        loop {
-            if ServiceLockFile(&lock).try_lock_and_unlock()? {
-                return Ok(());
-            }
-            if Instant::now() >= handoff.deadline {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::TimedOut,
-                    "Vmux service did not finish shutdown",
-                ));
-            }
-            std::thread::sleep(Duration::from_millis(25));
-        }
-    }
-
-    pub fn acquire() -> std::io::Result<DataLease> {
+    pub fn acquire() -> io::Result<DataLease> {
         let mut lease = DataLease::reserve_desktop()?;
         match lease.activate_runtime() {
             Ok(()) => return Ok(lease),
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
             Err(error) => return Err(error),
         }
         let build = lease.active_build()?;
@@ -63,14 +27,18 @@ impl RuntimeHandoff {
         let handoff = Self {
             deadline: Instant::now() + Duration::from_secs(5),
         };
-        handoff.shutdown_services(&directory, &build)?;
+        let _ = BuildServicesShutdown::try_from((
+            directory.as_path(),
+            build.as_str(),
+            handoff.deadline,
+        ))?;
         loop {
             match lease.activate_runtime() {
                 Ok(()) => return Ok(lease),
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
                     if Instant::now() >= handoff.deadline {
-                        return Err(std::io::Error::new(
-                            std::io::ErrorKind::TimedOut,
+                        return Err(io::Error::new(
+                            io::ErrorKind::TimedOut,
                             "The previous Vmux service did not release its data",
                         ));
                     }
@@ -80,10 +48,46 @@ impl RuntimeHandoff {
             std::thread::sleep(Duration::from_millis(25));
         }
     }
+}
 
-    fn shutdown_services(&self, directory: &Path, build: &str) -> std::io::Result<()> {
+pub(crate) struct RuntimeShutdown;
+
+impl TryFrom<(&Path, &Path, Duration)> for RuntimeShutdown {
+    type Error = io::Error;
+
+    fn try_from((socket, lock, timeout): (&Path, &Path, Duration)) -> io::Result<Self> {
+        let deadline = Instant::now() + timeout;
+        let Some(lock) = ServiceFs(lock).open_nonblocking_lock()? else {
+            let _ = SocketShutdownSent::try_from(SocketShutdown { socket, deadline })?;
+            return Ok(Self);
+        };
+        if !ServiceLockFile(&lock).is_file()? {
+            return Err(io::Error::other("invalid service lock"));
+        }
+        let _ = SocketShutdownSent::try_from(SocketShutdown { socket, deadline })?;
+        loop {
+            if ServiceLockFile(&lock).try_lock_and_unlock()? {
+                return Ok(Self);
+            }
+            if Instant::now() >= deadline {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "Vmux service did not finish shutdown",
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+}
+
+struct BuildServicesShutdown;
+
+impl TryFrom<(&Path, &str, Instant)> for BuildServicesShutdown {
+    type Error = io::Error;
+
+    fn try_from((directory, build, deadline): (&Path, &str, Instant)) -> io::Result<Self> {
         if !directory.exists() {
-            return Ok(());
+            return Ok(Self);
         }
         let prefix = format!("vmux-{build}");
         for path in ServiceFs(directory).read_dir_paths()? {
@@ -96,13 +100,12 @@ impl RuntimeHandoff {
             if stem != prefix && !stem.starts_with(&format!("{prefix}-")) {
                 continue;
             }
-            SocketShutdown {
+            let _ = SocketShutdownSent::try_from(SocketShutdown {
                 socket: &path,
-                deadline: self.deadline,
-            }
-            .send()?;
+                deadline,
+            })?;
         }
-        Ok(())
+        Ok(Self)
     }
 }
 
@@ -111,39 +114,43 @@ struct SocketShutdown<'a> {
     deadline: Instant,
 }
 
-impl SocketShutdown<'_> {
-    fn send(&self) -> std::io::Result<()> {
-        match SocketProbe::try_from(self.socket)?.0 {
+struct SocketShutdownSent;
+
+impl TryFrom<SocketShutdown<'_>> for SocketShutdownSent {
+    type Error = io::Error;
+
+    fn try_from(shutdown: SocketShutdown<'_>) -> io::Result<Self> {
+        match SocketProbe::try_from(shutdown.socket)?.0 {
             Some(true) => {}
-            Some(false) => return Err(std::io::Error::other("invalid service socket")),
-            None => return Ok(()),
+            Some(false) => return Err(io::Error::other("invalid service socket")),
+            None => return Ok(Self),
         }
-        let remaining = self.deadline.saturating_duration_since(Instant::now());
+        let remaining = shutdown.deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::TimedOut,
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
                 "Vmux service shutdown timed out",
             ));
         }
         let mut stream = match ConnectedLocalStream::try_from((
-            self.socket,
+            shutdown.socket,
             remaining.min(Duration::from_secs(1)),
         )) {
             Ok(ConnectedLocalStream(stream)) => stream,
             Err(error)
                 if matches!(
                     error.kind(),
-                    std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+                    io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
                 ) =>
             {
-                return Ok(());
+                return Ok(Self);
             }
             Err(error) => return Err(error),
         };
-        let remaining = self.deadline.saturating_duration_since(Instant::now());
+        let remaining = shutdown.deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::TimedOut,
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
                 "Vmux service handoff timed out",
             ));
         }
@@ -154,19 +161,19 @@ impl SocketShutdown<'_> {
         {
             if matches!(
                 error.kind(),
-                std::io::ErrorKind::BrokenPipe | std::io::ErrorKind::ConnectionReset
+                io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset
             ) {
-                return Ok(());
+                return Ok(Self);
             }
             return Err(error);
         }
-        let remaining = self.deadline.saturating_duration_since(Instant::now());
+        let remaining = shutdown.deadline.saturating_duration_since(Instant::now());
         if !remaining.is_zero() {
             let _ = LocalReadTimeout::try_from((&stream, Some(remaining)))?;
-            let _ = ServiceCodec::default()
-                .read_service_blocking(&mut std::io::BufReader::new(&mut stream));
+            let _ =
+                ServiceCodec::default().read_service_blocking(&mut io::BufReader::new(&mut stream));
         }
-        Ok(())
+        Ok(Self)
     }
 }
 
@@ -187,10 +194,15 @@ mod tests {
         let lock = directory.path().join("copied.lock");
         std::fs::File::create(&lock).unwrap();
         assert!(
-            RuntimeHandoff::shutdown_runtime(&socket, &lock, Duration::from_millis(50)).is_err()
+            RuntimeShutdown::try_from((
+                socket.as_path(),
+                lock.as_path(),
+                Duration::from_millis(50)
+            ))
+            .is_err()
         );
         assert!(
-            matches!(listener.accept(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock)
+            matches!(listener.accept(), Err(error) if error.kind() == io::ErrorKind::WouldBlock)
         );
     }
 
@@ -227,11 +239,14 @@ mod tests {
         });
         let (done, finished) = std::sync::mpsc::channel();
         let shutdown = std::thread::spawn(move || {
-            done.send(RuntimeHandoff::shutdown_runtime(
-                &socket,
-                &lock,
-                Duration::from_secs(2),
-            ))
+            done.send(
+                RuntimeShutdown::try_from((
+                    socket.as_path(),
+                    lock.as_path(),
+                    Duration::from_secs(2),
+                ))
+                .map(|_| ()),
+            )
             .unwrap()
         });
         received.recv_timeout(Duration::from_secs(2)).unwrap();
@@ -256,11 +271,11 @@ mod tests {
         let lock = directory.path().join("service.lock");
         std::os::unix::fs::symlink(&data, &lock).unwrap();
         assert!(
-            RuntimeHandoff::shutdown_runtime(
-                &directory.path().join("absent.sock"),
-                &lock,
+            RuntimeShutdown::try_from((
+                directory.path().join("absent.sock").as_path(),
+                lock.as_path(),
                 Duration::from_millis(50)
-            )
+            ))
             .is_err()
         );
         assert_eq!(std::fs::read_to_string(data).unwrap(), "preserved");
@@ -286,14 +301,13 @@ mod tests {
             let message = rkyv::from_bytes::<ClientMessage, rkyv::rancor::Error>(&payload).unwrap();
             assert!(matches!(message, ClientMessage::Shutdown));
         });
-        RuntimeHandoff {
-            deadline: Instant::now() + Duration::from_secs(1),
-        }
-        .shutdown_services(directory.path(), "local")
+        let _ = BuildServicesShutdown::try_from((
+            directory.path(),
+            "local",
+            Instant::now() + Duration::from_secs(1),
+        ))
         .unwrap();
         worker.join().unwrap();
-        assert!(
-            matches!(other.accept(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock)
-        );
+        assert!(matches!(other.accept(), Err(error) if error.kind() == io::ErrorKind::WouldBlock));
     }
 }

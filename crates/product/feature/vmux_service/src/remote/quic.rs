@@ -3,7 +3,14 @@ use std::time::Duration;
 
 use super::authorization::{RemoteAuthorizationClient, RemoteAuthorizations};
 use crate::AuthorizationOutcome;
-pub(crate) use session::{SessionEnded, SessionPublisher, SessionStarted};
+#[cfg(test)]
+pub(crate) use session::RegistrationLease;
+use session::SessionLease;
+#[cfg(all(test, target_os = "macos"))]
+pub(crate) use session::UnentitledMarked;
+pub(crate) use session::{
+    SessionEnded, SessionPublisher, SessionSenders, SessionStarted, UnentitledCleared,
+};
 use stream::ControlStream;
 #[cfg(all(test, target_os = "macos"))]
 pub(crate) use tests::live;
@@ -19,7 +26,7 @@ use vmux_transport::quic::{
 };
 use vmux_transport::service::RemoteDriverHandle;
 
-mod session;
+pub(super) mod session;
 mod stream;
 #[cfg(test)]
 mod tests;
@@ -191,10 +198,11 @@ impl RemoteConnection {
         if FrameStream::SETUP.open(&mut send, &frame).await.is_err() || send.finish().is_err() {
             return;
         }
-        let _session = self
-            .state
-            .sessions
-            .open(self.connection.stable_id(), authorization.client_id.clone());
+        let _session = SessionLease::from((
+            &self.state.sessions,
+            self.connection.stable_id(),
+            authorization.client_id.clone(),
+        ));
         let mut authorization_poll = time::interval(Self::AUTHORIZATION_POLL);
         authorization_poll.set_missed_tick_behavior(MissedTickBehavior::Skip);
         authorization_poll.tick().await;
@@ -255,7 +263,7 @@ impl InnerEndpoint {
         let mut connections = JoinSet::new();
         loop {
             tokio::select! {
-                _ = super::quic_dialer::RemoteDialer::stopped(liveness.clone()) => {
+                _ = super::quic_dialer::RemoteStopped(liveness.clone()) => {
                     control.close(CloseCode::RemoteDisabled.as_u32().into(), b"remote off");
                     self.0.close(CloseCode::RemoteDisabled.as_u32().into(), b"remote off");
                     break;
@@ -280,7 +288,7 @@ impl InnerEndpoint {
                                 Ok(Err(error)) => tracing::debug!(%error, "remote quic: handshake failed"),
                                 Err(_) => tracing::debug!("remote quic: handshake timed out"),
                             },
-                            _ = super::quic_dialer::RemoteDialer::stopped(stopped) => {}
+                            _ = super::quic_dialer::RemoteStopped(stopped) => {}
                         }
                     });
                 }
