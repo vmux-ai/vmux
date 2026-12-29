@@ -48,22 +48,6 @@ impl PathExtList {
     pub fn from_env_value(value: Option<&str>) -> Self {
         value.map(Self::from).unwrap_or_default()
     }
-
-    pub fn extensions(&self) -> &[String] {
-        &self.0
-    }
-
-    pub fn has_known_extension(&self, name: &str) -> bool {
-        let trimmed = name.trim_end_matches([' ', '.']);
-        let Some((_, ext)) = trimmed.rsplit_once('.') else {
-            return false;
-        };
-        self.0.iter().any(|candidate| {
-            candidate
-                .strip_prefix('.')
-                .is_some_and(|known| known.eq_ignore_ascii_case(ext))
-        })
-    }
 }
 
 struct DirectoryExecutableFiles(Vec<(String, PathBuf)>);
@@ -83,15 +67,6 @@ impl From<&Path> for DirectoryExecutableFiles {
             }
         }
         Self(files)
-    }
-}
-
-impl DirectoryExecutableFiles {
-    fn find(&self, target: &str) -> Option<PathBuf> {
-        self.0
-            .iter()
-            .find(|(name, _)| name.eq_ignore_ascii_case(target))
-            .map(|(_, path)| path.clone())
     }
 }
 
@@ -115,69 +90,46 @@ impl WindowsExecutableLookup {
         }
     }
 
-    pub fn candidate_names(&self) -> Vec<String> {
+    pub fn resolve(&self) -> Option<PathBuf> {
         if self.command.is_empty() {
-            return Vec::new();
+            return None;
         }
         let basename = self
             .command
             .rsplit(['/', '\\'])
             .next()
             .unwrap_or(&self.command);
-        if self.pathext.has_known_extension(basename) {
-            return vec![self.command.clone()];
-        }
-        let mut names = Vec::with_capacity(self.pathext.extensions().len() + 1);
-        if basename.contains('.') {
+        let has_known_extension = basename
+            .trim_end_matches([' ', '.'])
+            .rsplit_once('.')
+            .is_some_and(|(_, ext)| {
+                self.pathext.0.iter().any(|candidate| {
+                    candidate
+                        .strip_prefix('.')
+                        .is_some_and(|known| known.eq_ignore_ascii_case(ext))
+                })
+            });
+        let mut names = Vec::with_capacity(self.pathext.0.len() + 1);
+        if has_known_extension {
             names.push(self.command.clone());
-        }
-        for extension in self.pathext.extensions() {
-            names.push(format!("{}{extension}", self.command));
-        }
-        names
-    }
-
-    pub fn path_dirs(&self) -> Vec<PathBuf> {
-        let mut dirs = Vec::new();
-        for entry in self.path_env.split(';') {
-            let trimmed = entry.trim();
-            let unquoted = trimmed
-                .strip_prefix('"')
-                .and_then(|rest| rest.strip_suffix('"'))
-                .unwrap_or(trimmed)
-                .trim();
-            if !unquoted.is_empty() {
-                dirs.push(PathBuf::from(unquoted));
+        } else {
+            if basename.contains('.') {
+                names.push(self.command.clone());
             }
-        }
-        dirs
-    }
-
-    pub fn candidate_paths(&self) -> Vec<PathBuf> {
-        let names = self.candidate_names();
-        if self.command.contains(['/', '\\']) {
-            return names.into_iter().map(PathBuf::from).collect();
-        }
-        let mut paths = Vec::new();
-        for dir in self.path_dirs() {
-            for name in &names {
-                paths.push(dir.join(name));
+            for extension in &self.pathext.0 {
+                names.push(format!("{}{extension}", self.command));
             }
-        }
-        paths
-    }
-
-    pub fn resolve(&self) -> Option<PathBuf> {
-        let names = self.candidate_names();
-        if names.is_empty() {
-            return None;
         }
         if self.command.contains(['/', '\\']) {
             for candidate in &names {
                 let path = Path::new(candidate);
                 if let (Some(parent), Some(file_name)) =
                     (path.parent(), path.file_name().and_then(|n| n.to_str()))
-                    && let Some(found) = DirectoryExecutableFiles::from(parent).find(file_name)
+                    && let Some(found) = DirectoryExecutableFiles::from(parent)
+                        .0
+                        .iter()
+                        .find(|(name, _)| name.eq_ignore_ascii_case(file_name))
+                        .map(|(_, path)| path.clone())
                 {
                     return Some(found);
                 }
@@ -187,10 +139,25 @@ impl WindowsExecutableLookup {
             }
             return None;
         }
-        for dir in self.path_dirs() {
+        for entry in self.path_env.split(';') {
+            let trimmed = entry.trim();
+            let unquoted = trimmed
+                .strip_prefix('"')
+                .and_then(|rest| rest.strip_suffix('"'))
+                .unwrap_or(trimmed)
+                .trim();
+            if unquoted.is_empty() {
+                continue;
+            }
+            let dir = PathBuf::from(unquoted);
             let files = DirectoryExecutableFiles::from(dir.as_path());
             for candidate in &names {
-                if let Some(found) = files.find(candidate) {
+                if let Some(found) = files
+                    .0
+                    .iter()
+                    .find(|(name, _)| name.eq_ignore_ascii_case(candidate))
+                    .map(|(_, path)| path.clone())
+                {
                     return Some(found);
                 }
                 let exact = dir.join(candidate);
@@ -238,7 +205,18 @@ impl TryFrom<WindowsCommandSpec> for WindowsInvocation {
     type Error = WindowsInvocationError;
 
     fn try_from(spec: WindowsCommandSpec) -> Result<Self, Self::Error> {
-        if !Self::is_batch_wrapper(&spec.program) {
+        let basename = spec
+            .program
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(&spec.program);
+        let is_batch_wrapper = basename
+            .trim_end_matches([' ', '.'])
+            .rsplit_once('.')
+            .is_some_and(|(_, extension)| {
+                extension.eq_ignore_ascii_case("cmd") || extension.eq_ignore_ascii_case("bat")
+            });
+        if !is_batch_wrapper {
             return Ok(Self {
                 program: spec.program,
                 args: spec.args,
@@ -247,14 +225,55 @@ impl TryFrom<WindowsCommandSpec> for WindowsInvocation {
             });
         }
         let mut parts = Vec::with_capacity(spec.args.len() + 1);
-        let program_token = Self::quote_batch_arg(&spec.program)?;
-        if program_token.starts_with('"') {
-            parts.push(program_token);
-        } else {
-            parts.push(format!("\"{program_token}\""));
-        }
-        for arg in &spec.args {
-            parts.push(Self::quote_batch_arg(arg)?);
+        for (index, arg) in [&spec.program].into_iter().chain(&spec.args).enumerate() {
+            if arg.bytes().any(|b| b"\0\r\n".contains(&b)) {
+                return Err(WindowsInvocationError::ControlCharacter);
+            }
+            let quoted = if arg.is_empty() {
+                "\"\"".to_string()
+            } else if !arg.bytes().any(|b| b" \t\"&|<>()^%!=;,".contains(&b)) {
+                arg.clone()
+            } else {
+                let mut out = String::with_capacity(arg.len() + 4);
+                out.push('"');
+                let mut backslashes = 0usize;
+                for ch in arg.chars() {
+                    match ch {
+                        '\\' => backslashes += 1,
+                        '"' => {
+                            for _ in 0..(backslashes * 2 + 1) {
+                                out.push('\\');
+                            }
+                            out.push('"');
+                            backslashes = 0;
+                        }
+                        '%' => {
+                            for _ in 0..backslashes {
+                                out.push('\\');
+                            }
+                            backslashes = 0;
+                            out.push_str("\"^%\"");
+                        }
+                        other => {
+                            for _ in 0..backslashes {
+                                out.push('\\');
+                            }
+                            backslashes = 0;
+                            out.push(other);
+                        }
+                    }
+                }
+                for _ in 0..(backslashes * 2) {
+                    out.push('\\');
+                }
+                out.push('"');
+                out
+            };
+            if index == 0 && !quoted.starts_with('"') {
+                parts.push(format!("\"{quoted}\""));
+            } else {
+                parts.push(quoted);
+            }
         }
         let cmd_line = format!("\"{}\"", parts.join(" "));
         Ok(Self {
@@ -271,84 +290,6 @@ impl TryFrom<WindowsCommandSpec> for WindowsInvocation {
     }
 }
 
-impl WindowsInvocation {
-    pub fn is_batch_wrapper(program: &str) -> bool {
-        let basename = program.rsplit(['/', '\\']).next().unwrap_or(program);
-        let trimmed = basename.trim_end_matches([' ', '.']);
-        let Some((_, extension)) = trimmed.rsplit_once('.') else {
-            return false;
-        };
-        extension.eq_ignore_ascii_case("cmd") || extension.eq_ignore_ascii_case("bat")
-    }
-
-    pub fn quote_batch_arg(arg: &str) -> Result<String, WindowsInvocationError> {
-        if arg.bytes().any(|b| matches!(b, b'\0' | b'\r' | b'\n')) {
-            return Err(WindowsInvocationError::ControlCharacter);
-        }
-        if arg.is_empty() {
-            return Ok("\"\"".to_string());
-        }
-        let needs_quoting = arg.bytes().any(|b| {
-            matches!(
-                b,
-                b' ' | b'\t'
-                    | b'"'
-                    | b'&'
-                    | b'|'
-                    | b'<'
-                    | b'>'
-                    | b'('
-                    | b')'
-                    | b'^'
-                    | b'%'
-                    | b'!'
-                    | b'='
-                    | b';'
-                    | b','
-            )
-        });
-        if !needs_quoting {
-            return Ok(arg.to_string());
-        }
-        let mut out = String::with_capacity(arg.len() + 4);
-        out.push('"');
-        let mut backslashes = 0usize;
-        for ch in arg.chars() {
-            match ch {
-                '\\' => {
-                    backslashes += 1;
-                }
-                '"' => {
-                    for _ in 0..(backslashes * 2 + 1) {
-                        out.push('\\');
-                    }
-                    out.push('"');
-                    backslashes = 0;
-                }
-                '%' => {
-                    for _ in 0..backslashes {
-                        out.push('\\');
-                    }
-                    backslashes = 0;
-                    out.push_str("\"^%\"");
-                }
-                other => {
-                    for _ in 0..backslashes {
-                        out.push('\\');
-                    }
-                    backslashes = 0;
-                    out.push(other);
-                }
-            }
-        }
-        for _ in 0..(backslashes * 2) {
-            out.push('\\');
-        }
-        out.push('"');
-        Ok(out)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -357,74 +298,69 @@ mod tests {
 
     #[test]
     fn pathext_parses_defaults_deduplicates_and_normalizes_order() {
+        assert_eq!(PathExtList::default().0, &[".EXE", ".CMD", ".BAT", ".COM"]);
         assert_eq!(
-            PathExtList::default().extensions(),
-            &[".EXE", ".CMD", ".BAT", ".COM"]
-        );
-        assert_eq!(
-            PathExtList::from(" .cmd ; exe ; ; .CMD ; bat ; . ").extensions(),
+            PathExtList::from(" .cmd ; exe ; ; .CMD ; bat ; . ").0,
             &[".CMD", ".EXE", ".BAT"]
         );
         assert_eq!(
-            PathExtList::from(";;;").extensions(),
+            PathExtList::from(";;;").0,
             &[".EXE", ".CMD", ".BAT", ".COM"]
         );
         assert_eq!(
-            PathExtList::from_env_value(None).extensions(),
+            PathExtList::from_env_value(None).0,
             &[".EXE", ".CMD", ".BAT", ".COM"]
         );
     }
 
     #[test]
-    fn candidate_ordering_respects_pathext_and_existing_extensions() {
-        for agent in ["claude", "codex", "gemini", "vibe", "npx"] {
-            let lookup = WindowsExecutableLookup::new(agent, r"C:\bin", PathExtList::default());
-            assert_eq!(
-                lookup.candidate_names(),
-                vec![
-                    format!("{agent}.EXE"),
-                    format!("{agent}.CMD"),
-                    format!("{agent}.BAT"),
-                    format!("{agent}.COM"),
-                ]
-            );
-        }
+    fn resolve_respects_existing_extensions_non_pathext_dots_and_quoted_path_dirs() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir1 = temp.path().join("Program Files");
+        let dir2 = temp.path().join("npm");
+        fs::create_dir_all(&dir1).unwrap();
+        fs::create_dir_all(&dir2).unwrap();
 
-        let already_exe =
-            WindowsExecutableLookup::new("claude.exe", r"C:\bin", PathExtList::default());
-        assert_eq!(already_exe.candidate_names(), vec!["claude.exe"]);
+        let claude_exe = dir1.join("claude.exe");
+        let claude_exe_exe = dir1.join("claude.exe.EXE");
+        fs::write(&claude_exe, b"exe").unwrap();
+        fs::write(&claude_exe_exe, b"double").unwrap();
 
-        let already_cmd =
-            WindowsExecutableLookup::new(r"C:\npm\npx.cmd", r"C:\bin", PathExtList::default());
-        assert_eq!(already_cmd.candidate_names(), vec![r"C:\npm\npx.cmd"]);
+        let tool_exact = dir2.join("tool.v2");
+        let tool_cmd = dir2.join("tool.v2.CMD");
+        fs::write(&tool_exact, b"exact").unwrap();
+        fs::write(&tool_cmd, b"cmd").unwrap();
 
-        let non_pathext_dot =
-            WindowsExecutableLookup::new("tool.v2", r"C:\bin", PathExtList::default());
+        let path_env = format!(" \"{}\" ;; {} ; ", dir1.display(), dir2.display());
+
         assert_eq!(
-            non_pathext_dot.candidate_names(),
-            vec![
-                "tool.v2",
-                "tool.v2.EXE",
-                "tool.v2.CMD",
-                "tool.v2.BAT",
-                "tool.v2.COM",
-            ]
-        );
-    }
-
-    #[test]
-    fn path_dirs_strip_quotes_and_skip_empty_segments() {
-        let lookup = WindowsExecutableLookup::new(
-            "npx",
-            r#" "C:\Program Files\nodejs" ;; C:\Users\dev\AppData\Roaming\npm ; "#,
-            PathExtList::default(),
+            WindowsExecutableLookup::new("claude.exe", &path_env, PathExtList::default())
+                .resolve()
+                .unwrap(),
+            claude_exe
         );
         assert_eq!(
-            lookup.path_dirs(),
-            vec![
-                PathBuf::from(r"C:\Program Files\nodejs"),
-                PathBuf::from(r"C:\Users\dev\AppData\Roaming\npm"),
-            ]
+            WindowsExecutableLookup::new(claude_exe.to_string_lossy(), "", PathExtList::default())
+                .resolve()
+                .unwrap(),
+            claude_exe
+        );
+        assert_eq!(
+            WindowsExecutableLookup::new("tool.v2", &path_env, PathExtList::default())
+                .resolve()
+                .unwrap(),
+            tool_exact
+        );
+        fs::remove_file(&tool_exact).unwrap();
+        assert_eq!(
+            WindowsExecutableLookup::new("tool.v2", &path_env, PathExtList::default())
+                .resolve()
+                .unwrap(),
+            tool_cmd
+        );
+        assert_eq!(
+            WindowsExecutableLookup::new("", &path_env, PathExtList::default()).resolve(),
+            None
         );
     }
 
@@ -478,13 +414,22 @@ mod tests {
 
     #[test]
     fn batch_wrapper_detection_and_quoting_handle_spaces_metacharacters_and_control_chars() {
-        assert!(WindowsInvocation::is_batch_wrapper("npx.cmd"));
-        assert!(WindowsInvocation::is_batch_wrapper(
-            r"C:\Program Files\nodejs\npx.CMD"
-        ));
-        assert!(WindowsInvocation::is_batch_wrapper("tool.bat."));
-        assert!(!WindowsInvocation::is_batch_wrapper("claude.exe"));
-        assert!(!WindowsInvocation::is_batch_wrapper("vibe"));
+        for wrapped_program in ["npx.cmd", r"C:\Program Files\nodejs\npx.CMD", "tool.bat."] {
+            let plan = WindowsInvocation::try_from(WindowsCommandSpec {
+                program: wrapped_program.to_string(),
+                args: Vec::new(),
+            })
+            .unwrap();
+            assert!(plan.uses_cmd_wrapper);
+        }
+        for direct_program in ["claude.exe", "vibe"] {
+            let plan = WindowsInvocation::try_from(WindowsCommandSpec {
+                program: direct_program.to_string(),
+                args: Vec::new(),
+            })
+            .unwrap();
+            assert!(!plan.uses_cmd_wrapper);
+        }
 
         let direct = WindowsInvocation::try_from(WindowsCommandSpec {
             program: r"C:\tools\claude.exe".to_string(),
@@ -518,17 +463,14 @@ mod tests {
         assert!(raw.contains("\"100\"^%\"TEMP\"^%\"\""));
         assert!(raw.ends_with(" \"\"\""));
 
-        assert_eq!(
-            WindowsInvocation::quote_batch_arg("bad\nline"),
-            Err(WindowsInvocationError::ControlCharacter)
-        );
-        assert_eq!(
-            WindowsInvocation::quote_batch_arg("bad\rline"),
-            Err(WindowsInvocationError::ControlCharacter)
-        );
-        assert_eq!(
-            WindowsInvocation::quote_batch_arg("bad\0nul"),
-            Err(WindowsInvocationError::ControlCharacter)
-        );
+        for bad in ["bad\nline", "bad\rline", "bad\0nul"] {
+            assert_eq!(
+                WindowsInvocation::try_from(WindowsCommandSpec {
+                    program: "npx.cmd".to_string(),
+                    args: vec![bad.to_string()],
+                }),
+                Err(WindowsInvocationError::ControlCharacter)
+            );
+        }
     }
 }
