@@ -1,3 +1,7 @@
+use std::env;
+#[cfg(feature = "development")]
+use std::path::PathBuf;
+
 #[path = "src/source.rs"]
 #[cfg(feature = "development")]
 mod source;
@@ -33,6 +37,8 @@ mod fs_jobs {
 mod platform {
     use std::fs::{File, Metadata, OpenOptions};
     use std::io;
+    #[cfg(unix)]
+    use std::os::unix::fs::OpenOptionsExt;
     use std::path::Path;
 
     pub(crate) struct OpenedReadNofollowNonblockWithMetadata(pub(crate) (File, Metadata));
@@ -44,10 +50,7 @@ mod platform {
             let mut options = OpenOptions::new();
             options.read(true);
             #[cfg(unix)]
-            std::os::unix::fs::OpenOptionsExt::custom_flags(
-                &mut options,
-                libc::O_NONBLOCK | libc::O_NOFOLLOW,
-            );
+            OpenOptionsExt::custom_flags(&mut options, libc::O_NONBLOCK | libc::O_NOFOLLOW);
             let file = options.open(path)?;
             let metadata = file.metadata()?;
             Ok(Self((file, metadata)))
@@ -58,7 +61,7 @@ mod platform {
 fn main() {
     println!(
         "cargo:rustc-env=VMUX_DX_HOST_TARGET={}",
-        std::env::var("TARGET").unwrap()
+        env::var("TARGET").unwrap()
     );
     #[cfg(feature = "package")]
     println!("cargo:rerun-if-env-changed=VMUX_UPDATE_PUBLIC_KEY");
@@ -68,9 +71,8 @@ fn main() {
 
 #[cfg(feature = "development")]
 fn development() {
-    let manifest_dir = std::path::PathBuf::from(
-        std::env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"),
-    );
+    let manifest_dir =
+        PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let Some(root) = manifest_dir.ancestors().nth(3) else {
         println!("cargo:rustc-env=VMUX_DX_SOURCE_KEY=external");
         return;

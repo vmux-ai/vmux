@@ -2,6 +2,7 @@ use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::thread;
 use std::time::Duration;
 
 use serde_json::json;
@@ -182,7 +183,7 @@ impl ShotReset {
     fn apply(&self, session: &mut DemoSession, catalog: &ScenarioCatalog) {
         if self.had_command_bar {
             let _ = session.call("browser_key", json!({ "key": "Escape" }));
-            std::thread::sleep(Duration::from_millis(200));
+            thread::sleep(Duration::from_millis(200));
         }
         if self.had_settings {
             let defaults = vec![
@@ -204,7 +205,7 @@ impl ShotReset {
                 pairs: &defaults,
             }
             .apply();
-            std::thread::sleep(Duration::from_millis(400));
+            thread::sleep(Duration::from_millis(400));
         }
     }
 }
@@ -241,7 +242,7 @@ impl ShotCapture {
                 pairs: &shot.settings,
             }
             .apply();
-            std::thread::sleep(Duration::from_millis(500));
+            thread::sleep(Duration::from_millis(500));
         }
         if !shot.bookmark_folders.is_empty() || !shot.bookmarks.is_empty() {
             ScreenshotBookmarkSeeder {
@@ -249,7 +250,7 @@ impl ShotCapture {
                 folders: &shot.bookmark_folders,
             }
             .seed(&shot.bookmarks);
-            std::thread::sleep(Duration::from_millis(350));
+            thread::sleep(Duration::from_millis(350));
         }
         for pre in &shot.pre_urls {
             let pre_url = resolve(pre);
@@ -259,7 +260,7 @@ impl ShotCapture {
             }
             .open_only()?;
             let _ = session.wait_settled(8.0);
-            std::thread::sleep(Duration::from_millis(500));
+            thread::sleep(Duration::from_millis(500));
         }
         let url = resolve(&shot.url);
         println!("=== Capturing screenshot {} ({}) ===", shot.slug, url);
@@ -296,7 +297,7 @@ impl ShotCapture {
         } else {
             Duration::from_millis(1500)
         };
-        std::thread::sleep(wait);
+        thread::sleep(wait);
         if let Some(mode) = shot.command_bar_mode.as_deref() {
             ScreenshotFrameSink::open_command_bar(session, mode)?;
         }

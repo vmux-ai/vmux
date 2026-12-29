@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use proc_macro2::{TokenStream, TokenTree};
 use syn::visit::{self, Visit};
+use toml::map::Map;
 
 use super::Workspace;
 
@@ -265,7 +266,7 @@ fn manifest_unconditional_ui_deps(content: &str) -> BTreeSet<(String, String)> {
 
 fn collect_table_unconditional_ui_deps(
     crate_name: &str,
-    table: &toml::map::Map<String, toml::Value>,
+    table: &Map<String, toml::Value>,
     out: &mut BTreeSet<(String, String)>,
 ) {
     for (key, spec) in table {

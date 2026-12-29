@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -50,7 +51,7 @@ fn manifest_files_use_vmux_ron_exclusively() {
     let mut parse_errors = Vec::new();
     for relative in &vmux_rons {
         let full = root.join(relative);
-        let source = std::fs::read_to_string(&full)
+        let source = fs::read_to_string(&full)
             .unwrap_or_else(|error| panic!("read {}: {error}", relative.display()));
         if let Err(error) = FeatureManifest::try_parse(&source) {
             parse_errors.push(format!("{}: {error}", relative.display()));
@@ -249,7 +250,7 @@ fn vault_managed_path_consumes_profile_storage_ignore_lists() {
     let sync_path = workspace_index()
         .root()
         .join("crates/product/feature/vmux_vault/src/storage/sync.rs");
-    let source = std::fs::read_to_string(&sync_path).expect("read vmux_vault storage/sync.rs");
+    let source = fs::read_to_string(&sync_path).expect("read vmux_vault storage/sync.rs");
     assert!(
         source.contains("VAULT_IGNORED_ROOTS"),
         "vmux_vault ManagedPath must consume vmux_profile::VAULT_IGNORED_ROOTS"

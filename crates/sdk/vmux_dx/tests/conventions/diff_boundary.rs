@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::fs;
 
 use super::Workspace;
 
@@ -10,7 +11,7 @@ const FORBIDDEN_DIFF_DEPS: &[&str] = &[
 fn vmux_diff_remains_a_pure_leaf_sdk_crate() {
     let root = Workspace::current().0;
     let rel = "crates/sdk/vmux_diff/Cargo.toml";
-    let manifest = std::fs::read_to_string(root.join(rel)).expect("read vmux_diff Cargo.toml");
+    let manifest = fs::read_to_string(root.join(rel)).expect("read vmux_diff Cargo.toml");
     let violations = audit_diff_leaf_boundary(rel, &manifest);
     assert!(
         violations.is_empty(),

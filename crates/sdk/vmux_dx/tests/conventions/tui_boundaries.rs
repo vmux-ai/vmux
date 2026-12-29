@@ -2,6 +2,8 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
+use toml::map::Map;
+
 use super::Workspace;
 
 const FORBIDDEN_TUI_DEPS: &[&str] = &["bevy_cef", "vmux_cef", "vmux_browser", "vmux_desktop"];
@@ -230,7 +232,7 @@ fn collect_manifest_deps(value: &toml::Value) -> BTreeSet<String> {
     deps
 }
 
-fn collect_dep_names(table: &toml::map::Map<String, toml::Value>, out: &mut BTreeSet<String>) {
+fn collect_dep_names(table: &Map<String, toml::Value>, out: &mut BTreeSet<String>) {
     for (key, spec) in table {
         let name = spec
             .get("package")
@@ -260,7 +262,7 @@ fn collect_vmux_app_features(value: &toml::Value) -> BTreeSet<String> {
 }
 
 fn collect_vmux_app_features_from_table(
-    table: &toml::map::Map<String, toml::Value>,
+    table: &Map<String, toml::Value>,
     out: &mut BTreeSet<String>,
 ) {
     for (key, spec) in table {

@@ -1,7 +1,12 @@
 use std::collections::BTreeMap;
+use std::env;
 use std::ffi::{OsStr, OsString};
+#[cfg(feature = "development")]
+use std::io::ErrorKind;
 use std::path::Path;
 use std::process::Command;
+
+use vmux_job::process::GIT_ISOLATED_ENV_VARS;
 
 #[cfg(feature = "development")]
 use crate::Result;
@@ -43,9 +48,9 @@ impl Environment {
 
     pub fn current() -> Self {
         let mut environment = Self {
-            values: std::env::vars_os().collect(),
+            values: env::vars_os().collect(),
         };
-        for name in vmux_job::process::GIT_ISOLATED_ENV_VARS {
+        for name in GIT_ISOLATED_ENV_VARS {
             environment.remove(name);
         }
         environment
@@ -58,7 +63,7 @@ impl Environment {
             16 * 1024 * 1024,
         ) {
             Ok(text) => text,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
             Err(error) => return Err(error.into()),
         };
         for line in text.lines() {

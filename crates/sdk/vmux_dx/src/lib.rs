@@ -12,8 +12,10 @@ pub use workspace::Host as DxSelection;
 
 #[cfg(feature = "development")]
 use std::env;
+use std::error::Error;
 #[cfg(feature = "development")]
 use std::path::PathBuf;
+use std::result;
 #[cfg(feature = "development")]
 use std::sync::{Arc, Mutex, mpsc};
 #[cfg(feature = "development")]
@@ -29,6 +31,8 @@ use vmux_ecs::OperationState;
 use vmux_ecs::cli::{CliArgOsValue, CliInvocation, CliOutcome};
 #[cfg(feature = "development")]
 use vmux_feature::manifest::FeaturePlugin;
+#[cfg(feature = "development")]
+use vmux_job::blocking::{BlockingPool, BlockingRuntime};
 
 #[cfg(feature = "ci-runtime")]
 use environment::Environment;
@@ -164,7 +168,7 @@ mod workspace;
 #[cfg(feature = "development")]
 pub mod wt;
 
-pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+pub type Result<T> = result::Result<T, Box<dyn Error + Send + Sync>>;
 
 #[cfg(feature = "development")]
 pub struct DxPlugin;
@@ -196,14 +200,11 @@ pub enum ExecutionSet {
 #[cfg(feature = "development")]
 impl bevy_app::Plugin for DxPlugin {
     fn build(&self, app: &mut App) {
-        if !app
-            .world()
-            .contains_resource::<vmux_job::blocking::BlockingRuntime>()
-        {
-            app.insert_resource(vmux_job::blocking::BlockingRuntime::new(
-                vmux_job::blocking::BlockingPool::new("vmux-dx-short", 1, 16),
-                vmux_job::blocking::BlockingPool::new("vmux-dx-long", 0, 0),
-                vmux_job::blocking::BlockingPool::new("vmux-dx-process", 1, 16),
+        if !app.world().contains_resource::<BlockingRuntime>() {
+            app.insert_resource(BlockingRuntime::new(
+                BlockingPool::new("vmux-dx-short", 1, 16),
+                BlockingPool::new("vmux-dx-long", 0, 0),
+                BlockingPool::new("vmux-dx-process", 1, 16),
             ));
         }
         app.init_resource::<environment::ProcessEnvironment>()
@@ -406,7 +407,7 @@ pub struct Completion {
     pub entity: Entity,
     pub context: Entity,
     pub attempt: u64,
-    pub result: std::result::Result<(), Failure>,
+    pub result: result::Result<(), Failure>,
 }
 
 #[cfg(feature = "development")]

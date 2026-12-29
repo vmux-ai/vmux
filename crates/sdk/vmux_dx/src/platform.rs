@@ -1,8 +1,11 @@
+use std::error::Error;
 use std::fs::{File, Metadata, OpenOptions};
 use std::io;
 use std::path::Path;
 #[cfg(feature = "development")]
 use std::path::PathBuf;
+
+use vmux_job::process::ProcessGroup;
 
 use crate::Result;
 use crate::execution::Failure;
@@ -124,7 +127,7 @@ pub struct SignalAlive(pub bool);
 
 impl From<u32> for SignalAlive {
     fn from(pid: u32) -> Self {
-        Self(i32::try_from(pid).is_ok_and(vmux_job::process::ProcessGroup::alive))
+        Self(i32::try_from(pid).is_ok_and(ProcessGroup::alive))
     }
 }
 
@@ -132,7 +135,7 @@ pub struct SignalGroupTerminated(pub ());
 
 impl From<u32> for SignalGroupTerminated {
     fn from(pid: u32) -> Self {
-        vmux_job::process::ProcessGroup::kill_pid(pid);
+        ProcessGroup::kill_pid(pid);
         Self(())
     }
 }
@@ -140,7 +143,7 @@ impl From<u32> for SignalGroupTerminated {
 pub struct SignalChecked(pub ());
 
 impl TryFrom<()> for SignalChecked {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((): ()) -> Result<Self> {
         SignalPending::from(()).0.map_or(Ok(Self(())), |signal| {

@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::fs;
 
 use syn::visit::{self, Visit};
 use syn::{Expr, ExprCall};
@@ -11,7 +12,7 @@ fn ui_events_are_declared_in_the_owning_feature_page_manifest() {
     let root = Workspace::current().0.join("crates");
     let mut violations = Vec::new();
     for group in ["product/feature", "product", "sdk"] {
-        let entries = std::fs::read_dir(root.join(group)).expect("feature/sdk crates");
+        let entries = fs::read_dir(root.join(group)).expect("feature/sdk crates");
         for entry in entries.flatten() {
             let crate_dir = entry.path();
             let manifest_path = match ManifestLocation::try_from(crate_dir.as_path()) {
@@ -22,7 +23,7 @@ fn ui_events_are_declared_in_the_owning_feature_page_manifest() {
                     continue;
                 }
             };
-            let source = std::fs::read_to_string(&manifest_path).expect("read feature manifest");
+            let source = fs::read_to_string(&manifest_path).expect("read feature manifest");
             let manifest = FeatureManifest::try_parse(&source).expect("parse feature manifest");
             if manifest.pages.is_empty() {
                 continue;

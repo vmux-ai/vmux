@@ -1,4 +1,5 @@
 use std::fs;
+use std::io::ErrorKind;
 use std::path::Path;
 use std::process::Command;
 
@@ -53,7 +54,7 @@ impl KeyframeExtractor<'_> {
                     detail,
                 ))
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
             Err(error) => Err(DemoReviewError::FfmpegFailed(
                 slug.to_owned(),
                 chapter_index,

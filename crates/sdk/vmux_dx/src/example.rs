@@ -294,6 +294,8 @@ impl LaunchPlan {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
 
     const SAMPLE_MANIFEST: &str = r#"
@@ -516,7 +518,7 @@ required-features = ["window", "web"]
 
     #[test]
     fn workspace_catalog_resolves_js_todo_with_js_sdk_feature() {
-        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../..")
             .canonicalize()
             .unwrap();

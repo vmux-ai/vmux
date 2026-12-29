@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::thread;
 use std::time::Duration;
 
 use serde_json::json;
@@ -92,7 +93,7 @@ impl ScreenshotFrameSink {
             };
             session.call_checked("open_command_bar", json!({ "mode": normalized }))?;
         }
-        std::thread::sleep(Duration::from_millis(600));
+        thread::sleep(Duration::from_millis(600));
         Ok(())
     }
 
@@ -150,7 +151,7 @@ impl ScreenshotStepRunner {
         match step.action.as_str() {
             "verify_state" => {
                 let _ = session.wait_settled(10.0);
-                std::thread::sleep(hold);
+                thread::sleep(hold);
             }
             "navigate" => {
                 let url = step.url.as_deref().ok_or("navigate step requires url")?;
@@ -164,7 +165,7 @@ impl ScreenshotStepRunner {
                     }
                     .run()?;
                 }
-                std::thread::sleep(hold);
+                thread::sleep(hold);
             }
             "split_beside" => {
                 let url = step
@@ -186,7 +187,7 @@ impl ScreenshotStepRunner {
                     }
                     .run()?;
                 }
-                std::thread::sleep(hold);
+                thread::sleep(hold);
             }
             _ => {
                 DemoBrowserActions {

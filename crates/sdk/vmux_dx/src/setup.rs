@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::cli::{CliInvocation, CliOutcome};
+use vmux_ecs::cli::{CliArgValue, CliFlag, CliInvocation, CliOutcome};
 
 use crate::ExecutionSet;
 use crate::Settings;
@@ -89,14 +89,14 @@ fn onboard(
         }
         let interactive_mode = terminal_mode.filter(|mode| {
             mode.interactive
-                && !vmux_ecs::cli::CliFlag::from((invocation, "non-interactive")).0
-                && !vmux_ecs::cli::CliFlag::from((invocation, "yes")).0
+                && !CliFlag::from((invocation, "non-interactive")).0
+                && !CliFlag::from((invocation, "yes")).0
         });
         let Some(terminal_mode) = interactive_mode else {
             commands.entity(entity).insert(SetupOnboarding {
                 interactive: false,
                 worktree: checkout.root.clone(),
-                branch: vmux_ecs::cli::CliArgValue::from((invocation, "branch"))
+                branch: CliArgValue::from((invocation, "branch"))
                     .0
                     .map(str::to_owned),
                 created_worktree: false,
@@ -107,7 +107,7 @@ fn onboard(
         let outcome = match (OnboardingPrompt {
             root: &checkout.root,
             env: &settings.0,
-            requested_branch: vmux_ecs::cli::CliArgValue::from((invocation, "branch")).0,
+            requested_branch: CliArgValue::from((invocation, "branch")).0,
             mode: terminal_mode,
         }
         .run_terminal())

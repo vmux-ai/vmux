@@ -1,7 +1,8 @@
 #[cfg(any(feature = "development", test))]
 use std::collections::VecDeque;
+use std::error::Error;
 use std::fmt;
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 #[cfg(any(feature = "development", test))]
 use std::process::ExitStatus;
 use std::process::{Command, Output, Stdio};
@@ -85,7 +86,7 @@ impl Execution {
             let count = match stream.read(&mut chunk) {
                 Ok(0) => break,
                 Ok(count) => count,
-                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(_) => break,
             };
             for &byte in &chunk[..count] {
@@ -133,7 +134,7 @@ impl Execution {
     pub fn output(&mut self, input: Option<&[u8]>) -> Result<Output> {
         let output = self.output_any(input)?;
         if !output.status.success() {
-            std::io::stderr().write_all(&output.stderr)?;
+            io::stderr().write_all(&output.stderr)?;
             return Err(Failure::status(output.status).into());
         }
         Ok(output)
@@ -178,7 +179,7 @@ impl Execution {
         })
     }
 
-    fn capture(mut stream: impl Read) -> std::io::Result<Vec<u8>> {
+    fn capture(mut stream: impl Read) -> io::Result<Vec<u8>> {
         let mut bytes = Vec::new();
         let mut buffer = [0; 8192];
         let mut oversized = false;
@@ -218,7 +219,7 @@ impl Execution {
             ProgressFeed::global().observe_line(pending.trim_end_matches('\r'));
         }
         if oversized {
-            return Err(std::io::Error::other("Tool output exceeds 16 MiB"));
+            return Err(io::Error::other("Tool output exceeds 16 MiB"));
         }
         Ok(bytes)
     }
@@ -239,7 +240,7 @@ impl Failure {
     }
 
     #[cfg(feature = "development")]
-    pub fn from_error(error: Box<dyn std::error::Error + Send + Sync>) -> Self {
+    pub fn from_error(error: Box<dyn Error + Send + Sync>) -> Self {
         match error.downcast::<Self>() {
             Ok(error) => *error,
             Err(error) => Self::message(error.to_string()),
@@ -287,4 +288,4 @@ impl fmt::Display for Failure {
     }
 }
 
-impl std::error::Error for Failure {}
+impl Error for Failure {}

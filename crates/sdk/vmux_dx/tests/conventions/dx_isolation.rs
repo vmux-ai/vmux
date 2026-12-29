@@ -1,3 +1,4 @@
+use std::fs;
 use std::path::Path;
 use std::process::Command;
 
@@ -100,10 +101,10 @@ fn dx_isolation_rejects_new_product_routes_and_website_paths_while_allowing_test
 fn dx_bootstrap_features_do_not_depend_on_demo() {
     let root = Workspace::current().0;
     let dx_manifest =
-        std::fs::read_to_string(root.join("crates/sdk/vmux_dx/Cargo.toml")).expect("read vmux_dx");
-    let cli_manifest = std::fs::read_to_string(root.join("crates/product/app/vmux_cli/Cargo.toml"))
+        fs::read_to_string(root.join("crates/sdk/vmux_dx/Cargo.toml")).expect("read vmux_dx");
+    let cli_manifest = fs::read_to_string(root.join("crates/product/app/vmux_cli/Cargo.toml"))
         .expect("read vmux_cli");
-    let project_config = std::fs::read_to_string(root.join("vmux.toml")).expect("read vmux.toml");
+    let project_config = fs::read_to_string(root.join("vmux.toml")).expect("read vmux.toml");
 
     let violations = audit_demo_isolation(&dx_manifest, &cli_manifest, &project_config);
     assert!(
@@ -169,7 +170,7 @@ bootstrap_crates = ["crates/sdk/vmux_dx", "crates/sdk/vmux_demo"]
 fn dx_optional_capability_features_stay_isolated_from_default_and_ci_runtime() {
     let root = Workspace::current().0;
     let dx_manifest =
-        std::fs::read_to_string(root.join("crates/sdk/vmux_dx/Cargo.toml")).expect("read vmux_dx");
+        fs::read_to_string(root.join("crates/sdk/vmux_dx/Cargo.toml")).expect("read vmux_dx");
     let mut violations = Vec::new();
     if let Ok(dx) = toml::from_str::<toml::Table>(&dx_manifest)
         && let Some(features) = dx.get("features").and_then(toml::Value::as_table)
@@ -223,7 +224,7 @@ fn dx_optional_capability_features_stay_isolated_from_default_and_ci_runtime() {
 fn dx_no_default_features_stays_decoupled_from_runtime_and_release_dependencies() {
     let root = Workspace::current().0;
     let dx_manifest =
-        std::fs::read_to_string(root.join("crates/sdk/vmux_dx/Cargo.toml")).expect("read vmux_dx");
+        fs::read_to_string(root.join("crates/sdk/vmux_dx/Cargo.toml")).expect("read vmux_dx");
     let violations = audit_no_default_features_decoupling(&dx_manifest);
     assert!(
         violations.is_empty(),
@@ -474,7 +475,7 @@ fn is_cfg_test_item(item: &Item) -> bool {
 }
 
 fn walk_dx_production_sources(dir: &Path, root: &Path, visit_file: &mut impl FnMut(&Path, &str)) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
+    let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
     let mut paths: Vec<_> = entries.flatten().map(|entry| entry.path()).collect();
@@ -500,7 +501,7 @@ fn walk_dx_production_sources(dir: &Path, root: &Path, visit_file: &mut impl FnM
         let Ok(rel) = path.strip_prefix(root) else {
             continue;
         };
-        if let Ok(source) = std::fs::read_to_string(&path) {
+        if let Ok(source) = fs::read_to_string(&path) {
             visit_file(rel, &source);
         }
     }

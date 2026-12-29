@@ -1,5 +1,8 @@
 use std::collections::BTreeSet;
+use std::fs;
 use std::path::Path;
+
+use toml::map::Map;
 
 use super::Workspace;
 
@@ -30,9 +33,8 @@ fn only_allowlisted_workspace_crates_may_depend_on_vmux_layout() {
 fn vmux_layout_only_depends_on_allowlisted_sibling_feature_crates() {
     let root = Workspace::current().0;
     let sibling_features = collect_sibling_feature_crates(&root.join("crates/product/feature"));
-    let manifest =
-        std::fs::read_to_string(root.join("crates/product/feature/vmux_layout/Cargo.toml"))
-            .expect("read vmux_layout/Cargo.toml");
+    let manifest = fs::read_to_string(root.join("crates/product/feature/vmux_layout/Cargo.toml"))
+        .expect("read vmux_layout/Cargo.toml");
     let actual = manifest_sibling_feature_deps(&manifest, &sibling_features);
     let allowed: BTreeSet<String> = ALLOWED_LAYOUT_SIBLING_FEATURE_DEPS
         .iter()
@@ -57,8 +59,8 @@ fn vmux_layout_does_not_own_checkout_implementation_or_worktree_storage() {
             "vmux_layout must not reintroduce `{forbidden}`; worktree checkout lifecycle and storage live in crates/sdk/vmux_worktree (VMX-1002)"
         );
     }
-    let manifest = std::fs::read_to_string(layout_root.join("Cargo.toml"))
-        .expect("read vmux_layout/Cargo.toml");
+    let manifest =
+        fs::read_to_string(layout_root.join("Cargo.toml")).expect("read vmux_layout/Cargo.toml");
     let forbidden_deps: BTreeSet<String> = ["sha2", "vmux_job"]
         .into_iter()
         .map(str::to_string)
@@ -209,7 +211,7 @@ fn collect_layout_dependents(dir: &Path) -> BTreeSet<String> {
 }
 
 fn visit_manifests(dir: &Path, dependents: &mut BTreeSet<String>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
+    let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
     let mut paths: Vec<_> = entries.flatten().map(|entry| entry.path()).collect();
@@ -228,7 +230,7 @@ fn visit_manifests(dir: &Path, dependents: &mut BTreeSet<String>) {
         if name != "Cargo.toml" {
             continue;
         }
-        let Ok(content) = std::fs::read_to_string(&path) else {
+        let Ok(content) = fs::read_to_string(&path) else {
             continue;
         };
         if let Some(pkg) = manifest_layout_dependent(&content) {
@@ -299,7 +301,7 @@ fn evaluate_layout_sibling_deps(
 
 fn collect_sibling_feature_crates(feature_dir: &Path) -> BTreeSet<String> {
     let mut crates = BTreeSet::new();
-    let Ok(entries) = std::fs::read_dir(feature_dir) else {
+    let Ok(entries) = fs::read_dir(feature_dir) else {
         return crates;
     };
     for entry in entries.flatten() {
@@ -307,7 +309,7 @@ fn collect_sibling_feature_crates(feature_dir: &Path) -> BTreeSet<String> {
         if !path.is_file() {
             continue;
         }
-        let Ok(content) = std::fs::read_to_string(&path) else {
+        let Ok(content) = fs::read_to_string(&path) else {
             continue;
         };
         if let Ok(value) = toml::from_str::<toml::Value>(&content)
@@ -361,7 +363,7 @@ fn collect_matching_deps_from_table(
     }
 }
 
-fn deps_table_has_layout(table: &toml::map::Map<String, toml::Value>) -> bool {
+fn deps_table_has_layout(table: &Map<String, toml::Value>) -> bool {
     for (key, spec) in table {
         if key == "vmux_layout" {
             return true;

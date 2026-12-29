@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::fs;
 use std::path::Path;
 
 use super::Workspace;
@@ -55,7 +56,7 @@ const FORBIDDEN_EDITOR_DIRECT_LSP_DEPS: &[&str] = &[
 fn vmux_lsp_has_zero_ui_or_product_dependencies() {
     let root = Workspace::current().0;
     let manifest_path = root.join("crates/sdk/vmux_lsp/Cargo.toml");
-    let source = std::fs::read_to_string(&manifest_path).expect("read vmux_lsp Cargo.toml");
+    let source = fs::read_to_string(&manifest_path).expect("read vmux_lsp Cargo.toml");
     let violations = audit_vmux_lsp_manifest(&source);
     assert!(
         violations.is_empty(),
@@ -69,7 +70,7 @@ fn vmux_editor_keeps_lsp_runtime_and_protocol_in_vmux_lsp() {
     let root = Workspace::current().0;
     let lsp_dir = root.join("crates/product/feature/vmux_editor/src/host/lsp");
     let mut entries = BTreeSet::new();
-    for entry in std::fs::read_dir(&lsp_dir).expect("read vmux_editor host/lsp") {
+    for entry in fs::read_dir(&lsp_dir).expect("read vmux_editor host/lsp") {
         let entry = entry.expect("dir entry");
         if let Some(name) = entry.file_name().to_str() {
             entries.insert(name.to_string());
@@ -83,7 +84,7 @@ fn vmux_editor_keeps_lsp_runtime_and_protocol_in_vmux_lsp() {
     );
 
     let editor_manifest =
-        std::fs::read_to_string(root.join("crates/product/feature/vmux_editor/Cargo.toml"))
+        fs::read_to_string(root.join("crates/product/feature/vmux_editor/Cargo.toml"))
             .expect("read vmux_editor Cargo.toml");
     let dep_violations = audit_editor_manifest_lsp_deps(&editor_manifest);
     assert!(

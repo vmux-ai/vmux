@@ -1,3 +1,4 @@
+use std::fs;
 use std::path::Path;
 
 use super::Workspace;
@@ -16,7 +17,7 @@ fn modules_follow_the_workspace_physical_layout() {
 }
 
 pub(super) fn audit_module_layout(dir: &Path, violations: &mut Vec<String>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
+    let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
@@ -27,7 +28,7 @@ pub(super) fn audit_module_layout(dir: &Path, violations: &mut Vec<String>) {
             }
             let sibling = path.with_extension("rs");
             if sibling.is_file() {
-                let children = std::fs::read_dir(&path)
+                let children = fs::read_dir(&path)
                     .into_iter()
                     .flatten()
                     .flatten()

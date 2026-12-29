@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
+use std::error::Error;
 use std::fmt;
+use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,7 +61,7 @@ impl fmt::Display for ProductMetadataError {
     }
 }
 
-impl std::error::Error for ProductMetadataError {}
+impl Error for ProductMetadataError {}
 
 pub struct ProductMetadata {
     values: BTreeMap<&'static str, String>,
@@ -415,7 +417,7 @@ impl TryFrom<(&str, &str)> for ValidEndpoint {
             let Some((address, suffix)) = ipv6.split_once(']') else {
                 return Err(invalid());
             };
-            if address.parse::<std::net::Ipv6Addr>().is_err() {
+            if address.parse::<Ipv6Addr>().is_err() {
                 return Err(invalid());
             }
             let port = match suffix.strip_prefix(':') {
@@ -436,7 +438,7 @@ impl TryFrom<(&str, &str)> for ValidEndpoint {
                 .bytes()
                 .all(|byte| byte.is_ascii_digit() || byte == b'.')
             {
-                if host.parse::<std::net::Ipv4Addr>().is_err() {
+                if host.parse::<Ipv4Addr>().is_err() {
                     return Err(invalid());
                 }
             } else {

@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
 use std::path::Path;
 
 use super::Workspace;
@@ -110,7 +111,7 @@ vmux_eta = { path = "../vmux_eta" }
 
 fn collect_feature_sibling_deps(root: &Path) -> BTreeMap<(String, String), FeatureSiblingDepKind> {
     let feature_root = root.join("crates/product/feature");
-    let entries = std::fs::read_dir(&feature_root).unwrap_or_else(|error| {
+    let entries = fs::read_dir(&feature_root).unwrap_or_else(|error| {
         panic!("failed to read {}: {error}", feature_root.display());
     });
     let mut manifests = BTreeMap::new();
@@ -119,7 +120,7 @@ fn collect_feature_sibling_deps(root: &Path) -> BTreeMap<(String, String), Featu
         if !manifest_path.is_file() {
             continue;
         }
-        let source = std::fs::read_to_string(&manifest_path).unwrap_or_else(|error| {
+        let source = fs::read_to_string(&manifest_path).unwrap_or_else(|error| {
             panic!("failed to read {}: {error}", manifest_path.display());
         });
         let table: toml::Table = toml::from_str(&source).unwrap_or_else(|error| {

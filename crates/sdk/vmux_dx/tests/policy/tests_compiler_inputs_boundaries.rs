@@ -1,6 +1,7 @@
 use super::compiler_inputs::CompilerInputs;
 use super::*;
 use quote::ToTokens;
+use std::fs;
 use syn::Item;
 
 #[test]
@@ -17,7 +18,7 @@ fn compiler_inputs_preserve_native_fixture_serialization_without_admitting_shado
             .0
             .path()
             .join("crates/sdk/vmux_dx/lints/src/registrations.rs");
-        let mut file = syn::parse_file(&std::fs::read_to_string(&source).unwrap()).unwrap();
+        let mut file = syn::parse_file(&fs::read_to_string(&source).unwrap()).unwrap();
         file.items.push(syn::parse_quote!(
             #[cfg(test)]
             static COMPILER_QUEUE: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -113,7 +114,7 @@ fn compiler_inputs_preserve_native_fixture_serialization_without_admitting_shado
                 );
             }
         }
-        std::fs::write(source, file.to_token_stream().to_string()).unwrap();
+        fs::write(source, file.to_token_stream().to_string()).unwrap();
         let result = CompilerInputs::read(fixture.0.path());
         if change == "valid" {
             assert!(result.unwrap().owner(&fixture.input("private")).is_some());
@@ -132,7 +133,7 @@ fn compiler_inputs_bind_each_literal_target_to_its_last_actual_write() {
         let fixture = CompilerInputFixture::new();
         let root = fixture.0.path().join("crates/sdk/vmux_dx/lints");
         let source = root.join("src/registrations.rs");
-        let mut file = syn::parse_file(&std::fs::read_to_string(&source).unwrap()).unwrap();
+        let mut file = syn::parse_file(&fs::read_to_string(&source).unwrap()).unwrap();
         if change == "literal_overwrite" {
             let implementation = file
                 .items
@@ -160,9 +161,9 @@ fn compiler_inputs_bind_each_literal_target_to_its_last_actual_write() {
             let manifest = format!(
                 "[package]\nname=\"compiler-fixture\"\nversion=\"0.0.0\"\nedition=\"2024\"\n[workspace]\n[[example]]\nname=\"private\"\npath=\"{path}\"\n"
             );
-            std::fs::write(root.join("Cargo.toml"), manifest).unwrap();
+            fs::write(root.join("Cargo.toml"), manifest).unwrap();
         }
-        std::fs::write(source, file.to_token_stream().to_string()).unwrap();
+        fs::write(source, file.to_token_stream().to_string()).unwrap();
         let inputs = CompilerInputs::read(fixture.0.path()).unwrap();
         assert_eq!(
             inputs.owner(&fixture.input("private")).is_some(),
@@ -184,7 +185,7 @@ fn compiler_inputs_bind_manifest_ownership_to_the_returned_temporary() {
             .0
             .path()
             .join("crates/sdk/vmux_dx/lints/src/registrations.rs");
-        let mut file = syn::parse_file(&std::fs::read_to_string(&source).unwrap()).unwrap();
+        let mut file = syn::parse_file(&fs::read_to_string(&source).unwrap()).unwrap();
         let implementation = file
             .items
             .iter_mut()
@@ -217,7 +218,7 @@ fn compiler_inputs_bind_manifest_ownership_to_the_returned_temporary() {
                 syn::parse_quote!(let directory = tempfile::tempdir().unwrap();),
             );
         }
-        std::fs::write(source, file.to_token_stream().to_string()).unwrap();
+        fs::write(source, file.to_token_stream().to_string()).unwrap();
         let result = CompilerInputs::read(fixture.0.path());
         if change == "alias" {
             assert!(result.unwrap().owner(&fixture.input("private")).is_some());
@@ -242,7 +243,7 @@ fn compiler_inputs_count_only_enabled_and_executed_source_writes() {
             .0
             .path()
             .join("crates/sdk/vmux_dx/lints/src/registrations.rs");
-        let mut file = syn::parse_file(&std::fs::read_to_string(&source).unwrap()).unwrap();
+        let mut file = syn::parse_file(&fs::read_to_string(&source).unwrap()).unwrap();
         let implementation = file
             .items
             .iter_mut()
@@ -269,7 +270,7 @@ fn compiler_inputs_count_only_enabled_and_executed_source_writes() {
             "or_executed" => syn::parse_quote!(let _ = false || { #write true };),
             _ => unreachable!(),
         };
-        std::fs::write(source, file.to_token_stream().to_string()).unwrap();
+        fs::write(source, file.to_token_stream().to_string()).unwrap();
         let result = CompilerInputs::read(fixture.0.path());
         if matches!(change, "and_executed" | "or_executed") {
             assert!(
@@ -293,7 +294,7 @@ fn compiler_inputs_do_not_admit_calls_removed_by_cfg() {
             .0
             .path()
             .join("crates/sdk/vmux_dx/lints/src/registrations.rs");
-        let mut file = syn::parse_file(&std::fs::read_to_string(&source).unwrap()).unwrap();
+        let mut file = syn::parse_file(&fs::read_to_string(&source).unwrap()).unwrap();
         let test = file
             .items
             .iter_mut()
@@ -317,7 +318,7 @@ fn compiler_inputs_do_not_admit_calls_removed_by_cfg() {
         } else {
             syn::parse_quote!(#[cfg(feature = "unproved")] #call)
         };
-        std::fs::write(source, file.to_token_stream().to_string()).unwrap();
+        fs::write(source, file.to_token_stream().to_string()).unwrap();
         let inputs = CompilerInputs::read(fixture.0.path()).unwrap();
         assert!(inputs.owner(&fixture.input("private")).is_none(), "{cfg}");
     }
@@ -343,7 +344,7 @@ fn compiler_inputs_find_ordinary_include_modules_inside_unexecuted_bodies() {
             .0
             .path()
             .join("crates/sdk/vmux_dx/lints/src/registrations.rs");
-        let mut file = syn::parse_file(&std::fs::read_to_string(&source).unwrap()).unwrap();
+        let mut file = syn::parse_file(&fs::read_to_string(&source).unwrap()).unwrap();
         let item = match body {
             "async" => syn::parse_quote!(
                 fn ordinary() {
@@ -383,7 +384,7 @@ fn compiler_inputs_find_ordinary_include_modules_inside_unexecuted_bodies() {
             _ => unreachable!(),
         };
         file.items.push(item);
-        std::fs::write(source, file.to_token_stream().to_string()).unwrap();
+        fs::write(source, file.to_token_stream().to_string()).unwrap();
         let error = CompilerInputs::read(fixture.0.path())
             .err()
             .expect("ordinary module refusal");
@@ -402,7 +403,7 @@ fn compiler_inputs_do_not_credit_uncalled_local_function_writes() {
         .0
         .path()
         .join("crates/sdk/vmux_dx/lints/src/registrations.rs");
-    let original = std::fs::read_to_string(&source).unwrap();
+    let original = fs::read_to_string(&source).unwrap();
     assert!(
         CompilerInputs::read(fixture.0.path())
             .unwrap()
@@ -414,7 +415,7 @@ fn compiler_inputs_do_not_credit_uncalled_local_function_writes() {
         "let destination = self.directory.path().join(\"examples\").join(format!(\"{name}.rs\")); fn unused(destination: std::path::PathBuf, source: &str) { std::fs::write(destination, source).unwrap(); }",
     );
     assert_ne!(replacement, original);
-    std::fs::write(source, replacement).unwrap();
+    fs::write(source, replacement).unwrap();
     let inputs = CompilerInputs::read(fixture.0.path()).unwrap();
     assert!(inputs.owner(&fixture.input("private")).is_none());
 }
@@ -433,7 +434,7 @@ fn compiler_inputs_refuse_stale_manifest_evidence_after_an_intervening_fixture_c
             .0
             .path()
             .join("crates/sdk/vmux_dx/lints/src/registrations.rs");
-        let original = std::fs::read_to_string(&source).unwrap();
+        let original = fs::read_to_string(&source).unwrap();
         let replacement = original.replace("    fn check(&self", "    fn prepare(&self) { std::fs::write(self.directory.path().join(\"Cargo.toml\"), \"[package]\\nname=\\\"compiler-fixture\\\"\\nversion=\\\"0.0.0\\\"\\n[[example]]\\nname=\\\"private\\\"\\npath=\\\"examples/other.rs\\\"\\n\").unwrap(); }\n    fn check(&self");
         let replacement = if call == "before_loop_scoped" {
             replacement.replace(
@@ -451,7 +452,7 @@ fn compiler_inputs_refuse_stale_manifest_evidence_after_an_intervening_fixture_c
                 &format!("{call} fixture.check(name, source, expected);"),
             )
         };
-        std::fs::write(source, replacement).unwrap();
+        fs::write(source, replacement).unwrap();
         let inputs = CompilerInputs::read(fixture.0.path()).unwrap();
         assert_eq!(
             inputs.owner(&fixture.input("private")).is_some(),
@@ -472,13 +473,13 @@ fn compiler_inputs_skip_disabled_literal_tuples_and_keep_enabled_siblings() {
             .0
             .path()
             .join("crates/sdk/vmux_dx/lints/src/registrations.rs");
-        let original = std::fs::read_to_string(&source).unwrap();
+        let original = fs::read_to_string(&source).unwrap();
         let replacement = original.replace(
             "(\"private\", include_str!",
             &format!("#[cfg({cfg})] (\"private\", include_str!"),
         );
         assert_ne!(original, replacement);
-        std::fs::write(source, replacement).unwrap();
+        fs::write(source, replacement).unwrap();
         let inputs = CompilerInputs::read(fixture.0.path()).unwrap();
         assert!(inputs.owner(&fixture.input("private")).is_none(), "{cfg}");
         assert!(inputs.owner(&fixture.input("unrelated")).is_some(), "{cfg}");
@@ -491,7 +492,7 @@ fn compiler_inputs_recognize_the_automatic_package_binary_and_explicit_overrides
         let fixture = CompilerInputFixture::new();
         let root = fixture.0.path().join("crates/sdk/vmux_dx/lints");
         let source = root.join("src/registrations.rs");
-        let original = std::fs::read_to_string(&source).unwrap();
+        let original = fs::read_to_string(&source).unwrap();
         let replacement = original
             .replace(
                 "join(\"examples\").join(format!(\"{name}.rs\"))",
@@ -499,10 +500,10 @@ fn compiler_inputs_recognize_the_automatic_package_binary_and_explicit_overrides
             )
             .replace("\"--example\", name", "\"--bin\", \"compiler-fixture\"");
         assert_ne!(original, replacement);
-        std::fs::write(source, replacement).unwrap();
+        fs::write(source, replacement).unwrap();
         if explicit {
-            let manifest = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
-            std::fs::write(
+            let manifest = fs::read_to_string(root.join("Cargo.toml")).unwrap();
+            fs::write(
                 root.join("Cargo.toml"),
                 format!("{manifest}\n[[bin]]\nname=\"compiler-fixture\"\npath=\"src/other.rs\"\n"),
             )
@@ -525,13 +526,13 @@ fn compiler_inputs_allow_diagnostic_levels_without_compiler_redirection() {
             .0
             .path()
             .join("crates/sdk/vmux_dx/lints/src/registrations.rs");
-        let original = std::fs::read_to_string(&source).unwrap();
+        let original = fs::read_to_string(&source).unwrap();
         let changed = original.replace(
             "Command::new(\"cargo\")",
             &format!("Command::new(\"cargo\").env({key:?}, {value:?})"),
         );
         assert_ne!(original, changed);
-        std::fs::write(source, changed).unwrap();
+        fs::write(source, changed).unwrap();
         let inputs = CompilerInputs::read(fixture.0.path()).unwrap();
         assert_eq!(
             inputs.owner(&fixture.input("private")).is_some(),
@@ -545,7 +546,7 @@ fn compiler_inputs_allow_diagnostic_levels_without_compiler_redirection() {
 fn compiler_inputs_keep_the_registered_production_corpus_connected_to_its_cargo_harness() {
     let root = Workspace::current();
     let inputs = CompilerInputs::read(&root.0).unwrap();
-    let files = std::fs::read_dir(root.0.join("crates/sdk/vmux_dx/lints/ui")).unwrap();
+    let files = fs::read_dir(root.0.join("crates/sdk/vmux_dx/lints/ui")).unwrap();
     let mut checked = 0;
     for file in files {
         let path = file.unwrap().path();

@@ -1,9 +1,10 @@
 use std::path::{Path, PathBuf};
+use std::thread;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use vmux_ecs::cli::CliInvocation;
+use vmux_ecs::cli::{CliArgValue, CliFlag, CliInvocation};
 
 use crate::Result;
 use crate::fs_jobs::CreateDirAll;
@@ -106,8 +107,8 @@ pub(crate) struct TsCodegenPlan {
 
 impl From<(&CliInvocation, &Path)> for TsCodegenPlan {
     fn from((invocation, root): (&CliInvocation, &Path)) -> Self {
-        let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
-        let flag = |id: &str| vmux_ecs::cli::CliFlag::from((invocation, id)).0;
+        let value = |id: &str| CliArgValue::from((invocation, id)).0;
+        let flag = |id: &str| CliFlag::from((invocation, id)).0;
         let resolve = |value: &str| {
             let full = PathBuf::from(value);
             if full.is_absolute() {
@@ -248,7 +249,7 @@ impl TsCodegenWatcher<'_> {
                     }
                 }
             }
-            std::thread::sleep(Duration::from_millis(300));
+            thread::sleep(Duration::from_millis(300));
         }
     }
 }

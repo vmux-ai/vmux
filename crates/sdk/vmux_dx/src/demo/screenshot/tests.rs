@@ -1,5 +1,6 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
+use std::fs;
 use std::path::Path;
 
 use serde_json::{Value, json};
@@ -21,8 +22,8 @@ fn invocation(pairs: &[(&str, &str)]) -> CliInvocation {
 fn sample_catalog_dir() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let website = dir.path().join("website");
-    std::fs::create_dir_all(&website).unwrap();
-    std::fs::write(
+    fs::create_dir_all(&website).unwrap();
+    fs::write(
         website.join("screenshots.ron"),
         r#"(
             presets: [
@@ -327,7 +328,7 @@ fn conversation_stage_resolves_random_named_and_override_agents() {
     let repeat = random_stage.resolve_agent(None, &available, 42, 0).unwrap();
     assert_eq!(first, repeat);
     assert!(available.contains(&first));
-    let distinct: std::collections::BTreeSet<_> = (0..12)
+    let distinct: BTreeSet<_> = (0..12)
         .map(|idx| {
             random_stage
                 .resolve_agent(None, &available, 42, idx)

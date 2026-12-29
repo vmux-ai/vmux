@@ -1,6 +1,9 @@
+use std::error::Error;
 use std::ffi::{OsStr, OsString};
-use std::path::{Path, PathBuf};
+use std::path::{self, Path, PathBuf};
 use std::process::Output;
+use std::result;
+use std::str;
 
 use bevy_ecs::prelude::*;
 use vmux_job::CancelToken;
@@ -20,7 +23,7 @@ pub struct Checkout {
 pub struct CheckoutTitle(pub String);
 
 impl TryFrom<(&Checkout, &str, &str)> for CheckoutTitle {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((checkout, profile, product): (&Checkout, &str, &str)) -> Result<Self> {
         if profile == "release" {
@@ -35,7 +38,7 @@ impl TryFrom<(&Checkout, &str, &str)> for CheckoutTitle {
             command.args(arguments);
             let output = command.output()?;
             if output.status.success() {
-                source = std::str::from_utf8(&output.stdout)?.trim().to_owned();
+                source = str::from_utf8(&output.stdout)?.trim().to_owned();
                 if !source.is_empty() {
                     break;
                 }
@@ -88,7 +91,7 @@ pub struct ConfiguredTarget {
 }
 
 impl TryFrom<(&Path, Option<&OsStr>, Option<&OsStr>)> for ConfiguredTarget {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(
         (root, target, build_target): (&Path, Option<&OsStr>, Option<&OsStr>),
@@ -101,7 +104,7 @@ impl TryFrom<(&Path, Option<&OsStr>, Option<&OsStr>)> for ConfiguredTarget {
         } else {
             root.join(target)
         };
-        let path = std::path::absolute(path)?;
+        let path = path::absolute(path)?;
         let parent = path.parent().ok_or("Missing target parent")?;
         CreateDirAll::try_from(parent.to_path_buf())?;
         let path = parent
@@ -131,7 +134,7 @@ pub(crate) struct ReadOutput(pub(crate) Output);
 impl TryFrom<(Read, CancelToken)> for ReadOutput {
     type Error = String;
 
-    fn try_from((job, cancel): (Read, CancelToken)) -> std::result::Result<Self, String> {
+    fn try_from((job, cancel): (Read, CancelToken)) -> result::Result<Self, String> {
         let mut command = Environment::current().command("git", &job.root);
         command.args(job.arguments);
         let output = Execution::new(command)

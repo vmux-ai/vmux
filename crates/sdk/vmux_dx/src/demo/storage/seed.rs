@@ -2,7 +2,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use vmux_profile::storage::STORAGE_CATALOG;
+
 use crate::Result;
+use crate::demo::run::batch::DEMO_EXTENSIONS;
+use crate::demo::run::stage::DemoAgentConfig;
 
 const INITIAL_FILES: &[(&str, &str)] = &[
     (".gitignore", "/target\nCargo.lock\n/data/*.sqlite\n"),
@@ -162,10 +166,8 @@ pub(super) struct DataDirSeeder(pub(super) PathBuf);
 impl DataDirSeeder {
     pub(super) fn seed_extensions(&self, profile: &str) -> Result<()> {
         let ext_dir = self.0.join("test/extensions");
-        let mut entries = Vec::with_capacity(crate::demo::run::batch::DEMO_EXTENSIONS.len());
-        for &(id, name, version, enabled, permissions, host_permissions) in
-            crate::demo::run::batch::DEMO_EXTENSIONS
-        {
+        let mut entries = Vec::with_capacity(DEMO_EXTENSIONS.len());
+        for &(id, name, version, enabled, permissions, host_permissions) in DEMO_EXTENSIONS {
             let source_dir = ext_dir
                 .join("packages")
                 .join(id)
@@ -214,7 +216,7 @@ impl DataDirSeeder {
                 "public_key_b64": null
             }));
         }
-        let index_rel = vmux_profile::storage::STORAGE_CATALOG
+        let index_rel = STORAGE_CATALOG
             .iter()
             .find(|entry| entry.id == "extensions_index")
             .map(|entry| entry.relative_path)
@@ -294,8 +296,7 @@ impl AgentHomeSeeder {
         let claude_settings = self.home_dir.join(".claude/settings.json");
         if let Ok(raw) =
             vmux_path::BoundedFile::read_regular_to_string(&claude_settings, 1024 * 1024)
-            && let Some(cleaned) =
-                crate::demo::run::stage::DemoAgentConfig(&raw).clean_claude_settings()
+            && let Some(cleaned) = DemoAgentConfig(&raw).clean_claude_settings()
         {
             let _ = vmux_path::AtomicFile::write_with_mode(
                 claude_dst.join("settings.json"),
@@ -311,9 +312,7 @@ impl AgentHomeSeeder {
         if let Ok(raw) = vmux_path::BoundedFile::read_regular_to_string(&codex_cfg, 1024 * 1024) {
             let _ = vmux_path::AtomicFile::write_with_mode(
                 codex_dst.join("config.toml"),
-                crate::demo::run::stage::DemoAgentConfig(&raw)
-                    .prepare_codex_config()
-                    .as_bytes(),
+                DemoAgentConfig(&raw).prepare_codex_config().as_bytes(),
                 0o644,
             );
         }
@@ -325,9 +324,7 @@ impl AgentHomeSeeder {
         if let Ok(raw) = vmux_path::BoundedFile::read_regular_to_string(&vibe_cfg, 1024 * 1024) {
             vmux_path::AtomicFile::write_with_mode(
                 vibe_dst.join("config.toml"),
-                crate::demo::run::stage::DemoAgentConfig(&raw)
-                    .prepare_vibe_config()
-                    .as_bytes(),
+                DemoAgentConfig(&raw).prepare_vibe_config().as_bytes(),
                 0o644,
             )?;
         }

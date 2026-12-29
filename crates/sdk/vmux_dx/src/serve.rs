@@ -1,7 +1,8 @@
+use std::error::Error;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use vmux_ecs::cli::CliInvocation;
+use vmux_ecs::cli::{CliArgValue, CliFlag, CliInvocation};
 
 use crate::Result;
 use crate::environment::Environment;
@@ -60,7 +61,7 @@ impl ServePlatform {
 struct DesktopServeArgs(Vec<OsString>);
 
 impl TryFrom<(&DxProjectConfig, bool)> for DesktopServeArgs {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((config, release): (&DxProjectConfig, bool)) -> Result<Self> {
         let desktop = config
@@ -96,7 +97,7 @@ impl TryFrom<(&DxProjectConfig, bool)> for DesktopServeArgs {
 struct WebServeArgs(Vec<OsString>);
 
 impl TryFrom<&DxProjectConfig> for WebServeArgs {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(config: &DxProjectConfig) -> Result<Self> {
         let web = config
@@ -126,7 +127,7 @@ impl TryFrom<&DxProjectConfig> for WebServeArgs {
 struct TuiServeArgs(Vec<OsString>);
 
 impl TryFrom<(&DxProjectConfig, &[OsString])> for TuiServeArgs {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((config, forward): (&DxProjectConfig, &[OsString])) -> Result<Self> {
         let tui = config
@@ -153,7 +154,7 @@ impl TryFrom<(&DxProjectConfig, &[OsString])> for TuiServeArgs {
 struct ServiceServeArgs(Vec<OsString>);
 
 impl TryFrom<&DxProjectConfig> for ServiceServeArgs {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(config: &DxProjectConfig) -> Result<Self> {
         let svc = config
@@ -178,7 +179,7 @@ impl TryFrom<&DxProjectConfig> for ServiceServeArgs {
 struct WorkspaceCargoArgs(Vec<OsString>);
 
 impl TryFrom<(&DxProjectConfig, ServePlatform, bool, &[OsString])> for WorkspaceCargoArgs {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(
         (config, platform, release, forward): (&DxProjectConfig, ServePlatform, bool, &[OsString]),
@@ -293,10 +294,8 @@ impl ServePlan {
 
     pub fn is_monorepo_website_serve(invocation: &CliInvocation, root: &Path) -> bool {
         (invocation.command == "dx.serve")
-            && vmux_ecs::cli::CliArgValue::from((invocation, "platform"))
-                .0
-                .is_none()
-            && !vmux_ecs::cli::CliFlag::from((invocation, "release")).0
+            && CliArgValue::from((invocation, "platform")).0.is_none()
+            && !CliFlag::from((invocation, "release")).0
             && invocation
                 .arguments
                 .get("forward")
