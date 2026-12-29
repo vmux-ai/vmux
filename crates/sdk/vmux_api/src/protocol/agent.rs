@@ -1,3 +1,8 @@
+use std::fmt;
+use std::time::Duration;
+
+use serde::de::DeserializeOwned;
+
 use crate::ProcessId;
 use crate::session::ClientOpId;
 
@@ -11,8 +16,8 @@ pub struct AgentRequest {
 pub struct AgentPayload<T>(pub T);
 
 impl AgentRequest {
-    pub const REQUEST_TIMEOUT: std::time::Duration = AGENT_REQUEST_TIMEOUT;
-    pub const QUERY_TIMEOUT: std::time::Duration = AGENT_QUERY_TIMEOUT;
+    pub const REQUEST_TIMEOUT: Duration = AGENT_REQUEST_TIMEOUT;
+    pub const QUERY_TIMEOUT: Duration = AGENT_QUERY_TIMEOUT;
 }
 
 impl<T> TryFrom<AgentPayload<&T>> for AgentRequest
@@ -32,7 +37,7 @@ where
 
 impl<T> TryFrom<&AgentRequest> for AgentPayload<Option<T>>
 where
-    T: crate::AgentRequestContract + serde::de::DeserializeOwned,
+    T: crate::AgentRequestContract + DeserializeOwned,
 {
     type Error = String;
 
@@ -127,9 +132,9 @@ impl AgentRequestId {
     }
 }
 
-impl std::fmt::Display for AgentRequestId {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        std::fmt::Display::fmt(&uuid::Uuid::from_bytes(self.0), formatter)
+impl fmt::Display for AgentRequestId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&uuid::Uuid::from_bytes(self.0), formatter)
     }
 }
 
@@ -212,9 +217,9 @@ pub struct AgentSetEffort {
     pub level: String,
 }
 
-pub const AGENT_QUERY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+pub const AGENT_QUERY_TIMEOUT: Duration = Duration::from_secs(30);
 
-pub const AGENT_REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+pub const AGENT_REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[vmux_api::contract]
 pub enum AgentCommandResult {

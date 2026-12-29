@@ -1,10 +1,16 @@
+use std::error::Error;
 use std::fmt;
 
 #[cfg(feature = "ecs")]
 use bevy_ecs::prelude::{Commands, Component, Entity, In, Name};
+#[cfg(feature = "ecs")]
+use bevy_ecs::system::SystemId;
+use ron::extensions::Extensions;
 use ron::value::RawValue;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+#[cfg(feature = "ecs")]
+use vmux_ecs::cli::CliInvocation;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CliManifestError {
@@ -19,7 +25,7 @@ impl fmt::Display for CliManifestError {
     }
 }
 
-impl std::error::Error for CliManifestError {}
+impl Error for CliManifestError {}
 
 #[cfg(feature = "ecs")]
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,7 +52,7 @@ impl fmt::Display for CliCommandParseError {
 }
 
 #[cfg(feature = "ecs")]
-impl std::error::Error for CliCommandParseError {}
+impl Error for CliCommandParseError {}
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct CliManifest {
@@ -64,7 +70,7 @@ impl CliManifest {
             .as_deref()
             .map(|value| {
                 ron::Options::default()
-                    .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+                    .with_default_extension(Extensions::IMPLICIT_SOME)
                     .from_str(value.get_ron())
             })
             .transpose()
@@ -210,19 +216,14 @@ pub struct CliArgumentManifest {
 #[derive(Clone, Copy)]
 pub struct CliCommandRegistration {
     pub command: &'static str,
-    pub insert: fn(
-        Entity,
-        &vmux_ecs::cli::CliInvocation,
-        &mut Commands,
-    ) -> Result<(), CliCommandParseError>,
+    pub insert: fn(Entity, &CliInvocation, &mut Commands) -> Result<(), CliCommandParseError>,
 }
 
 #[cfg(feature = "ecs")]
 impl CliCommandRegistration {
     pub const fn of<T>(command: &'static str) -> Self
     where
-        T: Component
-            + for<'a> TryFrom<&'a vmux_ecs::cli::CliInvocation, Error = CliCommandParseError>,
+        T: Component + for<'a> TryFrom<&'a CliInvocation, Error = CliCommandParseError>,
     {
         Self {
             command,
@@ -239,7 +240,7 @@ impl CliCommandRegistration {
 #[derive(bevy_ecs::prelude::Component, Clone, Copy)]
 pub struct RegisteredCliCommand {
     pub command: &'static str,
-    pub decode: bevy_ecs::system::SystemId<In<(Entity, vmux_ecs::cli::CliInvocation)>>,
+    pub decode: SystemId<In<(Entity, CliInvocation)>>,
 }
 
 #[cfg(feature = "ecs")]
@@ -267,7 +268,7 @@ impl bevy_app::Plugin for CliCommandPlugin {
             if !already_registered {
                 let insert = registration.insert;
                 let decode = app.world_mut().register_system(
-                    move |In((entity, invocation)): In<(Entity, vmux_ecs::cli::CliInvocation)>,
+                    move |In((entity, invocation)): In<(Entity, CliInvocation)>,
                           mut commands: Commands| {
                         if let Err(error) = insert(entity, &invocation, &mut commands) {
                             commands
@@ -296,7 +297,7 @@ mod tests {
     #[test]
     fn parses_nested_command_manifest() {
         let manifest = ron::Options::default()
-            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .with_default_extension(Extensions::IMPLICIT_SOME)
             .from_str::<CliManifest>(
                 r#"(
                     default: Some("app.open"),

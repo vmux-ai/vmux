@@ -1,11 +1,14 @@
 use std::any::TypeId;
 use std::collections::BTreeMap;
+use std::error::Error;
 use std::fmt;
 use std::marker::PhantomData;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::component::Mutable;
 use bevy_ecs::prelude::{Component, Entity, Message, Mut, Name, SystemSet, With, World};
+use ron::extensions::Extensions;
+use ron::ser::{self, PrettyConfig};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
@@ -55,7 +58,7 @@ impl fmt::Display for SettingsError {
     }
 }
 
-impl std::error::Error for SettingsError {}
+impl Error for SettingsError {}
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SettingsStore;
@@ -95,8 +98,7 @@ pub trait SettingsSection:
     }
 
     fn apply_ron(&mut self, raw_fields: &BTreeMap<String, String>) -> Result<(), SettingsError> {
-        let options = ron::Options::default()
-            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
+        let options = ron::Options::default().with_default_extension(Extensions::IMPLICIT_SOME);
         match Self::KEY {
             Some(key) => {
                 let Some(raw) = raw_fields.get(key) else {
@@ -195,9 +197,8 @@ pub trait SettingsSection:
                 if cur == def {
                     return Ok(Vec::new());
                 }
-                let encoded =
-                    ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::default())
-                        .map_err(|error| SettingsError::RonSerializeFailed(error.to_string()))?;
+                let encoded = ser::to_string_pretty(self, PrettyConfig::default())
+                    .map_err(|error| SettingsError::RonSerializeFailed(error.to_string()))?;
                 Ok(vec![(key.to_string(), encoded)])
             }
             None => {
@@ -206,7 +207,7 @@ pub trait SettingsSection:
                 };
                 let def_obj = def.as_object();
                 let mut out = Vec::new();
-                let full_ron = ron::ser::to_string(self)
+                let full_ron = ser::to_string(self)
                     .map_err(|error| SettingsError::RonSerializeFailed(error.to_string()))?;
                 let raw_map = RawRonFields::try_from(full_ron.as_str()).map_err(|detail| {
                     SettingsError::InvalidRon {

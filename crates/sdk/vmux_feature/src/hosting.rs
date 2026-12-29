@@ -1,7 +1,9 @@
+use std::error::Error;
 use std::fmt;
 
 use bevy_app::{App, Plugin, Startup};
 use bevy_ecs::prelude::*;
+use ron::extensions::Extensions;
 use serde::Deserialize;
 use vmux_api::{BinEvent, PageReady, UiEvent};
 use vmux_ecs::Ready;
@@ -108,7 +110,7 @@ impl fmt::Display for HostingPackageError {
     }
 }
 
-impl std::error::Error for HostingPackageError {}
+impl Error for HostingPackageError {}
 
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -125,7 +127,7 @@ impl Package {
             return Err(HostingPackageError::TooLarge);
         }
         ron::Options::default()
-            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .with_default_extension(Extensions::IMPLICIT_SOME)
             .from_str(source)
             .map_err(|error| HostingPackageError::InvalidRon(error.to_string()))
     }

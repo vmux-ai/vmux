@@ -1,3 +1,7 @@
+use std::sync::OnceLock;
+
+use vmux_api::protocol::AgentCommandTool;
+
 use super::*;
 use crate::command::{Binding, CommandBindingPlugin, CommandMcp, CommandMessagePlugin};
 use crate::manifest::FeatureManifestOwner;
@@ -9,8 +13,7 @@ impl Owner {
     const MANIFEST: manifest::FeatureDeclaration<Self> = manifest::FeatureDeclaration::new(
         r#"(commands: [(id: "ownership.owner", label: "Owner", group: "Test")])"#,
         || {
-            static CACHE: std::sync::OnceLock<manifest::FeatureManifest> =
-                std::sync::OnceLock::new();
+            static CACHE: OnceLock<manifest::FeatureManifest> = OnceLock::new();
             &CACHE
         },
     );
@@ -20,8 +23,7 @@ impl Foreign {
     const MANIFEST: manifest::FeatureDeclaration<Self> = manifest::FeatureDeclaration::new(
         r#"(commands: [(id: "ownership.foreign", label: "Foreign", group: "Test")])"#,
         || {
-            static CACHE: std::sync::OnceLock<manifest::FeatureManifest> =
-                std::sync::OnceLock::new();
+            static CACHE: OnceLock<manifest::FeatureManifest> = OnceLock::new();
             &CACHE
         },
     );
@@ -341,7 +343,7 @@ fn command_entities_expose_and_dispatch_the_registered_request_definition() {
     };
     let mut tools = definitions
         .iter()
-        .filter_map(|definition| vmux_api::protocol::AgentCommandTool::try_from(definition).ok())
+        .filter_map(|definition| AgentCommandTool::try_from(definition).ok())
         .collect::<Vec<_>>();
     tools.sort_by(|left, right| left.name.cmp(&right.name));
     assert_eq!(

@@ -1,3 +1,4 @@
+use std::ops::Range;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 
@@ -247,7 +248,7 @@ impl SegmentDelimiterEdit<'_> {
     }
     fn replace_authority(
         current: &str,
-        range: std::ops::Range<usize>,
+        range: Range<usize>,
         inserted: &str,
         url: &url::Url,
         edited: &str,
@@ -261,7 +262,7 @@ impl SegmentDelimiterEdit<'_> {
 
     fn replace_suffix(
         current: &str,
-        range: std::ops::Range<usize>,
+        range: Range<usize>,
         inserted: &str,
         url: &url::Url,
         edited: &str,
@@ -332,6 +333,8 @@ impl TryFrom<&str> for EmbeddedFileUrl {
 
 #[cfg(test)]
 mod tests {
+    use std::env;
+
     use super::*;
 
     #[test]
@@ -387,7 +390,7 @@ mod tests {
 
     #[test]
     fn embedded_file_paths_and_branches_display_readably_and_round_trip_after_edits() {
-        let base = std::env::temp_dir();
+        let base = env::temp_dir();
         let path = base.join("a project").join("日本語%2F");
         let file = url::Url::from_file_path(&path).unwrap();
         let mut canonical = url::Url::parse("vmux://git/").unwrap();

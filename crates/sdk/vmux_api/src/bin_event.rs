@@ -1,9 +1,12 @@
 use std::any::Any;
 use std::sync::{Arc, OnceLock};
 
-use rkyv::api::high::HighSerializer;
+use rkyv::api::high::{HighDeserializer, HighSerializer, HighValidator};
+use rkyv::bytecheck::CheckBytes;
+use rkyv::rancor;
 use rkyv::ser::allocator::ArenaHandle;
 use rkyv::util::AlignedVec;
+use serde::de::DeserializeOwned;
 
 pub trait BinEvent: 'static {
     const ID: &'static str;
@@ -43,15 +46,13 @@ impl UiEmitPayload {
         P: Send
             + Sync
             + 'static
-            + for<'a> rkyv::Serialize<
-                HighSerializer<AlignedVec, ArenaHandle<'a>, rkyv::rancor::Error>,
-            >,
+            + for<'a> rkyv::Serialize<HighSerializer<AlignedVec, ArenaHandle<'a>, rancor::Error>>,
     {
         let serialize: TypedPayloadEncoder = |value| {
             let value = value
                 .downcast_ref::<P>()
                 .unwrap_or_else(|| panic!("mismatched typed payload for host event {}", C::id()));
-            rkyv::to_bytes::<rkyv::rancor::Error>(value)
+            rkyv::to_bytes::<rancor::Error>(value)
                 .unwrap_or_else(|error| {
                     panic!("failed to serialize host event {}: {error:?}", C::id())
                 })
@@ -87,11 +88,9 @@ pub trait UiEvent: BinEvent {}
 pub trait UiEventRegistrar {
     fn register<E>(&mut self)
     where
-        E: UiEvent + serde::de::DeserializeOwned + rkyv::Archive + Send + Sync + 'static,
-        E::Archived: rkyv::Deserialize<E, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
-            + for<'a> rkyv::bytecheck::CheckBytes<
-                rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>,
-            >;
+        E: UiEvent + DeserializeOwned + rkyv::Archive + Send + Sync + 'static,
+        E::Archived: rkyv::Deserialize<E, HighDeserializer<rancor::Error>>
+            + for<'a> CheckBytes<HighValidator<'a, rancor::Error>>;
 }
 
 pub trait UiEventSet: 'static {
@@ -102,9 +101,9 @@ pub trait UiEventSet: 'static {
 
 impl<E> UiEventSet for E
 where
-    E: UiEvent + serde::de::DeserializeOwned + rkyv::Archive + Send + Sync + 'static,
-    E::Archived: rkyv::Deserialize<E, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
-        + for<'a> rkyv::bytecheck::CheckBytes<rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>>,
+    E: UiEvent + DeserializeOwned + rkyv::Archive + Send + Sync + 'static,
+    E::Archived: rkyv::Deserialize<E, HighDeserializer<rancor::Error>>
+        + for<'a> CheckBytes<HighValidator<'a, rancor::Error>>,
 {
     const PERMISSIONS: crate::UiPermissionTable = crate::UiPermissionTable::single(E::PERMISSION);
 

@@ -1,3 +1,6 @@
+use std::fmt;
+use std::str::FromStr;
+
 #[cfg(bevy_linked)]
 use bevy_ecs::component::Component;
 
@@ -39,13 +42,13 @@ impl From<ProcessId> for uuid::Uuid {
     }
 }
 
-impl std::fmt::Display for ProcessId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for ProcessId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", uuid::Uuid::from(*self))
     }
 }
 
-impl std::str::FromStr for ProcessId {
+impl FromStr for ProcessId {
     type Err = uuid::Error;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         Ok(Self::from_uuid(uuid::Uuid::parse_str(s)?))
@@ -54,14 +57,15 @@ impl std::str::FromStr for ProcessId {
 
 #[cfg(test)]
 mod tests {
+    use rkyv::rancor;
+
     use super::*;
 
     #[test]
     fn process_id_rkyv_roundtrip() {
         let original = ProcessId::new();
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&original).expect("serialize");
-        let recovered =
-            rkyv::from_bytes::<ProcessId, rkyv::rancor::Error>(&bytes).expect("deserialize");
+        let bytes = rkyv::to_bytes::<rancor::Error>(&original).expect("serialize");
+        let recovered = rkyv::from_bytes::<ProcessId, rancor::Error>(&bytes).expect("deserialize");
         assert_eq!(original, recovered);
     }
 

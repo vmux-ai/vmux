@@ -188,6 +188,8 @@ pub struct ProjectTreeToggle {
 
 #[cfg(test)]
 mod tests {
+    use rkyv::rancor;
+
     use super::*;
 
     #[test]
@@ -238,9 +240,9 @@ mod tests {
             space_id: "work".to_string(),
             name: "Work".to_string(),
         };
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&original).expect("serialize");
-        let recovered = rkyv::from_bytes::<SpaceRenameRequest, rkyv::rancor::Error>(&bytes)
-            .expect("deserialize");
+        let bytes = rkyv::to_bytes::<rancor::Error>(&original).expect("serialize");
+        let recovered =
+            rkyv::from_bytes::<SpaceRenameRequest, rancor::Error>(&bytes).expect("deserialize");
         assert_eq!(original, recovered);
     }
 
@@ -258,9 +260,9 @@ mod tests {
             }],
             selected: 0,
         };
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&original).expect("serialize");
+        let bytes = rkyv::to_bytes::<rancor::Error>(&original).expect("serialize");
         let recovered =
-            rkyv::from_bytes::<SpacesListEvent, rkyv::rancor::Error>(&bytes).expect("deserialize");
+            rkyv::from_bytes::<SpacesListEvent, rancor::Error>(&bytes).expect("deserialize");
         assert_eq!(original, recovered);
     }
 
@@ -270,8 +272,8 @@ mod tests {
             space_id: "work".to_string(),
             offline_only: true,
         };
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&original).expect("serialize");
-        let recovered = rkyv::from_bytes::<SpaceOfflineModeRequest, rkyv::rancor::Error>(&bytes)
+        let bytes = rkyv::to_bytes::<rancor::Error>(&original).expect("serialize");
+        let recovered = rkyv::from_bytes::<SpaceOfflineModeRequest, rancor::Error>(&bytes)
             .expect("deserialize");
         assert_eq!(original, recovered);
     }

@@ -1,3 +1,5 @@
+use std::path::{Path, PathBuf};
+
 use args::CommandArgs;
 use invocation::ProgramInvocation;
 
@@ -42,9 +44,9 @@ impl CommandText<'_> {
         false
     }
 
-    fn join_directory(&self, directory: &std::path::Path) -> String {
+    fn join_directory(&self, directory: &Path) -> String {
         let dir = directory.to_string_lossy();
-        if dir.is_empty() || self.0.starts_with('/') || std::path::Path::new(self.0).is_absolute() {
+        if dir.is_empty() || self.0.starts_with('/') || Path::new(self.0).is_absolute() {
             return self.0.to_string();
         }
         let bytes = dir.as_bytes();
@@ -74,25 +76,21 @@ impl CommandText<'_> {
 
 impl ExploreStep {
     pub(crate) fn commands(source: &str) -> Option<Vec<Self>> {
-        let (mut steps, mut directory) = (Vec::new(), std::path::PathBuf::new());
+        let (mut steps, mut directory) = (Vec::new(), PathBuf::new());
         for command in Source(source).parts() {
             Self::parse_command(command, &mut directory, &mut steps)?;
         }
         (!steps.is_empty()).then_some(steps)
     }
 
-    pub(crate) fn in_directory(&mut self, directory: &std::path::Path) {
+    pub(crate) fn in_directory(&mut self, directory: &Path) {
         let path = match self {
             Self::Read { path } | Self::List { path } | Self::Search { path, .. } => path,
         };
         *path = CommandText(path).join_directory(directory);
     }
 
-    fn parse_command(
-        command: &str,
-        directory: &mut std::path::PathBuf,
-        steps: &mut Vec<Self>,
-    ) -> Option<()> {
+    fn parse_command(command: &str, directory: &mut PathBuf, steps: &mut Vec<Self>) -> Option<()> {
         if command.contains("$(")
             || command.contains('`')
             || CommandText(command).has_unquoted_redirection()
@@ -119,7 +117,7 @@ impl ExploreStep {
             if words.len() != 2 || path == "-" {
                 return None;
             }
-            *directory = std::path::PathBuf::from(CommandText(path).join_directory(directory));
+            *directory = PathBuf::from(CommandText(path).join_directory(directory));
             return Some(());
         }
         const FIND_MUT: &[&str] = &[
@@ -266,7 +264,7 @@ impl ScriptCalls {
             for path in Source(command).file_paths() {
                 let mut step = ExploreStep::Read { path };
                 if let Some(directory) = directory {
-                    step.in_directory(std::path::Path::new(directory));
+                    step.in_directory(Path::new(directory));
                 }
                 if let ExploreStep::Read { path } = step {
                     files.push(path);
@@ -279,7 +277,7 @@ impl ScriptCalls {
         };
         for mut step in steps {
             if let Some(directory) = directory {
-                step.in_directory(std::path::Path::new(directory));
+                step.in_directory(Path::new(directory));
             }
             if let ExploreStep::Read { path } = step {
                 files.push(path);
@@ -514,23 +512,23 @@ text(await tools.exec_command({cmd:'ls tests'}));"#;
     #[test]
     fn join_directory_preserves_posix_backslashes_and_windows_separators() {
         assert_eq!(
-            CommandText("file.rs").join_directory(std::path::Path::new(r"/tmp/a\")),
+            CommandText("file.rs").join_directory(Path::new(r"/tmp/a\")),
             r"/tmp/a\/file.rs"
         );
         assert_eq!(
-            CommandText("src/lib.rs").join_directory(std::path::Path::new("/work/repo")),
+            CommandText("src/lib.rs").join_directory(Path::new("/work/repo")),
             "/work/repo/src/lib.rs"
         );
         assert_eq!(
-            CommandText("src\\lib.rs").join_directory(std::path::Path::new(r"C:\work\repo")),
+            CommandText("src\\lib.rs").join_directory(Path::new(r"C:\work\repo")),
             r"C:\work\repo\src\lib.rs"
         );
         assert_eq!(
-            CommandText("a.rs").join_directory(std::path::Path::new(r"C:\")),
+            CommandText("a.rs").join_directory(Path::new(r"C:\")),
             r"C:\a.rs"
         );
         assert_eq!(
-            CommandText("a.rs").join_directory(std::path::Path::new(r"\\server\share")),
+            CommandText("a.rs").join_directory(Path::new(r"\\server\share")),
             r"\\server\share\a.rs"
         );
     }

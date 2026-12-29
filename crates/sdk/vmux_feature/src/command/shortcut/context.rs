@@ -1,3 +1,6 @@
+use std::collections::BTreeSet;
+use std::fmt;
+
 use bevy_ecs::component::Component;
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -50,7 +53,7 @@ impl When {
         self.0.len()
     }
 
-    pub fn matches_keys(&self, keys: &std::collections::BTreeSet<String>) -> bool {
+    pub fn matches_keys(&self, keys: &BTreeSet<String>) -> bool {
         self.0
             .iter()
             .all(|term| keys.contains(&term.key) != term.negated)
@@ -61,8 +64,8 @@ impl When {
     }
 }
 
-impl std::fmt::Display for When {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for When {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         for (index, term) in self.0.iter().enumerate() {
             if index > 0 {
                 formatter.write_str(" && ")?;
@@ -77,10 +80,10 @@ impl std::fmt::Display for When {
 }
 
 #[derive(Component, Debug, Clone, Default, PartialEq, Eq)]
-pub struct KeyContext(pub std::collections::BTreeSet<String>);
+pub struct KeyContext(pub BTreeSet<String>);
 
 impl KeyContext {
-    pub const NONE: &'static Self = &Self(std::collections::BTreeSet::new());
+    pub const NONE: &'static Self = &Self(BTreeSet::new());
 }
 
 impl FromIterator<String> for KeyContext {

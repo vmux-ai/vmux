@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fmt;
 use std::str::FromStr;
 
@@ -18,7 +19,7 @@ impl fmt::Display for TargetSpecError {
     }
 }
 
-impl std::error::Error for TargetSpecError {}
+impl Error for TargetSpecError {}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TargetSpec {

@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use semver::{Version, VersionReq};
 use serde::Deserialize;
 
@@ -48,7 +50,7 @@ impl Metadata {
             if values.len() > 256 {
                 return Err(format!("feature {} exceeds metadata limits", self.id));
             }
-            let mut seen = std::collections::BTreeSet::new();
+            let mut seen = BTreeSet::new();
             for value in values {
                 Self::identifier(value)?;
                 if !seen.insert(value) {
@@ -62,7 +64,7 @@ impl Metadata {
         if self.dependencies.len() > 256 {
             return Err(format!("feature {} exceeds dependency limits", self.id));
         }
-        let mut seen = std::collections::BTreeSet::new();
+        let mut seen = BTreeSet::new();
         for dependency in &self.dependencies {
             Self::identifier(&dependency.id)?;
             VersionReq::parse(&dependency.version)

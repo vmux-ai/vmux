@@ -115,6 +115,8 @@ impl crate::UiStateProjection<CommandBarUiStatePatch> for CommandBarUiState {
 
 #[cfg(test)]
 mod tests {
+    use rkyv::rancor;
+
     use super::*;
     use crate::command_bar::{CommandBarResultItem, CommandPaletteProjection, OpenId, PaletteMode};
 
@@ -127,8 +129,8 @@ mod tests {
                 PathCompleteResponse::default().into(),
             ],
         );
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&state).unwrap();
-        let decoded = rkyv::from_bytes::<CommandBarUiState, rkyv::rancor::Error>(&bytes).unwrap();
+        let bytes = rkyv::to_bytes::<rancor::Error>(&state).unwrap();
+        let decoded = rkyv::from_bytes::<CommandBarUiState, rancor::Error>(&bytes).unwrap();
 
         assert!(decoded.path_completion.is_some());
     }
@@ -150,9 +152,8 @@ mod tests {
             },
             ..Default::default()
         };
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&state).unwrap();
-        let decoded =
-            rkyv::from_bytes::<CommandPaletteUiState, rkyv::rancor::Error>(&bytes).unwrap();
+        let bytes = rkyv::to_bytes::<rancor::Error>(&state).unwrap();
+        let decoded = rkyv::from_bytes::<CommandPaletteUiState, rancor::Error>(&bytes).unwrap();
 
         assert_eq!(decoded.open_id, OpenId(8));
         assert_eq!(decoded.projection.mode, PaletteMode::Url);

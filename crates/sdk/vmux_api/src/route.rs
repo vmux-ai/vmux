@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fmt;
 use std::str::FromStr;
 
@@ -267,7 +268,7 @@ impl fmt::Display for InvalidVmuxRoute {
     }
 }
 
-impl std::error::Error for InvalidVmuxRoute {}
+impl Error for InvalidVmuxRoute {}
 
 #[cfg(test)]
 mod tests {

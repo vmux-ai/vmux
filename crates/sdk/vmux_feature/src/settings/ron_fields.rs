@@ -1,9 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+use ron::extensions::Extensions;
 use ron::value::RawValue;
 use serde::Deserialize;
-use serde::de::{Deserializer, MapAccess, SeqAccess, Visitor};
+use serde::de::{self, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RawRonFields(pub BTreeMap<String, String>);
@@ -17,7 +18,7 @@ impl TryFrom<&str> for RawRonFields {
             return Ok(Self(BTreeMap::new()));
         }
         ron::Options::default()
-            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .with_default_extension(Extensions::IMPLICIT_SOME)
             .from_str(trimmed)
             .map_err(|error| format!("RON parse failed: {error}"))
     }
@@ -34,13 +35,13 @@ impl<'de> Deserialize<'de> for RawRonFields {
                 formatter.write_str("a RON struct or unit")
             }
 
-            fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+            fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> {
                 Ok(RawRonFields(BTreeMap::new()))
             }
 
             fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
-                if seq.next_element::<serde::de::IgnoredAny>()?.is_some() {
-                    return Err(serde::de::Error::custom(
+                if seq.next_element::<IgnoredAny>()?.is_some() {
+                    return Err(de::Error::custom(
                         "expected RON struct fields, found tuple elements",
                     ));
                 }
@@ -74,7 +75,7 @@ impl TryFrom<&str> for RawRonKeys {
             return Ok(Self(BTreeSet::new()));
         }
         ron::Options::default()
-            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .with_default_extension(Extensions::IMPLICIT_SOME)
             .from_str(trimmed)
             .map_err(|error| format!("RON keys parse failed: {error}"))
     }
@@ -91,13 +92,13 @@ impl<'de> Deserialize<'de> for RawRonKeys {
                 formatter.write_str("a RON struct or unit")
             }
 
-            fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+            fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> {
                 Ok(RawRonKeys(BTreeSet::new()))
             }
 
             fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
-                if seq.next_element::<serde::de::IgnoredAny>()?.is_some() {
-                    return Err(serde::de::Error::custom(
+                if seq.next_element::<IgnoredAny>()?.is_some() {
+                    return Err(de::Error::custom(
                         "expected RON struct fields, found tuple elements",
                     ));
                 }

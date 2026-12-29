@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fmt;
 
 use serde_json::Value;
@@ -44,7 +45,7 @@ impl fmt::Display for SettingsPathError {
     }
 }
 
-impl std::error::Error for SettingsPathError {}
+impl Error for SettingsPathError {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SettingsPathStep {

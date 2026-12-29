@@ -189,6 +189,8 @@ pub struct GitOperationError {
 
 #[cfg(test)]
 mod tests {
+    use rkyv::rancor;
+
     use super::*;
 
     #[test]
@@ -206,8 +208,8 @@ mod tests {
                 italic: false,
             }],
         };
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&line).unwrap();
-        let back: DiffLine = rkyv::from_bytes::<DiffLine, rkyv::rancor::Error>(&bytes).unwrap();
+        let bytes = rkyv::to_bytes::<rancor::Error>(&line).unwrap();
+        let back: DiffLine = rkyv::from_bytes::<DiffLine, rancor::Error>(&bytes).unwrap();
         assert_eq!(back, line);
     }
 }

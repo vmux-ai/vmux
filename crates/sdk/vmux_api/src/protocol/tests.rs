@@ -1,3 +1,5 @@
+use rkyv::rancor;
+
 use super::*;
 
 #[test]
@@ -39,11 +41,11 @@ fn existing_run_status_archives_remain_compatible_with_the_deployed_layout() {
             AgentRunStatus::Errored("failure".into()),
         ),
     ] {
-        let old = rkyv::to_bytes::<rkyv::rancor::Error>(&deployed).unwrap();
-        let decoded = rkyv::from_bytes::<AgentRunStatus, rkyv::rancor::Error>(&old).unwrap();
+        let old = rkyv::to_bytes::<rancor::Error>(&deployed).unwrap();
+        let decoded = rkyv::from_bytes::<AgentRunStatus, rancor::Error>(&old).unwrap();
         assert_eq!(decoded, current);
-        let new = rkyv::to_bytes::<rkyv::rancor::Error>(&current).unwrap();
-        let decoded = rkyv::from_bytes::<DeployedRunStatus, rkyv::rancor::Error>(&new).unwrap();
+        let new = rkyv::to_bytes::<rancor::Error>(&current).unwrap();
+        let decoded = rkyv::from_bytes::<DeployedRunStatus, rancor::Error>(&new).unwrap();
         assert_eq!(decoded, deployed);
     }
 }
@@ -121,8 +123,8 @@ fn shared_event_variants_are_the_whole_remote_surface() {
 #[test]
 fn agent_request_id_roundtrips() {
     let request_id = AgentRequestId::new();
-    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&request_id).unwrap();
-    let decoded = rkyv::from_bytes::<AgentRequestId, rkyv::rancor::Error>(&bytes).unwrap();
+    let bytes = rkyv::to_bytes::<rancor::Error>(&request_id).unwrap();
+    let decoded = rkyv::from_bytes::<AgentRequestId, rancor::Error>(&bytes).unwrap();
 
     assert_eq!(decoded, request_id);
 }
@@ -130,15 +132,15 @@ fn agent_request_id_roundtrips() {
 #[test]
 fn agent_cancel_and_interrupted_roundtrip() {
     let msg = ClientMessage::Shared(SharedMessage::AgentCancel { sid: "s1".into() });
-    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&msg).unwrap();
-    let back = rkyv::from_bytes::<ClientMessage, rkyv::rancor::Error>(&bytes).unwrap();
+    let bytes = rkyv::to_bytes::<rancor::Error>(&msg).unwrap();
+    let back = rkyv::from_bytes::<ClientMessage, rancor::Error>(&bytes).unwrap();
     assert!(
         matches!(back, ClientMessage::Shared(SharedMessage::AgentCancel { sid }) if sid == "s1")
     );
 
     let st = AgentRunStatus::Interrupted;
-    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&st).unwrap();
-    let back = rkyv::from_bytes::<AgentRunStatus, rkyv::rancor::Error>(&bytes).unwrap();
+    let bytes = rkyv::to_bytes::<rancor::Error>(&st).unwrap();
+    let back = rkyv::from_bytes::<AgentRunStatus, rancor::Error>(&bytes).unwrap();
     assert_eq!(back, AgentRunStatus::Interrupted);
 }
 
@@ -151,8 +153,8 @@ fn acp_workspace_changed_roundtrips() {
         cwd: "/worktrees/quiet-amber-wolf".into(),
         workspace_cwd: "/repo".into(),
     });
-    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&message).unwrap();
-    let decoded = rkyv::from_bytes::<ServiceMessage, rkyv::rancor::Error>(&bytes).unwrap();
+    let bytes = rkyv::to_bytes::<rancor::Error>(&message).unwrap();
+    let decoded = rkyv::from_bytes::<ServiceMessage, rancor::Error>(&bytes).unwrap();
 
     assert!(matches!(
         decoded,
@@ -195,9 +197,9 @@ fn agent_command_catalog_rkyv_round_trip() {
         is_error: false,
         image: None,
     });
-    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&response).unwrap();
+    let bytes = rkyv::to_bytes::<rancor::Error>(&response).unwrap();
     let recovered: ServiceMessage =
-        rkyv::from_bytes::<ServiceMessage, rkyv::rancor::Error>(&bytes).unwrap();
+        rkyv::from_bytes::<ServiceMessage, rancor::Error>(&bytes).unwrap();
     let ServiceMessage::AgentQueryResult(result) = recovered else {
         panic!("unexpected response");
     };
@@ -214,9 +216,8 @@ fn agent_image_rkyv_round_trip() {
         width: 320,
         height: 200,
     };
-    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&image).unwrap();
-    let recovered: AgentImage =
-        rkyv::from_bytes::<AgentImage, rkyv::rancor::Error>(&bytes).unwrap();
+    let bytes = rkyv::to_bytes::<rancor::Error>(&image).unwrap();
+    let recovered: AgentImage = rkyv::from_bytes::<AgentImage, rancor::Error>(&bytes).unwrap();
     assert_eq!(recovered, image);
 }
 
@@ -234,9 +235,9 @@ fn generic_agent_query_result_round_trips() {
             height: 200,
         }),
     });
-    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&response).unwrap();
+    let bytes = rkyv::to_bytes::<rancor::Error>(&response).unwrap();
     let recovered: ServiceMessage =
-        rkyv::from_bytes::<ServiceMessage, rkyv::rancor::Error>(&bytes).unwrap();
+        rkyv::from_bytes::<ServiceMessage, rancor::Error>(&bytes).unwrap();
     let ServiceMessage::AgentQueryResult(result) = recovered else {
         panic!("unexpected response");
     };
@@ -267,9 +268,9 @@ fn agent_query_json_result_rkyv_round_trip() {
         is_error: false,
         image: None,
     });
-    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&response).unwrap();
+    let bytes = rkyv::to_bytes::<rancor::Error>(&response).unwrap();
     let recovered: ServiceMessage =
-        rkyv::from_bytes::<ServiceMessage, rkyv::rancor::Error>(&bytes).unwrap();
+        rkyv::from_bytes::<ServiceMessage, rancor::Error>(&bytes).unwrap();
     let ServiceMessage::AgentQueryResult(result) = recovered else {
         panic!("unexpected response");
     };
@@ -287,9 +288,9 @@ fn agent_recording_rkyv_round_trip() {
         bytes: 1_234_567,
         auto_stopped: false,
     };
-    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&recording).unwrap();
+    let bytes = rkyv::to_bytes::<rancor::Error>(&recording).unwrap();
     let recovered: AgentRecording =
-        rkyv::from_bytes::<AgentRecording, rkyv::rancor::Error>(&bytes).unwrap();
+        rkyv::from_bytes::<AgentRecording, rancor::Error>(&bytes).unwrap();
     assert_eq!(recovered, recording);
 }
 
@@ -297,9 +298,8 @@ fn agent_recording_rkyv_round_trip() {
 fn bell_service_message_rkyv_roundtrip() {
     let pid = ProcessId::new();
     let msg = ServiceMessage::Bell { process_id: pid };
-    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&msg).unwrap();
-    let back: ServiceMessage =
-        rkyv::from_bytes::<ServiceMessage, rkyv::rancor::Error>(&bytes).unwrap();
+    let bytes = rkyv::to_bytes::<rancor::Error>(&msg).unwrap();
+    let back: ServiceMessage = rkyv::from_bytes::<ServiceMessage, rancor::Error>(&bytes).unwrap();
     match back {
         ServiceMessage::Bell { process_id } => assert_eq!(process_id, pid),
         _ => panic!("expected ServiceMessage::Bell"),
@@ -313,8 +313,8 @@ fn clipboard_write_and_copy_mode_search_roundtrip() {
         process_id: pid,
         text: "copied text".into(),
     };
-    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&msg).unwrap();
-    let back = rkyv::from_bytes::<ServiceMessage, rkyv::rancor::Error>(&bytes).unwrap();
+    let bytes = rkyv::to_bytes::<rancor::Error>(&msg).unwrap();
+    let back = rkyv::from_bytes::<ServiceMessage, rancor::Error>(&bytes).unwrap();
     assert!(matches!(
         back,
         ServiceMessage::ClipboardWrite {
@@ -335,8 +335,8 @@ fn clipboard_write_and_copy_mode_search_roundtrip() {
             process_id: pid,
             key: key.clone(),
         };
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&client).unwrap();
-        let back = rkyv::from_bytes::<ClientMessage, rkyv::rancor::Error>(&bytes).unwrap();
+        let bytes = rkyv::to_bytes::<rancor::Error>(&client).unwrap();
+        let back = rkyv::from_bytes::<ClientMessage, rancor::Error>(&bytes).unwrap();
         assert!(matches!(
             back,
             ClientMessage::CopyModeKey {
@@ -353,8 +353,8 @@ fn agent_command_result_roundtrips() {
         AgentCommandResult::Ok,
         AgentCommandResult::Error("boom".to_string()),
     ] {
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&variant).unwrap();
-        let decoded = rkyv::from_bytes::<AgentCommandResult, rkyv::rancor::Error>(&bytes).unwrap();
+        let bytes = rkyv::to_bytes::<rancor::Error>(&variant).unwrap();
+        let decoded = rkyv::from_bytes::<AgentCommandResult, rancor::Error>(&bytes).unwrap();
         assert_eq!(decoded, variant);
     }
 }
@@ -366,15 +366,15 @@ fn agent_command_response_messages_roundtrip() {
         request_id,
         result: AgentCommandResult::Ok,
     };
-    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&client_msg).unwrap();
-    let _decoded = rkyv::from_bytes::<ClientMessage, rkyv::rancor::Error>(&bytes).unwrap();
+    let bytes = rkyv::to_bytes::<rancor::Error>(&client_msg).unwrap();
+    let _decoded = rkyv::from_bytes::<ClientMessage, rancor::Error>(&bytes).unwrap();
 
     let service_msg = ServiceMessage::AgentCommandResult {
         request_id,
         result: AgentCommandResult::Error("nope".to_string()),
     };
-    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&service_msg).unwrap();
-    let _decoded = rkyv::from_bytes::<ServiceMessage, rkyv::rancor::Error>(&bytes).unwrap();
+    let bytes = rkyv::to_bytes::<rancor::Error>(&service_msg).unwrap();
+    let _decoded = rkyv::from_bytes::<ServiceMessage, rancor::Error>(&bytes).unwrap();
 }
 
 #[test]
@@ -383,8 +383,8 @@ fn status_response_roundtrips() {
         uptime_secs: 42,
         process_count: 3,
     };
-    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&msg).unwrap();
-    let decoded = rkyv::from_bytes::<ServiceMessage, rkyv::rancor::Error>(&bytes).unwrap();
+    let bytes = rkyv::to_bytes::<rancor::Error>(&msg).unwrap();
+    let decoded = rkyv::from_bytes::<ServiceMessage, rancor::Error>(&bytes).unwrap();
     assert!(matches!(
         decoded,
         ServiceMessage::StatusResponse {
@@ -401,8 +401,8 @@ fn process_created_round_trips_pid() {
         process_id: id,
         pid: 12345,
     };
-    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&msg).unwrap();
-    let decoded = rkyv::from_bytes::<ServiceMessage, rkyv::rancor::Error>(&bytes).unwrap();
+    let bytes = rkyv::to_bytes::<rancor::Error>(&msg).unwrap();
+    let decoded = rkyv::from_bytes::<ServiceMessage, rancor::Error>(&bytes).unwrap();
     match decoded {
         ServiceMessage::ProcessCreated { process_id, pid } => {
             assert_eq!(process_id, id);
@@ -419,8 +419,8 @@ fn process_create_failed_round_trips_reason() {
         process_id: id,
         reason: "missing PID after spawn".into(),
     };
-    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&msg).unwrap();
-    let decoded = rkyv::from_bytes::<ServiceMessage, rkyv::rancor::Error>(&bytes).unwrap();
+    let bytes = rkyv::to_bytes::<rancor::Error>(&msg).unwrap();
+    let decoded = rkyv::from_bytes::<ServiceMessage, rancor::Error>(&bytes).unwrap();
     match decoded {
         ServiceMessage::ProcessCreateFailed { process_id, reason } => {
             assert_eq!(process_id, id);
@@ -441,8 +441,8 @@ fn settings_query_result_rkyv_roundtrip() {
         is_error: false,
         image: None,
     });
-    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&response).unwrap();
-    let decoded = rkyv::from_bytes::<ServiceMessage, rkyv::rancor::Error>(&bytes).unwrap();
+    let bytes = rkyv::to_bytes::<rancor::Error>(&response).unwrap();
+    let decoded = rkyv::from_bytes::<ServiceMessage, rancor::Error>(&bytes).unwrap();
     let ServiceMessage::AgentQueryResult(result) = decoded else {
         panic!("unexpected response");
     };
@@ -519,8 +519,8 @@ fn agent_session_client_messages_roundtrip() {
                 ..
             })
         );
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&msg).unwrap();
-        let decoded = rkyv::from_bytes::<ClientMessage, rkyv::rancor::Error>(&bytes).unwrap();
+        let bytes = rkyv::to_bytes::<rancor::Error>(&msg).unwrap();
+        let decoded = rkyv::from_bytes::<ClientMessage, rancor::Error>(&bytes).unwrap();
         if expects_allow_always {
             assert!(matches!(
                 decoded,
@@ -594,8 +594,8 @@ fn acp_protocol_messages_roundtrip() {
         }],
         resume_acp_session_id: Some("prev-session".into()),
     }));
-    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&client).unwrap();
-    let decoded = rkyv::from_bytes::<ClientMessage, rkyv::rancor::Error>(&bytes).unwrap();
+    let bytes = rkyv::to_bytes::<rancor::Error>(&client).unwrap();
+    let decoded = rkyv::from_bytes::<ClientMessage, rancor::Error>(&bytes).unwrap();
     let ClientMessage::SpawnAcpAgentWithMcp(spawn) = decoded else {
         panic!("expected SpawnAcpAgentWithMcp");
     };
@@ -683,8 +683,8 @@ fn acp_protocol_messages_roundtrip() {
         },
     ];
     for msg in services {
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&msg).unwrap();
-        rkyv::from_bytes::<ServiceMessage, rkyv::rancor::Error>(&bytes).unwrap();
+        let bytes = rkyv::to_bytes::<rancor::Error>(&msg).unwrap();
+        rkyv::from_bytes::<ServiceMessage, rancor::Error>(&bytes).unwrap();
     }
 }
 
@@ -725,8 +725,8 @@ fn page_agent_service_messages_roundtrip() {
         }),
     ];
     for msg in messages {
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&msg).unwrap();
-        rkyv::from_bytes::<ServiceMessage, rkyv::rancor::Error>(&bytes).unwrap();
+        let bytes = rkyv::to_bytes::<rancor::Error>(&msg).unwrap();
+        rkyv::from_bytes::<ServiceMessage, rancor::Error>(&bytes).unwrap();
     }
 }
 
@@ -745,8 +745,8 @@ fn create_process_persistent_flag_roundtrips() {
             persistent,
             history_limit: None,
         };
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&message).unwrap();
-        let decoded = rkyv::from_bytes::<ClientMessage, rkyv::rancor::Error>(&bytes).unwrap();
+        let bytes = rkyv::to_bytes::<rancor::Error>(&message).unwrap();
+        let decoded = rkyv::from_bytes::<ClientMessage, rancor::Error>(&bytes).unwrap();
         match decoded {
             ClientMessage::CreateProcess {
                 process_id,

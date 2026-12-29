@@ -1,10 +1,10 @@
 use bevy_ecs::prelude::{Component, Entity, EntityEvent, Message};
 use vmux_api::command_bar::{
-    CommandBarPage, CommandBarPickRow, CommandBarPicker, CommandBarRecentFile, CommandBarWorkDir,
-    SearchEngine,
+    AgentModels, AgentModes, CommandBarPage, CommandBarPickRow, CommandBarPicker,
+    CommandBarRecentFile, CommandBarTab, CommandBarUiState, CommandBarWorkDir, SearchEngine,
 };
 
-pub type CommandBarState = vmux_ecs::UiState<vmux_api::command_bar::CommandBarUiState>;
+pub type CommandBarState = vmux_ecs::UiState<CommandBarUiState>;
 
 #[derive(EntityEvent)]
 pub struct CommandBarDismiss {
@@ -70,7 +70,7 @@ impl CommandBarOpenRequest {
 pub struct CommandBarWorkspaceSnapshot {
     pub stack: Option<Entity>,
     pub pane: Option<Entity>,
-    pub tabs: Vec<vmux_api::command_bar::CommandBarTab>,
+    pub tabs: Vec<CommandBarTab>,
     pub stack_count: usize,
     pub project_root: Option<String>,
 }
@@ -127,10 +127,10 @@ pub struct ContributedPage {
 }
 
 #[derive(Component, Clone, Debug, PartialEq)]
-pub struct ContributedAgentModels(pub vmux_api::command_bar::AgentModels);
+pub struct ContributedAgentModels(pub AgentModels);
 
 #[derive(Component, Clone, Debug, PartialEq)]
-pub struct ContributedAgentModes(pub vmux_api::command_bar::AgentModes);
+pub struct ContributedAgentModes(pub AgentModes);
 
 #[derive(Component, Clone, Debug)]
 pub struct ContributedCommand {

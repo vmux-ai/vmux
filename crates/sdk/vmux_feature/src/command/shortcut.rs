@@ -1,7 +1,10 @@
 use std::fmt;
+use std::str::FromStr;
 
 use bevy_input::keyboard::KeyCode;
-use vmux_api::input::{ClaimedKey, KeyModifiers};
+use vmux_api::input::{ClaimedKey, KeyModifiers, KeyStroke};
+#[cfg(not(target_os = "ios"))]
+use vmux_ecs::input::NativeKey;
 
 pub use context::{KeyContext, When};
 pub use keymap::{
@@ -39,15 +42,15 @@ pub struct KeyCombo {
 }
 
 #[cfg(not(target_os = "ios"))]
-impl From<vmux_ecs::input::NativeKey> for KeyCombo {
-    fn from(value: vmux_ecs::input::NativeKey) -> Self {
+impl From<NativeKey> for KeyCombo {
+    fn from(value: NativeKey) -> Self {
         Self::from(&value)
     }
 }
 
 #[cfg(not(target_os = "ios"))]
-impl From<&vmux_ecs::input::NativeKey> for KeyCombo {
-    fn from(value: &vmux_ecs::input::NativeKey) -> Self {
+impl From<&NativeKey> for KeyCombo {
+    fn from(value: &NativeKey) -> Self {
         Self {
             key: value.key,
             modifiers: Modifiers {
@@ -77,7 +80,7 @@ impl KeyCombo {
         KeyLabel(self.key).to_string()
     }
 
-    pub fn from_stroke(stroke: &vmux_api::input::KeyStroke) -> Option<Self> {
+    pub fn from_stroke(stroke: &KeyStroke) -> Option<Self> {
         Self::try_from(stroke).ok()
     }
 
@@ -112,7 +115,7 @@ impl KeyCombo {
     }
 }
 
-impl std::str::FromStr for KeyCombo {
+impl FromStr for KeyCombo {
     type Err = ();
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
@@ -209,10 +212,10 @@ impl TryFrom<(KeyCombo, &str)> for ClaimedCombo {
     }
 }
 
-impl TryFrom<&vmux_api::input::KeyStroke> for KeyCombo {
+impl TryFrom<&KeyStroke> for KeyCombo {
     type Error = ();
 
-    fn try_from(stroke: &vmux_api::input::KeyStroke) -> Result<Self, Self::Error> {
+    fn try_from(stroke: &KeyStroke) -> Result<Self, Self::Error> {
         if stroke.is_modifier_key() {
             return Err(());
         }

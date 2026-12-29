@@ -1,3 +1,5 @@
+use std::path::Path;
+
 pub use crate::command::ExploreStep;
 use crate::command::Source;
 pub use session::{
@@ -304,7 +306,7 @@ impl ChatToolArguments {
             if let Some(steps) = command.exploration() {
                 for mut step in steps {
                     if let Some(directory) = directory {
-                        step.in_directory(std::path::Path::new(directory));
+                        step.in_directory(Path::new(directory));
                     }
                     if let ExploreStep::Read { path } = step
                         && !paths.contains(&path)
@@ -327,7 +329,7 @@ impl ChatToolArguments {
         if let Some(directory) = directory {
             for path in &mut paths {
                 let mut step = ExploreStep::Read { path: path.clone() };
-                step.in_directory(std::path::Path::new(directory));
+                step.in_directory(Path::new(directory));
                 if let ExploreStep::Read { path: resolved } = step {
                     *path = resolved;
                 }

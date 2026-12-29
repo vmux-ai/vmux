@@ -1,6 +1,6 @@
 use super::*;
 use crate::command::CommandDefinition;
-use vmux_api::input::KeyClaimsUiState;
+use vmux_api::input::{KeyClaimsUiState, KeyStroke};
 
 struct KeymapFixture;
 
@@ -394,7 +394,7 @@ fn a_claim_matches_the_stroke_that_produced_it() {
                 .unwrap(),
         ],
     };
-    let stroke = |mods: KeyModifiers| vmux_api::input::KeyStroke {
+    let stroke = |mods: KeyModifiers| KeyStroke {
         key: "x".to_string(),
         code: "KeyX".to_string(),
         mods,

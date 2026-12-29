@@ -1,3 +1,5 @@
+use std::any::type_name;
+use std::error::Error;
 use std::fmt;
 use std::sync::OnceLock;
 #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
@@ -64,7 +66,7 @@ impl fmt::Display for BindingError {
     }
 }
 
-impl std::error::Error for BindingError {}
+impl Error for BindingError {}
 
 pub struct FeaturePageBinding<M> {
     declaration: FeatureDeclaration<M>,
@@ -83,7 +85,7 @@ impl<M: 'static> FeaturePageBinding<M> {
         let manifest = self.declaration.manifest();
         let Some(selector) = self.selector else {
             return manifest.pages.first().ok_or(BindingError::NoPages {
-                feature: std::any::type_name::<M>(),
+                feature: type_name::<M>(),
             });
         };
         let mut selected = None;
@@ -93,14 +95,14 @@ impl<M: 'static> FeaturePageBinding<M> {
             }
             if selected.is_some() {
                 return Err(BindingError::DuplicatePage {
-                    feature: std::any::type_name::<M>(),
+                    feature: type_name::<M>(),
                     selector,
                 });
             }
             selected = Some(page);
         }
         selected.ok_or(BindingError::MissingPage {
-            feature: std::any::type_name::<M>(),
+            feature: type_name::<M>(),
             selector,
         })
     }
@@ -152,7 +154,7 @@ impl PageBindingRegistration {
             owner: FeatureId::of::<M>,
             source: declaration.source,
             cache: declaration.cache,
-            type_name: std::any::type_name::<M>,
+            type_name: type_name::<M>,
             selector,
             states,
         }
@@ -372,6 +374,8 @@ impl bevy_app::Plugin for FeatureBindingPlugin {
 
 #[cfg(test)]
 mod tests {
+    use std::ptr;
+
     use super::*;
 
     struct Feature;
@@ -407,7 +411,7 @@ mod tests {
     fn selectors_share_cached_declarations_and_refuse_missing_ambiguous_or_unpermitted_bindings() {
         let binding = FeaturePageBinding::new(Feature::MANIFEST, Some("detail"));
         binding.validate(&["Detail"]).unwrap();
-        assert!(std::ptr::eq(
+        assert!(ptr::eq(
             binding.declaration().unwrap(),
             &Feature::MANIFEST.manifest().pages[1]
         ));

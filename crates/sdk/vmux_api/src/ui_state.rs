@@ -1,3 +1,8 @@
+use rkyv::api::high::HighSerializer;
+use rkyv::rancor;
+use rkyv::ser::allocator::ArenaHandle;
+use rkyv::util::AlignedVec;
+
 pub trait UiState: crate::HostEvent + Clone + Send + Sync + 'static {
     type Update: Clone + Send + Sync + 'static;
 
@@ -94,13 +99,8 @@ pub trait UiStateRegistrar {
     where
         S: UiState + serde::Serialize,
         S::Update: serde::Serialize,
-        UiStateFrame<S, S::Update>: for<'a> rkyv::Serialize<
-                rkyv::api::high::HighSerializer<
-                    rkyv::util::AlignedVec,
-                    rkyv::ser::allocator::ArenaHandle<'a>,
-                    rkyv::rancor::Error,
-                >,
-            >;
+        UiStateFrame<S, S::Update>:
+            for<'a> rkyv::Serialize<HighSerializer<AlignedVec, ArenaHandle<'a>, rancor::Error>>;
 }
 
 pub trait UiStateSet: 'static {
@@ -113,13 +113,8 @@ impl<S> UiStateSet for S
 where
     S: UiState + serde::Serialize,
     S::Update: serde::Serialize,
-    UiStateFrame<S, S::Update>: for<'a> rkyv::Serialize<
-            rkyv::api::high::HighSerializer<
-                rkyv::util::AlignedVec,
-                rkyv::ser::allocator::ArenaHandle<'a>,
-                rkyv::rancor::Error,
-            >,
-        >,
+    UiStateFrame<S, S::Update>:
+        for<'a> rkyv::Serialize<HighSerializer<AlignedVec, ArenaHandle<'a>, rancor::Error>>,
 {
     const PERMISSIONS: crate::UiPermissionTable = crate::UiPermissionTable::single(S::PERMISSION);
 

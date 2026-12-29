@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fmt;
 
 use bevy_ecs::prelude::*;
@@ -180,7 +181,7 @@ impl fmt::Display for CommandInvocationError {
     }
 }
 
-impl std::error::Error for CommandInvocationError {}
+impl Error for CommandInvocationError {}
 
 #[derive(Message, Clone, Debug, PartialEq)]
 pub struct CommandInvocation {
