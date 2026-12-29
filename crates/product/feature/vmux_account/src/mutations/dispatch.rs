@@ -1,3 +1,5 @@
+use std::mem;
+
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
@@ -66,7 +68,7 @@ fn propose(
             commands.entity(capture.entity).insert(Writable);
             continue;
         };
-        let mut value = std::mem::replace(&mut capture.captured.0, Err("capture consumed".into()));
+        let mut value = mem::replace(&mut capture.captured.0, Err("capture consumed".into()));
         if let Ok(records) = &mut value {
             let mut failure = None;
             for record in records {
@@ -152,7 +154,7 @@ fn write(
         let Ok(generation) = generations.get(root) else {
             continue;
         };
-        let value = std::mem::replace(&mut capture.captured.0, Err("capture consumed".into()));
+        let value = mem::replace(&mut capture.captured.0, Err("capture consumed".into()));
         let intent = if initializing {
             Some(serde_json::json!({"initialize": target.0}).to_string())
         } else if creation {

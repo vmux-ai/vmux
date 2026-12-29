@@ -7,7 +7,9 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, Task};
 use std::collections::VecDeque;
-use std::io::Write;
+use std::env;
+use std::io::{self, Write};
+use std::process;
 use vmux_ecs::{CascadeRemovePlugin, JobWake, Selected, TaskPoll};
 
 pub(super) struct CoreSimulatorPlugin;
@@ -40,10 +42,10 @@ impl CoreSimulatorKeyboardHelper {
             HardwareKeyboardConfigured::try_from((helper.udid.as_str(), helper.enabled)).map(|_| ())
         });
         match result {
-            Ok(()) => std::process::exit(0),
+            Ok(()) => process::exit(0),
             Err(error) => {
-                let _ = writeln!(std::io::stderr(), "{error}");
-                std::process::exit(1);
+                let _ = writeln!(io::stderr(), "{error}");
+                process::exit(1);
             }
         }
     }
@@ -57,7 +59,7 @@ impl CoreSimulatorKeyboardHelper {
     }
 
     fn from_args() -> Option<Result<Self, String>> {
-        let mut arguments = std::env::args().skip(1);
+        let mut arguments = env::args().skip(1);
         if arguments.next().as_deref() != Some("--vmux-core-simulator-keyboard") {
             return None;
         }

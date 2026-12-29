@@ -1,5 +1,7 @@
 use std::collections::{HashMap, HashSet};
+use std::env;
 use std::path::{Path, PathBuf};
+use std::process;
 use std::sync::{Arc, Mutex};
 
 use bevy_app::prelude::*;
@@ -162,9 +164,9 @@ fn capture_screenshot(
             });
             continue;
         };
-        let path = std::env::temp_dir().join(format!(
+        let path = env::temp_dir().join(format!(
             "vmux-simulator-{}-{:02x}{:02x}{:02x}{:02x}.png",
-            std::process::id(),
+            process::id(),
             request.request_id[0],
             request.request_id[1],
             request.request_id[2],

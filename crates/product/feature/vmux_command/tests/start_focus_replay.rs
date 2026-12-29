@@ -5,8 +5,10 @@ use std::{cell::RefCell, rc::Rc};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
+use rkyv::rancor;
 use vmux_api::command_bar::{
-    CommandBarFocusEffect, CommandBarOpenEvent, CommandBarUiState, CommandPaletteUiState,
+    CommandBarFocusEffect, CommandBarOpenEvent, CommandBarUiState, CommandBarUiStatePatch,
+    CommandPaletteComposer, CommandPaletteProjection, CommandPaletteUiState, OpenId,
 };
 use vmux_api::{BinEvent, UiStateFrame};
 use vmux_cef::prelude::Browsers;
@@ -160,14 +162,14 @@ fn reopening_start_keeps_workspace_data_without_replaying_another_pages_focus() 
     let first = cache.page();
     let state = CommandBarUiState {
         snapshot: CommandBarOpenEvent {
-            open_id: vmux_api::command_bar::OpenId(1),
+            open_id: OpenId(1),
             ..Default::default()
         },
         palette: CommandPaletteUiState {
-            open_id: vmux_api::command_bar::OpenId(1),
-            projection: vmux_api::command_bar::CommandPaletteProjection {
+            open_id: OpenId(1),
+            projection: CommandPaletteProjection {
                 query: "kept draft".into(),
-                composer: vmux_api::command_bar::CommandPaletteComposer {
+                composer: CommandPaletteComposer {
                     cwd: "/project".into(),
                     ..Default::default()
                 },
@@ -183,7 +185,7 @@ fn reopening_start_keeps_workspace_data_without_replaying_another_pages_focus() 
         .world_mut()
         .trigger(UiStateWrite::<CommandBarUiState>::from_event(
             first,
-            &vmux_api::command_bar::CommandBarUiStatePatch {
+            &CommandBarUiStatePatch {
                 snapshot: Some(Box::new(state.snapshot)),
                 palette: Some(Box::new(state.palette)),
                 focus: Some(state.focus),
@@ -208,8 +210,8 @@ fn reopening_start_keeps_workspace_data_without_replaying_another_pages_focus() 
     cache.app.update();
     let bytes = cache.take(reopened);
     let frame = rkyv::from_bytes::<
-        UiStateFrame<CommandBarUiState, vmux_api::command_bar::CommandBarUiStatePatch>,
-        rkyv::rancor::Error,
+        UiStateFrame<CommandBarUiState, CommandBarUiStatePatch>,
+        rancor::Error,
     >(&bytes)
     .unwrap();
     let UiStateFrame::Snapshot(restored) = frame else {

@@ -1,3 +1,5 @@
+use std::fs;
+
 use super::*;
 use bevy_app::{PostUpdate, Update};
 use vmux_api::PageIcon;
@@ -42,8 +44,8 @@ fn unsupported_icons_do_not_prevent_saved_bookmarks_from_loading() {
     let (id, metadata) = pins.single(app.world()).unwrap();
     assert_eq!(id.0, "retained");
     assert_eq!(metadata.url, "vmux://containers/");
-    assert!(metadata.icon == vmux_api::PageIcon::None);
-    assert_eq!(std::fs::read_to_string(path).unwrap(), body);
+    assert!(metadata.icon == PageIcon::None);
+    assert_eq!(fs::read_to_string(path).unwrap(), body);
 }
 
 #[test]
@@ -87,7 +89,7 @@ fn failed_bookmark_write_retries_after_storage_recovers_without_a_new_edit() {
             .as_deref()
             .is_some()
     );
-    std::fs::remove_dir(&path).unwrap();
+    fs::remove_dir(&path).unwrap();
     Driver(&mut app).advance(Duration::from_secs(60));
     assert!(path.is_file());
     let state = app.world().get::<State>(store).unwrap();
@@ -143,7 +145,7 @@ fn save_then_load_round_trips_bookmarks_and_excludes_save_entities() {
     Driver(&mut save_app).update_n(2);
 
     assert!(path.exists(), "bookmarks.ron written");
-    let ron = std::fs::read_to_string(&path).unwrap();
+    let ron = fs::read_to_string(&path).unwrap();
     assert!(ron.contains("b1"), "bookmark uuid persisted");
     assert!(ron.contains("PRs"), "folder name persisted");
 
@@ -243,7 +245,7 @@ fn an_unavailable_icon_does_not_hide_other_bookmarks_or_rewrite_the_source() {
         bookmarks[1].icon,
         PageIcon::Builtin(vmux_api::BuiltinIcon::Terminal)
     );
-    assert_eq!(std::fs::read_to_string(path).unwrap(), body);
+    assert_eq!(fs::read_to_string(path).unwrap(), body);
 }
 
 #[test]
@@ -622,7 +624,7 @@ fn failed_bookmark_deserialization_recovers_store_to_ready_on_post_startup() {
     assert_eq!(state.phase, vmux_store::Phase::Ready);
     assert!(app.world().get::<Loading>(store).is_none());
     assert!(app.world().get::<Ready>(store).is_some());
-    let backups: Vec<_> = std::fs::read_dir(directory.path())
+    let backups: Vec<_> = fs::read_dir(directory.path())
         .unwrap()
         .flatten()
         .filter(|entry| {
@@ -634,7 +636,7 @@ fn failed_bookmark_deserialization_recovers_store_to_ready_on_post_startup() {
         .collect();
     assert_eq!(backups.len(), 1);
     assert_eq!(
-        std::fs::read_to_string(backups[0].path()).unwrap(),
+        fs::read_to_string(backups[0].path()).unwrap(),
         "not valid ron {{{"
     );
 }

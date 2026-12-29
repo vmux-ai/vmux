@@ -1,7 +1,9 @@
+use std::fs;
 use std::time::Duration;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use rkyv::rancor;
 use vmux_api::{BinEvent, UiEventPermissions};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{KeyboardOwner, PageMetadata, Revision, UiEvent, UiStateWrite};
@@ -99,7 +101,7 @@ fn unreadable_configuration_is_visible_and_cannot_start_or_overwrite_an_engine()
             .next()
             .is_none()
     );
-    assert_eq!(std::fs::read(config).unwrap(), bytes);
+    assert_eq!(fs::read(config).unwrap(), bytes);
 }
 
 #[test]
@@ -237,7 +239,7 @@ fn record_frame(event: On<vmux_ecs::UiEmitEvent>, mut delivery: ResMut<Delivery>
     event.event().receipt.mark_delivered();
     let frame = rkyv::from_bytes::<
         vmux_api::UiStateFrame<ContainerUiState, <ContainerUiState as vmux_api::UiState>::Update>,
-        rkyv::rancor::Error,
+        rancor::Error,
     >(event.event().payload.as_ref())
     .unwrap();
     let previous = delivery.frames.last().cloned();

@@ -20,7 +20,7 @@ use crate::client::catalog::ReconcileSessions;
 use crate::client::credentials::CredentialsPath;
 use crate::client::io::{
     ApiError, CloseConnectionReceipt, LoadCredentialsReceipt, OpenConnectionReceipt,
-    ReadSessionsJob, ReadSessionsReceipt, UpgradedPairCredentials,
+    PersistCredentialsJob, ReadSessionsJob, ReadSessionsReceipt, UpgradedPairCredentials,
 };
 
 pub(super) struct ConnectionHandshakePlugin;
@@ -312,7 +312,7 @@ fn adopt_attempt_failure(
                             source: attempt.source,
                             epoch: attempt.epoch,
                         },
-                        crate::client::io::PersistCredentialsJob {
+                        PersistCredentialsJob {
                             path: path.0.clone(),
                             credentials: upgraded.0.clone(),
                         },

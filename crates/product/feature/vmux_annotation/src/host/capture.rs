@@ -7,6 +7,7 @@ use bevy_ecs::prelude::{
     PopulatedMessageReader, Query, ResMut, Resource, Single, With, Without,
 };
 use bevy_window::{PrimaryWindow, Window};
+use image::imageops::{self, FilterType};
 use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
 use vmux_api::annotation::{AnnotationAnchor, VisualRegion};
 use vmux_capture::screenshots::{ScreenshotRequest, ScreenshotResponse};
@@ -153,7 +154,7 @@ impl ContextMarkerPainter<'_> {
         }
         let crop_rect = RegionCrop(self.region).local_crop(Size::from((pw, ph)));
         let tight =
-            image::imageops::crop_imm(&decoded, crop_rect.x, crop_rect.y, crop_rect.w, crop_rect.h)
+            imageops::crop_imm(&decoded, crop_rect.x, crop_rect.y, crop_rect.w, crop_rect.h)
                 .to_image();
         let mut annotated = decoded;
         self.paint(&mut annotated);
@@ -175,11 +176,7 @@ impl ContextMarkerPainter<'_> {
             let scaled = if (size.width, size.height) == (img.width(), img.height()) {
                 dynimg
             } else {
-                dynimg.resize_exact(
-                    size.width,
-                    size.height,
-                    image::imageops::FilterType::Lanczos3,
-                )
+                dynimg.resize_exact(size.width, size.height, FilterType::Lanczos3)
             };
             let mut buf = Cursor::new(Vec::new());
             scaled.write_to(&mut buf, ImageFormat::Png).ok()?;

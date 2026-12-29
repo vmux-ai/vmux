@@ -1,4 +1,6 @@
 use std::cmp::Ordering;
+use std::error::Error;
+use std::fmt;
 
 use percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use vmux_api::VmuxRoute;
@@ -46,8 +48,8 @@ impl PartialOrd for IosVersion {
     }
 }
 
-impl std::fmt::Display for IosVersion {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for IosVersion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
     }
 }
@@ -150,13 +152,13 @@ impl SimulatorRoute {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InvalidSimulatorRoute;
 
-impl std::fmt::Display for InvalidSimulatorRoute {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for InvalidSimulatorRoute {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("invalid simulator route")
     }
 }
 
-impl std::error::Error for InvalidSimulatorRoute {}
+impl Error for InvalidSimulatorRoute {}
 
 impl TryFrom<&str> for SimulatorRoute {
     type Error = InvalidSimulatorRoute;

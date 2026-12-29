@@ -1,5 +1,7 @@
 use super::*;
 #[cfg(feature = "profile-sync")]
+use crate::cloud::transport::{Reply, TransportPlugin};
+#[cfg(feature = "profile-sync")]
 use crate::connection::DeviceKey;
 use crate::connection::{
     Authorization, Authorized, Challenge, Grant, KeyMaterial, KeyPrepared, KeyRequest, OpenRequest,
@@ -16,16 +18,32 @@ use crate::{Owner, Profile};
 #[cfg(feature = "profile-sync")]
 use bevy_ecs::system::RunSystemOnce;
 #[cfg(feature = "profile-sync")]
-use ring::rand::SecureRandom;
-use ring::signature::KeyPair;
+use ring::rand::{SecureRandom, SystemRandom};
+use ring::signature::{ED25519, Ed25519KeyPair, KeyPair, UnparsedPublicKey};
+#[cfg(feature = "profile-sync")]
+use std::env;
 #[cfg(feature = "profile-sync")]
 use std::io::{Read, Write};
-use std::time::Duration;
+use std::mem;
+#[cfg(feature = "profile-sync")]
+use std::net::{SocketAddr, TcpStream};
+use std::path::Path;
+#[cfg(feature = "profile-sync")]
+use std::thread;
+use std::time::{Duration, Instant};
+#[cfg(feature = "profile-sync")]
+use url::form_urlencoded;
 use uuid::Uuid;
 use vmux_contract::ProfileId;
 #[cfg(feature = "profile-sync")]
 use vmux_contract::account::ProfileSyncActivity;
+#[cfg(feature = "profile-sync")]
+use vmux_ecs::record::Record;
 use vmux_ecs::{Ready, Revision, Uuid as Id};
+#[cfg(feature = "profile-sync")]
+use vmux_flag::flag;
+#[cfg(feature = "profile-sync")]
+use vmux_flag::snapshot::Document;
 use vmux_test::{Driver, TempDir, TestCorePlugins};
 
 mod lifecycle;
@@ -83,10 +101,10 @@ impl Fixture {
             .unwrap_or_else(|_| {
                 panic!(
                     "connection timed out waiting for {:?}; current: {:?}",
-                    std::mem::discriminant(&expected),
+                    mem::discriminant(&expected),
                     self.connection()
                         .and_then(|entity| self.app.world().get::<Phase>(entity))
-                        .map(std::mem::discriminant)
+                        .map(mem::discriminant)
                 )
             });
         self.connection().unwrap()
@@ -131,7 +149,7 @@ impl Fixture {
         });
         self.result(operation_id)
     }
-    fn at(data: &std::path::Path) -> Self {
+    fn at(data: &Path) -> Self {
         let mut app = App::new();
         app.add_plugins((
             TestCorePlugins,
@@ -164,10 +182,10 @@ impl Fixture {
         self.app.world_mut().spawn((
             Name::new("Installation flags"),
             vmux_flag::InstallationScope,
-            vmux_flag::flag::Context::installation("device-a"),
+            flag::Context::installation("device-a"),
         ));
         self.app.world_mut().write_message(vmux_flag::Tick(1000));
-        let document = vmux_flag::snapshot::Document::try_from(
+        let document = Document::try_from(
             br#"{"schema_version":1,"environment":"development","revision":1,"issued_at":1000,"valid_until":2000,"flags":{"profile.sync":true}}"#.as_slice(),
         )
         .unwrap();
@@ -176,7 +194,7 @@ impl Fixture {
             provider,
             generation: 0,
             document,
-            source: vmux_flag::flag::Source::Cloud,
+            source: flag::Source::Cloud,
         });
         self.app.update();
     }
@@ -201,8 +219,8 @@ impl Fixture {
             receipt: None,
             provider,
             generation: 0,
-            document: vmux_flag::snapshot::Document::try_from(bytes.as_slice()).unwrap(),
-            source: vmux_flag::flag::Source::Cloud,
+            document: Document::try_from(bytes.as_slice()).unwrap(),
+            source: flag::Source::Cloud,
         });
         self.app.update();
     }
@@ -224,12 +242,12 @@ impl Fixture {
     }
 
     #[cfg(feature = "profile-sync")]
-    fn listed(&mut self, records: Vec<vmux_ecs::record::Record>) {
+    fn listed(&mut self, records: Vec<Record>) {
         self.page(records, None);
     }
 
     #[cfg(feature = "profile-sync")]
-    fn page(&mut self, records: Vec<vmux_ecs::record::Record>, next: Option<Uuid>) {
+    fn page(&mut self, records: Vec<Record>, next: Option<Uuid>) {
         Driver(&mut self.app)
             .drive_until(Duration::from_secs(8), |world| {
                 !world
@@ -245,26 +263,23 @@ impl Fixture {
         self.app
             .world_mut()
             .entity_mut(request.entity)
-            .insert(crate::cloud::transport::Reply(Some(Ok(
-                crate::wire::Response::Entities {
-                    entities: records,
-                    next,
-                },
-            ))));
+            .insert(Reply(Some(Ok(crate::wire::Response::Entities {
+                entities: records,
+                next,
+            }))));
         self.app.update();
     }
 
     #[cfg(feature = "profile-sync")]
     fn native(&mut self) {
-        let port = std::env::var("VMUX_LOCAL_CLOUD_TEST_ACCOUNT_PORT")
+        let port = env::var("VMUX_LOCAL_CLOUD_TEST_ACCOUNT_PORT")
             .expect("local Account test port")
             .parse()
             .unwrap();
-        std::env::var("VMUX_LOCAL_QUIC_FINGERPRINT").expect("exact local certificate fingerprint");
+        env::var("VMUX_LOCAL_QUIC_FINGERPRINT").expect("exact local certificate fingerprint");
         let mut seed = [0; 32];
-        ring::rand::SystemRandom::new().fill(&mut seed).unwrap();
-        self.app
-            .add_plugins((crate::cloud::transport::TransportPlugin, GatewayPlugin));
+        SystemRandom::new().fill(&mut seed).unwrap();
+        self.app.add_plugins((TransportPlugin, GatewayPlugin));
         self.app.world_mut().entity_mut(self.root).insert((
             crate::CloudAvailable,
             Server {
@@ -289,7 +304,7 @@ impl Fixture {
             .unwrap()
             .user_code
             .clone();
-        let port = std::env::var("VMUX_LOCAL_CLOUD_TEST_HTTP_PORT")
+        let port = env::var("VMUX_LOCAL_CLOUD_TEST_HTTP_PORT")
             .expect("local approval test port")
             .parse()
             .unwrap();
@@ -301,7 +316,7 @@ impl Fixture {
             .split('"')
             .next()
             .unwrap();
-        let body = url::form_urlencoded::Serializer::new(String::new())
+        let body = form_urlencoded::Serializer::new(String::new())
             .append_pair("user_code", &code)
             .append_pair("token", token)
             .finish();
@@ -350,7 +365,7 @@ impl Fixture {
     fn conflict(&mut self, profile: Uuid) -> Uuid {
         let account = self.account().0;
         let target = profile.to_string();
-        let deadline = std::time::Instant::now() + Duration::from_secs(8);
+        let deadline = Instant::now() + Duration::from_secs(8);
         loop {
             self.app.update();
             let current = self
@@ -368,16 +383,13 @@ impl Fixture {
             if let Some(current) = current {
                 return current;
             }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "Profile conflict did not settle"
-            );
-            std::thread::sleep(Duration::from_millis(2));
+            assert!(Instant::now() < deadline, "Profile conflict did not settle");
+            thread::sleep(Duration::from_millis(2));
         }
     }
 
     #[cfg(feature = "profile-sync")]
-    fn received(&self, id: Uuid, revision: u64, name: Option<&str>) -> vmux_ecs::record::Record {
+    fn received(&self, id: Uuid, revision: u64, name: Option<&str>) -> Record {
         let account = self
             .app
             .world()
@@ -519,8 +531,8 @@ struct NativeHttp;
 #[cfg(feature = "profile-sync")]
 impl NativeHttp {
     fn request(port: u16, method: &str, path: &str, body: &str) -> String {
-        let mut stream = std::net::TcpStream::connect_timeout(
-            &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
+        let mut stream = TcpStream::connect_timeout(
+            &SocketAddr::from(([127, 0, 0, 1], port)),
             Duration::from_secs(5),
         )
         .unwrap();
@@ -640,7 +652,7 @@ fn respond(
                     },
                     Grant {
                         code: "private-grant".into(),
-                        expires: std::time::Instant::now() + Duration::from_secs(60),
+                        expires: Instant::now() + Duration::from_secs(60),
                         interval: 5,
                     },
                 ));
@@ -661,18 +673,15 @@ fn respond(
                 target.insert(Challenge("05".repeat(32)));
             }
             Request::Authenticate { signature } => {
-                let key = ring::signature::Ed25519KeyPair::from_seed_unchecked(&[3; 32]).unwrap();
+                let key = Ed25519KeyPair::from_seed_unchecked(&[3; 32]).unwrap();
                 let mut bytes = Vec::new();
                 for offset in (0..signature.len()).step_by(2) {
                     let pair = signature.get(offset..offset + 2).unwrap();
                     bytes.push(u8::from_str_radix(pair, 16).unwrap());
                 }
-                ring::signature::UnparsedPublicKey::new(
-                    &ring::signature::ED25519,
-                    key.public_key(),
-                )
-                .verify(&[5; 32], &bytes)
-                .unwrap();
+                UnparsedPublicKey::new(&ED25519, key.public_key())
+                    .verify(&[5; 32], &bytes)
+                    .unwrap();
                 target.insert(Verified);
             }
             Request::Account => {

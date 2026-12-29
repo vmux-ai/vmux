@@ -5,6 +5,8 @@ use vmux_flag::{CONTEXT_APP_VERSION, CONTEXT_BUILD_PROFILE, Context, FlagPlugin,
 #[cfg(any(feature = "cloud", feature = "release-flags"))]
 use std::collections::BTreeSet;
 #[cfg(any(feature = "cloud", feature = "release-flags"))]
+use vmux_flag::flag;
+#[cfg(any(feature = "cloud", feature = "release-flags"))]
 use vmux_flag::{CONTEXT_ACCOUNT_ID, CONTEXT_INSTALLATION_ID, CONTEXT_OS, CONTEXT_PLAN};
 
 #[cfg(feature = "cloud")]
@@ -103,32 +105,24 @@ fn seed_context(If(mut context): If<Single<&mut Context>>) {
 #[cfg(any(feature = "cloud", feature = "release-flags"))]
 fn sync_installation_context(
     If(context): If<
-        Single<
-            &vmux_flag::flag::Context,
-            (
-                With<vmux_flag::InstallationScope>,
-                Changed<vmux_flag::flag::Context>,
-            ),
-        >,
+        Single<&flag::Context, (With<vmux_flag::InstallationScope>, Changed<flag::Context>)>,
     >,
     If(mut flag_context): If<Single<&mut Context>>,
     If(mut synced): If<Single<&mut SyncedContextKeys>>,
 ) {
-    let read_string =
-        |attribute: vmux_flag::flag::Attribute| match context.attributes.get(&attribute) {
-            Some(vmux_flag::flag::Value::String(value)) => Some(value.clone()),
-            _ => None,
-        };
-    let installation = match context.subject.kind {
-        vmux_flag::flag::SubjectKind::Installation => Some(context.subject.key.clone()),
-        _ => read_string(vmux_flag::flag::Attribute::Installation),
+    let read_string = |attribute: flag::Attribute| match context.attributes.get(&attribute) {
+        Some(flag::Value::String(value)) => Some(value.clone()),
+        _ => None,
     };
-    let account = read_string(vmux_flag::flag::Attribute::Account).or_else(|| {
-        (context.subject.kind == vmux_flag::flag::SubjectKind::Account)
-            .then(|| context.subject.key.clone())
+    let installation = match context.subject.kind {
+        flag::SubjectKind::Installation => Some(context.subject.key.clone()),
+        _ => read_string(flag::Attribute::Installation),
+    };
+    let account = read_string(flag::Attribute::Account).or_else(|| {
+        (context.subject.kind == flag::SubjectKind::Account).then(|| context.subject.key.clone())
     });
-    let workspace = read_string(vmux_flag::flag::Attribute::Workspace);
-    let plan = read_string(vmux_flag::flag::Attribute::EntitlementTier);
+    let workspace = read_string(flag::Attribute::Workspace);
+    let plan = read_string(flag::Attribute::EntitlementTier);
     for (key, next) in [
         (CONTEXT_INSTALLATION_ID, installation),
         (CONTEXT_ACCOUNT_ID, account),
@@ -150,8 +144,8 @@ fn sync_installation_context(
         }
     }
     for (key, attribute) in [
-        (CONTEXT_OS, vmux_flag::flag::Attribute::Platform),
-        (CONTEXT_APP_VERSION, vmux_flag::flag::Attribute::AppVersion),
+        (CONTEXT_OS, flag::Attribute::Platform),
+        (CONTEXT_APP_VERSION, flag::Attribute::AppVersion),
     ] {
         if let Some(value) = read_string(attribute)
             && flag_context.attributes.get(key) != Some(&value)
@@ -169,14 +163,11 @@ fn bridge_release_flags(
         (
             Entity,
             &'static Name,
-            &'static vmux_flag::flag::Decision<vmux_flag::flag::Value>,
+            &'static flag::Decision<flag::Value>,
             Has<BridgedCloud>,
             Has<BridgedLocal>,
         ),
-        (
-            With<BridgedToggle>,
-            Changed<vmux_flag::flag::Decision<vmux_flag::flag::Value>>,
-        ),
+        (With<BridgedToggle>, Changed<flag::Decision<flag::Value>>),
     >,
     If(mut snapshot): If<Single<&mut CloudSnapshot>>,
     mut set_local: MessageWriter<SetLocalFlagOverrideRequest>,
@@ -189,7 +180,7 @@ fn bridge_release_flags(
             continue;
         };
         match decision.details.source {
-            vmux_flag::flag::Source::Cloud | vmux_flag::flag::Source::Cache => {
+            flag::Source::Cloud | flag::Source::Cache => {
                 if had_local {
                     clear_local.write(ClearLocalFlagOverrideRequest {
                         key: Key::from(key),
@@ -210,7 +201,7 @@ fn bridge_release_flags(
                     commands.entity(entity).insert(BridgedCloud);
                 }
             }
-            vmux_flag::flag::Source::Development => {
+            flag::Source::Development => {
                 set_local.write(SetLocalFlagOverrideRequest {
                     key: Key::from(key),
                     value,
@@ -219,7 +210,7 @@ fn bridge_release_flags(
                     commands.entity(entity).insert(BridgedLocal);
                 }
             }
-            vmux_flag::flag::Source::Default | vmux_flag::flag::Source::Retained => {
+            flag::Source::Default | flag::Source::Retained => {
                 if had_local {
                     clear_local.write(ClearLocalFlagOverrideRequest {
                         key: Key::from(key),
@@ -245,7 +236,7 @@ fn clear_failed_bridges(
         (Entity, &'static Name, Has<BridgedCloud>, Has<BridgedLocal>),
         (
             With<BridgedToggle>,
-            Without<vmux_flag::flag::Decision<vmux_flag::flag::Value>>,
+            Without<flag::Decision<flag::Value>>,
             Or<(With<BridgedCloud>, With<BridgedLocal>)>,
         ),
     >,

@@ -1,3 +1,4 @@
+use std::slice;
 use std::time::Duration;
 
 use crate::overrides::ShortcutOverridesDocument;
@@ -235,9 +236,9 @@ fn probe_press(
         resolver
             .resolve(&exact)
             .or_else(|| resolver.resolve(&stripped))
-            .or_else(|| resolver.resolve(std::slice::from_ref(stroke)))
+            .or_else(|| resolver.resolve(slice::from_ref(stroke)))
     } else {
-        resolver.resolve(std::slice::from_ref(stroke))
+        resolver.resolve(slice::from_ref(stroke))
     };
     if let Some((resolved, next_phase)) = resolved_outcome {
         sequence.0 = resolved;

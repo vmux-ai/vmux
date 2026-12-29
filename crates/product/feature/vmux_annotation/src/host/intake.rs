@@ -16,6 +16,7 @@ use vmux_api::annotation::{
     AnnotationUpdateRequest, VisualRegion,
 };
 use vmux_ecs::{DomainSet, PipelinePlugin, UiEvent};
+use vmux_feature::command::CommandMessagePlugin;
 
 use super::enrich::{
     CachedDomNode, HOVER_CACHE_TTL_SECS, HoverHitQuery, HoverSnapshotCache, HoverSnapshotRequest,
@@ -31,7 +32,7 @@ impl Plugin for IntakePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             PipelinePlugin,
-            vmux_feature::command::CommandMessagePlugin {
+            CommandMessagePlugin {
                 registrations: &[AnnotateToggleRequest::COMMAND_MESSAGE],
             },
         ))

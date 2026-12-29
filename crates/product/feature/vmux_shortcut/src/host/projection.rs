@@ -4,7 +4,8 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::CollectionView;
 use vmux_ecs::input::NativeKeyInput;
 use vmux_feature::command::{
-    Binding, CommandDefinition, KeyCombo, KeyContext, Keymap, Modifiers, ResolvedKey, Shortcut,
+    Binding, CommandDefinition, KeyCombo, KeyContext, Keymap, LocalizedCommandName, Modifiers,
+    ResolvedKey, Shortcut,
 };
 use vmux_i18n::Locale;
 
@@ -82,8 +83,7 @@ impl
         for definition in definitions {
             labels.insert(
                 definition.id.clone(),
-                vmux_feature::command::LocalizedCommandName::from((&**definition, locale.as_str()))
-                    .0,
+                LocalizedCommandName::from((&**definition, locale.as_str())).0,
             );
             let default_label = Binding::shortcut_label(definition);
             if !default_label.is_empty() {

@@ -461,9 +461,10 @@ fn project_ui_state(
 mod tests {
     use super::*;
     use vmux_api::annotation::{
-        AnnotationClearResolvedRequest, AnnotationCreateRequest, AnnotationDraftBodyRequest,
-        AnnotationDraftCommitRequest, AnnotationDragEndRequest, AnnotationDragStartRequest,
-        AnnotationModeToggleRequest, AnnotationStatusRequest, VisualRegion,
+        AnnotationClearResolvedRequest, AnnotationCreateRequest, AnnotationDiffSide,
+        AnnotationDraftBodyRequest, AnnotationDraftCommitRequest, AnnotationDragEndRequest,
+        AnnotationDragStartRequest, AnnotationModeToggleRequest, AnnotationStatusRequest,
+        VisualRegion,
     };
     use vmux_ecs::UiEvent;
 
@@ -623,7 +624,7 @@ mod tests {
                 anchor: AnnotationAnchor::DiffLine {
                     repo_root: "/work/repo".into(),
                     file_path: "src/router.rs".into(),
-                    side: vmux_api::annotation::AnnotationDiffSide::Right,
+                    side: AnnotationDiffSide::Right,
                     start_line: 42,
                     end_line: 42,
                     hunk_header: String::new(),

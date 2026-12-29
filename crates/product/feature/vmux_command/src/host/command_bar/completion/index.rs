@@ -114,6 +114,7 @@ mod tests {
     use std::pin::Pin;
     use std::sync::{Arc, Mutex};
     use std::task::{Context, Poll, Waker};
+    use std::thread;
     use std::time::Duration;
 
     use vmux_test::{JobWake as TestJobWake, TempDir};
@@ -153,7 +154,7 @@ mod tests {
         let root = app
             .world_mut()
             .spawn((
-                CompletionRoot(std::path::PathBuf::from("/tmp/vmux-walk-test")),
+                CompletionRoot(PathBuf::from("/tmp/vmux-walk-test")),
                 RootWalkTask(bevy_tasks::IoTaskPool::get().spawn(async move {
                     Gate(gate_task).await;
                     RootWalkOutcome::default()
@@ -191,13 +192,13 @@ mod tests {
         let root = app
             .world_mut()
             .spawn((
-                CompletionRoot(std::path::PathBuf::from("/tmp/vmux-unwanted-root")),
+                CompletionRoot(PathBuf::from("/tmp/vmux-unwanted-root")),
                 RootWalkTask(
                     bevy_tasks::IoTaskPool::get().spawn(async { RootWalkOutcome::default() }),
                 ),
             ))
             .id();
-        std::thread::sleep(Duration::from_millis(20));
+        thread::sleep(Duration::from_millis(20));
         app.update();
         assert!(app.world().get_entity(root).is_err());
     }

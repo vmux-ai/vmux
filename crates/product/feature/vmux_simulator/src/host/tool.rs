@@ -1,3 +1,6 @@
+use std::env;
+use std::path::{Component as PathComponent, Path, PathBuf};
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
@@ -301,30 +304,30 @@ pub(super) struct SimulatorPathCheck<'a>(pub(super) &'a str);
 
 impl SimulatorPathCheck<'_> {
     pub(super) fn validate(&self, field: &str) -> Result<String, String> {
-        let temp_root = std::env::temp_dir();
-        let cwd = std::env::current_dir().ok();
+        let temp_root = env::temp_dir();
+        let cwd = env::current_dir().ok();
         self.validate_with_roots(field, &temp_root, cwd.as_deref())
     }
 
     fn validate_with_roots(
         &self,
         field: &str,
-        temp_root: &std::path::Path,
-        cwd: Option<&std::path::Path>,
+        temp_root: &Path,
+        cwd: Option<&Path>,
     ) -> Result<String, String> {
         let trimmed = self.0.trim();
         if trimmed.is_empty()
             || trimmed.starts_with('-')
             || trimmed.contains('\0')
             || trimmed.chars().any(char::is_control)
-            || std::path::Path::new(trimmed)
+            || Path::new(trimmed)
                 .components()
-                .any(|component| matches!(component, std::path::Component::ParentDir))
+                .any(|component| matches!(component, PathComponent::ParentDir))
         {
             return Err(format!("invalid {field} path"));
         }
         let usable_cwd = cwd.filter(|path| path.parent().is_some());
-        let requested = std::path::Path::new(trimmed);
+        let requested = Path::new(trimmed);
         if !requested.is_absolute() {
             if let Some(cwd) = usable_cwd
                 && let Ok(scoped) = vmux_path::ScopedPath::resolve(cwd, requested)
@@ -353,13 +356,9 @@ impl SimulatorPathCheck<'_> {
     pub(super) fn validate_optional(
         raw: Option<&str>,
         field: &str,
-    ) -> Result<Option<std::path::PathBuf>, String> {
-        raw.map(|value| {
-            SimulatorPathCheck(value)
-                .validate(field)
-                .map(std::path::PathBuf::from)
-        })
-        .transpose()
+    ) -> Result<Option<PathBuf>, String> {
+        raw.map(|value| SimulatorPathCheck(value).validate(field).map(PathBuf::from))
+            .transpose()
     }
 }
 
@@ -632,7 +631,7 @@ mod tests {
         let temp_root = base.create_dir("temp").unwrap();
         let outside = base.create_dir("outside").unwrap();
         let outside_file = outside.join("secret.txt");
-        let root = std::path::Path::new("/");
+        let root = Path::new("/");
 
         assert!(
             SimulatorPathCheck(outside_file.to_str().unwrap())

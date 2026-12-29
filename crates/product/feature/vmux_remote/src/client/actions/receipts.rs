@@ -4,7 +4,7 @@ use bevy_ecs::message::MessageWriter;
 use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, If, Populated, Query, Res, Single};
-use vmux_api::session::{RemoteEvent, RemoteStatus, SessionId};
+use vmux_api::session::{RemoteEvent, RemoteModelState, RemoteStatus, SessionId};
 use vmux_contract::session::remote::{Models, Reported};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState};
@@ -268,7 +268,7 @@ fn adopt_models(
         match &receipt.error {
             None => {
                 poll.completed = true;
-                models_writer.write(Models(vmux_api::session::RemoteModelState::from(receipt)));
+                models_writer.write(Models(RemoteModelState::from(receipt)));
                 commands.entity(entity).insert(OperationState::Succeeded);
             }
             Some(ApiError::Unauthorized) => {

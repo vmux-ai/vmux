@@ -308,6 +308,7 @@ fn adopt_removed_credentials(
 
 #[cfg(test)]
 mod tests {
+    use bevy_ecs::component::Component;
     use vmux_transport::{ClientCredential, DeviceId};
 
     use super::*;
@@ -317,12 +318,13 @@ mod tests {
         ConnectionHandle, LoadCredentialsJob, LoadCredentialsReceipt, OpenConnectionJob,
         OpenConnectionReceipt, ReadAgentsJob, ReadUpgradedCredentialJob,
     };
+    use crate::client::session::LeaveSession;
     use crate::client::{
         AdmitSet, CollectSet, DecideSet, InvalidateSet, MaterializeAdoptSet, MaterializeCatalogSet,
         MaterializeSet, ProjectSet, SubmitSet,
     };
 
-    fn pending_jobs<T: bevy_ecs::component::Component>(app: &mut App) -> Vec<Entity> {
+    fn pending_jobs<T: Component>(app: &mut App) -> Vec<Entity> {
         let mut query = app.world_mut().query_filtered::<Entity, With<T>>();
         query.iter(app.world()).collect()
     }
@@ -337,7 +339,7 @@ mod tests {
                 vmux_ecs::OperationPlugin,
                 MobileConnectionPlugin,
             ))
-            .add_message::<crate::client::session::LeaveSession>()
+            .add_message::<LeaveSession>()
             .add_message::<ReconcileSessions>()
             .add_message::<ReconcileAgents>()
             .configure_sets(

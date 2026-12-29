@@ -1,12 +1,19 @@
 use super::*;
+use std::env;
+use std::mem;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::net::UnixListener;
+use tokio::runtime::Handle;
 use tokio::sync::mpsc;
+use tokio::time;
 use vmux_api::control::{
     ControlHello, ControlLease, ControlToken, CredentialOffer, CredentialWithdraw,
 };
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
+use vmux_flag::clock::ClockPlugin;
+use vmux_flag::flag;
 use vmux_test::TempDir;
 use vmux_transport::Executor;
 use vmux_transport::service::ServiceConnection;
@@ -26,11 +33,11 @@ impl Fixture {
         let directory = TempDir::new("vmux-svc-control").unwrap();
         let socket = directory.join("service.sock");
         let listener = UnixListener::bind(&socket).unwrap();
-        let binary = std::env::current_exe().unwrap();
+        let binary = env::current_exe().unwrap();
         let policy_binary = if trusted {
             binary.as_path()
         } else {
-            std::path::Path::new("/bin/ls")
+            Path::new("/bin/ls")
         };
         let (wake, _wakes) = mpsc::unbounded_channel();
         let (exit, exited) = mpsc::channel(1);
@@ -38,14 +45,14 @@ impl Fixture {
         let mut app = bevy_app::App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            (vmux_flag::RuntimePlugin, vmux_flag::clock::ClockPlugin),
+            (vmux_flag::RuntimePlugin, ClockPlugin),
             super::super::server::ServiceDaemonPlugin,
         ));
         app.world_mut().spawn((
             Daemon,
             super::super::server::SocketListener(Some(listener)),
             super::super::server::ExitSignal(exit),
-            Executor(tokio::runtime::Handle::current()),
+            Executor(Handle::current()),
             Wake(wake),
             TrustedDesktop::for_binary(policy_binary).unwrap(),
         ));
@@ -57,7 +64,7 @@ impl Fixture {
         app.world_mut().spawn((
             Name::new("Control installation"),
             InstallationScope,
-            vmux_flag::flag::Context::installation(&installation.to_string()),
+            flag::Context::installation(&installation.to_string()),
         ));
         app.update();
         let requirement = CodeRequirement::for_binary(&binary).unwrap();
@@ -85,13 +92,13 @@ impl Fixture {
                 Instant::now() < until,
                 "production Control request did not complete"
             );
-            tokio::time::sleep(Duration::from_millis(1)).await;
+            time::sleep(Duration::from_millis(1)).await;
         }
         result.await.unwrap()
     }
 
     async fn replace_connection(&mut self) -> Arc<ServiceConnection> {
-        let binary = std::env::current_exe().unwrap();
+        let binary = env::current_exe().unwrap();
         let requirement = CodeRequirement::for_binary(&binary).unwrap();
         let connection = ServiceConnection::connect_checked(
             &self._directory.path().join("service.sock"),
@@ -100,7 +107,7 @@ impl Fixture {
         )
         .await
         .unwrap();
-        std::mem::replace(&mut self.connection, Arc::new(connection))
+        mem::replace(&mut self.connection, Arc::new(connection))
     }
 
     fn installed(&mut self) -> Option<ControlLease> {
@@ -311,7 +318,7 @@ async fn connection_replacement_and_invalid_contexts_cannot_reuse_an_old_credent
         other => panic!("unexpected replacement hello: {other:?}"),
     };
     assert_ne!(nonce, next_nonce);
-    let replacement = std::mem::replace(&mut fixture.connection, old);
+    let replacement = mem::replace(&mut fixture.connection, old);
     let mut stale = offer.clone();
     stale.operation_id = Uuid::new_v4();
     stale.source_revision = 2;

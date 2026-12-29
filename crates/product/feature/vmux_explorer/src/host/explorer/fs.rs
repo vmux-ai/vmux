@@ -1,3 +1,4 @@
+use std::fs::Metadata;
 use std::path::{Component, Path, PathBuf};
 
 use crate::storage::ExplorerStorage;
@@ -8,11 +9,7 @@ struct RenameTarget<'a> {
 }
 
 impl RenameTarget<'_> {
-    fn is_case_only(
-        &self,
-        source_meta: &std::fs::Metadata,
-        target_meta: &std::fs::Metadata,
-    ) -> bool {
+    fn is_case_only(&self, source_meta: &Metadata, target_meta: &Metadata) -> bool {
         let same_name = self
             .source
             .file_name()
@@ -171,6 +168,9 @@ impl<'a> TryFrom<&'a str> for EntryName<'a> {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsString;
+    use std::fs::{read_dir, read_to_string, write};
+
     use super::*;
 
     #[test]
@@ -187,7 +187,7 @@ mod tests {
         assert!(!renamed.exists());
 
         let dir = fs.create(root, "src", true).unwrap();
-        std::fs::write(dir.join("lib.rs"), "").unwrap();
+        write(dir.join("lib.rs"), "").unwrap();
         let (renamed, is_dir) = fs.rename(&dir, "source").unwrap();
         assert!(is_dir);
         fs.delete(&renamed).unwrap();
@@ -217,17 +217,17 @@ mod tests {
         let root = tmp.path();
         let fs = ExplorerFs::new(root).unwrap();
         let file = fs.create(root, "readme.txt", false).unwrap();
-        std::fs::write(&file, "hello").unwrap();
+        write(&file, "hello").unwrap();
 
         let (renamed, is_dir) = fs.rename(&file, "Readme.txt").unwrap();
         assert!(!is_dir);
         assert_eq!(renamed.file_name().unwrap(), "Readme.txt");
-        assert_eq!(std::fs::read_to_string(&renamed).unwrap(), "hello");
-        let entries: Vec<_> = std::fs::read_dir(root)
+        assert_eq!(read_to_string(&renamed).unwrap(), "hello");
+        let entries: Vec<_> = read_dir(root)
             .unwrap()
             .map(|entry| entry.unwrap().file_name())
             .collect();
-        assert_eq!(entries, vec![std::ffi::OsString::from("Readme.txt")]);
+        assert_eq!(entries, vec![OsString::from("Readme.txt")]);
 
         let other = fs.create(root, "other.txt", false).unwrap();
         assert!(fs.rename(&other, "Readme.txt").is_err());

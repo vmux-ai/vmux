@@ -3,6 +3,7 @@ use std::time::Instant;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::PipelinePlugin;
+use vmux_ecs::input::NativeKey;
 use vmux_feature::settings::SettingsSectionPlugin;
 
 use crate::overrides::ShortcutOverridesPlugin;
@@ -34,7 +35,7 @@ impl Plugin for ShortcutInputPlugin {
 
 #[derive(Component, Default)]
 pub struct PendingPrefix {
-    pub accepted: Option<(vmux_ecs::input::NativeKey, Instant)>,
+    pub accepted: Option<(NativeKey, Instant)>,
     pub repeating: bool,
     pub(super) window: Option<Entity>,
     pub(super) suppressed: bool,

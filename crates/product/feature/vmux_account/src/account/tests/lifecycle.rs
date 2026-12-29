@@ -1,3 +1,13 @@
+#[cfg(feature = "cloud")]
+use std::collections::BTreeMap;
+use std::fs;
+
+use vmux_ecs::record::Scope;
+#[cfg(feature = "cloud")]
+use vmux_flag::flag::{Configuration, Context, Source};
+#[cfg(feature = "cloud")]
+use vmux_flag::snapshot::Document;
+
 use super::*;
 
 #[test]
@@ -219,25 +229,22 @@ fn a_current_off_cancels_cloud_work_and_preserves_accepted_local_writes_after_re
     fixture.app.world_mut().spawn((
         Name::new("Installation flags"),
         vmux_flag::InstallationScope,
-        vmux_flag::flag::Context::installation("device-a"),
+        Context::installation("device-a"),
     ));
     fixture.app.world_mut().write_message(vmux_flag::Tick(1000));
     fixture.app.world_mut().write_message(vmux_flag::Receive {
         receipt: None,
         provider,
         generation: 0,
-        document: vmux_flag::snapshot::Document {
+        document: Document {
             schema_version: 1,
             environment: "production".into(),
             revision: 1,
             issued_at: 1000,
             valid_until: 1100,
-            flags: std::collections::BTreeMap::from([(
-                "account.cloud".into(),
-                vmux_flag::flag::Configuration::boolean(true),
-            )]),
+            flags: BTreeMap::from([("account.cloud".into(), Configuration::boolean(true))]),
         },
-        source: vmux_flag::flag::Source::Cloud,
+        source: Source::Cloud,
     });
     fixture.app.update();
     fixture.connect();
@@ -257,18 +264,15 @@ fn a_current_off_cancels_cloud_work_and_preserves_accepted_local_writes_after_re
         receipt: None,
         provider,
         generation: 0,
-        document: vmux_flag::snapshot::Document {
+        document: Document {
             schema_version: 1,
             environment: "production".into(),
             revision: 2,
             issued_at: 1000,
             valid_until: 1100,
-            flags: std::collections::BTreeMap::from([(
-                "account.cloud".into(),
-                vmux_flag::flag::Configuration::boolean(false),
-            )]),
+            flags: BTreeMap::from([("account.cloud".into(), Configuration::boolean(false))]),
         },
-        source: vmux_flag::flag::Source::Cloud,
+        source: Source::Cloud,
     });
     fixture.result(rename).result.unwrap();
     assert!(fixture.connection().is_none());
@@ -405,9 +409,9 @@ fn failed_binding_and_sync_writes_preserve_committed_settings_and_allow_retry() 
 fn legacy_profiles_and_offline_edits_restore_with_stable_identity_and_ownership() {
     let data = TempDir::new("vmux-account-lifecycle").unwrap();
     let directory = data.path().join("profiles/personal");
-    std::fs::create_dir_all(&directory).unwrap();
-    std::fs::write(directory.join("display_name"), "Original").unwrap();
-    std::fs::write(directory.join("history"), "preserved").unwrap();
+    fs::create_dir_all(&directory).unwrap();
+    fs::write(directory.join("display_name"), "Original").unwrap();
+    fs::write(directory.join("history"), "preserved").unwrap();
     let mut fixture = Fixture::at(data.path());
     let before = fixture.profile("personal");
     assert_eq!(before.1, "Original");
@@ -428,7 +432,7 @@ fn legacy_profiles_and_offline_edits_restore_with_stable_identity_and_ownership(
         (receipt.entity_id, "Work".into(), before.2, 1)
     );
     assert_eq!(
-        std::fs::read_to_string(directory.join("history")).unwrap(),
+        fs::read_to_string(directory.join("history")).unwrap(),
         "preserved"
     );
 }
@@ -527,17 +531,12 @@ fn failed_capture_returns_a_result_and_allows_a_later_valid_write() {
     let mut fixture = Fixture::at(data.path());
     let before = fixture.profile("personal");
     let entity = fixture.entity("personal");
-    let scope = fixture
-        .app
-        .world()
-        .get::<vmux_ecs::record::Scope>(entity)
-        .unwrap()
-        .0;
+    let scope = fixture.app.world().get::<Scope>(entity).unwrap().0;
     fixture
         .app
         .world_mut()
         .entity_mut(entity)
-        .insert(vmux_ecs::record::Scope(Uuid::new_v4()));
+        .insert(Scope(Uuid::new_v4()));
     let rejected = fixture.rename(Uuid::new_v4(), before.0, "Rejected");
     assert!(matches!(
         rejected.result,
@@ -551,7 +550,7 @@ fn failed_capture_returns_a_result_and_allows_a_later_valid_write() {
         .app
         .world_mut()
         .entity_mut(entity)
-        .insert(vmux_ecs::record::Scope(scope));
+        .insert(Scope(scope));
     fixture
         .rename(Uuid::new_v4(), before.0, "Retry")
         .result

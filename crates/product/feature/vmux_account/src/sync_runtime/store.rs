@@ -172,7 +172,7 @@ mod tests {
     use vmux_ecs::record::Receipt;
 
     use super::*;
-    use crate::sync_runtime::inventory::{Inventory, Load, run_load_for_test};
+    use crate::sync_runtime::inventory::{Inventory, Load, Loaded, run_load_for_test};
     use crate::sync_runtime::settlement::{
         Acknowledge, SaveConflict, run_acknowledge_for_test, run_save_conflict_for_test,
     };
@@ -222,7 +222,7 @@ mod tests {
             operation
         }
 
-        fn load(&self, after: u32, through: Option<u32>) -> crate::sync_runtime::inventory::Loaded {
+        fn load(&self, after: u32, through: Option<u32>) -> Loaded {
             run_load_for_test(Load {
                 data: self.directory.path().to_path_buf(),
                 origin: self.origin.clone(),

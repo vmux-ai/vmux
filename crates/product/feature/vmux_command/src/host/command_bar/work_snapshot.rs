@@ -1,8 +1,10 @@
-use crate::host::snapshot::{CommandBarWorkDirectory, CommandBarWorkSnapshot};
+use crate::host::snapshot::{
+    CommandBarWorkDirectory, CommandBarWorkSnapshot, WriteCommandBarSnapshots,
+};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{Added, Changed, Commands};
-use std::cmp::Reverse;
+use std::cmp::{Ordering, Reverse};
 use std::path::Path;
 use vmux_api::command_bar::{CommandBarRecentFile, CommandBarWorkDir, SearchEngine};
 use vmux_contract::{Url, VisitCount};
@@ -16,7 +18,7 @@ impl bevy_app::Plugin for WorkSnapshotPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, spawn).add_systems(
             Update,
-            (directories, recent).in_set(crate::host::snapshot::WriteCommandBarSnapshots),
+            (directories, recent).in_set(WriteCommandBarSnapshots),
         );
     }
 }
@@ -141,7 +143,7 @@ fn recent(
             },
         ));
     }
-    scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(Ordering::Equal));
     let mut recent_files = Vec::new();
     for (_, file) in scored.into_iter().take(RECENT_FILES_CAP) {
         recent_files.push(file);

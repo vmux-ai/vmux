@@ -94,6 +94,11 @@ impl TryFrom<&Settings> for EngineLogs {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use std::ffi::CString;
+    #[cfg(unix)]
+    use std::os::unix::fs as unix_fs;
+
     use super::*;
     use vmux_test::TempDir;
 
@@ -115,12 +120,12 @@ mod tests {
         let dir = TempDir::new("vmux-container-symlink").unwrap();
         let secret = dir.write_file("secret.txt", "top-secret").unwrap();
         let link = dir.join("guest.log");
-        std::os::unix::fs::symlink(&secret, &link).unwrap();
+        unix_fs::symlink(&secret, &link).unwrap();
         let settings = Settings::new(dir.path(), dir.path());
         assert!(EngineLogs::try_from(&settings).is_err());
 
-        std::fs::remove_file(&link).unwrap();
-        let c_fifo = std::ffi::CString::new(link.to_str().unwrap()).unwrap();
+        fs::remove_file(&link).unwrap();
+        let c_fifo = CString::new(link.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
         assert!(EngineLogs::try_from(&settings).is_err());
     }

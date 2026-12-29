@@ -1,3 +1,4 @@
+use std::env;
 use std::net::IpAddr;
 
 use bevy_app::{App, Plugin, Startup, Update};
@@ -19,7 +20,7 @@ struct ProcessAccountEnv;
 impl From<ProcessAccountEnv> for AccountEnvConfig {
     fn from(_: ProcessAccountEnv) -> Self {
         let mut config = Self::default();
-        for (key, value) in std::env::vars() {
+        for (key, value) in env::vars() {
             match key.as_str() {
                 "VMUX_ACCOUNT_HOST" => config.account_host = Some(value),
                 "VMUX_ACCOUNT_PORT" => config.account_port = Some(value),

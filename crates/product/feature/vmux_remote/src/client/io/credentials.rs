@@ -427,6 +427,10 @@ fn collect_remove(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use std::ffi::CString;
+    #[cfg(unix)]
+    use std::os::unix::fs as unix_fs;
     use std::time::Duration;
 
     use vmux_ecs::TokioRuntimePlugin;
@@ -557,7 +561,7 @@ mod tests {
 
         let secret = dir.write_file("secret.json", "{}").unwrap();
         let link = dir.join("link.json");
-        std::os::unix::fs::symlink(&secret, &link).unwrap();
+        unix_fs::symlink(&secret, &link).unwrap();
         let link_entity = app
             .world_mut()
             .spawn(LoadCredentialsJob { path: Some(link) })
@@ -569,7 +573,7 @@ mod tests {
         );
 
         let fifo = dir.join("pipe.json");
-        let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        let c_fifo = CString::new(fifo.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
         let fifo_entity = app
             .world_mut()

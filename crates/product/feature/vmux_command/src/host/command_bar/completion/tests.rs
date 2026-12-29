@@ -1,7 +1,9 @@
+use std::thread;
+
 use super::*;
 use crate::host::snapshot::CommandBarWorkSnapshot;
 use vmux_api::UiStatePatch;
-use vmux_api::command_bar::{CommandBarUiState, PathCompleteRequest};
+use vmux_api::command_bar::{CommandBarUiState, CommandBarUiStatePatch, PathCompleteRequest};
 use vmux_cef::prelude::BinIpcEventRawChannel;
 use vmux_cef::prelude::Browsers;
 use vmux_ecs::UiStateWrite;
@@ -56,9 +58,10 @@ struct RecordedResponses(Vec<(Entity, PathCompleteResponse)>);
 
 impl RecordedResponses {
     fn capture(trigger: On<UiStateWrite<CommandBarUiState>>, mut recorded: ResMut<Self>) {
-        if let Some(response) = <vmux_api::command_bar::CommandBarUiStatePatch as UiStatePatch<
-            PathCompleteResponse,
-        >>::payload(&trigger.event().update)
+        if let Some(response) =
+            <CommandBarUiStatePatch as UiStatePatch<PathCompleteResponse>>::payload(
+                &trigger.event().update,
+            )
         {
             recorded.0.push((trigger.event().webview, response.clone()));
         }
@@ -568,7 +571,7 @@ fn search_debounce_starts_filesystem_path_completion_and_wakes_loop() {
         format!("{}/", root.path().display()),
     ));
     app.world_mut().flush();
-    std::thread::sleep(Duration::from_millis(5));
+    thread::sleep(Duration::from_millis(5));
     let _ = wakes.try_iter().count();
 
     app.update();

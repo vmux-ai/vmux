@@ -1,14 +1,23 @@
-use std::path::PathBuf;
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_input::keyboard::KeyCode;
+use rkyv::rancor;
 use vmux_api::{BinEvent, UiEventPermissions, UiState as UiStateContract, UiStateFrame};
 use vmux_cef::prelude::Browsers;
+use vmux_ecs::page::{HostsPage, PagePlugin};
+use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{PageMetadata, UiEvent};
-use vmux_feature::command::{CommandDefinition, KeyCombo, Keymap, Modifiers, ResolvedLocale};
+use vmux_feature::command::{
+    CommandDefinition, CommandInvocation, KeyCombo, Keymap, Modifiers, ResolvedLocale,
+};
 use vmux_i18n::Locale;
 use vmux_shortcut::{
     ClearShortcutRequest, GLOBAL_HOTKEY_SCOPE, GlobalHotkeyBinding, GlobalHotkeyBindings,
@@ -25,19 +34,19 @@ struct TempTestDir(PathBuf);
 impl TempTestDir {
     fn new(prefix: &str) -> Self {
         let id = NEXT_DIR_ID.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("{prefix}-{}-{id}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("create test directory");
+        let dir = env::temp_dir().join(format!("{prefix}-{}-{id}", process::id()));
+        fs::create_dir_all(&dir).expect("create test directory");
         Self(dir)
     }
 
-    fn path(&self) -> &std::path::Path {
+    fn path(&self) -> &Path {
         &self.0
     }
 }
 
 impl Drop for TempTestDir {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        let _ = fs::remove_dir_all(&self.0);
     }
 }
 
@@ -50,7 +59,7 @@ fn record_published(trigger: On<vmux_ecs::UiEmitEvent>, mut published: ResMut<Pu
     }
     let Ok(frame) = rkyv::from_bytes::<
         UiStateFrame<ShortcutUiState, <ShortcutUiState as UiStateContract>::Update>,
-        rkyv::rancor::Error,
+        rancor::Error,
     >(trigger.event().payload.as_ref()) else {
         return;
     };
@@ -88,11 +97,11 @@ impl OverridesFixture {
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
             bevy_time::TimePlugin,
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_ecs::UiIpcPlugin,
             vmux_feature::RegistryPlugin,
         ))
-        .add_message::<vmux_feature::command::CommandInvocation>()
+        .add_message::<CommandInvocation>()
         .init_resource::<PublishedStates>()
         .add_plugins(ShortcutPlugin)
         .add_observer(record_published);
@@ -152,12 +161,12 @@ impl OverridesFixture {
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
             bevy_time::TimePlugin,
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_ecs::UiIpcPlugin,
-            vmux_ecs::page::PagePlugin,
+            PagePlugin,
             vmux_feature::RegistryPlugin,
         ))
-        .add_message::<vmux_feature::command::CommandInvocation>()
+        .add_message::<CommandInvocation>()
         .init_resource::<PublishedStates>()
         .add_plugins(ShortcutPlugin)
         .add_observer(record_published);
@@ -189,7 +198,7 @@ impl OverridesFixture {
         let page = app
             .world_mut()
             .spawn((
-                vmux_ecs::page::HostsPage,
+                HostsPage,
                 PageMetadata {
                     url: ShortcutPlugin::url().to_string(),
                     title: "Keyboard Shortcuts".to_string(),
@@ -218,7 +227,7 @@ impl OverridesFixture {
             if predicate(app.world()) {
                 return;
             }
-            std::thread::sleep(Duration::from_millis(5));
+            thread::sleep(Duration::from_millis(5));
         }
         panic!("timed out waiting for document store condition");
     }
@@ -353,7 +362,7 @@ fn rebind_updates_live_keymap_in_same_frame_and_persists_across_reload() {
 fn corrupt_overrides_file_recovers_with_backup_and_keeps_defaults() {
     let dir = TempTestDir::new("vmux-shortcut-corrupt");
     let store_path = dir.path().join("shortcuts.ron");
-    std::fs::write(&store_path, "not valid ron {{{{").expect("write corrupt file");
+    fs::write(&store_path, "not valid ron {{{{").expect("write corrupt file");
 
     let (mut app, _) = OverridesFixture::app(Some(store_path));
     OverridesFixture::wait_ready(&mut app);

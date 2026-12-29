@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_api::remote::{Live, LiveDecisionSet};
-use vmux_feature::manifest::{FeatureManifest, FeatureManifestOwner};
+use vmux_feature::manifest::{FeatureManifest, FeatureManifestOwner, FeaturePlugin};
 use vmux_flag::flag::{Decision, Retention, Value};
 use vmux_flag::{Definition, EvaluationFailure, InstallationScope, ReleaseProvider, Set};
 
@@ -15,20 +15,18 @@ pub enum RemoteDomainSet {
 
 impl Plugin for RemoteDomainPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_feature::manifest::FeaturePlugin::new(
-            crate::Feature::MANIFEST,
-        ))
-        .add_systems(
-            Update,
-            define.in_set(RemoteDomainSet::Define).before(Set::Accept),
-        )
-        .add_systems(
-            Update,
-            publish
-                .in_set(RemoteDomainSet::Publish)
-                .in_set(LiveDecisionSet)
-                .after(Set::Publish),
-        );
+        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST))
+            .add_systems(
+                Update,
+                define.in_set(RemoteDomainSet::Define).before(Set::Accept),
+            )
+            .add_systems(
+                Update,
+                publish
+                    .in_set(RemoteDomainSet::Publish)
+                    .in_set(LiveDecisionSet)
+                    .after(Set::Publish),
+            );
     }
 }
 
@@ -98,8 +96,11 @@ fn publish(
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+    use std::path::Path;
     use std::time::Duration;
+    use vmux_flag::cache::{Binding, CachePlugin, JobsPlugin, Location, RetentionAccepted, Store};
     use vmux_flag::flag::{Configuration, Context, Source};
+    use vmux_flag::snapshot::Document;
     use vmux_flag::{Generation, Receive, Tick};
     use vmux_test::{Driver, TempDir};
 
@@ -126,7 +127,7 @@ mod tests {
     }
 
     impl Fixture {
-        fn new(path: Option<&std::path::Path>) -> Self {
+        fn new(path: Option<&Path>) -> Self {
             let mut app = App::new();
             app.add_plugins((vmux_flag::RuntimePlugin, RemoteDomainPlugin))
                 .init_resource::<Observed>()
@@ -144,22 +145,16 @@ mod tests {
                 Context::installation("host-a"),
             ));
             if let Some(path) = path {
-                app.add_plugins((vmux_flag::cache::JobsPlugin, vmux_flag::cache::CachePlugin));
+                app.add_plugins((JobsPlugin, CachePlugin));
                 let store = app
                     .world_mut()
-                    .spawn((
-                        Name::new("Flags"),
-                        vmux_flag::cache::Store,
-                        vmux_flag::cache::Location(path.to_path_buf()),
-                    ))
+                    .spawn((Name::new("Flags"), Store, Location(path.to_path_buf())))
                     .id();
-                app.world_mut()
-                    .entity_mut(provider)
-                    .insert(vmux_flag::cache::Binding {
-                        store,
-                        identity: "account-a".into(),
-                        installation: "host-a".into(),
-                    });
+                app.world_mut().entity_mut(provider).insert(Binding {
+                    store,
+                    identity: "account-a".into(),
+                    installation: "host-a".into(),
+                });
             }
             app.world_mut().write_message(Tick(1000));
             Self { app, provider }
@@ -194,7 +189,7 @@ mod tests {
                 provider: self.provider,
                 generation,
                 source: Source::Cloud,
-                document: vmux_flag::snapshot::Document {
+                document: Document {
                     schema_version: 1,
                     environment: "production".into(),
                     revision,
@@ -244,8 +239,7 @@ mod tests {
             fixture.receive(1, false);
             Driver(&mut fixture.app)
                 .drive_until(Duration::from_secs(5), |world| {
-                    let messages =
-                        world.resource::<Messages<vmux_flag::cache::RetentionAccepted>>();
+                    let messages = world.resource::<Messages<RetentionAccepted>>();
                     messages
                         .get_cursor()
                         .read(messages)
@@ -300,7 +294,7 @@ mod tests {
             provider: other,
             generation: 0,
             source: Source::Cloud,
-            document: vmux_flag::snapshot::Document {
+            document: Document {
                 schema_version: 1,
                 environment: "other".into(),
                 revision: 1,
