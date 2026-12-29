@@ -905,7 +905,6 @@ crates/sdk/vmux_git/src/event.rs|BranchFileEntry|1
 crates/sdk/vmux_git/src/event.rs|FileEntry|1
 crates/sdk/vmux_git/src/event.rs|RepositoryRequest|3
 crates/sdk/vmux_git/src/event.rs|RepositorySnapshot|2
-crates/sdk/vmux_git/src/host/changes.rs|RepoEntryPath|1
 crates/sdk/vmux_git/src/host/controller.rs|ControllerBranchCatalog|1
 crates/sdk/vmux_git/src/host/controller/keyboard.rs|SelectionDirection|2
 crates/sdk/vmux_git/src/host/job_runner.rs|GitJob|1
@@ -920,14 +919,10 @@ crates/sdk/vmux_git/src/host/watch/targets.rs|GitWatchSubscription|1
 crates/sdk/vmux_git/src/host/watch/targets.rs|GitWatchTarget|3
 crates/sdk/vmux_git/src/state.rs|PageSnapshot|9
 crates/sdk/vmux_git/src/state/controller.rs|Panel|4
-crates/sdk/vmux_git/src/state/patch.rs|RepositoryPatch|1
 crates/sdk/vmux_git/src/storage.rs|LocalCommand|1
 crates/sdk/vmux_git/src/ui/state.rs|PageState|2
 crates/sdk/vmux_git/src/worktree.rs|TabWorktreeReady|1
 crates/sdk/vmux_git/src/worktree.rs|WorktreeName|1
-crates/sdk/vmux_git/src/worktree/checkout.rs|BaseRef|1
-crates/sdk/vmux_git/src/worktree/checkout.rs|Phase|1
-crates/sdk/vmux_git/src/worktree/checkout/custody.rs|Locations|1
 crates/sdk/vmux_git/src/worktree/checkout/lease.rs|IdentityOps|1
 crates/sdk/vmux_git/src/worktree/fingerprint.rs|CheckoutFingerprint|1
 crates/sdk/vmux_http/src/client.rs|AsyncHttpClient|2
@@ -1300,10 +1295,7 @@ crates/sdk/vmux_transport/src/framing.rs|Frame|4
 crates/sdk/vmux_transport/src/framing.rs|FrameStream|6
 crates/sdk/vmux_transport/src/framing.rs|LengthPrefixed|6
 crates/sdk/vmux_transport/src/pairing.rs|PairingLink|1
-crates/sdk/vmux_transport/src/platform/macos.rs|Object|1
-crates/sdk/vmux_transport/src/quic.rs|ClientCredential|1
 crates/sdk/vmux_transport/src/quic.rs|CloseCode|2
-crates/sdk/vmux_transport/src/quic.rs|MessageType|1
 crates/sdk/vmux_transport/src/quic/endpoint.rs|QuicAddress|1
 crates/sdk/vmux_transport/src/quic/endpoint.rs|SelfSignedIdentity|6
 crates/sdk/vmux_transport/src/quic/endpoint.rs|Trust|3

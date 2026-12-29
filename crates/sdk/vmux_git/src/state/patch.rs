@@ -37,9 +37,8 @@ pub struct RepositoryPatch {
     pub message: String,
 }
 
-#[cfg(feature = "ui")]
-impl RepositoryPatch {
-    pub(crate) fn from_snapshot(snapshot: &PageSnapshot) -> Self {
+impl From<&PageSnapshot> for RepositoryPatch {
+    fn from(snapshot: &PageSnapshot) -> Self {
         Self {
             workspace: snapshot.workspace.clone(),
             repository_request_id: snapshot.repository_request_id,

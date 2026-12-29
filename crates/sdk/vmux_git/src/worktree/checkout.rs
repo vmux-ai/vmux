@@ -129,8 +129,8 @@ struct RequestedBranch(String);
 #[derive(Component)]
 struct BaseRef(String);
 
-impl BaseRef {
-    fn native(reference: &str) -> Self {
+impl From<&str> for BaseRef {
+    fn from(reference: &str) -> Self {
         let reference = reference
             .strip_prefix("refs/remotes/")
             .or_else(|| reference.strip_prefix("refs/heads/"))
@@ -309,36 +309,6 @@ enum Phase {
     CleanupJournal,
     Retained,
     Complete,
-}
-
-impl Phase {
-    fn cleanup(self) -> bool {
-        matches!(
-            self,
-            Self::CleanupLock
-                | Self::CleanupLockPause
-                | Self::CleanupRegistration
-                | Self::CleanupIdentity
-                | Self::CleanupHead
-                | Self::CleanupRevision
-                | Self::CleanupStatus
-                | Self::CleanupCustodyPlan
-                | Self::CleanupCustodyJournal
-                | Self::CleanupCustodyMove
-                | Self::CleanupCustodyInspect
-                | Self::CleanupCustodyRecord
-                | Self::CleanupCustodyReturnCheck
-                | Self::CleanupCustodyReturnPlan
-                | Self::CleanupCustodyReturn
-                | Self::CleanupReferences
-                | Self::CleanupReferenceReview
-                | Self::CleanupReferencePause
-                | Self::CleanupRemove
-                | Self::CleanupBranch
-                | Self::CleanupJournal
-                | Self::Retained
-        )
-    }
 }
 
 struct PauseRetry(Entity);

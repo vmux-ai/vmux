@@ -128,7 +128,7 @@ impl From<(&mut PageSnapshot, RepositorySnapshot, bool)> for RepositoryPatch {
         }
         snapshot.loading = false;
         snapshot.message.clear();
-        Self::from_snapshot(snapshot)
+        Self::from(&*snapshot)
     }
 }
 
