@@ -1,14 +1,15 @@
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use syn::{Attribute, GenericArgument, Item, ItemStruct, PathArguments, Type};
+use syn::visit::Visit;
+use syn::{GenericArgument, Item, PathArguments, Type};
 
 use crate::Result;
 
-use super::scope::PathScope;
+use super::scope::{PathScope, PathScopeMatch};
 use super::spec::{EntityRelationshipRule, LayerSpec};
 use super::syntax::{CfgTestCheck, DeriveCheck};
-use super::walk::WorkspaceWalker;
+use super::walk::{RelativePath, WorkspaceWalker};
 
 const DEFAULT_FIELD_SUFFIXES: &[&str] = &["_id"];
 const DEFAULT_TYPE_NAMES: &[&str] = &["String", "str", "Uuid"];
@@ -26,16 +27,24 @@ impl<'a> EntityRelationshipsScanner<'a> {
         layers: &'a LayerSpec,
         rule: &'a EntityRelationshipRule,
     ) -> Result<Self> {
-        let scope = PathScope::new(layers, &rule.crate_globs, &rule.layers, &rule.exclude_globs)?;
+        let scope = PathScope::try_from((
+            layers,
+            rule.crate_globs.as_slice(),
+            rule.layers.as_slice(),
+            rule.exclude_globs.as_slice(),
+        ))?;
         Ok(Self { root, scope, rule })
     }
 
     pub fn scan(&self) -> BTreeSet<String> {
-        let files = WorkspaceWalker::new(self.root).collect_production_sources(self.root, true);
+        let files = Vec::<PathBuf>::from(WorkspaceWalker::ProductionSources {
+            dir: self.root,
+            skip_build_rs: true,
+        });
         let mut sites = BTreeSet::new();
         for path in files {
-            let rel = WorkspaceWalker::new(self.root).rel_path(&path);
-            if !self.scope.matches(&rel) {
+            let rel = String::from(RelativePath(self.root, &path));
+            if !bool::from(PathScopeMatch(&self.scope, &rel)) {
                 continue;
             }
             let Ok(source) =
@@ -43,22 +52,16 @@ impl<'a> EntityRelationshipsScanner<'a> {
             else {
                 continue;
             };
-            sites.extend(self.scan_source(&rel, &source));
+            let Ok(file) = syn::parse_file(&source) else {
+                continue;
+            };
+            let mut auditor = StructForeignKeyAuditor {
+                rel_path: &rel,
+                rule: self.rule,
+                sites: &mut sites,
+            };
+            auditor.visit_file(&file);
         }
-        sites
-    }
-
-    pub fn scan_source(&self, rel_path: &str, source: &str) -> BTreeSet<String> {
-        let Ok(file) = syn::parse_file(source) else {
-            return BTreeSet::new();
-        };
-        let mut sites = BTreeSet::new();
-        let mut auditor = StructForeignKeyAuditor {
-            rel_path,
-            rule: self.rule,
-            sites: &mut sites,
-        };
-        auditor.audit_items(&file.items);
         sites
     }
 }
@@ -69,98 +72,99 @@ struct StructForeignKeyAuditor<'a> {
     sites: &'a mut BTreeSet<String>,
 }
 
-impl StructForeignKeyAuditor<'_> {
-    fn audit_items(&mut self, items: &[Item]) {
-        for item in items {
-            match item {
-                Item::Struct(item_struct) if !CfgTestCheck(&item_struct.attrs).is_test_only() => {
-                    self.audit_struct(item_struct);
+impl<'ast> Visit<'ast> for StructForeignKeyAuditor<'_> {
+    fn visit_item(&mut self, item: &'ast Item) {
+        match item {
+            Item::Struct(item_struct)
+                if !bool::from(CfgTestCheck::TestOnly(&item_struct.attrs)) =>
+            {
+                if !bool::from(DeriveCheck::Attrs(&item_struct.attrs, &["Component"])) {
+                    return;
                 }
-                Item::Mod(module) if !CfgTestCheck(&module.attrs).is_test_only() => {
-                    if let Some((_, nested)) = &module.content {
-                        self.audit_items(nested);
+                let is_exempt = if self.rule.exempt_derives.is_empty() {
+                    bool::from(DeriveCheck::Attrs(
+                        &item_struct.attrs,
+                        DEFAULT_EXEMPT_DERIVES,
+                    ))
+                } else {
+                    let targets: Vec<&str> = self
+                        .rule
+                        .exempt_derives
+                        .iter()
+                        .map(String::as_str)
+                        .collect();
+                    bool::from(DeriveCheck::Attrs(&item_struct.attrs, &targets))
+                };
+                if is_exempt {
+                    return;
+                }
+                let struct_name = item_struct.ident.to_string();
+                for field in &item_struct.fields {
+                    if bool::from(CfgTestCheck::TestOnly(&field.attrs)) {
+                        continue;
+                    }
+                    let Some(ident) = &field.ident else {
+                        continue;
+                    };
+                    let field_name = ident.to_string();
+                    let matches_name = if self.rule.forbidden_field_names.is_empty()
+                        && self.rule.forbidden_field_suffixes.is_empty()
+                    {
+                        DEFAULT_FIELD_SUFFIXES
+                            .iter()
+                            .any(|suffix| field_name.ends_with(suffix))
+                    } else {
+                        self.rule
+                            .forbidden_field_names
+                            .iter()
+                            .any(|name| name == &field_name)
+                            || self
+                                .rule
+                                .forbidden_field_suffixes
+                                .iter()
+                                .any(|suffix| field_name.ends_with(suffix))
+                    };
+                    if matches_name && bool::from(ForeignKeyFieldMatcher(self.rule, &field.ty)) {
+                        self.sites
+                            .insert(format!("{}|{struct_name}|{field_name}", self.rel_path));
                     }
                 }
-                _ => {}
             }
-        }
-    }
-
-    fn audit_struct(&mut self, item_struct: &ItemStruct) {
-        if !DeriveCheck(&item_struct.attrs).derives_any(&["Component"]) {
-            return;
-        }
-        if self.is_exempt_struct(&item_struct.attrs) {
-            return;
-        }
-        let matcher = ForeignKeyFieldMatcher(self.rule);
-        let struct_name = item_struct.ident.to_string();
-        for field in &item_struct.fields {
-            if CfgTestCheck(&field.attrs).is_test_only() {
-                continue;
+            Item::Mod(module) if !bool::from(CfgTestCheck::TestOnly(&module.attrs)) => {
+                if let Some((_, nested)) = &module.content {
+                    for child in nested {
+                        self.visit_item(child);
+                    }
+                }
             }
-            let Some(ident) = &field.ident else {
-                continue;
-            };
-            let field_name = ident.to_string();
-            if matcher.matches_field_name(&field_name) && matcher.matches_forbidden_type(&field.ty)
-            {
-                self.sites
-                    .insert(format!("{}|{struct_name}|{field_name}", self.rel_path));
-            }
-        }
-    }
-
-    fn is_exempt_struct(&self, attrs: &[Attribute]) -> bool {
-        let check = DeriveCheck(attrs);
-        if self.rule.exempt_derives.is_empty() {
-            check.derives_any(DEFAULT_EXEMPT_DERIVES)
-        } else {
-            let targets: Vec<&str> = self
-                .rule
-                .exempt_derives
-                .iter()
-                .map(String::as_str)
-                .collect();
-            check.derives_any(&targets)
+            _ => {}
         }
     }
 }
 
-struct ForeignKeyFieldMatcher<'a>(&'a EntityRelationshipRule);
+#[derive(Clone, Copy)]
+struct ForeignKeyFieldMatcher<'a>(&'a EntityRelationshipRule, &'a Type);
 
-impl ForeignKeyFieldMatcher<'_> {
-    fn matches_field_name(&self, field_name: &str) -> bool {
-        if self.0.forbidden_field_names.is_empty() && self.0.forbidden_field_suffixes.is_empty() {
-            return DEFAULT_FIELD_SUFFIXES
-                .iter()
-                .any(|suffix| field_name.ends_with(suffix));
-        }
-        self.0
-            .forbidden_field_names
-            .iter()
-            .any(|name| name == field_name)
-            || self
-                .0
-                .forbidden_field_suffixes
-                .iter()
-                .any(|suffix| field_name.ends_with(suffix))
-    }
-
-    fn matches_forbidden_type(&self, ty: &Type) -> bool {
+impl From<ForeignKeyFieldMatcher<'_>> for bool {
+    fn from(ForeignKeyFieldMatcher(rule, ty): ForeignKeyFieldMatcher<'_>) -> Self {
         match ty {
             Type::Path(type_path) => {
                 let Some(segment) = type_path.path.segments.last() else {
                     return false;
                 };
                 let ident = segment.ident.to_string();
-                if self.is_forbidden_type_ident(&ident) {
+                let is_forbidden = if rule.forbidden_type_names.is_empty() {
+                    DEFAULT_TYPE_NAMES.contains(&ident.as_str())
+                } else {
+                    rule.forbidden_type_names.iter().any(|name| name == &ident)
+                };
+                if is_forbidden {
                     return true;
                 }
                 if let PathArguments::AngleBracketed(args) = &segment.arguments {
                     for arg in &args.args {
                         if let GenericArgument::Type(inner) = arg
-                            && self.matches_forbidden_type(inner)
+                            && bool::from(ForeignKeyFieldMatcher(rule, inner))
                         {
                             return true;
                         }
@@ -168,21 +172,16 @@ impl ForeignKeyFieldMatcher<'_> {
                 }
                 false
             }
-            Type::Tuple(tuple) => tuple.elems.iter().any(|el| self.matches_forbidden_type(el)),
-            Type::Array(array) => self.matches_forbidden_type(&array.elem),
-            Type::Slice(slice) => self.matches_forbidden_type(&slice.elem),
-            Type::Reference(reference) => self.matches_forbidden_type(&reference.elem),
-            Type::Paren(paren) => self.matches_forbidden_type(&paren.elem),
-            Type::Group(group) => self.matches_forbidden_type(&group.elem),
+            Type::Tuple(tuple) => tuple
+                .elems
+                .iter()
+                .any(|el| bool::from(ForeignKeyFieldMatcher(rule, el))),
+            Type::Array(array) => bool::from(ForeignKeyFieldMatcher(rule, &array.elem)),
+            Type::Slice(slice) => bool::from(ForeignKeyFieldMatcher(rule, &slice.elem)),
+            Type::Reference(reference) => bool::from(ForeignKeyFieldMatcher(rule, &reference.elem)),
+            Type::Paren(paren) => bool::from(ForeignKeyFieldMatcher(rule, &paren.elem)),
+            Type::Group(group) => bool::from(ForeignKeyFieldMatcher(rule, &group.elem)),
             _ => false,
-        }
-    }
-
-    fn is_forbidden_type_ident(&self, ident: &str) -> bool {
-        if self.0.forbidden_type_names.is_empty() {
-            DEFAULT_TYPE_NAMES.contains(&ident)
-        } else {
-            self.0.forbidden_type_names.iter().any(|name| name == ident)
         }
     }
 }
