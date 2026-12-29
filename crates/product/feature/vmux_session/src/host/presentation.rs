@@ -10,112 +10,101 @@ pub(super) struct ChatPresentation<'a> {
 
 impl<'a> ChatPresentation<'a> {
     pub(super) fn apply(snapshot: &'a mut ChatSnapshot, transcript_empty: bool) {
-        Self {
+        let this = Self {
             snapshot,
             transcript_empty,
-        }
-        .run();
-    }
-
-    fn run(self) {
-        self.snapshot.header_name = if self.snapshot.agent_name.is_empty() {
-            self.snapshot.agent_id.clone()
-        } else {
-            self.snapshot.agent_name.clone()
         };
-        self.snapshot.page_title = String::from(PresentationTitle {
-            generated: &self.snapshot.conversation_title,
-            fallback: &self.snapshot.header_name,
+        this.snapshot.header_name = if this.snapshot.agent_name.is_empty() {
+            this.snapshot.agent_id.clone()
+        } else {
+            this.snapshot.agent_name.clone()
+        };
+        this.snapshot.page_title = String::from(PresentationTitle {
+            generated: &this.snapshot.conversation_title,
+            fallback: &this.snapshot.header_name,
         });
-        let accent = Accent::for_agent(&self.snapshot.accent_color, &self.snapshot.agent_id);
-        self.snapshot.accent_color = accent.css;
-        self.snapshot.accent_rgb = accent.rgb;
-        self.snapshot.installing = self.snapshot.status == "installing";
-        self.snapshot.installing_splash = self.snapshot.installing && self.transcript_empty;
-        self.snapshot.streaming = matches!(self.snapshot.status.as_str(), "streaming" | "awaiting");
-        self.snapshot.choice_pending =
-            !self.snapshot.choice_options.is_empty() || self.snapshot.approval.is_some();
+        let accent = Accent::for_agent(&this.snapshot.accent_color, &this.snapshot.agent_id);
+        this.snapshot.accent_color = accent.css;
+        this.snapshot.accent_rgb = accent.rgb;
+        this.snapshot.installing = this.snapshot.status == "installing";
+        this.snapshot.installing_splash = this.snapshot.installing && this.transcript_empty;
+        this.snapshot.streaming = matches!(this.snapshot.status.as_str(), "streaming" | "awaiting");
+        this.snapshot.choice_pending =
+            !this.snapshot.choice_options.is_empty() || this.snapshot.approval.is_some();
     }
 }
+
+const MAX_TITLE_GRAPHEMES: usize = 64;
 
 struct PresentationTitle<'a> {
     generated: &'a str,
     fallback: &'a str,
 }
 
-impl PresentationTitle<'_> {
-    const MAX_GRAPHEMES: usize = 64;
+impl From<PresentationTitle<'_>> for String {
+    fn from(title: PresentationTitle<'_>) -> Self {
+        for value in [title.generated, title.fallback] {
+            let mut normalized = String::new();
+            let mut graphemes_written = 0;
+            let mut pending_space = false;
+            let mut truncated = false;
 
-    fn normalize(value: &str) -> String {
-        let mut title = String::new();
-        let mut graphemes_written = 0;
-        let mut pending_space = false;
-        let mut truncated = false;
-
-        for grapheme in value.graphemes(true) {
-            if grapheme.chars().all(char::is_whitespace) {
-                pending_space = !title.is_empty();
-                continue;
-            }
-            let grapheme = grapheme
-                .chars()
-                .filter(|character| !Self::disallowed(*character))
-                .collect::<String>();
-            if grapheme.is_empty() {
-                continue;
-            }
-            if pending_space {
-                if graphemes_written >= Self::MAX_GRAPHEMES {
+            for grapheme in value.graphemes(true) {
+                if grapheme.chars().all(char::is_whitespace) {
+                    pending_space = !normalized.is_empty();
+                    continue;
+                }
+                let grapheme = grapheme
+                    .chars()
+                    .filter(|character| {
+                        !(character.is_control()
+                            || matches!(
+                                *character,
+                                '\u{00AD}'
+                                    | '\u{034F}'
+                                    | '\u{061C}'
+                                    | '\u{180E}'
+                                    | '\u{200B}'
+                                    | '\u{200E}'..='\u{200F}'
+                                    | '\u{202A}'..='\u{202E}'
+                                    | '\u{2060}'..='\u{206F}'
+                                    | '\u{FEFF}'
+                                    | '\u{FFF9}'..='\u{FFFB}'
+                                    | '\u{1BCA0}'..='\u{1BCA3}'
+                            ))
+                    })
+                    .collect::<String>();
+                if grapheme.is_empty() {
+                    continue;
+                }
+                if pending_space {
+                    if graphemes_written >= MAX_TITLE_GRAPHEMES {
+                        truncated = true;
+                        break;
+                    }
+                    normalized.push(' ');
+                    graphemes_written += 1;
+                    pending_space = false;
+                }
+                if graphemes_written >= MAX_TITLE_GRAPHEMES {
                     truncated = true;
                     break;
                 }
-                title.push(' ');
+                normalized.push_str(&grapheme);
                 graphemes_written += 1;
-                pending_space = false;
             }
-            if graphemes_written >= Self::MAX_GRAPHEMES {
-                truncated = true;
-                break;
+
+            if truncated {
+                if let Some((start, _)) = normalized.grapheme_indices(true).next_back() {
+                    normalized.truncate(start);
+                }
+                normalized.push('…');
             }
-            title.push_str(&grapheme);
-            graphemes_written += 1;
-        }
-
-        if truncated {
-            if let Some((start, _)) = title.grapheme_indices(true).next_back() {
-                title.truncate(start);
+            if !normalized.is_empty() {
+                return normalized;
             }
-            title.push('…');
         }
-        title
-    }
-
-    fn disallowed(character: char) -> bool {
-        character.is_control()
-            || matches!(
-                character,
-                '\u{00AD}'
-                    | '\u{034F}'
-                    | '\u{061C}'
-                    | '\u{180E}'
-                    | '\u{200B}'
-                    | '\u{200E}'..='\u{200F}'
-                    | '\u{202A}'..='\u{202E}'
-                    | '\u{2060}'..='\u{206F}'
-                    | '\u{FEFF}'
-                    | '\u{FFF9}'..='\u{FFFB}'
-                    | '\u{1BCA0}'..='\u{1BCA3}'
-            )
-    }
-}
-
-impl From<PresentationTitle<'_>> for String {
-    fn from(title: PresentationTitle<'_>) -> Self {
-        let normalized = PresentationTitle::normalize(title.generated);
-        if normalized.is_empty() {
-            return PresentationTitle::normalize(title.fallback);
-        }
-        normalized
+        String::new()
     }
 }
 
@@ -146,7 +135,7 @@ mod tests {
 
     #[test]
     fn presentation_sanitizes_and_truncates_generated_titles() {
-        let generated = "a".repeat(PresentationTitle::MAX_GRAPHEMES + 10);
+        let generated = "a".repeat(MAX_TITLE_GRAPHEMES + 10);
         assert!(
             String::from(PresentationTitle {
                 generated: &generated,

@@ -7,6 +7,9 @@ use self::keys::use_chat_keys;
 use self::state::use_chat;
 use self::transcript::ChatTranscript;
 use dioxus::prelude::*;
+use vmux_ui::components::composer::{PROMPT_INPUT_ID, PromptFocus};
+use vmux_ui::dom::DomSelection;
+use vmux_ui::prompt_recall::PromptHistoryDirection;
 
 pub use manager::SessionCollection;
 
@@ -134,7 +137,60 @@ fn SessionDetail(session_id: String, mut details_open: Signal<bool>) -> Element 
             accent: accent.css,
             setup: chat.setup_pending(),
             on_keydown: move |event: KeyboardEvent| {
-                keys.on_root_keydown(event);
+                if keys.claim.resolves() {
+                    keys.claim.on_keydown(&event, |stroke| {
+                        let copies = stroke.mods.ctrl
+                            && !stroke.mods.alt
+                            && !stroke.mods.super_key
+                            && stroke.code == "KeyC";
+                        if copies {
+                            return DomSelection::in_document();
+                        }
+                        let moves_caret = !(stroke.mods.super_key || stroke.mods.alt)
+                            && match stroke.code.as_str() {
+                                "ArrowUp" | "ArrowDown" => !stroke.mods.ctrl,
+                                "KeyN" | "KeyP" => stroke.mods.ctrl,
+                                _ => false,
+                            };
+                        if !moves_caret || chat.selector.value.read().active.is_some() {
+                            return false;
+                        }
+                        let draft = chat.draft();
+                        let (start, end) = DomSelection::in_field(PROMPT_INPUT_ID);
+                        PromptHistoryDirection::from_key(
+                            &stroke.key,
+                            stroke.mods.ctrl,
+                            &draft,
+                            start,
+                            end,
+                        )
+                        .is_none()
+                    });
+                }
+                if event.default_action_enabled() && !chat.in_use() && !chat.setup_pending() {
+                    let modifiers = event.modifiers();
+                    if !(modifiers.meta() || modifiers.ctrl() || modifiers.alt()) {
+                        let key = event.key().to_string();
+                        let mut updated = chat.draft();
+                        let handled = match key.as_str() {
+                            "Backspace" => {
+                                updated.pop();
+                                true
+                            }
+                            "Delete" => true,
+                            _ if key.chars().count() == 1 => {
+                                updated.push_str(&key);
+                                true
+                            }
+                            _ => false,
+                        };
+                        if handled {
+                            event.prevent_default();
+                            chat.edit_draft(updated);
+                            PromptFocus::end(PROMPT_INPUT_ID);
+                        }
+                    }
+                }
             },
             if !chat.setup_pending() { DetailsToggle {
                 details_available,

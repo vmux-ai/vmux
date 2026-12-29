@@ -70,8 +70,26 @@ pub fn TurnBlock(
                         ul { class: "mt-1.5 flex flex-col gap-1 border-l border-foreground/15 pl-2.5",
                             for (i , step) in steps.iter().enumerate() {
                                 li { key: "{i}", class: "flex items-start gap-1.5 text-xs",
-                                    span { class: "mt-px {PlanStepStyle(step.status).glyph_class()}", "{PlanStepStyle(step.status).glyph()}" }
-                                    span { class: PlanStepStyle(step.status).text_class(), "{step.content}" }
+                                    span {
+                                        class: match step.status {
+                                            ChatPlanStatus::Complete => "mt-px text-success",
+                                            ChatPlanStatus::Active => "mt-px text-warning",
+                                            ChatPlanStatus::Pending => "mt-px text-muted-foreground",
+                                        },
+                                        {match step.status {
+                                            ChatPlanStatus::Complete => "✓",
+                                            ChatPlanStatus::Active => "◐",
+                                            ChatPlanStatus::Pending => "○",
+                                        }}
+                                    }
+                                    span {
+                                        class: match step.status {
+                                            ChatPlanStatus::Complete => "text-muted-foreground line-through",
+                                            ChatPlanStatus::Active => "text-foreground",
+                                            ChatPlanStatus::Pending => "text-muted-foreground",
+                                        },
+                                        "{step.content}"
+                                    }
                                 }
                             }
                         }
@@ -92,7 +110,21 @@ pub fn TurnBlock(
                         div { class: "mt-1.5 overflow-hidden rounded-lg ring-1 ring-inset ring-foreground/10",
                             div { class: "overflow-x-auto bg-foreground/[0.02] py-1 font-mono text-[11px] leading-relaxed",
                                 for (i , line) in diff.lines.iter().enumerate() {
-                                    div { key: "{i}", class: DiffLineStyle(line.kind).class(), "{DiffLineStyle(line.kind).prefix()} {line.text}" }
+                                    div {
+                                        key: "{i}",
+                                        class: match line.kind {
+                                            ChatDiffLineKind::Removed => "px-3 bg-red-500/10 text-red-300",
+                                            ChatDiffLineKind::Added => "px-3 bg-success/10 text-success",
+                                        },
+                                        {format!(
+                                            "{} {}",
+                                            match line.kind {
+                                                ChatDiffLineKind::Removed => "-",
+                                                ChatDiffLineKind::Added => "+",
+                                            },
+                                            line.text
+                                        )}
+                                    }
                                 }
                             }
                         }
@@ -233,71 +265,25 @@ impl OutputPreview {
         } else if let Some(output) = body.strip_prefix("Script completed\n\n") {
             body = output.trim();
         }
-        if let Ok(serde_json::Value::Object(value)) = serde_json::from_str(body)
-            && (value.contains_key("exit_code") || value.contains_key("chunk_id"))
-            && let Some(output) = value.get("output").and_then(serde_json::Value::as_str)
-        {
-            return Self::line(output);
-        }
-        Self::line(body)
-    }
-
-    fn line(content: &str) -> Self {
-        for line in content.lines() {
+        let parsed = serde_json::from_str(body).ok();
+        let source = match parsed.as_ref() {
+            Some(serde_json::Value::Object(value))
+                if value.contains_key("exit_code") || value.contains_key("chunk_id") =>
+            {
+                value
+                    .get("output")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or(body)
+            }
+            _ => body,
+        };
+        for line in source.lines() {
             let line = line.trim();
             if !line.is_empty() {
                 return Self(line.to_string());
             }
         }
         Self(String::new())
-    }
-}
-
-#[derive(Clone, Copy)]
-struct PlanStepStyle(ChatPlanStatus);
-
-impl PlanStepStyle {
-    fn glyph(self) -> &'static str {
-        match self.0 {
-            ChatPlanStatus::Complete => "✓",
-            ChatPlanStatus::Active => "◐",
-            ChatPlanStatus::Pending => "○",
-        }
-    }
-
-    fn glyph_class(self) -> &'static str {
-        match self.0 {
-            ChatPlanStatus::Complete => "text-success",
-            ChatPlanStatus::Active => "text-warning",
-            ChatPlanStatus::Pending => "text-muted-foreground",
-        }
-    }
-
-    fn text_class(self) -> &'static str {
-        match self.0 {
-            ChatPlanStatus::Complete => "text-muted-foreground line-through",
-            ChatPlanStatus::Active => "text-foreground",
-            ChatPlanStatus::Pending => "text-muted-foreground",
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-struct DiffLineStyle(ChatDiffLineKind);
-
-impl DiffLineStyle {
-    fn class(self) -> &'static str {
-        match self.0 {
-            ChatDiffLineKind::Removed => "px-3 bg-red-500/10 text-red-300",
-            ChatDiffLineKind::Added => "px-3 bg-success/10 text-success",
-        }
-    }
-
-    fn prefix(self) -> &'static str {
-        match self.0 {
-            ChatDiffLineKind::Removed => "-",
-            ChatDiffLineKind::Added => "+",
-        }
     }
 }
 

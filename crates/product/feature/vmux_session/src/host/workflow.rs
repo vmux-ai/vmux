@@ -37,6 +37,7 @@ impl Plugin for WorkflowRunPlugin {
             )>::default())
             .add_systems(Startup, spawn_active_projection)
             .add_observer(run)
+            .add_observer(on_added)
             .add_observer(cancel)
             .add_observer(open)
             .add_systems(
@@ -101,79 +102,22 @@ impl<'a> WorkflowPrompt<'a> {
                 if workflow.has_surface(WorkflowSurface::SlashCommand)
                     && workflow.slash.eq_ignore_ascii_case(slash)
                 {
-                    return Some(Self(workflow).compose(None, &workflow.default_tools, extra));
+                    let this = Self(workflow);
+                    let mut prompt = this.0.prompt.clone();
+                    if !this.0.default_tools.is_empty() {
+                        prompt.push_str(&format!(
+                            "\nPreferred tools: {}",
+                            this.0.default_tools.join(", ")
+                        ));
+                    }
+                    if let Some(extra) = extra {
+                        prompt.push_str(&format!("\nAdditional instructions: {extra}"));
+                    }
+                    return Some(prompt);
                 }
             }
         }
         None
-    }
-
-    fn find(
-        manifests: impl Iterator<Item = &'a FeatureManifest>,
-        workflow_id: &str,
-    ) -> Option<Self> {
-        for manifest in manifests {
-            for workflow in &manifest.workflows {
-                if workflow.id == workflow_id {
-                    return Some(Self(workflow));
-                }
-            }
-        }
-        None
-    }
-
-    fn compose_text(
-        base: &str,
-        target_url: Option<&str>,
-        tools: &[String],
-        extra_prompt: Option<&str>,
-    ) -> String {
-        let mut prompt = base.to_string();
-        if let Some(url) = target_url.map(str::trim).filter(|value| !value.is_empty()) {
-            prompt.push_str(&format!("\n\nTarget page URL: {url}"));
-        }
-        if !tools.is_empty() {
-            prompt.push_str(&format!("\nPreferred tools: {}", tools.join(", ")));
-        }
-        if let Some(extra) = extra_prompt
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-        {
-            prompt.push_str(&format!("\nAdditional instructions: {extra}"));
-        }
-        prompt
-    }
-
-    fn compose(
-        self,
-        target_url: Option<&str>,
-        selected_tools: &[String],
-        extra_prompt: Option<&str>,
-    ) -> String {
-        let tools = if selected_tools.is_empty() {
-            &self.0.default_tools
-        } else {
-            selected_tools
-        };
-        Self::compose_text(&self.0.prompt, target_url, tools, extra_prompt)
-    }
-
-    fn resolve_workflow(
-        manifests: impl Iterator<Item = &'a FeatureManifest>,
-        payload: &RunWorkflowRequest,
-    ) -> Option<(String, String, WorkflowExecution, String)> {
-        let workflow = Self::find(manifests, payload.workflow_id.trim())?;
-        let title = if workflow.0.title_message_id.is_empty() {
-            workflow.0.title.clone()
-        } else {
-            vmux_ui::i18n::translate(&workflow.0.title_message_id)
-        };
-        let prompt = workflow.compose(
-            payload.target_url.as_deref(),
-            &payload.selected_tools,
-            payload.extra_prompt.as_deref(),
-        );
-        Some((workflow.0.id.clone(), title, workflow.0.execution, prompt))
     }
 }
 
@@ -182,69 +126,82 @@ fn run(
     manifests: Query<&FeatureManifest>,
     contributed_pages: Query<&ContributedPage>,
     workspace: Option<Single<&CommandBarWorkspaceSnapshot>>,
-    mut active_runs: Query<&mut ActiveWorkflowRun>,
     mut starts: MessageWriter<StartRequest>,
     mut commands: Commands,
 ) {
     let payload = &trigger.event().payload;
-    let resolved = WorkflowPrompt::resolve_workflow(manifests.iter(), payload).or_else(|| {
-        let tool_name = payload.workflow_id.trim().strip_prefix("tool:")?;
-        let (tool, action) = manifests.iter().find_map(|manifest| {
-            manifest.tools.iter().find_map(|tool| {
-                (tool.name == tool_name)
-                    .then_some(tool.pane_action.as_ref().map(|action| (tool, action)))
-                    .flatten()
-            })
-        })?;
-        let title = if action.title_message_id.is_empty() {
-            action.title.clone()
-        } else {
-            vmux_ui::i18n::translate(&action.title_message_id)
-        };
+    let workflow_id = payload.workflow_id.trim();
+    let (title_id, title_fallback, execution, mut prompt, default_tools) = if let Some(workflow) =
+        manifests
+            .iter()
+            .flat_map(|manifest| &manifest.workflows)
+            .find(|workflow| workflow.id == workflow_id)
+    {
+        (
+            workflow.title_message_id.as_str(),
+            workflow.title.as_str(),
+            workflow.execution,
+            workflow.prompt.clone(),
+            workflow.default_tools.clone(),
+        )
+    } else if let Some(tool_name) = workflow_id.strip_prefix("tool:")
+        && let Some((tool, action)) = manifests.iter().flat_map(|m| &m.tools).find_map(|tool| {
+            (tool.name == tool_name)
+                .then_some(tool.pane_action.as_ref().map(|action| (tool, action)))
+                .flatten()
+        })
+    {
         let base = if action.prompt.trim().is_empty() {
             format!("Use {} on the active pane.", tool.name)
         } else {
             action.prompt.clone()
         };
-        let tools = if payload.selected_tools.is_empty() {
-            vec![tool.name.clone()]
-        } else {
-            payload.selected_tools.clone()
-        };
-        let prompt = WorkflowPrompt::compose_text(
-            &base,
-            payload.target_url.as_deref(),
-            &tools,
-            payload.extra_prompt.as_deref(),
-        );
-        Some((
-            payload.workflow_id.trim().to_string(),
-            title,
+        (
+            action.title_message_id.as_str(),
+            action.title.as_str(),
             action.execution,
-            prompt,
-        ))
-    });
-    let Some((workflow_id, title, execution, prompt)) = resolved else {
+            base,
+            vec![tool.name.clone()],
+        )
+    } else {
         return;
     };
+    let title = if title_id.is_empty() {
+        title_fallback.to_string()
+    } else {
+        vmux_ui::i18n::translate(title_id)
+    };
+    let tools = if payload.selected_tools.is_empty() {
+        default_tools.as_slice()
+    } else {
+        payload.selected_tools.as_slice()
+    };
+    if let Some(url) = payload.target_url.as_deref().map(str::trim)
+        && !url.is_empty()
+    {
+        prompt.push_str(&format!("\n\nTarget page URL: {url}"));
+    }
+    if !tools.is_empty() {
+        prompt.push_str(&format!("\nPreferred tools: {}", tools.join(", ")));
+    }
+    if let Some(extra) = payload.extra_prompt.as_deref().map(str::trim)
+        && !extra.is_empty()
+    {
+        prompt.push_str(&format!("\nAdditional instructions: {extra}"));
+    }
     let agent = ContributedPromptUrl::from((contributed_pages.iter(), None))
         .0
         .and_then(|url| Route::requested_agent_id(&url).map(AgentId))
         .unwrap_or_else(|| AgentId("claude".to_string()));
-    let cwd = workspace
-        .and_then(|snapshot| snapshot.project_root.as_deref().map(PathBuf::from))
-        .filter(|path| path.is_absolute())
-        .or_else(|| {
-            vmux_path::UserHome::current()
-                .map(PathBuf::from)
-                .filter(|path| path.is_absolute())
-        })
-        .or_else(|| {
-            std::env::current_dir()
-                .ok()
-                .filter(|path| path.is_absolute())
-        })
-        .unwrap_or_else(std::env::temp_dir);
+    let cwd = [
+        workspace.and_then(|snapshot| snapshot.project_root.as_deref().map(PathBuf::from)),
+        vmux_path::UserHome::current().map(PathBuf::from),
+        std::env::current_dir().ok(),
+    ]
+    .into_iter()
+    .flatten()
+    .find(|path| path.is_absolute())
+    .unwrap_or_else(std::env::temp_dir);
     let request = match execution {
         WorkflowExecution::BackgroundOneShot => {
             StartRequest::from_prompt_background(prompt, cwd, agent)
@@ -255,26 +212,36 @@ fn run(
     };
     let session_id = request.create.id.clone();
     let run_id = session_id.0.clone();
-    let session_url = Route::Session(session_id.clone()).url("vmux");
+    let session_url = Route::Session(session_id).url("vmux");
     starts.write(request);
     commands.spawn((
         Name::new(format!("Workflow run {workflow_id}")),
         WorkflowRun {
-            run_id: run_id.clone(),
-            workflow_id: workflow_id.clone(),
-            title: title.clone(),
-            session_url: session_url.clone(),
+            run_id,
+            workflow_id: workflow_id.to_string(),
+            title,
+            session_url,
             started: false,
         },
     ));
+}
+
+fn on_added(
+    trigger: On<Add<WorkflowRun>>,
+    runs: Query<&WorkflowRun>,
+    mut active_runs: Query<&mut ActiveWorkflowRun>,
+) {
+    let Ok(run) = runs.get(trigger.event_target()) else {
+        return;
+    };
     for mut active in &mut active_runs {
         active.0 = Some(ActiveWorkflowRunRow {
-            run_id: run_id.clone(),
-            workflow_id: workflow_id.clone(),
-            title: title.clone(),
+            run_id: run.run_id.clone(),
+            workflow_id: run.workflow_id.clone(),
+            title: run.title.clone(),
             phase: "running".to_string(),
             awaiting_approval: false,
-            session_url: session_url.clone(),
+            session_url: run.session_url.clone(),
         });
     }
 }
