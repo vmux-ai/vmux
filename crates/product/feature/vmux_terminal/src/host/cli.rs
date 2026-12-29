@@ -56,37 +56,32 @@ struct CaptureFlags {
     alternate_screen: bool,
 }
 
-impl CaptureFlags {
-    fn parse(
-        key: &'static str,
-        value: String,
-        start: Option<&str>,
-        end: Option<&str>,
-        escape_sequences: bool,
-        join_lines: bool,
-        alternate_screen: bool,
+impl TryFrom<(&'static str, String, &AgentTerminalRead)> for CaptureFlags {
+    type Error = String;
+
+    fn try_from(
+        (key, value, command): (&'static str, String, &AgentTerminalRead),
     ) -> Result<Self, String> {
+        let parse_bound = |raw: Option<&str>, flag: &str, dash_value: i32| {
+            let Some(raw) = raw else {
+                return Ok(None);
+            };
+            if raw == "-" {
+                return Ok(Some(dash_value));
+            }
+            raw.parse::<i32>()
+                .map(Some)
+                .map_err(|_| format!("invalid {flag} value: {raw}"))
+        };
         Ok(Self {
             key,
             value,
-            start_line: Self::parse_bound(start, "--start", i32::MIN)?,
-            end_line: Self::parse_bound(end, "--end", i32::MAX)?,
-            escape_sequences,
-            join_lines,
-            alternate_screen,
+            start_line: parse_bound(command.start.as_deref(), "--start", i32::MIN)?,
+            end_line: parse_bound(command.end.as_deref(), "--end", i32::MAX)?,
+            escape_sequences: command.escape_sequences,
+            join_lines: command.join_lines,
+            alternate_screen: command.alternate,
         })
-    }
-
-    fn parse_bound(raw: Option<&str>, flag: &str, dash_value: i32) -> Result<Option<i32>, String> {
-        let Some(raw) = raw else {
-            return Ok(None);
-        };
-        if raw == "-" {
-            return Ok(Some(dash_value));
-        }
-        raw.parse::<i32>()
-            .map(Some)
-            .map_err(|_| format!("invalid {flag} value: {raw}"))
     }
 }
 
@@ -119,8 +114,10 @@ struct TerminalSendPayload {
     target: Option<String>,
 }
 
-impl TerminalSendPayload {
-    fn from_command(command: &CliSend) -> Result<Self, String> {
+impl TryFrom<&CliSend> for TerminalSendPayload {
+    type Error = String;
+
+    fn try_from(command: &CliSend) -> Result<Self, String> {
         if command.terminal.is_some() && command.target.is_some() {
             return Err("terminal send accepts either --terminal or --target, not both".into());
         }
@@ -258,15 +255,7 @@ fn route_read(
             );
             continue;
         };
-        let flags = match CaptureFlags::parse(
-            key,
-            value,
-            command.start.as_deref(),
-            command.end.as_deref(),
-            command.escape_sequences,
-            command.join_lines,
-            command.alternate,
-        ) {
+        let flags = match CaptureFlags::try_from((key, value, command)) {
             Ok(flags) => flags,
             Err(error) => {
                 responder.fail(entity, json_out, error);
@@ -294,7 +283,7 @@ fn route_send(
         let Some((json_out, anchor, profile)) = responder.prepare(entity, invocation) else {
             continue;
         };
-        let payload = match TerminalSendPayload::from_command(command) {
+        let payload = match TerminalSendPayload::try_from(command) {
             Ok(payload) => payload,
             Err(error) => {
                 responder.fail(entity, json_out, error);

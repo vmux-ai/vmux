@@ -22,15 +22,8 @@ pub(crate) struct TermSpanPresentation {
     suggestion: bool,
 }
 
-impl TermSpanPresentation {
-    #[cfg(test)]
-    pub(crate) fn new(span: &TermSpan) -> Self {
-        let mut presentation = Self::foreground(span);
-        presentation.background = Self::background_overlay(span);
-        presentation
-    }
-
-    pub(crate) fn foreground(span: &TermSpan) -> Self {
+impl From<&TermSpan> for TermSpanPresentation {
+    fn from(span: &TermSpan) -> Self {
         let inverse = span.flags & FLAG_INVERSE != 0;
         let foreground = if inverse { &span.bg } else { &span.fg };
         let mut classes = String::new();
@@ -83,12 +76,16 @@ impl TermSpanPresentation {
             suggestion: span.flags & FLAG_DIM != 0 || matches!(span.fg, TermColor::Indexed(8)),
         }
     }
+}
 
-    pub(crate) fn background_overlay(span: &TermSpan) -> Option<SpanBackgroundOverlay> {
+impl TryFrom<&TermSpan> for SpanBackgroundOverlay {
+    type Error = ();
+
+    fn try_from(span: &TermSpan) -> Result<Self, Self::Error> {
         let inverse = span.flags & FLAG_INVERSE != 0;
         let background = if inverse { &span.fg } else { &span.bg };
         if matches!(background, TermColor::Default) && !inverse {
-            return None;
+            return Err(());
         }
         let width = if span.grid_cols > 0 {
             span.grid_cols
@@ -96,7 +93,7 @@ impl TermSpanPresentation {
             span.text.chars().count() as u16
         };
         if width == 0 {
-            return None;
+            return Err(());
         }
         let mut class = String::from("absolute top-0 bottom-0 z-0 pointer-events-none");
         let mut style = format!(
@@ -112,18 +109,25 @@ impl TermSpanPresentation {
                 let _ = write!(style, "background:rgb({red},{green},{blue});");
             }
         }
-        Some(SpanBackgroundOverlay { class, style })
+        Ok(Self { class, style })
     }
+}
 
-    pub(crate) fn cursor(&self, style: CursorStyle) -> (String, String) {
-        if self.suggestion {
+impl From<(&TermSpanPresentation, CursorStyle)> for TermSpanPresentation {
+    fn from((presentation, style): (&TermSpanPresentation, CursorStyle)) -> Self {
+        if presentation.suggestion {
             let cursor_class = match style {
                 CursorStyle::Underline => "border-b-2 border-term-cursor",
                 CursorStyle::Bar => "border-l-2 border-term-cursor",
                 CursorStyle::Block => "bg-term-cursor",
             };
-            let classes = cn([self.classes.as_str(), cursor_class]);
-            return (classes, self.style.clone());
+            let classes = cn([presentation.classes.as_str(), cursor_class]);
+            return Self {
+                classes,
+                style: presentation.style.clone(),
+                background: None,
+                suggestion: true,
+            };
         }
 
         let (classes, style) = match style {
@@ -131,7 +135,21 @@ impl TermSpanPresentation {
             CursorStyle::Bar => ("border-l-2 border-term-cursor".to_string(), ""),
             CursorStyle::Block => ("bg-term-cursor".to_string(), "color:var(--term-bg);"),
         };
-        (classes, style.to_string())
+        Self {
+            classes,
+            style: style.to_string(),
+            background: None,
+            suggestion: false,
+        }
+    }
+}
+
+#[cfg(test)]
+impl TermSpanPresentation {
+    pub(crate) fn new(span: &TermSpan) -> Self {
+        let mut presentation = Self::from(span);
+        presentation.background = SpanBackgroundOverlay::try_from(span).ok();
+        presentation
     }
 }
 
@@ -148,7 +166,8 @@ mod tests {
             ..TermSpan::default()
         };
         let presentation = TermSpanPresentation::new(&span);
-        let (cursor_classes, cursor_style) = presentation.cursor(CursorStyle::Block);
+        let cursor = TermSpanPresentation::from((&presentation, CursorStyle::Block));
+        let (cursor_classes, cursor_style) = (cursor.classes, cursor.style);
 
         assert!(cursor_classes.contains("text-ansi-8"));
         assert!(cursor_classes.contains("bg-term-cursor"));
@@ -166,7 +185,8 @@ mod tests {
             ..TermSpan::default()
         };
         let presentation = TermSpanPresentation::new(&span);
-        let (cursor_classes, cursor_style) = presentation.cursor(CursorStyle::Block);
+        let cursor = TermSpanPresentation::from((&presentation, CursorStyle::Block));
+        let (cursor_classes, cursor_style) = (cursor.classes, cursor.style);
 
         assert!(cursor_classes.contains("opacity-50"));
         assert!(!cursor_style.contains("animation:"));
@@ -175,7 +195,8 @@ mod tests {
     #[test]
     fn block_cursor_has_static_inverse_colors() {
         let presentation = TermSpanPresentation::new(&TermSpan::default());
-        let (cursor_classes, cursor_style) = presentation.cursor(CursorStyle::Block);
+        let cursor = TermSpanPresentation::from((&presentation, CursorStyle::Block));
+        let (cursor_classes, cursor_style) = (cursor.classes, cursor.style);
 
         assert_eq!(cursor_classes, "bg-term-cursor");
         assert_eq!(cursor_style, "color:var(--term-bg);");
@@ -288,19 +309,15 @@ mod tests {
 
         for span in &cases {
             let full = TermSpanPresentation::new(span);
-            let fg = TermSpanPresentation::foreground(span);
-            let bg = TermSpanPresentation::background_overlay(span);
+            let fg = TermSpanPresentation::from(span);
+            let bg = SpanBackgroundOverlay::try_from(span).ok();
             assert_eq!(fg.classes, full.classes);
             assert_eq!(fg.style, full.style);
             assert_eq!(bg, full.background);
         }
-        assert!(TermSpanPresentation::background_overlay(&cases[0]).is_none());
-        assert!(
-            TermSpanPresentation::foreground(&cases[0])
-                .classes
-                .is_empty()
-        );
-        assert!(TermSpanPresentation::foreground(&cases[0]).style.is_empty());
+        assert!(SpanBackgroundOverlay::try_from(&cases[0]).is_err());
+        assert!(TermSpanPresentation::from(&cases[0]).classes.is_empty());
+        assert!(TermSpanPresentation::from(&cases[0]).style.is_empty());
     }
 
     #[test]
@@ -311,7 +328,7 @@ mod tests {
             underline_color: Some(TermColor::Rgb(220, 40, 60)),
             ..TermSpan::default()
         };
-        let pres = TermSpanPresentation::foreground(&span);
+        let pres = TermSpanPresentation::from(&span);
         assert!(pres.classes.contains("decoration-wavy"));
         assert!(pres.classes.contains("animate-pulse"));
         assert!(pres.classes.contains("opacity-0"));

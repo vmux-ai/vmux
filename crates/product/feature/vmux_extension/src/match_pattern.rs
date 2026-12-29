@@ -90,11 +90,11 @@ impl ExtensionMatchPattern {
             }
             Host::Empty => url_host.is_empty(),
         };
-        let path_and_query = &url[url::Position::BeforePath..url::Position::AfterQuery];
-        host_matches && Self::wildcard_matches(&self.path, path_and_query)
-    }
-
-    fn wildcard_matches(pattern: &str, value: &str) -> bool {
+        if !host_matches {
+            return false;
+        }
+        let value = &url[url::Position::BeforePath..url::Position::AfterQuery];
+        let pattern = self.path.as_str();
         let (starts_with_wildcard, ends_with_wildcard) =
             (pattern.starts_with('*'), pattern.ends_with('*'));
         let parts: Vec<_> = pattern.split('*').filter(|p| !p.is_empty()).collect();

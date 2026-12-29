@@ -29,17 +29,16 @@ pub(crate) struct LocalProcess {
 
 impl LocalProcess {
     pub(crate) fn matches(name: &str, executable: &str) -> bool {
+        let matches_name = |candidate: &str| {
+            let lower = candidate.to_ascii_lowercase();
+            let stem = lower.strip_suffix(".exe").unwrap_or(lower.as_str());
+            matches!(
+                stem,
+                "vmux" | "vmux_desktop" | "vmux_service" | "vmux service"
+            ) || stem.starts_with("vmux_desktop helper")
+        };
         let executable_name = executable.rsplit(['/', '\\']).next().unwrap_or(executable);
-        Self::matches_name(name) || Self::matches_name(executable_name)
-    }
-
-    fn matches_name(name: &str) -> bool {
-        let name = name.to_ascii_lowercase();
-        let stem = name.strip_suffix(".exe").unwrap_or(name.as_str());
-        matches!(
-            stem,
-            "vmux" | "vmux_desktop" | "vmux_service" | "vmux service"
-        ) || stem.starts_with("vmux_desktop helper")
+        matches_name(name) || matches_name(executable_name)
     }
 }
 
@@ -54,34 +53,41 @@ struct DiscoveryGate {
 impl DiscoveryGate {
     const POLL_INTERVAL: Duration = Duration::from_secs(300);
     const REQUEST_POLICY: ThrottlePolicy = ThrottlePolicy::new(Duration::from_secs(2));
+}
 
-    fn note(&mut self, now: Instant, requested: bool) {
-        let anchor = *self.started_at.get_or_insert(now);
-        let since = self.last_fired.unwrap_or(anchor);
-        if now.saturating_duration_since(since) >= Self::POLL_INTERVAL {
-            self.requested = true;
+impl From<(&mut DiscoveryGate, Instant, bool, Option<bool>)> for SamplerNeedsDiscovery {
+    fn from(
+        (gate, now, requested, undiscovered): (&mut DiscoveryGate, Instant, bool, Option<bool>),
+    ) -> Self {
+        let anchor = *gate.started_at.get_or_insert(now);
+        let since = gate.last_fired.unwrap_or(anchor);
+        if now.saturating_duration_since(since) >= DiscoveryGate::POLL_INTERVAL {
+            gate.requested = true;
         }
-        self.requested |= requested;
-    }
-
-    fn take_due(&mut self, now: Instant, undiscovered: bool) -> bool {
+        gate.requested |= requested;
+        let Some(undiscovered) = undiscovered else {
+            return Self(false);
+        };
         if undiscovered {
-            self.started_at.get_or_insert(now);
-            self.last_fired = Some(now);
-            self.trailing_due = None;
-            self.requested = false;
-            return true;
+            gate.started_at.get_or_insert(now);
+            gate.last_fired = Some(now);
+            gate.trailing_due = None;
+            gate.requested = false;
+            return Self(true);
         }
-        if !self.requested && self.trailing_due.is_none_or(|due| now < due) {
-            return false;
+        if !gate.requested && gate.trailing_due.is_none_or(|due| now < due) {
+            return Self(false);
         }
-        let decision =
-            Self::REQUEST_POLICY.evaluate(now, &mut self.last_fired, &mut self.trailing_due);
+        let decision = DiscoveryGate::REQUEST_POLICY.evaluate(
+            now,
+            &mut gate.last_fired,
+            &mut gate.trailing_due,
+        );
         if decision.should_fire() {
-            self.requested = false;
-            return true;
+            gate.requested = false;
+            return Self(true);
         }
-        false
+        Self(false)
     }
 }
 
@@ -117,7 +123,7 @@ impl ProcessSampler {
         rediscover: bool,
         service_roots: impl IntoIterator<Item = u32>,
     ) -> Option<ProcessSnapshot> {
-        self.discovery.note(now, rediscover);
+        let _ = SamplerNeedsDiscovery::from((&mut self.discovery, now, rediscover, None));
         if immediate {
             self.last_sample = Some(now);
         } else {
@@ -132,9 +138,13 @@ impl ProcessSampler {
                 return None;
             }
         }
-        if self
-            .discovery
-            .take_due(now, SamplerNeedsDiscovery::from(&self.backend).0)
+        if SamplerNeedsDiscovery::from((
+            &mut self.discovery,
+            now,
+            false,
+            Some(SamplerNeedsDiscovery::from(&self.backend).0),
+        ))
+        .0
         {
             let _ = SamplerDiscovered::from(&mut self.backend);
         }
@@ -163,22 +173,48 @@ mod tests {
     fn repeated_discovery_requests_are_throttled() {
         let origin = Instant::now();
         let mut discovery = DiscoveryGate::default();
-        assert!(discovery.take_due(origin, true));
-        discovery.note(origin, true);
+        assert!(SamplerNeedsDiscovery::from((&mut discovery, origin, false, Some(true))).0);
+        let _ = SamplerNeedsDiscovery::from((&mut discovery, origin, true, None));
 
-        assert!(!discovery.take_due(origin, false));
-        assert!(discovery.take_due(origin + DiscoveryGate::REQUEST_POLICY.interval, false));
+        assert!(!SamplerNeedsDiscovery::from((&mut discovery, origin, false, Some(false))).0);
+        assert!(
+            SamplerNeedsDiscovery::from((
+                &mut discovery,
+                origin + DiscoveryGate::REQUEST_POLICY.interval,
+                false,
+                Some(false),
+            ))
+            .0
+        );
     }
 
     #[test]
     fn periodic_discovery_stays_requested_until_sampling() {
         let origin = Instant::now();
         let mut discovery = DiscoveryGate::default();
-        discovery.note(origin, false);
-        discovery.note(origin + DiscoveryGate::POLL_INTERVAL, false);
-        discovery.note(origin + DiscoveryGate::POLL_INTERVAL, false);
+        let _ = SamplerNeedsDiscovery::from((&mut discovery, origin, false, None));
+        let _ = SamplerNeedsDiscovery::from((
+            &mut discovery,
+            origin + DiscoveryGate::POLL_INTERVAL,
+            false,
+            None,
+        ));
+        let _ = SamplerNeedsDiscovery::from((
+            &mut discovery,
+            origin + DiscoveryGate::POLL_INTERVAL,
+            false,
+            None,
+        ));
 
-        assert!(discovery.take_due(origin + DiscoveryGate::POLL_INTERVAL, false));
+        assert!(
+            SamplerNeedsDiscovery::from((
+                &mut discovery,
+                origin + DiscoveryGate::POLL_INTERVAL,
+                false,
+                Some(false),
+            ))
+            .0
+        );
     }
 
     #[test]

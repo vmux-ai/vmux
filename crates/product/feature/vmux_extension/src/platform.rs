@@ -1,9 +1,13 @@
 #[cfg(feature = "host")]
+use std::future::{Future, IntoFuture};
+#[cfg(feature = "host")]
 use std::io::{self, ErrorKind, Read, Write};
 #[cfg(feature = "host")]
 use std::net::{TcpListener, TcpStream};
 #[cfg(feature = "conformance")]
 use std::path::PathBuf;
+#[cfg(feature = "host")]
+use std::pin::Pin;
 
 #[cfg(feature = "host")]
 use tokio::net::{TcpListener as TokioTcpListener, TcpStream as TokioTcpStream};
@@ -51,10 +55,18 @@ impl BridgeListener {
         let listener = TokioTcpListener::from_std(listener).map_err(|error| error.to_string())?;
         Ok((Self(listener), endpoint))
     }
+}
 
-    pub(crate) async fn accept(&self) -> io::Result<BridgeStream> {
-        let (stream, _) = self.0.accept().await?;
-        Ok(BridgeStream::from(stream))
+#[cfg(feature = "host")]
+impl<'a> IntoFuture for &'a BridgeListener {
+    type Output = io::Result<BridgeStream>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send + 'a>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let (stream, _) = self.0.accept().await?;
+            Ok(BridgeStream::from(stream))
+        })
     }
 }
 
@@ -65,21 +77,22 @@ pub(crate) struct BridgeStream {
 }
 
 #[cfg(feature = "host")]
-impl BridgeStream {
-    pub(crate) async fn readable(&self) -> io::Result<()> {
-        self.stream.readable().await
-    }
+pub(crate) struct BridgeStreamReady<'a>(pub(crate) &'a BridgeStream, pub(crate) Option<bool>);
 
-    pub(crate) async fn writable(&self) -> io::Result<()> {
-        self.stream.writable().await
-    }
+#[cfg(feature = "host")]
+impl<'a> IntoFuture for BridgeStreamReady<'a> {
+    type Output = io::Result<()>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send + 'a>>;
 
-    pub(crate) async fn ready_for_handshake(&self) -> io::Result<()> {
-        if self.need_write {
-            self.stream.writable().await
-        } else {
-            self.stream.readable().await
-        }
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let write = self.1.unwrap_or(self.0.need_write);
+            if write {
+                self.0.stream.writable().await
+            } else {
+                self.0.stream.readable().await
+            }
+        })
     }
 }
 

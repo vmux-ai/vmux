@@ -7,7 +7,7 @@ use vmux_ui::hooks::send;
 
 use super::RowSelection;
 use crate::event::{TermCursor, TermLinkOpenRequest, TermSelectionRange, TermSpan};
-use crate::render_model::TermSpanPresentation;
+use crate::render_model::{SpanBackgroundOverlay, TermSpanPresentation};
 use crate::ui::state::TerminalRowState;
 
 #[component]
@@ -32,7 +32,7 @@ pub(super) fn TerminalRow(
         div {
             class: "relative isolate h-[var(--ch,1.2em)] whitespace-pre",
             for (span_idx, span) in line.spans.iter().enumerate() {
-                if let Some(background) = TermSpanPresentation::background_overlay(span) {
+                if let Ok(background) = SpanBackgroundOverlay::try_from(span) {
                     div {
                         key: "bg-{span_idx}",
                         class: "{background.class}",
@@ -90,7 +90,7 @@ fn TermSpanView(
 ) -> Element {
     let span = &span;
     let cursor = cursor.as_ref();
-    let presentation = TermSpanPresentation::foreground(span);
+    let presentation = TermSpanPresentation::from(span);
     let classes = &presentation.classes;
     let style = &presentation.style;
 
@@ -113,7 +113,8 @@ fn TermSpanView(
         } else {
             cursor.ch.clone()
         };
-        let (cursor_classes, cursor_style_attr) = presentation.cursor(cursor_style);
+        let cursor_pres = TermSpanPresentation::from((&presentation, cursor_style));
+        let (cursor_classes, cursor_style_attr) = (cursor_pres.classes, cursor_pres.style);
 
         return rsx! {
             if !before.is_empty() {

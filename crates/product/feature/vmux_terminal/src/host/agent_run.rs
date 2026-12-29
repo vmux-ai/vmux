@@ -62,19 +62,6 @@ impl Plugin for AgentRunPlugin {
 pub(super) struct AgentRunShell<'a>(pub(super) &'a str);
 
 impl AgentRunShell<'_> {
-    fn pager_prefix(base: &str, set_pager: bool) -> &'static str {
-        if !set_pager {
-            return "";
-        }
-        match base {
-            "nu" | "nushell" => {
-                "$env.GIT_PAGER = \"cat\"; $env.PAGER = \"cat\"; $env.LESS = \"FRX\"; "
-            }
-            "fish" => "set -gx GIT_PAGER cat; set -gx PAGER cat; set -gx LESS FRX; ",
-            _ => "export GIT_PAGER=cat PAGER=cat LESS=FRX; ",
-        }
-    }
-
     pub(super) fn command_with_marker(
         &self,
         command: &str,
@@ -85,7 +72,17 @@ impl AgentRunShell<'_> {
             .file_name()
             .and_then(|s| s.to_str())
             .unwrap_or(self.0);
-        let pager = Self::pager_prefix(base, set_pager);
+        let pager = if !set_pager {
+            ""
+        } else {
+            match base {
+                "nu" | "nushell" => {
+                    "$env.GIT_PAGER = \"cat\"; $env.PAGER = \"cat\"; $env.LESS = \"FRX\"; "
+                }
+                "fish" => "set -gx GIT_PAGER cat; set -gx PAGER cat; set -gx LESS FRX; ",
+                _ => "export GIT_PAGER=cat PAGER=cat LESS=FRX; ",
+            }
+        };
         let osc = RUN_OSC;
         let trimmed = command.trim_end_matches([' ', '\t']);
         let last_line = trimmed.rsplit('\n').next().unwrap_or(trimmed);

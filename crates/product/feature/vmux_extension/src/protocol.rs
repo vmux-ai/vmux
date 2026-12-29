@@ -73,13 +73,6 @@ impl ExtensionCallerContext {
             Self::ExtensionPage { url, .. } | Self::ContentScript { url, .. } => Some(url),
         }
     }
-
-    pub fn tab_id(&self) -> Option<i64> {
-        match self {
-            Self::ContentScript { tab_id, .. } => Some(*tab_id),
-            _ => None,
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -89,16 +82,6 @@ pub struct ApiRequest {
     pub method: String,
     pub arguments: serde_json::Value,
     pub caller_context: ExtensionCallerContext,
-}
-
-impl ApiRequest {
-    pub(crate) fn argument(&self, index: usize) -> Option<&serde_json::Value> {
-        match &self.arguments {
-            serde_json::Value::Array(arguments) => arguments.get(index),
-            value if index == 0 => Some(value),
-            _ => None,
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -163,6 +146,7 @@ impl ApiResponse {
         }
     }
 
+    #[cfg(test)]
     pub fn validate(&self) -> Result<(), String> {
         match (self.result.is_some(), self.error.is_some()) {
             (true, false) | (false, true) => Ok(()),

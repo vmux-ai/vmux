@@ -83,22 +83,6 @@ struct Run {
     mode: Option<RunMode>,
 }
 
-impl Run {
-    fn parse_target(
-        value: Option<String>,
-        field: &str,
-        target: &str,
-    ) -> Result<Option<ProcessId>, String> {
-        let Some(value) = value.filter(|value| !value.is_empty()) else {
-            return Ok(None);
-        };
-        value
-            .parse()
-            .map(Some)
-            .map_err(|_| format!("{field} is not a valid {target} id: {value}"))
-    }
-}
-
 #[vmux_tool::input]
 #[derive(Component, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -151,6 +135,15 @@ fn run(
     protocol_requests: Query<&ExecutionContext>,
 ) {
     for (entity, name, anchor, host_shell, args) in &requests {
+        let parse_target = |value: Option<String>, field: &str, kind: &str| {
+            value
+                .filter(|v| !v.is_empty())
+                .map(|v| {
+                    v.parse::<ProcessId>()
+                        .map_err(|_| format!("{field} is not a valid {kind} id: {v}"))
+                })
+                .transpose()
+        };
         let command = (|| -> Result<(AgentRun, bool), String> {
             let target = args
                 .target
@@ -158,7 +151,7 @@ fn run(
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
                 .map(str::to_string);
-            let terminal = Run::parse_target(args.terminal.clone(), "run.terminal", "terminal")?;
+            let terminal = parse_target(args.terminal.clone(), "run.terminal", "terminal")?;
             if terminal.is_some() && target.is_some() {
                 return Err("run accepts either terminal or target, not both".to_string());
             }
@@ -188,7 +181,7 @@ fn run(
                 .direction
                 .map(Into::into)
                 .unwrap_or(AgentPaneDirection::Right);
-            let beside = Run::parse_target(
+            let beside = parse_target(
                 args.beside.clone().filter(|value| value != "self"),
                 "run.beside",
                 "page",

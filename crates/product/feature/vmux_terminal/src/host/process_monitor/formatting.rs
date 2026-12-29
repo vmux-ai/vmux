@@ -98,17 +98,7 @@ impl Sparkline {
             let y = 39.0 - ((sample - lower) / (upper - lower)).clamp(0.0, 1.0) * 37.0;
             points.push((x, y));
         }
-        let segments = Self::curve_segments(&points);
-        let line = format!("M {:.2} {:.2}{segments}", points[0].0, points[0].1);
-        let area = format!(
-            "M 0 40 L {:.2} {:.2}{segments} L 100 40 Z",
-            points[0].0, points[0].1
-        );
-        Self { line, area }
-    }
-
-    fn curve_segments(points: &[(f32, f32)]) -> String {
-        let mut path = String::new();
+        let mut segments = String::new();
         for index in 0..points.len() - 1 {
             let previous = points[index.saturating_sub(1)];
             let current = points[index];
@@ -122,11 +112,16 @@ impl Sparkline {
                 next.0 - (following.0 - current.0) / 6.0,
                 next.1 - (following.1 - current.1) / 6.0,
             );
-            path.push_str(&format!(
+            segments.push_str(&format!(
                 " C {:.2} {:.2}, {:.2} {:.2}, {:.2} {:.2}",
                 control_a.0, control_a.1, control_b.0, control_b.1, next.0, next.1
             ));
         }
-        path
+        let line = format!("M {:.2} {:.2}{segments}", points[0].0, points[0].1);
+        let area = format!(
+            "M 0 40 L {:.2} {:.2}{segments} L 100 40 Z",
+            points[0].0, points[0].1
+        );
+        Self { line, area }
     }
 }

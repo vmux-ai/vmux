@@ -116,11 +116,11 @@ impl Win32ProcessSnapshot {
             return Self { entries };
         }
         loop {
-            entries.push(ProcessEntryRecord::from_wide_exe(
+            entries.push(ProcessEntryRecord::from((
                 entry.th32_process_id,
                 entry.th32_parent_process_id,
-                &entry.sz_exe_file,
-            ));
+                entry.sz_exe_file.as_slice(),
+            )));
             if unsafe { Process32NextW(guard.0, &mut entry) } == 0 {
                 break;
             }
@@ -137,9 +137,11 @@ pub(super) struct Win32ProcessQuery(pub(super) u32);
 
 impl Win32ProcessQuery {
     pub(super) fn read_executable(&self) -> String {
-        let Some(guard) = self.open_limited() else {
+        let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, self.0) };
+        if raw.is_null() {
             return String::new();
-        };
+        }
+        let guard = HandleGuard(raw);
         let mut buffer = vec![0u16; 1024];
         let mut len = buffer.len() as u32;
         let ok = unsafe { QueryFullProcessImageNameW(guard.0, 0, buffer.as_mut_ptr(), &mut len) };
@@ -151,7 +153,16 @@ impl Win32ProcessQuery {
     }
 
     pub(super) fn read_metrics(&self) -> Option<WinProcessMetrics> {
-        let guard = self.open_query_memory().or_else(|| self.open_limited())?;
+        let raw = unsafe { OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, 0, self.0) };
+        let raw = if !raw.is_null() {
+            raw
+        } else {
+            unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, self.0) }
+        };
+        if raw.is_null() {
+            return None;
+        }
+        let guard = HandleGuard(raw);
         let (mut creation, mut exit, mut kernel, mut user) = (
             FileTime::default(),
             FileTime::default(),
@@ -181,27 +192,14 @@ impl Win32ProcessQuery {
         };
         Some(WinProcessMetrics {
             times: ProcessTimesRecord {
-                creation: FileTimeTicks::from_parts(
+                creation: FileTimeTicks::from((
                     creation.dw_low_date_time,
                     creation.dw_high_date_time,
-                ),
-                kernel: FileTimeTicks::from_parts(
-                    kernel.dw_low_date_time,
-                    kernel.dw_high_date_time,
-                ),
-                user: FileTimeTicks::from_parts(user.dw_low_date_time, user.dw_high_date_time),
+                )),
+                kernel: FileTimeTicks::from((kernel.dw_low_date_time, kernel.dw_high_date_time)),
+                user: FileTimeTicks::from((user.dw_low_date_time, user.dw_high_date_time)),
             },
             working_set_bytes,
         })
-    }
-
-    fn open_query_memory(&self) -> Option<HandleGuard> {
-        let raw = unsafe { OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, 0, self.0) };
-        (!raw.is_null()).then_some(HandleGuard(raw))
-    }
-
-    fn open_limited(&self) -> Option<HandleGuard> {
-        let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, self.0) };
-        (!raw.is_null()).then_some(HandleGuard(raw))
     }
 }
