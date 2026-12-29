@@ -1,6 +1,11 @@
+use std::env;
+use std::fs;
 #[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::process::{self, Command};
+use std::sync::{Arc, Barrier};
+use std::thread;
 
 use super::*;
 
@@ -24,9 +29,9 @@ struct DirectoryFixture {
 impl DirectoryFixture {
     fn new() -> Self {
         let root =
-            std::env::temp_dir().join(format!("vmux-directory-{}", vmux_api::ProcessId::default()));
+            env::temp_dir().join(format!("vmux-directory-{}", vmux_api::ProcessId::default()));
         let path = root.join("space ' $name $(false) `false` \"quoted\" % # ? \\");
-        std::fs::create_dir_all(&path).unwrap();
+        fs::create_dir_all(&path).unwrap();
         Self { root, path }
     }
 
@@ -35,7 +40,7 @@ impl DirectoryFixture {
             .command(&self.path)
             .unwrap()
             .replace('\r', "\n");
-        let output = std::process::Command::new("/bin/sh")
+        let output = Command::new("/bin/sh")
             .arg("-c")
             .arg(format!("{command}printf '%s' \"$PWD\""))
             .output()
@@ -51,7 +56,7 @@ impl DirectoryFixture {
 
 impl Drop for DirectoryFixture {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
+        let _ = fs::remove_dir_all(&self.root);
     }
 }
 
@@ -71,7 +76,7 @@ fn directory_commands_preserve_literal_metacharacters_in_nushell() {
         .command(&fixture.path)
         .unwrap()
         .replace('\r', "\n");
-    let output = std::process::Command::new("/opt/homebrew/bin/nu")
+    let output = Command::new("/opt/homebrew/bin/nu")
         .args(["-n", "-c"])
         .arg(format!("{command}print -n (pwd)"))
         .output()
@@ -208,7 +213,7 @@ fn detects_known_shells_by_basename() {
 
 #[test]
 fn skips_one_shot_dash_c_invocations() {
-    let dir = std::env::temp_dir().join("vmux-si-test-dashc");
+    let dir = env::temp_dir().join("vmux-si-test-dashc");
     let mut args = vec!["-c".to_string(), "echo hi".to_string()];
     let mut env = vec![];
     ShellIntegration(&dir).inject("/bin/bash", &mut args, &mut env);
@@ -218,7 +223,7 @@ fn skips_one_shot_dash_c_invocations() {
 
 #[test]
 fn skips_unknown_shell() {
-    let dir = std::env::temp_dir().join("vmux-si-test-unknown");
+    let dir = env::temp_dir().join("vmux-si-test-unknown");
     let mut args: Vec<String> = vec![];
     let mut env = vec![];
     ShellIntegration(&dir).inject("/bin/sh", &mut args, &mut env);
@@ -228,23 +233,23 @@ fn skips_unknown_shell() {
 
 #[test]
 fn bash_injects_rcfile_arg() {
-    let dir = std::env::temp_dir().join(format!("vmux-si-bash-{}", std::process::id()));
+    let dir = env::temp_dir().join(format!("vmux-si-bash-{}", process::id()));
     let mut args: Vec<String> = vec![];
     let mut env = vec![];
     ShellIntegration(&dir).inject("/bin/bash", &mut args, &mut env);
     assert_eq!(args.first().map(String::as_str), Some("--rcfile"));
     assert!(args[1].ends_with("bashrc"));
     assert!(
-        std::fs::read_to_string(dir.join("bashrc"))
+        fs::read_to_string(dir.join("bashrc"))
             .unwrap()
             .contains("133;C")
     );
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn zsh_sets_zdotdir_env_and_preserves_original() {
-    let dir = std::env::temp_dir().join(format!("vmux-si-zsh-{}", std::process::id()));
+    let dir = env::temp_dir().join(format!("vmux-si-zsh-{}", process::id()));
     let mut args: Vec<String> = vec![];
     let mut env = vec![("ZDOTDIR".to_string(), "/user/zdot".to_string())];
     ShellIntegration(&dir).inject("/usr/bin/zsh", &mut args, &mut env);
@@ -257,16 +262,16 @@ fn zsh_sets_zdotdir_env_and_preserves_original() {
         .unwrap();
     assert_eq!(orig.1, "/user/zdot");
     assert!(
-        std::fs::read_to_string(dir.join("zsh/.zshrc"))
+        fs::read_to_string(dir.join("zsh/.zshrc"))
             .unwrap()
             .contains("add-zsh-hook")
     );
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn fish_injects_inline_init_command() {
-    let dir = std::env::temp_dir().join("vmux-si-fish");
+    let dir = env::temp_dir().join("vmux-si-fish");
     let mut args: Vec<String> = vec![];
     let mut env = vec![];
     ShellIntegration(&dir).inject("/opt/homebrew/bin/fish", &mut args, &mut env);
@@ -277,18 +282,18 @@ fn fish_injects_inline_init_command() {
 
 #[test]
 fn nu_injects_config_arg() {
-    let dir = std::env::temp_dir().join(format!("vmux-si-nu-{}", std::process::id()));
+    let dir = env::temp_dir().join(format!("vmux-si-nu-{}", process::id()));
     let mut args: Vec<String> = vec![];
     let mut env = vec![];
     ShellIntegration(&dir).inject("/opt/homebrew/bin/nu", &mut args, &mut env);
     assert_eq!(args.first().map(String::as_str), Some("--config"));
     assert!(args[1].ends_with("config.nu"));
     assert!(
-        std::fs::read_to_string(dir.join("config.nu"))
+        fs::read_to_string(dir.join("config.nu"))
             .unwrap()
             .contains("pre_prompt")
     );
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -298,29 +303,29 @@ fn shell_integration_writes_atomically_and_skips_unchanged_files() {
     let mut args = Vec::new();
     let mut env = Vec::new();
     ShellIntegration(directory.path()).inject("/bin/bash", &mut args, &mut env);
-    assert_eq!(std::fs::read_to_string(&rc).unwrap(), BASH_RC);
+    assert_eq!(fs::read_to_string(&rc).unwrap(), BASH_RC);
 
     #[cfg(unix)]
-    let initial_inode = std::fs::metadata(&rc).unwrap().ino();
+    let initial_inode = fs::metadata(&rc).unwrap().ino();
 
     args.clear();
     ShellIntegration(directory.path()).inject("/bin/bash", &mut args, &mut env);
-    assert_eq!(std::fs::read_to_string(&rc).unwrap(), BASH_RC);
+    assert_eq!(fs::read_to_string(&rc).unwrap(), BASH_RC);
 
     #[cfg(unix)]
-    assert_eq!(std::fs::metadata(&rc).unwrap().ino(), initial_inode);
+    assert_eq!(fs::metadata(&rc).unwrap().ino(), initial_inode);
 
-    std::fs::write(&rc, "stale").unwrap();
+    fs::write(&rc, "stale").unwrap();
     #[cfg(unix)]
-    let stale_inode = std::fs::metadata(&rc).unwrap().ino();
+    let stale_inode = fs::metadata(&rc).unwrap().ino();
 
     args.clear();
     ShellIntegration(directory.path()).inject("/bin/bash", &mut args, &mut env);
-    assert_eq!(std::fs::read_to_string(&rc).unwrap(), BASH_RC);
+    assert_eq!(fs::read_to_string(&rc).unwrap(), BASH_RC);
     #[cfg(unix)]
-    assert_ne!(std::fs::metadata(&rc).unwrap().ino(), stale_inode);
+    assert_ne!(fs::metadata(&rc).unwrap().ino(), stale_inode);
 
-    let leftovers: Vec<_> = std::fs::read_dir(directory.path())
+    let leftovers: Vec<_> = fs::read_dir(directory.path())
         .unwrap()
         .filter_map(Result::ok)
         .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
@@ -336,25 +341,25 @@ fn concurrent_shell_integration_inject_never_exposes_truncated_files() {
     let mut init_env = Vec::new();
     ShellIntegration(&dir).inject("/usr/bin/zsh", &mut init_args, &mut init_env);
 
-    let barrier = std::sync::Arc::new(std::sync::Barrier::new(5));
+    let barrier = Arc::new(Barrier::new(5));
     let mut handles = Vec::new();
     for _ in 0..4 {
         let dir = dir.clone();
-        let barrier = std::sync::Arc::clone(&barrier);
-        handles.push(std::thread::spawn(move || {
+        let barrier = Arc::clone(&barrier);
+        handles.push(thread::spawn(move || {
             barrier.wait();
             for _ in 0..25 {
                 let mut args = Vec::new();
                 let mut env = Vec::new();
                 ShellIntegration(&dir).inject("/usr/bin/zsh", &mut args, &mut env);
-                let content = std::fs::read_to_string(dir.join("zsh/.zshrc")).unwrap();
+                let content = fs::read_to_string(dir.join("zsh/.zshrc")).unwrap();
                 assert_eq!(content, ZSH_ZSHRC);
             }
         }));
     }
     barrier.wait();
     for _ in 0..50 {
-        let content = std::fs::read_to_string(dir.join("zsh/.zshrc")).unwrap();
+        let content = fs::read_to_string(dir.join("zsh/.zshrc")).unwrap();
         assert_eq!(content, ZSH_ZSHRC);
     }
     for handle in handles {

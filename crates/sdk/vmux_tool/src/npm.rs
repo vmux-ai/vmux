@@ -1,5 +1,7 @@
 use std::env;
+use std::error::Error;
 use std::fmt;
+use std::mem;
 use std::path::PathBuf;
 
 use crate::state::ImportRequest;
@@ -245,7 +247,7 @@ fn commit(
             {
                 packages += 1;
             }
-            *manifest = std::mem::take(&mut *manifest).with_package("npm", name, true);
+            *manifest = mem::take(&mut *manifest).with_package("npm", name, true);
         }
         commands.entity(entity).insert((
             NpmPlan { packages },
@@ -332,7 +334,7 @@ impl fmt::Display for NpmManifestError {
     }
 }
 
-impl std::error::Error for NpmManifestError {}
+impl Error for NpmManifestError {}
 
 pub struct NpmManifest {
     pub packages: Vec<String>,

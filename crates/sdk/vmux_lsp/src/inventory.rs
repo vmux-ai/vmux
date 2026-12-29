@@ -471,10 +471,19 @@ fn publish(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::collections::BTreeMap;
+    use std::fs;
+    use std::time::{Duration, Instant};
+
     use bevy_app::prelude::{App, Plugin};
     use bevy_ecs::prelude::{Add, Commands, Entity, Name, On, Query, Res, Resource, With};
-    use vmux_tool::io::{DirectoryEntries, DirectoryEntry, ExecutableFacts, FileBytes};
+    use vmux_tool::io::{
+        DirectoryEntries, DirectoryEntry, ExecutableFacts, FileBytes, ObservationIoPlugin,
+    };
+    use vmux_tool::observation;
+    use vmux_tool::state::Provider;
+
+    use super::*;
 
     #[derive(Resource)]
     struct NativeInputs {
@@ -598,7 +607,7 @@ mod tests {
             let mut app = App::new();
             app.add_plugins((
                 vmux_job::JobsPlugin,
-                vmux_tool::io::ObservationIoPlugin,
+                ObservationIoPlugin,
                 super::super::catalog::CatalogPlugin,
                 LspInventoryPlugin,
                 NativeInputsPlugin,
@@ -619,10 +628,7 @@ mod tests {
                 .id();
             app.world_mut()
                 .spawn(vmux_profile::ProfileDirectories(paths));
-            let provider = app
-                .world_mut()
-                .spawn(ProviderId(vmux_tool::state::Provider::new("lsp")))
-                .id();
+            let provider = app.world_mut().spawn(ProviderId(Provider::new("lsp"))).id();
             Self {
                 app,
                 provider,
@@ -647,30 +653,24 @@ mod tests {
                 observation: entity,
                 refresh_catalogs: false,
             });
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            let deadline = Instant::now() + Duration::from_secs(3);
             while self.app.world().get::<Finished>(entity).is_none() {
                 self.app.update();
-                assert!(
-                    std::time::Instant::now() < deadline,
-                    "LSP observation did not finish"
-                );
+                assert!(Instant::now() < deadline, "LSP observation did not finish");
             }
             entity
         }
 
-        fn items(
-            &mut self,
-            observation: Entity,
-        ) -> std::collections::BTreeMap<String, (Status, Option<String>)> {
-            let mut items = std::collections::BTreeMap::new();
+        fn items(&mut self, observation: Entity) -> BTreeMap<String, (Status, Option<String>)> {
+            let mut items = BTreeMap::new();
             for (parent, id, status, version) in self
                 .app
                 .world_mut()
                 .query::<(
                     &ChildOf,
-                    &vmux_tool::observation::Id,
-                    &vmux_tool::observation::Status,
-                    &vmux_tool::observation::Version,
+                    &observation::Id,
+                    &observation::Status,
+                    &observation::Version,
                 )>()
                 .iter(self.app.world())
             {
@@ -712,8 +712,8 @@ mod tests {
             .to_path_buf();
         let retained = vmux_test::TempDir::new("vmux-ed-src-host-lsp-inventory").unwrap();
         let original = retained.path().join("original");
-        std::fs::rename(&path, &original).unwrap();
-        std::fs::write(&path, b"foreign file").unwrap();
+        fs::rename(&path, &original).unwrap();
+        fs::write(&path, b"foreign file").unwrap();
         let observation = fixture.observe();
         assert!(
             fixture
@@ -725,9 +725,9 @@ mod tests {
                 .is_some()
         );
         assert!(fixture.items(observation).is_empty());
-        assert_eq!(std::fs::read(&path).unwrap(), b"foreign file");
-        std::fs::remove_file(&path).unwrap();
-        std::fs::rename(original, path).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"foreign file");
+        fs::remove_file(&path).unwrap();
+        fs::rename(original, path).unwrap();
     }
 
     #[test]
@@ -754,7 +754,7 @@ mod tests {
             vmux_profile::ActiveProfile(vmux_profile::Profile::current()),
             vmux_profile::ProfileDirectories(vmux_profile::Paths::current()),
         ));
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        let deadline = Instant::now() + Duration::from_secs(3);
         loop {
             fixture.app.update();
             if fixture
@@ -769,7 +769,7 @@ mod tests {
                 break;
             }
             assert!(
-                std::time::Instant::now() < deadline,
+                Instant::now() < deadline,
                 "replacement profile did not reload canonical catalog"
             );
         }

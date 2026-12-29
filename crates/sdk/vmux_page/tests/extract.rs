@@ -4,6 +4,7 @@ use bevy_app::{App, PostUpdate};
 use bevy_ecs::prelude::{
     Component, DetectChanges, Entity, IntoScheduleConfigs, On, Query, Ref, ResMut, Resource,
 };
+use rkyv::rancor;
 use vmux_api::{BinEvent, UiStateFrame};
 use vmux_ecs::{
     PageMetadata, UiEmitEvent, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision, UiIpcReady,
@@ -54,9 +55,8 @@ fn capture_and_deliver(trigger: On<UiEmitEvent>, mut delivered: ResMut<Delivered
     if trigger.event().id != CounterUiState::id() {
         return;
     }
-    let frame =
-        rkyv::from_bytes::<CounterFrame, rkyv::rancor::Error>(trigger.event().payload.as_ref())
-            .expect("decode extracted UiStateFrame");
+    let frame = rkyv::from_bytes::<CounterFrame, rancor::Error>(trigger.event().payload.as_ref())
+        .expect("decode extracted UiStateFrame");
     delivered.0.push((trigger.event().target, frame));
     trigger.event().receipt.mark_delivered();
 }

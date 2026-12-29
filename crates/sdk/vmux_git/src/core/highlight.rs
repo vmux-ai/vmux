@@ -1,3 +1,5 @@
+#[cfg(test)]
+use std::mem;
 use std::path::Path;
 #[cfg(feature = "syntaxes")]
 use std::path::PathBuf;
@@ -10,6 +12,7 @@ use syntect::highlighting::{
 use syntect::parsing::{ParseState, ScopeStack};
 #[cfg(all(test, feature = "syntaxes"))]
 use syntect::util::LinesWithEndings;
+use vmux_job::blocking::CancelToken;
 #[cfg(feature = "syntaxes")]
 use vmux_syntax::{CachedTheme, GrammarPack, ResolvedGrammar};
 
@@ -62,7 +65,7 @@ pub(crate) struct FileHighlight {
     lines: Vec<Vec<StyledSpan>>,
     #[cfg(feature = "syntaxes")]
     state: Option<FileHighlightState>,
-    cancel: vmux_job::blocking::CancelToken,
+    cancel: CancelToken,
     #[cfg(test)]
     highlighted_lines: usize,
 }
@@ -133,7 +136,7 @@ impl From<(String, &Path)> for FileHighlight {
             lines: Vec::new(),
             #[cfg(feature = "syntaxes")]
             state: None,
-            cancel: vmux_job::blocking::CancelToken::none(),
+            cancel: CancelToken::none(),
             #[cfg(test)]
             highlighted_lines: 0,
         }
@@ -184,18 +187,23 @@ impl TryFrom<(&mut FileHighlight, u32)> for HighlightedFileLine {
 
 #[cfg(test)]
 impl FileHighlight {
-    pub(crate) fn with_cancel(mut self, cancel: vmux_job::blocking::CancelToken) -> Self {
+    pub(crate) fn with_cancel(mut self, cancel: CancelToken) -> Self {
         self.cancel = cancel;
         self
     }
 
     pub(super) fn take_highlighted_lines(&mut self) -> usize {
-        std::mem::take(&mut self.highlighted_lines)
+        mem::take(&mut self.highlighted_lines)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "syntaxes")]
+    use std::collections::HashSet;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
     use super::*;
 
     fn highlight_file(path: &Path, content: &str) -> Vec<Vec<StyledSpan>> {
@@ -224,8 +232,7 @@ mod tests {
     fn highlights_with_github_colours() {
         let lines = highlight_file(Path::new("a.rs"), "fn main() {}\n");
         assert_eq!(lines.len(), 1);
-        let colors: std::collections::HashSet<_> =
-            lines[0].iter().map(|span| span.dark_fg).collect();
+        let colors: HashSet<_> = lines[0].iter().map(|span| span.dark_fg).collect();
         assert!(colors.len() > 1, "expected multiple colors");
         assert!(
             lines[0]
@@ -287,9 +294,9 @@ mod tests {
     #[test]
     fn canceled_file_highlighting_stops_before_the_next_requested_line() {
         let runtime = crate::Runtime::default();
-        let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel(1);
-        let (resume_tx, resume_rx) = std::sync::mpsc::sync_channel(1);
-        let (done_tx, done_rx) = std::sync::mpsc::sync_channel(1);
+        let (ready_tx, ready_rx) = mpsc::sync_channel(1);
+        let (resume_tx, resume_rx) = mpsc::sync_channel(1);
+        let (done_tx, done_rx) = mpsc::sync_channel(1);
         let task = runtime
             .interactive
             .try_spawn_with_cancel(None, move |cancel| {
@@ -305,16 +312,12 @@ mod tests {
             })
             .ok()
             .unwrap();
-        ready_rx
-            .recv_timeout(std::time::Duration::from_secs(2))
-            .unwrap();
+        ready_rx.recv_timeout(Duration::from_secs(2)).unwrap();
 
         drop(task);
         resume_tx.send(()).unwrap();
 
-        let result = done_rx
-            .recv_timeout(std::time::Duration::from_secs(2))
-            .unwrap();
+        let result = done_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         assert_eq!(result.unwrap_err().0, "git command canceled");
     }
 }

@@ -6,6 +6,8 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use serde_json::{Value, json};
 use vmux_api::protocol::AgentCommandResult;
+use vmux_ecs::channel::{ChannelReceiver, ChannelSender};
+use vmux_ecs::cli::CliWake;
 
 pub type ToolExecutionFuture = Pin<Box<dyn Future<Output = Result<Value, String>> + Send>>;
 
@@ -18,13 +20,13 @@ pub struct ExecutionContext {
 #[derive(Component)]
 pub struct AsyncToolExecution {
     pub task: vmux_ecs::TokioTask,
-    pub receiver: vmux_ecs::channel::ChannelReceiver<Result<Value, String>>,
+    pub receiver: ChannelReceiver<Result<Value, String>>,
 }
 
 #[derive(SystemParam)]
 pub struct Executor<'w> {
     runtime: Option<Res<'w, vmux_ecs::TokioRuntime>>,
-    wake: Option<Res<'w, vmux_ecs::cli::CliWake>>,
+    wake: Option<Res<'w, CliWake>>,
 }
 
 impl Executor<'_> {
@@ -36,7 +38,7 @@ impl Executor<'_> {
             .runtime
             .as_deref()
             .expect("TokioRuntime resource is required for AsyncToolExecution");
-        let (sender, receiver) = vmux_ecs::channel::ChannelSender::unbounded();
+        let (sender, receiver) = ChannelSender::unbounded();
         let wake = self.wake.as_deref().cloned();
         let task = vmux_ecs::TokioTask::spawn(runtime.as_ref(), async move {
             let result = future.await;

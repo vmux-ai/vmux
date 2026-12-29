@@ -1,8 +1,10 @@
 use std::any::Any;
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::mem;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::thread;
 
 use crate::{AttachHostedPage, HostedPage, Page, PageAppearance, PageRoot, PageStylesheet};
 use bevy_app::{App, AppExit, Plugin, PluginsState, Startup};
@@ -10,6 +12,8 @@ use bevy_ecs::prelude::{Commands, Component, Entity, Name, NonSend, NonSendMut, 
 use bevy_window::AppLifecycle;
 #[cfg(feature = "mobile-native")]
 use dioxus::mobile::tao::event::Event;
+#[cfg(feature = "mobile-native")]
+use dioxus::mobile::{Config as DioxusMobileConfig, launch};
 #[cfg(feature = "mobile-native")]
 use dioxus::prelude::*;
 use vmux_ecs::{
@@ -70,7 +74,7 @@ impl MobilePlugin {
             PageAppearance::Dark | PageAppearance::System => (10, 10, 10, 255),
         };
         let event_runtime = runtime.clone();
-        let config = dioxus::mobile::Config::new()
+        let config = DioxusMobileConfig::new()
             .with_background_color(background)
             .with_custom_event_handler(move |event, _| match event {
                 Event::Resumed => {
@@ -87,7 +91,7 @@ impl MobilePlugin {
         let mut virtual_dom = VirtualDom::new(MobilePageRoot);
         virtual_dom.insert_any_root_context(Box::new(runtime.clone()));
         virtual_dom.insert_any_root_context(Box::new(HostBinding::from(runtime)));
-        dioxus::mobile::launch::launch_virtual_dom(virtual_dom, config)
+        launch::launch_virtual_dom(virtual_dom, config)
     }
 
     #[cfg(not(feature = "mobile-native"))]
@@ -208,7 +212,7 @@ pub struct MobileRuntime(Rc<MobileRuntimeInner>);
 impl MobileRuntime {
     pub fn from_app(mut app: App) -> Self {
         while app.plugins_state() == PluginsState::Adding {
-            std::thread::yield_now();
+            thread::yield_now();
         }
         app.finish();
         app.cleanup();
@@ -251,7 +255,7 @@ impl MobileRuntime {
             app.update();
             app.world_mut()
                 .get_non_send_mut::<MobileEmitQueue>()
-                .map(|mut queue| std::mem::take(&mut queue.0))
+                .map(|mut queue| mem::take(&mut queue.0))
                 .unwrap_or_default()
         };
         for emit in emits {

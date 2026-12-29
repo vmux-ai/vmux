@@ -1,14 +1,20 @@
+use std::mem;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationState, OperationTarget};
 use vmux_job::BlockingTaskFailed;
+use vmux_tool::io::{
+    FileIdentity, MovePath, MovePathOutcome, ObservePath, ObservePathOutcome, PathReceiptOps,
+};
+use vmux_tool::storage::{
+    ManifestOnly, ManifestReceipt, ManifestReceiptOps, WriteOutcome, WriteSpec,
+};
 
 use super::{
     Activated, Activating, Before, Committed, ConfigurationPublished, CopiesComplete, Destination,
     Failure, ObservingStaged, Package, Receipt, Saving, Stage, StagedPath, Staging,
 };
-use vmux_tool::io::{FileIdentity, MovePath, MovePathOutcome, ObservePath, ObservePathOutcome};
-use vmux_tool::storage::{ManifestOnly, ManifestReceipt, WriteOutcome, WriteSpec};
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum PublishPhase {
@@ -211,7 +217,7 @@ fn activated(
             MovePathOutcome,
             BlockingTaskFailed<MovePathOutcome>,
         )>();
-        if vmux_tool::io::PathReceiptOps(&receipt.0).changed() {
+        if PathReceiptOps(&receipt.0).changed() {
             commands.entity(entity).insert(Activated);
         }
         match (outcome, failed) {
@@ -259,7 +265,7 @@ fn save(
         let mut manifest = before.0.clone();
         for (owner, name, _) in &packages {
             if owner.parent() == entity {
-                manifest = std::mem::take(&mut manifest).with_dotfile_package(name.as_str(), true);
+                manifest = mem::take(&mut manifest).with_dotfile_package(name.as_str(), true);
             }
         }
         commands.entity(entity).insert((
@@ -287,9 +293,7 @@ fn saved(
 ) {
     for (entity, result, receipt, failed) in &work {
         commands.entity(entity).remove::<(Saving, WriteOutcome)>();
-        if receipt
-            .is_some_and(|receipt| vmux_tool::storage::ManifestReceiptOps(receipt).published())
-        {
+        if receipt.is_some_and(|receipt| ManifestReceiptOps(receipt).published()) {
             commands.entity(entity).insert(ConfigurationPublished);
         }
         match &result.0 {

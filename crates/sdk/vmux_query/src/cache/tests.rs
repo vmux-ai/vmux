@@ -1,5 +1,7 @@
+use std::marker::PhantomData;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy_app::{App, Update};
@@ -83,7 +85,7 @@ fn wait_until(app: &mut App, check: impl Fn(&World) -> bool) {
             return;
         }
         assert!(Instant::now() < deadline);
-        std::thread::yield_now();
+        thread::yield_now();
     }
 }
 
@@ -227,7 +229,7 @@ fn retry_backoff_recovers_after_transient_errors() {
                         ..Policy::default()
                     }),
                     tags: Vec::new(),
-                    marker: std::marker::PhantomData,
+                    marker: PhantomData,
                 });
             },
         )
@@ -300,7 +302,7 @@ fn subscription_tag_invalidation_cancel_and_gc_eviction() {
                 ..Policy::default()
             }),
             tags: vec!["greetings".into()],
-            marker: std::marker::PhantomData,
+            marker: PhantomData,
         })
         .id();
 

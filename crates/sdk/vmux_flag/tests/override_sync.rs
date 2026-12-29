@@ -1,6 +1,7 @@
 #![cfg(feature = "sync")]
 
 use std::collections::BTreeMap;
+use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -205,7 +206,7 @@ fn local_override_watcher_reloads_live() {
         source: Source::Default,
     }));
 
-    std::fs::remove_file(&fixture.override_path).expect("remove override file");
+    fs::remove_file(&fixture.override_path).expect("remove override file");
     fixture
         .drive_until(Duration::from_secs(5), |world| {
             flag_state(world, "feature.limit").is_some_and(|state| state.source == Source::Default)
@@ -244,7 +245,7 @@ fn local_override_requests_persist_atomically_without_feedback_loop() {
     assert!(override_path.is_file());
     let persisted = LocalOverrides::try_from(override_path.as_path()).expect("read persisted");
     assert_eq!(persisted.0.get("feature.persist"), Some(&Value::Bool(true)));
-    let raw = std::fs::read_to_string(&override_path).expect("read raw json");
+    let raw = fs::read_to_string(&override_path).expect("read raw json");
     assert!(raw.contains("\"feature.persist\": true"));
 
     assert!(

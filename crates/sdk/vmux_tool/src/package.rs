@@ -1,4 +1,5 @@
 use std::marker::PhantomData;
+use std::time::Duration;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -73,7 +74,7 @@ struct Process {
     program: String,
     arguments: Vec<String>,
     environment: Vec<(String, String)>,
-    timeout: std::time::Duration,
+    timeout: Duration,
 }
 
 #[derive(Component)]
@@ -250,7 +251,7 @@ impl From<(&Provider, OperationKind, &str)> for Process {
             program: program.into(),
             arguments,
             environment: Vec::new(),
-            timeout: std::time::Duration::from_secs(1200),
+            timeout: Duration::from_secs(1200),
         }
     }
 }

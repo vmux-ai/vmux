@@ -78,6 +78,7 @@ fn page_with_contract_derives_deduplicated_state_and_event_permissions() {
 mod host_tests {
     use bevy_app::App;
     use bevy_ecs::prelude::{On, ResMut, Resource};
+    use rkyv::rancor;
     use vmux_api::{BinEvent, UiStateFrame};
     use vmux_ecs::{
         PageMetadata, RegisteredUiPermissions, UiEmitEvent, UiEvent, UiIpcEpoch, UiIpcEventPlugin,
@@ -227,11 +228,10 @@ mod host_tests {
         let captured = app.world().resource::<CapturedEmits>();
         assert_eq!(captured.0.len(), 1);
         assert_eq!(captured.0[0].0, CounterState::id());
-        let frame =
-            rkyv::from_bytes::<UiStateFrame<CounterState, CounterState>, rkyv::rancor::Error>(
-                &captured.0[0].1,
-            )
-            .expect("decode emitted state frame");
+        let frame = rkyv::from_bytes::<UiStateFrame<CounterState, CounterState>, rancor::Error>(
+            &captured.0[0].1,
+        )
+        .expect("decode emitted state frame");
         assert_eq!(frame, UiStateFrame::Snapshot(CounterState { count: 5 }));
     }
 
@@ -347,11 +347,10 @@ mod host_tests {
         let captured = app.world().resource::<CapturedEmits>();
         assert_eq!(captured.0.len(), 1);
         assert_eq!(captured.0[0].0, CounterState::id());
-        let frame =
-            rkyv::from_bytes::<UiStateFrame<CounterState, CounterState>, rkyv::rancor::Error>(
-                &captured.0[0].1,
-            )
-            .expect("decode hosted contract state frame");
+        let frame = rkyv::from_bytes::<UiStateFrame<CounterState, CounterState>, rancor::Error>(
+            &captured.0[0].1,
+        )
+        .expect("decode hosted contract state frame");
         assert_eq!(frame, UiStateFrame::Snapshot(CounterState { count: 7 }));
     }
 }

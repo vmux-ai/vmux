@@ -1,3 +1,6 @@
+use std::iter;
+use std::thread;
+
 use super::*;
 use crate::viewport::Snapshot;
 
@@ -128,7 +131,7 @@ fn scroll_window_serves_document_row_window() {
         "native scroll must not write to the pty"
     );
 
-    let (changed_lines, first_row, total_rows) = std::iter::from_fn(|| patches.try_recv().ok())
+    let (changed_lines, first_row, total_rows) = iter::from_fn(|| patches.try_recv().ok())
         .find_map(|msg| match msg {
             ProcessUpdate::Viewport(patch) => {
                 Some((patch.changed_lines, patch.first_row, patch.total_rows))
@@ -154,7 +157,7 @@ fn following_patch_contains_only_visible_rows() {
         .run(async move { runtime.feed_output(id, feed).await })
         .unwrap();
 
-    let changed_lines = std::iter::from_fn(|| patches.try_recv().ok())
+    let changed_lines = iter::from_fn(|| patches.try_recv().ok())
         .find_map(|message| match message {
             ProcessUpdate::Viewport(patch) => Some(patch.changed_lines),
             _ => None,
@@ -284,7 +287,7 @@ fn keep_after_exit_retains_process_and_exit_code() {
             saw_exited = true;
             break;
         }
-        std::thread::sleep(Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
     }
     assert!(saw_exited, "process should have exited");
 
@@ -332,7 +335,7 @@ fn process_exit_drains_all_queued_pty_output() {
             history_limit: None,
         })
         .expect("spawn");
-    std::thread::sleep(Duration::from_millis(500));
+    thread::sleep(Duration::from_millis(500));
 
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut saw_exited = false;
@@ -343,7 +346,7 @@ fn process_exit_drains_all_queued_pty_output() {
             saw_exited = true;
             break;
         }
-        std::thread::sleep(Duration::from_millis(5));
+        thread::sleep(Duration::from_millis(5));
     }
     assert!(saw_exited, "process should exit");
 
@@ -379,7 +382,7 @@ fn process_exit_is_reported_after_queued_pty_output_is_drained() {
         })
         .expect("spawn")
         .updates;
-    std::thread::sleep(Duration::from_millis(500));
+    thread::sleep(Duration::from_millis(500));
 
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut reported = false;
@@ -393,7 +396,7 @@ fn process_exit_is_reported_after_queued_pty_output_is_drained() {
         if reported {
             break;
         }
-        std::thread::sleep(Duration::from_millis(5));
+        thread::sleep(Duration::from_millis(5));
     }
     assert!(reported, "process exit should be reported");
 
@@ -438,7 +441,7 @@ fn process_exit_waits_for_pty_reader_catch_up() {
         if reported {
             break;
         }
-        std::thread::yield_now();
+        thread::yield_now();
     }
     assert!(reported, "process exit should be reported");
 
@@ -500,7 +503,7 @@ fn process_exit_is_reported_before_background_descendant_closes_pty() {
             !matches!(rx.try_recv(), Ok(ProcessUpdate::Exited { .. })),
             "child exit must wait for a quiet PTY interval"
         );
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     assert!(
         fixture
@@ -529,7 +532,7 @@ fn process_exit_is_reported_before_background_descendant_closes_pty() {
         if reported {
             break;
         }
-        std::thread::sleep(Duration::from_millis(5));
+        thread::sleep(Duration::from_millis(5));
     }
 
     drop(pty_tx);
@@ -655,7 +658,7 @@ fn copy_mode_mouse_wheel_clamps_cursor_and_updates_visual_selection() {
     assert_eq!(selection.start_row, 4);
     assert_eq!(selection.end_row, 3);
 
-    let patch = std::iter::from_fn(|| updates.try_recv().ok())
+    let patch = iter::from_fn(|| updates.try_recv().ok())
         .find_map(|message| match message {
             ProcessUpdate::Viewport(patch) => Some(patch),
             _ => None,
@@ -685,7 +688,7 @@ fn viewport_patch_respects_dectcem_cursor_visibility() {
     fixture
         .run(async move { runtime.feed_output(id, b"hello\x1b[?25l".to_vec()).await })
         .unwrap();
-    let hidden = std::iter::from_fn(|| patches.try_recv().ok())
+    let hidden = iter::from_fn(|| patches.try_recv().ok())
         .filter_map(|msg| match msg {
             ProcessUpdate::Viewport(patch) => Some(patch.cursor.visible),
             _ => None,
@@ -698,7 +701,7 @@ fn viewport_patch_respects_dectcem_cursor_visibility() {
     fixture
         .run(async move { runtime.feed_output(id, b"\x1b[?25h".to_vec()).await })
         .unwrap();
-    let shown = std::iter::from_fn(|| patches.try_recv().ok())
+    let shown = iter::from_fn(|| patches.try_recv().ok())
         .filter_map(|msg| match msg {
             ProcessUpdate::Viewport(patch) => Some(patch.cursor.visible),
             _ => None,

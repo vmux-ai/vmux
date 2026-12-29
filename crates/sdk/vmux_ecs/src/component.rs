@@ -1,5 +1,8 @@
 #[cfg(feature = "contracts")]
+use std::error::Error;
+#[cfg(feature = "contracts")]
 use std::fmt;
+use std::marker::PhantomData;
 use std::path::PathBuf;
 
 use bevy_ecs::prelude::*;
@@ -62,14 +65,14 @@ impl TryFrom<serde_json::Value> for JsonArguments {
 #[derive(Component, Debug, PartialEq, Eq)]
 pub struct EntityTarget<T: Send + Sync + 'static> {
     entity: Entity,
-    marker: std::marker::PhantomData<fn() -> T>,
+    marker: PhantomData<fn() -> T>,
 }
 
 impl<T: Send + Sync + 'static> EntityTarget<T> {
     pub fn new(entity: Entity) -> Self {
         Self {
             entity,
-            marker: std::marker::PhantomData,
+            marker: PhantomData,
         }
     }
 }
@@ -119,7 +122,7 @@ impl fmt::Display for ProcessAnchorError {
 }
 
 #[cfg(feature = "contracts")]
-impl std::error::Error for ProcessAnchorError {}
+impl Error for ProcessAnchorError {}
 
 #[cfg(feature = "contracts")]
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]

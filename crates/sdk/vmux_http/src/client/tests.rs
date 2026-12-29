@@ -1,7 +1,9 @@
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::Arc;
+use std::thread;
 
+use http::header::ETAG;
 use http::{Method, StatusCode};
 use url::Url;
 
@@ -10,7 +12,7 @@ use super::{Client, ClientConfig, ClientRequest, HttpClientError, RedirectPolicy
 fn serve_responses(responses: Vec<&'static [u8]>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
-    std::thread::spawn(move || {
+    thread::spawn(move || {
         for response in responses {
             if let Ok((mut stream, _)) = listener.accept() {
                 let mut req = [0u8; 4096];
@@ -35,10 +37,7 @@ fn get_and_chunked_transfer_round_trip() {
         ))
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(
-        response.headers().get(http::header::ETAG).unwrap(),
-        "\"v1\""
-    );
+    assert_eq!(response.headers().get(ETAG).unwrap(), "\"v1\"");
     let body = response.read_bounded(64, "test").unwrap();
     assert_eq!(body, b"hello world");
 }

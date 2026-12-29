@@ -1,5 +1,7 @@
+use std::convert::Infallible;
+
 use bevy_app::{App, Last, Plugin, Update};
-use bevy_ecs::component::StorageType;
+use bevy_ecs::component::{ComponentId, StorageType};
 use bevy_ecs::prelude::*;
 use bevy_ecs::reflect::{AppTypeRegistry, ReflectComponent};
 use vmux_api::inspect::{ComponentValueRow, EntityDetail, RelationshipLink, ResourceDetail};
@@ -63,7 +65,7 @@ impl Command for EntityDetailProbe {
 
     fn apply(self, world: &mut World) {
         let entity_reqs: Vec<EntityRequest> = world
-            .resource_mut::<bevy_ecs::message::Messages<EntityRequest>>()
+            .resource_mut::<Messages<EntityRequest>>()
             .drain()
             .collect();
         let active_watchers = self.0
@@ -132,7 +134,7 @@ impl Command for ResourceDetailProbe {
 
     fn apply(self, world: &mut World) {
         let res_reqs: Vec<ResourceRequest> = world
-            .resource_mut::<bevy_ecs::message::Messages<ResourceRequest>>()
+            .resource_mut::<Messages<ResourceRequest>>()
             .drain()
             .collect();
         let active_watchers = self.0
@@ -197,7 +199,7 @@ struct EntityDetailRead {
 }
 
 impl Command for EntityDetailRead {
-    type Out = Result<Option<EntityDetail>, std::convert::Infallible>;
+    type Out = Result<Option<EntityDetail>, Infallible>;
 
     fn apply(self, world: &mut World) -> Self::Out {
         let Self { entity, redaction } = self;
@@ -208,8 +210,7 @@ impl Command for EntityDetailRead {
             .get::<Name>()
             .map(|name| name.as_str().to_string())
             .unwrap_or_else(|| format!("Entity({})", entity.index()));
-        let comp_ids: Vec<bevy_ecs::component::ComponentId> =
-            entity_ref.archetype().components().to_vec();
+        let comp_ids: Vec<ComponentId> = entity_ref.archetype().components().to_vec();
 
         let mut components = Vec::new();
         let mut source_file = None;
@@ -277,15 +278,14 @@ struct ResourceDetailRead {
 }
 
 impl Command for ResourceDetailRead {
-    type Out = Result<Option<ResourceDetail>, std::convert::Infallible>;
+    type Out = Result<Option<ResourceDetail>, Infallible>;
 
     fn apply(self, world: &mut World) -> Self::Out {
         let Self {
             resource_name,
             redaction,
         } = self;
-        let targets: Vec<(bevy_ecs::component::ComponentId, Entity)> =
-            world.resource_entities().iter().collect();
+        let targets: Vec<(ComponentId, Entity)> = world.resource_entities().iter().collect();
         for (comp_id, entity) in targets {
             let Some(info) = world.components().get_info(comp_id) else {
                 continue;
@@ -322,12 +322,12 @@ impl Command for ResourceDetailRead {
 
 struct ReflectedValueRead {
     entity: Entity,
-    comp_id: bevy_ecs::component::ComponentId,
+    comp_id: ComponentId,
     redaction: RedactionConfig,
 }
 
 impl Command for ReflectedValueRead {
-    type Out = Result<(bool, bool, String), std::convert::Infallible>;
+    type Out = Result<(bool, bool, String), Infallible>;
 
     fn apply(self, world: &mut World) -> Self::Out {
         let Ok(entity_ref) = world.get_entity(self.entity) else {
@@ -370,7 +370,7 @@ struct RelationshipsRead {
 }
 
 impl Command for RelationshipsRead {
-    type Out = Result<Vec<RelationshipLink>, std::convert::Infallible>;
+    type Out = Result<Vec<RelationshipLink>, Infallible>;
 
     fn apply(self, world: &mut World) -> Self::Out {
         let Ok(entity_ref) = world.get_entity(self.entity) else {

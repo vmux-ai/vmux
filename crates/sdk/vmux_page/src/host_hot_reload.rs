@@ -1,5 +1,5 @@
 use std::collections::HashSet;
-use std::io::Read;
+use std::io::{self, Read};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::{
@@ -125,25 +125,25 @@ fn apply_changes(
             continue;
         }
         let target_path = path.as_ref();
-        let read_result: Result<String, std::io::Error> = (|| {
+        let read_result: io::Result<String> = (|| {
             let meta = LinkMetadata::try_from(target_path)?.0;
             if meta.file_type().is_symlink() || !meta.file_type().is_file() {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::InvalidInput,
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
                     "stylesheet must be a regular file",
                 ));
             }
             if meta.len() > MAX_STYLESHEET_BYTES {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::InvalidData,
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
                     "stylesheet exceeds size limit",
                 ));
             }
             let file = RegularReadFile::try_from(target_path)?.0;
             let opened = file.metadata()?;
             if !opened.file_type().is_file() || opened.len() > MAX_STYLESHEET_BYTES {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::InvalidData,
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
                     "stylesheet must be a regular file within size limit",
                 ));
             }
@@ -151,13 +151,13 @@ fn apply_changes(
             file.take(MAX_STYLESHEET_BYTES + 1)
                 .read_to_end(&mut bytes)?;
             if bytes.len() as u64 > MAX_STYLESHEET_BYTES {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::InvalidData,
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
                     "stylesheet exceeds size limit",
                 ));
             }
             String::from_utf8(bytes)
-                .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))
+                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
         })();
         let css = match read_result {
             Ok(css) => css,
@@ -186,8 +186,10 @@ fn apply_changes(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::fs;
     use std::time::Duration;
+
+    use super::*;
 
     use bevy_ecs::prelude::{On, ResMut, Resource, children};
     use dioxus::prelude::*;
@@ -237,7 +239,7 @@ mod tests {
             .id();
         app.update();
 
-        std::fs::write(&css_path, "body{color:lime;}").unwrap();
+        fs::write(&css_path, "body{color:lime;}").unwrap();
         Driver(&mut app)
             .drive_until(Duration::from_secs(5), |world| {
                 world.resource::<ReloadCount>().0 > 0

@@ -1,9 +1,15 @@
+use std::env;
+use std::fs;
+use std::future::Future;
 pub use std::io::{self, Write};
 pub use std::path::{Path, PathBuf};
 pub use std::sync::{Arc, Mutex};
+use std::thread;
 pub use std::time::{Duration, Instant};
 
+use tokio::runtime::{Builder as TokioBuilder, Runtime as TokioRuntime};
 pub use tokio::sync::{broadcast, mpsc};
+use tokio::task;
 pub use vmux_api::protocol::CopyModeKey;
 
 pub(super) use super::*;
@@ -31,13 +37,13 @@ impl Write for CapturingWriter {
 struct ProcessFixture {
     app: App,
     runtime: Runtime,
-    rt: tokio::runtime::Runtime,
+    rt: TokioRuntime,
     wake_rx: mpsc::UnboundedReceiver<()>,
 }
 
 impl ProcessFixture {
     fn new() -> Self {
-        let rt = tokio::runtime::Builder::new_current_thread()
+        let rt = TokioBuilder::new_current_thread()
             .enable_all()
             .build()
             .expect("tokio test runtime");
@@ -64,10 +70,7 @@ impl ProcessFixture {
         fixture
     }
 
-    fn run<T: Send + 'static>(
-        &mut self,
-        future: impl std::future::Future<Output = T> + Send + 'static,
-    ) -> T {
+    fn run<T: Send + 'static>(&mut self, future: impl Future<Output = T> + Send + 'static) -> T {
         let handle = self.rt.spawn(future);
         let deadline = Instant::now() + Duration::from_secs(5);
         while !handle.is_finished() {
@@ -75,7 +78,7 @@ impl ProcessFixture {
                 Instant::now() < deadline,
                 "process runtime request timed out"
             );
-            self.rt.block_on(tokio::task::yield_now());
+            self.rt.block_on(task::yield_now());
             self.app.update();
         }
         self.rt.block_on(handle).unwrap()
@@ -132,7 +135,7 @@ impl ProcessFixture {
         let deadline = Instant::now() + duration;
         while Instant::now() < deadline {
             self.app.update();
-            std::thread::sleep(Duration::from_millis(10));
+            thread::sleep(Duration::from_millis(10));
         }
     }
 
@@ -148,7 +151,7 @@ impl ProcessFixture {
             if text.contains(needle) || Instant::now() >= deadline {
                 return text;
             }
-            std::thread::sleep(Duration::from_millis(10));
+            thread::sleep(Duration::from_millis(10));
         }
     }
 
@@ -189,10 +192,9 @@ struct DirectoryFixture {
 
 impl DirectoryFixture {
     fn start() -> Self {
-        let root =
-            std::env::temp_dir().join(format!("vmux-directory-pty-{}", ProcessId::default()));
+        let root = env::temp_dir().join(format!("vmux-directory-pty-{}", ProcessId::default()));
         let target = root.join("space ' $name `false` % # ?");
-        std::fs::create_dir_all(&target).unwrap();
+        fs::create_dir_all(&target).unwrap();
         let root = root.canonicalize().unwrap();
         let target = target.canonicalize().unwrap();
         let mut fixture = ProcessFixture::new();
@@ -261,7 +263,7 @@ impl DirectoryFixture {
                     .unwrap();
                 panic!("shell directory or prompt did not settle: {text}");
             }
-            std::thread::sleep(Duration::from_millis(5));
+            thread::sleep(Duration::from_millis(5));
         }
     }
 }
@@ -269,6 +271,6 @@ impl DirectoryFixture {
 impl Drop for DirectoryFixture {
     fn drop(&mut self) {
         self.fixture.shutdown();
-        let _ = std::fs::remove_dir_all(&self.root);
+        let _ = fs::remove_dir_all(&self.root);
     }
 }

@@ -1,6 +1,10 @@
+use std::env;
+use std::io::ErrorKind;
+
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliOutcome;
+use vmux_tool::io::LocalFs as ToolLocalFs;
 
 use super::{
     McpCliTarget, Stage, WaitingMcpAuth, WaitingMcpDoctor, WaitingMcpList, WaitingMcpMutation,
@@ -201,14 +205,14 @@ fn complete_sync(
 ) {
     for (entity, sync, servers) in &requests {
         let target_path = sync.agent.config_path(&sync.home);
-        let existing = match vmux_tool::io::LocalFs(&target_path)
-            .read_bounded_regular_to_string(vmux_tool::io::LocalFs::MAX_CONFIG_READ_BYTES)
+        let existing = match ToolLocalFs(&target_path)
+            .read_bounded_regular_to_string(ToolLocalFs::MAX_CONFIG_READ_BYTES)
         {
             Ok(content) => Ok(Some(content)),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
             Err(error) => Err(format!("failed to read {}: {error}", target_path.display())),
         };
-        let proxy_binary = std::env::current_exe()
+        let proxy_binary = env::current_exe()
             .map(|path| path.to_string_lossy().into_owned())
             .unwrap_or_else(|_| "vmux".to_string());
         let outcome = existing

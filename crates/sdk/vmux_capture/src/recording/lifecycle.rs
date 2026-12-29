@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::{Component as PathComponent, Path, PathBuf};
 
 use bevy_app::{App, AppExit, Last, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
@@ -240,7 +240,7 @@ impl OutputPaths {
                 let raw_text = raw.to_string_lossy();
                 let has_parent = raw
                     .components()
-                    .any(|component| matches!(component, std::path::Component::ParentDir));
+                    .any(|component| matches!(component, PathComponent::ParentDir));
                 if !raw.is_absolute()
                     || has_parent
                     || raw_text.contains('\0')
@@ -265,7 +265,7 @@ impl OutputPaths {
                 }
                 let mut components = Path::new(raw).components();
                 match (components.next(), components.next()) {
-                    (Some(std::path::Component::Normal(_)), None) => raw.to_string(),
+                    (Some(PathComponent::Normal(_)), None) => raw.to_string(),
                     _ => return Err(format!("invalid recording output name: {raw:?}")),
                 }
             }

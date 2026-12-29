@@ -156,6 +156,8 @@ pub struct McpServerResult {
 
 #[cfg(test)]
 mod tests {
+    use rkyv::rancor;
+
     use super::*;
 
     #[test]
@@ -197,8 +199,8 @@ mod tests {
                 message: "denied".to_string(),
             }),
         };
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&state).unwrap();
-        let decoded = rkyv::from_bytes::<McpServersUiState, rkyv::rancor::Error>(&bytes).unwrap();
+        let bytes = rkyv::to_bytes::<rancor::Error>(&state).unwrap();
+        let decoded = rkyv::from_bytes::<McpServersUiState, rancor::Error>(&bytes).unwrap();
 
         assert!(matches!(
             decoded.result,

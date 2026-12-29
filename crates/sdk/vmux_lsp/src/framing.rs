@@ -89,9 +89,11 @@ impl From<Frame> for Value {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::io::{BufReader, Cursor};
+
     use serde_json::json;
-    use std::io::Cursor;
+
+    use super::*;
 
     #[test]
     fn write_then_read_roundtrip() {
@@ -128,7 +130,7 @@ mod tests {
         Frame::new(json!({"hello": "world", "n": 42}))
             .write(&mut raw)
             .unwrap();
-        let mut cur = std::io::BufReader::with_capacity(4, Cursor::new(raw));
+        let mut cur = BufReader::with_capacity(4, Cursor::new(raw));
         let back = Value::from(Frame::read(&mut cur).unwrap().unwrap());
         assert_eq!(back, json!({"hello": "world", "n": 42}));
     }

@@ -410,6 +410,9 @@ fn shutdown(
 
 #[cfg(test)]
 mod tests {
+    use std::process::Command;
+    use std::thread;
+
     use vmux_test::{Driver, TempDir};
 
     use super::*;
@@ -427,7 +430,7 @@ mod tests {
             .world_mut()
             .spawn((Engine, settings.clone(), Phase::Ready, lease))
             .id();
-        let mut process = std::process::Command::new("sleep");
+        let mut process = Command::new("sleep");
         process.arg("60");
         app.world_mut().spawn((
             Name::new("Unresponsive test VM"),
@@ -436,7 +439,7 @@ mod tests {
             Process::new(&mut process, false).unwrap(),
         ));
         app.update();
-        let client = std::thread::spawn(move || crate::EngineClient::new(settings).request_stop());
+        let client = thread::spawn(move || crate::EngineClient::new(settings).request_stop());
         Driver(&mut app)
             .drive_until(Duration::from_secs(3), |world| {
                 world.get::<Phase>(engine) == Some(&Phase::Stopping)

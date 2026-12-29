@@ -1,4 +1,5 @@
 use bevy_ecs::prelude::{ChildOf, Entity};
+use http::header::HOST;
 use vmux_ecs::UiSurface;
 use vmux_http::{
     Call, HeaderMap, HeaderName, HeaderValue, HttpServerPlugin, Method, ReplyChannel, Request,
@@ -16,10 +17,7 @@ pub struct HttpBridge {
 impl HttpBridge {
     fn request(method: Method, uri: &str, token: Option<&str>, body: Vec<u8>) -> Call {
         let mut headers = HeaderMap::new();
-        headers.insert(
-            http::header::HOST,
-            HeaderValue::from_static("127.0.0.1:3030"),
-        );
+        headers.insert(HOST, HeaderValue::from_static("127.0.0.1:3030"));
         if let Some(token) = token {
             let value = HeaderValue::from_str(token).expect("valid token header");
             headers.insert(HeaderName::from_static("x-vmux-token"), value);

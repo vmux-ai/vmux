@@ -425,6 +425,9 @@ fn resolve(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+    use std::fs;
+
     use vmux_ecs::cli::CliInvocation;
 
     use super::*;
@@ -432,8 +435,8 @@ mod tests {
     #[test]
     fn routing_reads_canonical_argument_entities_instead_of_the_manifest_projection() {
         let directory = tempfile::tempdir().unwrap();
-        std::fs::write(directory.path().join("Cargo.toml"), "[workspace]\nmembers = []\n[workspace.metadata.vmux.dx]\nproviders = [{name='tools',package='tools',binary='tools',manifest='cli.ron'}]\n").unwrap();
-        std::fs::write(
+        fs::write(directory.path().join("Cargo.toml"), "[workspace]\nmembers = []\n[workspace.metadata.vmux.dx]\nproviders = [{name='tools',package='tools',binary='tools',manifest='cli.ron'}]\n").unwrap();
+        fs::write(
             directory.path().join("cli.ron"),
             r#"(cli: Some((commands: [
                 (id: "tools", name: "tools", commands: [
@@ -467,10 +470,7 @@ mod tests {
             .world_mut()
             .spawn(CliInvocation {
                 command: "tools.echo".into(),
-                arguments: std::collections::BTreeMap::from([(
-                    "value".into(),
-                    vec!["payload".into()],
-                )]),
+                arguments: BTreeMap::from([("value".into(), vec!["payload".into()])]),
             })
             .id();
         app.update();
@@ -488,13 +488,13 @@ mod tests {
     #[test]
     fn provider_discovery_accepts_vmux_ron_with_implicit_some_and_rejects_duplicates() {
         let directory = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(directory.path().join("dx")).unwrap();
-        std::fs::write(
+        fs::create_dir_all(directory.path().join("dx")).unwrap();
+        fs::write(
             directory.path().join("Cargo.toml"),
             "[workspace]\nmembers = []\n[workspace.metadata.vmux.dx]\nproviders = [{name='tools',package='tools',binary='tools',manifest='dx'}]\n",
         )
         .unwrap();
-        std::fs::write(
+        fs::write(
             directory.path().join("dx/vmux.ron"),
             r#"(cli: (commands: [
                 (id: "tools", name: "tools", commands: [
@@ -526,7 +526,7 @@ mod tests {
             None
         );
 
-        std::fs::write(directory.path().join("dx/feature.ron"), "()").unwrap();
+        fs::write(directory.path().join("dx/feature.ron"), "()").unwrap();
         let mut duplicate = App::new();
         duplicate.world_mut().spawn((
             Name::new("Workspace input"),

@@ -1,13 +1,20 @@
-use std::ffi::OsString;
+use std::env;
+use std::ffi::{CString, OsString};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::task::Waker;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy_app::App;
+use bevy_ecs::bundle::Bundle;
 use sha2::{Digest, Sha256};
 use vmux_ecs::cli::CliOutcome;
+use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{OperationBundle, OperationState, Order};
 
 use super::requests::*;
@@ -20,6 +27,7 @@ use crate::environment::Environment;
 use crate::policy::Policy;
 use crate::repository::Checkout;
 use crate::storage::Storage;
+use crate::workspace::metadata::Executable;
 
 pub(super) struct Fixture {
     _directory: tempfile::TempDir,
@@ -89,7 +97,7 @@ impl Fixture {
         let storage = Storage::new(Policy::configured(&environment).unwrap());
         let mut app = App::new();
         app.add_plugins((
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_job::JobsPlugin,
             vmux_feature::RegistryPlugin,
@@ -115,7 +123,7 @@ impl Fixture {
         }
     }
 
-    pub(super) fn run<B: bevy_ecs::bundle::Bundle>(&mut self, work: B) -> u8 {
+    pub(super) fn run<B: Bundle>(&mut self, work: B) -> u8 {
         self.app
             .world_mut()
             .entity_mut(self.operation)
@@ -135,7 +143,7 @@ impl Fixture {
                 return result.0.as_ref().copied().unwrap_or(1);
             }
             assert!(Instant::now() < deadline, "debug operation did not finish");
-            std::thread::park_timeout(Duration::from_millis(10));
+            thread::park_timeout(Duration::from_millis(10));
         }
     }
 
@@ -181,7 +189,7 @@ impl Fixture {
                 return;
             }
             assert!(Instant::now() < deadline, "typed IO did not finish");
-            std::thread::park_timeout(Duration::from_millis(10));
+            thread::park_timeout(Duration::from_millis(10));
         }
     }
 
@@ -198,8 +206,8 @@ impl Fixture {
 }"#,
         )
         .unwrap();
-        let compiler = std::env::var_os("RUSTC").unwrap_or_else(|| OsString::from("rustc"));
-        let status = std::process::Command::new(compiler)
+        let compiler = env::var_os("RUSTC").unwrap_or_else(|| OsString::from("rustc"));
+        let status = Command::new(compiler)
             .arg("--edition=2024")
             .arg(&source)
             .arg("-o")
@@ -418,7 +426,7 @@ fn replaced_signature_inputs_do_not_adopt_an_old_entitys_digest_at_the_same_orde
             Instant::now() < deadline,
             "old input receipt did not settle"
         );
-        std::thread::park_timeout(Duration::from_millis(10));
+        thread::park_timeout(Duration::from_millis(10));
     }
     assert!(
         !fixture.root.join("signed").exists(),
@@ -491,13 +499,13 @@ fn stop_uses_the_accepted_rustc_library_path_before_invoking_the_service() {
         .0
         .set("RUSTC", rustc.as_os_str());
     let other = fixture.app.world_mut().spawn(OperationState::Running).id();
-    let complete = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let flight = crate::debug::jobs::Flight(complete.clone());
-    let held = Arc::new(crate::debug::jobs::Guard::new(
+    let complete = Arc::new(AtomicBool::new(false));
+    let flight = Flight(complete.clone());
+    let held = Arc::new(Guard::new(
         None,
         Vec::new(),
         complete,
-        std::task::Waker::noop().clone(),
+        Waker::noop().clone(),
         None,
     ));
     fixture.app.world_mut().spawn((Root(other), flight.clone()));
@@ -564,7 +572,7 @@ fn a_second_typed_request_cannot_replace_an_accepted_workflow() {
             Instant::now() < deadline,
             "accepted workflow did not finish"
         );
-        std::thread::park_timeout(Duration::from_millis(10));
+        thread::park_timeout(Duration::from_millis(10));
     }
     assert!(
         !ready.exists(),
@@ -653,7 +661,7 @@ fn executable_snapshot_survives_removing_the_compiler_output() {
     let executable = fixture
         .app
         .world()
-        .get::<crate::workspace::metadata::Executable>(fixture.operation)
+        .get::<Executable>(fixture.operation)
         .unwrap();
     fs::remove_file(source).unwrap();
     assert_eq!(fs::read(executable.path.as_path()).unwrap(), bytes);
@@ -681,8 +689,7 @@ fn executable_snapshot_revalidates_the_opened_source_after_inspection() {
                 match replacement {
                     "fifo" => {
                         fs::remove_file(&path).unwrap();
-                        let name =
-                            std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
+                        let name = CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
                         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o755) }, 0);
                     }
                     "oversized" => {
@@ -711,7 +718,7 @@ fn executable_snapshot_revalidates_the_opened_source_after_inspection() {
             fixture
                 .app
                 .world()
-                .get::<crate::workspace::metadata::Executable>(fixture.operation)
+                .get::<Executable>(fixture.operation)
                 .is_none()
         );
     }

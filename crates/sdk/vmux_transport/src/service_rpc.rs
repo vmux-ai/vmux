@@ -1,7 +1,9 @@
+use std::error::Error;
 use std::fmt;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use tokio::time;
 use vmux_api::protocol::{
     AgentCommandResult, AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage, ProcessId,
     ServiceMessage,
@@ -44,7 +46,7 @@ impl fmt::Display for ServiceRpcError {
     }
 }
 
-impl std::error::Error for ServiceRpcError {}
+impl Error for ServiceRpcError {}
 
 pub struct ServiceRpc {
     socket: PathBuf,
@@ -61,7 +63,7 @@ impl ServiceRpc {
         request: AgentRequest,
         anchor: Option<ProcessId>,
     ) -> Result<AgentCommandResult, ServiceRpcError> {
-        tokio::time::timeout(self.timeout, async {
+        time::timeout(self.timeout, async {
             let conn = ServiceConnection::connect(&self.socket)
                 .await
                 .map_err(|e| ServiceRpcError::Connect(e.to_string()))?;
@@ -72,7 +74,7 @@ impl ServiceRpc {
     }
 
     pub async fn query(&self, query: AgentRequest) -> Result<AgentQueryResult, ServiceRpcError> {
-        tokio::time::timeout(self.timeout, async {
+        time::timeout(self.timeout, async {
             let conn = ServiceConnection::connect(&self.socket)
                 .await
                 .map_err(|e| ServiceRpcError::Connect(e.to_string()))?;
@@ -94,7 +96,7 @@ impl ServiceRpc {
             anchor,
             request,
         };
-        tokio::time::timeout(timeout, async {
+        time::timeout(timeout, async {
             connection
                 .send(&msg)
                 .await
@@ -128,7 +130,7 @@ impl ServiceRpc {
     ) -> Result<AgentQueryResult, ServiceRpcError> {
         let request_id = AgentRequestId::new();
         let msg = ClientMessage::AgentQuery { request_id, query };
-        tokio::time::timeout(timeout, async {
+        time::timeout(timeout, async {
             connection
                 .send(&msg)
                 .await
@@ -157,19 +159,25 @@ impl ServiceRpc {
 
 #[cfg(all(test, unix))]
 mod tests {
+    use std::env;
+    use std::fs;
+    use std::process;
+
+    use tokio::io::BufReader;
+    use tokio::net::UnixListener;
+    use vmux_api::protocol::{AgentListCommands, AgentPayload};
+
     use super::*;
     use crate::platform::{SocketConnectFuture, SplitLocalSocket};
     use crate::service::ServiceCodec;
-    use tokio::io::BufReader;
-    use vmux_api::protocol::{AgentListCommands, AgentPayload};
 
     #[tokio::test]
     async fn command_on_and_query_on_skip_unrelated_frames_and_return_matching_responses() {
-        let dir = std::env::temp_dir().join(format!("vmx945-rpc-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = env::temp_dir().join(format!("vmx945-rpc-{}", process::id()));
+        fs::create_dir_all(&dir).unwrap();
         let sock = dir.join("service.sock");
-        let _ = std::fs::remove_file(&sock);
-        let listener = tokio::net::UnixListener::bind(&sock).unwrap();
+        let _ = fs::remove_file(&sock);
+        let listener = UnixListener::bind(&sock).unwrap();
 
         let server = tokio::spawn(async move {
             let (stream, _) = listener.accept().await.unwrap();
@@ -254,7 +262,7 @@ mod tests {
         assert!(!query.is_error);
 
         server.await.unwrap();
-        let _ = std::fs::remove_file(&sock);
-        let _ = std::fs::remove_dir(&dir);
+        let _ = fs::remove_file(&sock);
+        let _ = fs::remove_dir(&dir);
     }
 }

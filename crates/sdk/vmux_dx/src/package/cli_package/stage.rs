@@ -1,4 +1,5 @@
 use std::ffi::{OsStr, OsString};
+use std::str;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
@@ -156,7 +157,7 @@ fn prepare(
             {
                 continue;
             }
-            let version = std::str::from_utf8(&bytes.0)
+            let version = str::from_utf8(&bytes.0)
                 .ok()
                 .and_then(|text| text.parse::<toml::Table>().ok())
                 .and_then(|value| {
@@ -229,7 +230,7 @@ fn create_staging(
                 continue;
             };
             if !output.0.status.success()
-                || std::str::from_utf8(&output.0.stdout).ok().map(str::trim)
+                || str::from_utf8(&output.0.stdout).ok().map(str::trim)
                     != Some(format!("vmux {}", version.0).as_str())
             {
                 commands.entity(entity).insert(Failed(Failure::message(

@@ -1,8 +1,9 @@
 use std::collections::{HashMap, HashSet};
+use std::convert::Infallible;
 
 use bevy_app::{App, Last, Plugin, Update};
 use bevy_ecs::{
-    component::StorageType,
+    component::{ComponentId, StorageType},
     observer::Observer,
     prelude::*,
     reflect::{AppTypeRegistry, ReflectComponent},
@@ -55,7 +56,7 @@ impl Command for WorldProbe {
 
     fn apply(self, world: &mut World) {
         let reqs: Vec<WorldRequest> = world
-            .resource_mut::<bevy_ecs::message::Messages<WorldRequest>>()
+            .resource_mut::<Messages<WorldRequest>>()
             .drain()
             .collect();
         let active_watchers = self.0
@@ -113,7 +114,7 @@ struct ReadWorldPage {
 }
 
 impl Command for ReadWorldPage {
-    type Out = Result<WorldPage, std::convert::Infallible>;
+    type Out = Result<WorldPage, Infallible>;
 
     fn apply(self, world: &mut World) -> Self::Out {
         let registry = world.get_resource::<AppTypeRegistry>().cloned();
@@ -196,15 +197,7 @@ struct ArchetypeScanner<'a> {
 }
 
 impl ArchetypeScanner<'_> {
-    fn scan(
-        &self,
-    ) -> (
-        u64,
-        u64,
-        u32,
-        HashMap<bevy_ecs::component::ComponentId, u64>,
-        Vec<Entity>,
-    ) {
+    fn scan(&self) -> (u64, u64, u32, HashMap<ComponentId, u64>, Vec<Entity>) {
         let resource_entities: HashSet<Entity> = self
             .world
             .resource_entities()
@@ -214,7 +207,7 @@ impl ArchetypeScanner<'_> {
         let observer_id = self.world.components().component_id::<Observer>();
         let entity_reader = EntityReader(self.world);
 
-        let mut component_counts: HashMap<bevy_ecs::component::ComponentId, u64> = HashMap::new();
+        let mut component_counts: HashMap<ComponentId, u64> = HashMap::new();
         let mut total_entities: u64 = 0;
         let mut archetype_count: u64 = 0;
         let mut matched_entities: Vec<Entity> = Vec::new();
@@ -265,7 +258,7 @@ impl ArchetypeScanner<'_> {
         )
     }
 
-    fn matches_filters(&self, components: &[bevy_ecs::component::ComponentId]) -> bool {
+    fn matches_filters(&self, components: &[ComponentId]) -> bool {
         if let Some(needle) = self.component_filter {
             let matched = components.iter().any(|&id| {
                 self.world.components().get_info(id).is_some_and(|info| {
@@ -369,10 +362,7 @@ struct WorldCatalogReader<'a> {
 }
 
 impl WorldCatalogReader<'_> {
-    fn top_components(
-        &self,
-        counts: &HashMap<bevy_ecs::component::ComponentId, u64>,
-    ) -> Vec<ComponentCountRow> {
+    fn top_components(&self, counts: &HashMap<ComponentId, u64>) -> Vec<ComponentCountRow> {
         let guard = self.registry.map(|reg| reg.read());
         let mut rows = Vec::with_capacity(counts.len());
         for (&comp_id, &entity_count) in counts {

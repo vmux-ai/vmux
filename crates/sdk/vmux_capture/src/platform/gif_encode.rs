@@ -1,9 +1,11 @@
 #[cfg(target_os = "macos")]
 use std::borrow::Cow;
 #[cfg(target_os = "macos")]
-use std::io::Write;
+use std::io::{self, Write};
 #[cfg(target_os = "macos")]
 use std::sync::mpsc::Receiver;
+
+use image::imageops::{self, FilterType};
 
 use crate::Size;
 
@@ -62,12 +64,7 @@ impl TryFrom<GifScaleInput> for GifFrame {
         let scaled = if (size.width, size.height) == image.dimensions() {
             image
         } else {
-            image::imageops::resize(
-                &image,
-                size.width,
-                size.height,
-                image::imageops::FilterType::Triangle,
-            )
+            imageops::resize(&image, size.width, size.height, FilterType::Triangle)
         };
         let (width, height) = scaled.dimensions();
         Ok(Self {
@@ -88,7 +85,7 @@ pub(crate) struct GifEncoder {
 impl GifEncoder {
     pub(crate) fn run<W: Write>(
         self,
-        open_writer: impl FnOnce() -> std::io::Result<W>,
+        open_writer: impl FnOnce() -> io::Result<W>,
     ) -> Result<(), String> {
         let mut open_writer = Some(open_writer);
         let mut encoder: Option<gif::Encoder<W>> = None;
@@ -122,13 +119,7 @@ impl GifEncoder {
                 let Some(image) = image::RgbaImage::from_raw(width, height, rgba) else {
                     continue;
                 };
-                image::imageops::resize(
-                    &image,
-                    canvas_w,
-                    canvas_h,
-                    image::imageops::FilterType::Triangle,
-                )
-                .into_raw()
+                imageops::resize(&image, canvas_w, canvas_h, FilterType::Triangle).into_raw()
             };
             let quantizer = color_quant::NeuQuant::new(10, 256, &pixels);
             let indices = pixels

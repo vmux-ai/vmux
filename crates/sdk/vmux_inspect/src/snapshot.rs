@@ -114,19 +114,19 @@ pub struct DiffPrepared {
 
 fn apply(world: &mut World) {
     let captures: Vec<_> = world
-        .resource_mut::<bevy_ecs::message::Messages<SnapshotCaptureRequest>>()
+        .resource_mut::<Messages<SnapshotCaptureRequest>>()
         .drain()
         .collect();
     let deletes: Vec<_> = world
-        .resource_mut::<bevy_ecs::message::Messages<SnapshotDeleteRequest>>()
+        .resource_mut::<Messages<SnapshotDeleteRequest>>()
         .drain()
         .collect();
     let pins: Vec<_> = world
-        .resource_mut::<bevy_ecs::message::Messages<SnapshotPinRequest>>()
+        .resource_mut::<Messages<SnapshotPinRequest>>()
         .drain()
         .collect();
     let lists: Vec<_> = world
-        .resource_mut::<bevy_ecs::message::Messages<SnapshotsListRequest>>()
+        .resource_mut::<Messages<SnapshotsListRequest>>()
         .drain()
         .collect();
 
@@ -190,7 +190,7 @@ fn apply(world: &mut World) {
 
 fn prepare_diffs(world: &mut World) {
     let diffs: Vec<_> = world
-        .resource_mut::<bevy_ecs::message::Messages<DiffPrepareRequest>>()
+        .resource_mut::<Messages<DiffPrepareRequest>>()
         .drain()
         .collect();
     if diffs.is_empty() {

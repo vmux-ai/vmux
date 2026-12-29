@@ -1,5 +1,7 @@
+use std::thread;
 use std::time::Duration;
 
+use bevy_ecs::system::SystemState;
 use lsp_types::ServerCapabilities;
 use vmux_ecs::OperationState;
 use vmux_ecs::time::{Clock, Deadline};
@@ -292,7 +294,7 @@ fn full_semantic_requests_require_full_support_in_both_provider_variants() {
                 .entity_mut(harness.servers[0])
                 .insert(probe.transport());
             harness.reopen(0, "semantic input");
-            let mut state = bevy_ecs::system::SystemState::<Lookup>::new(harness.app.world_mut());
+            let mut state = SystemState::<Lookup>::new(harness.app.world_mut());
             let request = state.get_mut(harness.app.world_mut()).unwrap().request(
                 harness.owners[0],
                 Path::new("/shared.rs"),
@@ -342,7 +344,7 @@ fn replacing_a_transport_invalidates_pending_and_retained_responses() {
             .world_mut()
             .entity_mut(harness.servers[0])
             .insert(replacement.transport());
-        let mut lookup = bevy_ecs::system::SystemState::<Lookup>::new(harness.app.world_mut());
+        let mut lookup = SystemState::<Lookup>::new(harness.app.world_mut());
         assert!(
             lookup
                 .get_mut(harness.app.world_mut())
@@ -555,7 +557,7 @@ fn request_timeout_ignores_wall_clock_sleep_and_fires_on_single_update_when_fake
     let request = harness.request_from(harness.owners[0]);
     harness.app.update();
 
-    std::thread::sleep(Duration::from_millis(20));
+    thread::sleep(Duration::from_millis(20));
     harness.app.update();
     assert!(harness.app.world().get::<PendingCall>(request).is_some());
     assert!(matches!(

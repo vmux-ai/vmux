@@ -2,6 +2,7 @@ use bevy_app::App;
 use bevy_ecs::prelude::{ChildOf, Entity, children};
 use rkyv::api::high::{HighDeserializer, HighSerializer, HighValidator};
 use rkyv::bytecheck::CheckBytes;
+use rkyv::rancor;
 use rkyv::ser::allocator::ArenaHandle;
 use rkyv::util::AlignedVec;
 use vmux_api::{
@@ -42,9 +43,7 @@ impl PageHandle {
     pub fn send_event<E>(self, app: &mut App, event: &E)
     where
         E: UiEventContract
-            + for<'a> rkyv::Serialize<
-                HighSerializer<AlignedVec, ArenaHandle<'a>, rkyv::rancor::Error>,
-            >,
+            + for<'a> rkyv::Serialize<HighSerializer<AlignedVec, ArenaHandle<'a>, rancor::Error>>,
     {
         let world = app.world();
         let authority = (
@@ -70,8 +69,8 @@ impl PageHandle {
     where
         S: UiStateContract,
         UiStateFrame<S, S::Update>: rkyv::Archive,
-        <UiStateFrame<S, S::Update> as rkyv::Archive>::Archived: rkyv::Deserialize<UiStateFrame<S, S::Update>, HighDeserializer<rkyv::rancor::Error>>
-            + for<'a> CheckBytes<HighValidator<'a, rkyv::rancor::Error>>,
+        <UiStateFrame<S, S::Update> as rkyv::Archive>::Archived: rkyv::Deserialize<UiStateFrame<S, S::Update>, HighDeserializer<rancor::Error>>
+            + for<'a> CheckBytes<HighValidator<'a, rancor::Error>>,
     {
         let world = app.world_mut();
         let mut records: Vec<(u64, Vec<u8>)> = world
@@ -84,7 +83,7 @@ impl PageHandle {
         records
             .into_iter()
             .filter_map(|(_, payload)| {
-                rkyv::from_bytes::<UiStateFrame<S, S::Update>, rkyv::rancor::Error>(&payload).ok()
+                rkyv::from_bytes::<UiStateFrame<S, S::Update>, rancor::Error>(&payload).ok()
             })
             .collect()
     }
@@ -93,8 +92,8 @@ impl PageHandle {
     where
         S: UiStateContract,
         UiStateFrame<S, S::Update>: rkyv::Archive,
-        <UiStateFrame<S, S::Update> as rkyv::Archive>::Archived: rkyv::Deserialize<UiStateFrame<S, S::Update>, HighDeserializer<rkyv::rancor::Error>>
-            + for<'a> CheckBytes<HighValidator<'a, rkyv::rancor::Error>>,
+        <UiStateFrame<S, S::Update> as rkyv::Archive>::Archived: rkyv::Deserialize<UiStateFrame<S, S::Update>, HighDeserializer<rancor::Error>>
+            + for<'a> CheckBytes<HighValidator<'a, rancor::Error>>,
     {
         let mut current = None;
         for frame in self.state_frames::<S>(app) {
