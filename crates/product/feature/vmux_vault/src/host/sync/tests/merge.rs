@@ -1,8 +1,10 @@
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
+use std::collections::BTreeMap;
+
 use super::{IsolatedKeyFixture, VaultHarness};
-use crate::storage::{INDEX_FILE, MANIFEST_FILE, RonMap, VaultRepositoryPath};
+use crate::storage::{INDEX_FILE, MANIFEST_FILE, RemoteManifest, RonMap, VaultRepositoryPath};
 use vmux_test::TempDir;
 
 #[test]
@@ -31,9 +33,8 @@ fn initialization_commits_only_encrypted_paths_and_content() {
     assert!(!tree.contains("private.md"));
     let bytes = std::fs::read(repo.join(INDEX_FILE)).unwrap();
     assert!(!bytes.windows(7).any(|w| w == b"Private"));
-    let (_, files) = VaultRepositoryPath::at(&repo)
-        .load_encrypted_snapshot(&[3; 32])
-        .unwrap();
+    let mut files = BTreeMap::new();
+    RemoteManifest::try_from((&VaultRepositoryPath::at(&repo), &[3; 32][..], &mut files)).unwrap();
     assert_eq!(files["settings.ron"].data, b"(secret: true)\n");
     assert_eq!(files["knowledge/private.md"].data, b"# Private\n");
     assert!(!files.contains_key("workspace/project/secret.txt"));
@@ -94,9 +95,8 @@ fn stale_encrypted_commit_is_discarded_and_regenerated_from_plaintext() {
 
     harness.sync().unwrap();
 
-    let (_, files) = VaultRepositoryPath::at(&repo)
-        .load_encrypted_snapshot(&[15; 32])
-        .unwrap();
+    let mut files = BTreeMap::new();
+    RemoteManifest::try_from((&VaultRepositoryPath::at(&repo), &[15; 32][..], &mut files)).unwrap();
     assert_eq!(files["settings.ron"].data, b"(value: 2)\n");
     assert_eq!(
         VaultHarness::git(&repo, &["status", "--short"]).unwrap(),
@@ -134,9 +134,8 @@ fn existing_encrypted_vault_merges_non_conflicting_local_files() {
         std::fs::read_to_string(root.path().join("settings.ron")).unwrap(),
         "(remote: true)\n"
     );
-    let (_, files) = VaultRepositoryPath::at(&repo)
-        .load_encrypted_snapshot(&[5; 32])
-        .unwrap();
+    let mut files = BTreeMap::new();
+    RemoteManifest::try_from((&VaultRepositoryPath::at(&repo), &[5; 32][..], &mut files)).unwrap();
     assert!(files.contains_key("settings.ron"));
     assert!(files.contains_key("knowledge/local.md"));
 }

@@ -62,7 +62,7 @@ fn begin_subscriber(
     } else {
         commands
             .entity(event.target)
-            .insert(VaultSubscriber::pending(event.operation_id, event.kind));
+            .insert(VaultSubscriber::from((event.operation_id, event.kind)));
     }
 }
 

@@ -4,21 +4,32 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::str;
 
-use ron::ser::{self, PrettyConfig};
 use vmux_job::process::GitEnv;
 
+use super::files::VaultFile;
 use super::recovery::{RECOVERY_FILE, RecoveryEnvelope};
 use super::snapshot::{
     EncryptedSnapshotReader, EncryptedSnapshotWriter, FORMAT_VERSION, INDEX_FILE, LocalEntry,
     MANIFEST_FILE, MANIFEST_VERSION, OBJECTS_DIR, RemoteManifest,
 };
 
+const GH_ENV_VARS: [&str; 7] = [
+    "GH_CONFIG_DIR",
+    "GH_ENTERPRISE_TOKEN",
+    "GH_HOST",
+    "GH_PROMPT_DISABLED",
+    "GH_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+    "GITHUB_TOKEN",
+];
+
 pub(crate) struct VaultRepositoryPath {
-    root: PathBuf,
+    pub(super) root: PathBuf,
 }
 
 pub(super) struct GitRepository {
-    root: PathBuf,
+    pub(super) root: PathBuf,
+    pub(super) args: Vec<String>,
 }
 
 pub(super) struct GitHubCli {
@@ -33,27 +44,37 @@ impl VaultRepositoryPath {
         }
     }
 
-    pub(super) fn git(&self) -> GitRepository {
-        GitRepository::at(&self.root)
-    }
-
-    pub(crate) fn state_path(&self) -> PathBuf {
-        self.root.join(".git").join("vmux-state.ron")
-    }
-
     pub(crate) fn ensure(&self) -> Result<(), String> {
         fs::create_dir_all(&self.root).map_err(|error| error.to_string())?;
         if !self.root.join(".git").is_dir() {
-            self.git().run(&["init", "-b", "main"])?;
+            String::try_from(GitRepository {
+                root: self.root.clone(),
+                args: vec!["init".into(), "-b".into(), "main".into()],
+            })?;
         }
         Ok(())
     }
+}
 
-    pub(crate) fn validate_empty(&self) -> Result<(), String> {
-        if self.git().run(&["rev-parse", "--verify", "HEAD"]).is_ok() {
+impl From<&VaultRepositoryPath> for PathBuf {
+    fn from(vault: &VaultRepositoryPath) -> Self {
+        vault.root.join(".git").join("vmux-state.ron")
+    }
+}
+
+impl TryFrom<&VaultRepositoryPath> for () {
+    type Error = String;
+
+    fn try_from(vault: &VaultRepositoryPath) -> Result<Self, String> {
+        if String::try_from(GitRepository {
+            root: vault.root.clone(),
+            args: vec!["rev-parse".into(), "--verify".into(), "HEAD".into()],
+        })
+        .is_ok()
+        {
             return Err("Vault staging repository contains unsupported history".to_string());
         }
-        let unexpected = fs::read_dir(&self.root)
+        let unexpected = fs::read_dir(&vault.root)
             .map_err(|error| error.to_string())?
             .filter_map(Result::ok)
             .map(|entry| entry.file_name())
@@ -63,56 +84,81 @@ impl VaultRepositoryPath {
         }
         Ok(())
     }
+}
 
-    pub(crate) fn manifest(&self) -> Result<RemoteManifest, String> {
-        let bytes =
-            crate::storage::VaultFile(&self.root.join(MANIFEST_FILE)).read_regular_bounded()?;
-        RemoteManifest::try_from(bytes.as_slice())
-    }
+impl TryFrom<&VaultRepositoryPath> for RemoteManifest {
+    type Error = String;
 
-    pub(super) fn write_manifest(&self, manifest: &RemoteManifest) -> Result<(), String> {
-        vmux_path::AtomicFile::write_encoded(self.root.join(MANIFEST_FILE), manifest, |manifest| {
-            ser::to_string_pretty(manifest, PrettyConfig::new()).map(|source| format!("{source}\n"))
-        })
-        .map_err(|error| error.to_string())
-    }
-
-    pub(super) fn validate_encrypted_worktree(&self) -> Result<(), String> {
-        EncryptedWorktree(&self.root).validate()
-    }
-
-    pub(crate) fn write_encrypted_snapshot(
-        &self,
-        vault_id: &str,
-        key: &[u8],
-        files: &BTreeMap<String, LocalEntry>,
-        previous: Option<&BTreeMap<String, LocalEntry>>,
-    ) -> Result<(), String> {
-        EncryptedSnapshotWriter {
-            root: &self.root,
-            vault_id,
-            key,
-        }
-        .write(files, previous)
-    }
-
-    pub(crate) fn load_encrypted_snapshot(
-        &self,
-        key: &[u8],
-    ) -> Result<(RemoteManifest, BTreeMap<String, LocalEntry>), String> {
-        EncryptedSnapshotReader {
-            root: &self.root,
-            key,
-        }
-        .load()
+    fn try_from(vault: &VaultRepositoryPath) -> Result<Self, String> {
+        let bytes = Vec::try_from(VaultFile(&vault.root.join(MANIFEST_FILE)))?;
+        Self::try_from(bytes.as_slice())
     }
 }
 
-struct EncryptedWorktree<'a>(&'a Path);
+impl
+    TryFrom<(
+        &VaultRepositoryPath,
+        &str,
+        &[u8],
+        &BTreeMap<String, LocalEntry>,
+        Option<&BTreeMap<String, LocalEntry>>,
+    )> for VaultRepositoryPath
+{
+    type Error = String;
 
-impl EncryptedWorktree<'_> {
-    fn validate(&self) -> Result<(), String> {
-        for entry in fs::read_dir(self.0).map_err(|error| error.to_string())? {
+    fn try_from(
+        (vault, vault_id, key, files, previous): (
+            &VaultRepositoryPath,
+            &str,
+            &[u8],
+            &BTreeMap<String, LocalEntry>,
+            Option<&BTreeMap<String, LocalEntry>>,
+        ),
+    ) -> Result<Self, String> {
+        <()>::try_from(EncryptedSnapshotWriter {
+            root: &vault.root,
+            vault_id,
+            key,
+            files,
+            previous,
+        })?;
+        Ok(Self::at(&vault.root))
+    }
+}
+
+impl
+    TryFrom<(
+        &VaultRepositoryPath,
+        &[u8],
+        &mut BTreeMap<String, LocalEntry>,
+    )> for RemoteManifest
+{
+    type Error = String;
+
+    fn try_from(
+        (vault, key, out): (
+            &VaultRepositoryPath,
+            &[u8],
+            &mut BTreeMap<String, LocalEntry>,
+        ),
+    ) -> Result<Self, String> {
+        let (manifest, files) =
+            <(Self, BTreeMap<String, LocalEntry>)>::try_from(EncryptedSnapshotReader {
+                root: &vault.root,
+                key,
+            })?;
+        *out = files;
+        Ok(manifest)
+    }
+}
+
+pub(super) struct EncryptedWorktree<'a>(pub(super) &'a Path);
+
+impl TryFrom<EncryptedWorktree<'_>> for () {
+    type Error = String;
+
+    fn try_from(worktree: EncryptedWorktree<'_>) -> Result<Self, String> {
+        for entry in fs::read_dir(worktree.0).map_err(|error| error.to_string())? {
             let entry = entry.map_err(|error| error.to_string())?;
             let name = entry.file_name();
             if (name == MANIFEST_FILE || name == INDEX_FILE)
@@ -135,7 +181,9 @@ impl EncryptedWorktree<'_> {
                 ));
             }
         }
-        for entry in fs::read_dir(self.0.join(OBJECTS_DIR)).map_err(|error| error.to_string())? {
+        for entry in
+            fs::read_dir(worktree.0.join(OBJECTS_DIR)).map_err(|error| error.to_string())?
+        {
             let entry = entry.map_err(|error| error.to_string())?;
             let name = entry.file_name().to_string_lossy().into_owned();
             let id = name.as_str();
@@ -148,7 +196,7 @@ impl EncryptedWorktree<'_> {
                 return Err(format!("invalid encrypted Vault object: {name}"));
             }
         }
-        let keys = self.0.join("keys");
+        let keys = worktree.0.join("keys");
         if !keys.exists() {
             return Ok(());
         }
@@ -172,39 +220,13 @@ impl EncryptedWorktree<'_> {
             {
                 return Err("invalid Vault Recovery Key recipients".to_string());
             }
-            let _ = RecoveryEnvelope::read(self.0)?;
+            let _ = Option::<RecoveryEnvelope>::try_from(&VaultRepositoryPath::at(worktree.0))?;
         }
         Ok(())
     }
 }
 
 impl GitRepository {
-    pub(super) fn at(root: &Path) -> Self {
-        Self {
-            root: root.to_path_buf(),
-        }
-    }
-
-    pub(super) fn run(&self, args: &[&str]) -> Result<String, String> {
-        let mut command = Command::new("git");
-        command.current_dir(&self.root);
-        GitEnv::scrub(&mut command);
-        if let Some(cli) = GitHubCli::find() {
-            cli.configure_git(&mut command);
-        }
-        command.args([
-            "-c",
-            "protocol.ext.allow=never",
-            "-c",
-            "protocol.fd.allow=never",
-        ]);
-        command.args(args);
-        let output = command
-            .output()
-            .map_err(|error| format!("failed to run git: {error}"))?;
-        Self::output_text(output)
-    }
-
     pub(super) fn output_text(output: Output) -> Result<String, String> {
         let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
         if output.status.success() {
@@ -217,93 +239,77 @@ impl GitRepository {
             Err(stderr)
         }
     }
+}
 
-    pub(super) fn optional(&self, args: &[&str]) -> String {
-        self.run(args).unwrap_or_default()
-    }
+impl TryFrom<GitRepository> for String {
+    type Error = String;
 
-    pub(super) fn commit(&self, message: &str) -> Result<(), String> {
-        self.run(&["add", "--all"])?;
-        if self.run(&["status", "--porcelain"])?.is_empty() {
-            return Ok(());
+    fn try_from(repo: GitRepository) -> Result<Self, String> {
+        let mut command = Command::new("git");
+        command.current_dir(&repo.root);
+        GitEnv::scrub(&mut command);
+        if let Ok(cli) = GitHubCli::try_from(()) {
+            let executable = cli.executable.to_string_lossy();
+            let quoted = format!("'{}'", executable.replace('\'', "'\\''"));
+            let credential_helper =
+                format!("credential.https://github.com.helper=!{quoted} auth git-credential");
+            command
+                .args([
+                    "-c",
+                    "credential.https://github.com.helper=",
+                    "-c",
+                    &credential_helper,
+                ])
+                .env("GH_CONFIG_DIR", &cli.config_dir);
+            for variable in GH_ENV_VARS {
+                if variable != "GH_CONFIG_DIR" {
+                    command.env_remove(variable);
+                }
+            }
         }
-        self.run(&["-c", "commit.gpgSign=false", "commit", "-m", message])?;
-        Ok(())
-    }
-
-    pub(super) fn current_branch(&self) -> Result<String, String> {
-        let branch = self.run(&["branch", "--show-current"])?;
-        if branch.is_empty() {
-            return Err("Vault has no current branch".to_string());
-        }
-        Ok(branch)
+        command.args([
+            "-c",
+            "protocol.ext.allow=never",
+            "-c",
+            "protocol.fd.allow=never",
+        ]);
+        command.args(&repo.args);
+        let output = command
+            .output()
+            .map_err(|error| format!("failed to run git: {error}"))?;
+        GitRepository::output_text(output)
     }
 }
 
 impl GitHubCli {
     pub(super) fn command() -> Result<Command, String> {
-        let cli = Self::find().ok_or_else(|| "GitHub CLI is not installed".to_string())?;
+        let cli = Self::try_from(())?;
         fs::create_dir_all(&cli.config_dir)
             .map_err(|error| format!("failed to create GitHub config directory: {error}"))?;
         let mut command = Command::new(cli.executable);
-        Self::remove_inherited_environment(&mut command);
+        for variable in GH_ENV_VARS {
+            command.env_remove(variable);
+        }
         command
             .env("GH_CONFIG_DIR", cli.config_dir)
             .env("GH_NO_UPDATE_NOTIFIER", "1");
         Ok(command)
     }
+}
 
-    fn find() -> Option<Self> {
-        let executable = vmux_path::Executable::find("gh")?.into_path();
-        Some(Self {
+impl TryFrom<()> for GitHubCli {
+    type Error = String;
+
+    fn try_from((): ()) -> Result<Self, String> {
+        let executable = vmux_path::Executable::find("gh")
+            .ok_or_else(|| "GitHub CLI is not installed".to_string())?
+            .into_path();
+        Ok(Self {
             executable,
             config_dir: vmux_profile::Paths::current()
                 .application_data()
                 .join("auth/github"),
         })
-    }
-
-    fn configure_git(&self, command: &mut Command) {
-        let executable = self.executable.to_string_lossy();
-        let credential_helper = format!(
-            "credential.https://github.com.helper=!{} auth git-credential",
-            Self::shell_quote(&executable)
-        );
-        command
-            .args([
-                "-c",
-                "credential.https://github.com.helper=",
-                "-c",
-                &credential_helper,
-            ])
-            .env("GH_CONFIG_DIR", &self.config_dir);
-        for variable in Self::environment_variables() {
-            if variable != "GH_CONFIG_DIR" {
-                command.env_remove(variable);
-            }
-        }
-    }
-
-    fn shell_quote(value: &str) -> String {
-        format!("'{}'", value.replace('\'', "'\\''"))
-    }
-
-    fn remove_inherited_environment(command: &mut Command) {
-        for variable in Self::environment_variables() {
-            command.env_remove(variable);
-        }
-    }
-
-    fn environment_variables() -> [&'static str; 7] {
-        [
-            "GH_CONFIG_DIR",
-            "GH_ENTERPRISE_TOKEN",
-            "GH_HOST",
-            "GH_PROMPT_DISABLED",
-            "GH_TOKEN",
-            "GITHUB_ENTERPRISE_TOKEN",
-            "GITHUB_TOKEN",
-        ]
     }
 }
 

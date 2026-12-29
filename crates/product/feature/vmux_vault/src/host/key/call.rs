@@ -15,11 +15,10 @@ pub(crate) struct NativeCall<T: Send + 'static> {
     pub(crate) wake: Option<Waker>,
 }
 
-impl<T: Send + 'static> NativeCall<T> {
-    pub(crate) fn new(
-        wake: Option<Waker>,
-        call: impl FnOnce() -> Result<T, String> + Send + 'static,
-    ) -> Self {
+impl<T: Send + 'static, F: FnOnce() -> Result<T, String> + Send + 'static> From<(Option<Waker>, F)>
+    for NativeCall<T>
+{
+    fn from((wake, call): (Option<Waker>, F)) -> Self {
         let mut task = IoTaskPool::get_or_init(TaskPool::new).spawn(async move {
             match panic::catch_unwind(AssertUnwindSafe(call)) {
                 Ok(result) => result,
@@ -126,11 +125,11 @@ mod tests {
         let signal = SignalWake::new();
         let (entered_tx, entered_rx) = mpsc::channel();
         let (release_tx, release_rx) = mpsc::channel();
-        let mut call = NativeCall::new(Some(Waker::from(signal.clone())), move || {
+        let mut call = NativeCall::from((Some(Waker::from(signal.clone())), move || {
             let _ = entered_tx.send(());
             release_rx.recv().map_err(|error| error.to_string())?;
             Ok(42u32)
-        });
+        }));
 
         entered_rx.recv_timeout(Duration::from_secs(3)).unwrap();
         assert!(NativeCallPoll(&mut call).poll().is_none());

@@ -8,8 +8,7 @@ use cipher::{
     OpenedAccount, OpenedMcp, SafeStorageCipher, SealedAccount, SealedMcp, UnwrappedVaultKey,
     WrappedVaultKey,
 };
-pub use file::ProtectedFile;
-pub(crate) use file::{ProtectedFileBytes, ProtectedFileRemoved, ProtectedFileSaved};
+pub use file::{ProtectedFile, ProtectedFileBytes, ProtectedFileRemoved, ProtectedFileSaved};
 use ring::digest;
 use root::{ResolvedRootKey, SilentRootKey};
 use zeroize::Zeroizing;

@@ -11,6 +11,7 @@ use super::{
     KeyRequester, KeyWaiting, LoadKey, LockCutoff, ObserveKey, ObserveReady, PendingKeyOutcome,
     ReadReady, StoreBuffer, StoreKeyPending, StoreReady, VaultKey, VaultNamespace,
 };
+use crate::platform::{GeneratedVaultKey, VaultKeyObserved, VaultKeyRead, VaultKeyWritten};
 
 pub(super) struct SubmitPlugin;
 
@@ -88,7 +89,9 @@ fn read(
         }
         let io = io.clone();
         let wake = io.wake.clone();
-        let call = NativeCall::new(wake, move || io.access.read(&io.vault_id));
+        let call = NativeCall::from((wake, move || {
+            VaultKeyRead::try_from((&io.access, io.vault_id.as_str())).map(|key| key.0)
+        }));
         commands.entity(entity).insert(ReadTask(call));
     }
 }
@@ -151,7 +154,9 @@ fn observe(
         }
         let io = io.clone();
         let wake = io.wake.clone();
-        let call = NativeCall::new(wake, move || io.access.observe(&io.vault_id));
+        let call = NativeCall::from((wake, move || {
+            VaultKeyObserved::try_from((&io.access, io.vault_id.as_str())).map(|key| key.0)
+        }));
         commands.entity(entity).insert(ObserveTask(call));
     }
 }
@@ -209,7 +214,9 @@ fn generate(
         }
         let io = io.clone();
         let wake = io.wake.clone();
-        let call = NativeCall::new(wake, move || io.access.generate());
+        let call = NativeCall::from((wake, move || {
+            GeneratedVaultKey::try_from(&io.access).map(|key| key.0)
+        }));
         commands.entity(entity).insert(GenerateTask(call));
     }
 }
@@ -271,7 +278,10 @@ fn store(
         let key = Zeroizing::new(buffer.0.to_vec());
         let io = io.clone();
         let wake = io.wake.clone();
-        let call = NativeCall::new(wake, move || io.access.write(&io.vault_id, &key));
+        let call = NativeCall::from((wake, move || {
+            VaultKeyWritten::try_from((&io.access, io.vault_id.as_str(), key.as_slice()))
+                .map(|receipt| receipt.0)
+        }));
         commands.entity(entity).insert(StoreTask(call));
     }
 }

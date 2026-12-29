@@ -8,7 +8,7 @@ fn main() {
     // Inspect a temporary vault layout, generate recovery keys, and check managed paths.
     let temp = tempfile::tempdir().unwrap();
     let storage = VaultStorage::at(temp.path().join("config"), temp.path().join("vault"));
-    let status = VaultStatus::inspect(&storage);
+    let status = VaultStatus::from(&storage);
     let recovery_preview = GeneratedRecoveryKey::generate()
         .map(|key| key.display().to_string())
         .unwrap_or_default();

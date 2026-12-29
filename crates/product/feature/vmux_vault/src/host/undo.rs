@@ -63,7 +63,9 @@ fn delete_file(
     let mut changed = false;
     for request in requests.read() {
         let root = VaultRoot(&request.root);
-        let Ok(existing) = root.read_entry(&request.relative_path) else {
+        let Ok(existing) =
+            LocalEntry::try_from((VaultRoot(&request.root), request.relative_path.as_str()))
+        else {
             continue;
         };
         if root.apply_mutation(&request.relative_path, None).is_err() {

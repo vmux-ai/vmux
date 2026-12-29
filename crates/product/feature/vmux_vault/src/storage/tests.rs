@@ -4,6 +4,7 @@ use super::repository::*;
 use super::snapshot::*;
 use super::status::*;
 use super::*;
+use std::collections::BTreeMap;
 use std::process::Command;
 use std::sync::{Arc, Barrier, Mutex};
 use std::time::Duration;
@@ -106,7 +107,7 @@ fn generated_recovery_keys_are_independent_and_parseable() {
     let key = GeneratedRecoveryKey::generate().unwrap();
     let displayed = key.display();
     assert!(
-        GeneratedRecoveryKey::parse(&displayed).is_ok(),
+        GeneratedRecoveryKey::try_from(displayed.as_str()).is_ok(),
         "the displayed form has to be the one the unlock path parses back"
     );
 
@@ -130,7 +131,7 @@ impl FixedKeyStore {
     }
 
     fn status(&self, root: &Path, repository: &Path) -> VaultStatus {
-        VaultStatus::at(root, repository, |vault_id| self.load(vault_id))
+        VaultStatus::from((root, repository, |vault_id: &str| self.load(vault_id)))
     }
 
     fn load(&self, _vault_id: &str) -> Result<Zeroizing<Vec<u8>>, String> {
@@ -141,12 +142,29 @@ impl FixedKeyStore {
         root.join(".vmux-vault")
     }
 
+    fn run_git(root: &Path, args: &[&str]) -> Result<String, String> {
+        String::try_from(GitRepository {
+            root: root.to_path_buf(),
+            args: args.iter().map(|arg| (*arg).to_string()).collect(),
+        })
+    }
+
+    fn commit_all(root: &Path, message: &str) -> Result<(), String> {
+        Self::run_git(root, &["add", "--all"])?;
+        if Self::run_git(root, &["status", "--porcelain"])?.is_empty() {
+            return Ok(());
+        }
+        Self::run_git(
+            root,
+            &["-c", "commit.gpgSign=false", "commit", "-m", message],
+        )?;
+        Ok(())
+    }
+
     fn configure_identity(root: &Path) {
-        let git = GitRepository::at(root);
-        git.run(&["config", "user.name", "Vmux Test"]).unwrap();
-        git.run(&["config", "user.email", "vmux@example.com"])
-            .unwrap();
-        git.run(&["config", "commit.gpgSign", "false"]).unwrap();
+        Self::run_git(root, &["config", "user.name", "Vmux Test"]).unwrap();
+        Self::run_git(root, &["config", "user.email", "vmux@example.com"]).unwrap();
+        Self::run_git(root, &["config", "commit.gpgSign", "false"]).unwrap();
     }
 
     fn prepare_repository(root: &Path) -> PathBuf {
@@ -164,7 +182,7 @@ struct MemoryKeyStore {
 
 impl MemoryKeyStore {
     fn status(&self, root: &Path, repository: &Path) -> VaultStatus {
-        VaultStatus::at(root, repository, |vault_id| self.load(vault_id))
+        VaultStatus::from((root, repository, |vault_id: &str| self.load(vault_id)))
     }
 
     fn load(&self, _vault_id: &str) -> Result<Zeroizing<Vec<u8>>, String> {
@@ -183,9 +201,12 @@ fn missing_vault_key_distinguishes_registered_recovery_methods() {
     let keys = MemoryKeyStore::default();
 
     assert_eq!(
-        RepositoryKey::new(repository.path(), |vault_id| keys.load(vault_id))
-            .load("vault")
-            .unwrap_err(),
+        Zeroizing::<Vec<u8>>::try_from(RepositoryKey {
+            repository: repository.path(),
+            vault_id: "vault",
+            load_key: |vault_id: &str| keys.load(vault_id),
+        })
+        .unwrap_err(),
         "This Vault is locked on this device. No recovery method is registered. Open it on a device that can already unlock it, then add a Recovery Key."
     );
 
@@ -202,9 +223,12 @@ fn missing_vault_key_distinguishes_registered_recovery_methods() {
     .unwrap();
 
     assert_eq!(
-        RepositoryKey::new(repository.path(), |vault_id| keys.load(vault_id))
-            .load("vault")
-            .unwrap_err(),
+        Zeroizing::<Vec<u8>>::try_from(RepositoryKey {
+            repository: repository.path(),
+            vault_id: "vault",
+            load_key: |vault_id: &str| keys.load(vault_id),
+        })
+        .unwrap_err(),
         "key unavailable",
         "with a recovery method on record the real error surfaces, not the no-method advice"
     );
@@ -215,13 +239,16 @@ fn vault_status_requires_an_accessible_encryption_key() {
     let root = TempDir::new("vmux-vault-storage").unwrap();
     let repository = FixedKeyStore::prepare_repository(root.path());
     let keys = FixedKeyStore::new(47);
-    let files = VaultSync(root.path()).collect().unwrap();
-    VaultRepositoryPath::at(&repository)
-        .write_encrypted_snapshot("vault-47", &keys.key, &files, None)
-        .unwrap();
-    GitRepository::at(&repository)
-        .commit("Initialize vmux Vault")
-        .unwrap();
+    let files = BTreeMap::<String, LocalEntry>::try_from(VaultSync(root.path())).unwrap();
+    VaultRepositoryPath::try_from((
+        &VaultRepositoryPath::at(&repository),
+        "vault-47",
+        keys.key.as_slice(),
+        &files,
+        None,
+    ))
+    .unwrap();
+    FixedKeyStore::commit_all(&repository, "Initialize vmux Vault").unwrap();
     VaultLocalState(&repository).write(root.path()).unwrap();
 
     assert!(keys.status(root.path(), &repository).unlocked);
@@ -363,46 +390,57 @@ fn github_auth_does_not_deadlock_when_io_task_pool_is_saturated() {
 fn encrypted_data_rejects_wrong_keys_and_tampering() {
     let key = vec![7; KEY_LEN];
     let wrong_key = vec![8; KEY_LEN];
-    let encrypted = VaultCrypto::new(&key)
-        .unwrap()
-        .encrypt(b"path", b"secret")
-        .unwrap();
+    let encrypted = Vec::try_from(VaultCrypto {
+        key: &key,
+        aad: b"path",
+        payload: b"secret",
+    })
+    .unwrap();
 
     assert_eq!(
-        VaultCrypto::new(&key)
-            .unwrap()
-            .decrypt(b"path", &encrypted)
-            .unwrap()
-            .as_slice(),
+        Zeroizing::<Vec<u8>>::try_from(VaultCrypto {
+            key: &key,
+            aad: b"path",
+            payload: &encrypted,
+        })
+        .unwrap()
+        .as_slice(),
         b"secret"
     );
     assert!(
-        VaultCrypto::new(&wrong_key)
-            .unwrap()
-            .decrypt(b"path", &encrypted)
-            .is_err()
+        Zeroizing::<Vec<u8>>::try_from(VaultCrypto {
+            key: &wrong_key,
+            aad: b"path",
+            payload: &encrypted,
+        })
+        .is_err()
     );
     let mut tampered = encrypted;
     *tampered.last_mut().unwrap() ^= 1;
     assert!(
-        VaultCrypto::new(&key)
-            .unwrap()
-            .decrypt(b"path", &tampered)
-            .is_err()
+        Zeroizing::<Vec<u8>>::try_from(VaultCrypto {
+            key: &key,
+            aad: b"path",
+            payload: &tampered,
+        })
+        .is_err()
     );
 }
 
 #[test]
 fn recovery_key_format_round_trips_and_rejects_invalid_input() {
     let key = [0xab; KEY_LEN];
-    let encoded = GeneratedRecoveryKey::format(&key);
+    let encoded = GeneratedRecoveryKey::from(key).display();
 
     assert!(encoded.starts_with("vmux-abab-"));
     assert_eq!(
-        GeneratedRecoveryKey::parse(&encoded).unwrap().as_slice(),
+        GeneratedRecoveryKey::try_from(encoded.as_str())
+            .unwrap()
+            .0
+            .as_slice(),
         &key
     );
-    assert!(GeneratedRecoveryKey::parse("vmux-not-a-key").is_err());
+    assert!(GeneratedRecoveryKey::try_from("vmux-not-a-key").is_err());
 }
 
 #[test]
@@ -410,30 +448,48 @@ fn recovery_key_creation_survives_remote_upload_failure() {
     let root = TempDir::new("vmux-vault-storage").unwrap();
     let repository = FixedKeyStore::prepare_repository(root.path());
     let keys = FixedKeyStore::new(44);
-    let files = VaultSync(root.path()).collect().unwrap();
-    VaultRepositoryPath::at(&repository)
-        .write_encrypted_snapshot("vault-44", &keys.key, &files, None)
-        .unwrap();
-    GitRepository::at(&repository)
-        .commit("Initialize vmux Vault")
-        .unwrap();
+    let files = BTreeMap::<String, LocalEntry>::try_from(VaultSync(root.path())).unwrap();
+    VaultRepositoryPath::try_from((
+        &VaultRepositoryPath::at(&repository),
+        "vault-44",
+        keys.key.as_slice(),
+        &files,
+        None,
+    ))
+    .unwrap();
+    FixedKeyStore::commit_all(&repository, "Initialize vmux Vault").unwrap();
     let unavailable = root.path().join("missing-remote.git");
-    GitRepository::at(&repository)
-        .run(&["remote", "add", "origin", unavailable.to_str().unwrap()])
-        .unwrap();
+    FixedKeyStore::run_git(
+        &repository,
+        &["remote", "add", "origin", unavailable.to_str().unwrap()],
+    )
+    .unwrap();
 
     let recovery_key_bytes = [46; KEY_LEN];
-    let recovery_key = GeneratedRecoveryKey::format(&recovery_key_bytes);
-    let recovery = VaultRecovery::at(root.path(), &repository)
-        .create_with(|vault_id| keys.load(vault_id), &recovery_key_bytes)
-        .unwrap();
+    let recovery_key = GeneratedRecoveryKey::from(recovery_key_bytes).display();
+    let vault_recovery = VaultRecovery {
+        repository: repository.clone(),
+    };
+    let recovery = RecoveryKeyCreation::try_from((
+        &vault_recovery,
+        |vault_id: &str| keys.load(vault_id),
+        recovery_key_bytes.as_slice(),
+    ))
+    .unwrap();
 
     assert!(recovery.pending_upload);
     assert_eq!(
-        GeneratedRecoveryKey::parse(&recovery_key).unwrap().len(),
+        GeneratedRecoveryKey::try_from(recovery_key.as_str())
+            .unwrap()
+            .0
+            .len(),
         KEY_LEN
     );
-    assert!(RecoveryEnvelope::read(&repository).unwrap().is_some());
+    assert!(
+        Option::<RecoveryEnvelope>::try_from(&VaultRepositoryPath::at(&repository))
+            .unwrap()
+            .is_some()
+    );
 }
 
 #[test]

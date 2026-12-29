@@ -1,14 +1,22 @@
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+
+#[cfg(feature = "host")]
+use bevy_tasks::block_on;
+#[cfg(feature = "host")]
+use vmux_ecs::channel::ChannelSender;
+use zeroize::Zeroizing;
 
 use super::VaultStorage;
 #[cfg(feature = "host")]
 use super::connect::GitHubAccountQuery;
 use super::connect::VaultRepository;
 #[cfg(feature = "host")]
-use super::keys::port::{KeyObservation, KeyPortIo};
+use super::key_port::{KeyObservation, ObserveKeyRequest};
 use super::recovery::RecoveryEnvelope;
-use super::repository::VaultRepositoryPath;
-use super::sync::VaultLocalState;
+use super::repository::{GitRepository, VaultRepositoryPath};
+use super::snapshot::{LocalFingerprint, LocalStateEntry, RemoteManifest};
+use super::sync::{VaultLocalState, VaultSync};
 
 use crate::state::{VaultProvider, VaultStatusSnapshot};
 
@@ -34,18 +42,126 @@ pub struct VaultStatus {
     pub error: String,
 }
 
-impl VaultStatus {
-    pub fn inspect(storage: &VaultStorage) -> Self {
-        Self::at(storage.root(), storage.repository(), |_| {
+impl From<&VaultStorage> for VaultStatus {
+    fn from(storage: &VaultStorage) -> Self {
+        Self::from((storage.root(), storage.repository(), |_: &str| {
             Err(super::keys::LOCKED.into())
-        })
+        }))
     }
+}
 
+impl<F: Fn(&str) -> Result<Zeroizing<Vec<u8>>, String>> From<(&Path, &Path, F)> for VaultStatus {
+    fn from((root, repository, load_key): (&Path, &Path, F)) -> Self {
+        let vault = VaultRepositoryPath::at(repository);
+        let initialized = repository.join(".git").is_dir();
+        let manifest = initialized
+            .then(|| RemoteManifest::try_from(&vault))
+            .transpose()
+            .ok()
+            .flatten();
+        let unlocked = manifest.as_ref().is_some_and(|manifest| {
+            PathBuf::from(&vault).is_file() && load_key(&manifest.vault_id).is_ok()
+        });
+        let mut status = Self {
+            root: root.to_path_buf(),
+            initialized,
+            encrypted: manifest.is_some(),
+            unlocked,
+            ..Self::default()
+        };
+        if let Some(manifest) = manifest {
+            status.vault_id = manifest.vault_id.clone();
+            status.cipher = manifest.cipher.clone();
+            match Option::<RecoveryEnvelope>::try_from(&vault) {
+                Ok(envelope) => status.recovery_enabled = envelope.is_some(),
+                Err(error) => status.error = error,
+            }
+        }
+        if initialized {
+            status.remote = String::try_from(GitRepository {
+                root: repository.to_path_buf(),
+                args: vec!["remote".into(), "get-url".into(), "origin".into()],
+            })
+            .unwrap_or_default();
+            status.branch = String::try_from(GitRepository {
+                root: repository.to_path_buf(),
+                args: vec!["branch".into(), "--show-current".into()],
+            })
+            .unwrap_or_default();
+            if let Ok(local) = BTreeMap::<String, LocalFingerprint>::try_from(VaultSync(root)) {
+                let state =
+                    BTreeMap::<String, LocalStateEntry>::try_from(VaultLocalState(repository))
+                        .unwrap_or_default();
+                status.tracked_count = local.len() as u32;
+                let paths = local
+                    .keys()
+                    .chain(state.keys())
+                    .cloned()
+                    .collect::<BTreeSet<_>>();
+                let changed: Vec<String> = paths
+                    .into_iter()
+                    .filter(|path| match (local.get(path), state.get(path)) {
+                        (Some(local), Some(state)) => {
+                            local.kind != state.kind
+                                || local.mode != state.mode
+                                || local.size != state.size
+                                || local.modified_secs != state.modified_secs
+                                || local.modified_nanos != state.modified_nanos
+                        }
+                        (None, None) => false,
+                        _ => true,
+                    })
+                    .collect();
+                status.dirty = changed.len() as u32;
+                status.pending_paths = if !changed.is_empty() {
+                    changed.into_iter().take(12).collect()
+                } else {
+                    local.keys().take(12).cloned().collect()
+                };
+            }
+            if !status.remote.is_empty() {
+                let counts = String::try_from(GitRepository {
+                    root: repository.to_path_buf(),
+                    args: vec![
+                        "rev-list".into(),
+                        "--left-right".into(),
+                        "--count".into(),
+                        "HEAD...@{upstream}".into(),
+                    ],
+                })
+                .unwrap_or_default();
+                let mut values = counts.split_whitespace();
+                status.ahead = values
+                    .next()
+                    .and_then(|value| value.parse().ok())
+                    .unwrap_or(0);
+                status.behind = values
+                    .next()
+                    .and_then(|value| value.parse().ok())
+                    .unwrap_or(0);
+            }
+        } else if root.join(".git").is_dir() {
+            status.error = "A legacy plaintext Vault was found. Create a new encrypted repository; reusing its remote would leave plaintext in Git history.".to_string();
+        }
+        status
+    }
+}
+
+impl VaultStatus {
     #[cfg(feature = "host")]
     pub(crate) fn current(storage: &VaultStorage, keys: &KeyObservation<'_>) -> Self {
-        Self::at(storage.root(), storage.repository(), |vault_id| {
-            KeyPortIo(keys.0).observe(vault_id)
-        })
+        Self::from((storage.root(), storage.repository(), |vault_id: &str| {
+            let (reply, response) = ChannelSender::bounded(1);
+            keys.0
+                .observe
+                .send(ObserveKeyRequest {
+                    origin: keys.0.origin,
+                    vault_id: vault_id.to_string(),
+                    reply,
+                })
+                .map_err(|_| "Vault key operation retired".to_string())?;
+            block_on(response.recv()).ok_or_else(|| "Vault key operation retired".to_string())?
+        }))
     }
 
     #[cfg(feature = "host")]
@@ -63,65 +179,6 @@ impl VaultStatus {
                 }
                 Err(error) => status.error = error,
             }
-        }
-        status
-    }
-
-    pub(super) fn at(
-        root: &Path,
-        repository: &Path,
-        load_key: impl Fn(&str) -> Result<zeroize::Zeroizing<Vec<u8>>, String>,
-    ) -> Self {
-        let vault = VaultRepositoryPath::at(repository);
-        let git = vault.git();
-        let initialized = repository.join(".git").is_dir();
-        let manifest = initialized
-            .then(|| vault.manifest())
-            .transpose()
-            .ok()
-            .flatten();
-        let unlocked = manifest.as_ref().is_some_and(|manifest| {
-            vault.state_path().is_file() && load_key(&manifest.vault_id).is_ok()
-        });
-        let mut status = Self {
-            root: root.to_path_buf(),
-            initialized,
-            encrypted: manifest.is_some(),
-            unlocked,
-            ..Self::default()
-        };
-        if let Some(manifest) = manifest {
-            status.vault_id = manifest.vault_id.clone();
-            status.cipher = manifest.cipher.clone();
-            match RecoveryEnvelope::read(repository) {
-                Ok(envelope) => status.recovery_enabled = envelope.is_some(),
-                Err(error) => status.error = error,
-            }
-        }
-        if initialized {
-            status.remote = git.optional(&["remote", "get-url", "origin"]);
-            status.branch = git.optional(&["branch", "--show-current"]);
-            if let Ok((tracked, dirty, pending_paths)) = VaultLocalState(repository).inventory(root)
-            {
-                status.tracked_count = tracked;
-                status.dirty = dirty;
-                status.pending_paths = pending_paths;
-            }
-            if !status.remote.is_empty() {
-                let counts =
-                    git.optional(&["rev-list", "--left-right", "--count", "HEAD...@{upstream}"]);
-                let mut values = counts.split_whitespace();
-                status.ahead = values
-                    .next()
-                    .and_then(|value| value.parse().ok())
-                    .unwrap_or(0);
-                status.behind = values
-                    .next()
-                    .and_then(|value| value.parse().ok())
-                    .unwrap_or(0);
-            }
-        } else if root.join(".git").is_dir() {
-            status.error = "A legacy plaintext Vault was found. Create a new encrypted repository; reusing its remote would leave plaintext in Git history.".to_string();
         }
         status
     }
@@ -153,7 +210,8 @@ impl VaultStatus {
         }
     }
 
-    pub(crate) fn sanitize_remote_url(raw: &str) -> Option<String> {
+    pub(crate) fn sanitized_remote(&self) -> Option<String> {
+        let raw = self.remote.as_str();
         if raw.is_empty() {
             return None;
         }
@@ -170,10 +228,6 @@ impl VaultStatus {
             return None;
         }
         Some(remote.to_string())
-    }
-
-    pub(crate) fn sanitized_remote(&self) -> Option<String> {
-        Self::sanitize_remote_url(&self.remote)
     }
 }
 

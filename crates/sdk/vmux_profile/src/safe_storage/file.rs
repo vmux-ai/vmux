@@ -22,7 +22,7 @@ impl AsRef<Path> for ProtectedFile {
     }
 }
 
-pub(crate) struct ProtectedFileBytes(pub(crate) Option<Vec<u8>>);
+pub struct ProtectedFileBytes(pub Option<Vec<u8>>);
 
 impl TryFrom<&ProtectedFile> for ProtectedFileBytes {
     type Error = SafeStorageError;
@@ -36,7 +36,7 @@ impl TryFrom<&ProtectedFile> for ProtectedFileBytes {
     }
 }
 
-pub(crate) struct ProtectedFileSaved(pub(crate) ());
+pub struct ProtectedFileSaved(pub ());
 
 impl TryFrom<(&ProtectedFile, &[u8])> for ProtectedFileSaved {
     type Error = SafeStorageError;
@@ -50,7 +50,7 @@ impl TryFrom<(&ProtectedFile, &[u8])> for ProtectedFileSaved {
     }
 }
 
-pub(crate) struct ProtectedFileRemoved(pub(crate) ());
+pub struct ProtectedFileRemoved(pub ());
 
 impl TryFrom<&ProtectedFile> for ProtectedFileRemoved {
     type Error = SafeStorageError;

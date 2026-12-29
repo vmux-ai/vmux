@@ -1,15 +1,14 @@
 use std::task::Waker;
 
 use bevy_ecs::prelude::*;
-use bevy_tasks::block_on;
 use vmux_ecs::channel::{ChannelReceiver, ChannelSender};
 use zeroize::Zeroizing;
 
 #[derive(Component, Clone)]
 pub(crate) struct KeyPort {
     pub(crate) origin: KeyOrigin,
-    load: ChannelSender<LoadKeyRequest>,
-    observe: ChannelSender<ObserveKeyRequest>,
+    pub(crate) load: ChannelSender<LoadKeyRequest>,
+    pub(crate) observe: ChannelSender<ObserveKeyRequest>,
     pub(crate) wake: Option<Waker>,
 }
 
@@ -35,32 +34,6 @@ impl<'a> KeyPortIo<'a> {
                 observe: observe_rx.0,
             },
         )
-    }
-
-    pub(crate) fn observe(&self, vault_id: &str) -> Result<Zeroizing<Vec<u8>>, String> {
-        let (reply, response) = ChannelSender::bounded(1);
-        self.0
-            .observe
-            .send(ObserveKeyRequest {
-                origin: self.0.origin,
-                vault_id: vault_id.to_string(),
-                reply,
-            })
-            .map_err(|_| "Vault key operation retired".to_string())?;
-        block_on(response.recv()).ok_or_else(|| "Vault key operation retired".to_string())?
-    }
-
-    pub(crate) fn load(&self, vault_id: &str) -> Result<Zeroizing<Vec<u8>>, String> {
-        let (reply, response) = ChannelSender::bounded(1);
-        self.0
-            .load
-            .send(LoadKeyRequest {
-                origin: self.0.origin,
-                vault_id: vault_id.to_string(),
-                reply,
-            })
-            .map_err(|_| "Vault key operation retired".to_string())?;
-        block_on(response.recv()).ok_or_else(|| "Vault key operation retired".to_string())?
     }
 
     pub(crate) fn observation(&self) -> KeyObservation<'a> {

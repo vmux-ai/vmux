@@ -486,10 +486,10 @@ mod tests {
         let mut world = World::new();
         world.add_observer(record_completion);
         let webview = world
-            .spawn(VaultSubscriber::pending(
+            .spawn(VaultSubscriber::from((
                 3,
                 VaultOperationKind::GenerateRecoveryKey,
-            ))
+            )))
             .id();
         world.trigger(VaultOperationCompleted {
             webview,
@@ -538,10 +538,10 @@ mod tests {
         let mut world = World::new();
         world.add_observer(record_completion);
         let webview = world
-            .spawn(VaultSubscriber::pending(
+            .spawn(VaultSubscriber::from((
                 3,
                 VaultOperationKind::GenerateRecoveryKey,
-            ))
+            )))
             .id();
         world.trigger(VaultOperationCompleted {
             webview,
@@ -652,10 +652,10 @@ mod tests {
         ));
         let webview = app
             .world_mut()
-            .spawn(VaultSubscriber::pending(
+            .spawn(VaultSubscriber::from((
                 7,
                 VaultOperationKind::CreateCloudFolder,
-            ))
+            )))
             .id();
         let op = app
             .world_mut()

@@ -124,7 +124,10 @@ impl VaultTextMerge<'_> {
         {
             return Err("Vault text merge requires UTF-8 files".to_string());
         }
-        let directory = env::temp_dir().join(format!("vmux-vault-merge-{}", Hex::random(8)?));
+        let directory = env::temp_dir().join(format!(
+            "vmux-vault-merge-{}",
+            String::from(Hex::try_from(8)?)
+        ));
         vmux_path::SecurePath::ensure_private_dir(&directory).map_err(|error| error.to_string())?;
         let baseline_path = directory.join("baseline");
         let local_path = directory.join("local");

@@ -13,9 +13,12 @@ use super::{
     SyncLocalFiles, SyncManifest, SyncOutcome, SyncPersistBaseline, SyncPhase, SyncRemoteBranch,
     SyncRemoteFiles, SyncResetRemote, SyncWriteLocalState, SyncWriteSnapshot,
 };
-use crate::storage::{VaultGitExec, VaultLocalStateFile, VaultRepositoryPath, VaultSync};
+use crate::storage::{
+    LocalEntry, RemoteManifest, VaultGitExec, VaultLocalStateFile, VaultRepositoryPath, VaultSync,
+};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use std::collections::BTreeMap;
 use std::task::Waker;
 use vmux_ecs::{JobWake, TaskPoll};
 use zeroize::Zeroizing;
@@ -191,9 +194,13 @@ fn submit_decode_remote(
             wake,
             job_wake.as_deref(),
             move || {
-                VaultRepositoryPath::at(&repository)
-                    .load_encrypted_snapshot(&key)
-                    .map(|(_, files)| files)
+                let mut files = BTreeMap::new();
+                RemoteManifest::try_from((
+                    &VaultRepositoryPath::at(&repository),
+                    key.as_slice(),
+                    &mut files,
+                ))?;
+                Ok(files)
             },
         )));
     }
@@ -250,7 +257,7 @@ fn submit_collect(
         commands.entity(op.entity).insert(CollectFilesTask::from((
             op.wake,
             job_wake.as_deref(),
-            move || VaultSync(&root).collect(),
+            move || BTreeMap::<String, LocalEntry>::try_from(VaultSync(&root)),
         )));
     }
 }
@@ -342,7 +349,7 @@ fn adopt_reconcile(
                     let repository = storage.0.repository().to_path_buf();
                     let files = remote.0.clone();
                     let task = LocalStateWriteTask::from((wake, job_wake.as_deref(), move || {
-                        VaultLocalStateFile(&repository).write_entries(&files)
+                        <()>::try_from(VaultLocalStateFile(&repository, &files))
                     }));
                     op.insert((
                         SyncBaseline(remote.0.clone()),
@@ -461,12 +468,14 @@ fn submit_write_snapshot(
             wake,
             job_wake.as_deref(),
             move || {
-                VaultRepositoryPath::at(&repository).write_encrypted_snapshot(
-                    &vault_id,
-                    &key,
+                VaultRepositoryPath::try_from((
+                    &VaultRepositoryPath::at(&repository),
+                    vault_id.as_str(),
+                    key.as_slice(),
                     &files,
                     Some(&remote),
-                )
+                ))
+                .map(|_| ())
             },
         )));
     }
