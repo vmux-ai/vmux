@@ -1,6 +1,9 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
 use std::future::Future;
+use std::mem;
 use std::pin::Pin;
 use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
@@ -78,7 +81,7 @@ impl PendingReads {
         let Some(slot) = slots.get_mut(&token) else {
             return;
         };
-        let asked = std::mem::replace(slot, Slot::Answered(measured));
+        let asked = mem::replace(slot, Slot::Answered(measured));
         drop(slots);
 
         if let Slot::Asked(Some(waker)) = asked {
@@ -140,16 +143,20 @@ impl Default for PendingReads {
 #[derive(Debug)]
 struct Gone;
 
-impl std::fmt::Display for Gone {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl Display for Gone {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         write!(f, "the element was gone before the page could measure it")
     }
 }
 
-impl std::error::Error for Gone {}
+impl Error for Gone {}
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::task::Wake;
+
     use super::*;
 
     fn poll_once(measurement: &mut Measurement) -> Poll<MountedResult<Measured>> {
@@ -187,17 +194,17 @@ mod tests {
 
     #[test]
     fn clearing_pending_reads_wakes_the_waiter() {
-        struct WakeCount(std::sync::atomic::AtomicUsize);
+        struct WakeCount(AtomicUsize);
 
-        impl std::task::Wake for WakeCount {
-            fn wake(self: std::sync::Arc<Self>) {
-                self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        impl Wake for WakeCount {
+            fn wake(self: Arc<Self>) {
+                self.0.fetch_add(1, Ordering::SeqCst);
             }
         }
 
         let reads = PendingReads::default();
         let mut measurement = reads.ask();
-        let wakes = std::sync::Arc::new(WakeCount(std::sync::atomic::AtomicUsize::new(0)));
+        let wakes = Arc::new(WakeCount(AtomicUsize::new(0)));
         let waker = Waker::from(wakes.clone());
         assert!(matches!(
             Pin::new(&mut measurement).poll(&mut Context::from_waker(&waker)),
@@ -206,7 +213,7 @@ mod tests {
 
         reads.clear();
 
-        assert_eq!(wakes.0.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(wakes.0.load(Ordering::SeqCst), 1);
         assert!(matches!(poll_once(&mut measurement), Poll::Ready(Err(_))));
     }
 

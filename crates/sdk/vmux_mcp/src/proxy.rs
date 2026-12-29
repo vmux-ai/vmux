@@ -1,14 +1,20 @@
 use std::collections::BTreeMap;
 use std::future::Future;
-use std::io::{BufRead, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
 use crossbeam_channel::{Sender, TrySendError};
 use serde_json::{Value, json};
+use tokio::runtime::Handle;
+use tokio::task::block_in_place;
+use tokio::time;
 use url::Url;
+use vmux_http::client::{AsyncHttpClient, AsyncHttpResponse};
 use vmux_job::process::{OwnedProcessGroup, OwnedProcessGroupIo};
+use vmux_tool::io::LocalFs;
+use vmux_tool::storage::LegacyToolsMigration;
 
 use crate::mcp_config::ResolvedServer;
 
@@ -28,7 +34,7 @@ pub(crate) struct StdioRelay {
     pub(crate) args: Vec<String>,
     pub(crate) env: BTreeMap<String, String>,
     pub(crate) cwd: Option<PathBuf>,
-    pub(crate) runtime: tokio::runtime::Handle,
+    pub(crate) runtime: Handle,
 }
 
 impl StdioRelay {
@@ -55,13 +61,13 @@ impl StdioRelay {
             .take()
             .ok_or("child stdout unavailable")?;
         let input_task = self.runtime.spawn_blocking(move || {
-            let mut stdin = std::io::stdin().lock();
-            let _ = std::io::copy(&mut stdin, &mut child_stdin);
+            let mut stdin = io::stdin().lock();
+            let _ = io::copy(&mut stdin, &mut child_stdin);
             let _ = child_stdin.flush();
         });
         let copy_result = {
-            let mut stdout = std::io::stdout().lock();
-            std::io::copy(&mut child_stdout, &mut stdout).and_then(|_| stdout.flush())
+            let mut stdout = io::stdout().lock();
+            io::copy(&mut child_stdout, &mut stdout).and_then(|_| stdout.flush())
         };
         drop(child);
         drop(input_task);
@@ -80,7 +86,7 @@ impl JsonRpcIo {
         line: &mut String,
     ) -> Result<usize, String> {
         line.clear();
-        let mut limited = std::io::Read::take(reader, (self.max_bytes as u64).saturating_add(1));
+        let mut limited = Read::take(reader, (self.max_bytes as u64).saturating_add(1));
         let count = limited.read_line(line).map_err(|error| error.to_string())?;
         if count > self.max_bytes {
             return Err(format!(
@@ -120,13 +126,9 @@ pub(crate) struct SseStreamClient {
 }
 
 impl SseStreamClient {
-    pub(crate) fn block_on<F: Future>(
-        &self,
-        runtime: &tokio::runtime::Handle,
-        future: F,
-    ) -> F::Output {
-        if tokio::runtime::Handle::try_current().is_ok() {
-            tokio::task::block_in_place(|| runtime.block_on(future))
+    pub(crate) fn block_on<F: Future>(&self, runtime: &Handle, future: F) -> F::Output {
+        if Handle::try_current().is_ok() {
+            block_in_place(|| runtime.block_on(future))
         } else {
             runtime.block_on(future)
         }
@@ -134,17 +136,17 @@ impl SseStreamClient {
 
     pub(crate) fn open(
         &self,
-        runtime: &tokio::runtime::Handle,
-        stream_client: &vmux_http::client::AsyncHttpClient,
+        runtime: &Handle,
+        stream_client: &AsyncHttpClient,
         url: &str,
         built: &[(String, String)],
-    ) -> Result<vmux_http::client::AsyncHttpResponse, String> {
+    ) -> Result<AsyncHttpResponse, String> {
         let mut headers = Vec::with_capacity(built.len() + 1);
         headers.push(("Accept".to_string(), "text/event-stream".to_string()));
         headers.extend(built.iter().cloned());
         let timeout = self.timeout;
         self.block_on(runtime, async {
-            tokio::time::timeout(timeout, stream_client.get(url, &headers))
+            time::timeout(timeout, stream_client.get(url, &headers))
                 .await
                 .map_err(|_| "timed out waiting for MCP SSE response headers".to_string())?
                 .map_err(|error| error.to_string())
@@ -153,7 +155,7 @@ impl SseStreamClient {
 
     pub(crate) async fn read_endpoint(
         &self,
-        response: &mut vmux_http::client::AsyncHttpResponse,
+        response: &mut AsyncHttpResponse,
         base_url: &Url,
     ) -> Result<(Url, Vec<u8>), String> {
         let mut buffer = Vec::new();
@@ -221,7 +223,7 @@ pub(crate) struct SseFramePump {
 impl SseFramePump {
     pub(crate) async fn pump(
         self,
-        mut response: vmux_http::client::AsyncHttpResponse,
+        mut response: AsyncHttpResponse,
         mut buffer: Vec<u8>,
         sender: Sender<Value>,
     ) {
@@ -243,7 +245,7 @@ impl SseFramePump {
                                 Err(TrySendError::Disconnected(_)) => return,
                                 Err(TrySendError::Full(returned)) => {
                                     value = returned;
-                                    tokio::time::sleep(Duration::from_millis(5)).await;
+                                    time::sleep(Duration::from_millis(5)).await;
                                 }
                             }
                         }
@@ -319,45 +321,39 @@ pub(crate) struct McpConfigLoader {
 
 impl McpConfigLoader {
     pub(crate) fn resolve_servers(&self) -> Result<(Vec<ResolvedServer>, Option<PathBuf>), String> {
-        vmux_tool::storage::LegacyToolsMigration(&self.config_dir)
+        LegacyToolsMigration(&self.config_dir)
             .migrate()
             .map_err(|error| error.to_string())?;
         let workspace = self.cwd.as_deref().and_then(crate::WorkspaceRoot::resolve);
         let mut input = crate::LayerInput::default();
-        if let Ok(text) = vmux_tool::io::LocalFs(&self.config_dir.join("mcp.ron")).read_to_string()
-        {
+        if let Ok(text) = LocalFs(&self.config_dir.join("mcp.ron")).read_to_string() {
             input.global = crate::ConfigFile::parse(&text).map_err(|error| error.to_string())?;
         }
         if self.profile_dir != self.config_dir
-            && let Ok(text) =
-                vmux_tool::io::LocalFs(&self.profile_dir.join("mcp.ron")).read_to_string()
+            && let Ok(text) = LocalFs(&self.profile_dir.join("mcp.ron")).read_to_string()
         {
             input.profile = crate::ConfigFile::parse(&text).map_err(|error| error.to_string())?;
         }
-        if let Ok(text) =
-            vmux_tool::io::LocalFs(&self.profile_dir.join("mcp-trust.ron")).read_to_string()
-        {
+        if let Ok(text) = LocalFs(&self.profile_dir.join("mcp-trust.ron")).read_to_string() {
             input.trust = crate::TrustStore::parse(&text).map_err(|error| error.to_string())?;
         }
         let checkout_root = if let Some(workspace) = &workspace {
             input.repo_root = Some(workspace.primary_root.to_string_lossy().into_owned());
-            if let Ok(text) = vmux_tool::io::LocalFs(&workspace.checkout_root.join(".vmux/mcp.ron"))
-                .read_to_string()
+            if let Ok(text) =
+                LocalFs(&workspace.checkout_root.join(".vmux/mcp.ron")).read_to_string()
             {
                 input.project =
                     crate::ConfigFile::parse(&text).map_err(|error| error.to_string())?;
             }
             if let Ok(text) =
-                vmux_tool::io::LocalFs(&workspace.primary_root.join(".vmux/mcp.local.ron"))
-                    .read_to_string()
+                LocalFs(&workspace.primary_root.join(".vmux/mcp.local.ron")).read_to_string()
             {
                 input.primary_local =
                     crate::ConfigFile::parse(&text).map_err(|error| error.to_string())?;
             }
             if workspace.checkout_root != workspace.primary_root
                 && let Ok(text) =
-                    vmux_tool::io::LocalFs(&workspace.checkout_root.join(".vmux/mcp.local.ron"))
-                        .read_to_string()
+                    LocalFs(&workspace.checkout_root.join(".vmux/mcp.local.ron")).read_to_string()
             {
                 input.worktree_local =
                     crate::ConfigFile::parse(&text).map_err(|error| error.to_string())?;

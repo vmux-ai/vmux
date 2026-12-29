@@ -1,5 +1,7 @@
+use std::panic;
+
 use bevy_app::{App, Plugin};
-use bevy_ecs::error::{BevyError, ErrorContext, ErrorHandler, Severity};
+use bevy_ecs::error::{self, BevyError, ErrorContext, ErrorHandler, Severity};
 
 #[derive(Clone, Copy, Debug)]
 pub struct ErrorHandlerPlugin {
@@ -21,13 +23,13 @@ impl ErrorHandlerPlugin {
 
     pub const fn match_severity() -> Self {
         Self {
-            handler: bevy_ecs::error::match_severity,
+            handler: error::match_severity,
         }
     }
 
     pub const fn panic() -> Self {
         Self {
-            handler: bevy_ecs::error::panic,
+            handler: error::panic,
         }
     }
 
@@ -41,7 +43,7 @@ impl ErrorHandlerPlugin {
 
     fn log_error(mut error: BevyError, ctx: ErrorContext) {
         if let Some(payload) = error.take_payload() {
-            std::panic::resume_unwind(payload);
+            panic::resume_unwind(payload);
         }
         let severity = error.severity();
         let kind = ctx.kind();
@@ -117,6 +119,7 @@ mod tests {
     use bevy_ecs::schedule::IntoScheduleConfigs;
     use tracing::field::{Field, Visit};
     use tracing::span::{Attributes, Id, Record};
+    use tracing::subscriber::with_default;
     use tracing::{Event, Level, Metadata, Subscriber};
 
     use super::*;
@@ -203,7 +206,7 @@ mod tests {
         let subscriber = CaptureSubscriber {
             events: Arc::clone(&events),
         };
-        tracing::subscriber::with_default(subscriber, run);
+        with_default(subscriber, run);
         events.lock().map(|guard| guard.clone()).unwrap_or_default()
     }
 

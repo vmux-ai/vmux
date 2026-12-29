@@ -2,6 +2,7 @@ use std::borrow::Cow;
 use std::cell::OnceCell;
 #[cfg(any(feature = "hot-reload", native_host))]
 use std::fs::OpenOptions;
+use std::ptr;
 
 use bevy_app::{App, Plugin};
 use objc2::MainThreadMarker;
@@ -15,6 +16,7 @@ use objc2_quartz_core::CACornerMask;
 use objc2_web_kit::WKProcessPool;
 use objc2_web_kit::WKWebViewConfiguration;
 use tracing::{error, warn};
+use wry::dpi::{LogicalPosition, LogicalSize};
 use wry::{Error as WryError, WebView, WebViewBuilder, WebViewBuilderExtMacos, WebViewExtMacOS};
 
 #[cfg(any(feature = "hot-reload", native_host))]
@@ -147,8 +149,8 @@ impl MacosWebView<'_> {
             parent.frame().size.height - frame.origin.y - frame.size.height
         };
         Some(wry::Rect {
-            position: wry::dpi::LogicalPosition::new(frame.origin.x, top).into(),
-            size: wry::dpi::LogicalSize::new(frame.size.width, frame.size.height).into(),
+            position: LogicalPosition::new(frame.origin.x, top).into(),
+            size: LogicalSize::new(frame.size.width, frame.size.height).into(),
         })
     }
 
@@ -173,7 +175,7 @@ impl MacosWebView<'_> {
             SiblingOrder::Front => subviews.lastObject(),
             SiblingOrder::Back => subviews.firstObject(),
         };
-        if occupant.is_some_and(|held| std::ptr::eq(&*held, view)) {
+        if occupant.is_some_and(|held| ptr::eq(&*held, view)) {
             return;
         }
         let mode = match order {
@@ -257,7 +259,7 @@ impl MacosWebView<'_> {
         };
         let holds_it = window
             .firstResponder()
-            .is_some_and(|current| std::ptr::eq(&*current as *const _ as *const NSView, view));
+            .is_some_and(|current| ptr::eq(&*current as *const _ as *const NSView, view));
         if holds_it {
             return true;
         }
@@ -277,9 +279,7 @@ impl MacosWebView<'_> {
             blue as f64 / 255.0,
             alpha as f64 / 255.0,
         );
-        unsafe {
-            wk.setUnderPageBackgroundColor(Some(&color));
-        }
+        unsafe { wk.setUnderPageBackgroundColor(Some(&color)) };
         let view: &NSView = &wk;
         view.setWantsLayer(true);
         if let Some(layer) = view.layer() {

@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::error::Error;
 use std::fmt;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -51,7 +52,7 @@ impl fmt::Display for McpGatewayError {
     }
 }
 
-impl std::error::Error for McpGatewayError {}
+impl Error for McpGatewayError {}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExternalToolDefinition {

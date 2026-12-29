@@ -1,8 +1,10 @@
 use std::collections::BTreeMap;
+use std::net::TcpListener;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
+use std::thread;
 use std::time::Duration;
 
 use bevy_ecs::prelude::Component;
@@ -19,7 +21,7 @@ const WAIT_TIMEOUT: Duration = Duration::from_secs(300);
 
 #[derive(Component)]
 pub(crate) struct OauthCallback {
-    pub(super) listener: Arc<std::net::TcpListener>,
+    pub(super) listener: Arc<TcpListener>,
     pub(crate) redirect: String,
 }
 
@@ -101,7 +103,7 @@ impl OauthCallbackPoller {
             if clock.now() >= deadline {
                 return Err("Authentication timed out".to_string());
             }
-            std::thread::sleep(Duration::from_millis(50));
+            thread::sleep(Duration::from_millis(50));
         }
     }
 }
@@ -122,7 +124,7 @@ impl CancelledWait {
             if remaining.is_zero() {
                 return Ok(());
             }
-            std::thread::sleep(remaining.min(Duration::from_millis(50)));
+            thread::sleep(remaining.min(Duration::from_millis(50)));
         }
     }
 }

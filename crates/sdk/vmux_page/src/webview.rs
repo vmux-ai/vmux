@@ -1,4 +1,6 @@
 #[cfg(native_webview)]
+use std::any::Any;
+#[cfg(native_webview)]
 use std::cell::{Cell, RefCell};
 #[cfg(native_webview)]
 use std::collections::HashMap;
@@ -328,7 +330,7 @@ impl WryWebView {
         self.dom.deliver(id, payload)
     }
 
-    pub fn deliver_typed(&self, id: &str, value: &dyn std::any::Any) -> bool {
+    pub fn deliver_typed(&self, id: &str, value: &dyn Any) -> bool {
         self.dom.deliver_typed(id, value)
     }
 

@@ -1,3 +1,4 @@
+use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -5,6 +6,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::task::Waker;
 
 use tracing::warn;
+use wry::RequestAsyncResponder;
+use wry::http::{HeaderMap, Request};
 
 use crate::webview::dom_request::{DomRequest, RequestQueue};
 use crate::webview::element::Element;
@@ -38,7 +41,7 @@ pub(crate) struct Dom {
     reads: PendingReads,
     lifecycle: LifecycleSink,
     mounted: Rc<Cell<bool>>,
-    parked: Rc<RefCell<Option<wry::RequestAsyncResponder>>>,
+    parked: Rc<RefCell<Option<RequestAsyncResponder>>>,
     pending_instance: Rc<RefCell<Option<crate::Instance>>>,
     navigation_revision: Rc<Cell<u64>>,
     ipc_epoch: Rc<Cell<u64>>,
@@ -269,11 +272,7 @@ impl Dom {
         batch
     }
 
-    pub(crate) fn serve_edits(
-        &self,
-        request: &wry::http::Request<Vec<u8>>,
-        responder: wry::RequestAsyncResponder,
-    ) {
+    pub(crate) fn serve_edits(&self, request: &Request<Vec<u8>>, responder: RequestAsyncResponder) {
         let Some(poll) = FramePoll::from(request) else {
             warn!(
                 "vmux_page: invalid edits poll revision={:?} epoch={:?} capability={:?}",
@@ -371,8 +370,8 @@ impl Dom {
 
     pub(crate) fn answer_event(
         &self,
-        request: &wry::http::Request<Vec<u8>>,
-        responder: wry::RequestAsyncResponder,
+        request: &Request<Vec<u8>>,
+        responder: RequestAsyncResponder,
     ) {
         let headers = request.headers();
         let selection = EventSelection::from(headers);
@@ -397,7 +396,7 @@ impl Dom {
         FrameResponse::new(responder).json(outcome.response_bytes());
     }
 
-    fn admit_event(&self, headers: &wry::http::HeaderMap) -> EventAdmission {
+    fn admit_event(&self, headers: &HeaderMap) -> EventAdmission {
         EventAdmission::admit(
             headers,
             self.navigation_revision.get(),
@@ -406,7 +405,7 @@ impl Dom {
         )
     }
 
-    fn refuse_poll(&self, responder: wry::RequestAsyncResponder) {
+    fn refuse_poll(&self, responder: RequestAsyncResponder) {
         let sequence = self
             .delivered_frame
             .borrow()
@@ -463,7 +462,7 @@ impl Dom {
 
     fn respond_attempt(
         &self,
-        responder: wry::RequestAsyncResponder,
+        responder: RequestAsyncResponder,
         frame: PageFrame,
         sequence: u64,
         failures: u8,
@@ -506,7 +505,7 @@ impl Dom {
         self.host.deliver(&self.reactor, id, payload)
     }
 
-    pub(crate) fn deliver_typed(&self, id: &str, value: &dyn std::any::Any) -> bool {
+    pub(crate) fn deliver_typed(&self, id: &str, value: &dyn Any) -> bool {
         self.host.deliver_typed(&self.reactor, id, value)
     }
 }

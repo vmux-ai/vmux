@@ -1,9 +1,11 @@
 use std::collections::BTreeMap;
-use std::io::{BufRead, Write};
+use std::io::{self, BufRead, Write};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::Value;
+use tokio::runtime::Handle;
+use tokio::time::timeout;
 use url::Url;
 use vmux_http::StatusCode;
 use vmux_http::client::AsyncHttpClient;
@@ -16,15 +18,11 @@ use super::relay::HttpRelay;
 pub(super) struct RemoteStdioLoop<'a> {
     relay: &'a HttpRelay,
     spec: &'a ServerSpec,
-    runtime: &'a tokio::runtime::Handle,
+    runtime: &'a Handle,
 }
 
 impl<'a> RemoteStdioLoop<'a> {
-    pub(super) fn new(
-        relay: &'a HttpRelay,
-        spec: &'a ServerSpec,
-        runtime: &'a tokio::runtime::Handle,
-    ) -> Self {
+    pub(super) fn new(relay: &'a HttpRelay, spec: &'a ServerSpec, runtime: &'a Handle) -> Self {
         Self {
             relay,
             spec,
@@ -42,7 +40,7 @@ impl<'a> RemoteStdioLoop<'a> {
                 auth,
                 ..
             } => {
-                let (stdin, stdout) = (std::io::stdin(), std::io::stdout());
+                let (stdin, stdout) = (io::stdin(), io::stdout());
                 let (mut reader, mut writer) = (stdin.lock(), stdout.lock());
                 HttpStdioLoop::new(
                     self.relay,
@@ -62,7 +60,7 @@ impl<'a> RemoteStdioLoop<'a> {
                 auth,
                 ..
             } => {
-                let stdin = std::io::stdin();
+                let stdin = io::stdin();
                 let mut reader = stdin.lock();
                 SseStdioLoop::new(
                     self.relay,
@@ -73,7 +71,7 @@ impl<'a> RemoteStdioLoop<'a> {
                     auth,
                     self.runtime,
                 )
-                .run(&mut reader, Arc::new(Mutex::new(std::io::stdout())))
+                .run(&mut reader, Arc::new(Mutex::new(io::stdout())))
             }
             ServerSpec::Stdio { .. } => unreachable!(),
         }
@@ -165,7 +163,7 @@ pub(super) struct SseStdioLoop<'a> {
     header_env: &'a BTreeMap<String, String>,
     bearer_env: Option<&'a str>,
     auth: &'a AuthSpec,
-    runtime: &'a tokio::runtime::Handle,
+    runtime: &'a Handle,
 }
 
 impl<'a> SseStdioLoop<'a> {
@@ -176,7 +174,7 @@ impl<'a> SseStdioLoop<'a> {
         header_env: &'a BTreeMap<String, String>,
         bearer_env: Option<&'a str>,
         auth: &'a AuthSpec,
-        runtime: &'a tokio::runtime::Handle,
+        runtime: &'a Handle,
     ) -> Self {
         Self {
             relay,
@@ -225,7 +223,7 @@ impl<'a> SseStdioLoop<'a> {
         }
         let base_url = Url::parse(self.url).map_err(|error| error.to_string())?;
         let (endpoint, leftover) = sse.block_on(self.runtime, async {
-            tokio::time::timeout(
+            timeout(
                 Duration::from_secs(60),
                 sse.read_endpoint(&mut response, &base_url),
             )

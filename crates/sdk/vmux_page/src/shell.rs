@@ -1,5 +1,10 @@
 use dioxus_interpreter_js::NATIVE_JS;
 use dioxus_interpreter_js::unified_bindings::SLEDGEHAMMER_JS;
+#[cfg(native_webview)]
+use wry::http::{
+    Response,
+    header::{CACHE_CONTROL, CONTENT_TYPE},
+};
 
 #[cfg(native_webview)]
 use crate::platform::CROSS_HOST_CSP;
@@ -110,7 +115,7 @@ if (vmuxRoot != null) {{
 }
 
 #[cfg(native_webview)]
-impl From<InterpreterShell> for wry::http::Response<Vec<u8>> {
+impl From<InterpreterShell> for Response<Vec<u8>> {
     fn from(mut shell: InterpreterShell) -> Self {
         let nonce = uuid::Uuid::new_v4().simple().to_string();
         let cross_host_csp = CROSS_HOST_CSP;
@@ -118,9 +123,9 @@ impl From<InterpreterShell> for wry::http::Response<Vec<u8>> {
             "default-src 'self' vmux: git:{cross_host_csp} data: blob:; script-src 'self' 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; img-src 'self' vmux: git: file:{cross_host_csp} data: blob:; media-src 'self' vmux: git: file: data: blob:; font-src 'self' vmux: data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
         );
         shell.script_nonce = Some(nonce);
-        wry::http::Response::builder()
-            .header(wry::http::header::CONTENT_TYPE, "text/html")
-            .header(wry::http::header::CACHE_CONTROL, "no-store")
+        Response::builder()
+            .header(CONTENT_TYPE, "text/html")
+            .header(CACHE_CONTROL, "no-store")
             .header("content-security-policy", csp)
             .header("x-content-type-options", "nosniff")
             .body(shell.html().into_bytes())
@@ -216,8 +221,7 @@ mod tests {
     #[cfg(native_webview)]
     #[test]
     fn into_response_emits_matching_nonce_in_csp_and_start_call_without_unsafe_eval() {
-        let response: wry::http::Response<Vec<u8>> =
-            InterpreterShell::new("main", "vmux://layout").into();
+        let response: Response<Vec<u8>> = InterpreterShell::new("main", "vmux://layout").into();
         let csp = response
             .headers()
             .get("content-security-policy")

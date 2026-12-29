@@ -62,7 +62,7 @@ mod tests {
 
     use bevy_ecs::error::{BevyError, ErrorContext};
     use bevy_ecs::prelude::*;
-    use bevy_ecs::schedule::{SystemExecutor, SystemSchedule};
+    use bevy_ecs::schedule::{FixedBitSet, SystemExecutor, SystemSchedule};
     use bevy_ecs::world::World;
 
     use super::*;
@@ -84,7 +84,7 @@ mod tests {
             &mut self,
             schedule: &mut SystemSchedule,
             world: &mut World,
-            skip_systems: Option<&bevy_ecs::schedule::FixedBitSet>,
+            skip_systems: Option<&FixedBitSet>,
             error_handler: fn(BevyError, ErrorContext),
         ) {
             self.runs.fetch_add(1, Ordering::SeqCst);

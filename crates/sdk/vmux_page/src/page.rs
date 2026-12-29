@@ -1,3 +1,13 @@
+use std::ptr;
+
+#[cfg(native_webview)]
+use vmux_ui::favicon::FaviconSource;
+#[cfg(native_webview)]
+use wry::http::Response;
+
+#[cfg(native_webview)]
+use crate::webview::route::PageRoutes;
+
 pub struct Page {
     pub url: &'static str,
     pub document_url: Option<&'static str>,
@@ -24,7 +34,7 @@ impl Page {
     }
 
     pub fn preserves_dom_for(&self, next: &Self) -> bool {
-        std::ptr::eq(self, next)
+        ptr::eq(self, next)
             || (self.document_url() == next.document_url()
                 && self.dom_group.is_some()
                 && self.dom_group == next.dom_group)
@@ -130,15 +140,15 @@ impl PageShell<'_> {
         self,
         appearance: crate::webview::Appearance,
         initial_frame: Option<crate::webview::InitialFrame>,
-    ) -> wry::http::Response<Vec<u8>> {
+    ) -> Response<Vec<u8>> {
         let page = self.0;
         let scheme = match appearance {
             crate::webview::Appearance::Light => "light",
             crate::webview::Appearance::Dark | crate::webview::Appearance::System => "dark",
         };
         let favicon = if page.favicon {
-            vmux_ui::favicon::FaviconSource::vmux(page.url)
-                .or_else(|| vmux_ui::favicon::FaviconSource::vmux(page.document_url()))
+            FaviconSource::vmux(page.url)
+                .or_else(|| FaviconSource::vmux(page.document_url()))
                 .map(|url| format!(r#"<link rel="icon" type="image/svg+xml" href="{url}"/>"#))
                 .unwrap_or_default()
         } else {
@@ -160,16 +170,13 @@ impl PageShell<'_> {
             r#"{} data-theme="{scheme}" style="color-scheme: {scheme}""#,
             page.html_attributes
         );
-        crate::InterpreterShell::new(
-            page.root_id,
-            crate::webview::route::PageRoutes::platform_document_url(page),
-        )
-        .with_head(head)
-        .with_html_attributes(html_attributes)
-        .with_body_class(page.body_class)
-        .with_root_class(page.root_class)
-        .with_initial_frame(initial_frame.map(|f| f.script()).unwrap_or_default())
-        .into()
+        crate::InterpreterShell::new(page.root_id, PageRoutes::platform_document_url(page))
+            .with_head(head)
+            .with_html_attributes(html_attributes)
+            .with_body_class(page.body_class)
+            .with_root_class(page.root_class)
+            .with_initial_frame(initial_frame.map(|f| f.script()).unwrap_or_default())
+            .into()
     }
 }
 

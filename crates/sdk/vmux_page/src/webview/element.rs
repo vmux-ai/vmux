@@ -1,4 +1,5 @@
-use std::future::Future;
+use std::any::Any;
+use std::future::{Future, ready};
 use std::pin::Pin;
 
 use dioxus_core::ElementId;
@@ -29,7 +30,7 @@ impl Element {
     fn queued(&self, request: DomRequest) -> Answer<()> {
         self.requests.push(request);
 
-        Box::pin(std::future::ready(Ok(())))
+        Box::pin(ready(Ok(())))
     }
 
     fn asked(&self, what: Measure) -> Measurement {
@@ -42,7 +43,7 @@ impl Element {
 }
 
 impl RenderedElementBacking for Element {
-    fn as_any(&self) -> &dyn std::any::Any {
+    fn as_any(&self) -> &dyn Any {
         self
     }
 

@@ -1,8 +1,10 @@
+use std::env;
+
 fn main() {
     println!("cargo::rustc-check-cfg=cfg(host)");
     println!("cargo::rustc-check-cfg=cfg(ui)");
 
-    let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    let os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let phone = os == "ios";
 
     if phone || os == "macos" || os == "windows" {

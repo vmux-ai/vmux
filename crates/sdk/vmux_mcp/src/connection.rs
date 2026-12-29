@@ -5,10 +5,12 @@ use std::sync::{
 
 use bevy_app::prelude::*;
 use bevy_app::{App, Plugin};
+use bevy_ecs::change_detection::Tick;
 use bevy_ecs::prelude::*;
 use vmux_api::mcp::{
-    McpAuthorization, McpLinkOpenRequest, McpServerCancelRequest, McpServerEntry,
-    McpServerOperation, McpServerRequest, McpServerResult, McpServersRequest, McpServersUiState,
+    ConnectorSetupRoute, McpAuthorization, McpLinkOpenRequest, McpServerCancelRequest,
+    McpServerEntry, McpServerOperation, McpServerRequest, McpServerResult, McpServersRequest,
+    McpServersUiState,
 };
 use vmux_api::{RoutePattern, VmuxRoute};
 use vmux_ecs::{
@@ -141,7 +143,7 @@ fn cancel(
 }
 
 #[derive(Component)]
-struct SetupOwner(vmux_api::mcp::ConnectorSetupRoute);
+struct SetupOwner(ConnectorSetupRoute);
 
 fn page_ready(
     trigger: On<UiPageReady>,
@@ -153,7 +155,7 @@ fn page_ready(
     let Ok(page) = pages.get(target) else {
         return;
     };
-    let setup = vmux_api::mcp::ConnectorSetupRoute::parse(&page.url);
+    let setup = ConnectorSetupRoute::parse(&page.url);
     if owners
         .get(target)
         .is_ok_and(|owner| Some(&owner.0) != setup.as_ref())
@@ -408,7 +410,7 @@ pub(super) struct McpObservationVersion {
     pub(super) next: u64,
     pub(super) current: u64,
     pub(super) valid: bool,
-    pub(super) source_tick: Option<bevy_ecs::change_detection::Tick>,
+    pub(super) source_tick: Option<Tick>,
 }
 
 #[derive(Component, Clone, serde::Serialize, serde::Deserialize)]

@@ -5,12 +5,16 @@ use std::sync::OnceLock;
 use std::task::Waker;
 
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use dioxus::prelude::*;
 use dioxus_core::ElementId;
 use dioxus_html::{EventData, HtmlEvent, SerializedMouseData};
+use rkyv::rancor;
 use vmux_api::BinEvent;
-use vmux_ui::hooks::EventListenerError;
+use vmux_api::address::{PageAddress, PageAddressPublish};
+use vmux_ui::hooks::{DeferredSend, EventListenerError, use_ui_state};
 use vmux_ui::transport::HostBinding;
+use wry::http::{HeaderMap, Request};
 
 use super::{
     DeferredEvent, DeferredEvents, DeliveredFrame, Dom, EventAdmission, FRAME_APPLIED,
@@ -107,8 +111,8 @@ fn Subscribing() -> Element {
     let revision = HostBinding::current().unwrap().navigation_revision();
     use_effect(use_reactive!(|revision| {
         let _ = revision;
-        vmux_ui::hooks::DeferredSend::new(&vmux_api::address::PageAddressPublish {
-            address: vmux_api::address::PageAddress::default(),
+        DeferredSend::new(&PageAddressPublish {
+            address: PageAddress::default(),
         })
         .send()
         .unwrap();
@@ -142,16 +146,14 @@ fn initial_subscriptions_reissue_after_navigation_and_preserve_the_input_gate() 
     dom.interaction_epoch_changed(1);
     let sent = recorded.borrow();
     assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0].id, vmux_api::address::PageAddressPublish::id());
-    rkyv::from_bytes::<vmux_api::address::PageAddressPublish, rkyv::rancor::Error>(&sent[0].bytes)
-        .unwrap();
+    assert_eq!(sent[0].id, PageAddressPublish::id());
+    rkyv::from_bytes::<PageAddressPublish, rancor::Error>(&sent[0].bytes).unwrap();
     assert_eq!((sent[0].revision, sent[0].epoch), (2, 2));
 }
 
-fn event_headers(event: HtmlEvent, revision: u64) -> wry::http::HeaderMap {
-    let encoded = base64::engine::general_purpose::STANDARD
-        .encode(serde_json::to_vec(&event).expect("an event serializes"));
-    let mut headers = wry::http::HeaderMap::new();
+fn event_headers(event: HtmlEvent, revision: u64) -> HeaderMap {
+    let encoded = STANDARD.encode(serde_json::to_vec(&event).expect("an event serializes"));
+    let mut headers = HeaderMap::new();
     headers.insert("dioxus-data", encoded.parse().unwrap());
     headers.insert("x-vmux-navigation", revision.to_string().parse().unwrap());
     headers.insert("x-vmux-ipc-epoch", "1".parse().unwrap());
@@ -168,7 +170,7 @@ fn click_event() -> HtmlEvent {
 }
 
 fn frame_poll(dom: &Dom, revision: u64, header: &str, sequence: u64) -> FramePoll {
-    let request = wry::http::Request::builder()
+    let request = Request::builder()
         .header(NAVIGATION_REVISION, revision.to_string())
         .header(FRAME_EPOCH, dom.ipc_epoch.get().to_string())
         .header(FRAME_CAPABILITY, dom.frame_capability.to_string())
@@ -187,7 +189,7 @@ fn initial_poll(frame: &InitialFrame) -> FramePoll {
         .strip_suffix(';')
         .unwrap();
     let packet: serde_json::Value = serde_json::from_str(json).unwrap();
-    let request = wry::http::Request::builder()
+    let request = Request::builder()
         .header(NAVIGATION_REVISION, packet["revision"].as_str().unwrap())
         .header(FRAME_EPOCH, packet["epoch"].as_str().unwrap())
         .header(FRAME_CAPABILITY, packet["capability"].as_str().unwrap())
@@ -306,8 +308,7 @@ fn deferred_events_are_coalesced_bounded_and_identity_scoped() {
         bubbles: false,
         data: EventData::Mounted,
     };
-    let encoded =
-        base64::engine::general_purpose::STANDARD.encode(serde_json::to_vec(&event).unwrap());
+    let encoded = STANDARD.encode(serde_json::to_vec(&event).unwrap());
     let mut coalesced = DeferredEvents::default();
     coalesced.push(DeferredEvent {
         revision: 1,
@@ -333,8 +334,7 @@ fn deferred_events_are_coalesced_bounded_and_identity_scoped() {
             bubbles: false,
             data: EventData::Mounted,
         };
-        let encoded =
-            base64::engine::general_purpose::STANDARD.encode(serde_json::to_vec(&event).unwrap());
+        let encoded = STANDARD.encode(serde_json::to_vec(&event).unwrap());
         bounded.push(DeferredEvent {
             revision: 1,
             epoch: 1,
@@ -390,7 +390,7 @@ struct PaintState {
 
 #[component]
 fn PopulatedPage() -> Element {
-    let state = vmux_ui::hooks::use_ui_state::<PaintState>().state;
+    let state = use_ui_state::<PaintState>().state;
     let state = state.read();
     rsx! { div {
         if state.text.is_empty() { "placeholder" } else { "{state.text}" }
@@ -414,7 +414,7 @@ fn an_unacknowledged_interaction_change_preserves_displayed_data_without_another
     let frame = vmux_api::UiStateFrame::<PaintState, PaintState>::Snapshot(PaintState {
         text: "already rendered data".to_string(),
     });
-    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&frame).unwrap();
+    let bytes = rkyv::to_bytes::<rancor::Error>(&frame).unwrap();
     assert!(dom.deliver(PaintState::id(), &bytes));
     dom.page_flushed();
     let populated = dom.next_batch().unwrap();
@@ -504,7 +504,7 @@ fn document_reload_rebuilds_the_current_page() {
 fn malformed_event_is_refused_while_the_surface_is_blocked() {
     let blocked = Rc::new(Cell::new(true));
     let dom = mount_dom(First, Instance::default(), &embedding(), blocked);
-    let mut headers = wry::http::HeaderMap::new();
+    let mut headers = HeaderMap::new();
     headers.insert("x-vmux-navigation", "1".parse().unwrap());
     headers.insert("x-vmux-ipc-epoch", "1".parse().unwrap());
 

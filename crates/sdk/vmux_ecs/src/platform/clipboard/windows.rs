@@ -6,6 +6,7 @@ use std::mem;
 use std::ptr;
 #[cfg(target_os = "windows")]
 use std::slice;
+use std::str;
 #[cfg(target_os = "windows")]
 use std::thread;
 #[cfg(target_os = "windows")]
@@ -141,7 +142,7 @@ impl TryFrom<&[u8]> for HtmlFragment {
     fn try_from(raw: &[u8]) -> Result<Self, Self::Error> {
         let trimmed_len = raw.iter().position(|&byte| byte == 0).unwrap_or(raw.len());
         let payload = &raw[..trimmed_len];
-        let text = std::str::from_utf8(payload).map_err(|_| ())?;
+        let text = str::from_utf8(payload).map_err(|_| ())?;
         let mut start_fragment: Option<usize> = None;
         let mut end_fragment: Option<usize> = None;
         let mut start_html: Option<usize> = None;
@@ -170,7 +171,7 @@ impl TryFrom<&[u8]> for HtmlFragment {
             },
         };
         if let Some((start, end)) = range {
-            let fragment = std::str::from_utf8(&payload[start..end]).map_err(|_| ())?;
+            let fragment = str::from_utf8(&payload[start..end]).map_err(|_| ())?;
             return Ok(Self(fragment.to_owned()));
         }
         if let Some((_, after_start)) = text.split_once("<!--StartFragment-->")
@@ -531,7 +532,7 @@ mod tests {
         let fragment = "<p>Hello <b>caf\u{00e9} \u{1f680}</b></p>";
         let framed = CfHtml::from(fragment);
         assert_eq!(framed.0.last(), Some(&0));
-        let header_text = std::str::from_utf8(&framed.0[..framed.0.len() - 1]).unwrap();
+        let header_text = str::from_utf8(&framed.0[..framed.0.len() - 1]).unwrap();
         assert!(header_text.starts_with("Version:0.9\r\nStartHTML:0000000105\r\n"));
         assert!(header_text.contains("<!--StartFragment-->"));
         assert!(header_text.contains("<!--EndFragment-->"));

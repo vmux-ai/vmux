@@ -4,6 +4,7 @@ use std::task::Waker;
 
 pub use crate::LifecycleUpdate;
 use vmux_ui::hooks::EventListenerError;
+use wry::http::{Response, header::CONTENT_TYPE};
 
 pub struct Embedding {
     pub outbox: Outbox,
@@ -133,9 +134,9 @@ impl From<wry::RequestAsyncResponder> for AssetReply {
 
 impl AssetReply {
     pub fn respond(self, status: u16, mime: &str, body: Vec<u8>) {
-        let built = wry::http::Response::builder()
+        let built = Response::builder()
             .status(status)
-            .header(wry::http::header::CONTENT_TYPE, mime)
+            .header(CONTENT_TYPE, mime)
             .header("x-content-type-options", "nosniff")
             .body(body);
         match built {
@@ -148,9 +149,9 @@ impl AssetReply {
     }
 
     pub fn fail(self, reason: &str) {
-        let response = wry::http::Response::builder()
+        let response = Response::builder()
             .status(500)
-            .header(wry::http::header::CONTENT_TYPE, "text/plain")
+            .header(CONTENT_TYPE, "text/plain")
             .body(reason.as_bytes().to_vec())
             .expect("a literal status and body always build");
         self.0.respond(response);

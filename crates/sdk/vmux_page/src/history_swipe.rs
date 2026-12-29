@@ -1,3 +1,5 @@
+use vmux_ui::motion::Motion;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HistorySwipe(String);
 
@@ -30,7 +32,7 @@ impl From<&str> for HistorySwipe {
                 .replace("__VMUX_HISTORY_CALLBACK__", callback)
                 .replace(
                     "__VMUX_HISTORY_FEEDBACK_MS__",
-                    &vmux_ui::motion::Motion::FEEDBACK_MS.to_string(),
+                    &Motion::FEEDBACK_MS.to_string(),
                 ),
         )
     }
