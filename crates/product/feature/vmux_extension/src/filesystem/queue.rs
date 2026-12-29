@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
@@ -44,6 +45,12 @@ impl Plugin for QueuePlugin {
                 .in_set(JobSet::Apply)
                 .before(ExtensionSet::Step),
         )
+        .configure_sets(
+            Update,
+            (QueueSet::Receive, QueueSet::Start)
+                .chain()
+                .after(ExtensionSet::Step),
+        )
         .add_systems(
             Update,
             (
@@ -51,13 +58,23 @@ impl Plugin for QueuePlugin {
                 receive_cleanups,
                 receive_writes,
                 receive_materializations,
-                ApplyDeferred,
-                start.run_if(any_with_component::<Queued>),
             )
                 .chain()
-                .after(ExtensionSet::Step),
+                .in_set(QueueSet::Receive),
+        )
+        .add_systems(
+            Update,
+            (ApplyDeferred, start.run_if(any_with_component::<Queued>))
+                .chain()
+                .in_set(QueueSet::Start),
         );
     }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum QueueSet {
+    Receive,
+    Start,
 }
 
 fn receive_reads(
@@ -69,8 +86,7 @@ fn receive_reads(
 ) {
     for request in requests.read() {
         let ticket = &request.0;
-        let directory =
-            std::path::PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.directory));
+        let directory = PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.directory));
         if roots.iter().any(|(owner, row)| {
             owner != ticket.owner
                 && vmux_path::PathIdentity::resolve(&row.root.0).as_path() == directory
@@ -87,10 +103,7 @@ fn receive_reads(
         {
             continue;
         }
-        clock.0 = clock
-            .0
-            .checked_add(1)
-            .expect("extension IO order exhausted");
+        clock.0 = clock.0.saturating_add(1);
         commands.spawn((
             Queued::bundle(ticket.clone(), directory.clone(), clock.0),
             ReadJob {
@@ -115,12 +128,8 @@ fn receive_cleanups(
         {
             continue;
         }
-        let directory =
-            std::path::PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.directory));
-        clock.0 = clock
-            .0
-            .checked_add(1)
-            .expect("extension IO order exhausted");
+        let directory = PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.directory));
+        clock.0 = clock.0.saturating_add(1);
         commands.spawn((
             Queued::bundle(ticket.clone(), directory.clone(), clock.0),
             CleanupJob {
@@ -145,12 +154,8 @@ fn receive_writes(
         {
             continue;
         }
-        let directory =
-            std::path::PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.directory));
-        clock.0 = clock
-            .0
-            .checked_add(1)
-            .expect("extension IO order exhausted");
+        let directory = PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.directory));
+        clock.0 = clock.0.saturating_add(1);
         commands.spawn((
             Queued::bundle(ticket.clone(), directory.clone(), clock.0),
             WriteJob {
@@ -175,12 +180,8 @@ fn receive_materializations(
         {
             continue;
         }
-        let directory =
-            std::path::PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.directory));
-        clock.0 = clock
-            .0
-            .checked_add(1)
-            .expect("extension IO order exhausted");
+        let directory = PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.directory));
+        clock.0 = clock.0.saturating_add(1);
         commands.spawn((
             Queued::bundle(ticket.clone(), directory.clone(), clock.0),
             MaterializeJob {

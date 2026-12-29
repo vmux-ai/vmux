@@ -1,4 +1,5 @@
-use std::path::{Path, PathBuf};
+use std::io::ErrorKind;
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use bevy_app::{App, Plugin};
@@ -88,7 +89,7 @@ impl<'a> FileStore<'a> {
         let loaded_path = self.0.join("loaded").join(format!("{profile}.txt"));
         BoundedFile::read_regular_to_string(loaded_path, Self::MAX_TEXT_BYTES)
             .or_else(|error| {
-                if error.kind() == std::io::ErrorKind::NotFound {
+                if error.kind() == ErrorKind::NotFound {
                     BoundedFile::read_regular_to_string(
                         self.0.join("loaded.txt"),
                         Self::MAX_TEXT_BYTES,
@@ -133,7 +134,7 @@ impl<'a> FileStore<'a> {
     pub fn read(&self) -> Result<Index, String> {
         match BoundedFile::read_regular_to_string(self.0.join("index.json"), Self::MAX_TEXT_BYTES) {
             Ok(source) => source.parse(),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Index::default()),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(Index::default()),
             Err(error) => Err(error.to_string()),
         }
     }
@@ -175,8 +176,10 @@ impl ExtensionMaintenance<'_> {
             }
             DirectoryTreeRemoved::try_from(source.as_path()).map_err(|error| error.to_string())?;
         } else {
-            DirectoryTreeCreated::try_from(destination.parent().unwrap())
-                .map_err(|error| error.to_string())?;
+            let parent = destination
+                .parent()
+                .ok_or("extension destination has no parent")?;
+            DirectoryTreeCreated::try_from(parent).map_err(|error| error.to_string())?;
             EntryRenamed::try_from((source.as_path(), destination.as_path()))
                 .map_err(|error| error.to_string())?;
         }
@@ -188,9 +191,7 @@ impl ExtensionMaintenance<'_> {
             return Err("invalid extension cleanup identity".into());
         }
         let mut profile = Path::new(&request.profile).components();
-        if !matches!(profile.next(), Some(std::path::Component::Normal(_)))
-            || profile.next().is_some()
-        {
+        if !matches!(profile.next(), Some(Component::Normal(_))) || profile.next().is_some() {
             return Err("invalid extension cleanup profile".into());
         }
         let runtime = self

@@ -1,4 +1,5 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
+use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
@@ -102,7 +103,7 @@ impl Index {
         if self.version > Index::VERSION {
             return Err("unsupported extension index version".into());
         }
-        let mut ids = std::collections::HashSet::new();
+        let mut ids = HashSet::new();
         for entry in &self.entries {
             if entry.id.len() != 32 || !entry.id.bytes().all(|byte| (b'a'..=b'p').contains(&byte)) {
                 return Err("invalid extension package identity".into());
@@ -137,7 +138,7 @@ impl Index {
     }
 }
 
-impl std::str::FromStr for Index {
+impl FromStr for Index {
     type Err = String;
 
     fn from_str(source: &str) -> Result<Self, Self::Err> {

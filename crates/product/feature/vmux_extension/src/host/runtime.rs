@@ -339,6 +339,8 @@ impl BridgeConfig {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use vmux_test::TestTempDir;
 
     use super::*;
@@ -349,12 +351,12 @@ mod tests {
         let id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         let version = "1.0";
         let source = FileStore::source_dir(root.path(), id, version);
-        std::fs::create_dir_all(&source).unwrap();
+        fs::create_dir_all(&source).unwrap();
         let original_manifest = format!(
             r#"{{"manifest_version":3,"name":"test","version":"{version}","background":{{"service_worker":"background.js"}}}}"#
         );
-        std::fs::write(source.join("manifest.json"), &original_manifest).unwrap();
-        std::fs::write(source.join("background.js"), "original worker").unwrap();
+        fs::write(source.join("manifest.json"), &original_manifest).unwrap();
+        fs::write(source.join("background.js"), "original worker").unwrap();
         let entry = snapshot::ExtEntry {
             id: id.into(),
             name: "test".into(),
@@ -374,22 +376,21 @@ mod tests {
         )));
         assert_eq!(prepared.dir.file_name().unwrap(), "current");
         assert_eq!(
-            std::fs::read_to_string(source.join("manifest.json")).unwrap(),
+            fs::read_to_string(source.join("manifest.json")).unwrap(),
             original_manifest
         );
-        let generated: Value = serde_json::from_str(
-            &std::fs::read_to_string(prepared.dir.join("manifest.json")).unwrap(),
-        )
-        .unwrap();
+        let generated: Value =
+            serde_json::from_str(&fs::read_to_string(prepared.dir.join("manifest.json")).unwrap())
+                .unwrap();
         let worker = generated["background"]["service_worker"].as_str().unwrap();
-        let loader = std::fs::read_to_string(prepared.dir.join(worker)).unwrap();
+        let loader = fs::read_to_string(prepared.dir.join(worker)).unwrap();
         assert!(loader.contains("importScripts(\"vmux_runtime.js\")"));
         assert!(loader.contains("importScripts(\"vmux_patch.js\")"));
         assert!(loader.contains("importScripts(\"background.js\")"));
         assert!(prepared.dir.join("vmux_bridge.html").exists());
         assert!(!prepared.dir.join("vmux_bridge.js").exists());
         assert!(
-            std::fs::read_to_string(prepared.dir.join("vmux_runtime.js"))
+            fs::read_to_string(prepared.dir.join("vmux_runtime.js"))
                 .unwrap()
                 .contains("__vmux_extension_keepalive_v1")
         );
@@ -418,15 +419,15 @@ mod tests {
         let id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         let version = "1.0";
         let source = FileStore::source_dir(root.path(), id, version);
-        std::fs::create_dir_all(&source).unwrap();
-        std::fs::write(
+        fs::create_dir_all(&source).unwrap();
+        fs::write(
             source.join("manifest.json"),
             format!(
                 r#"{{"manifest_version":3,"name":"test","version":"{version}","background":{{"service_worker":"background.js"}}}}"#
             ),
         )
         .unwrap();
-        std::fs::write(source.join("background.js"), "original worker").unwrap();
+        fs::write(source.join("background.js"), "original worker").unwrap();
         let entry = snapshot::ExtEntry {
             id: id.into(),
             name: "test".into(),
@@ -454,15 +455,15 @@ mod tests {
         let id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         let version = "1.0";
         let source = FileStore::source_dir(root.path(), id, version);
-        std::fs::create_dir_all(source.join("sw")).unwrap();
-        std::fs::write(
+        fs::create_dir_all(source.join("sw")).unwrap();
+        fs::write(
             source.join("manifest.json"),
             format!(
                 r#"{{"manifest_version":3,"name":"test","version":"{version}","background":{{"service_worker":"sw/main.js", "type": "module"}}}}"#
             ),
         )
         .unwrap();
-        std::fs::write(source.join("sw/main.js"), "original worker").unwrap();
+        fs::write(source.join("sw/main.js"), "original worker").unwrap();
         let entry = snapshot::ExtEntry {
             id: id.into(),
             name: "test".into(),
@@ -475,12 +476,11 @@ mod tests {
         let prepared =
             PreparedRuntime::prepare(root.path(), root.path(), "personal", &entry).unwrap();
 
-        let generated: Value = serde_json::from_str(
-            &std::fs::read_to_string(prepared.dir.join("manifest.json")).unwrap(),
-        )
-        .unwrap();
+        let generated: Value =
+            serde_json::from_str(&fs::read_to_string(prepared.dir.join("manifest.json")).unwrap())
+                .unwrap();
         let worker = generated["background"]["service_worker"].as_str().unwrap();
-        let loader = std::fs::read_to_string(prepared.dir.join(worker)).unwrap();
+        let loader = fs::read_to_string(prepared.dir.join(worker)).unwrap();
         let runtime = loader.find("import \"./vmux_runtime.js\"").unwrap();
         let patch = loader.find("import \"./vmux_patch.js\"").unwrap();
         let original = loader.find("import \"./sw/main.js\"").unwrap();
@@ -494,15 +494,15 @@ mod tests {
         let id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         let version = "1.0";
         let source = FileStore::source_dir(root.path(), id, version);
-        std::fs::create_dir_all(&source).unwrap();
-        std::fs::write(
+        fs::create_dir_all(&source).unwrap();
+        fs::write(
             source.join("manifest.json"),
             format!(
                 r#"{{"manifest_version":3,"name":"test","version":"{version}","background":{{"service_worker":"background.js"}}}}"#
             ),
         )
         .unwrap();
-        std::fs::write(source.join("background.js"), "original worker").unwrap();
+        fs::write(source.join("background.js"), "original worker").unwrap();
         let mut entry = snapshot::ExtEntry {
             id: id.into(),
             name: "test".into(),
@@ -511,7 +511,7 @@ mod tests {
             source_hash: FileStore::source_hash(&source).unwrap(),
             ..Default::default()
         };
-        std::fs::write(
+        fs::write(
             source.join("manifest.json"),
             r#"{
                 "manifest_version": 3,
@@ -530,10 +530,9 @@ mod tests {
         let prepared =
             PreparedRuntime::prepare(root.path(), root.path(), "personal", &entry).unwrap();
 
-        let generated: Value = serde_json::from_str(
-            &std::fs::read_to_string(prepared.dir.join("manifest.json")).unwrap(),
-        )
-        .unwrap();
+        let generated: Value =
+            serde_json::from_str(&fs::read_to_string(prepared.dir.join("manifest.json")).unwrap())
+                .unwrap();
         assert_eq!(
             generated["content_scripts"][0]["js"],
             serde_json::json!([
@@ -544,13 +543,12 @@ mod tests {
         );
         assert!(generated["content_scripts"][1].get("js").is_none());
         let retry =
-            std::fs::read_to_string(prepared.dir.join(PreparedRuntime::CONTENT_SCRIPT_FILE))
-                .unwrap();
+            fs::read_to_string(prepared.dir.join(PreparedRuntime::CONTENT_SCRIPT_FILE)).unwrap();
         assert!(retry.contains("Receiving end does not exist"));
         assert!(retry.contains("sendCallback(args, callback, attempt + 1)"));
         assert!(retry.contains("sendPromise(args, attempt + 1)"));
         assert!(retry.contains("__vmuxSenderUrl"));
-        let worker = std::fs::read_to_string(prepared.dir.join("vmux_runtime.js")).unwrap();
+        let worker = fs::read_to_string(prepared.dir.join("vmux_runtime.js")).unwrap();
         assert!(worker.contains("senderWithTab(message, sender, useLastTab)"));
         assert!(worker.contains("triggerAutofillScriptInjection"));
         assert!(worker.contains("normalizePortSender(port)"));
@@ -564,15 +562,15 @@ mod tests {
         let id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         let version = "1.0";
         let source = FileStore::source_dir(root.path(), id, version);
-        std::fs::create_dir_all(&source).unwrap();
-        std::fs::write(
+        fs::create_dir_all(&source).unwrap();
+        fs::write(
             source.join("manifest.json"),
             format!(
                 r#"{{"manifest_version":3,"name":"test","version":"{version}","background":{{"service_worker":"background.js"}}}}"#
             ),
         )
         .unwrap();
-        std::fs::write(source.join("background.js"), "original worker").unwrap();
+        fs::write(source.join("background.js"), "original worker").unwrap();
         let mut entry = snapshot::ExtEntry {
             id: id.into(),
             name: "test".into(),
@@ -582,8 +580,8 @@ mod tests {
             ..Default::default()
         };
         entry.popup = Some("popup/index.html".into());
-        std::fs::create_dir_all(source.join("popup")).unwrap();
-        std::fs::write(
+        fs::create_dir_all(source.join("popup")).unwrap();
+        fs::write(
             source.join("popup/index.html"),
             "<!doctype html><html><head><script defer src=\"main.js\"></script></head></html>",
         )
@@ -593,7 +591,7 @@ mod tests {
         let prepared =
             PreparedRuntime::prepare(root.path(), root.path(), "personal", &entry).unwrap();
 
-        let popup = std::fs::read_to_string(prepared.dir.join("popup/index.html")).unwrap();
+        let popup = fs::read_to_string(prepared.dir.join("popup/index.html")).unwrap();
         assert!(popup.find("/vmux_runtime.js").unwrap() < popup.find("/vmux_patch.js").unwrap());
         assert!(popup.find("/vmux_patch.js").unwrap() < popup.find("main.js").unwrap());
     }

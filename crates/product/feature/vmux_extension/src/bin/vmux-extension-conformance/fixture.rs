@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use vmux_extension::{ExtensionManifest, store};
 
 pub(super) const CONFORMANCE_PROFILE: &str = "extension-conformance";
@@ -24,20 +26,18 @@ pub(super) fn prepare_fixture(
     collector: &str,
 ) -> Result<PathBuf, String> {
     let extension = root.join("extension");
-    std::fs::create_dir_all(&extension).map_err(|error| error.to_string())?;
-    let key = base64::engine::general_purpose::STANDARD.encode(FIXTURE_PUBLIC_KEY);
-    std::fs::write(
+    fs::create_dir_all(&extension).map_err(|error| error.to_string())?;
+    let key = STANDARD.encode(FIXTURE_PUBLIC_KEY);
+    fs::write(
         extension.join("manifest.json"),
         FIXTURE_MANIFEST.replace("__VMUX_TEST_PUBLIC_KEY__", &key),
     )
     .map_err(|error| error.to_string())?;
-    std::fs::write(extension.join("background.js"), FIXTURE_BACKGROUND)
+    fs::write(extension.join("background.js"), FIXTURE_BACKGROUND)
         .map_err(|error| error.to_string())?;
-    std::fs::write(extension.join("echo.html"), FIXTURE_ECHO_HTML)
-        .map_err(|error| error.to_string())?;
-    std::fs::write(extension.join("echo.js"), FIXTURE_ECHO_SOURCE)
-        .map_err(|error| error.to_string())?;
-    std::fs::write(
+    fs::write(extension.join("echo.html"), FIXTURE_ECHO_HTML).map_err(|error| error.to_string())?;
+    fs::write(extension.join("echo.js"), FIXTURE_ECHO_SOURCE).map_err(|error| error.to_string())?;
+    fs::write(
         extension.join("config.js"),
         FIXTURE_CONFIG
             .replace(
@@ -61,8 +61,8 @@ pub(super) fn install_vmux_fixture(
 ) -> Result<(), String> {
     let root = home.join(&extensions_root.0);
     let store = store::ExtensionStore::at(&root);
-    let manifest_text = std::fs::read_to_string(extension.join("manifest.json"))
-        .map_err(|error| error.to_string())?;
+    let manifest_text =
+        fs::read_to_string(extension.join("manifest.json")).map_err(|error| error.to_string())?;
     let parsed = ExtensionManifest::parse(&manifest_text)?;
     let source = store.source_dir(extension_id, &parsed.version);
     copy_tree(extension, &source)?;
@@ -93,20 +93,20 @@ pub(super) fn install_vmux_fixture(
         optional_host_permissions: parsed.optional_host_permissions,
         approved_grants,
         source_hash,
-        public_key_b64: Some(base64::engine::general_purpose::STANDARD.encode(FIXTURE_PUBLIC_KEY)),
+        public_key_b64: Some(STANDARD.encode(FIXTURE_PUBLIC_KEY)),
     });
     store.save_index(&index)
 }
 
 fn copy_tree(source: &Path, destination: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(destination).map_err(|error| error.to_string())?;
-    for entry in std::fs::read_dir(source).map_err(|error| error.to_string())? {
+    fs::create_dir_all(destination).map_err(|error| error.to_string())?;
+    for entry in fs::read_dir(source).map_err(|error| error.to_string())? {
         let entry = entry.map_err(|error| error.to_string())?;
         let target = destination.join(entry.file_name());
         if entry.path().is_dir() {
             copy_tree(&entry.path(), &target)?;
         } else {
-            std::fs::copy(entry.path(), target).map_err(|error| error.to_string())?;
+            fs::copy(entry.path(), target).map_err(|error| error.to_string())?;
         }
     }
     Ok(())

@@ -28,8 +28,6 @@ crates/product/feature/vmux_explorer/src/host/explorer/entry/rename.rs|1
 crates/product/feature/vmux_explorer/src/host/project/actions.rs|6
 crates/product/feature/vmux_extension/src/core.rs|2
 crates/product/feature/vmux_extension/src/core/pipeline.rs|3
-crates/product/feature/vmux_extension/src/crx.rs|6
-crates/product/feature/vmux_extension/src/filesystem.rs|1
 crates/product/feature/vmux_extension/src/host.rs|4
 crates/product/feature/vmux_extension/src/install.rs|1
 crates/product/feature/vmux_history/src/host/spawn.rs|1

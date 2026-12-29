@@ -1,7 +1,12 @@
 use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::task::{Wake, Waker};
+use std::thread;
 use std::time::{Duration, Instant};
 
+use serde::de::DeserializeOwned;
 use tokio::time::Instant as TokioInstant;
+use tungstenite::handshake::client::Response;
 use tungstenite::http::StatusCode;
 use tungstenite::{
     Message, WebSocket, client::IntoClientRequest, connect, http::HeaderValue,
@@ -23,9 +28,7 @@ struct BridgeTest;
 impl BridgeTest {
     const EXTENSION_ID: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
-    fn connect_bridge(
-        server: &ExtensionBridgeServer,
-    ) -> WebSocket<MaybeTlsStream<std::net::TcpStream>> {
+    fn connect_bridge(server: &ExtensionBridgeServer) -> WebSocket<MaybeTlsStream<TcpStream>> {
         Self::connect_with_origin(
             server,
             &format!("chrome-extension://{}", Self::EXTENSION_ID),
@@ -37,10 +40,7 @@ impl BridgeTest {
     fn connect_with_origin(
         server: &ExtensionBridgeServer,
         origin: &str,
-    ) -> tungstenite::Result<(
-        WebSocket<MaybeTlsStream<std::net::TcpStream>>,
-        tungstenite::handshake::client::Response,
-    )> {
+    ) -> tungstenite::Result<(WebSocket<MaybeTlsStream<TcpStream>>, Response)> {
         let mut request = server.endpoint.as_str().into_client_request().unwrap();
         request
             .headers_mut()
@@ -49,7 +49,7 @@ impl BridgeTest {
     }
 
     fn send_json(
-        socket: &mut WebSocket<MaybeTlsStream<std::net::TcpStream>>,
+        socket: &mut WebSocket<MaybeTlsStream<TcpStream>>,
         message: &impl serde::Serialize,
     ) {
         socket
@@ -59,9 +59,7 @@ impl BridgeTest {
             .unwrap();
     }
 
-    fn read_json<T: serde::de::DeserializeOwned>(
-        socket: &mut WebSocket<MaybeTlsStream<std::net::TcpStream>>,
-    ) -> T {
+    fn read_json<T: DeserializeOwned>(socket: &mut WebSocket<MaybeTlsStream<TcpStream>>) -> T {
         loop {
             match socket.read().unwrap() {
                 Message::Text(text) => return serde_json::from_str(&text).unwrap(),
@@ -92,7 +90,7 @@ impl BridgeTest {
                 Instant::now() < deadline,
                 "timed out waiting for bridge frame"
             );
-            std::thread::sleep(Duration::from_millis(5));
+            thread::sleep(Duration::from_millis(5));
         }
     }
 }
@@ -172,7 +170,7 @@ fn inbound_message_wakes_host() {
     let _: BridgeServerMessage = BridgeTest::read_json(&mut socket);
     struct CountWake(Arc<AtomicUsize>);
 
-    impl std::task::Wake for CountWake {
+    impl Wake for CountWake {
         fn wake(self: Arc<Self>) {
             self.0.fetch_add(1, Ordering::AcqRel);
         }
@@ -185,9 +183,7 @@ fn inbound_message_wakes_host() {
     let wakes = Arc::new(AtomicUsize::new(0));
     server
         .inbound_queue
-        .arm(std::task::Waker::from(Arc::new(CountWake(Arc::clone(
-            &wakes,
-        )))));
+        .arm(Waker::from(Arc::new(CountWake(Arc::clone(&wakes)))));
     let request = ApiRequest {
         request_id: "wake".into(),
         namespace: "tabs".into(),
@@ -321,7 +317,7 @@ fn replacement_session_cancels_old_inbound_route() {
             .unwrap()
             .into(),
     ));
-    std::thread::sleep(Duration::from_millis(20));
+    thread::sleep(Duration::from_millis(20));
     if let Some(stale) = server.inbound_rx.try_recv() {
         assert!(
             !server
@@ -340,9 +336,9 @@ fn replacement_session_cancels_old_inbound_route() {
 
 #[test]
 fn rejected_handshake_releases_watchdog_socket_immediately() {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
-    let mut client = std::net::TcpStream::connect(addr).unwrap();
+    let mut client = TcpStream::connect(addr).unwrap();
     client
         .set_read_timeout(Some(Duration::from_secs(2)))
         .unwrap();
@@ -350,7 +346,7 @@ fn rejected_handshake_releases_watchdog_socket_immediately() {
     server_stream.set_nonblocking(true).unwrap();
     let identities = HashMap::new();
     let started = Instant::now();
-    let server_thread = std::thread::spawn(move || {
+    let server_thread = thread::spawn(move || {
         let runtime = TokioRuntime::new();
         runtime.block_on(async move {
             let stream = BridgeStream::try_from(server_stream).unwrap();
@@ -379,9 +375,9 @@ fn rejected_handshake_releases_watchdog_socket_immediately() {
 
 #[test]
 fn stalled_handshake_still_times_out_at_deadline() {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
-    let _client = std::net::TcpStream::connect(addr).unwrap();
+    let _client = TcpStream::connect(addr).unwrap();
     let (server_stream, _) = listener.accept().unwrap();
     server_stream.set_nonblocking(true).unwrap();
     let identities = HashMap::new();

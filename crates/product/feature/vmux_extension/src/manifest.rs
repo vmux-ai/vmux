@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Component, Path};
 
 use serde_json::Value;
 use vmux_path::BoundedFile;
@@ -184,12 +184,9 @@ impl ManifestAction {
     fn validate_resource_path(kind: &str, path: &str) -> Result<(), String> {
         if path.is_empty()
             || path.contains('\\')
-            || Path::new(path).components().any(|component| {
-                !matches!(
-                    component,
-                    std::path::Component::Normal(_) | std::path::Component::CurDir
-                )
-            })
+            || Path::new(path)
+                .components()
+                .any(|component| !matches!(component, Component::Normal(_) | Component::CurDir))
         {
             return Err(format!("manifest {kind} path is invalid"));
         }
@@ -320,6 +317,8 @@ impl ManifestPermissions {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     #[test]
@@ -450,20 +449,20 @@ mod tests {
             .unwrap();
         ExtensionManifest::prepare_unpacked(dir.path(), "verified-key", None).unwrap();
         let parsed: Value =
-            serde_json::from_str(&std::fs::read_to_string(&manifest_path).unwrap()).unwrap();
+            serde_json::from_str(&fs::read_to_string(&manifest_path).unwrap()).unwrap();
         assert_eq!(
             parsed.get("key").and_then(Value::as_str),
             Some("verified-key")
         );
 
-        std::fs::write(
+        fs::write(
             &manifest_path,
             r#"{"manifest_version":3,"name":"x","version":"1","key":123}"#,
         )
         .unwrap();
         ExtensionManifest::prepare_unpacked(dir.path(), "verified-key", None).unwrap();
         let parsed: Value =
-            serde_json::from_str(&std::fs::read_to_string(&manifest_path).unwrap()).unwrap();
+            serde_json::from_str(&fs::read_to_string(&manifest_path).unwrap()).unwrap();
         assert_eq!(
             parsed.get("key").and_then(Value::as_str),
             Some("verified-key")

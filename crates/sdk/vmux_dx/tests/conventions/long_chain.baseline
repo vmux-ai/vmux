@@ -13,7 +13,6 @@ crates/product/feature/vmux_acp/src/host/acp/installed_launch.rs|1
 crates/product/feature/vmux_acp/src/host/acp/inventory.rs|1
 crates/product/feature/vmux_bookmark/src/host/entry.rs|1
 crates/product/feature/vmux_bookmark/src/host/folder.rs|1
-crates/product/feature/vmux_container/src/inventory.rs|1
 crates/product/feature/vmux_editor/src/host/file_loading.rs|1
 crates/product/feature/vmux_explorer/src/host/explorer/panel.rs|1
 crates/product/feature/vmux_explorer/src/host/explorer/tree/sync.rs|1
@@ -21,7 +20,6 @@ crates/product/feature/vmux_explorer/src/host/project/lifecycle.rs|1
 crates/product/feature/vmux_explorer/src/host/project_form/pipeline.rs|1
 crates/product/feature/vmux_extension/src/core/pipeline.rs|1
 crates/product/feature/vmux_extension/src/core/resolve.rs|1
-crates/product/feature/vmux_extension/src/filesystem/queue.rs|1
 crates/product/feature/vmux_extension/src/host/broker/ingress.rs|1
 crates/product/feature/vmux_extension/src/host/broker/outbound.rs|1
 crates/product/feature/vmux_extension/src/install.rs|1

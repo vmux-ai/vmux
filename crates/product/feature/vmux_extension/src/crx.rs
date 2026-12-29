@@ -1,6 +1,7 @@
-use std::io::Read;
+use std::io::{Cursor, Read};
 use std::path::Path;
 
+use ring::signature::{ECDSA_P256_SHA256_ASN1, RSA_PKCS1_2048_8192_SHA256, UnparsedPublicKey};
 use sha2::{Digest, Sha256};
 use vmux_path::{AtomicFile, DirectoryTreeCreated};
 
@@ -17,7 +18,7 @@ impl CrxArchive {
 
     pub(crate) fn unpack(&self, destination: &Path) -> Result<(), String> {
         let offset = CrxHeader::zip_offset(&self.0)?;
-        let cursor = std::io::Cursor::new(&self.0[offset..]);
+        let cursor = Cursor::new(&self.0[offset..]);
         let mut archive = zip::ZipArchive::new(cursor).map_err(|error| error.to_string())?;
         if archive.len() > Self::MAX_ENTRIES {
             return Err("crx archive exceeds maximum entry count".to_string());
@@ -99,20 +100,26 @@ pub(crate) struct CrxHeader<'a>(pub(crate) &'a [u8]);
 
 impl<'a> CrxHeader<'a> {
     pub(crate) fn zip_offset(bytes: &[u8]) -> Result<usize, String> {
-        if bytes.len() < 16 || &bytes[0..4] != b"Cr24" {
+        let Some((header, _)) = bytes.split_first_chunk::<16>() else {
+            return Err("not a crx (bad magic)".into());
+        };
+        if &header[0..4] != b"Cr24" {
             return Err("not a crx (bad magic)".into());
         }
-        match u32::from_le_bytes(bytes[4..8].try_into().unwrap()) {
+        match u32::from_le_bytes([header[4], header[5], header[6], header[7]]) {
             3 => {
-                let len = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
+                let len =
+                    u32::from_le_bytes([header[8], header[9], header[10], header[11]]) as usize;
                 12usize
                     .checked_add(len)
                     .filter(|offset| *offset <= bytes.len())
                     .ok_or_else(|| "crx3 header length out of range".to_string())
             }
             2 => {
-                let pk_len = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
-                let sig_len = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+                let pk_len =
+                    u32::from_le_bytes([header[8], header[9], header[10], header[11]]) as usize;
+                let sig_len =
+                    u32::from_le_bytes([header[12], header[13], header[14], header[15]]) as usize;
                 16usize
                     .checked_add(pk_len)
                     .and_then(|offset| offset.checked_add(sig_len))
@@ -124,16 +131,20 @@ impl<'a> CrxHeader<'a> {
     }
 
     pub(crate) fn split_v3(bytes: &'a [u8]) -> Result<(Self, &'a [u8]), String> {
-        if bytes.len() < 12 || &bytes[0..4] != b"Cr24" {
+        let Some((header, _)) = bytes.split_first_chunk::<12>() else {
+            return Err("not a crx (bad magic)".into());
+        };
+        if &header[0..4] != b"Cr24" {
             return Err("not a crx (bad magic)".into());
         }
-        let version = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
+        let version = u32::from_le_bytes([header[4], header[5], header[6], header[7]]);
         if version != 3 {
             return Err(format!(
                 "crx version {version} is not supported for verified install"
             ));
         }
-        let header_len = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
+        let header_len =
+            u32::from_le_bytes([header[8], header[9], header[10], header[11]]) as usize;
         let header_end = 12usize
             .checked_add(header_len)
             .filter(|end| *end <= bytes.len())
@@ -259,16 +270,10 @@ impl<'a> SpkiKey<'a> {
             return false;
         };
         if is_rsa {
-            let verifier = ring::signature::UnparsedPublicKey::new(
-                &ring::signature::RSA_PKCS1_2048_8192_SHA256,
-                key_bytes,
-            );
+            let verifier = UnparsedPublicKey::new(&RSA_PKCS1_2048_8192_SHA256, key_bytes);
             verifier.verify(payload, sig).is_ok()
         } else {
-            let verifier = ring::signature::UnparsedPublicKey::new(
-                &ring::signature::ECDSA_P256_SHA256_ASN1,
-                key_bytes,
-            );
+            let verifier = UnparsedPublicKey::new(&ECDSA_P256_SHA256_ASN1, key_bytes);
             verifier.verify(payload, sig).is_ok()
         }
     }
@@ -347,7 +352,10 @@ impl From<&ChromeExtensionId> for [u8; 16] {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::io::Write;
+
+    use zip::write::SimpleFileOptions;
 
     use super::*;
 
@@ -355,11 +363,11 @@ mod tests {
         fn make_zip() -> Vec<u8> {
             let mut buf = Vec::new();
             {
-                let mut zip = zip::ZipWriter::new(std::io::Cursor::new(&mut buf));
-                zip.start_file("manifest.json", zip::write::SimpleFileOptions::default())
+                let mut zip = zip::ZipWriter::new(Cursor::new(&mut buf));
+                zip.start_file("manifest.json", SimpleFileOptions::default())
                     .unwrap();
                 zip.write_all(br#"{"name":"x","version":"1.0"}"#).unwrap();
-                zip.start_file("sub/popup.html", zip::write::SimpleFileOptions::default())
+                zip.start_file("sub/popup.html", SimpleFileOptions::default())
                     .unwrap();
                 zip.write_all(b"<html></html>").unwrap();
                 zip.finish().unwrap();
@@ -384,7 +392,7 @@ mod tests {
         let dir = vmux_test::TestTempDir::new("vmux-ext-crx").unwrap();
         let crx = CrxArchive::make_crx3(&CrxArchive::make_zip());
         CrxArchive::new(crx).unpack(dir.path()).unwrap();
-        let manifest = std::fs::read_to_string(dir.join("manifest.json")).unwrap();
+        let manifest = fs::read_to_string(dir.join("manifest.json")).unwrap();
         assert!(manifest.contains("\"version\":\"1.0\""));
         assert!(dir.join("sub/popup.html").exists());
     }

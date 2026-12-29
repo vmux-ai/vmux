@@ -150,9 +150,10 @@ impl Location {
     }
 
     pub(super) fn url(&self, entries: &[ContainerEntry]) -> String {
-        let mut url = Url::parse("vmux://vm/docker/containers").expect("static VM route");
-        {
-            let mut path = url.path_segments_mut().expect("VM route path");
+        let Ok(mut url) = Url::parse("vmux://vm/docker/containers") else {
+            return "vmux://vm/docker/containers".into();
+        };
+        if let Ok(mut path) = url.path_segments_mut() {
             if let Some(group) = self.selection.strip_prefix("project:") {
                 path.push("groups").push(group).push(&self.panel);
             } else if !self.selection.is_empty() {

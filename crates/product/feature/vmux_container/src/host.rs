@@ -1,10 +1,14 @@
-use std::path::PathBuf;
+use std::any::TypeId;
+use std::env;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::Task;
-use vmux_ecs::page::HostedPage;
+use vmux_ecs::page::{HostedPage, PageManifestPlugin};
+use vmux_ecs::time::Clock;
 use vmux_ecs::{Revision, UiIpcEventPlugin, UiStatePlugin, UiStateWrite};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_vm::{Phase, Settings, Status};
@@ -42,7 +46,7 @@ impl From<ProcessContainerEnv> for ContainerEnvConfig {
             home_dir: vmux_path::UserHome::current().map(PathBuf::from),
             ..Self::default()
         };
-        for (key, value) in std::env::vars() {
+        for (key, value) in env::vars() {
             match key.as_str() {
                 "DOCKER_HOST" => config.docker_host = Some(value),
                 "XDG_RUNTIME_DIR" => config.xdg_runtime_dir = Some(value),
@@ -62,11 +66,11 @@ impl Plugin for ContainerPlugin {
         }
         app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST))
             .add_plugins((
-                vmux_ecs::page::PageManifestPlugin::new(Self::manifest())
+                PageManifestPlugin::new(Self::manifest())
                     .hosted(HostedPage::page(Self::url(), "VM")),
-                vmux_ecs::page::PageManifestPlugin::new(crate::Docker::manifest())
+                PageManifestPlugin::new(crate::Docker::manifest())
                     .hosted(HostedPage::page(crate::Docker::url(), "Docker")),
-                vmux_ecs::page::PageManifestPlugin::new(crate::Containers::manifest())
+                PageManifestPlugin::new(crate::Containers::manifest())
                     .hosted(HostedPage::subtree(crate::Containers::url(), "Containers")),
             ))
             .add_plugins(UiStatePlugin::<ContainerUiState>::default())
@@ -150,7 +154,7 @@ struct Logs(String);
 #[derive(Component, Default)]
 struct LastError {
     message: String,
-    completion: Option<std::any::TypeId>,
+    completion: Option<TypeId>,
 }
 
 #[derive(Component, Default)]
@@ -172,21 +176,17 @@ impl Default for Source {
 fn spawn(
     source: Single<&Source>,
     env_config: Res<ContainerEnvConfig>,
-    clock: Option<Res<vmux_ecs::time::Clock>>,
+    clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    let directory = source
-        .0
-        .parent()
-        .expect("VM configuration parent")
-        .to_path_buf();
+    let directory = source.0.parent().map(Path::to_path_buf).unwrap_or_default();
     let default_share = match env_config.home_dir.clone() {
         Some(path) => path,
         None => vmux_profile::Paths::current().projects(),
     };
     let (settings, error) = match Settings::load(&source.0) {
         Ok(settings) => (Some(settings), String::new()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (
+        Err(error) if error.kind() == ErrorKind::NotFound => (
             Some(Settings::new(directory.clone(), default_share)),
             String::new(),
         ),
