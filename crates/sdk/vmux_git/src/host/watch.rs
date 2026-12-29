@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::mem;
 use std::path::{Path, PathBuf};
 use std::task::Waker;
 use std::time::Instant;
@@ -106,7 +107,7 @@ struct WatchDirty<'a>(&'a mut bool, &'a Option<Waker>);
 
 impl WatchDirty<'_> {
     fn mark(self) {
-        if !std::mem::replace(self.0, true)
+        if !mem::replace(self.0, true)
             && let Some(waker) = self.1
         {
             waker.wake_by_ref();

@@ -1,3 +1,4 @@
+use std::fs::{self, Permissions};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -58,7 +59,7 @@ impl CheckoutFixture {
             assert!(status.success());
         }
         let hook = repository.path().join(".git/hooks/post-checkout");
-        std::fs::write(
+        fs::write(
             &hook,
             "#!/bin/sh\n\
              common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 1\n\
@@ -71,7 +72,7 @@ impl CheckoutFixture {
              done\n",
         )
         .unwrap();
-        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        fs::set_permissions(&hook, Permissions::from_mode(0o755)).unwrap();
         let mut app = Self::checkout_app();
         let target = app.world_mut().spawn_empty().id();
         let operation = app
@@ -131,7 +132,7 @@ impl CheckoutFixture {
     }
 
     pub(super) fn release_creation(&self) {
-        std::fs::write(
+        fs::write(
             self.repository.path().join(".git/vmux-checkout-release"),
             [],
         )
@@ -328,7 +329,7 @@ impl CheckoutFixture {
 
 impl Drop for CheckoutFixture {
     fn drop(&mut self) {
-        let _ = std::fs::write(
+        let _ = fs::write(
             self.repository.path().join(".git/vmux-checkout-release"),
             [],
         );

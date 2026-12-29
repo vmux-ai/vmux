@@ -1,7 +1,10 @@
 #![allow(non_snake_case)]
 
 use dioxus::prelude::*;
+use vmux_api::address::PageAddressUiState;
+use vmux_api::annotation::AnnotationUiState;
 use vmux_api::input::KeyContextRequest;
+use vmux_api::page_location::PageLocationUiState;
 use vmux_ui::components::error_boundary::PaneErrorBoundary;
 use vmux_ui::dom::DomSelection;
 use vmux_ui::hooks::{Unclaimed, send, use_key_claim, use_theme, use_ui_state};
@@ -19,9 +22,9 @@ pub fn Page(#[props(default)] routes: crate::UiRoutes) -> Element {
     use_theme();
     use_ui_state::<crate::state::RepositoryUiState>();
     use_ui_state::<crate::review::ReviewUiState>();
-    use_ui_state::<vmux_api::annotation::AnnotationUiState>();
-    use_ui_state::<vmux_api::page_location::PageLocationUiState>();
-    use_ui_state::<vmux_api::address::PageAddressUiState>();
+    use_ui_state::<AnnotationUiState>();
+    use_ui_state::<PageLocationUiState>();
+    use_ui_state::<PageAddressUiState>();
     let state = PageState::use_state();
     use_context_provider(|| state);
     let snapshot = state.snapshot;

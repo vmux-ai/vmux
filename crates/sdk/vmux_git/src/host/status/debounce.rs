@@ -1,6 +1,8 @@
-use std::cmp::Reverse;
+use std::cmp::{Ordering, Reverse};
 use std::collections::{BinaryHeap, HashMap};
 use std::sync::mpsc;
+use std::task::Waker;
+use std::thread;
 use std::time::Instant;
 
 use bevy_ecs::prelude::*;
@@ -14,7 +16,7 @@ pub(super) struct ScheduledGitStatusWake {
     pub(super) target: Entity,
     pub(super) revision: u64,
     pub(super) due: Instant,
-    pub(super) wake: Option<std::task::Waker>,
+    pub(super) wake: Option<Waker>,
 }
 
 impl PartialEq for ScheduledGitStatusWake {
@@ -26,13 +28,13 @@ impl PartialEq for ScheduledGitStatusWake {
 impl Eq for ScheduledGitStatusWake {}
 
 impl PartialOrd for ScheduledGitStatusWake {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
     }
 }
 
 impl Ord for ScheduledGitStatusWake {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+    fn cmp(&self, other: &Self) -> Ordering {
         self.due
             .cmp(&other.due)
             .then(self.target.cmp(&other.target))
@@ -43,7 +45,7 @@ impl Ord for ScheduledGitStatusWake {
 impl Default for GitStatusScheduler {
     fn default() -> Self {
         let (sender, receiver) = mpsc::channel();
-        let _ = std::thread::Builder::new()
+        let _ = thread::Builder::new()
             .name("vmux-git-status-debounce".to_string())
             .spawn(move || ScheduledGitStatusWake::run(receiver));
         Self { sender }

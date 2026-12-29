@@ -1,7 +1,10 @@
 use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::iter;
 #[cfg(unix)]
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
+use std::thread;
 use std::time::{Duration, Instant};
 use vmux_ecs::time::TimePlugin;
 
@@ -34,7 +37,7 @@ fn repo_info_cache_re_resolves_a_retargeted_symlink() {
         first.path().canonicalize().unwrap()
     );
 
-    std::fs::remove_file(&alias).unwrap();
+    fs::remove_file(&alias).unwrap();
     symlink(second.path(), &alias).unwrap();
 
     assert_eq!(
@@ -241,7 +244,7 @@ fn active_owner_watches_multiple_repositories_and_releases_them_together() {
 fn active_owner_repository_paths_are_bounded() {
     let mut cache = RepoInfoCache::new(None);
     let owner = Entity::from_bits(1);
-    let paths = std::iter::repeat_n(PathBuf::from("/tmp/vmux-repository-repeated"), 64).chain(
+    let paths = iter::repeat_n(PathBuf::from("/tmp/vmux-repository-repeated"), 64).chain(
         (0..RepoInfoCache::OWNER_PATH_LIMIT + 32)
             .map(|index| PathBuf::from(format!("/tmp/vmux-repository-{index}"))),
     );
@@ -270,8 +273,8 @@ fn known_repository_coalesces_nested_paths_after_discovery() {
     let repo = test_repo::init();
     let first = repo.path().join("first");
     let second = repo.path().join("second");
-    std::fs::create_dir_all(&first).unwrap();
-    std::fs::create_dir_all(&second).unwrap();
+    fs::create_dir_all(&first).unwrap();
+    fs::create_dir_all(&second).unwrap();
     let mut cache = RepoInfoCache::new(None);
 
     assert!(cache.store.snapshot(&first).is_none());
@@ -313,7 +316,7 @@ fn known_repository_coalesces_nested_paths_after_discovery() {
 fn nested_repository_gets_its_own_cache_entry() {
     let parent = test_repo::init();
     let nested = parent.path().join("nested");
-    std::fs::create_dir_all(&nested).unwrap();
+    fs::create_dir_all(&nested).unwrap();
     test_repo::run(&nested, &["init", "-q", "-b", "main"]);
     let mut cache = RepoInfoCache::new(None);
 
@@ -363,7 +366,7 @@ fn repo_info_cache_refreshes_only_after_invalidation() {
             {
                 return info;
             }
-            std::thread::sleep(Duration::from_millis(10));
+            thread::sleep(Duration::from_millis(10));
         }
         panic!("repo info did not reach uncommitted={expected}");
     };
@@ -418,7 +421,7 @@ fn snapshot_requests_do_not_register_watch_targets() {
         if loaded {
             break;
         }
-        std::thread::sleep(Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
     }
 
     assert!(
@@ -491,7 +494,7 @@ fn repo_info_cache_keeps_changes_that_arrive_during_refresh() {
         {
             return;
         }
-        std::thread::sleep(Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
     }
     panic!("repo info stayed stale after an in-flight invalidation");
 }

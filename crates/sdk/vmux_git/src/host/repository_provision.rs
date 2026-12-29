@@ -295,6 +295,8 @@ fn finish(
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     #[test]
@@ -339,7 +341,7 @@ mod tests {
 
         assert!(operation.run().is_err());
         assert!(!destination.exists());
-        assert!(std::fs::read_dir(root.path()).unwrap().next().is_none());
+        assert!(fs::read_dir(root.path()).unwrap().next().is_none());
     }
 
     #[test]
@@ -354,7 +356,7 @@ mod tests {
         operation.run().unwrap();
 
         assert!(destination.join(".git").is_dir());
-        assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 1);
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -363,12 +365,12 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let destination = root.path().join("repo");
         let staging = RepositoryStaging::for_destination(&destination).unwrap();
-        std::fs::create_dir(&destination).unwrap();
-        std::fs::write(destination.join("existing"), "keep").unwrap();
+        fs::create_dir(&destination).unwrap();
+        fs::write(destination.join("existing"), "keep").unwrap();
 
         assert!(staging.move_into_place().is_err());
         assert_eq!(
-            std::fs::read_to_string(destination.join("existing")).unwrap(),
+            fs::read_to_string(destination.join("existing")).unwrap(),
             "keep"
         );
     }

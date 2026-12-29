@@ -8,6 +8,8 @@ use crate::core::worktree::{BaseRef, RepoInfo};
 use crate::event::{
     BranchEntry, CommitEntry, RepositorySnapshot as SnapshotData, StashEntry, TagEntry,
 };
+#[cfg(feature = "ui")]
+use crate::host::watch::GitWatchSubscription;
 
 use super::catalog::{CatalogPage, RepositorySummary};
 use super::{GitError, Repository, RepositoryQuery};
@@ -250,7 +252,7 @@ impl RepositorySnapshot<'_> {
             .map(|reference| reference.branch().to_string())
             .unwrap_or_default();
         #[cfg(feature = "ui")]
-        let watch = crate::host::watch::GitWatchSubscription::read(repo_root)?;
+        let watch = GitWatchSubscription::read(repo_root)?;
         Ok(RepositorySummary {
             snapshot: SnapshotData {
                 path: self.0.to_string_lossy().into_owned(),

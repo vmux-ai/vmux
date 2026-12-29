@@ -1,7 +1,9 @@
 #![allow(non_snake_case)]
 
 use dioxus::prelude::*;
+use vmux_api::editor::TreeWidth;
 use vmux_ui::components::manager::WorkspaceLayout;
+use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::scroll::SectionNavigation;
 
@@ -17,10 +19,10 @@ use super::status::{RepositoryHeader, RepositoryStatusBar};
 use crate::event::{BranchFileEntry, RepositorySnapshot};
 use crate::state::{CatalogProgress, OperationEligibility, Panel};
 
-pub(super) const GIT_SIDEBAR_DEFAULT_WIDTH: u32 = vmux_api::editor::TreeWidth::DEFAULT;
-pub(super) const GIT_SIDEBAR_MIN_WIDTH: f64 = vmux_api::editor::TreeWidth::MIN as f64;
+pub(super) const GIT_SIDEBAR_DEFAULT_WIDTH: u32 = TreeWidth::DEFAULT;
+pub(super) const GIT_SIDEBAR_MIN_WIDTH: f64 = TreeWidth::MIN as f64;
 pub(super) const GIT_SIDEBAR_MAX_VW: u32 = 32;
-pub(super) const GIT_SIDEBAR_NARROW_PX: f64 = 768.0 + vmux_api::editor::TreeWidth::DEFAULT as f64;
+pub(super) const GIT_SIDEBAR_NARROW_PX: f64 = 768.0 + TreeWidth::DEFAULT as f64;
 pub(super) const GIT_SIDEBAR_SQUEEZE_TOLERANCE_PX: f64 = 160.0;
 
 #[component]
@@ -386,7 +388,7 @@ fn GitDiffPane(navigation: SectionNavigation, viewed_count: Signal<usize>) -> El
         if !navigation.receive(&fragment, path) {
             return;
         }
-        let _ = vmux_ui::hooks::send(&crate::event::BranchFileSelectRequest { path_bytes });
+        let _ = send(&crate::event::BranchFileSelectRequest { path_bytes });
     });
     let selected_state = selected();
     let Some(repository) = selected_state.repository else {

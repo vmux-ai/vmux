@@ -1,3 +1,5 @@
+use std::fs;
+use std::slice;
 use std::sync::{Arc, mpsc};
 use std::task::{Wake, Waker};
 use std::time::Duration;
@@ -67,7 +69,7 @@ fn late_job_wake_updates_watch_worker_and_repo_info_cache() {
     assert!(
         app.world_mut()
             .non_send_mut::<GitWatch>()
-            .acquire_targets(std::slice::from_ref(&target))
+            .acquire_targets(slice::from_ref(&target))
     );
     app.update();
     while wake_rx.try_recv().is_ok() {}
@@ -103,7 +105,7 @@ fn failed_watch_batches_preserve_previously_registered_files() {
     assert!(
         app.world_mut()
             .non_send_mut::<GitWatch>()
-            .acquire_targets(std::slice::from_ref(&previous))
+            .acquire_targets(slice::from_ref(&previous))
     );
     app.update();
 
@@ -147,7 +149,7 @@ fn failed_watch_batches_preserve_previously_registered_files() {
         .resource_mut::<RecordedWatchPaths>()
         .0
         .clear();
-    std::fs::write(retained.path().join("retained.txt"), "changed").unwrap();
+    fs::write(retained.path().join("retained.txt"), "changed").unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {
         let remaining = deadline.saturating_duration_since(Instant::now());
@@ -249,7 +251,7 @@ fn linked_worktree_targets_cover_private_and_common_git_dirs() {
 fn watch_subscription_preserves_newlines_in_repository_paths() {
     let parent = tempfile::tempdir().unwrap();
     let repo = parent.path().join("repository\nname");
-    std::fs::create_dir(&repo).unwrap();
+    fs::create_dir(&repo).unwrap();
     test_repo::run(&repo, &["init", "-q", "-b", "main"]);
 
     let subscription = GitWatchSubscription::read(&repo).unwrap();
@@ -350,7 +352,7 @@ fn watch_target_limit_rejects_new_targets() {
         kind: GitWatchKind::Metadata,
     };
 
-    assert!(!watch.acquire_targets(std::slice::from_ref(&target)));
+    assert!(!watch.acquire_targets(slice::from_ref(&target)));
     assert_eq!(
         watch.watch_references.len(),
         RepoInfoCache::WATCH_TARGET_LIMIT
@@ -465,8 +467,8 @@ fn event_burst_collapses_to_one_overflow_refresh() {
 fn relevance_batch_ignores_ignored_worktree_paths() {
     let repo = test_repo::init();
     test_repo::write(repo.path(), ".gitignore", "target/\n");
-    std::fs::create_dir_all(repo.path().join("target")).unwrap();
-    std::fs::create_dir_all(repo.path().join("src")).unwrap();
+    fs::create_dir_all(repo.path().join("target")).unwrap();
+    fs::create_dir_all(repo.path().join("src")).unwrap();
     let ignored = PathBuf::from(PathIdentity::resolve(test_repo::write(
         repo.path(),
         "target/cache.bin",
@@ -485,17 +487,9 @@ fn relevance_batch_ignores_ignored_worktree_paths() {
     };
     let entity = Entity::from_bits(1);
     let mut ignored_batch = GitWatchRelevanceBatch::default();
-    ignored_batch.add_entity(
-        entity,
-        std::slice::from_ref(&target),
-        &HashSet::from([ignored]),
-    );
+    ignored_batch.add_entity(entity, slice::from_ref(&target), &HashSet::from([ignored]));
     let mut source_batch = GitWatchRelevanceBatch::default();
-    source_batch.add_entity(
-        entity,
-        std::slice::from_ref(&target),
-        &HashSet::from([source]),
-    );
+    source_batch.add_entity(entity, slice::from_ref(&target), &HashSet::from([source]));
 
     assert!(!ignored_batch.read().entities.contains_key(&entity));
     assert!(source_batch.read().entities.contains_key(&entity));

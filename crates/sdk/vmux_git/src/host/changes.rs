@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use bevy_app::{App, Plugin};
 #[cfg(test)]
@@ -19,7 +19,7 @@ impl RepoEntryPath<'_> {
     fn resolve(&self, candidate: &Path) -> Option<PathBuf> {
         if candidate
             .components()
-            .any(|component| matches!(component, std::path::Component::ParentDir))
+            .any(|component| matches!(component, Component::ParentDir))
         {
             return None;
         }
@@ -55,7 +55,7 @@ mod tests {
     use crate::state::PageControllerState;
     use vmux_ecs::UiEvent;
 
-    fn page(app: &mut App, root: &std::path::Path, file: &std::path::Path) -> Entity {
+    fn page(app: &mut App, root: &Path, file: &Path) -> Entity {
         let request = RepositoryRequest::at(root.to_string_lossy().into_owned());
         let mut repository = RepositorySnapshot::loading(&request);
         repository.repo_root = root.to_string_lossy().into_owned();

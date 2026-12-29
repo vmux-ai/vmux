@@ -1,4 +1,8 @@
+use std::fs;
 use std::path::Path;
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
@@ -26,15 +30,15 @@ struct InitialRequests {
 
 impl InitialRequests {
     fn settle(app: &mut App) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let deadline = Instant::now() + Duration::from_secs(2);
         loop {
             app.update();
             let requests = app.world().resource::<Self>();
             if !requests.repositories.is_empty() || !requests.directories.is_empty() {
                 return;
             }
-            assert!(std::time::Instant::now() < deadline);
-            std::thread::yield_now();
+            assert!(Instant::now() < deadline);
+            thread::yield_now();
         }
     }
 
@@ -68,8 +72,8 @@ fn retiring_a_repository_presence_probe_retains_its_native_drain() {
             },
         })
         .id();
-    let (started_tx, started_rx) = std::sync::mpsc::sync_channel(0);
-    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let (started_tx, started_rx) = mpsc::sync_channel(0);
+    let (release_tx, release_rx) = mpsc::channel();
     let input = path.clone();
     let task = app
         .world()
@@ -82,9 +86,7 @@ fn retiring_a_repository_presence_probe_retains_its_native_drain() {
         })
         .ok()
         .unwrap();
-    started_rx
-        .recv_timeout(std::time::Duration::from_secs(2))
-        .unwrap();
+    started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
     let probe = app
         .world_mut()
         .spawn((
@@ -101,11 +103,11 @@ fn retiring_a_repository_presence_probe_retains_its_native_drain() {
     app.update();
     assert!(app.world().get_entity(probe).is_ok());
     release_tx.send(()).unwrap();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(5);
     while app.world().get_entity(probe).is_ok() {
         app.update();
-        assert!(std::time::Instant::now() < deadline);
-        std::thread::yield_now();
+        assert!(Instant::now() < deadline);
+        thread::yield_now();
     }
     let requests = app.world().resource::<InitialRequests>();
     assert!(requests.repositories.is_empty());
@@ -135,7 +137,7 @@ fn context_received_before_page_state_is_replayed_after_initialization() {
 #[test]
 fn bare_git_page_opens_repository_from_working_directory() {
     let repository = tempfile::tempdir().unwrap();
-    std::fs::create_dir(repository.path().join(".git")).unwrap();
+    fs::create_dir(repository.path().join(".git")).unwrap();
     let path = repository.path().to_string_lossy().into_owned();
     let commit = "a".repeat(40);
     let mut app = App::new();

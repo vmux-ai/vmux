@@ -1,7 +1,13 @@
+use std::fs;
 use std::os::unix::fs::MetadataExt;
+#[cfg(unix)]
+use std::os::unix::fs::symlink;
 use std::path::Path;
 use std::sync::mpsc;
+use std::thread;
 use std::time::Duration;
+
+use bevy_ecs::system::SystemState;
 
 use super::*;
 use crate::event::{RepositoryRequest, RepositorySnapshot};
@@ -64,7 +70,7 @@ impl ReadPages {
                 return state.snapshot.repository.clone().unwrap();
             }
             assert!(Instant::now() < deadline, "{}", state.snapshot.message);
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
     }
 
@@ -132,7 +138,7 @@ impl ReadPages {
                 return;
             }
             assert!(Instant::now() < deadline);
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
     }
 }
@@ -141,7 +147,7 @@ impl ReadPages {
 fn closing_one_repository_page_preserves_the_other_subscriber() {
     let repo = test_repo::init();
     let nested = repo.path().join("nested");
-    std::fs::create_dir(&nested).unwrap();
+    fs::create_dir(&nested).unwrap();
     test_repo::write(repo.path(), "file.txt", "untracked\n");
     let mut pages = ReadPages::new();
     let first = pages.open(repo.path());
@@ -190,7 +196,7 @@ fn the_last_subscriber_and_native_read_survive_until_drain() {
     while pages.0.world().get_entity(job).is_ok() || pages.0.world().get_entity(read).is_ok() {
         pages.0.update();
         assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
 }
 
@@ -227,11 +233,11 @@ fn a_retargeted_requested_alias_cannot_publish_another_repository() {
     let second = test_repo::init();
     let parent = tempfile::tempdir().unwrap();
     let alias = parent.path().join("repository");
-    std::os::unix::fs::symlink(first.path(), &alias).unwrap();
+    symlink(first.path(), &alias).unwrap();
     let mut pages = ReadPages::new();
     let page = pages.open(&alias);
-    std::fs::remove_file(&alias).unwrap();
-    std::os::unix::fs::symlink(second.path(), &alias).unwrap();
+    fs::remove_file(&alias).unwrap();
+    symlink(second.path(), &alias).unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         pages.0.update();
@@ -256,12 +262,12 @@ fn a_loaded_page_context_refuses_a_retargeted_repository_alias() {
     );
     let parent = tempfile::tempdir().unwrap();
     let alias = parent.path().join("repository");
-    std::os::unix::fs::symlink(first.path(), &alias).unwrap();
+    symlink(first.path(), &alias).unwrap();
     let mut pages = ReadPages::new();
     let page = pages.open(&alias);
     assert_eq!(pages.wait(page).branch, "main");
-    std::fs::remove_file(&alias).unwrap();
-    std::os::unix::fs::symlink(second.path(), &alias).unwrap();
+    fs::remove_file(&alias).unwrap();
+    symlink(second.path(), &alias).unwrap();
     pages
         .0
         .world_mut()
@@ -287,17 +293,15 @@ fn retention_uses_the_accepted_alias_identity_before_page_removal() {
     let second = test_repo::init();
     let parent = tempfile::tempdir().unwrap();
     let alias = parent.path().join("repository");
-    std::os::unix::fs::symlink(first.path(), &alias).unwrap();
+    symlink(first.path(), &alias).unwrap();
     let mut pages = ReadPages::new();
     let page = pages.open(&alias);
     assert_eq!(pages.wait(page).branch, "main");
-    std::fs::remove_file(&alias).unwrap();
-    std::os::unix::fs::symlink(second.path(), &alias).unwrap();
+    fs::remove_file(&alias).unwrap();
+    symlink(second.path(), &alias).unwrap();
     pages.0.world_mut().entity_mut(page).remove::<GitState>();
     let mut context =
-        bevy_ecs::system::SystemState::<Query<super::super::state::RetainedPageData>>::new(
-            pages.0.world_mut(),
-        );
+        SystemState::<Query<super::super::state::RetainedPageData>>::new(pages.0.world_mut());
     let mut entries = context.get_mut(pages.0.world_mut()).unwrap();
     assert!(
         super::super::state::RetainedPages(&mut entries)
@@ -336,7 +340,7 @@ fn linked_worktrees_keep_their_own_repository_observations() {
 fn a_nested_repository_read_primes_a_new_root_request() {
     let repo = test_repo::init();
     let nested = repo.path().join("nested");
-    std::fs::create_dir(&nested).unwrap();
+    fs::create_dir(&nested).unwrap();
     test_repo::write(repo.path(), "file.txt", "untracked\n");
     let mut pages = ReadPages::new();
     let page = pages.open(&nested);
@@ -359,7 +363,7 @@ fn a_nested_repository_read_primes_a_new_root_request() {
 fn a_replaced_discovered_git_marker_refuses_read_admission() {
     let repo = test_repo::init();
     let nested = repo.path().join("nested");
-    std::fs::create_dir(&nested).unwrap();
+    fs::create_dir(&nested).unwrap();
     let mut pages = ReadPages::new();
     let page = pages.open(&nested);
     pages.0.world_mut().flush();
@@ -380,7 +384,7 @@ fn a_replaced_discovered_git_marker_refuses_read_admission() {
         },
     ));
     let saved = tempfile::tempdir().unwrap();
-    std::fs::rename(repo.path().join(".git"), saved.path().join("old-git")).unwrap();
+    fs::rename(repo.path().join(".git"), saved.path().join("old-git")).unwrap();
     test_repo::run(repo.path(), &["init", "-q", "--initial-branch=replacement"]);
     pages.0.update();
     let state = pages.0.world().get::<GitState>(page).unwrap();
@@ -396,7 +400,7 @@ fn a_changed_context_source_is_refused_before_probe_admission() {
     let second = test_repo::init();
     let parent = tempfile::tempdir().unwrap();
     let alias = parent.path().join("repository");
-    std::os::unix::fs::symlink(first.path(), &alias).unwrap();
+    symlink(first.path(), &alias).unwrap();
     let mut pages = ReadPages::new();
     let page = pages.0.world_mut().spawn(GitState::default()).id();
     pages
@@ -410,8 +414,8 @@ fn a_changed_context_source_is_refused_before_probe_admission() {
             },
         ));
     pages.0.world_mut().flush();
-    std::fs::remove_file(&alias).unwrap();
-    std::os::unix::fs::symlink(second.path(), &alias).unwrap();
+    fs::remove_file(&alias).unwrap();
+    symlink(second.path(), &alias).unwrap();
     pages.0.update();
     let state = pages.0.world().get::<GitState>(page).unwrap();
     assert!(!state.snapshot.loading);
@@ -441,19 +445,17 @@ fn rewriting_a_worktree_git_file_refuses_its_retained_page() {
     let page = pages.open(&linked);
     assert_eq!(pages.wait(page).branch, "linked");
     let marker = linked.join(".git");
-    let previous_inode = std::fs::metadata(&marker).unwrap().ino();
-    std::fs::write(
+    let previous_inode = fs::metadata(&marker).unwrap().ino();
+    fs::write(
         &marker,
         format!("gitdir: {}\n", second.path().join(".git").display()),
     )
     .unwrap();
-    assert_eq!(std::fs::metadata(&marker).unwrap().ino(), previous_inode);
+    assert_eq!(fs::metadata(&marker).unwrap().ino(), previous_inode);
     pages.0.world_mut().entity_mut(page).remove::<GitState>();
     pages.0.world_mut().flush();
     let mut context =
-        bevy_ecs::system::SystemState::<Query<super::super::state::RetainedPageData>>::new(
-            pages.0.world_mut(),
-        );
+        SystemState::<Query<super::super::state::RetainedPageData>>::new(pages.0.world_mut());
     let mut entries = context.get_mut(pages.0.world_mut()).unwrap();
     assert!(
         super::super::state::RetainedPages(&mut entries)

@@ -1,3 +1,4 @@
+use std::env;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -90,7 +91,7 @@ struct ProcessWindowsGitEnv;
 impl From<ProcessWindowsGitEnv> for WindowsGitProcessEnv {
     fn from(_: ProcessWindowsGitEnv) -> Self {
         let mut env = Self::default();
-        for (key, value) in std::env::vars() {
+        for (key, value) in env::vars() {
             if key.eq_ignore_ascii_case("PATH") {
                 env.path = value;
             } else if key.eq_ignore_ascii_case("PATHEXT") {
@@ -398,6 +399,9 @@ impl From<&Path> for WindowsWidePath {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::process;
+
     use super::*;
 
     #[test]
@@ -459,7 +463,7 @@ mod tests {
             if let (Some(parent), Some(target)) = (
                 candidate.parent(),
                 candidate.file_name().and_then(|v| v.to_str()),
-            ) && let Ok(entries) = std::fs::read_dir(parent)
+            ) && let Ok(entries) = fs::read_dir(parent)
             {
                 for entry in entries.flatten() {
                     let path = entry.path();
@@ -475,16 +479,16 @@ mod tests {
             }
             candidate.is_file().then(|| candidate.to_path_buf())
         };
-        let root = std::env::temp_dir().join(format!("vmx972-git-lookup-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = env::temp_dir().join(format!("vmx972-git-lookup-{}", process::id()));
+        let _ = fs::remove_dir_all(&root);
         let bin_dir = root.join("path-bin");
         let pf_dir = root.join("ProgramFiles");
         let git_cmd_dir = pf_dir.join("Git").join("cmd");
-        std::fs::create_dir_all(&bin_dir).unwrap();
-        std::fs::create_dir_all(&git_cmd_dir).unwrap();
+        fs::create_dir_all(&bin_dir).unwrap();
+        fs::create_dir_all(&git_cmd_dir).unwrap();
 
         let fallback_git = git_cmd_dir.join("git.exe");
-        std::fs::write(&fallback_git, b"stub-git").unwrap();
+        fs::write(&fallback_git, b"stub-git").unwrap();
 
         let fallback_lookup = WindowsGitToolLookup::for_tool(
             "git",
@@ -499,13 +503,13 @@ mod tests {
 
         let cmd_git = bin_dir.join("git.cmd");
         let exe_git = bin_dir.join("git.exe");
-        std::fs::write(&cmd_git, b"cmd").unwrap();
+        fs::write(&cmd_git, b"cmd").unwrap();
         assert_eq!(fallback_lookup.resolve_with(probe), Some(cmd_git));
 
-        std::fs::write(&exe_git, b"exe").unwrap();
+        fs::write(&exe_git, b"exe").unwrap();
         assert_eq!(fallback_lookup.resolve_with(probe), Some(exe_git));
 
-        let _ = std::fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

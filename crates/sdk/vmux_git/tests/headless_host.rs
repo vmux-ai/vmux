@@ -1,9 +1,13 @@
+use std::fs;
+use std::path::Path;
 use std::process::Command;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy_app::App;
 use bevy_ecs::message::MessageReader;
 use bevy_ecs::prelude::*;
+use vmux_ecs::time::TimePlugin;
 use vmux_git::event::DiffKind;
 use vmux_git::worktree::CheckoutInfo;
 use vmux_git::{
@@ -23,7 +27,7 @@ fn collect_outcomes(
     }
 }
 
-fn run_git(dir: &std::path::Path, args: &[&str]) {
+fn run_git(dir: &Path, args: &[&str]) {
     let status = Command::new("git")
         .args(args)
         .current_dir(dir)
@@ -43,7 +47,7 @@ fn headless_git_host_provisions_watches_and_diffs_without_ui() {
 
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::UiIpcPlugin,
         vmux_job::JobsPlugin,
         GitPlugin,
@@ -77,7 +81,7 @@ fn headless_git_host_provisions_watches_and_diffs_without_ui() {
             break;
         }
         assert!(Instant::now() < deadline, "repository provision timed out");
-        std::thread::sleep(Duration::from_millis(5));
+        thread::sleep(Duration::from_millis(5));
     }
 
     let discovered = Repository::discover(&repo_dir).expect("discover provisioned repo");
@@ -89,7 +93,7 @@ fn headless_git_host_provisions_watches_and_diffs_without_ui() {
     assert_eq!(checkout.head_ref().expect("head ref"), "main");
 
     let file = repo_dir.join("lib.rs");
-    std::fs::write(&file, "pub fn answer() -> u32 { 42 }\n").expect("write file");
+    fs::write(&file, "pub fn answer() -> u32 { 42 }\n").expect("write file");
     run_git(&repo_dir, &["add", "lib.rs"]);
     run_git(&repo_dir, &["commit", "-qm", "initial"]);
 
@@ -114,6 +118,6 @@ fn headless_git_host_provisions_watches_and_diffs_without_ui() {
             break;
         }
         assert!(Instant::now() < deadline, "repo info cache load timed out");
-        std::thread::sleep(Duration::from_millis(5));
+        thread::sleep(Duration::from_millis(5));
     }
 }

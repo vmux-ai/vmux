@@ -1,3 +1,5 @@
+use std::env;
+use std::error::Error;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -71,7 +73,7 @@ impl Default for ManagedWorktreeRoot {
     fn default() -> Self {
         let home = vmux_path::UserHome::current()
             .map(PathBuf::from)
-            .or_else(|| std::env::current_dir().ok())
+            .or_else(|| env::current_dir().ok())
             .unwrap_or_else(|| PathBuf::from("/"));
         Self(home.join(".vmux/worktrees"))
     }
@@ -118,7 +120,7 @@ impl fmt::Display for WorktreeFingerprintError {
     }
 }
 
-impl std::error::Error for WorktreeFingerprintError {}
+impl Error for WorktreeFingerprintError {}
 
 #[derive(Clone, Debug)]
 pub struct TabWorktreeActivation {

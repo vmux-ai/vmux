@@ -1,14 +1,21 @@
-use super::*;
+use std::cell::RefCell;
+use std::fmt::Write;
+use std::future::Future;
+use std::pin::pin;
+use std::rc::Rc;
+use std::task::{Context, Waker};
+
+use dioxus::core::{AttributeValue, DynamicNode, TemplateNode, VNode};
+use rkyv::rancor;
+use vmux_api::BinEvent;
+use vmux_api::page_location::PageLocationUiState;
+use vmux_ui::hooks::use_ui_state;
+use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
+
 use crate::event::{DiffKind, DiffLine, GitDiffRow, GitDiffViewport};
 use crate::state::{DiffAppend, PageControllerState, PageSnapshot, RepositoryUiState};
-use std::{
-    cell::RefCell,
-    future::Future,
-    rc::Rc,
-    task::{Context, Waker},
-};
-use vmux_api::BinEvent;
-use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
+
+use super::*;
 
 #[derive(Default)]
 struct PreviewHost(RefCell<Vec<BytesListener>>);
@@ -55,7 +62,7 @@ impl DiffPreview {
         &mut self,
         frame: vmux_api::UiStateFrame<RepositoryUiState, crate::state::RepositoryUiStatePatch>,
     ) {
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&frame).unwrap();
+        let bytes = rkyv::to_bytes::<rancor::Error>(&frame).unwrap();
         for listener in self.host.0.borrow_mut().iter_mut() {
             listener(&bytes);
         }
@@ -64,7 +71,7 @@ impl DiffPreview {
     fn render(&mut self) -> String {
         for _ in 0..4 {
             let mut context = Context::from_waker(Waker::noop());
-            let _ = std::pin::pin!(self.dom.wait_for_work()).poll(&mut context);
+            let _ = pin!(self.dom.wait_for_work()).poll(&mut context);
             self.dom.render_immediate_to_vec();
         }
         collect_dom_text(&self.dom)
@@ -79,24 +86,24 @@ fn collect_dom_text(dom: &VirtualDom) -> String {
     out
 }
 
-fn visit_dom_vnode(dom: &VirtualDom, node: &dioxus::core::VNode, out: &mut String) {
+fn visit_dom_vnode(dom: &VirtualDom, node: &VNode, out: &mut String) {
     for root in node.template.roots {
         visit_template_node(root, out);
     }
     for attrs in &node.dynamic_attrs {
         for attr in attrs.iter() {
             match &attr.value {
-                dioxus::core::AttributeValue::Text(value) => {
-                    let _ = std::fmt::Write::write_fmt(out, format_args!(" {}={value}", attr.name));
+                AttributeValue::Text(value) => {
+                    let _ = Write::write_fmt(out, format_args!(" {}={value}", attr.name));
                 }
-                dioxus::core::AttributeValue::Int(value) => {
-                    let _ = std::fmt::Write::write_fmt(out, format_args!(" {}={value}", attr.name));
+                AttributeValue::Int(value) => {
+                    let _ = Write::write_fmt(out, format_args!(" {}={value}", attr.name));
                 }
-                dioxus::core::AttributeValue::Float(value) => {
-                    let _ = std::fmt::Write::write_fmt(out, format_args!(" {}={value}", attr.name));
+                AttributeValue::Float(value) => {
+                    let _ = Write::write_fmt(out, format_args!(" {}={value}", attr.name));
                 }
-                dioxus::core::AttributeValue::Bool(value) => {
-                    let _ = std::fmt::Write::write_fmt(out, format_args!(" {}={value}", attr.name));
+                AttributeValue::Bool(value) => {
+                    let _ = Write::write_fmt(out, format_args!(" {}={value}", attr.name));
                 }
                 _ => {}
             }
@@ -104,26 +111,26 @@ fn visit_dom_vnode(dom: &VirtualDom, node: &dioxus::core::VNode, out: &mut Strin
     }
     for (index, dynamic) in node.dynamic_nodes.iter().enumerate() {
         match dynamic {
-            dioxus::core::DynamicNode::Text(text) => out.push_str(&text.value),
-            dioxus::core::DynamicNode::Component(component) => {
+            DynamicNode::Text(text) => out.push_str(&text.value),
+            DynamicNode::Component(component) => {
                 if let Some(scope) = component.mounted_scope(index, node, dom) {
                     visit_dom_vnode(dom, scope.root_node(), out);
                 }
             }
-            dioxus::core::DynamicNode::Fragment(children) => {
+            DynamicNode::Fragment(children) => {
                 for child in children {
                     visit_dom_vnode(dom, child, out);
                 }
             }
-            dioxus::core::DynamicNode::Placeholder(_) => {}
+            DynamicNode::Placeholder(_) => {}
         }
     }
 }
 
-fn visit_template_node(node: &dioxus::core::TemplateNode, out: &mut String) {
+fn visit_template_node(node: &TemplateNode, out: &mut String) {
     match node {
-        dioxus::core::TemplateNode::Text { text } => out.push_str(text),
-        dioxus::core::TemplateNode::Element { children, .. } => {
+        TemplateNode::Text { text } => out.push_str(text),
+        TemplateNode::Element { children, .. } => {
             for child in *children {
                 visit_template_node(child, out);
             }
@@ -134,8 +141,8 @@ fn visit_template_node(node: &dioxus::core::TemplateNode, out: &mut String) {
 
 #[component]
 fn CachedDiffPreview() -> Element {
-    vmux_ui::hooks::use_ui_state::<RepositoryUiState>();
-    vmux_ui::hooks::use_ui_state::<vmux_api::page_location::PageLocationUiState>();
+    use_ui_state::<RepositoryUiState>();
+    use_ui_state::<PageLocationUiState>();
     let state = PageState::use_state();
     let viewport = (state.diff.viewport)();
     let rows = (state.diff.rows)();

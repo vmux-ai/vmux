@@ -1,5 +1,8 @@
+use std::fs;
+use std::thread;
 use std::time::{Duration, Instant};
 
+use bevy_ecs::message::MessageCursor;
 use vmux_ecs::{Cwd, OperationBundle, OperationState, OperationTarget, OperationTargetRevision};
 
 use super::super::*;
@@ -53,7 +56,7 @@ fn competing_checkout_requests_do_not_exhaust_the_native_worker_pool() {
             Instant::now() < deadline,
             "competing checkouts did not finish"
         );
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     let branches = fixture.git(
         fixture.repository.path(),
@@ -120,10 +123,7 @@ fn target_removed_before_acceptance_does_not_create_a_checkout() {
         .entity();
     fixture.app.world_mut().entity_mut(target).despawn();
     assert_eq!(fixture.complete(), OperationState::Canceled);
-    assert_eq!(
-        std::fs::read_dir(fixture.storage.path()).unwrap().count(),
-        0
-    );
+    assert_eq!(fs::read_dir(fixture.storage.path()).unwrap().count(), 0);
 }
 
 #[test]
@@ -264,12 +264,12 @@ fn selecting_a_missing_registered_checkout_prunes_and_recreates_it() {
     let mut fixture = CheckoutFixture::new();
     let activation = fixture.finish_creation();
     fixture.commit(&activation);
-    std::fs::remove_dir_all(&activation.execution_dir).unwrap();
+    fs::remove_dir_all(&activation.execution_dir).unwrap();
     fixture.select("vmux/work");
     let recreated = fixture.finish_creation();
     assert_eq!(recreated.execution_dir, activation.execution_dir);
     assert_eq!(
-        std::fs::read_to_string(recreated.execution_dir.join("seed.txt")).unwrap(),
+        fs::read_to_string(recreated.execution_dir.join("seed.txt")).unwrap(),
         "seed\n"
     );
     fixture.cancel();
@@ -294,7 +294,7 @@ fn a_locked_missing_registration_fails_without_retrying_forever() {
             .status
             .success()
     );
-    std::fs::remove_dir_all(&activation.execution_dir).unwrap();
+    fs::remove_dir_all(&activation.execution_dir).unwrap();
     fixture.select("vmux/work");
     assert_eq!(fixture.complete(), OperationState::Failed);
     let branch = fixture.git(
@@ -309,14 +309,14 @@ fn restoring_a_persisted_missing_checkout_retains_it_after_cancellation() {
     let mut fixture = CheckoutFixture::new();
     let activation = fixture.finish_creation();
     fixture.commit(&activation);
-    std::fs::remove_dir_all(&activation.execution_dir).unwrap();
+    fs::remove_dir_all(&activation.execution_dir).unwrap();
     fixture.restore(&activation.metadata);
     let restored = fixture.finish_creation();
     assert_eq!(restored.execution_dir, activation.execution_dir);
     fixture.cancel();
     assert_eq!(fixture.complete(), OperationState::Canceled);
     assert_eq!(
-        std::fs::read_to_string(restored.execution_dir.join("seed.txt")).unwrap(),
+        fs::read_to_string(restored.execution_dir.join("seed.txt")).unwrap(),
         "seed\n"
     );
 }
@@ -385,7 +385,7 @@ fn lost_app_state_restores_journal_ownership_as_retained_canonical_checkouts() {
         "vmux/work"
     );
     assert_eq!(
-        std::fs::read_dir(activation.execution_dir.parent().unwrap().join(".leases"))
+        fs::read_dir(activation.execution_dir.parent().unwrap().join(".leases"))
             .unwrap()
             .count(),
         1
@@ -401,9 +401,9 @@ fn unreadable_journals_do_not_block_valid_recovery_or_delete_recorded_paths() {
         .parent()
         .unwrap()
         .join(".leases/unreadable.json");
-    std::fs::write(&invalid, "{incomplete").unwrap();
+    fs::write(&invalid, "{incomplete").unwrap();
     fixture.restart_and_recover();
-    let mut cursor = bevy_ecs::message::MessageCursor::<CheckoutRecoveryComplete>::default();
+    let mut cursor = MessageCursor::<CheckoutRecoveryComplete>::default();
     let reports = fixture
         .app
         .world()
@@ -414,6 +414,6 @@ fn unreadable_journals_do_not_block_valid_recovery_or_delete_recorded_paths() {
         .unwrap();
     assert_eq!(report.imported, 1);
     assert_eq!(report.unreadable, 1);
-    assert_eq!(std::fs::read_to_string(&invalid).unwrap(), "{incomplete");
+    assert_eq!(fs::read_to_string(&invalid).unwrap(), "{incomplete");
     assert!(activation.execution_dir.join("seed.txt").is_file());
 }

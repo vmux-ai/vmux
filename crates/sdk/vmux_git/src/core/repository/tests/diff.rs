@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::ffi::OsStr;
+use std::fs::{self, File};
 #[cfg(unix)]
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
@@ -10,8 +11,8 @@ use crate::event::{DiffKind, DiffLine, FileStatus, PathChange};
 
 use super::super::branch_diff::BranchDiff;
 use super::super::{
-    BranchFiles, GitBranchFileEntries, GitCommand, Repository, RepositoryDiff, RepositoryQuery,
-    RepositorySnapshot, ReviewWindow, test_repo,
+    BranchFiles, GitBranchFileEntries, GitCommand, RepoRelativePath, Repository, RepositoryDiff,
+    RepositoryQuery, RepositorySnapshot, ReviewWindow, test_repo,
 };
 
 #[test]
@@ -77,7 +78,7 @@ fn repo_root_errors_outside_repo() {
 fn detects_repository_marker_in_ancestor() {
     let repo = test_repo::init();
     let nested = repo.path().join("notes/projects");
-    std::fs::create_dir_all(&nested).unwrap();
+    fs::create_dir_all(&nested).unwrap();
     let file = test_repo::write(&nested, "plan.md", "# Plan");
     assert!(RepositoryQuery(&file).has_repository());
 
@@ -110,18 +111,12 @@ fn dirty_set_lists_modified_and_untracked_not_clean() {
 fn ignored_watch_paths_do_not_refresh_the_repository() {
     let repo = test_repo::init();
     test_repo::write(repo.path(), ".gitignore", "target/\n");
-    std::fs::create_dir_all(repo.path().join("target")).unwrap();
-    std::fs::create_dir_all(repo.path().join("src")).unwrap();
+    fs::create_dir_all(repo.path().join("target")).unwrap();
+    fs::create_dir_all(repo.path().join("src")).unwrap();
     let ignored = test_repo::write(repo.path(), "target/out.bin", "generated");
     let source = test_repo::write(repo.path(), "src/lib.rs", "fn main() {}\n");
-    assert!(
-        !crate::core::repository::RepoRelativePath(repo.path())
-            .has_unignored_changes([ignored.as_path()])
-    );
-    assert!(
-        crate::core::repository::RepoRelativePath(repo.path())
-            .has_unignored_changes([source.as_path()])
-    );
+    assert!(!RepoRelativePath(repo.path()).has_unignored_changes([ignored.as_path()]));
+    assert!(RepoRelativePath(repo.path()).has_unignored_changes([source.as_path()]));
 }
 
 #[test]
@@ -132,8 +127,7 @@ fn ignored_watch_path_batches_larger_than_pipe_capacity_complete() {
         .map(|index| repo.path().join(format!("target/generated-{index:05}.bin")))
         .collect::<Vec<_>>();
     assert!(
-        !crate::core::repository::RepoRelativePath(repo.path())
-            .has_unignored_changes(paths.iter().map(PathBuf::as_path))
+        !RepoRelativePath(repo.path()).has_unignored_changes(paths.iter().map(PathBuf::as_path))
     );
 }
 
@@ -141,15 +135,12 @@ fn ignored_watch_path_batches_larger_than_pipe_capacity_complete() {
 fn tracked_paths_remain_relevant_when_an_ignore_pattern_matches() {
     let repo = test_repo::init();
     test_repo::write(repo.path(), ".gitignore", "target/\n");
-    std::fs::create_dir_all(repo.path().join("target")).unwrap();
+    fs::create_dir_all(repo.path().join("target")).unwrap();
     let tracked = test_repo::write(repo.path(), "target/tracked.txt", "one\n");
     test_repo::run(repo.path(), &["add", "-f", "target/tracked.txt"]);
     test_repo::run(repo.path(), &["commit", "-qm", "tracked"]);
     test_repo::write(repo.path(), "target/tracked.txt", "two\n");
-    assert!(
-        crate::core::repository::RepoRelativePath(repo.path())
-            .has_unignored_changes([tracked.as_path()])
-    );
+    assert!(RepoRelativePath(repo.path()).has_unignored_changes([tracked.as_path()]));
 }
 
 #[test]
@@ -464,7 +455,7 @@ fn current_branch_diff_rejects_untracked_symlink() {
     test_repo::run(repo.path(), &["commit", "-qm", "base"]);
     test_repo::run(repo.path(), &["switch", "-qc", "feature"]);
     let secret = tempfile::NamedTempFile::new().unwrap();
-    std::fs::write(secret.path(), "private").unwrap();
+    fs::write(secret.path(), "private").unwrap();
     symlink(secret.path(), repo.path().join("linked.txt")).unwrap();
 
     let error = BranchDiff(repo.path())
@@ -482,7 +473,7 @@ fn current_branch_diff_describes_oversized_untracked_file_without_reading_it() {
     test_repo::run(repo.path(), &["add", "."]);
     test_repo::run(repo.path(), &["commit", "-qm", "base"]);
     test_repo::run(repo.path(), &["switch", "-qc", "feature"]);
-    let file = std::fs::File::create(repo.path().join("large.bin")).unwrap();
+    let file = File::create(repo.path().join("large.bin")).unwrap();
     file.set_len(GitCommand::MAX_DIFF_FILE_BYTES + 1).unwrap();
 
     let lines = BranchDiff(repo.path())
@@ -768,10 +759,10 @@ fn diff_preserves_double_dash_and_double_plus_lines_in_hunks() {
 fn diff_handles_non_utf8_file_contents_and_non_ascii_names() {
     let repo = test_repo::init();
     let non_utf8 = repo.path().join("café.txt");
-    std::fs::write(&non_utf8, b"before \xff\xfe\n").unwrap();
+    fs::write(&non_utf8, b"before \xff\xfe\n").unwrap();
     test_repo::run(repo.path(), &["add", "."]);
     test_repo::run(repo.path(), &["commit", "-qm", "init"]);
-    std::fs::write(&non_utf8, b"after \xff\xfe\n").unwrap();
+    fs::write(&non_utf8, b"after \xff\xfe\n").unwrap();
 
     let lines = RepositoryDiff(repo.path()).file_lines(&non_utf8).unwrap();
 

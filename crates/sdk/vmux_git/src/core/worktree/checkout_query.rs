@@ -1,5 +1,7 @@
+use std::error::Error;
 use std::fmt;
 use std::fs::File;
+use std::iter;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -44,11 +46,8 @@ pub struct WorktreeRegistration {
 
 impl CheckoutInfo {
     pub fn worktrees(&self) -> Result<Vec<PathBuf>, GitError> {
-        Ok(self
-            .worktree_registrations()?
-            .into_iter()
-            .map(|registration| registration.path)
-            .collect())
+        let registrations = self.worktree_registrations()?;
+        Ok(registrations.into_iter().map(|r| r.path).collect())
     }
 
     pub fn worktree_registrations(&self) -> Result<Vec<WorktreeRegistration>, GitError> {
@@ -61,7 +60,7 @@ impl CheckoutInfo {
         let mut path = None;
         let mut branch = None;
         let mut prunable = false;
-        for line in stdout.lines().chain(std::iter::once("")) {
+        for line in stdout.lines().chain(iter::once("")) {
             if line.is_empty() {
                 if let Some(path) = path.take() {
                     registrations.push(WorktreeRegistration {
@@ -173,7 +172,7 @@ impl fmt::Display for LinkedWorkspaceError {
     }
 }
 
-impl std::error::Error for LinkedWorkspaceError {}
+impl Error for LinkedWorkspaceError {}
 
 pub struct ValidatedLinkedWorkspace {
     pub cwd: PathBuf,

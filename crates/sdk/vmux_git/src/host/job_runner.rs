@@ -1,10 +1,13 @@
+use std::any::Any;
 use std::collections::{HashMap, HashSet};
 use std::marker::PhantomData;
+use std::mem;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::ApplyDeferred;
 use vmux_job::{JobSet, JobsPlugin};
 
 use crate::event::{
@@ -73,9 +76,9 @@ impl Plugin for JobPlugin {
             .add_systems(
                 Update,
                 (
-                    bevy_ecs::schedule::ApplyDeferred.in_set(JobPhaseSet::RetireFlush),
-                    bevy_ecs::schedule::ApplyDeferred.in_set(JobPhaseSet::StartFlush),
-                    bevy_ecs::schedule::ApplyDeferred.in_set(JobPhaseSet::DeliverFlush),
+                    ApplyDeferred.in_set(JobPhaseSet::RetireFlush),
+                    ApplyDeferred.in_set(JobPhaseSet::StartFlush),
+                    ApplyDeferred.in_set(JobPhaseSet::DeliverFlush),
                 ),
             )
             .add_plugins((ReadPlugin, LifecyclePlugin, DeliverPlugin, StartPlugin));
@@ -181,7 +184,7 @@ struct DiffOutput {
 
 impl From<&mut DiffOutput> for GitDiffViewport {
     fn from(output: &mut DiffOutput) -> Self {
-        std::mem::replace(
+        mem::replace(
             &mut output.viewport,
             GitDiffViewport {
                 generation: 0,
@@ -494,8 +497,8 @@ impl OperationOutput {
 #[derive(Component)]
 struct FailureOutput(GitOperationError);
 
-impl From<Box<dyn std::any::Any + Send>> for FailureOutput {
-    fn from(panic: Box<dyn std::any::Any + Send>) -> Self {
+impl From<Box<dyn Any + Send>> for FailureOutput {
+    fn from(panic: Box<dyn Any + Send>) -> Self {
         let message = if let Some(message) = panic.downcast_ref::<String>() {
             message.clone()
         } else if let Some(message) = panic.downcast_ref::<&str>() {

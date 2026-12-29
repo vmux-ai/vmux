@@ -1,3 +1,4 @@
+use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use crate::core::command::GitCommand;
@@ -90,7 +91,7 @@ impl BranchDiff<'_> {
         reference: &str,
         context: u32,
         prefix: &Path,
-        output: &mut std::fs::File,
+        output: &mut File,
     ) -> Result<(), GitError> {
         let reference = GitRepositoryCmd(self.0).revision(reference)?;
         if let Some(checkout) = BranchCheckout(self.0).worktree_for(reference) {

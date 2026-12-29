@@ -5,6 +5,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, UiEvent, UiPlugin, UiState, UiStatePlugin, UiStateWrite};
 
 use crate::host::runtime::{GitTask, Runtime};
+use crate::host::state::GitState;
 use crate::review::{
     ReviewDraftAddRequest, ReviewDraftClearRequest, ReviewDraftComment, ReviewDraftRemoveRequest,
     ReviewRemoteComment, ReviewSubmitRequest, ReviewSyncRequest, ReviewToggleRequest,
@@ -98,7 +99,7 @@ struct GitReviewSyncTask {
     task: GitTask<Result<SyncedGitHubPr, String>>,
 }
 
-struct CanonicalRepoRoot<'a>(Option<&'a crate::host::state::GitState>);
+struct CanonicalRepoRoot<'a>(Option<&'a GitState>);
 
 impl CanonicalRepoRoot<'_> {
     fn resolve(self) -> Option<PathBuf> {
@@ -122,7 +123,7 @@ impl CanonicalRepoRoot<'_> {
 fn on_toggle(
     trigger: On<UiEvent<ReviewToggleRequest>>,
     mut states: Query<&mut GitReviewState>,
-    git_states: Query<&crate::host::state::GitState>,
+    git_states: Query<&GitState>,
     runtime: Res<Runtime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -172,7 +173,7 @@ fn on_toggle(
 fn on_sync(
     trigger: On<UiEvent<ReviewSyncRequest>>,
     mut states: Query<&mut GitReviewState>,
-    git_states: Query<&crate::host::state::GitState>,
+    git_states: Query<&GitState>,
     runtime: Res<Runtime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -293,7 +294,7 @@ fn on_clear_drafts(
 fn on_submit(
     trigger: On<UiEvent<ReviewSubmitRequest>>,
     mut states: Query<&mut GitReviewState>,
-    git_states: Query<&crate::host::state::GitState>,
+    git_states: Query<&GitState>,
     runtime: Res<Runtime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,

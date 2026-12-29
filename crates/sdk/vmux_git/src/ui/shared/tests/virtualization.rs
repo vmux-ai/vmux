@@ -1,6 +1,6 @@
 #![allow(non_snake_case)]
 
-use dioxus::core::{AttributeValue, Mutation, VirtualDom};
+use dioxus::core::{AttributeValue, Mutation, Mutations, VirtualDom};
 use dioxus::prelude::*;
 
 use crate::event::{
@@ -14,7 +14,7 @@ use crate::ui::history::{HistoryCard, StashCard};
 
 use super::super::DiffView;
 
-fn count_virtual_rows(mutations: &dioxus::core::Mutations) -> usize {
+fn count_virtual_rows(mutations: &Mutations) -> usize {
     mutations
         .edits
         .iter()
@@ -30,7 +30,7 @@ fn count_virtual_rows(mutations: &dioxus::core::Mutations) -> usize {
         .count()
 }
 
-fn has_attr(mutations: &dioxus::core::Mutations, attr: &str, expected: &str) -> bool {
+fn has_attr(mutations: &Mutations, attr: &str, expected: &str) -> bool {
     mutations.edits.iter().any(|edit| {
         matches!(
             edit,

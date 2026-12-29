@@ -13,6 +13,8 @@ use crate::event::PathChange;
 use crate::event::{BranchEntry, GitFileStatus, RepositorySnapshot};
 #[cfg(feature = "ui")]
 use crate::event::{CommitEntry, GitCatalog, StashEntry, TagEntry};
+#[cfg(feature = "ui")]
+use crate::host::watch::GitWatchSubscription;
 
 use super::{GitError, RepoRelativePath};
 
@@ -27,7 +29,7 @@ pub(crate) struct BranchFilesPage {
 pub(crate) struct RepositorySummary {
     pub(crate) snapshot: RepositorySnapshot,
     #[cfg(feature = "ui")]
-    pub(crate) watch: crate::host::watch::GitWatchSubscription,
+    pub(crate) watch: GitWatchSubscription,
 }
 
 pub(crate) enum GitCatalogPage {

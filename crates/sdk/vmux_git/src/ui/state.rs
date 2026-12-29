@@ -1,4 +1,8 @@
+use std::mem;
+
 use dioxus::prelude::*;
+#[cfg(feature = "ui")]
+use vmux_api::page_location::PageLocationUiState;
 use vmux_ui::hooks::{UiStateBinding, send, use_versioned_effect};
 use vmux_ui::scroll::{ScrollIntoView, ScrollRetention};
 
@@ -13,7 +17,7 @@ pub struct PageState {
     pub projects: Memo<Projects>,
     pub diff: DiffState,
     #[cfg(feature = "ui")]
-    pub location: Signal<vmux_api::page_location::PageLocationUiState>,
+    pub location: Signal<PageLocationUiState>,
     #[cfg(feature = "ui")]
     pub active_branch_file: Signal<String>,
     repository_request_sequence: Signal<u64>,
@@ -30,8 +34,7 @@ impl PageState {
             projects: binding.use_selector(|state| state.projects.clone()),
             diff: DiffState::new(root),
             #[cfg(feature = "ui")]
-            location: UiStateBinding::<vmux_api::page_location::PageLocationUiState>::use_context()
-                .state,
+            location: UiStateBinding::<PageLocationUiState>::use_context().state,
             #[cfg(feature = "ui")]
             active_branch_file: use_signal(String::new),
             repository_request_sequence: use_signal(|| 0),
@@ -58,7 +61,7 @@ impl PageState {
             let updates = if root.read().diff_updates.is_empty() {
                 Vec::new()
             } else {
-                std::mem::take(&mut root.write().diff_updates)
+                mem::take(&mut root.write().diff_updates)
             };
             self.diff.append_new(&updates);
         });
