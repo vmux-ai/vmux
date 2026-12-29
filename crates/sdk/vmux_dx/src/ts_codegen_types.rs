@@ -5,17 +5,17 @@ use serde_json::{Map, Value};
 use crate::ts_codegen::{TsContractKind, TsContractSpec};
 use crate::ts_codegen_rust::RustFieldParser;
 
-pub(crate) struct RustEnumParser<'a>(pub(crate) &'a [&'a str]);
+pub(crate) struct RustEnumParser<'a> {
+    pub(crate) lines: &'a [&'a str],
+    pub(crate) start: usize,
+    pub(crate) kind: TsContractKind,
+    pub(crate) version: u16,
+    pub(crate) known_types: &'a BTreeSet<String>,
+}
 
-impl RustEnumParser<'_> {
-    pub(crate) fn parse_enum(
-        &self,
-        start: usize,
-        kind: TsContractKind,
-        version: u16,
-        known_types: &BTreeSet<String>,
-    ) -> Option<(TsContractSpec, usize)> {
-        let header = self.0.get(start)?.trim();
+impl From<RustEnumParser<'_>> for Option<(TsContractSpec, usize)> {
+    fn from(parser: RustEnumParser<'_>) -> Self {
+        let header = parser.lines.get(parser.start)?.trim();
         let name: String = header
             .split_once("enum ")?
             .1
@@ -25,10 +25,11 @@ impl RustEnumParser<'_> {
         if name.is_empty() {
             return None;
         }
-        let (body, end_idx) = Self::collect_braced_body(self.0, start)?;
-        let branches: Vec<Value> = RustVariantParser::split_variants(&body)
+        let (body, end_idx) =
+            Option::<(String, usize)>::from(BracedEnumBody(parser.lines, parser.start))?;
+        let branches: Vec<Value> = Vec::<&str>::from(VariantSlices(&body))
             .into_iter()
-            .filter_map(|raw| RustVariantParser(raw, known_types).parse())
+            .filter_map(|raw| Option::<Value>::from(RustVariantParser(raw, parser.known_types)))
             .collect();
         let schema = if !branches.is_empty() && branches.iter().all(|b| b.get("const").is_some()) {
             let vals: Vec<Value> = branches
@@ -39,22 +40,26 @@ impl RustEnumParser<'_> {
         } else {
             serde_json::json!({ "oneOf": branches })
         };
-        let wire_id = WireId::from((name.as_str(), version)).0;
+        let wire_id = WireId::from((name.as_str(), parser.version)).0;
         Some((
             TsContractSpec {
                 name,
                 id: wire_id,
-                kind,
+                kind: parser.kind,
                 schema,
                 initial: None,
             },
             end_idx,
         ))
     }
+}
 
-    fn collect_braced_body(lines: &[&str], start: usize) -> Option<(String, usize)> {
+struct BracedEnumBody<'a>(&'a [&'a str], usize);
+
+impl From<BracedEnumBody<'_>> for Option<(String, usize)> {
+    fn from(input: BracedEnumBody<'_>) -> Self {
         let (mut body, mut depth, mut opened) = (String::new(), 0i32, false);
-        for (idx, raw) in lines.iter().enumerate().skip(start) {
+        for (idx, raw) in input.0.iter().enumerate().skip(input.1) {
             let trimmed = raw.trim();
             if trimmed.starts_with("#[") && depth == 1 {
                 continue;
@@ -84,10 +89,11 @@ impl RustEnumParser<'_> {
     }
 }
 
-struct RustVariantParser<'a>(&'a str, &'a BTreeSet<String>);
+struct VariantSlices<'a>(&'a str);
 
-impl RustVariantParser<'_> {
-    fn split_variants(body: &str) -> Vec<&str> {
+impl<'a> From<VariantSlices<'a>> for Vec<&'a str> {
+    fn from(input: VariantSlices<'a>) -> Self {
+        let body = input.0;
         let (mut out, mut start, mut brace, mut paren, mut angle) =
             (Vec::new(), 0usize, 0i32, 0i32, 0i32);
         for (idx, ch) in body.char_indices() {
@@ -114,10 +120,14 @@ impl RustVariantParser<'_> {
         }
         out
     }
+}
 
-    fn parse(&self) -> Option<Value> {
-        let variant = self.0.trim();
-        let known_types = self.1;
+struct RustVariantParser<'a>(&'a str, &'a BTreeSet<String>);
+
+impl From<RustVariantParser<'_>> for Option<Value> {
+    fn from(parser: RustVariantParser<'_>) -> Self {
+        let variant = parser.0.trim();
+        let known_types = parser.1;
         if variant == "}" || variant.is_empty() {
             return None;
         }
@@ -135,7 +145,7 @@ impl RustVariantParser<'_> {
             let vname = vname.trim();
             let body = rest.rsplit_once('}').map_or(rest, |(a, _)| a).trim();
             let (mut props, mut req) = (Map::new(), Vec::new());
-            for (fname, ftype) in RustFieldParser(body).parse_inline() {
+            for (fname, ftype) in Vec::<(String, String)>::from(RustFieldParser(body)) {
                 let mapped = MappedRustType::from((ftype.as_str(), known_types));
                 props.insert(fname.clone(), mapped.schema);
                 if !mapped.optional {

@@ -1,4 +1,5 @@
 use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::error::Error;
 use std::path::{Path, PathBuf};
 
 use yaml_rust2::{Yaml, YamlLoader};
@@ -39,7 +40,9 @@ impl WorkflowCatalog<'_> {
             let Ok(source) = io.read_yaml(&path) else {
                 continue;
             };
-            let Ok((name, jobs)) = WorkflowYaml(&source).parse(&id) else {
+            let Ok(ParsedWorkflowYaml(name, jobs)) =
+                ParsedWorkflowYaml::try_from((source.as_str(), id.as_str()))
+            else {
                 continue;
             };
             let step_count: usize = jobs
@@ -50,23 +53,29 @@ impl WorkflowCatalog<'_> {
         }
         out
     }
+}
 
-    fn resolve_path(self, io: &WorkflowFiles, selector: &str) -> Result<PathBuf> {
+struct ResolvedWorkflowPath(PathBuf);
+
+impl TryFrom<(&Path, &WorkflowFiles, &str)> for ResolvedWorkflowPath {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((root, io, selector): (&Path, &WorkflowFiles, &str)) -> Result<Self> {
         if let Some(direct) = io.resolve_direct(selector) {
-            return Ok(direct);
+            return Ok(Self(direct));
         }
-        let discovered = self.discover();
+        let discovered = WorkflowCatalog(root).discover();
         if let Some((_, _, path, _, _)) = discovered
             .iter()
             .find(|(id, _, _, _, _)| id.eq_ignore_ascii_case(selector))
         {
-            return Ok(path.clone());
+            return Ok(Self(path.clone()));
         }
         if let Some((_, _, path, _, _)) = discovered
             .iter()
             .find(|(_, name, _, _, _)| name.eq_ignore_ascii_case(selector))
         {
-            return Ok(path.clone());
+            return Ok(Self(path.clone()));
         }
         let ids: Vec<&str> = discovered
             .iter()
@@ -97,14 +106,15 @@ impl WorkflowDagLoader<'_> {
         job_filter: Option<&str>,
     ) -> Result<(String, Vec<PlannedJob>)> {
         let io = WorkflowFiles::new(self.0.to_path_buf());
-        let path = WorkflowCatalog(self.0).resolve_path(&io, selector)?;
+        let path = ResolvedWorkflowPath::try_from((self.0, &io, selector))?.0;
         let source = io.read_yaml(&path)?;
         let fallback = path
             .file_stem()
             .and_then(|s| s.to_str())
             .unwrap_or("workflow");
-        let (wf_name, jobs) = WorkflowYaml(&source).parse(fallback)?;
-        let ordered = JobOrderer(&jobs).order(job_filter)?;
+        let ParsedWorkflowYaml(wf_name, jobs) =
+            ParsedWorkflowYaml::try_from((source.as_str(), fallback))?;
+        let ordered = OrderedJobs::try_from((jobs.as_slice(), job_filter))?.0;
         let multi_job = ordered.len() > 1;
         let mut planned_jobs = Vec::new();
         let mut resolved_needs: HashMap<String, Vec<String>> = HashMap::new();
@@ -136,8 +146,7 @@ impl WorkflowDagLoader<'_> {
                 } else {
                     step_name.clone()
                 };
-                let mut merged = job.3.clone();
-                EnvOverrides(step_env).apply(&mut merged);
+                let merged = MergedEnv::from((job.3.clone(), step_env.as_slice())).0;
                 steps.push((
                     label,
                     WorkflowStep {
@@ -180,18 +189,19 @@ impl WorkflowDagLoader<'_> {
     }
 }
 
-#[derive(Clone, Copy)]
-struct WorkflowYaml<'a>(&'a str);
+struct ParsedWorkflowYaml(String, Vec<JobSpec>);
 
-impl WorkflowYaml<'_> {
-    fn parse(self, fallback_name: &str) -> Result<(String, Vec<JobSpec>)> {
-        let docs = YamlLoader::load_from_str(self.0)
+impl TryFrom<(&str, &str)> for ParsedWorkflowYaml {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((source, fallback_name): (&str, &str)) -> Result<Self> {
+        let docs = YamlLoader::load_from_str(source)
             .map_err(|error| format!("Invalid workflow YAML: {error}"))?;
         let Some(doc) = docs.first() else {
             return Err("Workflow YAML document is empty".into());
         };
         let wf_name = doc["name"].as_str().unwrap_or(fallback_name).to_owned();
-        let top_env = YamlSection(&doc["env"]).env();
+        let top_env = YamlEnv::from(&doc["env"]).0;
         let top_workdir = doc["defaults"]["run"]["working-directory"]
             .as_str()
             .map(PathBuf::from);
@@ -204,27 +214,26 @@ impl WorkflowYaml<'_> {
                 continue;
             };
             let label = job_yaml["name"].as_str().unwrap_or(id).to_owned();
-            let needs = YamlSection(&job_yaml["needs"]).needs();
-            let mut env = top_env.clone();
-            EnvOverrides(&YamlSection(&job_yaml["env"]).env()).apply(&mut env);
+            let needs = YamlNeeds::from(&job_yaml["needs"]).0;
+            let job_env = YamlEnv::from(&job_yaml["env"]).0;
+            let env = MergedEnv::from((top_env.clone(), job_env.as_slice())).0;
             let workdir = job_yaml["defaults"]["run"]["working-directory"]
                 .as_str()
                 .map(PathBuf::from)
                 .or_else(|| top_workdir.clone());
-            let steps = YamlSection(&job_yaml["steps"]).steps();
+            let steps = YamlSteps::from(&job_yaml["steps"]).0;
             jobs.push((id.to_owned(), label, needs, env, workdir, steps));
         }
-        Ok((wf_name, jobs))
+        Ok(Self(wf_name, jobs))
     }
 }
 
-#[derive(Clone, Copy)]
-struct YamlSection<'a>(&'a Yaml);
+struct YamlSteps(Vec<StepSpec>);
 
-impl YamlSection<'_> {
-    fn steps(self) -> Vec<StepSpec> {
-        let Some(list) = self.0.as_vec() else {
-            return Vec::new();
+impl From<&Yaml> for YamlSteps {
+    fn from(section: &Yaml) -> Self {
+        let Some(list) = section.as_vec() else {
+            return Self(Vec::new());
         };
         let mut steps = Vec::with_capacity(list.len());
         for (index, item) in list.iter().enumerate() {
@@ -244,31 +253,40 @@ impl YamlSection<'_> {
                 name,
                 run,
                 uses,
-                YamlSection(&item["env"]).env(),
+                YamlEnv::from(&item["env"]).0,
                 item["working-directory"].as_str().map(PathBuf::from),
                 item["continue-on-error"].as_bool().unwrap_or(false),
             ));
         }
-        steps
+        Self(steps)
     }
+}
 
-    fn needs(self) -> Vec<String> {
-        if let Some(single) = self.0.as_str() {
-            return vec![single.to_owned()];
+struct YamlNeeds(Vec<String>);
+
+impl From<&Yaml> for YamlNeeds {
+    fn from(section: &Yaml) -> Self {
+        if let Some(single) = section.as_str() {
+            return Self(vec![single.to_owned()]);
         }
-        if let Some(list) = self.0.as_vec() {
-            return list
-                .iter()
-                .filter_map(Yaml::as_str)
-                .map(str::to_owned)
-                .collect();
+        if let Some(list) = section.as_vec() {
+            return Self(
+                list.iter()
+                    .filter_map(Yaml::as_str)
+                    .map(str::to_owned)
+                    .collect(),
+            );
         }
-        Vec::new()
+        Self(Vec::new())
     }
+}
 
-    fn env(self) -> Vec<(String, String)> {
-        let Some(hash) = self.0.as_hash() else {
-            return Vec::new();
+struct YamlEnv(Vec<(String, String)>);
+
+impl From<&Yaml> for YamlEnv {
+    fn from(section: &Yaml) -> Self {
+        let Some(hash) = section.as_hash() else {
+            return Self(Vec::new());
         };
         let mut out = Vec::with_capacity(hash.len());
         for (key, value) in hash {
@@ -284,16 +302,16 @@ impl YamlSection<'_> {
             };
             out.push((k.to_owned(), v));
         }
-        out
+        Self(out)
     }
 }
 
-#[derive(Clone, Copy)]
-struct JobOrderer<'a>(&'a [JobSpec]);
+struct OrderedJobs<'a>(Vec<&'a JobSpec>);
 
-impl<'a> JobOrderer<'a> {
-    fn order(self, job_filter: Option<&str>) -> Result<Vec<&'a JobSpec>> {
-        let jobs = self.0;
+impl<'a> TryFrom<(&'a [JobSpec], Option<&str>)> for OrderedJobs<'a> {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((jobs, job_filter): (&'a [JobSpec], Option<&str>)) -> Result<Self> {
         let index_by_id: HashMap<&str, usize> = jobs
             .iter()
             .enumerate()
@@ -306,7 +324,7 @@ impl<'a> JobOrderer<'a> {
                 }
             }
         }
-        let selected = self.select_indices(&index_by_id, job_filter)?;
+        let selected = SelectedJobIndices::try_from((jobs, &index_by_id, job_filter))?.0;
         let mut indegree: HashMap<usize, usize> = HashMap::new();
         let mut dependents: HashMap<usize, Vec<usize>> = HashMap::new();
         for &idx in &selected {
@@ -342,17 +360,20 @@ impl<'a> JobOrderer<'a> {
         if ordered.len() != selected.len() {
             return Err("Workflow job 'needs' graph contains a cycle".into());
         }
-        Ok(ordered)
+        Ok(Self(ordered))
     }
+}
 
-    fn select_indices(
-        self,
-        index_by_id: &HashMap<&str, usize>,
-        job_filter: Option<&str>,
-    ) -> Result<BTreeSet<usize>> {
-        let jobs = self.0;
+struct SelectedJobIndices(BTreeSet<usize>);
+
+impl TryFrom<(&[JobSpec], &HashMap<&str, usize>, Option<&str>)> for SelectedJobIndices {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (jobs, index_by_id, job_filter): (&[JobSpec], &HashMap<&str, usize>, Option<&str>),
+    ) -> Result<Self> {
         let Some(target) = job_filter else {
-            return Ok((0..jobs.len()).collect());
+            return Ok(Self((0..jobs.len()).collect()));
         };
         let Some(&start) = index_by_id.get(target) else {
             let ids: Vec<&str> = jobs.iter().map(|j| j.0.as_str()).collect();
@@ -371,21 +392,21 @@ impl<'a> JobOrderer<'a> {
                 }
             }
         }
-        Ok(set)
+        Ok(Self(set))
     }
 }
 
-#[derive(Clone, Copy)]
-struct EnvOverrides<'a>(&'a [(String, String)]);
+struct MergedEnv(Vec<(String, String)>);
 
-impl EnvOverrides<'_> {
-    fn apply(self, target: &mut Vec<(String, String)>) {
-        for (key, value) in self.0 {
+impl From<(Vec<(String, String)>, &[(String, String)])> for MergedEnv {
+    fn from((mut target, overrides): (Vec<(String, String)>, &[(String, String)])) -> Self {
+        for (key, value) in overrides {
             if let Some(existing) = target.iter_mut().find(|(k, _)| k == key) {
                 existing.1 = value.clone();
             } else {
                 target.push((key.clone(), value.clone()));
             }
         }
+        Self(target)
     }
 }

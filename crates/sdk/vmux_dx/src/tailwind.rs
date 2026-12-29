@@ -25,48 +25,27 @@ pub struct TailwindTarget {
     pub config: Option<PathBuf>,
 }
 
-impl TailwindTarget {
-    pub fn detect(project_root: &Path) -> Option<Self> {
-        let config = Self::detect_config(project_root);
-        let entry = Self::detect_entry(project_root, config.is_some());
-        let (input, output) = match entry {
-            Some(relative) => (
-                project_root.join(relative),
-                Self::output_path(project_root, relative),
-            ),
-            None if config.is_some() => (
-                project_root.join(ENTRY_FILES[0]),
-                Self::output_path(project_root, ENTRY_FILES[0]),
-            ),
-            None => return None,
-        };
-        Some(Self {
-            root: project_root.to_path_buf(),
-            input,
-            output,
-            config,
-        })
-    }
+struct DetectedConfig(Option<PathBuf>);
 
-    pub fn contains_directive(source: &str) -> bool {
-        source.contains("@import \"tailwindcss\"")
-            || source.contains("@import 'tailwindcss'")
-            || source.contains("@tailwind")
-    }
-
-    fn detect_config(project_root: &Path) -> Option<PathBuf> {
+impl From<&Path> for DetectedConfig {
+    fn from(project_root: &Path) -> Self {
         for candidate in CONFIG_FILES {
             let path = project_root.join(candidate);
             if ReadSymlinkMetadata::try_from(path.clone())
                 .is_ok_and(|metadata| metadata.0.is_file() && !metadata.0.file_type().is_symlink())
             {
-                return Some(path);
+                return Self(Some(path));
             }
         }
-        None
+        Self(None)
     }
+}
 
-    fn detect_entry(project_root: &Path, has_config: bool) -> Option<&'static str> {
+impl TailwindTarget {
+    pub fn detect(project_root: &Path) -> Option<Self> {
+        let config = DetectedConfig::from(project_root).0;
+        let has_config = config.is_some();
+        let mut entry = None;
         let mut fallback = None;
         for candidate in ENTRY_FILES {
             let path = project_root.join(candidate);
@@ -77,26 +56,35 @@ impl TailwindTarget {
             }
             if let Ok(source) =
                 vmux_path::BoundedFile::read_following_symlinks_to_string(&path, 16 * 1024 * 1024)
-                && Self::contains_directive(&source)
+                && (source.contains("@import \"tailwindcss\"")
+                    || source.contains("@import 'tailwindcss'")
+                    || source.contains("@tailwind"))
             {
-                return Some(candidate);
+                entry = Some(*candidate);
+                break;
             }
             if has_config && fallback.is_none() {
                 fallback = Some(*candidate);
             }
         }
-        fallback
-    }
-
-    fn output_path(project_root: &Path, relative_input: &str) -> PathBuf {
-        if relative_input == "tailwind.input.css" {
-            return project_root.join("public/style.css");
-        }
-        let input = project_root.join(relative_input);
-        match input.parent() {
-            Some(parent) => parent.join("tailwind.out.css"),
-            None => project_root.join("tailwind.out.css"),
-        }
+        let relative = entry
+            .or(fallback)
+            .or_else(|| has_config.then_some(ENTRY_FILES[0]))?;
+        let input = project_root.join(relative);
+        let output = if relative == "tailwind.input.css" {
+            project_root.join("public/style.css")
+        } else {
+            match input.parent() {
+                Some(parent) => parent.join("tailwind.out.css"),
+                None => project_root.join("tailwind.out.css"),
+            }
+        };
+        Some(Self {
+            root: project_root.to_path_buf(),
+            input,
+            output,
+            config,
+        })
     }
 }
 
@@ -141,7 +129,7 @@ impl TailwindPlan {
                                 root: directory.clone(),
                                 input: input_path,
                                 output: directory.join(output),
-                                config: TailwindTarget::detect_config(&directory),
+                                config: DetectedConfig::from(directory.as_path()).0,
                             },
                             minify,
                         });
