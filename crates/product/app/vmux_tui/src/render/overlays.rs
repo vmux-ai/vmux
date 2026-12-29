@@ -112,20 +112,24 @@ fn compose_modals(
     if let Some(modal) = settings_modals.iter().next()
         && let Some(settings_ui) = settings_states.iter().find_map(|s| s.retained.as_ref())
     {
-        SettingsCanvas {
+        () = <()>::from(SettingsCanvas {
             out: &mut pass.content,
             theme,
-        }
-        .draw(modal, ws, settings_ui, &mut hits);
+            modal,
+            ws,
+            state: settings_ui,
+            hits: &mut hits,
+        });
         pass.has_overlay = true;
     }
     if let Some(nav) = navigators.iter().next() {
-        NavigatorCanvas {
+        () = <()>::from(NavigatorCanvas {
             out: &mut pass.content,
             ws,
             theme,
-        }
-        .draw(nav, &mut hits);
+            nav,
+            hits: &mut hits,
+        });
         pass.has_overlay = true;
     }
     if let Some(picker) = buffer_pickers.iter().next() {

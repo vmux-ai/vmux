@@ -8,62 +8,78 @@ use super::{SettingsModal, SettingsRow};
 pub(super) struct SettingsFooterCanvas<'a> {
     pub(super) out: &'a mut String,
     pub(super) theme: Theme,
+    pub(super) modal: &'a SettingsModal,
+    pub(super) rect: Rect,
+    pub(super) inner_w: usize,
+    pub(super) rows: &'a [SettingsRow],
+    pub(super) active_row: usize,
 }
 
-impl SettingsFooterCanvas<'_> {
-    pub(super) fn draw(
-        self,
-        modal: &SettingsModal,
-        rect: Rect,
-        inner_w: usize,
-        rows: &[SettingsRow],
-        active_row: usize,
-    ) {
-        let theme = self.theme;
+impl From<SettingsFooterCanvas<'_>> for () {
+    fn from(canvas: SettingsFooterCanvas<'_>) -> Self {
+        let theme = canvas.theme;
+        let rect = canvas.rect;
         let p = theme.palette();
         let hint_y = rect.y + rect.h.saturating_sub(3);
         let help_y = rect.y + rect.h.saturating_sub(2);
         let bottom_y = rect.y + rect.h.saturating_sub(1);
         let right_x = rect.x + rect.w.saturating_sub(1);
-        let hint = if modal.searching {
+        let hint = if canvas.modal.searching {
             "Type to filter sections · Enter done · Esc clear"
-        } else if modal.editing.is_some() {
+        } else if canvas.modal.editing.is_some() {
             "Editing · Enter save · Ctrl+u clear · Esc cancel"
-        } else if modal.adjusting {
-            if matches!(rows.get(active_row), Some(SettingsRow::Number { .. })) {
+        } else if canvas.modal.adjusting {
+            if matches!(
+                canvas.rows.get(canvas.active_row),
+                Some(SettingsRow::Number { .. })
+            ) {
                 "Adjusting · ←→/hl step · 0-9 type · Enter/Esc done"
             } else {
                 "Adjusting · ←→/hl change · Enter/Esc done"
             }
         } else {
-            rows.get(active_row)
-                .and_then(SettingsRow::hint)
+            canvas
+                .rows
+                .get(canvas.active_row)
+                .and_then(|row| match row {
+                    SettingsRow::Toggle { hint, .. }
+                    | SettingsRow::Select { hint, .. }
+                    | SettingsRow::ColorScheme { hint, .. }
+                    | SettingsRow::Number { hint, .. }
+                    | SettingsRow::Text { hint, .. }
+                    | SettingsRow::ReadOnly { hint, .. } => hint.as_deref(),
+                    SettingsRow::Heading { .. } | SettingsRow::Binding { .. } => None,
+                })
                 .unwrap_or("Changes apply live and sync with Vmux Desktop settings")
         };
-        let hint_line = theme.header_row(&format!(" {}", theme.muted(hint)), inner_w);
+        let hint_line = theme.header_row(&format!(" {}", theme.muted(hint)), canvas.inner_w);
         let help_line = theme.header_row(
             &theme.muted(" Tab/hl pane · ↑↓/jk move · ↵ edit · e type · / search · esc close"),
-            inner_w,
+            canvas.inner_w,
         );
         let _ = write!(
-            self.out,
+            canvas.out,
             "\x1b[{hint_y};{}H{}{hint_line}\x1b[{hint_y};{right_x}H{}",
             rect.x,
             theme.fg_bg(p.primary, p.header, "│"),
             theme.fg_bg(p.primary, p.header, "│")
         );
         let _ = write!(
-            self.out,
+            canvas.out,
             "\x1b[{help_y};{}H{}{help_line}\x1b[{help_y};{right_x}H{}",
             rect.x,
             theme.fg_bg(p.primary, p.header, "│"),
             theme.fg_bg(p.primary, p.header, "│")
         );
         let _ = write!(
-            self.out,
+            canvas.out,
             "\x1b[{bottom_y};{}H{}",
             rect.x,
-            theme.fg_bg(p.primary, p.header, &format!("╰{}╯", "─".repeat(inner_w)))
+            theme.fg_bg(
+                p.primary,
+                p.header,
+                &format!("╰{}╯", "─".repeat(canvas.inner_w))
+            )
         );
     }
 }

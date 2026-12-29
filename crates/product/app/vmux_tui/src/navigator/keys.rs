@@ -3,69 +3,76 @@ use crate::platform::HomeDir;
 
 use super::actions::NavigatorNavigation;
 use super::browse::NavigatorListing;
-use super::input::NavigatorPointerInput;
 use super::{FileNavigator, NavigatorAction};
 
-pub struct NavigatorKeyInput<'a>(pub &'a [u8]);
+pub struct NavigatorKeyInput<'a>(pub &'a [u8], pub &'a mut FileNavigator);
 
-impl NavigatorKeyInput<'_> {
-    pub fn handle_key(self, nav: &mut FileNavigator) -> (usize, Option<NavigatorAction>) {
-        let bytes = self.0;
-        if nav.filtering {
-            return NavigatorPointerInput::apply_filter_key(nav, bytes);
+impl From<NavigatorKeyInput<'_>> for (usize, Option<NavigatorAction>) {
+    fn from(mut input: NavigatorKeyInput<'_>) -> Self {
+        if input.1.filtering {
+            return Self::from(&mut input);
         }
-        if let Some(dir) = match bytes {
-            [0x1b, b'[' | b'O', code @ (b'A' | b'B' | b'C' | b'D'), ..] => Some(*code),
-            _ => None,
-        } {
-            match dir {
-                b'A' => NavigatorNavigation { delta: -1 }.move_selection(nav),
-                b'B' => NavigatorNavigation { delta: 1 }.move_selection(nav),
-                b'C' => NavigatorNavigation::enter_selected(nav),
-                _ => NavigatorNavigation::go_parent(nav),
+        let NavigatorKeyInput(bytes, nav) = input;
+        let (byte, consumed) = match bytes {
+            [0x1b, b'[' | b'O', b'A', ..] => (b'k', 3),
+            [0x1b, b'[' | b'O', b'B', ..] => (b'j', 3),
+            [0x1b, b'[' | b'O', b'C', ..] => (b'l', 3),
+            [0x1b, b'[' | b'O', b'D', ..] => (b'h', 3),
+            _ => {
+                if let Some(decoded) = CsiInput(bytes).modal_byte() {
+                    decoded
+                } else if let Some(len) = CsiInput(bytes).csi_len() {
+                    return (len, None);
+                } else if matches!(bytes, [0x1b, b'O', _, ..]) {
+                    return (3, None);
+                } else if let Some(&first) = bytes.first() {
+                    (first, 1)
+                } else {
+                    return (0, None);
+                }
             }
-            return (3, None);
-        }
-        let (byte, consumed) = if let Some(decoded) = CsiInput(bytes).modal_byte() {
-            decoded
-        } else if let Some(len) = CsiInput(bytes).csi_len() {
-            return (len, None);
-        } else if matches!(bytes, [0x1b, b'O', _, ..]) {
-            return (3, None);
-        } else if let Some(&first) = bytes.first() {
-            (first, 1)
-        } else {
-            return (0, None);
         };
         let action = match byte {
             0x1b | b'q' => Some(NavigatorAction::Close),
-            b'k' | 0x10 => {
-                NavigatorNavigation { delta: -1 }.move_selection(nav);
-                None
-            }
-            b'j' | 0x0e => {
-                NavigatorNavigation { delta: 1 }.move_selection(nav);
+            b'k' | 0x10 | b'j' | 0x0e => {
+                let delta = if matches!(byte, b'k' | 0x10) { -1 } else { 1 };
+                let _ = NavigatorAction::try_from(NavigatorNavigation(nav, delta, None));
                 None
             }
             b'h' | 0x7f | 0x08 => {
-                NavigatorNavigation::go_parent(nav);
+                if let Some(parent) = nav.current_dir.parent() {
+                    let prev = nav
+                        .current_dir
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .map(str::to_owned);
+                    nav.current_dir = parent.to_path_buf();
+                    nav.filter.clear();
+                    let _ = NavigatorAction::try_from(NavigatorNavigation(nav, 0, prev.as_deref()));
+                }
                 None
             }
             b'l' => {
-                NavigatorNavigation::enter_selected(nav);
+                if let Some((_, path, true)) =
+                    NavigatorListing::from(&*nav).selected_entry().cloned()
+                {
+                    nav.current_dir = path;
+                    nav.filter.clear();
+                    let _ = NavigatorAction::try_from(NavigatorNavigation(nav, 0, None));
+                }
                 None
             }
             b'g' => {
                 nav.selected = 0;
                 nav.scroll = 0;
-                NavigatorNavigation::refresh_preview(nav);
+                let _ = NavigatorAction::try_from((nav, ()));
                 None
             }
             b'G' => {
                 let len = NavigatorListing::from(&*nav).visible_indices().len();
                 if len > 0 {
                     nav.selected = len - 1;
-                    NavigatorNavigation::refresh_preview(nav);
+                    let _ = NavigatorAction::try_from((nav, ()));
                 }
                 None
             }
@@ -74,13 +81,13 @@ impl NavigatorKeyInput<'_> {
                 let keep = NavigatorListing::from(&*nav)
                     .selected_entry()
                     .map(|e| e.0.clone());
-                NavigatorNavigation::reload(nav, keep.as_deref());
+                let _ = NavigatorAction::try_from(NavigatorNavigation(nav, 0, keep.as_deref()));
                 None
             }
             b'~' => {
                 nav.current_dir = HomeDir::from(()).0;
                 nav.filter.clear();
-                NavigatorNavigation::reload(nav, None);
+                let _ = NavigatorAction::try_from(NavigatorNavigation(nav, 0, None));
                 None
             }
             b'/' => {
@@ -94,7 +101,7 @@ impl NavigatorKeyInput<'_> {
             b'c' => Some(NavigatorAction::CdTerminal(
                 NavigatorListing::from(&*nav).target_dir(&nav.current_dir),
             )),
-            b'\r' | b'\n' => NavigatorNavigation::enter(nav),
+            b'\r' | b'\n' => NavigatorAction::try_from(nav).ok(),
             _ => None,
         };
         (consumed, action)

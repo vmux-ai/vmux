@@ -13,97 +13,102 @@ use super::{FocusColumn, SettingsModal, SettingsRow};
 pub(super) struct SettingsBodyCanvas<'a> {
     pub(super) out: &'a mut String,
     pub(super) theme: Theme,
+    pub(super) modal: &'a SettingsModal,
+    pub(super) rect: Rect,
+    pub(super) side_w: usize,
+    pub(super) field_w: usize,
+    pub(super) body_h: usize,
+    pub(super) state: &'a SettingsUiState,
+    pub(super) rows: &'a [SettingsRow],
+    pub(super) active_section: usize,
+    pub(super) active_row: usize,
+    pub(super) scroll: usize,
+    pub(super) hits: &'a mut HitMap,
 }
 
-impl SettingsBodyCanvas<'_> {
-    pub(super) fn draw(
-        self,
-        modal: &SettingsModal,
-        (rect, side_w, field_w, body_h): (Rect, usize, usize, usize),
-        state: &SettingsUiState,
-        rows: &[SettingsRow],
-        (active_section, active_row, scroll): (usize, usize, usize),
-        hits: &mut HitMap,
-    ) {
-        let theme = self.theme;
+impl From<SettingsBodyCanvas<'_>> for () {
+    fn from(canvas: SettingsBodyCanvas<'_>) -> Self {
+        let theme = canvas.theme;
         let p = theme.palette();
         let side_sep = theme.fg_bg(p.muted, p.header, "│");
         let border = theme.fg_bg(p.primary, p.header, "│");
-        let right_x = rect.x + rect.w.saturating_sub(1);
-        for idx in 0..body_h {
-            let y = rect.y + 1 + idx as u16;
-            let left = if side_w == 0 {
+        let right_x = canvas.rect.x + canvas.rect.w.saturating_sub(1);
+        for idx in 0..canvas.body_h {
+            let y = canvas.rect.y + 1 + idx as u16;
+            let left = if canvas.side_w == 0 {
                 String::new()
-            } else if let Some(section) = state.sections.get(idx) {
-                hits.settings_section_rows.push((y, idx));
-                let selected = idx == active_section;
-                let name = Theme::fit_title(&section.title, side_w.saturating_sub(3));
+            } else if let Some(section) = canvas.state.sections.get(idx) {
+                canvas.hits.settings_section_rows.push((y, idx));
+                let selected = idx == canvas.active_section;
+                let name = Theme::fit_title(&section.title, canvas.side_w.saturating_sub(3));
                 let text = if selected {
                     format!("{} {}", theme.primary("▍"), theme.bold(&name))
                 } else {
                     format!("  {}", theme.muted(&name))
                 };
-                let col = if selected && modal.focus == FocusColumn::Sections {
-                    theme.surface_row(&text, side_w)
+                let col = if selected && canvas.modal.focus == FocusColumn::Sections {
+                    theme.surface_row(&text, canvas.side_w)
                 } else {
-                    theme.header_row(&text, side_w)
+                    theme.header_row(&text, canvas.side_w)
                 };
                 format!("{col}{side_sep}")
             } else {
-                format!("{}{side_sep}", theme.header_row("", side_w))
+                format!("{}{side_sep}", theme.header_row("", canvas.side_w))
             };
-            let row_idx = scroll + idx;
-            let right = if let Some(row) = rows.get(row_idx) {
-                if row.is_selectable() {
-                    hits.settings_field_rows.push((y, row_idx));
+            let row_idx = canvas.scroll + idx;
+            let right = if let Some(row) = canvas.rows.get(row_idx) {
+                if bool::from(row) {
+                    canvas.hits.settings_field_rows.push((y, row_idx));
                 }
-                let selected = row_idx == active_row && modal.focus == FocusColumn::Fields;
-                Self::format_line(row, modal, field_w, selected, theme)
+                let selected =
+                    row_idx == canvas.active_row && canvas.modal.focus == FocusColumn::Fields;
+                let width = canvas.field_w;
+                let raw = if let SettingsRow::Heading { label } = row {
+                    format!("  {}", theme.fg_bold(p.primary, label))
+                } else {
+                    let adjusting = selected && canvas.modal.adjusting;
+                    let cursor = if adjusting {
+                        theme.fg_bold(p.gold, "◆")
+                    } else if selected {
+                        theme.primary("›")
+                    } else {
+                        " ".into()
+                    };
+                    let left_prefix = format!(" {cursor} {}", <&str>::from(row));
+                    let label_budget = (width * 36 / 100)
+                        .clamp(10, 24)
+                        .min(width.saturating_sub(6));
+                    let left_w = Theme::display_width(&left_prefix).min(label_budget);
+                    let right_budget = width.saturating_sub(left_w + 3).max(4);
+                    let badge = String::from(SettingsBadgeCanvas {
+                        theme,
+                        modal: canvas.modal,
+                        row,
+                        budget: right_budget,
+                        adjusting,
+                    });
+                    String::from(SettingsFormat {
+                        theme,
+                        left: left_prefix.as_str(),
+                        right: badge.as_str(),
+                        label_budget,
+                        width,
+                        selected,
+                    })
+                };
+                if selected {
+                    theme.surface_row(&raw, width)
+                } else {
+                    theme.header_row(&raw, width)
+                }
             } else {
-                theme.header_row("", field_w)
+                theme.header_row("", canvas.field_w)
             };
             let _ = write!(
-                self.out,
+                canvas.out,
                 "\x1b[{y};{}H{border}{left}{right}\x1b[{y};{right_x}H{border}",
-                rect.x
+                canvas.rect.x
             );
-        }
-    }
-
-    fn format_line(
-        row: &SettingsRow,
-        modal: &SettingsModal,
-        width: usize,
-        selected: bool,
-        theme: Theme,
-    ) -> String {
-        let p = theme.palette();
-        let raw = if let SettingsRow::Heading { label } = row {
-            format!("  {}", theme.fg_bold(p.primary, label))
-        } else {
-            let adjusting = selected && modal.adjusting;
-            let cursor = if adjusting {
-                theme.fg_bold(p.gold, "◆")
-            } else if selected {
-                theme.primary("›")
-            } else {
-                " ".into()
-            };
-            let label = SettingsFormat::row_label(row);
-            let left_prefix = format!(" {cursor} {label}");
-            let label_budget = (width * 36 / 100)
-                .clamp(10, 24)
-                .min(width.saturating_sub(6));
-            let left_w = Theme::display_width(&left_prefix).min(label_budget);
-            let right_budget = width.saturating_sub(left_w + 3).max(4);
-            let badge =
-                SettingsBadgeCanvas { theme }.row_badge(modal, row, right_budget, adjusting);
-            SettingsFormat { theme }.split_line(&left_prefix, &badge, label_budget, width, selected)
-        };
-        if selected {
-            theme.surface_row(&raw, width)
-        } else {
-            theme.header_row(&raw, width)
         }
     }
 }

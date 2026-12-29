@@ -58,9 +58,9 @@ impl Default for StartColors {
 
 struct WorkspacePathLabel<'a>(&'a str);
 
-impl WorkspacePathLabel<'_> {
-    fn display(self) -> String {
-        let raw = self.0.trim();
+impl From<WorkspacePathLabel<'_>> for String {
+    fn from(label: WorkspacePathLabel<'_>) -> Self {
+        let raw = label.0.trim();
         if raw.is_empty() {
             return String::new();
         }
@@ -116,7 +116,7 @@ pub fn HeaderBar(state: StartTuiUiState) -> Element {
     } else {
         state.session_title.clone()
     };
-    let workspace_label = WorkspacePathLabel(&state.workspace.path).display();
+    let workspace_label = String::from(WorkspacePathLabel(&state.workspace.path));
 
     rsx! {
         View {
@@ -152,7 +152,7 @@ pub fn WelcomeHero(state: StartTuiUiState, selected_recent: usize) -> Element {
     let empty_sessions = translate("sessions-empty");
     let resume_label = translate("sessions-resume");
     let error_banner = state.error_message.clone();
-    let workspace_label = WorkspacePathLabel(&state.workspace.path).display();
+    let workspace_label = String::from(WorkspacePathLabel(&state.workspace.path));
 
     rsx! {
         ScrollView {

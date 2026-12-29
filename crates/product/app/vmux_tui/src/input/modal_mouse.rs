@@ -1,8 +1,10 @@
 use bevy_ecs::prelude::MessageWriter;
 use vmux_transport::ServiceRequest;
 
+use crate::navigator::{NavigatorAction, NavigatorNavigation, NavigatorPointerInput};
 use crate::render::HitMap;
 use crate::session::{PaneResizeDrag, SidebarResizeDrag, TuiDisplay, TuiModals};
+use crate::settings::SettingsPointerInput;
 use crate::world::{BootConfig, LayoutProjection};
 
 use super::MouseEvent;
@@ -26,17 +28,12 @@ impl TuiModals<'_, '_> {
             sidebar_drag.active = None;
             pane_drag.targets.clear();
             let chosen = if mouse.button == 64 || mouse.button == 65 {
-                crate::navigator::NavigatorPointerInput::handle_scroll(
-                    &mut nav,
-                    if mouse.button == 64 { -1 } else { 1 },
-                );
+                let delta = if mouse.button == 64 { -3 } else { 3 };
+                let _ = NavigatorAction::try_from(NavigatorNavigation(&mut nav, delta, None));
                 None
             } else if mouse.pressed && mouse.button == 0 {
-                crate::navigator::NavigatorPointerInput {
-                    col: mouse.col,
-                    row: mouse.row,
-                }
-                .handle_click(&mut nav, hits)
+                let ptr = NavigatorPointerInput(mouse.col, mouse.row);
+                NavigatorAction::try_from((ptr, &mut *nav, hits)).ok()
             } else {
                 None
             };
@@ -58,14 +55,12 @@ impl TuiModals<'_, '_> {
             (sidebar_drag.active, pane_drag.targets) = (None, Vec::new());
             if mouse.button == 64 || mouse.button == 65 {
                 let delta = if mouse.button == 64 { -1 } else { 1 };
-                crate::settings::SettingsPointerInput::handle_scroll(&mut modal, delta, &state);
+                let mut ptr = SettingsPointerInput(0, 0, delta, &mut modal, hits, &state);
+                () = <()>::from(&mut ptr);
                 display.full_clear = true;
             } else if mouse.pressed && mouse.button == 0 {
-                let ptr = crate::settings::SettingsPointerInput {
-                    col: mouse.col,
-                    row: mouse.row,
-                };
-                let (close, mutation) = ptr.handle_click(&mut modal, hits, &state);
+                let ptr = SettingsPointerInput(mouse.col, mouse.row, 0, &mut modal, hits, &state);
+                let (close, mutation) = ptr.into();
                 if let Some(mutation) = mutation {
                     self.apply_settings_mutation(mutation, display, boot, projection);
                 }

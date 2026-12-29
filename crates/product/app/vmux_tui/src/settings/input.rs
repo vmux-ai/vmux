@@ -5,37 +5,43 @@ use crate::input::CsiInput;
 use super::activate::SettingsRowActivator;
 use super::edit::SettingsEditAction;
 use super::navigation::SettingsNavigation;
+use super::rows::SettingsRowList;
 use super::search::SettingsSearchKey;
-use super::steps::SettingsValueStep;
-use super::{FocusColumn, SettingsModal, SettingsMutation};
+use super::{FocusColumn, SettingsModal, SettingsMutation, SettingsRow};
 
-pub struct SettingsKeyPress<'a>(pub &'a [u8]);
+pub struct SettingsKeyPress<'a>(
+    pub &'a [u8],
+    pub &'a mut SettingsModal,
+    pub &'a SettingsUiState,
+);
 
-impl SettingsKeyPress<'_> {
-    pub fn apply(
-        self,
-        modal: &mut SettingsModal,
-        state: &SettingsUiState,
-    ) -> (usize, bool, Option<SettingsMutation>) {
-        let bytes = self.0;
+impl From<SettingsKeyPress<'_>> for (usize, bool, Option<SettingsMutation>) {
+    fn from(SettingsKeyPress(bytes, modal, state): SettingsKeyPress<'_>) -> Self {
         if modal.searching {
-            return SettingsSearchKey(bytes).apply(modal);
+            return Self::from(SettingsSearchKey { bytes, modal });
         }
         if modal.editing.is_some() {
-            return SettingsEditAction::handle_edit_key(bytes, modal);
+            return Self::from(SettingsEditAction(bytes, modal, &[]));
         }
-        let rows = SettingsValueStep::current_rows(modal, state);
-        SettingsValueStep::clamp_indices(modal, state.sections.len(), &rows);
-        let activator = SettingsRowActivator(&rows);
+        let rows = Vec::<SettingsRow>::from(SettingsRowList {
+            state,
+            section_index: modal.section_index,
+        });
+        () = <()>::from(SettingsNavigation(modal, Some(state), &rows, 0));
         match bytes {
             [0x1b, b'[' | b'O', dir @ (b'A' | b'B'), ..] => {
                 let delta = if *dir == b'A' { -1 } else { 1 };
-                SettingsNavigation { delta }.move_vertical(modal, state, &rows);
+                () = <()>::from(SettingsNavigation(modal, Some(state), &rows, delta));
                 return (3, false, None);
             }
             [0x1b, b'[' | b'O', dir @ (b'C' | b'D'), ..] => {
                 let delta = if *dir == b'C' { 1 } else { -1 };
-                return (3, false, activator.handle_horizontal(modal, delta));
+                let action = SettingsRowActivator(&rows);
+                return (
+                    3,
+                    false,
+                    SettingsMutation::try_from((action, modal, delta)).ok(),
+                );
             }
             _ => {}
         }
@@ -63,18 +69,19 @@ impl SettingsKeyPress<'_> {
                     FocusColumn::Fields => FocusColumn::Sections,
                 };
                 if modal.focus == FocusColumn::Fields {
-                    SettingsNavigation::select_first_interactive(modal, &rows);
+                    () = <()>::from(SettingsNavigation(modal, None, &rows, 0));
                 }
                 (consumed, false, None)
             }
-            b'h' => (consumed, false, activator.handle_horizontal(modal, -1)),
-            b'l' => (consumed, false, activator.handle_horizontal(modal, 1)),
-            b'k' | 0x10 => {
-                SettingsNavigation { delta: -1 }.move_vertical(modal, state, &rows);
-                (consumed, false, None)
+            b'h' | b'l' => {
+                let delta = if byte == b'h' { -1 } else { 1 };
+                let mutation =
+                    SettingsMutation::try_from((SettingsRowActivator(&rows), modal, delta)).ok();
+                (consumed, false, mutation)
             }
-            b'j' | 0x0e => {
-                SettingsNavigation { delta: 1 }.move_vertical(modal, state, &rows);
+            b'k' | 0x10 | b'j' | 0x0e => {
+                let delta = if matches!(byte, b'k' | 0x10) { -1 } else { 1 };
+                () = <()>::from(SettingsNavigation(modal, Some(state), &rows, delta));
                 (consumed, false, None)
             }
             b'/' => {
@@ -82,14 +89,18 @@ impl SettingsKeyPress<'_> {
                 modal.searching = true;
                 (consumed, false, None)
             }
-            b'e' => (
+            b'e' => {
+                () = <()>::from(&mut SettingsEditAction(b"e", modal, &rows));
+                (consumed, false, None)
+            }
+            b'\r' | b'\n' | b' ' => (
                 consumed,
                 false,
-                SettingsEditAction::start_inline_edit(modal, &rows),
+                SettingsMutation::try_from((SettingsRowActivator(&rows), modal)).ok(),
             ),
-            b'\r' | b'\n' | b' ' => (consumed, false, activator.activate_current(modal)),
             byte if modal.adjusting && matches!(byte, b'0'..=b'9' | b'.' | b'-' | 0x7f | 0x08) => {
-                SettingsEditAction(byte).begin_number_typing(modal, &rows);
+                let single = [byte];
+                () = <()>::from(&mut SettingsEditAction(&single, modal, &rows));
                 (consumed, false, None)
             }
             _ => (consumed, false, None),

@@ -9,6 +9,14 @@ use vmux_setting::state::{
 
 use super::*;
 
+fn press(
+    bytes: &[u8],
+    modal: &mut SettingsModal,
+    state: &SettingsUiState,
+) -> (usize, bool, Option<SettingsMutation>) {
+    SettingsKeyPress(bytes, modal, state).into()
+}
+
 fn sample_state() -> SettingsUiState {
     SettingsUiState {
         query: String::new(),
@@ -68,10 +76,10 @@ fn sample_state() -> SettingsUiState {
 #[test]
 fn settings_modal_toggles_fields_cycles_color_scheme_and_lists_tui_shortcuts() {
     let state = sample_state();
-    let mut modal = SettingsModal::open();
-    let (_, close, _) = SettingsKeyPress(b"\t").apply(&mut modal, &state);
+    let mut modal = SettingsModal::default();
+    let (_, close, _) = press(b"\t", &mut modal, &state);
     assert!(!close);
-    let (_, _, toggle) = SettingsKeyPress(b"\r").apply(&mut modal, &state);
+    let (_, _, toggle) = press(b"\r", &mut modal, &state);
     assert_eq!(
         toggle,
         Some(SettingsMutation::Update {
@@ -79,17 +87,17 @@ fn settings_modal_toggles_fields_cycles_color_scheme_and_lists_tui_shortcuts() {
             value: json!(false),
         })
     );
-    SettingsKeyPress(b"j").apply(&mut modal, &state);
-    let (_, close_left, untouched) = SettingsKeyPress(b"h").apply(&mut modal, &state);
+    press(b"j", &mut modal, &state);
+    let (_, close_left, untouched) = press(b"h", &mut modal, &state);
     assert!(!close_left);
     assert_eq!(untouched, None);
     assert_eq!(modal.focus, FocusColumn::Sections);
-    SettingsKeyPress(b"l").apply(&mut modal, &state);
+    press(b"l", &mut modal, &state);
     assert_eq!(modal.focus, FocusColumn::Fields);
-    let (_, _, activate) = SettingsKeyPress(b"\r").apply(&mut modal, &state);
+    let (_, _, activate) = press(b"\r", &mut modal, &state);
     assert_eq!(activate, None);
     assert!(modal.adjusting);
-    let (_, _, scheme) = SettingsKeyPress(b"\x1b[C").apply(&mut modal, &state);
+    let (_, _, scheme) = press(b"\x1b[C", &mut modal, &state);
     assert_eq!(
         scheme,
         Some(SettingsMutation::Update {
@@ -97,33 +105,31 @@ fn settings_modal_toggles_fields_cycles_color_scheme_and_lists_tui_shortcuts() {
             value: json!(ThemePreset::CatppuccinMocha.next().id()),
         })
     );
-    let (_, close_esc, _) = SettingsKeyPress(b"\x1b").apply(&mut modal, &state);
+    let (_, close_esc, _) = press(b"\x1b", &mut modal, &state);
     assert!(!close_esc);
     assert!(!modal.adjusting);
-    SettingsKeyPress(b"j").apply(&mut modal, &state);
+    press(b"j", &mut modal, &state);
     assert_eq!(modal.section_index, 1);
     let mut out = String::new();
     let mut hits = HitMap::default();
-    SettingsCanvas {
+    () = <()>::from(SettingsCanvas {
         out: &mut out,
         theme: Theme::new(ThemePreset::CatppuccinMocha, false),
-    }
-    .draw(
-        &modal,
-        Rect {
+        modal: &modal,
+        ws: Rect {
             x: 1,
             y: 1,
             w: 80,
             h: 24,
         },
-        &state,
-        &mut hits,
-    );
+        state: &state,
+        hits: &mut hits,
+    });
     assert!(out.contains("TUI Controls"));
     assert!(out.contains("Ctrl+b → ,"));
     assert!(out.contains("Ctrl+b → e"));
     assert!(!out.contains("Confirm Close"));
-    SettingsKeyPress(b"k").apply(&mut modal, &state);
+    press(b"k", &mut modal, &state);
     assert_eq!(modal.section_index, 0);
     assert_eq!(modal.row_index, 1);
 }
@@ -158,9 +164,9 @@ fn settings_path_fields_keep_label_visible_and_open_path_picker_on_enter() {
         }],
         items: Vec::new(),
     };
-    let mut modal = SettingsModal::open();
-    SettingsKeyPress(b"\t").apply(&mut modal, &state);
-    let (_, _, mutation) = SettingsKeyPress(b"\r").apply(&mut modal, &state);
+    let mut modal = SettingsModal::default();
+    press(b"\t", &mut modal, &state);
+    let (_, _, mutation) = press(b"\r", &mut modal, &state);
     assert_eq!(
         mutation,
         Some(SettingsMutation::OpenPathPicker {
@@ -170,21 +176,19 @@ fn settings_path_fields_keep_label_visible_and_open_path_picker_on_enter() {
     );
     let mut out = String::new();
     let mut hits = HitMap::default();
-    SettingsCanvas {
+    () = <()>::from(SettingsCanvas {
         out: &mut out,
         theme: Theme::new(ThemePreset::CatppuccinMocha, false),
-    }
-    .draw(
-        &modal,
-        Rect {
+        modal: &modal,
+        ws: Rect {
             x: 1,
             y: 1,
             w: 76,
             h: 16,
         },
-        &state,
-        &mut hits,
-    );
+        state: &state,
+        hits: &mut hits,
+    });
     assert!(out.contains("Path"));
     assert!(out.contains("vmux-cloud/crates"));
     assert!(out.contains("▸"));
@@ -233,15 +237,15 @@ fn settings_number_adjust_transitions_to_text_typing_and_supports_ctrl_u_clear()
         }],
         items: Vec::new(),
     };
-    let mut modal = SettingsModal::open();
-    SettingsKeyPress(b"\t").apply(&mut modal, &state);
-    SettingsKeyPress(b"\r").apply(&mut modal, &state);
+    let mut modal = SettingsModal::default();
+    press(b"\t", &mut modal, &state);
+    press(b"\r", &mut modal, &state);
     assert!(modal.adjusting);
-    SettingsKeyPress(b"3").apply(&mut modal, &state);
+    press(b"3", &mut modal, &state);
     assert!(!modal.adjusting);
-    SettingsKeyPress(b"2").apply(&mut modal, &state);
-    SettingsKeyPress(b"0").apply(&mut modal, &state);
-    let (_, _, edit) = SettingsKeyPress(b"\r").apply(&mut modal, &state);
+    press(b"2", &mut modal, &state);
+    press(b"0", &mut modal, &state);
+    let (_, _, edit) = press(b"\r", &mut modal, &state);
     assert_eq!(
         edit,
         Some(SettingsMutation::Edit {
@@ -250,12 +254,12 @@ fn settings_number_adjust_transitions_to_text_typing_and_supports_ctrl_u_clear()
         })
     );
 
-    SettingsKeyPress(b"e").apply(&mut modal, &state);
-    SettingsKeyPress(b"\x15").apply(&mut modal, &state);
-    SettingsKeyPress(b"1").apply(&mut modal, &state);
-    SettingsKeyPress(b"8").apply(&mut modal, &state);
-    SettingsKeyPress(b"0").apply(&mut modal, &state);
-    let (_, _, cleared) = SettingsKeyPress(b"\r").apply(&mut modal, &state);
+    press(b"e", &mut modal, &state);
+    press(b"\x15", &mut modal, &state);
+    press(b"1", &mut modal, &state);
+    press(b"8", &mut modal, &state);
+    press(b"0", &mut modal, &state);
+    let (_, _, cleared) = press(b"\r", &mut modal, &state);
     assert_eq!(
         cleared,
         Some(SettingsMutation::Edit {
@@ -268,43 +272,43 @@ fn settings_number_adjust_transitions_to_text_typing_and_supports_ctrl_u_clear()
 #[test]
 fn settings_modal_handles_multibyte_chunks_and_consumes_csi_in_edit_and_search() {
     let state = sample_state();
-    let mut modal = SettingsModal::open();
-    let (consumed, close, _) = SettingsKeyPress(b"jj").apply(&mut modal, &state);
+    let mut modal = SettingsModal::default();
+    let (consumed, close, _) = press(b"jj", &mut modal, &state);
     assert_eq!((consumed, close), (1, false));
     assert_eq!(modal.section_index, 1);
 
-    let (consumed_csi, close_csi, _) = SettingsKeyPress(b"\x1b[5~").apply(&mut modal, &state);
+    let (consumed_csi, close_csi, _) = press(b"\x1b[5~", &mut modal, &state);
     assert_eq!((consumed_csi, close_csi), (4, false));
 
-    let (consumed_slash, _, _) = SettingsKeyPress(b"/ab").apply(&mut modal, &state);
+    let (consumed_slash, _, _) = press(b"/ab", &mut modal, &state);
     assert_eq!(consumed_slash, 1);
     assert!(modal.searching);
-    let (consumed_arrow, _, _) = SettingsKeyPress(b"\x1b[D").apply(&mut modal, &state);
+    let (consumed_arrow, _, _) = press(b"\x1b[D", &mut modal, &state);
     assert_eq!(consumed_arrow, 3);
     assert!(modal.searching);
     assert_eq!(modal.search_query, "");
-    SettingsKeyPress(b"ab").apply(&mut modal, &state);
-    let (consumed_bs, _, _) = SettingsKeyPress(b"\x7f!").apply(&mut modal, &state);
+    press(b"ab", &mut modal, &state);
+    let (consumed_bs, _, _) = press(b"\x7f!", &mut modal, &state);
     assert_eq!(consumed_bs, 1);
     assert_eq!(modal.search_query, "");
-    let (consumed_enter, _, _) = SettingsKeyPress(b"\r!").apply(&mut modal, &state);
+    let (consumed_enter, _, _) = press(b"\r!", &mut modal, &state);
     assert_eq!(consumed_enter, 1);
     assert!(!modal.searching);
 
     modal.editing = Some(("terminal.font".into(), "mono".into()));
-    let (consumed_edit_arrow, _, _) = SettingsKeyPress(b"\x1b[D").apply(&mut modal, &state);
+    let (consumed_edit_arrow, _, _) = press(b"\x1b[D", &mut modal, &state);
     assert_eq!(consumed_edit_arrow, 3);
     assert_eq!(
         modal.editing.as_ref().map(|(_, draft)| draft.as_str()),
         Some("mono")
     );
-    let (consumed_edit_bs, _, _) = SettingsKeyPress(b"\x7f\x7f").apply(&mut modal, &state);
+    let (consumed_edit_bs, _, _) = press(b"\x7f\x7f", &mut modal, &state);
     assert_eq!(consumed_edit_bs, 1);
     assert_eq!(
         modal.editing.as_ref().map(|(_, draft)| draft.as_str()),
         Some("mon")
     );
-    let (consumed_edit_enter, _, edit) = SettingsKeyPress(b"\r\n").apply(&mut modal, &state);
+    let (consumed_edit_enter, _, edit) = press(b"\r\n", &mut modal, &state);
     assert_eq!(consumed_edit_enter, 1);
     assert_eq!(
         edit,

@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use bevy_ecs::prelude::Component;
 
+pub use actions::NavigatorNavigation;
 pub use input::NavigatorPointerInput;
 pub use keys::NavigatorKeyInput;
 pub use render::NavigatorCanvas;
@@ -66,7 +67,7 @@ mod tests {
         world
             .run_system_once(move |mut navs: Query<&mut FileNavigator>| {
                 let mut nav = navs.single_mut().unwrap();
-                NavigatorKeyInput(&bytes).handle_key(&mut nav)
+                <(usize, Option<NavigatorAction>)>::from(NavigatorKeyInput(&bytes, &mut nav))
             })
             .unwrap()
     }
@@ -81,10 +82,10 @@ mod tests {
 
         let mut world = World::new();
         let entity = world
-            .spawn(FileNavigator::open(
+            .spawn(FileNavigator::from((
                 dir.path().to_path_buf(),
                 NavigatorMode::PickProject,
-            ))
+            )))
             .id();
         assert_eq!(world.get::<FileNavigator>(entity).unwrap().entries.len(), 1);
         assert_eq!(
@@ -112,7 +113,7 @@ mod tests {
         let nav = world.get::<FileNavigator>(entity).unwrap();
         let mut out = String::new();
         let mut hits = HitMap::default();
-        NavigatorCanvas {
+        () = <()>::from(NavigatorCanvas {
             out: &mut out,
             ws: Rect {
                 x: 1,
@@ -121,8 +122,9 @@ mod tests {
                 h: 22,
             },
             theme: Theme::new(ThemePreset::CatppuccinMocha, false),
-        }
-        .draw(nav, &mut hits);
+            nav,
+            hits: &mut hits,
+        });
         assert!(out.contains("Add Project"));
         assert!(out.contains("alpha/"));
     }
@@ -135,10 +137,10 @@ mod tests {
 
         let mut world = World::new();
         let entity = world
-            .spawn(FileNavigator::open(
+            .spawn(FileNavigator::from((
                 dir.path().to_path_buf(),
                 NavigatorMode::Explore,
-            ))
+            )))
             .id();
         assert_eq!(world.get::<FileNavigator>(entity).unwrap().selected, 0);
         let (consumed, action) = send_key(&mut world, b"jj");
@@ -175,10 +177,10 @@ mod tests {
 
         let mut world = World::new();
         let entity = world
-            .spawn(FileNavigator::open(
+            .spawn(FileNavigator::from((
                 dir.path().to_path_buf(),
                 NavigatorMode::Explore,
-            ))
+            )))
             .id();
         let (consumed, action) = send_key(&mut world, b"\x1b[110;5u");
         assert_eq!((consumed, action), (8, None));
