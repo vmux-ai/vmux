@@ -168,12 +168,9 @@ pub struct RunProcess {
     pub arguments: Vec<OsString>,
 }
 
-impl RunProcess {
-    pub fn new(
-        environment: &Environment,
-        cwd: &Path,
-        program: OsString,
-        arguments: Vec<OsString>,
+impl From<(&Environment, &Path, OsString, Vec<OsString>)> for RunProcess {
+    fn from(
+        (environment, cwd, program, arguments): (&Environment, &Path, OsString, Vec<OsString>),
     ) -> Self {
         Self {
             environment: environment.clone(),

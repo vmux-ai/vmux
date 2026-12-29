@@ -79,12 +79,10 @@ pub(super) struct Identity {
     pub(super) compile: String,
     pub(super) build_identity: String,
 }
-impl Identity {
-    pub(super) fn from_inputs(
-        settings: &Settings,
-        tree: &str,
-        toolchain: &[u8],
-    ) -> Result<Self, String> {
+impl TryFrom<(&Settings, &str, &[u8])> for Identity {
+    type Error = String;
+
+    fn try_from((settings, tree, toolchain): (&Settings, &str, &[u8])) -> Result<Self, String> {
         let repository = EnvText::try_from((&settings.0, "GITHUB_REPOSITORY"))?.0;
         let run = EnvText::try_from((&settings.0, "GITHUB_RUN_ID"))?.0;
         let os = EnvText::try_from((&settings.0, "RUNNER_OS"))?.0;
@@ -134,18 +132,27 @@ impl Identity {
             },
         })
     }
-    pub(super) fn checksum(bytes: &[u8]) -> Result<String, String> {
-        if bytes.is_empty() || bytes.len() > 256 * 1024 * 1024 {
-            return Err("Invalid development CLI bytes".into());
-        }
-        Ok(format!("{:x}", Sha256::digest(bytes)))
-    }
 }
+
 #[derive(Serialize, Deserialize)]
 pub(super) struct Manifest {
     #[serde(flatten)]
     pub(super) identity: Identity,
     pub(super) sha256: String,
+}
+
+impl TryFrom<(Identity, &[u8])> for Manifest {
+    type Error = String;
+
+    fn try_from((identity, bytes): (Identity, &[u8])) -> Result<Self, String> {
+        if bytes.is_empty() || bytes.len() > 256 * 1024 * 1024 {
+            return Err("Invalid development CLI bytes".into());
+        }
+        Ok(Self {
+            identity,
+            sha256: format!("{:x}", Sha256::digest(bytes)),
+        })
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -165,6 +172,20 @@ pub(super) struct CachedManifest {
     #[serde(flatten)]
     pub(super) identity: CacheIdentity,
     pub(super) sha256: String,
+}
+
+impl TryFrom<(CacheIdentity, &[u8])> for CachedManifest {
+    type Error = String;
+
+    fn try_from((identity, bytes): (CacheIdentity, &[u8])) -> Result<Self, String> {
+        if bytes.is_empty() || bytes.len() > 256 * 1024 * 1024 {
+            return Err("Invalid development CLI bytes".into());
+        }
+        Ok(Self {
+            identity,
+            sha256: format!("{:x}", Sha256::digest(bytes)),
+        })
+    }
 }
 #[derive(Component, Default)]
 #[require(digest::KeyPhase)]

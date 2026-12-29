@@ -291,14 +291,15 @@ fn key_encode(
         let Some(toolchain) = LatestRead::from((&toolchain_slot_bytes, entity)).0 else {
             continue;
         };
-        let current =
-            match tree.and_then(|tree| Identity::from_inputs(settings, tree, &toolchain.0)) {
-                Ok(value) => value,
-                Err(error) => {
-                    commands.entity(entity).insert(Completed::from(error));
-                    continue;
-                }
-            };
+        let current = match tree
+            .and_then(|tree| Identity::try_from((settings, tree, toolchain.0.as_slice())))
+        {
+            Ok(value) => value,
+            Err(error) => {
+                commands.entity(entity).insert(Completed::from(error));
+                continue;
+            }
+        };
         let identity = match (compiler, cargo, graph) {
             (Ok(compiler), Ok(cargo), Ok(graph)) => super::CacheIdentity::try_from((
                 current, settings, facts, compiler, cargo, graph, context,

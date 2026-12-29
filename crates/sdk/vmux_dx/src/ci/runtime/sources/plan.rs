@@ -349,22 +349,18 @@ impl<'a> ArtifactPlan<'a> {
         metadata: &'a Value,
         profiles: &'a BTreeSet<String>,
     ) -> Result<BTreeSet<String>, String> {
-        Self {
+        let plan = Self {
             target,
             metadata,
             profiles,
-        }
-        .artifacts()
-    }
-
-    fn artifacts(self) -> Result<BTreeSet<String>, String> {
-        let members = self.metadata["workspace_members"]
+        };
+        let members = plan.metadata["workspace_members"]
             .as_array()
             .ok_or("Missing Cargo workspace members")?;
-        let packages = self.metadata["packages"]
+        let packages = plan.metadata["packages"]
             .as_array()
             .ok_or("Missing Cargo workspace packages")?;
-        let target = self
+        let target = plan
             .target
             .to_str()
             .ok_or("Cargo cache target must be UTF-8")?;
@@ -385,14 +381,43 @@ impl<'a> ArtifactPlan<'a> {
                 return Err("Invalid workspace cache package".into());
             }
             count += 1;
-            for profile in self.profiles {
+            let targets = package["targets"]
+                .as_array()
+                .ok_or("Missing Cargo package targets")?;
+            for profile in plan.profiles {
                 for output in [
                     format!("{target}/{profile}"),
                     format!("{target}/*/{profile}"),
                 ] {
                     paths.insert(format!("{output}/.fingerprint/{name}-*"));
                     paths.insert(format!("{output}/build/{name}-*"));
-                    Self::targets(package, &output, &mut paths)?;
+                    for item in targets {
+                        if item["kind"].as_array().is_some_and(|kinds| {
+                            kinds.iter().any(|kind| kind.as_str() == Some("example"))
+                        }) {
+                            continue;
+                        }
+                        let target_name =
+                            item["name"].as_str().ok_or("Missing Cargo target name")?;
+                        if target_name.is_empty()
+                            || !target_name
+                                .bytes()
+                                .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
+                        {
+                            return Err("Invalid Cargo target name".into());
+                        }
+                        let stem = target_name.replace('-', "_");
+                        for path in [
+                            format!("{output}/deps/{stem}-*.rlib"),
+                            format!("{output}/deps/{stem}-*.rmeta"),
+                            format!("{output}/deps/{stem}-*.d"),
+                            format!("{output}/deps/lib{stem}-*"),
+                            format!("{output}/{target_name}*"),
+                            format!("{output}/lib{stem}*"),
+                        ] {
+                            paths.insert(path);
+                        }
+                    }
                 }
             }
         }
@@ -407,40 +432,6 @@ impl<'a> ArtifactPlan<'a> {
             paths.insert(format!("!{target}/**/*.{extension}/**"));
         }
         Ok(paths)
-    }
-
-    fn targets(package: &Value, output: &str, paths: &mut BTreeSet<String>) -> Result<(), String> {
-        let targets = package["targets"]
-            .as_array()
-            .ok_or("Missing Cargo package targets")?;
-        for target in targets {
-            if target["kind"]
-                .as_array()
-                .is_some_and(|kinds| kinds.iter().any(|kind| kind.as_str() == Some("example")))
-            {
-                continue;
-            }
-            let name = target["name"].as_str().ok_or("Missing Cargo target name")?;
-            if name.is_empty()
-                || !name
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
-            {
-                return Err("Invalid Cargo target name".into());
-            }
-            let stem = name.replace('-', "_");
-            for path in [
-                format!("{output}/deps/{stem}-*.rlib"),
-                format!("{output}/deps/{stem}-*.rmeta"),
-                format!("{output}/deps/{stem}-*.d"),
-                format!("{output}/deps/lib{stem}-*"),
-                format!("{output}/{name}*"),
-                format!("{output}/lib{stem}*"),
-            ] {
-                paths.insert(path);
-            }
-        }
-        Ok(())
     }
 }
 

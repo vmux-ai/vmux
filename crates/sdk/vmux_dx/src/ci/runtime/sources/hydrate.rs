@@ -38,12 +38,12 @@ impl bevy_app::Plugin for HydratePlugin {
 #[derive(Clone, Copy)]
 struct TimeParser<'a>(&'a str);
 
-impl TimeParser<'_> {
-    fn parse(self) -> Option<i128> {
-        if self.0.is_empty() || !self.0.bytes().all(|byte| byte.is_ascii_digit()) {
+impl From<TimeParser<'_>> for Option<i128> {
+    fn from(parser: TimeParser<'_>) -> Self {
+        if parser.0.is_empty() || !parser.0.bytes().all(|byte| byte.is_ascii_digit()) {
             return None;
         }
-        self.0.parse().ok()
+        parser.0.parse().ok()
     }
 }
 
@@ -262,7 +262,7 @@ fn restore_apply(
         for file in &facts.files {
             let time = match saved.files.get(&file.name) {
                 Some(previous) if previous.hash == file.hash && previous.mode == file.mode => {
-                    TimeParser(&previous.mtime).parse().unwrap_or(changed)
+                    Option::<i128>::from(TimeParser(&previous.mtime)).unwrap_or(changed)
                 }
                 _ => changed,
             };
@@ -284,7 +284,7 @@ fn restore_apply(
             let current = &restored.directories[name];
             let time = match saved.directories.get(name) {
                 Some(previous) if current.hash.is_some() && previous.hash == current.hash => {
-                    TimeParser(&previous.mtime).parse().unwrap_or(changed)
+                    Option::<i128>::from(TimeParser(&previous.mtime)).unwrap_or(changed)
                 }
                 _ => changed,
             };

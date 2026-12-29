@@ -106,13 +106,14 @@ fn configure(
         else {
             continue;
         };
-        let configuration = match Configuration::parse(&toolchain.0, &versions.0) {
-            Ok(configuration) => configuration,
-            Err(error) => {
-                commands.entity(entity).insert(Failed(error));
-                continue;
-            }
-        };
+        let configuration =
+            match Configuration::try_from((toolchain.0.as_slice(), versions.0.as_slice())) {
+                Ok(configuration) => configuration,
+                Err(error) => {
+                    commands.entity(entity).insert(Failed(error));
+                    continue;
+                }
+            };
         for name in [
             "CARGO_BUILD_TARGET",
             "RUSTFLAGS",
