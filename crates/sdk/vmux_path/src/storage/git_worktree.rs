@@ -1,9 +1,8 @@
 use std::ffi::OsStr;
-use std::fs::{self, OpenOptions};
-use std::io::Read;
+use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::platform::RegularOpenFlagsApplied;
+use crate::BoundedFile;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GitCheckoutRoot(PathBuf);
@@ -13,92 +12,71 @@ impl GitCheckoutRoot {
     const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
 
     pub fn primary_for_checkout(checkout: &Path) -> PathBuf {
-        Self::resolve(checkout).0
+        Self::from(checkout).0
     }
+}
 
-    fn resolve(checkout: &Path) -> Self {
+impl From<&Path> for GitCheckoutRoot {
+    fn from(checkout: &Path) -> Self {
         let dot_git = checkout.join(".git");
-        let Some(text) = Self::read_bounded_regular_file(&dot_git, Self::MAX_POINTER_BYTES) else {
+        let Ok(text) = BoundedFile::read_regular_to_string(&dot_git, Self::MAX_POINTER_BYTES)
+        else {
             return Self(checkout.to_path_buf());
         };
         let Some(gitdir) = text.trim().strip_prefix("gitdir:").map(str::trim) else {
             return Self(checkout.to_path_buf());
         };
-        let gitdir = Self::resolve_relative(checkout, gitdir);
+        let gitdir_path = Path::new(gitdir);
+        let gitdir = if gitdir_path.is_absolute() {
+            gitdir_path.to_path_buf()
+        } else {
+            checkout.join(gitdir_path)
+        };
         let Ok(gitdir) = fs::canonicalize(&gitdir) else {
             return Self(checkout.to_path_buf());
         };
         let commondir_file = gitdir.join("commondir");
-        let Some(commondir) =
-            Self::read_bounded_regular_file(&commondir_file, Self::MAX_POINTER_BYTES)
+        let Ok(commondir) =
+            BoundedFile::read_regular_to_string(&commondir_file, Self::MAX_POINTER_BYTES)
         else {
             return Self(checkout.to_path_buf());
         };
-        let common = Self::resolve_relative(&gitdir, commondir.trim());
+        let common_path = Path::new(commondir.trim());
+        let common = if common_path.is_absolute() {
+            common_path.to_path_buf()
+        } else {
+            gitdir.join(common_path)
+        };
         let Ok(common) = fs::canonicalize(&common) else {
             return Self(checkout.to_path_buf());
         };
-        Self(
-            WorktreeCommonDir(&common)
-                .primary()
-                .unwrap_or_else(|| checkout.to_path_buf()),
-        )
+        Self(Option::from(WorktreeCommonDir(&common)).unwrap_or_else(|| checkout.to_path_buf()))
     }
+}
 
-    fn resolve_relative(base: &Path, target: &str) -> PathBuf {
-        let path = Path::new(target);
-        if path.is_absolute() {
-            path.to_path_buf()
-        } else {
-            base.join(path)
-        }
-    }
+struct CanonicalDir(Option<PathBuf>);
 
-    fn read_bounded_regular_file(path: &Path, max_bytes: u64) -> Option<String> {
-        let metadata = fs::symlink_metadata(path).ok()?;
-        if metadata.file_type().is_symlink()
-            || !metadata.file_type().is_file()
-            || metadata.len() > max_bytes
-        {
-            return None;
-        }
-        let mut options = OpenOptions::new();
-        options.read(true);
-        let _ = RegularOpenFlagsApplied::from((&mut options, false));
-        let file = options.open(path).ok()?;
-        let opened = file.metadata().ok()?;
-        if !opened.file_type().is_file() || opened.len() > max_bytes {
-            return None;
-        }
-        let mut bytes = Vec::with_capacity(opened.len().min(max_bytes) as usize);
-        file.take(max_bytes + 1).read_to_end(&mut bytes).ok()?;
-        if bytes.len() as u64 > max_bytes {
-            return None;
-        }
-        String::from_utf8(bytes).ok()
-    }
-
-    fn canonical_non_symlink_dir(path: &Path) -> Option<PathBuf> {
-        let metadata = fs::symlink_metadata(path).ok()?;
-        if metadata.is_dir() && !metadata.file_type().is_symlink() {
-            fs::canonicalize(path).ok()
-        } else {
-            None
-        }
+impl From<&Path> for CanonicalDir {
+    fn from(path: &Path) -> Self {
+        let canonical = fs::symlink_metadata(path)
+            .ok()
+            .filter(|metadata| metadata.is_dir() && !metadata.file_type().is_symlink())
+            .and_then(|_| fs::canonicalize(path).ok());
+        Self(canonical)
     }
 }
 
 struct WorktreeCommonDir<'a>(&'a Path);
 
-impl WorktreeCommonDir<'_> {
-    fn primary(&self) -> Option<PathBuf> {
-        if self.0.file_name() == Some(OsStr::new(".git")) {
-            let parent = self.0.parent()?;
-            return GitCheckoutRoot::canonical_non_symlink_dir(parent);
+impl From<WorktreeCommonDir<'_>> for Option<PathBuf> {
+    fn from(common: WorktreeCommonDir<'_>) -> Self {
+        if common.0.file_name() == Some(OsStr::new(".git")) {
+            let parent = common.0.parent()?;
+            return CanonicalDir::from(parent).0;
         }
         for name in ["config.worktree", "config"] {
-            let Some(text) = GitCheckoutRoot::read_bounded_regular_file(
-                &self.0.join(name),
+            let Ok(text) = BoundedFile::read_regular_to_string(
+                common.0.join(name),
                 GitCheckoutRoot::MAX_CONFIG_BYTES,
             ) else {
                 continue;
@@ -123,8 +101,13 @@ impl WorktreeCommonDir<'_> {
                 if value.is_empty() {
                     continue;
                 }
-                let candidate = GitCheckoutRoot::resolve_relative(self.0, value);
-                if let Some(canonical) = GitCheckoutRoot::canonical_non_symlink_dir(&candidate) {
+                let target = Path::new(value);
+                let candidate = if target.is_absolute() {
+                    target.to_path_buf()
+                } else {
+                    common.0.join(target)
+                };
+                if let Some(canonical) = CanonicalDir::from(candidate.as_path()).0 {
                     return Some(canonical);
                 }
             }

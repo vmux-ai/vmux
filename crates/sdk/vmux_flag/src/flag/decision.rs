@@ -15,8 +15,8 @@ pub struct Decision<T> {
     pub details: Details,
 }
 
-impl Decision<Value> {
-    fn new(declaration: &Declaration, context: &Context, snapshot: Option<&Snapshot>) -> Self {
+impl From<(&Declaration, &Context, Option<&Snapshot>)> for Decision<Value> {
+    fn from((declaration, context, snapshot): (&Declaration, &Context, Option<&Snapshot>)) -> Self {
         Self {
             value: declaration.default.clone(),
             details: Details {
@@ -163,7 +163,7 @@ impl
         ),
     ) -> Result<Self, Self::Error> {
         declaration.validate()?;
-        let mut decision = Self::new(declaration, context, snapshot);
+        let mut decision = Self::from((declaration, context, snapshot));
         if declaration.offline == OfflinePolicy::RetainOff && retention != Retention::absent() {
             decision.value = Value::Boolean(false);
             decision.details.source = Source::Retained;
@@ -217,7 +217,7 @@ impl
         decision.details.source = snapshot.source;
         let mut missing_context = false;
         for rule in &configuration.rules {
-            match rule.matches(context, &declaration.key) {
+            match Match::from((rule, context, declaration.key.as_str())) {
                 Match::Yes => {
                     decision.value = rule.value.clone();
                     decision.details.variant = rule.variant.clone();
@@ -250,15 +250,18 @@ pub struct CastError {
     actual: Option<ValueType>,
 }
 
-impl CastError {
-    fn mismatch(expected: ValueType, actual: ValueType) -> Self {
+impl From<(ValueType, ValueType)> for CastError {
+    fn from((expected, actual): (ValueType, ValueType)) -> Self {
         Self {
             non_finite: false,
             expected: Some(expected),
             actual: Some(actual),
         }
     }
+}
 
+#[cfg(test)]
+impl CastError {
     fn non_finite() -> Self {
         Self {
             non_finite: true,
@@ -277,7 +280,7 @@ impl TryFrom<Decision<Value>> for Decision<bool> {
                 value,
                 details: decision.details,
             }),
-            value => Err(CastError::mismatch(ValueType::Boolean, value.value_type())),
+            value => Err(CastError::from((ValueType::Boolean, value.value_type()))),
         }
     }
 }
@@ -291,7 +294,7 @@ impl TryFrom<Decision<Value>> for Decision<String> {
                 value,
                 details: decision.details,
             }),
-            value => Err(CastError::mismatch(ValueType::String, value.value_type())),
+            value => Err(CastError::from((ValueType::String, value.value_type()))),
         }
     }
 }
@@ -305,7 +308,7 @@ impl TryFrom<Decision<Value>> for Decision<i64> {
                 value,
                 details: decision.details,
             }),
-            value => Err(CastError::mismatch(ValueType::Integer, value.value_type())),
+            value => Err(CastError::from((ValueType::Integer, value.value_type()))),
         }
     }
 }
@@ -319,8 +322,12 @@ impl TryFrom<Decision<Value>> for Decision<f64> {
                 value,
                 details: decision.details,
             }),
-            Value::Float(_) => Err(CastError::non_finite()),
-            value => Err(CastError::mismatch(ValueType::Float, value.value_type())),
+            Value::Float(_) => Err(CastError {
+                non_finite: true,
+                expected: Some(ValueType::Float),
+                actual: Some(ValueType::Float),
+            }),
+            value => Err(CastError::from((ValueType::Float, value.value_type()))),
         }
     }
 }
@@ -334,7 +341,7 @@ impl TryFrom<Decision<Value>> for Decision<serde_json::Value> {
                 value,
                 details: decision.details,
             }),
-            value => Err(CastError::mismatch(ValueType::Json, value.value_type())),
+            value => Err(CastError::from((ValueType::Json, value.value_type()))),
         }
     }
 }
