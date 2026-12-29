@@ -6,6 +6,7 @@ use vmux_cef::core::prelude::EmbeddedHosts;
 use vmux_contract::layout::TabLayoutSpawnRequest;
 use vmux_contract::layout::space::CurrentSpace;
 use vmux_contract::layout::tab::Tab;
+use vmux_contract::layout::window::{WindowHierarchy, WindowHost};
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::PageManifest;
 
@@ -257,7 +258,13 @@ fn main_for_window_walks_through_the_main_column() {
 
     let resolved = app
         .world_mut()
-        .run_system_once(move |space_window: SpaceWindow| space_window.main(window))
+        .run_system_once(
+            move |mains: Query<Entity, With<Main>>, hierarchy: WindowHierarchy| {
+                mains
+                    .iter()
+                    .find(|entity| hierarchy.get(*entity) == Some(window))
+            },
+        )
         .unwrap();
 
     assert_eq!(resolved, Some(main));

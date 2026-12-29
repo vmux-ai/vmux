@@ -1,31 +1,55 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
+use bevy_ecs::schedule::ApplyDeferred;
 use vmux_contract::layout::space::{
     EffectiveStartupDir, Space, SpaceBundle, SpaceId, SpaceProfile as Profile,
 };
 use vmux_contract::layout::tab::Tab;
-use vmux_contract::layout::window::Main;
+use vmux_contract::layout::window::{Main, WindowHierarchy};
 use vmux_contract::layout::{TabLayoutSpawnContent, TabLayoutSpawnRequest};
 use vmux_contract::store::WorkspaceRestore;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::{PageManifest, StartupPage};
 use vmux_ecs::{Active, Order};
-use vmux_feature::settings::{SettingsReloaded, SettingsSaveRequest};
+use vmux_feature::settings::{SettingsDocument, SettingsReloaded, SettingsSaveRequest};
 use vmux_profile::ActiveProfileQuery;
 
-use crate::settings::{SpaceConfig, SpaceConfigRead, SpaceOverrides};
-
-use super::SpaceWindow;
+use crate::settings::{GlobalStartupUrl, SpaceConfig, SpaceKey, StartupDir};
 
 pub(super) struct SpaceSyncPlugin;
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum SyncPhase {
+    Upsert,
+    Prune,
+    Publish,
+}
 
 impl Plugin for SpaceSyncPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, spawn)
-            .add_systems(Update, (reconcile, ApplyDeferred, publish).chain());
+            .add_observer(activate_synced)
+            .add_observer(spawn_synced_startup_tab)
+            .configure_sets(
+                Update,
+                (SyncPhase::Upsert, SyncPhase::Prune, SyncPhase::Publish).chain(),
+            )
+            .add_systems(
+                Update,
+                (
+                    upsert.in_set(SyncPhase::Upsert),
+                    ApplyDeferred
+                        .after(SyncPhase::Upsert)
+                        .before(SyncPhase::Prune),
+                    prune.in_set(SyncPhase::Prune),
+                    ApplyDeferred
+                        .after(SyncPhase::Prune)
+                        .before(SyncPhase::Publish),
+                    publish.in_set(SyncPhase::Publish),
+                ),
+            );
     }
 }
 
@@ -35,218 +59,29 @@ struct SettingsSyncState {
     known_ids: HashSet<String>,
 }
 
-type ExistingSpaceRow = (Entity, String, String, u32, bool);
+#[derive(Component)]
+#[component(storage = "SparseSet")]
+struct ReconcileBatch {
+    main: Entity,
+    desired_active: Option<(String, Entity)>,
+    next_known_ids: HashSet<String>,
+}
+
+#[derive(Event)]
+struct ActivateSyncedSpace {
+    space_id: String,
+    target: Entity,
+    main: Entity,
+}
+
+#[derive(Event)]
+struct SpawnSyncedStartupTab {
+    space_id: String,
+    space: Entity,
+    window: Entity,
+}
+
 type PublishedSpaceRow = (String, String, u32, String, bool);
-
-#[derive(SystemParam)]
-struct ProfileScope<'w, 's> {
-    profiles: Query<'w, 's, ActiveProfileQuery>,
-    restores: Query<'w, 's, &'static WorkspaceRestore>,
-    mains: Query<'w, 's, Entity, With<Main>>,
-    spaces: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static SpaceId,
-            &'static Name,
-            Option<&'static Order>,
-            &'static Profile,
-            Has<Active>,
-            Option<&'static ChildOf>,
-        ),
-        With<Space>,
-    >,
-}
-
-impl ProfileScope<'_, '_> {
-    fn ready_main(&self) -> Option<Entity> {
-        if !self.restores.is_empty() && !self.restores.iter().all(|restore| restore.complete) {
-            return None;
-        }
-        self.mains.single().ok()
-    }
-
-    fn identity(&self) -> (String, String) {
-        let current = self.profiles.single().ok();
-        let label = current
-            .as_ref()
-            .map_or("Personal", |current| current.name.as_str())
-            .to_string();
-        let id = current
-            .as_ref()
-            .map(|current| current.profile.0.id().to_string())
-            .unwrap_or_else(|| "personal".to_string());
-        (label, id)
-    }
-
-    fn matches(configured: Option<&str>, label: &str, id: &str) -> bool {
-        let Some(configured) = configured.map(str::trim).filter(|value| !value.is_empty()) else {
-            return true;
-        };
-        configured.eq_ignore_ascii_case(label) || configured.eq_ignore_ascii_case(id)
-    }
-
-    fn store_restored(&self) -> bool {
-        self.restores.iter().any(|restore| restore.store_present)
-    }
-
-    fn existing_rows(&self, main: Entity) -> Vec<ExistingSpaceRow> {
-        self.spaces
-            .iter()
-            .filter(|(_, _, _, _, _, _, parent)| {
-                parent.is_none_or(|parent| parent.parent() == main)
-            })
-            .map(|(entity, id, name, order, _, active, _)| {
-                (
-                    entity,
-                    id.0.clone(),
-                    name.as_str().to_owned(),
-                    order.map(|order| order.0).unwrap_or(u32::MAX),
-                    active,
-                )
-            })
-            .collect()
-    }
-
-    fn published_rows(&self, main: Entity, fallback_label: &str) -> Vec<PublishedSpaceRow> {
-        let mut rows: Vec<PublishedSpaceRow> = self
-            .spaces
-            .iter()
-            .filter(|(_, _, _, _, _, _, parent)| {
-                parent.is_none_or(|parent| parent.parent() == main)
-            })
-            .map(|(_, id, name, order, space_profile, active, _)| {
-                let label = if space_profile.name.is_empty() {
-                    fallback_label.to_owned()
-                } else {
-                    space_profile.name.clone()
-                };
-                (
-                    id.0.clone(),
-                    name.as_str().to_owned(),
-                    order.map(|o| o.0).unwrap_or(u32::MAX),
-                    label,
-                    active,
-                )
-            })
-            .collect();
-        rows.sort_by(|left, right| left.2.cmp(&right.2).then_with(|| left.0.cmp(&right.0)));
-        rows
-    }
-}
-
-#[derive(SystemParam)]
-struct SpaceActivator<'w, 's> {
-    space_window: SpaceWindow<'w, 's>,
-    tabs: Query<'w, 's, &'static ChildOf, With<Tab>>,
-    startup_pages: Query<'w, 's, &'static PageManifest, With<StartupPage>>,
-    layout_requests: MessageWriter<'w, TabLayoutSpawnRequest>,
-    commands: Commands<'w, 's>,
-}
-
-impl SpaceActivator<'_, '_> {
-    fn activate(
-        &mut self,
-        active_id: &str,
-        target: Entity,
-        existing: &[ExistingSpaceRow],
-        settings: &SpaceConfigRead,
-        main: Entity,
-    ) {
-        if existing
-            .iter()
-            .any(|(entity, _, _, _, active)| *entity == target && *active)
-        {
-            return;
-        }
-        for &(entity, _, _, _, active) in existing {
-            if active && entity != target {
-                self.commands.entity(entity).remove::<Active>();
-            }
-        }
-        self.commands
-            .entity(target)
-            .insert((Active, LastActivatedAt::now()));
-        if !self.tabs.iter().any(|parent| parent.parent() == target)
-            && let Some(window) = self.space_window.window_of(main)
-        {
-            let fallback = self.startup_pages.single().ok().map_or("", |page| page.url);
-            let url = settings.startup_url(active_id, fallback);
-            let content = if url.is_empty() {
-                TabLayoutSpawnContent::default()
-            } else {
-                TabLayoutSpawnContent::from((url, None))
-            };
-            self.layout_requests.write(TabLayoutSpawnRequest {
-                space: target,
-                primary_window: window,
-                name: None,
-                startup_dir: settings.startup_dir(active_id),
-                content,
-                clear_pending_stack: true,
-                focus: true,
-                retire_tab: None,
-            });
-        }
-    }
-
-    fn upsert(
-        &mut self,
-        entries: &[(&String, &SpaceOverrides)],
-        existing: &[ExistingSpaceRow],
-        settings: &SpaceConfigRead,
-        profile_label: &str,
-        main: Entity,
-    ) -> (HashMap<String, Entity>, Option<(String, Entity)>) {
-        let mut next_order = existing.len() as u32;
-        let mut by_id: HashMap<String, Entity> = existing
-            .iter()
-            .map(|(entity, id, _, _, _)| (id.to_ascii_lowercase(), *entity))
-            .collect();
-        let mut desired_active = None;
-        for (space_id, overrides) in entries {
-            let configured_name = overrides.name.as_deref().filter(|name| !name.is_empty());
-            let entity = if let Some((entity, _, current_name, _, _)) = existing
-                .iter()
-                .find(|(_, id, _, _, _)| id.eq_ignore_ascii_case(space_id))
-            {
-                if let Some(name) = configured_name
-                    && current_name != name
-                {
-                    self.commands
-                        .entity(*entity)
-                        .insert(Name::new(name.to_owned()));
-                }
-                *entity
-            } else {
-                let order = overrides.order.unwrap_or(next_order);
-                next_order = next_order.max(order.saturating_add(1));
-                let spawned = self
-                    .commands
-                    .spawn((
-                        SpaceBundle::default(),
-                        SpaceId((*space_id).clone()),
-                        Name::new(configured_name.unwrap_or(space_id.as_str()).to_owned()),
-                        Order(order),
-                        LastActivatedAt(0),
-                        Profile {
-                            name: profile_label.to_owned(),
-                        },
-                        EffectiveStartupDir(settings.startup_dir(space_id)),
-                        ChildOf(main),
-                    ))
-                    .id();
-                by_id.insert(space_id.to_ascii_lowercase(), spawned);
-                spawned
-            };
-            if overrides.active {
-                desired_active = Some(((*space_id).clone(), entity));
-            }
-        }
-        (by_id, desired_active)
-    }
-}
 
 fn spawn(mut commands: Commands) {
     commands.spawn((
@@ -255,151 +90,347 @@ fn spawn(mut commands: Commands) {
     ));
 }
 
-fn reconcile(
-    settings: SpaceConfigRead,
-    scope: ProfileScope,
-    mut reloaded: Option<MessageReader<SettingsReloaded>>,
-    mut states: Query<&mut SettingsSyncState>,
-    mut activator: SpaceActivator,
+fn activate_synced(
+    trigger: On<ActivateSyncedSpace>,
+    spaces: Query<(Entity, Has<Active>, Option<&ChildOf>), With<Space>>,
+    tabs: Query<&ChildOf, With<Tab>>,
+    hierarchy: WindowHierarchy,
+    mut commands: Commands,
 ) {
-    let externally_reloaded = reloaded
-        .as_mut()
-        .is_some_and(|reader| reader.read().count() > 0);
-    let Some(config) = settings.config.iter().next() else {
-        return;
-    };
-    let Some(main) = scope.ready_main() else {
-        return;
-    };
-    let Ok(mut state) = states.single_mut() else {
-        return;
-    };
-    if state.initialized && !externally_reloaded {
+    let event = trigger.event();
+    if spaces.get(event.target).is_ok_and(|(_, active, _)| active) {
         return;
     }
-    let (profile_label, profile_id) = scope.identity();
-    let store_restored = scope.store_restored();
+    for (entity, active, parent) in &spaces {
+        if active && entity != event.target && parent.is_none_or(|p| p.parent() == event.main) {
+            commands.entity(entity).remove::<Active>();
+        }
+    }
+    commands
+        .entity(event.target)
+        .insert((Active, LastActivatedAt::now()));
+    if !tabs.iter().any(|parent| parent.parent() == event.target)
+        && let Some(window) = hierarchy.get(event.main)
+    {
+        commands.trigger(SpawnSyncedStartupTab {
+            space_id: event.space_id.clone(),
+            space: event.target,
+            window,
+        });
+    }
+}
+
+fn spawn_synced_startup_tab(
+    trigger: On<SpawnSyncedStartupTab>,
+    config: Query<&SpaceConfig>,
+    settings_document: Query<&SettingsDocument>,
+    global_url: Query<&GlobalStartupUrl>,
+    startup_pages: Query<&PageManifest, With<StartupPage>>,
+    mut layout_requests: MessageWriter<TabLayoutSpawnRequest>,
+) {
+    let event = trigger.event();
+    let empty = BTreeMap::new();
+    let spaces = config.iter().next().map_or(&empty, |c| &c.spaces);
+    let global_dir = settings_document
+        .iter()
+        .next()
+        .and_then(|doc| doc.values.get("terminal"))
+        .and_then(|terminal| terminal.get("startup_dir"))
+        .and_then(serde_json::Value::as_str);
+    let global_url_str = global_url.iter().next().map_or("", |u| u.0.as_str());
+    let fallback = startup_pages.single().ok().map_or("", |page| page.url);
+    let url =
+        SpaceKey(event.space_id.clone()).resolve_startup_url(spaces, global_url_str, fallback);
+    let content = if url.is_empty() {
+        TabLayoutSpawnContent::default()
+    } else {
+        TabLayoutSpawnContent::from((url, None))
+    };
+    layout_requests.write(TabLayoutSpawnRequest {
+        space: event.space,
+        primary_window: event.window,
+        name: None,
+        startup_dir: StartupDir::resolve(spaces, global_dir, &event.space_id, None)
+            .map(|dir| dir.path),
+        content,
+        clear_pending_stack: true,
+        focus: true,
+        retire_tab: None,
+    });
+}
+
+fn upsert(
+    config: Query<&SpaceConfig>,
+    settings_document: Query<&SettingsDocument>,
+    profiles: Query<ActiveProfileQuery>,
+    world_state: Query<(Entity, Has<Main>, Option<&WorkspaceRestore>)>,
+    spaces: Query<(Entity, &SpaceId, &Name, Option<&ChildOf>), With<Space>>,
+    mut reloaded: Option<MessageReader<SettingsReloaded>>,
+    states: Query<(Entity, &SettingsSyncState)>,
+    mut commands: Commands,
+) {
+    let externally_reloaded = reloaded.as_mut().is_some_and(|r| r.read().count() > 0);
+    let (Some(config), Ok((state_entity, state))) = (config.iter().next(), states.single()) else {
+        return;
+    };
+    if (state.initialized && !externally_reloaded)
+        || world_state
+            .iter()
+            .any(|(_, _, r)| r.is_some_and(|r| !r.complete))
+    {
+        return;
+    }
+    let mut mains = world_state
+        .iter()
+        .filter_map(|(e, is_main, _)| is_main.then_some(e));
+    let (Some(main), None) = (mains.next(), mains.next()) else {
+        return;
+    };
+    let store_restored = world_state
+        .iter()
+        .any(|(_, _, r)| r.is_some_and(|r| r.store_present));
+    let current = profiles.single().ok();
+    let (profile_label, profile_id) = current.as_ref().map_or(("Personal", "personal"), |p| {
+        (p.name.as_str(), p.profile.0.id())
+    });
+    let global_dir = settings_document
+        .iter()
+        .next()
+        .and_then(|d| d.values.get("terminal"))
+        .and_then(|t| t.get("startup_dir"))
+        .and_then(serde_json::Value::as_str);
     let mut entries: Vec<_> = config
         .spaces
         .iter()
-        .filter(|(_, overrides)| {
-            ProfileScope::matches(overrides.profile.as_deref(), &profile_label, &profile_id)
-                && (overrides.name.is_some() || !store_restored)
+        .filter(|(_, o)| {
+            let matches = o
+                .profile
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .is_none_or(|c| {
+                    c.eq_ignore_ascii_case(profile_label) || c.eq_ignore_ascii_case(profile_id)
+                });
+            matches && (o.name.is_some() || !store_restored)
         })
         .collect();
-    entries.sort_by(|(left_id, left), (right_id, right)| {
-        left.order
-            .unwrap_or(u32::MAX)
-            .cmp(&right.order.unwrap_or(u32::MAX))
-            .then_with(|| left_id.cmp(right_id))
+    entries.sort_by_key(|(id, o)| (o.order.unwrap_or(u32::MAX), *id));
+    let existing: Vec<(Entity, &str, &str)> = spaces
+        .iter()
+        .filter(|(_, _, _, p)| p.is_none_or(|p| p.parent() == main))
+        .map(|(e, id, name, _)| (e, id.0.as_str(), name.as_str()))
+        .collect();
+    let mut next_order = existing.len() as u32;
+    let mut desired_active = None;
+    for (space_id, overrides) in &entries {
+        let configured_name = overrides.name.as_deref().filter(|n| !n.is_empty());
+        let entity = if let Some((entity, _, current_name)) = existing
+            .iter()
+            .find(|(_, id, _)| id.eq_ignore_ascii_case(space_id))
+        {
+            if let Some(name) = configured_name
+                && *current_name != name
+            {
+                commands.entity(*entity).insert(Name::new(name.to_owned()));
+            }
+            *entity
+        } else {
+            let order = overrides.order.unwrap_or(next_order);
+            next_order = next_order.max(order.saturating_add(1));
+            let dir =
+                StartupDir::resolve(&config.spaces, global_dir, space_id, None).map(|d| d.path);
+            commands
+                .spawn((
+                    SpaceBundle::default(),
+                    SpaceId((*space_id).clone()),
+                    Name::new(configured_name.unwrap_or(space_id.as_str()).to_owned()),
+                    Order(order),
+                    LastActivatedAt(0),
+                    Profile {
+                        name: profile_label.to_owned(),
+                    },
+                    EffectiveStartupDir(dir),
+                    ChildOf(main),
+                ))
+                .id()
+        };
+        if overrides.active {
+            desired_active = Some(((*space_id).clone(), entity));
+        }
+    }
+    commands.entity(state_entity).insert(ReconcileBatch {
+        main,
+        desired_active,
+        next_known_ids: entries
+            .iter()
+            .map(|(id, _)| id.to_ascii_lowercase())
+            .collect(),
     });
-    let existing = scope.existing_rows(main);
-    let (entities_by_id, mut desired_active) =
-        activator.upsert(&entries, &existing, &settings, &profile_label, main);
+}
+
+fn prune(
+    config: Query<&SpaceConfig>,
+    spaces: Query<
+        (
+            Entity,
+            &SpaceId,
+            Option<&Order>,
+            Has<Active>,
+            Option<&ChildOf>,
+        ),
+        With<Space>,
+    >,
+    mut states: Query<(Entity, &mut SettingsSyncState, &ReconcileBatch)>,
+    mut commands: Commands,
+) {
+    let (Some(config), Ok((state_entity, mut state, batch))) =
+        (config.iter().next(), states.single_mut())
+    else {
+        return;
+    };
     let settings_ids: HashSet<String> = config
         .spaces
         .keys()
         .map(|key| key.to_ascii_lowercase())
         .collect();
+    let local: Vec<(Entity, String, u32, bool)> = spaces
+        .iter()
+        .filter(|(_, _, _, _, parent)| parent.is_none_or(|p| p.parent() == batch.main))
+        .map(|(e, id, order, active, _)| (e, id.0.clone(), order.map_or(u32::MAX, |o| o.0), active))
+        .collect();
     let mut despawned = HashSet::new();
     let mut active_despawned = false;
     if state.initialized {
-        let mut remaining = entities_by_id.len();
-        for (entity, id, _, _, active) in &existing {
+        let mut remaining = local.len();
+        for (entity, id, _, active) in &local {
             let lower = id.to_ascii_lowercase();
             if state.known_ids.contains(&lower) && !settings_ids.contains(&lower) && remaining > 1 {
-                activator.commands.entity(*entity).despawn();
+                commands.entity(*entity).despawn();
                 despawned.insert(*entity);
-                if *active {
-                    active_despawned = true;
-                }
+                active_despawned |= *active;
                 remaining -= 1;
             }
         }
     }
-    let surviving: Vec<ExistingSpaceRow> = existing
+    let mut desired_active = batch.desired_active.clone();
+    let surviving: Vec<_> = local
         .into_iter()
-        .filter(|(entity, _, _, _, _)| !despawned.contains(entity))
+        .filter(|(entity, ..)| !despawned.contains(entity))
         .collect();
     if desired_active.is_none()
         && active_despawned
-        && !surviving.iter().any(|(_, _, _, _, active)| *active)
-        && let Some((fallback_entity, fallback_id, _, _, _)) = surviving
+        && !surviving.iter().any(|(_, _, _, active)| *active)
+        && let Some((entity, id, ..)) = surviving
             .iter()
-            .min_by(|left, right| left.3.cmp(&right.3).then_with(|| left.1.cmp(&right.1)))
+            .min_by(|l, r| l.2.cmp(&r.2).then_with(|| l.1.cmp(&r.1)))
     {
-        desired_active = Some((fallback_id.clone(), *fallback_entity));
+        desired_active = Some((id.clone(), *entity));
     }
-    if let Some((active_id, active_entity)) = desired_active {
-        activator.activate(&active_id, active_entity, &surviving, &settings, main);
+    if let Some((space_id, target)) = desired_active {
+        commands.trigger(ActivateSyncedSpace {
+            space_id,
+            target,
+            main: batch.main,
+        });
     }
-    state.known_ids = entries
-        .iter()
-        .map(|(space_id, _)| space_id.to_ascii_lowercase())
-        .collect();
+    state.known_ids.clone_from(&batch.next_known_ids);
     state.initialized = true;
+    commands.entity(state_entity).remove::<ReconcileBatch>();
 }
 
 fn publish(
     mut settings: Query<&mut SpaceConfig>,
-    scope: ProfileScope,
+    profiles: Query<ActiveProfileQuery>,
+    restores: Query<&WorkspaceRestore>,
+    mains: Query<Entity, With<Main>>,
+    spaces: Query<
+        (
+            &SpaceId,
+            &Name,
+            Option<&Order>,
+            &Profile,
+            Has<Active>,
+            Option<&ChildOf>,
+        ),
+        With<Space>,
+    >,
     mut states: Query<&mut SettingsSyncState>,
     mut saves: Option<MessageWriter<SettingsSaveRequest>>,
 ) {
-    let Some(mut settings) = settings.iter_mut().next() else {
+    let (Some(mut settings), Ok(main), Ok(mut state)) = (
+        settings.iter_mut().next(),
+        mains.single(),
+        states.single_mut(),
+    ) else {
         return;
     };
-    let Some(main) = scope.ready_main() else {
-        return;
-    };
-    let Ok(mut state) = states.single_mut() else {
-        return;
-    };
-    if !state.initialized {
+    if !state.initialized || (!restores.is_empty() && !restores.iter().all(|r| r.complete)) {
         return;
     }
-    let (profile_label, profile_id) = scope.identity();
-    let rows = scope.published_rows(main, &profile_label);
+    let current = profiles.single().ok();
+    let (profile_label, profile_id) = match current.as_ref() {
+        Some(p) => (p.name.as_str(), p.profile.0.id()),
+        None => ("Personal", "personal"),
+    };
+    let mut rows: Vec<PublishedSpaceRow> = spaces
+        .iter()
+        .filter(|(_, _, _, _, _, p)| p.is_none_or(|p| p.parent() == main))
+        .map(|(id, name, order, sp, active, _)| {
+            let label = if sp.name.is_empty() {
+                profile_label.to_owned()
+            } else {
+                sp.name.clone()
+            };
+            (
+                id.0.clone(),
+                name.as_str().to_owned(),
+                order.map_or(u32::MAX, |o| o.0),
+                label,
+                active,
+            )
+        })
+        .collect();
+    rows.sort_by(|l, r| l.2.cmp(&r.2).then_with(|| l.0.cmp(&r.0)));
     if rows.is_empty() {
         return;
     }
-    let mut row_ids = HashSet::new();
-    let mut needs_update = false;
-    for (index, (id, name, _, label, active)) in rows.iter().enumerate() {
-        row_ids.insert(id.to_ascii_lowercase());
-        let expected_order = index as u32;
-        let matching = settings
-            .spaces
-            .iter()
-            .find(|(key, _)| key.eq_ignore_ascii_case(id))
-            .map(|(_, value)| value);
-        let in_sync = matching.is_some_and(|entry| {
-            entry.name.as_deref() == Some(name.as_str())
-                && entry.order == Some(expected_order)
-                && entry.profile.as_deref() == Some(label.as_str())
-                && entry.active == *active
+    let matches_profile = |configured: Option<&str>| {
+        configured
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .is_none_or(|c| {
+                c.eq_ignore_ascii_case(profile_label) || c.eq_ignore_ascii_case(profile_id)
+            })
+    };
+    let row_ids: HashSet<String> = rows
+        .iter()
+        .map(|(id, ..)| id.to_ascii_lowercase())
+        .collect();
+    let rows_changed = rows
+        .iter()
+        .enumerate()
+        .any(|(index, (id, name, _, label, active))| {
+            !settings
+                .spaces
+                .iter()
+                .find(|(key, _)| key.eq_ignore_ascii_case(id))
+                .is_some_and(|(_, entry)| {
+                    entry.name.as_deref() == Some(name.as_str())
+                        && entry.order == Some(index as u32)
+                        && entry.profile.as_deref() == Some(label.as_str())
+                        && entry.active == *active
+                })
         });
-        if !in_sync {
-            needs_update = true;
-        }
-    }
-    if !needs_update {
-        for (key, entry) in &settings.spaces {
-            if entry.active
-                && ProfileScope::matches(entry.profile.as_deref(), &profile_label, &profile_id)
-                && !row_ids.contains(&key.to_ascii_lowercase())
-            {
-                needs_update = true;
-                break;
-            }
-        }
-    }
-    if !needs_update {
+    let stale_active = settings.spaces.iter().any(|(key, entry)| {
+        entry.active
+            && matches_profile(entry.profile.as_deref())
+            && !row_ids.contains(&key.to_ascii_lowercase())
+    });
+    if !rows_changed && !stale_active {
         return;
     }
     for (key, entry) in &mut settings.spaces {
-        if ProfileScope::matches(entry.profile.as_deref(), &profile_label, &profile_id)
-            && !row_ids.contains(&key.to_ascii_lowercase())
+        if matches_profile(entry.profile.as_deref()) && !row_ids.contains(&key.to_ascii_lowercase())
         {
             entry.active = false;
         }
@@ -426,6 +457,7 @@ fn publish(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::SpaceOverrides;
     use vmux_contract::layout::space::SpaceId;
 
     #[test]

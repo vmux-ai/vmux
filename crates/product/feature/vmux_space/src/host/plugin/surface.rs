@@ -1,29 +1,29 @@
-use std::path::Path;
+use std::collections::BTreeMap;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
+use bevy_ecs::schedule::ApplyDeferred;
 use vmux_cef::prelude::Browsers;
 use vmux_contract::layout::projection::{SpaceFormProjection, SpacesProjection};
 use vmux_contract::layout::space::{FocusedSpace, Space, SpaceHierarchy, SpaceId};
 use vmux_contract::layout::surface::LayoutCef;
 use vmux_contract::layout::tab::Tab;
-use vmux_contract::layout::window::WindowScope;
+use vmux_contract::layout::window::{Main, WindowHierarchy, WindowScope};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::ui::UiIpcReady;
-use vmux_ecs::{UiState, UiStateWrite};
-use vmux_feature::settings::SettingsSaveRequest;
+use vmux_ecs::{UiEvent, UiPageReady, UiState, UiStateWrite};
+use vmux_feature::settings::{SettingsDocument, SettingsSaveRequest};
 use vmux_profile::ActiveProfileQuery;
 
-use crate::settings::{SpaceConfig, SpaceConfigRead, SpaceKey};
-
-use super::super::spaces::{SpaceSelection, Spaces, SpacesPageSnapshot};
-use super::{SpaceListRow, SpaceWindow};
 use crate::event::{
     ProjectActivateRequest, ProjectForgetRequest, SpaceFormCloseRequest, SpaceFormInputRequest,
     SpaceFormOpenRequest, SpaceFormRegenerateRequest, SpaceFormState, SpaceRow, SpacesListEvent,
     SpacesUiState,
 };
+use crate::settings::{SpaceConfig, SpaceKey, StartupDir};
+
+use super::super::spaces::{SpaceSelection, Spaces, SpacesPageSnapshot};
+use super::SpaceListRow;
 
 pub(super) struct SpaceSurfacePlugin;
 
@@ -37,7 +37,10 @@ impl Plugin for SpaceSurfacePlugin {
             .add_observer(project_forget)
             .add_observer(reset_sent)
             .add_systems(Update, open_requested_form)
-            .add_systems(Update, broadcast_spaces_to_views);
+            .add_systems(
+                Update,
+                (sync_rows, ApplyDeferred, broadcast_spaces_to_views).chain(),
+            );
     }
 }
 
@@ -53,8 +56,14 @@ pub(crate) struct SpaceForm(pub(super) SpaceFormState);
 #[component(storage = "SparseSet")]
 pub(super) struct OpenSpaceForm;
 
+#[derive(Component, Default, Clone, PartialEq, Eq)]
+struct MainSpaceRows(Vec<SpaceRow>);
+
+#[derive(Component, Default, Clone, PartialEq, Eq)]
+struct FallbackSpaceRows(Vec<SpaceRow>);
+
 fn reset_sent(
-    trigger: On<vmux_ecs::UiPageReady>,
+    trigger: On<UiPageReady>,
     spaces_views: Query<(), With<Spaces>>,
     cef_views: Query<(), With<LayoutCef>>,
     mut commands: Commands,
@@ -72,7 +81,7 @@ const PLANETS: &[&str] = &[
 ];
 
 fn open_form(
-    trigger: On<vmux_ecs::UiEvent<SpaceFormOpenRequest>>,
+    trigger: On<UiEvent<SpaceFormOpenRequest>>,
     names: Query<&Name, With<Space>>,
     mut commands: Commands,
 ) {
@@ -111,7 +120,7 @@ fn open_form(
 }
 
 fn edit_form(
-    trigger: On<vmux_ecs::UiEvent<SpaceFormInputRequest>>,
+    trigger: On<UiEvent<SpaceFormInputRequest>>,
     mut forms: Query<&mut SpaceForm>,
     mut commands: Commands,
 ) {
@@ -129,7 +138,7 @@ fn edit_form(
 }
 
 fn regenerate_form(
-    trigger: On<vmux_ecs::UiEvent<SpaceFormRegenerateRequest>>,
+    trigger: On<UiEvent<SpaceFormRegenerateRequest>>,
     names: Query<&Name, With<Space>>,
     mut forms: Query<&mut SpaceForm>,
     mut commands: Commands,
@@ -162,7 +171,7 @@ fn regenerate_form(
     ));
 }
 
-fn close_form(trigger: On<vmux_ecs::UiEvent<SpaceFormCloseRequest>>, mut commands: Commands) {
+fn close_form(trigger: On<UiEvent<SpaceFormCloseRequest>>, mut commands: Commands) {
     commands
         .entity(trigger.event().page)
         .remove::<SpaceForm>()
@@ -173,70 +182,76 @@ fn close_form(trigger: On<vmux_ecs::UiEvent<SpaceFormCloseRequest>>, mut command
     ));
 }
 
-#[derive(SystemParam)]
-pub(super) struct SpaceRows<'w, 's> {
-    spaces: Query<'w, 's, SpaceListRow, With<Space>>,
-    tabs: Query<'w, 's, (), With<Tab>>,
-    settings: SpaceConfigRead<'w, 's>,
-    profiles: Query<'w, 's, ActiveProfileQuery>,
-}
-
-impl SpaceRows<'_, '_> {
-    pub(super) fn list(&self, main: Option<Entity>) -> Vec<SpaceRow> {
+fn sync_rows(
+    mains: Query<(Entity, Option<&MainSpaceRows>), With<Main>>,
+    fallback: Query<(Entity, &FallbackSpaceRows)>,
+    spaces: Query<SpaceListRow, With<Space>>,
+    tabs: Query<(), With<Tab>>,
+    config: Query<&SpaceConfig>,
+    settings_document: Query<&SettingsDocument>,
+    profiles: Query<ActiveProfileQuery>,
+    mut commands: Commands,
+) {
+    let empty = BTreeMap::new();
+    let configured_spaces = config.iter().next().map_or(&empty, |c| &c.spaces);
+    let global_dir = settings_document
+        .iter()
+        .next()
+        .and_then(|doc| doc.values.get("terminal"))
+        .and_then(|terminal| terminal.get("startup_dir"))
+        .and_then(serde_json::Value::as_str);
+    let profile_name = profiles
+        .single()
+        .ok()
+        .map_or("Personal", |current| current.name.as_str());
+    let home = std::env::home_dir();
+    let build_rows = |main: Option<Entity>| -> Vec<SpaceRow> {
         let mut rows: Vec<(u32, SpaceRow)> = Vec::new();
-        for row in &self.spaces {
-            let (sid, name, is_active, order, children, parent, offline_mode) = (
-                row.id,
-                row.name,
-                row.active,
-                row.order,
-                row.children,
-                row.parent,
-                row.offline_mode,
-            );
-            let local = main.is_none_or(|main| parent.parent() == main);
-            let local_tab_count = children
+        for row in &spaces {
+            let local = main.is_none_or(|main| row.parent.parent() == main);
+            let local_tab_count = row
+                .children
                 .map(|children| {
                     children
                         .iter()
-                        .filter(|entity| self.tabs.contains(*entity))
+                        .filter(|entity| tabs.contains(*entity))
                         .count()
                 })
                 .unwrap_or_default() as u32;
-            let offline_only = offline_mode.is_some_and(|mode| mode.0)
-                || self
-                    .settings
-                    .space(&sid.0)
+            let offline_only = row.offline_mode.is_some_and(|mode| mode.0)
+                || SpaceKey(row.id.0.clone())
+                    .find_in(configured_spaces)
                     .is_some_and(|overrides| overrides.offline_only);
-            if let Some((existing_order, row)) =
-                rows.iter_mut().find(|(_, existing)| existing.id == sid.0)
+            if let Some((existing_order, existing_row)) = rows
+                .iter_mut()
+                .find(|(_, existing)| existing.id == row.id.0)
             {
                 *existing_order =
-                    (*existing_order).min(order.map(|order| order.0).unwrap_or(u32::MAX));
-                row.offline_only |= offline_only;
+                    (*existing_order).min(row.order.map(|order| order.0).unwrap_or(u32::MAX));
+                existing_row.offline_only |= offline_only;
                 if local {
-                    row.is_active = is_active;
-                    row.tab_count = local_tab_count;
+                    existing_row.is_active = row.active;
+                    existing_row.tab_count = local_tab_count;
                 }
                 continue;
             }
-            let startup_dir = self
-                .settings
-                .startup_dir(&sid.0)
-                .map(|path| Self::display_dir(&path))
+            let startup_dir = StartupDir::resolve(configured_spaces, global_dir, &row.id.0, None)
+                .map(|dir| {
+                    if let Some(home) = &home
+                        && let Ok(relative) = dir.path.strip_prefix(home)
+                    {
+                        return format!("~/{}", relative.to_string_lossy());
+                    }
+                    dir.path.to_string_lossy().to_string()
+                })
                 .unwrap_or_default();
             rows.push((
-                order.map(|order| order.0).unwrap_or(u32::MAX),
+                row.order.map(|order| order.0).unwrap_or(u32::MAX),
                 SpaceRow {
-                    id: sid.0.clone(),
-                    name: name.to_string(),
-                    profile: self
-                        .profiles
-                        .single()
-                        .ok()
-                        .map_or("Personal", |current| current.name.as_str())
-                        .to_string(),
-                    is_active: local && is_active,
+                    id: row.id.0.clone(),
+                    name: row.name.to_string(),
+                    profile: profile_name.to_string(),
+                    is_active: local && row.active,
                     tab_count: if local { local_tab_count } else { 0 },
                     startup_dir,
                     offline_only,
@@ -245,20 +260,32 @@ impl SpaceRows<'_, '_> {
         }
         rows.sort_by_key(|(order, _)| *order);
         rows.into_iter().map(|(_, row)| row).collect()
-    }
-
-    fn display_dir(path: &Path) -> String {
-        if let Some(home) = std::env::home_dir()
-            && let Ok(relative) = path.strip_prefix(&home)
-        {
-            return format!("~/{}", relative.to_string_lossy());
+    };
+    for (main, existing) in &mains {
+        let next = build_rows(Some(main));
+        if !existing.is_some_and(|current| current.0 == next) {
+            commands.entity(main).insert(MainSpaceRows(next));
         }
-        path.to_string_lossy().to_string()
+    }
+    let next_fallback = build_rows(None);
+    match fallback.iter().next() {
+        Some((entity, current)) => {
+            if current.0 != next_fallback {
+                commands
+                    .entity(entity)
+                    .insert(FallbackSpaceRows(next_fallback));
+            }
+        }
+        None => {
+            commands.spawn((
+                Name::new("Space rows fallback"),
+                FallbackSpaceRows(next_fallback),
+            ));
+        }
     }
 }
 
 fn broadcast_spaces_to_views(
-    rows: SpaceRows,
     mut views: Query<
         (
             Entity,
@@ -266,20 +293,29 @@ fn broadcast_spaces_to_views(
             Option<&SpacesPageSnapshot>,
             Has<SpacesListSent>,
             Has<UiIpcReady>,
+            Has<LayoutCef>,
+            Has<UiState<SpacesUiState>>,
         ),
         (With<PageReady>, Or<(With<Spaces>, With<LayoutCef>)>),
     >,
+    mains: Query<(Entity, &MainSpaceRows), With<Main>>,
+    fallback: Query<&FallbackSpaceRows>,
+    hierarchy: WindowHierarchy,
     browsers: Option<NonSend<Browsers>>,
-    space_window: SpaceWindow,
-    layout_ui: Query<(), With<LayoutCef>>,
-    spaces_ui: Query<(), With<UiState<SpacesUiState>>>,
     mut commands: Commands,
 ) {
-    for (entity, selection, snapshot, sent, surface_ready) in &mut views {
-        let main = space_window
-            .window_of(entity)
-            .and_then(|window| space_window.main(window));
-        let projected = rows.list(main);
+    let fallback_rows = fallback.iter().next().map(|rows| rows.0.as_slice());
+    for (entity, selection, snapshot, sent, surface_ready, is_layout, is_spaces_ui) in &mut views {
+        let projected = hierarchy
+            .get(entity)
+            .and_then(|window| {
+                mains
+                    .iter()
+                    .find(|(main, _)| hierarchy.get(*main) == Some(window))
+                    .map(|(_, rows)| rows.0.clone())
+            })
+            .or_else(|| fallback_rows.map(<[SpaceRow]>::to_vec))
+            .unwrap_or_default();
         let active = projected
             .iter()
             .position(|space| space.is_active)
@@ -308,12 +344,12 @@ fn broadcast_spaces_to_views(
         if !can_emit {
             continue;
         }
-        if layout_ui.contains(entity) {
+        if is_layout {
             commands
                 .entity(entity)
                 .insert(SpacesProjection(payload.clone()));
         }
-        if spaces_ui.contains(entity) {
+        if is_spaces_ui {
             commands.trigger(UiStateWrite::<SpacesUiState>::from_event(entity, &payload));
         }
         commands
@@ -323,7 +359,7 @@ fn broadcast_spaces_to_views(
 }
 
 fn project_activate(
-    trigger: On<vmux_ecs::UiEvent<ProjectActivateRequest>>,
+    trigger: On<UiEvent<ProjectActivateRequest>>,
     active: FocusedSpace,
     space_hierarchy: SpaceHierarchy,
     scope: WindowScope,
@@ -377,7 +413,7 @@ fn project_activate(
 }
 
 fn project_forget(
-    trigger: On<vmux_ecs::UiEvent<ProjectForgetRequest>>,
+    trigger: On<UiEvent<ProjectForgetRequest>>,
     active: FocusedSpace,
     scope: WindowScope,
     spaces: Query<&SpaceId, With<Space>>,
@@ -418,7 +454,7 @@ fn open_requested_form(
         loop {
             if pending.contains(current) {
                 commands.entity(current).remove::<OpenSpaceForm>();
-                commands.trigger(vmux_ecs::UiEvent {
+                commands.trigger(UiEvent {
                     page: view,
                     payload: SpaceFormOpenRequest::default(),
                 });

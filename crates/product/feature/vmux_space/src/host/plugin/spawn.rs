@@ -1,11 +1,12 @@
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::{Command, SystemState};
+use bevy_ecs::system::Command;
 use vmux_contract::EffectiveStartupUrl;
 use vmux_contract::layout::space::{EffectiveStartupDir, Space, SpaceBundle, SpaceId};
 use vmux_contract::layout::{TabLayoutSpawnContent, TabLayoutSpawnRequest};
 use vmux_ecs::{Active, LastActivatedAt, Order};
+use vmux_feature::settings::SettingsDocument;
 
-use crate::settings::SpaceConfigRead;
+use crate::settings::{GlobalStartupUrl, SpaceConfig, SpaceKey, StartupDir};
 
 use super::SpacePlugin;
 
@@ -30,16 +31,15 @@ impl Command for SpawnSpace {
         let name = if self.requested_name.is_empty() {
             let start = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.subsec_nanos() as usize)
-                .unwrap_or_default()
+                .map_or(0, |d| d.subsec_nanos() as usize)
                 % PLANETS.len();
             (0..PLANETS.len())
-                .map(|offset| PLANETS[(start + offset) % PLANETS.len()].to_string())
-                .chain((2usize..).map(|suffix| format!("{}-{suffix}", PLANETS[start])))
-                .find(|candidate| {
+                .map(|i| PLANETS[(start + i) % PLANETS.len()].to_string())
+                .chain((2usize..).map(|n| format!("{}-{n}", PLANETS[start])))
+                .find(|c| {
                     !spaces
                         .iter(world)
-                        .any(|(_, existing)| existing.is_some_and(|n| n.as_str() == candidate))
+                        .any(|(_, n)| n.is_some_and(|n| n.as_str() == c))
                 })
                 .expect("unique planet name")
         } else {
@@ -50,33 +50,44 @@ impl Command for SpawnSpace {
             base.0
         } else {
             (2usize..)
-                .map(|suffix| SpaceId(format!("{}-{suffix}", base.0)))
-                .find(|candidate| {
-                    !spaces
-                        .iter(world)
-                        .any(|(existing, _)| existing == candidate)
-                })
+                .map(|n| SpaceId(format!("{}-{n}", base.0)))
+                .find(|c| !spaces.iter(world).any(|(e, _)| e == c))
                 .expect("unique space id")
                 .0
         };
-        let mut active_query =
-            world.query_filtered::<(Entity, &ChildOf), (With<Space>, With<Active>)>();
-        let to_deactivate: Vec<Entity> = active_query
+        let to_deactivate: Vec<Entity> = world
+            .query_filtered::<(Entity, &ChildOf), (With<Space>, With<Active>)>()
             .iter(world)
-            .filter_map(|(entity, parent)| (parent.parent() == self.main).then_some(entity))
+            .filter_map(|(e, p)| (p.parent() == self.main).then_some(e))
             .collect();
         for entity in to_deactivate {
             world.entity_mut(entity).remove::<Active>();
         }
-        let mut settings_state = SystemState::<SpaceConfigRead>::new(world);
-        let (startup_dir, startup_url) = match settings_state.get(world) {
-            Ok(settings) => (
-                settings.startup_dir(&id),
-                self.default_startup
-                    .map(|default| settings.startup_url(&id, default)),
-            ),
-            Err(_) => (None, self.default_startup.map(str::to_string)),
-        };
+        let configured = world
+            .query::<&SpaceConfig>()
+            .iter(world)
+            .next()
+            .map(|c| c.spaces.clone())
+            .unwrap_or_default();
+        let global_dir = world
+            .query::<&SettingsDocument>()
+            .iter(world)
+            .next()
+            .and_then(|d| d.values.get("terminal"))
+            .and_then(|t| t.get("startup_dir"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string);
+        let global_url = world
+            .query::<&GlobalStartupUrl>()
+            .iter(world)
+            .next()
+            .map(|u| u.0.clone())
+            .unwrap_or_default();
+        let startup_dir =
+            StartupDir::resolve(&configured, global_dir.as_deref(), &id, None).map(|d| d.path);
+        let startup_url = self
+            .default_startup
+            .map(|d| SpaceKey(id.clone()).resolve_startup_url(&configured, &global_url, d));
         let space = world
             .spawn((
                 SpaceId(id.clone()),
@@ -88,19 +99,16 @@ impl Command for SpawnSpace {
                 ChildOf(self.main),
             ))
             .id();
-        let content = if let Some(startup_url) = startup_url {
+        let content = if let Some(url) = startup_url {
             world.entity_mut(space).insert((
                 EffectiveStartupDir(startup_dir.clone()),
-                EffectiveStartupUrl(startup_url.clone()),
+                EffectiveStartupUrl(url.clone()),
             ));
             self.requested_url
                 .as_deref()
-                .filter(|url| !url.is_empty())
-                .map(|url| TabLayoutSpawnContent::from((url, None)))
-                .or_else(|| {
-                    (!startup_url.is_empty())
-                        .then(|| TabLayoutSpawnContent::from((&startup_url, None)))
-                })
+                .filter(|u| !u.is_empty())
+                .or((!url.is_empty()).then_some(url.as_str()))
+                .map(|u| TabLayoutSpawnContent::from((u, None)))
                 .unwrap_or_default()
         } else {
             TabLayoutSpawnContent::from((SpacePlugin::manifest().url, None))

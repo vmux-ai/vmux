@@ -4,14 +4,13 @@ use bevy_ecs::prelude::Component;
 use serde::{Deserialize, Serialize};
 use vmux_feature::settings::SettingsSection;
 
-pub use access::{SpaceConfigRead, SpaceProjectRecord};
+pub use access::SpaceProjectRecord;
 pub use policy::{
     ActivateSpaceProject, AssociateKnownProject, ForgetSpaceProject, KnownProject,
     KnownProjectCheckout, KnownProjectId, KnownProjectLabel, KnownProjectOrder, KnownProjectPath,
     RememberSpaceProject, RenameKnownProject, SpaceActiveProject, SpaceBindingCheckout,
     SpaceBindingOrder, SpaceBindingProject, SpaceBindingTarget, SpaceProjectBinding, SpaceSetting,
-    SpaceSettingKey, SpaceSettings, SpaceSettingsPolicyPlugin, SpaceSettingsPolicySet,
-    SpaceStartupUrl,
+    SpaceSettingKey, SpaceSettingsPolicyPlugin, SpaceSettingsPolicySet, SpaceStartupUrl,
 };
 pub use vmux_contract::GlobalStartupUrl;
 pub use vmux_contract::space::{DirSource, SpaceKey, SpaceOverrides, SpaceProject, StartupDir};

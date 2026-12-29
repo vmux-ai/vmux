@@ -404,7 +404,11 @@ fn leader_colon_new_creates_space_with_bound_project_dir() {
         .iter(app.world())
         .next()
         .cloned();
-    let global_dir = vmux_space::SpaceConfigRead::global_startup_dir(doc.as_ref());
+    let global_dir = doc
+        .as_ref()
+        .and_then(|doc| doc.values.get("terminal"))
+        .and_then(|terminal| terminal.get("startup_dir"))
+        .and_then(serde_json::Value::as_str);
     let resolved = vmux_space::StartupDir::resolve(&spaces.spaces, global_dir, "mistral", None);
     assert_eq!(
         resolved.and_then(|d| d.path.canonicalize().ok()),

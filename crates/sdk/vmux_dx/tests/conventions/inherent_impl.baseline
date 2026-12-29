@@ -1096,7 +1096,7 @@ crates/product/feature/vmux_space/src/host/restored.rs|StoredPage|1
 crates/product/feature/vmux_space/src/host/store/hydration.rs|DecodeSnapshot|1
 crates/product/feature/vmux_space/src/host/store/hydration.rs|StoreFiles|6
 crates/product/feature/vmux_space/src/host/store/schema.rs|WorkspaceStoreSource|5
-crates/product/feature/vmux_space/src/host/store/snapshot.rs|SnapshotWriter|6
+crates/product/feature/vmux_space/src/host/store/snapshot.rs|SnapshotWriter|5
 crates/product/feature/vmux_space/src/host/workspace/candidates.rs|ExistingWorktreeCandidates|4
 crates/product/feature/vmux_space/src/host/workspace/selection.rs|SelectionContinuation|5
 crates/product/feature/vmux_space/src/settings/access.rs|SpaceProjectRecord|2

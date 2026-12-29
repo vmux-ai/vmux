@@ -5,31 +5,71 @@ use vmux_contract::store::{
     WorkspaceCommitCompleted, WorkspaceCommitRequest, WorkspaceRestore, WorkspaceStore,
 };
 use vmux_ecs::{
-    EntityTarget, OperationBundle, OperationCompleted, OperationRetained, OperationState, Uuid,
+    EntityTarget, EntityTargetOps, OperationCompleted, OperationRetained, OperationState, Uuid,
 };
 use vmux_profile::{ActiveProfile, ActiveProfileQuery};
 use vmux_store::{AutoSave, Phase, State, StorePath};
 
-use super::commit_validation::{CommitAdmission, CommitSchema};
-use super::persistence::{AutoSnapshot, WriteCompleted};
+use super::persistence::AutoSnapshot;
 use super::schema::SnapshotFilter;
-use super::snapshot::{PendingWrite, SnapshotWriter, SpaceSaveEntities, SubmitSnapshot};
+use super::snapshot::{PendingWrite, SnapshotWriter, WorkspaceSavePlan};
 use super::{DrainOrphansSet, DrainWritesSet};
+use admission::CommitAdmissionPlugin;
+use io::CommitIoPlugin;
+
+mod admission;
+mod io;
 
 pub(super) struct WorkspaceCommitPlugin;
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum CommitPhase {
+    Admit,
+    Validate,
+    Retire,
+    Dispatch,
+}
 
 impl Plugin for WorkspaceCommitPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<WorkspaceCommitRequest>()
             .add_message::<WorkspaceCommitCompleted>()
+            .configure_sets(
+                Update,
+                (
+                    CommitPhase::Admit,
+                    CommitPhase::Validate,
+                    CommitPhase::Retire,
+                    CommitPhase::Dispatch,
+                )
+                    .chain(),
+            )
+            .add_plugins((CommitAdmissionPlugin, CommitIoPlugin))
             .add_systems(
                 Update,
-                (admit, ApplyDeferred, retire, ApplyDeferred, dispatch).chain(),
-            )
-            .add_systems(Update, settle.after(DrainWritesSet).after(DrainOrphansSet))
-            .add_observer(capture)
-            .add_observer(receive_written);
+                (
+                    ApplyDeferred
+                        .after(CommitPhase::Admit)
+                        .before(CommitPhase::Validate),
+                    ApplyDeferred
+                        .after(CommitPhase::Validate)
+                        .before(CommitPhase::Retire),
+                    retire.in_set(CommitPhase::Retire),
+                    ApplyDeferred
+                        .after(CommitPhase::Retire)
+                        .before(CommitPhase::Dispatch),
+                    dispatch.in_set(CommitPhase::Dispatch),
+                    settle.after(DrainWritesSet).after(DrainOrphansSet),
+                ),
+            );
     }
+}
+
+#[derive(Component)]
+#[component(storage = "SparseSet")]
+struct CommitCandidate {
+    request: WorkspaceCommitRequest,
+    store: Entity,
 }
 
 #[derive(Component)]
@@ -67,96 +107,6 @@ pub(super) struct SnapshotCaptured {
     pub(super) writer: Option<SnapshotWriter>,
 }
 
-fn admit(
-    mut requests: PopulatedMessageReader<WorkspaceCommitRequest>,
-    existing: Query<&Commit>,
-    mut admission: CommitAdmission,
-    schema: CommitSchema,
-    mut replies: MessageWriter<WorkspaceCommitCompleted>,
-    mut commands: Commands,
-) {
-    let mut seen = Vec::<WorkspaceCommitRequest>::new();
-    for request in requests.read() {
-        let previous = existing
-            .iter()
-            .find(|commit| commit.request.request_id == request.request_id)
-            .map(|commit| &commit.request)
-            .or_else(|| {
-                seen.iter()
-                    .find(|previous| previous.request_id == request.request_id)
-            });
-        if let Some(previous) = previous {
-            if previous != request {
-                replies.write(WorkspaceCommitCompleted {
-                    request_id: request.request_id.clone(),
-                    requester: request.requester,
-                    profile: request.profile,
-                    store: Entity::PLACEHOLDER,
-                    path: request.path.clone(),
-                    revision: 0,
-                    result: Err("Commit request identity was reused for different work".into()),
-                });
-            }
-            continue;
-        }
-        seen.push(request.clone());
-        let store = match admission.source(request) {
-            Ok(store) => store,
-            Err(error) => {
-                replies.write(WorkspaceCommitCompleted {
-                    request_id: request.request_id.clone(),
-                    requester: request.requester,
-                    profile: request.profile,
-                    store: Entity::PLACEHOLDER,
-                    path: request.path.clone(),
-                    revision: 0,
-                    result: Err(error),
-                });
-                continue;
-            }
-        };
-        let requester_ok = admission.requester_active(request.requester);
-        let mut stores = admission.state.p1();
-        let (_, _, _, mut state, filter, _) = stores.get_mut(store).unwrap();
-        let result = requester_ok.and_then(|()| {
-            schema
-                .required(request.required, &filter.components)
-                .map(|_| ())
-        });
-        if let Err(error) = result {
-            replies.write(WorkspaceCommitCompleted {
-                request_id: request.request_id.clone(),
-                requester: request.requester,
-                profile: request.profile,
-                store,
-                path: request.path.clone(),
-                revision: 0,
-                result: Err(error),
-            });
-            continue;
-        }
-        let revision = state
-            .loaded
-            .unwrap_or_default()
-            .max(state.dirty.unwrap_or_default())
-            .max(state.saving.unwrap_or_default());
-        state.dirty = Some(revision.saturating_add(1));
-        let revision = state.dirty.unwrap();
-        commands.spawn((
-            Name::new("Accepted workspace commit"),
-            OperationBundle::try_new("workspace.commit")
-                .unwrap()
-                .running(),
-            OperationRetained,
-            Commit {
-                request: request.clone(),
-                store,
-                revision,
-            },
-        ));
-    }
-}
-
 fn retire(
     commits: Query<
         (Entity, &Commit, Has<CommitFlight>),
@@ -185,7 +135,7 @@ fn retire(
             .get(commit.store)
             .is_ok_and(|(path, source, state, restore)| {
                 path.0 == commit.request.path
-                    && vmux_ecs::EntityTargetOps(*source).entity() == commit.request.profile
+                    && EntityTargetOps(*source).entity() == commit.request.profile
                     && state.phase == Phase::Ready
                     && restore.complete
             })
@@ -224,7 +174,6 @@ fn dispatch(
         (Entity, &State, &StorePath, &SnapshotFilter),
         (With<AutoSave<WorkspaceStore>>, Without<PendingWrite>),
     >,
-    saved: SpaceSaveEntities,
     mut commands: Commands,
 ) {
     for (entity, state, path, filter) in &sources {
@@ -234,113 +183,16 @@ fn dispatch(
         if !commits.iter().any(|commit| commit.store == entity) {
             continue;
         }
-        let save = SnapshotWriter::snapshot(saved.excluded(), filter.components.clone());
+        let save = WorkspaceSavePlan {
+            exclude_secondary_windows: true,
+            components: filter.components.clone(),
+        };
         commands.trigger(AutoSnapshot {
             target: EntityTarget::new(entity),
             path: path.0.clone(),
             save: Some(save),
             commit: true,
         });
-    }
-}
-
-fn capture(
-    mut captured: On<SnapshotCaptured>,
-    mut commits: Query<
-        (Entity, &mut Commit),
-        (
-            Without<CommitFlight>,
-            Without<CommitOutcome>,
-            Without<CommitFinished>,
-        ),
-    >,
-    schema: CommitSchema,
-    profiles: Query<ActiveProfileQuery>,
-    requesters: Query<Option<&OperationState>>,
-    mut stores: Query<&mut State, With<AutoSave<WorkspaceStore>>>,
-    restores: Query<&WorkspaceRestore, With<AutoSave<WorkspaceStore>>>,
-    mut commands: Commands,
-) {
-    let Some(writer) = captured.writer.take() else {
-        return;
-    };
-    let active_profile = profiles.single().ok();
-    let ready = stores
-        .get_mut(vmux_ecs::EntityTargetOps(captured.target).entity())
-        .is_ok_and(|state| state.phase == Phase::Ready && state.saving == Some(captured.revision))
-        && restores
-            .get(vmux_ecs::EntityTargetOps(captured.target).entity())
-            .is_ok_and(|restore| restore.complete);
-    let mut included = false;
-    for (entity, mut commit) in &mut commits {
-        if commit.store != vmux_ecs::EntityTargetOps(captured.target).entity()
-            || commit.request.path != writer.path
-            || commit.revision > captured.revision
-        {
-            continue;
-        }
-        let requester = requesters.get(commit.request.requester).is_ok_and(|state| {
-            !matches!(
-                state,
-                Some(OperationState::Canceled | OperationState::Failed)
-            )
-        });
-        let source = active_profile.as_ref().is_some_and(|profile| {
-            profile.entity == commit.request.profile
-                && profile.directories.0.store().join("store.ron") == writer.path
-        });
-        if !ready || !requester || !source || !schema.captured(commit.request.required, &writer) {
-            commands.entity(entity).insert(CommitOutcome(Err(
-                "Required workspace data was not captured".into(),
-            )));
-            continue;
-        }
-        commit.revision = captured.revision;
-        commands.entity(entity).insert(CommitFlight {
-            revision: captured.revision,
-            capture: captured.capture.clone(),
-        });
-        included = true;
-    }
-    if captured.commit && !included {
-        if let Ok(mut state) = stores.get_mut(vmux_ecs::EntityTargetOps(captured.target).entity())
-            && state.saving == Some(captured.revision)
-        {
-            state.saving = None;
-            state.dirty = Some(state.dirty.unwrap_or_default().max(captured.revision));
-            state.error = Some("Workspace commit has no current included requirement".into());
-        }
-        return;
-    }
-    commands.queue(SubmitSnapshot {
-        capture: captured.capture.clone(),
-        target: captured.target,
-        revision: captured.revision,
-        writer,
-    });
-}
-
-fn receive_written(
-    written: On<WriteCompleted>,
-    commits: Query<(Entity, &Commit, &CommitFlight, Option<&CommitRetired>)>,
-    mut commands: Commands,
-) {
-    for (entity, commit, flight, retired) in &commits {
-        if commit.store != vmux_ecs::EntityTargetOps(written.target).entity()
-            || commit.request.path != written.path
-            || flight.revision != written.revision
-            || flight.capture != written.capture
-        {
-            continue;
-        }
-        commands.entity(entity).remove::<CommitFlight>();
-        if let Some(retired) = retired {
-            commands
-                .entity(entity)
-                .insert(CommitOutcome(Err(retired.0.clone())));
-        } else if written.result.is_ok() {
-            commands.entity(entity).insert(CommitOutcome(Ok(())));
-        }
     }
 }
 
@@ -376,7 +228,7 @@ fn settle(
             .get(commit.store)
             .is_ok_and(|(path, profile, state, restore)| {
                 path.0 == commit.request.path
-                    && vmux_ecs::EntityTargetOps(*profile).entity() == commit.request.profile
+                    && EntityTargetOps(*profile).entity() == commit.request.profile
                     && state.phase == Phase::Ready
                     && restore.complete
             });

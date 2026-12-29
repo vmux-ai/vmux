@@ -1,22 +1,23 @@
-use bevy_reflect::prelude::*;
 use std::ffi::OsStr;
 use std::path::Path;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_reflect::prelude::*;
 use vmux_contract::event::{ProjectNavigation, ProjectRow, ProjectRowKind, ProjectTreeToggle};
 use vmux_contract::git_url::IsGitPageUrl;
-use vmux_contract::layout::space::SpaceHierarchy;
+use vmux_contract::layout::space::{FocusedSpace, Space, SpaceHierarchy, SpaceId};
 use vmux_contract::layout::window::WindowScope;
+use vmux_contract::space::SpaceSelectorProjects;
 use vmux_ecs::page::PageReady;
-use vmux_ecs::{DomainSet, PageMetadata, PipelinePlugin, UiStateWrite};
+use vmux_ecs::{DomainSet, PageMetadata, PipelinePlugin, UiEvent, UiStateWrite};
 use vmux_feature::command::CommandBarProjectRoots;
 use vmux_git::state::{Projects, RepositoryUiState};
 use vmux_store::Save;
 
-use super::SpaceProjects;
-use super::discovery::ProjectScanSet;
+use super::{ProjectCatalogSet, SpaceProjectCatalog};
 use crate::platform::DirEntries;
+use crate::settings::{SpaceConfig, SpaceKey};
 
 pub(super) struct ProjectOutlinePlugin;
 
@@ -29,20 +30,20 @@ impl Plugin for ProjectOutlinePlugin {
                 (
                     publish_roots
                         .in_set(DomainSet::Command)
-                        .after(ProjectScanSet),
-                    publish_git_projects.after(ProjectScanSet),
-                    publish_navigation.after(ProjectScanSet),
+                        .after(ProjectCatalogSet),
+                    publish_git_projects.after(ProjectCatalogSet),
+                    publish_navigation.after(ProjectCatalogSet),
                 ),
             );
     }
 }
 
 fn tree_toggle(
-    trigger: On<vmux_ecs::UiEvent<ProjectTreeToggle>>,
+    trigger: On<UiEvent<ProjectTreeToggle>>,
     space_hierarchy: SpaceHierarchy,
     scope: WindowScope,
-    space_ids: Query<&vmux_contract::layout::space::SpaceId>,
-    settings: crate::settings::SpaceConfigRead,
+    space_ids: Query<&SpaceId>,
+    config: Query<&SpaceConfig>,
     mut expanded: Query<&mut ExpandedProjectDirs>,
     mut commands: Commands,
 ) {
@@ -59,7 +60,10 @@ fn tree_toggle(
     let is_active = space_ids
         .get(space)
         .ok()
-        .and_then(|id| settings.space(&id.0))
+        .and_then(|id| {
+            let config = config.iter().next()?;
+            SpaceKey(id.0.clone()).find_in(&config.spaces)
+        })
         .and_then(|space| space.active_dir())
         .is_some_and(|active| active == path);
     if let Ok(mut dirs) = expanded.get_mut(space) {
@@ -87,11 +91,19 @@ fn tree_toggle(
         .insert(ExpandedProjectDirs(vec![initial]));
 }
 
-fn publish_roots(projects: SpaceProjects, mut roots: Single<&mut CommandBarProjectRoots>) {
-    let projected = projects.active_selector_rows();
+fn publish_roots(
+    focused: FocusedSpace,
+    spaces: Query<&SpaceSelectorProjects, With<Space>>,
+    mut roots: Single<&mut CommandBarProjectRoots>,
+) {
+    let projected = focused
+        .entity()
+        .and_then(|space| spaces.get(space).ok())
+        .map(|projects| projects.0.as_slice())
+        .unwrap_or_default();
     let mut next = Vec::new();
     let mut active = None;
-    for project in &projected {
+    for project in projected {
         if project.missing {
             continue;
         }
@@ -131,7 +143,8 @@ impl From<&[ProjectRow]> for GitProjectsProjection {
 }
 
 fn publish_git_projects(
-    projects: SpaceProjects,
+    focused: FocusedSpace,
+    spaces: Query<&SpaceProjectCatalog, With<Space>>,
     views: Query<(Entity, &PageMetadata, Option<&GitProjectsProjection>), With<PageReady>>,
     mut commands: Commands,
 ) {
@@ -141,7 +154,12 @@ fn publish_git_projects(
             continue;
         }
         let rows = projection.get_or_insert_with(|| {
-            GitProjectsProjection::from(projects.active_repository_rows().as_slice())
+            let repositories = focused
+                .entity()
+                .and_then(|space| spaces.get(space).ok())
+                .map(|catalog| catalog.repositories.as_slice())
+                .unwrap_or_default();
+            GitProjectsProjection::from(repositories)
         });
         if current.is_some_and(|current| current.0.as_slice() == rows.0.as_slice()) {
             continue;
@@ -162,7 +180,8 @@ fn publish_git_projects(
 struct ProjectNavigationProjection(Vec<ProjectRow>);
 
 fn publish_navigation(
-    projects: SpaceProjects,
+    focused: FocusedSpace,
+    spaces: Query<&SpaceSelectorProjects, With<Space>>,
     views: Query<(
         Entity,
         &PageMetadata,
@@ -176,7 +195,13 @@ fn publish_navigation(
         if !page.url.starts_with("file://") && !page.url.starts_with("vmux://knowledge") {
             continue;
         }
-        let rows = projection.get_or_insert_with(|| projects.active_selector_rows());
+        let rows = projection.get_or_insert_with(|| {
+            focused
+                .entity()
+                .and_then(|space| spaces.get(space).ok())
+                .map(|projects| projects.0.clone())
+                .unwrap_or_default()
+        });
         if !ready.is_added()
             && current.is_some_and(|current| current.0.as_slice() == rows.as_slice())
         {

@@ -2,6 +2,7 @@ use bevy_window::Window;
 use vmux_cef::prelude::Browsers;
 use vmux_contract::layout::TabLayoutSpawnRequest;
 use vmux_contract::layout::space::CurrentSpace;
+use vmux_contract::layout::window::WindowHost;
 use vmux_feature::settings::SettingsSaveRequest;
 use vmux_git::worktree;
 use vmux_profile::{ActiveProfile, Paths, Profile as EcsProfile, ProfileDirectories};

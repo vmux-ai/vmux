@@ -1,9 +1,16 @@
-use bevy_ecs::system::RunSystemOnce;
+use std::path::Path;
+
+use bevy_ecs::prelude::*;
+use vmux_api::protocol::ClientMessage;
+use vmux_contract::layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_contract::session::event::ChatChoiceSelected;
 use vmux_contract::session::surface::{PendingAgentChoice, SessionView};
-use vmux_ecs::{ProcessAnchor, ProcessId};
+use vmux_contract::session::{Session, SessionId};
+use vmux_ecs::{Cwd, EntityTarget, OperationBundle, ProcessAnchor, ProcessId};
+use vmux_git::worktree::CheckoutInfo;
 use vmux_test::TestTempDir;
 use vmux_ui::i18n::Locale;
+use vmux_window::dialog::FolderPickOutcome;
 
 use super::selection::InitializeGitAgentChoice;
 use super::*;
@@ -120,32 +127,16 @@ fn worktree_activation_rebinds_existing_acp_session_without_replacing_view() {
     native
         .add_worktree(&path, "feature/fun-terminal", "HEAD")
         .unwrap();
-    let checkout = CheckoutInfo::try_from(path.as_path()).unwrap();
-    let metadata = TabWorktree {
-        repo_root: project_dir.to_string_lossy().into_owned(),
-        checkout_dir: path.canonicalize().unwrap().to_string_lossy().into_owned(),
-        branch: "feature/fun-terminal".into(),
-        base_ref: "main".into(),
-    };
-    let directory = path.canonicalize().unwrap();
-    let ready = TabWorktreeReady::new(
-        &directory,
-        &project_dir.to_string_lossy(),
-        &metadata,
-        &checkout,
-    )
-    .unwrap();
-    let activation = TabWorktreeActivation {
-        execution_dir: directory,
-        metadata,
-        ready,
-    };
-    let execution_dir = activation.execution_dir.clone();
+    let execution_dir = path.canonicalize().unwrap();
     let anchor = ProcessId::new();
     let projects_dir = TestTempDir::new("vmux-space-ws-projects").unwrap();
     let projects = projects_dir.path().to_path_buf();
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        bevy_time::TimePlugin,
+        WorkspaceAgentPlugin,
+    ));
     let tab = app
         .world_mut()
         .spawn((
@@ -175,23 +166,23 @@ fn worktree_activation_rebinds_existing_acp_session_without_replacing_view() {
         .spawn((SessionView, anchor, ChildOf(stack)))
         .id();
 
-    let project_for_system = project_dir.clone();
+    app.world_mut().spawn((
+        OperationBundle::named("space.workspace_accept").running(),
+        PendingWorkspacePicker {
+            tab_entity: tab,
+            agent_entity: view,
+            session_entity: session,
+        },
+        FolderPickOutcome(Some(execution_dir.clone())),
+    ));
+    app.update();
+
     let rebind = app
         .world_mut()
-        .run_system_once(
-            move |mut workspace: AgentWorkspaceState, mut commands: Commands| {
-                workspace.activate_worktree(
-                    tab,
-                    view,
-                    &project_for_system,
-                    activation.clone(),
-                    &mut commands,
-                )
-            },
-        )
-        .unwrap()
-        .unwrap()
-        .1
+        .resource_mut::<Messages<ServiceRequest>>()
+        .drain()
+        .map(|req| req.0)
+        .next()
         .unwrap();
 
     let tab_state = app.world().get::<Tab>(tab).unwrap();
@@ -201,13 +192,8 @@ fn worktree_activation_rebinds_existing_acp_session_without_replacing_view() {
     );
     assert_eq!(
         app.world().get::<TabWorkspace>(tab).unwrap().project_dir,
-        project_dir.to_string_lossy()
+        execution_dir.to_string_lossy()
     );
-    assert_eq!(
-        app.world().get::<TabWorktree>(tab).unwrap().branch,
-        "feature/fun-terminal"
-    );
-    assert!(app.world().get::<TabWorktreeReady>(tab).is_some());
     assert!(app.world().get::<PendingProject>(tab).is_none());
     assert_eq!(
         app.world().get::<SessionId>(session).unwrap().0,
@@ -236,7 +222,11 @@ fn selected_workspace_binds_repository_without_eager_worktree_creation() {
         .unwrap();
     let external = external.canonicalize().unwrap();
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        bevy_time::TimePlugin,
+        WorkspaceAgentPlugin,
+    ));
 
     let linked_tab = app
         .world_mut()
@@ -246,24 +236,26 @@ fn selected_workspace_binds_repository_without_eager_worktree_creation() {
         })
         .id();
     let linked_agent = app.world_mut().spawn(ChildOf(linked_tab)).id();
-    let external_for_system = external.clone();
-    let linked_execution = app
-        .world_mut()
-        .run_system_once(
-            move |mut workspace: AgentWorkspaceState, mut commands: Commands| {
-                workspace.activate_selected(
-                    linked_tab,
-                    linked_agent,
-                    &external_for_system,
-                    &mut commands,
-                )
-            },
-        )
-        .unwrap()
-        .unwrap()
-        .0;
+    let linked_session = app.world_mut().spawn_empty().id();
+    app.world_mut().spawn((
+        OperationBundle::named("space.workspace_accept").running(),
+        PendingWorkspacePicker {
+            tab_entity: linked_tab,
+            agent_entity: linked_agent,
+            session_entity: linked_session,
+        },
+        FolderPickOutcome(Some(external.clone())),
+    ));
+    app.update();
 
-    assert_eq!(linked_execution, external);
+    assert_eq!(
+        app.world()
+            .get::<Tab>(linked_tab)
+            .unwrap()
+            .startup_dir
+            .as_deref(),
+        Some(external.to_string_lossy().as_ref())
+    );
     assert!(app.world().get::<TabWorktree>(linked_tab).is_none());
     assert!(
         app.world()
@@ -287,24 +279,26 @@ fn selected_workspace_binds_repository_without_eager_worktree_creation() {
         })
         .id();
     let managed_agent = app.world_mut().spawn(ChildOf(managed_tab)).id();
-    let project_for_system = project_dir.clone();
-    let managed_execution = app
-        .world_mut()
-        .run_system_once(
-            move |mut workspace: AgentWorkspaceState, mut commands: Commands| {
-                workspace.activate_selected(
-                    managed_tab,
-                    managed_agent,
-                    &project_for_system,
-                    &mut commands,
-                )
-            },
-        )
-        .unwrap()
-        .unwrap()
-        .0;
+    let managed_session = app.world_mut().spawn_empty().id();
+    app.world_mut().spawn((
+        OperationBundle::named("space.workspace_accept").running(),
+        PendingWorkspacePicker {
+            tab_entity: managed_tab,
+            agent_entity: managed_agent,
+            session_entity: managed_session,
+        },
+        FolderPickOutcome(Some(project_dir.clone())),
+    ));
+    app.update();
 
-    assert_eq!(managed_execution, project_dir);
+    assert_eq!(
+        app.world()
+            .get::<Tab>(managed_tab)
+            .unwrap()
+            .startup_dir
+            .as_deref(),
+        Some(project_dir.to_string_lossy().as_ref())
+    );
     assert!(app.world().get::<TabWorktree>(managed_tab).is_none());
     assert!(
         app.world()
@@ -326,7 +320,11 @@ fn selected_workspace_binds_non_git_directory_without_worktree() {
     let directory = TestTempDir::new("vmux-space-ws-nongit").unwrap();
     let selected = directory.path().canonicalize().unwrap();
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        bevy_time::TimePlugin,
+        WorkspaceAgentPlugin,
+    ));
     let tab = app
         .world_mut()
         .spawn(Tab {
@@ -335,25 +333,34 @@ fn selected_workspace_binds_non_git_directory_without_worktree() {
         })
         .id();
     let agent = app.world_mut().spawn(ChildOf(tab)).id();
-    let selected_for_system = selected.clone();
+    let session = app.world_mut().spawn_empty().id();
+    app.world_mut().spawn((
+        OperationBundle::named("space.workspace_accept").running(),
+        PendingWorkspacePicker {
+            tab_entity: tab,
+            agent_entity: agent,
+            session_entity: session,
+        },
+        FolderPickOutcome(Some(selected.clone())),
+    ));
+    app.update();
 
-    let (execution_dir, _, is_git) = app
-        .world_mut()
-        .run_system_once(
-            move |mut workspace: AgentWorkspaceState, mut commands: Commands| {
-                workspace.activate_selected(tab, agent, &selected_for_system, &mut commands)
-            },
-        )
-        .unwrap()
-        .unwrap();
-
-    assert_eq!(execution_dir, selected);
-    assert!(!is_git);
+    assert_eq!(
+        app.world().get::<Tab>(tab).unwrap().startup_dir.as_deref(),
+        Some(selected.to_string_lossy().as_ref())
+    );
     assert_eq!(
         app.world().get::<TabWorkspace>(tab).unwrap().project_dir,
         selected.to_string_lossy()
     );
     assert!(app.world().get::<RepositoryNeedsWorktree>(tab).is_none());
+    let continuations = app
+        .world_mut()
+        .resource_mut::<Messages<AgentContinuationRequest>>()
+        .drain()
+        .collect::<Vec<_>>();
+    assert_eq!(continuations.len(), 1);
+    assert!(continuations[0].context.contains("ready without Git"));
 }
 
 #[test]
