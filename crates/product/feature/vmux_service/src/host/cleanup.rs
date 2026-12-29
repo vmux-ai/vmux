@@ -1,24 +1,26 @@
+use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::platform::LegacyAgentBootedOut;
+use crate::storage::service::ServiceFs;
 
 #[derive(Debug)]
 pub struct LegacyRegistrations(Vec<PathBuf>);
 
 impl LegacyRegistrations {
-    pub fn current() -> std::io::Result<Self> {
+    pub fn current() -> io::Result<Self> {
         let Some(home) = vmux_path::UserHome::current() else {
             return Ok(Self(Vec::new()));
         };
         Self::in_directory(&PathBuf::from(home).join("Library/LaunchAgents"))
     }
 
-    pub fn in_directory(dir: &Path) -> std::io::Result<Self> {
+    pub fn in_directory(dir: &Path) -> io::Result<Self> {
         let mut paths = Vec::new();
         if !dir.exists() {
             return Ok(Self(paths));
         }
-        for path in crate::storage::service::ServiceFs(dir).read_dir_paths()? {
+        for path in ServiceFs(dir).read_dir_paths()? {
             let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
                 continue;
             };
@@ -43,7 +45,7 @@ impl LegacyRegistrations {
         &self.0
     }
 
-    pub fn cleanup(self) -> std::io::Result<usize> {
+    pub fn cleanup(self) -> io::Result<usize> {
         for path in &self.0 {
             if let Some(name) = path.file_name().and_then(|name| name.to_str())
                 && let Some(label) = Self::label(name)
@@ -54,12 +56,12 @@ impl LegacyRegistrations {
         self.remove_files()
     }
 
-    pub fn remove_files(self) -> std::io::Result<usize> {
+    pub fn remove_files(self) -> io::Result<usize> {
         let count = self.0.len();
         for path in self.0 {
-            match crate::storage::service::ServiceFs(&path).remove_file() {
+            match ServiceFs(&path).remove_file() {
                 Ok(_) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
                 Err(error) => return Err(error),
             }
         }

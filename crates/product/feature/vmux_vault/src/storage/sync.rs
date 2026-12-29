@@ -1,5 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Component, Path};
+use std::fs::{self, DirEntry, Metadata};
+use std::path::{Component, MAIN_SEPARATOR, Path};
+
+use ron::ser;
+use ron::value::Map;
 
 use super::repository::VaultRepositoryPath;
 use super::snapshot::{
@@ -18,7 +22,7 @@ pub(super) struct ManagedPath<'a>(pub(super) &'a Path);
 
 pub(crate) struct LocalPath<'a>(pub(crate) &'a Path);
 
-pub(crate) struct RonMap<'a>(pub(crate) &'a ron::value::Map);
+pub(crate) struct RonMap<'a>(pub(crate) &'a Map);
 
 impl VaultSync<'_> {
     pub(crate) fn collect(&self) -> Result<BTreeMap<String, LocalEntry>, String> {
@@ -78,13 +82,13 @@ impl VaultSync<'_> {
     fn walk(
         &self,
         directory: &Path,
-        visit: &mut impl FnMut(String, &Path, EntryKind, &std::fs::Metadata) -> Result<(), String>,
+        visit: &mut impl FnMut(String, &Path, EntryKind, &Metadata) -> Result<(), String>,
     ) -> Result<(), String> {
-        let mut entries = std::fs::read_dir(directory)
+        let mut entries = fs::read_dir(directory)
             .map_err(|error| error.to_string())?
             .collect::<Result<Vec<_>, _>>()
             .map_err(|error| error.to_string())?;
-        entries.sort_by_key(std::fs::DirEntry::file_name);
+        entries.sort_by_key(DirEntry::file_name);
         for entry in entries {
             let path = entry.path();
             let relative = path
@@ -93,7 +97,7 @@ impl VaultSync<'_> {
             if ManagedPath(relative).ignored() {
                 continue;
             }
-            let metadata = std::fs::symlink_metadata(&path).map_err(|error| error.to_string())?;
+            let metadata = fs::symlink_metadata(&path).map_err(|error| error.to_string())?;
             if metadata.file_type().is_dir() {
                 self.walk(&path, visit)?;
                 continue;
@@ -108,7 +112,7 @@ impl VaultSync<'_> {
             let relative = relative
                 .to_str()
                 .ok_or_else(|| "Vault paths must be valid UTF-8".to_string())?
-                .replace(std::path::MAIN_SEPARATOR, "/");
+                .replace(MAIN_SEPARATOR, "/");
             SnapshotPath(&relative).validate()?;
             visit(relative, &path, kind, &metadata)?;
         }
@@ -177,13 +181,13 @@ impl LocalEntry {
 
 impl LocalPath<'_> {
     pub(crate) fn remove(&self) -> Result<(), String> {
-        let Ok(metadata) = std::fs::symlink_metadata(self.0) else {
+        let Ok(metadata) = fs::symlink_metadata(self.0) else {
             return Ok(());
         };
         if metadata.file_type().is_dir() && !metadata.file_type().is_symlink() {
-            std::fs::remove_dir_all(self.0).map_err(|error| error.to_string())
+            fs::remove_dir_all(self.0).map_err(|error| error.to_string())
         } else {
-            std::fs::remove_file(self.0).map_err(|error| error.to_string())
+            fs::remove_file(self.0).map_err(|error| error.to_string())
         }
     }
 }
@@ -294,7 +298,7 @@ impl VaultLocalStateFile<'_> {
         vmux_path::AtomicFile::write_encoded_private(
             VaultRepositoryPath::at(self.0).state_path(),
             &state,
-            ron::ser::to_string,
+            ser::to_string,
         )
         .map_err(|error| error.to_string())
     }

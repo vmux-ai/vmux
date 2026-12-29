@@ -1,12 +1,14 @@
 use std::future::{Future, IntoFuture};
 use std::pin::Pin;
+use std::time::Duration;
 
-use tokio::net::UnixListener;
+use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::mpsc;
+use tokio::time;
 
 pub(crate) struct Listener {
     listener: UnixListener,
-    connections: mpsc::UnboundedSender<tokio::net::UnixStream>,
+    connections: mpsc::UnboundedSender<UnixStream>,
     wake: mpsc::UnboundedSender<()>,
     shutdown: mpsc::Receiver<()>,
     exit: mpsc::Sender<()>,
@@ -15,7 +17,7 @@ pub(crate) struct Listener {
 impl Listener {
     pub(crate) fn new(
         listener: UnixListener,
-        connections: mpsc::UnboundedSender<tokio::net::UnixStream>,
+        connections: mpsc::UnboundedSender<UnixStream>,
         wake: mpsc::UnboundedSender<()>,
         shutdown: mpsc::Receiver<()>,
         exit: mpsc::Sender<()>,
@@ -44,7 +46,7 @@ impl IntoFuture for Listener {
                             Err(error) => {
                                 tracing::error!(%error, "accept error");
                                 tokio::select! {
-                                    _ = tokio::time::sleep(std::time::Duration::from_millis(50)) => continue,
+                                    _ = time::sleep(Duration::from_millis(50)) => continue,
                                     _ = self.shutdown.recv() => break,
                                 }
                             }
@@ -60,7 +62,7 @@ impl IntoFuture for Listener {
                     }
                 }
             }
-            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            time::sleep(Duration::from_millis(500)).await;
             tracing::info!("server: drain complete, exiting");
             let _ = self.exit.send(()).await;
         })

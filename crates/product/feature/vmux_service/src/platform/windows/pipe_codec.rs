@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fmt;
 use std::path::Path;
 
@@ -29,7 +30,7 @@ impl fmt::Display for NamedPipeError {
     }
 }
 
-impl std::error::Error for NamedPipeError {}
+impl Error for NamedPipeError {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct NamedPipeSpec {

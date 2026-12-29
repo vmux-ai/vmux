@@ -1,6 +1,11 @@
 use std::collections::BTreeMap;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::str;
+
+use ron::ser::{self, PrettyConfig};
+use vmux_job::process::GitEnv;
 
 use super::recovery::{RECOVERY_FILE, RecoveryEnvelope};
 use super::snapshot::{
@@ -37,7 +42,7 @@ impl VaultRepositoryPath {
     }
 
     pub(crate) fn ensure(&self) -> Result<(), String> {
-        std::fs::create_dir_all(&self.root).map_err(|error| error.to_string())?;
+        fs::create_dir_all(&self.root).map_err(|error| error.to_string())?;
         if !self.root.join(".git").is_dir() {
             self.git().run(&["init", "-b", "main"])?;
         }
@@ -48,7 +53,7 @@ impl VaultRepositoryPath {
         if self.git().run(&["rev-parse", "--verify", "HEAD"]).is_ok() {
             return Err("Vault staging repository contains unsupported history".to_string());
         }
-        let unexpected = std::fs::read_dir(&self.root)
+        let unexpected = fs::read_dir(&self.root)
             .map_err(|error| error.to_string())?
             .filter_map(Result::ok)
             .map(|entry| entry.file_name())
@@ -67,8 +72,7 @@ impl VaultRepositoryPath {
 
     pub(super) fn write_manifest(&self, manifest: &RemoteManifest) -> Result<(), String> {
         vmux_path::AtomicFile::write_encoded(self.root.join(MANIFEST_FILE), manifest, |manifest| {
-            ron::ser::to_string_pretty(manifest, ron::ser::PrettyConfig::new())
-                .map(|source| format!("{source}\n"))
+            ser::to_string_pretty(manifest, PrettyConfig::new()).map(|source| format!("{source}\n"))
         })
         .map_err(|error| error.to_string())
     }
@@ -108,7 +112,7 @@ struct EncryptedWorktree<'a>(&'a Path);
 
 impl EncryptedWorktree<'_> {
     fn validate(&self) -> Result<(), String> {
-        for entry in std::fs::read_dir(self.0).map_err(|error| error.to_string())? {
+        for entry in fs::read_dir(self.0).map_err(|error| error.to_string())? {
             let entry = entry.map_err(|error| error.to_string())?;
             let name = entry.file_name();
             if (name == MANIFEST_FILE || name == INDEX_FILE)
@@ -131,9 +135,7 @@ impl EncryptedWorktree<'_> {
                 ));
             }
         }
-        for entry in
-            std::fs::read_dir(self.0.join(OBJECTS_DIR)).map_err(|error| error.to_string())?
-        {
+        for entry in fs::read_dir(self.0.join(OBJECTS_DIR)).map_err(|error| error.to_string())? {
             let entry = entry.map_err(|error| error.to_string())?;
             let name = entry.file_name().to_string_lossy().into_owned();
             let id = name.as_str();
@@ -150,7 +152,7 @@ impl EncryptedWorktree<'_> {
         if !keys.exists() {
             return Ok(());
         }
-        for entry in std::fs::read_dir(&keys).map_err(|error| error.to_string())? {
+        for entry in fs::read_dir(&keys).map_err(|error| error.to_string())? {
             let entry = entry.map_err(|error| error.to_string())?;
             if !entry.file_type().is_ok_and(|file_type| file_type.is_dir()) {
                 return Err("invalid encrypted Vault key recipients".to_string());
@@ -158,7 +160,7 @@ impl EncryptedWorktree<'_> {
             if entry.file_name() != "recovery" {
                 return Err("invalid encrypted Vault key recipients".to_string());
             }
-            let entries = std::fs::read_dir(entry.path())
+            let entries = fs::read_dir(entry.path())
                 .map_err(|error| error.to_string())?
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(|error| error.to_string())?;
@@ -186,7 +188,7 @@ impl GitRepository {
     pub(super) fn run(&self, args: &[&str]) -> Result<String, String> {
         let mut command = Command::new("git");
         command.current_dir(&self.root);
-        vmux_job::process::GitEnv::scrub(&mut command);
+        GitEnv::scrub(&mut command);
         if let Some(cli) = GitHubCli::find() {
             cli.configure_git(&mut command);
         }
@@ -241,7 +243,7 @@ impl GitRepository {
 impl GitHubCli {
     pub(super) fn command() -> Result<Command, String> {
         let cli = Self::find().ok_or_else(|| "GitHub CLI is not installed".to_string())?;
-        std::fs::create_dir_all(&cli.config_dir)
+        fs::create_dir_all(&cli.config_dir)
             .map_err(|error| format!("failed to create GitHub config directory: {error}"))?;
         let mut command = Command::new(cli.executable);
         Self::remove_inherited_environment(&mut command);
@@ -309,7 +311,7 @@ impl TryFrom<&[u8]> for RemoteManifest {
     type Error = String;
 
     fn try_from(source: &[u8]) -> Result<Self, Self::Error> {
-        let source = std::str::from_utf8(source).map_err(|error| {
+        let source = str::from_utf8(source).map_err(|error| {
             format!("selected repository is not an encrypted vmux Vault: {error}")
         })?;
         let manifest = ron::from_str::<Self>(source).map_err(|error| {

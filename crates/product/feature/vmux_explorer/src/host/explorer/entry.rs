@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::result::Result;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -101,13 +102,13 @@ struct ExplorerDeleteOutcome {
 }
 
 #[derive(Component)]
-struct ExplorerCreateTask(Task<std::result::Result<ExplorerCreateOutcome, String>>);
+struct ExplorerCreateTask(Task<Result<ExplorerCreateOutcome, String>>);
 
 #[derive(Component)]
-struct ExplorerRenameTask(Task<std::result::Result<ExplorerRenameOutcome, String>>);
+struct ExplorerRenameTask(Task<Result<ExplorerRenameOutcome, String>>);
 
 #[derive(Component)]
-struct ExplorerDeleteTask(Task<std::result::Result<ExplorerDeleteOutcome, String>>);
+struct ExplorerDeleteTask(Task<Result<ExplorerDeleteOutcome, String>>);
 
 #[derive(Component)]
 struct RenamePending {
@@ -130,7 +131,7 @@ struct BeginRename {
 struct RenameFinished {
     entity: Entity,
     moved: Option<ExplorerRenameOutcome>,
-    result: std::result::Result<(), String>,
+    result: Result<(), String>,
 }
 
 #[derive(Resource, Default)]

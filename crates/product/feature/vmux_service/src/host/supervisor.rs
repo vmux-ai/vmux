@@ -1,3 +1,5 @@
+use std::io;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::platform::{ProcessAlive, ProcessKilled, ProcessTerminated};
@@ -25,7 +27,7 @@ impl RunningDaemon {
             if !self.is_alive() {
                 return true;
             }
-            std::thread::sleep(Duration::from_millis(25));
+            thread::sleep(Duration::from_millis(25));
         }
         !self.is_alive()
     }
@@ -34,17 +36,17 @@ impl RunningDaemon {
         ProcessAlive::from(self.0).0
     }
 
-    fn terminate(&self) -> std::io::Result<()> {
+    fn terminate(&self) -> io::Result<()> {
         ProcessTerminated::try_from(self.0).map(|_| ())
     }
 
-    fn kill(&self) -> std::io::Result<()> {
+    fn kill(&self) -> io::Result<()> {
         ProcessKilled::try_from(self.0).map(|_| ())
     }
 
     pub(crate) fn replace<F>(&self, send_shutdown: F) -> ReplaceOutcome
     where
-        F: FnOnce() -> std::io::Result<()>,
+        F: FnOnce() -> io::Result<()>,
     {
         if !self.is_alive() {
             return ReplaceOutcome::AlreadyDead;
@@ -70,6 +72,8 @@ impl RunningDaemon {
 
 #[cfg(test)]
 mod tests {
+    use std::process::Command;
+
     use super::*;
 
     #[test]
@@ -96,12 +100,12 @@ mod tests {
 
     impl RunningDaemon {
         fn spawn_test_sleep() -> i32 {
-            let child = std::process::Command::new("sleep")
+            let child = Command::new("sleep")
                 .arg("60")
                 .spawn()
                 .expect("spawn sleep");
             let pid = child.id() as i32;
-            std::thread::spawn(move || {
+            thread::spawn(move || {
                 let mut c = child;
                 let _ = c.wait();
             });
@@ -125,8 +129,8 @@ mod tests {
         let pid = RunningDaemon::spawn_test_sleep();
 
         let outcome = RunningDaemon::new(pid).replace(|| {
-            Err(std::io::Error::new(
-                std::io::ErrorKind::ConnectionRefused,
+            Err(io::Error::new(
+                io::ErrorKind::ConnectionRefused,
                 "no socket",
             ))
         });

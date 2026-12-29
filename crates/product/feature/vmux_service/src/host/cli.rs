@@ -1,10 +1,12 @@
 use std::io;
-use std::time::Duration;
+use std::path::PathBuf;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
-use vmux_ecs::cli::{CliInvocation, CliOutcome};
+use vmux_ecs::cli::{CliArgValue, CliFlag, CliInvocation, CliOutcome};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_profile::ServicePaths;
 use vmux_transport::service::ServiceCodec;
@@ -14,6 +16,7 @@ use crate::platform::{
     CliStartService, CliUninstallService, ConnectedLocalStream, LocalReadTimeout,
     LocalWriteTimeout, SUPPORTS_SERVICE_CONTROL, ServiceLogsExecuted,
 };
+use crate::storage::service::ServiceFs;
 
 mod attach;
 mod daemon_client;
@@ -90,9 +93,7 @@ fn route(
                 entity.insert(PendingServiceRestart);
             }
             "service.logs" => {
-                entity.insert(PendingServiceLogs(
-                    vmux_ecs::cli::CliFlag::from((invocation, "follow")).0,
-                ));
+                entity.insert(PendingServiceLogs(CliFlag::from((invocation, "follow")).0));
             }
             "service.install" => {
                 entity.insert(PendingServiceInstall);
@@ -102,16 +103,14 @@ fn route(
             }
             "remote.pair" => {
                 entity.insert(PendingRemotePair {
-                    reset: vmux_ecs::cli::CliFlag::from((invocation, "reset")).0,
+                    reset: CliFlag::from((invocation, "reset")).0,
                 });
             }
             "remote.list" => {
                 entity.insert(PendingRemoteList);
             }
             "remote.revoke" => {
-                if let Some(client_id) =
-                    vmux_ecs::cli::CliArgValue::from((invocation, "client_id")).0
-                {
+                if let Some(client_id) = CliArgValue::from((invocation, "client_id")).0 {
                     entity.insert(PendingRemoteRevoke(client_id.to_string()));
                 } else {
                     entity.insert(CliOutcome::from(Result::<i32, io::Error>::Err(
@@ -168,18 +167,18 @@ impl ServiceStartWait {
     }
 
     fn wait(self) -> io::Result<()> {
-        let deadline = std::time::Instant::now() + self.0;
+        let deadline = Instant::now() + self.0;
         loop {
             if Self::is_live() {
                 return Ok(());
             }
-            if std::time::Instant::now() >= deadline {
+            if Instant::now() >= deadline {
                 return Err(io::Error::new(
                     io::ErrorKind::TimedOut,
                     "Vmux service did not start for the selected data root and profile",
                 ));
             }
-            std::thread::sleep(Duration::from_millis(25));
+            thread::sleep(Duration::from_millis(25));
         }
     }
 }
@@ -278,7 +277,7 @@ struct StatusInfo {
     pub profile: String,
     pub pid: Option<i32>,
     pub uptime: Option<Duration>,
-    pub socket: std::path::PathBuf,
+    pub socket: PathBuf,
     pub identity_short: Option<String>,
     pub process_count: Option<u32>,
 }
@@ -340,14 +339,14 @@ impl StatusInfo {
     }
 
     fn pid() -> Option<i32> {
-        crate::storage::service::ServiceFs(&ServicePaths::current().pid())
+        ServiceFs(&ServicePaths::current().pid())
             .read_to_string()
             .ok()
             .and_then(|value| value.trim().parse().ok())
     }
 
     fn identity_short() -> Option<String> {
-        crate::storage::service::ServiceFs(&ServicePaths::current().identity())
+        ServiceFs(&ServicePaths::current().identity())
             .read_to_string()
             .ok()
             .map(|value| {
@@ -382,8 +381,12 @@ impl StatusInfo {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use std::collections::BTreeMap;
+    #[cfg(unix)]
+    use std::os::unix::ffi::OsStringExt;
+
     use super::*;
-    use std::path::PathBuf;
 
     #[test]
     fn format_uptime_formats_segments() {
@@ -437,10 +440,10 @@ mod tests {
     fn remote_revoke_rejects_non_utf8_client_id_without_hanging() {
         let mut app = App::new();
         app.add_plugins(ServiceCliPlugin);
-        let mut arguments = std::collections::BTreeMap::new();
+        let mut arguments = BTreeMap::new();
         arguments.insert(
             "client_id".to_string(),
-            vec![std::os::unix::ffi::OsStringExt::from_vec(vec![0xff])],
+            vec![OsStringExt::from_vec(vec![0xff])],
         );
         let entity = app
             .world_mut()

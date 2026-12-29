@@ -1,4 +1,7 @@
 use dioxus::prelude::*;
+use vmux_api::address::PageAddressUiState;
+use vmux_api::input::KeyClaimsUiState;
+use vmux_api::page_location::PageLocationUiState;
 use vmux_project::contract::{ProjectUiState, ProjectView};
 use vmux_ui::hooks::{use_theme, use_ui_state};
 
@@ -12,9 +15,9 @@ mod list;
 #[component]
 pub fn ProjectPage(#[props(default = rsx! {})] sessions: Element) -> Element {
     use_theme();
-    use_ui_state::<vmux_api::address::PageAddressUiState>();
-    use_ui_state::<vmux_api::page_location::PageLocationUiState>();
-    use_ui_state::<vmux_api::input::KeyClaimsUiState>();
+    use_ui_state::<PageAddressUiState>();
+    use_ui_state::<PageLocationUiState>();
+    use_ui_state::<KeyClaimsUiState>();
     let state = use_ui_state::<ProjectUiState>().state;
     let snapshot = state();
     match snapshot.view {

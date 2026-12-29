@@ -1,3 +1,10 @@
+use std::time::Duration;
+
+use rkyv::rancor;
+use rkyv::util::AlignedVec;
+use tokio::sync::broadcast::error::RecvError;
+use tokio::task::JoinSet;
+use tokio::time;
 use vmux_api::protocol::{ServiceMessage, SharedEvent, SharedMessage};
 use vmux_transport::framing::{Frame, FrameStream};
 use vmux_transport::quic::MessageType;
@@ -14,11 +21,7 @@ impl ControlStream {
         Self { send, recv }
     }
 
-    pub(super) fn spawn_bounded(
-        mut self,
-        streams: &mut tokio::task::JoinSet<()>,
-        state: &RemoteState,
-    ) {
+    pub(super) fn spawn_bounded(mut self, streams: &mut JoinSet<()>, state: &RemoteState) {
         if streams.len() < 128 {
             streams.spawn(self.dispatch(state.clone()));
             return;
@@ -29,8 +32,8 @@ impl ControlStream {
     }
 
     pub(super) async fn dispatch(mut self, state: RemoteState) {
-        let frame = match tokio::time::timeout(
-            std::time::Duration::from_secs(15),
+        let frame = match time::timeout(
+            Duration::from_secs(15),
             FrameStream::CONTROL.accept(&mut self.recv),
         )
         .await
@@ -57,9 +60,9 @@ impl ControlStream {
             }
         }
 
-        let mut aligned = rkyv::util::AlignedVec::<16>::with_capacity(frame.body.len());
+        let mut aligned = AlignedVec::<16>::with_capacity(frame.body.len());
         aligned.extend_from_slice(&frame.body);
-        let Ok(request) = rkyv::from_bytes::<SharedMessage, rkyv::rancor::Error>(&aligned) else {
+        let Ok(request) = rkyv::from_bytes::<SharedMessage, rancor::Error>(&aligned) else {
             self.refuse(Rejection::Malformed);
             return;
         };
@@ -73,7 +76,7 @@ impl ControlStream {
         }
 
         let response = state.remote.dispatch(request).await;
-        let Ok(encoded) = rkyv::to_bytes::<rkyv::rancor::Error>(&response) else {
+        let Ok(encoded) = rkyv::to_bytes::<rancor::Error>(&response) else {
             self.refuse(Rejection::Malformed);
             return;
         };
@@ -136,7 +139,7 @@ impl SessionEvents {
                         return;
                     }
                 }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                Err(RecvError::Lagged(_)) => {
                     let Some(snapshot) = self.snapshot().await else {
                         return;
                     };
@@ -144,7 +147,7 @@ impl SessionEvents {
                         return;
                     }
                 }
-                Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                Err(RecvError::Closed) => {
                     writer.finish();
                     return;
                 }
@@ -175,7 +178,7 @@ impl SessionEventWriter {
     }
 
     async fn write(&mut self, event: &SharedEvent) -> Result<(), ()> {
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(event).map_err(|_| ())?;
+        let bytes = rkyv::to_bytes::<rancor::Error>(event).map_err(|_| ())?;
         let frame = Frame::new(MessageType::SESSION_EVENT, bytes.to_vec());
         let written = if self.opened {
             FrameStream::CONTROL.send(&mut self.send, &frame).await

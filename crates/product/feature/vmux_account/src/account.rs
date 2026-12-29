@@ -1,6 +1,8 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use vmux_ecs::record::{self, RecordPlugin};
 use vmux_ecs::{DomainSet, PipelinePlugin};
+use vmux_feature::manifest::FeaturePlugin;
 use vmux_job::JobSet;
 
 #[derive(Clone, Copy, Debug)]
@@ -40,8 +42,8 @@ impl bevy_app::Plugin for AccountPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             crate::flag_registry::FlagRegistryPlugin,
-            vmux_feature::manifest::FeaturePlugin::new(crate::Feature::MANIFEST),
-            vmux_ecs::record::RecordPlugin,
+            FeaturePlugin::new(crate::Feature::MANIFEST),
+            RecordPlugin,
             PipelinePlugin,
             crate::catalog::CatalogPlugin,
             crate::mutations::MutationsPlugin,
@@ -52,15 +54,15 @@ impl bevy_app::Plugin for AccountPlugin {
             (
                 Set::Receive.after(JobSet::Apply),
                 Set::Seed,
-                vmux_ecs::record::Set::Restore,
+                record::Set::Restore,
                 Set::Adopt,
                 Set::Prepare,
-                vmux_ecs::record::Set::Detect,
-                vmux_ecs::record::Set::Capture,
+                record::Set::Detect,
+                record::Set::Capture,
                 Set::Write,
                 Set::Dispatch,
                 Set::Apply,
-                vmux_ecs::record::Set::Confirm,
+                record::Set::Confirm,
                 Set::Reply,
                 Set::Publish,
             )

@@ -1,6 +1,11 @@
+use std::env;
+use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::str;
+
+use vmux_job::process::GitEnv;
 
 use super::Hex;
 
@@ -29,7 +34,7 @@ pub(crate) struct VaultGitExec {
 impl VaultGitExec {
     pub(crate) fn run(self) -> Result<Output, String> {
         let mut cmd = Command::new("git");
-        vmux_job::process::GitEnv::scrub(&mut cmd);
+        GitEnv::scrub(&mut cmd);
         cmd.args(GIT_PROTO_ARGS);
         if let Some(dir) = self.dir {
             cmd.current_dir(dir);
@@ -68,7 +73,7 @@ impl VaultGhExec {
         let cfg = vmux_profile::Paths::current()
             .application_data()
             .join("auth/github");
-        std::fs::create_dir_all(&cfg)
+        fs::create_dir_all(&cfg)
             .map_err(|error| format!("failed to create GitHub config directory: {error}"))?;
         let mut cmd = Command::new(exe);
         for v in GH_SCRUB_VARS {
@@ -92,9 +97,9 @@ pub(crate) struct BareFolderInit<'a> {
 
 impl BareFolderInit<'_> {
     pub(crate) fn run(&self) -> Result<Output, String> {
-        std::fs::create_dir_all(self.folder).map_err(|error| error.to_string())?;
+        fs::create_dir_all(self.folder).map_err(|error| error.to_string())?;
         let mut command = Command::new("git");
-        vmux_job::process::GitEnv::scrub(&mut command);
+        GitEnv::scrub(&mut command);
         command
             .env("GIT_TERMINAL_PROMPT", "0")
             .args(GIT_PROTO_ARGS)
@@ -113,13 +118,13 @@ pub(crate) struct VaultTextMerge<'a> {
 
 impl VaultTextMerge<'_> {
     pub(crate) fn run(&self) -> Result<Vec<u8>, String> {
-        if std::str::from_utf8(self.baseline).is_err()
-            || std::str::from_utf8(self.local).is_err()
-            || std::str::from_utf8(self.remote).is_err()
+        if str::from_utf8(self.baseline).is_err()
+            || str::from_utf8(self.local).is_err()
+            || str::from_utf8(self.remote).is_err()
         {
             return Err("Vault text merge requires UTF-8 files".to_string());
         }
-        let directory = std::env::temp_dir().join(format!("vmux-vault-merge-{}", Hex::random(8)?));
+        let directory = env::temp_dir().join(format!("vmux-vault-merge-{}", Hex::random(8)?));
         vmux_path::SecurePath::ensure_private_dir(&directory).map_err(|error| error.to_string())?;
         let baseline_path = directory.join("baseline");
         let local_path = directory.join("local");
@@ -130,14 +135,14 @@ impl VaultTextMerge<'_> {
                 (&local_path, self.local),
                 (&remote_path, self.remote),
             ] {
-                let mut options = std::fs::OpenOptions::new();
+                let mut options = OpenOptions::new();
                 options.write(true).create_new(true);
                 vmux_path::SecurePath::apply_private_create_mode(&mut options);
                 let mut file = options.open(path).map_err(|error| error.to_string())?;
                 file.write_all(bytes).map_err(|error| error.to_string())?;
             }
             let mut command = Command::new("git");
-            vmux_job::process::GitEnv::scrub(&mut command);
+            GitEnv::scrub(&mut command);
             let output = command
                 .args(["merge-file", self.flag, "--stdout"])
                 .args([&local_path, &baseline_path, &remote_path])
@@ -149,7 +154,7 @@ impl VaultTextMerge<'_> {
                 Err(String::from_utf8_lossy(&output.stderr).trim().to_string())
             }
         })();
-        let _ = std::fs::remove_dir_all(directory);
+        let _ = fs::remove_dir_all(directory);
         result
     }
 }

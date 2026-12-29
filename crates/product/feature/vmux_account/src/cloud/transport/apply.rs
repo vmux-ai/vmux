@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::time::DeadlineReached;
+use vmux_ecs::time::{Clock, DeadlineReached};
 use vmux_job::{BlockingTaskFailed, JobSet};
 
 use super::{
@@ -111,7 +111,7 @@ fn receive(
 
 fn translate(
     mut replies: Populated<(Entity, &mut Reply), With<Connection>>,
-    clock: Option<Res<vmux_ecs::time::Clock>>,
+    clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
     let now = clock
@@ -236,7 +236,7 @@ fn closed(peers: Populated<(Entity, &Transport), With<NativePeer>>, mut commands
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, TimePlugin};
+    use vmux_ecs::time::{Deadline, DeadlinePlugin, TimePlugin};
 
     #[test]
     fn completing_older_delay_preserves_newer_pending_delay_request() {

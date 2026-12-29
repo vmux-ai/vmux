@@ -4,6 +4,8 @@ use serde::Serialize;
 #[cfg(feature = "cloud")]
 use uuid::Uuid;
 #[cfg(feature = "cloud")]
+use vmux_api::control::ControlToken;
+#[cfg(feature = "cloud")]
 use vmux_ecs::record::{Receipt, Record};
 
 #[derive(Clone, Serialize)]
@@ -102,7 +104,7 @@ pub(crate) enum Response {
         refresh_in_seconds: u64,
     },
     ControlAccess {
-        token: vmux_api::control::ControlToken,
+        token: ControlToken,
         account_id: Uuid,
         device_id: Uuid,
         workspace_id: Uuid,

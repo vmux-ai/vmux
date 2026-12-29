@@ -2,6 +2,8 @@
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
+use vmux_ecs::page::PagePlugin;
+use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{UiEvent, UiPageReady};
 use vmux_feature::command::{
     Binding, CommandDefinition, CommandInvocation, CommandRuntimePlugin, KeyCombo, KeyContext,
@@ -46,9 +48,9 @@ fn vault_command_app() -> App {
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_ecs::page::PagePlugin,
+        PagePlugin,
         vmux_feature::RegistryPlugin,
         CommandRuntimePlugin,
         VaultPlugin,

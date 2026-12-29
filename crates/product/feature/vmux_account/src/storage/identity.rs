@@ -1,3 +1,5 @@
+use std::fs;
+use std::io;
 use std::path::Path;
 
 use vmux_path::{AtomicFile, BoundedFile, FileLock};
@@ -5,11 +7,11 @@ use vmux_path::{AtomicFile, BoundedFile, FileLock};
 pub(crate) struct InstallationIdentityFile<'a>(pub(crate) &'a Path);
 
 impl InstallationIdentityFile<'_> {
-    pub(crate) fn read(&self) -> std::io::Result<Option<Vec<u8>>> {
+    pub(crate) fn read(&self) -> io::Result<Option<Vec<u8>>> {
         let parent = self
             .0
             .parent()
-            .ok_or_else(|| std::io::Error::other("installation identity needs a parent"))?;
+            .ok_or_else(|| io::Error::other("installation identity needs a parent"))?;
         let lock = FileLock::open_regular(parent.join("installation.lock"))?;
         FileLock::lock_shared(&lock)?;
         let _lock = lock;
@@ -20,17 +22,17 @@ impl InstallationIdentityFile<'_> {
         Ok(bytes)
     }
 
-    pub(crate) fn create_if_missing(&self, identity: &str) -> std::io::Result<bool> {
+    pub(crate) fn create_if_missing(&self, identity: &str) -> io::Result<bool> {
         let parent = self
             .0
             .parent()
-            .ok_or_else(|| std::io::Error::other("installation identity needs a parent"))?;
+            .ok_or_else(|| io::Error::other("installation identity needs a parent"))?;
         let lock = FileLock::open_regular(parent.join("installation.lock"))?;
         FileLock::lock_exclusive(&lock)?;
         let _lock = lock;
-        match std::fs::symlink_metadata(self.0) {
+        match fs::symlink_metadata(self.0) {
             Ok(_) => return Ok(false),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
         }
         AtomicFile::write(self.0, identity.as_bytes())?;

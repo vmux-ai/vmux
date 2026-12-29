@@ -1,6 +1,10 @@
 use std::fs;
 use std::path::PathBuf;
+use std::thread;
+use std::time::Duration;
 
+use vmux_contract::event::ExplorerCreateFilePromptRequest;
+use vmux_ecs::page::PageReady;
 use vmux_ecs::{Dirty, UiEvent};
 
 use super::*;
@@ -17,7 +21,7 @@ fn explorer_tree_rows_follow_expanded_directories() {
                 path: tmp.path().join("README.md"),
             },
             ExplorerFocusState::default(),
-            vmux_ecs::page::PageReady {},
+            PageReady {},
         ))
         .id();
     SentReveals::watch(&mut app, view);
@@ -76,7 +80,7 @@ fn a_new_entry_uses_the_selected_directory_or_file_parent() {
     app.cleanup();
     app.world_mut().trigger(UiEvent {
         page,
-        payload: vmux_contract::event::ExplorerCreateFilePromptRequest {
+        payload: ExplorerCreateFilePromptRequest {
             path: source.to_string_lossy().into_owned(),
         },
     });
@@ -87,7 +91,7 @@ fn a_new_entry_uses_the_selected_directory_or_file_parent() {
     );
     app.world_mut().trigger(UiEvent {
         page,
-        payload: vmux_contract::event::ExplorerCreateFilePromptRequest {
+        payload: ExplorerCreateFilePromptRequest {
             path: source.join("lib.rs").to_string_lossy().into_owned(),
         },
     });
@@ -109,7 +113,7 @@ fn a_new_entry_uses_the_root_without_a_live_selection() {
     app.cleanup();
     app.world_mut().trigger(UiEvent {
         page,
-        payload: vmux_contract::event::ExplorerCreateFilePromptRequest {
+        payload: ExplorerCreateFilePromptRequest {
             path: String::new(),
         },
     });
@@ -120,7 +124,7 @@ fn a_new_entry_uses_the_root_without_a_live_selection() {
     );
     app.world_mut().trigger(UiEvent {
         page,
-        payload: vmux_contract::event::ExplorerCreateFilePromptRequest {
+        payload: ExplorerCreateFilePromptRequest {
             path: "/r/dropped".into(),
         },
     });
@@ -246,7 +250,7 @@ fn pruning_drops_the_stalest_idle_trees_and_never_a_live_one() {
     let mut tree_entities = Vec::new();
     for (index, root) in roots.iter().enumerate() {
         let mut tree = ExplorerTree::from(root.clone());
-        tree.used -= std::time::Duration::from_secs((roots.len() - index) as u64);
+        tree.used -= Duration::from_secs((roots.len() - index) as u64);
         let entity = app.world_mut().spawn(tree).id();
         app.world_mut()
             .spawn((ChildOf(entity), TreeDirectory { path: root.clone() }));
@@ -354,7 +358,7 @@ fn expanding_warms_the_next_level_and_stops_there() {
 
     for _ in 0..200 {
         app.update();
-        std::thread::yield_now();
+        thread::yield_now();
     }
     assert!(
         !ExplorerApp::is_expanded(&app, tmp.path(), &tmp.path().join("src")),

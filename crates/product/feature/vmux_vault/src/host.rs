@@ -6,6 +6,8 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::{QueryData, QueryFilter};
 use bevy_tasks::Task;
+#[cfg(feature = "ui")]
+use vmux_ecs::page::{HostedPage, PageManifestPlugin};
 use vmux_ecs::{UiState, UiStatePlugin};
 use vmux_feature::manifest::FeaturePlugin;
 
@@ -51,9 +53,10 @@ impl Plugin for VaultPlugin {
         app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
         #[cfg(feature = "ui")]
         app.add_plugins(crate::ui::VaultPage::plugin()).add_plugins(
-            vmux_ecs::page::PageManifestPlugin::new(Self::manifest()).hosted(
-                vmux_ecs::page::HostedPage::page(Self::url(), crate::ui::VaultPage::page().title),
-            ),
+            PageManifestPlugin::new(Self::manifest()).hosted(HostedPage::page(
+                Self::url(),
+                crate::ui::VaultPage::page().title,
+            )),
         );
 
         app.add_plugins((

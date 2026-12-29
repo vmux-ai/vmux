@@ -1,3 +1,4 @@
+use std::env;
 use std::path::PathBuf;
 
 use vmux_service::DaemonBinary;
@@ -6,9 +7,9 @@ use vmux_service::registry::Backend;
 #[test]
 fn start_mode_depends_on_profile_bundle_and_inherited_environment() {
     let variables = ["VMUX_DATA_DIR", "VMUX_TEST", "VMUX_PROFILE"];
-    let previous = variables.map(std::env::var_os);
+    let previous = variables.map(env::var_os);
     for name in variables {
-        unsafe { std::env::remove_var(name) };
+        unsafe { env::remove_var(name) };
     }
     let service_app = PathBuf::from(
         "/Applications/Vmux.app/Contents/Library/LoginItems/Vmux Service.app/Contents/MacOS/Vmux Service",
@@ -35,15 +36,15 @@ fn start_mode_depends_on_profile_bundle_and_inherited_environment() {
         ("VMUX_TEST", "1"),
         ("VMUX_PROFILE", "work"),
     ] {
-        unsafe { std::env::set_var(name, value) };
+        unsafe { env::set_var(name, value) };
         assert!(!Backend::requires_registration(&bundled, "release"));
-        unsafe { std::env::remove_var(name) };
+        unsafe { env::remove_var(name) };
     }
     for (name, value) in variables.into_iter().zip(previous) {
         unsafe {
             match value {
-                Some(value) => std::env::set_var(name, value),
-                None => std::env::remove_var(name),
+                Some(value) => env::set_var(name, value),
+                None => env::remove_var(name),
             }
         }
     }

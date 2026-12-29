@@ -1,11 +1,14 @@
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use vmux_api::control::ControlLease;
+use vmux_ecs::time::Clock;
 use vmux_ecs::{JobWake, Revision};
 use vmux_flag::http::Credential;
 
 use super::{Context, ControlBroker, NextAt, Peer, Phase, ProvenDevice, Step, Unavailable};
-use crate::cloud::transport::Reply;
+use crate::cloud::transport::{CloseRequest, Reply};
 use crate::connection::{PollReady, PollRequest, Rejected, SendRequest};
 use crate::wire::{Request, Response};
 
@@ -26,7 +29,7 @@ fn receive(
         With<Peer>,
     >,
     mut sources: Query<&mut Revision, With<ControlBroker>>,
-    clock: Option<Res<vmux_ecs::time::Clock>>,
+    clock: Option<Res<Clock>>,
     mut polls: MessageWriter<PollRequest>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -84,7 +87,7 @@ fn receive(
                 .insert(Rejected(crate::Failure::not_authenticated()));
             continue;
         }
-        let Ok(credential) = Credential::from_lease(vmux_api::control::ControlLease {
+        let Ok(credential) = Credential::from_lease(ControlLease {
             token,
             account_id,
             device_id,
@@ -132,7 +135,7 @@ fn receive(
 
 fn refresh(
     peers: Populated<(Entity, &Context, &Step, &NextAt), (With<Peer>, With<PollReady>)>,
-    clock: Option<Res<vmux_ecs::time::Clock>>,
+    clock: Option<Res<Clock>>,
     mut requests: MessageWriter<SendRequest>,
     mut polls: MessageWriter<PollRequest>,
     wake: Option<Res<JobWake>>,
@@ -187,9 +190,9 @@ fn refresh(
 
 fn fail(
     peers: Populated<(Entity, &ChildOf, &Rejected), With<Peer>>,
-    clock: Option<Res<vmux_ecs::time::Clock>>,
+    clock: Option<Res<Clock>>,
     mut polls: MessageWriter<PollRequest>,
-    mut closes: MessageWriter<crate::cloud::transport::CloseRequest>,
+    mut closes: MessageWriter<CloseRequest>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -207,7 +210,7 @@ fn fail(
             .remove::<Reply>()
             .remove::<PollReady>()
             .insert((Step::Retry, NextAt(now + Duration::from_secs(30))));
-        closes.write(crate::cloud::transport::CloseRequest { entity });
+        closes.write(CloseRequest { entity });
         polls.write(PollRequest {
             entity,
             seconds: 30,
@@ -221,6 +224,7 @@ fn fail(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy_ecs::message::Messages;
     use std::path::PathBuf;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -245,7 +249,7 @@ mod tests {
         let mut app = App::new();
         app.add_message::<SendRequest>()
             .add_message::<PollRequest>()
-            .add_message::<crate::cloud::transport::CloseRequest>()
+            .add_message::<CloseRequest>()
             .insert_resource(JobWake(Waker::from(counter.clone())))
             .add_plugins(LeasePlugin);
         let broker = app
@@ -279,7 +283,7 @@ mod tests {
         assert!(app.world().get::<PollReady>(peer).is_none());
 
         app.world_mut()
-            .resource_mut::<bevy_ecs::message::Messages<PollRequest>>()
+            .resource_mut::<Messages<PollRequest>>()
             .clear();
         counter.0.store(0, Ordering::SeqCst);
         app.world_mut()
@@ -288,7 +292,7 @@ mod tests {
         app.update();
         let scheduled: Vec<(Entity, u64)> = app
             .world()
-            .resource::<bevy_ecs::message::Messages<PollRequest>>()
+            .resource::<Messages<PollRequest>>()
             .iter_current_update_messages()
             .map(|request| (request.entity, request.seconds))
             .collect();

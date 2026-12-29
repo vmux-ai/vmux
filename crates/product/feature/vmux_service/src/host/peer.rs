@@ -1,9 +1,13 @@
+use std::env;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::Component;
+use tokio::net::UnixStream;
 use vmux_transport::service_peer::{CodeRequirement, LocalPeer};
 
 use crate::platform::EffectiveUid;
+use crate::storage::file::RemoteFs;
 
 #[derive(Component)]
 pub struct TrustedDesktop {
@@ -12,7 +16,7 @@ pub struct TrustedDesktop {
 }
 
 impl TrustedDesktop {
-    pub fn for_binary(path: &Path) -> std::io::Result<Self> {
+    pub fn for_binary(path: &Path) -> io::Result<Self> {
         Ok(Self {
             requirement: Some(CodeRequirement::for_binary(path)?),
             uid: EffectiveUid::from(()).0,
@@ -24,7 +28,7 @@ impl TrustedDesktop {
             requirement: None,
             uid: EffectiveUid::from(()).0,
         };
-        let Ok(exe) = std::env::current_exe() else {
+        let Ok(exe) = env::current_exe() else {
             return policy;
         };
         let mut application = None;
@@ -51,12 +55,10 @@ struct BundleExecutable<'a>(&'a Path);
 
 impl BundleExecutable<'_> {
     fn resolve(&self) -> PathBuf {
-        let executable = crate::storage::file::RemoteFs::read_bundle_to_string(
-            &self.0.join("Contents/Info.plist"),
-        )
-        .ok()
-        .and_then(|plist| Self::parse_plist_executable(&plist).map(str::to_owned))
-        .unwrap_or_else(|| "vmux_desktop".to_string());
+        let executable = RemoteFs::read_bundle_to_string(&self.0.join("Contents/Info.plist"))
+            .ok()
+            .and_then(|plist| Self::parse_plist_executable(&plist).map(str::to_owned))
+            .unwrap_or_else(|| "vmux_desktop".to_string());
         self.0.join("Contents/MacOS").join(executable)
     }
 
@@ -82,7 +84,7 @@ pub(super) struct ClientPeer(pub(super) LocalPeer);
 pub(super) struct DesktopPeer;
 
 #[derive(Component)]
-pub(super) struct PendingClient(pub(super) Option<tokio::net::UnixStream>);
+pub(super) struct PendingClient(pub(super) Option<UnixStream>);
 
 #[cfg(test)]
 mod tests {

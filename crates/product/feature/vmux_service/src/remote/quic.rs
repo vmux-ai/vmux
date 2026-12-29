@@ -8,9 +8,12 @@ use stream::ControlStream;
 #[cfg(all(test, target_os = "macos"))]
 pub(crate) use tests::live;
 use tokio::sync::watch;
+use tokio::task::JoinSet;
+use tokio::time::{self, MissedTickBehavior};
 use vmux_transport::DeviceId;
 use vmux_transport::framing::{Frame, FrameError, FrameStream};
 use vmux_transport::quic::endpoint::SelfSignedIdentity;
+use vmux_transport::quic::tunnel::TunnelSocket;
 use vmux_transport::quic::{
     ClientCredential, ClientSetup, CloseCode, MessageType, SessionAccepted,
 };
@@ -144,7 +147,7 @@ impl RemoteConnection {
 
     async fn serve(mut self) {
         let mut stopped = self.liveness.clone();
-        let pre_auth = tokio::time::timeout(Duration::from_secs(10), async {
+        let pre_auth = time::timeout(Duration::from_secs(10), async {
             let (send, mut recv) = self
                 .connection
                 .accept_bi()
@@ -192,10 +195,10 @@ impl RemoteConnection {
             .state
             .sessions
             .open(self.connection.stable_id(), authorization.client_id.clone());
-        let mut authorization_poll = tokio::time::interval(Self::AUTHORIZATION_POLL);
-        authorization_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut authorization_poll = time::interval(Self::AUTHORIZATION_POLL);
+        authorization_poll.set_missed_tick_behavior(MissedTickBehavior::Skip);
         authorization_poll.tick().await;
-        let mut streams = tokio::task::JoinSet::new();
+        let mut streams = JoinSet::new();
 
         loop {
             tokio::select! {
@@ -222,7 +225,7 @@ impl RemoteConnection {
         }
     }
 
-    async fn close_streams(&self, streams: &mut tokio::task::JoinSet<()>, code: CloseCode) {
+    async fn close_streams(&self, streams: &mut JoinSet<()>, code: CloseCode) {
         self.connection
             .close(code.as_u32().into(), b"remote closed");
         streams.abort_all();
@@ -234,7 +237,7 @@ pub(crate) struct InnerEndpoint(quinn::Endpoint);
 
 impl InnerEndpoint {
     pub(crate) fn open(
-        socket: Arc<vmux_transport::quic::tunnel::TunnelSocket>,
+        socket: Arc<TunnelSocket>,
         identity: &SelfSignedIdentity,
     ) -> Result<Self, String> {
         identity
@@ -249,7 +252,7 @@ impl InnerEndpoint {
         liveness: watch::Receiver<bool>,
         control: quinn::Connection,
     ) {
-        let mut connections = tokio::task::JoinSet::new();
+        let mut connections = JoinSet::new();
         loop {
             tokio::select! {
                 _ = super::quic_dialer::RemoteDialer::stopped(liveness.clone()) => {
@@ -272,7 +275,7 @@ impl InnerEndpoint {
                     connections.spawn(async move {
                         let stopped = liveness.clone();
                         tokio::select! {
-                            connected = tokio::time::timeout(Duration::from_secs(10), incoming) => match connected {
+                            connected = time::timeout(Duration::from_secs(10), incoming) => match connected {
                                 Ok(Ok(connection)) => RemoteConnection::new(connection, state, liveness).serve().await,
                                 Ok(Err(error)) => tracing::debug!(%error, "remote quic: handshake failed"),
                                 Err(_) => tracing::debug!("remote quic: handshake timed out"),

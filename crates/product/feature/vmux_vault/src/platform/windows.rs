@@ -1,8 +1,13 @@
 use core::ffi::c_void;
-use std::fs::Metadata;
+use std::env;
+use std::ffi::OsString;
+use std::fs::{self, Metadata};
 use std::io;
+use std::os::windows::fs::{symlink_dir, symlink_file};
 use std::path::{Path, PathBuf};
 use std::ptr;
+use std::slice;
+use std::str;
 
 use ring::rand::{SecureRandom, SystemRandom};
 use zeroize::Zeroizing;
@@ -128,7 +133,7 @@ impl WindowsCredentialStore {
             return Err("Windows Credential Manager entry is empty".to_string());
         }
         let bytes = unsafe {
-            std::slice::from_raw_parts(cred.credential_blob, cred.credential_blob_size as usize)
+            slice::from_raw_parts(cred.credential_blob, cred.credential_blob_size as usize)
         };
         Ok(Some(Zeroizing::new(bytes.to_vec())))
     }
@@ -168,8 +173,8 @@ impl WindowsCredentialStore {
 struct WindowsEnvVar(&'static str);
 
 impl WindowsEnvVar {
-    fn read_os(self) -> Option<std::ffi::OsString> {
-        std::env::var_os(self.0)
+    fn read_os(self) -> Option<OsString> {
+        env::var_os(self.0)
     }
 
     fn read_string(self) -> Option<String> {
@@ -191,7 +196,7 @@ impl TryFrom<&Path> for SymlinkTarget {
     type Error = String;
 
     fn try_from(path: &Path) -> Result<Self, String> {
-        let target = std::fs::read_link(path).map_err(|error| error.to_string())?;
+        let target = fs::read_link(path).map_err(|error| error.to_string())?;
         let text = target
             .to_str()
             .ok_or_else(|| "Vault symlink target is not valid UTF-8".to_string())?;
@@ -203,7 +208,7 @@ impl TryFrom<(&Path, &[u8])> for CreatedSymlink {
     type Error = String;
 
     fn try_from((path, target): (&Path, &[u8])) -> Result<Self, String> {
-        let target_str = std::str::from_utf8(target)
+        let target_str = str::from_utf8(target)
             .map_err(|_| "Vault symlink target is not valid UTF-8".to_string())?;
         let normalized = target_str.replace('/', r"\");
         let target_path = Path::new(&normalized);
@@ -212,9 +217,9 @@ impl TryFrom<(&Path, &[u8])> for CreatedSymlink {
             .map(|parent| parent.join(target_path))
             .is_some_and(|resolved| resolved.is_dir());
         let result = if is_dir {
-            std::os::windows::fs::symlink_dir(target_path, path)
+            symlink_dir(target_path, path)
         } else {
-            std::os::windows::fs::symlink_file(target_path, path)
+            symlink_file(target_path, path)
         };
         result.map(Self).map_err(|error| error.to_string())
     }

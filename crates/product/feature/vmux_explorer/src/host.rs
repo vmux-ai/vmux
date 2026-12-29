@@ -1,4 +1,6 @@
 use bevy_app::prelude::*;
+use vmux_ecs::page::{HostedPage, PageManifestPlugin};
+use vmux_feature::manifest::FeaturePlugin;
 
 pub use explorer::StackExplorerVisibility;
 
@@ -7,16 +9,14 @@ pub struct ExplorerPlugin;
 impl Plugin for ExplorerPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            vmux_feature::manifest::FeaturePlugin::new(crate::Feature::MANIFEST),
+            FeaturePlugin::new(crate::Feature::MANIFEST),
             feedback::ExplorerFeedbackPlugin,
             project::ProjectPagePlugin,
             explorer::ExplorerHostPlugin,
-            vmux_ecs::page::PageManifestPlugin::new(ProjectsPage::manifest()).hosted(
-                vmux_ecs::page::HostedPage::subtree(
-                    ProjectsPage::url(),
-                    ProjectsPage::manifest().title,
-                ),
-            ),
+            PageManifestPlugin::new(ProjectsPage::manifest()).hosted(HostedPage::subtree(
+                ProjectsPage::url(),
+                ProjectsPage::manifest().title,
+            )),
         ));
     }
 }
@@ -32,8 +32,12 @@ pub(crate) mod project_store;
 
 #[cfg(test)]
 mod tests {
+    use std::any::type_name;
+
     use bevy_ecs::component::StorageType;
     use bevy_ecs::prelude::*;
+    use vmux_contract::event::ExplorerDirectoryExpanded;
+    use vmux_feature::manifest::FeatureManifest;
 
     fn assert_sparse_set<T: Component>(world: &mut World) {
         let id = world.register_component::<T>();
@@ -41,7 +45,7 @@ mod tests {
             world.components().get_info(id).unwrap().storage_type(),
             StorageType::SparseSet,
             "expected {} to use StorageType::SparseSet",
-            std::any::type_name::<T>(),
+            type_name::<T>(),
         );
     }
 
@@ -51,7 +55,7 @@ mod tests {
 
         assert_sparse_set::<super::explorer::ExplorerPanelSent>(&mut world);
         assert_sparse_set::<vmux_ecs::Dirty<super::explorer::ExplorerTree>>(&mut world);
-        assert_sparse_set::<vmux_contract::event::ExplorerDirectoryExpanded>(&mut world);
+        assert_sparse_set::<ExplorerDirectoryExpanded>(&mut world);
         assert_sparse_set::<super::explorer::ExplorerDirectoryLoading>(&mut world);
     }
 
@@ -60,8 +64,7 @@ mod tests {
         let manifest = super::ProjectsPage::manifest();
         assert_eq!(manifest.url, "vmux://projects/");
         assert!(manifest.owns_subtree);
-        let feature =
-            vmux_feature::manifest::FeatureManifest::parse(crate::Feature::MANIFEST.source);
+        let feature = FeatureManifest::parse(crate::Feature::MANIFEST.source);
         let page = feature
             .pages
             .iter()

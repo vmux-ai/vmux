@@ -1,3 +1,5 @@
+#[cfg(not(unix))]
+use std::env;
 use std::fs;
 #[cfg(not(unix))]
 use std::fs::Metadata;
@@ -44,7 +46,7 @@ impl TryFrom<(&Path, &[u8])> for CreatedSymlink {
 impl From<()> for HostDeviceName {
     fn from((): ()) -> Self {
         Self(["COMPUTERNAME", "HOSTNAME"].into_iter().find_map(|key| {
-            std::env::var(key)
+            env::var(key)
                 .ok()
                 .map(|device| device.trim().to_string())
                 .filter(|device| !device.is_empty())

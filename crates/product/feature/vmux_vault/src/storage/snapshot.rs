@@ -1,8 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs::{self, Metadata};
 use std::path::{Component, Path};
+use std::str;
+use std::time::UNIX_EPOCH;
 
 use ring::rand::{SecureRandom, SystemRandom};
 use ring::{aead, digest, hmac};
+use ron::ser;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -188,7 +192,7 @@ impl SnapshotPath<'_> {
     }
 
     pub(crate) fn validate_symlink_target(&self, target: &[u8]) -> Result<(), String> {
-        let target_str = std::str::from_utf8(target)
+        let target_str = str::from_utf8(target)
             .map_err(|_| "Vault symlink target must be valid UTF-8".to_string())?;
         let target_path = Path::new(target_str);
         if target_str.is_empty() || target_path.is_absolute() {
@@ -225,14 +229,14 @@ impl SnapshotPath<'_> {
     }
 }
 
-pub(crate) struct FileTimestamp<'a>(pub(crate) &'a std::fs::Metadata);
+pub(crate) struct FileTimestamp<'a>(pub(crate) &'a Metadata);
 
 impl FileTimestamp<'_> {
     pub(crate) fn get(&self) -> (u64, u32) {
         self.0
             .modified()
             .ok()
-            .and_then(|modified| modified.duration_since(std::time::UNIX_EPOCH).ok())
+            .and_then(|modified| modified.duration_since(UNIX_EPOCH).ok())
             .map(|duration| (duration.as_secs(), duration.subsec_nanos()))
             .unwrap_or_default()
     }
@@ -340,7 +344,7 @@ impl EncryptedSnapshotWriter<'_> {
             return vault.validate_encrypted_worktree();
         }
         let objects = repository.join(OBJECTS_DIR);
-        std::fs::create_dir_all(&objects).map_err(|error| error.to_string())?;
+        fs::create_dir_all(&objects).map_err(|error| error.to_string())?;
         let mut index_files = Vec::with_capacity(files.len());
         let mut retained = BTreeSet::new();
         for (path, entry) in files {
@@ -365,7 +369,7 @@ impl EncryptedSnapshotWriter<'_> {
                 mode: entry.mode,
             });
         }
-        for entry in std::fs::read_dir(&objects)
+        for entry in fs::read_dir(&objects)
             .map_err(|error| error.to_string())?
             .flatten()
         {
@@ -378,7 +382,7 @@ impl EncryptedSnapshotWriter<'_> {
             version: FORMAT_VERSION,
             files: index_files,
         };
-        let index_source = ron::ser::to_string(&index)
+        let index_source = ser::to_string(&index)
             .map_err(|error| error.to_string())?
             .into_bytes();
         let encrypted_index = crypto.encrypt(VaultCrypto::INDEX_AAD, &index_source)?;
@@ -419,7 +423,7 @@ impl EncryptedSnapshotReader<'_> {
             .read_regular_bounded()
             .map_err(|error| format!("failed to read encrypted Vault index: {error}"))?;
         let index_source = crypto.decrypt(VaultCrypto::INDEX_AAD, &encrypted_index)?;
-        let index_source = std::str::from_utf8(&index_source)
+        let index_source = str::from_utf8(&index_source)
             .map_err(|error| format!("invalid encrypted Vault index: {error}"))?;
         let index = ron::from_str::<EncryptedIndex>(index_source)
             .map_err(|error| format!("invalid encrypted Vault index: {error}"))?;

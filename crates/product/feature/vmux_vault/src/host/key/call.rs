@@ -1,4 +1,5 @@
 use std::future::Future;
+use std::panic::{self, AssertUnwindSafe};
 use std::pin::Pin;
 use std::task::{Context, Poll, Waker};
 
@@ -20,7 +21,7 @@ impl<T: Send + 'static> NativeCall<T> {
         call: impl FnOnce() -> Result<T, String> + Send + 'static,
     ) -> Self {
         let mut task = IoTaskPool::get_or_init(TaskPool::new).spawn(async move {
-            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(call)) {
+            match panic::catch_unwind(AssertUnwindSafe(call)) {
                 Ok(result) => result,
                 Err(_) => Err("Vault native key worker failed".to_string()),
             }
@@ -69,6 +70,7 @@ pub(crate) struct StoreTask(pub(crate) NativeCall<KeyWriteReceipt>);
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::host::key::NativeCallPoll;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Condvar, Mutex, mpsc};
     use std::task::Wake;
@@ -131,14 +133,11 @@ mod tests {
         });
 
         entered_rx.recv_timeout(Duration::from_secs(3)).unwrap();
-        assert!(crate::host::key::NativeCallPoll(&mut call).poll().is_none());
+        assert!(NativeCallPoll(&mut call).poll().is_none());
         assert_eq!(signal.wakes.load(Ordering::SeqCst), 0);
 
         release_tx.send(()).unwrap();
         assert!(signal.wait_for(1, Duration::from_secs(3)));
-        assert_eq!(
-            crate::host::key::NativeCallPoll(&mut call).poll(),
-            Some(Ok(42))
-        );
+        assert_eq!(NativeCallPoll(&mut call).poll(), Some(Ok(42)));
     }
 }

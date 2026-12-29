@@ -1,3 +1,7 @@
+use std::error::Error;
+use std::fmt;
+use std::io;
+
 use crate::DaemonBinary;
 use crate::bundle::AppBundle;
 use crate::platform::DetachedSpawnPrepared;
@@ -59,8 +63,8 @@ pub enum SmError {
     Other(String),
 }
 
-impl std::fmt::Display for SmError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for SmError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotEnabled => write!(f, "SMAppService not enabled"),
             Self::NotRegistered => write!(f, "SMAppService not registered"),
@@ -70,16 +74,16 @@ impl std::fmt::Display for SmError {
     }
 }
 
-impl std::error::Error for SmError {}
+impl Error for SmError {}
 
 #[derive(Debug)]
 pub enum RegistrationError {
-    Io(std::io::Error),
+    Io(io::Error),
     SmAppService(SmError),
 }
 
-impl From<std::io::Error> for RegistrationError {
-    fn from(error: std::io::Error) -> Self {
+impl From<io::Error> for RegistrationError {
+    fn from(error: io::Error) -> Self {
         Self::Io(error)
     }
 }

@@ -4,6 +4,8 @@ use super::VaultStorage;
 #[cfg(feature = "host")]
 use super::connect::GitHubAccountQuery;
 use super::connect::VaultRepository;
+#[cfg(feature = "host")]
+use super::keys::port::{KeyObservation, KeyPortIo};
 use super::recovery::RecoveryEnvelope;
 use super::repository::VaultRepositoryPath;
 use super::sync::VaultLocalState;
@@ -40,19 +42,16 @@ impl VaultStatus {
     }
 
     #[cfg(feature = "host")]
-    pub(crate) fn current(
-        storage: &VaultStorage,
-        keys: &super::keys::port::KeyObservation<'_>,
-    ) -> Self {
+    pub(crate) fn current(storage: &VaultStorage, keys: &KeyObservation<'_>) -> Self {
         Self::at(storage.root(), storage.repository(), |vault_id| {
-            super::keys::port::KeyPortIo(keys.0).observe(vault_id)
+            KeyPortIo(keys.0).observe(vault_id)
         })
     }
 
     #[cfg(feature = "host")]
     pub(crate) fn current_with_repositories(
         storage: &VaultStorage,
-        keys: &super::keys::port::KeyObservation<'_>,
+        keys: &KeyObservation<'_>,
     ) -> Self {
         let mut status = Self::current(storage, keys);
         if !status.initialized || status.remote.is_empty() {
