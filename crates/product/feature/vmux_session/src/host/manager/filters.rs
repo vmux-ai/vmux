@@ -1,7 +1,6 @@
 use std::path::Path;
 
 use super::ManagerFilterOps;
-use crate::SessionSummary;
 use crate::event::SessionRepositories;
 use crate::manager::{SessionFilter, StageGroup, UpdatedComparison};
 
@@ -15,41 +14,6 @@ impl ManagerFilterOps<'_> {
 
     pub(super) fn archived_selected(filters: &[SessionFilter]) -> bool {
         filters.iter().any(|f| matches!(f, SessionFilter::Archived))
-    }
-
-    fn matches(
-        filter: &SessionFilter,
-        session: &SessionSummary,
-        repositories: &SessionRepositories,
-    ) -> bool {
-        match filter {
-            SessionFilter::Current | SessionFilter::Stage(_) | SessionFilter::Archived => true,
-            SessionFilter::Agent(agent) => Self::agent(session) == *agent,
-            SessionFilter::Project(project) => {
-                if project.starts_with('/') && Path::new(&session.cwd).starts_with(project) {
-                    return true;
-                }
-                repositories
-                    .sessions
-                    .iter()
-                    .find(|r| r.id == session.id)
-                    .is_some_and(|r| r.project == *project || r.project_url == *project)
-            }
-            SessionFilter::Updated(u) => match u.comparison {
-                UpdatedComparison::Before | UpdatedComparison::OnOrBefore => {
-                    session.last_activated_at < u.threshold
-                }
-                _ => session.last_activated_at >= u.threshold,
-            },
-        }
-    }
-
-    fn agent(session: &SessionSummary) -> String {
-        if session.agent_name.is_empty() {
-            session.agent.clone()
-        } else {
-            session.agent_name.clone()
-        }
     }
 
     pub(crate) fn inbox(groups: &[StageGroup]) -> Vec<StageGroup> {
@@ -78,9 +42,36 @@ impl ManagerFilterOps<'_> {
             }
             let mut group = group.clone();
             group.sessions.retain(|session| {
-                filters
-                    .iter()
-                    .all(|filter| Self::matches(filter, session, repositories))
+                filters.iter().all(|filter| match filter {
+                    SessionFilter::Current | SessionFilter::Stage(_) | SessionFilter::Archived => {
+                        true
+                    }
+                    SessionFilter::Agent(agent) => {
+                        let session_agent = if session.agent_name.is_empty() {
+                            session.agent.as_str()
+                        } else {
+                            session.agent_name.as_str()
+                        };
+                        session_agent == agent.as_str()
+                    }
+                    SessionFilter::Project(project) => {
+                        if project.starts_with('/') && Path::new(&session.cwd).starts_with(project)
+                        {
+                            return true;
+                        }
+                        repositories
+                            .sessions
+                            .iter()
+                            .find(|r| r.id == session.id)
+                            .is_some_and(|r| r.project == *project || r.project_url == *project)
+                    }
+                    SessionFilter::Updated(u) => match u.comparison {
+                        UpdatedComparison::Before | UpdatedComparison::OnOrBefore => {
+                            session.last_activated_at < u.threshold
+                        }
+                        _ => session.last_activated_at >= u.threshold,
+                    },
+                })
             });
             filtered.push(group);
         }

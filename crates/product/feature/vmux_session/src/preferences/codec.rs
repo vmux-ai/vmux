@@ -67,14 +67,11 @@ pub(crate) struct StoredMode {
 }
 
 #[derive(Clone, Deserialize, Serialize)]
+#[serde(default)]
 pub(crate) struct StoredSessionPreferences {
-    #[serde(default = "StoredSessionPreferences::default_version")]
     pub(crate) version: u32,
-    #[serde(default)]
     pub(crate) models: BTreeMap<String, StoredModel>,
-    #[serde(default)]
     pub(crate) modes: BTreeMap<String, StoredMode>,
-    #[serde(default)]
     pub(crate) onboarding: StoredOnboarding,
 }
 
@@ -91,10 +88,6 @@ impl Default for StoredSessionPreferences {
 
 impl StoredSessionPreferences {
     pub(crate) const VERSION: u32 = 1;
-
-    fn default_version() -> u32 {
-        Self::VERSION
-    }
 }
 
 impl TryFrom<&[u8]> for StoredSessionPreferences {

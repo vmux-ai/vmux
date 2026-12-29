@@ -1,3 +1,5 @@
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use dioxus::prelude::*;
 use vmux_api::chat::{
     ChatSubagentState, ChatSubagentStatus, ChatSubagentSummary, ChatToolChild, ChatToolChildCall,
@@ -14,11 +16,19 @@ use crate::activity::{ActivityIcon, ToolPresentation};
 
 #[component]
 pub(super) fn SubagentRow(subagent: ChatSubagentState, #[props(default)] active: bool) -> Element {
-    let key = BlockIdentity::key(subagent.index);
-    let disclosure = BlockIdentity::disclosure(subagent.index, "subagent");
-    let status = SubagentStatusView(subagent.status);
-    let status_label = status.label();
-    let status_class = status.class();
+    let identity = try_consume_context::<BlockIdentity>();
+    let source = identity.and_then(|id| {
+        id.0.read()
+            .get(subagent.index as usize)
+            .filter(|id| !id.is_empty())
+            .cloned()
+    });
+    let key = source.clone().unwrap_or_else(|| subagent.index.to_string());
+    let disclosure = source
+        .map(|id| format!("{id}:subagent"))
+        .unwrap_or_default();
+    let (status_label, status_class) =
+        <(String, &'static str)>::from(SubagentStatusView(subagent.status));
     let title = if subagent.title.is_empty() {
         translate("agent-subagent")
     } else {
@@ -86,7 +96,17 @@ pub(super) fn SubagentRow(subagent: ChatSubagentState, #[props(default)] active:
                 if !children.is_empty() {
                     div { class: "mt-2 flex flex-col gap-1 rounded-lg bg-foreground/[0.025] px-2 py-1",
                         for child in children {
-                            ToolChild { key: "{BlockIdentity::key(child.index())}", child }
+                            {
+                                let child_key = identity
+                                    .and_then(|id| {
+                                        id.0.read()
+                                            .get(child.index() as usize)
+                                            .filter(|id| !id.is_empty())
+                                            .cloned()
+                                    })
+                                    .unwrap_or_else(|| child.index().to_string());
+                                rsx! { ToolChild { key: "{child_key}", child } }
+                            }
                         }
                     }
                 }
@@ -97,7 +117,16 @@ pub(super) fn SubagentRow(subagent: ChatSubagentState, #[props(default)] active:
 
 #[component]
 pub(super) fn ToolChild(child: ChatToolChild) -> Element {
-    let anchor = BlockIdentity::anchor(child.index(), "child");
+    let identity = try_consume_context::<BlockIdentity>();
+    let key = identity
+        .and_then(|id| {
+            id.0.read()
+                .get(child.index() as usize)
+                .filter(|id| !id.is_empty())
+                .cloned()
+        })
+        .unwrap_or_else(|| child.index().to_string());
+    let anchor = format!("chat-child-{}", URL_SAFE_NO_PAD.encode(&key));
     rsx! { div { id: anchor, "data-vmux-scroll-anchor": "", {match child {
         ChatToolChild::Tool(call) => rsx! { ToolChildCall { call } },
         ChatToolChild::Subagent(subagent) => rsx! { SubagentChild { subagent } },
@@ -113,8 +142,16 @@ pub(super) fn ToolChild(child: ChatToolChild) -> Element {
 
 #[component]
 pub(super) fn ToolChildCall(call: ChatToolChildCall) -> Element {
-    let anchor = BlockIdentity::anchor(call.index, "tool");
-    let disclosure = BlockIdentity::disclosure(call.index, "tool");
+    let identity = try_consume_context::<BlockIdentity>();
+    let source = identity.and_then(|id| {
+        id.0.read()
+            .get(call.index as usize)
+            .filter(|id| !id.is_empty())
+            .cloned()
+    });
+    let key = source.clone().unwrap_or_else(|| call.index.to_string());
+    let anchor = format!("chat-tool-{}", URL_SAFE_NO_PAD.encode(&key));
+    let disclosure = source.map(|id| format!("{id}:tool")).unwrap_or_default();
     let paths = call.file_paths();
     let edits = call.edited_paths();
     let command = if edits.is_empty() {
@@ -124,11 +161,11 @@ pub(super) fn ToolChildCall(call: ChatToolChildCall) -> Element {
     };
     let exploration = command.as_ref().and_then(|command| command.exploration());
     let label = if !edits.is_empty() {
-        ToolPresentation::for_call(ChatToolKind::WriteFile, &call.fallback_label).label
+        ToolPresentation::from((ChatToolKind::WriteFile, call.fallback_label.as_str())).label
     } else if let Some(steps) = &exploration {
-        ToolPresentation::for_exploration(steps).label
+        ToolPresentation::from(steps.as_slice()).label
     } else {
-        ToolPresentation::for_call(call.kind, &call.fallback_label).label
+        ToolPresentation::from((call.kind, call.fallback_label.as_str())).label
     };
     rsx! {
         details { class: "disclosure text-xs text-muted-foreground", id: anchor, "data-vmux-scroll-anchor": "", "data-vmux-disclosure-key": disclosure,
@@ -162,10 +199,18 @@ pub(super) fn ToolChildCall(call: ChatToolChildCall) -> Element {
 
 #[component]
 fn SubagentChild(subagent: ChatSubagentSummary) -> Element {
-    let disclosure = BlockIdentity::disclosure(subagent.index, "subagent");
-    let status = SubagentStatusView(subagent.status);
-    let status_label = status.label();
-    let status_class = status.class();
+    let identity = try_consume_context::<BlockIdentity>();
+    let disclosure = identity
+        .and_then(|id| {
+            id.0.read()
+                .get(subagent.index as usize)
+                .filter(|id| !id.is_empty())
+                .cloned()
+        })
+        .map(|id| format!("{id}:subagent"))
+        .unwrap_or_default();
+    let (status_label, status_class) =
+        <(String, &'static str)>::from(SubagentStatusView(subagent.status));
     let title = if subagent.title.is_empty() {
         translate("agent-subagent")
     } else {
@@ -194,22 +239,24 @@ fn SubagentChild(subagent: ChatSubagentSummary) -> Element {
 #[derive(Clone, Copy)]
 struct SubagentStatusView(ChatSubagentStatus);
 
-impl SubagentStatusView {
-    fn label(self) -> String {
-        match self.0 {
-            ChatSubagentStatus::Running => translate("agent-status-running"),
-            ChatSubagentStatus::Complete => translate("agent-status-done"),
-            ChatSubagentStatus::Failed => translate("agent-status-failed"),
-            ChatSubagentStatus::Pending => translate("agent-status-pending"),
-        }
-    }
-
-    fn class(self) -> &'static str {
-        match self.0 {
-            ChatSubagentStatus::Running => "bg-foreground/[0.07] text-foreground/80",
-            ChatSubagentStatus::Complete => "bg-success/10 text-success",
-            ChatSubagentStatus::Failed => "bg-red-500/10 text-red-700 dark:text-red-300",
-            ChatSubagentStatus::Pending => "bg-warning/10 text-warning",
+impl From<SubagentStatusView> for (String, &'static str) {
+    fn from(view: SubagentStatusView) -> Self {
+        match view.0 {
+            ChatSubagentStatus::Running => (
+                translate("agent-status-running"),
+                "bg-foreground/[0.07] text-foreground/80",
+            ),
+            ChatSubagentStatus::Complete => {
+                (translate("agent-status-done"), "bg-success/10 text-success")
+            }
+            ChatSubagentStatus::Failed => (
+                translate("agent-status-failed"),
+                "bg-red-500/10 text-red-700 dark:text-red-300",
+            ),
+            ChatSubagentStatus::Pending => (
+                translate("agent-status-pending"),
+                "bg-warning/10 text-warning",
+            ),
         }
     }
 }

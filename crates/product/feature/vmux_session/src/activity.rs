@@ -7,7 +7,15 @@ pub struct ToolPresentation {
 }
 
 impl ToolPresentation {
-    pub fn for_exploration(steps: &[ExploreStep]) -> Self {
+    pub(super) fn is_sleep(name: &str) -> bool {
+        name.rsplit(['.', ':', '_', ' '])
+            .next()
+            .is_some_and(|name| name.eq_ignore_ascii_case("sleep"))
+    }
+}
+
+impl From<&[ExploreStep]> for ToolPresentation {
+    fn from(steps: &[ExploreStep]) -> Self {
         let mut kind = ChatToolKind::ReadFile;
         for step in steps {
             if !matches!(step, ExploreStep::Read { .. }) {
@@ -15,10 +23,12 @@ impl ToolPresentation {
                 break;
             }
         }
-        Self::for_call(kind, "")
+        Self::from((kind, ""))
     }
+}
 
-    pub fn for_call(kind: ChatToolKind, fallback: &str) -> Self {
+impl From<(ChatToolKind, &str)> for ToolPresentation {
+    fn from((kind, fallback): (ChatToolKind, &str)) -> Self {
         if Self::is_sleep(fallback) {
             return Self {
                 label: translate("agent-tool-slept"),
@@ -54,12 +64,6 @@ impl ToolPresentation {
             };
         }
         Self { label }
-    }
-
-    pub(super) fn is_sleep(name: &str) -> bool {
-        name.rsplit(['.', ':', '_', ' '])
-            .next()
-            .is_some_and(|name| name.eq_ignore_ascii_case("sleep"))
     }
 }
 
@@ -173,16 +177,16 @@ mod tests {
     #[test]
     fn tool_labels_translate_typed_kinds_and_keep_fallbacks() {
         assert_eq!(
-            ToolPresentation::for_call(ChatToolKind::ReadSkill, "read file").label,
+            ToolPresentation::from((ChatToolKind::ReadSkill, "read file")).label,
             "Read skill"
         );
         assert_eq!(
-            ToolPresentation::for_call(ChatToolKind::Other, "custom tool").label,
+            ToolPresentation::from((ChatToolKind::Other, "custom tool")).label,
             "Custom tool"
         );
         for name in ["sleep", "clock.sleep", "mcp__clock__sleep"] {
             assert_eq!(
-                ToolPresentation::for_call(ChatToolKind::Other, name).label,
+                ToolPresentation::from((ChatToolKind::Other, name)).label,
                 translate("agent-tool-slept")
             );
         }

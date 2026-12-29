@@ -248,18 +248,12 @@ mod surface;
 mod transcript;
 
 #[derive(Clone, Copy)]
-pub(super) struct FilePlacement(Signal<f64>);
+pub(super) struct FilePlacement(pub(super) Signal<f64>);
 
-impl FilePlacement {
-    pub(super) fn provide() -> Self {
+impl Default for FilePlacement {
+    fn default() -> Self {
         let placement = Self(use_signal(|| 0.0));
         use_context_provider(|| placement)
-    }
-
-    pub(super) fn resize(mut self, data: &ResizeData) {
-        if let Ok(size) = data.get_content_box_size() {
-            self.0.set(size.width);
-        }
     }
 }
 

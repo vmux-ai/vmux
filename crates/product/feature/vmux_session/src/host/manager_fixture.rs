@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_profile::{ActiveProfile, Paths, Profile, ProfileDirectories};

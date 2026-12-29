@@ -1,4 +1,5 @@
 use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use dioxus::prelude::*;
 use std::collections::HashMap;
 use vmux_api::chat::ChatItem;
@@ -86,7 +87,11 @@ pub(super) fn Section(
                     {
                         let index = start + offset;
                         let item_key = turn.item_keys.get(offset).cloned().unwrap_or_else(|| index.to_string());
-                        let item_id = Turn::anchor(&item_key);
+                        let item_id = if item_key.parse::<usize>().is_ok() {
+                            format!("chat-item-{item_key}")
+                        } else {
+                            format!("chat-item-{}", URL_SAFE_NO_PAD.encode(&item_key))
+                        };
                         let user_anchor = matches!(&item, ChatItem::User { .. });
                         let edit_action: Option<EventHandler<()>> = match &item {
                             ChatItem::User { text, .. } if !text.trim().is_empty() && !(chat.in_use)() => {
@@ -213,15 +218,6 @@ impl Turn {
             })
     }
 
-    fn anchor(key: &str) -> String {
-        let key = if key.parse::<usize>().is_ok() {
-            key.to_string()
-        } else {
-            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(key)
-        };
-        format!("chat-item-{key}")
-    }
-
     pub(super) fn prompt(&self) -> Option<Excerpt> {
         for (offset, item) in self.items.iter().enumerate() {
             let ChatItem::User {
@@ -240,16 +236,17 @@ impl Turn {
                 text.clone()
             };
             if !text.is_empty() {
-                return Some(Excerpt {
-                    target: Self::anchor(
-                        &self
-                            .item_keys
-                            .get(offset)
-                            .cloned()
-                            .unwrap_or_else(|| (self.start + offset).to_string()),
-                    ),
-                    text,
-                });
+                let key = self
+                    .item_keys
+                    .get(offset)
+                    .cloned()
+                    .unwrap_or_else(|| (self.start + offset).to_string());
+                let target = if key.parse::<usize>().is_ok() {
+                    format!("chat-item-{key}")
+                } else {
+                    format!("chat-item-{}", URL_SAFE_NO_PAD.encode(&key))
+                };
+                return Some(Excerpt { target, text });
             }
         }
         None
@@ -370,7 +367,7 @@ mod tests {
         assert_ne!(expanded[0].item_keys[0], item);
         assert_eq!(
             expanded[0].prompt().unwrap().target,
-            Turn::anchor("first-prompt")
+            format!("chat-item-{}", URL_SAFE_NO_PAD.encode("first-prompt"))
         );
     }
 

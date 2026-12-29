@@ -1,4 +1,4 @@
-use super::group::ChatMessages;
+use super::group::{ChatItemPage, ChatMessages};
 use super::presentation::ChatPresentation;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
@@ -242,9 +242,11 @@ fn project_transcript(
         });
         timestamps.push(0);
     }
-    let mut items = ChatMessages::new(&[], &messages, &timestamps, &[], running)
-        .tail(usize::MAX)
-        .items;
+    let mut items = ChatItemPage::from((
+        &ChatMessages::new(&[], &messages, &timestamps, &[], running),
+        usize::MAX,
+    ))
+    .items;
     for item in &mut items {
         let ChatItem::User { attachments, .. } = item else {
             continue;
@@ -342,7 +344,7 @@ fn project_snapshot(
         None => (session.name.clone(), String::new()),
     };
     let mut next = ChatSnapshot {
-        status: RemoteStatusLabel(&conversation.status).as_str().to_string(),
+        status: RemoteStatusLabel(&conversation.status).as_ref().to_string(),
         error,
         approval,
         agent_id: agent_id.clone(),
@@ -370,7 +372,21 @@ fn receive_agents(
 struct RemoteStatusLabel<'a>(&'a RemoteStatus);
 
 impl RemoteStatusLabel<'_> {
+    #[cfg(test)]
     fn as_str(&self) -> &'static str {
+        match self.0 {
+            RemoteStatus::Streaming => "streaming",
+            RemoteStatus::Errored(_) => "errored",
+            RemoteStatus::Interrupted => "interrupted",
+            RemoteStatus::Idle => "idle",
+            RemoteStatus::Starting => "preparing",
+            RemoteStatus::AuthenticationRequired { .. } => "authentication",
+        }
+    }
+}
+
+impl AsRef<str> for RemoteStatusLabel<'_> {
+    fn as_ref(&self) -> &str {
         match self.0 {
             RemoteStatus::Streaming => "streaming",
             RemoteStatus::Errored(_) => "errored",

@@ -1,6 +1,10 @@
+use std::iter;
+
 use vmux_api::chat::{ChatBlock, ChatItem, ChatTurn};
 use vmux_api::prompt_media::ChatAttachment;
-use vmux_api::protocol::{AgentAttachment, AgentPromptEnvelope};
+#[cfg(test)]
+use vmux_api::protocol::AgentAttachment;
+use vmux_api::protocol::AgentPromptEnvelope;
 #[cfg(test)]
 use vmux_api::session::SubagentBlock;
 use vmux_api::session::{AssistantBlock, Message};
@@ -68,13 +72,8 @@ impl<'a> ChatMessages<'a> {
         count
     }
 
-    pub(super) fn tail(&self, limit: usize) -> ChatItemPage {
-        let total = self.item_count();
-        self.page(PageRange::new(total.saturating_sub(limit), total, total))
-    }
-
     pub(super) fn tail_with_prompt(&self, limit: usize) -> ChatItemPage {
-        let mut page = self.tail(limit);
+        let mut page = ChatItemPage::from((self, limit));
         if page.start == 0 || !matches!(page.items.first(), Some(ChatItem::Turn(_))) {
             return page;
         }
@@ -89,18 +88,20 @@ impl<'a> ChatMessages<'a> {
     pub(super) fn before(&self, before: usize, limit: usize) -> ChatItemPage {
         let total = self.item_count();
         let end = before.min(total);
-        self.page(PageRange::new(end.saturating_sub(limit), end, total))
+        ChatItemPage::from((
+            self,
+            PageRange::from((end.saturating_sub(limit), end, total)),
+        ))
     }
 
     #[cfg(test)]
     fn all(&self) -> Vec<ChatItem> {
-        self.page(PageRange::new(0, usize::MAX, self.item_count()))
-            .items
+        ChatItemPage::from((self, PageRange::from((0, usize::MAX, self.item_count())))).items
     }
 
     #[cfg(test)]
     fn between(&self, start: usize, end: usize) -> ChatItemPage {
-        self.page(PageRange::new(start, end, self.item_count()))
+        ChatItemPage::from((self, PageRange::from((start, end, self.item_count()))))
     }
 
     #[cfg(test)]
@@ -138,38 +139,62 @@ impl<'a> ChatMessages<'a> {
             raw_input: "{}".into(),
         }))
     }
+}
 
-    fn page(&self, range: PageRange) -> ChatItemPage {
-        let mut builder = PageBuilder::new(range.start, range.end, self.durations);
+impl From<(&ChatMessages<'_>, usize)> for ChatItemPage {
+    fn from((messages, limit): (&ChatMessages<'_>, usize)) -> Self {
+        let total = messages.item_count();
+        Self::from((
+            messages,
+            PageRange::from((total.saturating_sub(limit), total, total)),
+        ))
+    }
+}
 
-        for (index, message) in self.imported.iter().chain(self.live).enumerate() {
-            let created_at_ms = index
-                .checked_sub(self.imported.len())
-                .and_then(|index| self.message_times.get(index))
-                .copied()
-                .unwrap_or_default();
-            let event_id = index
-                .checked_sub(self.imported.len())
-                .and_then(|index| self.event_ids.get(index));
-            builder.push(
-                message,
-                created_at_ms,
-                event_id
-                    .map(vmux_api::session::EventId::as_str)
-                    .unwrap_or_default(),
-            );
-        }
-        builder.flush_turn();
-        if self.running
+impl From<(&ChatMessages<'_>, PageRange)> for ChatItemPage {
+    fn from((messages, range): (&ChatMessages<'_>, PageRange)) -> Self {
+        let mut builder = PageBuilder {
+            items: Vec::with_capacity(range.end.saturating_sub(range.start)),
+            start: range.start,
+            end: range.end,
+            item_index: 0,
+            turn_ordinal: 0,
+            durations: messages.durations,
+            current_exists: false,
+            current_has_agent_event: false,
+            current: None,
+        };
+        builder.extend(
+            messages
+                .imported
+                .iter()
+                .chain(messages.live)
+                .enumerate()
+                .map(|(index, message)| {
+                    let created_at_ms = index
+                        .checked_sub(messages.imported.len())
+                        .and_then(|index| messages.message_times.get(index))
+                        .copied()
+                        .unwrap_or_default();
+                    let event_id = index
+                        .checked_sub(messages.imported.len())
+                        .and_then(|index| messages.event_ids.get(index))
+                        .map(vmux_api::session::EventId::as_str)
+                        .unwrap_or_default();
+                    (message, created_at_ms, event_id)
+                }),
+        );
+        let mut items = Vec::from(builder);
+        if messages.running
             && range.end == range.total
-            && let Some(ChatItem::Turn(last)) = builder.items.last_mut()
+            && let Some(ChatItem::Turn(last)) = items.last_mut()
         {
             last.running = true;
             last.duration_secs = None;
             super::projection::ChatTurnProjection::apply(last);
         }
         ChatItemPage {
-            items: builder.items,
+            items,
             start: range.start,
             end: range.end,
             total: range.total,
@@ -183,50 +208,11 @@ struct PageRange {
     total: usize,
 }
 
-impl PageRange {
-    fn new(start: usize, end: usize, total: usize) -> Self {
+impl From<(usize, usize, usize)> for PageRange {
+    fn from((start, end, total): (usize, usize, usize)) -> Self {
         let start = start.min(total);
         let end = end.min(total).max(start);
         Self { start, end, total }
-    }
-}
-
-impl PageBuilder<'_> {
-    fn push(&mut self, message: &Message, created_at_ms: u64, event_id: &str) {
-        match message {
-            Message::User { text, attachments } => {
-                self.flush_turn();
-                let (context, text) = AgentPromptEnvelope::new(text)
-                    .split()
-                    .map(|(context, display)| (Some(context), display))
-                    .unwrap_or((None, text));
-                if !text.trim().is_empty() || !attachments.is_empty() {
-                    self.push_user(text, context, attachments, created_at_ms, event_id);
-                }
-                self.start_turn(created_at_ms);
-            }
-            Message::Assistant { blocks } => {
-                self.start_agent_turn(created_at_ms);
-                if let Some(turn) = self.current.as_mut() {
-                    Self::push_assistant_blocks(turn, blocks, event_id);
-                }
-            }
-            Message::ToolResult {
-                call_id,
-                content,
-                is_error,
-            } => {
-                self.start_agent_turn(created_at_ms);
-                if let Some(turn) = self.current.as_mut() {
-                    turn.blocks.push(ChatBlock::ToolResult {
-                        call_id: call_id.clone(),
-                        content: content.clone(),
-                        is_error: *is_error,
-                    });
-                    turn.block_ids.push(event_id.to_string());
-                }
-            }
-        }
     }
 }
 
@@ -242,172 +228,207 @@ struct PageBuilder<'a> {
     current: Option<ChatTurn>,
 }
 
-impl<'a> PageBuilder<'a> {
-    fn new(start: usize, end: usize, durations: &'a [u32]) -> Self {
-        Self {
-            items: Vec::with_capacity(end.saturating_sub(start)),
-            start,
-            end,
-            item_index: 0,
-            turn_ordinal: 0,
-            durations,
-            current_exists: false,
-            current_has_agent_event: false,
-            current: None,
-        }
-    }
-
-    fn captures(&self) -> bool {
-        self.item_index >= self.start && self.item_index < self.end
-    }
-
-    fn start_turn(&mut self, created_at_ms: u64) {
-        if self.current_exists {
-            return;
-        }
-        self.current_exists = true;
-        if self.captures() {
-            self.current = Some(ChatTurn {
-                created_at_ms,
-                ..ChatTurn::default()
-            });
-        }
-    }
-
-    fn start_agent_turn(&mut self, created_at_ms: u64) {
-        self.start_turn(created_at_ms);
-        if self.current_has_agent_event {
-            return;
-        }
-        self.current_has_agent_event = true;
-        if let Some(turn) = self.current.as_mut() {
-            turn.created_at_ms = created_at_ms;
-        }
-    }
-
-    fn push_user(
-        &mut self,
-        text: &str,
-        context: Option<&str>,
-        attachments: &[AgentAttachment],
-        created_at_ms: u64,
-        event_id: &str,
-    ) {
-        if self.captures() {
-            self.items.push(ChatItem::User {
-                event_id: event_id.to_string(),
-                text: text.to_string(),
-                context: context.map(str::to_string),
-                attachments: attachments.iter().map(ChatAttachment::from).collect(),
-                created_at_ms,
-            });
-        }
-        self.item_index += 1;
-    }
-
-    fn flush_turn(&mut self) {
-        if !self.current_exists {
-            return;
-        }
-        if let Some(mut turn) = self.current.take() {
-            turn.duration_secs = self.durations.get(self.turn_ordinal).copied();
+impl From<PageBuilder<'_>> for Vec<ChatItem> {
+    fn from(mut builder: PageBuilder<'_>) -> Self {
+        if builder.current_exists
+            && let Some(mut turn) = builder.current.take()
+        {
+            turn.duration_secs = builder.durations.get(builder.turn_ordinal).copied();
             super::projection::ChatTurnProjection::apply(&mut turn);
-            self.items.push(ChatItem::Turn(turn));
+            builder.items.push(ChatItem::Turn(turn));
         }
-        self.current_exists = false;
-        self.current_has_agent_event = false;
-        self.turn_ordinal += 1;
-        self.item_index += 1;
+        builder.items
     }
 }
 
-impl PageBuilder<'_> {
-    fn push_assistant_blocks(turn: &mut ChatTurn, blocks: &[AssistantBlock], event_id: &str) {
-        for (ordinal, block) in blocks.iter().enumerate() {
-            let start = turn.blocks.len();
-            match block {
-                AssistantBlock::Text(text) => Self::push_assistant_text(turn, text),
-                AssistantBlock::Thinking(text) => {
-                    turn.blocks.push(ChatBlock::Thinking(text.clone()))
+impl<'b> Extend<(&'b Message, u64, &'b str)> for PageBuilder<'_> {
+    fn extend<T: IntoIterator<Item = (&'b Message, u64, &'b str)>>(&mut self, iter: T) {
+        for (message, created_at_ms, event_id) in iter {
+            match message {
+                Message::User { text, attachments } => {
+                    if self.current_exists {
+                        if let Some(mut turn) = self.current.take() {
+                            turn.duration_secs = self.durations.get(self.turn_ordinal).copied();
+                            super::projection::ChatTurnProjection::apply(&mut turn);
+                            self.items.push(ChatItem::Turn(turn));
+                        }
+                        self.current_exists = false;
+                        self.current_has_agent_event = false;
+                        self.turn_ordinal += 1;
+                        self.item_index += 1;
+                    }
+                    let (context, text) = AgentPromptEnvelope::new(text)
+                        .split()
+                        .map(|(context, display)| (Some(context), display))
+                        .unwrap_or((None, text));
+                    if !text.trim().is_empty() || !attachments.is_empty() {
+                        if self.item_index >= self.start && self.item_index < self.end {
+                            self.items.push(ChatItem::User {
+                                event_id: event_id.to_string(),
+                                text: text.to_string(),
+                                context: context.map(str::to_string),
+                                attachments: attachments.iter().map(ChatAttachment::from).collect(),
+                                created_at_ms,
+                            });
+                        }
+                        self.item_index += 1;
+                    }
+                    if !self.current_exists {
+                        self.current_exists = true;
+                        if self.item_index >= self.start && self.item_index < self.end {
+                            self.current = Some(ChatTurn {
+                                created_at_ms,
+                                ..ChatTurn::default()
+                            });
+                        }
+                    }
                 }
-                AssistantBlock::ToolUse {
-                    call_id,
-                    name,
-                    args,
-                    parent_call_id,
-                    kind,
-                } => turn.blocks.push(ChatBlock::ToolUse {
-                    call_id: call_id.clone(),
-                    name: name.clone(),
-                    args: args.clone(),
-                    parent_call_id: parent_call_id.clone(),
-
-                    kind: *kind,
-                }),
-                AssistantBlock::Subagent(subagent) => {
-                    turn.blocks.push(ChatBlock::Subagent(subagent.clone()))
+                Message::Assistant { blocks } => {
+                    if !self.current_exists {
+                        self.current_exists = true;
+                        if self.item_index >= self.start && self.item_index < self.end {
+                            self.current = Some(ChatTurn {
+                                created_at_ms,
+                                ..ChatTurn::default()
+                            });
+                        }
+                    }
+                    if !self.current_has_agent_event {
+                        self.current_has_agent_event = true;
+                        if let Some(turn) = self.current.as_mut() {
+                            turn.created_at_ms = created_at_ms;
+                        }
+                    }
+                    if self.current.is_some() {
+                        self.extend(iter::once((blocks.as_slice(), event_id)));
+                    }
                 }
-                AssistantBlock::Diff {
+                Message::ToolResult {
                     call_id,
-                    path,
-                    old_text,
-                    new_text,
-                } => turn.blocks.push(ChatBlock::Diff {
-                    call_id: call_id.clone(),
-                    path: path.clone(),
-                    old_text: old_text.clone(),
-                    new_text: new_text.clone(),
-                }),
-                AssistantBlock::Plan { steps } => turn.blocks.push(ChatBlock::Plan {
-                    steps: steps.clone(),
-                }),
-            }
-            for part in 0..turn.blocks.len().saturating_sub(start) {
-                let id = if event_id.is_empty() {
-                    String::new()
-                } else {
-                    format!("{event_id}:{ordinal}:{part}")
-                };
-                turn.block_ids.push(id);
+                    content,
+                    is_error,
+                } => {
+                    if !self.current_exists {
+                        self.current_exists = true;
+                        if self.item_index >= self.start && self.item_index < self.end {
+                            self.current = Some(ChatTurn {
+                                created_at_ms,
+                                ..ChatTurn::default()
+                            });
+                        }
+                    }
+                    if !self.current_has_agent_event {
+                        self.current_has_agent_event = true;
+                        if let Some(turn) = self.current.as_mut() {
+                            turn.created_at_ms = created_at_ms;
+                        }
+                    }
+                    if let Some(turn) = self.current.as_mut() {
+                        turn.blocks.push(ChatBlock::ToolResult {
+                            call_id: call_id.clone(),
+                            content: content.clone(),
+                            is_error: *is_error,
+                        });
+                        turn.block_ids.push(event_id.to_string());
+                    }
+                }
             }
         }
     }
+}
 
-    fn push_assistant_text(turn: &mut ChatTurn, text: &str) {
-        let mut prose = String::new();
-        for line in text.split_inclusive('\n') {
-            if let Some((attempt, total)) = Self::reconnect_progress(line.trim()) {
-                Self::push_prose(turn, &mut prose);
-                Self::push_reconnect(turn, attempt, total);
-            } else {
-                prose.push_str(line);
-            }
-        }
-        Self::push_prose(turn, &mut prose);
-    }
-
-    fn push_prose(turn: &mut ChatTurn, prose: &mut String) {
-        if prose.trim().is_empty() {
-            prose.clear();
+impl<'b> Extend<(&'b [AssistantBlock], &'b str)> for PageBuilder<'_> {
+    fn extend<T: IntoIterator<Item = (&'b [AssistantBlock], &'b str)>>(&mut self, iter: T) {
+        let Some(turn) = self.current.as_mut() else {
             return;
+        };
+        for (blocks, event_id) in iter {
+            for (ordinal, block) in blocks.iter().enumerate() {
+                let start = turn.blocks.len();
+                match block {
+                    AssistantBlock::Text(text) => {
+                        let mut prose = String::new();
+                        for line in text.split_inclusive('\n') {
+                            let reconnect = line
+                                .trim()
+                                .strip_prefix("Reconnecting")
+                                .map(|rest| {
+                                    rest.trim_start_matches('.').trim_start_matches('…').trim()
+                                })
+                                .and_then(|rest| rest.split_once('/'))
+                                .and_then(|(attempt, total)| {
+                                    Some((
+                                        attempt.trim().parse::<u32>().ok()?,
+                                        total.trim().parse::<u32>().ok()?,
+                                    ))
+                                });
+                            if let Some((attempt, total)) = reconnect {
+                                if !prose.trim().is_empty() {
+                                    turn.blocks.push(ChatBlock::Text(
+                                        std::mem::take(&mut prose).trim().to_string(),
+                                    ));
+                                } else {
+                                    prose.clear();
+                                }
+                                if let Some(last @ ChatBlock::Reconnect { .. }) =
+                                    turn.blocks.last_mut()
+                                {
+                                    *last = ChatBlock::Reconnect { attempt, total };
+                                } else {
+                                    turn.blocks.push(ChatBlock::Reconnect { attempt, total });
+                                }
+                            } else {
+                                prose.push_str(line);
+                            }
+                        }
+                        if !prose.trim().is_empty() {
+                            turn.blocks.push(ChatBlock::Text(prose.trim().to_string()));
+                        }
+                    }
+                    AssistantBlock::Thinking(text) => {
+                        turn.blocks.push(ChatBlock::Thinking(text.clone()))
+                    }
+                    AssistantBlock::ToolUse {
+                        call_id,
+                        name,
+                        args,
+                        parent_call_id,
+                        kind,
+                    } => turn.blocks.push(ChatBlock::ToolUse {
+                        call_id: call_id.clone(),
+                        name: name.clone(),
+                        args: args.clone(),
+                        parent_call_id: parent_call_id.clone(),
+                        kind: *kind,
+                    }),
+                    AssistantBlock::Subagent(subagent) => {
+                        turn.blocks.push(ChatBlock::Subagent(subagent.clone()))
+                    }
+                    AssistantBlock::Diff {
+                        call_id,
+                        path,
+                        old_text,
+                        new_text,
+                    } => turn.blocks.push(ChatBlock::Diff {
+                        call_id: call_id.clone(),
+                        path: path.clone(),
+                        old_text: old_text.clone(),
+                        new_text: new_text.clone(),
+                    }),
+                    AssistantBlock::Plan { steps } => turn.blocks.push(ChatBlock::Plan {
+                        steps: steps.clone(),
+                    }),
+                }
+                for part in 0..turn.blocks.len().saturating_sub(start) {
+                    let id = if event_id.is_empty() {
+                        String::new()
+                    } else {
+                        format!("{event_id}:{ordinal}:{part}")
+                    };
+                    turn.block_ids.push(id);
+                }
+            }
         }
-        turn.blocks
-            .push(ChatBlock::Text(std::mem::take(prose).trim().to_string()));
-    }
-
-    fn push_reconnect(turn: &mut ChatTurn, attempt: u32, total: u32) {
-        if let Some(last @ ChatBlock::Reconnect { .. }) = turn.blocks.last_mut() {
-            *last = ChatBlock::Reconnect { attempt, total };
-        } else {
-            turn.blocks.push(ChatBlock::Reconnect { attempt, total });
-        }
-    }
-
-    fn reconnect_progress(text: &str) -> Option<(u32, u32)> {
-        let rest = text.strip_prefix("Reconnecting")?;
-        let rest = rest.trim_start_matches('.').trim_start_matches('…').trim();
-        let (attempt, total) = rest.split_once('/')?;
-        Some((attempt.trim().parse().ok()?, total.trim().parse().ok()?))
     }
 }
 

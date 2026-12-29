@@ -143,7 +143,10 @@ fn tail_page_only_clones_recent_items() {
         ChatMessages::assistant(vec![AssistantBlock::Text("three".into())]),
     ];
 
-    let page = ChatMessages::new(&[], &messages, &[], &[1, 2, 3], false).tail(3);
+    let page = ChatItemPage::from((
+        &ChatMessages::new(&[], &messages, &[], &[1, 2, 3], false),
+        3,
+    ));
 
     assert_eq!((page.start, page.end, page.total), (3, 6, 6));
     assert_eq!(page.items.len(), 3);

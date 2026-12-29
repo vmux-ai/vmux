@@ -23,7 +23,10 @@ impl<'a> ChatPresentation<'a> {
             generated: &this.snapshot.conversation_title,
             fallback: &this.snapshot.header_name,
         });
-        let accent = Accent::for_agent(&this.snapshot.accent_color, &this.snapshot.agent_id);
+        let accent = Accent::from((
+            this.snapshot.accent_color.as_str(),
+            this.snapshot.agent_id.as_str(),
+        ));
         this.snapshot.accent_color = accent.css;
         this.snapshot.accent_rgb = accent.rgb;
         this.snapshot.installing = this.snapshot.status == "installing";
