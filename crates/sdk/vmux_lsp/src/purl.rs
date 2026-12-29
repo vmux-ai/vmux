@@ -12,49 +12,80 @@ pub struct Purl {
 
 impl Purl {
     pub fn parse(source: &str) -> Option<Self> {
+        let decode = |input: &str| -> String {
+            let bytes = input.as_bytes();
+            let mut out = Vec::with_capacity(bytes.len());
+            let mut index = 0usize;
+            while index < bytes.len() {
+                if bytes[index] == b'%'
+                    && index + 2 < bytes.len()
+                    && let (Some(hi), Some(lo)) = (
+                        (bytes[index + 1] as char).to_digit(16),
+                        (bytes[index + 2] as char).to_digit(16),
+                    )
+                {
+                    out.push(((hi << 4) | lo) as u8);
+                    index += 3;
+                    continue;
+                }
+                out.push(bytes[index]);
+                index += 1;
+            }
+            String::from_utf8(out)
+                .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
+        };
+        let valid = |value: &str, allow_slash: bool| -> bool {
+            !value.is_empty()
+                && !value.starts_with('-')
+                && !value
+                    .chars()
+                    .any(|ch| ch.is_control() || ch.is_whitespace() || ch == '\\')
+                && (allow_slash || !value.contains('/'))
+                && !value
+                    .split('/')
+                    .any(|segment| segment.is_empty() || segment == "." || segment == "..")
+        };
         let rest = source.strip_prefix("pkg:")?;
         let (rest, subpath) = match rest.split_once('#') {
             Some((before, after)) => {
                 let trimmed = after.trim_matches('/');
-                let subpath = (!trimmed.is_empty()).then(|| Self::percent_decode(trimmed));
-                (before, subpath)
+                (before, (!trimmed.is_empty()).then(|| decode(trimmed)))
             }
             None => (rest, None),
         };
         let (rest, qualifiers) = match rest.split_once('?') {
-            Some((before, query)) => (before, Self::parse_qualifiers(query)),
+            Some((before, query)) => {
+                let mut map = BTreeMap::new();
+                for pair in query.split('&') {
+                    if let Some((key, value)) = pair.split_once('=')
+                        && !key.is_empty()
+                        && !value.is_empty()
+                    {
+                        map.insert(key.to_ascii_lowercase(), decode(value));
+                    }
+                }
+                (before, map)
+            }
             None => (rest, BTreeMap::new()),
         };
         let (kind, remainder) = rest.trim_start_matches('/').split_once('/')?;
         let remainder = remainder.trim_start_matches('/');
         let (path, version) = match remainder.rsplit_once('@') {
-            Some((before, after)) if !before.is_empty() && !before.ends_with('/') => (
-                before,
-                (!after.is_empty()).then(|| Self::percent_decode(after)),
-            ),
+            Some((before, after)) if !before.is_empty() && !before.ends_with('/') => {
+                (before, (!after.is_empty()).then(|| decode(after)))
+            }
             _ => (remainder, None),
         };
         let (namespace, name) = match path.rsplit_once('/') {
-            Some((ns, name)) => (
-                (!ns.is_empty()).then(|| Self::percent_decode(ns)),
-                Self::percent_decode(name),
-            ),
-            None => (None, Self::percent_decode(path)),
+            Some((ns, name)) => ((!ns.is_empty()).then(|| decode(ns)), decode(name)),
+            None => (None, decode(path)),
         };
-        if !PurlField::valid(kind, false)
-            || !PurlField::valid(&name, false)
-            || namespace
-                .as_deref()
-                .is_some_and(|value| !PurlField::valid(value, true))
-            || version
-                .as_deref()
-                .is_some_and(|value| !PurlField::valid(value, false))
-            || subpath
-                .as_deref()
-                .is_some_and(|value| !PurlField::valid(value, true))
-            || qualifiers
-                .values()
-                .any(|value| !PurlField::valid(value, false))
+        if !valid(kind, false)
+            || !valid(name.as_str(), false)
+            || namespace.as_deref().is_some_and(|v| !valid(v, true))
+            || version.as_deref().is_some_and(|v| !valid(v, false))
+            || subpath.as_deref().is_some_and(|v| !valid(v, true))
+            || qualifiers.values().any(|v| !valid(v.as_str(), false))
         {
             return None;
         }
@@ -76,69 +107,6 @@ impl Purl {
             "golang" => Some("go"),
             _ => None,
         }
-    }
-
-    fn parse_qualifiers(query: &str) -> BTreeMap<String, String> {
-        let mut qualifiers = BTreeMap::new();
-        for pair in query.split('&') {
-            if let Some((key, value)) = pair.split_once('=')
-                && !key.is_empty()
-                && !value.is_empty()
-            {
-                qualifiers.insert(key.to_ascii_lowercase(), Self::percent_decode(value));
-            }
-        }
-        qualifiers
-    }
-
-    fn percent_decode(input: &str) -> String {
-        let bytes = input.as_bytes();
-        let mut out = Vec::with_capacity(bytes.len());
-        let mut index = 0usize;
-        while index < bytes.len() {
-            if bytes[index] == b'%'
-                && index + 2 < bytes.len()
-                && let (Some(hi), Some(lo)) = (
-                    (bytes[index + 1] as char).to_digit(16),
-                    (bytes[index + 2] as char).to_digit(16),
-                )
-            {
-                out.push(((hi << 4) | lo) as u8);
-                index += 3;
-                continue;
-            }
-            out.push(bytes[index]);
-            index += 1;
-        }
-        String::from_utf8(out)
-            .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
-    }
-}
-
-struct PurlField<'a>(&'a str);
-
-impl PurlField<'_> {
-    fn valid(value: &str, allow_slash: bool) -> bool {
-        PurlField(value).is_safe(allow_slash)
-    }
-
-    fn is_safe(&self, allow_slash: bool) -> bool {
-        let value = self.0;
-        if value.is_empty() || value.starts_with('-') {
-            return false;
-        }
-        if value
-            .chars()
-            .any(|ch| ch.is_control() || ch.is_whitespace() || ch == '\\')
-        {
-            return false;
-        }
-        if !allow_slash && value.contains('/') {
-            return false;
-        }
-        !value
-            .split('/')
-            .any(|segment| segment.is_empty() || segment == "." || segment == "..")
     }
 }
 

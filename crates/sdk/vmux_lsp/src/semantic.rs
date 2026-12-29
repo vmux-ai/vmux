@@ -37,7 +37,7 @@ impl SemanticLegend {
         let kinds = legend
             .token_types
             .iter()
-            .map(|t| SemanticKind::parse(t.as_str()))
+            .map(|t| SemanticKind::try_from(t.as_str()).ok())
             .collect();
         Some(Self { kinds })
     }
@@ -114,20 +114,6 @@ impl SemanticKind {
         Self::Parameter,
     ];
 
-    pub fn parse(name: &str) -> Option<Self> {
-        Some(match name {
-            "type" | "struct" | "class" | "enum" | "interface" | "typeParameter" | "typeAlias"
-            | "union" | "builtinType" => Self::Type,
-            "function" | "method" => Self::Function,
-            "macro" | "attributeBracket" | "derive" => Self::Macro,
-            "namespace" | "module" => Self::Namespace,
-            "enumMember" | "constant" => Self::EnumMember,
-            "lifetime" | "label" => Self::Lifetime,
-            "parameter" => Self::Parameter,
-            _ => return None,
-        })
-    }
-
     pub fn scope(self) -> &'static str {
         match self {
             Self::Type => "entity.name.type",
@@ -141,6 +127,24 @@ impl SemanticKind {
     }
 }
 
+impl TryFrom<&str> for SemanticKind {
+    type Error = ();
+
+    fn try_from(name: &str) -> Result<Self, Self::Error> {
+        Ok(match name {
+            "type" | "struct" | "class" | "enum" | "interface" | "typeParameter" | "typeAlias"
+            | "union" | "builtinType" => Self::Type,
+            "function" | "method" => Self::Function,
+            "macro" | "attributeBracket" | "derive" => Self::Macro,
+            "namespace" | "module" => Self::Namespace,
+            "enumMember" | "constant" => Self::EnumMember,
+            "lifetime" | "label" => Self::Lifetime,
+            "parameter" => Self::Parameter,
+            _ => return Err(()),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -148,7 +152,10 @@ mod tests {
     impl SemanticLegend {
         fn sample(types: &[&str]) -> Self {
             Self {
-                kinds: types.iter().map(|t| SemanticKind::parse(t)).collect(),
+                kinds: types
+                    .iter()
+                    .map(|t| SemanticKind::try_from(*t).ok())
+                    .collect(),
             }
         }
     }

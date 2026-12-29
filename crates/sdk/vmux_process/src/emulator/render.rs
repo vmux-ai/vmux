@@ -12,29 +12,58 @@ pub(crate) struct TermRowRef<'a> {
 
 impl TermRowRef<'_> {
     pub(super) fn hash(&self) -> u64 {
-        let mut hash = 0xcbf29ce484222325;
+        let mut hash = 0xcbf29ce484222325u64;
         let line_idx = self.row_idx as i32 - self.offset;
         let Some(row) = EmulatorRow::from((self.emulator, line_idx)).0 else {
             return hash;
         };
+        let mut mix = |value: u64| {
+            hash ^= value;
+            hash = hash.wrapping_mul(0x100000001b3);
+        };
         for cell in &row.cells {
-            Self::mix_hash(&mut hash, cell.ch as u32 as u64);
-            Self::mix_color(&mut hash, &cell.fg);
-            Self::mix_color(&mut hash, &cell.bg);
-            Self::mix_hash(&mut hash, u64::from(cell.flags.0));
-            if let Some(ul) = cell.underline_color {
-                Self::mix_hash(&mut hash, 1);
-                Self::mix_color(&mut hash, &ul);
-            } else {
-                Self::mix_hash(&mut hash, 0);
+            mix(cell.ch as u32 as u64);
+            for color in [cell.fg, cell.bg] {
+                match color {
+                    TerminalColor::Default => mix(0),
+                    TerminalColor::Rgb(r, g, b) => {
+                        mix(1);
+                        mix(u64::from(r));
+                        mix(u64::from(g));
+                        mix(u64::from(b));
+                    }
+                    TerminalColor::Indexed(index) => {
+                        mix(2);
+                        mix(u64::from(index));
+                    }
+                }
             }
-            if let Some(uri) = cell.hyperlink.as_deref() {
-                Self::mix_hash(&mut hash, 1);
-                for byte in uri.as_bytes() {
-                    Self::mix_hash(&mut hash, u64::from(*byte));
+            mix(u64::from(cell.flags.0));
+            if let Some(ul) = cell.underline_color {
+                mix(1);
+                match ul {
+                    TerminalColor::Default => mix(0),
+                    TerminalColor::Rgb(r, g, b) => {
+                        mix(1);
+                        mix(u64::from(r));
+                        mix(u64::from(g));
+                        mix(u64::from(b));
+                    }
+                    TerminalColor::Indexed(index) => {
+                        mix(2);
+                        mix(u64::from(index));
+                    }
                 }
             } else {
-                Self::mix_hash(&mut hash, 0);
+                mix(0);
+            }
+            if let Some(uri) = cell.hyperlink.as_deref() {
+                mix(1);
+                for byte in uri.as_bytes() {
+                    mix(u64::from(*byte));
+                }
+            } else {
+                mix(0);
             }
         }
         hash
@@ -61,29 +90,6 @@ impl TermRowRef<'_> {
             });
         }
         builder.finish()
-    }
-
-    fn mix_hash(hash: &mut u64, value: u64) {
-        *hash ^= value;
-        *hash = hash.wrapping_mul(0x100000001b3);
-    }
-
-    fn mix_color(hash: &mut u64, color: &TerminalColor) {
-        match *color {
-            TerminalColor::Default => {
-                Self::mix_hash(hash, 0);
-            }
-            TerminalColor::Rgb(r, g, b) => {
-                Self::mix_hash(hash, 1);
-                Self::mix_hash(hash, u64::from(r));
-                Self::mix_hash(hash, u64::from(g));
-                Self::mix_hash(hash, u64::from(b));
-            }
-            TerminalColor::Indexed(index) => {
-                Self::mix_hash(hash, 2);
-                Self::mix_hash(hash, u64::from(index));
-            }
-        }
     }
 }
 

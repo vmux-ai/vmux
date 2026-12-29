@@ -8,6 +8,7 @@ use vmux_ecs::{
     OperationBundle, OperationCompleted, OperationState, OperationTarget, OperationTargetRevision,
 };
 
+use crate::transport::CancelledWireRequest;
 use crate::{Lookup, Set, Stamp, Transport, WireReply};
 
 pub(crate) struct RequestTimeout;
@@ -49,7 +50,7 @@ struct RequestCancelGuard {
 impl Drop for RequestCancelGuard {
     fn drop(&mut self) {
         if !self.finished {
-            self.transport.cancel(self.id);
+            let _ = CancelledWireRequest::from((&*self.transport, self.id));
             self.finished = true;
         }
     }
@@ -157,7 +158,7 @@ fn cancel(
             continue;
         }
         if !request.cancel.finished {
-            request.cancel.transport.cancel(request.cancel.id);
+            let _ = CancelledWireRequest::from((&*request.cancel.transport, request.cancel.id));
             request.cancel.finished = true;
         }
         if active {
@@ -188,7 +189,8 @@ fn collect(mut requests: Query<(Entity, &mut PendingCall)>, mut commands: Comman
             Err(crossbeam_channel::TryRecvError::Empty) => continue,
             Err(crossbeam_channel::TryRecvError::Disconnected) => {
                 if !request.cancel.finished {
-                    request.cancel.transport.cancel(request.cancel.id);
+                    let _ =
+                        CancelledWireRequest::from((&*request.cancel.transport, request.cancel.id));
                     request.cancel.finished = true;
                 }
                 commands.trigger(OperationCompleted {

@@ -8,23 +8,20 @@ pub enum RequestId {
 }
 
 impl RequestId {
-    pub fn parse(value: &Value) -> Option<Self> {
-        if let Some(n) = value.as_i64() {
-            return Some(Self::Number(n));
-        }
-        let s = value.as_str()?;
-        Some(Self::String(s.to_string()))
-    }
-
     pub fn ok(&self, result: Value) -> Value {
         serde_json::json!({ "jsonrpc": "2.0", "id": self, "result": result })
     }
 
     pub fn err(&self, code: ErrorCode) -> Value {
+        let (code, message) = match code {
+            ErrorCode::MethodNotFound => (-32601, "method not found"),
+            ErrorCode::InvalidParams => (-32602, "invalid params"),
+            ErrorCode::RequestCancelled => (-32800, "request cancelled"),
+        };
         serde_json::json!({
             "jsonrpc": "2.0",
             "id": self,
-            "error": { "code": code.code(), "message": code.message() },
+            "error": { "code": code, "message": message },
         })
     }
 }
@@ -47,24 +44,6 @@ pub enum ErrorCode {
     RequestCancelled,
 }
 
-impl ErrorCode {
-    fn code(self) -> i64 {
-        match self {
-            Self::MethodNotFound => -32601,
-            Self::InvalidParams => -32602,
-            Self::RequestCancelled => -32800,
-        }
-    }
-
-    fn message(self) -> &'static str {
-        match self {
-            Self::MethodNotFound => "method not found",
-            Self::InvalidParams => "invalid params",
-            Self::RequestCancelled => "request cancelled",
-        }
-    }
-}
-
 pub enum Incoming {
     Response {
         id: RequestId,
@@ -84,7 +63,13 @@ pub enum Incoming {
 
 impl Incoming {
     pub fn parse(mut msg: Value) -> Self {
-        let id = msg.get("id").and_then(RequestId::parse);
+        let id = msg.get("id").and_then(|value| {
+            if let Some(n) = value.as_i64() {
+                Some(RequestId::Number(n))
+            } else {
+                value.as_str().map(|s| RequestId::String(s.to_string()))
+            }
+        });
         let Some(method) = msg.get("method").and_then(|v| v.as_str()).map(String::from) else {
             return match id {
                 Some(id) => Self::Response { id, body: msg },

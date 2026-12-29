@@ -15,34 +15,39 @@ pub(super) struct CopyModeSearchOutcome {
     pub(super) updated: Option<CopyModeSearch>,
 }
 
-pub(super) struct GridSearch<'a>(pub(super) &'a TerminalEmulator);
+pub(super) struct CopyModeSearchRequest<'a>(
+    pub(super) &'a CopyModeKey,
+    pub(super) u16,
+    pub(super) u16,
+    pub(super) Option<&'a CopyModeSearch>,
+    pub(super) &'a TerminalEmulator,
+);
 
-impl CopyModeSearch {
-    pub(super) fn resolve_target(
-        key: &CopyModeKey,
-        cur_col: u16,
-        cur_row: u16,
-        last_search: Option<&Self>,
-        emulator: &TerminalEmulator,
-    ) -> Option<CopyModeSearchOutcome> {
+impl From<CopyModeSearchRequest<'_>> for Option<CopyModeSearchOutcome> {
+    fn from(
+        CopyModeSearchRequest(key, cur_col, cur_row, last_search, emulator): CopyModeSearchRequest<
+            '_,
+        >,
+    ) -> Self {
         match key {
             CopyModeKey::SearchForward(query) => {
-                let state = Self {
+                let state = CopyModeSearch {
                     query: query.clone(),
                     forward: true,
                 };
-                let target = GridSearch(emulator).find(query, cur_col, cur_row, true);
+                let target = GridSearch::from((emulator, query.as_str(), cur_col, cur_row, true)).0;
                 Some(CopyModeSearchOutcome {
                     target,
                     updated: Some(state),
                 })
             }
             CopyModeKey::SearchBackward(query) => {
-                let state = Self {
+                let state = CopyModeSearch {
                     query: query.clone(),
                     forward: false,
                 };
-                let target = GridSearch(emulator).find(query, cur_col, cur_row, false);
+                let target =
+                    GridSearch::from((emulator, query.as_str(), cur_col, cur_row, false)).0;
                 Some(CopyModeSearchOutcome {
                     target,
                     updated: Some(state),
@@ -56,7 +61,7 @@ impl CopyModeSearch {
                     } else {
                         !last.forward
                     };
-                    GridSearch(emulator).find(&last.query, cur_col, cur_row, forward)
+                    GridSearch::from((emulator, last.query.as_str(), cur_col, cur_row, forward)).0
                 });
                 Some(CopyModeSearchOutcome {
                     target,
@@ -64,42 +69,30 @@ impl CopyModeSearch {
                 })
             }
             CopyModeKey::GotoLine(line_number) => {
-                let target = Self::goto_line_target(emulator, *line_number);
+                let (top, bottom) = emulator.grid_bounds();
+                let span = (bottom - top).max(0) as u32;
+                let offset = line_number.saturating_sub(1).min(span) as i32;
+                let target_line = (top + offset).clamp(top, bottom);
+                let col = EmulatorRow::from((emulator, target_line))
+                    .0
+                    .and_then(|line| line.cells.iter().position(|cell| !cell.ch.is_whitespace()))
+                    .map_or(0, |col| col as u16);
                 Some(CopyModeSearchOutcome {
-                    target: Some(target),
+                    target: Some((col, target_line)),
                     updated: None,
                 })
             }
             _ => None,
         }
     }
-
-    fn goto_line_target(emulator: &TerminalEmulator, line_number: u32) -> (u16, i32) {
-        let (top, bottom) = emulator.grid_bounds();
-        let span = (bottom - top).max(0) as u32;
-        let offset = line_number.saturating_sub(1).min(span) as i32;
-        let target_line = (top + offset).clamp(top, bottom);
-        let col = EmulatorRow::from((emulator, target_line))
-            .0
-            .and_then(|line| line.cells.iter().position(|cell| !cell.ch.is_whitespace()))
-            .map_or(0, |col| col as u16);
-        (col, target_line)
-    }
 }
 
-impl GridSearch<'_> {
-    fn compile(query: &str) -> Option<Regex> {
-        if query.is_empty() {
-            return None;
-        }
-        Regex::new(query)
-            .ok()
-            .or_else(|| Regex::new(&regex::escape(query)).ok())
-    }
+struct LineMatches(Vec<u16>);
 
-    fn matches_in_line(&self, regex: &Regex, line_idx: i32) -> Vec<u16> {
-        let Some(row) = EmulatorRow::from((self.0, line_idx)).0 else {
-            return Vec::new();
+impl From<(&TerminalEmulator, &Regex, i32)> for LineMatches {
+    fn from((emulator, regex, line_idx): (&TerminalEmulator, &Regex, i32)) -> Self {
+        let Some(row) = EmulatorRow::from((emulator, line_idx)).0 else {
+            return Self(Vec::new());
         };
         let mut text = String::with_capacity(row.cells.len());
         let mut cols = Vec::with_capacity(row.cells.len());
@@ -111,7 +104,7 @@ impl GridSearch<'_> {
             cols.push(col as u16);
         }
         if text.is_empty() {
-            return Vec::new();
+            return Self(Vec::new());
         }
         let mut found = Vec::new();
         for matched in regex.find_iter(&text) {
@@ -123,63 +116,82 @@ impl GridSearch<'_> {
                 found.push(col);
             }
         }
-        found
+        Self(found)
     }
+}
 
-    fn find(&self, query: &str, cur_col: u16, cur_row: u16, forward: bool) -> Option<(u16, i32)> {
-        let regex = Self::compile(query)?;
-        let (top, bottom) = self.0.grid_bounds();
-        if top > bottom {
-            return None;
+struct GridSearch(Option<(u16, i32)>);
+
+impl From<(&TerminalEmulator, &str, u16, u16, bool)> for GridSearch {
+    fn from(
+        (emulator, query, cur_col, cur_row, forward): (&TerminalEmulator, &str, u16, u16, bool),
+    ) -> Self {
+        if query.is_empty() {
+            return Self(None);
         }
-        let cur_line = (i32::from(cur_row) - self.0.display_offset()).clamp(top, bottom);
+        let Some(regex) = Regex::new(query)
+            .ok()
+            .or_else(|| Regex::new(&regex::escape(query)).ok())
+        else {
+            return Self(None);
+        };
+        let (top, bottom) = emulator.grid_bounds();
+        if top > bottom {
+            return Self(None);
+        }
+        let cur_line = (i32::from(cur_row) - emulator.display_offset()).clamp(top, bottom);
         if forward {
-            if let Some(col) = self
-                .matches_in_line(&regex, cur_line)
+            if let Some(col) = LineMatches::from((emulator, &regex, cur_line))
+                .0
                 .into_iter()
                 .find(|&col| col > cur_col)
             {
-                return Some((col, cur_line));
+                return Self(Some((col, cur_line)));
             }
             for line_idx in (cur_line + 1)..=bottom {
-                if let Some(&col) = self.matches_in_line(&regex, line_idx).first() {
-                    return Some((col, line_idx));
+                if let Some(&col) = LineMatches::from((emulator, &regex, line_idx)).0.first() {
+                    return Self(Some((col, line_idx)));
                 }
             }
             for line_idx in top..cur_line {
-                if let Some(&col) = self.matches_in_line(&regex, line_idx).first() {
-                    return Some((col, line_idx));
+                if let Some(&col) = LineMatches::from((emulator, &regex, line_idx)).0.first() {
+                    return Self(Some((col, line_idx)));
                 }
             }
-            return self
-                .matches_in_line(&regex, cur_line)
-                .into_iter()
-                .find(|&col| col <= cur_col)
-                .map(|col| (col, cur_line));
+            return Self(
+                LineMatches::from((emulator, &regex, cur_line))
+                    .0
+                    .into_iter()
+                    .find(|&col| col <= cur_col)
+                    .map(|col| (col, cur_line)),
+            );
         }
-        if let Some(col) = self
-            .matches_in_line(&regex, cur_line)
+        if let Some(col) = LineMatches::from((emulator, &regex, cur_line))
+            .0
             .into_iter()
             .rev()
             .find(|&col| col < cur_col)
         {
-            return Some((col, cur_line));
+            return Self(Some((col, cur_line)));
         }
         for line_idx in (top..cur_line).rev() {
-            if let Some(&col) = self.matches_in_line(&regex, line_idx).last() {
-                return Some((col, line_idx));
+            if let Some(&col) = LineMatches::from((emulator, &regex, line_idx)).0.last() {
+                return Self(Some((col, line_idx)));
             }
         }
         for line_idx in ((cur_line + 1)..=bottom).rev() {
-            if let Some(&col) = self.matches_in_line(&regex, line_idx).last() {
-                return Some((col, line_idx));
+            if let Some(&col) = LineMatches::from((emulator, &regex, line_idx)).0.last() {
+                return Self(Some((col, line_idx)));
             }
         }
-        self.matches_in_line(&regex, cur_line)
-            .into_iter()
-            .rev()
-            .find(|&col| col >= cur_col)
-            .map(|col| (col, cur_line))
+        Self(
+            LineMatches::from((emulator, &regex, cur_line))
+                .0
+                .into_iter()
+                .rev()
+                .find(|&col| col >= cur_col)
+                .map(|col| (col, cur_line)),
+        )
     }
 }
 

@@ -52,27 +52,22 @@ pub(super) struct ProcessQuerySenders {
 }
 
 impl ProcessRequestSenders {
-    fn channel<T: Send + Sync + 'static>() -> (mpsc::UnboundedSender<T>, RuntimeInbox<T>) {
-        let (sender, receiver) = mpsc::unbounded_channel();
-        (sender, RuntimeInbox(receiver))
-    }
-
     pub(super) fn open() -> (Self, impl Bundle) {
-        let (create, create_inbox) = Self::channel();
-        let (subscribe, subscribe_inbox) = Self::channel();
-        let (subscribe_output, subscribe_output_inbox) = Self::channel();
-        let (input, input_inbox) = Self::channel();
-        let (directory, directory_inbox) = Self::channel();
-        let (mouse_wheel, mouse_wheel_inbox) = Self::channel();
-        let (scroll_window, scroll_window_inbox) = Self::channel();
-        let (resize, resize_inbox) = Self::channel();
-        let (list, list_inbox) = Self::channel();
-        let (remove, remove_inbox) = Self::channel();
-        let (kill, kill_inbox) = Self::channel();
-        let (snapshot, snapshot_inbox) = Self::channel();
-        let (set_selection, set_selection_inbox) = Self::channel();
-        let (extend_selection, extend_selection_inbox) = Self::channel();
-        let (select_word, select_word_inbox) = Self::channel();
+        let (create, create_rx) = mpsc::unbounded_channel();
+        let (subscribe, subscribe_rx) = mpsc::unbounded_channel();
+        let (subscribe_output, subscribe_output_rx) = mpsc::unbounded_channel();
+        let (input, input_rx) = mpsc::unbounded_channel();
+        let (directory, directory_rx) = mpsc::unbounded_channel();
+        let (mouse_wheel, mouse_wheel_rx) = mpsc::unbounded_channel();
+        let (scroll_window, scroll_window_rx) = mpsc::unbounded_channel();
+        let (resize, resize_rx) = mpsc::unbounded_channel();
+        let (list, list_rx) = mpsc::unbounded_channel();
+        let (remove, remove_rx) = mpsc::unbounded_channel();
+        let (kill, kill_rx) = mpsc::unbounded_channel();
+        let (snapshot, snapshot_rx) = mpsc::unbounded_channel();
+        let (set_selection, set_selection_rx) = mpsc::unbounded_channel();
+        let (extend_selection, extend_selection_rx) = mpsc::unbounded_channel();
+        let (select_word, select_word_rx) = mpsc::unbounded_channel();
         (
             Self {
                 create,
@@ -92,50 +87,45 @@ impl ProcessRequestSenders {
                 select_word,
             },
             (
-                create_inbox,
-                subscribe_inbox,
-                subscribe_output_inbox,
-                input_inbox,
-                directory_inbox,
-                mouse_wheel_inbox,
-                scroll_window_inbox,
-                resize_inbox,
-                list_inbox,
-                remove_inbox,
-                kill_inbox,
-                snapshot_inbox,
-                set_selection_inbox,
-                extend_selection_inbox,
-                select_word_inbox,
+                RuntimeInbox(create_rx),
+                RuntimeInbox(subscribe_rx),
+                RuntimeInbox(subscribe_output_rx),
+                RuntimeInbox(input_rx),
+                RuntimeInbox(directory_rx),
+                RuntimeInbox(mouse_wheel_rx),
+                RuntimeInbox(scroll_window_rx),
+                RuntimeInbox(resize_rx),
+                RuntimeInbox(list_rx),
+                RuntimeInbox(remove_rx),
+                RuntimeInbox(kill_rx),
+                RuntimeInbox(snapshot_rx),
+                RuntimeInbox(set_selection_rx),
+                RuntimeInbox(extend_selection_rx),
+                RuntimeInbox(select_word_rx),
             ),
         )
     }
 }
 
 impl ProcessQuerySenders {
-    fn channel<T: Send + Sync + 'static>() -> (mpsc::UnboundedSender<T>, RuntimeInbox<T>) {
-        let (sender, receiver) = mpsc::unbounded_channel();
-        (sender, RuntimeInbox(receiver))
-    }
-
     pub(super) fn open() -> (Self, impl Bundle) {
-        let (select_line, select_line_inbox) = Self::channel();
-        let (selection_text, selection_text_inbox) = Self::channel();
-        let (enter_copy_mode, enter_copy_mode_inbox) = Self::channel();
-        let (exit_copy_mode, exit_copy_mode_inbox) = Self::channel();
-        let (copy_mode, copy_mode_inbox) = Self::channel();
-        let (shutdown, shutdown_inbox) = Self::channel();
-        let (count, count_inbox) = Self::channel();
-        let (output, output_inbox) = Self::channel();
-        let (capture, capture_inbox) = Self::channel();
-        let (transcript, transcript_inbox) = Self::channel();
-        let (command_exit, command_exit_inbox) = Self::channel();
-        let (run_completion, run_completion_inbox) = Self::channel();
-        let (exit_code, exit_code_inbox) = Self::channel();
+        let (select_line, select_line_rx) = mpsc::unbounded_channel();
+        let (selection_text, selection_text_rx) = mpsc::unbounded_channel();
+        let (enter_copy_mode, enter_copy_mode_rx) = mpsc::unbounded_channel();
+        let (exit_copy_mode, exit_copy_mode_rx) = mpsc::unbounded_channel();
+        let (copy_mode, copy_mode_rx) = mpsc::unbounded_channel();
+        let (shutdown, shutdown_rx) = mpsc::unbounded_channel();
+        let (count, count_rx) = mpsc::unbounded_channel();
+        let (output, output_rx) = mpsc::unbounded_channel();
+        let (capture, capture_rx) = mpsc::unbounded_channel();
+        let (transcript, transcript_rx) = mpsc::unbounded_channel();
+        let (command_exit, command_exit_rx) = mpsc::unbounded_channel();
+        let (run_completion, run_completion_rx) = mpsc::unbounded_channel();
+        let (exit_code, exit_code_rx) = mpsc::unbounded_channel();
         #[cfg(any(test, debug_assertions))]
-        let (feed_output, feed_output_inbox) = Self::channel();
+        let (feed_output, feed_output_rx) = mpsc::unbounded_channel();
         #[cfg(any(test, debug_assertions))]
-        let (is_copy_mode, is_copy_mode_inbox) = Self::channel();
+        let (is_copy_mode, is_copy_mode_rx) = mpsc::unbounded_channel();
         let senders = Self {
             select_line,
             selection_text,
@@ -157,37 +147,37 @@ impl ProcessQuerySenders {
         };
         #[cfg(any(test, debug_assertions))]
         let inboxes = (
-            select_line_inbox,
-            selection_text_inbox,
-            enter_copy_mode_inbox,
-            exit_copy_mode_inbox,
-            copy_mode_inbox,
-            shutdown_inbox,
-            count_inbox,
-            output_inbox,
-            capture_inbox,
-            transcript_inbox,
-            command_exit_inbox,
-            run_completion_inbox,
-            exit_code_inbox,
-            feed_output_inbox,
-            is_copy_mode_inbox,
+            RuntimeInbox(select_line_rx),
+            RuntimeInbox(selection_text_rx),
+            RuntimeInbox(enter_copy_mode_rx),
+            RuntimeInbox(exit_copy_mode_rx),
+            RuntimeInbox(copy_mode_rx),
+            RuntimeInbox(shutdown_rx),
+            RuntimeInbox(count_rx),
+            RuntimeInbox(output_rx),
+            RuntimeInbox(capture_rx),
+            RuntimeInbox(transcript_rx),
+            RuntimeInbox(command_exit_rx),
+            RuntimeInbox(run_completion_rx),
+            RuntimeInbox(exit_code_rx),
+            RuntimeInbox(feed_output_rx),
+            RuntimeInbox(is_copy_mode_rx),
         );
         #[cfg(not(any(test, debug_assertions)))]
         let inboxes = (
-            select_line_inbox,
-            selection_text_inbox,
-            enter_copy_mode_inbox,
-            exit_copy_mode_inbox,
-            copy_mode_inbox,
-            shutdown_inbox,
-            count_inbox,
-            output_inbox,
-            capture_inbox,
-            transcript_inbox,
-            command_exit_inbox,
-            run_completion_inbox,
-            exit_code_inbox,
+            RuntimeInbox(select_line_rx),
+            RuntimeInbox(selection_text_rx),
+            RuntimeInbox(enter_copy_mode_rx),
+            RuntimeInbox(exit_copy_mode_rx),
+            RuntimeInbox(copy_mode_rx),
+            RuntimeInbox(shutdown_rx),
+            RuntimeInbox(count_rx),
+            RuntimeInbox(output_rx),
+            RuntimeInbox(capture_rx),
+            RuntimeInbox(transcript_rx),
+            RuntimeInbox(command_exit_rx),
+            RuntimeInbox(run_completion_rx),
+            RuntimeInbox(exit_code_rx),
         );
         (senders, inboxes)
     }
