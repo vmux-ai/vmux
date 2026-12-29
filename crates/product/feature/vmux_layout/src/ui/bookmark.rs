@@ -243,27 +243,13 @@ struct BookmarkPageDraft {
     url: String,
 }
 
-impl BookmarkPageDraft {
-    fn new(metadata: PageMetadata) -> Self {
+impl From<PageMetadata> for BookmarkPageDraft {
+    fn from(metadata: PageMetadata) -> Self {
         Self {
             title: metadata.title.clone(),
             url: metadata.url.clone(),
             metadata,
         }
-    }
-
-    fn page(&self) -> Option<PageMetadata> {
-        let url = self.url.trim();
-        if url.is_empty() {
-            return None;
-        }
-        let title = self.title.trim();
-        Some(PageMetadata {
-            title: if title.is_empty() { url } else { title }.to_string(),
-            url: url.to_string(),
-            icon: self.metadata.icon.clone(),
-            bg_color: self.metadata.bg_color.clone(),
-        })
     }
 }
 
@@ -274,7 +260,7 @@ fn BookmarkPageForm(
     onsubmit: EventHandler<PageMetadata>,
     oncancel: EventHandler<()>,
 ) -> Element {
-    let mut draft = use_signal(|| BookmarkPageDraft::new(metadata));
+    let mut draft = use_signal(|| BookmarkPageDraft::from(metadata));
     let title_id = use_hook(|| format!("vmux-bookmark-title-{pane_id}"));
     let mounted_id = title_id.clone();
     rsx! {
@@ -282,7 +268,16 @@ fn BookmarkPageForm(
             class: "flex min-w-0 flex-col gap-1",
             onsubmit: move |event| {
                 event.prevent_default();
-                if let Some(page) = draft().page() {
+                let current = draft();
+                let url = current.url.trim();
+                if !url.is_empty() {
+                    let title = current.title.trim();
+                    let page = PageMetadata {
+                        title: if title.is_empty() { url } else { title }.to_string(),
+                        url: url.to_string(),
+                        icon: current.metadata.icon,
+                        bg_color: current.metadata.bg_color,
+                    };
                     let _ = send(&BookmarkTextInputRequest { active: false });
                     onsubmit.call(page);
                 }

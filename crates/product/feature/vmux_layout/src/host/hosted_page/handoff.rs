@@ -331,13 +331,23 @@ struct HandoffErrorSpawn {
     now: Duration,
 }
 
-impl HandoffErrorSpawn {
-    fn from_handoff(
-        stack: Entity,
-        entity: Entity,
-        handoff: &SurfaceHandoff,
-        intent: Option<&PageMetadata>,
-        now: Duration,
+impl
+    From<(
+        Entity,
+        Entity,
+        &SurfaceHandoff,
+        Option<&PageMetadata>,
+        Duration,
+    )> for HandoffErrorSpawn
+{
+    fn from(
+        (stack, entity, handoff, intent, now): (
+            Entity,
+            Entity,
+            &SurfaceHandoff,
+            Option<&PageMetadata>,
+            Duration,
+        ),
     ) -> Self {
         let failed_url = intent.map(|intent| intent.url.clone()).unwrap_or_default();
         let mut previous = vec![entity];
@@ -486,9 +496,9 @@ fn finish(
                     true,
                 ));
             } else {
-                commands.queue(HandoffErrorSpawn::from_handoff(
+                commands.queue(HandoffErrorSpawn::from((
                     stack, entity, handoff, intent, now,
-                ));
+                )));
             }
             continue;
         }

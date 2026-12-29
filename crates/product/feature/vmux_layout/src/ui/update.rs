@@ -54,24 +54,21 @@ pub(crate) fn UpdateNoticeFooter(phase: UpdateStatus) -> Element {
 fn UpdateProgressBar(downloaded: u64, total: u64) -> Element {
     rsx! {
         Progress {
-            value: (total > 0).then(|| DownloadProgress { downloaded, total }.percent() as f64),
+            value: (total > 0).then(|| DownloadProgress::from((downloaded, total)).0 as f64),
             ProgressIndicator {  }
         }
     }
 }
 
 #[derive(Clone, Copy)]
-struct DownloadProgress {
-    downloaded: u64,
-    total: u64,
-}
+struct DownloadProgress(u64);
 
-impl DownloadProgress {
-    fn percent(self) -> u64 {
-        if self.total == 0 {
-            return 0;
+impl From<(u64, u64)> for DownloadProgress {
+    fn from((downloaded, total): (u64, u64)) -> Self {
+        if total == 0 {
+            return Self(0);
         }
-        (self.downloaded.saturating_mul(100) / self.total).min(100)
+        Self((downloaded.saturating_mul(100) / total).min(100))
     }
 }
 
@@ -81,29 +78,8 @@ mod tests {
 
     #[test]
     fn download_percentage_clamps_and_handles_zero_total() {
-        assert_eq!(
-            DownloadProgress {
-                downloaded: 10,
-                total: 0
-            }
-            .percent(),
-            0
-        );
-        assert_eq!(
-            DownloadProgress {
-                downloaded: 25,
-                total: 100
-            }
-            .percent(),
-            25
-        );
-        assert_eq!(
-            DownloadProgress {
-                downloaded: 125,
-                total: 100
-            }
-            .percent(),
-            100
-        );
+        assert_eq!(DownloadProgress::from((10, 0)).0, 0);
+        assert_eq!(DownloadProgress::from((25, 100)).0, 25);
+        assert_eq!(DownloadProgress::from((125, 100)).0, 100);
     }
 }

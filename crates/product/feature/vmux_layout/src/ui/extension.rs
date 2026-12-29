@@ -19,42 +19,13 @@ use crate::event::LayoutOverlayEvent;
 
 #[derive(Clone, Copy)]
 pub(super) struct ToolbarAnchor {
-    state: Signal<(Option<Rc<MountedData>>, PopupPlacement)>,
+    pub(super) state: Signal<(Option<Rc<MountedData>>, PopupPlacement)>,
 }
 
 impl ToolbarAnchor {
     pub(super) fn provide() {
-        let state = use_signal(|| (None, PopupPlacement::new(100000, 40)));
+        let state = use_signal(|| (None, PopupPlacement::from((100000, 40))));
         use_context_provider(|| Self { state });
-    }
-
-    fn mount(mut self, node: Rc<MountedData>) {
-        let placement = self.state.peek().1;
-        self.state.set((Some(node), placement));
-    }
-
-    pub(super) fn placement(self) -> PopupPlacement {
-        (self.state)().1
-    }
-
-    pub(super) async fn refresh_placement(mut self) -> Option<PopupPlacement> {
-        let anchor = self.measure().await?;
-        let next = PopupPlacement::new(anchor.right, anchor.bottom);
-        let node = self.state.peek().0.clone();
-        self.state.set((node, next));
-        Some(next)
-    }
-
-    pub(super) async fn measure(self) -> Option<ExtensionPopupAnchor> {
-        let node = self.state.peek().0.clone()?;
-        let rect = node.get_client_rect().await.ok()?;
-        if rect.size.width <= 0.0 || rect.size.height <= 0.0 {
-            return None;
-        }
-        Some(ExtensionPopupAnchor {
-            right: (rect.origin.x + rect.size.width).round() as i32,
-            bottom: (rect.origin.y + rect.size.height).round() as i32,
-        })
     }
 }
 
@@ -71,10 +42,21 @@ pub(crate) fn ExtensionPopupModal(
     use_effect(use_reactive!(|(popup_id, fallback_anchor)| {
         let _ = &popup_id;
         spawn(async move {
-            anchor.set(toolbar.measure().await.unwrap_or(fallback_anchor));
+            let measured = match toolbar.state.peek().0.clone() {
+                Some(node) => node.get_client_rect().await.ok().and_then(|rect| {
+                    (rect.size.width > 0.0 && rect.size.height > 0.0).then_some(
+                        ExtensionPopupAnchor {
+                            right: (rect.origin.x + rect.size.width).round() as i32,
+                            bottom: (rect.origin.y + rect.size.height).round() as i32,
+                        },
+                    )
+                }),
+                None => None,
+            };
+            anchor.set(measured.unwrap_or(fallback_anchor));
         });
     }));
-    let placement = PopupPlacement::new(anchor().right, anchor().bottom);
+    let placement = PopupPlacement::from((anchor().right, anchor().bottom));
     let size = if preferred_size.id == current.id {
         preferred_size
     } else {
@@ -84,11 +66,23 @@ pub(crate) fn ExtensionPopupModal(
             height: 600.0,
         }
     };
-    let reporter = ExtensionPopupBoundsReporter {
-        region: use_signal(|| None::<Rc<MountedData>>),
+    let mut region = use_signal(|| None::<Rc<MountedData>>);
+    let publish = move || {
+        spawn(async move {
+            let Some(region) = region() else {
+                return;
+            };
+            let Ok(rect) = region.get_client_rect().await else {
+                return;
+            };
+            let _ = send(&ExtensionPopupBoundsRequest {
+                left: rect.origin.x as f32,
+                top: rect.origin.y as f32,
+                width: rect.size.width as f32,
+                height: rect.size.height as f32,
+            });
+        });
     };
-    let mounted = reporter;
-    let resized = reporter;
     let bounds_key = (
         current.id.clone(),
         placement.right,
@@ -98,11 +92,11 @@ pub(crate) fn ExtensionPopupModal(
     );
     use_effect(use_reactive!(|(bounds_key)| {
         let _ = &bounds_key;
-        reporter.publish();
+        publish();
     }));
     use_effect(move || {
         let _ = anchor();
-        reporter.publish();
+        publish();
     });
     use_effect(move || {
         let _ = send(&LayoutOverlayEvent {
@@ -119,6 +113,14 @@ pub(crate) fn ExtensionPopupModal(
         });
         let _ = send(&ExtensionPopupCloseRequest);
     });
+    let popup_style = format!(
+        "right:max(8px,calc(100vw - {}px));top:{}px;width:min({:.0}px,calc(100vw - 16px));height:min({:.0}px,calc(100vh - {}px));",
+        placement.right,
+        placement.top,
+        size.width.clamp(200.0, 360.0),
+        size.height.max(80.0),
+        placement.top + 8
+    );
 
     rsx! {
         PopupLayer {
@@ -133,50 +135,32 @@ pub(crate) fn ExtensionPopupModal(
             div {
                 key: "{current.id}",
                 class: "pointer-events-none absolute",
-                style: "{placement.style(size.width, size.height)}",
+                style: "{popup_style}",
                 onpointerdown: move |event| event.stop_propagation(),
-                onmounted: move |event: Event<MountedData>| mounted.mount(event.data()),
-                onresize: move |_: Event<ResizeData>| resized.publish(),
+                onmounted: move |event: Event<MountedData>| {
+                    region.set(Some(event.data()));
+                    publish();
+                },
+                onresize: move |_: Event<ResizeData>| publish(),
             }
         }
     }
 }
 
-#[derive(Clone, Copy)]
-struct ExtensionPopupBoundsReporter {
-    region: Signal<Option<Rc<MountedData>>>,
-}
-
-impl ExtensionPopupBoundsReporter {
-    fn mount(mut self, region: Rc<MountedData>) {
-        self.region.set(Some(region));
-        self.publish();
-    }
-
-    fn publish(self) {
-        spawn(async move {
-            let Some(region) = (self.region)() else {
-                return;
-            };
-            let Ok(rect) = region.get_client_rect().await else {
-                return;
-            };
-            let _ = send(&ExtensionPopupBoundsRequest {
-                left: rect.origin.x as f32,
-                top: rect.origin.y as f32,
-                width: rect.size.width as f32,
-                height: rect.size.height as f32,
-            });
-        });
-    }
-}
-
 #[component]
 pub(crate) fn ExtensionBar(extensions: Vec<ExtRow>) -> Element {
-    let toolbar = use_context::<ToolbarAnchor>();
-    let open = use_signal(|| false);
+    let mut toolbar = use_context::<ToolbarAnchor>();
+    let mut open = use_signal(|| false);
     let mut trigger = use_signal(|| None::<Rc<MountedData>>);
-    let menu = ExtensionMenuState { open, trigger };
+    let mut close_menu = move || {
+        open.set(false);
+        let Some(trigger) = trigger.peek().clone() else {
+            return;
+        };
+        spawn(async move {
+            let _ = trigger.set_focus(true).await;
+        });
+    };
     let browser =
         super::state::LayoutUi::current().use_selector(|state| state.browser_modal.clone())();
     let browser_active = !browser.id.is_empty();
@@ -188,7 +172,6 @@ pub(crate) fn ExtensionBar(extensions: Vec<ExtRow>) -> Element {
     };
     use_effect(use_reactive!(|browser_active| {
         if browser_active && *open.peek() {
-            let mut open = open;
             open.set(false);
         }
     }));
@@ -198,7 +181,7 @@ pub(crate) fn ExtensionBar(extensions: Vec<ExtRow>) -> Element {
         .map(Rc::new)
         .collect::<Vec<_>>();
     rsx! {
-        LayoutDropdown { id: "extensions", open: open(), keyboard_navigation: true, on_dismiss: move |_| menu.close(), class: "relative flex shrink-0 items-center gap-1 pl-1",
+        LayoutDropdown { id: "extensions", open: open(), keyboard_navigation: true, on_dismiss: move |_| close_menu(), class: "relative flex shrink-0 items-center gap-1 pl-1",
             for ext in enabled.iter().filter(|extension| extension.pinned) {
                 ExtensionButton { key: "{ext.id}", extension: ext.clone() }
             }
@@ -211,12 +194,17 @@ pub(crate) fn ExtensionBar(extensions: Vec<ExtRow>) -> Element {
                 aria_expanded: browser_active || open(),
                 onmounted: move |event| {
                     trigger.set(Some(event.data()));
-                    toolbar.mount(event.data());
+                    let placement = toolbar.state.peek().1;
+                    toolbar.state.set((Some(event.data()), placement));
                 },
                 onclick: move |_| {
                     if browser_active {
                         let _ = send(&vmux_api::browser::BrowserModalCloseRequest { id: browser_id.clone() });
-                    } else { menu.toggle(); }
+                    } else if open() {
+                        close_menu();
+                    } else {
+                        open.set(true);
+                    }
                 },
                 if browser_active {
                     if let Some(icon) = browser.icon { img { src: icon, alt: "", class: "size-4 object-contain" } }
@@ -240,7 +228,7 @@ pub(crate) fn ExtensionBar(extensions: Vec<ExtRow>) -> Element {
                                 ExtensionMenuRow {
                                     extension: extension.clone(),
                                     anchor: trigger,
-                                    on_close: move |_| menu.close(),
+                                    on_close: move |_| close_menu(),
                                 }
                             }
                         }
@@ -249,7 +237,7 @@ pub(crate) fn ExtensionBar(extensions: Vec<ExtRow>) -> Element {
                         r#type: "button",
                         class: "flex w-full items-center gap-2 border-t border-border/70 px-3 py-2 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground",
                         onclick: move |_| {
-                            menu.close();
+                            close_menu();
                             let _ = send(&ExtOpenManagerRequest);
                         },
                         Icon { class: "size-3.5",
@@ -266,11 +254,8 @@ pub(crate) fn ExtensionBar(extensions: Vec<ExtRow>) -> Element {
 
 #[component]
 fn ExtensionButton(extension: Rc<ExtRow>) -> Element {
-    let mounted = use_signal(|| None::<Rc<MountedData>>);
-    let button = ExtensionButtonState {
-        id: extension.id.clone(),
-        mounted,
-    };
+    let mut mounted = use_signal(|| None::<Rc<MountedData>>);
+    let extension_id = extension.id.clone();
 
     rsx! {
         button {
@@ -279,10 +264,26 @@ fn ExtensionButton(extension: Rc<ExtRow>) -> Element {
             title: "{extension.name}",
             aria_label: "{extension.name}",
             onmounted: move |event: Event<MountedData>| {
-                let mut mounted = mounted;
                 mounted.set(Some(event.data()));
             },
-            onclick: move |_| button.clone().open(),
+            onclick: move |_| {
+                let id = extension_id.clone();
+                spawn(async move {
+                    let anchor = match mounted.peek().clone() {
+                        Some(mounted) => mounted
+                            .get_client_rect()
+                            .await
+                            .ok()
+                            .map(|rect| ExtensionPopupAnchor {
+                                right: (rect.origin.x + rect.size.width) as i32,
+                                bottom: (rect.origin.y + rect.size.height) as i32,
+                            })
+                            .unwrap_or_default(),
+                        None => ExtensionPopupAnchor::default(),
+                    };
+                    let _ = send(&ExtensionPopupOpenRequest { id, anchor });
+                });
+            },
             if let Some(icon) = extension.icon.as_ref() {
                 img { class: "h-4 w-4", src: "{icon}", alt: "" }
             } else {
@@ -291,61 +292,6 @@ fn ExtensionButton(extension: Rc<ExtRow>) -> Element {
                 }
             }
         }
-    }
-}
-
-#[derive(Clone)]
-struct ExtensionButtonState {
-    id: String,
-    mounted: Signal<Option<Rc<MountedData>>>,
-}
-
-impl ExtensionButtonState {
-    fn open(self) {
-        spawn(async move {
-            let anchor = match self.mounted.peek().clone() {
-                Some(mounted) => mounted
-                    .get_client_rect()
-                    .await
-                    .ok()
-                    .map(|rect| ExtensionPopupAnchor {
-                        right: (rect.origin.x + rect.size.width) as i32,
-                        bottom: (rect.origin.y + rect.size.height) as i32,
-                    })
-                    .unwrap_or_default(),
-                None => ExtensionPopupAnchor::default(),
-            };
-            let _ = send(&ExtensionPopupOpenRequest {
-                id: self.id,
-                anchor,
-            });
-        });
-    }
-}
-
-#[derive(Clone, Copy)]
-struct ExtensionMenuState {
-    open: Signal<bool>,
-    trigger: Signal<Option<Rc<MountedData>>>,
-}
-
-impl ExtensionMenuState {
-    fn toggle(mut self) {
-        if (self.open)() {
-            self.close();
-        } else {
-            self.open.set(true);
-        }
-    }
-
-    fn close(mut self) {
-        self.open.set(false);
-        let Some(trigger) = self.trigger.peek().clone() else {
-            return;
-        };
-        spawn(async move {
-            let _ = trigger.set_focus(true).await;
-        });
     }
 }
 
@@ -367,11 +313,22 @@ fn ExtensionMenuRow(
                 title: "{extension.name}",
                 onclick: move |_| {
                     on_close.call(());
-                    ExtensionButtonState {
-                        id: action_id.clone(),
-                        mounted: anchor,
-                    }
-                    .open();
+                    let id = action_id.clone();
+                    spawn(async move {
+                        let anchor = match anchor.peek().clone() {
+                            Some(mounted) => mounted
+                                .get_client_rect()
+                                .await
+                                .ok()
+                                .map(|rect| ExtensionPopupAnchor {
+                                    right: (rect.origin.x + rect.size.width) as i32,
+                                    bottom: (rect.origin.y + rect.size.height) as i32,
+                                })
+                                .unwrap_or_default(),
+                            None => ExtensionPopupAnchor::default(),
+                        };
+                        let _ = send(&ExtensionPopupOpenRequest { id, anchor });
+                    });
                 },
                 if let Some(icon) = extension.icon.as_ref() {
                     img { class: "size-4 shrink-0 rounded object-contain", src: "{icon}", alt: "" }

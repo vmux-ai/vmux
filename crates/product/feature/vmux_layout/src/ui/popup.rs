@@ -38,21 +38,37 @@ pub(super) fn ToolbarPopupPanel(
     #[props(default)] on_resize: Option<EventHandler<()>>,
     children: Element,
 ) -> Element {
-    let toolbar = use_context::<ToolbarAnchor>();
+    let mut toolbar = use_context::<ToolbarAnchor>();
     let dismiss_revision = LayoutUi::current().use_selector(|state| state.overlay_dismiss_revision);
     use_versioned_effect_from_current(
         *dismiss_revision.peek(),
         move || Some((dismiss_revision(), ())),
         move |()| on_close.call(()),
     );
-    use_effect(move || {
+    let refresh_placement = move |notify: bool| {
         spawn(async move {
-            if toolbar.refresh_placement().await.is_some()
-                && let Some(handler) = on_resize
-            {
+            let Some(node) = toolbar.state.peek().0.clone() else {
+                return;
+            };
+            let Ok(rect) = node.get_client_rect().await else {
+                return;
+            };
+            if rect.size.width <= 0.0 || rect.size.height <= 0.0 {
+                return;
+            }
+            let next = PopupPlacement::from((
+                (rect.origin.x + rect.size.width).round() as i32,
+                (rect.origin.y + rect.size.height).round() as i32,
+            ));
+            let node = toolbar.state.peek().0.clone();
+            toolbar.state.set((node, next));
+            if notify && let Some(handler) = on_resize {
                 handler.call(());
             }
         });
+    };
+    use_effect(move || {
+        refresh_placement(true);
     });
     let opened = overlay_id.clone();
     use_effect(move || {
@@ -69,12 +85,16 @@ pub(super) fn ToolbarPopupPanel(
             kind: LayoutOverlayKind::Panel,
         });
     });
-    let placement = toolbar.placement();
-    let panel_style = if fixed_height {
-        placement.style(width, max_height)
-    } else {
-        placement.max_height_style(width, max_height)
-    };
+    let placement = (toolbar.state)().1;
+    let height_prop = if fixed_height { "height" } else { "max-height" };
+    let panel_style = format!(
+        "right:max(8px,calc(100vw - {}px));top:{}px;width:min({:.0}px,calc(100vw - 16px));{height_prop}:min({:.0}px,calc(100vh - {}px));",
+        placement.right,
+        placement.top,
+        width.clamp(200.0, 360.0),
+        max_height.max(80.0),
+        placement.top + 8
+    );
     rsx! {
         PopupLayer {
             label,
@@ -83,9 +103,7 @@ pub(super) fn ToolbarPopupPanel(
                 if let Some(handler) = on_resize {
                     handler.call(());
                 }
-                spawn(async move {
-                    let _ = toolbar.refresh_placement().await;
-                });
+                refresh_placement(false);
             })),
             div {
                 class: "absolute flex flex-col overflow-hidden rounded-[14px] bg-popover text-foreground shadow-[0_18px_48px_rgba(0,0,0,0.42)] ring-1 ring-foreground/12",
@@ -103,33 +121,11 @@ pub(super) struct PopupPlacement {
     pub(super) top: i32,
 }
 
-impl PopupPlacement {
-    pub(super) fn new(right: i32, bottom: i32) -> Self {
+impl From<(i32, i32)> for PopupPlacement {
+    fn from((right, bottom): (i32, i32)) -> Self {
         Self {
             right: right.max(48),
             top: bottom.max(40) + 8,
         }
-    }
-
-    pub(super) fn style(self, width: f32, height: f32) -> String {
-        format!(
-            "right:max(8px,calc(100vw - {}px));top:{}px;width:min({:.0}px,calc(100vw - 16px));height:min({:.0}px,calc(100vh - {}px));",
-            self.right,
-            self.top,
-            width.clamp(200.0, 360.0),
-            height.max(80.0),
-            self.top + 8
-        )
-    }
-
-    pub(super) fn max_height_style(self, width: f32, max_height: f32) -> String {
-        format!(
-            "right:max(8px,calc(100vw - {}px));top:{}px;width:min({:.0}px,calc(100vw - 16px));max-height:min({:.0}px,calc(100vh - {}px));",
-            self.right,
-            self.top,
-            width.clamp(200.0, 360.0),
-            max_height.max(80.0),
-            self.top + 8
-        )
     }
 }

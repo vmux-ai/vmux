@@ -96,8 +96,8 @@ struct WindowGeometryState {
     scale: u32,
 }
 
-impl WindowGeometryState {
-    fn of(window: &Window) -> Self {
+impl From<&Window> for WindowGeometryState {
+    fn from(window: &Window) -> Self {
         Self {
             width: window.resolution.physical_width(),
             height: window.resolution.physical_height(),
@@ -344,7 +344,7 @@ fn detect_window_changes(
     }
     let mut window_geometry_changed = false;
     for (entity, window, previous) in &windows {
-        let next = WindowGeometryState::of(&window);
+        let next = WindowGeometryState::from(&*window);
         if window.is_added() || previous.is_none_or(|previous| previous.0 != next) {
             window_geometry_changed = true;
             commands.entity(entity).insert(WindowGeometryReceipt(next));
@@ -394,9 +394,9 @@ mod tests {
     #[test]
     fn window_focus_does_not_dirty_layout_geometry() {
         let mut window = Window::default();
-        let before = WindowGeometryState::of(&window);
+        let before = WindowGeometryState::from(&window);
         window.focused = !window.focused;
 
-        assert_eq!(WindowGeometryState::of(&window), before);
+        assert_eq!(WindowGeometryState::from(&window), before);
     }
 }
