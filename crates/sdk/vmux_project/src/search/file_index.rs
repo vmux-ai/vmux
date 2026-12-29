@@ -5,6 +5,7 @@ use ignore::{Walk, WalkBuilder};
 use serde::{Deserialize, Serialize};
 
 use super::FuzzyMatcher;
+use super::fuzzy::CharMask;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileWalkConfig {
@@ -85,7 +86,7 @@ pub struct IndexedPath {
 impl IndexedPath {
     pub fn new(relative: String, is_dir: bool) -> Self {
         let lowered = relative.to_lowercase();
-        let mask = FuzzyMatcher::mask_for(&lowered);
+        let mask = CharMask::from(lowered.as_str()).0;
         let folded = if lowered == relative {
             None
         } else {

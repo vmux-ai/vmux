@@ -108,13 +108,6 @@ impl ProjectUiState {
             ProjectView::Loading | ProjectView::Error(_) => Vec::new(),
         }
     }
-
-    pub fn pending(mut self) -> Self {
-        if let ProjectView::Catalog(catalog) = &mut self.view {
-            catalog.operation_pending = true;
-        }
-        self
-    }
 }
 
 #[vmux_api::contract(Eq)]

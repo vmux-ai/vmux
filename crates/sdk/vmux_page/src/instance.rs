@@ -45,19 +45,16 @@ impl Contexts {
             provide(dom);
         }
     }
-
-    fn retain<T: Clone + 'static>(&self, value: T) {
-        self.0.borrow_mut().push(Box::new(move |dom| {
-            dom.provide_root_context(value.clone());
-        }));
-    }
 }
 
 pub struct PageScope<'a>(&'a VirtualDom, &'a Contexts);
 
 impl PageScope<'_> {
     pub fn provide<T: Clone + 'static>(&self, value: T) {
-        self.1.retain(value.clone());
+        let retained = value.clone();
+        self.1.0.borrow_mut().push(Box::new(move |dom| {
+            dom.provide_root_context(retained.clone());
+        }));
         self.0.provide_root_context(value);
     }
 }

@@ -14,31 +14,10 @@ pub struct FuzzyMatcher {
     mask: u64,
 }
 
-impl FuzzyMatcher {
-    pub fn new(query: &str) -> Self {
-        let mut terms = Vec::new();
-        let mut mask = 0u64;
-        for term in query.split_whitespace() {
-            let lowered = term.to_lowercase();
-            mask |= Self::mask_for(&lowered);
-            terms.push(lowered);
-        }
-        Self { terms, mask }
-    }
+pub(super) struct CharMask(pub(super) u64);
 
-    pub fn is_empty(&self) -> bool {
-        self.terms.is_empty()
-    }
-
-    pub fn mask(&self) -> u64 {
-        self.mask
-    }
-
-    pub fn terms(&self) -> &[String] {
-        &self.terms
-    }
-
-    pub fn mask_for(folded: &str) -> u64 {
+impl From<&str> for CharMask {
+    fn from(folded: &str) -> Self {
         let mut held = 0u64;
         for ch in folded.chars() {
             if ch.is_ascii_lowercase() {
@@ -47,7 +26,24 @@ impl FuzzyMatcher {
                 held |= 1u64 << (26 + ch as u8 - b'0');
             }
         }
-        held
+        Self(held)
+    }
+}
+
+impl FuzzyMatcher {
+    pub fn new(query: &str) -> Self {
+        let mut terms = Vec::new();
+        let mut mask = 0u64;
+        for term in query.split_whitespace() {
+            let lowered = term.to_lowercase();
+            mask |= CharMask::from(lowered.as_str()).0;
+            terms.push(lowered);
+        }
+        Self { terms, mask }
+    }
+
+    pub fn mask(&self) -> u64 {
+        self.mask
     }
 
     pub fn score_folded(&self, folded: &str, candidate_mask: u64) -> Option<i32> {
@@ -56,21 +52,21 @@ impl FuzzyMatcher {
         }
         let mut total = 0i32;
         for term in &self.terms {
-            total += TermMatcher(folded).score(term, None)?;
+            total += TermMatcher::from((folded, term.as_str(), None)).0?;
         }
         Some(total)
     }
 
     pub fn match_text(&self, candidate: &str) -> Option<FuzzyMatch> {
         let lowered = candidate.to_lowercase();
-        let candidate_mask = Self::mask_for(&lowered);
+        let candidate_mask = CharMask::from(lowered.as_str()).0;
         if candidate_mask & self.mask != self.mask {
             return None;
         }
         let mut score = 0i32;
         let mut indices = Vec::new();
         for term in &self.terms {
-            score += TermMatcher(&lowered).score(term, Some(&mut indices))?;
+            score += TermMatcher::from((lowered.as_str(), term.as_str(), Some(&mut indices))).0?;
         }
         indices.sort_unstable();
         indices.dedup();
@@ -86,23 +82,22 @@ impl FuzzyMatcher {
     }
 }
 
-struct TermMatcher<'a>(&'a str);
+struct TermMatcher(Option<i32>);
 
-impl TermMatcher<'_> {
-    fn score(&self, needle: &str, indices: Option<&mut Vec<usize>>) -> Option<i32> {
+impl From<(&str, &str, Option<&mut Vec<usize>>)> for TermMatcher {
+    fn from((haystack, needle, mut indices): (&str, &str, Option<&mut Vec<usize>>)) -> Self {
         if needle.is_empty() {
-            return Some(0);
+            return Self(Some(0));
         }
-        let (basename, base_char_offset) = match self.0.rfind('/') {
+        let (basename, base_char_offset) = match haystack.rfind('/') {
             Some(slash) => {
-                let tail = self.0.get(slash + 1..).unwrap_or(self.0);
-                let offset = self
-                    .0
+                let tail = haystack.get(slash + 1..).unwrap_or(haystack);
+                let offset = haystack
                     .get(..slash + 1)
                     .map_or(0, |head| head.chars().count());
                 (tail, offset)
             }
-            None => (self.0, 0),
+            None => (haystack, 0),
         };
         let mut base = if let Some(byte_pos) = basename.find(needle) {
             let prefix_chars = basename
@@ -122,7 +117,7 @@ impl TermMatcher<'_> {
                 || basename
                     .get(..byte_pos)
                     .and_then(|head| head.chars().next_back())
-                    .is_some_and(Self::is_boundary)
+                    .is_some_and(|ch| matches!(ch, '/' | '_' | '-' | '.' | ' '))
             {
                 8
             } else {
@@ -130,7 +125,48 @@ impl TermMatcher<'_> {
             };
             consecutive + boundary
         } else {
-            self.walk(needle, indices)?
+            let mut remaining = needle.chars();
+            let Some(mut wanted) = remaining.next() else {
+                return Self(Some(0));
+            };
+            let mut matched = Vec::new();
+            let mut score = 0i32;
+            let mut previous_end: Option<usize> = None;
+            let mut previous_char: Option<char> = None;
+            let mut finished = false;
+            for (at, ch) in haystack.chars().enumerate() {
+                if ch == wanted {
+                    score += match previous_end {
+                        Some(previous) if previous + 1 == at => 12,
+                        Some(previous) => -((at - previous - 1).min(8usize) as i32),
+                        None => 0,
+                    };
+                    if at == 0 {
+                        score += 10;
+                    } else if previous_char
+                        .is_some_and(|ch| matches!(ch, '/' | '_' | '-' | '.' | ' '))
+                    {
+                        score += 8;
+                    }
+                    if indices.is_some() {
+                        matched.push(at);
+                    }
+                    previous_end = Some(at);
+                    let Some(next) = remaining.next() else {
+                        if let Some(out) = indices.as_deref_mut() {
+                            out.extend(matched);
+                        }
+                        finished = true;
+                        break;
+                    };
+                    wanted = next;
+                }
+                previous_char = Some(ch);
+            }
+            if !finished {
+                return Self(None);
+            }
+            score
         };
         if basename.contains(needle) {
             base += 60;
@@ -141,49 +177,7 @@ impl TermMatcher<'_> {
         if basename == needle {
             base += 20;
         }
-        base -= (self.0.len() / 16) as i32;
-        Some(base)
-    }
-
-    fn walk(&self, needle: &str, mut indices: Option<&mut Vec<usize>>) -> Option<i32> {
-        let mut remaining = needle.chars();
-        let Some(mut wanted) = remaining.next() else {
-            return Some(0);
-        };
-        let mut matched = Vec::new();
-        let mut score = 0i32;
-        let mut previous_end: Option<usize> = None;
-        let mut previous_char: Option<char> = None;
-        for (at, ch) in self.0.chars().enumerate() {
-            if ch == wanted {
-                score += match previous_end {
-                    Some(previous) if previous + 1 == at => 12,
-                    Some(previous) => -((at - previous - 1).min(8usize) as i32),
-                    None => 0,
-                };
-                if at == 0 {
-                    score += 10;
-                } else if previous_char.is_some_and(Self::is_boundary) {
-                    score += 8;
-                }
-                if indices.is_some() {
-                    matched.push(at);
-                }
-                previous_end = Some(at);
-                let Some(next) = remaining.next() else {
-                    if let Some(out) = indices.as_deref_mut() {
-                        out.extend(matched);
-                    }
-                    return Some(score);
-                };
-                wanted = next;
-            }
-            previous_char = Some(ch);
-        }
-        None
-    }
-
-    fn is_boundary(ch: char) -> bool {
-        matches!(ch, '/' | '_' | '-' | '.' | ' ')
+        base -= (haystack.len() / 16) as i32;
+        Self(Some(base))
     }
 }

@@ -16,71 +16,79 @@ impl ReferenceDestination<'_> {
         parser: &OffsetIter<'_>,
     ) -> HashMap<String, Range<usize>> {
         let mut defs = HashMap::new();
+        let bytes = self.0.as_bytes();
         for (label, def) in parser.reference_definitions().iter() {
             let start = body_offset + def.span.start;
             let end = body_offset + def.span.end;
-            if let Some((dest_start, dest_end)) = self.find(start, end) {
+            if start >= end || end > self.0.len() {
+                continue;
+            }
+            let Some(slice) = self.0.get(start..end) else {
+                continue;
+            };
+            let Some(colon_rel) = slice.find("]:") else {
+                continue;
+            };
+            let mut cursor = start + colon_rel + 2;
+            while cursor < end && bytes[cursor].is_ascii_whitespace() {
+                cursor += 1;
+            }
+            if cursor >= end {
+                continue;
+            }
+            let dest = if bytes[cursor] == b'<' {
+                let dest_start = cursor + 1;
+                let mut pos = dest_start;
+                let mut found = None;
+                while pos < end {
+                    if bytes[pos] == b'\\' && pos + 1 < end {
+                        pos += 2;
+                        continue;
+                    }
+                    if bytes[pos] == b'>' {
+                        found = Some((dest_start, pos));
+                        break;
+                    }
+                    pos += 1;
+                }
+                found
+            } else {
+                let dest_start = cursor;
+                let mut pos = dest_start;
+                while pos < end && !bytes[pos].is_ascii_whitespace() {
+                    pos += 1;
+                }
+                (pos > dest_start).then_some((dest_start, pos))
+            };
+            if let Some((dest_start, dest_end)) = dest {
                 defs.insert(label.to_ascii_lowercase(), dest_start..dest_end);
             }
         }
         defs
     }
-
-    fn find(self, start: usize, end: usize) -> Option<(usize, usize)> {
-        if start >= end || end > self.0.len() {
-            return None;
-        }
-        let slice = self.0.get(start..end)?;
-        let colon_rel = slice.find("]:")?;
-        let mut cursor = start + colon_rel + 2;
-        let bytes = self.0.as_bytes();
-        while cursor < end && bytes[cursor].is_ascii_whitespace() {
-            cursor += 1;
-        }
-        if cursor >= end {
-            return None;
-        }
-        if bytes[cursor] == b'<' {
-            let dest_start = cursor + 1;
-            let mut pos = dest_start;
-            while pos < end {
-                if bytes[pos] == b'\\' && pos + 1 < end {
-                    pos += 2;
-                    continue;
-                }
-                if bytes[pos] == b'>' {
-                    return Some((dest_start, pos));
-                }
-                pos += 1;
-            }
-            return None;
-        }
-        let dest_start = cursor;
-        let mut pos = dest_start;
-        while pos < end && !bytes[pos].is_ascii_whitespace() {
-            pos += 1;
-        }
-        (pos > dest_start).then_some((dest_start, pos))
-    }
 }
 
-struct InlineDestination<'a>(&'a str);
+struct InlineDestination(Option<(usize, usize)>);
 
-impl InlineDestination<'_> {
-    fn find(self, start: usize, end: usize, last_child_end: usize) -> Option<(usize, usize)> {
-        if start >= end || end > self.0.len() {
-            return None;
+impl From<(&str, usize, usize, usize)> for InlineDestination {
+    fn from((source, start, end, last_child_end): (&str, usize, usize, usize)) -> Self {
+        if start >= end || end > source.len() {
+            return Self(None);
         }
         let search_from = last_child_end.clamp(start, end);
-        let tail = self.0.get(search_from..end)?;
-        let open_rel = tail.find("](")?;
+        let Some(tail) = source.get(search_from..end) else {
+            return Self(None);
+        };
+        let Some(open_rel) = tail.find("](") else {
+            return Self(None);
+        };
         let mut cursor = search_from + open_rel + 2;
-        let bytes = self.0.as_bytes();
+        let bytes = source.as_bytes();
         while cursor < end && bytes[cursor].is_ascii_whitespace() {
             cursor += 1;
         }
         if cursor >= end {
-            return None;
+            return Self(None);
         }
         if bytes[cursor] == b'<' {
             let dest_start = cursor + 1;
@@ -91,11 +99,11 @@ impl InlineDestination<'_> {
                     continue;
                 }
                 if bytes[pos] == b'>' {
-                    return Some((dest_start, pos));
+                    return Self(Some((dest_start, pos)));
                 }
                 pos += 1;
             }
-            return None;
+            return Self(None);
         }
         let dest_start = cursor;
         let mut depth = 0u32;
@@ -109,18 +117,18 @@ impl InlineDestination<'_> {
                 b'(' => depth += 1,
                 b')' => {
                     if depth == 0 {
-                        return Some((dest_start, pos));
+                        return Self(Some((dest_start, pos)));
                     }
                     depth -= 1;
                 }
                 byte if byte.is_ascii_whitespace() => {
-                    return Some((dest_start, pos));
+                    return Self(Some((dest_start, pos)));
                 }
                 _ => {}
             }
             pos += 1;
         }
-        None
+        Self(None)
     }
 }
 
@@ -163,7 +171,7 @@ impl LinkRecorder {
             None
         };
         let line = lines.offset_to_line(span.start);
-        let preview = lines.line_text(line).trim().chars().take(240).collect();
+        let preview = lines[line].trim().chars().take(240).collect();
         self.links.push(DocumentLink {
             syntax: LinkSyntax::Wiki,
             start: span.start,
@@ -194,9 +202,11 @@ impl LinkRecorder {
         span: LinkSpan,
     ) {
         let (destination_start, destination_end) = match span.link_type {
-            LinkType::Inline => InlineDestination(lines.source())
-                .find(span.start, span.end, span.last_child_end)
-                .unwrap_or((0, 0)),
+            LinkType::Inline => {
+                InlineDestination::from((lines.source(), span.start, span.end, span.last_child_end))
+                    .0
+                    .unwrap_or((0, 0))
+            }
             LinkType::Reference | LinkType::Collapsed | LinkType::Shortcut => {
                 let key = ref_id.trim().to_ascii_lowercase();
                 self.ref_defs
@@ -208,7 +218,7 @@ impl LinkRecorder {
         };
         let (note, anchor) = DocumentLink::split_target(href);
         let line = lines.offset_to_line(span.start);
-        let preview = lines.line_text(line).trim().chars().take(240).collect();
+        let preview = lines[line].trim().chars().take(240).collect();
         self.links.push(DocumentLink {
             syntax: LinkSyntax::Markdown,
             start: span.start,

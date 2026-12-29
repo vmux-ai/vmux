@@ -1,16 +1,13 @@
 use std::path::PathBuf;
 
-use block2::RcBlock;
 use objc2::AllocAnyThread;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_av_foundation::{
-    AVAssetWriter, AVAssetWriterInput, AVAssetWriterInputPixelBufferAdaptor, AVAssetWriterStatus,
-    AVFileTypeMPEG4, AVMediaTypeVideo, AVVideoAverageBitRateKey, AVVideoCodecKey,
-    AVVideoCodecTypeH264, AVVideoCompressionPropertiesKey, AVVideoHeightKey, AVVideoWidthKey,
+    AVAssetWriter, AVAssetWriterInput, AVAssetWriterInputPixelBufferAdaptor, AVFileTypeMPEG4,
+    AVMediaTypeVideo, AVVideoAverageBitRateKey, AVVideoCodecKey, AVVideoCodecTypeH264,
+    AVVideoCompressionPropertiesKey, AVVideoHeightKey, AVVideoWidthKey,
 };
-use objc2_core_media::CMTime;
-use objc2_core_video::CVPixelBuffer;
 use objc2_foundation::{NSDictionary, NSNumber, NSString, NSURL};
 
 pub(super) struct SendCell<T>(pub(super) T);
@@ -27,9 +24,9 @@ pub(super) struct AvWriterConfig {
 }
 
 pub(super) struct AvWriter {
-    writer: SendCell<Retained<AVAssetWriter>>,
-    input: SendCell<Retained<AVAssetWriterInput>>,
-    adaptor: SendCell<Retained<AVAssetWriterInputPixelBufferAdaptor>>,
+    pub(super) writer: SendCell<Retained<AVAssetWriter>>,
+    pub(super) input: SendCell<Retained<AVAssetWriterInput>>,
+    pub(super) adaptor: SendCell<Retained<AVAssetWriterInputPixelBufferAdaptor>>,
 }
 
 impl TryFrom<&AvWriterConfig> for AvWriter {
@@ -99,73 +96,16 @@ impl TryFrom<&AvWriterConfig> for AvWriter {
     }
 }
 
-impl AvWriter {
-    pub(super) fn start_session(&self, pts: CMTime) {
-        unsafe { self.writer.0.startSessionAtSourceTime(pts) };
-    }
-
-    pub(super) fn append_pixel_buffer(&self, pixel_buffer: &CVPixelBuffer, pts: CMTime) -> bool {
-        if !unsafe { self.input.0.isReadyForMoreMediaData() } {
-            return false;
-        }
-        unsafe {
-            self.adaptor
-                .0
-                .appendPixelBuffer_withPresentationTime(pixel_buffer, pts)
-        }
-    }
-
-    pub(super) fn mark_finished_if_writing(&self) {
-        if unsafe { self.writer.0.status() } == AVAssetWriterStatus::Writing {
-            unsafe { self.input.0.markAsFinished() };
-        }
-    }
-
-    pub(super) fn finish_handle(&self) -> AvWriterFinish {
-        AvWriterFinish(SendCell(self.writer.0.clone()))
-    }
+pub(super) struct AvWriterFinish {
+    pub(super) appended: u64,
+    pub(super) writer: SendCell<Retained<AVAssetWriter>>,
 }
-
-pub(super) struct AvWriterFinish(SendCell<Retained<AVAssetWriter>>);
 
 impl Clone for AvWriterFinish {
     fn clone(&self) -> Self {
-        Self(SendCell(self.0.0.clone()))
-    }
-}
-
-impl AvWriterFinish {
-    pub(super) fn cancel(&self) {
-        unsafe { self.0.0.cancelWriting() };
-    }
-
-    pub(super) fn finish_writing(
-        &self,
-        prior_error: Option<String>,
-        on_done: impl Fn(Result<(), String>) + 'static,
-    ) {
-        if unsafe { self.0.0.status() } != AVAssetWriterStatus::Writing {
-            on_done(self.status_result(prior_error.as_deref()));
-            return;
+        Self {
+            appended: self.appended,
+            writer: SendCell(self.writer.0.clone()),
         }
-        let observed = self.clone();
-        let completion = RcBlock::new(move || {
-            on_done(observed.status_result(prior_error.as_deref()));
-        });
-        unsafe { self.0.0.finishWritingWithCompletionHandler(&completion) };
-    }
-
-    fn status_result(&self, prior_error: Option<&str>) -> Result<(), String> {
-        if let Some(error) = prior_error {
-            return Err(error.to_string());
-        }
-        if unsafe { self.0.0.status() } == AVAssetWriterStatus::Completed {
-            return Ok(());
-        }
-        let error = unsafe { self.0.0.error() };
-        Err(match error {
-            Some(error) => format!("recording writer failed: {}", error.localizedDescription()),
-            None => "recording writer did not complete".into(),
-        })
     }
 }
