@@ -3,8 +3,8 @@ use std::path::Path;
 use std::{env, fs, process};
 use unic_langid::CharacterDirection;
 
-use crate::candidates::{FluentCatalog, LocaleCandidates};
-use crate::catalog::{CatalogState, EMBEDDED_CATALOGS};
+use crate::candidates::{BuiltBundle, ExactEmbeddedCatalog};
+use crate::catalog::{EMBEDDED_CATALOGS, GlobalCatalog, ResolvedTag};
 use crate::{DEFAULT_LOCALE, Locale, TranslationValue, translate};
 
 #[test]
@@ -18,7 +18,7 @@ fn bundled_catalogs_parse_and_have_identical_message_ids() {
             .filter_map(|line| line.split_once('=').map(|(id, _)| id.trim()))
             .collect()
     };
-    let english = LocaleCandidates(DEFAULT_LOCALE).exact_embedded().unwrap();
+    let english = ExactEmbeddedCatalog::from(DEFAULT_LOCALE).0.unwrap();
     let disk_locales: BTreeSet<String> =
         fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("locales"))
             .unwrap()
@@ -33,8 +33,7 @@ fn bundled_catalogs_parse_and_have_identical_message_ids() {
         .collect();
     assert_eq!(disk_locales, embedded_locales);
     for &(locale, source) in EMBEDDED_CATALOGS {
-        FluentCatalog(locale)
-            .build_bundle(None)
+        BuiltBundle::try_from((locale, None))
             .unwrap_or_else(|error| panic!("invalid {locale} Fluent catalog: {error}"));
         assert_eq!(
             message_ids(english),
@@ -61,17 +60,17 @@ fn bundled_locales_expose_native_names() {
 
 #[test]
 fn resolves_chinese_and_portuguese_regional_tags_to_bundled_catalogs() {
-    let state = CatalogState::global();
-    assert_eq!(state.resolve_tag("zh-CN", 0), "zh-Hans");
-    assert_eq!(state.resolve_tag("zh-SG", 0), "zh-Hans");
-    assert_eq!(state.resolve_tag("zh-Hans-CN", 0), "zh-Hans");
-    assert_eq!(state.resolve_tag("zh", 0), "zh-Hans");
-    assert_eq!(state.resolve_tag("zh-TW", 0), "zh-Hant");
-    assert_eq!(state.resolve_tag("zh-HK", 0), "zh-Hant");
-    assert_eq!(state.resolve_tag("zh-MO", 0), "zh-Hant");
-    assert_eq!(state.resolve_tag("zh-Hant-TW", 0), "zh-Hant");
-    assert_eq!(state.resolve_tag("pt", 0), "pt-BR");
-    assert_eq!(state.resolve_tag("pt-PT", 0), "pt-BR");
+    let state = GlobalCatalog::default().0;
+    assert_eq!(ResolvedTag::from((state, "zh-CN", 0)).0, "zh-Hans");
+    assert_eq!(ResolvedTag::from((state, "zh-SG", 0)).0, "zh-Hans");
+    assert_eq!(ResolvedTag::from((state, "zh-Hans-CN", 0)).0, "zh-Hans");
+    assert_eq!(ResolvedTag::from((state, "zh", 0)).0, "zh-Hans");
+    assert_eq!(ResolvedTag::from((state, "zh-TW", 0)).0, "zh-Hant");
+    assert_eq!(ResolvedTag::from((state, "zh-HK", 0)).0, "zh-Hant");
+    assert_eq!(ResolvedTag::from((state, "zh-MO", 0)).0, "zh-Hant");
+    assert_eq!(ResolvedTag::from((state, "zh-Hant-TW", 0)).0, "zh-Hant");
+    assert_eq!(ResolvedTag::from((state, "pt", 0)).0, "pt-BR");
+    assert_eq!(ResolvedTag::from((state, "pt-PT", 0)).0, "pt-BR");
 }
 
 #[test]

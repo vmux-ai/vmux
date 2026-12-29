@@ -1,12 +1,12 @@
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(all(feature = "ecs", any(target_os = "macos", target_os = "linux")))]
 use std::ffi::CString;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io;
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(all(feature = "ecs", any(target_os = "macos", target_os = "linux")))]
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{OpenOptionsExt, symlink};
 use std::os::unix::io::AsRawFd;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -15,87 +15,71 @@ use vmux_path::{BoundedFile, FileLock, SecurePath};
 use crate::account_credentials::AccountCredentialsError;
 
 #[cfg(feature = "logging")]
-pub(super) struct UnixOpenFlags(libc::c_int);
+pub(super) struct UnixNofollowNonblock(pub(super) ());
 
 #[cfg(feature = "logging")]
-impl UnixOpenFlags {
-    pub(super) const NOFOLLOW_NONBLOCK: Self = Self(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-
-    pub(super) fn apply(self, options: &mut OpenOptions) {
-        options.custom_flags(self.0);
+impl From<&mut OpenOptions> for UnixNofollowNonblock {
+    fn from(options: &mut OpenOptions) -> Self {
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        Self(())
     }
 }
 
-pub(super) struct UnixPath(PathBuf);
+pub(super) struct UnixBrowserProfileLink(pub(super) ());
 
-impl UnixPath {
-    pub(super) fn new(path: &Path) -> Self {
-        Self(path.to_path_buf())
-    }
+impl TryFrom<(&Path, &Path)> for UnixBrowserProfileLink {
+    type Error = io::Error;
 
-    pub(super) fn create_browser_profile_link(&self, destination: &Path) -> io::Result<()> {
-        let Some(name) = self.0.file_name() else {
-            return Ok(());
+    fn try_from((source, destination): (&Path, &Path)) -> io::Result<Self> {
+        let Some(name) = source.file_name() else {
+            return Ok(Self(()));
         };
-        symlink(name, destination)
+        symlink(name, destination)?;
+        Ok(Self(()))
     }
 }
 
-pub(super) struct UnixFileDescriptor(libc::c_int);
+pub(super) struct UnixLockDowngraded(pub(super) bool);
 
-impl UnixFileDescriptor {
-    pub(super) fn of(file: &File) -> Self {
-        Self(file.as_raw_fd())
-    }
+impl TryFrom<&File> for UnixLockDowngraded {
+    type Error = io::Error;
 
-    pub(super) fn downgrade_lock_to_shared(self) -> io::Result<bool> {
+    fn try_from(file: &File) -> io::Result<Self> {
+        let fd = file.as_raw_fd();
         loop {
-            let rc = unsafe { libc::flock(self.0, libc::LOCK_SH | libc::LOCK_NB) };
+            let rc = unsafe { libc::flock(fd, libc::LOCK_SH | libc::LOCK_NB) };
             if rc == 0 {
-                return Ok(true);
+                return Ok(Self(true));
             }
             let error = io::Error::last_os_error();
             if error.kind() == io::ErrorKind::Interrupted {
                 continue;
             }
             if error.kind() == io::ErrorKind::WouldBlock {
-                return Ok(false);
+                return Ok(Self(false));
             }
             return Err(error);
         }
     }
 }
 
-pub(super) struct UnixAccountFile {
-    context_dir: PathBuf,
-    path: PathBuf,
-}
+pub(super) struct UnixExistingAccountEnvelope(pub(super) Option<Vec<u8>>);
 
-impl UnixAccountFile {
-    pub(super) fn new(context_dir: &Path, path: &Path) -> Self {
-        Self {
-            context_dir: context_dir.to_path_buf(),
-            path: path.to_path_buf(),
-        }
-    }
+impl TryFrom<(&Path, &Path)> for UnixExistingAccountEnvelope {
+    type Error = AccountCredentialsError;
 
-    pub(super) fn read_existing_envelope(
-        &self,
-    ) -> Result<Option<Vec<u8>>, AccountCredentialsError> {
-        let parent = self
-            .path
-            .parent()
-            .ok_or(AccountCredentialsError::InvalidPath)?;
-        for directory in [self.context_dir.as_path(), parent] {
+    fn try_from((context_dir, path): (&Path, &Path)) -> Result<Self, Self::Error> {
+        let parent = path.parent().ok_or(AccountCredentialsError::InvalidPath)?;
+        for directory in [context_dir, parent] {
             match directory.symlink_metadata() {
                 Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {}
                 Ok(_) => return Err(AccountCredentialsError::SymlinkDirectory),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Self(None)),
                 Err(error) => return Err(error.into()),
             }
         }
-        match BoundedFile::read_optional_regular(&self.path, 4096) {
-            Ok(envelope) => Ok(envelope),
+        match BoundedFile::read_optional_regular(path, 4096) {
+            Ok(envelope) => Ok(Self(envelope)),
             Err(error)
                 if matches!(
                     error.kind(),
@@ -107,14 +91,17 @@ impl UnixAccountFile {
             Err(error) => Err(error.into()),
         }
     }
+}
 
-    pub(super) fn acquire_lock(&self) -> Result<File, AccountCredentialsError> {
-        let parent = self
-            .path
-            .parent()
-            .ok_or(AccountCredentialsError::InvalidPath)?;
-        for path in [self.context_dir.as_path(), parent] {
-            if let Ok(metadata) = path.symlink_metadata()
+pub(super) struct UnixAccountLock(pub(super) File);
+
+impl TryFrom<(&Path, &Path)> for UnixAccountLock {
+    type Error = AccountCredentialsError;
+
+    fn try_from((context_dir, path): (&Path, &Path)) -> Result<Self, Self::Error> {
+        let parent = path.parent().ok_or(AccountCredentialsError::InvalidPath)?;
+        for directory in [context_dir, parent] {
+            if let Ok(metadata) = directory.symlink_metadata()
                 && (!metadata.is_dir() || metadata.file_type().is_symlink())
             {
                 return Err(AccountCredentialsError::SymlinkDirectory);
@@ -129,7 +116,7 @@ impl UnixAccountFile {
             .truncate(false)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
         SecurePath::apply_private_create_mode(&mut options);
-        let held = options.open(&self.path)?;
+        let held = options.open(path)?;
         if !held.metadata()?.is_file() {
             return Err(AccountCredentialsError::InvalidLockFile);
         }
@@ -143,19 +130,21 @@ impl UnixAccountFile {
                 Err(error) => return Err(AccountCredentialsError::Io(error.to_string())),
             }
         }
-        Ok(held)
+        Ok(Self(held))
     }
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(all(feature = "ecs", any(target_os = "macos", target_os = "linux")))]
 pub(super) struct DirectoryAnchor {
-    directory: File,
-    name: CString,
+    pub(super) directory: File,
+    pub(super) name: CString,
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-impl DirectoryAnchor {
-    pub(super) fn open(path: &Path) -> io::Result<Self> {
+#[cfg(all(feature = "ecs", any(target_os = "macos", target_os = "linux")))]
+impl TryFrom<&Path> for DirectoryAnchor {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
         let parent = path.parent().ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -186,13 +175,5 @@ impl DirectoryAnchor {
             .custom_flags(libc::O_DIRECTORY | libc::O_CLOEXEC)
             .open(parent)?;
         Ok(Self { directory, name })
-    }
-
-    pub(super) fn raw_fd(&self) -> libc::c_int {
-        self.directory.as_raw_fd()
-    }
-
-    pub(super) fn name_ptr(&self) -> *const libc::c_char {
-        self.name.as_ptr()
     }
 }

@@ -3,7 +3,9 @@ use std::path::PathBuf;
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::{Commands, Component, Entity, IntoScheduleConfigs, Query, With, Without};
 
-use crate::{EntryObservation, NativeRelocation};
+use crate::EntryObservation;
+use crate::platform::RelocatedNoReplace;
+use crate::storage::relocation::{DirectoryChildren, EnsuredParentDir, PrunedEmptyDir};
 
 use super::{MigrationOwner, MigrationRefusal, MigrationStepSet, ProfileMigrationStep};
 
@@ -80,7 +82,7 @@ fn observe(
     mut commands: Commands,
 ) {
     for (entity, owner, task) in &tasks {
-        let source = match NativeRelocation::observe(&task.source) {
+        let source = match EntryObservation::try_from(task.source.as_path()) {
             Ok(observation) => observation,
             Err(error) => {
                 commands.spawn((
@@ -98,14 +100,14 @@ fn observe(
                 continue;
             }
         };
-        if source.is_missing() {
+        if !source.exists {
             commands
                 .entity(entity)
                 .remove::<RelocationSelected>()
                 .insert(RelocationSettled);
             continue;
         }
-        let target = match NativeRelocation::observe(&task.target) {
+        let target = match EntryObservation::try_from(task.target.as_path()) {
             Ok(observation) => observation,
             Err(error) => {
                 commands.spawn((
@@ -146,9 +148,10 @@ fn execute(
         commands
             .entity(entity)
             .remove::<(RelocationSelected, RelocationObserved)>();
-        if observed.target.is_missing() {
-            let result = NativeRelocation::ensure_parent(&task.target)
-                .and_then(|()| NativeRelocation::relocate_no_replace(&task.source, &task.target));
+        if !observed.target.exists {
+            let result = EnsuredParentDir::try_from(task.target.as_path()).and_then(|_| {
+                RelocatedNoReplace::try_from((task.source.as_path(), task.target.as_path()))
+            });
             if let Err(error) = result {
                 commands.spawn((
                     MigrationOwner(owner.0),
@@ -162,9 +165,15 @@ fn execute(
             commands.entity(entity).insert(RelocationSettled);
             continue;
         }
-        if observed.source.is_directory() && observed.target.is_directory() {
-            let children = match NativeRelocation::read_directory_entries(&task.source) {
-                Ok(children) => children,
+        if observed.source.exists
+            && observed.source.is_dir
+            && !observed.source.is_symlink
+            && observed.target.exists
+            && observed.target.is_dir
+            && !observed.target.is_symlink
+        {
+            let children = match DirectoryChildren::try_from(task.source.as_path()) {
+                Ok(children) => children.0,
                 Err(error) => {
                     commands.spawn((
                         MigrationOwner(owner.0),
@@ -219,7 +228,7 @@ fn settle_parents(
         if unsettled_children.iter().any(|link| link.0 == parent) {
             continue;
         }
-        if let Err(error) = NativeRelocation::remove_empty_directory(&task.source) {
+        if let Err(error) = PrunedEmptyDir::try_from(task.source.as_path()) {
             commands.spawn((
                 MigrationOwner(owner.0),
                 MigrationRefusal {

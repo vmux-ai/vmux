@@ -2,7 +2,7 @@ use std::fs::File;
 use std::io;
 use std::path::Path;
 
-use crate::storage::lease::LeaseStorage;
+use crate::storage::lease::{ExclusiveLease, JoinedLease, SharedLeaseOwner};
 
 struct LockedFile(File);
 
@@ -35,7 +35,7 @@ impl DataLease {
     }
 
     fn active_build_in(data: &Path) -> io::Result<String> {
-        let owner = LeaseStorage::read_shared(&data.join("runtime.lock"))?;
+        let owner = SharedLeaseOwner::try_from(data.join("runtime.lock").as_path())?.0;
         let (build, _) = owner.split_once(':').ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidData, "Invalid Vmux runtime owner")
         })?;
@@ -65,13 +65,14 @@ impl DataLease {
     }
 
     fn exclusive(&mut self, path: &Path) -> io::Result<()> {
-        self.locks.push(LockedFile(LeaseStorage::exclusive(path)?));
+        self.locks
+            .push(LockedFile(ExclusiveLease::try_from(path)?.0));
         Ok(())
     }
 
     fn join(&mut self, data: &Path, owner: &str) -> io::Result<()> {
         self.locks
-            .push(LockedFile(LeaseStorage::join(data, owner)?));
+            .push(LockedFile(JoinedLease::try_from((data, owner))?.0));
         Ok(())
     }
 }
@@ -158,7 +159,7 @@ mod tests {
     fn active_build_waits_for_shared_lock_while_runtime_lock_is_being_written() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("runtime.lock");
-        let mut writer = LeaseStorage::exclusive(&path).unwrap();
+        let mut writer = ExclusiveLease::try_from(path.as_path()).unwrap().0;
         writer.set_len(0).unwrap();
 
         let root = directory.path().to_path_buf();

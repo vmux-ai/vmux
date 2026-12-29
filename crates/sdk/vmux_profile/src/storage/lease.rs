@@ -1,6 +1,6 @@
 use std::fs::{File, TryLockError};
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::thread;
 use std::time::Duration;
 
@@ -8,65 +8,21 @@ use vmux_path::FileLock;
 
 use crate::platform::LockDowngradedToShared;
 
-struct LeaseFile(File);
+const MAX_OWNER_BYTES: u64 = 4096;
+const SHARED_LOCK_ATTEMPTS: usize = 50;
+const SHARED_LOCK_RETRY_DELAY: Duration = Duration::from_millis(5);
 
-impl LeaseFile {
-    const MAX_OWNER_BYTES: u64 = 4096;
-    const SHARED_LOCK_ATTEMPTS: usize = 50;
-    const SHARED_LOCK_RETRY_DELAY: Duration = Duration::from_millis(5);
+struct SharedLeaseLocked(());
 
-    fn try_lock_exclusive(&self) -> Result<(), TryLockError> {
-        FileLock::try_lock_exclusive(&self.0)
-    }
+impl TryFrom<&File> for SharedLeaseLocked {
+    type Error = io::Error;
 
-    fn try_lock_shared(&self) -> Result<(), TryLockError> {
-        FileLock::try_lock_shared(&self.0)
-    }
-
-    fn write_owner_and_downgrade(&self, owner: &str) -> io::Result<()> {
-        let mut file = &self.0;
-        file.seek(SeekFrom::Start(0))?;
-        self.0.set_len(0)?;
-        file.write_all(owner.as_bytes())?;
-        file.flush()?;
-        self.downgrade_to_shared()
-    }
-
-    fn read_owner(&self) -> io::Result<String> {
-        let mut file = &self.0;
-        file.seek(SeekFrom::Start(0))?;
-        if self.0.metadata()?.len() > Self::MAX_OWNER_BYTES {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "Vmux runtime lock exceeds size limit",
-            ));
-        }
-        let mut bytes = Vec::new();
-        Read::by_ref(&mut file)
-            .take(Self::MAX_OWNER_BYTES + 1)
-            .read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > Self::MAX_OWNER_BYTES {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "Vmux runtime lock exceeds size limit",
-            ));
-        }
-        String::from_utf8(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
-    }
-
-    fn downgrade_to_shared(&self) -> io::Result<()> {
-        if !LockDowngradedToShared::try_from(&self.0)?.0 {
-            return self.lock_shared_with_retry();
-        }
-        Ok(())
-    }
-
-    fn lock_shared_with_retry(&self) -> io::Result<()> {
-        for attempt in 0..Self::SHARED_LOCK_ATTEMPTS {
-            match self.try_lock_shared() {
-                Ok(()) => return Ok(()),
-                Err(TryLockError::WouldBlock) if attempt + 1 < Self::SHARED_LOCK_ATTEMPTS => {
-                    thread::sleep(Self::SHARED_LOCK_RETRY_DELAY);
+    fn try_from(file: &File) -> io::Result<Self> {
+        for attempt in 0..SHARED_LOCK_ATTEMPTS {
+            match FileLock::try_lock_shared(file) {
+                Ok(()) => return Ok(Self(())),
+                Err(TryLockError::WouldBlock) if attempt + 1 < SHARED_LOCK_ATTEMPTS => {
+                    thread::sleep(SHARED_LOCK_RETRY_DELAY);
                 }
                 Err(TryLockError::WouldBlock) => {
                     return Err(io::Error::new(
@@ -81,18 +37,63 @@ impl LeaseFile {
     }
 }
 
-pub(crate) struct LeaseStorage(PathBuf);
+struct LeaseOwnerWritten(());
 
-impl LeaseStorage {
-    pub(crate) fn open(path: &Path) -> io::Result<File> {
-        let target = Self(path.to_path_buf());
-        FileLock::open_regular(&target.0)
+impl TryFrom<(&File, &str)> for LeaseOwnerWritten {
+    type Error = io::Error;
+
+    fn try_from((raw, owner): (&File, &str)) -> io::Result<Self> {
+        let mut file = raw;
+        file.seek(SeekFrom::Start(0))?;
+        raw.set_len(0)?;
+        file.write_all(owner.as_bytes())?;
+        file.flush()?;
+        if !LockDowngradedToShared::try_from(raw)?.0 {
+            let _ = SharedLeaseLocked::try_from(raw)?;
+        }
+        Ok(Self(()))
     }
+}
 
-    pub(crate) fn exclusive(path: &Path) -> io::Result<File> {
-        let lease = LeaseFile(Self::open(path)?);
-        match lease.try_lock_exclusive() {
-            Ok(()) => Ok(lease.0),
+struct LeaseOwner(String);
+
+impl TryFrom<&File> for LeaseOwner {
+    type Error = io::Error;
+
+    fn try_from(raw: &File) -> io::Result<Self> {
+        let mut file = raw;
+        file.seek(SeekFrom::Start(0))?;
+        if raw.metadata()?.len() > MAX_OWNER_BYTES {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Vmux runtime lock exceeds size limit",
+            ));
+        }
+        let mut bytes = Vec::new();
+        Read::by_ref(&mut file)
+            .take(MAX_OWNER_BYTES + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > MAX_OWNER_BYTES {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Vmux runtime lock exceeds size limit",
+            ));
+        }
+        String::from_utf8(bytes)
+            .map(Self)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+    }
+}
+
+pub(crate) struct ExclusiveLease(pub(crate) File);
+
+impl TryFrom<&Path> for ExclusiveLease {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
+        let file = FileLock::open_regular(path)?;
+        match FileLock::try_lock_exclusive(&file) {
+            Ok(()) => Ok(Self(file)),
             Err(TryLockError::WouldBlock) => Err(io::Error::new(
                 io::ErrorKind::WouldBlock,
                 format!(
@@ -103,25 +104,36 @@ impl LeaseStorage {
             Err(TryLockError::Error(error)) => Err(error),
         }
     }
+}
 
-    pub(crate) fn join(data: &Path, owner: &str) -> io::Result<File> {
+#[derive(Debug)]
+pub(crate) struct JoinedLease(pub(crate) File);
+
+impl TryFrom<(&Path, &str)> for JoinedLease {
+    type Error = io::Error;
+
+    fn try_from((data, owner): (&Path, &str)) -> io::Result<Self> {
         let path = data.join("runtime.lock");
-        let lease = LeaseFile(Self::open(&path)?);
-        match lease.try_lock_exclusive() {
-            Ok(()) => lease.write_owner_and_downgrade(owner)?,
-            Err(TryLockError::WouldBlock) => lease.lock_shared_with_retry()?,
+        let file = FileLock::open_regular(&path)?;
+        match FileLock::try_lock_exclusive(&file) {
+            Ok(()) => {
+                let _ = LeaseOwnerWritten::try_from((&file, owner))?;
+            }
+            Err(TryLockError::WouldBlock) => {
+                let _ = SharedLeaseLocked::try_from(&file)?;
+            }
             Err(TryLockError::Error(error)) => return Err(error),
         }
-        let active = lease.read_owner()?;
+        let active = LeaseOwner::try_from(&file)?.0;
         if active != owner {
-            let _ = lease.0.unlock();
-            if lease.try_lock_exclusive().is_ok() {
-                lease.write_owner_and_downgrade(owner)?;
-                let verified = lease.read_owner()?;
+            let _ = file.unlock();
+            if FileLock::try_lock_exclusive(&file).is_ok() {
+                let _ = LeaseOwnerWritten::try_from((&file, owner))?;
+                let verified = LeaseOwner::try_from(&file)?.0;
                 if verified == owner {
-                    return Ok(lease.0);
+                    return Ok(Self(file));
                 }
-                let _ = lease.0.unlock();
+                let _ = file.unlock();
                 return Err(io::Error::new(
                     io::ErrorKind::WouldBlock,
                     format!(
@@ -136,15 +148,22 @@ impl LeaseStorage {
                 ),
             ));
         }
-        Ok(lease.0)
+        Ok(Self(file))
     }
+}
 
-    pub(crate) fn read_shared(path: &Path) -> io::Result<String> {
-        let lease = LeaseFile(Self::open(path)?);
-        lease.lock_shared_with_retry()?;
-        let active = lease.read_owner()?;
-        let _ = lease.0.unlock();
-        Ok(active)
+#[derive(Debug)]
+pub(crate) struct SharedLeaseOwner(pub(crate) String);
+
+impl TryFrom<&Path> for SharedLeaseOwner {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
+        let file = FileLock::open_regular(path)?;
+        let _ = SharedLeaseLocked::try_from(&file)?;
+        let active = LeaseOwner::try_from(&file)?.0;
+        let _ = file.unlock();
+        Ok(Self(active))
     }
 }
 
@@ -160,21 +179,27 @@ mod tests {
         let lock_path = dir.path().join("runtime.lock");
         fs::write(&lock_path, vec![b'x'; 4097]).unwrap();
         assert_eq!(
-            LeaseStorage::read_shared(&lock_path).unwrap_err().kind(),
+            SharedLeaseOwner::try_from(lock_path.as_path())
+                .unwrap_err()
+                .kind(),
             io::ErrorKind::InvalidData
         );
 
-        let shared = LeaseFile(LeaseStorage::open(&lock_path).unwrap());
-        shared.lock_shared_with_retry().unwrap();
+        let shared = FileLock::open_regular(&lock_path).unwrap();
+        SharedLeaseLocked::try_from(&shared).unwrap();
         assert_eq!(
-            LeaseStorage::join(dir.path(), "owner").unwrap_err().kind(),
+            JoinedLease::try_from((dir.path(), "owner"))
+                .unwrap_err()
+                .kind(),
             io::ErrorKind::InvalidData
         );
         drop(shared);
 
         fs::write(&lock_path, [0xff, 0xfe, 0xfd]).unwrap();
         assert_eq!(
-            LeaseStorage::read_shared(&lock_path).unwrap_err().kind(),
+            SharedLeaseOwner::try_from(lock_path.as_path())
+                .unwrap_err()
+                .kind(),
             io::ErrorKind::InvalidData
         );
     }

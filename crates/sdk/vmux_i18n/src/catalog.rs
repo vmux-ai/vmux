@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{OnceLock, RwLock};
 
 use crate::cache::BundleCache;
-use crate::candidates::LocaleCandidates;
+use crate::candidates::{ExactEmbeddedCatalog, LocaleCandidates};
 use crate::{DEFAULT_LOCALE, Locale};
 
 pub(crate) const EMBEDDED_CATALOGS: &[(&str, &str)] = &[
@@ -25,117 +25,110 @@ pub(crate) const EMBEDDED_CATALOGS: &[(&str, &str)] = &[
     ("zh-Hant", include_str!("../locales/zh-Hant.ftl")),
 ];
 
-pub(crate) struct CatalogState {
-    current: RwLock<Locale>,
-    current_gen: AtomicU64,
-    external_gen: AtomicU64,
-    external: RwLock<HashMap<String, (u64, String)>>,
-    cache: RwLock<BundleCache>,
+pub(crate) struct PreferredLocale(pub(crate) Locale);
+
+impl Default for PreferredLocale {
+    fn default() -> Self {
+        Self(sys_locale::get_locale().map_or_else(
+            || Locale::from(DEFAULT_LOCALE),
+            |tag| Locale::from(tag.as_str()),
+        ))
+    }
 }
 
-impl CatalogState {
-    pub(crate) fn global() -> &'static Self {
-        static STATE: OnceLock<CatalogState> = OnceLock::new();
-        STATE.get_or_init(|| Self {
-            current: RwLock::new(Self::preferred()),
+pub(crate) struct CatalogState {
+    pub(crate) current: RwLock<Locale>,
+    pub(crate) current_gen: AtomicU64,
+    pub(crate) external_gen: AtomicU64,
+    pub(crate) external: RwLock<HashMap<String, (u64, String)>>,
+    pub(crate) cache: RwLock<BundleCache>,
+}
+
+impl Default for CatalogState {
+    fn default() -> Self {
+        Self {
+            current: RwLock::new(PreferredLocale::default().0),
             current_gen: AtomicU64::new(0),
             external_gen: AtomicU64::new(0),
             external: RwLock::new(HashMap::new()),
             cache: RwLock::new(BundleCache::default()),
-        })
+        }
     }
+}
 
-    pub(crate) fn with_cache_read<R>(&self, f: impl FnOnce(&BundleCache) -> R) -> R {
-        let guard = self
-            .cache
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        f(&guard)
+pub(crate) struct GlobalCatalog(pub(crate) &'static CatalogState);
+
+impl Default for GlobalCatalog {
+    fn default() -> Self {
+        static STATE: OnceLock<CatalogState> = OnceLock::new();
+        Self(STATE.get_or_init(CatalogState::default))
     }
+}
 
-    pub(crate) fn with_cache_write<R>(&self, f: impl FnOnce(&mut BundleCache) -> R) -> R {
-        let mut guard = self
-            .cache
-            .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        f(&mut guard)
-    }
-
-    pub(crate) fn preferred() -> Locale {
-        sys_locale::get_locale().map_or_else(
-            || Locale::from(DEFAULT_LOCALE),
-            |tag| Locale::from(tag.as_str()),
-        )
-    }
-
-    pub(crate) fn current(&self) -> Locale {
-        self.current
+impl From<&CatalogState> for Locale {
+    fn from(state: &CatalogState) -> Self {
+        state
+            .current
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
     }
+}
 
-    pub(crate) fn make_current(&self, locale: &Locale) {
-        let mut current = self
+pub(crate) struct CurrentLocaleApplied(pub(crate) ());
+
+impl From<(&CatalogState, &Locale)> for CurrentLocaleApplied {
+    fn from((state, locale): (&CatalogState, &Locale)) -> Self {
+        let mut current = state
             .current
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if *current != *locale {
             *current = locale.clone();
-            self.current_gen.fetch_add(1, Ordering::Release);
+            state.current_gen.fetch_add(1, Ordering::Release);
         }
+        Self(())
     }
+}
 
-    pub(crate) fn generations(&self) -> (u64, u64) {
-        (
-            self.current_gen.load(Ordering::Acquire),
-            self.external_gen.load(Ordering::Acquire),
-        )
-    }
+pub(crate) struct ExternalCatalogGen(pub(crate) u64);
 
-    pub(crate) fn external_gen(&self) -> u64 {
-        self.external_gen.load(Ordering::Acquire)
-    }
-
-    pub(crate) fn external_entry(&self, tag: &str) -> Option<(u64, String)> {
-        self.external
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get(tag)
-            .cloned()
-    }
-
-    pub(crate) fn insert_external(&self, tag: &str, source: &str) -> u64 {
-        let mut catalogs = self
+impl From<(&CatalogState, &str, &str)> for ExternalCatalogGen {
+    fn from((state, tag, source): (&CatalogState, &str, &str)) -> Self {
+        let mut catalogs = state
             .external
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let ext_gen = self.external_gen.load(Ordering::Relaxed) + 1;
+        let ext_gen = state.external_gen.load(Ordering::Relaxed) + 1;
         catalogs.insert(tag.to_string(), (ext_gen, source.to_string()));
-        self.external_gen.store(ext_gen, Ordering::Release);
-        ext_gen
+        state.external_gen.store(ext_gen, Ordering::Release);
+        Self(ext_gen)
     }
+}
 
-    pub(crate) fn resolve_tag<'a>(&self, tag: &'a str, ext_gen: u64) -> Cow<'a, str> {
-        if ext_gen == 0 && LocaleCandidates(tag).exact_embedded().is_some() {
-            return Cow::Borrowed(tag);
+pub(crate) struct ResolvedTag<'a>(pub(crate) Cow<'a, str>);
+
+impl<'a> From<(&CatalogState, &'a str, u64)> for ResolvedTag<'a> {
+    fn from((state, tag, ext_gen): (&CatalogState, &'a str, u64)) -> Self {
+        if ext_gen == 0 && ExactEmbeddedCatalog::from(tag).0.is_some() {
+            return Self(Cow::Borrowed(tag));
         }
-        let candidates = LocaleCandidates(tag).list();
+        let candidates = Vec::<String>::from(LocaleCandidates(tag));
         if ext_gen != 0 {
-            let catalogs = self
+            let catalogs = state
                 .external
                 .read()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             if let Some(found) = candidates.iter().find(|key| catalogs.contains_key(*key)) {
-                return Cow::Owned(found.clone());
+                return Self(Cow::Owned(found.clone()));
             }
         }
         if let Some(found) = candidates
             .into_iter()
-            .find(|key| LocaleCandidates(key).exact_embedded().is_some())
+            .find(|key| ExactEmbeddedCatalog::from(key.as_str()).0.is_some())
         {
-            return Cow::Owned(found);
+            return Self(Cow::Owned(found));
         }
-        Cow::Borrowed(DEFAULT_LOCALE)
+        Self(Cow::Borrowed(DEFAULT_LOCALE))
     }
 }

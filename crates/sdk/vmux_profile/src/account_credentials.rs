@@ -4,7 +4,9 @@ use std::{fmt, io};
 use zeroize::Zeroizing;
 
 use crate::platform::{AccountLock, ExistingAccountEnvelope};
-use crate::safe_storage::{SafeStorage, SafeStorageContext, SafeStorageError, SafeStorageName};
+use crate::safe_storage::{
+    ProtectedFileSaved, SafeStorage, SafeStorageContext, SafeStorageError, SafeStorageName,
+};
 
 #[derive(Debug)]
 pub enum AccountCredentialsError {
@@ -80,7 +82,7 @@ impl AccountCredentials {
             .context
             .protected_file(PathBuf::from("account").join(format!("{name}.bin")));
         let Some(envelope) =
-            ExistingAccountEnvelope::try_from((self.context.directory(), file.path()))?.0
+            ExistingAccountEnvelope::try_from((self.context.directory(), file.as_ref()))?.0
         else {
             return Ok(None);
         };
@@ -109,9 +111,9 @@ impl AccountCredentials {
         let lock = self
             .context
             .protected_file(PathBuf::from("account").join(format!("{name}.lock")));
-        let _held = AccountLock::try_from((self.context.directory(), lock.path()))?.0;
+        let _held = AccountLock::try_from((self.context.directory(), lock.as_ref()))?.0;
         if let Some(envelope) =
-            ExistingAccountEnvelope::try_from((self.context.directory(), file.path()))?.0
+            ExistingAccountEnvelope::try_from((self.context.directory(), file.as_ref()))?.0
         {
             let bytes = SafeStorage::open_account(&self.context, &self.scope, &envelope)?;
             if bytes.len() != 48 {
@@ -120,7 +122,7 @@ impl AccountCredentials {
             return Ok((bytes, true));
         }
         let encrypted = SafeStorage::seal_account(&self.context, &self.scope, proposed)?;
-        file.write(&encrypted)?;
+        let _ = ProtectedFileSaved::try_from((&file, encrypted.as_slice()))?;
         Ok((Zeroizing::new(proposed.to_vec()), false))
     }
 }
@@ -158,14 +160,14 @@ mod tests {
         let file = credentials.context.protected_file(
             PathBuf::from("account").join(format!("{}.bin", SafeStorageName::of("existing-only"))),
         );
-        let before = fs::read(file.path()).unwrap();
+        let before = fs::read(file.as_ref()).unwrap();
         assert_eq!(
             &*credentials.load_existing().unwrap().unwrap(),
             proposed.as_ref()
         );
-        assert_eq!(fs::read(file.path()).unwrap(), before);
-        fs::write(file.path(), b"corrupt envelope").unwrap();
+        assert_eq!(fs::read(file.as_ref()).unwrap(), before);
+        fs::write(file.as_ref(), b"corrupt envelope").unwrap();
         assert!(credentials.load_existing().is_err());
-        assert_eq!(fs::read(file.path()).unwrap(), b"corrupt envelope");
+        assert_eq!(fs::read(file.as_ref()).unwrap(), b"corrupt envelope");
     }
 }

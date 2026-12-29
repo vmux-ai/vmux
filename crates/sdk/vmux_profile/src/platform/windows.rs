@@ -1,8 +1,10 @@
 use core::ffi::c_void;
 use std::env;
+#[cfg(feature = "ecs")]
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read};
+#[cfg(feature = "ecs")]
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt, symlink_dir};
 use std::path::{Path, PathBuf};
@@ -13,14 +15,18 @@ use zeroize::{Zeroize, Zeroizing};
 
 #[cfg(feature = "logging")]
 use super::NofollowNonblockApplied;
+#[cfg(feature = "ecs")]
+use super::RelocatedNoReplace;
 use super::{
     AccountLock, BrowserProfileLinkCreated, CurrentRemoteApp, DataBase, ExistingAccountEnvelope,
-    LockDowngradedToShared, NativeHome, RelocatedNoReplace, SafeStorageRootData,
-    SafeStorageRootExistsSilently, SafeStorageRootWritten,
+    LockDowngradedToShared, NativeHome, SafeStorageRootData, SafeStorageRootExistsSilently,
+    SafeStorageRootWritten,
 };
 use crate::account_credentials::AccountCredentialsError;
-use crate::safe_storage::{SafeStorageContext, SafeStorageError};
-use crate::windows_layout::WindowsProfileLayout;
+use crate::safe_storage::{
+    ProtectedFileBytes, ProtectedFileSaved, SafeStorageContext, SafeStorageError,
+};
+use crate::windows_layout::WindowsDataBase;
 use crate::{Product, RemoteAppPaths};
 
 const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
@@ -62,6 +68,7 @@ unsafe extern "system" {
 unsafe extern "system" {
     fn LocalFree(h_mem: *mut c_void) -> *mut c_void;
 
+    #[cfg(feature = "ecs")]
     fn MoveFileExW(
         lp_existing_file_name: *const u16,
         lp_new_file_name: *const u16,
@@ -71,8 +78,11 @@ unsafe extern "system" {
 
 struct WideNullString(Vec<u16>);
 
-impl WideNullString {
-    fn from_os_str(value: &OsStr) -> io::Result<Self> {
+#[cfg(feature = "ecs")]
+impl TryFrom<&OsStr> for WideNullString {
+    type Error = io::Error;
+
+    fn try_from(value: &OsStr) -> io::Result<Self> {
         let mut units: Vec<u16> = value.encode_wide().collect();
         if units.contains(&0) {
             return Err(io::Error::new(
@@ -83,15 +93,13 @@ impl WideNullString {
         units.push(0);
         Ok(Self(units))
     }
+}
 
-    fn from_str(value: &str) -> Self {
+impl From<&str> for WideNullString {
+    fn from(value: &str) -> Self {
         let mut units: Vec<u16> = value.encode_utf16().collect();
         units.push(0);
         Self(units)
-    }
-
-    fn as_ptr(&self) -> *const u16 {
-        self.0.as_ptr()
     }
 }
 
@@ -120,18 +128,26 @@ struct DpapiEnvelope {
     description: WideNullString,
 }
 
-impl DpapiEnvelope {
-    fn current() -> Self {
+impl Default for DpapiEnvelope {
+    fn default() -> Self {
         Self {
             entropy: Product::keychain_service().as_bytes().to_vec(),
-            description: WideNullString::from_str(Product::keychain_label()),
+            description: WideNullString::from(Product::keychain_label()),
         }
     }
+}
 
-    fn protect(&self, plaintext: &[u8]) -> Result<Vec<u8>, SafeStorageError> {
+#[derive(Clone, Copy)]
+struct DpapiProtect<'a>(&'a DpapiEnvelope, &'a [u8]);
+
+impl TryFrom<DpapiProtect<'_>> for Vec<u8> {
+    type Error = SafeStorageError;
+
+    fn try_from(request: DpapiProtect<'_>) -> Result<Self, Self::Error> {
+        let (envelope, plaintext) = (request.0, request.1);
         let cb_in = u32::try_from(plaintext.len())
             .map_err(|_| SafeStorageError::Crypto("DPAPI plaintext exceeds u32 length"))?;
-        let cb_entropy = u32::try_from(self.entropy.len())
+        let cb_entropy = u32::try_from(envelope.entropy.len())
             .map_err(|_| SafeStorageError::Crypto("DPAPI entropy exceeds u32 length"))?;
         let input = DataBlob {
             cb_data: cb_in,
@@ -139,7 +155,7 @@ impl DpapiEnvelope {
         };
         let entropy = DataBlob {
             cb_data: cb_entropy,
-            pb_data: self.entropy.as_ptr().cast_mut(),
+            pb_data: envelope.entropy.as_ptr().cast_mut(),
         };
         let mut output = DataBlob {
             cb_data: 0,
@@ -148,7 +164,7 @@ impl DpapiEnvelope {
         let ok = unsafe {
             CryptProtectData(
                 &input,
-                self.description.as_ptr(),
+                envelope.description.0.as_ptr(),
                 &entropy,
                 ptr::null_mut(),
                 ptr::null_mut(),
@@ -173,10 +189,18 @@ impl DpapiEnvelope {
         let bytes = unsafe { slice::from_raw_parts(guard.ptr, guard.len) };
         Ok(bytes.to_vec())
     }
+}
 
-    fn unprotect(&self, ciphertext: &[u8]) -> Result<Zeroizing<Vec<u8>>, SafeStorageError> {
+#[derive(Clone, Copy)]
+struct DpapiUnprotect<'a>(&'a DpapiEnvelope, &'a [u8]);
+
+impl TryFrom<DpapiUnprotect<'_>> for Zeroizing<Vec<u8>> {
+    type Error = SafeStorageError;
+
+    fn try_from(request: DpapiUnprotect<'_>) -> Result<Self, Self::Error> {
+        let (envelope, ciphertext) = (request.0, request.1);
         let cb_in = u32::try_from(ciphertext.len()).map_err(|_| SafeStorageError::CorruptRoot)?;
-        let cb_entropy = u32::try_from(self.entropy.len())
+        let cb_entropy = u32::try_from(envelope.entropy.len())
             .map_err(|_| SafeStorageError::Crypto("DPAPI entropy exceeds u32 length"))?;
         let input = DataBlob {
             cb_data: cb_in,
@@ -184,7 +208,7 @@ impl DpapiEnvelope {
         };
         let entropy = DataBlob {
             cb_data: cb_entropy,
-            pb_data: self.entropy.as_ptr().cast_mut(),
+            pb_data: envelope.entropy.as_ptr().cast_mut(),
         };
         let mut output = DataBlob {
             cb_data: 0,
@@ -216,7 +240,7 @@ impl DpapiEnvelope {
             return Err(SafeStorageError::CorruptRoot);
         }
         let bytes = unsafe { slice::from_raw_parts(guard.ptr, guard.len) };
-        Ok(Zeroizing::new(bytes.to_vec()))
+        Ok(Self::new(bytes.to_vec()))
     }
 }
 
@@ -226,10 +250,10 @@ impl From<()> for NativeHome {
     }
 }
 
-impl From<PathBuf> for DataBase {
-    fn from(home: PathBuf) -> Self {
+impl From<DataBase<'_>> for PathBuf {
+    fn from(home: DataBase<'_>) -> Self {
         let local = env::var("LOCALAPPDATA").ok();
-        Self(WindowsProfileLayout::data_base_for(local.as_deref(), &home))
+        Self::from(WindowsDataBase(local.as_deref(), home.0))
     }
 }
 
@@ -237,7 +261,8 @@ impl TryFrom<CurrentRemoteApp> for RemoteAppPaths {
     type Error = ();
 
     fn try_from(CurrentRemoteApp: CurrentRemoteApp) -> Result<Self, Self::Error> {
-        let base = DataBase::from(NativeHome::from(()).0).0;
+        let home = NativeHome::from(()).0;
+        let base = PathBuf::from(DataBase(home.as_path()));
         Ok(Self::at(base.join(Product::remote_data_name())))
     }
 }
@@ -274,13 +299,14 @@ impl TryFrom<&File> for LockDowngradedToShared {
     }
 }
 
+#[cfg(feature = "ecs")]
 impl TryFrom<(&Path, &Path)> for RelocatedNoReplace {
     type Error = io::Error;
 
     fn try_from((source, target): (&Path, &Path)) -> io::Result<Self> {
-        let src = WideNullString::from_os_str(source.as_os_str())?;
-        let dst = WideNullString::from_os_str(target.as_os_str())?;
-        let status = unsafe { MoveFileExW(src.as_ptr(), dst.as_ptr(), 0) };
+        let src = WideNullString::try_from(source.as_os_str())?;
+        let dst = WideNullString::try_from(target.as_os_str())?;
+        let status = unsafe { MoveFileExW(src.0.as_ptr(), dst.0.as_ptr(), 0) };
         if status != 0 {
             Ok(Self(()))
         } else {
@@ -388,13 +414,13 @@ impl TryFrom<(&SafeStorageContext, bool)> for SafeStorageRootData {
 
     fn try_from((context, _silent): (&SafeStorageContext, bool)) -> Result<Self, Self::Error> {
         context.require_desktop_process()?;
-        let Some(ciphertext) = context.protected_file(DPAPI_ROOT_FILE).read()? else {
+        let file = context.protected_file(DPAPI_ROOT_FILE);
+        let Some(ciphertext) = ProtectedFileBytes::try_from(&file)?.0 else {
             return Ok(Self(None));
         };
-        DpapiEnvelope::current()
-            .unprotect(&ciphertext)
-            .map(Some)
-            .map(Self)
+        let envelope = DpapiEnvelope::default();
+        Zeroizing::<Vec<u8>>::try_from(DpapiUnprotect(&envelope, ciphertext.as_slice()))
+            .map(|plain| Self(Some(plain)))
     }
 }
 
@@ -403,8 +429,10 @@ impl TryFrom<(&SafeStorageContext, &[u8])> for SafeStorageRootWritten {
 
     fn try_from((context, payload): (&SafeStorageContext, &[u8])) -> Result<Self, Self::Error> {
         context.require_desktop_process()?;
-        let ciphertext = DpapiEnvelope::current().protect(payload)?;
-        context.protected_file(DPAPI_ROOT_FILE).write(&ciphertext)?;
+        let envelope = DpapiEnvelope::default();
+        let ciphertext = Vec::<u8>::try_from(DpapiProtect(&envelope, payload))?;
+        let file = context.protected_file(DPAPI_ROOT_FILE);
+        let _ = ProtectedFileSaved::try_from((&file, ciphertext.as_slice()))?;
         Ok(Self(()))
     }
 }

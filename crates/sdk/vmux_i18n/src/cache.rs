@@ -1,11 +1,12 @@
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use fluent_bundle::concurrent::FluentBundle;
 use fluent_bundle::{FluentArgs, FluentResource};
 
-use crate::candidates::{FluentCatalog, LocaleCandidates};
-use crate::catalog::CatalogState;
+use crate::candidates::{BuiltBundle, ExactEmbeddedCatalog};
+use crate::catalog::{CatalogState, ResolvedTag};
 use crate::{DEFAULT_LOCALE, Locale, TranslationValue};
 
 type ConcurrentBundle = FluentBundle<FluentResource>;
@@ -40,60 +41,58 @@ struct BundleTable {
     embedded_default: Option<Arc<ConcurrentBundle>>,
 }
 
-impl BundleTable {
-    fn format_message(
-        bundle: &ConcurrentBundle,
-        id: &str,
-        args: Option<&FluentArgs<'_>>,
-    ) -> Option<String> {
-        let pattern = bundle.get_message(id)?.value()?;
+struct FormattedMessage(Option<String>);
+
+impl From<(&ConcurrentBundle, &str, Option<&FluentArgs<'_>>)> for FormattedMessage {
+    fn from((bundle, id, args): (&ConcurrentBundle, &str, Option<&FluentArgs<'_>>)) -> Self {
+        let Some(pattern) = bundle.get_message(id).and_then(|message| message.value()) else {
+            return Self(None);
+        };
         let mut errors = Vec::new();
         let value = bundle.format_pattern(pattern, args, &mut errors);
-        errors.is_empty().then(|| value.into_owned())
+        Self(errors.is_empty().then(|| value.into_owned()))
     }
+}
 
-    fn format_tag(
-        state: &CatalogState,
-        tag: &str,
-        id: &str,
-        args: Option<&FluentArgs<'_>>,
-        ext_gen: u64,
-    ) -> Option<String> {
-        let fast = state.with_cache_read(|cache| {
-            cache
-                .table
-                .bundles
-                .get(tag)
-                .filter(|entry| entry.seen_gen == ext_gen)
-                .map(|entry| Arc::clone(&entry.bundle))
-        });
-        let bundle = match fast {
-            Some(bundle) => bundle,
-            None => Self::load_tag(state, tag, ext_gen),
-        };
-        Self::format_message(&bundle, id, args)
-    }
+struct LoadedTagBundle(Arc<ConcurrentBundle>);
 
-    fn load_tag(state: &CatalogState, tag: &str, ext_gen: u64) -> Arc<ConcurrentBundle> {
-        let external = (ext_gen != 0).then(|| state.external_entry(tag)).flatten();
+impl From<(&CatalogState, &str, u64)> for LoadedTagBundle {
+    fn from((state, tag, ext_gen): (&CatalogState, &str, u64)) -> Self {
+        let external = (ext_gen != 0)
+            .then(|| {
+                state
+                    .external
+                    .read()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .get(tag)
+                    .cloned()
+            })
+            .flatten();
         let entry_rev = external.as_ref().map_or(0, |(rev, _)| *rev);
-        if let Some(reused) = state.with_cache_write(|cache| {
-            let entry = cache.table.bundles.get_mut(tag)?;
-            if entry.entry_rev == entry_rev {
+        {
+            let mut cache = state
+                .cache
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some(entry) = cache.table.bundles.get_mut(tag)
+                && entry.entry_rev == entry_rev
+            {
                 entry.seen_gen = ext_gen;
-                return Some(Arc::clone(&entry.bundle));
+                return Self(Arc::clone(&entry.bundle));
             }
-            None
-        }) {
-            return reused;
         }
         let bundle = Arc::new(
-            FluentCatalog(tag)
-                .build_bundle(external.as_ref().map(|(_, source)| source.as_str()))
-                .unwrap_or_else(|error| panic!("invalid {tag} Fluent catalog: {error}")),
+            BuiltBundle::try_from((tag, external.as_ref().map(|(_, source)| source.as_str())))
+                .unwrap_or_else(|error| panic!("invalid {tag} Fluent catalog: {error}"))
+                .0,
         );
-        state.with_cache_write(|cache| {
-            cache.table.bundles.insert(
+        state
+            .cache
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .table
+            .bundles
+            .insert(
                 tag.to_string(),
                 CachedBundle {
                     seen_gen: ext_gen,
@@ -101,28 +100,99 @@ impl BundleTable {
                     bundle: Arc::clone(&bundle),
                 },
             );
-        });
-        bundle
+        Self(bundle)
     }
+}
 
-    fn format_embedded_default(
-        state: &CatalogState,
-        id: &str,
-        args: Option<&FluentArgs<'_>>,
-    ) -> Option<String> {
-        if let Some(bundle) = state.with_cache_read(|cache| cache.table.embedded_default.clone()) {
-            return Self::format_message(&bundle, id, args);
+struct TagMessage(Option<String>);
+
+impl From<(&CatalogState, &str, &str, Option<&FluentArgs<'_>>, u64)> for TagMessage {
+    fn from(
+        (state, tag, id, args, ext_gen): (&CatalogState, &str, &str, Option<&FluentArgs<'_>>, u64),
+    ) -> Self {
+        let fast = state
+            .cache
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .table
+            .bundles
+            .get(tag)
+            .filter(|entry| entry.seen_gen == ext_gen)
+            .map(|entry| Arc::clone(&entry.bundle));
+        let bundle = fast.unwrap_or_else(|| LoadedTagBundle::from((state, tag, ext_gen)).0);
+        Self(FormattedMessage::from((bundle.as_ref(), id, args)).0)
+    }
+}
+
+struct EmbeddedDefaultMessage(Option<String>);
+
+impl From<(&CatalogState, &str, Option<&FluentArgs<'_>>)> for EmbeddedDefaultMessage {
+    fn from((state, id, args): (&CatalogState, &str, Option<&FluentArgs<'_>>)) -> Self {
+        let cached = state
+            .cache
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .table
+            .embedded_default
+            .clone();
+        if let Some(bundle) = cached {
+            return Self(FormattedMessage::from((bundle.as_ref(), id, args)).0);
         }
-        let source = LocaleCandidates(DEFAULT_LOCALE).exact_embedded()?;
+        let Some(source) = ExactEmbeddedCatalog::from(DEFAULT_LOCALE).0 else {
+            return Self(None);
+        };
         let built = Arc::new(
-            FluentCatalog(DEFAULT_LOCALE)
-                .bundle_from_source(source)
-                .unwrap_or_else(|error| panic!("invalid {DEFAULT_LOCALE} Fluent catalog: {error}")),
+            BuiltBundle::try_from((DEFAULT_LOCALE, source))
+                .unwrap_or_else(|error| panic!("invalid {DEFAULT_LOCALE} Fluent catalog: {error}"))
+                .0,
         );
-        let bundle = state.with_cache_write(|cache| {
+        let bundle = {
+            let mut cache = state
+                .cache
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             Arc::clone(cache.table.embedded_default.get_or_insert(built))
-        });
-        Self::format_message(&bundle, id, args)
+        };
+        Self(FormattedMessage::from((bundle.as_ref(), id, args)).0)
+    }
+}
+
+struct FallbackTranslation(String);
+
+impl<'a>
+    From<(
+        &CatalogState,
+        &str,
+        &str,
+        &[(&'a str, TranslationValue<'a>)],
+        u64,
+    )> for FallbackTranslation
+{
+    fn from(
+        (state, tag, id, args, ext_gen): (
+            &CatalogState,
+            &str,
+            &str,
+            &[(&'a str, TranslationValue<'a>)],
+            u64,
+        ),
+    ) -> Self {
+        let fluent_args = FluentArgMap::from(args);
+        let arg_ref = fluent_args.0.as_ref();
+        let translated = TagMessage::from((state, tag, id, arg_ref, ext_gen))
+            .0
+            .or_else(|| {
+                (tag != DEFAULT_LOCALE)
+                    .then(|| TagMessage::from((state, DEFAULT_LOCALE, id, arg_ref, ext_gen)).0)
+                    .flatten()
+            })
+            .or_else(|| {
+                (ext_gen != 0)
+                    .then(|| EmbeddedDefaultMessage::from((state, id, arg_ref)).0)
+                    .flatten()
+            })
+            .unwrap_or_else(|| id.to_string());
+        Self(translated)
     }
 }
 
@@ -132,77 +202,81 @@ pub(crate) struct BundleCache {
     table: BundleTable,
 }
 
-impl BundleCache {
-    pub(crate) fn insert_registered(&mut self, tag: &str, ext_gen: u64, bundle: ConcurrentBundle) {
-        self.table.bundles.insert(
-            tag.to_string(),
-            CachedBundle {
-                seen_gen: ext_gen,
-                entry_rev: ext_gen,
-                bundle: Arc::new(bundle),
-            },
-        );
-    }
+pub(crate) struct RegisteredBundle(pub(crate) ());
 
-    pub(crate) fn translate_current(
-        state: &CatalogState,
-        id: &str,
-        args: &[(&str, TranslationValue<'_>)],
-    ) -> String {
-        let (cur_gen, ext_gen) = state.generations();
-        let cached_tag = state.with_cache_read(|cache| {
-            cache
-                .current
-                .as_ref()
-                .filter(|(c, e, _)| *c == cur_gen && *e == ext_gen)
-                .map(|(_, _, tag)| tag.clone())
-        });
+impl From<(&CatalogState, &str, u64, ConcurrentBundle)> for RegisteredBundle {
+    fn from((state, tag, ext_gen, bundle): (&CatalogState, &str, u64, ConcurrentBundle)) -> Self {
+        state
+            .cache
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .table
+            .bundles
+            .insert(
+                tag.to_string(),
+                CachedBundle {
+                    seen_gen: ext_gen,
+                    entry_rev: ext_gen,
+                    bundle: Arc::new(bundle),
+                },
+            );
+        Self(())
+    }
+}
+
+pub(crate) struct CurrentTranslation(pub(crate) String);
+
+impl<'a> From<(&CatalogState, &str, &[(&'a str, TranslationValue<'a>)])> for CurrentTranslation {
+    fn from((state, id, args): (&CatalogState, &str, &[(&'a str, TranslationValue<'a>)])) -> Self {
+        let cur_gen = state.current_gen.load(Ordering::Acquire);
+        let ext_gen = state.external_gen.load(Ordering::Acquire);
+        let cached_tag = state
+            .cache
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .current
+            .as_ref()
+            .filter(|(c, e, _)| *c == cur_gen && *e == ext_gen)
+            .map(|(_, _, tag)| tag.clone());
         let tag = match cached_tag {
             Some(tag) => tag,
             None => {
-                let resolved = state
-                    .resolve_tag(state.current().as_str(), ext_gen)
+                let current = Locale::from(state);
+                let resolved = ResolvedTag::from((state, current.as_str(), ext_gen))
+                    .0
                     .into_owned();
-                state.with_cache_write(|cache| {
-                    cache.current = Some((cur_gen, ext_gen, resolved.clone()));
-                });
+                state
+                    .cache
+                    .write()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .current = Some((cur_gen, ext_gen, resolved.clone()));
                 resolved
             }
         };
-        Self::format_fallback(state, &tag, id, args, ext_gen)
+        Self(FallbackTranslation::from((state, tag.as_str(), id, args, ext_gen)).0)
     }
+}
 
-    pub(crate) fn translate_for(
-        state: &CatalogState,
-        locale: &Locale,
-        id: &str,
-        args: &[(&str, TranslationValue<'_>)],
-    ) -> String {
-        let ext_gen = state.external_gen();
-        let tag = state.resolve_tag(locale.as_str(), ext_gen);
-        Self::format_fallback(state, tag.as_ref(), id, args, ext_gen)
-    }
+pub(crate) struct LocaleTranslation(pub(crate) String);
 
-    fn format_fallback(
-        state: &CatalogState,
-        tag: &str,
-        id: &str,
-        args: &[(&str, TranslationValue<'_>)],
-        ext_gen: u64,
-    ) -> String {
-        let fluent_args = FluentArgMap::from(args);
-        let arg_ref = fluent_args.0.as_ref();
-        BundleTable::format_tag(state, tag, id, arg_ref, ext_gen)
-            .or_else(|| {
-                (tag != DEFAULT_LOCALE)
-                    .then(|| BundleTable::format_tag(state, DEFAULT_LOCALE, id, arg_ref, ext_gen))
-                    .flatten()
-            })
-            .or_else(|| {
-                (ext_gen != 0)
-                    .then(|| BundleTable::format_embedded_default(state, id, arg_ref))
-                    .flatten()
-            })
-            .unwrap_or_else(|| id.to_string())
+impl<'a>
+    From<(
+        &CatalogState,
+        &Locale,
+        &str,
+        &[(&'a str, TranslationValue<'a>)],
+    )> for LocaleTranslation
+{
+    fn from(
+        (state, locale, id, args): (
+            &CatalogState,
+            &Locale,
+            &str,
+            &[(&'a str, TranslationValue<'a>)],
+        ),
+    ) -> Self {
+        let ext_gen = state.external_gen.load(Ordering::Acquire);
+        let tag = ResolvedTag::from((state, locale.as_str(), ext_gen)).0;
+        Self(FallbackTranslation::from((state, tag.as_ref(), id, args, ext_gen)).0)
     }
 }

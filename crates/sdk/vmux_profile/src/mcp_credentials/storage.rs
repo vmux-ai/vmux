@@ -88,7 +88,8 @@ impl McpCredentialStorage {
         &self,
         server: &str,
     ) -> Result<Option<McpOauthCredentials>, McpCredentialStorageError> {
-        McpAccountLoaded::try_from((&self.backend, &self.paths, self.account(server).as_str()))
+        let account = format!("{}:{server}", self.profile);
+        McpAccountLoaded::try_from((&self.backend, &self.paths, account.as_str()))
             .map(|loaded| loaded.0)
     }
 
@@ -97,24 +98,21 @@ impl McpCredentialStorage {
         server: &str,
         credentials: &McpOauthCredentials,
     ) -> Result<(), McpCredentialStorageError> {
+        let account = format!("{}:{server}", self.profile);
         let bytes = serde_json::to_vec(credentials)
             .map_err(|error| McpCredentialStorageError::Encoding(error.to_string()))?;
         McpAccountStored::try_from((
             &self.backend,
             &self.paths,
-            self.account(server).as_str(),
+            account.as_str(),
             bytes.as_slice(),
         ))
         .map(|_| ())
     }
 
     pub fn remove(&self, server: &str) -> Result<(), McpCredentialStorageError> {
-        McpAccountRemoved::try_from((&self.backend, &self.paths, self.account(server).as_str()))
-            .map(|_| ())
-    }
-
-    fn account(&self, server: &str) -> String {
-        format!("{}:{server}", self.profile)
+        let account = format!("{}:{server}", self.profile);
+        McpAccountRemoved::try_from((&self.backend, &self.paths, account.as_str())).map(|_| ())
     }
 }
 

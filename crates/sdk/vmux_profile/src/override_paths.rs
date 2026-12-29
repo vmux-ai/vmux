@@ -4,6 +4,29 @@ use std::{env, process};
 use crate::platform::NativeHome;
 use crate::{BUILD_PROFILE, Environment, Paths, PlatformDataBase, Product, Profile};
 
+struct CargoTestExecutable(bool);
+
+impl From<&Path> for CargoTestExecutable {
+    fn from(exe: &Path) -> Self {
+        let Some(parent_name) = exe
+            .parent()
+            .and_then(|parent| parent.file_name())
+            .and_then(|name| name.to_str())
+        else {
+            return Self(false);
+        };
+        let Some(stem) = exe.file_stem().and_then(|name| name.to_str()) else {
+            return Self(false);
+        };
+        if parent_name == "deps" {
+            return Self(stem.rsplit_once('-').is_some_and(|(_, hash)| {
+                hash.len() >= 8 && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+            }));
+        }
+        Self(parent_name.starts_with("rustdoctest") && stem == "rust_out")
+    }
+}
+
 struct ResolvedProfileData {
     data: PathBuf,
     isolated: bool,
@@ -12,8 +35,8 @@ struct ResolvedProfileData {
     profile_raw: Option<String>,
 }
 
-impl ResolvedProfileData {
-    fn resolve() -> Self {
+impl Default for ResolvedProfileData {
+    fn default() -> Self {
         let env = Environment::current();
         let env_test = env.test;
         if let Some(mut data) = env.data_dir {
@@ -29,9 +52,15 @@ impl ResolvedProfileData {
                 profile_raw: env.profile_raw,
             };
         }
-        if Self::is_cargo_test_process(env.cargo_test_env)
-            && !Self::has_explicit_non_personal_profile(env.profile_raw.as_deref())
-        {
+        let is_cargo_test = env.cargo_test_env
+            && env::current_exe()
+                .ok()
+                .is_some_and(|exe| CargoTestExecutable::from(exe.as_path()).0);
+        let has_explicit_non_personal = env
+            .profile_raw
+            .as_deref()
+            .is_some_and(|raw| !raw.trim().is_empty() && Profile::named(raw).id() != "personal");
+        if is_cargo_test && !has_explicit_non_personal {
             let mut data = env::temp_dir().join(format!("vmux-test-{}", process::id()));
             if env_test {
                 data = data.join("test");
@@ -49,7 +78,7 @@ impl ResolvedProfileData {
                 profile_raw: env.profile_raw,
             };
         }
-        let base = PlatformDataBase(NativeHome::from(()).0).resolve();
+        let base = PathBuf::from(PlatformDataBase(NativeHome::from(()).0));
         let mut data = base.join(Product::data_name());
         if env_test {
             data = data.join("test");
@@ -67,63 +96,20 @@ impl ResolvedProfileData {
             profile_raw: env.profile_raw,
         }
     }
+}
 
-    fn current_profile(&self) -> Profile {
-        if self.cargo_test_isolated {
-            Profile::named("test")
+impl From<&ResolvedProfileData> for Profile {
+    fn from(resolved: &ResolvedProfileData) -> Self {
+        if resolved.cargo_test_isolated {
+            Self::named("test")
         } else {
-            Profile::named(self.profile_raw.as_deref().unwrap_or_default())
+            Self::named(resolved.profile_raw.as_deref().unwrap_or_default())
         }
-    }
-
-    fn has_explicit_non_personal_profile(profile_raw: Option<&str>) -> bool {
-        let Some(raw) = profile_raw else {
-            return false;
-        };
-        !raw.trim().is_empty() && Profile::named(raw).id() != "personal"
-    }
-
-    fn is_cargo_test_process(has_cargo_env: bool) -> bool {
-        if !has_cargo_env {
-            return false;
-        }
-        let Ok(exe) = env::current_exe() else {
-            return false;
-        };
-        Self::is_cargo_test_executable(&exe)
-    }
-
-    fn is_cargo_test_executable(exe: &Path) -> bool {
-        let Some(parent_name) = exe
-            .parent()
-            .and_then(|parent| parent.file_name())
-            .and_then(|name| name.to_str())
-        else {
-            return false;
-        };
-        let Some(stem) = exe.file_stem().and_then(|name| name.to_str()) else {
-            return false;
-        };
-        if parent_name == "deps" {
-            return stem.rsplit_once('-').is_some_and(|(_, hash)| {
-                hash.len() >= 8 && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
-            });
-        }
-        parent_name.starts_with("rustdoctest") && stem == "rust_out"
     }
 }
 
-impl Paths {
-    pub fn current() -> Self {
-        let resolved = ResolvedProfileData::resolve();
-        Self::from_resolved(resolved.current_profile(), resolved)
-    }
-
-    pub fn for_profile(profile: Profile) -> Self {
-        Self::from_resolved(profile, ResolvedProfileData::resolve())
-    }
-
-    fn from_resolved(profile: Profile, resolved: ResolvedProfileData) -> Self {
+impl From<(Profile, ResolvedProfileData)> for Paths {
+    fn from((profile, resolved): (Profile, ResolvedProfileData)) -> Self {
         let (config, home) = Self::native_paths(&resolved.data, resolved.isolated);
         Self {
             build: BUILD_PROFILE,
@@ -134,6 +120,17 @@ impl Paths {
             store_override: None,
             test: resolved.test,
         }
+    }
+}
+
+impl Paths {
+    pub fn current() -> Self {
+        let resolved = ResolvedProfileData::default();
+        Self::from((Profile::from(&resolved), resolved))
+    }
+
+    pub fn for_profile(profile: Profile) -> Self {
+        Self::from((profile, ResolvedProfileData::default()))
     }
 
     pub fn isolated_at(profile: Profile, data: PathBuf) -> Self {
@@ -170,7 +167,7 @@ mod tests {
             "/tmp/rustdoctestabc123/rust_out",
         ] {
             assert!(
-                ResolvedProfileData::is_cargo_test_executable(Path::new(test_exe)),
+                CargoTestExecutable::from(Path::new(test_exe)).0,
                 "expected Cargo test harness match for {test_exe}"
             );
         }
@@ -186,7 +183,7 @@ mod tests {
             "/usr/local/bin/vmux-1234567890abcdef",
         ] {
             assert!(
-                !ResolvedProfileData::is_cargo_test_executable(Path::new(non_test_exe)),
+                !CargoTestExecutable::from(Path::new(non_test_exe)).0,
                 "did not expect Cargo test harness match for {non_test_exe}"
             );
         }

@@ -4,10 +4,14 @@ use std::fmt::{self, Display, Formatter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use cipher::SafeStorageCipher;
+use cipher::{
+    OpenedAccount, OpenedMcp, SafeStorageCipher, SealedAccount, SealedMcp, UnwrappedVaultKey,
+    WrappedVaultKey,
+};
 pub use file::ProtectedFile;
+pub(crate) use file::{ProtectedFileBytes, ProtectedFileRemoved, ProtectedFileSaved};
 use ring::digest;
-use root::RootKeyStore;
+use root::{ResolvedRootKey, SilentRootKey};
 use zeroize::Zeroizing;
 
 mod cipher;
@@ -169,10 +173,10 @@ impl SafeStorageContext {
     }
 
     pub fn protected_file(&self, relative: impl AsRef<Path>) -> ProtectedFile {
-        ProtectedFile::new(
+        ProtectedFile::from((
             self.directory().to_path_buf(),
             self.directory().join(relative),
-        )
+        ))
     }
 
     pub(crate) fn directory(&self) -> &Path {
@@ -214,9 +218,8 @@ pub struct SafeStorage(SafeStorageContext);
 
 impl SafeStorage {
     pub fn browser_key() -> Result<BrowserKey, SafeStorageError> {
-        Self(SafeStorageContext::current())
-            .cipher(true)?
-            .browser_key()
+        let cipher = Self(SafeStorageContext::current()).cipher(true)?;
+        BrowserKey::try_from(&cipher)
     }
 
     pub(crate) fn seal_mcp(
@@ -224,9 +227,8 @@ impl SafeStorage {
         account: &str,
         plaintext: &[u8],
     ) -> Result<Vec<u8>, SafeStorageError> {
-        Self(context.clone())
-            .cipher(true)?
-            .seal_mcp(account, plaintext)
+        let cipher = Self(context.clone()).cipher(true)?;
+        SealedMcp::try_from((&cipher, account, plaintext)).map(|sealed| sealed.0)
     }
 
     pub(crate) fn open_mcp(
@@ -234,9 +236,8 @@ impl SafeStorage {
         account: &str,
         ciphertext: &[u8],
     ) -> Result<Zeroizing<Vec<u8>>, SafeStorageError> {
-        Self(context.clone())
-            .cipher(false)?
-            .open_mcp(account, ciphertext)
+        let cipher = Self(context.clone()).cipher(false)?;
+        OpenedMcp::try_from((&cipher, account, ciphertext)).map(|opened| opened.0)
     }
 
     pub(crate) fn seal_account(
@@ -244,9 +245,8 @@ impl SafeStorage {
         scope: &str,
         plaintext: &[u8],
     ) -> Result<Vec<u8>, SafeStorageError> {
-        Self(context.clone())
-            .cipher(true)?
-            .seal_account(scope, plaintext)
+        let cipher = Self(context.clone()).cipher(true)?;
+        SealedAccount::try_from((&cipher, scope, plaintext)).map(|sealed| sealed.0)
     }
 
     pub(crate) fn open_account(
@@ -254,9 +254,8 @@ impl SafeStorage {
         scope: &str,
         ciphertext: &[u8],
     ) -> Result<Zeroizing<Vec<u8>>, SafeStorageError> {
-        Self(context.clone())
-            .cipher(false)?
-            .open_account(scope, ciphertext)
+        let cipher = Self(context.clone()).cipher(false)?;
+        OpenedAccount::try_from((&cipher, scope, ciphertext)).map(|opened| opened.0)
     }
 
     pub(crate) fn open_account_silent(
@@ -267,7 +266,7 @@ impl SafeStorage {
         let Some(cipher) = Self(context.clone()).cipher_silent()? else {
             return Ok(None);
         };
-        cipher.open_account(scope, ciphertext).map(Some)
+        OpenedAccount::try_from((&cipher, scope, ciphertext)).map(|opened| Some(opened.0))
     }
 
     pub fn wrap_vault_key(
@@ -275,9 +274,8 @@ impl SafeStorage {
         vault_id: &str,
         key: &[u8],
     ) -> Result<Vec<u8>, SafeStorageError> {
-        Self(context.clone())
-            .cipher(true)?
-            .wrap_vault_key(vault_id, key)
+        let cipher = Self(context.clone()).cipher(true)?;
+        WrappedVaultKey::try_from((&cipher, vault_id, key)).map(|wrapped| wrapped.0)
     }
 
     pub fn unwrap_vault_key(
@@ -285,9 +283,8 @@ impl SafeStorage {
         vault_id: &str,
         ciphertext: &[u8],
     ) -> Result<Zeroizing<Vec<u8>>, SafeStorageError> {
-        Self(context.clone())
-            .cipher(false)?
-            .unwrap_vault_key(vault_id, ciphertext)
+        let cipher = Self(context.clone()).cipher(false)?;
+        UnwrappedVaultKey::try_from((&cipher, vault_id, ciphertext)).map(|unwrapped| unwrapped.0)
     }
 
     pub fn unwrap_vault_key_silent(
@@ -298,18 +295,17 @@ impl SafeStorage {
         let Some(cipher) = Self(context.clone()).cipher_silent()? else {
             return Ok(None);
         };
-        cipher.unwrap_vault_key(vault_id, ciphertext).map(Some)
+        UnwrappedVaultKey::try_from((&cipher, vault_id, ciphertext))
+            .map(|unwrapped| Some(unwrapped.0))
     }
 
     fn cipher(&self, create: bool) -> Result<SafeStorageCipher, SafeStorageError> {
-        let root = RootKeyStore::new(self.0.clone()).root_key(create)?;
-        Ok(SafeStorageCipher::new(root))
+        let root = ResolvedRootKey::try_from((&self.0, create))?.0;
+        Ok(SafeStorageCipher::from(root))
     }
 
     fn cipher_silent(&self) -> Result<Option<SafeStorageCipher>, SafeStorageError> {
-        RootKeyStore::new(self.0.clone())
-            .root_key_silent()
-            .map(|root| root.map(SafeStorageCipher::new))
+        SilentRootKey::try_from(&self.0).map(|root| root.0.map(SafeStorageCipher::from))
     }
 }
 

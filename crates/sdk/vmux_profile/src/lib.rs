@@ -26,7 +26,7 @@ pub use storage::{
 };
 pub use windows_layout::{RelocationError, RelocationSpec, WindowsProfileLayout};
 
-use storage::fs::ProfileFs;
+use storage::fs::{EnsuredDir, EnsuredProjectsDir};
 
 pub mod account_credentials;
 mod credentials;
@@ -248,7 +248,7 @@ impl ProjectsDirectory {
     }
 
     pub fn ensure_at(path: PathBuf) -> Result<Self, ProjectsDirectoryError> {
-        ProfileFs::ensure_projects_dir(path).map(Self)
+        EnsuredProjectsDir::try_from(path).map(|dir| Self(dir.0))
     }
 
     pub fn contains(&self, path: &Path) -> bool {
@@ -268,9 +268,9 @@ impl From<ProjectsDirectory> for PathBuf {
 
 pub(crate) struct PlatformDataBase(pub(crate) PathBuf);
 
-impl PlatformDataBase {
-    pub(crate) fn resolve(self) -> PathBuf {
-        platform::DataBase::from(self.0).0
+impl From<PlatformDataBase> for PathBuf {
+    fn from(base: PlatformDataBase) -> Self {
+        Self::from(platform::DataBase(base.0.as_path()))
     }
 }
 
@@ -357,7 +357,7 @@ impl Paths {
 
     pub fn store(&self) -> PathBuf {
         let dir = self.store_override.as_deref().unwrap_or(&self.data);
-        ProfileFs::ensure_dir_all(dir);
+        let _ = EnsuredDir::from(dir);
         dir.to_path_buf()
     }
 
