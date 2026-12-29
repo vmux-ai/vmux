@@ -213,7 +213,6 @@ fn configure_service(
         };
         let result = (|| -> crate::Result<()> {
             let product = settings.0.product(&checkout.root)?;
-            let (profile, label) = ServicePlistTemplate::service_identity(&settings.0, &product)?;
             let service = bundle
                 .0
                 .join("Contents/Library/LoginItems")
@@ -249,17 +248,12 @@ fn configure_service(
                 {
                     continue;
                 }
-                let bundle_id = settings
-                    .0
-                    .get("VMUX_BUNDLE_ID")
-                    .unwrap_or(OsStr::new("ai.vmux.desktop"))
-                    .to_string_lossy();
-                let (info_bytes, bytes) = ServicePlistTemplate(&bytes.0)
-                    .service_plists(&product, &label, profile, &bundle_id)?;
+                let ServicePlistTemplate { info, launch } =
+                    ServicePlistTemplate::try_from((bytes.0.as_slice(), &settings.0, &product))?;
                 commands.spawn(WriteRequest::from((
                     entity,
                     service.join("Info.plist"),
-                    info_bytes,
+                    info,
                 )));
                 commands.spawn(CopyRequest::from((
                     entity,
@@ -272,7 +266,7 @@ fn configure_service(
                         .0
                         .join("Contents/Library/LaunchAgents")
                         .join(product.value("VMUX_HOST_AGENT_PLIST")),
-                    bytes,
+                    launch,
                 )));
                 commands.entity(receipt).despawn();
                 prepared = true;
@@ -292,13 +286,27 @@ fn configure_service(
     }
 }
 
-struct ServicePlistTemplate<'a>(&'a [u8]);
+struct ServicePlistTemplate {
+    info: Vec<u8>,
+    launch: Vec<u8>,
+}
 
-impl ServicePlistTemplate<'_> {
-    fn service_identity<'a>(
-        environment: &'a crate::environment::Environment,
-        product: &crate::product::ProductMetadata,
-    ) -> crate::Result<(&'a str, String)> {
+impl
+    TryFrom<(
+        &[u8],
+        &crate::environment::Environment,
+        &crate::product::ProductMetadata,
+    )> for ServicePlistTemplate
+{
+    type Error = Box<dyn std::error::Error + Send + Sync>;
+
+    fn try_from(
+        (template, environment, product): (
+            &[u8],
+            &crate::environment::Environment,
+            &crate::product::ProductMetadata,
+        ),
+    ) -> crate::Result<Self> {
         let profile = environment
             .required("VMUX_BUILD_PROFILE")?
             .to_str()
@@ -313,16 +321,10 @@ impl ServicePlistTemplate<'_> {
             "release" => id.to_owned(),
             _ => format!("{id}.{profile}"),
         };
-        Ok((profile, label))
-    }
-
-    fn service_plists(
-        &self,
-        product: &crate::product::ProductMetadata,
-        label: &str,
-        profile: &str,
-        bundle_id: &str,
-    ) -> crate::Result<(Vec<u8>, Vec<u8>)> {
+        let bundle_id = environment
+            .get("VMUX_BUNDLE_ID")
+            .unwrap_or(OsStr::new("ai.vmux.desktop"))
+            .to_string_lossy();
         let name = product.value("VMUX_HOST_SERVICE_NAME");
         let mut info = plist::Dictionary::new();
         for (key, value) in [
@@ -330,7 +332,7 @@ impl ServicePlistTemplate<'_> {
             ("CFBundleExecutable", name),
             ("CFBundleName", name),
             ("CFBundleDisplayName", name),
-            ("CFBundleIdentifier", label),
+            ("CFBundleIdentifier", label.as_str()),
             ("CFBundleInfoDictionaryVersion", "6.0"),
             ("CFBundlePackageType", "APPL"),
             ("CFBundleIconFile", "Vmux"),
@@ -340,11 +342,11 @@ impl ServicePlistTemplate<'_> {
         info.insert("LSUIElement".into(), plist::Value::Boolean(true));
         let mut info_bytes = Vec::new();
         plist::Value::Dictionary(info).to_writer_xml(&mut info_bytes)?;
-        let mut launch = plist::Value::from_reader(std::io::Cursor::new(&self.0))?;
+        let mut launch = plist::Value::from_reader(std::io::Cursor::new(template))?;
         let dictionary = launch
             .as_dictionary_mut()
             .ok_or("Invalid service launch plist")?;
-        dictionary.insert("Label".into(), plist::Value::String(label.to_owned()));
+        dictionary.insert("Label".into(), plist::Value::String(label));
         dictionary.insert(
             "BundleProgram".into(),
             plist::Value::String(format!(
@@ -355,7 +357,7 @@ impl ServicePlistTemplate<'_> {
         );
         dictionary.insert(
             "AssociatedBundleIdentifiers".into(),
-            plist::Value::Array(vec![plist::Value::String(bundle_id.to_owned())]),
+            plist::Value::Array(vec![plist::Value::String(bundle_id.into_owned())]),
         );
         dictionary
             .get_mut("EnvironmentVariables")
@@ -373,6 +375,9 @@ impl ServicePlistTemplate<'_> {
         dictionary.insert("StandardErrorPath".into(), log);
         let mut bytes = Vec::new();
         launch.to_writer_xml(&mut bytes)?;
-        Ok((info_bytes, bytes))
+        Ok(Self {
+            info: info_bytes,
+            launch: bytes,
+        })
     }
 }

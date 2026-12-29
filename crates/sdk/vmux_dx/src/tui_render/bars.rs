@@ -5,20 +5,31 @@ use super::{TerminalMode, TerminalModeOps};
 use crate::policy::GIB;
 
 #[derive(Clone, Copy)]
-pub(crate) struct BarRenderer(pub(crate) TerminalMode);
+pub(crate) struct BarRenderer {
+    pub(crate) mode: TerminalMode,
+    pub(crate) free_bytes: u64,
+    pub(crate) cache_bytes: u64,
+    pub(crate) width: usize,
+}
 
-impl BarRenderer {
-    pub(crate) fn storage_gauge(self, free_bytes: u64, cache_bytes: u64, width: usize) -> String {
-        let theme = TerminalModeOps(self.0).theme();
-        let total = free_bytes.saturating_add(cache_bytes).max(1);
-        let cache_cells = ((cache_bytes.saturating_mul(width as u64)) / total) as usize;
-        let cache_cells = cache_cells.min(width);
-        let free_cells = width.saturating_sub(cache_cells);
-        format!(
-            "{}{}",
-            theme.gold(&"━".repeat(cache_cells)),
-            theme.muted(&"─".repeat(free_cells))
-        )
+impl From<BarRenderer> for String {
+    fn from(renderer: BarRenderer) -> Self {
+        let theme = TerminalModeOps(renderer.mode).theme();
+        let total = renderer
+            .free_bytes
+            .saturating_add(renderer.cache_bytes)
+            .max(1);
+        let cache_cells =
+            ((renderer.cache_bytes.saturating_mul(renderer.width as u64)) / total) as usize;
+        let cache_cells = cache_cells.min(renderer.width);
+        let free_cells = renderer.width.saturating_sub(cache_cells);
+        let cache_bar = "━".repeat(cache_cells);
+        let filled = if theme.color {
+            format!("{}{cache_bar}\x1b[0m", theme.palette.gold)
+        } else {
+            cache_bar
+        };
+        format!("{filled}{}", theme.muted(&"─".repeat(free_cells)))
     }
 }
 

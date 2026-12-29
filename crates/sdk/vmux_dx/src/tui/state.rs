@@ -86,14 +86,15 @@ pub(crate) struct HeaderShown;
 #[derive(Component)]
 pub(crate) struct FailedDiagnostic(pub String);
 
-pub(super) struct HudCommandMeta {
+pub(super) struct HudCommandMeta<'a> {
+    pub(super) invocation: &'a CliInvocation,
     pub(super) display: String,
     pub(super) silent: bool,
     pub(super) started: Instant,
 }
 
-impl From<(&CliInvocation, bool)> for HudCommandMeta {
-    fn from((invocation, has_dispatch): (&CliInvocation, bool)) -> Self {
+impl<'a> From<(&'a CliInvocation, bool)> for HudCommandMeta<'a> {
+    fn from((invocation, has_dispatch): (&'a CliInvocation, bool)) -> Self {
         let silent = has_dispatch
             || matches!(
                 invocation.command.as_str(),
@@ -141,6 +142,7 @@ impl From<(&CliInvocation, bool)> for HudCommandMeta {
             other => other.trim_start_matches("dx.").replace('.', " "),
         };
         Self {
+            invocation,
             display,
             silent,
             started: Clock::real().now(),

@@ -270,7 +270,7 @@ fn remove(
             _ => None,
         };
         if let Some(text) = notice {
-            commands.write_message(Notice::stdout(Some(captured.root), text));
+            commands.write_message(Notice::from((Some(captured.root), text)));
         }
         commands.entity(target).insert(Queued);
         if apply {

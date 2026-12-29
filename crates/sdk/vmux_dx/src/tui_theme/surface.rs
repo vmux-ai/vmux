@@ -8,7 +8,11 @@ impl ThemeSurface {
         let mut out = String::new();
         for preset in ThemePreset::ALL {
             let marker = if preset == active {
-                self.0.green("★")
+                if self.0.color {
+                    format!("{}★\x1b[0m", self.0.palette.green)
+                } else {
+                    "★".to_owned()
+                }
             } else {
                 " ".into()
             };

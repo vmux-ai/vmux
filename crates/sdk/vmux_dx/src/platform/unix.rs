@@ -289,7 +289,7 @@ impl From<u32> for TrackedSignalGroup {
                 libc::kill(-pgid, pending);
             }
         }
-        Self(Group::new(pid, slot_index))
+        Self(Group::from((pid, slot_index)))
     }
 }
 

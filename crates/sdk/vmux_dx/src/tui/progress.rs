@@ -74,9 +74,7 @@ fn present_storage(
         let has_preflight = preflight_steps
             .iter()
             .any(|parent| parent.parent() == report.root);
-        let mut defer_check = false;
-        let mut duplicate = false;
-        let mut silent = false;
+        let (mut defer_check, mut duplicate, mut silent) = (false, false, false);
         if let Ok(mut session) = sessions.get_mut(report.root) {
             session.free_bytes = Some(report.free_bytes);
             silent = session.silent;
@@ -116,24 +114,32 @@ fn present_storage(
             ) && let Some(cache) = report.cache_bytes
             {
                 let theme = TerminalModeOps(**mode).theme();
-                let gauge = BarRenderer(**mode).storage_gauge(report.free_bytes, cache, 16);
-                let text = format!(
-                    "  {gauge}  {} free · {} compile caches\n",
-                    theme.green(&format!("{:.1} GiB", report.free_bytes as f64 / GIB as f64)),
-                    theme.gold(&format!("{:.1} GiB", cache as f64 / GIB as f64)),
-                );
-                output.write_stderr(&text);
+                let gauge = String::from(BarRenderer {
+                    mode: **mode,
+                    free_bytes: report.free_bytes,
+                    cache_bytes: cache,
+                    width: 16,
+                });
+                let (fg_g, fg_y, rst) = if theme.color {
+                    (
+                        theme.palette.green.to_string(),
+                        theme.palette.gold.to_string(),
+                        "\x1b[0m",
+                    )
+                } else {
+                    (String::new(), String::new(), "")
+                };
+                output.write_stderr(&format!(
+                    "  {gauge}  {fg_g}{:.1} GiB{rst} free · {fg_y}{:.1} GiB{rst} compile caches\n",
+                    report.free_bytes as f64 / GIB as f64,
+                    cache as f64 / GIB as f64,
+                ));
             }
             continue;
         }
         match report.phase {
-            StoragePhase::Check => {
+            StoragePhase::Check | StoragePhase::Preflight => {
                 if !defer_check && !duplicate {
-                    output.write_stdout(&format!("Build storage: {free_label}\n"));
-                }
-            }
-            StoragePhase::Preflight => {
-                if !duplicate {
                     output.write_stdout(&format!("Build storage: {free_label}\n"));
                 }
             }
@@ -402,7 +408,7 @@ fn track_steps(
                 output.stop_ticker();
                 output.clear_transient();
                 let (done, total) = step_counts.get(&parent.parent()).copied().unwrap_or((0, 0));
-                let banner = ProgressRenderer(**mode).step_banner(done, total, name.as_str());
+                let banner = ProgressRenderer::from((**mode, done, total, name.as_str())).0;
                 output.write_stderr(&banner);
                 hud.active_step = Some(entity);
                 hud.active_passthrough = true;
@@ -440,7 +446,7 @@ fn track_steps(
                     hud.live_session_active = false;
                     hud.expanded = false;
                 }
-                let line = ProgressRenderer(**mode).step_fail_line(name.as_str(), elapsed);
+                let line = ProgressRenderer::from((**mode, name.as_str(), elapsed)).0;
                 output.write_stderr(&line);
             }
         }

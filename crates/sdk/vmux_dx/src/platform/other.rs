@@ -177,7 +177,7 @@ impl From<()> for ChildrenTerminated {
 
 impl From<u32> for TrackedSignalGroup {
     fn from(pid: u32) -> Self {
-        Self(Group::new(pid, None))
+        Self(Group::from((pid, None)))
     }
 }
 

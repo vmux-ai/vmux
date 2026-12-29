@@ -40,9 +40,9 @@ impl From<(Rgb, Rgb, usize, usize)> for Rgb {
     }
 }
 
-impl Rgb {
-    pub(crate) fn lift(self, fg: Self, amount: usize) -> Self {
-        Self::from((self, fg, amount, 100))
+impl fmt::Display for Rgb {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "\x1b[38;2;{};{};{}m", self.0, self.1, self.2)
     }
 }
 
@@ -210,24 +210,6 @@ impl Theme {
     pub(crate) fn accent(self, text: &str) -> String {
         if self.color {
             let rgb = self.palette.accent;
-            format!("\x1b[38;2;{};{};{}m{text}\x1b[0m", rgb.0, rgb.1, rgb.2)
-        } else {
-            text.to_owned()
-        }
-    }
-
-    pub(crate) fn gold(self, text: &str) -> String {
-        if self.color {
-            let rgb = self.palette.gold;
-            format!("\x1b[38;2;{};{};{}m{text}\x1b[0m", rgb.0, rgb.1, rgb.2)
-        } else {
-            text.to_owned()
-        }
-    }
-
-    pub(crate) fn green(self, text: &str) -> String {
-        if self.color {
-            let rgb = self.palette.green;
             format!("\x1b[38;2;{};{};{}m{text}\x1b[0m", rgb.0, rgb.1, rgb.2)
         } else {
             text.to_owned()

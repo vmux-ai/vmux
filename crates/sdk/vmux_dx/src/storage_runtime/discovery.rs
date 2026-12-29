@@ -66,10 +66,10 @@ fn directory(
                             request.kind,
                             RequestKind::Preflight | RequestKind::Clean | RequestKind::Finish
                         ) {
-                            commands.write_message(crate::tui::Notice::stdout(
+                            commands.write_message(crate::tui::Notice::from((
                                 Some(captured.root),
                                 "Build storage: no Cargo cache tag; cache deletion skipped",
-                            ));
+                            )));
                         }
                         *phase = Phase::Roots;
                     }
@@ -101,10 +101,10 @@ fn directory(
                                 request.kind,
                                 RequestKind::Preflight | RequestKind::Clean | RequestKind::Finish
                             ) {
-                                commands.write_message(crate::tui::Notice::stdout(
+                                commands.write_message(crate::tui::Notice::from((
                                     Some(captured.root),
                                     "Build storage: no Cargo cache tag; cache deletion skipped",
-                                ));
+                                )));
                             }
                         }
                         Err(error) => {

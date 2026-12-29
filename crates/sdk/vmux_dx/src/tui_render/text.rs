@@ -1,15 +1,17 @@
 use std::mem;
 use std::path::Path;
 
+use unicode_width::UnicodeWidthChar;
+
 use crate::tui_theme::{TextMeasure, TextTitle};
 
-pub(crate) struct TextWrap<'a>(pub(crate) &'a str);
+pub(crate) struct TextWrap<'a>(pub(crate) &'a str, pub(crate) usize);
 
-impl TextWrap<'_> {
-    pub(crate) fn lines(self, max_width: usize) -> Vec<String> {
-        let limit = max_width.max(1);
-        let mut lines = Vec::new();
-        for paragraph in self.0.lines() {
+impl From<TextWrap<'_>> for Vec<String> {
+    fn from(wrap: TextWrap<'_>) -> Self {
+        let limit = wrap.1.max(1);
+        let mut lines = Self::new();
+        for paragraph in wrap.0.lines() {
             let mut current = String::new();
             let mut current_w = 0usize;
             for word in paragraph.split_whitespace() {
@@ -21,7 +23,11 @@ impl TextWrap<'_> {
                     let mut chunk = String::new();
                     let mut chunk_w = 0usize;
                     for ch in word.chars() {
-                        let cw = TextTitle::char_width(ch).max(1);
+                        let cw = if ch.is_control() {
+                            1
+                        } else {
+                            UnicodeWidthChar::width(ch).unwrap_or(0).max(1)
+                        };
                         if chunk_w + cw > limit && !chunk.is_empty() {
                             lines.push(mem::take(&mut chunk));
                             chunk_w = 0;
@@ -66,6 +72,6 @@ impl CompactPath<'_> {
                 }
             })
             .unwrap_or_else(|| self.0.display().to_string());
-        TextTitle(&shortened).fit_title(max_width)
+        format!("{:.max_width$}", TextTitle(&shortened))
     }
 }

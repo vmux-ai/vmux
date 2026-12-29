@@ -72,7 +72,7 @@ impl
             let max_w = usize::from(mode.width).clamp(56, 86).saturating_sub(15);
             lines.push(kv(
                 "artifact",
-                &TextTitle(&artifact.display().to_string()).fit_title(max_w),
+                &format!("{:.max_w$}", TextTitle(&artifact.display().to_string())),
             ));
         }
         if let Some(free) = free_bytes {
