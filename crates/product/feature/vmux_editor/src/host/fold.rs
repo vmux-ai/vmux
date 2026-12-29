@@ -9,13 +9,19 @@ pub struct FoldRegion {
     pub end: u32,
 }
 
-impl FoldRegion {
-    pub fn contains_body(self, line: u32) -> bool {
-        line > self.start && line <= self.end
-    }
+struct IndentWidth(Option<usize>);
 
-    pub fn contains(self, line: u32) -> bool {
-        line >= self.start && line <= self.end
+impl From<&str> for IndentWidth {
+    fn from(line: &str) -> Self {
+        let mut width = 0;
+        for character in line.chars() {
+            match character {
+                ' ' => width += 1,
+                '\t' => width += 4,
+                _ => return Self(Some(width)),
+            }
+        }
+        Self(None)
     }
 }
 
@@ -38,7 +44,7 @@ impl FoldIndent<'_> {
                 .into_iter()
                 .filter(|character| *character != '\n' && *character != '\r')
                 .collect();
-            indents.push(Self::width(&text));
+            indents.push(IndentWidth::from(text.as_str()).0);
         }
         let mut regions = Vec::new();
         for line in 0..total {
@@ -77,24 +83,12 @@ impl FoldIndent<'_> {
                 .into_iter()
                 .filter(|c| *c != '\n' && *c != '\r')
                 .collect();
-            if let Some(width) = Self::width(&text) {
+            if let Some(width) = IndentWidth::from(text.as_str()).0 {
                 return u16::try_from(width / columns).unwrap_or(u16::MAX);
             }
             probe += 1;
         }
         0
-    }
-
-    fn width(line: &str) -> Option<usize> {
-        let mut w = 0;
-        for c in line.chars() {
-            match c {
-                ' ' => w += 1,
-                '\t' => w += 4,
-                _ => return Some(w),
-            }
-        }
-        None
     }
 }
 
@@ -104,7 +98,8 @@ impl From<(&FoldState, u32, usize)> for StickyFoldHeaders {
     fn from((state, line, depth): (&FoldState, u32, usize)) -> Self {
         let mut headers = Vec::new();
         for region in &state.regions {
-            if region.contains_body(line) && !state.collapsed.contains(&region.start) {
+            if line > region.start && line <= region.end && !state.collapsed.contains(&region.start)
+            {
                 headers.push(region.start);
             }
         }
@@ -137,7 +132,7 @@ impl From<(&FoldState, u32)> for HidingFoldHeader {
             state
                 .regions
                 .iter()
-                .filter(|r| state.collapsed.contains(&r.start) && r.contains_body(line))
+                .filter(|r| state.collapsed.contains(&r.start) && line > r.start && line <= r.end)
                 .min_by_key(|r| r.end - r.start)
                 .map(|r| r.start),
         )
@@ -199,7 +194,7 @@ impl From<(&mut FoldState, u32)> for FoldToggled {
             .regions
             .iter()
             .copied()
-            .filter(|r| r.contains(line))
+            .filter(|r| line >= r.start && line <= r.end)
             .min_by_key(|r| r.end - r.start)
             && !state.collapsed.remove(&r.start)
         {
@@ -228,7 +223,7 @@ impl From<(&mut FoldState, u32)> for FoldOpened {
             .regions
             .iter()
             .copied()
-            .filter(|r| r.contains(line))
+            .filter(|r| line >= r.start && line <= r.end)
             .min_by_key(|r| r.end - r.start)
         {
             state.collapsed.remove(&r.start);
@@ -245,7 +240,7 @@ impl From<(&mut FoldState, u32)> for FoldClosed {
             .regions
             .iter()
             .copied()
-            .filter(|r| r.contains(line))
+            .filter(|r| line >= r.start && line <= r.end)
             .min_by_key(|r| r.end - r.start)
         {
             state.collapsed.insert(r.start);
@@ -262,7 +257,7 @@ impl From<(&mut FoldState, u32)> for FoldRecursiveToggled {
             .regions
             .iter()
             .copied()
-            .filter(|r| r.contains(line))
+            .filter(|r| line >= r.start && line <= r.end)
             .min_by_key(|r| r.end - r.start)
         else {
             return Self;
@@ -271,7 +266,9 @@ impl From<(&mut FoldState, u32)> for FoldRecursiveToggled {
         let inner: Vec<u32> = state
             .regions
             .iter()
-            .filter(|r| top.contains(r.start) && top.contains(r.end))
+            .filter(|r| {
+                r.start >= top.start && r.start <= top.end && r.end >= top.start && r.end <= top.end
+            })
             .map(|r| r.start)
             .collect();
         for s in inner {
@@ -298,7 +295,7 @@ impl From<(&mut FoldState, u32)> for FoldRevealed {
                     .regions
                     .iter()
                     .find(|r| r.start == *s)
-                    .is_some_and(|r| r.contains_body(line))
+                    .is_some_and(|r| line > r.start && line <= r.end)
             })
             .collect();
         for s in open {
@@ -336,60 +333,52 @@ pub struct FoldView {
     total: u32,
 }
 
-impl FoldView {
-    pub fn is_hidden(&self, line: u32) -> bool {
-        self.hidden.iter().any(|(a, b)| line >= *a && line <= *b)
-    }
+pub(crate) struct BufferLine(pub(crate) u32);
 
-    pub fn hidden_before(&self, line: u32) -> u32 {
-        let mut n = 0;
-        for (a, b) in &self.hidden {
-            if *b < line {
-                n += b - a + 1;
-            } else if *a < line {
-                n += line - a;
-            }
-        }
-        n
-    }
-
-    pub fn buffer_to_row(&self, line: u32) -> u32 {
-        line - self.hidden_before(line)
-    }
-
-    pub fn row_to_buffer(&self, row: u32) -> u32 {
-        if self.total == 0 {
-            return 0;
+impl From<(&FoldView, u32)> for BufferLine {
+    fn from((view, row): (&FoldView, u32)) -> Self {
+        if view.total == 0 {
+            return Self(0);
         }
         let mut line = row;
-        for &(a, b) in &self.hidden {
+        for &(a, b) in &view.hidden {
             if a <= line {
                 line = line.saturating_add(b - a + 1);
             } else {
                 break;
             }
         }
-        if line < self.total {
-            return line;
+        if line < view.total {
+            return Self(line);
         }
-        let mut last = self.total - 1;
-        while last > 0 && self.is_hidden(last) {
+        let mut last = view.total - 1;
+        while last > 0 && view.is_hidden(last) {
             last -= 1;
         }
-        last
+        Self(last)
+    }
+}
+
+impl FoldView {
+    pub fn is_hidden(&self, line: u32) -> bool {
+        self.hidden.iter().any(|(a, b)| line >= *a && line <= *b)
+    }
+
+    pub fn buffer_to_row(&self, line: u32) -> u32 {
+        let mut hidden = 0;
+        for (a, b) in &self.hidden {
+            if *b < line {
+                hidden += b - a + 1;
+            } else if *a < line {
+                hidden += line - a;
+            }
+        }
+        line - hidden
     }
 
     pub fn visible_count(&self) -> u32 {
         let hidden: u32 = self.hidden.iter().map(|(a, b)| b - a + 1).sum();
         self.total.saturating_sub(hidden).max(1)
-    }
-
-    pub fn next_visible(&self, line: u32) -> u32 {
-        let mut l = line;
-        while l + 1 < self.total && self.is_hidden(l) {
-            l += 1;
-        }
-        l
     }
 
     pub fn step_rows(&self, line: u32, delta: i64) -> u32 {

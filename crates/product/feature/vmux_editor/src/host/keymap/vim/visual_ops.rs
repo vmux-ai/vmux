@@ -1,34 +1,41 @@
+use super::visual_keys::SelectionKey;
 use super::*;
 
-impl VimInput<'_> {
-    pub(super) fn visual(&mut self, k: &KeyInput) -> Vec<EditCommand> {
-        if let Some(commands) = self.visual_prefix(k.key.as_str()) {
-            return commands;
-        }
-        self.visual_key(k.key.as_str())
-    }
+pub(super) struct SelectionDispatch(pub(super) Vec<EditCommand>);
 
-    pub(super) fn visual_operator(&mut self, key: &str) -> Option<Vec<EditCommand>> {
-        match key {
-            "d" | "x" => Some(self.visual_op(Operator::Delete)),
-            "y" => Some(self.visual_op(Operator::Yank)),
-            "u" => Some(self.visual_op(Operator::Lower)),
-            "U" => Some(self.visual_op(Operator::Upper)),
-            "~" => Some(self.visual_op(Operator::ToggleCase)),
-            ">" => Some(self.visual_op(Operator::Indent)),
-            "<" => Some(self.visual_op(Operator::Outdent)),
+impl From<(&mut VimInput<'_>, &KeyInput)> for SelectionDispatch {
+    fn from((input, k): (&mut VimInput<'_>, &KeyInput)) -> Self {
+        if let Some(commands) = input.visual_prefix(k.key.as_str()) {
+            return Self(commands);
+        }
+        Self(SelectionKey::from((input, k.key.as_str())).0)
+    }
+}
+
+pub(super) struct SelectionOperator(pub(super) Option<Vec<EditCommand>>);
+
+impl From<(&mut VimInput<'_>, &str)> for SelectionOperator {
+    fn from((input, key): (&mut VimInput<'_>, &str)) -> Self {
+        Self(match key {
+            "d" | "x" => Some(input.visual_op(Operator::Delete)),
+            "y" => Some(input.visual_op(Operator::Yank)),
+            "u" => Some(input.visual_op(Operator::Lower)),
+            "U" => Some(input.visual_op(Operator::Upper)),
+            "~" => Some(input.visual_op(Operator::ToggleCase)),
+            ">" => Some(input.visual_op(Operator::Indent)),
+            "<" => Some(input.visual_op(Operator::Outdent)),
             "c" | "s" => Some({
-                if self.mode == EditMode::VisualBlock {
-                    self.parser.block_text.clear();
-                    self.parser.block_insert = Some(false);
+                if input.mode == EditMode::VisualBlock {
+                    input.parser.block_text.clear();
+                    input.parser.block_insert = Some(false);
                 }
-                self.enter_insert();
-                vec![self.op(Operator::Change, Target::Selection)]
+                input.enter_insert();
+                vec![input.op(Operator::Change, Target::Selection)]
             }),
             "D" | "X" => Some({
-                self.mode = EditMode::VisualLine;
-                let cmd = self.op(Operator::Delete, Target::Selection);
-                self.mode = EditMode::Normal;
+                input.mode = EditMode::VisualLine;
+                let cmd = input.op(Operator::Delete, Target::Selection);
+                input.mode = EditMode::Normal;
                 vec![
                     SetMode(EditMode::VisualLine),
                     cmd,
@@ -36,13 +43,13 @@ impl VimInput<'_> {
                 ]
             }),
             "C" | "S" | "R" => Some({
-                self.enter_insert();
-                let cmd = self.op(Operator::Change, Target::Selection);
+                input.enter_insert();
+                let cmd = input.op(Operator::Change, Target::Selection);
                 vec![SetMode(EditMode::VisualLine), cmd]
             }),
             "Y" => Some({
-                self.mode = EditMode::Normal;
-                let cmd = self.op(Operator::Yank, Target::Selection);
+                input.mode = EditMode::Normal;
+                let cmd = input.op(Operator::Yank, Target::Selection);
                 vec![
                     SetMode(EditMode::VisualLine),
                     cmd,
@@ -50,7 +57,7 @@ impl VimInput<'_> {
                 ]
             }),
             "J" => Some({
-                self.mode = EditMode::Normal;
+                input.mode = EditMode::Normal;
                 vec![
                     JoinLines {
                         count: 2,
@@ -60,20 +67,20 @@ impl VimInput<'_> {
                 ]
             }),
             "p" | "P" => Some({
-                self.mode = EditMode::Normal;
+                input.mode = EditMode::Normal;
                 vec![Put {
                     before: key == "P",
-                    count: self.take_count(),
-                    register: self.take_register(),
+                    count: input.take_count(),
+                    register: input.take_register(),
                 }]
             }),
-            "I" | "A" if self.mode == EditMode::VisualBlock => Some({
-                self.parser.block_text.clear();
-                self.parser.block_insert = Some(key == "A");
-                self.mode = EditMode::Insert;
+            "I" | "A" if input.mode == EditMode::VisualBlock => Some({
+                input.parser.block_text.clear();
+                input.parser.block_insert = Some(key == "A");
+                input.mode = EditMode::Insert;
                 vec![BeginBlockInsert { after: key == "A" }]
             }),
             _ => None,
-        }
+        })
     }
 }

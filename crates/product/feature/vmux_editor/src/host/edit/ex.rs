@@ -28,77 +28,50 @@ pub enum ExRange {
     Lines(usize, usize),
 }
 
-impl ExCommand {
-    fn parse_address(text: &str) -> Option<usize> {
-        text.parse::<usize>().ok().map(|n| n.saturating_sub(1))
-    }
+struct RangeSplit<'a>(Option<ExRange>, &'a str);
 
-    fn split_range(input: &str) -> (Option<ExRange>, &str) {
+impl<'a> From<&'a str> for RangeSplit<'a> {
+    fn from(input: &'a str) -> Self {
         if let Some(rest) = input.strip_prefix('%') {
-            return (Some(ExRange::WholeFile), rest);
+            return Self(Some(ExRange::WholeFile), rest);
         }
         if let Some(rest) = input.strip_prefix("'<,'>") {
-            return (Some(ExRange::Selection), rest);
+            return Self(Some(ExRange::Selection), rest);
         }
         let digits: String = input.chars().take_while(|c| c.is_ascii_digit()).collect();
         if digits.is_empty() {
-            return (None, input);
+            return Self(None, input);
         }
         let rest = input.get(digits.len()..).unwrap_or("");
-        let Some(first) = Self::parse_address(&digits) else {
-            return (None, input);
+        let Some(first) = digits.parse::<usize>().ok().map(|n| n.saturating_sub(1)) else {
+            return Self(None, input);
         };
         if let Some(after) = rest.strip_prefix(',') {
             let second: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
-            if let Some(last) = Self::parse_address(&second) {
+            if let Some(last) = second.parse::<usize>().ok().map(|n| n.saturating_sub(1)) {
                 let tail = after.get(second.len()..).unwrap_or("");
-                return (Some(ExRange::Lines(first, last)), tail);
+                return Self(Some(ExRange::Lines(first, last)), tail);
             }
         }
-        (Some(ExRange::Lines(first, first)), rest)
+        Self(Some(ExRange::Lines(first, first)), rest)
     }
+}
 
-    fn split_substitute(body: &str) -> Option<(String, String, String)> {
-        let mut chars = body.chars();
-        let delim = chars.next()?;
-        let mut parts = vec![String::new()];
-        let mut escaped = false;
-        for c in chars {
-            if escaped {
-                if c != delim {
-                    parts.last_mut()?.push('\\');
-                }
-                parts.last_mut()?.push(c);
-                escaped = false;
-            } else if c == '\\' {
-                escaped = true;
-            } else if c == delim {
-                if parts.len() == 3 {
-                    break;
-                }
-                parts.push(String::new());
-            } else {
-                parts.last_mut()?.push(c);
-            }
-        }
-        while parts.len() < 3 {
-            parts.push(String::new());
-        }
-        Some((parts[0].clone(), parts[1].clone(), parts[2].clone()))
-    }
+impl TryFrom<&str> for ExCommand {
+    type Error = ();
 
-    pub fn parse(input: &str) -> Option<Self> {
+    fn try_from(input: &str) -> Result<Self, Self::Error> {
         let input = input.trim();
         if input.is_empty() {
-            return None;
+            return Err(());
         }
-        let (range, rest) = Self::split_range(input);
+        let RangeSplit(range, rest) = RangeSplit::from(input);
         let rest = rest.trim();
 
         if rest.is_empty() {
             return match range {
-                Some(ExRange::Lines(line, _)) => Some(Self::Goto(line)),
-                _ => None,
+                Some(ExRange::Lines(line, _)) => Ok(Self::Goto(line)),
+                _ => Err(()),
             };
         }
 
@@ -106,37 +79,63 @@ impl ExCommand {
         if let Some(body) = rest.strip_prefix("s").filter(|b| !b.is_empty())
             && !body.starts_with(|c: char| c.is_alphanumeric())
         {
-            let (pattern, replacement, flags) = Self::split_substitute(body)?;
-            return Some(Self::Substitute {
+            let mut chars = body.chars();
+            let delim = chars.next().ok_or(())?;
+            let mut parts = vec![String::new()];
+            let mut escaped = false;
+            for c in chars {
+                if escaped {
+                    if c != delim {
+                        parts.last_mut().ok_or(())?.push('\\');
+                    }
+                    parts.last_mut().ok_or(())?.push(c);
+                    escaped = false;
+                } else if c == '\\' {
+                    escaped = true;
+                } else if c == delim {
+                    if parts.len() == 3 {
+                        break;
+                    }
+                    parts.push(String::new());
+                } else {
+                    parts.last_mut().ok_or(())?.push(c);
+                }
+            }
+            while parts.len() < 3 {
+                parts.push(String::new());
+            }
+            return Ok(Self::Substitute {
                 range,
-                pattern,
-                replacement,
-                all: flags.contains('g'),
+                pattern: parts[0].clone(),
+                replacement: parts[1].clone(),
+                all: parts[2].contains('g'),
             });
         }
 
         match rest {
-            "w" | "write" => Some(Self::Write),
-            "wq" | "x" | "xit" => Some(Self::WriteQuit),
-            "q" | "quit" => Some(Self::Quit { force: false }),
-            "q!" | "quit!" => Some(Self::Quit { force: true }),
-            "noh" | "nohl" | "nohlsearch" => Some(Self::NoHighlight),
-            "d" | "delete" => Some(Self::Delete(range)),
-            "y" | "yank" => Some(Self::Yank(range)),
-            _ => None,
+            "w" | "write" => Ok(Self::Write),
+            "wq" | "x" | "xit" => Ok(Self::WriteQuit),
+            "q" | "quit" => Ok(Self::Quit { force: false }),
+            "q!" | "quit!" => Ok(Self::Quit { force: true }),
+            "noh" | "nohl" | "nohlsearch" => Ok(Self::NoHighlight),
+            "d" | "delete" => Ok(Self::Delete(range)),
+            "y" | "yank" => Ok(Self::Yank(range)),
+            _ => Err(()),
         }
     }
+}
 
-    pub fn edits(self) -> Vec<EditCommand> {
-        match self {
-            Self::Write | Self::WriteQuit => vec![EditCommand::Save],
-            Self::Quit { .. } => Vec::new(),
-            Self::NoHighlight => vec![EditCommand::ClearSearchHighlight],
-            Self::Goto(line) => vec![EditCommand::Move(Motion::GotoLine(line as u32))],
-            Self::Delete(range) => vec![EditCommand::ExDelete(range)],
-            Self::Yank(range) => vec![EditCommand::ExYank(range)],
-            Self::Substitute { pattern, .. } if pattern.is_empty() => Vec::new(),
-            Self::Substitute {
+impl From<ExCommand> for Vec<EditCommand> {
+    fn from(command: ExCommand) -> Self {
+        match command {
+            ExCommand::Write | ExCommand::WriteQuit => vec![EditCommand::Save],
+            ExCommand::Quit { .. } => Vec::new(),
+            ExCommand::NoHighlight => vec![EditCommand::ClearSearchHighlight],
+            ExCommand::Goto(line) => vec![EditCommand::Move(Motion::GotoLine(line as u32))],
+            ExCommand::Delete(range) => vec![EditCommand::ExDelete(range)],
+            ExCommand::Yank(range) => vec![EditCommand::ExYank(range)],
+            ExCommand::Substitute { pattern, .. } if pattern.is_empty() => Vec::new(),
+            ExCommand::Substitute {
                 range,
                 pattern,
                 replacement,
@@ -149,11 +148,19 @@ impl ExCommand {
             }],
         }
     }
+}
+
+impl ExCommand {
     pub fn edits_from_line(line: &str) -> Vec<EditCommand> {
-        let Some(command) = Self::parse(line) else {
+        let Ok(command) = Self::try_from(line) else {
             return Vec::new();
         };
-        command.edits()
+        Vec::from(command)
+    }
+
+    #[cfg(test)]
+    fn parse(input: &str) -> Option<Self> {
+        Self::try_from(input).ok()
     }
 }
 

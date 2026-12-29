@@ -22,13 +22,17 @@ impl VimInput<'_> {
         let forward = if reverse { !forward } else { forward };
         self.motion_command(Motion::FindChar { ch, forward, till })
     }
+}
 
-    pub(super) fn operator_pending(&mut self, operator: Operator, key: &str) -> Vec<EditCommand> {
-        if let Some(scope) = self.parser.pending_object.take() {
-            let count = self.take_operator_count();
-            self.parser.pending_op_key = None;
-            let Some(kind) = Self::text_object_kind(key) else {
-                return vec![];
+pub(super) struct PendingTarget(pub(super) Vec<EditCommand>);
+
+impl From<(&mut VimInput<'_>, Operator, &str)> for PendingTarget {
+    fn from((input, operator, key): (&mut VimInput<'_>, Operator, &str)) -> Self {
+        if let Some(scope) = input.parser.pending_object.take() {
+            let count = input.take_operator_count();
+            input.parser.pending_op_key = None;
+            let Some(kind) = VimInput::text_object_kind(key) else {
+                return Self(vec![]);
             };
             let target = Target::TextObject(TextObject {
                 kind,
@@ -36,37 +40,37 @@ impl VimInput<'_> {
                 count,
             });
             if operator == Operator::Change {
-                self.enter_insert();
+                input.enter_insert();
             }
-            return vec![self.op(operator, target)];
+            return Self(vec![input.op(operator, target)]);
         }
 
         if key == "i" || key == "a" {
-            self.parser.pending_object = Some(if key == "i" {
+            input.parser.pending_object = Some(if key == "i" {
                 ObjectScope::Inner
             } else {
                 ObjectScope::Around
             });
-            self.parser.pending_op = Some(operator);
-            return vec![];
+            input.parser.pending_op = Some(operator);
+            return Self(vec![]);
         }
 
         if key == "g" {
-            self.parser.pending_op = Some(operator);
-            self.parser.g_pending = true;
-            return vec![];
+            input.parser.pending_op = Some(operator);
+            input.parser.g_pending = true;
+            return Self(vec![]);
         }
 
-        let doubled = Self::single_char(key)
-            .zip(self.parser.pending_op_key)
+        let doubled = VimInput::single_char(key)
+            .zip(input.parser.pending_op_key)
             .is_some_and(|(a, b)| a == b);
-        let has_count = self.parser.count.is_some() || self.parser.op_count.is_some();
-        let count = self.take_operator_count();
-        self.parser.pending_op_key = None;
+        let has_count = input.parser.count.is_some() || input.parser.op_count.is_some();
+        let count = input.take_operator_count();
+        input.parser.pending_op_key = None;
 
         let target = if doubled {
             Target::Line(count)
-        } else if let Some(m) = Self::motion_for(key) {
+        } else if let Some(m) = VimInput::motion_for(key) {
             Target::Motion(m, count)
         } else if key == "G" {
             if has_count {
@@ -75,12 +79,12 @@ impl VimInput<'_> {
                 Target::Motion(Motion::DocEnd, 1)
             }
         } else {
-            return vec![];
+            return Self(vec![]);
         };
 
         if operator == Operator::Change {
-            self.enter_insert();
+            input.enter_insert();
         }
-        vec![self.op(operator, target)]
+        Self(vec![input.op(operator, target)])
     }
 }

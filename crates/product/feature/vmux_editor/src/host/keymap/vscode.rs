@@ -22,32 +22,28 @@ impl VscodeKey<'_> {
                 register: None,
             }];
         }
-        self.handle_navigation_key()
-    }
-
-    fn move_or_select(motion: Motion, select: bool) -> Vec<EditCommand> {
-        if select {
-            vec![Select(motion)]
-        } else {
-            vec![Move(motion)]
-        }
-    }
-
-    fn handle_navigation_key(&self) -> Vec<EditCommand> {
-        let k = self.0;
         let m = &k.mods;
-        let sel = m.shift;
+        let navigation = match k.key.as_str() {
+            "ArrowLeft" if m.word() => Some(Motion::WordPrev),
+            "ArrowRight" if m.word() => Some(Motion::WordNext),
+            "ArrowLeft" => Some(Motion::Left),
+            "ArrowRight" => Some(Motion::Right),
+            "ArrowUp" => Some(Motion::Up),
+            "ArrowDown" => Some(Motion::Down),
+            "Home" => Some(Motion::LineStart),
+            "End" => Some(Motion::LineEnd),
+            "PageUp" => Some(Motion::PageUp),
+            "PageDown" => Some(Motion::PageDown),
+            _ => None,
+        };
+        if let Some(motion) = navigation {
+            return if m.shift {
+                vec![Select(motion)]
+            } else {
+                vec![Move(motion)]
+            };
+        }
         match k.key.as_str() {
-            "ArrowLeft" if m.word() => Self::move_or_select(Motion::WordPrev, sel),
-            "ArrowRight" if m.word() => Self::move_or_select(Motion::WordNext, sel),
-            "ArrowLeft" => Self::move_or_select(Motion::Left, sel),
-            "ArrowRight" => Self::move_or_select(Motion::Right, sel),
-            "ArrowUp" => Self::move_or_select(Motion::Up, sel),
-            "ArrowDown" => Self::move_or_select(Motion::Down, sel),
-            "Home" => Self::move_or_select(Motion::LineStart, sel),
-            "End" => Self::move_or_select(Motion::LineEnd, sel),
-            "PageUp" => Self::move_or_select(Motion::PageUp, sel),
-            "PageDown" => Self::move_or_select(Motion::PageDown, sel),
             "Backspace" if m.word() => vec![DeleteWordBack],
             "Backspace" => vec![DeleteBack],
             "Delete" => vec![DeleteForward],

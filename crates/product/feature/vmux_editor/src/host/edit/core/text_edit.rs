@@ -1,7 +1,9 @@
 use super::*;
 
-impl EditCoreItem<'_, '_> {
-    pub(super) fn translated_caret_after_replace(old: &str, new: &str, caret: usize) -> usize {
+struct TranslatedCaret(usize);
+
+impl From<(&str, &str, usize)> for TranslatedCaret {
+    fn from((old, new, caret): (&str, &str, usize)) -> Self {
         let old = old.chars().collect::<Vec<_>>();
         let new = new.chars().collect::<Vec<_>>();
         let prefix = old
@@ -10,7 +12,7 @@ impl EditCoreItem<'_, '_> {
             .take_while(|(left, right)| left == right)
             .count();
         if caret <= prefix {
-            return caret.min(new.len());
+            return Self(caret.min(new.len()));
         }
         let suffix = old[prefix..]
             .iter()
@@ -21,13 +23,39 @@ impl EditCoreItem<'_, '_> {
         let old_suffix = old.len().saturating_sub(suffix);
         let new_suffix = new.len().saturating_sub(suffix);
         if caret >= old_suffix {
-            return (new_suffix + caret.saturating_sub(old_suffix)).min(new.len());
+            return Self((new_suffix + caret.saturating_sub(old_suffix)).min(new.len()));
         }
-        (prefix
-            + caret
-                .saturating_sub(prefix)
-                .min(new_suffix.saturating_sub(prefix)))
-        .min(new.len())
+        Self(
+            (prefix
+                + caret
+                    .saturating_sub(prefix)
+                    .min(new_suffix.saturating_sub(prefix)))
+            .min(new.len()),
+        )
+    }
+}
+
+struct InsertedText(bool);
+
+impl From<(&mut EditCoreItem<'_, '_>, &str)> for InsertedText {
+    fn from((core, text): (&mut EditCoreItem<'_, '_>, &str)) -> Self {
+        core.checkpoint(Group::Insert);
+        if !core.primary().is_empty() {
+            let r = core.primary().range();
+            core.buf_remove(r.clone());
+            core.set_caret(r.start);
+        }
+        let at = core.primary().head;
+        core.buf_insert(at, text);
+        core.set_caret(at + text.chars().count());
+        Self(true)
+    }
+}
+
+impl EditCoreItem<'_, '_> {
+    #[cfg(test)]
+    pub(super) fn translated_caret_after_replace(old: &str, new: &str, caret: usize) -> usize {
+        TranslatedCaret::from((old, new, caret)).0
     }
 
     pub(super) fn transform_case(src: &str, operator: Operator) -> String {
@@ -42,7 +70,7 @@ impl EditCoreItem<'_, '_> {
     }
 
     pub(crate) fn insert(&mut self, t: String) -> (bool, Option<RegisterValue>) {
-        (self.insert_text(&t), None)
+        (InsertedText::from((self, t.as_str())).0, None)
     }
 
     pub(crate) fn overtype(&mut self, t: String) -> (bool, Option<RegisterValue>) {
@@ -66,7 +94,7 @@ impl EditCoreItem<'_, '_> {
     pub(crate) fn replace(&mut self, t: String) -> (bool, Option<RegisterValue>) {
         let caret = self.primary().head;
         let next_caret =
-            Self::translated_caret_after_replace(&self.buffer.rope.to_string(), &t, caret);
+            TranslatedCaret::from((self.buffer.rope.to_string().as_str(), t.as_str(), caret)).0;
         self.checkpoint(Group::Other);
         self.buffer.rope = Rope::from(t.as_str());
         self.navigation.marks.clear();
@@ -77,30 +105,22 @@ impl EditCoreItem<'_, '_> {
     }
 
     pub(crate) fn newline(&mut self) -> (bool, Option<RegisterValue>) {
-        (self.insert_text("\n"), None)
+        (InsertedText::from((self, "\n")).0, None)
     }
 
     pub(crate) fn tab(&mut self) -> (bool, Option<RegisterValue>) {
-        (self.insert_text("\t"), None)
+        (InsertedText::from((self, "\t")).0, None)
     }
 
     pub fn paste(&mut self, text: &str) -> bool {
         self.break_group();
-        let changed = self.insert_text(text);
+        let changed = InsertedText::from((&mut *self, text)).0;
         self.break_group();
         changed
     }
 
+    #[cfg(test)]
     pub(super) fn insert_text(&mut self, text: &str) -> bool {
-        self.checkpoint(Group::Insert);
-        if !self.primary().is_empty() {
-            let r = self.primary().range();
-            self.buf_remove(r.clone());
-            self.set_caret(r.start);
-        }
-        let at = self.primary().head;
-        self.buf_insert(at, text);
-        self.set_caret(at + text.chars().count());
-        true
+        InsertedText::from((self, text)).0
     }
 }

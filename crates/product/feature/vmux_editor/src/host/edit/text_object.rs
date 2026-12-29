@@ -31,25 +31,6 @@ impl TextObjectKind {
         }
     }
 
-    fn delimiters(self) -> Option<(char, char)> {
-        Some(match self {
-            TextObjectKind::Paren => ('(', ')'),
-            TextObjectKind::Bracket => ('[', ']'),
-            TextObjectKind::Brace => ('{', '}'),
-            TextObjectKind::Angle => ('<', '>'),
-            _ => return None,
-        })
-    }
-
-    fn quote(self) -> Option<char> {
-        Some(match self {
-            TextObjectKind::DoubleQuote => '"',
-            TextObjectKind::SingleQuote => '\'',
-            TextObjectKind::BackQuote => '`',
-            _ => return None,
-        })
-    }
-
     pub fn is_linewise(self) -> bool {
         matches!(self, TextObjectKind::Paragraph)
     }
@@ -66,22 +47,37 @@ impl TextObject {
     pub(crate) fn resolve(self, buffer: &TextBuffer, head: usize) -> Option<Range<usize>> {
         let count = self.count.max(1);
         match self.kind {
-            TextObjectKind::Word => Self::word(buffer, head, false, self.around),
-            TextObjectKind::BigWord => Self::word(buffer, head, true, self.around),
-            TextObjectKind::Sentence => Self::sentence(buffer, head, self.around),
-            TextObjectKind::Paragraph => Self::paragraph(buffer, head, self.around),
-            TextObjectKind::Tag => Self::tag(buffer, head, self.around),
-            kind => {
-                if let Some((open, close)) = kind.delimiters() {
-                    let (open, close) = Self::enclosing_pair(buffer, head, open, close, count)?;
-                    return Some(if self.around {
-                        open..close + 1
-                    } else {
-                        open + 1..close
-                    });
-                }
-                let quote = kind.quote()?;
-                let (open, close) = Self::quoted(buffer, head, quote)?;
+            TextObjectKind::Word => WordSpan::from((buffer, head, false, self.around)).0,
+            TextObjectKind::BigWord => WordSpan::from((buffer, head, true, self.around)).0,
+            TextObjectKind::Sentence => SentenceSpan::from((buffer, head, self.around)).0,
+            TextObjectKind::Paragraph => ParagraphSpan::from((buffer, head, self.around)).0,
+            TextObjectKind::Tag => TagSpan::from((buffer, head, self.around)).0,
+            TextObjectKind::Paren
+            | TextObjectKind::Bracket
+            | TextObjectKind::Brace
+            | TextObjectKind::Angle => {
+                let (open, close) = match self.kind {
+                    TextObjectKind::Paren => ('(', ')'),
+                    TextObjectKind::Bracket => ('[', ']'),
+                    TextObjectKind::Brace => ('{', '}'),
+                    _ => ('<', '>'),
+                };
+                let (open, close) = EnclosingPair::from((buffer, head, open, close, count)).0?;
+                Some(if self.around {
+                    open..close + 1
+                } else {
+                    open + 1..close
+                })
+            }
+            TextObjectKind::DoubleQuote
+            | TextObjectKind::SingleQuote
+            | TextObjectKind::BackQuote => {
+                let quote = match self.kind {
+                    TextObjectKind::DoubleQuote => '"',
+                    TextObjectKind::SingleQuote => '\'',
+                    _ => '`',
+                };
+                let (open, close) = QuotedPair::from((buffer, head, quote)).0?;
                 Some(if self.around {
                     open..close + 1
                 } else {
@@ -90,11 +86,15 @@ impl TextObject {
             }
         }
     }
+}
 
-    fn word(buf: &TextBuffer, head: usize, big: bool, around: bool) -> Option<Range<usize>> {
+struct WordSpan(Option<Range<usize>>);
+
+impl From<(&TextBuffer, usize, bool, bool)> for WordSpan {
+    fn from((buf, head, big, around): (&TextBuffer, usize, bool, bool)) -> Self {
         let len = CharLen::from(&buf.rope).0;
         if len == 0 {
-            return None;
+            return Self(None);
         }
         let head = head.min(len - 1);
         let char_at = |i: usize| CharAt::from((&buf.rope, i)).0.unwrap_or('\n');
@@ -115,26 +115,30 @@ impl TextObject {
             end += 1;
         }
         if !around {
-            return Some(start..end);
+            return Self(Some(start..end));
         }
         let mut trailing = end;
         while trailing < len && char_at(trailing) != '\n' && class_at(trailing) == 0 {
             trailing += 1;
         }
         if trailing > end {
-            return Some(start..trailing);
+            return Self(Some(start..trailing));
         }
         let mut leading = start;
         while leading > 0 && char_at(leading - 1) != '\n' && class_at(leading - 1) == 0 {
             leading -= 1;
         }
-        Some(leading..end)
+        Self(Some(leading..end))
     }
+}
 
-    fn sentence(buf: &TextBuffer, head: usize, around: bool) -> Option<Range<usize>> {
+struct SentenceSpan(Option<Range<usize>>);
+
+impl From<(&TextBuffer, usize, bool)> for SentenceSpan {
+    fn from((buf, head, around): (&TextBuffer, usize, bool)) -> Self {
         let len = CharLen::from(&buf.rope).0;
         if len == 0 {
-            return None;
+            return Self(None);
         }
         let head = head.min(len - 1);
         let char_at = |i: usize| CharAt::from((&buf.rope, i)).0.unwrap_or('\0');
@@ -166,10 +170,14 @@ impl TextObject {
                 end += 1;
             }
         }
-        (start < end).then_some(start..end)
+        Self((start < end).then_some(start..end))
     }
+}
 
-    fn paragraph(buf: &TextBuffer, head: usize, around: bool) -> Option<Range<usize>> {
+struct ParagraphSpan(Option<Range<usize>>);
+
+impl From<(&TextBuffer, usize, bool)> for ParagraphSpan {
+    fn from((buf, head, around): (&TextBuffer, usize, bool)) -> Self {
         let total = LineCount::from(&buf.rope).0;
         let BufferCoords(line, _) = (buf, head).into();
         let blank = |l: usize| LineLength::from((buf, l)).0 == 0;
@@ -193,35 +201,37 @@ impl TextObject {
         } else {
             CharLen::from(&buf.rope).0
         };
-        (start < end).then_some(start..end)
+        Self((start < end).then_some(start..end))
     }
+}
 
-    fn enclosing_pair(
-        buf: &TextBuffer,
-        head: usize,
-        open: char,
-        close: char,
-        count: usize,
-    ) -> Option<(usize, usize)> {
-        let mut found = Self::matching_pair(buf, head, open, close)?;
+struct EnclosingPair(Option<(usize, usize)>);
+
+impl From<(&TextBuffer, usize, char, char, usize)> for EnclosingPair {
+    fn from((buf, head, open, close, count): (&TextBuffer, usize, char, char, usize)) -> Self {
+        let Some(mut found) = MatchingPair::from((buf, head, open, close)).0 else {
+            return Self(None);
+        };
         for _ in 1..count {
             if found.0 == 0 {
                 break;
             }
-            found = Self::matching_pair(buf, found.0 - 1, open, close)?;
+            let Some(next) = MatchingPair::from((buf, found.0 - 1, open, close)).0 else {
+                return Self(None);
+            };
+            found = next;
         }
-        Some(found)
+        Self(Some(found))
     }
+}
 
-    fn matching_pair(
-        buf: &TextBuffer,
-        head: usize,
-        open: char,
-        close: char,
-    ) -> Option<(usize, usize)> {
+struct MatchingPair(Option<(usize, usize)>);
+
+impl From<(&TextBuffer, usize, char, char)> for MatchingPair {
+    fn from((buf, head, open, close): (&TextBuffer, usize, char, char)) -> Self {
         let len = CharLen::from(&buf.rope).0;
         if len == 0 {
-            return None;
+            return Self(None);
         }
         let head = head.min(len - 1);
         let open_at = if CharAt::from((&buf.rope, head)).0 == Some(open) {
@@ -244,7 +254,10 @@ impl TextObject {
                 i -= 1;
             }
             found
-        }?;
+        };
+        let Some(open_at) = open_at else {
+            return Self(None);
+        };
         let mut depth = 0i32;
         let mut j = open_at + 1;
         while j < len {
@@ -253,16 +266,20 @@ impl TextObject {
                 depth += 1;
             } else if c == close {
                 if depth == 0 {
-                    return Some((open_at, j));
+                    return Self(Some((open_at, j)));
                 }
                 depth -= 1;
             }
             j += 1;
         }
-        None
+        Self(None)
     }
+}
 
-    fn quoted(buf: &TextBuffer, head: usize, q: char) -> Option<(usize, usize)> {
+struct QuotedPair(Option<(usize, usize)>);
+
+impl From<(&TextBuffer, usize, char)> for QuotedPair {
+    fn from((buf, head, q): (&TextBuffer, usize, char)) -> Self {
         let BufferCoords(line, _) = (buf, head).into();
         let base = LineStart::from((buf, line)).0;
         let len = LineLength::from((buf, line)).0;
@@ -279,13 +296,19 @@ impl TextObject {
             }
             i += 1;
         }
-        marks
-            .chunks(2)
-            .find(|pair| pair.len() == 2 && head <= pair[1])
-            .map(|pair| (pair[0], pair[1]))
+        Self(
+            marks
+                .chunks(2)
+                .find(|pair| pair.len() == 2 && head <= pair[1])
+                .map(|pair| (pair[0], pair[1])),
+        )
     }
+}
 
-    fn tag(buf: &TextBuffer, head: usize, around: bool) -> Option<Range<usize>> {
+struct TagSpan(Option<Range<usize>>);
+
+impl From<(&TextBuffer, usize, bool)> for TagSpan {
+    fn from((buf, head, around): (&TextBuffer, usize, bool)) -> Self {
         let len = CharLen::from(&buf.rope).0;
         let mut stack: Vec<(String, usize, usize)> = Vec::new();
         let mut spans: Vec<(Range<usize>, Range<usize>)> = Vec::new();
@@ -323,11 +346,13 @@ impl TextObject {
             }
             i = j + 1;
         }
-        spans
-            .into_iter()
-            .filter(|(outer, _)| outer.contains(&head))
-            .min_by_key(|(outer, _)| outer.end - outer.start)
-            .map(|(outer, inner)| if around { outer } else { inner })
+        Self(
+            spans
+                .into_iter()
+                .filter(|(outer, _)| outer.contains(&head))
+                .min_by_key(|(outer, _)| outer.end - outer.start)
+                .map(|(outer, inner)| if around { outer } else { inner }),
+        )
     }
 }
 

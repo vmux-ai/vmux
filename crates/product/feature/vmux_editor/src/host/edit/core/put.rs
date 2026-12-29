@@ -17,7 +17,7 @@ impl EditCoreItem<'_, '_> {
             visual_insert_at = start.map(|pos| pos.min(CharLen::from(&self.buffer.rope).0));
             checkpointed = true;
         } else if was_visual {
-            let range = self.visual_range();
+            let range = self.view().visual_range();
             let kind = if was_visual_line {
                 RegisterKind::Linewise
             } else {

@@ -1,3 +1,4 @@
+use super::operator::PendingTarget;
 use super::*;
 
 impl VimInput<'_> {
@@ -48,7 +49,7 @@ impl VimInput<'_> {
         if !self.parser.g_pending
             && let Some(operator) = self.parser.pending_op.take()
         {
-            return Some(self.operator_pending(operator, key));
+            return Some(PendingTarget::from((&mut *self, operator, key)).0);
         }
 
         None

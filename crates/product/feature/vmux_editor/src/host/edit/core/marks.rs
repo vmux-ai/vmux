@@ -102,7 +102,10 @@ impl EditCoreItem<'_, '_> {
     }
 
     pub(crate) fn jump_list(&mut self, back: bool, count: usize) -> (bool, Option<RegisterValue>) {
-        self.jump(back, count);
+        let here = self.primary().head;
+        if let Some(at) = JumpStepped::from((&mut *self.navigation, here, back, count)).0 {
+            self.set_caret(at.min(CharLen::from(&self.buffer.rope).0));
+        }
         (false, None)
     }
 
@@ -129,11 +132,9 @@ impl EditCoreItem<'_, '_> {
         let _ = JumpRecorded::from((&mut *self.navigation, at));
     }
 
+    #[cfg(test)]
     pub(super) fn jump(&mut self, back: bool, count: usize) {
-        let here = self.primary().head;
-        if let Some(at) = JumpStepped::from((&mut *self.navigation, here, back, count)).0 {
-            self.set_caret(at.min(CharLen::from(&self.buffer.rope).0));
-        }
+        let _ = self.jump_list(back, count);
     }
 }
 
