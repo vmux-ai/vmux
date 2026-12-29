@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use crate::render::HitMap;
 use crate::session::{PaneDragTarget, PaneResizeDrag, TuiModals};
 use crate::world::{LayoutProjection, SplitAxis};
@@ -25,9 +27,10 @@ impl TuiModals<'_, '_> {
                     _ => {}
                 }
                 let matched = if pass == 0 {
-                    div.hit(mouse.col, mouse.row)
+                    let (cols, rows) = <(Range<u32>, Range<u32>)>::from(div);
+                    cols.contains(&u32::from(mouse.col)) && rows.contains(&u32::from(mouse.row))
                 } else {
-                    div.touches_junction(mouse.col, mouse.row)
+                    <[Option<(u16, u16)>; 2]>::from(div).contains(&Some((mouse.col, mouse.row)))
                 };
                 if !matched {
                     continue;
@@ -37,17 +40,13 @@ impl TuiModals<'_, '_> {
                 else {
                     continue;
                 };
-                let base_min = match (div.axis, div.visible) {
-                    (SplitAxis::Vertical, true) => 4,
-                    (SplitAxis::Vertical, false) => 6,
-                    (SplitAxis::Horizontal, true) => 2,
-                    (SplitAxis::Horizontal, false) => 4,
+                let (base_min, start_pos) = match (div.axis, div.visible) {
+                    (SplitAxis::Vertical, true) => (4, mouse.col),
+                    (SplitAxis::Vertical, false) => (6, mouse.col),
+                    (SplitAxis::Horizontal, true) => (2, mouse.row),
+                    (SplitAxis::Horizontal, false) => (4, mouse.row),
                 };
                 let min_cells = base_min.min((div.pair_span / 2).max(1));
-                let start_pos = match div.axis {
-                    SplitAxis::Vertical => mouse.col,
-                    SplitAxis::Horizontal => mouse.row,
-                };
                 pane_drag.targets.push(PaneDragTarget {
                     split: div.split,
                     previous: div.previous,

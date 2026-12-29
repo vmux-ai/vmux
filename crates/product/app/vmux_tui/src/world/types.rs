@@ -1,3 +1,4 @@
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::*;
@@ -7,9 +8,9 @@ use vmux_profile::Profile;
 use vmux_space::SpaceConfig;
 #[cfg(test)]
 use vmux_space::model::BOOTSTRAP_SPACE_ID;
-use vmux_terminal::{TerminalSettings, TerminalTheme};
-
-use crate::platform::{LoginShell, ProcessTuiEnv, TuiEnvConfig};
+use vmux_terminal::TerminalSettings;
+#[cfg(test)]
+use vmux_terminal::TerminalTheme;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SplitAxis {
@@ -59,41 +60,43 @@ pub struct Divider {
     pub visible: bool,
 }
 
-impl Divider {
-    pub fn hit(self, col: u16, row: u16) -> bool {
-        match (self.axis, self.visible) {
-            (SplitAxis::Vertical, true) => {
-                col == self.x && row >= self.y && row < self.y.saturating_add(self.len)
-            }
-            (SplitAxis::Vertical, false) => {
-                (col == self.x || col.saturating_add(1) == self.x)
-                    && row >= self.y
-                    && row < self.y.saturating_add(self.len)
-            }
-            (SplitAxis::Horizontal, true) => {
-                row == self.y && col >= self.x && col < self.x.saturating_add(self.len)
-            }
-            (SplitAxis::Horizontal, false) => {
-                (row == self.y || row.saturating_add(1) == self.y)
-                    && col >= self.x
-                    && col < self.x.saturating_add(self.len)
-            }
+impl From<Divider> for (Range<u32>, Range<u32>) {
+    fn from(div: Divider) -> Self {
+        match (div.axis, div.visible) {
+            (SplitAxis::Vertical, true) => (
+                u32::from(div.x)..u32::from(div.x) + 1,
+                u32::from(div.y)..u32::from(div.y.saturating_add(div.len)),
+            ),
+            (SplitAxis::Vertical, false) => (
+                u32::from(div.x.saturating_sub(1))..u32::from(div.x) + 1,
+                u32::from(div.y)..u32::from(div.y.saturating_add(div.len)),
+            ),
+            (SplitAxis::Horizontal, true) => (
+                u32::from(div.x)..u32::from(div.x.saturating_add(div.len)),
+                u32::from(div.y)..u32::from(div.y) + 1,
+            ),
+            (SplitAxis::Horizontal, false) => (
+                u32::from(div.x)..u32::from(div.x.saturating_add(div.len)),
+                u32::from(div.y.saturating_sub(1))..u32::from(div.y) + 1,
+            ),
         }
     }
+}
 
-    pub fn touches_junction(self, col: u16, row: u16) -> bool {
-        if !self.visible {
-            return false;
+impl From<Divider> for [Option<(u16, u16)>; 2] {
+    fn from(div: Divider) -> Self {
+        if !div.visible {
+            return [None, None];
         }
-        match self.axis {
-            SplitAxis::Vertical => {
-                col == self.x
-                    && (row.saturating_add(1) == self.y || row == self.y.saturating_add(self.len))
-            }
-            SplitAxis::Horizontal => {
-                row == self.y
-                    && (col.saturating_add(1) == self.x || col == self.x.saturating_add(self.len))
-            }
+        match div.axis {
+            SplitAxis::Vertical => [
+                div.y.checked_sub(1).map(|y| (div.x, y)),
+                Some((div.x, div.y.saturating_add(div.len))),
+            ],
+            SplitAxis::Horizontal => [
+                div.x.checked_sub(1).map(|x| (x, div.y)),
+                Some((div.x.saturating_add(div.len), div.y)),
+            ],
         }
     }
 }
@@ -169,27 +172,6 @@ impl DesktopConfig {
             shell_override: Some("/bin/sh".into()),
             cwd: cwd.to_path_buf(),
             isolated_config: true,
-        }
-    }
-
-    pub(crate) fn resolve_shell_override(terminal: &TerminalSettings) -> Option<String> {
-        if let Some(override_shell) = TuiEnvConfig::from(ProcessTuiEnv).shell_override {
-            return Some(override_shell);
-        }
-        let default_env_shell = TerminalTheme::default_shell();
-        let has_explicit_shell = terminal
-            .shell
-            .as_deref()
-            .is_some_and(|value| !value.trim().is_empty())
-            || terminal.themes.iter().any(|entry| {
-                entry.name == terminal.default_theme
-                    && !entry.shell.trim().is_empty()
-                    && entry.shell != default_env_shell
-            });
-        if has_explicit_shell {
-            None
-        } else {
-            LoginShell::from(()).0
         }
     }
 }

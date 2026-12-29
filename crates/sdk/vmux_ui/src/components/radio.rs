@@ -26,16 +26,6 @@ impl RadioOption {
             disabled: false,
         }
     }
-
-    pub fn with_description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
-        self
-    }
-
-    pub fn disabled(mut self) -> Self {
-        self.disabled = true;
-        self
-    }
 }
 
 #[component]
@@ -168,9 +158,19 @@ mod tests {
                 value: "compact".to_string(),
                 on_change: move |_| {},
                 options: vec![
-                    RadioOption::new("compact", "Compact").with_description("Tighter spacing"),
+                    RadioOption {
+                        value: "compact".into(),
+                        label: "Compact".into(),
+                        description: Some("Tighter spacing".into()),
+                        disabled: false,
+                    },
                     RadioOption::new("comfortable", "Comfortable"),
-                    RadioOption::new("spacious", "Spacious").disabled(),
+                    RadioOption {
+                        value: "spacious".into(),
+                        label: "Spacious".into(),
+                        description: None,
+                        disabled: true,
+                    },
                 ],
             }
         }

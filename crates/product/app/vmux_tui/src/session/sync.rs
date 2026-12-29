@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_input::ButtonState;
-use bevy_input::keyboard::KeyboardInput;
+use bevy_input::keyboard::{Key, KeyboardInput, NativeKey};
 use bevy_input::prelude::*;
 use bevy_window::PrimaryWindow;
 use vmux_api::protocol::ClientMessage;
@@ -99,11 +99,12 @@ fn resolve_pending_key(
     if dispatched || now_pending || cancelled_with_escape {
         display.full_clear = true;
     } else if state.was_pending && !state.was_repeating && bare {
-        if let [byte] = state.decoded.pty_bytes(&state.slice).as_slice() {
+        let pty = Option::<Vec<u8>>::from(state.decoded);
+        if let [byte] = pty.as_deref().unwrap_or(&state.slice) {
             leader_keys.write(LeaderKeyFallback(*byte));
         }
     } else if !projection.focused_terminal_copy_mode() {
-        let mut pty = state.decoded.pty_bytes(&state.slice);
+        let mut pty = Option::<Vec<u8>>::from(state.decoded).unwrap_or(state.slice);
         writers.flush_pty(&mut pty, &projection, &mut modals);
     }
 }
@@ -207,7 +208,16 @@ fn release_pending_key(
         return;
     };
     if !state.released {
-        keyboard.write_batch(state.decoded.keyboard_events(ButtonState::Released, window));
+        keyboard.write_batch(Vec::<KeyCode>::from(state.decoded).into_iter().rev().map(
+            |key_code| KeyboardInput {
+                key_code,
+                logical_key: Key::Unidentified(NativeKey::Unidentified),
+                state: ButtonState::Released,
+                text: None,
+                repeat: false,
+                window,
+            },
+        ));
         state.released = true;
     }
 }
