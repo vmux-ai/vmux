@@ -15,8 +15,8 @@ pub(crate) struct ApprovalDetailsQuery {
     kind: Option<ToolKind>,
 }
 
-impl ApprovalDetailsQuery {
-    pub(crate) fn from_request(request: &RequestPermissionRequest) -> Self {
+impl From<&RequestPermissionRequest> for ApprovalDetailsQuery {
+    fn from(request: &RequestPermissionRequest) -> Self {
         Self {
             call_id: request.tool_call.tool_call_id.to_string(),
             name: request
@@ -36,16 +36,11 @@ impl ApprovalDetailsQuery {
             kind: request.tool_call.fields.kind,
         }
     }
+}
 
-    pub(crate) fn fallback_if_identified(&self) -> Option<(String, String)> {
-        if self.kind.is_none() && self.args.is_none() {
-            return None;
-        }
-        Some(self.fallback())
-    }
-
-    pub(crate) fn fallback(&self) -> (String, String) {
-        let name = match self.kind {
+impl From<&ApprovalDetailsQuery> for (String, String) {
+    fn from(query: &ApprovalDetailsQuery) -> Self {
+        let name = match query.kind {
             Some(ToolKind::Read) => "Read data",
             Some(ToolKind::Edit) => "Edit files",
             Some(ToolKind::Delete) => "Delete files",
@@ -59,8 +54,29 @@ impl ApprovalDetailsQuery {
         };
         (
             name.to_string(),
-            self.args.clone().unwrap_or_else(|| "{}".to_string()),
+            query.args.clone().unwrap_or_else(|| "{}".to_string()),
         )
+    }
+}
+
+impl From<&ApprovalDetailsQuery> for Option<(String, String)> {
+    fn from(query: &ApprovalDetailsQuery) -> Self {
+        if query.kind.is_none() && query.args.is_none() {
+            return None;
+        }
+        Some(<(String, String)>::from(query))
+    }
+}
+
+impl ApprovalDetailsQuery {
+    #[cfg(test)]
+    pub(crate) fn from_request(request: &RequestPermissionRequest) -> Self {
+        Self::from(request)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fallback(&self) -> (String, String) {
+        <(String, String)>::from(self)
     }
 
     pub(super) fn resolve(&self, projected: Option<(String, String)>) -> Option<(String, String)> {

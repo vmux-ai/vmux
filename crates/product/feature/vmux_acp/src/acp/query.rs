@@ -344,8 +344,10 @@ struct SessionQueryTitle(String);
 
 impl SessionQueryTitle {
     const MAX_CHARS: usize = 44;
+}
 
-    fn normalize(value: &str) -> String {
+impl From<&str> for SessionQueryTitle {
+    fn from(value: &str) -> Self {
         let mut title = String::new();
         let mut count = 0;
         let mut pending_space = false;
@@ -396,7 +398,7 @@ impl SessionQueryTitle {
             }
             title.push('…');
         }
-        title
+        Self(title)
     }
 }
 
@@ -406,11 +408,11 @@ impl From<(&[vmux_api::session::Message], &str)> for SessionQueryTitle {
             let vmux_api::session::Message::User { text, .. } = message else {
                 continue;
             };
-            let title = Self::normalize(text);
-            if !title.is_empty() {
-                return Self(title);
+            let title = Self::from(text.as_str());
+            if !title.0.is_empty() {
+                return title;
             }
         }
-        Self(Self::normalize(fallback))
+        Self::from(fallback)
     }
 }

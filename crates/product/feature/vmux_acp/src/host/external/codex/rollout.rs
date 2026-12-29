@@ -107,20 +107,20 @@ impl RolloutLocator<'_> {
     }
 }
 
-pub(super) struct CachedRollouts<'a> {
-    pub sessions: &'a Path,
-    pub hints: &'a HashMap<String, i64>,
+struct CachedRollouts<'a> {
+    sessions: &'a Path,
+    hints: &'a HashMap<String, i64>,
+    indexed: &'a HashMap<String, CodexIndexed>,
 }
 
-impl CachedRollouts<'_> {
-    pub(super) fn find(
-        &self,
-        indexed: &HashMap<String, CodexIndexed>,
-    ) -> Result<HashMap<String, i64>, String> {
+impl TryFrom<CachedRollouts<'_>> for HashMap<String, i64> {
+    type Error = String;
+
+    fn try_from(rollouts: CachedRollouts<'_>) -> Result<Self, Self::Error> {
         let mut directories = HashMap::<PathBuf, HashSet<String>>::new();
         let mut unresolved = HashSet::new();
-        for id in indexed.keys() {
-            let Some(created_at) = self.hints.get(id) else {
+        for id in rollouts.indexed.keys() {
+            let Some(created_at) = rollouts.hints.get(id) else {
                 continue;
             };
             let Ok(created_at) = CivilDateTime::try_from(Utc(EpochMillis(*created_at))) else {
@@ -132,7 +132,7 @@ impl CachedRollouts<'_> {
                 let Some(date) = base_date + offset else {
                     continue;
                 };
-                let directory = self
+                let directory = rollouts
                     .sessions
                     .join(format!("{:04}", date.year))
                     .join(format!("{:02}", date.month))
@@ -245,11 +245,11 @@ impl RolloutScanner<'_> {
     ) -> Result<HashMap<String, CodexMeta>, String> {
         let mut metadata = HashMap::new();
         let mut missing = indexed.keys().cloned().collect::<HashSet<_>>();
-        let cached_rollouts = CachedRollouts {
+        let cached_rollouts = HashMap::<String, i64>::try_from(CachedRollouts {
             sessions: self.sessions,
             hints: self.hints,
-        }
-        .find(indexed)?;
+            indexed,
+        })?;
         for id in indexed.keys() {
             let Some(updated_at) = cached_rollouts.get(id) else {
                 continue;
@@ -304,7 +304,11 @@ impl RolloutScanner<'_> {
                 if files > MAX_SESSION_FILES {
                     break 'walk;
                 }
-                let Some((sid, meta)) = RolloutMetaReader(&path).read(&missing, &open_file) else {
+                let Some((sid, meta)) = Option::from(RolloutMetaReader {
+                    path: &path,
+                    missing: &missing,
+                    open_file: &open_file,
+                }) else {
                     continue;
                 };
                 metadata.insert(sid.clone(), meta);
@@ -318,19 +322,21 @@ impl RolloutScanner<'_> {
     }
 }
 
-struct RolloutMetaReader<'a>(&'a Path);
+struct RolloutMetaReader<'a, F> {
+    path: &'a Path,
+    missing: &'a HashSet<String>,
+    open_file: &'a F,
+}
 
-impl RolloutMetaReader<'_> {
-    fn read(
-        &self,
-        missing: &HashSet<String>,
-        open_file: &impl Fn(&Path) -> io::Result<File>,
-    ) -> Option<(String, CodexMeta)> {
-        let activity = RolloutActivity::read(self.0)?;
-        if !missing.contains(activity.sid()) {
+impl<F: Fn(&Path) -> io::Result<File>> From<RolloutMetaReader<'_, F>>
+    for Option<(String, CodexMeta)>
+{
+    fn from(reader: RolloutMetaReader<'_, F>) -> Self {
+        let activity = RolloutActivity::read(reader.path)?;
+        if !reader.missing.contains(activity.sid()) {
             return None;
         }
-        let file = open_file(self.0).ok()?;
+        let file = (reader.open_file)(reader.path).ok()?;
         let line = BoundedLines::new(BufReader::new(file)).next()?;
         let envelope = serde_json::from_str::<CodexMetaLine>(&line).ok()?;
         if envelope.payload.session_id != activity.sid() || envelope.payload.cwd.trim().is_empty() {

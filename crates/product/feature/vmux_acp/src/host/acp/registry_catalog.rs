@@ -89,14 +89,21 @@ pub(crate) struct Catalog {
     requested: bool,
 }
 
-impl Catalog {
-    pub(in crate::host::acp) fn new() -> Self {
+impl Default for Catalog {
+    fn default() -> Self {
         Self {
             revision: 0,
             ready: false,
             loading: false,
             requested: true,
         }
+    }
+}
+
+#[cfg(test)]
+impl Catalog {
+    pub(in crate::host::acp) fn new() -> Self {
+        Self::default()
     }
 }
 
@@ -142,7 +149,7 @@ fn spawn(existing: Query<Entity, With<Catalog>>, mut commands: Commands) {
     }
     commands.spawn((
         Name::new("ACP registry"),
-        Catalog::new(),
+        Catalog::default(),
         OperationBundle::named("acp.registry"),
         OperationRetained,
     ));

@@ -77,7 +77,7 @@ impl Command for BeginInlineTransition {
                 && !entity.contains::<StartInlineTransitionView>()
                 && !entity.contains::<vmux_contract::launcher::HostsLauncher>()
         });
-        let metadata = TransitionTarget(&self.route, &self.url).metadata();
+        let metadata = PageMetadata::from(TransitionTarget(&self.route, &self.url));
         if let Ok(mut target) = world.get_entity_mut(self.view) {
             target
                 .insert((metadata, SessionView, PreparingAgentChatView))
@@ -116,16 +116,16 @@ impl Command for BeginInlineTransition {
 
 pub(super) struct TransitionTarget<'a>(pub(super) &'a Route, pub(super) &'a str);
 
-impl TransitionTarget<'_> {
-    pub(super) fn metadata(self) -> PageMetadata {
-        match self.0 {
+impl From<TransitionTarget<'_>> for PageMetadata {
+    fn from(target: TransitionTarget<'_>) -> Self {
+        match target.0 {
             Route::Setup => PageMetadata {
                 url: Route::Setup.url("vmux"),
                 title: translate("onboarding-setup"),
                 ..Default::default()
             },
             Route::Manager => PageMetadata {
-                url: vmux_contract::session::SessionManagerRoute(self.1)
+                url: vmux_contract::session::SessionManagerRoute(target.1)
                     .canonical_url()
                     .unwrap_or_else(|| Route::Manager.url("vmux")),
                 title: translate("sessions-title"),
@@ -137,10 +137,17 @@ impl TransitionTarget<'_> {
                 ..Default::default()
             },
             Route::Provider { .. } => PageMetadata {
-                url: self.1.to_string(),
+                url: target.1.to_string(),
                 title: translate("sessions-title"),
                 ..Default::default()
             },
         }
+    }
+}
+
+#[cfg(test)]
+impl TransitionTarget<'_> {
+    pub(super) fn metadata(self) -> PageMetadata {
+        PageMetadata::from(self)
     }
 }

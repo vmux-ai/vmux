@@ -14,49 +14,57 @@ struct McpProxySpec {
     cwd: Option<PathBuf>,
 }
 
-impl McpProxySpec {
-    fn proxy_server(&self, name: &str) -> McpServer {
-        let mut args = self.prefix_args.clone();
+struct ProxyMcpServer<'a>(&'a McpProxySpec, &'a str);
+
+impl From<ProxyMcpServer<'_>> for McpServer {
+    fn from(ProxyMcpServer(spec, name): ProxyMcpServer<'_>) -> Self {
+        let mut args = spec.prefix_args.clone();
         args.push("mcp-proxy".to_string());
         args.push("--server".to_string());
         args.push(name.to_string());
-        if let Some(profile) = &self.profile {
+        if let Some(profile) = &spec.profile {
             args.push("--profile".to_string());
             args.push(profile.clone());
         }
-        if let Some(cwd) = &self.cwd {
+        if let Some(cwd) = &spec.cwd {
             args.push("--cwd".to_string());
             args.push(cwd.to_string_lossy().into_owned());
         }
         McpServer::Stdio(
-            McpServerStdio::new(name.to_string(), PathBuf::from(&self.command)).args(args),
+            McpServerStdio::new(name.to_string(), PathBuf::from(&spec.command)).args(args),
         )
     }
+}
 
-    fn compact_gateway_server(&self, compact_names: &[String]) -> McpServer {
-        let mut args = self.prefix_args.clone();
+struct CompactGatewayMcpServer<'a>(&'a McpProxySpec, &'a [String]);
+
+impl From<CompactGatewayMcpServer<'_>> for McpServer {
+    fn from(CompactGatewayMcpServer(spec, compact_names): CompactGatewayMcpServer<'_>) -> Self {
+        let mut args = spec.prefix_args.clone();
         args.push("mcp".to_string());
         args.push("--external-only".to_string());
-        if let Some(profile) = &self.profile {
+        if let Some(profile) = &spec.profile {
             args.push("--profile".to_string());
             args.push(profile.clone());
         }
-        if let Some(cwd) = &self.cwd {
+        if let Some(cwd) = &spec.cwd {
             args.push("--cwd".to_string());
             args.push(cwd.to_string_lossy().into_owned());
         }
         args.push("--servers".to_string());
         args.push(compact_names.join(","));
         McpServer::Stdio(
-            McpServerStdio::new("vmux-mcp".to_string(), PathBuf::from(&self.command)).args(args),
+            McpServerStdio::new("vmux-mcp".to_string(), PathBuf::from(&spec.command)).args(args),
         )
     }
+}
 
-    fn builtin_with_compact(
-        builtin: &McpServer,
-        cwd: Option<&PathBuf>,
-        compact_names: &[String],
-    ) -> McpServer {
+struct BuiltinCompactMcpServer<'a>(&'a McpServer, Option<&'a PathBuf>, &'a [String]);
+
+impl From<BuiltinCompactMcpServer<'_>> for McpServer {
+    fn from(
+        BuiltinCompactMcpServer(builtin, cwd, compact_names): BuiltinCompactMcpServer<'_>,
+    ) -> Self {
         let McpServer::Stdio(stdio) = builtin else {
             return builtin.clone();
         };
@@ -177,28 +185,43 @@ impl AcpMcpServers {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn for_capabilities(&self, capabilities: &McpCapabilities) -> Vec<McpServer> {
+        Vec::from(ResolvedMcpServers(self, capabilities))
+    }
+}
+
+pub(super) struct ResolvedMcpServers<'a>(
+    pub(super) &'a AcpMcpServers,
+    pub(super) &'a McpCapabilities,
+);
+
+impl From<ResolvedMcpServers<'_>> for Vec<McpServer> {
+    fn from(ResolvedMcpServers(sources, capabilities): ResolvedMcpServers<'_>) -> Self {
         let mut servers = Vec::new();
         let mut compact_names = BTreeSet::new();
         let mut direct_managed = Vec::new();
-        for server in &self.managed {
-            if server.disclosure == ManagedMcpDisclosure::Compact && self.proxy.is_some() {
+        for server in &sources.managed {
+            if server.disclosure == ManagedMcpDisclosure::Compact && sources.proxy.is_some() {
                 compact_names.insert(server.name.clone());
             } else {
                 direct_managed.push(server);
             }
         }
         let compact_names: Vec<String> = compact_names.into_iter().collect();
-        if let Some(builtin) = &self.builtin {
-            servers.push(McpProxySpec::builtin_with_compact(
+        if let Some(builtin) = &sources.builtin {
+            servers.push(McpServer::from(BuiltinCompactMcpServer(
                 builtin,
-                self.cwd.as_ref(),
+                sources.cwd.as_ref(),
                 &compact_names,
-            ));
+            )));
         } else if !compact_names.is_empty()
-            && let Some(proxy) = &self.proxy
+            && let Some(proxy) = &sources.proxy
         {
-            servers.push(proxy.compact_gateway_server(&compact_names));
+            servers.push(McpServer::from(CompactGatewayMcpServer(
+                proxy,
+                &compact_names,
+            )));
         }
         for server in direct_managed {
             let needs_proxy = server.oauth
@@ -206,8 +229,8 @@ impl AcpMcpServers {
                 || (server.transport == ManagedMcpTransport::Http && !capabilities.http)
                 || (server.transport == ManagedMcpTransport::Sse && !capabilities.sse);
             if needs_proxy {
-                if let Some(proxy) = &self.proxy {
-                    servers.push(proxy.proxy_server(&server.name));
+                if let Some(proxy) = &sources.proxy {
+                    servers.push(McpServer::from(ProxyMcpServer(proxy, &server.name)));
                 } else {
                     tracing::warn!(
                         target: "acp",

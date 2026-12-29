@@ -3,16 +3,20 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use agent_client_protocol::schema::v1::PermissionOptionKind as Kind;
+#[cfg(test)]
+use agent_client_protocol::schema::v1::SessionUpdate;
 use agent_client_protocol::schema::v1::{
     Implementation, PermissionOption, PermissionOptionId, ReadTextFileRequest, SessionConfigOption,
-    SessionModeState, SessionUpdate, WriteTextFileRequest,
+    SessionModeState, WriteTextFileRequest,
 };
 use tokio::sync::oneshot;
 use vmux_api::protocol::{AgentAttachment, AgentRunStatus, ApprovalDecision};
+#[cfg(test)]
 use vmux_api::session::RemoteApproval;
 use vmux_ecs::channel::ChannelSender;
 use vmux_path::BoundedFile;
 
+#[cfg(test)]
 use crate::acp::projection::{ApprovalDetailsQuery, ApprovalDetailsRequest};
 use crate::acp::{AcpProjectionEvent, AcpSelectionSnapshot};
 
@@ -29,7 +33,7 @@ pub(crate) struct AcpSelectedConfigInput {
 
 #[vmux_ecs::channels]
 pub(crate) struct AcpProjectionSenders {
-    events: ChannelSender<AcpProjectionEvent>,
+    pub(super) events: ChannelSender<AcpProjectionEvent>,
 }
 
 impl AcpProjectionSenders {
@@ -45,16 +49,19 @@ impl AcpProjectionSenders {
         (Self { events }, receiver, wake_rx)
     }
 
+    #[cfg(test)]
     pub(crate) fn begin_history_replay(&self) {
         let _ = self.events.send(AcpProjectionEvent::BeginHistoryReplay);
     }
 
+    #[cfg(test)]
     pub(crate) fn session_update(&self, update: SessionUpdate) {
         let _ = self
             .events
             .send(AcpProjectionEvent::SessionUpdate(Box::new(update)));
     }
 
+    #[cfg(test)]
     pub(crate) fn finish_history_replay(&self, loaded: bool) {
         let _ = self
             .events
@@ -65,6 +72,7 @@ impl AcpProjectionSenders {
         let _ = self.events.send(AcpProjectionEvent::RequestSnapshot);
     }
 
+    #[cfg(test)]
     pub(super) fn agent_info(&self, name: String) {
         let _ = self.events.send(AcpProjectionEvent::AgentInfo(name));
     }
@@ -81,18 +89,21 @@ impl AcpProjectionSenders {
         let _ = self.events.send(AcpProjectionEvent::Status(status));
     }
 
+    #[cfg(test)]
     pub(super) fn approval_requested(&self, approval: RemoteApproval) {
         let _ = self
             .events
             .send(AcpProjectionEvent::ApprovalRequested(approval));
     }
 
+    #[cfg(test)]
     pub(super) fn approval_resolved(&self, call_id: String) {
         let _ = self
             .events
             .send(AcpProjectionEvent::ApprovalResolved(call_id));
     }
 
+    #[cfg(test)]
     pub(crate) fn approval_details(
         &self,
         query: ApprovalDetailsQuery,
@@ -152,31 +163,59 @@ impl AcpFsScope {
             .map(PathBuf::from)
     }
 
+    #[cfg(test)]
     pub(super) fn read(&self, request: &ReadTextFileRequest) -> Result<String, String> {
-        let path = self
-            .resolve(&request.path)
-            .ok_or("path outside session cwd")?;
-        let text =
-            BoundedFile::read_regular_to_string(&path, Self::MAX_READ_BYTES).map_err(|error| {
-                match error.kind() {
-                    std::io::ErrorKind::InvalidInput => {
-                        format!("read {}: not a regular file", path.display())
-                    }
-                    _ => format!("read {}: {error}", path.display()),
-                }
-            })?;
-        Ok(AcpFileContents(text).slice(request.line, request.limit))
+        String::try_from(AcpReadTextFile(self, request))
     }
+}
 
-    pub(super) fn write(&self, request: &WriteTextFileRequest) -> Result<(), String> {
-        let path = self
+pub(super) struct AcpReadTextFile<'a>(
+    pub(super) &'a AcpFsScope,
+    pub(super) &'a ReadTextFileRequest,
+);
+
+impl TryFrom<AcpReadTextFile<'_>> for String {
+    type Error = String;
+
+    fn try_from(AcpReadTextFile(scope, request): AcpReadTextFile<'_>) -> Result<Self, Self::Error> {
+        let path = scope
             .resolve(&request.path)
             .ok_or("path outside session cwd")?;
-        if request.content.len() as u64 > Self::MAX_READ_BYTES {
+        let text = BoundedFile::read_regular_to_string(&path, AcpFsScope::MAX_READ_BYTES).map_err(
+            |error| match error.kind() {
+                std::io::ErrorKind::InvalidInput => {
+                    format!("read {}: not a regular file", path.display())
+                }
+                _ => format!("read {}: {error}", path.display()),
+            },
+        )?;
+        Ok(String::from(AcpFileSlice(
+            &text,
+            request.line,
+            request.limit,
+        )))
+    }
+}
+
+pub(super) struct AcpWriteTextFile<'a>(
+    pub(super) &'a AcpFsScope,
+    pub(super) &'a WriteTextFileRequest,
+);
+
+impl TryFrom<AcpWriteTextFile<'_>> for () {
+    type Error = String;
+
+    fn try_from(
+        AcpWriteTextFile(scope, request): AcpWriteTextFile<'_>,
+    ) -> Result<Self, Self::Error> {
+        let path = scope
+            .resolve(&request.path)
+            .ok_or("path outside session cwd")?;
+        if request.content.len() as u64 > AcpFsScope::MAX_READ_BYTES {
             return Err(format!(
                 "write {}: exceeds maximum size of {} bytes",
                 path.display(),
-                Self::MAX_READ_BYTES
+                AcpFsScope::MAX_READ_BYTES
             ));
         }
         if let Ok(pre_meta) = path.symlink_metadata()
@@ -193,19 +232,29 @@ impl AcpFsScope {
     }
 }
 
-pub(super) struct AcpFileContents(pub(super) String);
+struct AcpFileSlice<'a>(&'a str, Option<u32>, Option<u32>);
 
-impl AcpFileContents {
-    pub(super) fn slice(&self, line: Option<u32>, limit: Option<u32>) -> String {
+impl From<AcpFileSlice<'_>> for String {
+    fn from(AcpFileSlice(text, line, limit): AcpFileSlice<'_>) -> Self {
         if line.is_none() && limit.is_none() {
-            return self.0.clone();
+            return text.to_string();
         }
         let start = line.unwrap_or(1).saturating_sub(1) as usize;
-        let lines = self.0.lines().collect::<Vec<_>>();
+        let lines = text.lines().collect::<Vec<_>>();
         let end = limit
             .map(|limit| start.saturating_add(limit as usize).min(lines.len()))
             .unwrap_or(lines.len());
         lines.get(start..end).unwrap_or(&[]).join("\n")
+    }
+}
+
+#[cfg(test)]
+pub(super) struct AcpFileContents(pub(super) String);
+
+#[cfg(test)]
+impl AcpFileContents {
+    pub(super) fn slice(&self, line: Option<u32>, limit: Option<u32>) -> String {
+        String::from(AcpFileSlice(&self.0, line, limit))
     }
 }
 
@@ -222,9 +271,9 @@ impl AcpAttachment<'_> {
 
 pub(super) struct AcpAgentInfo<'a>(pub(super) Option<&'a Implementation>);
 
-impl AcpAgentInfo<'_> {
-    pub(super) fn display_name(&self) -> Option<String> {
-        let info = self.0?;
+impl From<AcpAgentInfo<'_>> for Option<String> {
+    fn from(info: AcpAgentInfo<'_>) -> Self {
+        let info = info.0?;
         info.title
             .as_deref()
             .map(str::trim)
@@ -237,10 +286,20 @@ impl AcpAgentInfo<'_> {
     }
 }
 
-pub(super) struct AcpPermissionOptions<'a>(pub(super) &'a [PermissionOption]);
+#[cfg(test)]
+impl AcpAgentInfo<'_> {
+    pub(super) fn display_name(&self) -> Option<String> {
+        Option::<String>::from(AcpAgentInfo(self.0))
+    }
+}
 
-impl AcpPermissionOptions<'_> {
-    pub(super) fn select(&self, decision: ApprovalDecision) -> Option<PermissionOptionId> {
+pub(super) struct AcpPermissionSelection<'a>(
+    pub(super) &'a [PermissionOption],
+    pub(super) ApprovalDecision,
+);
+
+impl From<AcpPermissionSelection<'_>> for Option<PermissionOptionId> {
+    fn from(AcpPermissionSelection(options, decision): AcpPermissionSelection<'_>) -> Self {
         let preferred: &[Kind] = match decision {
             ApprovalDecision::Allow => &[Kind::AllowOnce],
             ApprovalDecision::Deny => &[Kind::RejectOnce, Kind::RejectAlways],
@@ -248,8 +307,18 @@ impl AcpPermissionOptions<'_> {
         };
         preferred
             .iter()
-            .find_map(|kind| self.0.iter().find(|option| &option.kind == kind))
+            .find_map(|kind| options.iter().find(|option| &option.kind == kind))
             .map(|option| option.option_id.clone())
+    }
+}
+
+#[cfg(test)]
+pub(super) struct AcpPermissionOptions<'a>(pub(super) &'a [PermissionOption]);
+
+#[cfg(test)]
+impl AcpPermissionOptions<'_> {
+    pub(super) fn select(&self, decision: ApprovalDecision) -> Option<PermissionOptionId> {
+        Option::<PermissionOptionId>::from(AcpPermissionSelection(self.0, decision))
     }
 }
 
@@ -274,19 +343,8 @@ impl PromptCompletion {
 pub(super) struct AcpStderrTail(pub(super) Mutex<VecDeque<String>>);
 
 impl AcpStderrTail {
-    const CAPACITY: usize = 50;
+    pub(super) const CAPACITY: usize = 50;
     pub(super) const SHOWN: usize = 8;
-
-    pub(super) fn push(&self, line: String) {
-        let mut tail = self
-            .0
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if tail.len() >= Self::CAPACITY {
-            tail.pop_front();
-        }
-        tail.push_back(line);
-    }
 
     pub(super) fn detail(&self, shown: usize) -> String {
         let tail = self
