@@ -22,7 +22,7 @@ impl Snapshot {
         }
         let mut discarded = HashSet::new();
         for entity in &self.0.entities {
-            if StoredPage(entity).is_orphan(&owners) || StoredAgent(entity).is_orphan(&owners) {
+            if bool::from(StoredPage(entity, &owners)) || bool::from(StoredAgent(entity, &owners)) {
                 discarded.insert(entity.entity);
             }
         }
@@ -68,19 +68,19 @@ impl Snapshot {
     }
 }
 
-struct StoredPage<'a>(&'a DynamicEntity);
+struct StoredPage<'a>(&'a DynamicEntity, &'a HashSet<Entity>);
 
-struct StoredAgent<'a>(&'a DynamicEntity);
+struct StoredAgent<'a>(&'a DynamicEntity, &'a HashSet<Entity>);
 
-impl StoredAgent<'_> {
-    fn is_orphan(&self, owners: &HashSet<Entity>) -> bool {
-        if self.0.components.len() != 3 {
+impl From<StoredAgent<'_>> for bool {
+    fn from(StoredAgent(entity, owners): StoredAgent<'_>) -> Self {
+        if entity.components.len() != 3 {
             return false;
         }
         let mut agent = false;
         let mut parent = None;
         let mut children = None;
-        for component in &self.0.components {
+        for component in &entity.components {
             let Some(info) = component.get_represented_type_info() else {
                 return false;
             };
@@ -102,15 +102,15 @@ impl StoredAgent<'_> {
     }
 }
 
-impl StoredPage<'_> {
-    fn is_orphan(&self, owners: &HashSet<Entity>) -> bool {
-        if self.0.components.len() != 3 {
+impl From<StoredPage<'_>> for bool {
+    fn from(StoredPage(entity, owners): StoredPage<'_>) -> Self {
+        if entity.components.len() != 3 {
             return false;
         }
         let mut cwd = false;
         let mut metadata = false;
         let mut parent = None;
-        for component in &self.0.components {
+        for component in &entity.components {
             let Some(info) = component.get_represented_type_info() else {
                 return false;
             };

@@ -37,10 +37,16 @@ impl Snapshot {
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
     }
+}
 
-    fn valid_values(flags: &BTreeMap<String, Configuration>) -> bool {
+struct ValidFlags;
+
+impl TryFrom<&BTreeMap<String, Configuration>> for ValidFlags {
+    type Error = ();
+
+    fn try_from(flags: &BTreeMap<String, Configuration>) -> Result<Self, Self::Error> {
         if flags.len() > 128 {
-            return false;
+            return Err(());
         }
         for (key, configuration) in flags {
             if key.is_empty()
@@ -49,13 +55,13 @@ impl Snapshot {
                     byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"._-".contains(&byte)
                 })
             {
-                return false;
+                return Err(());
             }
             if ValidConfiguration::try_from(configuration).is_err() {
-                return false;
+                return Err(());
             }
         }
-        true
+        Ok(Self)
     }
 }
 
@@ -73,7 +79,7 @@ impl TryFrom<(&[u8], &str)> for Snapshot {
             || snapshot.environment != environment
             || snapshot.revision == 0
             || snapshot.history.len() > 128
-            || !Self::valid_values(&snapshot.flags)
+            || ValidFlags::try_from(&snapshot.flags).is_err()
         {
             return Err("invalid administration snapshot".into());
         }
@@ -86,7 +92,7 @@ impl TryFrom<(&[u8], &str)> for Snapshot {
                     .flags
                     .keys()
                     .any(|key| !draft.flags.contains_key(key))
-                || !Self::valid_values(&draft.flags)
+                || ValidFlags::try_from(&draft.flags).is_err()
                 || draft
                     .reviewed_revision
                     .is_some_and(|revision| revision != draft.revision))
@@ -102,7 +108,7 @@ impl TryFrom<(&[u8], &str)> for Snapshot {
                 || entry.draft_revision == 0
                 || entry.actor.is_empty()
                 || entry.actor.len() > 128
-                || !Self::valid_values(&entry.flags)
+                || ValidFlags::try_from(&entry.flags).is_err()
             {
                 return Err("invalid administration history".into());
             }
@@ -294,7 +300,7 @@ impl TryFrom<(&[u8], &str, &ListAudit)> for AuditPage {
                 || entry.draft_revision == 0
                 || entry.actor.is_empty()
                 || entry.actor.len() > 128
-                || !Snapshot::valid_values(&entry.flags)
+                || ValidFlags::try_from(&entry.flags).is_err()
             {
                 return Err("invalid audit publication".into());
             }

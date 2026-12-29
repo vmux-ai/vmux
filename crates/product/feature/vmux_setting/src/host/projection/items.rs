@@ -1,13 +1,13 @@
 use serde_json::Value;
 use vmux_ui::i18n::{Locale, TranslationValue};
 
-use super::chord::ShortcutChordFormatter;
+use super::chord::ChordComboText;
 use super::status::TitleLabel;
 use crate::host::state::SettingsViewState;
-use crate::schema::{SettingsPath, SettingsSchema, WidgetKind};
+use crate::schema::{FieldSpec, SettingsPath, SettingsSchema, WidgetKind};
 use crate::state::{
-    SettingsRenderField, SettingsRenderFieldId, SettingsRenderFieldKind, SettingsRenderItem,
-    SettingsRenderItemId,
+    SettingsBindingRow, SettingsRenderField, SettingsRenderFieldId, SettingsRenderFieldKind,
+    SettingsRenderItem, SettingsRenderItemId,
 };
 
 pub(crate) struct DefaultLookup<'a>(pub(crate) &'a Value);
@@ -41,24 +41,6 @@ impl<'a> DefaultLookup<'a> {
         }
         Some(cursor)
     }
-
-    pub(super) fn compare(
-        defaults: Option<&'a Value>,
-        path: &str,
-        value: &Value,
-    ) -> (bool, Option<String>) {
-        let Some(default_value) = defaults.and_then(|root| Self(root).get(path)) else {
-            return (false, None);
-        };
-        let is_modified = default_value != value;
-        let display = match default_value {
-            Value::String(s) => Some(s.clone()),
-            Value::Bool(b) => Some(b.to_string()),
-            Value::Number(n) => Some(n.to_string()),
-            _ => None,
-        };
-        (is_modified, display)
-    }
 }
 
 pub(super) struct FieldProjector<'a> {
@@ -70,54 +52,73 @@ pub(super) struct FieldProjector<'a> {
     pub(super) items_out: &'a mut Vec<SettingsRenderItem>,
 }
 
-impl FieldProjector<'_> {
-    pub(super) fn project_object(
-        &mut self,
-        value: &Value,
-        parent_path: &str,
-    ) -> Vec<SettingsRenderFieldId> {
+pub(super) struct ProjectedObjectFields(pub(super) Vec<SettingsRenderFieldId>);
+
+impl From<(&mut FieldProjector<'_>, &Value, &str)> for ProjectedObjectFields {
+    fn from((projector, value, parent_path): (&mut FieldProjector<'_>, &Value, &str)) -> Self {
         let Some(object) = value.as_object() else {
-            return Vec::new();
+            return Self(Vec::new());
         };
+        let order = SettingsPath::from(parent_path)
+            .find_in(&projector.schema.fields)
+            .map(|field| field.order.as_slice())
+            .unwrap_or_default();
+        let mut keys = Vec::new();
+        for key in order {
+            if object.contains_key(key) {
+                keys.push(key.clone());
+            }
+        }
+        let mut rest = Vec::new();
+        for key in object.keys() {
+            if !order.iter().any(|ordered| ordered == key) {
+                rest.push(key.clone());
+            }
+        }
+        rest.sort();
+        keys.extend(rest);
         let mut fields = Vec::new();
-        for key in SettingsPath::from(parent_path).ordered_keys(&self.schema.fields, object) {
-            if let Some(field) = self.project_field(&key, &object[&key], parent_path) {
+        for key in keys {
+            if let Some(field) =
+                ProjectedField::from((&mut *projector, key.as_str(), &object[&key], parent_path)).0
+            {
                 fields.push(field);
             }
         }
-        fields
+        Self(fields)
     }
+}
 
-    fn project_field(
-        &mut self,
-        name: &str,
-        value: &Value,
-        parent_path: &str,
-    ) -> Option<SettingsRenderFieldId> {
+struct ProjectedField(Option<SettingsRenderFieldId>);
+
+impl From<(&mut FieldProjector<'_>, &str, &Value, &str)> for ProjectedField {
+    fn from(
+        (projector, name, value, parent_path): (&mut FieldProjector<'_>, &str, &Value, &str),
+    ) -> Self {
         let path = if parent_path.is_empty() {
             name.to_string()
         } else {
             format!("{parent_path}.{name}")
         };
         let spec = SettingsPath::from(path.as_str())
-            .find_in(&self.schema.fields)
+            .find_in(&projector.schema.fields)
             .cloned()
             .unwrap_or_default();
         if spec.omit {
-            return None;
+            return Self(None);
         }
         let label = spec
             .label
             .clone()
-            .unwrap_or_else(|| TitleLabel(name).format());
-        let drafts = &self.view.drafts;
+            .unwrap_or_else(|| TitleLabel::from(name).0);
+        let drafts = &projector.view.drafts;
         let kind = match (spec.widget, value) {
             (Some(WidgetKind::Select), _) => SettingsRenderFieldKind::Select {
                 value: value.as_str().unwrap_or_default().to_string(),
                 options: spec.options.clone(),
             },
             (Some(WidgetKind::LeaderKbd), _) => SettingsRenderFieldKind::Chord {
-                text: ShortcutChordFormatter(self.locale).chord_combo(value),
+                text: ChordComboText::from((projector.locale, value)).0,
             },
             (Some(WidgetKind::BindingsList), _) => SettingsRenderFieldKind::Bindings {
                 rows: value
@@ -125,7 +126,7 @@ impl FieldProjector<'_> {
                     .into_iter()
                     .flatten()
                     .enumerate()
-                    .map(|(i, b)| ShortcutChordFormatter(self.locale).project_binding_row(i, b))
+                    .map(|(i, b)| SettingsBindingRow::from((projector.locale, i, b)))
                     .collect(),
             },
             (None, Value::Bool(v)) => SettingsRenderFieldKind::Toggle { value: *v },
@@ -141,24 +142,34 @@ impl FieldProjector<'_> {
                 placeholder: spec.placeholder.clone(),
             },
             (None, Value::Object(_)) => SettingsRenderFieldKind::Group {
-                fields: self.project_object(value, &path),
+                fields: ProjectedObjectFields::from((&mut *projector, value, path.as_str())).0,
             },
             (None, Value::Array(items)) => SettingsRenderFieldKind::Array {
-                items: ItemProjector(self).project(items, &path),
+                items: ProjectedItems::from((&mut *projector, items.as_slice(), path.as_str())).0,
             },
             (None, Value::Null) => {
-                NullFieldKind(&spec).project(&path, drafts.get(&path).map(String::as_str))?
+                let Some(kind) = NullFieldProjection::from((
+                    &spec,
+                    path.as_str(),
+                    drafts.get(&path).map(String::as_str),
+                ))
+                .0
+                else {
+                    return Self(None);
+                };
+                kind
             }
         };
-        Some(ItemProjector(self).finish_field(path, label, spec, value, kind))
+        Self(Some(
+            FinishedField::from((projector, path, label, spec, value, kind)).0,
+        ))
     }
 }
 
-struct NullFieldKind<'a>(&'a crate::schema::FieldSpec);
+struct NullFieldProjection(Option<SettingsRenderFieldKind>);
 
-impl NullFieldKind<'_> {
-    fn project(self, path: &str, draft: Option<&str>) -> Option<SettingsRenderFieldKind> {
-        let spec = self.0;
+impl From<(&FieldSpec, &str, Option<&str>)> for NullFieldProjection {
+    fn from((spec, path, draft): (&FieldSpec, &str, Option<&str>)) -> Self {
         let declared = spec.label.is_some()
             || spec.description.is_some()
             || spec.hint.is_some()
@@ -167,34 +178,46 @@ impl NullFieldKind<'_> {
             || spec.max.is_some()
             || spec.step.is_some();
         if !declared {
-            return None;
+            return Self(None);
         }
-        if spec.min.is_some() || spec.max.is_some() || spec.step.is_some() {
-            Some(SettingsRenderFieldKind::Integer {
+        let kind = if spec.min.is_some() || spec.max.is_some() || spec.step.is_some() {
+            SettingsRenderFieldKind::Integer {
                 value: draft.unwrap_or_default().to_string(),
-            })
+            }
         } else if path.ends_with(".visible") {
-            Some(SettingsRenderFieldKind::Toggle { value: false })
+            SettingsRenderFieldKind::Toggle { value: false }
         } else {
-            Some(SettingsRenderFieldKind::Text {
+            SettingsRenderFieldKind::Text {
                 value: draft.unwrap_or_default().to_string(),
                 placeholder: spec.placeholder.clone(),
-            })
-        }
+            }
+        };
+        Self(Some(kind))
     }
 }
 
-pub(super) struct ItemProjector<'a, 'b>(pub(super) &'a mut FieldProjector<'b>);
+struct FinishedField(SettingsRenderFieldId);
 
-impl ItemProjector<'_, '_> {
-    fn finish_field(
-        &mut self,
-        path: String,
-        label: String,
-        spec: crate::schema::FieldSpec,
-        value: &Value,
-        kind: SettingsRenderFieldKind,
-    ) -> SettingsRenderFieldId {
+impl
+    From<(
+        &mut FieldProjector<'_>,
+        String,
+        String,
+        FieldSpec,
+        &Value,
+        SettingsRenderFieldKind,
+    )> for FinishedField
+{
+    fn from(
+        (projector, path, label, spec, value, kind): (
+            &mut FieldProjector<'_>,
+            String,
+            String,
+            FieldSpec,
+            &Value,
+            SettingsRenderFieldKind,
+        ),
+    ) -> Self {
         let resettable = !matches!(
             kind,
             SettingsRenderFieldKind::Group { .. }
@@ -203,12 +226,27 @@ impl ItemProjector<'_, '_> {
                 | SettingsRenderFieldKind::UpdateCheck { .. }
         );
         let (is_modified, default_display) = if resettable {
-            DefaultLookup::compare(self.0.defaults, &path, value)
+            match projector
+                .defaults
+                .and_then(|root| DefaultLookup(root).get(&path))
+            {
+                Some(default_value) => {
+                    let display = match default_value {
+                        Value::String(s) => Some(s.clone()),
+                        Value::Bool(b) => Some(b.to_string()),
+                        Value::Number(n) => Some(n.to_string()),
+                        _ => None,
+                    };
+                    (default_value != value, display)
+                }
+                None => (false, None),
+            }
         } else {
             (false, None)
         };
-        self.push_field(SettingsRenderField {
-            error: self.0.view.errors.get(&path).cloned(),
+        let id = SettingsRenderFieldId(projector.fields_out.len() as u32);
+        projector.fields_out.push(SettingsRenderField {
+            error: projector.view.errors.get(&path).cloned(),
             path,
             label,
             description: spec.description,
@@ -219,24 +257,25 @@ impl ItemProjector<'_, '_> {
             max: spec.max,
             unit: spec.unit,
             kind,
-        })
+        });
+        Self(id)
     }
+}
 
-    pub(super) fn push_field(&mut self, field: SettingsRenderField) -> SettingsRenderFieldId {
-        let id = SettingsRenderFieldId(self.0.fields_out.len() as u32);
-        self.0.fields_out.push(field);
-        id
-    }
-    fn project(&mut self, items: &[Value], parent_path: &str) -> Vec<SettingsRenderItemId> {
+struct ProjectedItems(Vec<SettingsRenderItemId>);
+
+impl From<(&mut FieldProjector<'_>, &[Value], &str)> for ProjectedItems {
+    fn from((projector, items, parent_path): (&mut FieldProjector<'_>, &[Value], &str)) -> Self {
         if !items.iter().all(Value::is_object) {
-            return items
-                .iter()
-                .map(|item| {
-                    self.push_item(SettingsRenderItem::Value {
-                        text: item.to_string(),
-                    })
-                })
-                .collect();
+            let mut projected = Vec::with_capacity(items.len());
+            for item in items {
+                let id = SettingsRenderItemId(projector.items_out.len() as u32);
+                projector.items_out.push(SettingsRenderItem::Value {
+                    text: item.to_string(),
+                });
+                projected.push(id);
+            }
+            return Self(projected);
         }
         let mut projected = Vec::with_capacity(items.len());
         for (index, item) in items.iter().enumerate() {
@@ -245,22 +284,19 @@ impl ItemProjector<'_, '_> {
                 .and_then(Value::as_str)
                 .map(str::to_string)
                 .unwrap_or_else(|| {
-                    self.0.locale.translate_with(
+                    projector.locale.translate_with(
                         "settings-item-number",
                         &[("number", TranslationValue::Number((index + 1) as i64))],
                     )
                 });
-            let fields = self
-                .0
-                .project_object(item, &format!("{parent_path}[{index}]"));
-            projected.push(self.push_item(SettingsRenderItem::Object { title, fields }));
+            let item_path = format!("{parent_path}[{index}]");
+            let fields = ProjectedObjectFields::from((&mut *projector, item, item_path.as_str())).0;
+            let id = SettingsRenderItemId(projector.items_out.len() as u32);
+            projector
+                .items_out
+                .push(SettingsRenderItem::Object { title, fields });
+            projected.push(id);
         }
-        projected
-    }
-
-    fn push_item(&mut self, item: SettingsRenderItem) -> SettingsRenderItemId {
-        let id = SettingsRenderItemId(self.0.items_out.len() as u32);
-        self.0.items_out.push(item);
-        id
+        Self(projected)
     }
 }

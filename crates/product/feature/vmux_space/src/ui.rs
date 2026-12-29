@@ -299,8 +299,7 @@ fn NewSpaceRow(form: SpaceFormState) -> Element {
 #[component]
 fn SpaceFormView(form: SpaceFormState) -> Element {
     let mut finished = use_signal(|| false);
-    let submission = SpaceFormSubmission(form.clone());
-    let enter = submission.clone();
+    let submit_form = form.clone();
     let placeholder = if form.suggestion.is_empty() {
         translate("spaces-new-placeholder")
     } else {
@@ -331,7 +330,23 @@ fn SpaceFormView(form: SpaceFormState) -> Element {
                     Key::Enter if !finished() => {
                         event.prevent_default();
                         finished.set(true);
-                        enter.submit();
+                        let mut name = submit_form.draft.trim().to_string();
+                        if name.is_empty() && submit_form.space_id.is_none() {
+                            name.clone_from(&submit_form.suggestion);
+                        }
+                        match &submit_form.space_id {
+                            Some(space_id) if !name.is_empty() => {
+                                let _ = send(&SpaceRenameRequest {
+                                    space_id: space_id.clone(),
+                                    name,
+                                });
+                            }
+                            Some(_) => {}
+                            None => {
+                                let _ = send(&SpaceCreateRequest { name });
+                            }
+                        }
+                        let _ = send(&SpaceFormCloseRequest);
                     }
                     Key::Escape if !finished() => {
                         event.prevent_default();
@@ -352,30 +367,5 @@ fn SpaceFormView(form: SpaceFormState) -> Element {
             },
             LineIconView { icon: LineIcon::RefreshCw, class: "size-3.5".to_string() }
         }
-    }
-}
-
-#[derive(Clone)]
-struct SpaceFormSubmission(SpaceFormState);
-
-impl SpaceFormSubmission {
-    fn submit(&self) {
-        let mut name = self.0.draft.trim().to_string();
-        if name.is_empty() && self.0.space_id.is_none() {
-            name.clone_from(&self.0.suggestion);
-        }
-        match &self.0.space_id {
-            Some(space_id) if !name.is_empty() => {
-                let _ = send(&SpaceRenameRequest {
-                    space_id: space_id.clone(),
-                    name,
-                });
-            }
-            Some(_) => {}
-            None => {
-                let _ = send(&SpaceCreateRequest { name });
-            }
-        }
-        let _ = send(&SpaceFormCloseRequest);
     }
 }

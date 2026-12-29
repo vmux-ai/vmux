@@ -1,4 +1,4 @@
-use std::fs::{self, DirEntry, Metadata, OpenOptions};
+use std::fs::{self, Metadata, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -31,24 +31,15 @@ impl ExplorerStorage<'_> {
         fs::remove_dir_all(self.0)
     }
 
-    pub(crate) fn metadata(self) -> io::Result<Metadata> {
-        fs::metadata(self.0)
-    }
-
     pub(crate) fn symlink_metadata(self) -> io::Result<Metadata> {
         fs::symlink_metadata(self.0)
     }
 
-    pub(crate) fn read_dir(self) -> io::Result<Vec<io::Result<DirEntry>>> {
-        Ok(fs::read_dir(self.0)?.collect())
-    }
-
     pub(crate) fn read_entries(self) -> Vec<FileDirEntry> {
-        let Ok(read) = self.read_dir() else {
+        let Ok(read) = fs::read_dir(self.0) else {
             return Vec::new();
         };
         let mut entries: Vec<FileDirEntry> = read
-            .into_iter()
             .flatten()
             .map(|entry| {
                 let path = entry.path();
@@ -57,8 +48,7 @@ impl ExplorerStorage<'_> {
                     .map(|kind| {
                         kind.is_dir()
                             || kind.is_symlink()
-                                && ExplorerStorage(&path)
-                                    .metadata()
+                                && fs::metadata(&path)
                                     .map(|metadata| metadata.is_dir())
                                     .unwrap_or(false)
                     })
