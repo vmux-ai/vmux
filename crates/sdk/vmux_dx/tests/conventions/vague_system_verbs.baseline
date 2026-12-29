@@ -7,10 +7,6 @@ crates/product/feature/vmux_acp/src/host/command/tool_call.rs|handle_tool_calls
 crates/product/feature/vmux_annotation/src/host/tool.rs|dispatch_add
 crates/product/feature/vmux_annotation/src/host/tool.rs|dispatch_list
 crates/product/feature/vmux_annotation/src/host/tool.rs|dispatch_resolve
-crates/product/feature/vmux_editor/src/host/app_key.rs|dispatch_panel_choose_command
-crates/product/feature/vmux_editor/src/host/app_key.rs|dispatch_panel_dismiss_command
-crates/product/feature/vmux_editor/src/host/app_key.rs|dispatch_panel_next_command
-crates/product/feature/vmux_editor/src/host/app_key.rs|dispatch_panel_previous_command
 crates/product/feature/vmux_inspector/src/host/service_bridge.rs|dispatch_remote_queries
 crates/product/feature/vmux_inspector/src/host/service_bridge.rs|dispatch_remote_trace_control
 crates/product/feature/vmux_service/src/host/server.rs|dispatch_clients
@@ -33,13 +29,6 @@ crates/product/feature/vmux_terminal/src/host/process_monitor/interaction.rs|pro
 crates/product/feature/vmux_terminal/src/host/process_monitor/interaction.rs|process_navigate
 crates/product/vmux_browser/src/command/bar.rs|dispatch_invocation
 crates/product/vmux_browser/src/command/bar.rs|dispatch_open_target
-crates/product/vmux_browser/src/page_backend_cef.rs|dispatch_evals
-crates/product/vmux_browser/src/page_backend_cef.rs|dispatch_scripts
-crates/product/vmux_browser/src/page_backend_cef.rs|dispatch_snapshots
-crates/product/vmux_browser/src/platform/macos/wkwebview.rs|dispatch_evals
-crates/product/vmux_browser/src/platform/macos/wkwebview.rs|dispatch_scripts
-crates/product/vmux_browser/src/platform/macos/wkwebview.rs|dispatch_snapshots
-crates/product/vmux_contract/src/agent.rs|dispatch_requests
 crates/sdk/vmux_db/src/lib.rs|dispatch_execute
 crates/sdk/vmux_db/src/lib.rs|dispatch_fts_search
 crates/sdk/vmux_db/src/lib.rs|dispatch_migrate

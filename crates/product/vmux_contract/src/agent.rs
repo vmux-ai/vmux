@@ -103,7 +103,7 @@ impl Plugin for AgentRequestDispatchPlugin {
                     .chain()
                     .in_set(AgentRequestReleaseSet),
             )
-            .add_systems(Update, dispatch_requests.in_set(AgentRequestDispatchSet));
+            .add_systems(Update, admit_requests.in_set(AgentRequestDispatchSet));
     }
 }
 
@@ -156,7 +156,7 @@ struct RequestAnchor {
     anchor: Option<vmux_api::ProcessId>,
 }
 
-fn dispatch_requests(
+fn admit_requests(
     mut inputs: MessageReader<AgentRequestAvailable>,
     pending: Query<&PendingAgentInput>,
     mut gates: Query<&mut AgentRequestGate>,

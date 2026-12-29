@@ -145,7 +145,7 @@ impl Plugin for WkWebViewPageBackendPlugin {
                 PostUpdate,
                 (
                     sync_revisions.before(PageAutomationSet::Prepare),
-                    (dispatch_scripts, dispatch_snapshots, dispatch_evals)
+                    (submit_scripts, submit_snapshots, submit_evals)
                         .chain()
                         .in_set(PageAutomationSet::Dispatch),
                     (drain_snapshots, drain_evals, drain_console).in_set(PageAutomationSet::Drain),
@@ -192,7 +192,7 @@ fn sync_revisions(
     }
 }
 
-fn dispatch_scripts(
+fn submit_scripts(
     mut scripts: PopulatedMessageReader<PageScriptDispatch>,
     If(views): If<NonSend<WryWebViews>>,
 ) {
@@ -206,7 +206,7 @@ fn dispatch_scripts(
     }
 }
 
-fn dispatch_snapshots(
+fn submit_snapshots(
     mut requests: PopulatedMessageReader<PageSnapshotDispatch>,
     If(views): If<NonSend<WryWebViews>>,
     committed: Query<&PageNavigationCommitted>,
@@ -260,7 +260,7 @@ fn dispatch_snapshots(
     }
 }
 
-fn dispatch_evals(
+fn submit_evals(
     mut requests: PopulatedMessageReader<PageEvalDispatch>,
     If(views): If<NonSend<WryWebViews>>,
     committed: Query<&PageNavigationCommitted>,

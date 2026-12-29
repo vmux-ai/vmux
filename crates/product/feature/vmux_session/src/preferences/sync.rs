@@ -122,7 +122,7 @@ fn read(
         }
         let operation = commands
             .spawn((
-                OperationBundle::try_new("agent-preferences.read").unwrap(),
+                OperationBundle::named("agent-preferences.read"),
                 PendingPreferenceIo {
                     job: FileJob::read(path, *kind),
                 },
@@ -165,7 +165,7 @@ fn write(
         };
         let operation = commands
             .spawn((
-                OperationBundle::try_new("agent-preferences.write").unwrap(),
+                OperationBundle::named("agent-preferences.write"),
                 PendingPreferenceIo {
                     job: FileJob::write(path, *kind, update),
                 },
@@ -309,9 +309,9 @@ fn settle(
         file.retry_allowed = false;
         if !ready {
             commands.entity(entity).insert(Unavailable);
-            commands
-                .entity(entity)
-                .insert(OperationError::new("preference initial read was canceled").unwrap());
+            commands.entity(entity).insert(OperationError(
+                "preference initial read was canceled".into(),
+            ));
         }
     }
 }

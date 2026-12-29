@@ -162,11 +162,12 @@ impl Turn {
                 turns.push(Self {
                     key: (loaded_start + offset).to_string(),
                     start: loaded_start + offset,
-                    items: Vec::new(),
+                    items: vec![item],
                     item_keys: Vec::new(),
                 });
+            } else if let Some(turn) = turns.last_mut() {
+                turn.items.push(item);
             }
-            turns.last_mut().unwrap().items.push(item);
         }
         turns
     }

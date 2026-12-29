@@ -23,6 +23,12 @@ mod tests;
 
 pub struct PointerPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ReceivePhase {
+    Initialize,
+    Ingest,
+}
+
 impl Plugin for PointerPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<PointerInput>()
@@ -31,18 +37,24 @@ impl Plugin for PointerPlugin {
                 PreUpdate,
                 (PointerSet::Receive, PointerSet::Apply, PointerSet::Route).chain(),
             )
-            .add_systems(
+            .configure_sets(
                 PreUpdate,
-                (
-                    initialize,
-                    ApplyDeferred,
-                    receive,
-                    translate,
-                    translate_focus,
-                )
+                (ReceivePhase::Initialize, ReceivePhase::Ingest)
                     .chain()
                     .after(InputSystems)
                     .in_set(PointerSet::Receive),
+            )
+            .add_systems(
+                PreUpdate,
+                (initialize, ApplyDeferred)
+                    .chain()
+                    .in_set(ReceivePhase::Initialize),
+            )
+            .add_systems(
+                PreUpdate,
+                (receive, translate, translate_focus)
+                    .chain()
+                    .in_set(ReceivePhase::Ingest),
             )
             .add_systems(PreUpdate, apply.in_set(PointerSet::Apply))
             .add_systems(PostUpdate, publish.in_set(PointerSet::Publish));

@@ -16,7 +16,10 @@ pub(crate) struct ManagerFixture {
 
 impl Default for ManagerFixture {
     fn default() -> Self {
-        let directory = TempDir::new("vmux-session-manager").unwrap();
+        let directory = match TempDir::new("vmux-session-manager") {
+            Ok(directory) => directory,
+            Err(error) => panic!("failed to create manager fixture temp dir: {error}"),
+        };
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
@@ -114,12 +117,15 @@ impl ManagerFixture {
     }
 
     pub fn state(&self) -> ManagerUiState {
-        let updates: Vec<_> = self
+        let Some(recorded) = self
             .app
             .world()
             .iter_entities()
             .find_map(|entity| entity.get::<RecordedUiState<ManagerUiState>>())
-            .expect("recorded manager state")
+        else {
+            panic!("recorded manager state");
+        };
+        let updates: Vec<_> = recorded
             .writes
             .iter()
             .filter(|(target, _)| *target == self.view)

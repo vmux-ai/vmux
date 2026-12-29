@@ -1,7 +1,6 @@
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddrV4, TcpStream};
 use std::process::Command;
-use std::sync::Mutex;
 use std::time::Duration;
 use vmux_flex::prelude::LayoutSystems;
 
@@ -139,10 +138,6 @@ pub(crate) struct MacosBrowserPlugin;
 
 impl Plugin for MacosBrowserPlugin {
     fn build(&self, app: &mut App) {
-        let metadata = ChannelSender::unbounded();
-        let lifecycle = ChannelSender::unbounded();
-        let console = ChannelSender::unbounded();
-        let startup = Mutex::new(Some((metadata, lifecycle, console)));
         app.configure_sets(
             PostUpdate,
             WryWebViewSet::Sync.before(vmux_ecs::UiStateFlushSet),
@@ -185,16 +180,10 @@ impl Plugin for MacosBrowserPlugin {
             SurfaceOpenPlugin,
             PageRendererPlugin,
         ))
-        .add_systems(Startup, move |mut commands: Commands| {
-            let (
-                (metadata_tx, metadata_rx),
-                (lifecycle_tx, lifecycle_rx),
-                (console_tx, console_rx),
-            ) = startup
-                .lock()
-                .unwrap()
-                .take()
-                .expect("page metadata runtime can only start once");
+        .add_systems(Startup, |mut commands: Commands| {
+            let (metadata_tx, metadata_rx) = ChannelSender::unbounded();
+            let (lifecycle_tx, lifecycle_rx) = ChannelSender::unbounded();
+            let (console_tx, console_rx) = ChannelSender::unbounded();
             commands.spawn((
                 Name::new("Page metadata"),
                 PageMetadataSender(metadata_tx),

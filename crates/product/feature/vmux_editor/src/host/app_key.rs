@@ -64,10 +64,10 @@ impl Plugin for KeyPlugin {
         .add_observer(reveal_in_explorer)
         .add_observer(open_find)
         .add_observer(open_find_in_files)
-        .add_observer(dispatch_panel_next_command)
-        .add_observer(dispatch_panel_previous_command)
-        .add_observer(dispatch_panel_choose_command)
-        .add_observer(dispatch_panel_dismiss_command)
+        .add_observer(move_panel_next)
+        .add_observer(move_panel_previous)
+        .add_observer(choose_panel_item)
+        .add_observer(dismiss_panel)
         .add_observer(open_status_picker)
         .add_observer(pick_status);
     }
@@ -185,7 +185,7 @@ fn open_find_in_files(
     });
 }
 
-fn dispatch_panel_next_command(
+fn move_panel_next(
     trigger: On<CommandDispatch>,
     keys: Query<(), With<FilePanelNextBinding>>,
     mut commands: Commands,
@@ -198,7 +198,7 @@ fn dispatch_panel_next_command(
     });
 }
 
-fn dispatch_panel_previous_command(
+fn move_panel_previous(
     trigger: On<CommandDispatch>,
     keys: Query<(), With<FilePanelPreviousBinding>>,
     mut commands: Commands,
@@ -211,7 +211,7 @@ fn dispatch_panel_previous_command(
     });
 }
 
-fn dispatch_panel_choose_command(
+fn choose_panel_item(
     trigger: On<CommandDispatch>,
     keys: Query<(), With<FilePanelChooseBinding>>,
     mut commands: Commands,
@@ -225,7 +225,7 @@ fn dispatch_panel_choose_command(
     });
 }
 
-fn dispatch_panel_dismiss_command(
+fn dismiss_panel(
     trigger: On<CommandDispatch>,
     keys: Query<(), With<FilePanelDismissBinding>>,
     mut commands: Commands,

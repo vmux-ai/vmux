@@ -1,6 +1,5 @@
 crates/product/app/vmux_cli/src/command.rs|1
 crates/product/app/vmux_cli/src/main.rs|1
-crates/product/app/vmux_tui/src/render/sidebar.rs|1
 crates/product/app/vmux_tui/src/session/sync.rs|1
 crates/product/feature/vmux_account/src/connection/intent.rs|1
 crates/product/feature/vmux_account/src/mutations/intake.rs|6
@@ -20,11 +19,8 @@ crates/product/feature/vmux_acp/src/host/handoff.rs|2
 crates/product/feature/vmux_acp/src/host/local_models.rs|1
 crates/product/feature/vmux_acp/src/remote_media/browse.rs|2
 crates/product/feature/vmux_editor/src/host/file_loading.rs|4
-crates/product/feature/vmux_editor/src/host/fold_preferences/persist.rs|1
 crates/product/feature/vmux_editor/src/host/lsp/manager_page.rs|1
 crates/product/feature/vmux_editor/src/host/search.rs|1
-crates/product/feature/vmux_explorer/src/host/explorer/entry/operations.rs|2
-crates/product/feature/vmux_explorer/src/host/explorer/entry/rename.rs|1
 crates/product/feature/vmux_explorer/src/host/project/actions.rs|6
 crates/product/feature/vmux_extension/src/core.rs|2
 crates/product/feature/vmux_extension/src/core/pipeline.rs|2
@@ -37,18 +33,13 @@ crates/product/feature/vmux_service/src/host/client.rs|1
 crates/product/feature/vmux_session/src/conversation/patch.rs|1
 crates/product/feature/vmux_session/src/conversation/slice.rs|2
 crates/product/feature/vmux_session/src/conversation/snapshot.rs|1
-crates/product/feature/vmux_session/src/host/manager_fixture.rs|1
 crates/product/feature/vmux_session/src/host/session/start.rs|3
 crates/product/feature/vmux_session/src/mutation.rs|1
-crates/product/feature/vmux_session/src/preferences/sync.rs|3
-crates/product/feature/vmux_session/src/ui/conversation.rs|1
 crates/product/feature/vmux_simulator/src/host/attachment.rs|1
 crates/product/feature/vmux_space/src/host/project.rs|1
 crates/product/feature/vmux_space/src/host/store/persistence.rs|1
 crates/product/feature/vmux_space/src/host/store/recovery.rs|1
 crates/product/feature/vmux_space/src/host/store/snapshot.rs|2
-crates/product/feature/vmux_start/src/branches/lifecycle.rs|1
 crates/product/feature/vmux_vault/src/host/key/admit.rs|5
 crates/product/feature/vmux_vault/src/host/runtime.rs|1
 crates/product/feature/vmux_vault/src/host/sync/intake.rs|3
-crates/product/vmux_browser/src/platform/macos.rs|1

@@ -59,12 +59,12 @@ pub(super) struct Configuration {
 
 impl Default for Configuration {
     fn default() -> Self {
-        let session: SessionConfiguration = crate::Feature::MANIFEST
-            .manifest()
-            .session
-            .parse()
-            .expect("embedded Session configuration must be valid RON")
-            .expect("Session feature declares its configuration");
+        let session: SessionConfiguration =
+            match crate::Feature::MANIFEST.manifest().session.parse() {
+                Ok(Some(session)) => session,
+                Ok(None) => panic!("Session feature declares its configuration"),
+                Err(error) => panic!("embedded Session configuration must be valid RON: {error}"),
+            };
         session.validate();
         Self {
             default_stage: StageId(session.default_stage),

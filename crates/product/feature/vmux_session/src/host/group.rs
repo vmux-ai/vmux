@@ -396,11 +396,10 @@ impl PageBuilder<'_> {
     }
 
     fn push_reconnect(turn: &mut ChatTurn, attempt: u32, total: u32) {
-        let block = ChatBlock::Reconnect { attempt, total };
-        if matches!(turn.blocks.last(), Some(ChatBlock::Reconnect { .. })) {
-            *turn.blocks.last_mut().expect("reconnect tail") = block;
+        if let Some(last @ ChatBlock::Reconnect { .. }) = turn.blocks.last_mut() {
+            *last = ChatBlock::Reconnect { attempt, total };
         } else {
-            turn.blocks.push(block);
+            turn.blocks.push(ChatBlock::Reconnect { attempt, total });
         }
     }
 
