@@ -45,10 +45,7 @@ crates/sdk/vmux_db/src/lib.rs|dispatch_execute
 crates/sdk/vmux_db/src/lib.rs|dispatch_fts_search
 crates/sdk/vmux_db/src/lib.rs|dispatch_migrate
 crates/sdk/vmux_db/src/lib.rs|dispatch_query
-crates/sdk/vmux_ecs/src/feedback/undo_bridge.rs|dispatch_action
-crates/sdk/vmux_ecs/src/watch_runtime/pipeline.rs|process_events
 crates/sdk/vmux_feature/src/command/menu/plugin.rs|dispatch_selection
 crates/sdk/vmux_flag/src/sync.rs|dispatch_reload
 crates/sdk/vmux_inspect/src/trace.rs|handle_control
 crates/sdk/vmux_inspect/src/trace.rs|handle_queries
-crates/sdk/vmux_query/src/infinite/systems.rs|dispatch_initial

@@ -49,7 +49,7 @@ impl<T: Clone + Send + Sync + 'static> Plugin for UndoToastBridgePlugin<T> {
             )
             .add_systems(
                 Update,
-                dispatch_action::<T>
+                trigger_undo::<T>
                     .run_if(on_message::<ToastActionTriggered>)
                     .after(ToastSet),
             );
@@ -131,7 +131,7 @@ fn sync<T: Clone + Send + Sync + 'static>(
     }
 }
 
-fn dispatch_action<T: Clone + Send + Sync + 'static>(
+fn trigger_undo<T: Clone + Send + Sync + 'static>(
     mut triggered: MessageReader<ToastActionTriggered>,
     mut states: Query<&mut UndoToastBridgeState<T>>,
     mut undo: MessageWriter<UndoRequest<T>>,

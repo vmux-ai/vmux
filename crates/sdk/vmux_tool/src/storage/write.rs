@@ -12,17 +12,33 @@ use super::{
     AcquiredLease, Failure, Idle, RetainedHere, Store, StoreLease, ToolsManifest, Writing,
 };
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum WritePhase {
+    Acquire,
+    Commit,
+}
+
 pub(super) struct WritePlugin;
 
 impl Plugin for WritePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                cancel, begin, lease, migrate, manifest, brewfile, write, finish,
-            )
+            (WritePhase::Acquire, WritePhase::Commit)
                 .chain()
                 .in_set(WriteSet),
+        )
+        .add_systems(
+            Update,
+            (cancel, begin, lease, migrate)
+                .chain()
+                .in_set(WritePhase::Acquire),
+        )
+        .add_systems(
+            Update,
+            (manifest, brewfile, write, finish)
+                .chain()
+                .in_set(WritePhase::Commit),
         );
     }
 }

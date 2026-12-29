@@ -10,15 +10,31 @@ use crate::Store;
 use crate::io::{Execute, ExecuteOutcome};
 use crate::storage::{ReadOutcome, ReadSpec, StoreLease, WriteOutcome, WriteSpec};
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum RunPhase {
+    Execute,
+    Commit,
+}
+
 pub(super) struct RunPlugin;
 
 impl Plugin for RunPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (begin, read, execute, received, reconcile, written)
+            (RunPhase::Execute, RunPhase::Commit)
                 .chain()
                 .in_set(Stage::Run),
+        )
+        .add_systems(
+            Update,
+            (begin, read, execute, received)
+                .chain()
+                .in_set(RunPhase::Execute),
+        )
+        .add_systems(
+            Update,
+            (reconcile, written).chain().in_set(RunPhase::Commit),
         );
     }
 }

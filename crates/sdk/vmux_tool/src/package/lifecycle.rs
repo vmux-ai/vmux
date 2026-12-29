@@ -15,21 +15,49 @@ use crate::{
     ProviderId, Store, ToolProviderTarget, ToolStoreTarget, ToolsManifest,
 };
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum RetirePhase {
+    Mutate,
+    Track,
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum FinishPhase {
+    Mutate,
+    Track,
+}
+
 pub(super) struct LifecyclePlugin;
 
 impl Plugin for LifecyclePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
+            Update,
+            (RetirePhase::Mutate, RetirePhase::Track)
+                .chain()
+                .in_set(Stage::Retire),
+        )
+        .configure_sets(
+            Update,
+            (FinishPhase::Mutate, FinishPhase::Track)
+                .chain()
+                .in_set(Stage::Finish),
+        )
+        .add_systems(
             Update,
             (
                 retire::<InstallRequest>,
                 retire::<UpdateRequest>,
                 retire::<UninstallRequest>,
-                retire::<AdoptRequest>,
-                retire::<ForgetRequest>,
             )
                 .chain()
-                .in_set(Stage::Retire),
+                .in_set(RetirePhase::Mutate),
+        )
+        .add_systems(
+            Update,
+            (retire::<AdoptRequest>, retire::<ForgetRequest>)
+                .chain()
+                .in_set(RetirePhase::Track),
         )
         .add_systems(
             Update,
@@ -37,11 +65,15 @@ impl Plugin for LifecyclePlugin {
                 finish::<InstallRequest>,
                 finish::<UpdateRequest>,
                 finish::<UninstallRequest>,
-                finish::<AdoptRequest>,
-                finish::<ForgetRequest>,
             )
                 .chain()
-                .in_set(Stage::Finish),
+                .in_set(FinishPhase::Mutate),
+        )
+        .add_systems(
+            Update,
+            (finish::<AdoptRequest>, finish::<ForgetRequest>)
+                .chain()
+                .in_set(FinishPhase::Track),
         );
     }
 }

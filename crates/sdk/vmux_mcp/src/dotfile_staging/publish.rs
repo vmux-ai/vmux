@@ -10,19 +10,29 @@ use super::{
 use vmux_tool::io::{FileIdentity, MovePath, MovePathOutcome, ObservePath, ObservePathOutcome};
 use vmux_tool::storage::{ManifestOnly, ManifestReceipt, WriteOutcome, WriteSpec};
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum PublishPhase {
+    Activate,
+    Save,
+}
+
 pub(super) struct PublishPlugin;
 
 impl Plugin for PublishPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                (observe_staged, staged_observed, activate, activated).chain(),
-                (save, saved).chain(),
-            )
+            (PublishPhase::Activate, PublishPhase::Save)
                 .chain()
                 .in_set(Stage::Publish),
-        );
+        )
+        .add_systems(
+            Update,
+            (observe_staged, staged_observed, activate, activated)
+                .chain()
+                .in_set(PublishPhase::Activate),
+        )
+        .add_systems(Update, (save, saved).chain().in_set(PublishPhase::Save));
     }
 }
 

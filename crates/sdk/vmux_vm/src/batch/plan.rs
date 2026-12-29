@@ -11,15 +11,26 @@ use super::{
     Project, Rank, RootData, Scope, Service, SourceOrder, Stage,
 };
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum PlanPhase {
+    Graph,
+    Schedule,
+}
+
 pub(super) struct PlanPlugin;
 
 impl Plugin for PlanPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (ingest, link, select, expand, order)
+            (PlanPhase::Graph, PlanPhase::Schedule)
                 .chain()
                 .in_set(BatchSet::Plan),
+        )
+        .add_systems(Update, (ingest, link).chain().in_set(PlanPhase::Graph))
+        .add_systems(
+            Update,
+            (select, expand, order).chain().in_set(PlanPhase::Schedule),
         );
     }
 }

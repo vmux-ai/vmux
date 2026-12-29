@@ -9,18 +9,35 @@ use crate::{
     Server, ServerFailure, ServerKey, Set, Stopped, Transport,
 };
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum DocumentPhase {
+    Close,
+    Apply,
+    Cleanup,
+}
+
 pub(crate) struct DocumentsPlugin;
 
 impl Plugin for DocumentsPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ChangeDocument>()
             .add_message::<CloseDocument>()
-            .add_systems(
+            .configure_sets(
                 Update,
-                (close, cleanup, open, change, cleanup)
+                (
+                    DocumentPhase::Close,
+                    DocumentPhase::Apply,
+                    DocumentPhase::Cleanup,
+                )
                     .chain()
                     .in_set(Set::Documents),
-            );
+            )
+            .add_systems(
+                Update,
+                (close, cleanup).chain().in_set(DocumentPhase::Close),
+            )
+            .add_systems(Update, (open, change).chain().in_set(DocumentPhase::Apply))
+            .add_systems(Update, cleanup.in_set(DocumentPhase::Cleanup));
     }
 }
 

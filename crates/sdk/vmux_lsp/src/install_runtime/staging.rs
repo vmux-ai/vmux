@@ -23,23 +23,40 @@ use crate::purl::Purl;
 use crate::store::PackageLayout;
 use crate::target::PlatformTarget;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum StagingPhase {
+    Admit,
+    Prepare,
+    Resolve,
+}
+
 pub(super) struct StagingPlugin;
 
 impl Plugin for StagingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
             (
-                retire,
-                retry_pending,
-                begin,
-                created,
-                prepared,
-                metadata,
-                release,
+                StagingPhase::Admit,
+                StagingPhase::Prepare,
+                StagingPhase::Resolve,
             )
                 .chain()
                 .in_set(InstallStage::Staging),
+        )
+        .add_systems(
+            Update,
+            (retire, retry_pending, begin)
+                .chain()
+                .in_set(StagingPhase::Admit),
+        )
+        .add_systems(
+            Update,
+            (created, prepared).chain().in_set(StagingPhase::Prepare),
+        )
+        .add_systems(
+            Update,
+            (metadata, release).chain().in_set(StagingPhase::Resolve),
         );
     }
 }

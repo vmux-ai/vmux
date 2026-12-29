@@ -10,17 +10,31 @@ use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarg
 use vmux_job::BlockingTaskFailed;
 use vmux_tool::io::{ReadFile, ReadFileOutcome};
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum RemovalPhase {
+    Begin,
+    Delete,
+}
+
 pub(super) struct RemovePlugin;
 
 impl Plugin for RemovePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(InstallIoPlugin)
-            .add_systems(
+            .configure_sets(
                 Update,
-                (cancel, begin, read, unlinked, removed)
+                (RemovalPhase::Begin, RemovalPhase::Delete)
                     .chain()
                     .after(super::install_runtime::InstallSet)
                     .before(vmux_job::JobSet::Submit),
+            )
+            .add_systems(
+                Update,
+                (cancel, begin, read).chain().in_set(RemovalPhase::Begin),
+            )
+            .add_systems(
+                Update,
+                (unlinked, removed).chain().in_set(RemovalPhase::Delete),
             )
             .add_systems(
                 PostUpdate,

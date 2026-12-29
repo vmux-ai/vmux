@@ -5,6 +5,12 @@ use bevy_ecs::prelude::*;
 
 use vmux_ecs::Order;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum TablePhase {
+    Query,
+    Selection,
+}
+
 pub struct TablePlugin;
 
 impl Plugin for TablePlugin {
@@ -16,18 +22,26 @@ impl Plugin for TablePlugin {
             .add_message::<TableClearSelectionRequest>()
             .add_message::<TableStepActiveRowRequest>()
             .configure_sets(Update, TableSet::Apply)
+            .configure_sets(
+                Update,
+                (TablePhase::Query, TablePhase::Selection)
+                    .chain()
+                    .in_set(TableSet::Apply),
+            )
+            .add_systems(
+                Update,
+                (toggle_sort, set_filter).chain().in_set(TablePhase::Query),
+            )
             .add_systems(
                 Update,
                 (
-                    toggle_sort,
-                    set_filter,
                     toggle_select_row,
                     select_all,
                     clear_selection,
                     step_active_row,
                 )
                     .chain()
-                    .in_set(TableSet::Apply),
+                    .in_set(TablePhase::Selection),
             );
     }
 }

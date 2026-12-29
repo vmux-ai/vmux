@@ -19,6 +19,13 @@ use super::catalog_archive::{
 use super::package_path::Sha256Digest;
 use super::store::{PackageLayout, PackageStore};
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum CatalogPhase {
+    Schedule,
+    Fetch,
+    Persist,
+}
+
 pub(super) struct CatalogRuntimePlugin;
 
 impl Plugin for CatalogRuntimePlugin {
@@ -27,14 +34,30 @@ impl Plugin for CatalogRuntimePlugin {
             .add_message::<RefreshRequest>()
             .add_systems(Startup, spawn)
             .add_systems(PostUpdate, (wake, restart.after(vmux_job::JobSet::Cleanup)))
-            .add_systems(
+            .configure_sets(
                 Update,
                 (
-                    request, retire, start, cached, release, archive, decoded, written, publish,
+                    CatalogPhase::Schedule,
+                    CatalogPhase::Fetch,
+                    CatalogPhase::Persist,
                 )
                     .chain()
                     .after(ToolOperationSet::Observe)
                     .before(vmux_job::JobSet::Submit),
+            )
+            .add_systems(
+                Update,
+                (
+                    (request, retire, start)
+                        .chain()
+                        .in_set(CatalogPhase::Schedule),
+                    (cached, release, archive)
+                        .chain()
+                        .in_set(CatalogPhase::Fetch),
+                    (decoded, written, publish)
+                        .chain()
+                        .in_set(CatalogPhase::Persist),
+                ),
             );
     }
 }
@@ -324,28 +347,16 @@ fn release(
                 if asset.get("name").and_then(Value::as_str) != Some("registry.json.zip") {
                     continue;
                 }
-                let Some(url) = asset.get("browser_download_url").and_then(Value::as_str) else {
-                    break;
-                };
-                let Some(size) = asset.get("size").and_then(Value::as_u64) else {
-                    break;
-                };
-                let Some(digest) = asset.get("digest").and_then(Value::as_str) else {
-                    break;
-                };
-                if size > 32 * 1024 * 1024 {
-                    break;
+                if let (Some(url), Some(size), Some(digest)) = (
+                    asset.get("browser_download_url").and_then(Value::as_str),
+                    asset.get("size").and_then(Value::as_u64),
+                    asset.get("digest").and_then(Value::as_str),
+                ) && size <= 32 * 1024 * 1024
+                    && url::Url::parse(url).is_ok_and(|download| download.scheme() == "https")
+                    && let Ok(sha256) = Sha256Digest::try_from(digest)
+                {
+                    parsed = Some((url.to_string(), sha256));
                 }
-                let Ok(download) = url::Url::parse(url) else {
-                    break;
-                };
-                if download.scheme() != "https" {
-                    break;
-                }
-                let Ok(sha256) = Sha256Digest::try_from(digest) else {
-                    break;
-                };
-                parsed = Some((url.to_string(), sha256));
                 break;
             }
         }
@@ -399,23 +410,14 @@ fn archive(
 fn decoded(
     requests: Populated<
         (
-            Entity,
-            &Source,
-            &OperationState,
+            (Entity, &Source, &OperationState),
             Option<&DecodeArchiveOutcome>,
-            Option<&BlockingTaskFailed<DecodeArchiveOutcome>>,
         ),
-        (
-            With<Decoding>,
-            Or<(
-                With<DecodeArchiveOutcome>,
-                With<BlockingTaskFailed<DecodeArchiveOutcome>>,
-            )>,
-        ),
+        (With<Decoding>, OutcomeFilter<DecodeArchiveOutcome>),
     >,
     mut commands: Commands,
 ) {
-    for (entity, source, state, outcome, failed) in &requests {
+    for ((entity, source, state), outcome) in &requests {
         if *state != OperationState::Running {
             continue;
         }
@@ -424,8 +426,8 @@ fn decoded(
             DecodeArchiveOutcome,
             BlockingTaskFailed<DecodeArchiveOutcome>,
         )>();
-        let bytes = match (outcome, failed) {
-            (Some(DecodeArchiveOutcome(Ok(RegistryBytes(bytes)))), _) => Some(bytes),
+        let bytes = match outcome {
+            Some(DecodeArchiveOutcome(Ok(RegistryBytes(bytes)))) => Some(bytes),
             _ => None,
         };
         if let Some(bytes) = bytes

@@ -14,18 +14,33 @@ use vmux_tool::io::{
     BytesCopied, CopyFile, CopyFileOutcome, CreateDirectory, CreateDirectoryOutcome, FileIdentity,
 };
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum TransferPhase {
+    Staging,
+    Copy,
+}
+
 pub(super) struct TransferPlugin;
 
 impl Plugin for TransferPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                (create_staging, staging_created).chain(),
-                (copy, directories_created, files_copied, copied).chain(),
-            )
+            (TransferPhase::Staging, TransferPhase::Copy)
                 .chain()
                 .in_set(Stage::Transfer),
+        )
+        .add_systems(
+            Update,
+            (create_staging, staging_created)
+                .chain()
+                .in_set(TransferPhase::Staging),
+        )
+        .add_systems(
+            Update,
+            (copy, directories_created, files_copied, copied)
+                .chain()
+                .in_set(TransferPhase::Copy),
         );
     }
 }

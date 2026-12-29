@@ -16,6 +16,13 @@ use crate::process::Process;
 use crate::storage::ssh::SshConfig;
 use crate::{Settings, SettingsPaths};
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ConnectionPhase {
+    Prepare,
+    Connect,
+    Shutdown,
+}
+
 pub(crate) struct ConnectionPlugin;
 
 impl Plugin for ConnectionPlugin {
@@ -26,14 +33,29 @@ impl Plugin for ConnectionPlugin {
                 .thread_name("VM I/O".into())
                 .build()
         });
-        app.add_systems(
+        app.configure_sets(
             Update,
             (
-                initialize, expire, transport, forward, docker, ports, shutdown,
+                ConnectionPhase::Prepare,
+                ConnectionPhase::Connect,
+                ConnectionPhase::Shutdown,
             )
                 .chain()
                 .in_set(EngineSet::Connect),
-        );
+        )
+        .add_systems(
+            Update,
+            (initialize, expire)
+                .chain()
+                .in_set(ConnectionPhase::Prepare),
+        )
+        .add_systems(
+            Update,
+            (transport, forward, docker, ports)
+                .chain()
+                .in_set(ConnectionPhase::Connect),
+        )
+        .add_systems(Update, shutdown.in_set(ConnectionPhase::Shutdown));
     }
 }
 
