@@ -1,3 +1,4 @@
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
@@ -71,13 +72,13 @@ impl MarkdownTree<'_> {
     }
 
     fn walk(self, files: &mut Vec<PathBuf>) {
-        let Ok(metadata) = std::fs::symlink_metadata(self.0) else {
+        let Ok(metadata) = fs::symlink_metadata(self.0) else {
             return;
         };
         if metadata.file_type().is_symlink() || !metadata.is_dir() {
             return;
         }
-        let Ok(entries) = std::fs::read_dir(self.0) else {
+        let Ok(entries) = fs::read_dir(self.0) else {
             return;
         };
         for entry in entries.flatten() {
@@ -141,7 +142,7 @@ impl ExternalMemories {
 
     fn import_claude(&self) -> io::Result<usize> {
         let destination = self.destination.join("claude").join("projects");
-        let Ok(entries) = std::fs::read_dir(&self.claude_projects) else {
+        let Ok(entries) = fs::read_dir(&self.claude_projects) else {
             return Ok(0);
         };
         let mut imported = 0;
@@ -184,8 +185,8 @@ impl MemoryTree {
         let Some(parent) = destination.parent() else {
             return Ok(false);
         };
-        std::fs::create_dir_all(parent)?;
-        let mut output = match std::fs::OpenOptions::new()
+        fs::create_dir_all(parent)?;
+        let mut output = match OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&destination)
@@ -197,13 +198,13 @@ impl MemoryTree {
         match self.fill(relative, &mut output) {
             Ok(()) => Ok(true),
             Err(error) => {
-                let _ = std::fs::remove_file(&destination);
+                let _ = fs::remove_file(&destination);
                 Err(error)
             }
         }
     }
 
-    fn fill(&self, relative: &Path, output: &mut std::fs::File) -> io::Result<()> {
+    fn fill(&self, relative: &Path, output: &mut File) -> io::Result<()> {
         const MAX_IMPORT_MEMORY_BYTES: u64 = 16 * 1024 * 1024;
         let path = self.source.join(relative);
         let bytes = vmux_path::BoundedFile::read_regular(&path, MAX_IMPORT_MEMORY_BYTES)?;

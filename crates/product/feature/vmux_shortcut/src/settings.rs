@@ -1,6 +1,7 @@
 use bevy_ecs::prelude::Component;
 use serde::{Deserialize, Serialize};
-use vmux_feature::settings::SettingsSection;
+use vmux_feature::command::{KeyCombo, Modifiers, ResolvedKey, Shortcut};
+use vmux_feature::settings::{SettingsError, SettingsSection};
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, Component)]
 #[serde(default)]
@@ -31,21 +32,19 @@ impl Default for ShortcutSettings {
 impl SettingsSection for ShortcutSettings {
     const KEY: Option<&'static str> = Some("shortcuts");
 
-    fn validate_update(
-        &mut self,
-        _path: &str,
-    ) -> Result<(), vmux_feature::settings::SettingsError> {
+    fn validate_update(&mut self, _path: &str) -> Result<(), SettingsError> {
         let leader = ResolvedKeyCombo::try_from(&self.leader)
-            .map_err(vmux_feature::settings::SettingsError::ValidationFailed)?
+            .map_err(SettingsError::ValidationFailed)?
             .0;
         for entry in &self.bindings {
             if matches!(entry.binding, ShortcutDef::Unbind) {
                 continue;
             }
             if ResolvedShortcut::try_from((&entry.binding, Some(&leader))).is_err() {
-                return Err(vmux_feature::settings::SettingsError::ValidationFailed(
-                    format!("unsupported shortcut binding for '{}'", entry.command),
-                ));
+                return Err(SettingsError::ValidationFailed(format!(
+                    "unsupported shortcut binding for '{}'",
+                    entry.command
+                )));
             }
         }
         Ok(())
@@ -83,17 +82,17 @@ pub struct KeyComboDef {
     pub super_key: bool,
 }
 
-pub(crate) struct ResolvedKeyCombo(pub(crate) vmux_feature::command::KeyCombo);
+pub(crate) struct ResolvedKeyCombo(pub(crate) KeyCombo);
 
 impl TryFrom<&KeyComboDef> for ResolvedKeyCombo {
     type Error = String;
 
     fn try_from(def: &KeyComboDef) -> Result<Self, Self::Error> {
-        let resolved = vmux_feature::command::ResolvedKey::parse(&def.key)
+        let resolved = ResolvedKey::parse(&def.key)
             .ok_or_else(|| format!("unsupported shortcut key '{}'", def.key))?;
-        Ok(Self(vmux_feature::command::KeyCombo {
+        Ok(Self(KeyCombo {
             key: resolved.key,
-            modifiers: vmux_feature::command::Modifiers {
+            modifiers: Modifiers {
                 ctrl: def.ctrl,
                 shift: def.shift || resolved.implicit_shift,
                 alt: def.alt,
@@ -103,25 +102,23 @@ impl TryFrom<&KeyComboDef> for ResolvedKeyCombo {
     }
 }
 
-pub(crate) struct ResolvedShortcut(pub(crate) vmux_feature::command::Shortcut);
+pub(crate) struct ResolvedShortcut(pub(crate) Shortcut);
 
-impl TryFrom<(&ShortcutDef, Option<&vmux_feature::command::KeyCombo>)> for ResolvedShortcut {
+impl TryFrom<(&ShortcutDef, Option<&KeyCombo>)> for ResolvedShortcut {
     type Error = ();
 
-    fn try_from(
-        (def, leader): (&ShortcutDef, Option<&vmux_feature::command::KeyCombo>),
-    ) -> Result<Self, Self::Error> {
+    fn try_from((def, leader): (&ShortcutDef, Option<&KeyCombo>)) -> Result<Self, Self::Error> {
         match def {
-            ShortcutDef::Direct(combo) => Ok(Self(vmux_feature::command::Shortcut::Direct(
+            ShortcutDef::Direct(combo) => Ok(Self(Shortcut::Direct(
                 ResolvedKeyCombo::try_from(combo).map_err(|_| ())?.0,
             ))),
-            ShortcutDef::Chord(prefix, second) => Ok(Self(vmux_feature::command::Shortcut::Chord(
+            ShortcutDef::Chord(prefix, second) => Ok(Self(Shortcut::Chord(
                 ResolvedKeyCombo::try_from(prefix).map_err(|_| ())?.0,
                 ResolvedKeyCombo::try_from(second).map_err(|_| ())?.0,
             ))),
             ShortcutDef::Leader(second) => {
                 let leader = leader.ok_or(())?;
-                Ok(Self(vmux_feature::command::Shortcut::Chord(
+                Ok(Self(Shortcut::Chord(
                     *leader,
                     ResolvedKeyCombo::try_from(second).map_err(|_| ())?.0,
                 )))

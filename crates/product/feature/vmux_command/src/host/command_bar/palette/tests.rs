@@ -1,17 +1,18 @@
 use super::*;
 use crate::CommandInvocation;
 use crate::host::command_bar::CommandBarDismiss;
-use vmux_api::command_bar::PromptRequest;
+use crate::host::snapshot::CommandBarWorkspaceSnapshot;
 use vmux_api::command_bar::{
     CommandBarCommandEntry, CommandBarPage, CommandBarPick, CommandBarPickRow, CommandBarPicker,
-    CommandBarTab, CommandBarUiState, CommandPaletteActivateRequest,
+    CommandBarTab, CommandBarUiState, CommandPaletteActivateRequest, CommandPaletteAgent,
     CommandPaletteHighlightRequest, CommandPaletteHistoryMoveRequest, CommandPaletteSubmitRequest,
-    ExRequest, InvokeRequest, OpenRequest, PathEntry, PickRequest, SwitchTabRequest,
+    ExRequest, InvokeRequest, OpenRequest, PathEntry, PickRequest, PromptRequest, SwitchTabRequest,
 };
+use vmux_api::open_target::OpenTarget;
 use vmux_api::prompt_media::ChatAttachPaths;
 use vmux_cef::prelude::{BinIpcEventRawChannel, Browsers};
 use vmux_ecs::UiStateWrite;
-use vmux_ecs::time::Deadline;
+use vmux_ecs::time::{Deadline, TimePlugin};
 
 #[derive(Component, Default)]
 struct CapturedPaletteOutputs {
@@ -92,7 +93,7 @@ impl CapturedPaletteOutputs {
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             crate::CommandRuntimePlugin,
         ))
         .init_resource::<BinIpcEventRawChannel>()
@@ -391,13 +392,13 @@ fn palette_key_commands_update_host_selection_and_menu_state() {
         .projection
         .composer
         .agents = vec![
-        vmux_api::command_bar::CommandPaletteAgent {
+        CommandPaletteAgent {
             url: "vmux://sessions/vibe/".to_string(),
             title: "Vibe".to_string(),
             icon: vmux_api::PageIcon::None,
             ..Default::default()
         },
-        vmux_api::command_bar::CommandPaletteAgent {
+        CommandPaletteAgent {
             url: "vmux://sessions/codex/".to_string(),
             title: "Codex".to_string(),
             icon: vmux_api::PageIcon::None,
@@ -476,11 +477,10 @@ fn selecting_a_page_closes_its_inline_panel_before_any_ui_round_trip() {
             super::super::panel::PanelPlugin,
         ));
         let stack = app.world_mut().spawn_empty().id();
-        app.world_mut()
-            .spawn(crate::host::snapshot::CommandBarWorkspaceSnapshot {
-                stack: Some(stack),
-                ..Default::default()
-            });
+        app.world_mut().spawn(CommandBarWorkspaceSnapshot {
+            stack: Some(stack),
+            ..Default::default()
+        });
         let page = app
             .world_mut()
             .spawn((RendersLauncherPanel, CapturedPaletteOutputs::default()))
@@ -501,7 +501,7 @@ fn selecting_a_page_closes_its_inline_panel_before_any_ui_round_trip() {
                 &CommandBarOpenEvent {
                     open_id,
                     url: "vmux://tools/".into(),
-                    target: Some(vmux_api::open_target::OpenTarget::InPlace),
+                    target: Some(OpenTarget::InPlace),
                     pages: vec![CommandBarPage {
                         url: url.into(),
                         title: "LSP Servers".into(),
@@ -573,7 +573,7 @@ fn selecting_a_page_closes_its_inline_panel_before_any_ui_round_trip() {
                 .opens,
             [OpenRequest {
                 value: url.into(),
-                open: Some(vmux_api::open_target::OpenTarget::InPlace),
+                open: Some(OpenTarget::InPlace),
             }]
         );
     }

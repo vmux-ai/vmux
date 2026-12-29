@@ -1,7 +1,10 @@
 use bevy_ecs::prelude::Component;
 use std::ffi::{OsStr, OsString};
+use std::fs;
 use std::io;
 use std::path::{Component as PathComponent, Path, PathBuf};
+#[cfg(feature = "host")]
+use vmux_git::worktree::CheckoutInfo;
 
 pub use super::memories::MemoriesDir;
 
@@ -20,17 +23,17 @@ impl VaultIo<'_> {
             vmux_path::SecurePath::ensure_private_dir(&path)?;
         }
         for directory in KnowledgeVault::LEGACY_KNOWLEDGE_SECTIONS {
-            let _ = std::fs::remove_dir(self.0.join(directory));
+            let _ = fs::remove_dir(self.0.join(directory));
         }
         Ok(())
     }
 
     #[cfg(feature = "host")]
     pub(crate) fn ensure_repository(&self) -> Result<(), String> {
-        if std::fs::metadata(self.0.join(".git")).is_err() {
-            vmux_git::worktree::CheckoutInfo::initialize(self.0).map_err(|error| error.0)?;
+        if fs::metadata(self.0.join(".git")).is_err() {
+            CheckoutInfo::initialize(self.0).map_err(|error| error.0)?;
         }
-        vmux_git::worktree::CheckoutInfo::try_from(self.0)
+        CheckoutInfo::try_from(self.0)
             .map_err(|error| error.0)?
             .ensure_initial_snapshot("Initialize Knowledge vault")
             .map_err(|error| error.0)
@@ -131,7 +134,7 @@ impl VaultNoteOpener<'_> {
             let Ok(canonical_root) = self.0.canonicalize() else {
                 return Ok(None);
             };
-            let Ok(metadata) = std::fs::symlink_metadata(requested) else {
+            let Ok(metadata) = fs::symlink_metadata(requested) else {
                 return Ok(None);
             };
             if metadata.file_type().is_symlink() || !metadata.is_file() {
@@ -160,7 +163,7 @@ struct NoteDestination<'a> {
 impl NoteDestination<'_> {
     fn creatable_file(&self) -> Result<PathBuf, String> {
         let destination = self.parents(true, "")?.join(self.note.file_name());
-        match std::fs::symlink_metadata(&destination) {
+        match fs::symlink_metadata(&destination) {
             Ok(metadata) if metadata.file_type().is_symlink() => {
                 return Err("knowledge file cannot be a symlink".to_string());
             }
@@ -176,7 +179,7 @@ impl NoteDestination<'_> {
 
     fn existing_file(&self, raw_path: &str) -> Result<PathBuf, String> {
         let destination = self.parents(false, raw_path)?.join(self.note.file_name());
-        match std::fs::symlink_metadata(&destination) {
+        match fs::symlink_metadata(&destination) {
             Ok(metadata) if metadata.file_type().is_symlink() => {
                 return Err("knowledge file cannot be a symlink".to_string());
             }
@@ -199,7 +202,7 @@ impl NoteDestination<'_> {
     }
 
     fn parents(&self, create: bool, raw_path: &str) -> Result<PathBuf, String> {
-        match std::fs::symlink_metadata(self.root) {
+        match fs::symlink_metadata(self.root) {
             Ok(metadata) if metadata.file_type().is_symlink() => {
                 return Err("knowledge root cannot be a symlink".to_string());
             }
@@ -224,7 +227,7 @@ impl NoteDestination<'_> {
         let mut parent = canonical_root.clone();
         for component in self.note.parents() {
             parent.push(component);
-            match std::fs::symlink_metadata(&parent) {
+            match fs::symlink_metadata(&parent) {
                 Ok(metadata) if metadata.file_type().is_symlink() => {
                     return Err("knowledge path cannot traverse a symlink".to_string());
                 }
@@ -233,7 +236,7 @@ impl NoteDestination<'_> {
                 }
                 Ok(_) => {}
                 Err(error) if error.kind() == io::ErrorKind::NotFound && create => {
-                    std::fs::create_dir(&parent).map_err(|error| error.to_string())?;
+                    fs::create_dir(&parent).map_err(|error| error.to_string())?;
                     vmux_path::SecurePath::restrict_dir(&parent)
                         .map_err(|error| error.to_string())?;
                 }
@@ -381,7 +384,7 @@ impl SkillsDir {
     }
 
     pub fn skills(&self) -> Vec<PathBuf> {
-        let Ok(entries) = std::fs::read_dir(&self.0) else {
+        let Ok(entries) = fs::read_dir(&self.0) else {
             return Vec::new();
         };
         let mut skills = Vec::new();
@@ -461,7 +464,7 @@ impl SkillTree<'_> {
     }
 
     fn walk(self, files: &mut Vec<PathBuf>) {
-        let Ok(entries) = std::fs::read_dir(self.0) else {
+        let Ok(entries) = fs::read_dir(self.0) else {
             return;
         };
         for entry in entries.flatten() {
@@ -492,6 +495,10 @@ mod tests {
     use super::super::memories::ExternalMemories;
     use super::*;
     use crate::MarkdownMetadata;
+    #[cfg(unix)]
+    use std::ffi::CString;
+    #[cfg(unix)]
+    use std::os::unix::fs::symlink;
     use vmux_test::TestTempDir;
 
     #[test]
@@ -500,7 +507,7 @@ mod tests {
         let path = VaultIo(temp.path())
             .write_note(None, "YC Startup School", "Useful content")
             .unwrap();
-        let source = std::fs::read_to_string(&path).unwrap();
+        let source = fs::read_to_string(&path).unwrap();
 
         assert_eq!(
             path,
@@ -536,7 +543,7 @@ mod tests {
         let temp = TestTempDir::new("vmux-knowledge-vault").unwrap();
         let outside = TestTempDir::new("vmux-knowledge-outside").unwrap();
         temp.create_dir("projects").unwrap();
-        std::os::unix::fs::symlink(outside.path(), temp.path().join("projects/linked")).unwrap();
+        symlink(outside.path(), temp.path().join("projects/linked")).unwrap();
 
         assert!(
             VaultIo(temp.path())
@@ -552,10 +559,10 @@ mod tests {
         let skills = VaultIo(&vault.root).skills().into_path();
         let beta = skills.join("beta");
         let alpha = skills.join("alpha");
-        std::fs::create_dir_all(&beta).unwrap();
-        std::fs::create_dir_all(&alpha).unwrap();
-        std::fs::write(beta.join("SKILL.md"), "# Beta").unwrap();
-        std::fs::write(alpha.join("SKILL.md"), "# Alpha").unwrap();
+        fs::create_dir_all(&beta).unwrap();
+        fs::create_dir_all(&alpha).unwrap();
+        fs::write(beta.join("SKILL.md"), "# Beta").unwrap();
+        fs::write(alpha.join("SKILL.md"), "# Alpha").unwrap();
         let prompt = VaultIo(&vault.root).skills().prompt();
         assert!(prompt.find("alpha").unwrap() < prompt.find("beta").unwrap());
         assert!(prompt.contains("# Alpha"));
@@ -595,19 +602,18 @@ mod tests {
 
         assert_eq!(external.import().unwrap(), 4);
         assert_eq!(
-            std::fs::read_to_string(destination.join("claude/projects/project-a/MEMORY.md"))
-                .unwrap(),
+            fs::read_to_string(destination.join("claude/projects/project-a/MEMORY.md")).unwrap(),
             "claude index"
         );
         assert_eq!(
-            std::fs::read_to_string(destination.join("codex/local/durable.md")).unwrap(),
+            fs::read_to_string(destination.join("codex/local/durable.md")).unwrap(),
             "codex durable"
         );
         let migrated = destination.join("claude/projects/project-a/MEMORY.md");
-        std::fs::write(&migrated, "vmux edit").unwrap();
-        std::fs::write(claude.join("project-a/memory/MEMORY.md"), "source edit").unwrap();
+        fs::write(&migrated, "vmux edit").unwrap();
+        fs::write(claude.join("project-a/memory/MEMORY.md"), "source edit").unwrap();
         assert_eq!(external.import().unwrap(), 0);
-        assert_eq!(std::fs::read_to_string(migrated).unwrap(), "vmux edit");
+        assert_eq!(fs::read_to_string(migrated).unwrap(), "vmux edit");
     }
 
     #[test]
@@ -615,9 +621,9 @@ mod tests {
         let temp = TestTempDir::new("vmux-knowledge-vault").unwrap();
         let vault = KnowledgeVault::at(temp.path());
         let memories = VaultIo(&vault.root).memories().into_path();
-        std::fs::create_dir_all(memories.join("nested")).unwrap();
-        std::fs::write(memories.join("z.md"), "Zulu").unwrap();
-        std::fs::write(memories.join("nested/a.markdown"), "Alpha").unwrap();
+        fs::create_dir_all(memories.join("nested")).unwrap();
+        fs::write(memories.join("z.md"), "Zulu").unwrap();
+        fs::write(memories.join("nested/a.markdown"), "Alpha").unwrap();
         let prompt = VaultIo(&vault.root).memories().prompt();
         assert!(prompt.find("nested/a.markdown").unwrap() < prompt.find("z.md").unwrap());
         assert!(prompt.contains("Alpha"));
@@ -631,7 +637,7 @@ mod tests {
         VaultIo(&vault.root).ensure().unwrap();
         let path = vault.root.join("projects/big.md");
         let oversized = vec![b'a'; KnowledgeVault::MAX_NOTE_BYTES + 16];
-        std::fs::write(&path, oversized).unwrap();
+        fs::write(&path, oversized).unwrap();
 
         let err = VaultIo(&vault.root)
             .patch_note("projects/big.md", None, "append", false)
@@ -645,16 +651,16 @@ mod tests {
         let temp = TestTempDir::new("vmux-knowledge-vault").unwrap();
         let vault = KnowledgeVault::at(temp.path());
         let skills = VaultIo(&vault.root).skills().into_path();
-        std::fs::create_dir_all(skills.join("huge")).unwrap();
-        std::fs::create_dir_all(skills.join("ok")).unwrap();
-        std::fs::write(skills.join("huge/SKILL.md"), "x".repeat(30_000)).unwrap();
-        std::fs::write(skills.join("ok/SKILL.md"), "# Ok").unwrap();
+        fs::create_dir_all(skills.join("huge")).unwrap();
+        fs::create_dir_all(skills.join("ok")).unwrap();
+        fs::write(skills.join("huge/SKILL.md"), "x".repeat(30_000)).unwrap();
+        fs::write(skills.join("ok/SKILL.md"), "# Ok").unwrap();
         let prompt = VaultIo(&vault.root).skills().prompt();
         assert!(prompt.contains("# Ok"));
         assert!(!prompt.contains("huge"));
 
         let fifo = temp.path().join("fifo.md");
-        let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        let c_fifo = CString::new(fifo.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
         assert!(vmux_path::BoundedFile::read_regular_to_string(&fifo, 1024).is_err());
         let snapshot = super::super::snapshot::RawSnapshot::capture(temp.path()).unwrap();

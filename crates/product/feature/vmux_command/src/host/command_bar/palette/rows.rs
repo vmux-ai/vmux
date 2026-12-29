@@ -7,6 +7,7 @@ use item_rows::PaletteComposerInput;
 use mode::PaletteOpenSpec;
 pub(crate) use mode::PaletteQuery;
 use prompts::PalettePromptInput;
+use url::form_urlencoded;
 use vmux_api::command_bar::{
     CommandBarOpenEvent, CommandBarPick, CommandBarResultItem, CommandPaletteComposer,
     CommandPaletteProjection, PaletteMode, ProviderHealth,
@@ -272,7 +273,7 @@ impl From<PaletteProjectionInput<'_>> for (CommandPaletteProjection, CommandPale
             Some(composer.permission_agent_key.clone())
         } else {
             VmuxRoute::parse(&composer.agent_url).and_then(|route| {
-                url::form_urlencoded::parse(route.query()?.as_bytes()).find_map(|(key, value)| {
+                form_urlencoded::parse(route.query()?.as_bytes()).find_map(|(key, value)| {
                     (key == "agent" && !value.is_empty()).then(|| value.into_owned())
                 })
             })

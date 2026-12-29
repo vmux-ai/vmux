@@ -1,3 +1,4 @@
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -12,6 +13,7 @@ use vmux_api::annotation::{
 };
 use vmux_contract::browser::BrowserSnapshotResponse;
 use vmux_ecs::UiEvent;
+use vmux_path::BoundedFile;
 
 use super::AnnotationSet;
 use super::store::{AnnotationRecord, AnnotationState, WallTimestamp};
@@ -115,12 +117,11 @@ impl FileAnchorVerifier<'_> {
         if !path.is_absolute() || start_line == 0 {
             return false;
         }
-        let raw =
-            match vmux_path::BoundedFile::read_regular_to_string(&path, MAX_RECONCILE_FILE_BYTES) {
-                Ok(content) => content,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return true,
-                Err(_) => return false,
-            };
+        let raw = match BoundedFile::read_regular_to_string(&path, MAX_RECONCILE_FILE_BYTES) {
+            Ok(content) => content,
+            Err(error) if error.kind() == ErrorKind::NotFound => return true,
+            Err(_) => return false,
+        };
         let lines: Vec<&str> = raw.lines().collect();
         if (start_line as usize) > lines.len() {
             return true;

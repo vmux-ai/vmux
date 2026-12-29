@@ -1,3 +1,5 @@
+use std::fs;
+use std::sync::mpsc;
 use std::time::Duration;
 
 use super::*;
@@ -77,7 +79,7 @@ impl RenameFixture {
     }
 
     fn apply(&mut self) {
-        std::fs::rename(&self.old, &self.new).unwrap();
+        fs::rename(&self.old, &self.new).unwrap();
         self.app.world_mut().trigger(ApplyKnowledgeRename {
             entity: self.owner,
             old: self.old.clone(),
@@ -116,16 +118,14 @@ fn rename_rewrites_resolved_links_and_preserves_labels_embeds_and_self_anchors()
     let mut fixture = RenameFixture::new();
     fixture.apply();
     fixture.finish().unwrap();
-    let first =
-        std::fs::read_to_string(fixture.directory.path().join("projects/source-a.md")).unwrap();
+    let first = fs::read_to_string(fixture.directory.path().join("projects/source-a.md")).unwrap();
     assert!(first.contains("[[projects/renamed#Overview|the overview]]"));
     assert!(first.contains("![[projects/renamed#Overview|embed]]"));
-    let second =
-        std::fs::read_to_string(fixture.directory.path().join("projects/source-b.md")).unwrap();
+    let second = fs::read_to_string(fixture.directory.path().join("projects/source-b.md")).unwrap();
     assert!(second.contains("[[projects/renamed]]"));
     assert!(second.contains("[[Missing Note]]"));
     assert!(
-        std::fs::read_to_string(&fixture.new)
+        fs::read_to_string(&fixture.new)
             .unwrap()
             .contains("[[#Overview]]")
     );
@@ -144,12 +144,12 @@ fn directory_rename_relocates_each_source_file_before_rewriting_its_links() {
     fixture.app.world_mut().flush();
     fixture.apply();
     fixture.finish().unwrap();
-    let first = std::fs::read_to_string(fixture.new.join("source-a.md")).unwrap();
+    let first = fs::read_to_string(fixture.new.join("source-a.md")).unwrap();
     assert!(first.contains("[[renamed/alpha#Overview|the overview]]"));
-    let second = std::fs::read_to_string(fixture.new.join("source-b.md")).unwrap();
+    let second = fs::read_to_string(fixture.new.join("source-b.md")).unwrap();
     assert!(second.contains("[[renamed/alpha]]"));
     assert!(
-        std::fs::read_to_string(fixture.new.join("alpha.md"))
+        fs::read_to_string(fixture.new.join("alpha.md"))
             .unwrap()
             .contains("[[#Overview]]")
     );
@@ -161,19 +161,18 @@ fn changed_link_bytes_are_refused_without_overwriting_the_newer_source() {
     fixture.apply();
     let source = fixture.directory.path().join("projects/source-a.md");
     let current = "Changed See [[Alpha#Overview|the overview]] and ![[Alpha#Overview|embed]].\n";
-    std::fs::write(&source, current).unwrap();
+    fs::write(&source, current).unwrap();
     assert!(fixture.finish().is_err());
-    assert_eq!(std::fs::read_to_string(source).unwrap(), current);
+    assert_eq!(fs::read_to_string(source).unwrap(), current);
 }
 
 #[test]
 fn a_failed_source_stops_later_writes_in_the_existing_source_order() {
     let mut fixture = RenameFixture::new();
     fixture.apply();
-    std::fs::remove_file(fixture.directory.path().join("projects/source-a.md")).unwrap();
+    fs::remove_file(fixture.directory.path().join("projects/source-a.md")).unwrap();
     assert!(fixture.finish().is_err());
-    let second =
-        std::fs::read_to_string(fixture.directory.path().join("projects/source-b.md")).unwrap();
+    let second = fs::read_to_string(fixture.directory.path().join("projects/source-b.md")).unwrap();
     assert_eq!(second, "Other [[Alpha]] and [[Missing Note]].\n");
 }
 
@@ -189,8 +188,8 @@ fn cancellation_keeps_an_active_write_owned_until_drain_and_refuses_future_write
         .find(|(_, note)| note.path.ends_with("source-a.md"))
         .map(|(entity, _)| entity)
         .unwrap();
-    let (release, resume) = std::sync::mpsc::channel();
-    let (started, ready) = std::sync::mpsc::channel();
+    let (release, resume) = mpsc::channel();
+    let (started, ready) = mpsc::channel();
     let task = IoTaskPool::get().spawn(async move {
         started.send(()).unwrap();
         resume.recv_timeout(Duration::from_secs(3)).unwrap();
@@ -212,8 +211,7 @@ fn cancellation_keeps_an_active_write_owned_until_drain_and_refuses_future_write
     assert!(fixture.app.world().resource::<Completed>().0.is_none());
     release.send(()).unwrap();
     assert!(fixture.finish().is_err());
-    let second =
-        std::fs::read_to_string(fixture.directory.path().join("projects/source-b.md")).unwrap();
+    let second = fs::read_to_string(fixture.directory.path().join("projects/source-b.md")).unwrap();
     assert_eq!(second, "Other [[Alpha]] and [[Missing Note]].\n");
 }
 
@@ -221,12 +219,12 @@ fn cancellation_keeps_an_active_write_owned_until_drain_and_refuses_future_write
 fn rename_rewrites_relative_markdown_links_and_preserves_formatted_labels_and_external_urls() {
     let mut fixture = RenameFixture::new();
     let root = fixture.directory.path().canonicalize().unwrap();
-    std::fs::write(
+    fs::write(
         root.join("projects/source-a.md"),
         "See [**the overview**](alpha.md#overview \"Tip\"), [Web](https://vmux.ai), and `[[Alpha]]`.\n",
     )
     .unwrap();
-    std::fs::write(
+    fs::write(
         root.join("outside.md"),
         "Outside [Alpha](projects/alpha.md#overview) and [Self](#top).\n",
     )
@@ -237,7 +235,7 @@ fn rename_rewrites_relative_markdown_links_and_preserves_formatted_labels_and_ex
     });
     fixture.app.world_mut().flush();
     fixture.new = root.join("archive/renamed.md");
-    std::fs::create_dir_all(root.join("archive")).unwrap();
+    fs::create_dir_all(root.join("archive")).unwrap();
     fixture.app.world_mut().trigger(PrepareKnowledgeRename {
         entity: fixture.owner,
         old: fixture.old.clone(),
@@ -246,12 +244,12 @@ fn rename_rewrites_relative_markdown_links_and_preserves_formatted_labels_and_ex
     fixture.app.world_mut().flush();
     fixture.apply();
     fixture.finish().unwrap();
-    let source_a = std::fs::read_to_string(root.join("projects/source-a.md")).unwrap();
+    let source_a = fs::read_to_string(root.join("projects/source-a.md")).unwrap();
     assert_eq!(
         source_a,
         "See [**the overview**](../archive/renamed.md#overview \"Tip\"), [Web](https://vmux.ai), and `[[Alpha]]`.\n"
     );
-    let outside = std::fs::read_to_string(root.join("outside.md")).unwrap();
+    let outside = fs::read_to_string(root.join("outside.md")).unwrap();
     assert_eq!(
         outside,
         "Outside [Alpha](archive/renamed.md#overview) and [Self](#top).\n"
@@ -262,10 +260,10 @@ fn rename_rewrites_relative_markdown_links_and_preserves_formatted_labels_and_ex
 fn rename_updates_reference_definitions_once_and_keeps_extension_on_collision() {
     let mut fixture = RenameFixture::new();
     let root = fixture.directory.path().canonicalize().unwrap();
-    std::fs::create_dir_all(root.join("archive")).unwrap();
-    std::fs::write(root.join("projects/draft.markdown"), "# Draft\n").unwrap();
-    std::fs::write(root.join("archive/final.md"), "# Existing Final\n").unwrap();
-    std::fs::write(
+    fs::create_dir_all(root.join("archive")).unwrap();
+    fs::write(root.join("projects/draft.markdown"), "# Draft\n").unwrap();
+    fs::write(root.join("archive/final.md"), "# Existing Final\n").unwrap();
+    fs::write(
         root.join("projects/source-a.md"),
         "See [One][g], [Two][g], and [Draft](draft).\n\n[g]: alpha.md \"Guide\"\n",
     )
@@ -286,7 +284,7 @@ fn rename_updates_reference_definitions_once_and_keeps_extension_on_collision() 
     fixture.apply();
     fixture.finish().unwrap();
     assert_eq!(
-        std::fs::read_to_string(root.join("projects/source-a.md")).unwrap(),
+        fs::read_to_string(root.join("projects/source-a.md")).unwrap(),
         "See [One][g], [Two][g], and [Draft](draft).\n\n[g]: ../archive/renamed.md \"Guide\"\n"
     );
 
@@ -308,7 +306,7 @@ fn rename_updates_reference_definitions_once_and_keeps_extension_on_collision() 
     fixture.apply();
     fixture.finish().unwrap();
     assert_eq!(
-        std::fs::read_to_string(root.join("projects/source-a.md")).unwrap(),
+        fs::read_to_string(root.join("projects/source-a.md")).unwrap(),
         "See [One][g], [Two][g], and [Draft](../archive/final.markdown).\n\n[g]: ../archive/renamed.md \"Guide\"\n"
     );
 }

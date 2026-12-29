@@ -1,10 +1,12 @@
 use super::*;
 use bevy_ecs::message::Messages;
-use bevy_input::keyboard::{KeyCode, KeyboardInput};
+use bevy_input::keyboard::{Key, KeyCode, KeyboardInput};
 use bevy_input::{ButtonInput, ButtonState};
 use bevy_window::Window;
 use std::time::Duration;
-use vmux_ecs::time::Clock;
+use vmux_contract::agent::AgentRequestDispatchPlugin;
+use vmux_ecs::input::KeyboardContext;
+use vmux_ecs::time::{Clock, TimePlugin};
 use vmux_feature::command::{CommandInvocation, CommandRuntimePlugin, Keymap};
 use vmux_feature::manifest::FeatureManifest;
 use vmux_feature::settings::SettingsSection;
@@ -18,9 +20,9 @@ impl ShortcutFixture {
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_ecs::UiIpcPlugin,
-            vmux_contract::agent::AgentRequestDispatchPlugin,
+            AgentRequestDispatchPlugin,
             vmux_feature::RegistryPlugin,
             CommandRuntimePlugin,
             ShortcutInputPlugin,
@@ -207,7 +209,7 @@ fn fallback_prefix_does_not_cross_window_focus_changes() {
 #[test]
 fn fallback_text_entry_does_not_open_a_leader_chord() {
     let mut app = ShortcutFixture::app(None);
-    app.world_mut().spawn(vmux_ecs::input::KeyboardContext {
+    app.world_mut().spawn(KeyboardContext {
         text_entry_owns_keys: true,
         ..Default::default()
     });
@@ -553,7 +555,7 @@ fn repeatable_chord_stays_armed_for_repeated_keys_and_os_key_repeat() {
         .resource_mut::<Messages<KeyboardInput>>()
         .write(KeyboardInput {
             key_code: KeyCode::ArrowRight,
-            logical_key: bevy_input::keyboard::Key::ArrowRight,
+            logical_key: Key::ArrowRight,
             state: ButtonState::Pressed,
             text: None,
             repeat: true,

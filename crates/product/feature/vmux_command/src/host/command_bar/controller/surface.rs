@@ -2,7 +2,8 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use std::time::Instant;
 use vmux_api::command_bar::{
-    CommandBarReadyEvent, CommandBarRenderedEvent, CommandBarSizeEvent, DeactivateRequest,
+    CommandBarReadyEvent, CommandBarRenderedEvent, CommandBarSizeEvent, CommandBarUiState,
+    DeactivateRequest,
 };
 use vmux_cef::prelude::*;
 use vmux_contract::launcher::{RendersLauncherPanel, RestoreKeyboardToStack};
@@ -226,9 +227,9 @@ fn retry(
         {
             continue;
         }
-        commands.trigger(vmux_ecs::UiStateWrite::<
-            vmux_api::command_bar::CommandBarUiState,
-        >::from_event(entity, payload));
+        commands.trigger(vmux_ecs::UiStateWrite::<CommandBarUiState>::from_event(
+            entity, payload,
+        ));
         pending.started_at.get_or_insert(now);
         pending.last_retry = Some(now);
     }

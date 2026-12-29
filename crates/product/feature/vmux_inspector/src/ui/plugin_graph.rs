@@ -1,3 +1,4 @@
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use dioxus::prelude::component;
@@ -196,7 +197,7 @@ impl<'a> GraphColumns<'a> {
                     let ba = Self::barycenter(a, &row_pos);
                     let bb = Self::barycenter(b, &row_pos);
                     if let Some(ord) = ba.partial_cmp(&bb)
-                        && ord != std::cmp::Ordering::Equal
+                        && ord != Ordering::Equal
                     {
                         return ord;
                     }

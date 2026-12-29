@@ -1,3 +1,5 @@
+use std::cell::Cell;
+
 use dioxus::prelude::*;
 use vmux_api::annotation::{
     AnnotationAnchor, AnnotationClearResolvedRequest, AnnotationCreateRequest,
@@ -56,7 +58,7 @@ pub fn AnnotationTray(
     let quick_body = state.quick_note_draft.clone();
     let can_add_note = !quick_body.trim().is_empty();
 
-    let last_dismiss = use_hook(|| std::cell::Cell::new(dismiss_revision));
+    let last_dismiss = use_hook(|| Cell::new(dismiss_revision));
     use_effect(use_reactive!(|(dismiss_revision)| {
         if dismiss_revision != last_dismiss.replace(dismiss_revision) && ui.peek().tray_open {
             let _ = send(&AnnotationTrayToggleRequest { open: Some(false) });

@@ -167,6 +167,7 @@ fn finish(
 
 #[cfg(test)]
 mod tests {
+    use std::thread;
     use std::time::{Duration, Instant};
 
     use vmux_ecs::watch::{FileWatchEvent, FileWatchEventKind};
@@ -243,7 +244,7 @@ mod tests {
             let deadline = Instant::now() + Duration::from_secs(3);
             while self.app.world().get_entity(task).is_ok() && Instant::now() < deadline {
                 self.app.world_mut().run_schedule(Update);
-                std::thread::yield_now();
+                thread::yield_now();
             }
             assert!(
                 self.app.world().get_entity(task).is_err(),
