@@ -9,8 +9,7 @@ pub use host::{
 pub use runtime::{
     AppearanceSettings, ColorScheme, DefaultShell, GeneralSettings, LastSelfWriteHash,
     MonospaceFont, SettingsDefaults, SettingsDocument, SettingsLoadSet, SettingsPatch,
-    SettingsReloaded, SettingsRuntimePlugin, SettingsSaveRequest, SettingsSparseCodec,
-    SettingsSyncSet, UpdateChannel,
+    SettingsReloaded, SettingsRuntimePlugin, SettingsSaveRequest, SettingsSyncSet, UpdateChannel,
 };
 #[cfg(feature = "host")]
 pub use vmux_feature::settings::{

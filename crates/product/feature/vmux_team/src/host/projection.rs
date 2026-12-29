@@ -1,12 +1,13 @@
-use super::{AccountBinding, ProfileFormState, Team};
+use super::{ProfileFormState, Team};
+use crate::cloud::{AccountProjectionSet, ProjectedAccountState};
 use crate::projection::TeamPresentation;
 use bevy_app::Plugin;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_api::avatar::AvatarSpec;
 use vmux_api::protocol::{AgentCommandResult, AgentListTeam};
 use vmux_api::space::SpacesUiState;
+use vmux_contract::account::{Account, Owner, Profile as AccountProfile, Root};
 use vmux_contract::agent::{
     AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
@@ -20,17 +21,30 @@ use vmux_contract::team::TeamProjection as LayoutTeamProjection;
 use vmux_contract::team::{Agent, Profile, User};
 use vmux_contract::{ProfileId, ProfileLabel};
 use vmux_ecs::{
-    Active, DomainSet, EntityTarget, PageMetadata, PipelinePlugin, UiPageReady, UiState,
+    Active, DomainSet, EntityTarget, PageMetadata, PipelinePlugin, Ready, UiPageReady, UiState,
     UiStatePlugin, UiStateWrite,
 };
 use vmux_profile::ActiveProfile;
 
 pub(super) struct ProjectionPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ProjectionPhase {
+    Prepare,
+    Project,
+}
+
 impl Plugin for ProjectionPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((PipelinePlugin, UiStatePlugin::<TeamUiState>::default()))
             .add_observer(replay)
+            .configure_sets(
+                Update,
+                (ProjectionPhase::Prepare, ProjectionPhase::Project)
+                    .chain()
+                    .after(DomainSet::Reconcile)
+                    .after(AccountProjectionSet),
+            )
             .add_systems(
                 Update,
                 (
@@ -38,11 +52,19 @@ impl Plugin for ProjectionPlugin {
                         .run_if(any_with_component::<ActiveProfile>)
                         .run_if(any_with_component::<Space>),
                     sync_user_profile_name,
+                    sync_space_members,
+                )
+                    .chain()
+                    .in_set(ProjectionPhase::Prepare),
+            )
+            .add_systems(
+                Update,
+                (
                     project,
                     publish.run_if(any_with_component::<TeamPresentation>),
                 )
                     .chain()
-                    .after(DomainSet::Reconcile),
+                    .in_set(ProjectionPhase::Project),
             )
             .add_systems(
                 Update,
@@ -51,6 +73,9 @@ impl Plugin for ProjectionPlugin {
             .add_plugins(AgentRequestRoutePlugin::<AgentListTeam>::default());
     }
 }
+
+#[derive(Component, Clone, Debug, Default, PartialEq)]
+struct SpaceTeamMembers(Vec<TeamMemberRow>);
 
 fn sync_user_profile_name(
     If(current): If<Single<vmux_profile::ActiveProfileQuery>>,
@@ -62,114 +87,69 @@ fn sync_user_profile_name(
     }
 }
 
-#[derive(SystemParam)]
-struct TeamProjector<'w, 's> {
-    current_space: Query<'w, 's, Entity, With<CurrentSpace>>,
-    active_spaces: Query<'w, 's, Entity, (With<Space>, With<Active>)>,
-    user: Query<'w, 's, (Entity, &'static Profile), With<User>>,
-    agents: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static Profile,
-            &'static Agent,
-            Option<&'static RunState>,
-            Option<&'static AgentDoneUnseen>,
-        ),
-    >,
-    child_of: Query<'w, 's, &'static ChildOf>,
-    window_hierarchy: WindowHierarchy<'w, 's>,
-    space_hierarchy: SpaceHierarchy<'w, 's>,
-    metadata: Query<'w, 's, &'static PageMetadata>,
-    children: Query<'w, 's, &'static Children>,
-    session_views: Query<'w, 's, (Entity, &'static EntityTarget<Session>)>,
-}
-
-impl TeamProjector<'_, '_> {
-    fn current(&self) -> Option<Entity> {
-        self.current_space.iter().next()
-    }
-
-    fn target(&self, entity: Entity) -> Option<Entity> {
-        self.space_hierarchy.get(entity).or_else(|| {
-            let window = self.window_hierarchy.get(entity)?;
-            self.active_spaces
-                .iter()
-                .find(|space| self.window_hierarchy.get(*space) == Some(window))
-        })
-    }
-
-    fn page(&self, entity: Entity) -> (String, String, String) {
-        let mut candidates = vec![entity];
-        for (stack, target) in &self.session_views {
-            if vmux_ecs::EntityTargetOps(*target).entity() != entity {
-                continue;
-            }
-            candidates.push(stack);
-            if let Ok(children) = self.children.get(stack) {
-                candidates.extend(children.iter());
-            }
-        }
-        if let Ok(children) = self.children.get(entity) {
-            candidates.extend(children.iter());
-        }
-        if let Ok(parent) = self.child_of.get(entity) {
-            let stack = parent.parent();
-            candidates.push(stack);
-            if let Ok(children) = self.children.get(stack) {
-                candidates.extend(children.iter());
-            }
-        }
-        let mut icon = String::new();
-        let mut url = String::new();
-        let mut title = String::new();
-        for candidate in candidates {
-            if let Ok(metadata) = self.metadata.get(candidate) {
-                if icon.is_empty() && !metadata.icon.favicon_url().is_empty() {
-                    icon = metadata.icon.favicon_url().to_string();
-                }
-                if url.is_empty() && !metadata.url.is_empty() {
-                    url = metadata.url.clone();
-                }
-                if title.is_empty() && !metadata.title.is_empty() {
-                    title = metadata.title.clone();
-                }
-            }
-        }
-        (icon, url, title)
-    }
-
-    fn belongs_to(&self, entity: Entity, space: Entity) -> bool {
-        if self.space_hierarchy.get(entity) == Some(space) {
-            return true;
-        }
-        self.session_views.iter().any(|(stack, target)| {
-            vmux_ecs::EntityTargetOps(*target).entity() == entity
-                && self.space_hierarchy.get(stack) == Some(space)
-        })
-    }
-
-    fn members(&self, active_space: Option<Entity>) -> Vec<TeamMemberRow> {
+fn sync_space_members(
+    spaces: Query<(Entity, Option<&SpaceTeamMembers>), With<Space>>,
+    agents: Query<(
+        Entity,
+        &Profile,
+        &Agent,
+        Option<&RunState>,
+        Option<&AgentDoneUnseen>,
+    )>,
+    session_views: Query<(Entity, &EntityTarget<Session>)>,
+    space_hierarchy: SpaceHierarchy,
+    entities: Query<(Option<&ChildOf>, Option<&Children>, Option<&PageMetadata>)>,
+    mut commands: Commands,
+) {
+    for (space, current) in &spaces {
         let mut members = Vec::new();
-        if let Ok((entity, profile)) = self.user.single() {
-            members.push(TeamMemberRow {
-                id: entity.to_bits().to_string(),
-                name: profile.name.clone(),
-                initials: profile.avatar.initials.clone(),
-                color: profile.avatar.color.clone(),
-                is_user: true,
-                ..Default::default()
-            });
-        }
-        let Some(active_space) = active_space else {
-            return members;
-        };
-        for (entity, profile, agent, run, done) in &self.agents {
-            if !self.belongs_to(entity, active_space) {
+        for (entity, profile, agent, run, done) in &agents {
+            let belongs = space_hierarchy.get(entity) == Some(space)
+                || session_views.iter().any(|(stack, target)| {
+                    vmux_ecs::EntityTargetOps(*target).entity() == entity
+                        && space_hierarchy.get(stack) == Some(space)
+                });
+            if !belongs {
                 continue;
             }
-            let (icon, url, title) = self.page(entity);
+            let mut candidates = vec![entity];
+            for (stack, target) in &session_views {
+                if vmux_ecs::EntityTargetOps(*target).entity() != entity {
+                    continue;
+                }
+                candidates.push(stack);
+                if let Ok((_, Some(children), _)) = entities.get(stack) {
+                    candidates.extend(children.iter());
+                }
+            }
+            if let Ok((parent, children, _)) = entities.get(entity) {
+                if let Some(children) = children {
+                    candidates.extend(children.iter());
+                }
+                if let Some(parent) = parent {
+                    let stack = parent.parent();
+                    candidates.push(stack);
+                    if let Ok((_, Some(stack_children), _)) = entities.get(stack) {
+                        candidates.extend(stack_children.iter());
+                    }
+                }
+            }
+            let mut icon = String::new();
+            let mut url = String::new();
+            let mut title = String::new();
+            for candidate in candidates {
+                if let Ok((_, _, Some(metadata))) = entities.get(candidate) {
+                    if icon.is_empty() && !metadata.icon.favicon_url().is_empty() {
+                        icon = metadata.icon.favicon_url().to_string();
+                    }
+                    if url.is_empty() && !metadata.url.is_empty() {
+                        url = metadata.url.clone();
+                    }
+                    if title.is_empty() && !metadata.title.is_empty() {
+                        title = metadata.title.clone();
+                    }
+                }
+            }
             members.push(TeamMemberRow {
                 id: entity.to_bits().to_string(),
                 name: profile.name.clone(),
@@ -184,17 +164,105 @@ impl TeamProjector<'_, '_> {
                 is_done_unseen: done.is_some(),
             });
         }
-        members
+        let next = SpaceTeamMembers(members);
+        if current != Some(&next) {
+            commands.entity(space).insert(next);
+        }
     }
 }
 
 fn list(
     mut reader: PopulatedMessageReader<AgentRequestMessage<AgentListTeam>>,
-    projector: TeamProjector,
+    current_space: Query<Entity, With<CurrentSpace>>,
+    user: Query<(Entity, &Profile), With<User>>,
+    agents: Query<(
+        Entity,
+        &Profile,
+        &Agent,
+        Option<&RunState>,
+        Option<&AgentDoneUnseen>,
+    )>,
+    space_hierarchy: SpaceHierarchy,
+    session_views: Query<(Entity, &EntityTarget<Session>)>,
+    entities: Query<(Option<&ChildOf>, Option<&Children>, Option<&PageMetadata>)>,
 ) -> Vec<AgentCommandResponse> {
     let mut responses = Vec::new();
+    let active_space = current_space.iter().next();
     for request in reader.read() {
-        let members = projector.members(projector.current());
+        let mut members = Vec::new();
+        if let Ok((entity, profile)) = user.single() {
+            members.push(TeamMemberRow {
+                id: entity.to_bits().to_string(),
+                name: profile.name.clone(),
+                initials: profile.avatar.initials.clone(),
+                color: profile.avatar.color.clone(),
+                is_user: true,
+                ..Default::default()
+            });
+        }
+        if let Some(active_space) = active_space {
+            for (entity, profile, agent, run, done) in &agents {
+                let belongs = space_hierarchy.get(entity) == Some(active_space)
+                    || session_views.iter().any(|(stack, target)| {
+                        vmux_ecs::EntityTargetOps(*target).entity() == entity
+                            && space_hierarchy.get(stack) == Some(active_space)
+                    });
+                if !belongs {
+                    continue;
+                }
+                let mut candidates = vec![entity];
+                for (stack, target) in &session_views {
+                    if vmux_ecs::EntityTargetOps(*target).entity() != entity {
+                        continue;
+                    }
+                    candidates.push(stack);
+                    if let Ok((_, Some(children), _)) = entities.get(stack) {
+                        candidates.extend(children.iter());
+                    }
+                }
+                if let Ok((parent, children, _)) = entities.get(entity) {
+                    if let Some(children) = children {
+                        candidates.extend(children.iter());
+                    }
+                    if let Some(parent) = parent {
+                        let stack = parent.parent();
+                        candidates.push(stack);
+                        if let Ok((_, Some(stack_children), _)) = entities.get(stack) {
+                            candidates.extend(stack_children.iter());
+                        }
+                    }
+                }
+                let mut icon = String::new();
+                let mut url = String::new();
+                let mut title = String::new();
+                for candidate in candidates {
+                    if let Ok((_, _, Some(metadata))) = entities.get(candidate) {
+                        if icon.is_empty() && !metadata.icon.favicon_url().is_empty() {
+                            icon = metadata.icon.favicon_url().to_string();
+                        }
+                        if url.is_empty() && !metadata.url.is_empty() {
+                            url = metadata.url.clone();
+                        }
+                        if title.is_empty() && !metadata.title.is_empty() {
+                            title = metadata.title.clone();
+                        }
+                    }
+                }
+                members.push(TeamMemberRow {
+                    id: entity.to_bits().to_string(),
+                    name: profile.name.clone(),
+                    initials: profile.avatar.initials.clone(),
+                    color: profile.avatar.color.clone(),
+                    icon,
+                    url,
+                    title,
+                    sid: agent.sid.clone(),
+                    is_user: false,
+                    is_running: matches!(run, Some(RunState::Streaming)),
+                    is_done_unseen: done.is_some(),
+                });
+            }
+        }
         let result = match serde_json::to_string(&members) {
             Ok(json) => AgentCommandResult::Text(json),
             Err(error) => AgentCommandResult::Error(format!("list_team: {error}")),
@@ -214,12 +282,24 @@ fn send_responses(
 }
 
 fn project(
-    views: Populated<Entity, Or<(With<LayoutCef>, With<Team>, With<UiState<SpacesUiState>>)>>,
-    presentations: Query<&TeamPresentation>,
-    forms: Query<&ProfileFormState>,
+    views: Populated<
+        (Entity, Option<&TeamPresentation>, Option<&ProfileFormState>),
+        Or<(With<LayoutCef>, With<Team>, With<UiState<SpacesUiState>>)>,
+    >,
     profile_labels: Query<(&ProfileId, &Name, Has<Active>), With<ProfileLabel>>,
-    projector: TeamProjector,
-    cloud: crate::cloud::Projection,
+    user: Query<(Entity, &Profile), With<User>>,
+    spaces: Query<
+        (
+            Entity,
+            Has<CurrentSpace>,
+            Has<Active>,
+            Option<&SpaceTeamMembers>,
+        ),
+        With<Space>,
+    >,
+    window_hierarchy: WindowHierarchy,
+    space_hierarchy: SpaceHierarchy,
+    accounts: Query<&ProjectedAccountState>,
     mut commands: Commands,
 ) {
     let mut profiles = Vec::new();
@@ -238,20 +318,42 @@ fn project(
             .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
             .then_with(|| left.id.cmp(&right.id))
     });
-    for entity in &views {
-        let target_space = projector.target(entity);
-        let mut state = TeamPresentation::from((
-            projector.members(target_space.or_else(|| projector.current())),
-            profiles.clone(),
-        ))
-        .0;
-        state.profile_form = forms.get(entity).ok().map(|form| form.0.clone());
-        state.account = cloud.state(state.active_profile.as_ref());
-        let presentation = TeamPresentation(state);
-        if presentations
+    let current_space = spaces
+        .iter()
+        .find_map(|(space, is_current, ..)| is_current.then_some(space));
+    let user_row = user.single().ok().map(|(entity, profile)| TeamMemberRow {
+        id: entity.to_bits().to_string(),
+        name: profile.name.clone(),
+        initials: profile.avatar.initials.clone(),
+        color: profile.avatar.color.clone(),
+        is_user: true,
+        ..Default::default()
+    });
+    let account_state = accounts.single().ok().map(|state| state.0.clone());
+    for (entity, current, form) in &views {
+        let target_space = space_hierarchy
             .get(entity)
-            .is_ok_and(|current| current == &presentation)
+            .or_else(|| {
+                let window = window_hierarchy.get(entity)?;
+                spaces.iter().find_map(|(space, _, is_active, _)| {
+                    (is_active && window_hierarchy.get(space) == Some(window)).then_some(space)
+                })
+            })
+            .or(current_space);
+        let mut members = Vec::new();
+        if let Some(row) = &user_row {
+            members.push(row.clone());
+        }
+        if let Some(space) = target_space
+            && let Ok((_, _, _, Some(space_members))) = spaces.get(space)
         {
+            members.extend(space_members.0.iter().cloned());
+        }
+        let mut state = TeamPresentation::from((members, profiles.clone())).0;
+        state.profile_form = form.map(|form| form.0.clone());
+        state.account = account_state.clone();
+        let presentation = TeamPresentation(state);
+        if current == Some(&presentation) {
             continue;
         }
         commands.entity(entity).insert(presentation);
@@ -319,13 +421,22 @@ fn replay(
 
 fn sync_profiles(
     active: Query<&ActiveProfile>,
-    binding: AccountBinding,
+    roots: Query<Entity, (With<Root>, With<Active>, With<Ready>)>,
+    accounts: Query<&ChildOf, With<Account>>,
+    profiles: Query<(&ProfileId, &Name, &Owner), With<AccountProfile>>,
     mut space_profiles: Query<&mut SpaceProfile, With<Space>>,
 ) {
-    let (Ok(active), Some(root)) = (active.single(), binding.root()) else {
+    let (Ok(active), Ok(root)) = (active.single(), roots.single()) else {
         return;
     };
-    let Some(name) = binding.label(root, active.0.id()) else {
+    let directory = active.0.id();
+    let Some(name) = profiles.iter().find_map(|(profile_id, name, owner)| {
+        if profile_id.0 != directory {
+            return None;
+        }
+        let parent = accounts.get(owner.0).ok()?;
+        (parent.parent() == root).then_some(name.as_str())
+    }) else {
         return;
     };
     for mut profile in &mut space_profiles {
@@ -338,13 +449,14 @@ fn sync_profiles(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy_ecs::system::RunSystemOnce;
     use uuid::Uuid;
+    use vmux_contract::agent::AgentRequestDispatchPlugin;
     use vmux_profile::{Paths, Profile as StoredProfile, ProfileDirectories};
 
     #[test]
     fn done_unseen_sets_row_flag() {
         let mut app = App::new();
+        app.add_plugins((AgentRequestDispatchPlugin, ProjectionPlugin));
         let space = app.world_mut().spawn((Space, CurrentSpace)).id();
         app.world_mut().spawn((Profile::user(), User));
         app.world_mut().spawn((
@@ -353,10 +465,9 @@ mod tests {
             AgentDoneUnseen,
             ChildOf(space),
         ));
-        let rows = app
-            .world_mut()
-            .run_system_once(|projector: TeamProjector| projector.members(projector.current()))
-            .unwrap();
+        let view = app.world_mut().spawn(Team).id();
+        app.update();
+        let rows = &app.world().get::<TeamPresentation>(view).unwrap().0.members;
         assert!(rows.iter().any(|row| !row.is_user && row.is_done_unseen));
     }
 
@@ -389,10 +500,7 @@ mod tests {
     #[test]
     fn space_profile_labels_follow_restored_and_refreshed_canonical_names() {
         let mut app = App::new();
-        app.add_plugins((
-            vmux_contract::agent::AgentRequestDispatchPlugin,
-            ProjectionPlugin,
-        ));
+        app.add_plugins((AgentRequestDispatchPlugin, ProjectionPlugin));
         let root = app
             .world_mut()
             .spawn((vmux_contract::account::Root, Active, vmux_ecs::Ready))
@@ -451,10 +559,7 @@ mod tests {
     #[test]
     fn team_view_owns_active_profile_and_agent_presentation() {
         let mut app = App::new();
-        app.add_plugins((
-            vmux_contract::agent::AgentRequestDispatchPlugin,
-            ProjectionPlugin,
-        ));
+        app.add_plugins((AgentRequestDispatchPlugin, ProjectionPlugin));
         let space = app.world_mut().spawn((Space, Active, CurrentSpace)).id();
         app.world_mut().spawn((Profile::user(), User));
         app.world_mut().spawn((
@@ -491,6 +596,7 @@ mod tests {
     #[test]
     fn acp_agent_appears_in_roster_with_registry_icon() {
         let mut app = App::new();
+        app.add_plugins((AgentRequestDispatchPlugin, ProjectionPlugin));
         let space = app.world_mut().spawn((Space, CurrentSpace)).id();
         app.world_mut().spawn((Profile::user(), User));
         app.world_mut().spawn((
@@ -505,11 +611,10 @@ mod tests {
             },
             ChildOf(space),
         ));
+        let view = app.world_mut().spawn(Team).id();
+        app.update();
 
-        let rows = app
-            .world_mut()
-            .run_system_once(|projector: TeamProjector| projector.members(projector.current()))
-            .unwrap();
+        let rows = &app.world().get::<TeamPresentation>(view).unwrap().0.members;
 
         let agent = rows
             .iter()
@@ -523,6 +628,7 @@ mod tests {
     #[test]
     fn session_agent_appears_in_the_space_that_contains_its_view() {
         let mut app = App::new();
+        app.add_plugins((AgentRequestDispatchPlugin, ProjectionPlugin));
         let space = app.world_mut().spawn((Space, CurrentSpace)).id();
         app.world_mut().spawn((Profile::user(), User));
         let session = app
@@ -555,11 +661,10 @@ mod tests {
             },
             ChildOf(stack),
         ));
+        let view = app.world_mut().spawn(Team).id();
+        app.update();
 
-        let rows = app
-            .world_mut()
-            .run_system_once(|projector: TeamProjector| projector.members(projector.current()))
-            .unwrap();
+        let rows = &app.world().get::<TeamPresentation>(view).unwrap().0.members;
 
         let agent = rows.iter().find(|row| !row.is_user).unwrap();
         assert_eq!(agent.name, "Codex");

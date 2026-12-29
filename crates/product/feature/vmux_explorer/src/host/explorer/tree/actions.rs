@@ -4,12 +4,13 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_cef::prelude::Browsers;
 use vmux_contract::event::*;
+use vmux_ecs::time::Clock;
 use vmux_ecs::{Dirty, UiEvent};
 
-use super::{ExplorerTreeActions, ExplorerTreeDirRefresh, ExplorerTreeSubtreeEvict};
+use super::{EnsureTreeDir, ExplorerTreeDirRefresh, ExplorerTreeSubtreeEvict, RevealTreePath};
 use crate::host::explorer::{
-    ExplorerFocusState, ExplorerTree, ExplorerTreeChanged, ExplorerTreeUsers, RevealCurrent,
-    TreeDirectoryExpanded, UsesExplorerTree,
+    ExplorerFocusState, ExplorerTree, ExplorerTreeChanged, ExplorerTreeTouched, ExplorerTreeUsers,
+    RevealCurrent, TreeDirectory, TreeDirectoryExpanded, UsesExplorerTree,
 };
 
 pub(super) struct ActionsPlugin;
@@ -46,115 +47,138 @@ fn mark_dirty(
 fn toggle(
     trigger: On<UiEvent<ExplorerTreeToggle>>,
     query: Query<&UsesExplorerTree>,
-    mut actions: ExplorerTreeActions,
+    mut trees: Query<&mut ExplorerTree>,
+    directories: Query<(Entity, &ChildOf, &TreeDirectory, Has<TreeDirectoryExpanded>)>,
+    clock: Option<Res<Clock>>,
+    mut commands: Commands,
 ) {
     let entity = trigger.event().page;
     let path = PathBuf::from(&trigger.event().payload.path);
     let Ok(tree_of) = query.get(entity) else {
         return;
     };
-    let existing = actions.find_directory(tree_of.0, &path);
-    if let Some((dir_entity, true, _, _)) = existing {
-        if let Ok((_, mut tree)) = actions.trees.get_mut(tree_of.0) {
-            let _ = super::super::ExplorerTreeTouched::from((&mut *tree, actions.clock.as_deref()));
+    let existing = directories
+        .iter()
+        .find(|(_, parent, dir, _)| parent.parent() == tree_of.0 && dir.path == path);
+    if let Some((dir_entity, _, _, true)) = existing {
+        if let Ok(mut tree) = trees.get_mut(tree_of.0) {
+            let _ = ExplorerTreeTouched::from((&mut *tree, clock.as_deref()));
         }
-        actions
-            .commands
+        commands
             .entity(dir_entity)
             .remove::<TreeDirectoryExpanded>();
-        actions.commands.trigger(ExplorerTreeChanged(tree_of.0));
+        commands.trigger(ExplorerTreeChanged(tree_of.0));
         return;
     }
-    let allowed = actions
-        .trees
+    let allowed = trees
         .get(tree_of.0)
-        .is_ok_and(|(_, tree)| vmux_path::ScopedPath::resolve(&tree.root, &path).is_ok());
+        .is_ok_and(|tree| vmux_path::ScopedPath::resolve(&tree.root, &path).is_ok());
     if !allowed {
         return;
     }
-    actions.ensure_and_load(tree_of.0, &path, true, false);
-    actions.commands.trigger(ExplorerTreeChanged(tree_of.0));
+    commands.trigger(EnsureTreeDir {
+        tree: tree_of.0,
+        path,
+        expand: true,
+        force: false,
+        notify: false,
+    });
+    commands.trigger(ExplorerTreeChanged(tree_of.0));
 }
 
 fn prefetch(
     trigger: On<UiEvent<ExplorerTreePrefetch>>,
     query: Query<&UsesExplorerTree>,
-    mut actions: ExplorerTreeActions,
+    trees: Query<&ExplorerTree>,
+    mut commands: Commands,
 ) {
     let entity = trigger.event().page;
     let path = PathBuf::from(&trigger.event().payload.path);
     let Ok(tree_of) = query.get(entity) else {
         return;
     };
-    let allowed = actions
-        .trees
+    let allowed = trees
         .get(tree_of.0)
-        .is_ok_and(|(_, tree)| vmux_path::ScopedPath::resolve(&tree.root, &path).is_ok());
-    if allowed && actions.ensure_and_load(tree_of.0, &path, false, false) {
-        actions.commands.trigger(ExplorerTreeChanged(tree_of.0));
+        .is_ok_and(|tree| vmux_path::ScopedPath::resolve(&tree.root, &path).is_ok());
+    if allowed {
+        commands.trigger(EnsureTreeDir {
+            tree: tree_of.0,
+            path,
+            expand: false,
+            force: false,
+            notify: true,
+        });
     }
 }
 
 fn refresh(
     trigger: On<UiEvent<ExplorerTreeRefresh>>,
     query: Query<&UsesExplorerTree>,
-    mut actions: ExplorerTreeActions,
+    trees: Query<&ExplorerTree>,
+    directories: Query<(&ChildOf, &TreeDirectory), With<TreeDirectoryExpanded>>,
+    mut commands: Commands,
 ) {
     let entity = trigger.event().page;
     let path = PathBuf::from(&trigger.event().payload.path);
     let Ok(tree_of) = query.get(entity) else {
         return;
     };
-    let allowed = actions
-        .trees
+    let allowed = trees
         .get(tree_of.0)
-        .is_ok_and(|(_, tree)| vmux_path::ScopedPath::resolve(&tree.root, &path).is_ok());
+        .is_ok_and(|tree| vmux_path::ScopedPath::resolve(&tree.root, &path).is_ok());
     if !allowed {
         return;
     }
     let mut targets = vec![path.clone()];
-    for (_, parent, dir, expanded, _, _) in &actions.directories {
-        if parent.parent() == tree_of.0
-            && expanded
-            && dir.path != path
-            && dir.path.starts_with(&path)
-        {
+    for (parent, dir) in &directories {
+        if parent.parent() == tree_of.0 && dir.path != path && dir.path.starts_with(&path) {
             targets.push(dir.path.clone());
         }
     }
-    let mut changed = false;
     for target in targets {
-        changed |= actions.ensure_and_load(tree_of.0, &target, false, true);
-    }
-    if changed {
-        actions.commands.trigger(ExplorerTreeChanged(tree_of.0));
+        commands.trigger(EnsureTreeDir {
+            tree: tree_of.0,
+            path: target,
+            expand: false,
+            force: true,
+            notify: true,
+        });
     }
 }
 
-fn evict_subtree(trigger: On<ExplorerTreeSubtreeEvict>, mut actions: ExplorerTreeActions) {
+fn evict_subtree(
+    trigger: On<ExplorerTreeSubtreeEvict>,
+    mut trees: Query<&mut ExplorerTree>,
+    directories: Query<(Entity, &ChildOf, &TreeDirectory)>,
+    clock: Option<Res<Clock>>,
+    mut commands: Commands,
+) {
     let tree_entity = trigger.tree;
     let path = &trigger.path;
-    let Ok((_, mut tree)) = actions.trees.get_mut(tree_entity) else {
+    let Ok(mut tree) = trees.get_mut(tree_entity) else {
         return;
     };
-    let _ = super::super::ExplorerTreeTouched::from((&mut *tree, actions.clock.as_deref()));
+    let _ = ExplorerTreeTouched::from((&mut *tree, clock.as_deref()));
     let mut to_remove = Vec::new();
-    for (dir_entity, parent, dir, _, _, _) in &actions.directories {
+    for (dir_entity, parent, dir) in &directories {
         if parent.parent() == tree_entity && dir.path.starts_with(path) {
             to_remove.push(dir_entity);
         }
     }
     for dir_entity in to_remove {
-        actions.commands.entity(dir_entity).despawn();
+        commands.entity(dir_entity).despawn();
     }
-    actions.commands.trigger(ExplorerTreeChanged(tree_entity));
+    commands.trigger(ExplorerTreeChanged(tree_entity));
 }
 
-fn refresh_directory(trigger: On<ExplorerTreeDirRefresh>, mut actions: ExplorerTreeActions) {
-    let tree_entity = trigger.tree;
-    if actions.ensure_and_load(tree_entity, &trigger.path, false, true) {
-        actions.commands.trigger(ExplorerTreeChanged(tree_entity));
-    }
+fn refresh_directory(trigger: On<ExplorerTreeDirRefresh>, mut commands: Commands) {
+    commands.trigger(EnsureTreeDir {
+        tree: trigger.tree,
+        path: trigger.path.clone(),
+        expand: false,
+        force: true,
+        notify: true,
+    });
 }
 
 fn request_reveal(trigger: On<UiEvent<ExplorerRevealCurrent>>, mut commands: Commands) {
@@ -171,57 +195,61 @@ fn reveal_current(
         &mut ExplorerFocusState,
         &UsesExplorerTree,
     )>,
-    mut actions: ExplorerTreeActions,
     browsers: Option<NonSend<Browsers>>,
+    mut commands: Commands,
 ) {
     let entity = trigger.event().entity;
     let Ok((view, mut state, tree_of)) = query.get_mut(entity) else {
         return;
     };
-    actions.reveal(entity, &view.path, &mut state, tree_of.0);
+    commands.trigger(RevealTreePath {
+        entity,
+        tree: tree_of.0,
+        path: view.path.clone(),
+    });
     if browsers
         .as_deref()
         .is_some_and(|browsers| browsers.can_emit_to(&entity))
     {
         state.focus_revision = state.focus_revision.wrapping_add(1).max(1);
-        let effect = vmux_contract::event::ExplorerFocusEvent {
+        let effect = ExplorerFocusEvent {
             revision: state.focus_revision,
             path: view.path.to_string_lossy().into_owned(),
             reveal: trigger.event().reveal,
         };
-        actions
-            .commands
-            .trigger(vmux_contract::FileUiStateWrite::from_event(entity, &effect));
+        commands.trigger(vmux_contract::FileUiStateWrite::from_event(entity, &effect));
     }
 }
 
 fn collapse_all(
     trigger: On<UiEvent<ExplorerCollapseAll>>,
     query: Query<&UsesExplorerTree>,
-    mut actions: ExplorerTreeActions,
+    mut trees: Query<&mut ExplorerTree>,
+    directories: Query<(Entity, &ChildOf, &TreeDirectory), With<TreeDirectoryExpanded>>,
+    clock: Option<Res<Clock>>,
+    mut commands: Commands,
 ) {
     let entity = trigger.event().page;
     let Ok(tree_of) = query.get(entity) else {
         return;
     };
-    let root = match actions.trees.get_mut(tree_of.0) {
-        Ok((_, mut tree)) => {
-            let _ = super::super::ExplorerTreeTouched::from((&mut *tree, actions.clock.as_deref()));
+    let root = match trees.get_mut(tree_of.0) {
+        Ok(mut tree) => {
+            let _ = ExplorerTreeTouched::from((&mut *tree, clock.as_deref()));
             tree.root.clone()
         }
         Err(_) => return,
     };
     let mut collapsed = Vec::new();
-    for (dir_entity, parent, dir, expanded, _, _) in &actions.directories {
-        if parent.parent() == tree_of.0 && expanded && dir.path != root {
+    for (dir_entity, parent, dir) in &directories {
+        if parent.parent() == tree_of.0 && dir.path != root {
             collapsed.push(dir_entity);
         }
     }
     for dir_entity in collapsed {
-        actions
-            .commands
+        commands
             .entity(dir_entity)
             .remove::<TreeDirectoryExpanded>();
     }
-    actions.commands.trigger(ExplorerTreeChanged(tree_of.0));
+    commands.trigger(ExplorerTreeChanged(tree_of.0));
 }

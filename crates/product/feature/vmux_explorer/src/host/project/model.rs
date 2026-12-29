@@ -3,15 +3,11 @@ use std::path::{Path, PathBuf};
 use std::task::Waker;
 
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use bevy_tasks::{IoTaskPool, Task};
-use vmux_ecs::{OperationTarget, OperationTargetRevision};
 use vmux_git::RepositoryProvisionOperation;
 use vmux_git::worktree::RepoLabel;
-use vmux_project::contract::{ProjectCatalogView, ProjectUiState, ProjectView};
 use vmux_project::{ProjectId, ProjectRoute};
 
-use super::{PendingProjectOperation, ProjectPageCatalog};
 use crate::host::project_store::{ProjectSaved, Snapshot};
 use crate::storage::ExplorerStorage;
 
@@ -57,78 +53,6 @@ impl From<&str> for ProjectPageRevision {
         Self {
             url: url.to_string(),
             value: 1,
-        }
-    }
-}
-
-#[derive(SystemParam)]
-pub(super) struct ProjectOperationPages<'w, 's> {
-    pages: Query<
-        'w,
-        's,
-        (
-            &'static vmux_ecs::PageMetadata,
-            &'static ProjectPageRevision,
-        ),
-    >,
-    pending: Query<'w, 's, &'static OperationTarget, With<PendingProjectOperation>>,
-    catalogs: Query<'w, 's, &'static ProjectPageCatalog>,
-    hierarchy: vmux_contract::layout::space::SpaceHierarchy<'w, 's>,
-    collection_views:
-        Query<'w, 's, &'static vmux_ecs::CollectionView, With<vmux_contract::layout::space::Space>>,
-}
-
-impl ProjectOperationPages<'_, '_> {
-    pub(super) fn for_page(
-        &self,
-        webview: Entity,
-        root: &Path,
-    ) -> Option<(
-        PendingProjectOperation,
-        OperationTarget,
-        OperationTargetRevision,
-    )> {
-        if self
-            .pending
-            .iter()
-            .any(|operation| operation.entity() == webview)
-        {
-            return None;
-        }
-        let Ok((page, revision)) = self.pages.get(webview) else {
-            return None;
-        };
-        if !ProjectRoute(&page.url).is_root() {
-            return None;
-        }
-        Some((
-            PendingProjectOperation {
-                root: root.to_path_buf(),
-            },
-            OperationTarget::new(webview),
-            OperationTargetRevision(revision.value),
-        ))
-    }
-
-    pub(super) fn pending_state(&self, webview: Entity) -> ProjectUiState {
-        let collection_view = self
-            .hierarchy
-            .get(webview)
-            .and_then(|space| self.collection_views.get(space).ok())
-            .copied()
-            .unwrap_or_default();
-        match self.catalogs.get(webview) {
-            Ok(catalog) => ProjectUiState {
-                view: ProjectView::Catalog(ProjectCatalogView {
-                    entries: catalog.entries.clone(),
-                    operation_pending: true,
-                }),
-                collection_view,
-            },
-            Err(_) => ProjectUiState {
-                view: ProjectView::Loading,
-                collection_view,
-            },
         }
     }
 }

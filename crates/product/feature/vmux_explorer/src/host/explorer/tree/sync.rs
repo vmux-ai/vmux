@@ -6,14 +6,17 @@ use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
 use vmux_cef::prelude::Browsers;
 use vmux_contract::event::*;
+use vmux_ecs::page::PageReady;
+use vmux_ecs::time::Clock;
 use vmux_ecs::{Dirty, JobWake, TaskPoll, UiPageReady};
 
-use super::{ExplorerDirLoadTask, ExplorerTreeActions, PendingExplorerDirLoad, TreeDirtyReady};
+use super::{EnsureTreeDir, ExplorerDirLoadTask, PendingExplorerDirLoad, RevealTreePath};
 use crate::host::explorer::panel::StackExplorerVisibility;
 use crate::host::explorer::{
     EXPLORER_TREE_IDLE_CAPACITY, EXPLORER_TREE_WARM_AHEAD, ExplorerDirectoryEntries,
     ExplorerDirectoryLoading, ExplorerFocusState, ExplorerPanelDefaults, ExplorerTree,
-    ExplorerTreeChanged, ExplorerTreeUsers, TreeDirectory, TreeDirectoryExpanded, UsesExplorerTree,
+    ExplorerTreeChanged, ExplorerTreeTouched, ExplorerTreeUsers, TreeDirectory,
+    TreeDirectoryExpanded, UsesExplorerTree,
 };
 use crate::storage::ExplorerStorage;
 
@@ -27,8 +30,10 @@ impl Plugin for SyncPlugin {
                 ensure_focus_state,
                 init_state,
                 refresh_changed_dirs,
+                ApplyDeferred,
                 start_dir_loads,
                 drain_dir_loads,
+                ApplyDeferred,
                 reveal_on_file_change,
                 emit,
                 prune_idle_trees,
@@ -67,19 +72,20 @@ fn init_state(
         &mut ExplorerFocusState,
         Option<&UsesExplorerTree>,
     )>,
-    mut actions: ExplorerTreeActions,
+    trees: Query<(Entity, &ExplorerTree)>,
+    mut commands: Commands,
 ) {
     for (entity, view, mut state, tree_of) in &mut query {
         let root = ExplorerStorage(&view.path).project_root();
         if let Some(tree_of) = tree_of
-            && let Ok((_, tree)) = actions.trees.get(tree_of.0)
+            && let Ok((_, tree)) = trees.get(tree_of.0)
             && tree.root == root
         {
             continue;
         }
         state.focus_path = None;
         let mut selected = None;
-        for (tree_entity, tree) in &actions.trees {
+        for (tree_entity, tree) in &trees {
             if tree.root == root {
                 selected = Some(tree_entity);
                 break;
@@ -87,16 +93,21 @@ fn init_state(
         }
         let tree_entity = match selected {
             Some(tree_entity) => {
-                actions.ensure_and_load(tree_entity, &root, true, false);
+                commands.trigger(EnsureTreeDir {
+                    tree: tree_entity,
+                    path: root,
+                    expand: true,
+                    force: false,
+                    notify: false,
+                });
                 tree_entity
             }
             None => {
                 let mut tree = ExplorerTree::from(root.clone());
                 tree.generation = tree.generation.wrapping_add(1).max(1);
                 let generation = tree.generation;
-                let tree_entity = actions.commands.spawn(tree).id();
-                let dir_entity = actions
-                    .commands
+                let tree_entity = commands.spawn(tree).id();
+                let dir_entity = commands
                     .spawn((
                         ChildOf(tree_entity),
                         TreeDirectory { path: root.clone() },
@@ -104,7 +115,7 @@ fn init_state(
                         ExplorerDirectoryLoading { generation },
                     ))
                     .id();
-                actions.commands.spawn(PendingExplorerDirLoad {
+                commands.spawn(PendingExplorerDirLoad {
                     tree: tree_entity,
                     directory: dir_entity,
                     path: root,
@@ -113,8 +124,7 @@ fn init_state(
                 tree_entity
             }
         };
-        actions
-            .commands
+        commands
             .entity(entity)
             .insert((UsesExplorerTree(tree_entity), Dirty::<ExplorerTree>::new()));
     }
@@ -122,7 +132,8 @@ fn init_state(
 
 fn refresh_changed_dirs(
     mut changes: PopulatedMessageReader<ExplorerDirsChanged>,
-    mut actions: ExplorerTreeActions,
+    directories: Query<(&ChildOf, &TreeDirectory), With<ExplorerDirectoryEntries>>,
+    mut commands: Commands,
 ) {
     let mut changed_dirs = std::collections::HashSet::new();
     for event in changes.read() {
@@ -133,21 +144,16 @@ fn refresh_changed_dirs(
     if changed_dirs.is_empty() {
         return;
     }
-    let mut targets = Vec::new();
-    for (_, parent, dir, _, entries, _) in &actions.directories {
-        if entries.is_none() {
-            continue;
-        }
+    for (parent, dir) in &directories {
         let canonical = PathBuf::from(vmux_path::PathIdentity::resolve(&dir.path));
         if changed_dirs.contains(&canonical) {
-            targets.push((parent.parent(), dir.path.clone()));
-        }
-    }
-    let mut notified = std::collections::HashSet::new();
-    for (tree_entity, path) in targets {
-        if actions.ensure_and_load(tree_entity, &path, false, true) && notified.insert(tree_entity)
-        {
-            actions.commands.trigger(ExplorerTreeChanged(tree_entity));
+            commands.trigger(EnsureTreeDir {
+                tree: parent.parent(),
+                path: dir.path.clone(),
+                expand: false,
+                force: true,
+                notify: true,
+            });
         }
     }
 }
@@ -183,17 +189,23 @@ fn start_dir_loads(
 
 fn drain_dir_loads(
     mut tasks: Query<(Entity, &mut ExplorerDirLoadTask)>,
-    mut actions: ExplorerTreeActions,
+    mut trees: Query<&mut ExplorerTree>,
+    directories: Query<(
+        &ChildOf,
+        Has<TreeDirectoryExpanded>,
+        Option<&ExplorerDirectoryLoading>,
+    )>,
+    clock: Option<Res<Clock>>,
     wake: Option<Res<JobWake>>,
+    mut commands: Commands,
 ) {
     let poll = TaskPoll(wake.as_deref());
     for (task_entity, mut pending) in &mut tasks {
         let Some(entries) = poll.poll(&mut pending.task) else {
             continue;
         };
-        actions.commands.entity(task_entity).despawn();
-        let Ok((_, parent, _, expanded, _, loading)) = actions.directories.get(pending.directory)
-        else {
+        commands.entity(task_entity).despawn();
+        let Ok((parent, expanded, loading)) = directories.get(pending.directory) else {
             continue;
         };
         if parent.parent() != pending.tree
@@ -201,10 +213,10 @@ fn drain_dir_loads(
         {
             continue;
         }
-        let Ok((_, mut tree)) = actions.trees.get_mut(pending.tree) else {
+        let Ok(mut tree) = trees.get_mut(pending.tree) else {
             continue;
         };
-        let _ = super::super::ExplorerTreeTouched::from((&mut *tree, actions.clock.as_deref()));
+        let _ = ExplorerTreeTouched::from((&mut *tree, clock.as_deref()));
         let mut ahead = Vec::new();
         if expanded {
             for entry in &entries {
@@ -218,14 +230,19 @@ fn drain_dir_loads(
             }
         }
         let _ = &pending.path;
-        actions
-            .commands
+        commands
             .entity(pending.directory)
             .remove::<ExplorerDirectoryLoading>()
             .insert(ExplorerDirectoryEntries(entries));
-        actions.commands.trigger(ExplorerTreeChanged(pending.tree));
+        commands.trigger(ExplorerTreeChanged(pending.tree));
         for dir in ahead {
-            actions.ensure_and_load(pending.tree, &dir, false, false);
+            commands.trigger(EnsureTreeDir {
+                tree: pending.tree,
+                path: dir,
+                expand: false,
+                force: false,
+                notify: false,
+            });
         }
     }
 }
@@ -267,8 +284,8 @@ fn reveal_on_file_change(
     child_of: Query<&ChildOf>,
     visibility: Query<&StackExplorerVisibility>,
     panel: Single<&ExplorerPanelDefaults>,
-    mut actions: ExplorerTreeActions,
     browsers: Option<NonSend<Browsers>>,
+    mut commands: Commands,
 ) {
     let browsers = browsers.as_deref();
     for (entity, view, mut state, tree_of) in &mut views {
@@ -280,17 +297,19 @@ fn reveal_on_file_change(
         if !visible {
             continue;
         }
-        actions.reveal(entity, &view.path, &mut state, tree_of.0);
+        commands.trigger(RevealTreePath {
+            entity,
+            tree: tree_of.0,
+            path: view.path.clone(),
+        });
         if browsers.is_some_and(|browsers| browsers.can_emit_to(&entity)) {
             state.focus_revision = state.focus_revision.wrapping_add(1).max(1);
-            let effect = vmux_contract::event::ExplorerFocusEvent {
+            let effect = ExplorerFocusEvent {
                 revision: state.focus_revision,
                 path: view.path.to_string_lossy().into_owned(),
                 reveal: ExplorerReveal::Followed,
             };
-            actions
-                .commands
-                .trigger(vmux_contract::FileUiStateWrite::from_event(entity, &effect));
+            commands.trigger(vmux_contract::FileUiStateWrite::from_event(entity, &effect));
         }
     }
 }
@@ -303,16 +322,24 @@ fn emit(
             &mut ExplorerFocusState,
             &UsesExplorerTree,
         ),
-        TreeDirtyReady,
+        (With<Dirty<ExplorerTree>>, With<PageReady>),
     >,
-    mut actions: ExplorerTreeActions,
+    trees: Query<&ExplorerTree>,
+    directories: Query<(
+        &ChildOf,
+        &TreeDirectory,
+        Has<TreeDirectoryExpanded>,
+        Option<&ExplorerDirectoryEntries>,
+        Option<&ExplorerDirectoryLoading>,
+    )>,
     If(browsers): If<NonSend<Browsers>>,
+    mut commands: Commands,
 ) {
     for (entity, view, mut state, tree_of) in &mut query {
         if !browsers.can_emit_to(&entity) {
             continue;
         }
-        let Ok((_, tree)) = actions.trees.get(tree_of.0) else {
+        let Ok(tree) = trees.get(tree_of.0) else {
             continue;
         };
         let root = tree.root.clone();
@@ -322,11 +349,10 @@ fn emit(
             .map(|name| name.to_string_lossy().to_uppercase())
             .unwrap_or_else(|| tree.root.to_string_lossy().to_uppercase());
         let rows = {
-            let index: HashMap<&Path, (bool, bool, Option<&[FileDirEntry]>)> = actions
-                .directories
+            let index: HashMap<&Path, (bool, bool, Option<&[FileDirEntry]>)> = directories
                 .iter()
-                .filter(|(_, parent, ..)| parent.parent() == tree_of.0)
-                .map(|(_, _, dir, expanded, entries, loading)| {
+                .filter(|(parent, ..)| parent.parent() == tree_of.0)
+                .map(|(_, dir, expanded, entries, loading)| {
                     (
                         dir.path.as_path(),
                         (expanded, loading.is_some(), entries.map(|e| e.0.as_slice())),
@@ -364,9 +390,10 @@ fn emit(
             }
             rows
         };
-        let root_loading = actions
-            .find_directory(tree_of.0, &root)
-            .is_some_and(|(_, _, _, loading)| loading);
+        let root_loading = directories
+            .iter()
+            .find(|(parent, dir, ..)| parent.parent() == tree_of.0 && dir.path == root)
+            .is_some_and(|(_, _, _, _, loading)| loading.is_some());
         let focus_ready = state.focus_path.as_ref().is_some_and(|path| {
             path == &root || rows.iter().any(|row| Path::new(&row.path) == path)
         });
@@ -375,32 +402,25 @@ fn emit(
         } else {
             None
         };
-        actions
-            .commands
-            .trigger(vmux_contract::FileUiStateWrite::from_event(
-                entity,
-                &ExplorerTreeEvent {
-                    root_name,
-                    root_path: root.to_string_lossy().into_owned(),
-                    current_path: view.path.to_string_lossy().into_owned(),
-                    loading: root_loading,
-                    rows,
-                },
-            ));
+        commands.trigger(vmux_contract::FileUiStateWrite::from_event(
+            entity,
+            &ExplorerTreeEvent {
+                root_name,
+                root_path: root.to_string_lossy().into_owned(),
+                current_path: view.path.to_string_lossy().into_owned(),
+                loading: root_loading,
+                rows,
+            },
+        ));
         if let Some(focus_path) = focus_path {
             state.focus_revision = state.focus_revision.wrapping_add(1).max(1);
-            let effect = vmux_contract::event::ExplorerFocusEvent {
+            let effect = ExplorerFocusEvent {
                 revision: state.focus_revision,
                 path: focus_path.to_string_lossy().into_owned(),
                 reveal: ExplorerReveal::Followed,
             };
-            actions
-                .commands
-                .trigger(vmux_contract::FileUiStateWrite::from_event(entity, &effect));
+            commands.trigger(vmux_contract::FileUiStateWrite::from_event(entity, &effect));
         }
-        actions
-            .commands
-            .entity(entity)
-            .remove::<Dirty<ExplorerTree>>();
+        commands.entity(entity).remove::<Dirty<ExplorerTree>>();
     }
 }

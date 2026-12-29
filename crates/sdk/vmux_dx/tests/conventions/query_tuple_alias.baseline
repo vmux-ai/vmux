@@ -25,9 +25,6 @@ crates/product/feature/vmux_editor/src/host/status.rs|ReadyUnsentKeymap
 crates/product/feature/vmux_editor/src/host/status.rs|ReadyUnsentMeta
 crates/product/feature/vmux_editor/src/host/status.rs|ReadyUnsentTheme
 crates/product/feature/vmux_editor/src/host/status.rs|ReadyUnsentViewMode
-crates/product/feature/vmux_explorer/src/host/explorer/panel.rs|PanelUnsentReady
-crates/product/feature/vmux_explorer/src/host/explorer/search/execution.rs|GlobalSearchDirtyReady
-crates/product/feature/vmux_explorer/src/host/explorer/tree.rs|TreeDirtyReady
 crates/product/feature/vmux_history/src/host/spawn.rs|ClaimedPages
 crates/product/feature/vmux_history/src/host/spawn.rs|ReadyPages
 crates/product/feature/vmux_layout/src/host/hosted_page/routing.rs|PendingPageOpen
@@ -51,7 +48,6 @@ crates/product/feature/vmux_shortcut/src/claim.rs|MissingKeyContext
 crates/product/feature/vmux_shortcut/src/claim.rs|PageHost
 crates/product/feature/vmux_simulator/src/host/attachment.rs|Attaching
 crates/product/feature/vmux_simulator/src/host/input/control.rs|ControlAttachmentData
-crates/product/feature/vmux_start/src/host.rs|PresentedLauncher
 crates/product/vmux_browser/src/host.rs|LayoutPointerCapture
 crates/product/vmux_browser/src/input.rs|ButtonDispatchInput
 crates/product/vmux_browser/src/present.rs|LayoutKeyboardCapture

@@ -20,8 +20,8 @@ mod host;
 #[cfg(feature = "host")]
 mod branches;
 
-#[cfg(all(feature = "host", not(target_os = "ios")))]
-mod tab_gather;
+#[cfg(feature = "host")]
+mod sync;
 
 #[cfg(feature = "host")]
 mod workspace;

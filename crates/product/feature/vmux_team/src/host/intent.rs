@@ -1,6 +1,4 @@
-use super::{
-    AccountBinding, AgentRenameProfile, ProfileFormState, ProfileSwitchRequested, TeamPlugin,
-};
+use super::{AgentRenameProfile, ProfileFormState, ProfileSwitchRequested, TeamPlugin};
 use bevy_app::Plugin;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -8,7 +6,8 @@ use uuid::Uuid;
 use vmux_api::protocol::AgentCommandResult;
 use vmux_contract::OpenRequest;
 use vmux_contract::account::{
-    CreateRequest, FailureKind, MutationCompleted, RenameRequest, RetryRequest, Root,
+    Account, CreateRequest, FailureKind, MutationCompleted, Owner, Profile as AccountProfile,
+    RenameRequest, RetryRequest, Root,
 };
 use vmux_contract::agent::{
     AgentCommandResponse, AgentReply, AgentRequestMessage, AgentRequestRouteSet,
@@ -24,8 +23,8 @@ use vmux_contract::layout::stack::Stack;
 use vmux_contract::team::Agent;
 use vmux_contract::{ProfileId, ProfileLabel};
 use vmux_ecs::{
-    ActivateRequest, Active, DomainSet, EntityTarget, PageMetadata, PipelinePlugin, UiEvent,
-    UiIpcEventPlugin,
+    ActivateRequest, Active, DomainSet, EntityTarget, PageMetadata, PipelinePlugin, Ready, UiEvent,
+    UiIpcEventPlugin, Uuid as Id,
 };
 use vmux_profile::{ActiveProfile, Profile as StoredProfile};
 
@@ -146,7 +145,7 @@ fn member_focus_request(
 
 fn profile_create_request(
     trigger: On<UiEvent<TeamProfileCreateRequest>>,
-    binding: AccountBinding,
+    roots: Query<Entity, (With<Root>, With<Active>, With<Ready>)>,
     mut forms: Query<&mut ProfileFormState>,
     pending: Query<(), With<PendingProfile>>,
     mut requests: MessageWriter<CreateRequest>,
@@ -156,7 +155,7 @@ fn profile_create_request(
     if pending.contains(view) || forms.get(view).is_ok_and(|form| form.0.pending) {
         return;
     }
-    let Some(root) = binding.root() else {
+    let Ok(root) = roots.single() else {
         if let Ok(mut form) = forms.get_mut(view) {
             form.0.error = Some(TeamProfileError::Unavailable);
         }
@@ -200,7 +199,9 @@ fn profile_switch_request(
 
 fn profile_update_request(
     trigger: On<UiEvent<TeamProfileUpdateRequest>>,
-    binding: AccountBinding,
+    roots: Query<Entity, (With<Root>, With<Active>, With<Ready>)>,
+    accounts: Query<&ChildOf, With<Account>>,
+    profiles: Query<(&Id, &ProfileId, &Owner), With<AccountProfile>>,
     mut forms: Query<&mut ProfileFormState>,
     pending: Query<(), With<PendingProfile>>,
     mut requests: MessageWriter<RenameRequest>,
@@ -210,7 +211,19 @@ fn profile_update_request(
     if pending.contains(view) || forms.get(view).is_ok_and(|form| form.0.pending) {
         return;
     }
-    let Some((root, profile_id)) = binding.profile(&trigger.event().payload.profile_id) else {
+    let directory = &trigger.event().payload.profile_id;
+    let resolved = roots.single().ok().and_then(|root| {
+        profiles.iter().find_map(|(id, profile_id, owner)| {
+            if &profile_id.0 != directory {
+                return None;
+            }
+            let parent = accounts.get(owner.0).ok()?;
+            (parent.parent() == root)
+                .then(|| id.0.parse::<Uuid>().ok().map(|uuid| (root, uuid)))
+                .flatten()
+        })
+    });
+    let Some((root, profile_id)) = resolved else {
         if let Ok(mut form) = forms.get_mut(view) {
             form.0.error = Some(TeamProfileError::Unavailable);
         }
@@ -278,9 +291,12 @@ fn retry_profiles(
 fn rename_from_agent(
     mut requests: PopulatedMessageReader<AgentRequestMessage<AgentRenameProfile>>,
     active: Query<&ActiveProfile>,
-    binding: AccountBinding,
+    roots: Query<Entity, (With<Root>, With<Active>, With<Ready>)>,
+    accounts: Query<&ChildOf, With<Account>>,
+    profiles: Query<(&Id, &ProfileId, &Owner), With<AccountProfile>>,
 ) -> Vec<Result<(PendingAgent, RenameRequest), AgentCommandResponse>> {
     let active = active.single().ok();
+    let root = roots.single().ok();
     let mut outcomes = Vec::new();
     for request in requests.read() {
         let Some(active) = active else {
@@ -289,7 +305,19 @@ fn rename_from_agent(
             ))));
             continue;
         };
-        let Some((root, profile_id)) = binding.profile(active.0.id()) else {
+        let directory = active.0.id();
+        let resolved = root.and_then(|root| {
+            profiles.iter().find_map(|(id, profile_id, owner)| {
+                if profile_id.0 != directory {
+                    return None;
+                }
+                let parent = accounts.get(owner.0).ok()?;
+                (parent.parent() == root)
+                    .then(|| id.0.parse::<Uuid>().ok().map(|uuid| (root, uuid)))
+                    .flatten()
+            })
+        });
+        let Some((root, profile_id)) = resolved else {
             outcomes.push(Err(request.reply.response(AgentCommandResult::Error(
                 "Profiles are unavailable".into(),
             ))));
@@ -336,10 +364,11 @@ fn apply_agent_renames(
 fn complete_profile(
     mut events: PopulatedMessageReader<MutationCompleted>,
     mut views: Populated<(Entity, &PendingProfile, Option<&mut ProfileFormState>)>,
-    binding: AccountBinding,
+    roots: Query<Entity, (With<Root>, With<Active>, With<Ready>)>,
     mut switches: MessageWriter<ProfileSwitchRequested>,
     mut commands: Commands,
 ) {
+    let active_root = roots.single().ok();
     for event in events.read() {
         for (entity, pending, form) in &mut views {
             if pending.id != event.operation_id || pending.root != event.root {
@@ -369,7 +398,7 @@ fn complete_profile(
             }
             if event.created
                 && event.result.is_ok()
-                && binding.root() == Some(event.root)
+                && active_root == Some(event.root)
                 && let Some(directory) = &event.directory_id
             {
                 switches.write(ProfileSwitchRequested {
