@@ -1,7 +1,11 @@
 use super::state::Chat;
-use crate::event::{ApprovalDecision, ApprovalDetail};
+use crate::event::{
+    ApprovalDecision, ApprovalDetail, ChatApproval, ChatListChooseRequest, ChatListKind,
+    ChatListSelectionChanged,
+};
 use dioxus::prelude::*;
 use vmux_ui::components::choice::ChoiceOptions;
+use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 
 pub(super) const APPROVAL_DECISIONS: [ApprovalDecision; 3] = [
@@ -12,19 +16,34 @@ pub(super) const APPROVAL_DECISIONS: [ApprovalDecision; 3] = [
 
 #[component]
 pub(super) fn ChatApprovalDock(chat: Chat) -> Element {
-    if chat.installing() {
+    let snapshot = chat.snapshot.value.read();
+    if snapshot.installing || snapshot.status != "awaiting" {
         return rsx! {};
     }
-    let Some(approval) = chat.run.approval() else {
+    let Some(approval) = snapshot.approval.clone() else {
         return rsx! {};
+    };
+    drop(snapshot);
+    let selected = match *chat.selection.read() {
+        Some(selection) if selection.kind == ChatListKind::Approval => selection.index as usize,
+        _ => 0,
     };
     rsx! {
         ApprovalPanel {
             tool: approval.name,
             details: approval.details,
-            selected: Some(chat.approval_selection()),
-            on_answer: move |decision| chat.answer_approval(approval.call_id.clone(), decision),
-            on_hover: move |index| chat.point_at_approval(index),
+            selected: Some(selected),
+            on_answer: move |decision| {
+                let _ = send(&ChatApproval {
+                    call_id: approval.call_id.clone(),
+                    decision,
+                });
+            },
+            on_hover: move |index| {
+                let _ = send(&ChatListSelectionChanged {
+                    index: index as u32,
+                });
+            },
         }
     }
 }
@@ -143,19 +162,32 @@ mod tests {
 
 #[component]
 pub(super) fn ChoiceList(chat: Chat) -> Element {
-    let options = chat.run.choice_options();
+    let (question, options) = {
+        let snapshot = chat.snapshot.value.read();
+        (
+            snapshot.choice_question.clone(),
+            snapshot.choice_options.clone(),
+        )
+    };
     if options.is_empty() {
         return rsx! {};
     }
-    let question = chat.run.choice_question();
     rsx! {
         ChoiceOptions {
             id_prefix: Some("agent-choice-item".to_string()),
             question: Some(question),
             options,
-            selected: chat.list_selection(),
-            on_select: move |index| chat.choose_list(index),
-            on_hover: move |index| chat.point_at_choice(index),
+            selected: (chat.list_selection)(),
+            on_select: move |index| {
+                let _ = send(&ChatListChooseRequest {
+                    index: index as u32,
+                });
+            },
+            on_hover: move |index| {
+                let _ = send(&ChatListSelectionChanged {
+                    index: index as u32,
+                });
+            },
         }
     }
 }

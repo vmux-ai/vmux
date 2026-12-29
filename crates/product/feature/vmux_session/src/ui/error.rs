@@ -15,8 +15,8 @@ use vmux_ui::platform::Platform;
 
 #[component]
 pub(super) fn ChatFeedback(chat: Chat, #[props(default = rsx! {})] children: Element) -> Element {
-    let message = chat.run.error();
-    let status = chat.status();
+    let message = chat.snapshot.value.read().error.clone();
+    let status = (chat.status)();
     let kind = Failure(&message).kind();
     let key_state = try_consume_context::<UiStateBinding<crate::onboarding::KeyEntryUiState>>()
         .map(|binding| binding.state.read().clone())
@@ -139,7 +139,7 @@ pub(super) fn ChatFeedback(chat: Chat, #[props(default = rsx! {})] children: Ele
                 ApiKeyEntry {
                     pending: key_state.pending,
                     failed: key_state.failed,
-                    accent_color: chat.accent().css,
+                    accent_color: chat.snapshot.value.read().accent_color.clone(),
                     on_submit: move |key| { let _ = send(&crate::onboarding::ChatSaveKey { key }); },
                 }
             } else {

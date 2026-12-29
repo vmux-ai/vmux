@@ -7,10 +7,13 @@ use vmux_ui::components::context_menu::{
 use vmux_ui::components::dialog::ConfirmDialog;
 use vmux_ui::components::dropdown::{ActionMenu, DropdownAlign, MenuItem};
 use vmux_ui::components::skeleton::Skeleton;
+use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{BuiltinIconView, GitIconView, LineIcon, LineIconView};
-use vmux_ui::navigation::PageNavigation;
+use vmux_ui::navigation::{NavigationGesture, PageNavigation};
 use vmux_ui::primitives::Attributes;
+
+use crate::event::SessionsCleanup;
 
 use super::super::manager_controller::*;
 use super::super::manager_model::*;
@@ -24,7 +27,10 @@ pub(super) fn SessionActions(resume: ResumeTarget, editor_url: String, git_url: 
                 visibility: "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100".to_string(),
                 onclick: move |event: MouseEvent| {
                     event.stop_propagation();
-                    resume.click(&event);
+                    PageNavigation::gesture(
+                        String::from(&resume),
+                        NavigationGesture::from_mouse(&event),
+                    );
                 },
                 LineIconView { icon: LineIcon::MessagesRound, class: "size-3.5".to_string() }
             }
@@ -60,8 +66,8 @@ pub(super) fn SessionActions(resume: ResumeTarget, editor_url: String, git_url: 
 #[component]
 pub(super) fn SessionRowMenu(session: SessionSummary, title: String, children: Element) -> Element {
     let mut confirm_open = use_signal(|| false);
-    let archive = ArchiveTarget::from_session(&session);
-    let cleanup = DeleteTarget::from_session(&session);
+    let archive = ArchiveTarget::from(&session);
+    let cleanup = DeleteTarget::from(&session);
     let cleanup_title = title;
     let archived = session.archived_at > 0;
     let mutations = use_context::<SessionMutations>();
@@ -93,7 +99,9 @@ pub(super) fn SessionRowMenu(session: SessionSummary, title: String, children: E
             confirm_label: translate("sessions-delete"),
             on_confirm: move |_| {
                 confirm_open.set(false);
-                mutations.cleanup(cleanup.clone());
+                let _ = send(&SessionsCleanup {
+                    ids: vec![cleanup.id.clone()],
+                });
             },
             on_cancel: move |_| confirm_open.set(false),
         }

@@ -59,14 +59,19 @@ pub(super) fn QueuedAttachments(attachments: Vec<ChatAttachment>) -> Element {
 
 #[component]
 pub(in super::super) fn QueuedPrompts(chat: Chat) -> Element {
-    let mut queued = chat.queue.queued();
-    if chat.setup_prompt().is_some() {
+    let (mut queued, paused) = {
+        let snapshot = chat.snapshot.value.read();
+        (snapshot.queued.clone(), snapshot.paused)
+    };
+    let has_setup_prompt = ((chat.setup_pending)() || (chat.setup_busy)())
+        && chat.root.read().transcript.items.is_empty()
+        && !queued.is_empty();
+    if has_setup_prompt {
         queued.remove(0);
     }
     if queued.is_empty() {
         return rsx! {};
     }
-    let paused = chat.queue.paused();
     let count = queued.len();
     rsx! {
         div { class: "flex flex-col items-end gap-1.5",

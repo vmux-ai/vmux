@@ -1,3 +1,5 @@
+use std::fmt;
+
 use crate::event::{ProviderSessionTarget, SessionRepository};
 pub(super) use crate::manager::*;
 use vmux_session::{
@@ -11,8 +13,8 @@ pub(super) enum RowIdentity {
     Local(String),
 }
 
-impl RowIdentity {
-    pub(super) fn of(session: &SessionSummary) -> Self {
+impl From<&SessionSummary> for RowIdentity {
+    fn from(session: &SessionSummary) -> Self {
         if !session.provider_kind.is_empty() && !session.provider_sid.is_empty() {
             return Self::Provider(
                 AgentFamily::of(session.provider_kind.trim_start_matches("acp:")),
@@ -27,9 +29,11 @@ impl RowIdentity {
         }
         Self::Local(session.id.clone())
     }
+}
 
-    pub(super) fn key(&self) -> String {
-        format!("{self:?}")
+impl fmt::Display for RowIdentity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{self:?}")
     }
 }
 
@@ -51,12 +55,12 @@ pub(super) struct StageGroupPresentation {
     pub restorable: Vec<ArchiveTarget>,
 }
 
-impl StageGroupPresentation {
-    pub fn new(stage: &StageSummary, sessions: &[SessionSummary]) -> Self {
+impl From<(&StageSummary, &[SessionSummary])> for StageGroupPresentation {
+    fn from((stage, sessions): (&StageSummary, &[SessionSummary])) -> Self {
         let mut archivable = Vec::new();
         let mut restorable = Vec::new();
         for session in sessions {
-            let target = ArchiveTarget::from_session(session);
+            let target = ArchiveTarget::from(session);
             if target.archived {
                 restorable.push(target);
             } else {
@@ -77,24 +81,26 @@ pub(super) struct ArchiveTarget {
     pub archived: bool,
 }
 
+impl From<&SessionSummary> for ArchiveTarget {
+    fn from(session: &SessionSummary) -> Self {
+        Self {
+            id: session.id.clone(),
+            archived: session.archived_at > 0,
+        }
+    }
+}
+
 impl ArchiveTarget {
     pub fn from_sessions(sessions: &[SessionSummary]) -> Vec<Self> {
         let mut targets = Vec::with_capacity(sessions.len());
         for session in sessions {
-            targets.push(Self::from_session(session));
+            targets.push(Self::from(session));
         }
         targets
     }
 
     pub fn all_archived(targets: &[Self]) -> bool {
         !targets.is_empty() && targets.iter().all(|target| target.archived)
-    }
-
-    pub fn from_session(session: &SessionSummary) -> Self {
-        Self {
-            id: session.id.clone(),
-            archived: session.archived_at > 0,
-        }
     }
 }
 
@@ -104,16 +110,8 @@ pub(super) struct DeleteTarget {
     pub provider: Option<ProviderSessionTarget>,
 }
 
-impl DeleteTarget {
-    pub fn from_sessions(sessions: &[SessionSummary]) -> Vec<Self> {
-        let mut targets = Vec::with_capacity(sessions.len());
-        for session in sessions {
-            targets.push(Self::from_session(session));
-        }
-        targets
-    }
-
-    pub fn from_session(session: &SessionSummary) -> Self {
+impl From<&SessionSummary> for DeleteTarget {
+    fn from(session: &SessionSummary) -> Self {
         let provider = (!session.provider_kind.is_empty() && !session.provider_sid.is_empty())
             .then(|| ProviderSessionTarget {
                 kind: session.provider_kind.clone(),
@@ -123,6 +121,16 @@ impl DeleteTarget {
             id: session.id.clone(),
             provider,
         }
+    }
+}
+
+impl DeleteTarget {
+    pub fn from_sessions(sessions: &[SessionSummary]) -> Vec<Self> {
+        let mut targets = Vec::with_capacity(sessions.len());
+        for session in sessions {
+            targets.push(Self::from(session));
+        }
+        targets
     }
 }
 
@@ -221,12 +229,21 @@ pub(super) struct SessionPresentation {
     pub updated: String,
 }
 
-impl SessionPresentation {
-    pub fn new(
-        session: &SessionSummary,
-        repository: Option<SessionRepository>,
-        stages: &[StageSummary],
-        stage: &str,
+impl
+    From<(
+        &SessionSummary,
+        Option<SessionRepository>,
+        &[StageSummary],
+        &str,
+    )> for SessionPresentation
+{
+    fn from(
+        (session, repository, stages, stage): (
+            &SessionSummary,
+            Option<SessionRepository>,
+            &[StageSummary],
+            &str,
+        ),
     ) -> Self {
         let summary = SessionSummaryProjection::new(session, stages, vmux_ecs::UnixMillis::now().0);
         let age = summary.age;
@@ -288,6 +305,7 @@ impl StageVisual {
 pub(super) struct RuntimeVisual {
     pub dot: &'static str,
     pub visible: bool,
+    pub label_key: &'static str,
 }
 
 impl From<&str> for RuntimeVisual {
@@ -301,13 +319,7 @@ impl From<&str> for RuntimeVisual {
             _ => "bg-muted-foreground/35",
         };
         let visible = matches!(id, "streaming" | "awaiting" | "installing" | "errored");
-        Self { dot, visible }
-    }
-}
-
-impl RuntimeVisual {
-    pub fn label(runtime: &str) -> String {
-        let id = match runtime {
+        let label_key = match id {
             "idle" => "session-runtime-idle",
             "installing" => "session-runtime-installing",
             "streaming" => "session-runtime-streaming",
@@ -315,7 +327,11 @@ impl RuntimeVisual {
             "errored" => "session-runtime-errored",
             _ => "session-runtime-inactive",
         };
-        translate(id)
+        Self {
+            dot,
+            visible,
+            label_key,
+        }
     }
 }
 

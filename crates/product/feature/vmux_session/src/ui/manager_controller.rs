@@ -2,20 +2,19 @@ use std::collections::{HashMap, HashSet};
 
 use crate::event::{
     ManagerCategorySelected, ManagerFilterRemoved, ManagerModeChanged, ManagerQueryChanged,
-    ManagerSelectionChanged, ManagerSelectionCleared,
+    ManagerSelectionCleared,
 };
 use crate::state::ManagerUiState;
 use dioxus::prelude::*;
 use vmux_session::SessionSummary;
 use vmux_ui::components::manager::ManagerView;
 use vmux_ui::hooks::send;
-use vmux_ui::navigation::{NavigationGesture, PageNavigation};
 
 use crate::SessionId;
-use crate::event::{SessionsArchive, SessionsCleanup, SessionsRestoreDeleted, SessionsStageChange};
+use crate::event::{SessionsArchive, SessionsCleanup, SessionsRestoreDeleted};
 use crate::route::Route;
 
-use super::manager_model::{ArchiveTarget, DeleteTarget, SessionFilterStep, StageTarget};
+use super::manager_model::{ArchiveTarget, DeleteTarget, SessionFilterStep};
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct SessionFilterPicker {
@@ -78,9 +77,9 @@ impl SessionControls {
 
 #[derive(Clone, Copy)]
 pub(super) struct SessionMutations {
-    state: Option<Signal<ManagerUiState>>,
+    pub(super) state: Option<Signal<ManagerUiState>>,
     optimistic_archived: Option<Signal<HashMap<String, bool>>>,
-    optimistic_leaving: Option<Signal<HashSet<String>>>,
+    pub(super) optimistic_leaving: Option<Signal<HashSet<String>>>,
 }
 
 impl SessionMutations {
@@ -104,41 +103,42 @@ impl SessionMutations {
         }
     }
 
-    pub fn change(self, target: StageTarget, stage: String) {
-        let _ = send(&SessionsStageChange {
-            id: target.id,
-            kind: target.kind,
-            sid: target.sid,
-            stage,
-        });
-    }
-
-    pub fn set_archived(self, targets: Vec<ArchiveTarget>, archived: bool) {
-        let ids = targets
-            .into_iter()
-            .map(|target| target.id)
-            .collect::<Vec<_>>();
+    pub fn archive(self, targets: Vec<ArchiveTarget>) {
+        let ids: Vec<_> = targets.into_iter().map(|target| target.id).collect();
         if ids.len() > 1 {
             if let Some(mut pending) = self.optimistic_archived {
-                let mut map = pending.write();
-                for id in &ids {
-                    map.insert(id.clone(), archived);
-                }
+                pending
+                    .write()
+                    .extend(ids.iter().map(|id| (id.clone(), true)));
             }
         } else if let Some(id) = ids.first()
             && let Some(mut leaving) = self.optimistic_leaving
         {
             leaving.write().insert(id.clone());
         }
-        let _ = send(&SessionsArchive { ids, archived });
-    }
-
-    pub fn archive(self, targets: Vec<ArchiveTarget>) {
-        self.set_archived(targets, true);
+        let _ = send(&SessionsArchive {
+            ids,
+            archived: true,
+        });
     }
 
     pub fn restore(self, targets: Vec<ArchiveTarget>) {
-        self.set_archived(targets, false);
+        let ids: Vec<_> = targets.into_iter().map(|target| target.id).collect();
+        if ids.len() > 1 {
+            if let Some(mut pending) = self.optimistic_archived {
+                pending
+                    .write()
+                    .extend(ids.iter().map(|id| (id.clone(), false)));
+            }
+        } else if let Some(id) = ids.first()
+            && let Some(mut leaving) = self.optimistic_leaving
+        {
+            leaving.write().insert(id.clone());
+        }
+        let _ = send(&SessionsArchive {
+            ids,
+            archived: false,
+        });
     }
 
     pub fn reconcile(self, snapshot: &ManagerUiState) {
@@ -184,20 +184,16 @@ impl SessionMutations {
         let mut hidden = HashSet::new();
         let mut archived_delta: isize = 0;
         for (id, &desired) in overrides.iter() {
-            let current_archived = presentation
+            let current = presentation
                 .snapshot
                 .sessions
                 .iter()
                 .find(|session| session.id == *id)
                 .map(|session| session.archived_at > 0);
-            if let Some(current_archived) = current_archived
-                && current_archived != desired
-            {
+            if current.is_some_and(|archived| archived != desired) {
                 archived_delta += if desired { 1 } else { -1 };
             }
-            if (!presentation.selected_archived && desired)
-                || (presentation.selected_archived && !desired)
-            {
+            if presentation.selected_archived != desired {
                 hidden.insert(id.as_str());
             }
         }
@@ -207,12 +203,11 @@ impl SessionMutations {
         if hidden.is_empty() {
             return;
         }
-        for group in &mut presentation.groups {
-            group
-                .sessions
-                .retain(|session| !hidden.contains(session.id.as_str()));
-        }
-        for group in &mut presentation.category_groups {
+        for group in presentation
+            .groups
+            .iter_mut()
+            .chain(&mut presentation.category_groups)
+        {
             group
                 .sessions
                 .retain(|session| !hidden.contains(session.id.as_str()));
@@ -227,18 +222,6 @@ impl SessionMutations {
             .leaving_ids
             .retain(|id| !hidden.contains(id.as_str()));
         presentation.visible_sessions = !presentation.visible_ids.is_empty();
-    }
-
-    pub fn is_leaving(self, id: &str) -> bool {
-        self.state
-            .is_some_and(|state| state.read().leaving_ids.contains(id))
-            || self
-                .optimistic_leaving
-                .is_some_and(|leaving| leaving.read().contains(id))
-    }
-
-    pub fn cleanup(self, target: DeleteTarget) {
-        self.cleanup_many(vec![target]);
     }
 
     pub fn cleanup_many(self, targets: Vec<DeleteTarget>) {
@@ -269,7 +252,7 @@ impl SessionSelection {
         self,
         presentation: &crate::manager::ManagerPresentation,
     ) -> Vec<SessionSummary> {
-        let selected_ids = self.ids();
+        let selected_ids = self.0.read().selected_ids.clone();
         let mut selected = Vec::new();
         for session in &presentation.snapshot.sessions {
             if selected_ids.contains(&session.id) && presentation.visible_ids.contains(&session.id)
@@ -280,12 +263,6 @@ impl SessionSelection {
         selected
     }
 
-    pub fn ids(self) -> HashSet<String> {
-        self.0.read().selected_ids.clone()
-    }
-    pub fn toggle(self, id: String, selected: bool) {
-        let _ = send(&ManagerSelectionChanged { id, selected });
-    }
     pub fn clear(self) {
         let _ = send(&ManagerSelectionCleared);
     }
@@ -310,23 +287,15 @@ impl From<&SessionSummary> for ResumeTarget {
     }
 }
 
-impl ResumeTarget {
-    pub fn click(&self, event: &MouseEvent) {
-        let gesture = NavigationGesture::from_mouse(event);
-        if self.managed {
-            PageNavigation::gesture(
-                Route::Session(SessionId(self.id.clone())).url("vmux"),
-                gesture,
-            );
-            return;
+impl From<&ResumeTarget> for String {
+    fn from(target: &ResumeTarget) -> Self {
+        if target.managed {
+            return Route::Session(SessionId(target.id.clone())).url("vmux");
         }
-        PageNavigation::gesture(
-            Route::Provider {
-                kind: self.kind.clone(),
-                sid: self.sid.clone(),
-            }
-            .url("vmux"),
-            gesture,
-        );
+        Route::Provider {
+            kind: target.kind.clone(),
+            sid: target.sid.clone(),
+        }
+        .url("vmux")
     }
 }

@@ -1,7 +1,9 @@
 use super::state::Chat;
+use crate::event::ChatStop;
 use crate::onboarding::OnboardingUiState;
 use crate::onboarding::{
-    ChatAuthenticate, ChatCancelSetup, ChatSaveKey, KeyEntryUiState, OnboardingChooseAgent,
+    ChatAuthenticate, ChatCancelSetup, ChatKeyEntryChanged, ChatSaveKey, KeyEntryUiState,
+    OnboardingChooseAgent,
 };
 use dioxus::prelude::*;
 use vmux_api::protocol::AuthenticationMethod;
@@ -41,7 +43,7 @@ pub(super) fn Welcome(
     #[props(default)] onboarding: OnboardingUiState,
     #[props(default = rsx! {})] children: Element,
 ) -> Element {
-    let task = Task::of(chat, &onboarding);
+    let task = Task::from((chat, &onboarding));
     rsx! {
         div { class: "onboarding-origin",
             Turn { agent_name: agent_name.clone(),
@@ -57,7 +59,8 @@ pub(super) fn Welcome(
 #[component]
 pub(super) fn ConnectedWelcome(chat: Chat) -> Element {
     let state = use_ui_state::<OnboardingUiState>().state.read().clone();
-    rsx! { Welcome { agent_name: chat.header_name(), chat: Some(chat), onboarding: state } }
+    let agent_name = chat.snapshot.value.read().header_name.clone();
+    rsx! { Welcome { agent_name, chat: Some(chat), onboarding: state } }
 }
 
 #[component]
@@ -71,25 +74,26 @@ pub(super) fn Controls(chat: Chat) -> Element {
         .state
         .read()
         .clone();
-    let connection = Connection::of(chat, !keys.key_variable.is_empty());
+    let connection = Connection::from((chat, !keys.key_variable.is_empty()));
     let selected = use_signal(|| "connect".to_string());
-    let resumable = onboarding.paused || chat.status() == "errored";
-    let busy =
-        chat.authentication_pending() || chat.setup_busy() && chat.status() != "authentication";
-    let choosing =
-        !resumable && !busy && chat.status() == "authentication" && !chat.key_input_requested();
+    let status = (chat.status)();
+    let auth_pending = chat.snapshot.value.read().authentication_pending;
+    let key_requested = (chat.key_entry_open)();
+    let resumable = onboarding.paused || status == "errored";
+    let busy = auth_pending || (chat.setup_busy)() && status != "authentication";
+    let choosing = !resumable && !busy && status == "authentication" && !key_requested;
     let notice =
         choosing.then(|| rsx! { ConnectionControls { chat, keys: keys.clone(), selected } });
     let action = if resumable {
         Some(
             rsx! { ComposerButton { action_title: translate("common-resume"), label: Some(translate("common-resume")),
                 icon: Some(LineIcon::Play), icon_class: "[&_path]:fill-current".to_string(), enabled: !keys.pending,
-                on_action: move |_| Choice::Retry.choose(),
+                on_action: move |_| { let _ = send(&crate::event::ChatRetrySession); },
             } },
         )
     } else if busy {
         Some(
-            rsx! { ComposerButton { mode: PromptComposerMode::Stop, action_title: translate("common-stop"), on_action: move |_| Choice::Cancel.choose() } },
+            rsx! { ComposerButton { mode: PromptComposerMode::Stop, action_title: translate("common-stop"), on_action: move |_| { let _ = send(&ChatCancelSetup); } } },
         )
     } else if choosing {
         let available = if selected() == "key" {
@@ -97,21 +101,37 @@ pub(super) fn Controls(chat: Chat) -> Element {
         } else {
             connection.method.is_some()
         };
+        let mut key_input_requested = chat.key_input_requested;
         Some(
             rsx! { ComposerButton { action_title: translate("common-continue"), label: Some(translate("common-continue")),
                 icon: Some(LineIcon::Play), icon_class: "[&_path]:fill-current".to_string(), enabled: available && !keys.pending,
-                on_action: move |_| { if selected() == "key" { chat.request_key_input(true); } else { connection.connect(chat); } },
+                on_action: move |_| {
+                    if selected() == "key" {
+                        key_input_requested.set(true);
+                        let _ = send(&ChatKeyEntryChanged { requested: true });
+                    } else if let Some(method) = &connection.method {
+                        key_input_requested.set(false);
+                        let _ = send(&ChatKeyEntryChanged { requested: false });
+                        let _ = send(&ChatAuthenticate {
+                            method_id: method.id.clone(),
+                        });
+                    } else if connection.key {
+                        key_input_requested.set(true);
+                        let _ = send(&ChatKeyEntryChanged { requested: true });
+                    }
+                },
             } },
         )
     } else {
         None
     };
-    let on_choose = (!keys.pending && !chat.authentication_pending())
-        .then_some(EventHandler::new(move |_| Choice::ChangeAgent.choose()));
+    let on_choose = (!keys.pending && !auth_pending).then_some(EventHandler::new(move |_| {
+        let _ = send(&OnboardingChooseAgent);
+    }));
     let key_entry = !resumable
         && !busy
-        && chat.status() == "authentication"
-        && chat.key_input_requested()
+        && status == "authentication"
+        && key_requested
         && !keys.key_variable.is_empty();
     rsx! { Frame { notice, onboarding,
         if key_entry {
@@ -148,13 +168,18 @@ pub(super) fn DisabledComposer(
     #[props(default)] on_choose: Option<EventHandler<()>>,
     #[props(default)] action: Option<Element>,
 ) -> Element {
-    let agent_id = chat.map(|chat| chat.agent()).unwrap_or(agent_id);
+    let agent_id = chat
+        .map(|chat| chat.snapshot.value.read().agent_id.clone())
+        .unwrap_or(agent_id);
     let accent = AgentAccent::for_agent(&agent_id);
+    let accent_color = chat
+        .map(|chat| chat.snapshot.value.read().accent_color.clone())
+        .unwrap_or_else(|| Identity::COLOR.to_string());
     rsx! {
         PromptComposer {
             shared_transition: true, input_disabled: true, caret_visible: false,
             value: String::new(), placeholder: translate("onboarding-composer-wait"),
-            accent_color: chat.map(|chat| chat.accent().css).unwrap_or_else(|| Identity::COLOR.to_string()), accent_gradient: accent.grad.to_string(),
+            accent_color, accent_gradient: accent.grad.to_string(),
             action, action_title: translate("common-continue"), action_enabled: false,
             footer: Some(rsx! { DisabledComposerBar { chat, chip, on_choose } }),
             on_input: move |_| {}, on_keydown: move |_| {}, on_paste: move |_| {},
@@ -170,10 +195,19 @@ fn DisabledComposerBar(
     #[props(default)] on_choose: Option<EventHandler<()>>,
 ) -> Element {
     let chip = chip
-        .or_else(|| chat.map(|chat| chat.agent_chip()))
+        .or_else(|| {
+            chat.map(|chat| {
+                let snapshot = chat.snapshot.value.read();
+                ComposerChip::ready(snapshot.header_name.clone(), snapshot.header_name.clone())
+                    .with_agent(
+                        snapshot.agent_icon.clone().into(),
+                        snapshot.agent_id.clone(),
+                    )
+            })
+        })
         .map(|mut chip| {
             if let Some(on_choose) = on_choose {
-                chip.title = Choice::ChangeAgent.label();
+                chip.title = translate("composer-choose-agent");
                 chip = chip.opens(on_choose);
             }
             chip
@@ -189,8 +223,8 @@ struct Task {
     message: String,
 }
 
-impl Task {
-    fn of(chat: Option<Chat>, state: &OnboardingUiState) -> Self {
+impl From<(Option<Chat>, &OnboardingUiState)> for Task {
+    fn from((chat, state): (Option<Chat>, &OnboardingUiState)) -> Self {
         let agent = state.agents.iter().find(|agent| agent.id == state.agent_id);
         let mut name = String::new();
         if (state.starting
@@ -205,7 +239,7 @@ impl Task {
         if name.is_empty()
             && let Some(chat) = chat
         {
-            name = chat.header_name();
+            name = chat.snapshot.value.read().header_name.clone();
         }
         let mut steps = Vec::new();
         for key in [
@@ -215,7 +249,7 @@ impl Task {
         ] {
             steps.push(translate(key));
         }
-        let status = chat.map(|chat| chat.status()).unwrap_or_default();
+        let status = chat.map(|chat| (chat.status)()).unwrap_or_default();
         let mut completed = Vec::new();
         if chat.is_some() || state.starting || state.paused || !state.session_id.is_empty() {
             completed.push(0);
@@ -225,16 +259,16 @@ impl Task {
         {
             completed.push(1);
         }
-        if chat.is_some_and(|chat| !chat.setup_pending())
+        if chat.is_some_and(|chat| !(chat.setup_pending)())
             && matches!(status.as_str(), "idle" | "streaming")
         {
             completed.push(2);
         }
         let pending = if state.paused || status == "errored" {
             None
-        } else if chat.is_some_and(|chat| chat.authentication_pending()) {
+        } else if chat.is_some_and(|chat| chat.snapshot.value.read().authentication_pending) {
             Some(2)
-        } else if chat.is_some_and(|chat| chat.setup_busy()) {
+        } else if chat.is_some_and(|chat| (chat.setup_busy)()) {
             Some(1)
         } else if state.starting {
             Some(0)
@@ -242,9 +276,15 @@ impl Task {
             None
         };
         let message = if state.paused {
-            Self::message("onboarding-setup-paused-agent", &name)
-        } else if chat.is_some_and(|chat| chat.authentication_pending()) {
-            Self::message("onboarding-login-finish-agent", &name)
+            translate_with(
+                "onboarding-setup-paused-agent",
+                &[("agent", TranslationValue::String(&name))],
+            )
+        } else if chat.is_some_and(|chat| chat.snapshot.value.read().authentication_pending) {
+            translate_with(
+                "onboarding-login-finish-agent",
+                &[("agent", TranslationValue::String(&name))],
+            )
         } else {
             String::new()
         };
@@ -258,14 +298,11 @@ impl Task {
             message,
         }
     }
-    fn message(key: &str, name: &str) -> String {
-        translate_with(key, &[("agent", TranslationValue::String(name))])
-    }
 }
 
 #[component]
 fn ConnectionControls(chat: Chat, keys: KeyEntryUiState, mut selected: Signal<String>) -> Element {
-    let connection = Connection::of(chat, !keys.key_variable.is_empty());
+    let connection = Connection::from((chat, !keys.key_variable.is_empty()));
     let options = vec![
         PromptOption {
             value: "connect".into(),
@@ -296,9 +333,9 @@ struct Connection {
     key: bool,
 }
 
-impl Connection {
-    fn of(chat: Chat, key: bool) -> Self {
-        let methods = chat.authentication_methods();
+impl From<(Chat, bool)> for Connection {
+    fn from((chat, key): (Chat, bool)) -> Self {
+        let methods = chat.snapshot.value.read().authentication_methods.clone();
         let mut chosen = None;
         for method in &methods {
             if method.id == "api-key" {
@@ -319,32 +356,21 @@ impl Connection {
             key,
         }
     }
-
-    fn connect(&self, chat: Chat) {
-        if let Some(method) = &self.method {
-            chat.request_key_input(false);
-            let _ = send(&ChatAuthenticate {
-                method_id: method.id.clone(),
-            });
-        } else if self.key {
-            chat.request_key_input(true);
-        }
-    }
 }
 
 #[component]
 fn SetupComposer(chat: Chat, keys: KeyEntryUiState) -> Element {
-    if chat.status() == "authentication"
-        && chat.key_input_requested()
+    if (chat.status)() == "authentication"
+        && (chat.key_entry_open)()
         && !keys.key_variable.is_empty()
     {
         return rsx! {
             ApiKeyEntry {
                 pending: keys.pending,
                 failed: keys.failed,
-                accent_color: chat.accent().css,
+                accent_color: chat.snapshot.value.read().accent_color.clone(),
                 footer: Some(rsx! { ShortcutHint { shortcut: "Esc", label: translate("common-cancel") } }),
-                on_stop: Some(EventHandler::new(move |_| chat.stop_or_flush())),
+                on_stop: Some(EventHandler::new(move |_| { let _ = send(&ChatStop); })),
                 on_submit: move |key| { let _ = send(&ChatSaveKey { key }); },
             }
         };
@@ -359,7 +385,10 @@ pub(super) fn ProgressTurn(
     #[props(default)] detail: String,
     #[props(default)] percent: Option<u8>,
 ) -> Element {
-    let label = phase.label();
+    let label = translate(match phase {
+        Phase::Preparation => "agent-preparing",
+        Phase::Installation => "setup-installing",
+    });
     let detail = detail.trim();
     let show_detail =
         !detail.is_empty() && detail != label && detail != translate("agent-preparing");
@@ -384,46 +413,6 @@ pub(super) fn ProgressTurn(
 pub(super) enum Phase {
     Preparation,
     Installation,
-}
-
-impl Phase {
-    fn label(self) -> String {
-        translate(match self {
-            Self::Preparation => "agent-preparing",
-            Self::Installation => "setup-installing",
-        })
-    }
-}
-
-#[derive(Clone, Copy)]
-enum Choice {
-    Retry,
-    Cancel,
-    ChangeAgent,
-}
-
-impl Choice {
-    fn label(&self) -> String {
-        match self {
-            Self::Retry => translate("common-retry"),
-            Self::Cancel => translate("common-cancel"),
-            Self::ChangeAgent => translate("composer-choose-agent"),
-        }
-    }
-
-    fn choose(&self) {
-        match self {
-            Self::Retry => {
-                let _ = send(&crate::event::ChatRetrySession);
-            }
-            Self::Cancel => {
-                let _ = send(&ChatCancelSetup);
-            }
-            Self::ChangeAgent => {
-                let _ = send(&OnboardingChooseAgent);
-            }
-        }
-    }
 }
 
 pub(super) struct Identity;

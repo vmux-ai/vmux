@@ -43,16 +43,18 @@ fn SessionsList(
         }
         index
     }));
-    let selected_ids = selection.map(SessionSelection::ids).unwrap_or_default();
+    let selected_ids = selection
+        .map(|selection| selection.0.read().selected_ids.clone())
+        .unwrap_or_default();
     let plan = {
         let state = view_state.read();
-        SessionListVirtualPlan::build(
-            &groups,
+        SessionListVirtualPlan::from((
+            groups.as_slice(),
             &state.collapsed,
             &selected_ids,
             preview,
             &state.preview_limits,
-        )
+        ))
     };
     let rows = plan.rows;
     let row_count = rows.len();
@@ -100,7 +102,7 @@ fn SessionsList(
                     return rsx! {
                         div { class: "px-1 py-px",
                             SessionItem {
-                                key: "{RowIdentity::of(&item.session).key()}",
+                                key: "{RowIdentity::from(&item.session)}",
                                 view: ManagerView::List,
                                 repository: repository_index.read().get(&item.session.id).cloned(),
                                 repository_ready,
@@ -127,9 +129,10 @@ fn SessionsList(
                                         .copied()
                                         .unwrap_or_else(|| preview.unwrap_or(1).max(1));
                                     let total = current.saturating_add(remaining);
+                                    let step = preview.unwrap_or(1).max(1);
                                     state.preview_limits.insert(
                                         stage_id.clone(),
-                                        SessionListVirtualPlan::next_preview_limit(current, total, preview),
+                                        current.saturating_add(step).min(total),
                                     );
                                 },
                                 {translate("common-show-more")}
@@ -181,9 +184,15 @@ pub(super) fn SessionGroups(
     #[props(default)] preview: Option<usize>,
     #[props(default = true)] scrollable: bool,
 ) -> Element {
-    let view_state = use_signal(move || GroupViewState {
-        collapsed: SessionListVirtualPlan::initial_collapsed(preview),
-        preview_limits: HashMap::new(),
+    let view_state = use_signal(move || {
+        let mut collapsed = HashSet::new();
+        if preview.is_some() {
+            collapsed.insert("stale".to_string());
+        }
+        GroupViewState {
+            collapsed,
+            preview_limits: HashMap::new(),
+        }
     });
     let selection = try_consume_context::<SessionSelection>();
     if view == ManagerView::List {
@@ -265,7 +274,7 @@ fn SessionBoardColumn(
 ) -> Element {
     let total = sessions.len();
     let group = use_memo(use_reactive((&stage, &sessions), |(stage, sessions)| {
-        StageGroupPresentation::new(&stage, &sessions)
+        StageGroupPresentation::from((&stage, sessions.as_slice()))
     }));
     let (collapsed, limit) = {
         let state = view_state.read();
@@ -293,8 +302,10 @@ fn SessionBoardColumn(
         }
         index
     }));
-    let selected_ids = selection.map(SessionSelection::ids).unwrap_or_default();
-    let plan = SessionBoardVirtualPlan::build(&sessions, &selected_ids, limit);
+    let selected_ids = selection
+        .map(|selection| selection.0.read().selected_ids.clone())
+        .unwrap_or_default();
+    let plan = SessionBoardVirtualPlan::from((sessions.as_slice(), &selected_ids, limit));
     let visible = plan.visible_count;
     let stage_id = stage.id.clone();
     let toggle_stage_id = stage.id.clone();
@@ -331,7 +342,7 @@ fn SessionBoardColumn(
                             rsx! {
                                 div { class: "pb-1",
                                     SessionItem {
-                                        key: "{RowIdentity::of(session).key()}",
+                                        key: "{RowIdentity::from(session)}",
                                         view: ManagerView::Grid,
                                         repository: repository_index.read().get(&session.id).cloned(),
                                         repository_ready,
@@ -348,7 +359,8 @@ fn SessionBoardColumn(
                             r#type: "button",
                             class: "mt-1 flex h-8 w-full items-center justify-center rounded-md text-xs text-muted-foreground hover:bg-foreground/[0.045] hover:text-foreground",
                             onclick: move |_| {
-                                let next = SessionListVirtualPlan::next_preview_limit(visible, total, preview);
+                                let step = preview.unwrap_or(1).max(1);
+                                let next = visible.saturating_add(step).min(total);
                                 view_state.write().preview_limits.insert(more_stage_id.clone(), next);
                             },
                             {translate("common-show-more")}

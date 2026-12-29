@@ -9,7 +9,6 @@ use vmux_ui::hooks::send;
 use vmux_ui::i18n::{translate, translate_humanized};
 use vmux_ui::navigation::PageNavigation;
 
-use super::super::manager_controller::*;
 use super::super::manager_model::*;
 use super::plan::SessionPlanSection;
 use crate::event::{SessionRepository, SessionsDescriptionUpdate, SessionsStageChange};
@@ -21,7 +20,12 @@ pub(in super::super) fn SessionMetaPanel(
     stages: Vec<StageSummary>,
     #[props(default)] plan: Option<PlanSnapshot>,
 ) -> Element {
-    let presentation = SessionPresentation::new(&session, repository, &stages, &session.stage);
+    let presentation = SessionPresentation::from((
+        &session,
+        repository,
+        stages.as_slice(),
+        session.stage.as_str(),
+    ));
     let plan = plan.filter(|plan| !plan.items.is_empty());
     rsx! {
         aside { class: "flex h-full min-h-0 w-full max-w-[19rem] shrink-0 flex-col border-l border-border/60 bg-background",
@@ -230,7 +234,6 @@ fn StagePickerOption(
     let stage_id = stage.id.clone();
     let dot = StageVisual::for_id(&stage.id).dot;
     let name = translate_humanized(&stage.name);
-    let mutations = try_consume_context::<SessionMutations>();
     rsx! {
         button {
             r#type: "button",
@@ -241,16 +244,12 @@ fn StagePickerOption(
             },
             onclick: move |_| {
                 open.set(false);
-                if let Some(mutations) = mutations {
-                    mutations.change(target.clone(), stage_id.clone());
-                } else {
-                    let _ = send(&SessionsStageChange {
-                        id: target.id.clone(),
-                        kind: target.kind.clone(),
-                        sid: target.sid.clone(),
-                        stage: stage_id.clone(),
-                    });
-                }
+                let _ = send(&SessionsStageChange {
+                    id: target.id.clone(),
+                    kind: target.kind.clone(),
+                    sid: target.sid.clone(),
+                    stage: stage_id.clone(),
+                });
             },
             span { class: "size-1.5 shrink-0 rounded-full {dot}" }
             span { class: "whitespace-nowrap", "{name}" }

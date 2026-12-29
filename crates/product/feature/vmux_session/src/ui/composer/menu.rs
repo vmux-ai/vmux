@@ -1,3 +1,6 @@
+use crate::event::{
+    ChatDismissSelectorRequest, ChatListChooseRequest, ChatListKind, ChatListSelectionChanged,
+};
 use crate::ui::format::ResumeMenuState;
 use crate::ui::state::Chat;
 use dioxus::prelude::*;
@@ -6,6 +9,7 @@ use vmux_ui::command_bar::ResultRow;
 use vmux_ui::components::prompt_box::PromptPopup;
 use vmux_ui::components::prompt_media_options::PromptMediaOptions;
 use vmux_ui::components::virtual_list::{VirtualList, VirtualListRow, VirtualScrollAlign};
+use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
 const RESUME_ROW_HEIGHT: f64 = 44.0;
@@ -13,17 +17,25 @@ const RESUME_VIEWPORT_HEIGHT: f64 = 264.0;
 
 #[component]
 pub(super) fn MediaMenu(chat: Chat) -> Element {
-    let media = chat.media.current();
+    let media = chat.media.read().clone();
     rsx! {
-        PromptPopup { on_dismiss: move |()| chat.dismiss_selector(),
+        PromptPopup { on_dismiss: move |()| { let _ = send(&ChatDismissSelectorRequest); },
             PromptMediaOptions {
-                items: chat.media_options(),
-                selected: chat.list_selection(),
+                items: chat.root.read().composer_media.options.clone(),
+                selected: (chat.list_selection)(),
                 loading: media.loading,
                 loading_label: translate("agent-loading-files"),
                 empty_label: translate("agent-no-matching-files"),
-                on_hover: move |index| chat.point_at_list(index),
-                on_select: move |index| chat.choose_list(index),
+                on_hover: move |index| {
+                    let _ = send(&ChatListSelectionChanged {
+                        index: index as u32,
+                    });
+                },
+                on_select: move |index| {
+                    let _ = send(&ChatListChooseRequest {
+                        index: index as u32,
+                    });
+                },
             }
         }
     }
@@ -31,9 +43,11 @@ pub(super) fn MediaMenu(chat: Chat) -> Element {
 
 #[component]
 pub(super) fn CommandMenu(chat: Chat) -> Element {
+    let selected = (chat.list_selection)();
+    let commands = chat.selector.read().commands.clone();
     rsx! {
-        PromptPopup { on_dismiss: move |()| chat.dismiss_selector(),
-            for (index , command) in chat.filtered_commands().into_iter().enumerate() {
+        PromptPopup { on_dismiss: move |()| { let _ = send(&ChatDismissSelectorRequest); },
+            for (index , command) in commands.into_iter().enumerate() {
                 {
                     rsx! {
                         ResultRow {
@@ -47,9 +61,17 @@ pub(super) fn CommandMenu(chat: Chat) -> Element {
                                 trailing: "\u{21b5}".to_string(),
                                 ..Default::default()
                             },
-                            selected: index == chat.list_selection(),
-                            on_activate: move |()| chat.choose_list(index),
-                            on_hover: move |()| chat.point_at_list(index),
+                            selected: index == selected,
+                            on_activate: move |()| {
+                                let _ = send(&ChatListChooseRequest {
+                                    index: index as u32,
+                                });
+                            },
+                            on_hover: move |()| {
+                                let _ = send(&ChatListSelectionChanged {
+                                    index: index as u32,
+                                });
+                            },
                         }
                     }
                 }
@@ -60,15 +82,22 @@ pub(super) fn CommandMenu(chat: Chat) -> Element {
 
 #[component]
 pub(super) fn ResumeMenu(chat: Chat) -> Element {
-    let state = chat.resume_state();
-    let resume = chat.resume.current();
+    let resume = chat.resume.read().clone();
+    let state = (chat.selector.read().active == Some(ChatListKind::Session)).then(|| {
+        ResumeMenuState::resolve(
+            resume.active,
+            resume.loading,
+            &resume.query,
+            resume.rows.len(),
+        )
+    });
     let note = match state {
         Some(ResumeMenuState::Loading) => Some(translate("agent-loading-sessions")),
         Some(ResumeMenuState::Empty) => Some(translate("agent-no-resumable-sessions")),
         Some(ResumeMenuState::NoMatch) => Some(translate("agent-no-matching-sessions")),
         _ => None,
     };
-    let selected = chat.list_selection();
+    let selected = (chat.list_selection)();
     let rows = resume.rows;
     let item_count = rows.len();
     let pinned_indices = if selected < item_count {
@@ -77,7 +106,7 @@ pub(super) fn ResumeMenu(chat: Chat) -> Element {
         Vec::new()
     };
     rsx! {
-        PromptPopup { on_dismiss: move |()| chat.dismiss_selector(),
+        PromptPopup { on_dismiss: move |()| { let _ = send(&ChatDismissSelectorRequest); },
             if let Some(note) = note {
                 div { class: "px-3.5 py-2 text-sm text-muted-foreground", "{note}" }
             } else {
@@ -102,8 +131,16 @@ pub(super) fn ResumeMenu(chat: Chat) -> Element {
                                 index,
                                 item,
                                 selected: index == selected,
-                                on_activate: move |()| chat.choose_list(index),
-                                on_hover: move |()| chat.point_at_list(index),
+                                on_activate: move |()| {
+                                    let _ = send(&ChatListChooseRequest {
+                                        index: index as u32,
+                                    });
+                                },
+                                on_hover: move |()| {
+                                    let _ = send(&ChatListSelectionChanged {
+                                        index: index as u32,
+                                    });
+                                },
                             }
                         }
                     },
