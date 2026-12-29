@@ -13,7 +13,7 @@ pub(super) struct FrontmatterBounds {
 
 impl FrontmatterBounds {
     pub(super) fn detect(source: &str) -> Option<Self> {
-        let mut events = Parser::new_ext(source, MarkdownParser::base_options()).into_offset_iter();
+        let mut events = Parser::new_ext(source, MarkdownParser::BASE_OPTIONS).into_offset_iter();
         let (Event::Start(Tag::MetadataBlock(MetadataBlockKind::YamlStyle)), range) =
             events.next()?
         else {

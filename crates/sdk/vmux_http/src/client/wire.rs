@@ -83,11 +83,13 @@ impl Read for HttpBodyReader {
 
 pub(super) struct TlsStore<'a>(pub(super) &'a [Vec<u8>]);
 
-impl TlsStore<'_> {
-    pub(super) fn build(&self) -> Result<Arc<TlsClientConfig>, HttpClientError> {
+impl TryFrom<TlsStore<'_>> for Arc<TlsClientConfig> {
+    type Error = HttpClientError;
+
+    fn try_from(store: TlsStore<'_>) -> Result<Self, Self::Error> {
         let mut roots = RootCertStore::empty();
         roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        for der in self.0 {
+        for der in store.0 {
             roots
                 .add(CertificateDer::from(der.clone()))
                 .map_err(|error| HttpClientError::InvalidRootCertificate(error.to_string()))?;
@@ -102,35 +104,38 @@ impl TlsStore<'_> {
     }
 }
 
-pub(super) struct ClientWire<'a>(pub(super) &'a ClientConfig);
+pub(super) struct ClientWire<'a> {
+    pub(super) config: &'a ClientConfig,
+    pub(super) tls: &'a Arc<TlsClientConfig>,
+    pub(super) method: &'a Method,
+    pub(super) url: &'a Url,
+    pub(super) headers: &'a HeaderMap,
+    pub(super) body: &'a [u8],
+}
 
-impl ClientWire<'_> {
-    pub(super) fn execute(
-        &self,
-        tls: &Arc<TlsClientConfig>,
-        method: &Method,
-        url: &Url,
-        headers: &HeaderMap,
-        body: &[u8],
-    ) -> Result<ClientResponse, HttpClientError> {
-        let host = url.host_str().ok_or(HttpClientError::MissingHost)?;
-        let port = url
+impl TryFrom<ClientWire<'_>> for ClientResponse {
+    type Error = HttpClientError;
+
+    fn try_from(wire: ClientWire<'_>) -> Result<Self, Self::Error> {
+        let host = wire.url.host_str().ok_or(HttpClientError::MissingHost)?;
+        let port = wire
+            .url
             .port_or_known_default()
-            .ok_or_else(|| HttpClientError::UnsupportedScheme(url.scheme().to_string()))?;
+            .ok_or_else(|| HttpClientError::UnsupportedScheme(wire.url.scheme().to_string()))?;
         let mut stream = ClientStream::try_from(ClientDial {
-            scheme: url.scheme(),
+            scheme: wire.url.scheme(),
             host,
             port,
-            connect_timeout: self.0.connect_timeout,
-            io_timeout: self.0.timeout,
-            tls,
+            connect_timeout: wire.config.connect_timeout,
+            io_timeout: wire.config.timeout,
+            tls: wire.tls,
         })?;
-        RequestWriter(self.0.user_agent.as_deref()).write(
+        RequestWriter(wire.config.user_agent.as_deref()).write(
             &mut stream,
-            method,
-            url,
-            headers,
-            body,
+            wire.method,
+            wire.url,
+            wire.headers,
+            wire.body,
         )?;
         let mut reader = BufReader::new(stream);
         let (status, response_headers) = HeaderReader(&mut reader).read_head()?;
@@ -143,7 +148,7 @@ impl ClientWire<'_> {
             .iter()
             .filter_map(|value| value.to_str().ok())
             .any(|value| value.to_ascii_lowercase().contains("chunked"));
-        let framing = if method == Method::HEAD
+        let framing = if wire.method == Method::HEAD
             || status == StatusCode::NO_CONTENT
             || status == StatusCode::NOT_MODIFIED
             || status.is_informational()
@@ -162,7 +167,7 @@ impl ClientWire<'_> {
         Ok(ClientResponse {
             status,
             headers: response_headers,
-            url: url.clone(),
+            url: wire.url.clone(),
             content_length,
             body: HttpBodyReader { reader, framing },
         })

@@ -2,17 +2,20 @@ use pulldown_cmark::{Event, LinkType, Parser, Tag, TagEnd};
 
 use crate::Parser as MarkdownParser;
 
-pub(super) struct RenderedOffset<'a>(pub(super) &'a str);
+pub(super) struct RenderedOffset<'a> {
+    pub(super) source: &'a str,
+    pub(super) target: u32,
+}
 
-impl RenderedOffset<'_> {
-    pub(super) fn char_offset(self, target: u32) -> u32 {
+impl From<RenderedOffset<'_>> for u32 {
+    fn from(input: RenderedOffset<'_>) -> Self {
         let mut offset = 0u32;
         let mut source_end = 0usize;
         let mut code_block = false;
         let mut plain_images = Vec::new();
         let mut image_depth = 0usize;
         for (event, range) in
-            Parser::new_ext(self.0, MarkdownParser::document_options()).into_offset_iter()
+            Parser::new_ext(input.source, MarkdownParser::DOCUMENT_OPTIONS).into_offset_iter()
         {
             let (text, is_inline_code) = match event {
                 Event::Start(Tag::CodeBlock(_)) => {
@@ -50,11 +53,21 @@ impl RenderedOffset<'_> {
                 if code_block && matches!(character, '\n' | '\r') {
                     continue;
                 }
-                let matched =
-                    CodeCharScan(self.0).find(cursor, range.end, character, is_inline_code);
+                let matched = Option::from(CodeCharScan {
+                    source: input.source,
+                    cursor,
+                    end: range.end,
+                    character,
+                    is_inline_code,
+                });
                 let position = matched.map_or(cursor, |(pos, _)| pos);
-                if offset == target {
-                    return self.0.get(..position).unwrap_or_default().chars().count() as u32;
+                if offset == input.target {
+                    return input
+                        .source
+                        .get(..position)
+                        .unwrap_or_default()
+                        .chars()
+                        .count() as u32;
                 }
                 offset = offset.saturating_add(1);
                 if let Some((_, next)) = matched {
@@ -63,32 +76,37 @@ impl RenderedOffset<'_> {
                 source_end = cursor;
             }
         }
-        self.0.get(..source_end).unwrap_or_default().chars().count() as u32
+        input
+            .source
+            .get(..source_end)
+            .unwrap_or_default()
+            .chars()
+            .count() as u32
     }
 }
 
-struct CodeCharScan<'a>(&'a str);
+struct CodeCharScan<'a> {
+    source: &'a str,
+    cursor: usize,
+    end: usize,
+    character: char,
+    is_inline_code: bool,
+}
 
-impl CodeCharScan<'_> {
-    fn find(
-        self,
-        cursor: usize,
-        end: usize,
-        character: char,
-        is_inline_code: bool,
-    ) -> Option<(usize, usize)> {
-        if cursor >= end || end > self.0.len() {
+impl From<CodeCharScan<'_>> for Option<(usize, usize)> {
+    fn from(scan: CodeCharScan<'_>) -> Self {
+        if scan.cursor >= scan.end || scan.end > scan.source.len() {
             return None;
         }
-        let slice = self.0.get(cursor..end)?;
-        if is_inline_code && character == ' ' {
+        let slice = scan.source.get(scan.cursor..scan.end)?;
+        if scan.is_inline_code && scan.character == ' ' {
             for (rel, ch) in slice.char_indices() {
                 if ch == ' ' || ch == '\n' {
-                    let pos = cursor + rel;
+                    let pos = scan.cursor + rel;
                     return Some((pos, pos + ch.len_utf8()));
                 }
                 if ch == '\r' {
-                    let pos = cursor + rel;
+                    let pos = scan.cursor + rel;
                     let step = if slice.get(rel..).is_some_and(|s| s.starts_with("\r\n")) {
                         2
                     } else {
@@ -99,20 +117,20 @@ impl CodeCharScan<'_> {
             }
             return None;
         }
-        let rel = slice.find(character)?;
-        let pos = cursor + rel;
-        Some((pos, pos + character.len_utf8()))
+        let rel = slice.find(scan.character)?;
+        let pos = scan.cursor + rel;
+        Some((pos, pos + scan.character.len_utf8()))
     }
 }
 
 pub(super) struct ListMarkerPrefix<'a>(pub(super) &'a str);
 
-impl ListMarkerPrefix<'_> {
-    pub(super) fn len(self) -> Option<(usize, usize)> {
+impl From<ListMarkerPrefix<'_>> for Option<(usize, usize)> {
+    fn from(prefix: ListMarkerPrefix<'_>) -> Self {
         let mut is_list = false;
         let mut has_task = false;
         for (event, _) in
-            Parser::new_ext(self.0, MarkdownParser::document_options()).into_offset_iter()
+            Parser::new_ext(prefix.0, MarkdownParser::DOCUMENT_OPTIONS).into_offset_iter()
         {
             match event {
                 Event::Start(Tag::Item) => {
@@ -127,7 +145,7 @@ impl ListMarkerPrefix<'_> {
         if !is_list {
             return None;
         }
-        let chars: Vec<char> = self.0.chars().collect();
+        let chars: Vec<char> = prefix.0.chars().collect();
         let indent = chars
             .iter()
             .take_while(|character| character.is_whitespace())

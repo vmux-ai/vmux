@@ -32,20 +32,6 @@ pub enum InlineSpanNode {
     },
 }
 
-impl InlineSpanNode {
-    pub fn start(&self) -> u32 {
-        match self {
-            Self::Text { start, .. } | Self::Syntax { start, .. } => *start,
-        }
-    }
-
-    pub fn end(&self) -> u32 {
-        match self {
-            Self::Text { end, .. } | Self::Syntax { end, .. } => *end,
-        }
-    }
-}
-
 #[derive(Clone, Copy)]
 pub struct InlineSource<'a> {
     source: &'a str,
@@ -57,15 +43,21 @@ impl<'a> InlineSource<'a> {
     }
 
     pub fn parse_nodes(self, heading_level: Option<u8>) -> Vec<InlineSpanNode> {
-        SyntaxParser::new(self.source).parse_nodes(heading_level)
+        Vec::from(SyntaxParser {
+            source: self.source,
+            heading_level,
+        })
     }
 
     pub fn rendered_char_offset(self, target: u32) -> u32 {
-        RenderedOffset(self.source).char_offset(target)
+        u32::from(RenderedOffset {
+            source: self.source,
+            target,
+        })
     }
 
     pub fn list_marker_prefix_len(line: &str) -> Option<(usize, usize)> {
-        ListMarkerPrefix(line).len()
+        Option::from(ListMarkerPrefix(line))
     }
 }
 
