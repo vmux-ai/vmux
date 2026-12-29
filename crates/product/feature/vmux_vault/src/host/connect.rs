@@ -440,35 +440,35 @@ impl Command for FailConnect {
     }
 }
 
-pub(super) struct RemoteRepositorySpec<'a>(pub(super) &'a str);
+#[derive(Clone, Copy)]
+pub(super) struct RemoteRepositorySpec {
+    pub(super) direct_url: bool,
+}
 
-impl RemoteRepositorySpec<'_> {
-    pub(super) fn is_valid(&self) -> bool {
-        let repository = self.0;
+impl TryFrom<&str> for RemoteRepositorySpec {
+    type Error = ();
+
+    fn try_from(repository: &str) -> Result<Self, Self::Error> {
         if repository.is_empty() || repository.starts_with('-') {
-            return false;
+            return Err(());
         }
         if repository.chars().any(char::is_control) {
-            return false;
+            return Err(());
         }
         if repository
             .split_once("::")
             .is_some_and(|(helper, _)| !helper.contains('/'))
         {
-            return false;
+            return Err(());
         }
         let lower = repository.to_ascii_lowercase();
         if repository.contains("://") && !lower.starts_with("https://") {
-            return false;
+            return Err(());
         }
-        true
-    }
-
-    pub(super) fn is_direct_url(&self) -> bool {
-        let lower = self.0.to_ascii_lowercase();
-        lower.starts_with("https://")
-            || self.0.starts_with("git@")
-            || Path::new(self.0).is_absolute()
+        let direct_url = lower.starts_with("https://")
+            || repository.starts_with("git@")
+            || Path::new(repository).is_absolute();
+        Ok(Self { direct_url })
     }
 }
 
@@ -478,18 +478,19 @@ mod remote_spec_tests {
 
     #[test]
     fn remote_spec_blocks_git_helpers_flags_and_non_https_schemes() {
-        assert!(!RemoteRepositorySpec("ext::sh -c id").is_valid());
-        assert!(!RemoteRepositorySpec("fd::0").is_valid());
-        assert!(!RemoteRepositorySpec("hg::https://example.com/repo").is_valid());
-        assert!(!RemoteRepositorySpec("file:///etc/passwd").is_valid());
-        assert!(!RemoteRepositorySpec("-u/bin/sh").is_valid());
-        assert!(!RemoteRepositorySpec("https://example.com/a\nb").is_valid());
+        assert!(RemoteRepositorySpec::try_from("ext::sh -c id").is_err());
+        assert!(RemoteRepositorySpec::try_from("fd::0").is_err());
+        assert!(RemoteRepositorySpec::try_from("hg::https://example.com/repo").is_err());
+        assert!(RemoteRepositorySpec::try_from("file:///etc/passwd").is_err());
+        assert!(RemoteRepositorySpec::try_from("-u/bin/sh").is_err());
+        assert!(RemoteRepositorySpec::try_from("https://example.com/a\nb").is_err());
 
-        assert!(RemoteRepositorySpec("https://github.com/org/repo.git").is_valid());
-        assert!(RemoteRepositorySpec("https://[::1]/org/repo.git").is_valid());
-        assert!(RemoteRepositorySpec("git@github.com:org/repo.git").is_valid());
-        assert!(RemoteRepositorySpec("org/repo").is_valid());
-        assert!(!RemoteRepositorySpec("org/repo").is_direct_url());
-        assert!(RemoteRepositorySpec("https://github.com/org/repo.git").is_direct_url());
+        assert!(
+            RemoteRepositorySpec::try_from("https://github.com/org/repo.git")
+                .is_ok_and(|spec| spec.direct_url)
+        );
+        assert!(RemoteRepositorySpec::try_from("https://[::1]/org/repo.git").is_ok());
+        assert!(RemoteRepositorySpec::try_from("git@github.com:org/repo.git").is_ok());
+        assert!(RemoteRepositorySpec::try_from("org/repo").is_ok_and(|spec| !spec.direct_url));
     }
 }

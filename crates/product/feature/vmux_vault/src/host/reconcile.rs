@@ -240,10 +240,10 @@ struct RonField {
 
 struct RonValueMatch<'a>(Option<&'a ron::Value>);
 
-impl RonValueMatch<'_> {
-    fn matches(&self, right: Option<&ron::Value>) -> bool {
-        let (Some(left), Some(right)) = (self.0, right) else {
-            return self.0.is_none() && right.is_none();
+impl PartialEq for RonValueMatch<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        let (Some(left), Some(right)) = (self.0, other.0) else {
+            return self.0.is_none() && other.0.is_none();
         };
         let mut stack = vec![(left, right)];
         while let Some((left, right)) = stack.pop() {

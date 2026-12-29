@@ -183,7 +183,7 @@ fn drain_validate_log(
                 let valid = entries
                     .lines()
                     .map(str::trim)
-                    .all(|entry| entry.is_empty() || VaultRepoPath(entry).is_valid());
+                    .all(|entry| entry.is_empty() || VaultRepoPath::try_from(entry).is_ok());
                 if valid {
                     commands.entity(entity).insert(ConnectReadRemoteManifest);
                 } else {

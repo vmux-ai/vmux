@@ -11,9 +11,9 @@ use vmux_ecs::channel::ChannelSender;
 use zeroize::Zeroizing;
 
 use crate::storage::VaultStorage;
+use crate::storage::keys::NativeKeyAccess;
 pub(crate) use crate::storage::keys::port::KeyPort;
 pub(super) use crate::storage::keys::port::{KeyOrigin, KeyPortIo};
-use crate::storage::keys::{LOCKED, NativeKeyAccess};
 use call::NativeCall;
 
 mod admit;
@@ -163,12 +163,6 @@ struct KeyWaiting(Entity);
 
 #[derive(Component)]
 struct PendingKeyOutcome(Result<Zeroizing<Vec<u8>>, String>);
-
-impl PendingKeyOutcome {
-    fn locked() -> Self {
-        Self(Err(LOCKED.to_string()))
-    }
-}
 
 #[derive(Component)]
 struct KeyLoading(Entity);

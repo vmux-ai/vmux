@@ -386,7 +386,7 @@ fn drain_validate_log(
                 let valid = entries
                     .lines()
                     .map(str::trim)
-                    .all(|entry| entry.is_empty() || VaultRepoPath(entry).is_valid());
+                    .all(|entry| entry.is_empty() || VaultRepoPath::try_from(entry).is_ok());
                 if valid {
                     commands.entity(entity).insert(SyncValidateManifest);
                 } else {
@@ -410,28 +410,33 @@ fn drain_validate_log(
     }
 }
 
-pub(crate) struct VaultRepoPath<'a>(pub(crate) &'a str);
+pub(crate) struct VaultRepoPath;
 
-impl VaultRepoPath<'_> {
-    pub(crate) fn is_valid(&self) -> bool {
-        let path = self.0;
+impl TryFrom<&str> for VaultRepoPath {
+    type Error = ();
+
+    fn try_from(path: &str) -> Result<Self, Self::Error> {
         if path == MANIFEST_FILE || path == INDEX_FILE {
-            return true;
+            return Ok(Self);
         }
         if let Some(rest) = path
             .strip_prefix(RECOVERY_DIR)
             .and_then(|rest| rest.strip_prefix('/'))
             && rest == RECOVERY_FILE
         {
-            return true;
+            return Ok(Self);
         }
         let Some(name) = path
             .strip_prefix(OBJECTS_DIR)
             .and_then(|rest| rest.strip_prefix('/'))
         else {
-            return false;
+            return Err(());
         };
-        name.len() == 64 && !name.contains('/')
+        if name.len() == 64 && !name.contains('/') {
+            Ok(Self)
+        } else {
+            Err(())
+        }
     }
 }
 

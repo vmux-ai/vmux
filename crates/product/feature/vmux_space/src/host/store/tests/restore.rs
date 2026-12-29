@@ -140,8 +140,10 @@ fn duplicate_restored_ids_are_rejected_before_live_state_is_replaced() {
         );
         assert_eq!(fs::read_to_string(&fixture.path).unwrap(), body);
         assert_eq!(fs::read_to_string(fixture.preserved()).unwrap(), body);
+        let mut preserved_version = fixture.preserved().into_os_string();
+        preserved_version.push(".version");
         assert_eq!(
-            fs::read_to_string(StoreFiles(&fixture.preserved()).backup_version_path(),).unwrap(),
+            fs::read_to_string(PathBuf::from(preserved_version)).unwrap(),
             fs::read_to_string(StoreFiles(&fixture.path).version_path(),).unwrap()
         );
     }
