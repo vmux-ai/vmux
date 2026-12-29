@@ -23,16 +23,16 @@ pub(crate) struct LinuxKeyContext {
 
 struct LinuxKeyringProcess<'a> {
     command: &'a LinuxKeyringCommand,
+    stdin_secret: Option<&'a LinuxSecretText>,
 }
 
-impl LinuxKeyringProcess<'_> {
-    fn execute(
-        &self,
-        stdin_secret: Option<&LinuxSecretText>,
-    ) -> Result<LinuxKeyringOutput, LinuxKeyringError> {
-        let mut child = Command::new(self.command.program)
-            .args(&self.command.args)
-            .stdin(if stdin_secret.is_some() {
+impl TryFrom<LinuxKeyringProcess<'_>> for LinuxKeyringOutput {
+    type Error = LinuxKeyringError;
+
+    fn try_from(process: LinuxKeyringProcess<'_>) -> Result<Self, Self::Error> {
+        let mut child = Command::new(process.command.program)
+            .args(&process.command.args)
+            .stdin(if process.stdin_secret.is_some() {
                 Stdio::piped()
             } else {
                 Stdio::null()
@@ -44,20 +44,20 @@ impl LinuxKeyringProcess<'_> {
                 if error.kind() == io::ErrorKind::NotFound {
                     LinuxKeyringError::Unavailable(format!(
                         "{} is not installed or not on PATH",
-                        self.command.program
+                        process.command.program
                     ))
                 } else {
                     LinuxKeyringError::LockedOrDenied(format!(
                         "failed to spawn {}: {error}",
-                        self.command.program
+                        process.command.program
                     ))
                 }
             })?;
-        if let Some(secret) = stdin_secret {
+        if let Some(secret) = process.stdin_secret {
             let Some(mut stdin) = child.stdin.take() else {
                 return Err(LinuxKeyringError::LockedOrDenied(format!(
                     "failed to open stdin for {}",
-                    self.command.program
+                    process.command.program
                 )));
             };
             stdin
@@ -66,19 +66,19 @@ impl LinuxKeyringProcess<'_> {
                 .map_err(|error| {
                     LinuxKeyringError::LockedOrDenied(format!(
                         "failed to write secret to {}: {error}",
-                        self.command.program
+                        process.command.program
                     ))
                 })?;
         }
         let output = child.wait_with_output().map_err(|error| {
             LinuxKeyringError::LockedOrDenied(format!(
                 "failed waiting for {}: {error}",
-                self.command.program
+                process.command.program
             ))
         })?;
         let stdout_bytes = Zeroizing::new(output.stdout);
-        Ok(LinuxKeyringOutput {
-            backend: self.command.backend,
+        Ok(Self {
+            backend: process.command.backend,
             status_code: output.status.code(),
             stdout: String::from_utf8_lossy(&stdout_bytes).into_owned(),
             stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
@@ -86,13 +86,16 @@ impl LinuxKeyringProcess<'_> {
     }
 }
 
-struct LinuxCredentialStore {
+struct LinuxCredentialStore<'a> {
+    vault_id: &'a str,
     target: LinuxKeyringTarget,
     env: LinuxKeyringEnvironment,
 }
 
-impl LinuxCredentialStore {
-    fn for_vault(service: &str, vault_id: &str) -> Result<Self, String> {
+impl<'a> TryFrom<(&str, &'a str)> for LinuxCredentialStore<'a> {
+    type Error = String;
+
+    fn try_from((service, vault_id): (&str, &'a str)) -> Result<Self, Self::Error> {
         let target = VaultCredentialTarget::new(service, vault_id);
         let account = target.target_name()?;
         let label = format!(
@@ -103,44 +106,33 @@ impl LinuxCredentialStore {
         let keyring_target =
             LinuxKeyringTarget::new(service, account, label).map_err(|error| error.to_string())?;
         Ok(Self {
+            vault_id,
             target: keyring_target,
             env: LinuxKeyringEnvironment::from_env(),
         })
     }
+}
 
-    fn read_raw(&self) -> Result<Option<Zeroizing<Vec<u8>>>, LinuxKeyringError> {
-        let backends = self.env.planned_backends()?;
+impl TryFrom<&LinuxCredentialStore<'_>> for Option<Zeroizing<Vec<u8>>> {
+    type Error = LinuxKeyringError;
+
+    fn try_from(store: &LinuxCredentialStore<'_>) -> Result<Self, Self::Error> {
+        let backends = store.env.planned_backends()?;
         let mut last_unavailable = None;
         for backend in backends {
-            let command = self.target.lookup_command(backend);
-            match (LinuxKeyringProcess { command: &command })
-                .execute(None)
-                .and_then(|output| output.parse_lookup())
+            let command = store.target.lookup_command(backend);
+            match LinuxKeyringOutput::try_from(LinuxKeyringProcess {
+                command: &command,
+                stdin_secret: None,
+            })
+            .and_then(|output| output.parse_lookup())
             {
                 Err(error) if error.is_unavailable() => last_unavailable = Some(error.to_string()),
                 result => return result,
             }
         }
         let detail = last_unavailable.unwrap_or_else(|| "no keyring backend available".to_string());
-        Err(self.env.unavailable_diagnostic(&detail))
-    }
-
-    fn write_raw(&self, blob: &[u8]) -> Result<(), LinuxKeyringError> {
-        let backends = self.env.planned_backends()?;
-        let secret = LinuxSecretText::from(blob);
-        let mut last_unavailable = None;
-        for backend in backends {
-            let command = self.target.store_command(backend);
-            match (LinuxKeyringProcess { command: &command })
-                .execute(Some(&secret))
-                .and_then(|output| output.parse_write())
-            {
-                Err(error) if error.is_unavailable() => last_unavailable = Some(error.to_string()),
-                result => return result,
-            }
-        }
-        let detail = last_unavailable.unwrap_or_else(|| "no keyring backend available".to_string());
-        Err(self.env.unavailable_diagnostic(&detail))
+        Err(store.env.unavailable_diagnostic(&detail))
     }
 }
 
@@ -174,13 +166,12 @@ impl TryFrom<(&VaultKeyContext, &str)> for VaultKeyRead {
     type Error = String;
 
     fn try_from((context, vault_id): (&VaultKeyContext, &str)) -> Result<Self, String> {
-        let store = LinuxCredentialStore::for_vault(&context.service, vault_id)?;
-        let raw = store
-            .read_raw()
+        let store = LinuxCredentialStore::try_from((context.service.as_str(), vault_id))?;
+        let raw = Option::<Zeroizing<Vec<u8>>>::try_from(&store)
             .map_err(|error| error.to_string())?
             .ok_or_else(|| LOCKED.to_string())?;
         VaultKeyBlob::try_from(raw.as_slice())?
-            .key_for(vault_id)
+            .key_for(store.vault_id)
             .map(Self)
     }
 }
@@ -189,15 +180,15 @@ impl TryFrom<(&VaultKeyContext, &str)> for VaultKeyObserved {
     type Error = String;
 
     fn try_from((context, vault_id): (&VaultKeyContext, &str)) -> Result<Self, String> {
-        let store = LinuxCredentialStore::for_vault(&context.service, vault_id)?;
-        let raw = match store.read_raw() {
+        let store = LinuxCredentialStore::try_from((context.service.as_str(), vault_id))?;
+        let raw = match Option::<Zeroizing<Vec<u8>>>::try_from(&store) {
             Ok(Some(raw)) => raw,
             Ok(None) => return Ok(Self(None)),
             Err(error) if error.is_locked_or_unavailable() => return Ok(Self(None)),
             Err(error) => return Err(error.to_string()),
         };
         VaultKeyBlob::try_from(raw.as_slice())?
-            .key_for(vault_id)
+            .key_for(store.vault_id)
             .map(|key| Self(Some(key)))
     }
 }
@@ -218,16 +209,42 @@ impl TryFrom<(&VaultKeyContext, &str, &[u8])> for VaultKeyWritten {
     type Error = String;
 
     fn try_from((context, vault_id, key): (&VaultKeyContext, &str, &[u8])) -> Result<Self, String> {
-        let store = LinuxCredentialStore::for_vault(&context.service, vault_id)?;
-        let blob = VaultKeyBlob::new(vault_id, key)?;
+        let store = LinuxCredentialStore::try_from((context.service.as_str(), vault_id))?;
+        let blob = VaultKeyBlob::new(store.vault_id, key)?;
         let encoded = Zeroizing::<Vec<u8>>::from(&blob);
-        let created = store
-            .read_raw()
+        let created = Option::<Zeroizing<Vec<u8>>>::try_from(&store)
             .map_err(|error| error.to_string())?
             .is_none();
-        store
-            .write_raw(&encoded)
+        let backends = store
+            .env
+            .planned_backends()
             .map_err(|error| error.to_string())?;
+        let secret = LinuxSecretText::from(encoded.as_slice());
+        let mut last_unavailable = None;
+        let mut written = false;
+        for backend in backends {
+            let command = store.target.store_command(backend);
+            match LinuxKeyringOutput::try_from(LinuxKeyringProcess {
+                command: &command,
+                stdin_secret: Some(&secret),
+            })
+            .and_then(|output| output.parse_write())
+            {
+                Err(error) if error.is_unavailable() => {
+                    last_unavailable = Some(error.to_string());
+                }
+                Ok(()) => {
+                    written = true;
+                    break;
+                }
+                Err(error) => return Err(error.to_string()),
+            }
+        }
+        if !written {
+            let detail =
+                last_unavailable.unwrap_or_else(|| "no keyring backend available".to_string());
+            return Err(store.env.unavailable_diagnostic(&detail).to_string());
+        }
         Ok(Self(KeyWriteReceipt { created }))
     }
 }

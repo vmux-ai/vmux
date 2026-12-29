@@ -5,12 +5,11 @@ use crate::event::{
     SimulatorClipboardPasteRequest, SimulatorClipboardSelectAllRequest,
     SimulatorInputHardwareButtonRequest, SimulatorInputKeyRequest,
     SimulatorInputModifiedKeyRequest, SimulatorInputTextRequest, SimulatorKeyModifiers,
-    SimulatorTouch, SimulatorTouchPhase, SimulatorUiState,
+    SimulatorSoftwareKeyboard, SimulatorTouch, SimulatorTouchPhase, SimulatorUiState,
 };
 use crate::url::SimulatorRoute;
 use dioxus::html::geometry::ClientPoint;
 use dioxus::prelude::*;
-use keyboard::{BrowserCode, BrowserKey};
 use logs_pane::SimulatorLogsPane;
 use mirror::{Mirror, PointerRelease};
 use vmux_ui::MasterDetailShell;
@@ -100,8 +99,8 @@ struct CanvasStream {
     height: u32,
 }
 
-impl CanvasStream {
-    fn new(port: u16, capability: String, width: u32, height: u32) -> Self {
+impl From<(u16, String, u32, u32)> for CanvasStream {
+    fn from((port, capability, width, height): (u16, String, u32, u32)) -> Self {
         Self {
             canvas_id: format!("simulator-stream-{capability}"),
             loader_id: format!("simulator-loader-{capability}"),
@@ -112,8 +111,10 @@ impl CanvasStream {
             height,
         }
     }
+}
 
-    fn start_script(&self) -> String {
+impl From<&CanvasStream> for String {
+    fn from(stream: &CanvasStream) -> Self {
         format!(
             r#"
 const key = "{canvas_id}";
@@ -192,25 +193,13 @@ try {{
 }}
 }})();
 "#,
-            canvas_id = self.canvas_id,
-            loader_id = self.loader_id,
-            device_label_id = self.device_label_id,
-            port = self.port,
-            capability = self.capability,
-            width = self.width,
-            height = self.height,
-        )
-    }
-
-    fn stop_script(&self) -> String {
-        format!(
-            r#"
-const streams = globalThis.__vmuxSimulatorStreams;
-const controller = streams?.get("{}");
-controller?.abort();
-streams?.delete("{}");
-"#,
-            self.canvas_id, self.canvas_id,
+            canvas_id = stream.canvas_id,
+            loader_id = stream.loader_id,
+            device_label_id = stream.device_label_id,
+            port = stream.port,
+            capability = stream.capability,
+            width = stream.width,
+            height = stream.height,
         )
     }
 }
@@ -231,80 +220,78 @@ impl From<&Event<KeyboardData>> for SimulatorKeyEvent {
     }
 }
 
-impl SimulatorKeyEvent {
-    fn is_software_keyboard_shortcut(&self) -> bool {
-        self.modifiers.meta()
-            && !self.modifiers.ctrl()
-            && !self.modifiers.alt()
-            && !self.modifiers.shift()
-            && self.key.eq_ignore_ascii_case("k")
-    }
-
-    fn send_clipboard(&self) -> bool {
-        if !self.modifiers.meta()
-            || self.modifiers.ctrl()
-            || self.modifiers.alt()
-            || self.modifiers.shift()
-        {
-            return false;
+impl From<SimulatorKeyEvent> for bool {
+    fn from(event: SimulatorKeyEvent) -> Self {
+        let meta_only = event.modifiers.meta()
+            && !event.modifiers.ctrl()
+            && !event.modifiers.alt()
+            && !event.modifiers.shift();
+        if meta_only && event.key.eq_ignore_ascii_case("k") {
+            let _ = send(&SimulatorSoftwareKeyboard);
+            return true;
         }
-        match self.key.to_ascii_lowercase().as_str() {
-            "a" => {
-                let _ = send(&SimulatorClipboardSelectAllRequest);
-            }
-            "c" => {
-                let _ = send(&SimulatorClipboardCopyRequest);
-            }
-            "x" => {
-                let _ = send(&SimulatorClipboardCutRequest);
-            }
-            "v" => {
-                let _ = send(&SimulatorClipboardPasteRequest);
-            }
-            _ => return false,
-        }
-        true
-    }
-
-    fn send_keystroke(&self) -> bool {
-        if self.modifiers.meta()
-            && !self.modifiers.ctrl()
-            && !self.modifiers.alt()
-            && !self.modifiers.shift()
-        {
-            let button = match self.key.to_ascii_lowercase().as_str() {
-                "h" => Some(HardwareButton::Home),
-                "l" => Some(HardwareButton::Lock),
-                "s" => Some(HardwareButton::Siri),
-                _ => None,
-            };
-            if let Some(button) = button {
-                let _ = send(&SimulatorInputHardwareButtonRequest { button });
-                return true;
+        if meta_only {
+            match event.key.to_ascii_lowercase().as_str() {
+                "a" => {
+                    let _ = send(&SimulatorClipboardSelectAllRequest);
+                    return true;
+                }
+                "c" => {
+                    let _ = send(&SimulatorClipboardCopyRequest);
+                    return true;
+                }
+                "x" => {
+                    let _ = send(&SimulatorClipboardCutRequest);
+                    return true;
+                }
+                "v" => {
+                    let _ = send(&SimulatorClipboardPasteRequest);
+                    return true;
+                }
+                "h" => {
+                    let _ = send(&SimulatorInputHardwareButtonRequest {
+                        button: HardwareButton::Home,
+                    });
+                    return true;
+                }
+                "l" => {
+                    let _ = send(&SimulatorInputHardwareButtonRequest {
+                        button: HardwareButton::Lock,
+                    });
+                    return true;
+                }
+                "s" => {
+                    let _ = send(&SimulatorInputHardwareButtonRequest {
+                        button: HardwareButton::Siri,
+                    });
+                    return true;
+                }
+                _ => {}
             }
         }
         let modifiers = SimulatorKeyModifiers {
-            control: self.modifiers.ctrl(),
-            shift: self.modifiers.shift(),
-            alt: self.modifiers.alt(),
-            meta: self.modifiers.meta(),
+            control: event.modifiers.ctrl(),
+            shift: event.modifiers.shift(),
+            alt: event.modifiers.alt(),
+            meta: event.modifiers.meta(),
         };
-        if !modifiers.is_empty() {
-            let Some(code) = BrowserCode::new(self.code.clone()).hid_code() else {
+        if modifiers != SimulatorKeyModifiers::default() {
+            let Ok(request) =
+                SimulatorInputModifiedKeyRequest::try_from((event.code.as_str(), modifiers))
+            else {
                 return false;
             };
-            let _ = send(&SimulatorInputModifiedKeyRequest { code, modifiers });
+            let _ = send(&request);
             return true;
         }
-        let browser_key = BrowserKey::new(self.key.clone());
-        if let Some(code) = browser_key.hid_code() {
-            let _ = send(&SimulatorInputKeyRequest { code });
+        if let Ok(request) = SimulatorInputKeyRequest::try_from(event.key.as_str()) {
+            let _ = send(&request);
             return true;
         }
-        let Some(text) = browser_key.text() else {
+        let Ok(request) = SimulatorInputTextRequest::try_from(event.key.as_str()) else {
             return false;
         };
-        let _ = send(&SimulatorInputTextRequest { text });
+        let _ = send(&request);
         true
     }
 }
@@ -318,143 +305,145 @@ struct PointerSession {
     home_candidate: bool,
     home: bool,
     touch_started: bool,
+    emitted_touch: Option<(SimulatorTouchPhase, (f32, f32))>,
 }
 
 impl PointerSession {
     const HOME_ACTIVATION_DISTANCE: f32 = 0.03;
     const HOME_COMPLETION_DISTANCE: f32 = 0.08;
     const HOME_START_Y: f32 = 0.88;
+}
 
-    fn start(
-        event: &Event<PointerData>,
-        size: (f64, f64),
-    ) -> Option<(Self, Option<SimulatorTouch>)> {
+impl TryFrom<(&Event<PointerData>, (f64, f64))> for PointerSession {
+    type Error = ();
+
+    fn try_from((event, size): (&Event<PointerData>, (f64, f64))) -> Result<Self, Self::Error> {
+        if size.0 <= 0.0 || size.1 <= 0.0 {
+            return Err(());
+        }
         let client = event.client_coordinates();
         let local = event.element_coordinates();
         let origin = (client.x - local.x, client.y - local.y);
-        let point = Self::fraction((client.x, client.y), origin, size)?;
+        let point = (
+            ((client.x - origin.0) / size.0).clamp(0.0, 1.0) as f32,
+            ((client.y - origin.1) / size.1).clamp(0.0, 1.0) as f32,
+        );
         let home_candidate = point.1 >= Self::HOME_START_Y;
-        let session = Self {
+        let touch_started = !home_candidate;
+        Ok(Self {
             origin,
             size,
             start: point,
             last: point,
             home_candidate,
             home: false,
-            touch_started: !home_candidate,
-        };
-        let touch = session
-            .touch_started
-            .then(|| session.touch(SimulatorTouchPhase::Down));
-        Some((session, touch))
+            touch_started,
+            emitted_touch: touch_started.then_some((SimulatorTouchPhase::Down, point)),
+        })
     }
+}
 
-    fn move_to(mut self, point: ClientPoint) -> Option<(Self, Option<SimulatorTouch>)> {
-        let point = Self::fraction((point.x, point.y), self.origin, self.size)?;
-        if point == self.last {
-            return None;
+impl TryFrom<(PointerSession, ClientPoint)> for PointerSession {
+    type Error = ();
+
+    fn try_from((mut session, point): (PointerSession, ClientPoint)) -> Result<Self, Self::Error> {
+        if session.size.0 <= 0.0 || session.size.1 <= 0.0 {
+            return Err(());
         }
-        self.last = point;
-        if !self.home && self.activates_home() {
-            self.home = true;
-            return Some((self, None));
+        let point = (
+            ((point.x - session.origin.0) / session.size.0).clamp(0.0, 1.0) as f32,
+            ((point.y - session.origin.1) / session.size.1).clamp(0.0, 1.0) as f32,
+        );
+        if point == session.last {
+            return Err(());
         }
-        if self.home_candidate && self.rejects_home() {
-            self.home_candidate = false;
-            self.home = false;
-            self.touch_started = true;
-            return Some((
-                self,
-                Some(Self::touch_at(self.start, SimulatorTouchPhase::Down)),
-            ));
+        session.last = point;
+        let dx = session.last.0 - session.start.0;
+        let dy = session.last.1 - session.start.1;
+        let activates_home =
+            session.home_candidate && dy < -Self::HOME_ACTIVATION_DISTANCE && dy.abs() > dx.abs();
+        if !session.home && activates_home {
+            session.home = true;
+            session.emitted_touch = None;
+            return Ok(session);
         }
-        let touch = self
+        let distance = (dx.powi(2) + dy.powi(2)).sqrt();
+        let rejects_home = session.home_candidate
+            && distance >= Self::HOME_ACTIVATION_DISTANCE
+            && (dy >= 0.0 || dx.abs() >= dy.abs());
+        if rejects_home {
+            session.home_candidate = false;
+            session.home = false;
+            session.touch_started = true;
+            session.emitted_touch = Some((SimulatorTouchPhase::Down, session.start));
+            return Ok(session);
+        }
+        session.emitted_touch = session
             .touch_started
-            .then(|| self.touch(SimulatorTouchPhase::Move));
-        Some((self, touch))
+            .then_some((SimulatorTouchPhase::Move, session.last));
+        Ok(session)
     }
+}
 
-    fn release_at(mut self, point: ClientPoint) -> PointerRelease {
-        if let Some(point) = Self::fraction((point.x, point.y), self.origin, self.size) {
-            self.last = point;
+impl From<(PointerSession, ClientPoint)> for PointerRelease {
+    fn from((mut session, point): (PointerSession, ClientPoint)) -> Self {
+        if session.size.0 > 0.0 && session.size.1 > 0.0 {
+            session.last = (
+                ((point.x - session.origin.0) / session.size.0).clamp(0.0, 1.0) as f32,
+                ((point.y - session.origin.1) / session.size.1).clamp(0.0, 1.0) as f32,
+            );
         }
-        if !self.home {
-            if !self.touch_started {
-                return PointerRelease::touch(Self::touch_at(self.start, SimulatorTouchPhase::Tap));
+        if !session.home {
+            let (phase, target) = if !session.touch_started {
+                (SimulatorTouchPhase::Tap, session.start)
+            } else {
+                (SimulatorTouchPhase::Up, session.last)
+            };
+            return Self {
+                touch: Some(SimulatorTouch {
+                    phase,
+                    x: target.0,
+                    y: target.1,
+                }),
+                home: false,
+            };
+        }
+        let dx = session.last.0 - session.start.0;
+        let dy = session.last.1 - session.start.1;
+        if dy < -PointerSession::HOME_COMPLETION_DISTANCE && dy.abs() > dx.abs() {
+            Self {
+                touch: None,
+                home: true,
             }
-            return PointerRelease::touch(self.touch(SimulatorTouchPhase::Up));
-        }
-        if self.completes_home() {
-            PointerRelease::home()
         } else {
-            PointerRelease::none()
+            Self::default()
         }
     }
+}
 
-    fn cancel(self) -> PointerRelease {
-        if self.home || !self.touch_started {
-            PointerRelease::none()
+impl From<PointerSession> for PointerRelease {
+    fn from(session: PointerSession) -> Self {
+        if session.home || !session.touch_started {
+            Self::default()
         } else {
-            PointerRelease::touch(self.touch(SimulatorTouchPhase::Cancel))
+            Self {
+                touch: Some(SimulatorTouch {
+                    phase: SimulatorTouchPhase::Cancel,
+                    x: session.last.0,
+                    y: session.last.1,
+                }),
+                home: false,
+            }
         }
     }
+}
 
-    fn touch(self, phase: SimulatorTouchPhase) -> SimulatorTouch {
-        Self::touch_at(self.last, phase)
-    }
-
-    fn touch_at(point: (f32, f32), phase: SimulatorTouchPhase) -> SimulatorTouch {
-        SimulatorTouch {
-            phase,
-            x: point.0,
-            y: point.1,
-        }
-    }
-
-    fn is_home(self) -> bool {
-        self.home
-    }
-
-    fn home_progress(self) -> f32 {
-        if !self.home {
+impl From<PointerSession> for f32 {
+    fn from(session: PointerSession) -> Self {
+        if !session.home {
             return 0.0;
         }
-        ((self.start.1 - self.last.1) / 0.35).clamp(0.0, 1.0)
-    }
-
-    fn completes_home(self) -> bool {
-        let dx = self.last.0 - self.start.0;
-        let dy = self.last.1 - self.start.1;
-        dy < -Self::HOME_COMPLETION_DISTANCE && dy.abs() > dx.abs()
-    }
-
-    fn activates_home(self) -> bool {
-        if !self.home_candidate {
-            return false;
-        }
-        let dx = self.last.0 - self.start.0;
-        let dy = self.last.1 - self.start.1;
-        dy < -Self::HOME_ACTIVATION_DISTANCE && dy.abs() > dx.abs()
-    }
-
-    fn rejects_home(self) -> bool {
-        if !self.home_candidate {
-            return false;
-        }
-        let dx = self.last.0 - self.start.0;
-        let dy = self.last.1 - self.start.1;
-        let distance = (dx.powi(2) + dy.powi(2)).sqrt();
-        distance >= Self::HOME_ACTIVATION_DISTANCE && (dy >= 0.0 || dx.abs() >= dy.abs())
-    }
-
-    fn fraction(point: (f64, f64), origin: (f64, f64), size: (f64, f64)) -> Option<(f32, f32)> {
-        if size.0 <= 0.0 || size.1 <= 0.0 {
-            return None;
-        }
-        Some((
-            ((point.0 - origin.0) / size.0).clamp(0.0, 1.0) as f32,
-            ((point.1 - origin.1) / size.1).clamp(0.0, 1.0) as f32,
-        ))
+        ((session.start.1 - session.last.1) / 0.35).clamp(0.0, 1.0)
     }
 }
 
@@ -472,22 +461,21 @@ mod tests {
             home_candidate: true,
             home: false,
             touch_started: false,
+            emitted_touch: None,
         };
-        let (session, touch) = session
-            .move_to(ClientPoint::new(50.0, 90.0))
+        let session = PointerSession::try_from((session, ClientPoint::new(50.0, 90.0)))
             .expect("home activation");
         assert!(session.home);
-        assert!(touch.is_none());
+        assert!(session.emitted_touch.is_none());
 
-        let (session, touch) = session
-            .move_to(ClientPoint::new(70.0, 90.0))
+        let session = PointerSession::try_from((session, ClientPoint::new(70.0, 90.0)))
             .expect("fallback touch");
         assert!(!session.home);
         assert_eq!(
-            touch.map(|touch| touch.phase),
+            session.emitted_touch.map(|(phase, _)| phase),
             Some(SimulatorTouchPhase::Down)
         );
-        let release = session.release_at(ClientPoint::new(70.0, 90.0));
+        let release = PointerRelease::from((session, ClientPoint::new(70.0, 90.0)));
         assert!(matches!(
             release.touch,
             Some(SimulatorTouch {

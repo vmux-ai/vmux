@@ -89,13 +89,6 @@ impl VaultOperation {
         !matches!(self.state, VaultOperationState::Completed(_))
     }
 
-    pub fn authorization(&self) -> Option<&VaultAuthorization> {
-        let VaultOperationState::Authorizing(authorization) = &self.state else {
-            return None;
-        };
-        Some(authorization)
-    }
-
     pub fn completion(&self) -> Option<&VaultCompletion> {
         let VaultOperationState::Completed(completion) = &self.state else {
             return None;
