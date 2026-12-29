@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::{QueryData, QueryFilter};
 use vmux_ecs::{JobWake, OperationBundle, OperationState};
 use vmux_job::BlockingTaskFailed;
 
@@ -118,31 +119,42 @@ impl From<(Entity, &DemoRunBound, Result<(), String>)> for DemoRunCompleted {
     }
 }
 
-type BlockingOutcomeData<D, O> = (
-    D,
-    Option<&'static O>,
-    Option<&'static BlockingTaskFailed<O>>,
-);
+#[derive(QueryData)]
+#[query_data(mutable)]
+struct RunOutcome<O: Component> {
+    entity: Entity,
+    run: &'static mut DemoRunBound,
+    phase: &'static mut DemoRunPhase,
+    outcome: Option<&'static O>,
+    failed: Option<&'static BlockingTaskFailed<O>>,
+}
 
-type BlockingOutcomeFilter<O> = Or<(With<O>, With<BlockingTaskFailed<O>>)>;
+#[derive(QueryData)]
+#[query_data(mutable)]
+struct TaskOutcome<O: Component> {
+    entity: Entity,
+    task: &'static DemoTask,
+    phase: &'static mut DemoTaskPhase,
+    outcome: Option<&'static O>,
+    failed: Option<&'static BlockingTaskFailed<O>>,
+}
+
+#[derive(QueryFilter)]
+struct BlockingOutcomeFilter<O: Component> {
+    _ready: Or<(With<O>, With<BlockingTaskFailed<O>>)>,
+}
 
 fn collect_utility(
-    mut runs: Query<
-        BlockingOutcomeData<
-            (Entity, &'static DemoRunBound, &'static mut DemoRunPhase),
-            DemoUtilityOutcome,
-        >,
-        BlockingOutcomeFilter<DemoUtilityOutcome>,
-    >,
+    mut runs: Query<RunOutcome<DemoUtilityOutcome>, BlockingOutcomeFilter<DemoUtilityOutcome>>,
     mut completed: MessageWriter<DemoRunCompleted>,
     mut commands: Commands,
 ) {
-    for ((run_entity, run, mut phase), outcome, failed) in &mut runs {
+    for mut item in &mut runs {
         commands
-            .entity(run_entity)
+            .entity(item.entity)
             .remove::<(DemoUtilityOutcome, BlockingTaskFailed<DemoUtilityOutcome>)>();
-        *phase = DemoRunPhase::Done;
-        let result = match (outcome, failed) {
+        *item.phase = DemoRunPhase::Done;
+        let result = match (item.outcome, item.failed) {
             (Some(outcome), _) => outcome.0.clone(),
             (None, Some(failed)) => Err(failed.error.to_string()),
             (None, None) => continue,
@@ -150,27 +162,22 @@ fn collect_utility(
         let state = result
             .as_ref()
             .map_or(OperationState::Failed, |_| OperationState::Succeeded);
-        commands.entity(run_entity).insert(state);
-        completed.write(DemoRunCompleted::from((run_entity, run, result)));
+        commands.entity(item.entity).insert(state);
+        completed.write(DemoRunCompleted::from((item.entity, &*item.run, result)));
     }
 }
 
 fn collect_load(
-    mut runs: Query<
-        BlockingOutcomeData<
-            (Entity, &'static mut DemoRunBound, &'static mut DemoRunPhase),
-            DemoLoadOutcome,
-        >,
-        BlockingOutcomeFilter<DemoLoadOutcome>,
-    >,
+    mut runs: Query<RunOutcome<DemoLoadOutcome>, BlockingOutcomeFilter<DemoLoadOutcome>>,
     mut completed: MessageWriter<DemoRunCompleted>,
     mut commands: Commands,
 ) {
-    for ((run_entity, mut run, mut phase), outcome, failed) in &mut runs {
+    for mut item in &mut runs {
+        let run_entity = item.entity;
         commands
             .entity(run_entity)
             .remove::<(DemoLoadOutcome, BlockingTaskFailed<DemoLoadOutcome>)>();
-        let result = match (outcome, failed) {
+        let result = match (item.outcome, item.failed) {
             (Some(DemoLoadOutcome(res)), _) => res.clone(),
             (None, Some(failed)) => Err(failed.error.to_string()),
             (None, None) => continue,
@@ -178,19 +185,19 @@ fn collect_load(
         let loaded = match result {
             Ok(loaded) => loaded,
             Err(error) => {
-                *phase = DemoRunPhase::Done;
+                *item.phase = DemoRunPhase::Done;
                 commands.entity(run_entity).insert(OperationState::Failed);
-                completed.write(DemoRunCompleted::from((run_entity, &*run, Err(error))));
+                completed.write(DemoRunCompleted::from((run_entity, &*item.run, Err(error))));
                 continue;
             }
         };
-        let selected: BTreeSet<&str> = run.options.only.iter().map(String::as_str).collect();
+        let selected: BTreeSet<&str> = item.run.options.only.iter().map(String::as_str).collect();
         let stale_set: BTreeSet<&str> = loaded.stale_slugs.iter().map(String::as_str).collect();
         let wanted = |slug: &str| {
             (selected.is_empty() || selected.contains(slug))
-                && (!run.options.only_stale || stale_set.contains(slug))
+                && (!item.run.options.only_stale || stale_set.contains(slug))
         };
-        if run.options.screenshots {
+        if item.run.options.screenshots {
             let selected_shots: Vec<_> = loaded
                 .catalog
                 .screenshots
@@ -244,38 +251,37 @@ fn collect_load(
                 }))),
             ));
         }
-        run.options.out_dir = loaded.out_dir;
-        *phase = DemoRunPhase::Executing;
+        item.run.options.out_dir = loaded.out_dir;
+        *item.phase = DemoRunPhase::Executing;
     }
 }
 
 fn collect_shot_tasks(
     mut tasks: Query<
-        BlockingOutcomeData<
-            (Entity, &'static DemoTask, &'static mut DemoTaskPhase),
-            DemoCaptureShotOutcome,
-        >,
+        TaskOutcome<DemoCaptureShotOutcome>,
         BlockingOutcomeFilter<DemoCaptureShotOutcome>,
     >,
     mut commands: Commands,
 ) {
-    for ((entity, task, mut phase), outcome, failed) in &mut tasks {
-        commands.entity(entity).remove::<(
+    for mut item in &mut tasks {
+        commands.entity(item.entity).remove::<(
             DemoCaptureShotOutcome,
             BlockingTaskFailed<DemoCaptureShotOutcome>,
         )>();
-        *phase = match (outcome, failed) {
+        *item.phase = match (item.outcome, item.failed) {
             (Some(DemoCaptureShotOutcome(Ok(_))), _) => {
-                commands.entity(entity).insert(OperationState::Succeeded);
+                commands
+                    .entity(item.entity)
+                    .insert(OperationState::Succeeded);
                 DemoTaskPhase::Succeeded
             }
             (Some(DemoCaptureShotOutcome(Err(error))), _) => {
-                commands.entity(entity).insert(OperationState::Failed);
-                DemoTaskPhase::Failed(format!("[{}] {error}", task.slug))
+                commands.entity(item.entity).insert(OperationState::Failed);
+                DemoTaskPhase::Failed(format!("[{}] {error}", item.task.slug))
             }
             (None, Some(failed)) => {
-                commands.entity(entity).insert(OperationState::Failed);
-                DemoTaskPhase::Failed(format!("[{}] {}", task.slug, failed.error))
+                commands.entity(item.entity).insert(OperationState::Failed);
+                DemoTaskPhase::Failed(format!("[{}] {}", item.task.slug, failed.error))
             }
             (None, None) => continue,
         };
@@ -284,34 +290,32 @@ fn collect_shot_tasks(
 
 fn collect_video_tasks(
     mut tasks: Query<
-        BlockingOutcomeData<
-            (Entity, &'static DemoTask, &'static mut DemoTaskPhase),
-            DemoRecordVideoOutcome,
-        >,
+        TaskOutcome<DemoRecordVideoOutcome>,
         BlockingOutcomeFilter<DemoRecordVideoOutcome>,
     >,
     mut commands: Commands,
 ) {
-    for ((entity, task, mut phase), outcome, failed) in &mut tasks {
-        commands.entity(entity).remove::<(
+    for mut item in &mut tasks {
+        commands.entity(item.entity).remove::<(
             DemoRecordVideoOutcome,
             BlockingTaskFailed<DemoRecordVideoOutcome>,
         )>();
-        match (outcome, failed) {
+        match (item.outcome, item.failed) {
             (Some(DemoRecordVideoOutcome(Ok(recorded))), _) => {
-                *phase = DemoTaskPhase::Succeeded;
-                commands.entity(entity).insert((
+                *item.phase = DemoTaskPhase::Succeeded;
+                commands.entity(item.entity).insert((
                     OperationState::Succeeded,
                     DemoTaskRecorded(recorded.clone()),
                 ));
             }
             (Some(DemoRecordVideoOutcome(Err(error))), _) => {
-                commands.entity(entity).insert(OperationState::Failed);
-                *phase = DemoTaskPhase::Failed(format!("[{}] {error}", task.slug));
+                commands.entity(item.entity).insert(OperationState::Failed);
+                *item.phase = DemoTaskPhase::Failed(format!("[{}] {error}", item.task.slug));
             }
             (None, Some(failed)) => {
-                commands.entity(entity).insert(OperationState::Failed);
-                *phase = DemoTaskPhase::Failed(format!("[{}] {}", task.slug, failed.error));
+                commands.entity(item.entity).insert(OperationState::Failed);
+                *item.phase =
+                    DemoTaskPhase::Failed(format!("[{}] {}", item.task.slug, failed.error));
             }
             (None, None) => {}
         }
@@ -480,22 +484,19 @@ fn finalize(
 
 fn collect_finalize(
     mut runs: Query<
-        BlockingOutcomeData<
-            (Entity, &'static DemoRunBound, &'static mut DemoRunPhase),
-            DemoFinalizeManifestOutcome,
-        >,
+        RunOutcome<DemoFinalizeManifestOutcome>,
         BlockingOutcomeFilter<DemoFinalizeManifestOutcome>,
     >,
     mut completed: MessageWriter<DemoRunCompleted>,
     mut commands: Commands,
 ) {
-    for ((run_entity, run, mut run_phase), outcome, failed) in &mut runs {
-        commands.entity(run_entity).remove::<(
+    for mut item in &mut runs {
+        commands.entity(item.entity).remove::<(
             DemoFinalizeManifestOutcome,
             BlockingTaskFailed<DemoFinalizeManifestOutcome>,
         )>();
-        *run_phase = DemoRunPhase::Done;
-        let result = match (outcome, failed) {
+        *item.phase = DemoRunPhase::Done;
+        let result = match (item.outcome, item.failed) {
             (Some(outcome), _) => outcome.0.clone(),
             (None, Some(failed)) => Err(failed.error.to_string()),
             (None, None) => continue,
@@ -503,8 +504,8 @@ fn collect_finalize(
         let state = result
             .as_ref()
             .map_or(OperationState::Failed, |_| OperationState::Succeeded);
-        commands.entity(run_entity).insert(state);
-        completed.write(DemoRunCompleted::from((run_entity, run, result)));
+        commands.entity(item.entity).insert(state);
+        completed.write(DemoRunCompleted::from((item.entity, &*item.run, result)));
     }
 }
 

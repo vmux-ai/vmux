@@ -44,6 +44,7 @@ use crate::debug::jobs::TemporaryValue;
 use crate::debug::jobs::ToolOutput;
 use crate::repository::Checkout;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryFilter;
 use bevy_ecs::relationship::Relationship;
 use bevy_ecs::system::SystemParam;
 use std::path::PathBuf;
@@ -248,4 +249,10 @@ pub(super) type SnapshotRequestRow = (
     &'static mut Sequence,
 );
 
-pub(super) type ActiveRequest = (With<Root>, Without<Io>, Without<Complete>, Without<Failed>);
+#[derive(QueryFilter)]
+pub(super) struct ActiveRequest {
+    _root: With<Root>,
+    _not_io: Without<Io>,
+    _incomplete: Without<Complete>,
+    _unfailed: Without<Failed>,
+}

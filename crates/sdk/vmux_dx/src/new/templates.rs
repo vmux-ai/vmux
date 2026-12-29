@@ -195,9 +195,10 @@ impl Plugin for PlanPlugin {
     }
 }
 
-type PlanFilter = (Without<ScaffoldPlanned>, Without<CliOutcome>);
-
-fn plan_app(requests: Query<(Entity, &ScaffoldSpec), PlanFilter>, mut commands: Commands) {
+fn plan_app(
+    requests: Query<(Entity, &ScaffoldSpec), (Without<ScaffoldPlanned>, Without<CliOutcome>)>,
+    mut commands: Commands,
+) {
     for (entity, request) in &requests {
         if request.kind != TargetKind::App {
             continue;
@@ -282,7 +283,10 @@ fn plan_app(requests: Query<(Entity, &ScaffoldSpec), PlanFilter>, mut commands: 
     }
 }
 
-fn plan_crate(requests: Query<(Entity, &ScaffoldSpec), PlanFilter>, mut commands: Commands) {
+fn plan_crate(
+    requests: Query<(Entity, &ScaffoldSpec), (Without<ScaffoldPlanned>, Without<CliOutcome>)>,
+    mut commands: Commands,
+) {
     for (entity, request) in &requests {
         let (member_prefix, license, feature_path, categories, features_section, kind_label) =
             match request.kind {
@@ -373,7 +377,10 @@ fn plan_crate(requests: Query<(Entity, &ScaffoldSpec), PlanFilter>, mut commands
     }
 }
 
-fn plan_module(requests: Query<(Entity, &ScaffoldSpec), PlanFilter>, mut commands: Commands) {
+fn plan_module(
+    requests: Query<(Entity, &ScaffoldSpec), (Without<ScaffoldPlanned>, Without<CliOutcome>)>,
+    mut commands: Commands,
+) {
     for (entity, request) in &requests {
         if request.kind != TargetKind::Plugin {
             continue;
