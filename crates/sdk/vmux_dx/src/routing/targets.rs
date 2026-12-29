@@ -2,41 +2,56 @@ use super::{
     AutoBuild, PlanFilter, PlanRow, Planned, PushRequest, PushStep, RouteStep,
     desktop_plan::PushDesktopDevPlan,
 };
-use crate::cargo;
-use crate::debug;
-use crate::project_config::DxProjectConfig;
 use crate::steps::{
     AutoTailwindStep, BinaryenStep, CssStep, DesktopPackageStep, DioxusStep, FlattenWebStep,
     NativeToolsStep, PackageToolsStep, ReleaseIosStep, ResourcesIosStep, SeedStep,
     StorageCheckStep, StorageFinishStep, StoragePreflightStep, TailwindStep, VerifyIosStep,
 };
-use crate::workspace;
-use bevy_app::App;
-use bevy_app::Update;
+use crate::{cargo, debug, project_config::DxProjectConfig, workspace};
+use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use std::ffi::OsString;
 use vmux_ecs::OperationState;
 use vmux_ecs::cli::CliOutcome;
 
 pub(super) struct TargetsPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Phase {
+    Prepare,
+    Desktop,
+    MobileAndWeb,
+    Finish,
+}
+
 impl bevy_app::Plugin for TargetsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
             (
-                plan_provider,
-                prepare_build,
-                plan_desktop_dev,
-                plan_desktop_package,
-                plan_mobile_release,
-                plan_mobile,
-                plan_web,
-                refuse_build,
-                finish_build_plan,
+                Phase::Prepare,
+                Phase::Desktop,
+                Phase::MobileAndWeb,
+                Phase::Finish,
             )
                 .chain()
                 .in_set(RouteStep::Targets),
+        )
+        .add_systems(
+            Update,
+            (
+                (plan_provider, prepare_build)
+                    .chain()
+                    .in_set(Phase::Prepare),
+                (plan_desktop_dev, plan_desktop_package)
+                    .chain()
+                    .in_set(Phase::Desktop),
+                (plan_mobile_release, plan_mobile, plan_web)
+                    .chain()
+                    .in_set(Phase::MobileAndWeb),
+                (refuse_build, finish_build_plan)
+                    .chain()
+                    .in_set(Phase::Finish),
+            ),
         );
     }
 }
@@ -138,11 +153,6 @@ fn plan_desktop_dev(
         let platform = vmux_ecs::cli::CliArgValue::from((invocation, "platform"))
             .0
             .unwrap_or("desktop");
-        let mut forwarded = invocation
-            .arguments
-            .get("forward")
-            .cloned()
-            .unwrap_or_default();
         if !(dispatch.is_none()
             && ((invocation.command == "dx.build") || auto_build)
             && (platform == "desktop" && profile == "dev"))
@@ -169,18 +179,17 @@ fn plan_desktop_dev(
                 "-p".into(),
                 config.targets.desktop_package(&config.project.name).into(),
             ];
-            if let Some(bin) = config
-                .targets
-                .desktop
-                .as_ref()
-                .and_then(|desktop| desktop.bin.as_deref())
+            if let Some(desktop) = &config.targets.desktop
+                && let Some(bin) = desktop.bin.as_deref()
             {
                 args.extend(["--bin".into(), bin.into()]);
             }
             if let Some(features) = vmux_ecs::cli::CliArgOsValue::from((invocation, "features")).0 {
                 args.extend(["--features".into(), features.to_owned()]);
             }
-            args.append(&mut forwarded);
+            if let Some(forwarded) = invocation.arguments.get("forward") {
+                args.extend(forwarded.iter().cloned());
+            }
             commands.queue(PushRequest::from((
                 entity,
                 "Build desktop app",
@@ -197,7 +206,11 @@ fn plan_desktop_dev(
             entity,
             invocation: invocation.clone(),
             config,
-            forwarded,
+            forwarded: invocation
+                .arguments
+                .get("forward")
+                .cloned()
+                .unwrap_or_default(),
         });
     }
 }
@@ -231,7 +244,7 @@ fn plan_desktop_package(
                 },
             )));
             let mut args = vec![
-                OsString::from("build"),
+                "build".into(),
                 "--release".into(),
                 "-p".into(),
                 config.targets.desktop_package(&config.project.name).into(),
@@ -326,28 +339,20 @@ fn plan_mobile(
         let platform = vmux_ecs::cli::CliArgValue::from((invocation, "platform"))
             .0
             .unwrap_or("desktop");
-        let mut forwarded = invocation
-            .arguments
-            .get("forward")
-            .cloned()
-            .unwrap_or_default();
         if !(dispatch.is_none()
             && ((invocation.command == "dx.build") || auto_build)
             && ((platform == "ios" && profile != "release") || platform == "android"))
         {
             continue;
         }
-        let mobile_package = configs
-            .get(entity)
-            .ok()
-            .and_then(|cfg| cfg.targets.mobile.as_ref())
-            .map(|mobile| mobile.package.clone())
-            .unwrap_or_else(|| {
-                configs
-                    .get(entity)
-                    .map(|cfg| cfg.project.name.clone())
-                    .unwrap_or_default()
-            });
+        let mobile_package = match configs.get(entity) {
+            Ok(cfg) => cfg
+                .targets
+                .mobile
+                .as_ref()
+                .map_or_else(|| cfg.project.name.clone(), |m| m.package.clone()),
+            Err(_) => String::new(),
+        };
 
         commands.queue(PushStep::from((
             entity,
@@ -371,7 +376,9 @@ fn plan_mobile(
         if profile != "dev" {
             args.push("--release".into());
         }
-        args.append(&mut forwarded);
+        if let Some(forwarded) = invocation.arguments.get("forward") {
+            args.extend(forwarded.iter().cloned());
+        }
         commands.queue(PushRequest::from((
             entity,
             "Run tool",
@@ -403,11 +410,6 @@ fn plan_web(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
         let platform = vmux_ecs::cli::CliArgValue::from((invocation, "platform"))
             .0
             .unwrap_or("desktop");
-        let mut forwarded = invocation
-            .arguments
-            .get("forward")
-            .cloned()
-            .unwrap_or_default();
         if !(dispatch.is_none()
             && ((invocation.command == "dx.build") || auto_build)
             && (platform == "web"))
@@ -435,7 +437,9 @@ fn plan_web(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
         if profile != "dev" {
             args.extend(["--ssg".into(), "--release".into()]);
         }
-        args.append(&mut forwarded);
+        if let Some(forwarded) = invocation.arguments.get("forward") {
+            args.extend(forwarded.iter().cloned());
+        }
         commands.queue(PushRequest::from((
             entity,
             "Run tool",
@@ -470,7 +474,6 @@ fn refuse_build(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) 
             OperationState::Failed,
             CliOutcome(Err("Unsupported build platform".into())),
         ));
-        continue;
     }
 }
 

@@ -17,19 +17,29 @@ use std::ffi::OsString;
 
 pub(super) struct NotaryPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Step {
+    Notarize,
+    Finalize,
+}
+
 impl bevy_app::Plugin for NotaryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                verify_signature,
-                notarize,
-                staple,
-                assess,
-                complete_callbacks,
-            )
+            (Step::Notarize, Step::Finalize)
                 .chain()
                 .in_set(DecideStep::Notary),
+        )
+        .add_systems(
+            Update,
+            (verify_signature, notarize).chain().in_set(Step::Notarize),
+        )
+        .add_systems(
+            Update,
+            (staple, assess, complete_callbacks)
+                .chain()
+                .in_set(Step::Finalize),
         );
     }
 }

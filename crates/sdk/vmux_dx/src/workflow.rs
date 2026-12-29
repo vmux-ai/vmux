@@ -31,9 +31,7 @@ impl bevy_app::Plugin for WorkflowPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (handle_list, prepare_run)
-                .chain()
-                .in_set(ExecuteStep::Prepare),
+            (list, prepare_run).chain().in_set(ExecuteStep::Prepare),
         )
         .add_systems(Update, execute_step.in_set(ExecutionSet::RunNative));
     }
@@ -47,7 +45,7 @@ pub(crate) struct WorkflowStep {
     pub continue_on_error: bool,
 }
 
-fn handle_list(requests: Query<IncomingRow, IncomingFilter>, mut commands: Commands) {
+fn list(requests: Query<IncomingRow, IncomingFilter>, mut commands: Commands) {
     for (entity, invocation, _, _) in &requests {
         if !(invocation.command == "dx.workflow.list") {
             continue;

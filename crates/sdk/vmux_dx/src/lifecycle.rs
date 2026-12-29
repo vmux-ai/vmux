@@ -32,13 +32,24 @@ use vmux_ecs::cli::CliOutcome;
 
 pub(crate) struct LifecyclePlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Phase {
+    Ingest,
+    Settle,
+}
+
 impl bevy_app::Plugin for LifecyclePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (receive, cancel, (collect, apply).chain(), retire)
+            (Phase::Ingest, Phase::Settle)
                 .chain()
                 .in_set(ExecuteStep::Lifecycle),
+        )
+        .add_systems(Update, (receive, cancel).chain().in_set(Phase::Ingest))
+        .add_systems(
+            Update,
+            (collect, apply, retire).chain().in_set(Phase::Settle),
         )
         .add_systems(Update, finish.in_set(ExecutionSet::Finish));
     }

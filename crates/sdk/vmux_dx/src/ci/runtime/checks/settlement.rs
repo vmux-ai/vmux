@@ -16,14 +16,27 @@ use crate::ci::runtime::io::process::{Captured, CapturedText};
 
 pub(super) struct SettlementPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Phase {
+    Record,
+    Verify,
+}
+
 impl bevy_app::Plugin for SettlementPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (record_start, record_write, record_finish, gate, verify)
+            (Phase::Record, Phase::Verify)
                 .chain()
                 .in_set(CheckStep::Settle),
-        );
+        )
+        .add_systems(
+            Update,
+            (record_start, record_write, record_finish)
+                .chain()
+                .in_set(Phase::Record),
+        )
+        .add_systems(Update, (gate, verify).chain().in_set(Phase::Verify));
     }
 }
 

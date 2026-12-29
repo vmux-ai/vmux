@@ -36,22 +36,32 @@ use vmux_ecs::cli::CliOutcome;
 
 pub(super) struct WorkflowsPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Phase {
+    Session,
+    Verify,
+    Environment,
+}
+
 impl bevy_app::Plugin for WorkflowsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                plan_run,
-                plan_stop,
-                plan_reset_layout,
-                plan_test,
-                plan_lint,
-                plan_release,
-                plan_doctor,
-                plan_setup,
-            )
+            (Phase::Session, Phase::Verify, Phase::Environment)
                 .chain()
                 .in_set(RouteStep::Workflows),
+        )
+        .add_systems(
+            Update,
+            (
+                (plan_run, plan_stop, plan_reset_layout)
+                    .chain()
+                    .in_set(Phase::Session),
+                (plan_test, plan_lint, plan_release)
+                    .chain()
+                    .in_set(Phase::Verify),
+                (plan_doctor, plan_setup).chain().in_set(Phase::Environment),
+            ),
         );
     }
 }

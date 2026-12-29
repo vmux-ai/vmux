@@ -64,13 +64,6 @@ crates/sdk/vmux_db/src/lib.rs|dispatch_execute
 crates/sdk/vmux_db/src/lib.rs|dispatch_fts_search
 crates/sdk/vmux_db/src/lib.rs|dispatch_migrate
 crates/sdk/vmux_db/src/lib.rs|dispatch_query
-crates/sdk/vmux_dx/src/launch.rs|dispatch_reset_layout
-crates/sdk/vmux_dx/src/launch.rs|dispatch_storage_check
-crates/sdk/vmux_dx/src/launch.rs|dispatch_storage_clean
-crates/sdk/vmux_dx/src/launch.rs|dispatch_storage_finish
-crates/sdk/vmux_dx/src/launch.rs|dispatch_storage_preflight
-crates/sdk/vmux_dx/src/launch.rs|dispatch_storage_status
-crates/sdk/vmux_dx/src/workflow.rs|handle_list
 crates/sdk/vmux_ecs/src/feedback/undo_bridge.rs|dispatch_action
 crates/sdk/vmux_ecs/src/watch_runtime/pipeline.rs|process_events
 crates/sdk/vmux_feature/src/command/menu/plugin.rs|dispatch_selection

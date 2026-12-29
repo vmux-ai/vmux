@@ -12,14 +12,25 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) struct CiRetentionPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Phase {
+    Inventory,
+    Prune,
+}
+
 impl bevy_app::Plugin for CiRetentionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (start, verify_closed, collect, plan, delete, finish)
+            (Phase::Inventory, Phase::Prune).chain().in_set(Stage::Step),
+        )
+        .add_systems(
+            Update,
+            (start, verify_closed, collect)
                 .chain()
-                .in_set(Stage::Step),
-        );
+                .in_set(Phase::Inventory),
+        )
+        .add_systems(Update, (plan, delete, finish).chain().in_set(Phase::Prune));
     }
 }
 

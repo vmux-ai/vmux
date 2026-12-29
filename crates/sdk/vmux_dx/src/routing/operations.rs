@@ -36,28 +36,51 @@ use vmux_ecs::cli::CliOutcome;
 
 pub(super) struct OperationsPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Phase {
+    CacheAndCi,
+    App,
+    Checks,
+    Internal,
+    Fallback,
+}
+
 impl bevy_app::Plugin for OperationsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
             (
-                plan_cache_status,
-                plan_cache_clean,
-                plan_ci_scope,
-                plan_ci_native,
-                plan_example,
-                plan_serve,
-                plan_bundle,
-                plan_checks,
-                plan_sdk,
-                plan_screenshot,
-                plan_demo,
-                plan_cli_release,
-                plan_internal,
-                refuse_plan,
+                Phase::CacheAndCi,
+                Phase::App,
+                Phase::Checks,
+                Phase::Internal,
+                Phase::Fallback,
             )
                 .chain()
                 .in_set(RouteStep::Operations),
+        )
+        .add_systems(
+            Update,
+            (
+                (
+                    plan_cache_status,
+                    plan_cache_clean,
+                    plan_ci_scope,
+                    plan_ci_native,
+                )
+                    .chain()
+                    .in_set(Phase::CacheAndCi),
+                (plan_example, plan_serve, plan_bundle)
+                    .chain()
+                    .in_set(Phase::App),
+                (plan_checks, plan_sdk, plan_screenshot, plan_demo)
+                    .chain()
+                    .in_set(Phase::Checks),
+                (plan_cli_release, plan_internal)
+                    .chain()
+                    .in_set(Phase::Internal),
+                refuse_plan.in_set(Phase::Fallback),
+            ),
         );
     }
 }

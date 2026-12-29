@@ -17,9 +17,32 @@ use crate::package::storage::installer::{
 
 pub(super) struct WorkersPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum StartPhase {
+    Inspect,
+    Save,
+    Check,
+    Download,
+    Publish,
+    Handoff,
+}
+
 impl bevy_app::Plugin for WorkersPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
+            Update,
+            (
+                StartPhase::Inspect,
+                StartPhase::Save,
+                StartPhase::Check,
+                StartPhase::Download,
+                StartPhase::Publish,
+                StartPhase::Handoff,
+            )
+                .chain()
+                .in_set(Step::Start),
+        )
+        .add_systems(
             Update,
             (
                 receive_inspect,
@@ -34,20 +57,21 @@ impl bevy_app::Plugin for WorkersPlugin {
         .add_systems(
             Update,
             (
-                start_inspect,
-                ApplyDeferred,
-                start_save,
-                ApplyDeferred,
-                start_check,
-                ApplyDeferred,
-                start_download,
-                ApplyDeferred,
-                start_publish,
-                ApplyDeferred,
-                start_handoff,
-            )
-                .chain()
-                .in_set(Step::Start),
+                (start_inspect, ApplyDeferred)
+                    .chain()
+                    .in_set(StartPhase::Inspect),
+                (start_save, ApplyDeferred).chain().in_set(StartPhase::Save),
+                (start_check, ApplyDeferred)
+                    .chain()
+                    .in_set(StartPhase::Check),
+                (start_download, ApplyDeferred)
+                    .chain()
+                    .in_set(StartPhase::Download),
+                (start_publish, ApplyDeferred)
+                    .chain()
+                    .in_set(StartPhase::Publish),
+                start_handoff.in_set(StartPhase::Handoff),
+            ),
         );
     }
 }

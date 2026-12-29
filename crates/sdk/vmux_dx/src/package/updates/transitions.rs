@@ -14,21 +14,31 @@ use super::{
 
 pub(super) struct TransitionsPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ApplyPhase {
+    Prepare,
+    Install,
+}
+
 impl bevy_app::Plugin for TransitionsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                apply_failed,
-                apply_inspected,
-                apply_saved,
-                apply_checked,
-                apply_downloaded,
-                apply_published,
-                apply_handed_off,
-            )
+            (ApplyPhase::Prepare, ApplyPhase::Install)
                 .chain()
                 .in_set(Step::Apply),
+        )
+        .add_systems(
+            Update,
+            (apply_failed, apply_inspected, apply_saved, apply_checked)
+                .chain()
+                .in_set(ApplyPhase::Prepare),
+        )
+        .add_systems(
+            Update,
+            (apply_downloaded, apply_published, apply_handed_off)
+                .chain()
+                .in_set(ApplyPhase::Install),
         )
         .add_systems(
             Update,
