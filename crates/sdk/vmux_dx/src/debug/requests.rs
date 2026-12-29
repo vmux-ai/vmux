@@ -1,11 +1,13 @@
+use std::error::Error;
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
+use std::process;
+
+use bevy_ecs::prelude::*;
+
 use super::Work;
 use crate::product::ProductMetadata;
 use crate::repository::Checkout;
-use bevy_ecs::prelude::*;
-use std::ffi::OsStr;
-use std::ffi::OsString;
-use std::path::Path;
-use std::path::PathBuf;
 
 #[derive(Component, Clone)]
 #[require(Work, AcquirePhase)]
@@ -74,7 +76,7 @@ impl From<(&Inheritance, &Checkout)> for InheritedLockMatch {
             return Self(false);
         };
         Self(
-            owner != std::process::id()
+            owner != process::id()
                 && inheritance.root.as_deref() == Some(checkout.root.as_os_str())
                 && inheritance.target.as_deref() == Some(checkout.target.as_os_str())
                 && crate::platform::SignalAlive::from(owner).0,
@@ -332,7 +334,7 @@ pub struct Signature {
 pub(super) struct DevSignatureTargets(pub(super) Vec<(PathBuf, String, Option<PathBuf>)>);
 
 impl TryFrom<(&Checkout, &crate::environment::Environment)> for DevSignatureTargets {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(
         (checkout, environment): (&Checkout, &crate::environment::Environment),

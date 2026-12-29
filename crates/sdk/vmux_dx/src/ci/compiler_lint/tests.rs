@@ -1,6 +1,7 @@
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::environment::Environment;
@@ -12,6 +13,7 @@ use bevy_app::App;
 use bevy_ecs::prelude::*;
 use vmux_ecs::OperationState;
 use vmux_ecs::cli::CliOutcome;
+use vmux_ecs::time::TimePlugin;
 
 use crate::ci::CiWorkflowPlugin;
 
@@ -48,7 +50,7 @@ impl Fixture {
         let storage = Storage::new(Policy::configured(&environment).unwrap());
         let mut app = App::new();
         app.add_plugins((
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_job::JobsPlugin,
             vmux_feature::RegistryPlugin,
@@ -145,7 +147,7 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted\nfixture 20971520
                 Instant::now() < deadline,
                 "compiler lint operation did not finish"
             );
-            std::thread::park_timeout(Duration::from_millis(10));
+            thread::park_timeout(Duration::from_millis(10));
         }
     }
 }
@@ -207,7 +209,7 @@ fn compiler_preparation_and_tool_failures_prevent_later_steps() {
             "cache" => {
                 let outside = fixture.root.join("outside");
                 fs::create_dir(&outside).unwrap();
-                std::os::unix::fs::symlink(&outside, fixture.root.join(".vmux")).unwrap();
+                symlink(&outside, fixture.root.join(".vmux")).unwrap();
             }
             "install" => fixture
                 .app

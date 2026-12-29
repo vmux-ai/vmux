@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use ron::extensions::Extensions;
 use serde::{Deserialize, Serialize};
 
 use super::telemetry::DemoTelemetry;
@@ -36,7 +37,7 @@ pub(crate) struct ManifestSummary {
 impl ManifestSummary {
     pub(crate) fn parse_ron(text: &str) -> Self {
         if let Ok(parsed) = ron::Options::default()
-            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .with_default_extension(Extensions::IMPLICIT_SOME)
             .from_str::<ManifestFile>(text)
         {
             let mut chapter_counts = BTreeMap::new();

@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::error::Error;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -176,7 +177,7 @@ struct CatalogAuditInput<'a> {
 }
 
 impl TryFrom<CatalogAuditInput<'_>> for I18nCatalogAudit {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(input: CatalogAuditInput<'_>) -> Result<Self> {
         let reference_path = input.dir.join(format!("{REFERENCE_LOCALE}.ftl"));
@@ -262,7 +263,7 @@ impl TryFrom<CatalogAuditInput<'_>> for I18nCatalogAudit {
 }
 
 impl TryFrom<&Path> for I18nAuditReport {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(root: &Path) -> Result<Self> {
         let dirs = LocaleDirs::from(root).0;

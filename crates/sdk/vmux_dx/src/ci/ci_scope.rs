@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::error::Error;
+use std::ffi::{OsStr, OsString};
+use std::path::{Component, Path, PathBuf};
 
 use analyze::{DependencySet, MacosLintCheck, SelectedScope, VariantsApplied};
 use comparison::Comparison;
@@ -38,7 +39,7 @@ impl Scope {
         };
         if directory
             .components()
-            .any(|part| !matches!(part, std::path::Component::Normal(_)))
+            .any(|part| !matches!(part, Component::Normal(_)))
         {
             return false;
         }
@@ -103,7 +104,7 @@ struct Workspace {
 }
 
 impl TryFrom<(&Path, &str)> for Workspace {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((root, records): (&Path, &str)) -> Result<Self> {
         let config = crate::project_config::DxProjectConfig::load(root).unwrap_or_default();
@@ -246,13 +247,13 @@ impl Workspace {
 struct JsonWorkspace(Workspace);
 
 impl TryFrom<&Path> for JsonWorkspace {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(root: &Path) -> Result<Self> {
         let env = crate::environment::Environment::current();
         let cargo = env
             .get("CARGO_BIN")
-            .unwrap_or_else(|| std::ffi::OsStr::new("cargo"))
+            .unwrap_or_else(|| OsStr::new("cargo"))
             .to_owned();
         let mut command = env.command(cargo, root);
         command.args(["metadata", "--locked", "--no-deps", "--format-version=1"]);
@@ -332,7 +333,7 @@ pub(crate) struct ScopeFilesQuery<'a> {
 }
 
 impl TryFrom<ScopeFilesQuery<'_>> for ScopedPackages {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(query: ScopeFilesQuery<'_>) -> Result<Self> {
         let root = query.root.canonicalize()?;

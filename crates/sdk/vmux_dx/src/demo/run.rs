@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::cli::CliInvocation;
+use vmux_ecs::cli::{CliArgValue, CliFlag, CliInvocation};
 
 pub use crate::demo::storage::publish::DemoEnvConfig;
 use review::{DemoReviewCompleted, DemoReviewOutcome, DemoReviewPack, DemoReviewSpec};
@@ -70,8 +70,8 @@ pub struct DemoOptions {
 
 impl From<&CliInvocation> for DemoOptions {
     fn from(invocation: &CliInvocation) -> Self {
-        let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
-        let flag = |id: &str| vmux_ecs::cli::CliFlag::from((invocation, id)).0;
+        let value = |id: &str| CliArgValue::from((invocation, id)).0;
+        let flag = |id: &str| CliFlag::from((invocation, id)).0;
         let spec = value("spec")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("website/demo-scenarios.ron"));
@@ -128,7 +128,7 @@ pub struct DemoRunCompleted {
     pub entity: Entity,
     pub context: Entity,
     pub attempt: u64,
-    pub result: std::result::Result<(), String>,
+    pub result: Result<(), String>,
 }
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]

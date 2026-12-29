@@ -1,15 +1,19 @@
 use std::collections::BTreeMap;
+use std::env;
 use std::ffi::OsString;
+use std::fs::{self, Permissions};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Output};
+use std::sync::atomic::Ordering;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
 use serde_json::Value;
 use vmux_ecs::cli::CliOutcome;
+use vmux_ecs::time::TimePlugin;
 
 use super::{CiPlugin, CiRun, Emission, Input};
 use crate::environment::Environment;
@@ -63,8 +67,8 @@ impl Fixture {
 
     pub(super) fn write(&self, path: &str, bytes: impl AsRef<[u8]>) {
         let path = self.root().join(path);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, bytes).unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, bytes).unwrap();
     }
 
     pub(super) fn execute(&self, program: &str, arguments: &[&str]) -> Output {
@@ -86,8 +90,7 @@ impl Fixture {
             .ancestors()
             .nth(3)
             .unwrap();
-        let source =
-            std::fs::read_to_string(root.join(".github/actions/setup-ci/action.yml")).unwrap();
+        let source = fs::read_to_string(root.join(".github/actions/setup-ci/action.yml")).unwrap();
         let documents = yaml_rust2::YamlLoader::load_from_str(&source).unwrap();
         let steps = documents[0]["runs"]["steps"].as_vec().unwrap();
         let script = steps
@@ -112,7 +115,7 @@ impl Fixture {
                 format!(
                     "{}:{}",
                     self.root().join("bin").display(),
-                    std::env::var("PATH").unwrap()
+                    env::var("PATH").unwrap()
                 ),
             )
             .env("EXPECTED_SHA256", expected)
@@ -147,7 +150,7 @@ impl Fixture {
             },
         ));
         app.add_plugins((
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_job::JobsPlugin,
             vmux_feature::RegistryPlugin,
@@ -242,7 +245,7 @@ impl Fixture {
     pub(super) fn mock_tool(&mut self, name: &str, source: &str) {
         let path = self.root().join("bin").join(name);
         self.write(&format!("bin/{name}"), source);
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        fs::set_permissions(path, Permissions::from_mode(0o755)).unwrap();
         let original = self.environment.get("PATH").unwrap().to_string_lossy();
         self.environment.set(
             "PATH",
@@ -294,9 +297,11 @@ fn cancellation_wins_a_late_success_and_reparented_io_is_refused() {
             "{result}"
         );
         let mut query = app.world_mut().query::<(&super::Owner, &super::Flight)>();
-        assert!(query.iter(app.world()).all(|(owner, flight)| {
-            owner.0 != entity || !flight.0.load(std::sync::atomic::Ordering::Acquire)
-        }));
+        assert!(
+            query
+                .iter(app.world())
+                .all(|(owner, flight)| { owner.0 != entity || !flight.0.load(Ordering::Acquire) })
+        );
     }
 }
 
@@ -327,7 +332,7 @@ impl IdentityFixture {
             .nth(3)
             .unwrap()
             .join("crates/product/feature/vmux_layout/build.rs");
-        fixture.write("build.rs", std::fs::read_to_string(layout_build).unwrap());
+        fixture.write("build.rs", fs::read_to_string(layout_build).unwrap());
         let fixture = Self { fixture };
         fixture.source("initial");
         fixture.fixture.commit();
@@ -338,12 +343,7 @@ impl IdentityFixture {
         self.fixture.write("src/main.rs", format!("fn main() {{ println!(\"{{}}|{{}}|{{}}|{marker}\", env!(\"VMUX_GIT_HASH\"), env!(\"VMUX_GIT_BRANCH\"), env!(\"VMUX_WORKTREE_ID\")); }}\n"));
     }
 
-    fn build(
-        &self,
-        validation: bool,
-        release: bool,
-        profile: &str,
-    ) -> (String, std::time::SystemTime) {
+    fn build(&self, validation: bool, release: bool, profile: &str) -> (String, SystemTime) {
         let mut environment = self.fixture.environment.clone();
         for key in [
             "CARGO_BUILD_TARGET",
@@ -385,7 +385,7 @@ impl IdentityFixture {
         assert!(output.status.success());
         (
             String::from_utf8(output.stdout).unwrap().trim().into(),
-            std::fs::metadata(binary).unwrap().modified().unwrap(),
+            fs::metadata(binary).unwrap().modified().unwrap(),
         )
     }
 }

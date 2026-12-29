@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 use std::str::FromStr;
 
+use ron::extensions::Extensions;
 use serde::{Deserialize, Serialize};
 
 use crate::Result as DxResult;
@@ -156,9 +157,9 @@ pub enum ArchitectureRule {
 impl FromStr for ArchitectureSpec {
     type Err = String;
 
-    fn from_str(source: &str) -> std::result::Result<Self, Self::Err> {
+    fn from_str(source: &str) -> Result<Self, Self::Err> {
         let spec: Self = ron::Options::default()
-            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .with_default_extension(Extensions::IMPLICIT_SOME)
             .from_str(source)
             .map_err(|error| error.to_string())?;
         spec.validate().map_err(|error| error.to_string())?;

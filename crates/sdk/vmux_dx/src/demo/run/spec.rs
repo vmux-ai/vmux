@@ -1,8 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::str::FromStr;
 
+use ron::error::SpannedError;
+use ron::extensions::Extensions;
 use serde::Deserialize;
-
-use crate::Result;
 
 use super::quality::StepExpect;
 pub(crate) use super::sync::ManifestSummary;
@@ -17,12 +18,12 @@ pub(crate) struct ScenarioCatalog {
     pub screenshots: Vec<ScreenshotSpec>,
 }
 
-impl std::str::FromStr for ScenarioCatalog {
-    type Err = ron::error::SpannedError;
+impl FromStr for ScenarioCatalog {
+    type Err = SpannedError;
 
-    fn from_str(source: &str) -> std::result::Result<Self, Self::Err> {
+    fn from_str(source: &str) -> Result<Self, Self::Err> {
         ron::Options::default()
-            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .with_default_extension(Extensions::IMPLICIT_SOME)
             .from_str(source)
     }
 }
@@ -258,7 +259,7 @@ impl ScenarioCatalog {
         )
     }
 
-    pub(crate) fn validate(&self, manifest: &ManifestSummary) -> Result<()> {
+    pub(crate) fn validate(&self, manifest: &ManifestSummary) -> crate::Result<()> {
         let mut errors = Vec::new();
         let agent_ids: BTreeSet<&str> = self.agents.iter().map(|a| a.id.as_str()).collect();
         for agent in &self.agents {
@@ -520,6 +521,9 @@ impl StepSpec {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::path::Path;
+
     use super::*;
 
     fn sample_catalog(agent_cmd: &str, marked_steps: usize) -> ScenarioCatalog {
@@ -644,7 +648,7 @@ mod tests {
 
     #[test]
     fn repo_demo_scenarios_and_manifest_pass_gate1_validation() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .unwrap()
             .parent()
@@ -652,8 +656,8 @@ mod tests {
             .parent()
             .unwrap();
         let spec_raw =
-            std::fs::read_to_string(root.join("website/demo-scenarios.ron")).expect("scenarios");
-        let demos_raw = std::fs::read_to_string(root.join("website/demos.ron")).expect("demos");
+            fs::read_to_string(root.join("website/demo-scenarios.ron")).expect("scenarios");
+        let demos_raw = fs::read_to_string(root.join("website/demos.ron")).expect("demos");
         let catalog: ScenarioCatalog = spec_raw.parse().expect("parse scenarios");
         let manifest = ManifestSummary::parse_ron(&demos_raw);
         assert_eq!(manifest.chapter_counts.get("layout"), Some(&6));

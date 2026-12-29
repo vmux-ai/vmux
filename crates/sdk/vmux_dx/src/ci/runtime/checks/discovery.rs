@@ -1,4 +1,4 @@
-use super::super::{ActiveRoot, CiStepInvocation, CiStepInvocationItem};
+use std::cmp::Reverse;
 use std::fmt::Write as _;
 
 use bevy_app::{App, Update};
@@ -8,12 +8,16 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use vmux_ecs::Order;
 
-use super::super::{Completed, Context, IoRequest, LatestRead, ReadFilter, ReadRow, Sequence};
+use super::super::{
+    ActiveRoot, CiStepInvocation, CiStepInvocationItem, Completed, Context, IoRequest, LatestRead,
+    ReadFilter, ReadRow, Sequence,
+};
 use super::reuse::JobsSlot;
 use super::{Candidate, CandidateOwner, CheckStep, Checks, Evidence, Phase, Profile, ProfileOwner};
 use crate::Settings;
+use crate::ci::runtime::io::Owner;
 use crate::ci::runtime::io::process::{
-    Captured, CapturedText, ProbeCapture, ProbedCapture, ProbedText,
+    Capture, Captured, CapturedText, ProbeCapture, ProbedCapture, ProbedText,
 };
 
 pub(super) struct DiscoveryPlugin;
@@ -79,7 +83,7 @@ fn start(
             commands.spawn(IoRequest::from((
                 entity,
                 &mut *sequence,
-                crate::ci::runtime::io::process::Capture::git(
+                Capture::git(
                     &context.root,
                     &settings.0,
                     &["ls-tree", "-r", "-z", &checks.tree],
@@ -102,7 +106,7 @@ fn fingerprint(
             &'static ProfileOwner,
             &'static mut Evidence,
         ),
-        Without<crate::ci::runtime::io::Owner>,
+        Without<Owner>,
     >,
     mut commands: Commands,
     tree_slot_captured: Query<ReadRow<Captured>, ReadFilter<TreeSlot>>,
@@ -227,7 +231,7 @@ fn list_runs(
         commands.spawn(IoRequest::from((
             entity,
             &mut *sequence,
-            ProbeCapture::from(crate::ci::runtime::io::process::Capture::process(
+            ProbeCapture::from(Capture::process(
                 &context.root,
                 &settings.0,
                 "gh",
@@ -303,7 +307,7 @@ fn next_run(
                     candidates.push((id, attempt));
                 }
             }
-            candidates.sort_by_key(|candidate| std::cmp::Reverse(candidate.0));
+            candidates.sort_by_key(|candidate| Reverse(candidate.0));
             if candidates.is_empty() {
                 *phase = Phase::Emit;
                 continue;
@@ -333,7 +337,7 @@ fn next_run(
         commands.spawn(IoRequest::from((
             entity,
             &mut *sequence,
-            ProbeCapture::from(crate::ci::runtime::io::process::Capture::process(
+            ProbeCapture::from(Capture::process(
                 &context.root,
                 &settings.0,
                 "gh",

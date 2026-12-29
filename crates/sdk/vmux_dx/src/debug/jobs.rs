@@ -1,9 +1,12 @@
 use std::fs::Metadata;
 use std::path::PathBuf;
-use std::process::Output;
+use std::process::{Child, Output};
+use std::str;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::Waker;
+use std::thread;
+use std::time::Duration;
 
 use bevy_ecs::prelude::{Component, Entity};
 use vmux_ecs::channel::{AsyncChannel, ChannelSender};
@@ -135,7 +138,7 @@ pub(super) struct Retained {
 }
 
 pub struct CleanupData {
-    pub(super) child: Option<std::process::Child>,
+    pub(super) child: Option<Child>,
     pub(super) retained: Retained,
 }
 
@@ -176,7 +179,7 @@ impl Drop for PendingReap {
             .take();
         drop(data);
         while !self.flight.load(Ordering::Acquire) {
-            std::thread::park_timeout(std::time::Duration::from_millis(10));
+            thread::park_timeout(Duration::from_millis(10));
         }
     }
 }
@@ -287,7 +290,7 @@ impl TryFrom<(Output, bool)> for ToolOutput {
             }
             return Err(failure);
         }
-        std::str::from_utf8(&output.stdout).map_err(|error| Failure::message(error.to_string()))?;
+        str::from_utf8(&output.stdout).map_err(|error| Failure::message(error.to_string()))?;
         Ok(Self(output))
     }
 }
@@ -296,7 +299,7 @@ impl TryFrom<(Vec<u8>, bool)> for FileBytes {
     type Error = Failure;
 
     fn try_from((bytes, _optional): (Vec<u8>, bool)) -> Result<Self, Failure> {
-        std::str::from_utf8(&bytes).map_err(|error| Failure::message(error.to_string()))?;
+        str::from_utf8(&bytes).map_err(|error| Failure::message(error.to_string()))?;
         Ok(Self(bytes))
     }
 }

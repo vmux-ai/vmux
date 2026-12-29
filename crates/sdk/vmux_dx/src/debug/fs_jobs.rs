@@ -1,5 +1,6 @@
+use std::env;
 use std::fs::{self, Metadata};
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -116,7 +117,7 @@ impl TryFrom<(InspectPath, CancelToken, Arc<Guard>)> for Payload<Option<Metadata
         }
         match fs::symlink_metadata(job.0) {
             Ok(metadata) => Ok(Self(Some(metadata))),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self(None)),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(Self(None)),
             Err(error) => Err(Failure::message(error.to_string())),
         }
     }
@@ -389,7 +390,7 @@ impl TryFrom<(CreateTemporary, CancelToken, Arc<Guard>)> for Payload<Arc<Tempora
         if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
-        let directory = Temporary::create(&std::env::temp_dir(), "vmux-local-codesign")
+        let directory = Temporary::create(&env::temp_dir(), "vmux-local-codesign")
             .map_err(|error| Failure::message(error.to_string()))?;
         Ok(Self(Arc::new(directory)))
     }

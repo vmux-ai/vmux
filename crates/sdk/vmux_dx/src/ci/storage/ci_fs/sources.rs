@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Read;
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::Component;
@@ -120,7 +120,7 @@ impl SourceFileCapture {
         let path = parent.join(relative.file_name().ok_or("Missing CI source filename")?);
         let metadata = match path.symlink_metadata() {
             Ok(value) => value,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error.to_string()),
         };
         if metadata.file_type().is_symlink() {
@@ -377,20 +377,24 @@ pub(crate) struct DirectoryChild {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::CString;
+    use std::fs;
+    use std::os::unix::fs::symlink;
+
     use super::*;
 
     #[test]
     fn read_head_file_ignores_fifo_and_symlink_without_blocking() {
         let dir = tempfile::tempdir().unwrap();
         let fifo = dir.path().join("HEAD");
-        let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        let c_fifo = CString::new(fifo.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
         assert_eq!(GitReferenceCapture::read_head_file(&fifo), None);
 
         let real = dir.path().join("real-head");
-        std::fs::write(&real, "ref: refs/heads/main\n").unwrap();
+        fs::write(&real, "ref: refs/heads/main\n").unwrap();
         let link = dir.path().join("link-head");
-        std::os::unix::fs::symlink(&real, &link).unwrap();
+        symlink(&real, &link).unwrap();
         assert_eq!(GitReferenceCapture::read_head_file(&link), None);
         assert_eq!(
             GitReferenceCapture::read_head_file(&real).as_deref(),

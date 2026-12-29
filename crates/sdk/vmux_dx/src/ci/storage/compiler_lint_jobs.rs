@@ -1,5 +1,5 @@
 use std::fs;
-use std::io::Read as _;
+use std::io::{ErrorKind, Read as _};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -61,7 +61,7 @@ impl TryFrom<(Prepare, CancelToken, Arc<Guard>)> for CompilerPayload<()> {
                         ));
                     }
                 }
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) if error.kind() == ErrorKind::NotFound => {}
                 Err(error) => return Err(Failure::message(error.to_string())),
             }
         }
@@ -71,7 +71,7 @@ impl TryFrom<(Prepare, CancelToken, Arc<Guard>)> for CompilerPayload<()> {
             }
             match fs::create_dir(directory) {
                 Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
                 Err(error) => return Err(Failure::message(error.to_string())),
             }
             match fs::symlink_metadata(directory) {

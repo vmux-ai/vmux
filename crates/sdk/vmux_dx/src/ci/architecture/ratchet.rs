@@ -4,6 +4,7 @@ use std::process::Stdio;
 use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
+use vmux_job::process::GitEnv;
 use vmux_path::BoundedFile;
 
 use crate::environment::Environment;
@@ -55,7 +56,7 @@ pub struct BaselineSet {
 impl FromStr for BaselineSet {
     type Err = String;
 
-    fn from_str(content: &str) -> std::result::Result<Self, Self::Err> {
+    fn from_str(content: &str) -> Result<Self, Self::Err> {
         let mut entries = BTreeSet::new();
         let mut previous: Option<&str> = None;
         for (index, raw_line) in content.lines().enumerate() {
@@ -100,7 +101,7 @@ pub struct BaselineCounts {
 impl FromStr for BaselineCounts {
     type Err = String;
 
-    fn from_str(content: &str) -> std::result::Result<Self, Self::Err> {
+    fn from_str(content: &str) -> Result<Self, Self::Err> {
         let mut entries = BTreeMap::new();
         let mut previous: Option<String> = None;
         for (index, raw_line) in content.lines().enumerate() {
@@ -449,7 +450,7 @@ impl From<(&Path, Option<&str>, &str)> for BaseFileContent {
         let env = Environment::current();
         for candidate in &candidates {
             let mut command = env.command("git", root);
-            vmux_job::process::GitEnv::scrub(&mut command);
+            GitEnv::scrub(&mut command);
             let output = command
                 .args(["merge-base", candidate, "HEAD"])
                 .stdin(Stdio::null())
@@ -472,7 +473,7 @@ impl From<(&Path, Option<&str>, &str)> for BaseFileContent {
             return Self(None);
         };
         let mut command = env.command("git", root);
-        vmux_job::process::GitEnv::scrub(&mut command);
+        GitEnv::scrub(&mut command);
         let Ok(output) = command
             .args(["show", &format!("{target_ref}:{rel_path}")])
             .stdin(Stdio::null())

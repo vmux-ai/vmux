@@ -2,6 +2,8 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
+use vmux_job::process::GitEnv;
+
 use crate::environment::Environment;
 use crate::execution::Execution;
 
@@ -76,7 +78,7 @@ impl GitChanges {
     fn git(&self, args: &[&str]) -> Result<Output> {
         let mut command = self.env.command("git", &self.root);
         command.args(args);
-        vmux_job::process::GitEnv::scrub(&mut command);
+        GitEnv::scrub(&mut command);
         Execution::new(command).output(None)
     }
 }

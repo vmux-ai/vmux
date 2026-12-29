@@ -1,4 +1,7 @@
-use std::ffi::OsString;
+use std::env;
+use std::error::Error;
+use std::ffi::{OsStr, OsString};
+use std::iter;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -90,7 +93,7 @@ impl Consumer {
         let mut command = self.environment.command(
             self.environment
                 .get("CARGO_BIN")
-                .unwrap_or(std::ffi::OsStr::new("cargo")),
+                .unwrap_or(OsStr::new("cargo")),
             &self.root,
         );
         command.current_dir(&self.root).args(args);
@@ -235,7 +238,7 @@ impl GitConsumer {
             .0
             .environment
             .get("VMUX_SDK_REVISION")
-            .unwrap_or(std::ffi::OsStr::new("HEAD"))
+            .unwrap_or(OsStr::new("HEAD"))
             .to_string_lossy();
         let revision = self.git(&["rev-parse", "--verify", &format!("{revision}^{{commit}}")])?;
         let repository = match self.0.environment.get("VMUX_SDK_REPOSITORY") {
@@ -245,7 +248,7 @@ impl GitConsumer {
                 self.git(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?
             ),
         };
-        let temporary = Temporary::create(&std::env::temp_dir(), "vmux-git-consumer")?;
+        let temporary = Temporary::create(&env::temp_dir(), "vmux-git-consumer")?;
         let source = self.0.root.join(if host {
             "tests/sdk/host"
         } else {
@@ -286,7 +289,7 @@ impl GitConsumer {
 struct CopiedDirectory(());
 
 impl TryFrom<(PathBuf, PathBuf)> for CopiedDirectory {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((source, destination): (PathBuf, PathBuf)) -> Result<Self> {
         CreateDir::try_from(destination.clone())?;
@@ -326,7 +329,7 @@ impl From<&str> for QuotedToml {
 struct PinnedGitManifest(String);
 
 impl TryFrom<(&str, &str, &str)> for PinnedGitManifest {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((source, repository, revision): (&str, &str, &str)) -> Result<Self> {
         let repository = QuotedToml::from(repository).0;
@@ -370,12 +373,12 @@ impl TryFrom<(&str, &str, &str)> for PinnedGitManifest {
 struct VerifiedGitLock(());
 
 impl TryFrom<(&str, &str)> for VerifiedGitLock {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((lock, revision): (&str, &str)) -> Result<Self> {
         let mut name: Option<&str> = None;
         let mut source: Option<&str> = None;
-        for line in lock.lines().chain(std::iter::once("[[package]]")) {
+        for line in lock.lines().chain(iter::once("[[package]]")) {
             if line == "[[package]]" {
                 if let Some(name) = name.take() {
                     let pkg_source = source.take();

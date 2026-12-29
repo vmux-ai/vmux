@@ -1,12 +1,18 @@
-use super::*;
+use std::env;
+use std::ffi::CString;
 use std::fs;
-use std::io::Read;
+use std::io::{self, Read};
 use std::os::unix::fs::{PermissionsExt, symlink};
+use std::process::Command;
 use std::sync::mpsc;
-use std::task::Wake;
-use std::time::Duration;
-use vmux_job::CancelToken;
+use std::task::{Wake, Waker};
+use std::thread;
+use std::time::{Duration, Instant};
 
+use vmux_job::CancelToken;
+use vmux_job::blocking::BlockingPool;
+
+use super::*;
 use crate::debug::fs_jobs::BoundedCopy;
 use crate::environment::Environment;
 
@@ -15,7 +21,7 @@ fn dummy_guard() -> Arc<Guard> {
         None,
         Vec::new(),
         Arc::new(AtomicBool::new(false)),
-        std::task::Waker::noop().clone(),
+        Waker::noop().clone(),
         None,
     ))
 }
@@ -27,8 +33,8 @@ fn executable_copy_enforces_the_limit_while_reading_instead_of_trusting_metadata
         (64 * 1024 * 1024, true),
         (64 * 1024 * 1024 + 1, false),
     ] {
-        let mut source = std::io::repeat(0).take(size);
-        let mut destination = std::io::sink();
+        let mut source = io::repeat(0).take(size);
+        let mut destination = io::sink();
         assert_eq!(
             BoundedCopy {
                 limit: 64 * 1024 * 1024,
@@ -47,14 +53,14 @@ fn canceling_a_running_lock_job_drains_while_the_native_holder_remains_locked() 
     let target = root.join("target");
     let held = TargetLock::acquire(&root, &target).unwrap();
     assert!(TargetLock::try_acquire(&root, &target).unwrap().is_none());
-    let pool = vmux_job::blocking::BlockingPool::new("lock-cancellation", 1, 1);
+    let pool = BlockingPool::new("lock-cancellation", 1, 1);
     let complete = Arc::new(AtomicBool::new(false));
     let flight = Flight(complete.clone());
     let guard = Arc::new(Guard::new(
         None,
         Vec::new(),
         complete,
-        std::task::Waker::noop().clone(),
+        Waker::noop().clone(),
         None,
     ));
     let job = AcquireTarget {
@@ -115,10 +121,10 @@ fn staging_rejects_existing_files_and_links_without_changing_them() {
 fn staging_refuses_a_fifo_without_waiting_for_a_reader() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("staging");
-    let name = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
+    let name = CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
     assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
     let (sender, receiver) = mpsc::channel();
-    let thread = std::thread::spawn(move || {
+    let thread = thread::spawn(move || {
         sender
             .send(
                 Payload::<Arc<Pending>>::try_from((
@@ -141,7 +147,7 @@ fn staging_refuses_a_fifo_without_waiting_for_a_reader() {
 
 #[test]
 fn failed_partial_staging_write_removes_the_owned_file() {
-    if let Some(path) = std::env::var_os("VMUX_STAGING_QUOTA_FIXTURE") {
+    if let Some(path) = env::var_os("VMUX_STAGING_QUOTA_FIXTURE") {
         let limit = libc::rlimit {
             rlim_cur: 1,
             rlim_max: 1,
@@ -178,7 +184,7 @@ fn failed_partial_staging_write_removes_the_owned_file() {
     let source = directory.path().join("staging.source");
     fs::write(&source, b"original executable").unwrap();
     fs::set_permissions(&source, fs::Permissions::from_mode(0o755)).unwrap();
-    let output = std::process::Command::new(std::env::current_exe().unwrap())
+    let output = Command::new(env::current_exe().unwrap())
         .args([
             "--exact",
             "debug::jobs::tests::failed_partial_staging_write_removes_the_owned_file",
@@ -220,7 +226,7 @@ fn discarded_process_result_keeps_its_loan_until_worker_cleanup_finishes() {
     let temporary = Arc::new(Temporary::create(directory.path(), "loan").unwrap());
     let path = temporary.path().to_owned();
     let queue = CleanupQueue::default();
-    let wake = std::task::Waker::noop().clone();
+    let wake = Waker::noop().clone();
     let route = CleanupRoute::from_queue(
         &queue,
         Entity::PLACEHOLDER,
@@ -259,7 +265,7 @@ fn discarded_process_result_keeps_its_loan_until_worker_cleanup_finishes() {
         .try_recv()
         .expect("discarded process must request cleanup");
     let request = PendingReap::new(data);
-    let pool = vmux_job::blocking::BlockingPool::new("cleanup-fixture", 1, 1);
+    let pool = BlockingPool::new("cleanup-fixture", 1, 1);
     let state = request.data.clone();
     let mut running = pool
         .try_spawn(None, move || {
@@ -267,17 +273,14 @@ fn discarded_process_result_keeps_its_loan_until_worker_cleanup_finishes() {
             drop(data);
         })
         .unwrap();
-    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    let deadline = Instant::now() + Duration::from_secs(2);
     loop {
         if let Some(result) = running.poll() {
             assert!(result.is_ok());
             break;
         }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "process cleanup did not finish"
-        );
-        std::thread::park_timeout(Duration::from_millis(5));
+        assert!(Instant::now() < deadline, "process cleanup did not finish");
+        thread::park_timeout(Duration::from_millis(5));
     }
     assert!(!FlightPending::from(&cleanup).0);
     assert!(!path.exists());

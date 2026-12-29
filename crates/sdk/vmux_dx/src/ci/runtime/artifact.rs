@@ -1,12 +1,14 @@
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::path::PathBuf;
+use std::str;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use super::io::fs::CapturedSources;
 use super::{Context, EnvText, Stage};
 use crate::Settings;
 
@@ -100,7 +102,7 @@ impl Identity {
         if tree.len() != 40 || !tree.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return Err("Invalid artifact tree".into());
         }
-        let source = std::str::from_utf8(toolchain).map_err(|error| error.to_string())?;
+        let source = str::from_utf8(toolchain).map_err(|error| error.to_string())?;
         let manifest: toml::Value = toml::from_str(source).map_err(|error| error.to_string())?;
         let channel = manifest
             .get("toolchain")
@@ -270,7 +272,7 @@ impl
     TryFrom<(
         Identity,
         &Settings,
-        &crate::ci::runtime::io::fs::CapturedSources,
+        &CapturedSources,
         &str,
         &str,
         &str,
@@ -283,7 +285,7 @@ impl
         (current, settings, facts, compiler, cargo, graph, context): (
             Identity,
             &Settings,
-            &crate::ci::runtime::io::fs::CapturedSources,
+            &CapturedSources,
             &str,
             &str,
             &str,
@@ -354,8 +356,10 @@ impl
 
 #[cfg(test)]
 mod tests {
-    use crate::ci::runtime::tests::Fixture;
+    use std::fs;
     use std::os::unix::fs::symlink;
+
+    use crate::ci::runtime::tests::Fixture;
 
     #[test]
     fn cli_identity_waits_for_compiler_toolchain_installation_before_cargo_probes() {
@@ -390,7 +394,7 @@ mod tests {
             .unwrap();
         fixture.run("artifact-install", &["artifact"]).unwrap();
         assert_eq!(
-            std::fs::read(fixture.root().join(".vmux/bin/vmux")).unwrap(),
+            fs::read(fixture.root().join(".vmux/bin/vmux")).unwrap(),
             b"new binary"
         );
         for (key, value) in [
@@ -418,7 +422,7 @@ mod tests {
                 .contains("checksum")
         );
         assert_eq!(
-            std::fs::read(fixture.root().join(".vmux/bin/vmux")).unwrap(),
+            fs::read(fixture.root().join(".vmux/bin/vmux")).unwrap(),
             b"new binary"
         );
     }
@@ -431,11 +435,11 @@ mod tests {
             fixture.write(".vmux/bin/vmux", "fresh binary");
             let external = tempfile::tempdir().unwrap();
             let target = external.path().join("target");
-            std::fs::write(&target, "external").unwrap();
+            fs::write(&target, "external").unwrap();
             if directory_link {
                 symlink(external.path(), fixture.root().join(".vmux/cli-cache")).unwrap();
             } else {
-                std::fs::create_dir(fixture.root().join(".vmux/cli-cache")).unwrap();
+                fs::create_dir(fixture.root().join(".vmux/cli-cache")).unwrap();
                 for name in ["vmux", "manifest.json"] {
                     symlink(&target, fixture.root().join(".vmux/cli-cache").join(name)).unwrap();
                 }
@@ -445,7 +449,7 @@ mod tests {
                 "false"
             );
             fixture.run("cli-publish", &[".vmux/cli-cache"]).unwrap();
-            assert_eq!(std::fs::read(&target).unwrap(), b"external");
+            assert_eq!(fs::read(&target).unwrap(), b"external");
             assert_eq!(
                 Fixture::outputs(&fixture.run("cli-reuse", &[".vmux/cli-cache"]).unwrap())["reused"],
                 "true"

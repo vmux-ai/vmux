@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::error::Error;
 use std::io::Read;
 
 use flate2::read::ZlibDecoder;
@@ -416,7 +417,7 @@ pub(crate) struct PngSurface {
 }
 
 impl TryFrom<&[u8]> for PngSurface {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(bytes: &[u8]) -> Result<Self> {
         PngDecoder(bytes).parse_chunks()

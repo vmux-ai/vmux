@@ -1,4 +1,5 @@
-use std::io::Write;
+use std::fs;
+use std::io::{self, ErrorKind, Write};
 
 use bevy_ecs::prelude::Component;
 use vmux_job::CancelToken;
@@ -14,9 +15,9 @@ impl TryFrom<(RemoveDirectory, CancelToken)> for Payload<()> {
 
     fn try_from((job, _cancel): (RemoveDirectory, CancelToken)) -> Result<Self, String> {
         let path = job.0.resolve()?;
-        match std::fs::remove_dir_all(path) {
+        match fs::remove_dir_all(path) {
             Ok(()) => Ok(Self(())),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self(())),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(Self(())),
             Err(error) => Err(error.to_string()),
         }
     }
@@ -32,7 +33,7 @@ impl TryFrom<(DirectoryProbe, CancelToken)> for Payload<Option<bool>> {
         let path = job.0.resolve()?;
         match path.symlink_metadata() {
             Ok(metadata) => Ok(Self(Some(metadata.is_dir()))),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self(None)),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(Self(None)),
             Err(error) => Err(error.to_string()),
         }
     }
@@ -54,7 +55,7 @@ impl TryFrom<(Print, CancelToken)> for Payload<()> {
     type Error = String;
 
     fn try_from((job, _cancel): (Print, CancelToken)) -> Result<Self, String> {
-        std::io::stdout()
+        io::stdout()
             .write_all(&job.0)
             .map_err(|error| error.to_string())?;
         Ok(Self(()))

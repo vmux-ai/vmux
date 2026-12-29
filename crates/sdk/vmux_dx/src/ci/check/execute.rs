@@ -1,3 +1,5 @@
+use std::env;
+use std::error::Error;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
@@ -97,7 +99,7 @@ impl From<EcsLintArgs<'_>> for CommandOutcome {
                 details: Vec::new(),
             };
         }
-        let exe = match std::env::current_exe() {
+        let exe = match env::current_exe() {
             Ok(path) => path,
             Err(error) => {
                 return Self {
@@ -338,7 +340,7 @@ impl From<GateExecution<'_>> for CommandOutcome {
 struct TargetLockPath(PathBuf);
 
 impl TryFrom<(&Path, &Environment)> for TargetLockPath {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((root, env): (&Path, &Environment)) -> Result<Self> {
         let configured = ConfiguredTarget::try_from((

@@ -1,3 +1,5 @@
+#[cfg(not(any(feature = "ci-syntax", test)))]
+use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
@@ -245,7 +247,7 @@ struct SyntaxRuleDispatch<'a> {
     #[cfg(any(feature = "ci-syntax", test))]
     layers: &'a LayerSpec,
     #[cfg(not(any(feature = "ci-syntax", test)))]
-    _marker: std::marker::PhantomData<&'a ()>,
+    _marker: PhantomData<&'a ()>,
 }
 
 impl<'a> SyntaxRuleDispatch<'a> {
@@ -258,7 +260,7 @@ impl<'a> SyntaxRuleDispatch<'a> {
         {
             let _ = (root, layers);
             Self {
-                _marker: std::marker::PhantomData,
+                _marker: PhantomData,
             }
         }
     }

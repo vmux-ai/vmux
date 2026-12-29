@@ -1,3 +1,4 @@
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use quote::ToTokens;
@@ -51,7 +52,7 @@ pub(super) fn discover(
 }
 
 pub(super) fn paths(directory: &Path, entries: &mut Vec<PathBuf>) -> Result<(), String> {
-    for entry in std::fs::read_dir(directory).map_err(|error| error.to_string())? {
+    for entry in fs::read_dir(directory).map_err(|error| error.to_string())? {
         let entry = entry.map_err(|error| error.to_string())?;
         let path = entry.path();
         if entry
@@ -76,14 +77,14 @@ pub(super) fn paths(directory: &Path, entries: &mut Vec<PathBuf>) -> Result<(), 
 }
 
 pub(super) fn regular(path: &Path) -> Result<String, String> {
-    let metadata = std::fs::symlink_metadata(path).map_err(|error| error.to_string())?;
+    let metadata = fs::symlink_metadata(path).map_err(|error| error.to_string())?;
     if !metadata.is_file() || metadata.is_symlink() {
         return Err(format!(
             "Compiler input must be a regular file: {}",
             path.display()
         ));
     }
-    std::fs::read_to_string(path).map_err(|error| error.to_string())
+    fs::read_to_string(path).map_err(|error| error.to_string())
 }
 
 pub(super) fn harness(

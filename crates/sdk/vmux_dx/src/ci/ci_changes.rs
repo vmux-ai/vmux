@@ -6,6 +6,7 @@ use modules::Modules;
 use source::Source;
 
 use crate::Result;
+use crate::ci::ci_scope::Scope;
 
 mod condition;
 mod git;
@@ -45,7 +46,7 @@ impl Changes {
 
     fn requires_native(&self, base: &str, head: &str, path: &str) -> bool {
         let file = Path::new(path);
-        if file.starts_with("docs") || crate::ci::ci_scope::Scope::policy(file) {
+        if file.starts_with("docs") || Scope::policy(file) {
             return false;
         }
         if !file.starts_with("crates") || file.extension().is_none_or(|extension| extension != "rs")

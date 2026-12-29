@@ -1,4 +1,5 @@
-use std::path::{Path, PathBuf};
+use std::fs;
+use std::path::{Component as PathComponent, Path, PathBuf};
 
 use bevy_ecs::prelude::Component;
 use vmux_job::CancelToken;
@@ -24,7 +25,7 @@ impl TryFrom<(StageFiles, CancelToken)> for Payload<()> {
         };
         let destination = job.destination.resolve()?;
         let parent = destination.parent().ok_or("Missing cache staging parent")?;
-        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         let temporary =
             Temporary::create(parent, ".vmux-cache-stage").map_err(|error| error.to_string())?;
         for source in &job.files {
@@ -39,9 +40,9 @@ impl TryFrom<(StageFiles, CancelToken)> for Payload<()> {
         transfer.check()?;
         job.destination.resolve()?;
         if destination.exists() {
-            std::fs::remove_dir_all(&destination).map_err(|error| error.to_string())?;
+            fs::remove_dir_all(&destination).map_err(|error| error.to_string())?;
         }
-        std::fs::rename(temporary.path(), destination).map_err(|error| error.to_string())?;
+        fs::rename(temporary.path(), destination).map_err(|error| error.to_string())?;
         Ok(Self(()))
     }
 }
@@ -70,10 +71,10 @@ impl TryFrom<(RestoreFiles, CancelToken)> for Payload<()> {
             let to = transfer.leaf(relative)?;
             let staging = temporary.path().join(relative);
             transfer.link(&from, &staging, relative)?;
-            std::fs::create_dir_all(to.parent().ok_or("Missing compiler artifact parent")?)
+            fs::create_dir_all(to.parent().ok_or("Missing compiler artifact parent")?)
                 .map_err(|error| error.to_string())?;
             transfer.leaf(relative)?;
-            std::fs::rename(staging, to).map_err(|error| error.to_string())?;
+            fs::rename(staging, to).map_err(|error| error.to_string())?;
         }
         Ok(Self(()))
     }
@@ -135,15 +136,15 @@ impl CacheTransfer {
                 .chain(link.components())
             {
                 match component {
-                    std::path::Component::Normal(_) => depth += 1,
-                    std::path::Component::CurDir => {}
-                    std::path::Component::ParentDir => {
+                    PathComponent::Normal(_) => depth += 1,
+                    PathComponent::CurDir => {}
+                    PathComponent::ParentDir => {
                         depth -= 1;
                         if depth < 0 {
                             return Err("Cache symlink escapes compiler target".into());
                         }
                     }
-                    std::path::Component::RootDir | std::path::Component::Prefix(_) => {
+                    PathComponent::RootDir | PathComponent::Prefix(_) => {
                         return Err("Cache symlink target must be relative".into());
                     }
                 }
