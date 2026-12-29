@@ -4,9 +4,35 @@ use super::codec::ConfigNode;
 
 pub(crate) struct ConfigMutator<'a>(pub(crate) &'a mut ConfigNode);
 
+struct ResolvedNode<'a>(Option<&'a mut ConfigNode>);
+
+impl<'a> From<(&'a mut ConfigNode, &[ConfigPathSegment])> for ResolvedNode<'a> {
+    fn from((mut current, path): (&'a mut ConfigNode, &[ConfigPathSegment])) -> Self {
+        for segment in path {
+            current = match (current, segment) {
+                (ConfigNode::Map(entries), ConfigPathSegment::Key(key)) => {
+                    let Some((_, v)) = entries.iter_mut().find(|(k, _)| k == key) else {
+                        return Self(None);
+                    };
+                    v
+                }
+                (ConfigNode::Seq(items), ConfigPathSegment::Index(idx)) => {
+                    let Some(item) = items.get_mut(*idx) else {
+                        return Self(None);
+                    };
+                    item
+                }
+                _ => return Self(None),
+            };
+        }
+        Self(Some(current))
+    }
+}
+
 impl ConfigMutator<'_> {
     pub(crate) fn apply(self, edit: &FileConfigEdit) -> Result<(), String> {
-        let target = Self::resolve_mut(self.0, &edit.path)
+        let target = ResolvedNode::from((self.0, edit.path.as_slice()))
+            .0
             .ok_or_else(|| "target config field path not found".to_string())?;
         match &edit.op {
             ConfigEditOp::SetBool(value) => *target = ConfigNode::Bool(*value),
@@ -63,22 +89,6 @@ impl ConfigMutator<'_> {
             }
         }
         Ok(())
-    }
-
-    fn resolve_mut<'a>(
-        mut current: &'a mut ConfigNode,
-        path: &[ConfigPathSegment],
-    ) -> Option<&'a mut ConfigNode> {
-        for segment in path {
-            current = match (current, segment) {
-                (ConfigNode::Map(entries), ConfigPathSegment::Key(key)) => {
-                    entries.iter_mut().find(|(k, _)| k == key).map(|(_, v)| v)?
-                }
-                (ConfigNode::Seq(items), ConfigPathSegment::Index(idx)) => items.get_mut(*idx)?,
-                _ => return None,
-            };
-        }
-        Some(current)
     }
 }
 

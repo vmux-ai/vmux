@@ -1,7 +1,7 @@
 use crate::edit::buffer::TextBuffer;
 use crate::edit::command::Motion;
 use crate::edit::text_object::TextObjectKind;
-use crate::fold::FoldView;
+use crate::fold::{BufferLine, FoldView};
 use crate::host::edit::buffer::{
     BufferCoords, BufferOffset, LineLength, LineStart, NextGrapheme, PrevGrapheme,
 };
@@ -69,14 +69,18 @@ impl<'a> MotionResolver<'a> {
         Some(match motion {
             Motion::Left => PrevGrapheme::from((b, from)).0,
             Motion::Right => NextGrapheme::from((b, from)).0.min(len),
-            Motion::LeftBounded => self.line_left(from),
-            Motion::RightBounded => self.line_right(from),
-            Motion::Up => self.vertical(from, -1),
-            Motion::Down => self.vertical(from, 1),
-            Motion::PageUp => self.vertical(from, -(self.rows.max(1) as i64)),
-            Motion::PageDown => self.vertical(from, self.rows.max(1) as i64),
-            Motion::ParagraphPrev => self.paragraph_prev(from),
-            Motion::ParagraphNext => self.paragraph_next(from),
+            Motion::LeftBounded => LineLeft::from((b, from)).0,
+            Motion::RightBounded => LineRight::from((b, from)).0,
+            Motion::Up => VerticalTarget::from((b, self.fold_view, from, -1)).0,
+            Motion::Down => VerticalTarget::from((b, self.fold_view, from, 1)).0,
+            Motion::PageUp => {
+                VerticalTarget::from((b, self.fold_view, from, -(self.rows.max(1) as i64))).0
+            }
+            Motion::PageDown => {
+                VerticalTarget::from((b, self.fold_view, from, self.rows.max(1) as i64)).0
+            }
+            Motion::ParagraphPrev => PrevParagraph::from((b, from)).0,
+            Motion::ParagraphNext => NextParagraph::from((b, from)).0,
             Motion::LineStart => LineStart::from((b, BufferCoords::from((b, from)).0)).0,
             Motion::FirstNonBlank => self.first_non_blank(from),
             Motion::LineEnd => {
@@ -86,28 +90,36 @@ impl<'a> MotionResolver<'a> {
             Motion::DocStart => 0,
             Motion::DocEnd => len,
             Motion::GotoLine(line) => LineStart::from((b, line as usize)).0,
-            Motion::WordNext => self.word_next(from, false),
+            Motion::WordNext => NextWord::from((b, from, false)).0,
             Motion::WordPrev => self.word_prev(from, false),
-            Motion::WordEnd => self.word_end(from, false),
-            Motion::BigWordNext => self.word_next(from, true),
+            Motion::WordEnd => WordEnd::from((b, from, false)).0,
+            Motion::BigWordNext => NextWord::from((b, from, true)).0,
             Motion::BigWordPrev => self.word_prev(from, true),
-            Motion::BigWordEnd => self.word_end(from, true),
-            Motion::WordEndPrev => self.word_end_prev(from, false),
-            Motion::BigWordEndPrev => self.word_end_prev(from, true),
-            Motion::LastNonBlank => self.last_non_blank(from),
+            Motion::BigWordEnd => WordEnd::from((b, from, true)).0,
+            Motion::WordEndPrev => PrevWordEnd::from((b, from, false)).0,
+            Motion::BigWordEndPrev => PrevWordEnd::from((b, from, true)).0,
+            Motion::LastNonBlank => LastNonBlank::from((b, from)).0,
             Motion::Column(column) => {
                 let line = BufferCoords::from((b, from)).0;
                 let start = LineStart::from((b, line)).0;
                 (start + column.saturating_sub(1)).min(start + LineLength::from((b, line)).0)
             }
-            Motion::HalfPageUp => self.vertical(from, -((self.rows.max(2) / 2) as i64)),
-            Motion::HalfPageDown => self.vertical(from, (self.rows.max(2) / 2) as i64),
-            Motion::ScreenTop => self.screen_line(0),
-            Motion::ScreenMiddle => self.screen_line(self.rows.saturating_sub(1) / 2),
-            Motion::ScreenBottom => self.screen_line(self.rows.saturating_sub(1)),
-            Motion::NextLineStart => self.first_non_blank(self.vertical(from, 1)),
-            Motion::PrevLineStart => self.first_non_blank(self.vertical(from, -1)),
-            Motion::MatchPair => self.match_pair(from)?,
+            Motion::HalfPageUp => {
+                VerticalTarget::from((b, self.fold_view, from, -((self.rows.max(2) / 2) as i64))).0
+            }
+            Motion::HalfPageDown => {
+                VerticalTarget::from((b, self.fold_view, from, (self.rows.max(2) / 2) as i64)).0
+            }
+            Motion::ScreenTop => ScreenLine::from((self, 0)).0,
+            Motion::ScreenMiddle => ScreenLine::from((self, self.rows.saturating_sub(1) / 2)).0,
+            Motion::ScreenBottom => ScreenLine::from((self, self.rows.saturating_sub(1))).0,
+            Motion::NextLineStart => {
+                self.first_non_blank(VerticalTarget::from((b, self.fold_view, from, 1)).0)
+            }
+            Motion::PrevLineStart => {
+                self.first_non_blank(VerticalTarget::from((b, self.fold_view, from, -1)).0)
+            }
+            Motion::MatchPair => MatchingBracket::from((b, from)).0?,
             Motion::FindChar { ch, forward, till } => self.find_char(from, ch, forward, till, 1)?,
             Motion::SearchNext { .. } => return None,
         })
@@ -137,68 +149,17 @@ impl<'a> MotionResolver<'a> {
 
     pub(super) fn word_prev(&self, from: usize, big: bool) -> usize {
         let mut index = from;
-        while index > 0 && self.char_class(index - 1, big) == 0 {
+        while index > 0 && CharClass::from((self.buffer, index - 1, big)).0 == 0 {
             index -= 1;
         }
         if index == 0 {
             return 0;
         }
-        let class = self.char_class(index - 1, big);
-        while index > 0 && self.char_class(index - 1, big) == class {
+        let class = CharClass::from((self.buffer, index - 1, big)).0;
+        while index > 0 && CharClass::from((self.buffer, index - 1, big)).0 == class {
             index -= 1;
         }
         index
-    }
-
-    fn screen_line(&self, offset: u16) -> usize {
-        let top = self.fold_view.row_to_buffer(self.top_row);
-        let line = self.fold_view.step_rows(top, offset as i64);
-        self.first_non_blank(LineStart::from((self.buffer, line as usize)).0)
-    }
-
-    fn last_non_blank(&self, from: usize) -> usize {
-        let BufferCoords(line, _) = (self.buffer, from).into();
-        let base = LineStart::from((self.buffer, line)).0;
-        let len = LineLength::from((self.buffer, line)).0;
-        let rope = &self.buffer.rope;
-        (0..len)
-            .rev()
-            .find(|&i| !matches!(CharAt::from((rope, base + i)).0, Some(' ' | '\t')))
-            .map_or(base, |i| base + i)
-    }
-
-    fn match_pair(&self, from: usize) -> Option<usize> {
-        const PAIRS: [(char, char); 3] = [('(', ')'), ('[', ']'), ('{', '}')];
-        let BufferCoords(line, _) = (self.buffer, from).into();
-        let base = LineStart::from((self.buffer, line)).0;
-        let len = LineLength::from((self.buffer, line)).0;
-        for index in (from - base)..len {
-            let at = base + index;
-            let ch = CharAt::from((&self.buffer.rope, at)).0.unwrap_or('\0');
-            for &(open, close) in &PAIRS {
-                if ch == open || ch == close {
-                    return self.scan_pair(at, open, close, ch == open);
-                }
-            }
-        }
-        None
-    }
-
-    fn scan_pair(&self, at: usize, open: char, close: char, forward: bool) -> Option<usize> {
-        let len = CharLen::from(&self.buffer.rope).0;
-        let mut depth = 0i32;
-        let mut index = at as i64;
-        loop {
-            let ch = CharAt::from((&self.buffer.rope, index as usize)).0?;
-            depth += i32::from(ch == open) - i32::from(ch == close);
-            if depth == 0 && (ch == open || ch == close) && index as usize != at {
-                return Some(index as usize);
-            }
-            index += if forward { 1 } else { -1 };
-            if index < 0 || index as usize >= len {
-                return None;
-            }
-        }
     }
 
     pub(super) fn find_char(
@@ -211,126 +172,236 @@ impl<'a> MotionResolver<'a> {
     ) -> Option<usize> {
         CharMatch::from((self.buffer, from, ch, forward, till, count)).0
     }
+}
 
-    fn vertical(&self, from: usize, delta: i64) -> usize {
-        let BufferCoords(line, column) = (self.buffer, from).into();
-        let target = self.fold_view.step_rows(line as u32, delta) as usize;
-        BufferOffset::from((self.buffer, BufferCoords(target, column))).0
+struct ScreenLine(usize);
+
+impl From<(&MotionResolver<'_>, u16)> for ScreenLine {
+    fn from((resolver, offset): (&MotionResolver<'_>, u16)) -> Self {
+        let top = BufferLine::from((resolver.fold_view, resolver.top_row)).0;
+        let line = resolver.fold_view.step_rows(top, offset as i64);
+        Self(resolver.first_non_blank(LineStart::from((resolver.buffer, line as usize)).0))
     }
+}
 
-    fn line_left(&self, from: usize) -> usize {
-        let BufferCoords(line, column) = (self.buffer, from).into();
-        let start = LineStart::from((self.buffer, line)).0;
+struct LastNonBlank(usize);
+
+impl From<(&TextBuffer, usize)> for LastNonBlank {
+    fn from((buffer, from): (&TextBuffer, usize)) -> Self {
+        let BufferCoords(line, _) = (buffer, from).into();
+        let base = LineStart::from((buffer, line)).0;
+        let len = LineLength::from((buffer, line)).0;
+        let rope = &buffer.rope;
+        Self(
+            (0..len)
+                .rev()
+                .find(|&i| !matches!(CharAt::from((rope, base + i)).0, Some(' ' | '\t')))
+                .map_or(base, |i| base + i),
+        )
+    }
+}
+
+struct MatchingBracket(Option<usize>);
+
+impl From<(&TextBuffer, usize)> for MatchingBracket {
+    fn from((buffer, from): (&TextBuffer, usize)) -> Self {
+        const PAIRS: [(char, char); 3] = [('(', ')'), ('[', ']'), ('{', '}')];
+        let BufferCoords(line, _) = (buffer, from).into();
+        let base = LineStart::from((buffer, line)).0;
+        let len = LineLength::from((buffer, line)).0;
+        for index in (from - base)..len {
+            let at = base + index;
+            let ch = CharAt::from((&buffer.rope, at)).0.unwrap_or('\0');
+            for &(open, close) in &PAIRS {
+                if ch == open || ch == close {
+                    return Self(ScannedPair::from((buffer, at, open, close, ch == open)).0);
+                }
+            }
+        }
+        Self(None)
+    }
+}
+
+struct ScannedPair(Option<usize>);
+
+impl From<(&TextBuffer, usize, char, char, bool)> for ScannedPair {
+    fn from((buffer, at, open, close, forward): (&TextBuffer, usize, char, char, bool)) -> Self {
+        let len = CharLen::from(&buffer.rope).0;
+        let mut depth = 0i32;
+        let mut index = at as i64;
+        loop {
+            let Some(ch) = CharAt::from((&buffer.rope, index as usize)).0 else {
+                return Self(None);
+            };
+            depth += i32::from(ch == open) - i32::from(ch == close);
+            if depth == 0 && (ch == open || ch == close) && index as usize != at {
+                return Self(Some(index as usize));
+            }
+            index += if forward { 1 } else { -1 };
+            if index < 0 || index as usize >= len {
+                return Self(None);
+            }
+        }
+    }
+}
+
+struct VerticalTarget(usize);
+
+impl From<(&TextBuffer, &FoldView, usize, i64)> for VerticalTarget {
+    fn from((buffer, fold_view, from, delta): (&TextBuffer, &FoldView, usize, i64)) -> Self {
+        let BufferCoords(line, column) = (buffer, from).into();
+        let target = fold_view.step_rows(line as u32, delta) as usize;
+        Self(BufferOffset::from((buffer, BufferCoords(target, column))).0)
+    }
+}
+
+struct LineLeft(usize);
+
+impl From<(&TextBuffer, usize)> for LineLeft {
+    fn from((buffer, from): (&TextBuffer, usize)) -> Self {
+        let BufferCoords(line, column) = (buffer, from).into();
+        let start = LineStart::from((buffer, line)).0;
         if column == 0 {
-            return start;
+            return Self(start);
         }
-        PrevGrapheme::from((self.buffer, from)).0.max(start)
+        Self(PrevGrapheme::from((buffer, from)).0.max(start))
     }
+}
 
-    fn line_right(&self, from: usize) -> usize {
-        let BufferCoords(line, _) = (self.buffer, from).into();
-        let start = LineStart::from((self.buffer, line)).0;
-        let end = start + LineLength::from((self.buffer, line)).0;
+struct LineRight(usize);
+
+impl From<(&TextBuffer, usize)> for LineRight {
+    fn from((buffer, from): (&TextBuffer, usize)) -> Self {
+        let BufferCoords(line, _) = (buffer, from).into();
+        let start = LineStart::from((buffer, line)).0;
+        let end = start + LineLength::from((buffer, line)).0;
         if end == start {
-            return start;
+            return Self(start);
         }
-        let last = PrevGrapheme::from((self.buffer, end)).0;
+        let last = PrevGrapheme::from((buffer, end)).0;
         if from >= last {
-            return last;
+            return Self(last);
         }
-        NextGrapheme::from((self.buffer, from)).0.min(last)
+        Self(NextGrapheme::from((buffer, from)).0.min(last))
     }
+}
 
-    fn paragraph_prev(&self, from: usize) -> usize {
-        let BufferCoords(current, _) = (self.buffer, from).into();
+struct PrevParagraph(usize);
+
+impl From<(&TextBuffer, usize)> for PrevParagraph {
+    fn from((buffer, from): (&TextBuffer, usize)) -> Self {
+        let BufferCoords(current, _) = (buffer, from).into();
         if current == 0 {
-            return 0;
+            return Self(0);
         }
         let mut line = current - 1;
-        while line > 0 && LineLength::from((self.buffer, line)).0 == 0 {
+        while line > 0 && LineLength::from((buffer, line)).0 == 0 {
             line -= 1;
         }
-        while line > 0 && LineLength::from((self.buffer, line - 1)).0 > 0 {
+        while line > 0 && LineLength::from((buffer, line - 1)).0 > 0 {
             line -= 1;
         }
-        LineStart::from((self.buffer, line)).0
+        Self(LineStart::from((buffer, line)).0)
     }
+}
 
-    fn paragraph_next(&self, from: usize) -> usize {
-        let BufferCoords(current, _) = (self.buffer, from).into();
-        let total = LineCount::from(&self.buffer.rope).0;
+struct NextParagraph(usize);
+
+impl From<(&TextBuffer, usize)> for NextParagraph {
+    fn from((buffer, from): (&TextBuffer, usize)) -> Self {
+        let BufferCoords(current, _) = (buffer, from).into();
+        let total = LineCount::from(&buffer.rope).0;
         let mut line = current.saturating_add(1);
-        while line < total && LineLength::from((self.buffer, line)).0 > 0 {
+        while line < total && LineLength::from((buffer, line)).0 > 0 {
             line += 1;
         }
-        while line < total && LineLength::from((self.buffer, line)).0 == 0 {
+        while line < total && LineLength::from((buffer, line)).0 == 0 {
             line += 1;
         }
         if line < total {
-            return LineStart::from((self.buffer, line)).0;
+            return Self(LineStart::from((buffer, line)).0);
         }
-        from
+        Self(from)
     }
+}
 
-    fn char_class(&self, index: usize, big: bool) -> u8 {
-        let ch = CharAt::from((&self.buffer.rope, index)).0.unwrap_or(' ');
-        match big {
+struct CharClass(u8);
+
+impl From<(&TextBuffer, usize, bool)> for CharClass {
+    fn from((buffer, index, big): (&TextBuffer, usize, bool)) -> Self {
+        let ch = CharAt::from((&buffer.rope, index)).0.unwrap_or(' ');
+        Self(match big {
             true => u8::from(!ch.is_whitespace()),
             false => TextObjectKind::char_class(ch),
-        }
+        })
     }
+}
 
-    fn word_next(&self, from: usize, big: bool) -> usize {
-        let len = CharLen::from(&self.buffer.rope).0;
+struct NextWord(usize);
+
+impl From<(&TextBuffer, usize, bool)> for NextWord {
+    fn from((buffer, from, big): (&TextBuffer, usize, bool)) -> Self {
+        let len = CharLen::from(&buffer.rope).0;
         let mut index = from;
         if index >= len {
-            return len;
+            return Self(len);
         }
-        let start_class = self.char_class(index, big);
-        while index < len && self.char_class(index, big) == start_class && start_class != 0 {
+        let start_class = CharClass::from((buffer, index, big)).0;
+        while index < len
+            && CharClass::from((buffer, index, big)).0 == start_class
+            && start_class != 0
+        {
             index += 1;
         }
-        while index < len && self.char_class(index, big) == 0 {
+        while index < len && CharClass::from((buffer, index, big)).0 == 0 {
             index += 1;
         }
-        index
+        Self(index)
     }
+}
 
-    fn word_end(&self, from: usize, big: bool) -> usize {
-        let len = CharLen::from(&self.buffer.rope).0;
+struct WordEnd(usize);
+
+impl From<(&TextBuffer, usize, bool)> for WordEnd {
+    fn from((buffer, from, big): (&TextBuffer, usize, bool)) -> Self {
+        let len = CharLen::from(&buffer.rope).0;
         let mut index = (from + 1).min(len);
-        while index < len && self.char_class(index, big) == 0 {
+        while index < len && CharClass::from((buffer, index, big)).0 == 0 {
             index += 1;
         }
         if index >= len {
-            return len;
+            return Self(len);
         }
-        let class = self.char_class(index, big);
-        while index + 1 < len && self.char_class(index + 1, big) == class {
+        let class = CharClass::from((buffer, index, big)).0;
+        while index + 1 < len && CharClass::from((buffer, index + 1, big)).0 == class {
             index += 1;
         }
-        index
+        Self(index)
     }
+}
 
-    fn word_end_prev(&self, from: usize, big: bool) -> usize {
-        let len = CharLen::from(&self.buffer.rope).0;
+struct PrevWordEnd(usize);
+
+impl From<(&TextBuffer, usize, bool)> for PrevWordEnd {
+    fn from((buffer, from, big): (&TextBuffer, usize, bool)) -> Self {
+        let len = CharLen::from(&buffer.rope).0;
         if from == 0 || len == 0 {
-            return 0;
+            return Self(0);
         }
         let mut index = from.min(len - 1);
-        let start = self.char_class(index, big);
+        let start = CharClass::from((buffer, index, big)).0;
         if start != 0 {
-            while index > 0 && self.char_class(index - 1, big) == start {
+            while index > 0 && CharClass::from((buffer, index - 1, big)).0 == start {
                 index -= 1;
             }
         }
         if index == 0 {
-            return 0;
+            return Self(0);
         }
         index -= 1;
-        while index > 0 && self.char_class(index, big) == 0 {
+        while index > 0 && CharClass::from((buffer, index, big)).0 == 0 {
             index -= 1;
         }
-        index
+        Self(index)
     }
 }

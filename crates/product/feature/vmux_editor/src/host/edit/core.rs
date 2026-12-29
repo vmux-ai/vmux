@@ -78,24 +78,41 @@ pub struct EditCore {
     pub registers: &'static mut Registers,
 }
 
+struct CaretCursorPos(CursorPos);
+
+impl From<(&TextBuffer, Selection)> for CaretCursorPos {
+    fn from((buffer, sel): (&TextBuffer, Selection)) -> Self {
+        let BufferCoords(line, col) = (buffer, sel.head).into();
+        let line_start = LineStart::from((buffer, line)).0;
+        let prefix = RopeSlice::from((&buffer.rope, line_start..line_start + col)).to_string();
+        Self(CursorPos {
+            line: line as u32,
+            row: line as u32,
+            col: DisplayCells::from(prefix.as_str()).width(),
+            char_col: col as u32,
+        })
+    }
+}
+
+struct SelectionVisualRange(Range<usize>);
+
+impl From<(&EditCoreReadOnlyItem<'_, '_>, Selection)> for SelectionVisualRange {
+    fn from((core, sel): (&EditCoreReadOnlyItem<'_, '_>, Selection)) -> Self {
+        let r = sel.range();
+        Self(match core.mode.value {
+            EditMode::Visual => {
+                let end = NextGrapheme::from((core.buffer, r.end)).0;
+                r.start..end.min(CharLen::from(&core.buffer.rope).0)
+            }
+            EditMode::VisualLine => core.expand_linewise(r),
+            _ => r,
+        })
+    }
+}
+
 impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     pub(crate) fn content_version(&self) -> uuid::Uuid {
         self.revision.content
-    }
-
-    pub fn view(&self) -> EditCoreReadOnlyItem<'_, '_> {
-        EditCoreReadOnlyItem {
-            buffer: self.buffer,
-            carets: self.carets,
-            mode: self.mode,
-            viewport: self.viewport,
-            revision: self.revision,
-            history: self.history,
-            transaction: self.transaction,
-            search: self.search,
-            navigation: self.navigation,
-            registers: self.registers,
-        }
     }
 
     pub fn primary(&self) -> Selection {
@@ -109,6 +126,7 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         (from as u32, to as u32)
     }
 
+    #[cfg(test)]
     pub fn caret_count(&self) -> usize {
         self.carets.selections.len()
     }
@@ -129,104 +147,81 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     }
 
     pub fn cursor_pos(&self) -> CursorPos {
-        self.cursor_pos_of(self.primary())
+        CaretCursorPos::from((self.buffer, self.primary())).0
     }
 
     pub fn cursor_positions(&self) -> Vec<CursorPos> {
         let mut sorted: Vec<Selection> = self.carets.selections.clone();
         sorted.sort_by_key(|s| s.head);
-        sorted.into_iter().map(|s| self.cursor_pos_of(s)).collect()
-    }
-
-    fn cursor_pos_of(&self, sel: Selection) -> CursorPos {
-        let BufferCoords(line, col) = (self.buffer, sel.head).into();
-        let line_start = LineStart::from((self.buffer, line)).0;
-        CursorPos {
-            line: line as u32,
-            row: line as u32,
-            col: self.vis_col(line_start, col),
-            char_col: col as u32,
-        }
+        sorted
+            .into_iter()
+            .map(|s| CaretCursorPos::from((self.buffer, s)).0)
+            .collect()
     }
 
     pub fn visual_range(&self) -> Range<usize> {
-        self.visual_range_of(self.primary())
-    }
-
-    fn visual_range_of(&self, sel: Selection) -> Range<usize> {
-        let r = sel.range();
-        match self.mode.value {
-            EditMode::Visual => {
-                let end = NextGrapheme::from((self.buffer, r.end)).0;
-                r.start..end.min(CharLen::from(&self.buffer.rope).0)
-            }
-            EditMode::VisualLine => self.expand_linewise(r),
-            _ => r,
-        }
+        SelectionVisualRange::from((self, self.primary())).0
     }
 
     pub fn sel_spans(&self, first: u32, rows: u16) -> Vec<SelSpan> {
-        if self.carets.selections.len() == 1 {
-            return self.sel_spans_of(self.primary(), first, rows);
-        }
-        let mut out = Vec::new();
-        for sel in &self.carets.selections {
-            out.extend(self.sel_spans_of(*sel, first, rows));
-        }
-        out
-    }
-
-    fn sel_spans_of(&self, sel: Selection, first: u32, rows: u16) -> Vec<SelSpan> {
-        if sel.is_empty() && !self.mode.value.is_visual() {
-            return Vec::new();
-        }
         if rows == 0 {
             return Vec::new();
         }
-        if self.mode.value == EditMode::VisualBlock {
-            return self
-                .block_rows()
-                .into_iter()
-                .filter_map(|row| {
+        let selections = if self.carets.selections.len() == 1 {
+            &self.carets.selections[..1]
+        } else {
+            &self.carets.selections
+        };
+        let mut out = Vec::new();
+        for &sel in selections {
+            if sel.is_empty() && !self.mode.value.is_visual() {
+                continue;
+            }
+            if self.mode.value == EditMode::VisualBlock {
+                for row in self.block_rows() {
                     let BufferCoords(line, _) = (self.buffer, row.start).into();
                     if line < first as usize || line >= first as usize + rows as usize {
-                        return None;
+                        continue;
                     }
                     let ls = LineStart::from((self.buffer, line)).0;
-                    Some(SelSpan {
-                        line: line as u32,
-                        row: line as u32,
-                        start: self.vis_col(ls, row.start - ls),
-                        end: self.vis_col(ls, row.end - ls),
-                    })
-                })
-                .filter(|span| span.end > span.start)
-                .collect();
-        }
-        let r = self.visual_range_of(sel);
-        if r.start >= r.end {
-            return Vec::new();
-        }
-        let BufferCoords(l0, _) = (self.buffer, r.start).into();
-        let BufferCoords(l1, _) = (self.buffer, r.end).into();
-        let mut out = Vec::new();
-        let end_line = (first as usize + rows as usize).min(LineCount::from(&self.buffer.rope).0);
-        for line in (first as usize).max(l0)..end_line.min(l1 + 1) {
-            let ls = LineStart::from((self.buffer, line)).0;
-            let llen = LineLength::from((self.buffer, line)).0;
-            let sc = if line == l0 { r.start - ls } else { 0 };
-            let ec = if line == l1 { r.end - ls } else { llen };
-            let end = if line < l1 {
-                u32::MAX
-            } else {
-                self.vis_col(ls, ec)
-            };
-            out.push(SelSpan {
-                line: line as u32,
-                row: line as u32,
-                start: self.vis_col(ls, sc),
-                end,
-            });
+                    let start = self.vis_col(ls, row.start - ls);
+                    let end = self.vis_col(ls, row.end - ls);
+                    if end > start {
+                        out.push(SelSpan {
+                            line: line as u32,
+                            row: line as u32,
+                            start,
+                            end,
+                        });
+                    }
+                }
+                continue;
+            }
+            let r = SelectionVisualRange::from((self, sel)).0;
+            if r.start >= r.end {
+                continue;
+            }
+            let BufferCoords(l0, _) = (self.buffer, r.start).into();
+            let BufferCoords(l1, _) = (self.buffer, r.end).into();
+            let end_line =
+                (first as usize + rows as usize).min(LineCount::from(&self.buffer.rope).0);
+            for line in (first as usize).max(l0)..end_line.min(l1 + 1) {
+                let ls = LineStart::from((self.buffer, line)).0;
+                let llen = LineLength::from((self.buffer, line)).0;
+                let sc = if line == l0 { r.start - ls } else { 0 };
+                let ec = if line == l1 { r.end - ls } else { llen };
+                let end = if line < l1 {
+                    u32::MAX
+                } else {
+                    self.vis_col(ls, ec)
+                };
+                out.push(SelSpan {
+                    line: line as u32,
+                    row: line as u32,
+                    start: self.vis_col(ls, sc),
+                    end,
+                });
+            }
         }
         out
     }
@@ -252,14 +247,11 @@ impl EditCoreItem<'_, '_> {
         self.view().primary()
     }
 
-    pub fn selected_lines(&self) -> (u32, u32) {
-        self.view().selected_lines()
-    }
-
     pub fn word_occurrences(&self) -> Option<(Range<usize>, Vec<Range<usize>>)> {
         self.view().word_occurrences()
     }
 
+    #[cfg(test)]
     pub fn caret_count(&self) -> usize {
         self.view().caret_count()
     }
@@ -274,10 +266,6 @@ impl EditCoreItem<'_, '_> {
 
     pub fn cursor_positions(&self) -> Vec<CursorPos> {
         self.view().cursor_positions()
-    }
-
-    pub fn visual_range(&self) -> Range<usize> {
-        self.view().visual_range()
     }
 
     pub fn sel_spans(&self, first: u32, rows: u16) -> Vec<SelSpan> {
@@ -316,14 +304,11 @@ impl EditCoreItem<'_, '_> {
         self.view().word_under_cursor()
     }
 
-    fn normal_cursor_target(&self, at: usize) -> usize {
-        self.view().normal_cursor_target(at)
-    }
-
     fn first_non_blank(&self, from: usize) -> usize {
         self.view().first_non_blank(from)
     }
 
+    #[cfg(test)]
     fn word_prev(&self, from: usize, big: bool) -> usize {
         self.view().word_prev(from, big)
     }
@@ -352,17 +337,9 @@ impl EditCoreItem<'_, '_> {
         self.view().ex_range(range)
     }
 
+    #[cfg(test)]
     pub fn autoscroll(&self, top: u32, rows: u16) -> Option<u32> {
         self.view().autoscroll(top, rows)
-    }
-
-    pub fn autoscroll_rows(
-        &self,
-        top: u32,
-        rows: u16,
-        folds: &crate::fold::FoldState,
-    ) -> Option<u32> {
-        self.view().autoscroll_rows(top, rows, folds)
     }
 
     fn buf_insert(&mut self, at: usize, text: &str) {
@@ -374,7 +351,19 @@ impl EditCoreItem<'_, '_> {
                 *mark += n;
             }
         }
-        self.slide_inactive(|pos| if pos > at { pos + n } else { pos });
+        if self.carets.selections.len() > 1 {
+            let active = self.carets.active;
+            for (index, sel) in self.carets.selections.iter_mut().enumerate() {
+                if index != active {
+                    if sel.anchor > at {
+                        sel.anchor += n;
+                    }
+                    if sel.head > at {
+                        sel.head += n;
+                    }
+                }
+            }
+        }
     }
 
     fn buf_remove(&mut self, range: Range<usize>) {
@@ -391,17 +380,12 @@ impl EditCoreItem<'_, '_> {
         for mark in self.navigation.marks.values_mut() {
             *mark = shift(*mark);
         }
-        self.slide_inactive(shift);
-    }
-
-    fn slide_inactive(&mut self, shift: impl Fn(usize) -> usize) {
-        if self.carets.selections.len() == 1 {
-            return;
-        }
-        let active = self.carets.active;
-        for (index, sel) in self.carets.selections.iter_mut().enumerate() {
-            if index != active {
-                (sel.anchor, sel.head) = (shift(sel.anchor), shift(sel.head));
+        if self.carets.selections.len() > 1 {
+            let active = self.carets.active;
+            for (index, sel) in self.carets.selections.iter_mut().enumerate() {
+                if index != active {
+                    (sel.anchor, sel.head) = (shift(sel.anchor), shift(sel.head));
+                }
             }
         }
     }
@@ -435,7 +419,7 @@ impl EditCoreItem<'_, '_> {
 
     fn place_caret(&mut self, at: usize) {
         let at = match self.mode.value {
-            EditMode::Normal => self.normal_cursor_target(at),
+            EditMode::Normal => self.view().normal_cursor_target(at),
             _ => at.min(CharLen::from(&self.buffer.rope).0),
         };
         self.set_active(Selection::caret(at));

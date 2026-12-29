@@ -1,9 +1,11 @@
 use super::*;
 
-impl VimInput<'_> {
-    pub(super) fn control_shortcut(&mut self, k: &KeyInput) -> Option<Vec<EditCommand>> {
-        if !k.mods.ctrl || k.mods.meta || k.mods.alt || self.mode.accepts_text() {
-            return None;
+pub(super) struct ControlChord(pub(super) Option<Vec<EditCommand>>);
+
+impl From<(&mut VimInput<'_>, &KeyInput)> for ControlChord {
+    fn from((input, k): (&mut VimInput<'_>, &KeyInput)) -> Self {
+        if !k.mods.ctrl || k.mods.meta || k.mods.alt || input.mode.accepts_text() {
+            return Self(None);
         }
 
         let direction = match k.key.to_ascii_lowercase().as_str() {
@@ -12,32 +14,32 @@ impl VimInput<'_> {
             _ => None,
         };
         if let Some(direction) = direction {
-            let count = self.take_count().min(i32::MAX as usize) as i32;
-            self.reset();
-            return Some(vec![EditCommand::ScrollViewport(direction * count)]);
+            let count = input.take_count().min(i32::MAX as usize) as i32;
+            input.reset();
+            return Self(Some(vec![EditCommand::ScrollViewport(direction * count)]));
         }
         if k.key == "a" || k.key == "x" {
-            let count = self.take_count() as i64;
-            self.reset();
+            let count = input.take_count() as i64;
+            input.reset();
             let delta = if k.key == "a" { count } else { -count };
-            return Some(vec![EditCommand::Increment(delta)]);
+            return Self(Some(vec![EditCommand::Increment(delta)]));
         }
         if k.key.eq_ignore_ascii_case("v") {
-            self.reset();
-            self.mode = if self.mode == EditMode::VisualBlock {
+            input.reset();
+            input.mode = if input.mode == EditMode::VisualBlock {
                 EditMode::Normal
             } else {
                 EditMode::VisualBlock
             };
-            return Some(vec![EditCommand::SetMode(self.mode)]);
+            return Self(Some(vec![EditCommand::SetMode(input.mode)]));
         }
         if k.key.eq_ignore_ascii_case("o") || k.key == "i" || k.key == "Tab" {
-            let count = self.take_count();
-            self.reset();
-            return Some(vec![EditCommand::JumpList {
+            let count = input.take_count();
+            input.reset();
+            return Self(Some(vec![EditCommand::JumpList {
                 back: k.key.eq_ignore_ascii_case("o"),
                 count,
-            }]);
+            }]));
         }
         let motion = match k.key.to_ascii_lowercase().as_str() {
             "n" => Some(Motion::Down),
@@ -49,13 +51,13 @@ impl VimInput<'_> {
             _ => None,
         };
         if let Some(motion) = motion {
-            self.reset();
-            return Some(if self.mode.is_visual() {
+            input.reset();
+            return Self(Some(if input.mode.is_visual() {
                 vec![EditCommand::Select(motion)]
             } else {
                 vec![EditCommand::Move(motion)]
-            });
+            }));
         }
-        None
+        Self(None)
     }
 }

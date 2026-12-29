@@ -18,10 +18,10 @@ impl SectionProjector<'_> {
             match value {
                 ConfigNode::Map(nested) => {
                     let mut fields = Vec::new();
-                    FieldCollector(nested).collect(&path, "", &mut fields);
+                    let _ = FieldCollector::from((&nested[..], &path[..], "", &mut fields));
                     sections.push(ConfigSection {
                         id: key.clone(),
-                        title: HumanKey(key).format(),
+                        title: String::from(HumanKey(key)),
                         path,
                         fields,
                         items: Vec::new(),
@@ -38,8 +38,9 @@ impl SectionProjector<'_> {
                             let mut card_path = path.clone();
                             card_path.push(ConfigPathSegment::Index(index));
                             let mut fields = Vec::new();
-                            FieldCollector(map).collect(&card_path, "", &mut fields);
-                            let (title, subtitle) = CardSummary(map).resolve(index);
+                            let _ =
+                                FieldCollector::from((&map[..], &card_path[..], "", &mut fields));
+                            let CardSummary(title, subtitle) = CardSummary::from((&map[..], index));
                             Some(ConfigObjectCard {
                                 index,
                                 title,
@@ -51,7 +52,7 @@ impl SectionProjector<'_> {
                         .collect();
                     sections.push(ConfigSection {
                         id: key.clone(),
-                        title: HumanKey(key).format(),
+                        title: String::from(HumanKey(key)),
                         path,
                         fields: Vec::new(),
                         items: cards,
@@ -84,11 +85,25 @@ impl SectionProjector<'_> {
     }
 }
 
-struct FieldCollector<'a>(&'a [(String, ConfigNode)]);
+struct FieldCollector;
 
-impl FieldCollector<'_> {
-    fn collect(self, base: &[ConfigPathSegment], prefix: &str, out: &mut Vec<ConfigFieldEntry>) {
-        for (key, value) in self.0 {
+impl
+    From<(
+        &[(String, ConfigNode)],
+        &[ConfigPathSegment],
+        &str,
+        &mut Vec<ConfigFieldEntry>,
+    )> for FieldCollector
+{
+    fn from(
+        (entries, base, prefix, out): (
+            &[(String, ConfigNode)],
+            &[ConfigPathSegment],
+            &str,
+            &mut Vec<ConfigFieldEntry>,
+        ),
+    ) -> Self {
+        for (key, value) in entries {
             let mut path = base.to_vec();
             path.push(ConfigPathSegment::Key(key.clone()));
             let label = if prefix.is_empty() {
@@ -97,7 +112,14 @@ impl FieldCollector<'_> {
                 format!("{prefix}.{key}")
             };
             match value {
-                ConfigNode::Map(nested) => Self(nested).collect(&path, &label, out),
+                ConfigNode::Map(nested) => {
+                    let _ = Self::from((
+                        nested.as_slice(),
+                        path.as_slice(),
+                        label.as_str(),
+                        &mut *out,
+                    ));
+                }
                 other => {
                     if let Ok(field) = ConfigFieldEntry::try_from(ScalarField {
                         key: &label,
@@ -109,6 +131,7 @@ impl FieldCollector<'_> {
                 }
             }
         }
+        Self
     }
 }
 
@@ -162,13 +185,13 @@ impl TryFrom<ScalarField<'_>> for ConfigFieldEntry {
     }
 }
 
-struct CardSummary<'a>(&'a [(String, ConfigNode)]);
+struct CardSummary(String, String);
 
-impl CardSummary<'_> {
-    fn resolve(self, index: usize) -> (String, String) {
+impl From<(&[(String, ConfigNode)], usize)> for CardSummary {
+    fn from((entries, index): (&[(String, ConfigNode)], usize)) -> Self {
         let find_str = |candidates: &[&str]| {
             for candidate in candidates {
-                if let Some((_, ConfigNode::Str(s))) = self.0.iter().find(|(k, _)| k == candidate)
+                if let Some((_, ConfigNode::Str(s))) = entries.iter().find(|(k, _)| k == candidate)
                     && !s.trim().is_empty()
                 {
                     return Some(s.clone());
@@ -185,15 +208,15 @@ impl CardSummary<'_> {
         } else {
             subtitle
         };
-        (title, subtitle)
+        Self(title, subtitle)
     }
 }
 
 struct HumanKey<'a>(&'a str);
 
-impl HumanKey<'_> {
-    fn format(self) -> String {
-        self.0
+impl From<HumanKey<'_>> for String {
+    fn from(key: HumanKey<'_>) -> Self {
+        key.0
             .split(['_', '-'])
             .filter(|part| !part.is_empty())
             .map(|part| {

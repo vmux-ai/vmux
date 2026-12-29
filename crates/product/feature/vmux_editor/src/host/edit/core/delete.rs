@@ -1,5 +1,21 @@
 use super::*;
 
+struct DeletedSelection(bool);
+
+impl From<&mut EditCoreItem<'_, '_>> for DeletedSelection {
+    fn from(core: &mut EditCoreItem<'_, '_>) -> Self {
+        let sel = core.primary();
+        if sel.is_empty() {
+            return Self(false);
+        }
+        core.checkpoint(Group::Other);
+        let r = sel.range();
+        core.buf_remove(r.clone());
+        core.set_caret(r.start);
+        Self(true)
+    }
+}
+
 impl EditCoreItem<'_, '_> {
     pub(crate) fn backspace(&mut self) -> (bool, Option<RegisterValue>) {
         let mut text_changed = false;
@@ -27,7 +43,7 @@ impl EditCoreItem<'_, '_> {
                     text_changed = true;
                 }
             } else {
-                text_changed = self.delete_selection();
+                text_changed = DeletedSelection::from(self).0;
             }
         }
         (text_changed, None)
@@ -36,7 +52,7 @@ impl EditCoreItem<'_, '_> {
     pub(crate) fn delete_forward(&mut self) -> (bool, Option<RegisterValue>) {
         let mut text_changed = false;
         if !self.primary().is_empty() {
-            text_changed = self.delete_selection();
+            text_changed = DeletedSelection::from(self).0;
         } else {
             let head = self.primary().head;
             if head < CharLen::from(&self.buffer.rope).0 {
@@ -52,7 +68,7 @@ impl EditCoreItem<'_, '_> {
     pub(crate) fn delete_word_back(&mut self) -> (bool, Option<RegisterValue>) {
         let mut text_changed = false;
         let head = self.primary().head;
-        let target = self.word_prev(head, false);
+        let target = self.view().word_prev(head, false);
         if target < head {
             self.checkpoint(Group::Delete);
             self.buf_remove(target..head);
@@ -62,16 +78,9 @@ impl EditCoreItem<'_, '_> {
         (text_changed, None)
     }
 
+    #[cfg(test)]
     pub(super) fn delete_selection(&mut self) -> bool {
-        let sel = self.primary();
-        if sel.is_empty() {
-            return false;
-        }
-        self.checkpoint(Group::Other);
-        let r = sel.range();
-        self.buf_remove(r.clone());
-        self.set_caret(r.start);
-        true
+        DeletedSelection::from(self).0
     }
 
     pub(crate) fn replace_char(&mut self, ch: char, count: usize) -> (bool, Option<RegisterValue>) {
