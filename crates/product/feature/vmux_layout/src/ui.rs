@@ -3,11 +3,11 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use self::extension::{ExtensionPopupModal, ToolbarAnchor};
+use self::extension::{ExtensionPopupModal, use_toolbar_anchor};
 use self::header::HeaderView;
 use self::side_sheet::SideSheetView;
 use self::state::LayoutUi;
-use self::workflow::{WorkflowModalHandle, WorkflowPopup};
+use self::workflow::{WorkflowPopup, use_workflow_modal_handle};
 use dioxus::prelude::*;
 #[cfg(feature = "host")]
 pub(crate) use error::ErrorPage;
@@ -53,8 +53,8 @@ pub struct LayoutPage;
 #[component]
 pub fn Page() -> Element {
     use_theme();
-    ToolbarAnchor::provide();
-    WorkflowModalHandle::provide();
+    use_toolbar_anchor();
+    use_workflow_modal_handle();
     let layout_ui = LayoutUi::use_state();
     layout_ui.provide();
     let layout = layout_ui.use_selector(|state| state.layout.unwrap_or_default());
@@ -68,9 +68,14 @@ pub fn Page() -> Element {
     });
     let geometry: crate::event::LayoutGeometry = layout();
     let (active_url, active_title) = active_page();
-    let center_offset = geometry.main_cef_center_offset();
+    let main_cef_left = if geometry.side_sheet_open {
+        geometry.window_pad_left + geometry.side_sheet_width + geometry.pane_gap
+    } else {
+        geometry.window_pad_left
+    };
+    let center_offset = (main_cef_left - geometry.window_pad_right) / 2.0;
     let content_top = if geometry.header_open {
-        geometry.header_top() + geometry.header_height
+        geometry.header_top.unwrap_or(geometry.window_pad_top) + geometry.header_height
     } else {
         geometry.window_pad_top
     };
@@ -87,7 +92,7 @@ pub fn Page() -> Element {
         active_url,
         active_title,
         page_kind: page_kind.to_string(),
-        left_px: geometry.main_cef_left(),
+        left_px: main_cef_left,
         top_px: content_top,
         right_px: geometry.window_pad_right,
         bottom_px: geometry.window_pad_bottom,

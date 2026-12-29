@@ -25,22 +25,29 @@ pub(super) struct SideSheetProjection {
     reveal_revision: u64,
 }
 
-impl SideSheetProjection {
-    pub(super) fn from_sources(
-        panes: &PaneTreeState,
-        spaces: &SpacesListEvent,
-        current: Option<&Self>,
+impl
+    From<(
+        &PaneTreeState,
+        &SpacesListEvent,
+        Option<&SideSheetProjection>,
+    )> for SideSheetProjection
+{
+    fn from(
+        (panes, spaces, current): (
+            &PaneTreeState,
+            &SpacesListEvent,
+            Option<&SideSheetProjection>,
+        ),
     ) -> Self {
         let active_space = spaces.spaces.iter().find(|space| space.is_active).cloned();
         let mut side_sheet_panes = Vec::with_capacity(panes.panes.len());
         for pane in &panes.panes {
-            let mut stacks = Vec::with_capacity(pane.stacks.len());
-            for stack in &pane.stacks {
-                if stack.url.is_empty() && stack.title == "New Stack" {
-                    continue;
-                }
-                stacks.push(stack.clone());
-            }
+            let stacks: Vec<_> = pane
+                .stacks
+                .iter()
+                .filter(|stack| !(stack.url.is_empty() && stack.title == "New Stack"))
+                .cloned()
+                .collect();
             let collapsed_stack = stacks
                 .iter()
                 .find(|stack| stack.is_active)
@@ -100,10 +107,9 @@ impl SideSheetProjection {
             .map(|projection| projection.reveal_revision)
             .unwrap_or_default();
         let reveal = reveal_location.map(|(pane_id, stack_id)| {
-            let unchanged = previous_reveal.is_some_and(|previous| {
-                previous.pane_id == pane_id && previous.stack_id == stack_id
-            });
-            if !unchanged {
+            if !previous_reveal
+                .is_some_and(|prev| prev.pane_id == pane_id && prev.stack_id == stack_id)
+            {
                 reveal_revision = reveal_revision.wrapping_add(1).max(1);
             }
             StackRevealTarget {
@@ -145,7 +151,7 @@ fn project(
     mut commands: Commands,
 ) {
     for (entity, panes, spaces, current) in &layouts {
-        let next = SideSheetProjection::from_sources(&panes.0, &spaces.0, current);
+        let next = SideSheetProjection::from((&panes.0, &spaces.0, current));
         if current == Some(&next) {
             continue;
         }

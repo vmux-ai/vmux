@@ -74,119 +74,16 @@ fn a_file_outside_home_is_shown_against_the_filesystem() {
 }
 
 #[test]
-fn main_cef_left_includes_side_sheet_gap_when_open() {
-    let open = LayoutGeometry {
-        side_sheet_open: true,
-        side_sheet_width: 280.0,
-        pane_gap: 8.0,
-        ..Default::default()
-    };
-    let closed = LayoutGeometry {
-        side_sheet_open: false,
-        side_sheet_width: 280.0,
-        pane_gap: 8.0,
-        ..Default::default()
-    };
-
-    assert_eq!(open.main_cef_left(), 288.0);
-    assert_eq!(closed.main_cef_left(), 0.0);
-}
-
-#[test]
-fn main_cef_left_includes_effective_window_left_padding() {
-    let closed = LayoutGeometry {
-        side_sheet_open: false,
-        window_pad_left: 16.0,
-        ..Default::default()
-    };
-    let open = LayoutGeometry {
-        side_sheet_open: true,
-        side_sheet_width: 280.0,
-        pane_gap: 8.0,
-        window_pad_left: 16.0,
-        ..Default::default()
-    };
-
-    assert_eq!(closed.main_cef_left(), 16.0);
-    assert_eq!(open.main_cef_left(), 304.0);
-}
-
-#[test]
-fn tab_row_pad_left_leaves_room_for_traffic_lights_only_when_header_overlaps_them() {
-    let without_side_sheet = LayoutGeometry {
-        side_sheet_open: false,
-        ..Default::default()
-    };
-    let with_side_sheet = LayoutGeometry {
-        side_sheet_open: true,
-        side_sheet_width: 280.0,
-        pane_gap: 8.0,
-        ..Default::default()
-    };
-
-    assert_eq!(without_side_sheet.tab_row_pad_left(), TRAFFIC_LIGHTS_PAD_PX);
-    assert_eq!(with_side_sheet.tab_row_pad_left(), 8.0);
-}
-
-#[test]
-fn tab_row_pad_left_subtracts_left_inset_from_traffic_lights_clearance() {
-    let shifted = LayoutGeometry {
-        side_sheet_open: false,
-        window_pad_left: 24.0,
-        ..Default::default()
-    };
-
-    assert_eq!(shifted.tab_row_pad_left(), TRAFFIC_LIGHTS_PAD_PX - 24.0);
-}
-
-#[test]
-fn header_insets_prefer_explicit_values_and_otherwise_fall_back_to_window_geometry() {
-    let fallback = LayoutGeometry {
-        side_sheet_open: true,
-        side_sheet_width: 240.0,
-        pane_gap: 8.0,
-        window_pad_left: 12.0,
-        window_pad_top: 10.0,
-        window_pad_right: 14.0,
-        ..Default::default()
-    };
-    let explicit = LayoutGeometry {
-        header_left: Some(20.0),
-        header_top: Some(4.0),
-        header_right: Some(6.0),
-        ..fallback
-    };
-
-    assert_eq!(fallback.header_left(), 260.0);
-    assert_eq!(fallback.header_top(), 10.0);
-    assert_eq!(fallback.header_right(), 14.0);
-    assert_eq!(explicit.header_left(), 20.0);
-    assert_eq!(explicit.header_top(), 4.0);
-    assert_eq!(explicit.header_right(), 6.0);
-}
-
-#[test]
-fn header_visibility_matches_header_open() {
-    let open = LayoutGeometry {
-        header_open: true,
-        ..Default::default()
-    };
-    let closed = LayoutGeometry {
-        header_open: false,
-        side_sheet_open: true,
-        ..Default::default()
-    };
-
-    assert!(open.header_visible());
-    assert!(!closed.header_visible());
-}
-
-#[test]
-fn tab_drop_placement_stays_relative_when_the_source_is_removed() {
-    assert_eq!(TabDropPlacement::Before.destination(0, 2, 3), 1);
-    assert_eq!(TabDropPlacement::After.destination(2, 0, 3), 1);
-    assert_eq!(TabDropPlacement::Before.destination(2, 0, 3), 0);
-    assert_eq!(TabDropPlacement::After.destination(0, 2, 3), 2);
+fn layout_geometry_deserializes_with_expected_defaults() {
+    let geometry: LayoutGeometry = serde_json::from_str("{}").unwrap();
+    assert_eq!(geometry.header_height, HEADER_HEIGHT_PX);
+    assert_eq!(geometry.side_sheet_width, 280.0);
+    assert_eq!(geometry.side_sheet_content_width, 280.0);
+    assert_eq!(geometry.pane_gap, SIDE_SHEET_GAP_PX);
+    assert_eq!(geometry.window_pad_right, WINDOW_PAD_PX);
+    assert_eq!(geometry.window_pad_bottom, WINDOW_PAD_PX);
+    assert_eq!(geometry.window_pad_top, 0.0);
+    assert_eq!(geometry.window_pad_left, 0.0);
 }
 
 #[test]

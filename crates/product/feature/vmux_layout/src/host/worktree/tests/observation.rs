@@ -10,7 +10,6 @@ use vmux_git::worktree;
 
 use vmux_git::worktree::CheckoutInfo;
 
-use super::super::observation::CheckoutIdentity;
 use super::super::*;
 use super::fixture::{
     CapturedStartupDir, CheckoutFixture, ObservationInput, git, init_repo, observe, observe_edit,
@@ -704,7 +703,29 @@ fn observation_keeps_non_git_directory_on_read() {
 
 #[test]
 fn relative_observation_is_ignored() {
-    assert!(CheckoutIdentity::observed_directory(Path::new(".")).is_none());
+    let current = vmux_test::TempDir::new("vmux-layout-observe").unwrap();
+    let original = current.path().to_string_lossy().into_owned();
+    let mut app = App::new();
+    app.add_plugins((
+        TimePlugin,
+        vmux_ecs::OperationPlugin,
+        worktree::JobsPlugin,
+        WorktreePlugin,
+    ));
+    let tab = app
+        .world_mut()
+        .spawn(Tab {
+            name: "tab".into(),
+            startup_dir: Some(original.clone()),
+        })
+        .id();
+
+    observe(&mut app, tab, Path::new("."));
+
+    assert_eq!(
+        app.world().get::<Tab>(tab).unwrap().startup_dir.as_deref(),
+        Some(original.as_str())
+    );
 }
 
 #[test]

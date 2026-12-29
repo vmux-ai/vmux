@@ -1,3 +1,4 @@
+use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 use vmux_api::bookmark::{
     BookmarkAddRequest, BookmarkEditState, BookmarkFolderEditOpenRequest,
@@ -20,7 +21,7 @@ pub(super) fn BookmarkFolder(
     active_page: Option<PageMetadata>,
     edit: BookmarkEditState,
 ) -> Element {
-    let drag_state: Signal<Option<BookmarkDragState>> = use_context();
+    let mut drag_state: Signal<Option<BookmarkDragState>> = use_context();
     let uuid = folder.uuid.clone();
     let collapsed = folder.collapsed;
     let editing = edit.rename.open && edit.rename.folder && edit.rename.uuid == uuid;
@@ -30,7 +31,8 @@ pub(super) fn BookmarkFolder(
     let remove_index = 4 + root_target_count + folder.move_targets.len();
     let drop_target = BookmarkDragTarget::Folder(uuid.clone());
     let leave_target = drop_target.clone();
-    let folder_targeted = drop_target.is_targeted(drag_state);
+    let folder_targeted =
+        drag_state().is_some_and(|drag| drag.active && drag.target.as_ref() == Some(&drop_target));
     let drag_item = BookmarkDragItem::Folder { uuid: uuid.clone() };
     let row_style = format!("margin-left:{}px;", folder.depth.saturating_mul(14));
     let chevron_class = if collapsed {
@@ -44,8 +46,22 @@ pub(super) fn BookmarkFolder(
             "data-bookmark-drop": "{uuid}",
             class: "flex flex-col",
             style: "{row_style}",
-            onpointerenter: move |_| drop_target.clone().set(drag_state),
-            onpointerleave: move |_| leave_target.clear(drag_state),
+            onpointerenter: move |_| {
+                if let Some(mut drag) = drag_state()
+                    && drag.target.as_ref() != Some(&drop_target)
+                {
+                    drag.target = Some(drop_target.clone());
+                    drag_state.set(Some(drag));
+                }
+            },
+            onpointerleave: move |_| {
+                if let Some(mut drag) = drag_state()
+                    && drag.target.as_ref() == Some(&leave_target)
+                {
+                    drag.target = None;
+                    drag_state.set(Some(drag));
+                }
+            },
             if editing {
                 div { class: "flex h-9 items-center gap-2 rounded-md px-2 @max-[12rem]:gap-1.5 @max-[12rem]:px-1",
                     div { class: "flex size-6 shrink-0 items-center justify-center",
@@ -84,12 +100,23 @@ pub(super) fn BookmarkFolder(
                             },
                             onpointerdown: {
                                 let item = drag_item.clone();
-                                move |event| BookmarkDragState::begin(drag_state, &event, item.clone())
+                                move |event: Event<PointerData>| {
+                                    if event.trigger_button() != Some(MouseButton::Primary) {
+                                        return;
+                                    }
+                                    event.prevent_default();
+                                    let coordinates = event.client_coordinates();
+                                    drag_state.set(Some(BookmarkDragState::from((
+                                        item.clone(),
+                                        coordinates.x,
+                                        coordinates.y,
+                                    ))));
+                                }
                             },
                             onclick: {
                                 let id = uuid.clone();
                                 move |_| {
-                                    if BookmarkDragState::blocks_click(drag_state) {
+                                    if drag_state().is_some_and(|drag| drag.active) {
                                         return;
                                     }
                                     let _ = send(&BookmarkFolderToggleRequest {

@@ -42,6 +42,13 @@ impl Plugin for WindowShellPlugin {
 #[derive(Component, Clone, Copy, Default)]
 pub struct NewWindowWorkspace(Option<Entity>);
 
+impl From<Option<Entity>> for NewWindowWorkspace {
+    fn from(space: Option<Entity>) -> Self {
+        Self(space)
+    }
+}
+
+#[cfg(test)]
 impl NewWindowWorkspace {
     pub fn from_space(space: Option<Entity>) -> Self {
         Self(space)
@@ -125,7 +132,7 @@ impl Command for WindowShellFrameSpawn {
             ChildOf(self.root),
         ));
         world.spawn((
-            crate::cef::LayoutCefBundle::new(self.window_entity),
+            crate::cef::LayoutCefBundle::from(self.window_entity),
             ChildOf(self.root),
         ));
     }

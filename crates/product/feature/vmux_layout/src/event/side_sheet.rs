@@ -142,16 +142,6 @@ pub struct SideSheetSectionRequest {
     pub expanded: bool,
 }
 
-impl SideSheetSectionRequest {
-    pub fn new(pane_id: u64, path: impl Into<String>, expanded: bool) -> Self {
-        Self {
-            pane_id,
-            path: path.into(),
-            expanded,
-        }
-    }
-}
-
 #[vmux_api::ui_event(Default, Eq)]
 pub struct LayoutOverlayEvent {
     pub id: String,

@@ -15,7 +15,7 @@ use super::extension::ExtensionBar;
 use super::remote::RemoteControl;
 use super::stack::StackIcon;
 use super::state::LayoutUi;
-use super::tab_drag::TabDrag;
+use super::tab_drag::{TAB_METRICS_STYLE, use_tab_drag};
 use super::window_drag::WindowDragRegion;
 use crate::event::{
     HeaderBackRequest, HeaderForwardRequest, HeaderPrivacyMaskToggleRequest, HeaderReloadRequest,
@@ -48,10 +48,15 @@ pub(crate) fn HeaderView() -> Element {
     let Some(state) = geometry() else {
         return rsx! {};
     };
-    if !state.header_visible() {
+    if !(state.header_open || state.header_peek) {
         return rsx! {};
     }
     let peeking = state.header_peek && !state.header_open;
+    let main_cef_left = if state.side_sheet_open {
+        state.window_pad_left + state.side_sheet_width + state.pane_gap
+    } else {
+        state.window_pad_left
+    };
     let (top, left, right, height, pad_left) = if peeking {
         (
             0.0,
@@ -61,12 +66,13 @@ pub(crate) fn HeaderView() -> Element {
             crate::event::TRAFFIC_LIGHTS_PAD_PX,
         )
     } else {
+        let header_left = state.header_left.unwrap_or(main_cef_left);
         (
-            state.header_top(),
-            state.header_left(),
-            state.header_right(),
+            state.header_top.unwrap_or(state.window_pad_top),
+            header_left,
+            state.header_right.unwrap_or(state.window_pad_right),
             state.header_height,
-            state.tab_row_pad_left(),
+            (crate::event::TRAFFIC_LIGHTS_PAD_PX - header_left).max(8.0),
         )
     };
     let header_vars = format!(
@@ -148,7 +154,7 @@ fn HeaderContent() -> Element {
         })
         .or(retained_metadata);
     let extensions = extensions.extensions;
-    let stacks_error = layout.error();
+    let stacks_error = (layout.binding.error)();
     let tabs_error = stacks_error.clone();
     let tab_order = layout.use_selector(|ui| ui.tab_strip.clone().unwrap_or_default().order);
     let tab_active = layout.use_selector(|ui| {
@@ -160,7 +166,7 @@ fn HeaderContent() -> Element {
                 .map(|row| row.tab.id.clone())
         })
     });
-    let tab_drag = TabDrag::use_state(tab_order, tab_active);
+    let (tab_drag, tab_drag_listeners) = use_tab_drag(tab_order, tab_active);
     let StackNavigationState {
         stacks: _,
         can_go_back,
@@ -172,7 +178,7 @@ fn HeaderContent() -> Element {
         order: _,
         drag_region_revision: tab_drag_region_revision,
     } = tab_strip;
-    let tab_metrics_style = TabDrag::metrics_style();
+    let tab_metrics_style = TAB_METRICS_STYLE;
     let active_bg_color = active_row.as_ref().and_then(|r| r.bg_color.clone());
     let active_url = active_row
         .as_ref()
@@ -188,7 +194,7 @@ fn HeaderContent() -> Element {
     rsx! {
         div {
             class: "flex h-full min-h-0 min-w-0 flex-col text-foreground",
-            ..tab_drag.listeners(),
+            ..tab_drag_listeners,
             div {
                 class: "flex min-w-0 shrink-0 items-center gap-1 pr-2",
                 WindowDragRegion {

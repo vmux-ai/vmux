@@ -635,7 +635,9 @@ fn applying_split_gap_clears_cross_axis_gap() {
 fn resize_command_updates_node_and_persisted_size() {
     let mut fixture = ResizeFixture::new(1.0, 1.0);
 
-    fixture.send(ResizeRequest::direction(PaneDirection::Right));
+    fixture.send(ResizeRequest {
+        direction: Some(PaneDirection::Right),
+    });
 
     let left = fixture.grows(fixture.left);
     let right = fixture.grows(fixture.right);
@@ -649,7 +651,7 @@ fn resize_command_updates_node_and_persisted_size() {
 fn equalize_command_updates_node_and_persisted_size() {
     let mut fixture = ResizeFixture::new(2.0, 1.0);
 
-    fixture.send(ResizeRequest::equalize());
+    fixture.send(ResizeRequest { direction: None });
 
     assert_eq!(fixture.grows(fixture.left), (1.0, 1.0));
     assert_eq!(fixture.grows(fixture.right), (1.0, 1.0));

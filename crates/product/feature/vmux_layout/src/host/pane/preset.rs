@@ -52,19 +52,6 @@ pub enum PaneLayoutPreset {
     Tiled,
 }
 
-impl PaneLayoutPreset {
-    fn next(current: Option<Self>) -> Self {
-        match current {
-            None => Self::EvenHorizontal,
-            Some(Self::EvenHorizontal) => Self::EvenVertical,
-            Some(Self::EvenVertical) => Self::MainHorizontal,
-            Some(Self::MainHorizontal) => Self::MainVertical,
-            Some(Self::MainVertical) => Self::Tiled,
-            Some(Self::Tiled) => Self::EvenHorizontal,
-        }
-    }
-}
-
 #[derive(Component, Reflect, Default, Clone, Copy, Debug, PartialEq, Eq)]
 #[reflect(Component)]
 #[type_path = "vmux_desktop::layout::pane"]
@@ -208,7 +195,14 @@ fn apply(
         current = Some(request.preset);
     }
     for _ in next_requests.read() {
-        let next = PaneLayoutPreset::next(current);
+        let next = match current {
+            None => PaneLayoutPreset::EvenHorizontal,
+            Some(PaneLayoutPreset::EvenHorizontal) => PaneLayoutPreset::EvenVertical,
+            Some(PaneLayoutPreset::EvenVertical) => PaneLayoutPreset::MainHorizontal,
+            Some(PaneLayoutPreset::MainHorizontal) => PaneLayoutPreset::MainVertical,
+            Some(PaneLayoutPreset::MainVertical) => PaneLayoutPreset::Tiled,
+            Some(PaneLayoutPreset::Tiled) => PaneLayoutPreset::EvenHorizontal,
+        };
         requested = Some(next);
         current = Some(next);
     }

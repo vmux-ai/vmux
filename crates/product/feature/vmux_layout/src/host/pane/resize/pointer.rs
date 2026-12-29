@@ -203,7 +203,7 @@ impl ResizeScene<'_, '_> {
                 if NodeRect::from(previous).is_empty() || NodeRect::from(next).is_empty() {
                     continue;
                 }
-                let grip = ResizeGrip::between(split.direction, *previous, *next);
+                let grip = ResizeGrip::from((split.direction, *previous, *next));
                 if !NodeRect::from(grip.bounds).contains(hit) {
                     continue;
                 }
@@ -390,7 +390,7 @@ impl ResizeDrag<'_, '_> {
                 self.commands.queue(ReleaseResizeCursor(window));
                 continue;
             };
-            let grip = ResizeGrip::between(split.direction, *previous, *next);
+            let grip = ResizeGrip::from((split.direction, *previous, *next));
             self.commands.queue(PublishResizeCursor {
                 window,
                 grip,

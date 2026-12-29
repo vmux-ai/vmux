@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use super::super::*;
 use crate::protocol::{Focus, Stack as StackDto};
 use bevy_app::App;
@@ -68,10 +70,13 @@ fn validate_accepts_minimal_existing_layout() {
         },
     );
     assert!(
-        super::super::intent::NodeValidator::validate_reconcile(&Reconcile {
-            request_id: [0; 16],
-            snapshot: snap
-        })
+        super::super::intent::NodeValidator::try_from((
+            &mut HashSet::new(),
+            &Reconcile {
+                request_id: [0; 16],
+                snapshot: snap
+            }
+        ))
         .is_ok()
     );
 }
@@ -90,10 +95,13 @@ fn validate_rejects_duplicate_pane_id() {
         Focus::default(),
     );
     assert!(matches!(
-        super::super::intent::NodeValidator::validate_reconcile(&Reconcile {
-            request_id: [0; 16],
-            snapshot: snap,
-        }),
+        super::super::intent::NodeValidator::try_from((
+            &mut HashSet::new(),
+            &Reconcile {
+                request_id: [0; 16],
+                snapshot: snap,
+            }
+        )),
         Err(error) if error.contains("DuplicateId")
     ));
 }
@@ -102,10 +110,13 @@ fn validate_rejects_duplicate_pane_id() {
 fn validate_rejects_new_pane_without_tabs() {
     let snap = ApplyHarness::snapshot(ApplyHarness::pane(None, vec![]), Focus::default());
     assert!(matches!(
-        super::super::intent::NodeValidator::validate_reconcile(&Reconcile {
-            request_id: [0; 16],
-            snapshot: snap,
-        }),
+        super::super::intent::NodeValidator::try_from((
+            &mut HashSet::new(),
+            &Reconcile {
+                request_id: [0; 16],
+                snapshot: snap,
+            }
+        )),
         Err(error) if error.contains("NewPaneMissingStacks")
     ));
 }
@@ -125,10 +136,13 @@ fn validate_rejects_new_tab_without_url() {
         Focus::default(),
     );
     assert!(matches!(
-        super::super::intent::NodeValidator::validate_reconcile(&Reconcile {
-            request_id: [0; 16],
-            snapshot: snap,
-        }),
+        super::super::intent::NodeValidator::try_from((
+            &mut HashSet::new(),
+            &Reconcile {
+                request_id: [0; 16],
+                snapshot: snap,
+            }
+        )),
         Err(error) if error.contains("NewStackMissingUrl")
     ));
 }
@@ -148,10 +162,13 @@ fn validate_rejects_new_tab_without_kind() {
         Focus::default(),
     );
     assert!(matches!(
-        super::super::intent::NodeValidator::validate_reconcile(&Reconcile {
-            request_id: [0; 16],
-            snapshot: snap,
-        }),
+        super::super::intent::NodeValidator::try_from((
+            &mut HashSet::new(),
+            &Reconcile {
+                request_id: [0; 16],
+                snapshot: snap,
+            }
+        )),
         Err(error) if error.contains("NewStackMissingKind")
     ));
 }
@@ -173,10 +190,13 @@ fn validate_rejects_focus_to_unknown_id() {
         },
     );
     assert!(matches!(
-        super::super::intent::NodeValidator::validate_reconcile(&Reconcile {
-            request_id: [0; 16],
-            snapshot: snap,
-        }),
+        super::super::intent::NodeValidator::try_from((
+            &mut HashSet::new(),
+            &Reconcile {
+                request_id: [0; 16],
+                snapshot: snap,
+            }
+        )),
         Err(error) if error.contains("FocusReferencesUnknownId")
     ));
 }
@@ -188,10 +208,13 @@ fn validate_rejects_wrong_kind_in_position() {
         Focus::default(),
     );
     assert!(matches!(
-        super::super::intent::NodeValidator::validate_reconcile(&Reconcile {
-            request_id: [0; 16],
-            snapshot: snap,
-        }),
+        super::super::intent::NodeValidator::try_from((
+            &mut HashSet::new(),
+            &Reconcile {
+                request_id: [0; 16],
+                snapshot: snap,
+            }
+        )),
         Err(error) if error.contains("WrongKindForPosition")
     ));
 }
@@ -213,10 +236,13 @@ fn validate_rejects_flex_weights_length_mismatch() {
         Focus::default(),
     );
     assert!(matches!(
-        super::super::intent::NodeValidator::validate_reconcile(&Reconcile {
-            request_id: [0; 16],
-            snapshot: snap,
-        }),
+        super::super::intent::NodeValidator::try_from((
+            &mut HashSet::new(),
+            &Reconcile {
+                request_id: [0; 16],
+                snapshot: snap,
+            }
+        )),
         Err(error) if error.contains("FlexWeightsLengthMismatch")
     ));
 }

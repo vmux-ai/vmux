@@ -1,3 +1,4 @@
+use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 use vmux_api::bookmark::{
     BookmarkEditState, BookmarkMenuEntryRequest, BookmarkMoveRequest, BookmarkOpenRequest,
@@ -21,7 +22,7 @@ pub(super) fn BookmarkEntry(entry: BookmarkEntryState, edit: BookmarkEditState) 
         move_to_root,
         move_targets,
     } = entry;
-    let drag_state: Signal<Option<BookmarkDragState>> = use_context();
+    let mut drag_state: Signal<Option<BookmarkDragState>> = use_context();
     let url_open = row.metadata.url.clone();
     let uuid_pin = row.uuid.clone();
     let uuid_remove = row.uuid.clone();
@@ -74,12 +75,23 @@ pub(super) fn BookmarkEntry(entry: BookmarkEntryState, edit: BookmarkEditState) 
                         title: "{title}",
                         onpointerdown: {
                             let item = drag_item.clone();
-                            move |event| BookmarkDragState::begin(drag_state, &event, item.clone())
+                            move |event: Event<PointerData>| {
+                                if event.trigger_button() != Some(MouseButton::Primary) {
+                                    return;
+                                }
+                                event.prevent_default();
+                                let coordinates = event.client_coordinates();
+                                drag_state.set(Some(BookmarkDragState::from((
+                                    item.clone(),
+                                    coordinates.x,
+                                    coordinates.y,
+                                ))));
+                            }
                         },
                         onclick: {
                             let u = url_open.clone();
                             move |event: MouseEvent| {
-                                if BookmarkDragState::blocks_click(drag_state) {
+                                if drag_state().is_some_and(|drag| drag.active) {
                                     event.prevent_default();
                                     event.stop_propagation();
                                     return;

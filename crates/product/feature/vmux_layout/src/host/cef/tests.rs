@@ -34,34 +34,30 @@ fn ev(title: Option<&str>, favicon: Option<&str>, url: Option<&str>) -> WebviewC
 
 #[test]
 fn vmux_url_preserves_title_against_cef_update() {
-    let mut meta = vmux_meta();
-    CefMetadataUpdate {
-        reports_title: false,
-    }
-    .apply(&mut meta, ev(Some("vmux history POC"), None, None));
+    let meta =
+        CefMetadataUpdate::from((false, vmux_meta(), ev(Some("vmux history POC"), None, None))).0;
     assert_eq!(meta.title, "History");
 }
 
 #[test]
 fn vmux_acp_url_accepts_dynamic_title_only() {
     for url in ["vmux://sessions/codex", "vmux://agent/codex"] {
-        let mut meta = PageMetadata {
+        let meta = PageMetadata {
             url: url.into(),
             title: "Codex".into(),
             icon: PageIcon::Builtin(BuiltinIcon::Sparkles),
             bg_color: None,
         };
-        CefMetadataUpdate {
-            reports_title: true,
-        }
-        .apply(
-            &mut meta,
+        let meta = CefMetadataUpdate::from((
+            true,
+            meta,
             ev(
                 Some("● Codex"),
                 Some("https://example.com/favicon.ico"),
                 None,
             ),
-        );
+        ))
+        .0;
         assert_eq!(meta.title, "● Codex", "{url}");
         assert_eq!(meta.url, url);
         assert_eq!(meta.icon, PageIcon::Builtin(BuiltinIcon::Sparkles), "{url}");
@@ -70,78 +66,73 @@ fn vmux_acp_url_accepts_dynamic_title_only() {
 
 #[test]
 fn vmux_url_preserves_favicon_against_cef_update() {
-    let mut meta = vmux_meta();
-    CefMetadataUpdate {
-        reports_title: false,
-    }
-    .apply(&mut meta, ev(None, Some("https://x/fav.ico"), None));
+    let meta = CefMetadataUpdate::from((
+        false,
+        vmux_meta(),
+        ev(None, Some("https://x/fav.ico"), None),
+    ))
+    .0;
     assert_eq!(meta.icon, PageIcon::None);
 }
 
 #[test]
 fn vmux_url_preserves_url_when_cef_reports_same_vmux_url() {
-    let mut meta = vmux_meta();
-    CefMetadataUpdate {
-        reports_title: false,
-    }
-    .apply(&mut meta, ev(None, None, Some("vmux://history/")));
+    let meta =
+        CefMetadataUpdate::from((false, vmux_meta(), ev(None, None, Some("vmux://history/")))).0;
     assert_eq!(meta.url, "vmux://history/");
     assert_eq!(meta.title, "History");
 }
 
 #[test]
 fn vmux_url_updates_when_cef_navigates_to_external_url() {
-    let mut meta = vmux_meta();
-    CefMetadataUpdate {
-        reports_title: false,
-    }
-    .apply(&mut meta, ev(None, None, Some("https://anthropic.com")));
+    let meta = CefMetadataUpdate::from((
+        false,
+        vmux_meta(),
+        ev(None, None, Some("https://anthropic.com")),
+    ))
+    .0;
     assert_eq!(meta.url, "https://anthropic.com");
 }
 
 #[test]
 fn after_navigation_away_subsequent_title_updates_apply() {
-    let mut meta = vmux_meta();
-    let update = CefMetadataUpdate {
-        reports_title: false,
-    };
-    update.apply(&mut meta, ev(None, None, Some("https://anthropic.com")));
-    update.apply(&mut meta, ev(Some("Frontier AI"), None, None));
+    let meta = CefMetadataUpdate::from((
+        false,
+        vmux_meta(),
+        ev(None, None, Some("https://anthropic.com")),
+    ))
+    .0;
+    let meta = CefMetadataUpdate::from((false, meta, ev(Some("Frontier AI"), None, None))).0;
     assert_eq!(meta.title, "Frontier AI");
 }
 
 #[test]
 fn external_url_accepts_title_update() {
-    let mut meta = external_meta();
-    CefMetadataUpdate {
-        reports_title: false,
-    }
-    .apply(&mut meta, ev(Some("New Title"), None, None));
+    let meta =
+        CefMetadataUpdate::from((false, external_meta(), ev(Some("New Title"), None, None))).0;
     assert_eq!(meta.title, "New Title");
 }
 
 #[test]
 fn external_url_accepts_favicon_update() {
-    let mut meta = external_meta();
-    CefMetadataUpdate {
-        reports_title: false,
-    }
-    .apply(&mut meta, ev(None, Some("https://x/fav.ico"), None));
+    let meta = CefMetadataUpdate::from((
+        false,
+        external_meta(),
+        ev(None, Some("https://x/fav.ico"), None),
+    ))
+    .0;
     assert_eq!(meta.icon, PageIcon::Favicon("https://x/fav.ico".into()));
 }
 
 #[test]
 fn external_url_url_change_clears_favicon() {
-    let mut meta = PageMetadata {
+    let meta = PageMetadata {
         url: "https://example.com".into(),
         title: "Old".into(),
         icon: PageIcon::Favicon("https://example.com/fav.ico".into()),
         bg_color: None,
     };
-    CefMetadataUpdate {
-        reports_title: false,
-    }
-    .apply(&mut meta, ev(None, None, Some("https://other.com")));
+    let meta = CefMetadataUpdate::from((false, meta, ev(None, None, Some("https://other.com")))).0;
     assert_eq!(meta.url, "https://other.com");
     assert_eq!(meta.icon, PageIcon::None);
 }
@@ -169,7 +160,7 @@ fn layout_surface_delivers_state_through_its_authoritative_channel() {
     .add_observer(record);
     let entity = app
         .world_mut()
-        .spawn(LayoutCefBundle::new(Entity::PLACEHOLDER))
+        .spawn(LayoutCefBundle::from(Entity::PLACEHOLDER))
         .id();
     app.world_mut().entity_mut(entity).insert((
         vmux_ecs::UiIpcGeneration(1),

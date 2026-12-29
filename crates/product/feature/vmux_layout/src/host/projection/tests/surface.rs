@@ -387,7 +387,7 @@ fn side_sheet_projection_resolves_active_rows_before_ui_delivery() {
         selected: 1,
     };
 
-    let projection = SideSheetProjection::from_sources(&panes, &spaces, None);
+    let projection = SideSheetProjection::from((&panes, &spaces, None));
     let state = &projection.state;
 
     assert_eq!(
@@ -415,13 +415,13 @@ fn side_sheet_projection_resolves_active_rows_before_ui_delivery() {
         })
     );
 
-    let unchanged = SideSheetProjection::from_sources(&panes, &spaces, Some(&projection));
+    let unchanged = SideSheetProjection::from((&panes, &spaces, Some(&projection)));
     assert_eq!(unchanged.state.reveal.as_ref().unwrap().revision, 1);
 
     let mut changed_panes = panes;
     changed_panes.panes[0].is_active = true;
     changed_panes.panes[1].is_active = false;
-    let changed = SideSheetProjection::from_sources(&changed_panes, &spaces, Some(&unchanged));
+    let changed = SideSheetProjection::from((&changed_panes, &spaces, Some(&unchanged)));
     assert_eq!(changed.state.reveal.as_ref().unwrap().revision, 2);
 }
 
@@ -448,7 +448,7 @@ fn side_sheet_keeps_the_visible_page_while_a_new_stack_is_pending() {
             stacks: vec![visible.clone()],
         }],
     };
-    let current = SideSheetProjection::from_sources(&initial, &spaces, None);
+    let current = SideSheetProjection::from((&initial, &spaces, None));
     let pending = PaneTreeState {
         panes: vec![PaneNode {
             id: 1,
@@ -475,7 +475,7 @@ fn side_sheet_keeps_the_visible_page_while_a_new_stack_is_pending() {
         }],
     };
 
-    let projection = SideSheetProjection::from_sources(&pending, &spaces, Some(&current));
+    let projection = SideSheetProjection::from((&pending, &spaces, Some(&current)));
 
     assert_eq!(projection.state.active_page.map(|page| page.id), Some(11));
 }
@@ -508,10 +508,10 @@ fn side_sheet_loading_follows_the_selected_page() {
             stacks: vec![inactive, selected],
         }],
     };
-    let ready = SideSheetProjection::from_sources(&panes, &spaces, None);
+    let ready = SideSheetProjection::from((&panes, &spaces, None));
     assert!(!ready.state.panes[0].any_loading);
 
     panes.panes[0].stacks[1].is_loading = true;
-    let loading = SideSheetProjection::from_sources(&panes, &spaces, Some(&ready));
+    let loading = SideSheetProjection::from((&panes, &spaces, Some(&ready)));
     assert!(loading.state.panes[0].any_loading);
 }

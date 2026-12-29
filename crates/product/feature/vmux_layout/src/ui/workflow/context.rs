@@ -15,9 +15,9 @@ pub(super) struct TabAction {
 
 pub(super) struct TabActions<'a>(pub(super) &'a str);
 
-impl TabActions<'_> {
-    pub(super) fn list(self) -> Vec<TabAction> {
-        let url = self.0.trim();
+impl From<TabActions<'_>> for Vec<TabAction> {
+    fn from(actions: TabActions<'_>) -> Self {
+        let url = actions.0.trim();
         if url.starts_with("https://") || url.starts_with("http://") {
             vec![
                 TabAction {
@@ -108,9 +108,9 @@ impl TabActions<'_> {
 
 pub(super) struct TabContextLabel<'a>(pub(super) &'a str);
 
-impl TabContextLabel<'_> {
-    pub(super) fn resolve(self) -> String {
-        let trimmed = self.0.trim();
+impl From<TabContextLabel<'_>> for String {
+    fn from(label: TabContextLabel<'_>) -> Self {
+        let trimmed = label.0.trim();
         if let Some(rest) = trimmed
             .strip_prefix("https://")
             .or_else(|| trimmed.strip_prefix("http://"))
@@ -135,9 +135,9 @@ pub(super) struct SessionIdentity<'a>(
     pub(super) &'a str,
 );
 
-impl SessionIdentity<'_> {
-    pub(super) fn resolve(self) -> (String, String) {
-        if let Some(session) = self.0 {
+impl From<SessionIdentity<'_>> for (String, String) {
+    fn from(identity: SessionIdentity<'_>) -> Self {
+        if let Some(session) = identity.0 {
             let seed = match SessionRoute::parse(&session.page.url) {
                 Some(SessionRoute::Session(id)) => id.0,
                 _ => session.page.url.clone(),
@@ -149,10 +149,10 @@ impl SessionIdentity<'_> {
             };
             return (seed, title);
         }
-        if let Some(SessionRoute::Session(id)) = SessionRoute::parse(self.2) {
+        if let Some(SessionRoute::Session(id)) = SessionRoute::parse(identity.2) {
             return (id.0, translate("layout-agent-workflows"));
         }
-        if let Some(run) = self.1 {
+        if let Some(run) = identity.1 {
             return (run.run_id.clone(), run.title.clone());
         }
         (
@@ -168,19 +168,19 @@ mod tests {
 
     #[test]
     fn tab_actions_adapt_to_web_file_terminal_and_git_urls() {
-        let web = TabActions("https://github.com/vmux-ai/vmux").list();
+        let web = Vec::from(TabActions("https://github.com/vmux-ai/vmux"));
         assert_eq!(web.len(), 3);
         assert_eq!(web[0].id, "summarize-page");
 
-        let file = TabActions("file:///work/main.rs").list();
+        let file = Vec::from(TabActions("file:///work/main.rs"));
         assert_eq!(file.len(), 3);
         assert_eq!(file[0].id, "explain-file");
 
-        let term = TabActions("vmux://terminal/1").list();
+        let term = Vec::from(TabActions("vmux://terminal/1"));
         assert_eq!(term.len(), 2);
         assert_eq!(term[0].id, "diagnose-terminal");
 
-        let git = TabActions("git:///work").list();
+        let git = Vec::from(TabActions("git:///work"));
         assert_eq!(git.len(), 2);
         assert_eq!(git[0].id, "review-diff");
     }
@@ -205,7 +205,8 @@ mod tests {
             boundary: None,
             pane_id: 1,
         };
-        let (seed, title) = SessionIdentity(Some(&session), None, "https://example.com").resolve();
+        let (seed, title): (String, String) =
+            SessionIdentity(Some(&session), None, "https://example.com").into();
         assert_eq!(seed, "sess-42");
         assert_eq!(title, "ECS plugin layout");
     }

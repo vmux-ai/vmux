@@ -1,3 +1,5 @@
+use std::mem;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::Changed;
 use bevy_ecs::prelude::*;
@@ -34,8 +36,8 @@ pub struct LayoutCefBundle {
     pub visibility: Visibility,
 }
 
-impl LayoutCefBundle {
-    pub fn new(host_window: Entity) -> Self {
+impl From<Entity> for LayoutCefBundle {
+    fn from(host_window: Entity) -> Self {
         Self {
             cef: LayoutCef,
             hosts_page: HostsPage,
@@ -146,30 +148,25 @@ fn apply_state_from_webview(
             continue;
         };
         let reports_title = PagePlacement::reports_title(manifests.iter(), &meta.url);
-        CefMetadataUpdate { reports_title }.apply(&mut meta, ev);
+        let current = mem::take(&mut *meta);
+        *meta = CefMetadataUpdate::from((reports_title, current, ev)).0;
     }
 }
 
-#[derive(Clone, Copy)]
-struct CefMetadataUpdate {
-    reports_title: bool,
-}
+struct CefMetadataUpdate(PageMetadata);
 
-impl CefMetadataUpdate {
-    fn apply(self, meta: &mut PageMetadata, ev: WebviewCefStateEvent) {
-        let route = VmuxRoute::parse(&meta.url);
-        let on_native_view = route.is_some();
+impl From<(bool, PageMetadata, WebviewCefStateEvent)> for CefMetadataUpdate {
+    fn from((reports_title, mut meta, ev): (bool, PageMetadata, WebviewCefStateEvent)) -> Self {
+        let on_native_view = VmuxRoute::parse(&meta.url).is_some();
         let navigating_away = ev
             .url
             .as_deref()
             .is_some_and(|url| VmuxRoute::parse(url).is_none());
         if on_native_view && !navigating_away {
-            if self.reports_title
-                && let Some(title) = ev.title
-            {
+            if reports_title && let Some(title) = ev.title {
                 meta.title = title;
             }
-            return;
+            return Self(meta);
         }
         if let Some(url) = ev.url {
             meta.url = url;
@@ -181,6 +178,7 @@ impl CefMetadataUpdate {
         if let Some(favicon) = ev.favicon_url {
             meta.icon = PageIcon::from(favicon);
         }
+        Self(meta)
     }
 }
 

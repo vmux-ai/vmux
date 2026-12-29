@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -53,16 +53,6 @@ impl TryFrom<(String, &CheckoutInfo)> for CheckoutIdentity {
     }
 }
 
-impl CheckoutIdentity {
-    pub(super) fn observed_directory(path: &Path) -> Option<PathBuf> {
-        if !path.is_absolute() || !path.exists() {
-            return None;
-        }
-        let start = if path.is_dir() { path } else { path.parent()? };
-        start.canonicalize().ok()
-    }
-}
-
 fn rebind_directories(
     mut reader: PopulatedMessageReader<TabDirectoryObserved>,
     mut tabs: Query<&mut Tab>,
@@ -79,10 +69,18 @@ fn rebind_directories(
                 .any(|ancestor| ancestor.join(".git").exists())
     };
     for observed in reader.read() {
-        let (Some(observed_dir), Ok(mut tab)) = (
-            CheckoutIdentity::observed_directory(&observed.path),
-            tabs.get_mut(observed.tab),
-        ) else {
+        let path = observed.path.as_path();
+        let observed_dir = (path.is_absolute() && path.exists())
+            .then(|| {
+                if path.is_dir() {
+                    Some(path)
+                } else {
+                    path.parent()
+                }
+            })
+            .flatten()
+            .and_then(|dir| dir.canonicalize().ok());
+        let (Some(observed_dir), Ok(mut tab)) = (observed_dir, tabs.get_mut(observed.tab)) else {
             continue;
         };
         let Some(current) = tab.startup_dir.clone() else {
@@ -106,23 +104,20 @@ fn rebind_directories(
                     && CheckoutFingerprint::read(&obs.info).as_ref() == Some(&obs.fingerprint)
             })
             .map(|obs| obs.info.clone());
-        let current_info = match cached {
-            Some(info) => Some(info),
-            None => {
-                let info = CheckoutInfo::try_from(Path::new(&current)).ok();
-                let next = info
-                    .as_ref()
-                    .and_then(|info| CheckoutIdentity::try_from((current, info)).ok());
-                if let Ok(mut obs) = observations.get_mut(observed.tab) {
-                    obs.0 = next;
-                } else {
-                    commands
-                        .entity(observed.tab)
-                        .insert(CheckoutObservation(next));
-                }
-                info
+        let current_info = cached.or_else(|| {
+            let info = CheckoutInfo::try_from(Path::new(&current)).ok();
+            let next = info
+                .as_ref()
+                .and_then(|info| CheckoutIdentity::try_from((current, info)).ok());
+            if let Ok(mut obs) = observations.get_mut(observed.tab) {
+                obs.0 = next;
+            } else {
+                commands
+                    .entity(observed.tab)
+                    .insert(CheckoutObservation(next));
             }
-        };
+            info
+        });
         let in_current = match current_info.as_ref() {
             Some(info) => is_within(&observed_dir, &info.root) || info.root == observed_info.root,
             None => current_dir.ancestors().any(|a| a.join(".git").exists()),

@@ -41,9 +41,10 @@ pub(super) fn BookmarksSection(
         folders: _,
         active_page,
     } = bookmarks;
-    let drag_state: Signal<Option<BookmarkDragState>> = use_context();
+    let mut drag_state: Signal<Option<BookmarkDragState>> = use_context();
     let creating_folder = edit.create.open && edit.create.parent.is_none();
-    let root_targeted = BookmarkDragTarget::Root.is_targeted(drag_state);
+    let root_targeted = drag_state()
+        .is_some_and(|drag| drag.active && drag.target == Some(BookmarkDragTarget::Root));
     let root_drop_label = drag_state()
         .filter(|drag| drag.active)
         .map(|drag| match drag.item {
@@ -68,8 +69,22 @@ pub(super) fn BookmarksSection(
             },
             div {
                 "data-bookmark-drop": "root",
-                onpointerenter: move |_| BookmarkDragTarget::Root.set(drag_state),
-                onpointerleave: move |_| BookmarkDragTarget::Root.clear(drag_state),
+                onpointerenter: move |_| {
+                    if let Some(mut drag) = drag_state()
+                        && drag.target != Some(BookmarkDragTarget::Root)
+                    {
+                        drag.target = Some(BookmarkDragTarget::Root);
+                        drag_state.set(Some(drag));
+                    }
+                },
+                onpointerleave: move |_| {
+                    if let Some(mut drag) = drag_state()
+                        && drag.target == Some(BookmarkDragTarget::Root)
+                    {
+                        drag.target = None;
+                        drag_state.set(Some(drag));
+                    }
+                },
                 class: if root_targeted {
                     "flex items-center rounded-md bg-foreground/10 ring-1 ring-inset ring-ring"
                 } else {
@@ -165,11 +180,11 @@ pub(super) fn BookmarksSection(
                     expanded,
                     label: bookmarks_title,
                     onclick: move |_| {
-                        let _ = send(&SideSheetSectionRequest::new(
+                        let _ = send(&SideSheetSectionRequest {
                             pane_id,
-                            "bookmarks",
-                            !expanded,
-                        ));
+                            path: "bookmarks".to_string(),
+                            expanded: !expanded,
+                        });
                     },
                     }
                 }

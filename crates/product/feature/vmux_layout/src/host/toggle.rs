@@ -93,15 +93,37 @@ pub(super) struct LayoutTransition {
 
 impl LayoutTransition {
     const DURATION: f32 = Motion::LAYOUT_MS as f32 / 1000.0;
+}
 
-    fn start(
-        request: &StartVisibilityTransition,
-        started: Duration,
-        header_start: f32,
-        side_sheet_start: f32,
-        (pad_top_start, pad_left_start, gap_start): (f32, f32, f32),
-        previous: Option<&Self>,
-        settings: &LayoutSettings,
+impl
+    From<(
+        &StartVisibilityTransition,
+        Duration,
+        f32,
+        f32,
+        (f32, f32, f32),
+        Option<&Self>,
+        &LayoutSettings,
+    )> for LayoutTransition
+{
+    fn from(
+        (
+            request,
+            started,
+            header_start,
+            side_sheet_start,
+            (pad_top_start, pad_left_start, gap_start),
+            previous,
+            settings,
+        ): (
+            &StartVisibilityTransition,
+            Duration,
+            f32,
+            f32,
+            (f32, f32, f32),
+            Option<&Self>,
+            &LayoutSettings,
+        ),
     ) -> Self {
         let StartVisibilityTransition {
             url_only,
@@ -341,15 +363,15 @@ fn start_visibility_transition(
             .url_only
             .then(|| existing.get(request.window).ok())
             .flatten();
-        let transition = LayoutTransition::start(
+        let transition = LayoutTransition::from((
             request,
             time.elapsed(),
             header_start,
             side_sheet_start,
             insets,
             previous,
-            &settings,
-        );
+            *settings,
+        ));
         let open_header = transition.header_end > 0.0;
         commands.entity(request.window).insert(transition);
         if open_header {

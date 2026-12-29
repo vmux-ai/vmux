@@ -1,11 +1,15 @@
 use crate::event::{
     SIDE_SHEET_MAX_WIDTH_PX, SIDE_SHEET_MIN_WIDTH_PX, SideSheetResizeEvent, StackRevealTarget,
 };
+use dioxus::prelude::dioxus_elements::events::{onpointercancel, onpointermove, onpointerup};
 use dioxus::prelude::*;
-use vmux_api::bookmark::BookmarkContextMenuRequest;
+use vmux_api::bookmark::{
+    BookmarkContextMenuRequest, BookmarkDropRequest, BookmarkDropSource, BookmarkDropTarget,
+};
 use vmux_ui::components::resize::{ColumnResizeHandle, ResizeDragOverlay};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
+use vmux_ui::platform::Platform;
 use vmux_ui::scroll::ScrollIntoView;
 
 use super::bookmark::{BookmarkDragState, BookmarksSection};
@@ -32,31 +36,6 @@ fn SideSheetGrab(mut resizing: Signal<bool>) -> Element {
     }
 }
 
-#[derive(Clone, Copy)]
-struct StackReveal {
-    settled: Signal<Option<StackRevealTarget>>,
-}
-
-impl StackReveal {
-    fn forget(mut self) {
-        if (self.settled)().is_some() {
-            self.settled.set(None);
-        }
-    }
-
-    fn follow(mut self, target: StackRevealTarget) {
-        if (self.settled)().is_some_and(|settled| settled.revision >= target.revision) {
-            return;
-        }
-        if ScrollIntoView::nearest(&format!(
-            "sidesheet-stack-{}-{}",
-            target.pane_id, target.stack_id
-        )) {
-            self.settled.set(Some(target));
-        }
-    }
-}
-
 #[component]
 pub(super) fn SideSheetView() -> Element {
     let layout = LayoutUi::current();
@@ -64,7 +43,7 @@ pub(super) fn SideSheetView() -> Element {
     let Some(state) = geometry() else {
         return rsx! {};
     };
-    if !state.side_sheet_visible() {
+    if !(state.side_sheet_open || state.side_sheet_peek) {
         return rsx! {};
     }
 
@@ -100,10 +79,8 @@ fn SideSheetContent() -> Element {
     let side_sheet = side_sheet.unwrap_or_default();
     let active_space = side_sheet.active_space;
     let panes = side_sheet.panes;
-    let side_sheet_error = layout.error();
-    let reveal = StackReveal {
-        settled: use_signal(|| None::<StackRevealTarget>),
-    };
+    let side_sheet_error = (layout.binding.error)();
+    let mut settled_reveal = use_signal(|| None::<StackRevealTarget>);
     let reveal_target = layout.use_selector(|ui| {
         (
             ui.layout.unwrap_or_default().side_sheet_open,
@@ -113,13 +90,23 @@ fn SideSheetContent() -> Element {
     use_effect(move || {
         let (open, target) = reveal_target();
         if !open {
-            reveal.forget();
+            if settled_reveal().is_some() {
+                settled_reveal.set(None);
+            }
             return;
         }
         let Some(target) = target else {
             return;
         };
-        reveal.follow(target);
+        if settled_reveal().is_some_and(|settled| settled.revision >= target.revision) {
+            return;
+        }
+        if ScrollIntoView::nearest(&format!(
+            "sidesheet-stack-{}-{}",
+            target.pane_id, target.stack_id
+        )) {
+            settled_reveal.set(Some(target));
+        }
     });
     let peeking = state.side_sheet_peek && !state.side_sheet_open;
     let host_sheet_width = if peeking {
@@ -150,11 +137,67 @@ fn SideSheetContent() -> Element {
         "pointer-events-auto fixed left-[var(--vmux-side-sheet-left)] top-[var(--vmux-side-sheet-top)] bottom-[var(--vmux-side-sheet-bottom)] min-h-0 overflow-visible w-[var(--vmux-side-sheet-width)]"
     };
     let active_pane = side_sheet.active_pane;
-    let drag_state = use_signal(|| None::<BookmarkDragState>);
+    let mut drag_state = use_signal(|| None::<BookmarkDragState>);
     use_context_provider(|| drag_state);
     use_drop(move || {
         let _ = send(&BookmarkContextMenuRequest { active: false });
     });
+    let drag_listeners: Vec<Attribute> = if drag_state.read().is_none() {
+        Vec::new()
+    } else {
+        vec![
+            onpointermove(move |event: Event<PointerData>| {
+                let Some(mut drag) = drag_state() else {
+                    return;
+                };
+                let coordinates = event.client_coordinates();
+                let dx = coordinates.x - drag.start_x;
+                let dy = coordinates.y - drag.start_y;
+                if !drag.active && dx * dx + dy * dy < 16.0 {
+                    return;
+                }
+                if !drag.active {
+                    let _ = send(&BookmarkContextMenuRequest { active: true });
+                }
+                drag.current_x = coordinates.x;
+                drag.current_y = coordinates.y;
+                drag.active = true;
+                drag_state.set(Some(drag));
+            }),
+            onpointerup(move |event: Event<PointerData>| {
+                let Some(mut drag) = drag_state() else {
+                    return;
+                };
+                let coordinates = event.client_coordinates();
+                let dx = coordinates.x - drag.start_x;
+                let dy = coordinates.y - drag.start_y;
+                if !drag.active && dx * dx + dy * dy < 16.0 {
+                    drag_state.set(None);
+                    return;
+                }
+                event.prevent_default();
+                event.stop_propagation();
+                drag.active = true;
+                let _ = send(&BookmarkContextMenuRequest { active: false });
+                if let Some(target) = drag.target.clone() {
+                    let _ = send(&BookmarkDropRequest {
+                        source: BookmarkDropSource::from(drag.item.clone()),
+                        target: BookmarkDropTarget::from(target),
+                    });
+                }
+                drag_state.set(Some(drag));
+                spawn(async move {
+                    Platform::sleep(0).await;
+                    drag_state.set(None);
+                });
+            }),
+            onpointercancel(move |event: Event<PointerData>| {
+                event.prevent_default();
+                let _ = send(&BookmarkContextMenuRequest { active: false });
+                drag_state.set(None);
+            }),
+        ]
+    };
     rsx! {
         aside {
             id: "vmux-side-sheet",
@@ -173,7 +216,7 @@ fn SideSheetContent() -> Element {
             div { class: "@container flex h-full min-h-0 w-[var(--vmux-side-sheet-content-width)] flex-col pt-[var(--vmux-side-sheet-pad-top)]",
                 div {
                     class: "scrollbar-hidden flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto pb-3 pl-2 pt-2 text-foreground @max-[12rem]:pl-1 @max-[12rem]:pt-1",
-                    ..BookmarkDragState::listeners(drag_state),
+                    ..drag_listeners,
                     if let Some(space) = active_space {
                         SideSheetSpaceCard {
                             space,
