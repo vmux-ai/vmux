@@ -79,7 +79,14 @@ impl SessionListVirtualPlan {
             if is_collapsed {
                 continue;
             }
-            let visible = Self::visible_count(total, &group.stage.id, preview, preview_limits);
+            let visible = match preview {
+                Some(step) => preview_limits
+                    .get(&group.stage.id)
+                    .copied()
+                    .unwrap_or(step.max(1))
+                    .min(total),
+                None => total,
+            };
             for session in group.sessions.iter().take(visible) {
                 if selected_ids.contains(&session.id) {
                     pinned_indices.push(rows.len());
@@ -120,23 +127,6 @@ impl SessionListVirtualPlan {
             collapsed.insert("stale".to_string());
         }
         collapsed
-    }
-
-    pub(super) fn visible_count(
-        total: usize,
-        stage_id: &str,
-        preview: Option<usize>,
-        preview_limits: &HashMap<String, usize>,
-    ) -> usize {
-        let Some(step) = preview else {
-            return total;
-        };
-        let step = step.max(1);
-        preview_limits
-            .get(stage_id)
-            .copied()
-            .unwrap_or(step)
-            .min(total)
     }
 
     pub(super) fn next_preview_limit(

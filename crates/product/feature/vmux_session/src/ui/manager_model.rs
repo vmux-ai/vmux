@@ -134,8 +134,8 @@ pub(super) struct StageTarget {
     pub stage: String,
 }
 
-impl StageTarget {
-    pub fn from_session(session: &SessionSummary) -> Self {
+impl From<&SessionSummary> for StageTarget {
+    fn from(session: &SessionSummary) -> Self {
         Self {
             id: session.id.clone(),
             kind: session.kind.clone(),
@@ -155,8 +155,8 @@ pub(super) struct SessionContext {
     pub editor_url: String,
 }
 
-impl SessionContext {
-    fn from(repository: Option<SessionRepository>, cwd: &str) -> Self {
+impl From<(Option<SessionRepository>, &str)> for SessionContext {
+    fn from((repository, cwd): (Option<SessionRepository>, &str)) -> Self {
         let editor_url = url::Url::from_directory_path(cwd)
             .map(|mut url| {
                 url.query_pairs_mut().append_pair("vmux-entry", "1");
@@ -192,8 +192,8 @@ pub(super) struct AgentPresentation {
     pub color: String,
 }
 
-impl AgentPresentation {
-    fn from_session(session: &SessionSummary) -> Self {
+impl From<&SessionSummary> for AgentPresentation {
+    fn from(session: &SessionSummary) -> Self {
         Self {
             id: session.agent.clone(),
             name: if session.agent_name.is_empty() {
@@ -229,21 +229,7 @@ impl SessionPresentation {
         stage: &str,
     ) -> Self {
         let summary = SessionSummaryProjection::new(session, stages, vmux_ecs::UnixMillis::now().0);
-        Self {
-            context: SessionContext::from(repository, &session.cwd),
-            stage_target: StageTarget::from_session(session),
-            archived: session.archived_at > 0,
-            runtime: RuntimeVisual::for_id(&session.runtime),
-            agent: AgentPresentation::from_session(session),
-            stage_dot: StageVisual::for_id(stage).dot,
-            title: summary.title,
-            preview: summary.preview,
-            compact_id: SessionIdentity::new(&session.sid).compact(),
-            updated: Self::relative_time(summary.age),
-        }
-    }
-
-    fn relative_time(age: SessionAge) -> String {
+        let age = summary.age;
         let (id, count) = if age.0 < SessionAge::MINUTE {
             ("resume-age-now", 0)
         } else if age.0 < SessionAge::HOUR {
@@ -259,10 +245,23 @@ impl SessionPresentation {
         } else {
             ("resume-age-years", age.0 / SessionAge::YEAR)
         };
-        if count == 0 {
-            return translate(id);
+        let updated = if count == 0 {
+            translate(id)
+        } else {
+            translate_with(id, &[("count", TranslationValue::Number(count as i64))])
+        };
+        Self {
+            context: SessionContext::from((repository, session.cwd.as_str())),
+            stage_target: StageTarget::from(session),
+            archived: session.archived_at > 0,
+            runtime: RuntimeVisual::from(session.runtime.as_str()),
+            agent: AgentPresentation::from(session),
+            stage_dot: StageVisual::for_id(stage).dot,
+            title: summary.title,
+            preview: summary.preview,
+            compact_id: SessionIdentity::new(&session.sid).compact(),
+            updated,
         }
-        translate_with(id, &[("count", TranslationValue::Number(count as i64))])
     }
 }
 
@@ -291,8 +290,8 @@ pub(super) struct RuntimeVisual {
     pub visible: bool,
 }
 
-impl RuntimeVisual {
-    pub fn for_id(id: &str) -> Self {
+impl From<&str> for RuntimeVisual {
+    fn from(id: &str) -> Self {
         let dot = match id {
             "streaming" => "bg-success",
             "awaiting" => "bg-warning",
@@ -304,7 +303,9 @@ impl RuntimeVisual {
         let visible = matches!(id, "streaming" | "awaiting" | "installing" | "errored");
         Self { dot, visible }
     }
+}
 
+impl RuntimeVisual {
     pub fn label(runtime: &str) -> String {
         let id = match runtime {
             "idle" => "session-runtime-idle",
@@ -345,7 +346,7 @@ mod tests {
     #[test]
     fn working_directory_links_preserve_the_path_and_request_a_code_entry_file() {
         let path = "/tmp/a project/日本語";
-        let context = SessionContext::from(None, path);
+        let context = SessionContext::from((None, path));
         let url = url::Url::parse(&context.editor_url).unwrap();
         assert_eq!(url.to_file_path().unwrap(), std::path::PathBuf::from(path));
         assert!(

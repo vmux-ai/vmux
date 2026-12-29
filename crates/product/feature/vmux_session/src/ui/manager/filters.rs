@@ -6,8 +6,11 @@ use vmux_ui::components::filter::{FilterMenu, FilterOption};
 use vmux_ui::components::manager::{
     ManagerFilterSearch, ManagerSidebarItem, ManagerSidebarSection,
 };
+use vmux_ui::hooks::send;
 use vmux_ui::i18n::{translate, translate_humanized};
 use vmux_ui::icon::LineIcon;
+
+use crate::event::{ManagerDateFilterAdded, ManagerFilterAdded, ManagerWithinFilterAdded};
 
 use super::super::manager_controller::*;
 use super::super::manager_model::*;
@@ -18,34 +21,74 @@ pub(super) fn SessionSearch(
     filter_picker: SessionFilterPicker,
     presentation: Rc<ManagerPresentation>,
 ) -> Element {
+    let mut filter_step = filter_picker.filter_step;
+    let mut filter_value = filter_picker.filter_value;
     rsx! {
         ManagerFilterSearch {
-            value: controls.query(),
+            value: controls.0.read().query.clone(),
             placeholder: translate("sessions-search"),
             filter_open: presentation.filter_requested,
             onsearch: move |query| controls.set_query(query),
             onkeydown: move |event: KeyboardEvent| {
                 event.stop_propagation();
-                if event.key() == Key::Backspace && controls.query().is_empty() {
-                    controls.pop_filter();
+                if event.key() == Key::Backspace && controls.0.read().query.is_empty() {
+                    let index = controls.0.read().filters.len().checked_sub(1);
+                    if let Some(index) = index {
+                        controls.remove_filter(index);
+                    }
                 }
                 if event.key() == Key::Escape {
                     controls.set_query(String::new());
-                    controls.dismiss_filter();
                 }
             },
-            on_filter_toggle: move |_| filter_picker.toggle(controls),
-            on_filter_dismiss: move |_| controls.dismiss_filter(),
+            on_filter_toggle: move |_| {
+                let next = if controls.0.read().query.starts_with('#') {
+                    String::new()
+                } else {
+                    "#".into()
+                };
+                controls.set_query(next);
+                filter_step.set(SessionFilterStep::Field);
+                filter_value.set(String::new());
+            },
+            on_filter_dismiss: move |_| controls.set_query(String::new()),
             SessionFilterMenu {
                 groups: presentation.category_groups.clone(),
                 agents: presentation.agent_options.clone(),
                 projects: presentation.project_options.clone(),
                 needle: presentation.filter_needle.clone(),
-                step: filter_picker.filter_step(),
-                value: filter_picker.filter_value(),
-                onstep: move |step| filter_picker.select_step(controls, step),
-                onvalue: move |value| filter_picker.set_value(value),
-                onselect: move |filter| filter_picker.apply(controls, filter),
+                step: filter_step(),
+                value: filter_value(),
+                onstep: move |step| {
+                    filter_step.set(step);
+                    filter_value.set(String::new());
+                    controls.set_query("#".to_string());
+                },
+                onvalue: move |value| filter_value.set(value),
+                onselect: move |filter| {
+                    match filter {
+                        SessionFilter::Updated(_) => match filter_step() {
+                            SessionFilterStep::Date(comparison) => {
+                                let _ = send(&ManagerDateFilterAdded {
+                                    comparison,
+                                    value: filter_value(),
+                                });
+                            }
+                            SessionFilterStep::Within => {
+                                if let Ok(days) = filter_value().parse() {
+                                    let _ = send(&ManagerWithinFilterAdded { days });
+                                }
+                            }
+                            _ => return,
+                        },
+                        filter => {
+                            let _ = send(&ManagerFilterAdded { filter });
+                        }
+                    }
+                    controls.set_query(String::new());
+                    filter_step.set(SessionFilterStep::Field);
+                    filter_value.set(String::new());
+                },
             }
         }
     }
@@ -229,15 +272,6 @@ enum SessionFilterValueKind {
     Project,
 }
 
-impl SessionFilterValueKind {
-    fn filter(self, value: String) -> SessionFilter {
-        match self {
-            Self::Agent => SessionFilter::Agent(value),
-            Self::Project => SessionFilter::Project(value),
-        }
-    }
-}
-
 #[component]
 fn SessionValueFilters(
     title: String,
@@ -255,7 +289,15 @@ fn SessionValueFilters(
                         key: "value-{value}",
                         label: value.clone(),
                         trailing: count.to_string(),
-                        onclick: move |_| onselect.call(kind.filter(value.clone())),
+                        onclick: move |_| {
+                            let filter = match kind {
+                                SessionFilterValueKind::Agent => SessionFilter::Agent(value.clone()),
+                                SessionFilterValueKind::Project => {
+                                    SessionFilter::Project(value.clone())
+                                }
+                            };
+                            onselect.call(filter);
+                        },
                     }
                 }
             }
