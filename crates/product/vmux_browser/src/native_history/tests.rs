@@ -1,6 +1,7 @@
 use super::*;
 use crate::NavigationRequest;
 use bevy_app::prelude::{App, Plugin};
+use bevy_ecs::message::MessageCursor;
 use bevy_ecs::prelude::MessageReader;
 use vmux_cef::prelude::HostWindow;
 use vmux_contract::layout::surface::{Browser, Current, SurfaceBlocked};
@@ -59,7 +60,7 @@ struct HistoryFixture {
     app: App,
     window: Entity,
     surface: Entity,
-    requests: bevy_ecs::message::MessageCursor<NavigationRequest>,
+    requests: MessageCursor<NavigationRequest>,
 }
 
 impl HistoryFixture {

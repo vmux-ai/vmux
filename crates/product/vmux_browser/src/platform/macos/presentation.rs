@@ -1,6 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
+use bevy_ecs::schedule::ApplyDeferred;
 use bevy_window::prelude::*;
 use bevy_winit::{EventLoopProxyWrapper, WinitUserEvent};
 use vmux_cef::prelude::HostWindow;
@@ -51,12 +52,7 @@ impl Plugin for SurfacePresentationPlugin {
         .add_observer(confirm)
         .add_systems(
             PostUpdate,
-            (
-                initialize,
-                collect,
-                place,
-                bevy_ecs::schedule::ApplyDeferred,
-            )
+            (initialize, collect, place, ApplyDeferred)
                 .chain()
                 .in_set(NativeSurfaceSet::Place)
                 .after(UiStateFlushSet)
@@ -64,7 +60,7 @@ impl Plugin for SurfacePresentationPlugin {
         )
         .add_systems(
             PostUpdate,
-            (initialize, place, bevy_ecs::schedule::ApplyDeferred)
+            (initialize, place, ApplyDeferred)
                 .chain()
                 .in_set(NativeSurfaceSet::Finalize)
                 .in_set(NativeFinalizeSet)

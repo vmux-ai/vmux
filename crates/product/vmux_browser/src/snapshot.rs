@@ -269,16 +269,19 @@ fn cancel_missing_routes(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
     use crate::host::PendingNavigationSnapshot;
     use bevy_ecs::message::Messages;
+    use vmux_ecs::time::TimePlugin as VmuxTimePlugin;
 
     #[test]
     fn superseded_page_open_never_snapshots_the_replacement_page() {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            vmux_ecs::time::TimePlugin,
+            VmuxTimePlugin,
             PendingNavPlugin,
         ))
         .add_message::<BrowserSnapshotRequest>()
@@ -295,7 +298,7 @@ mod tests {
             .spawn(PendingNavigationSnapshot {
                 webview,
                 request_id: [7; 16],
-                started: std::time::Duration::ZERO,
+                started: Duration::ZERO,
                 saw_loading: false,
                 pane: None,
                 stack: Some(stack),

@@ -11,6 +11,7 @@ use vmux_contract::layout::{Header, SideSheet};
 use vmux_contract::overlay::{OverlayShownInline, OverlayState, WindowOverlay};
 use vmux_contract::terminal::Terminal;
 use vmux_ecs::input::KeyboardContext;
+use vmux_ecs::page::HostsPage;
 use vmux_ecs::{IngressSet, KeyboardOwner, PipelinePlugin};
 
 use crate::Browser;
@@ -148,7 +149,7 @@ fn compute_intent(
     >,
     layout_keyboard_q: Query<(Entity, Option<&HostWindow>), crate::present::LayoutKeyboardHost>,
     focused_window: FocusedWindow,
-    hosted: Query<(), With<vmux_ecs::page::HostsPage>>,
+    hosted: Query<(), With<HostsPage>>,
     mut intent: Single<&mut HostFocusIntent>,
 ) {
     let next = if let Some((modal, windowed, shown_inline)) = modal_q.iter().find_map(

@@ -3,13 +3,14 @@ use std::collections::BTreeMap;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::Command;
-use vmux_contract::event::ProjectNavigation;
+use vmux_contract::event::{ProjectNavigation, ProjectTreeToggle};
 use vmux_contract::layout::space::{
     EffectiveStartupDir, Space, SpaceBundle, SpaceId, SpaceOfflineMode, SpaceProfile as Profile,
 };
 use vmux_contract::layout::window::Main;
 use vmux_contract::layout::{LayoutContractPlugin, LayoutRestoreRequest};
 use vmux_contract::page::SpacesPageSpawnRequest;
+use vmux_contract::space::SpaceWorkspaces;
 use vmux_contract::store::WorkspaceRestore;
 use vmux_contract::{EffectiveStartupUrl, LayoutStartupSet};
 use vmux_ecs::LastActivatedAt;
@@ -22,6 +23,7 @@ use vmux_ecs::{
 };
 #[cfg(test)]
 use vmux_feature::command::CommandInvocation;
+use vmux_feature::command::CommandMessagePlugin;
 use vmux_feature::settings::{SettingsDocument, SettingsSectionPlugin};
 use vmux_profile::ActiveProfileQuery;
 
@@ -95,7 +97,7 @@ impl Plugin for SpacePlugin {
             SpaceKeyPlugin,
             SpaceProjectPlugin,
             SnapshotPlugin,
-            vmux_feature::command::CommandMessagePlugin {
+            CommandMessagePlugin {
                 registrations: &[
                     OpenRequest::COMMAND_MESSAGE,
                     CommandBarSpaceOpenRequest::COMMAND_MESSAGE,
@@ -118,7 +120,7 @@ impl Plugin for SpacePlugin {
                 ProjectActivateRequest,
                 ProjectForgetRequest,
                 ProjectPickerRequest,
-                vmux_contract::event::ProjectTreeToggle,
+                ProjectTreeToggle,
             )>::default(),
         ))
         .add_message::<SpaceAttachRequest>()
@@ -184,23 +186,17 @@ impl Command for InitSpaceState {
             world.spawn((Name::new("Global startup URL"), GlobalStartupUrl::default()));
         }
         if world
-            .query::<&vmux_contract::space::SpaceWorkspaces>()
+            .query::<&SpaceWorkspaces>()
             .iter(world)
             .next()
             .is_none()
         {
-            world.spawn((
-                Name::new("Space workspaces"),
-                vmux_contract::space::SpaceWorkspaces::default(),
-            ));
+            world.spawn((Name::new("Space workspaces"), SpaceWorkspaces::default()));
         }
     }
 }
 
-fn sync_workspaces(
-    config: Query<Ref<SpaceConfig>>,
-    mut workspaces_q: Query<&mut vmux_contract::space::SpaceWorkspaces>,
-) {
+fn sync_workspaces(config: Query<Ref<SpaceConfig>>, mut workspaces_q: Query<&mut SpaceWorkspaces>) {
     let Some(config) = config.iter().next() else {
         return;
     };

@@ -1,9 +1,14 @@
+use std::env;
+use std::process;
+
 use bevy_window::Window;
 use vmux_cef::prelude::Browsers;
+use vmux_contract::agent::AgentRequestDispatchPlugin;
 use vmux_contract::layout::TabLayoutSpawnRequest;
 use vmux_contract::layout::space::CurrentSpace;
 use vmux_contract::layout::window::WindowHost;
-use vmux_feature::settings::SettingsSaveRequest;
+use vmux_feature::command::CommandRuntimePlugin;
+use vmux_feature::settings::{SettingsSaveRequest, SettingsSection};
 use vmux_git::worktree;
 use vmux_profile::{ActiveProfile, Paths, Profile as EcsProfile, ProfileDirectories};
 use vmux_test::{TempDir, TestCorePlugins};
@@ -34,10 +39,10 @@ impl IdentityFixture {
                 bevy_app::TaskPoolPlugin::default(),
                 bevy_time::TimePlugin,
                 TestCorePlugins,
-                vmux_contract::agent::AgentRequestDispatchPlugin,
+                AgentRequestDispatchPlugin,
                 vmux_feature::RegistryPlugin,
                 worktree::JobsPlugin,
-                vmux_feature::command::CommandRuntimePlugin,
+                CommandRuntimePlugin,
                 worktree::CheckoutPlugin,
             ),
             SpacePlugin,
@@ -50,10 +55,7 @@ impl IdentityFixture {
             .single_mut(app.world_mut())
             .unwrap()
             .0 = "about:blank".to_string();
-        <SpaceConfig as vmux_feature::settings::SettingsSection>::set_in(
-            test_settings(),
-            app.world_mut(),
-        );
+        <SpaceConfig as SettingsSection>::set_in(test_settings(), app.world_mut());
         app.world_mut().insert_non_send(Browsers::default());
         let window = app.world_mut().spawn((Window::default(), Active)).id();
         let root = app.world_mut().spawn(WindowHost(window)).id();
@@ -78,10 +80,7 @@ impl IdentityFixture {
                 ..Default::default()
             },
         );
-        <SpaceConfig as vmux_feature::settings::SettingsSection>::set_in(
-            settings,
-            fixture.app.world_mut(),
-        );
+        <SpaceConfig as SettingsSection>::set_in(settings, fixture.app.world_mut());
         fixture.app.world_mut().spawn((
             Space,
             SpaceId("work".into()),
@@ -146,9 +145,9 @@ impl IdentityFixture {
 
 #[test]
 fn bootstrap_preserves_profile_identity_and_refuses_existing_or_restored_spaces() {
-    if std::env::var_os("VMUX_SPACE_BOOTSTRAP_ORACLE").is_none() {
+    if env::var_os("VMUX_SPACE_BOOTSTRAP_ORACLE").is_none() {
         let directory = TempDir::new("vmux-space-bootstrap").unwrap();
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
+        let output = process::Command::new(env::current_exe().unwrap())
             .args([
                 "--exact",
                 "host::plugin::tests::bootstrap_preserves_profile_identity_and_refuses_existing_or_restored_spaces",

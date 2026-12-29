@@ -1,10 +1,11 @@
 use attach::{ErrorPageAttachment, PageAttachPlugin};
 use bevy_app::prelude::*;
+use bevy_ecs::entity::EntityHashMap;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
 use bevy_time::prelude::*;
 use resolve::PageResolvePlugin;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use vmux_api::VmuxRoute;
 use vmux_cef::prelude::{RequestReload, WebviewRendererTerminatedReceiver};
 use vmux_contract::layout::stack::Stack;
@@ -68,8 +69,8 @@ impl Plugin for PagePlugin {
 #[derive(Component)]
 struct RendererRecovery {
     attempts: u8,
-    last_failure: std::time::Instant,
-    retry_at: Option<std::time::Instant>,
+    last_failure: Instant,
+    retry_at: Option<Instant>,
     exhausted: bool,
 }
 
@@ -78,7 +79,7 @@ impl RendererRecovery {
     const RESET_AFTER: Duration = Duration::from_secs(30);
     const RETRY_BASE: Duration = Duration::from_millis(250);
 
-    fn after(previous: Option<&Self>, now: std::time::Instant) -> Self {
+    fn after(previous: Option<&Self>, now: Instant) -> Self {
         let attempts = previous
             .filter(|recovery| {
                 now.saturating_duration_since(recovery.last_failure) < Self::RESET_AFTER
@@ -115,8 +116,8 @@ fn recover_renderers(
 ) {
     let now = clock
         .as_deref()
-        .map_or_else(std::time::Instant::now, |clock| clock.now());
-    let mut terminated = bevy_ecs::entity::EntityHashMap::default();
+        .map_or_else(Instant::now, |clock| clock.now());
+    let mut terminated = EntityHashMap::default();
     while let Some(event) = receiver.0.try_recv() {
         terminated.insert(event.webview, event);
     }
@@ -193,7 +194,7 @@ fn apply_pending_navigation(
     let mut pending = existing
         .iter()
         .map(|(entity, operation)| (operation.webview, (entity, operation.clone())))
-        .collect::<bevy_ecs::entity::EntityHashMap<_>>();
+        .collect::<EntityHashMap<_>>();
     for update in updates.read() {
         if let Some((entity, displaced)) = pending.remove(&update.webview) {
             commands.entity(entity).despawn();

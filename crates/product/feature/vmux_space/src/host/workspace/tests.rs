@@ -1,4 +1,6 @@
+use std::fs;
 use std::path::Path;
+use std::process;
 
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::ClientMessage;
@@ -21,7 +23,7 @@ impl TestRepository {
     fn new() -> Self {
         let repo = TempDir::new("vmux-space-repo").unwrap();
         let git = |args: &[&str]| {
-            let status = std::process::Command::new("git")
+            let status = process::Command::new("git")
                 .current_dir(repo.path())
                 .args(args)
                 .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -36,7 +38,7 @@ impl TestRepository {
         git(&["config", "user.email", "t@example.com"]);
         git(&["config", "user.name", "Test"]);
         git(&["config", "commit.gpgsign", "false"]);
-        std::fs::write(repo.path().join("seed.txt"), "seed\n").unwrap();
+        fs::write(repo.path().join("seed.txt"), "seed\n").unwrap();
         git(&["add", "seed.txt"]);
         git(&["commit", "-qm", "init"]);
         Self(repo)

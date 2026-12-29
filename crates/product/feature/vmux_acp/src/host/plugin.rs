@@ -11,6 +11,7 @@ use vmux_contract::{PageNavigation, PageOpenDeferred, PageOpenHandled, PageOpenT
 use vmux_ecs::{EntityTarget, EntityTargetOps, PageMetadata, PageOpenRequest, PageOpenSet};
 use vmux_i18n::{TranslationValue, translate_with};
 
+use super::acp::environment::{AcpEnvConfig, ProcessAcpEnv};
 use super::attach::AttachWorld;
 use super::attach_view::AttachView;
 use super::attachment::{
@@ -25,9 +26,8 @@ pub struct AcpPlugin;
 
 impl Plugin for AcpPlugin {
     fn build(&self, app: &mut App) {
-        app.world_mut().get_resource_or_insert_with(|| {
-            super::acp::environment::AcpEnvConfig::from(super::acp::environment::ProcessAcpEnv)
-        });
+        app.world_mut()
+            .get_resource_or_insert_with(|| AcpEnvConfig::from(ProcessAcpEnv));
         app.add_plugins(crate::AgentSettingsPlugin)
             .add_plugins((
                 super::acp::ConfigPlugin,

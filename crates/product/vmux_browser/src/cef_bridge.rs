@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use bevy_app::{App, Last, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::{
     Add, Commands, Entity, EntityEvent, Has, If, IntoScheduleConfigs, MessageWriter, NonSend, On,
@@ -115,7 +117,7 @@ fn forward_emit(
             target,
             event.id,
             event.permission,
-            std::sync::Arc::clone(typed),
+            Arc::clone(typed),
             *encode,
             (event.generation, event.navigation_revision, event.ipc_epoch),
         ),
@@ -123,7 +125,7 @@ fn forward_emit(
             target,
             event.id,
             event.permission,
-            std::sync::Arc::from(&event.payload),
+            Arc::from(&event.payload),
             (event.generation, event.navigation_revision, event.ipc_epoch),
         ),
     };
@@ -199,6 +201,7 @@ fn sync_authority(
 #[cfg(test)]
 mod tests {
     use bevy_ecs::prelude::{ResMut, Resource};
+    use rkyv::rancor;
     use vmux_api::{UiEventPermissions, UiStateFrame};
     use vmux_cef::core::prelude::BinIpcEventRaw;
     use vmux_ecs::{PageMetadata, UiPlugin, UiStateWrite};
@@ -230,11 +233,10 @@ mod tests {
             return;
         }
         trigger.event().mark_delivered();
-        let frame =
-            rkyv::from_bytes::<UiStateFrame<SampleState, SampleState>, rkyv::rancor::Error>(
-                trigger.event().payload(),
-            )
-            .unwrap();
+        let frame = rkyv::from_bytes::<UiStateFrame<SampleState, SampleState>, rancor::Error>(
+            trigger.event().payload(),
+        )
+        .unwrap();
         if let UiStateFrame::Snapshot(state) = frame {
             emitted.0.push(state.value);
         }
@@ -264,7 +266,7 @@ mod tests {
             permissions: &[SampleRequest::PERMISSION],
         });
         let encode = |value: u32| {
-            rkyv::to_bytes::<rkyv::rancor::Error>(&SampleRequest { value })
+            rkyv::to_bytes::<rancor::Error>(&SampleRequest { value })
                 .unwrap()
                 .into_vec()
         };

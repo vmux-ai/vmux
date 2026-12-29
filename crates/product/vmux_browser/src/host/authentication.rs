@@ -6,6 +6,7 @@ use vmux_api::PageIcon;
 use vmux_api::browser::{BrowserModalBoundsRequest, BrowserModalCloseRequest, BrowserModalState};
 use vmux_cef::prelude::IpcEventRawChannel;
 use vmux_cef::prelude::{Browsers, HostWindow, JsEmitEventPlugin, Receive};
+use vmux_contract::agent::AgentRequestApplySet;
 use vmux_contract::browser::{BrowserAuthDismissed, BrowserAuthTarget};
 use vmux_contract::layout::BrowserModalProjection;
 use vmux_contract::layout::surface::LayoutCef;
@@ -33,9 +34,7 @@ impl Plugin for AuthenticationPlugin {
         .add_observer(dismiss)
         .add_systems(
             Update,
-            (open, dispose, publish)
-                .chain()
-                .after(vmux_contract::agent::AgentRequestApplySet),
+            (open, dispose, publish).chain().after(AgentRequestApplySet),
         )
         .add_systems(Update, install_escape.after(crate::BrowserLoadSet))
         .add_systems(PreUpdate, sync_focus.in_set(IngressSet::Input));

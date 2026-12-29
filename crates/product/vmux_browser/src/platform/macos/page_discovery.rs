@@ -1,3 +1,5 @@
+use std::mem;
+
 use bevy_app::prelude::*;
 use bevy_ecs::archetype::ArchetypeId;
 use bevy_ecs::change_detection::Tick;
@@ -448,7 +450,7 @@ fn refresh_handoff_timeouts(
         }
     }
     if *full_scan {
-        std::mem::swap(active_waiting, current_active);
+        mem::swap(active_waiting, current_active);
     } else {
         for entity in seen.iter().copied() {
             if current_active.contains(&entity) {

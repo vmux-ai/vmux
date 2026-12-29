@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_cef::prelude::Browsers;
@@ -24,7 +26,7 @@ use vmux_ecs::{
     Cwd, EntityTarget, EntityTargetOps, IdentityIndex, IdentityIndexSet, KeyboardOwner,
     PageMetadata, ProcessAnchor, UiState, UiStateWrite,
 };
-use vmux_git::worktree::RepoInfo;
+use vmux_git::worktree::{CheckoutInfo, RepoInfo};
 use vmux_git::{GitTask, RepoInfoCache, Runtime};
 
 pub(super) struct SpaceComposerPlugin;
@@ -56,7 +58,7 @@ impl Plugin for SpaceComposerPlugin {
 }
 
 struct ComposerContextInput<'a> {
-    cwd: std::path::PathBuf,
+    cwd: PathBuf,
     workspace_selected: bool,
     worktree: Option<TabWorktree>,
     can_manage_workspace: bool,
@@ -135,7 +137,7 @@ fn push_context_to_page(
                 && !workspace_selected
                 && let Some(tab) = tab
             {
-                tab_dir = tab.startup_dir.as_ref().map(std::path::PathBuf::from);
+                tab_dir = tab.startup_dir.as_ref().map(PathBuf::from);
                 workspace_selected = workspace.is_some() || tab.startup_dir.is_some();
                 if cwd.is_none_or(|cwd| tab_dir.as_ref() == Some(&cwd.0)) {
                     worktree = managed.cloned();
@@ -275,12 +277,12 @@ fn chat_branches_request(
         webview,
         &projection.0,
     ));
-    let root = std::path::PathBuf::from(&project);
+    let root = PathBuf::from(&project);
     let wake = wake.as_deref().map(|wake| wake.0.clone());
     let Some(task) = runtime
         .interactive
         .try_spawn(wake, move || {
-            let Ok(checkout) = vmux_git::worktree::CheckoutInfo::try_from(root.as_path()) else {
+            let Ok(checkout) = CheckoutInfo::try_from(root.as_path()) else {
                 return Vec::new();
             };
             let Ok(holders) = checkout.branch_holders() else {
@@ -428,6 +430,8 @@ fn chat_select_workspace(
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
 
     #[derive(Resource, Default)]
@@ -490,7 +494,7 @@ mod tests {
             event.receipt.mark_delivered();
         }
 
-        fn bind(&mut self, path: &std::path::Path) -> Entity {
+        fn bind(&mut self, path: &Path) -> Entity {
             self.app
                 .world_mut()
                 .spawn((

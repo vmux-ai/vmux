@@ -1,14 +1,19 @@
 use crate::settings::{SpaceConfig, SpaceKey, SpaceOverrides};
 use bevy_ecs::system::RunSystemOnce;
 use bevy_window::PrimaryWindow;
+use vmux_api::protocol::AgentCommandTool;
 use vmux_cef::core::prelude::EmbeddedHost;
 use vmux_cef::core::prelude::EmbeddedHosts;
+use vmux_contract::agent::AgentRequestDispatchPlugin;
 use vmux_contract::layout::TabLayoutSpawnRequest;
-use vmux_contract::layout::space::CurrentSpace;
+use vmux_contract::layout::space::{CurrentSpace, SpaceBundle, SpaceOfflineMode};
 use vmux_contract::layout::tab::Tab;
 use vmux_contract::layout::window::{WindowHierarchy, WindowHost};
 use vmux_ecs::LastActivatedAt;
-use vmux_ecs::page::PageManifest;
+use vmux_ecs::page::{PageManifest, PageManifestDocument};
+use vmux_ecs::time;
+use vmux_feature::command::CommandDefinition;
+use vmux_feature::settings::SettingsSection;
 
 use super::super::lifecycle::SpaceLifecyclePlugin;
 use super::super::surface::SpaceForm;
@@ -21,11 +26,11 @@ fn space_mcp_definition_dispatches_to_the_typed_request() {
         .commands
         .iter()
         .cloned()
-        .map(vmux_feature::command::CommandDefinition::from)
+        .map(CommandDefinition::from)
         .collect::<Vec<_>>();
     let tools = definitions
         .iter()
-        .filter_map(|definition| vmux_api::protocol::AgentCommandTool::try_from(definition).ok())
+        .filter_map(|definition| AgentCommandTool::try_from(definition).ok())
         .filter(|tool| {
             let invocation = CommandInvocation::new(Entity::PLACEHOLDER, &tool.name);
             OpenRequest::try_from(&invocation).is_ok()
@@ -50,9 +55,9 @@ fn registers_spaces_host_before_cef_embedded_hosts_are_read() {
         (
             bevy_app::TaskPoolPlugin::default(),
             bevy_time::TimePlugin,
-            vmux_ecs::time::TimePlugin,
+            time::TimePlugin,
             vmux_ecs::UiIpcPlugin,
-            vmux_contract::agent::AgentRequestDispatchPlugin,
+            AgentRequestDispatchPlugin,
             vmux_feature::RegistryPlugin,
         ),
         SpacePlugin,
@@ -63,7 +68,7 @@ fn registers_spaces_host_before_cef_embedded_hosts_are_read() {
             .iter(app.world())
             .map(|manifest| EmbeddedHost {
                 host: manifest.asset_host.to_string(),
-                default_document: vmux_ecs::page::PageManifestDocument::from(manifest).0,
+                default_document: PageManifestDocument::from(manifest).0,
             })
             .collect(),
     );
@@ -121,7 +126,7 @@ fn creation_uses_the_new_identity_for_startup_overrides() {
     let directory = vmux_test::TempDir::new("vmux-space-lifecycle").unwrap();
     let path = directory.path().to_string_lossy().to_string();
     let mut fixture = IdentityFixture::new();
-    <SpaceConfig as vmux_feature::settings::SettingsSection>::get_mut_in(fixture.app.world_mut())
+    <SpaceConfig as SettingsSection>::get_mut_in(fixture.app.world_mut())
         .unwrap()
         .spaces
         .insert(
@@ -181,8 +186,7 @@ fn offline_mode_request_updates_space_component_and_persists_settings() {
     fixture.app.world_mut().run_schedule(Update);
     let world = fixture.app.world_mut();
     let offline = world
-        .query_filtered::<(&SpaceId, &vmux_contract::layout::space::SpaceOfflineMode), With<Space>>(
-        )
+        .query_filtered::<(&SpaceId, &SpaceOfflineMode), With<Space>>()
         .iter(world)
         .find(|(id, _)| id.0 == "vault")
         .map(|(_, mode)| mode.0)
@@ -191,11 +195,9 @@ fn offline_mode_request_updates_space_component_and_persists_settings() {
     assert!(
         SpaceKey("vault".to_string())
             .find_in(
-                &<SpaceConfig as vmux_feature::settings::SettingsSection>::get_in(
-                    fixture.app.world_mut(),
-                )
-                .unwrap()
-                .spaces
+                &<SpaceConfig as SettingsSection>::get_in(fixture.app.world_mut())
+                    .unwrap()
+                    .spaces
             )
             .is_some_and(|overrides| overrides.offline_only)
     );
@@ -292,7 +294,7 @@ fn attaching_a_shared_space_creates_a_window_local_view() {
         Name::new("shared"),
         Order(0),
         Active,
-        vmux_contract::layout::space::SpaceBundle::default(),
+        SpaceBundle::default(),
         ChildOf(first_main),
     ));
     let previous = app
@@ -302,7 +304,7 @@ fn attaching_a_shared_space_creates_a_window_local_view() {
             Name::new("second"),
             Order(0),
             Active,
-            vmux_contract::layout::space::SpaceBundle::default(),
+            SpaceBundle::default(),
             ChildOf(second_main),
         ))
         .id();
@@ -360,7 +362,7 @@ fn deleting_a_shared_space_removes_every_view_and_activates_local_fallbacks() {
             Name::new("shared"),
             Order(0),
             Active,
-            vmux_contract::layout::space::SpaceBundle::default(),
+            SpaceBundle::default(),
             ChildOf(main),
         ));
     }
@@ -368,7 +370,7 @@ fn deleting_a_shared_space_removes_every_view_and_activates_local_fallbacks() {
         SpaceId("fallback".to_string()),
         Name::new("fallback"),
         Order(1),
-        vmux_contract::layout::space::SpaceBundle::default(),
+        SpaceBundle::default(),
         ChildOf(first_main),
     ));
     let webview = app.world_mut().spawn(WindowHost(second_window)).id();

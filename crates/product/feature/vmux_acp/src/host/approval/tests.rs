@@ -1,10 +1,18 @@
-use super::*;
-use crate::approval::{Binding, File};
-use serde_json::json;
+use std::fs;
 use std::path::{Path, PathBuf};
+use std::thread;
 use std::time::{Duration, Instant};
+
+use serde_json::json;
+use vmux_contract::session::RunApproval;
 use vmux_ecs::Active;
+use vmux_ecs::time::TimePlugin;
+use vmux_git::worktree::CheckoutInfo;
 use vmux_test::{Driver, TempDir};
+
+use super::*;
+use crate::approval::codec::Codec;
+use crate::approval::{Binding, File};
 
 struct Fixture {
     app: App,
@@ -43,7 +51,7 @@ impl Fixture {
         self.app = App::new();
         self.app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_job::JobsPlugin,
             super::ApprovalPlugin,
@@ -71,7 +79,7 @@ impl Fixture {
                 Instant::now() < deadline,
                 "approval production workflow did not settle"
             );
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
     }
 
@@ -86,7 +94,7 @@ impl Fixture {
                 AgentId(agent.into()),
                 Cwd(cwd.into()),
                 RunState::AwaitingApproval,
-                vmux_contract::session::RunApproval {
+                RunApproval {
                     call_id: call.into(),
                     name: tool.into(),
                     args: json!({}),
@@ -115,10 +123,10 @@ impl Fixture {
     }
 
     fn saved(&mut self, agent: &str, tool: &str) -> bool {
-        let Ok(bytes) = std::fs::read(&self.path) else {
+        let Ok(bytes) = fs::read(&self.path) else {
             return false;
         };
-        let Ok(codec) = crate::approval::codec::Codec::try_from(bytes.as_slice()) else {
+        let Ok(codec) = Codec::try_from(bytes.as_slice()) else {
             return false;
         };
         let records = Vec::from(codec);
@@ -143,7 +151,7 @@ fn stale_call_cannot_send_a_reply_or_remember_a_grant() {
         fixture
             .app
             .world()
-            .get::<vmux_contract::session::RunApproval>(session)
+            .get::<RunApproval>(session)
             .map(|approval| approval.call_id.as_str()),
         Some("current")
     );
@@ -171,7 +179,7 @@ fn one_time_and_denied_decisions_preserve_wire_scope_and_do_not_persist() {
 fn persisted_grant_automatically_answers_only_the_matching_agent_and_call_once() {
     let mut fixture = Fixture::new(None);
     let directory = fixture.directory.path().to_path_buf();
-    vmux_git::worktree::CheckoutInfo::initialize(&directory).unwrap();
+    CheckoutInfo::initialize(&directory).unwrap();
     let session = fixture.session("codex-acp", &directory, "first", "mcp__vmux__run");
     fixture.reply(session, "first", ApprovalDecision::AllowAlways);
     fixture.wait(|fixture| fixture.saved("codex-acp", "mcp_vmux_run"));
@@ -220,21 +228,21 @@ fn failed_initial_read_preserves_the_file_and_retry_merges_other_agents() {
             .unwrap()
             .read_failed
     });
-    assert_eq!(std::fs::read_to_string(&fixture.path).unwrap(), "{");
-    let namespace = std::fs::canonicalize(&directory)
+    assert_eq!(fs::read_to_string(&fixture.path).unwrap(), "{");
+    let namespace = fs::canonicalize(&directory)
         .unwrap()
         .to_string_lossy()
         .into_owned();
-    let repaired = Vec::try_from(crate::approval::codec::Codec::from(vec![(
+    let repaired = Vec::try_from(Codec::from(vec![(
         "other",
         namespace.as_str(),
         "other_tool",
     )]))
     .unwrap();
-    std::fs::write(&fixture.path, &repaired).unwrap();
+    fs::write(&fixture.path, &repaired).unwrap();
     fixture.app.world_mut().entity_mut(session).insert((
         RunState::AwaitingApproval,
-        vmux_contract::session::RunApproval {
+        RunApproval {
             call_id: "retry".into(),
             name: "edit".into(),
             args: json!({}),
@@ -242,10 +250,7 @@ fn failed_initial_read_preserves_the_file_and_retry_merges_other_agents() {
     ));
     fixture.reply(session, "retry", ApprovalDecision::AllowAlways);
     fixture.wait(|fixture| fixture.saved("one", "edit"));
-    let stored = Vec::from(
-        crate::approval::codec::Codec::try_from(std::fs::read(&fixture.path).unwrap().as_slice())
-            .unwrap(),
-    );
+    let stored = Vec::from(Codec::try_from(fs::read(&fixture.path).unwrap().as_slice()).unwrap());
     assert!(stored.iter().any(|(agent, _, _)| agent == "one"));
     assert!(stored.iter().any(|(agent, scope, tool)| agent == "other"
         && scope == &namespace
@@ -285,7 +290,7 @@ fn quitting_after_a_pending_older_write_keeps_the_newest_grant() {
     });
     fixture.app.world_mut().entity_mut(session).insert((
         RunState::AwaitingApproval,
-        vmux_contract::session::RunApproval {
+        RunApproval {
             call_id: "second".into(),
             name: "run".into(),
             args: json!({}),
@@ -306,16 +311,16 @@ fn quitting_after_a_pending_older_write_keeps_the_newest_grant() {
 fn noncanonical_legacy_keys_do_not_broaden_authorization_during_loading() {
     let mut fixture = Fixture::new(None);
     let directory = fixture.directory.path().to_path_buf();
-    let namespace = std::fs::canonicalize(&directory)
+    let namespace = fs::canonicalize(&directory)
         .unwrap()
         .to_string_lossy()
         .into_owned();
-    let input = Vec::try_from(crate::approval::codec::Codec::from(vec![
+    let input = Vec::try_from(Codec::from(vec![
         ("ONE", namespace.as_str(), "edit"),
         ("one", namespace.as_str(), "mcp.vmux.run"),
     ]))
     .unwrap();
-    std::fs::write(&fixture.path, input).unwrap();
+    fs::write(&fixture.path, input).unwrap();
     fixture.install();
     fixture.wait(|fixture| {
         fixture

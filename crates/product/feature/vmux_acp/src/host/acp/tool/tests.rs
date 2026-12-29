@@ -1,17 +1,25 @@
-use std::time::Duration;
+use std::env::consts;
+use std::fs;
+use std::mem;
+use std::sync::{Mutex, MutexGuard, mpsc};
+use std::thread;
+use std::time::{Duration, Instant};
 
-use super::super::package;
-use super::super::registry::{Distribution, PackageDist};
-use super::*;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::{Add, Entity, Name, On, ResMut, Resource};
 use vmux_ecs::{OperationBundle, OperationRetained};
+use vmux_os::installer::activation::PackageActivationPlugin;
 use vmux_os::installer::package_path::PackageName;
 use vmux_os::installer::store::PackageStore;
 use vmux_profile::{ActiveProfile, Paths, Profile, ProfileDirectories};
 use vmux_test::{Driver, JobWake, TempDir};
-use vmux_tool::state::AdoptRequest;
+use vmux_tool::observation::PackageProvider;
+use vmux_tool::state::{AdoptRequest, Provider};
 use vmux_tool::{OperationFailed, OperationSucceeded};
+
+use super::super::package;
+use super::super::registry::{Distribution, PackageDist};
+use super::*;
 
 #[derive(Resource, Default)]
 struct Effects {
@@ -37,22 +45,22 @@ fn configuration(trigger: On<Add<OperationSpec<AdoptRequest>>>, mut effects: Res
 }
 
 struct IoGate {
-    release: Vec<std::sync::mpsc::Sender<()>>,
+    release: Vec<mpsc::Sender<()>>,
     tasks: Vec<bevy_tasks::Task<()>>,
-    _owner: std::sync::MutexGuard<'static, ()>,
+    _owner: MutexGuard<'static, ()>,
 }
 
-static IO_GATES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static IO_GATES: Mutex<()> = Mutex::new(());
 
 impl IoGate {
     fn new() -> Self {
         let owner = IO_GATES.lock().unwrap_or_else(|poison| poison.into_inner());
         let pool = bevy_tasks::IoTaskPool::get();
-        let (started, entered) = std::sync::mpsc::channel();
+        let (started, entered) = mpsc::channel();
         let mut release = Vec::new();
         let mut tasks = Vec::new();
         for _ in 0..pool.thread_num() {
-            let (sender, wait) = std::sync::mpsc::channel();
+            let (sender, wait) = mpsc::channel();
             let started = started.clone();
             tasks.push(pool.spawn(async move {
                 started.send(()).unwrap();
@@ -76,13 +84,10 @@ impl Drop for IoGate {
         for sender in &self.release {
             let _ = sender.send(());
         }
-        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        let deadline = Instant::now() + Duration::from_secs(3);
         while self.tasks.iter().any(|task| !task.is_finished()) {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "fixture IO did not drain"
-            );
-            std::thread::yield_now();
+            assert!(Instant::now() < deadline, "fixture IO did not drain");
+            thread::yield_now();
         }
     }
 }
@@ -110,7 +115,7 @@ impl Fixture {
             bevy_app::TaskPoolPlugin::default(),
             vmux_job::JobsPlugin,
             vmux_tool::ToolRuntimePlugin,
-            vmux_os::installer::activation::PackageActivationPlugin,
+            PackageActivationPlugin,
             package::PackagePreparationPlugin,
             AcpToolPlugin,
             FixtureIoPlugin,
@@ -118,7 +123,7 @@ impl Fixture {
         let gate = IoGate::new();
         let paths = Paths::at(Profile::named("test"), directory.path().join("data"));
         let agents = paths.agents();
-        let target = match (std::env::consts::OS, std::env::consts::ARCH) {
+        let target = match (consts::OS, consts::ARCH) {
             ("macos", "aarch64") => "darwin-arm64",
             ("macos", "x86_64") => "darwin-x64",
             ("linux", "aarch64") => "linux-arm64",
@@ -128,10 +133,10 @@ impl Fixture {
         let node = agents
             .join("packages/node")
             .join(format!("node-v22.24.0-{target}"));
-        std::fs::create_dir_all(node.join("bin")).unwrap();
-        std::fs::create_dir_all(node.join("lib/node_modules/npm/bin")).unwrap();
-        std::fs::write(node.join("bin/node"), b"fixture node").unwrap();
-        std::fs::write(
+        fs::create_dir_all(node.join("bin")).unwrap();
+        fs::create_dir_all(node.join("lib/node_modules/npm/bin")).unwrap();
+        fs::write(node.join("bin/node"), b"fixture node").unwrap();
+        fs::write(
             node.join("lib/node_modules/npm/bin/npx-cli.js"),
             b"fixture npx",
         )
@@ -149,15 +154,12 @@ impl Fixture {
             directory.path().join("home"),
         );
         let mut manifest = vmux_tool::ToolsManifest::default();
-        manifest = std::mem::take(&mut manifest).with_package("other", "preserved", true);
+        manifest = mem::take(&mut manifest).with_package("other", "preserved", true);
         captured.paths.write_manifest(&manifest).unwrap();
         let store = app.world_mut().spawn(captured.clone()).id();
         let provider = app
             .world_mut()
-            .spawn((
-                ProviderId(vmux_tool::state::Provider::new("acp")),
-                vmux_tool::observation::PackageProvider,
-            ))
+            .spawn((ProviderId(Provider::new("acp")), PackageProvider))
             .id();
         let mut catalog = Catalog::new();
         catalog.revision = 1;
@@ -200,7 +202,7 @@ impl Fixture {
             .spawn((
                 OperationBundle::try_new("test.acp.tool").unwrap(),
                 OperationSpec(InstallRequest {
-                    provider: vmux_tool::state::Provider::new("acp"),
+                    provider: Provider::new("acp"),
                     id: "agent".into(),
                 }),
                 ToolStoreTarget::new(store),
@@ -219,7 +221,7 @@ impl Fixture {
         }
     }
 
-    fn notifications(&mut self) -> std::sync::mpsc::Receiver<()> {
+    fn notifications(&mut self) -> mpsc::Receiver<()> {
         let (wake, events) = JobWake::channel(64);
         self.app.insert_resource(wake);
         events
@@ -344,11 +346,11 @@ fn queued_tool_changes_refuse_replaced_profiles_or_catalogs() {
 fn configuration_failure_preserves_manifest_and_refuses_outer_success() {
     let mut fixture = Fixture::new();
     fixture.configured();
-    let before = std::fs::read(fixture.store.paths.manifest_path()).unwrap();
-    std::fs::create_dir_all(fixture.store.paths.brewfile_path()).unwrap();
+    let before = fs::read(fixture.store.paths.manifest_path()).unwrap();
+    fs::create_dir_all(fixture.store.paths.brewfile_path()).unwrap();
     fixture.finish();
     assert_eq!(
-        std::fs::read(fixture.store.paths.manifest_path()).unwrap(),
+        fs::read(fixture.store.paths.manifest_path()).unwrap(),
         before
     );
     assert!(
@@ -412,7 +414,7 @@ fn revoked_acp_configuration_preserves_manifest_and_native_lease_until_drain() {
     ] {
         let mut fixture = Fixture::new();
         fixture.configured();
-        let before = std::fs::read(fixture.store.paths.manifest_path()).unwrap();
+        let before = fs::read(fixture.store.paths.manifest_path()).unwrap();
         let configuration = fixture.app.world().resource::<Effects>().configured[0];
         assert!(
             fixture
@@ -471,7 +473,7 @@ fn revoked_acp_configuration_preserves_manifest_and_native_lease_until_drain() {
                     .world_mut()
                     .entity_mut(fixture.operation)
                     .insert(OperationSpec(InstallRequest {
-                        provider: vmux_tool::state::Provider::new("acp"),
+                        provider: Provider::new("acp"),
                         id: "replacement".into(),
                     }));
             }
@@ -497,7 +499,7 @@ fn revoked_acp_configuration_preserves_manifest_and_native_lease_until_drain() {
             "{interruption}: overlapping native mutation overtook manifest drain"
         );
         fixture.gate.take();
-        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        let deadline = Instant::now() + Duration::from_secs(3);
         while fixture
             .app
             .world()
@@ -506,13 +508,13 @@ fn revoked_acp_configuration_preserves_manifest_and_native_lease_until_drain() {
         {
             fixture.app.update();
             assert!(
-                std::time::Instant::now() < deadline,
+                Instant::now() < deadline,
                 "revoked configuration did not drain"
             );
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
         assert_eq!(
-            std::fs::read(fixture.store.paths.manifest_path()).unwrap(),
+            fs::read(fixture.store.paths.manifest_path()).unwrap(),
             before,
             "{interruption}: revoked configuration mutated the manifest"
         );

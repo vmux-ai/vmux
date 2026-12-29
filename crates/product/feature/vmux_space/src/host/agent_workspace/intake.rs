@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::env;
 use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
@@ -173,7 +174,7 @@ fn open_choice(
                                 .map(Path::to_path_buf)
                                 .filter(|path| path.is_dir())
                         })
-                        .or_else(|| std::env::current_dir().ok().filter(|path| path.is_dir()))
+                        .or_else(|| env::current_dir().ok().filter(|path| path.is_dir()))
                         .or_else(|| {
                             UserHome::current()
                                 .map(PathBuf::from)

@@ -49,7 +49,10 @@ use vmux_contract::layout::WindowDragRegionEvent;
 #[cfg(feature = "host")]
 pub use vmux_contract::layout::surface::{Browser, Loading};
 #[cfg(feature = "host")]
-use vmux_ecs::{PageMetadata, UiIpcEventPlugin, page::PageManifest};
+use vmux_ecs::{
+    PageMetadata, UiIpcEventPlugin,
+    page::{PageManifest, PageManifestDocument},
+};
 #[cfg(feature = "host")]
 use vmux_flex::prelude::{Node, PositionType, Val, Visibility};
 #[cfg(feature = "host")]
@@ -59,6 +62,8 @@ pub use vmux_page::webview::{
 };
 #[cfg(feature = "host")]
 use vmux_profile::{Environment, Paths, Profile};
+#[cfg(feature = "host")]
+use vmux_ui::i18n::Locale;
 
 #[vmux_feature::manifest]
 pub(crate) struct Feature;
@@ -248,7 +253,7 @@ impl From<EmbeddedSchemeRoutes<'_>> for Vec<SchemeRoute> {
             routes.push(SchemeRoute {
                 scheme: scheme.to_string(),
                 host: manifest.asset_host.to_string(),
-                default_document: vmux_ecs::page::PageManifestDocument::from(manifest).0,
+                default_document: PageManifestDocument::from(manifest).0,
                 trusted_ipc: file_scheme,
                 extension_free: file_scheme,
                 register_handler: file_scheme,
@@ -268,7 +273,7 @@ impl From<&EmbeddedSchemeRoutes<'_>> for EmbeddedHosts {
                 .iter()
                 .map(|m| EmbeddedHost {
                     host: m.asset_host.to_string(),
-                    default_document: vmux_ecs::page::PageManifestDocument::from(m).0,
+                    default_document: PageManifestDocument::from(m).0,
                 })
                 .collect(),
         )
@@ -315,7 +320,7 @@ impl Plugin for BrowserPlugin {
             .next()
             .map(|appearance| appearance.locale.clone())
             .unwrap_or_else(|| "system".to_string());
-        let startup_locale = vmux_ui::i18n::Locale::requested(Some(&startup_locale_raw));
+        let startup_locale = Locale::requested(Some(&startup_locale_raw));
         let startup_accept_language_list = AcceptLanguageList::from(&startup_locale).0;
         app.add_plugins((
             BrowserSettingsPlugin,

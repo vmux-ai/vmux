@@ -7,7 +7,7 @@ use vmux_cef::prelude::*;
 use vmux_contract::layout::pane::{Pane, PaneSplit};
 use vmux_contract::layout::stack::Stack;
 use vmux_contract::layout::surface::{Loading, NavigationState, SurfaceHandoff};
-use vmux_ecs::page::PageManifest;
+use vmux_ecs::page::{HostsPage, PageManifest, PageReady};
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget};
 
 use crate::WebviewLoadCompleted;
@@ -35,16 +35,14 @@ impl Plugin for PageLifePlugin {
 fn finish_windowed_handoffs(
     mut completed: PopulatedMessageReader<WebviewLoadCompleted>,
     handoffs: Query<(), With<SurfaceHandoff>>,
-    hosted: Query<(), With<vmux_ecs::page::HostsPage>>,
+    hosted: Query<(), With<HostsPage>>,
     mut commands: Commands,
 ) {
     for event in completed.read() {
         if !handoffs.contains(event.webview) || hosted.contains(event.webview) {
             continue;
         }
-        commands
-            .entity(event.webview)
-            .insert(vmux_ecs::page::PageReady);
+        commands.entity(event.webview).insert(PageReady);
     }
 }
 
@@ -214,6 +212,7 @@ mod apply_fallback_page_icons_tests {
     use super::*;
     use vmux_api::{BuiltinIcon, PageIcon};
     use vmux_ecs::PageMetadata;
+    use vmux_ecs::page::PagePlacement;
 
     fn resolve(url: &str, seed: PageIcon, manifest_icon: Option<BuiltinIcon>) -> PageIcon {
         let mut app = App::new();
@@ -233,7 +232,7 @@ mod apply_fallback_page_icons_tests {
                 command_bar: true,
                 startup: false,
                 reports_title: true,
-                placement: vmux_ecs::page::PagePlacement::DEFAULT,
+                placement: PagePlacement::DEFAULT,
             });
         }
         let entity = app

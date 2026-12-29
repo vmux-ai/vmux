@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use crate::present::CommandBarWindowedFrame;
 #[cfg(test)]
 pub(crate) use crate::tool::AgentBrowserNavigate;
@@ -86,13 +88,13 @@ pub(crate) struct LayoutPointerCapture {
 #[derive(Component, Default)]
 pub(crate) struct LayoutFrameRateState {
     pub(crate) native_sequence: u64,
-    pub(crate) last_input: Option<std::time::Instant>,
-    pub(crate) last_emit: Option<std::time::Instant>,
+    pub(crate) last_input: Option<Instant>,
+    pub(crate) last_emit: Option<Instant>,
     pub(crate) dragging_layout: bool,
 }
 
 impl LayoutFrameRateState {
-    pub(crate) const INPUT_BURST: std::time::Duration = std::time::Duration::from_millis(250);
+    pub(crate) const INPUT_BURST: Duration = Duration::from_millis(250);
     pub(crate) const LAYOUT_IDLE: i32 = 4;
     pub(crate) const LAYOUT_ACTIVE: i32 = 60;
     pub(crate) const PAGE_MAX: i32 = 60;
@@ -111,7 +113,7 @@ pub(crate) struct PageOpenFallbackDeferred;
 
 #[derive(Component, Clone, Debug)]
 pub(crate) struct PageOpenAwaitSnapshot {
-    pub(crate) started: std::time::Duration,
+    pub(crate) started: Duration,
 }
 
 pub(crate) struct PageOpenResponse(pub(crate) Option<[u8; 16]>);
@@ -134,7 +136,7 @@ impl PageOpenResponse {
 pub(crate) struct PendingNavigationSnapshot {
     pub(crate) webview: Entity,
     pub request_id: [u8; 16],
-    pub started: std::time::Duration,
+    pub started: Duration,
     pub saw_loading: bool,
     pub pane: Option<String>,
     pub(crate) stack: Option<Entity>,
@@ -152,7 +154,7 @@ impl PendingNavigationUpdate {
     pub(crate) fn set(
         webview: Entity,
         request_id: [u8; 16],
-        started: std::time::Duration,
+        started: Duration,
         pane: Option<String>,
     ) -> Self {
         Self {
@@ -172,7 +174,7 @@ impl PendingNavigationUpdate {
     pub(crate) fn for_page_open(
         webview: Entity,
         request_id: [u8; 16],
-        started: std::time::Duration,
+        started: Duration,
         pane: Option<String>,
         stack: Entity,
         navigation: vmux_ecs::PageOpenId,

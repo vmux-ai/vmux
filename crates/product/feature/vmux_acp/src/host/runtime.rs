@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 #[cfg(test)]
@@ -6,13 +8,20 @@ use vmux_api::protocol::{AcpSessionConfig, ClientMessage};
 use vmux_contract::layout::tab::{
     Tab, TabDirDecided, TabWorkspace, TabWorktree, TabWorktreeUnavailable,
 };
+use vmux_contract::session::surface::{SessionView, SetupView};
+use vmux_contract::session::{
+    AgentConversationTitle, AgentId, Route, Session, SessionId, TitlePending, mutation,
+};
+#[cfg(test)]
+use vmux_contract::session::{QueuedPrompts, RunState};
 use vmux_contract::team::Profile;
 use vmux_ecs::{EntityTarget, PageMetadata, ProcessAnchor};
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_git::worktree::TabWorktreeReady;
-use vmux_git::worktree::ValidatedLinkedWorkspace;
+use vmux_git::worktree::{TabWorktreeReady, ValidatedLinkedWorkspace};
 use vmux_transport::{ServiceMessageSet, ServiceRequest};
 
+use super::acp::AgentProviderPlugin;
+use super::acp::registry::RegistryPlugin;
 pub(super) use super::prompt_workspace::PreferencesBlocked;
 use super::prompt_workspace::PromptInputPlugin;
 #[cfg(test)]
@@ -24,10 +33,6 @@ use crate::host::event::{
     AcpAgentInfo, AcpSessionConfigSelectionResult, AcpSessionConfigSnapshot, AcpSessionCreated,
     AcpSessionTitleUpdated, AcpWorkspaceChanged,
 };
-use vmux_contract::session::surface::SessionView;
-use vmux_contract::session::{AgentId, Route, Session, SessionId, TitlePending};
-#[cfg(test)]
-use vmux_contract::session::{QueuedPrompts, RunState};
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct AcpSessionConfigSet;
@@ -38,8 +43,8 @@ impl Plugin for RuntimePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             FeaturePlugin::new(crate::Feature::MANIFEST),
-            crate::host::acp::registry::RegistryPlugin,
-            crate::host::acp::AgentProviderPlugin,
+            RegistryPlugin,
+            AgentProviderPlugin,
             PromptInputPlugin,
         ));
         app.add_message::<ServiceRequest>()
@@ -110,8 +115,8 @@ fn workspace(
 ) {
     for event in reader.read() {
         let Ok(validated) = ValidatedLinkedWorkspace::new(
-            std::path::Path::new(&event.cwd),
-            std::path::Path::new(&event.workspace_cwd),
+            Path::new(&event.cwd),
+            Path::new(&event.workspace_cwd),
             &event.branch,
         ) else {
             tracing::warn!(sid = %event.sid, "ignored invalid ACP worktree metadata");
@@ -124,9 +129,9 @@ fn workspace(
             if session_id.0 != event.sid {
                 continue;
             }
-            commands.queue(vmux_contract::session::mutation::Request::local(
+            commands.queue(mutation::Request::local(
                 session_id.clone(),
-                vmux_contract::session::mutation::Mutation::change_workspace(cwd.clone()),
+                mutation::Mutation::change_workspace(cwd.clone()),
             ));
             let Some(stack) = session_views
                 .iter()
@@ -162,7 +167,7 @@ fn workspace(
             }
             let keeps_managed = managed.is_some_and(|metadata| {
                 metadata.branch == event.branch
-                    && std::path::Path::new(&metadata.checkout_dir)
+                    && Path::new(&metadata.checkout_dir)
                         .canonicalize()
                         .ok()
                         .as_ref()
@@ -304,13 +309,7 @@ fn session(
     mut reader: PopulatedMessageReader<AcpSessionCreated>,
     sessions: Query<(Entity, &SessionId), With<Session>>,
     stacks: Query<(&EntityTarget<Session>, &Children)>,
-    mut page_meta: Query<
-        (
-            &mut PageMetadata,
-            Has<vmux_contract::session::surface::SetupView>,
-        ),
-        With<SessionView>,
-    >,
+    mut page_meta: Query<(&mut PageMetadata, Has<SetupView>), With<SessionView>>,
     mut commands: Commands,
 ) {
     for ev in reader.read() {
@@ -345,17 +344,16 @@ fn session_title(
     mut commands: Commands,
 ) {
     for event in reader.read() {
-        let Some(title) = vmux_contract::session::AgentConversationTitle::from_prompt(&event.title)
-        else {
+        let Some(title) = AgentConversationTitle::from_prompt(&event.title) else {
             continue;
         };
         for session_id in &sessions {
             if session_id.0 != event.sid {
                 continue;
             }
-            commands.queue(vmux_contract::session::mutation::Request::local(
+            commands.queue(mutation::Request::local(
                 session_id.clone(),
-                vmux_contract::session::mutation::Mutation::rename(title.0.clone()),
+                mutation::Mutation::rename(title.0.clone()),
             ));
         }
     }

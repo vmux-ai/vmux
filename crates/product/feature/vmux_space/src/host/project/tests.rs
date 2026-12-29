@@ -1,4 +1,6 @@
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+use std::{fs, sync::mpsc, thread};
 use vmux_ecs::time::TimePlugin;
 
 use bevy_ecs::relationship::RelationshipTarget;
@@ -89,7 +91,7 @@ impl Fixture {
             .insert(TabWorkspace {
                 project_dir: project_dir.to_string(),
             });
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let deadline = Instant::now() + Duration::from_secs(2);
         loop {
             self.app.update();
             if self.app.world().get::<PendingRepoRoot>(self.tab).is_none()
@@ -97,8 +99,8 @@ impl Fixture {
             {
                 break;
             }
-            assert!(std::time::Instant::now() < deadline);
-            std::thread::yield_now();
+            assert!(Instant::now() < deadline);
+            thread::yield_now();
         }
     }
 
@@ -220,9 +222,9 @@ impl GitProjectRowsFixture {
             .unwrap();
         CheckoutInfo::initialize(&dashboard).unwrap();
         let client = cloud.join("client");
-        std::fs::create_dir_all(&client).unwrap();
+        fs::create_dir_all(&client).unwrap();
         CheckoutInfo::initialize(&client).unwrap();
-        std::fs::create_dir_all(cloud.join(".git/modules")).unwrap();
+        fs::create_dir_all(cloud.join(".git/modules")).unwrap();
         Self {
             _root: root,
             cloud,
@@ -257,7 +259,7 @@ impl GitProjectRowsFixture {
 fn git_projects_show_top_level_repositories_once() {
     let fixture = GitProjectRowsFixture::start();
     let non_repository = fixture._root.path().join("notes");
-    std::fs::create_dir_all(&non_repository).unwrap();
+    fs::create_dir_all(&non_repository).unwrap();
     let rows = vec![
         fixture.row(&fixture.cloud_worktree, true),
         fixture.row(&fixture.cloud, false),
@@ -325,8 +327,8 @@ fn distinct_project_ids_keep_their_names_and_working_directories_in_one_reposito
     let fixture = GitProjectRowsFixture::start();
     let frontend = fixture.cloud.join("frontend");
     let backend = fixture.cloud.join("backend");
-    std::fs::create_dir(&frontend).unwrap();
-    std::fs::create_dir(&backend).unwrap();
+    fs::create_dir(&frontend).unwrap();
+    fs::create_dir(&backend).unwrap();
     let mut first = fixture.row(&frontend, true);
     first.identity = "vmux://projects/frontend".to_string();
     first.label = "Product UI".to_string();
@@ -355,7 +357,7 @@ fn distinct_project_ids_keep_their_names_and_working_directories_in_one_reposito
 fn project_catalog_collapses_internal_and_linked_repository_paths() {
     let fixture = GitProjectRowsFixture::start();
     let notes = fixture._root.path().join("notes");
-    std::fs::create_dir_all(&notes).unwrap();
+    fs::create_dir_all(&notes).unwrap();
     let rows = vec![
         fixture.row(&fixture.cloud_worktree, true),
         fixture.row(&fixture.cloud, false),
@@ -469,8 +471,8 @@ fn directory_history_never_registers_a_project_or_supplies_selector_entries() {
     let root = vmux_test::TempDir::new("vmux-space-history").unwrap();
     let history = root.path().join("client");
     let official = root.path().join("official");
-    std::fs::create_dir_all(&history).unwrap();
-    std::fs::create_dir_all(&official).unwrap();
+    fs::create_dir_all(&history).unwrap();
+    fs::create_dir_all(&official).unwrap();
     let mut fixture = Fixture::start("work");
     fixture.select(&history.to_string_lossy());
     let directory = ProjectsDirectory::ensure_at(root.path().to_path_buf()).unwrap();
@@ -538,7 +540,7 @@ fn directory_history_never_registers_a_project_or_supplies_selector_entries() {
 fn active_project_tree_is_visible_without_a_persisted_toggle() {
     let root = vmux_test::TempDir::new("vmux-space-tree").unwrap();
     let project = root.path().join("project");
-    std::fs::create_dir_all(project.join("src")).unwrap();
+    fs::create_dir_all(project.join("src")).unwrap();
     let path = project.to_string_lossy().into_owned();
     let mut settings = SpaceConfig::default();
     settings.spaces.insert(
@@ -777,7 +779,7 @@ fn canonical_project_entities_scan_git_facts_and_project_rows_without_cached_reg
             ChildOf(owner),
         ))
         .id();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         fixture.app.update();
         if fixture
@@ -788,8 +790,8 @@ fn canonical_project_entities_scan_git_facts_and_project_rows_without_cached_reg
         {
             break;
         }
-        assert!(std::time::Instant::now() < deadline);
-        std::thread::yield_now();
+        assert!(Instant::now() < deadline);
+        thread::yield_now();
     }
     fixture.app.update();
 
@@ -829,9 +831,9 @@ fn configured_space_projects_filter_visible_projects_per_space() {
     let alpha = root.path().join("alpha");
     let beta = root.path().join("beta");
     let gamma = root.path().join("gamma");
-    std::fs::create_dir_all(&alpha).unwrap();
-    std::fs::create_dir_all(&beta).unwrap();
-    std::fs::create_dir_all(&gamma).unwrap();
+    fs::create_dir_all(&alpha).unwrap();
+    fs::create_dir_all(&beta).unwrap();
+    fs::create_dir_all(&gamma).unwrap();
     let alpha_path = alpha.to_string_lossy().into_owned();
     let beta_path = beta.to_string_lossy().into_owned();
     let gamma_path = gamma.to_string_lossy().into_owned();
@@ -941,7 +943,7 @@ fn pending_repo_root_links_to_space_and_clears_when_space_despawns() {
         .world_mut()
         .spawn((Space, SpaceId("other".to_string())))
         .id();
-    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    let (tx, rx) = mpsc::channel::<()>();
     let task = fixture
         .app
         .world()

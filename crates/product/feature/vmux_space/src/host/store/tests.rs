@@ -1,7 +1,11 @@
 use bevy_reflect::prelude::*;
+use serde::ser;
+use std::env;
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::process;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use vmux_contract::store::WorkspaceStoredPlugin;
@@ -29,13 +33,13 @@ struct HomeEnvGuard {
 
 impl HomeEnvGuard {
     fn isolated() -> bool {
-        let thread = std::thread::current();
+        let thread = thread::current();
         let name = thread.name().expect("test harness thread has no name");
-        if std::env::var("VMUX_STORE_TEST_CHILD").as_deref() == Ok(name) {
+        if env::var("VMUX_STORE_TEST_CHILD").as_deref() == Ok(name) {
             return false;
         }
         let home = TempDir::new("vmux-space-home").expect("isolated test home");
-        let output = std::process::Command::new(std::env::current_exe().expect("test executable"))
+        let output = process::Command::new(env::current_exe().expect("test executable"))
             .args(["--exact", name, "--nocapture", "--test-threads=1"])
             .env("VMUX_STORE_TEST_CHILD", name)
             .env_remove("VMUX_DATA_DIR")
@@ -53,19 +57,19 @@ impl HomeEnvGuard {
     }
 
     fn use_temp_home(name: &str) -> Self {
-        let thread = std::thread::current();
+        let thread = thread::current();
         assert_eq!(
-            std::env::var("VMUX_STORE_TEST_CHILD").ok().as_deref(),
+            env::var("VMUX_STORE_TEST_CHILD").ok().as_deref(),
             thread.name(),
             "home fixture requires an isolated test subprocess"
         );
         let guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let old_home = std::env::var_os("HOME");
-        let old_tmpdir = std::env::var_os("TMPDIR");
+        let old_home = env::var_os("HOME");
+        let old_tmpdir = env::var_os("TMPDIR");
         let home = TempDir::new(&format!("vmux-space-{name}")).expect("create temp home");
         unsafe {
-            std::env::set_var("HOME", home.path());
-            std::env::set_var("TMPDIR", home.path());
+            env::set_var("HOME", home.path());
+            env::set_var("TMPDIR", home.path());
         }
         Self {
             _guard: guard,
@@ -80,12 +84,12 @@ impl Drop for HomeEnvGuard {
     fn drop(&mut self) {
         unsafe {
             match &self.old_home {
-                Some(home) => std::env::set_var("HOME", home),
-                None => std::env::remove_var("HOME"),
+                Some(home) => env::set_var("HOME", home),
+                None => env::remove_var("HOME"),
             }
             match &self.old_tmpdir {
-                Some(tmpdir) => std::env::set_var("TMPDIR", tmpdir),
-                None => std::env::remove_var("TMPDIR"),
+                Some(tmpdir) => env::set_var("TMPDIR", tmpdir),
+                None => env::remove_var("TMPDIR"),
             }
         }
     }
@@ -202,7 +206,7 @@ struct BlockingValue(Arc<SerializationGate>);
 impl serde::Serialize for BlockingValue {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         if !self.0.enter() {
-            return Err(serde::ser::Error::custom(
+            return Err(ser::Error::custom(
                 "serialization was blocked on the input thread",
             ));
         }

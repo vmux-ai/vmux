@@ -1,13 +1,16 @@
 use bevy_asset::{AssetPlugin, AssetServer};
 use bevy_reflect::prelude::*;
 use bevy_window::Window;
+use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy_window::PrimaryWindow;
 use bevy_world_serialization::serde::WorldDeserializer;
 use serde::de::DeserializeSeed;
+use serde::ser;
 use vmux_contract::layout::window::WindowHost;
 use vmux_contract::store::{
     WorkspaceCommitCompleted, WorkspaceCommitRequest, WorkspaceStoredPlugin,
@@ -38,9 +41,7 @@ struct CommitGateValue(Arc<SerializationGate>);
 impl serde::Serialize for CommitGateValue {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         if !self.0.enter() {
-            return Err(serde::ser::Error::custom(
-                "Workspace serialization did not drain",
-            ));
+            return Err(ser::Error::custom("Workspace serialization did not drain"));
         }
         serializer.serialize_u32(1)
     }
@@ -162,7 +163,7 @@ impl CommitFixture {
         while self.reply(request).is_none() {
             assert!(Instant::now() < deadline, "Workspace commit did not settle");
             self.app.update();
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
     }
 
@@ -170,7 +171,7 @@ impl CommitFixture {
         let registry = self.app.world().resource::<AppTypeRegistry>().clone();
         let registry = registry.read();
         let mut assets = self.app.world().resource::<AssetServer>().clone();
-        let bytes = std::fs::read(&self.path).unwrap();
+        let bytes = fs::read(&self.path).unwrap();
         let mut deserializer = ron::Deserializer::from_bytes(&bytes).unwrap();
         let saved = WorldDeserializer {
             type_registry: &registry,
@@ -483,7 +484,7 @@ fn workspace_commit_store_retirement_keeps_orphan_custody_and_original_path() {
 fn workspace_commit_partial_schema_failure_retries_the_same_identity() {
     let mut fixture = CommitFixture::new();
     let version = super::super::hydration::StoreFiles(&fixture.path).version_path();
-    std::fs::create_dir_all(&version).unwrap();
+    fs::create_dir_all(&version).unwrap();
     let request = fixture.request();
     fixture.app.update();
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -498,11 +499,11 @@ fn workspace_commit_partial_schema_failure_retries_the_same_identity() {
     {
         assert!(Instant::now() < deadline);
         fixture.app.update();
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     assert!(fixture.path.is_file());
     assert!(fixture.reply(&request).is_none());
-    std::fs::remove_dir(version).unwrap();
+    fs::remove_dir(version).unwrap();
     fixture.advance_time();
     fixture.finish(&request);
     assert!(fixture.reply(&request).unwrap().result.is_ok());
@@ -514,7 +515,7 @@ fn workspace_commit_partial_schema_failure_retries_the_same_identity() {
 fn workspace_commit_a_receipt_from_a_failed_capture_cannot_complete_its_retry() {
     let mut fixture = CommitFixture::new();
     let version = super::super::hydration::StoreFiles(&fixture.path).version_path();
-    std::fs::create_dir_all(&version).unwrap();
+    fs::create_dir_all(&version).unwrap();
     let request = fixture.request();
     fixture.app.update();
     let pending = fixture
@@ -536,9 +537,9 @@ fn workspace_commit_a_receipt_from_a_failed_capture_cannot_complete_its_retry() 
     {
         assert!(Instant::now() < deadline);
         fixture.app.update();
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
-    std::fs::remove_dir(version).unwrap();
+    fs::remove_dir(version).unwrap();
     fixture.advance_time();
     fixture.app.update();
     fixture.app.world_mut().trigger(WriteCompleted {

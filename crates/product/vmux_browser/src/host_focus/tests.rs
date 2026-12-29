@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use super::*;
 use bevy_input::prelude::*;
 use vmux_contract::bookmark::{BookmarkContextMenuActive, BookmarkTextInputActive};
@@ -186,12 +188,7 @@ fn incoming_surface_cannot_own_native_focus_before_handoff() {
     let stack = app.world_mut().spawn_empty().id();
     app.world_mut().spawn((
         Browser,
-        SurfaceHandoff::from((
-            Vec::new(),
-            vmux_ecs::PageOpenId::new(),
-            0,
-            std::time::Duration::ZERO,
-        )),
+        SurfaceHandoff::from((Vec::new(), vmux_ecs::PageOpenId::new(), 0, Duration::ZERO)),
         ChildOf(stack),
     ));
     FocusFixture::set_focus(&mut app, stack);
@@ -207,7 +204,7 @@ fn terminal_child_of_active_stack_intends_its_own_view() {
     let stack = app.world_mut().spawn_empty().id();
     let terminal = app
         .world_mut()
-        .spawn((Browser, Terminal, vmux_ecs::page::HostsPage, ChildOf(stack)))
+        .spawn((Browser, Terminal, HostsPage, ChildOf(stack)))
         .id();
     FocusFixture::set_focus(&mut app, stack);
     app.update();
@@ -385,7 +382,7 @@ fn an_overlay_the_layout_page_draws_leaves_the_caret_with_the_layout_view() {
         Node::default(),
         Visibility::Hidden,
         WebviewWindowed,
-        vmux_contract::overlay::OverlayShownInline,
+        OverlayShownInline,
     ));
     FocusFixture::set_focus(&mut app, stack);
     app.update();

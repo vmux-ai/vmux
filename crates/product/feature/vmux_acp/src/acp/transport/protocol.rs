@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -9,10 +10,14 @@ use agent_client_protocol::schema::v1::{
     Implementation, PermissionOption, PermissionOptionId, ReadTextFileRequest, SessionConfigOption,
     SessionModeState, WriteTextFileRequest,
 };
+#[cfg(test)]
+use tokio::sync::mpsc;
 use tokio::sync::oneshot;
 use vmux_api::protocol::{AgentAttachment, AgentRunStatus, ApprovalDecision};
 #[cfg(test)]
 use vmux_api::session::RemoteApproval;
+#[cfg(test)]
+use vmux_ecs::channel::AsyncChannel;
 use vmux_ecs::channel::ChannelSender;
 use vmux_path::BoundedFile;
 
@@ -40,10 +45,10 @@ impl AcpProjectionSenders {
     #[cfg(test)]
     pub(super) fn open_test() -> (
         Self,
-        vmux_ecs::channel::AsyncChannel<AcpProjectionEvent>,
-        tokio::sync::mpsc::UnboundedReceiver<()>,
+        AsyncChannel<AcpProjectionEvent>,
+        mpsc::UnboundedReceiver<()>,
     ) {
-        let (wake_tx, wake_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (wake_tx, wake_rx) = mpsc::unbounded_channel();
         let (events, receiver) =
             ChannelSender::unbounded_with_waker(crate::acp::AcpWake::waker(wake_tx));
         (Self { events }, receiver, wake_rx)
@@ -183,7 +188,7 @@ impl TryFrom<AcpReadTextFile<'_>> for String {
             .ok_or("path outside session cwd")?;
         let text = BoundedFile::read_regular_to_string(&path, AcpFsScope::MAX_READ_BYTES).map_err(
             |error| match error.kind() {
-                std::io::ErrorKind::InvalidInput => {
+                ErrorKind::InvalidInput => {
                     format!("read {}: not a regular file", path.display())
                 }
                 _ => format!("read {}: {error}", path.display()),
@@ -366,6 +371,12 @@ impl AcpStderrTail {
 
 #[cfg(all(test, unix))]
 mod tests {
+    use std::ffi::CString;
+    use std::fs;
+    use std::os::unix::fs::symlink;
+
+    use agent_client_protocol::schema::v1::SessionId;
+
     use super::*;
 
     #[test]
@@ -373,29 +384,23 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
         let secret = outside.path().join("secret.txt");
-        std::fs::write(&secret, "top-secret").unwrap();
+        fs::write(&secret, "top-secret").unwrap();
 
         let link = dir.path().join("link.txt");
-        std::os::unix::fs::symlink(&secret, &link).unwrap();
+        symlink(&secret, &link).unwrap();
         let fifo = dir.path().join("pipe");
-        let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        let name = CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
 
         let scope = AcpFsScope {
             cwd: dir.path().canonicalize().unwrap(),
         };
         let link_err = scope
-            .read(&ReadTextFileRequest::new(
-                agent_client_protocol::schema::v1::SessionId::new("s"),
-                link,
-            ))
+            .read(&ReadTextFileRequest::new(SessionId::new("s"), link))
             .unwrap_err();
         assert!(!link_err.is_empty());
         let fifo_err = scope
-            .read(&ReadTextFileRequest::new(
-                agent_client_protocol::schema::v1::SessionId::new("s"),
-                fifo,
-            ))
+            .read(&ReadTextFileRequest::new(SessionId::new("s"), fifo))
             .unwrap_err();
         assert!(fifo_err.contains("not a regular file"), "got: {fifo_err}");
     }

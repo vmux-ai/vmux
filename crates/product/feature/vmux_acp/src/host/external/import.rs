@@ -5,12 +5,14 @@ use vmux_api::chat::ResumeSession;
 use vmux_api::open_target::{OpenTarget, PaneOpenMode};
 use vmux_contract::layout::pane::Pane;
 use vmux_contract::layout::space::SpaceHierarchy;
+use vmux_contract::layout::surface::SurfaceBlocked;
 use vmux_contract::layout::window::WindowHierarchy;
 use vmux_contract::layout::{TabLayoutSpawnContent, TabLayoutSpawnRequest};
 use vmux_contract::session::provider::{
     Destination as ResumeDestination, Entries as ProviderEntries, Import, ImportRequested,
     Imported, Opened, Opening,
 };
+use vmux_contract::session::state::{PendingProvider, SessionDetailUiState};
 use vmux_contract::session::surface::SessionView;
 use vmux_contract::session::{
     AgentFamily, AgentId, ProviderKind, ProviderSessionId, ProviderSessionTombstones, Route,
@@ -18,6 +20,7 @@ use vmux_contract::session::{
 };
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{PageOpenRequest, PageOpenTarget, PipelinePlugin, PresentSet};
+use vmux_feature::settings::SettingsSection;
 
 use crate::AcpSessionId;
 use crate::host::acp::installed::InstalledAgent;
@@ -41,7 +44,7 @@ impl Plugin for ImportPlugin {
                     .chain()
                     .in_set(PresentSet::ProjectUi),
             );
-        <AgentSettings as vmux_feature::settings::SettingsSection>::ensure_in(app.world_mut());
+        <AgentSettings as SettingsSection>::ensure_in(app.world_mut());
     }
 }
 
@@ -272,7 +275,7 @@ fn resume_sources(
             With<SessionView>,
             With<PageReady>,
             With<vmux_ecs::KeyboardOwner>,
-            Without<vmux_contract::layout::surface::SurfaceBlocked>,
+            Without<SurfaceBlocked>,
         ),
     >,
     catalog: ProviderEntries,
@@ -360,11 +363,11 @@ fn publish_provider_status(
         ),
         With<SessionView>,
     >,
-    published: Query<&vmux_ecs::UiState<vmux_contract::session::state::SessionDetailUiState>>,
+    published: Query<&vmux_ecs::UiState<SessionDetailUiState>>,
     mut commands: Commands,
 ) {
     for (view, status, kind, sid) in &pages {
-        let pending = vmux_contract::session::state::PendingProvider {
+        let pending = PendingProvider {
             kind: kind.0.clone(),
             sid: sid.0.clone(),
             failed: status.failed,
@@ -377,11 +380,9 @@ fn publish_provider_status(
         {
             continue;
         }
-        commands.trigger(vmux_ecs::UiStateWrite::<
-            vmux_contract::session::state::SessionDetailUiState,
-        >::from_event(
+        commands.trigger(vmux_ecs::UiStateWrite::<SessionDetailUiState>::from_event(
             view,
-            &vmux_contract::session::state::SessionDetailUiState {
+            &SessionDetailUiState {
                 pending_provider: Some(pending),
                 ..Default::default()
             },

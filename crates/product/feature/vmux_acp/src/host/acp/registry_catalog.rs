@@ -1,9 +1,11 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::str;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
+use vmux_contract::layout::space::FocusedSpace;
 use vmux_contract::space::{SpaceKey, SpaceWorkspaces};
 use vmux_ecs::{
     DomainSet, OperationBundle, OperationRetained, OperationState, OperationTarget, PipelinePlugin,
@@ -214,7 +216,7 @@ fn start(
     >,
     policies: Query<&AcpRegistryPolicy>,
     profiles: Query<(Entity, &ProfileDirectories), With<ActiveProfile>>,
-    focused_space: vmux_contract::layout::space::FocusedSpace,
+    focused_space: FocusedSpace,
     space_workspaces: Query<&SpaceWorkspaces>,
     mut cache_configs: Query<&mut DocumentStoreConfig<CachedRegistryDocument>>,
     mut reload: MessageWriter<DocumentReloadRequest<CachedRegistryDocument>>,
@@ -309,7 +311,7 @@ fn downloaded(
             Some(GetOutcome(Ok(bytes))) => bytes
                 .0
                 .as_deref()
-                .and_then(|raw| std::str::from_utf8(raw).ok())
+                .and_then(|raw| str::from_utf8(raw).ok())
                 .and_then(|text| text.parse::<Registry>().ok()),
             _ => None,
         };

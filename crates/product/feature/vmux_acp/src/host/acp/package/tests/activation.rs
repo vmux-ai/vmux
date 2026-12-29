@@ -1,3 +1,12 @@
+use std::fs;
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use vmux_job::blocking::BlockingPool;
+use vmux_os::installer::activation::PackageActivationPlugin;
+use vmux_tool::io::ObservationIoPlugin;
+
 use super::*;
 
 #[test]
@@ -5,7 +14,7 @@ fn activation_failure_or_cancellation_restores_the_previous_package() {
     for cancel in [false, true] {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
-        let server = std::thread::spawn(move || {
+        let server = thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             let mut request = [0; 1024];
             assert!(stream.read(&mut request).unwrap() > 0);
@@ -17,12 +26,12 @@ fn activation_failure_or_cancellation_restores_the_previous_package() {
             .insert_resource(ActivationFault(cancel))
             .add_plugins(ActivationFaultPlugin);
         let previous = fixture.directory.path().join("packages/agent");
-        std::fs::create_dir_all(&previous).unwrap();
-        std::fs::write(previous.join("sentinel"), b"previous package").unwrap();
+        fs::create_dir_all(&previous).unwrap();
+        fs::write(previous.join("sentinel"), b"previous package").unwrap();
         fixture.finish();
         server.join().unwrap();
         assert_eq!(
-            std::fs::read(previous.join("sentinel")).unwrap(),
+            fs::read(previous.join("sentinel")).unwrap(),
             b"previous package"
         );
         assert!(!previous.join("agent").exists());
@@ -65,7 +74,7 @@ fn failed_activation_drains_and_cleans_up_using_native_wakes_only() {
     for cancel in [false, true] {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
-        let server = std::thread::spawn(move || {
+        let server = thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             let mut request = [0; 1024];
             assert!(stream.read(&mut request).unwrap() > 0);
@@ -77,8 +86,8 @@ fn failed_activation_drains_and_cleans_up_using_native_wakes_only() {
             .insert_resource(ActivationFault(cancel))
             .add_plugins(ActivationFaultPlugin);
         let previous = fixture.directory.path().join("packages/agent");
-        std::fs::create_dir_all(&previous).unwrap();
-        std::fs::write(previous.join("sentinel"), b"previous package").unwrap();
+        fs::create_dir_all(&previous).unwrap();
+        fs::write(previous.join("sentinel"), b"previous package").unwrap();
         let events = fixture.notifications();
         fixture.app.update();
         while fixture
@@ -88,14 +97,14 @@ fn failed_activation_drains_and_cleans_up_using_native_wakes_only() {
             .is_none()
         {
             events
-                .recv_timeout(std::time::Duration::from_secs(3))
+                .recv_timeout(Duration::from_secs(3))
                 .expect("cleanup must request its next frame without another input or timer");
             while events.try_recv().is_ok() {}
             fixture.app.update();
         }
         server.join().unwrap();
         assert_eq!(
-            std::fs::read(previous.join("sentinel")).unwrap(),
+            fs::read(previous.join("sentinel")).unwrap(),
             b"previous package"
         );
         assert!(
@@ -112,7 +121,7 @@ fn failed_activation_drains_and_cleans_up_using_native_wakes_only() {
 fn refused_restore_retains_the_backup_and_lease_until_a_new_request_retries() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
-    let server = std::thread::spawn(move || {
+    let server = thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
         let mut request = [0; 1024];
         assert!(stream.read(&mut request).unwrap() > 0);
@@ -129,9 +138,9 @@ fn refused_restore_retains_the_backup_and_lease_until_a_new_request_retries() {
         .insert_resource(RestoreObstruction(true))
         .add_plugins((ActivationFaultPlugin, RestoreFaultPlugin));
     let target = fixture.directory.path().join("packages/agent");
-    std::fs::create_dir_all(&target).unwrap();
-    std::fs::write(target.join("sentinel"), b"previous package").unwrap();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    fs::create_dir_all(&target).unwrap();
+    fs::write(target.join("sentinel"), b"previous package").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
     let activation = loop {
         fixture.app.update();
         let world = fixture.app.world_mut();
@@ -142,11 +151,8 @@ fn refused_restore_retains_the_backup_and_lease_until_a_new_request_retries() {
         {
             break entity;
         }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "restore was not refused"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(1));
+        assert!(Instant::now() < deadline, "restore was not refused");
+        thread::sleep(Duration::from_millis(1));
     };
     server.join().unwrap();
     let backup = fixture
@@ -156,9 +162,9 @@ fn refused_restore_retains_the_backup_and_lease_until_a_new_request_retries() {
         .unwrap()
         .backup
         .clone();
-    assert_eq!(std::fs::read(&target).unwrap(), b"external replacement");
+    assert_eq!(fs::read(&target).unwrap(), b"external replacement");
     assert_eq!(
-        std::fs::read(backup.join("sentinel")).unwrap(),
+        fs::read(backup.join("sentinel")).unwrap(),
         b"previous package"
     );
     assert!(
@@ -175,7 +181,7 @@ fn refused_restore_retains_the_backup_and_lease_until_a_new_request_retries() {
             .get::<Released>(fixture.operation)
             .is_none()
     );
-    std::fs::remove_file(&target).unwrap();
+    fs::remove_file(&target).unwrap();
     let request = fixture
         .app
         .world()
@@ -194,13 +200,13 @@ fn refused_restore_retains_the_backup_and_lease_until_a_new_request_retries() {
     while fixture.app.world().get::<Released>(next).is_none() {
         fixture.app.update();
         assert!(
-            std::time::Instant::now() < deadline,
+            Instant::now() < deadline,
             "new accepted work did not retry restore"
         );
-        std::thread::sleep(std::time::Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(
-        std::fs::read(target.join("sentinel")).unwrap(),
+        fs::read(target.join("sentinel")).unwrap(),
         b"previous package"
     );
     assert!(!backup.exists());
@@ -224,7 +230,7 @@ fn refused_restore_retains_the_backup_and_lease_until_a_new_request_retries() {
 fn staging_cleanup_waits_for_the_long_lane_and_keeps_the_package_lease() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
-    let server = std::thread::spawn(move || {
+    let server = thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
         let mut request = [0; 1024];
         assert!(stream.read(&mut request).unwrap() > 0);
@@ -236,28 +242,25 @@ fn staging_cleanup_waits_for_the_long_lane_and_keeps_the_package_lease() {
     });
     let mut fixture = Fixture::binary(format!("http://{address}/agent"));
     let previous = fixture.directory.path().join("packages/agent");
-    std::fs::create_dir_all(&previous).unwrap();
-    std::fs::write(previous.join("old"), b"previous package").unwrap();
+    fs::create_dir_all(&previous).unwrap();
+    fs::write(previous.join("old"), b"previous package").unwrap();
     fixture.app.insert_resource(vmux_job::BlockingRuntime::new(
-        vmux_job::blocking::BlockingPool::new("cleanup-short", 1, 32),
-        vmux_job::blocking::BlockingPool::new("cleanup-long", 1, 8),
-        vmux_job::blocking::BlockingPool::new("cleanup-process", 2, 16),
+        BlockingPool::new("cleanup-short", 1, 32),
+        BlockingPool::new("cleanup-long", 1, 8),
+        BlockingPool::new("cleanup-process", 2, 16),
     ));
-    let (entered, started) = std::sync::mpsc::channel();
-    let (release, wait) = std::sync::mpsc::channel();
+    let (entered, started) = mpsc::channel();
+    let (release, wait) = mpsc::channel();
     let blocker = fixture
         .app
         .world()
         .resource::<vmux_job::BlockingRuntime>()
         .spawn_long(None, move || {
             entered.send(()).unwrap();
-            wait.recv_timeout(std::time::Duration::from_secs(10))
-                .unwrap();
+            wait.recv_timeout(Duration::from_secs(10)).unwrap();
         })
         .unwrap();
-    started
-        .recv_timeout(std::time::Duration::from_secs(3))
-        .unwrap();
+    started.recv_timeout(Duration::from_secs(3)).unwrap();
     let operation = fixture.operation;
     Driver(&mut fixture.app)
         .drive_until(Duration::from_secs(5), |world| {
@@ -285,11 +288,9 @@ fn staging_cleanup_waits_for_the_long_lane_and_keeps_the_package_lease() {
         .clone();
     assert!(staging.is_dir());
     assert!(
-        std::fs::read_dir(&staging).unwrap().any(|entry| entry
+        fs::read_dir(&staging)
             .unwrap()
-            .path()
-            .join("old")
-            .is_file())
+            .any(|entry| entry.unwrap().path().join("old").is_file())
     );
     assert!(!previous.join("old").exists());
     assert!(
@@ -312,17 +313,14 @@ fn staging_cleanup_waits_for_the_long_lane_and_keeps_the_package_lease() {
         .app
         .world()
         .resource::<vmux_job::BlockingRuntime>()
-        .spawn(None, move || std::fs::write(output, b"available").unwrap())
+        .spawn(None, move || fs::write(output, b"available").unwrap())
         .unwrap();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(5);
     while !probe.is_finished() {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "cleanup blocked short IO"
-        );
-        std::thread::yield_now();
+        assert!(Instant::now() < deadline, "cleanup blocked short IO");
+        thread::yield_now();
     }
-    assert_eq!(std::fs::read(probe_path).unwrap(), b"available");
+    assert_eq!(fs::read(probe_path).unwrap(), b"available");
     release.send(()).unwrap();
     fixture.finish();
     assert!(!staging.exists());
@@ -340,7 +338,7 @@ fn staging_cleanup_waits_for_the_long_lane_and_keeps_the_package_lease() {
 fn failed_staging_cleanup_keeps_ownership_until_a_new_request_retries_it() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
-    let server = std::thread::spawn(move || {
+    let server = thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
         let mut request = [0; 1024];
         assert!(stream.read(&mut request).unwrap() > 0);
@@ -352,25 +350,22 @@ fn failed_staging_cleanup_keeps_ownership_until_a_new_request_retries_it() {
     });
     let mut fixture = Fixture::binary(format!("http://{address}/agent"));
     fixture.app.insert_resource(vmux_job::BlockingRuntime::new(
-        vmux_job::blocking::BlockingPool::new("failure-short", 1, 32),
-        vmux_job::blocking::BlockingPool::new("failure-long", 1, 8),
-        vmux_job::blocking::BlockingPool::new("failure-process", 2, 16),
+        BlockingPool::new("failure-short", 1, 32),
+        BlockingPool::new("failure-long", 1, 8),
+        BlockingPool::new("failure-process", 2, 16),
     ));
-    let (entered, started) = std::sync::mpsc::channel();
-    let (release, wait) = std::sync::mpsc::channel();
+    let (entered, started) = mpsc::channel();
+    let (release, wait) = mpsc::channel();
     let blocker = fixture
         .app
         .world()
         .resource::<vmux_job::BlockingRuntime>()
         .spawn_long(None, move || {
             entered.send(()).unwrap();
-            wait.recv_timeout(std::time::Duration::from_secs(10))
-                .unwrap();
+            wait.recv_timeout(Duration::from_secs(10)).unwrap();
         })
         .unwrap();
-    started
-        .recv_timeout(std::time::Duration::from_secs(3))
-        .unwrap();
+    started.recv_timeout(Duration::from_secs(3)).unwrap();
     let operation = fixture.operation;
     Driver(&mut fixture.app)
         .drive_until(Duration::from_secs(5), |world| {
@@ -385,8 +380,8 @@ fn failed_staging_cleanup_keeps_ownership_until_a_new_request_retries_it() {
         .find(|(_, _, owner)| owner.0 == fixture.operation)
         .map(|(entity, staging, _)| (entity, staging.path.clone()))
         .unwrap();
-    std::fs::remove_dir_all(&staging).unwrap();
-    std::fs::write(&staging, b"cleanup obstruction").unwrap();
+    fs::remove_dir_all(&staging).unwrap();
+    fs::write(&staging, b"cleanup obstruction").unwrap();
     release.send(()).unwrap();
     Driver(&mut fixture.app)
         .drive_until(Duration::from_secs(5), |world| {
@@ -394,7 +389,7 @@ fn failed_staging_cleanup_keeps_ownership_until_a_new_request_retries_it() {
         })
         .expect("cleanup failure was not recorded");
     Driver(&mut fixture.app).update_n(3);
-    assert_eq!(std::fs::read(&staging).unwrap(), b"cleanup obstruction");
+    assert_eq!(fs::read(&staging).unwrap(), b"cleanup obstruction");
     assert!(
         fixture
             .app
@@ -418,7 +413,7 @@ fn failed_staging_cleanup_keeps_ownership_until_a_new_request_retries_it() {
             .0
             .is_err()
     );
-    std::fs::remove_file(&staging).unwrap();
+    fs::remove_file(&staging).unwrap();
     let removal = fixture
         .app
         .world_mut()
@@ -461,45 +456,37 @@ fn cancellation_before_staging_adoption_keeps_the_directory_until_cleanup() {
     let root = directory.path().join("staging");
     let mut app = App::new();
     app.add_plugins((
-        vmux_tool::io::ObservationIoPlugin,
-        vmux_os::installer::activation::PackageActivationPlugin,
+        ObservationIoPlugin,
+        PackageActivationPlugin,
         PackagePreparationPlugin,
     ))
     .insert_resource(vmux_job::BlockingRuntime::new(
-        vmux_job::blocking::BlockingPool::new("creation-short", 1, 8),
-        vmux_job::blocking::BlockingPool::new("creation-long", 1, 8),
-        vmux_job::blocking::BlockingPool::new("creation-process", 1, 8),
+        BlockingPool::new("creation-short", 1, 8),
+        BlockingPool::new("creation-long", 1, 8),
+        BlockingPool::new("creation-process", 1, 8),
     ));
-    let (short_release, short_wait) = std::sync::mpsc::channel();
-    let (short_started, short_entered) = std::sync::mpsc::channel();
+    let (short_release, short_wait) = mpsc::channel();
+    let (short_started, short_entered) = mpsc::channel();
     let short = app
         .world()
         .resource::<vmux_job::BlockingRuntime>()
         .spawn(None, move || {
             short_started.send(()).unwrap();
-            short_wait
-                .recv_timeout(std::time::Duration::from_secs(10))
-                .unwrap();
+            short_wait.recv_timeout(Duration::from_secs(10)).unwrap();
         })
         .unwrap();
-    short_entered
-        .recv_timeout(std::time::Duration::from_secs(3))
-        .unwrap();
-    let (long_release, long_wait) = std::sync::mpsc::channel();
-    let (long_started, long_entered) = std::sync::mpsc::channel();
+    short_entered.recv_timeout(Duration::from_secs(3)).unwrap();
+    let (long_release, long_wait) = mpsc::channel();
+    let (long_started, long_entered) = mpsc::channel();
     let long = app
         .world()
         .resource::<vmux_job::BlockingRuntime>()
         .spawn_long(None, move || {
             long_started.send(()).unwrap();
-            long_wait
-                .recv_timeout(std::time::Duration::from_secs(10))
-                .unwrap();
+            long_wait.recv_timeout(Duration::from_secs(10)).unwrap();
         })
         .unwrap();
-    long_entered
-        .recv_timeout(std::time::Duration::from_secs(3))
-        .unwrap();
+    long_entered.recv_timeout(Duration::from_secs(3)).unwrap();
     let operation = app
         .world_mut()
         .spawn((
@@ -512,22 +499,15 @@ fn cancellation_before_staging_adoption_keeps_the_directory_until_cleanup() {
         ))
         .id();
     app.update();
-    let (finished, finished_wait) = std::sync::mpsc::channel();
+    let (finished, finished_wait) = mpsc::channel();
     let barrier = app
         .world()
         .resource::<vmux_job::BlockingRuntime>()
         .spawn(None, move || finished.send(()).unwrap())
         .unwrap();
     short_release.send(()).unwrap();
-    finished_wait
-        .recv_timeout(std::time::Duration::from_secs(3))
-        .unwrap();
-    let staging = std::fs::read_dir(&root)
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
+    finished_wait.recv_timeout(Duration::from_secs(3)).unwrap();
+    let staging = fs::read_dir(&root).unwrap().next().unwrap().unwrap().path();
     app.world_mut()
         .entity_mut(operation)
         .insert(OperationState::Canceled);
@@ -538,14 +518,14 @@ fn cancellation_before_staging_adoption_keeps_the_directory_until_cleanup() {
         "late native staging must remain owned until the long lane drains"
     );
     long_release.send(()).unwrap();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let deadline = Instant::now() + Duration::from_secs(3);
     while staging.exists() {
         app.update();
         assert!(
-            std::time::Instant::now() < deadline,
+            Instant::now() < deadline,
             "late staging cleanup did not finish"
         );
-        std::thread::sleep(std::time::Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     assert!(short.is_finished() && long.is_finished() && barrier.is_finished());
 }

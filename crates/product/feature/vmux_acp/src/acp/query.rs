@@ -1,9 +1,12 @@
+use std::cmp::Reverse;
+use std::mem;
+
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::{
     ChildOf, Commands, Entity, IntoScheduleConfigs, Query, Single, SystemSet, With,
 };
 use vmux_api::protocol::{ServiceMessage, SharedEvent};
-use vmux_api::session::{RemoteSession, RemoteStatus};
+use vmux_api::session::{Message, RemoteSession, RemoteStatus};
 use vmux_contract::session::SessionId;
 use vmux_ecs::channel::SpawnReceiver;
 use vmux_ecs::{CreatedAt, Order, TokioTask};
@@ -196,7 +199,7 @@ fn list(
                 created_at_ms: created_at.0.max(0) as u64,
             });
         }
-        result.sort_by_key(|session| std::cmp::Reverse(session.created_at_ms));
+        result.sort_by_key(|session| Reverse(session.created_at_ms));
         if let Some(response) = request.response.take() {
             let _ = response.send(result);
         }
@@ -244,7 +247,7 @@ fn rebind(
         let mut result = Err("ACP session not found".to_string());
         for (sid, shared, mut session_cwd) in &mut sessions {
             if sid.0 == request.sid {
-                let cwd = std::mem::take(&mut request.cwd);
+                let cwd = mem::take(&mut request.cwd);
                 result = match cwd
                     .canonicalize()
                     .map_err(|error| format!("invalid workspace directory: {error}"))
@@ -402,10 +405,10 @@ impl From<&str> for SessionQueryTitle {
     }
 }
 
-impl From<(&[vmux_api::session::Message], &str)> for SessionQueryTitle {
-    fn from((messages, fallback): (&[vmux_api::session::Message], &str)) -> Self {
+impl From<(&[Message], &str)> for SessionQueryTitle {
+    fn from((messages, fallback): (&[Message], &str)) -> Self {
         for message in messages {
-            let vmux_api::session::Message::User { text, .. } = message else {
+            let Message::User { text, .. } = message else {
                 continue;
             };
             let title = Self::from(text.as_str());
