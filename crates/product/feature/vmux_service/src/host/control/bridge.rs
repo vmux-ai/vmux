@@ -75,7 +75,56 @@ impl From<Driver> for ServiceProtocolHandle {
             });
             ServiceProtocolConnection::stateless(move |message| {
                 let conn = Arc::clone(&connection);
-                Box::pin(async move { conn.dispatch(message).await })
+                Box::pin(async move {
+                    match message {
+                        ClientMessage::ControlHello(request) => {
+                            let (reply, result) = oneshot::channel();
+                            let input = HelloInput {
+                                client: conn.client,
+                                request: Some(*request),
+                                reply: Some(reply),
+                            };
+                            if conn.driver.hello.send(input).await.is_ok() {
+                                let _ = conn.driver.wake.send(());
+                                if let Ok(reply) = result.await {
+                                    let _ = conn.outbound.send(ServiceMessage::ControlReady(reply));
+                                }
+                            }
+                        }
+                        ClientMessage::CredentialOffer(request) => {
+                            let (reply, result) = oneshot::channel();
+                            let input = OfferInput {
+                                client: conn.client,
+                                request: Some(*request),
+                                reply: Some(reply),
+                            };
+                            if conn.driver.offer.send(input).await.is_ok() {
+                                let _ = conn.driver.wake.send(());
+                                if let Ok(reply) = result.await {
+                                    let _ =
+                                        conn.outbound.send(ServiceMessage::CredentialReply(reply));
+                                }
+                            }
+                        }
+                        ClientMessage::CredentialWithdraw(request) => {
+                            let (reply, result) = oneshot::channel();
+                            let input = WithdrawInput {
+                                client: conn.client,
+                                request: Some(*request),
+                                reply: Some(reply),
+                            };
+                            if conn.driver.withdraw.send(input).await.is_ok() {
+                                let _ = conn.driver.wake.send(());
+                                if let Ok(reply) = result.await {
+                                    let _ =
+                                        conn.outbound.send(ServiceMessage::CredentialReply(reply));
+                                }
+                            }
+                        }
+                        other => return Err(other),
+                    }
+                    Ok(())
+                })
             })
         })
     }
@@ -85,55 +134,4 @@ struct Connection {
     client: Option<u64>,
     driver: Driver,
     outbound: mpsc::UnboundedSender<ServiceMessage>,
-}
-
-impl Connection {
-    async fn dispatch(&self, message: ClientMessage) -> Result<(), ClientMessage> {
-        match message {
-            ClientMessage::ControlHello(request) => {
-                let (reply, result) = oneshot::channel();
-                let input = HelloInput {
-                    client: self.client,
-                    request: Some(*request),
-                    reply: Some(reply),
-                };
-                if self.driver.hello.send(input).await.is_ok() {
-                    let _ = self.driver.wake.send(());
-                    if let Ok(reply) = result.await {
-                        let _ = self.outbound.send(ServiceMessage::ControlReady(reply));
-                    }
-                }
-            }
-            ClientMessage::CredentialOffer(request) => {
-                let (reply, result) = oneshot::channel();
-                let input = OfferInput {
-                    client: self.client,
-                    request: Some(*request),
-                    reply: Some(reply),
-                };
-                if self.driver.offer.send(input).await.is_ok() {
-                    let _ = self.driver.wake.send(());
-                    if let Ok(reply) = result.await {
-                        let _ = self.outbound.send(ServiceMessage::CredentialReply(reply));
-                    }
-                }
-            }
-            ClientMessage::CredentialWithdraw(request) => {
-                let (reply, result) = oneshot::channel();
-                let input = WithdrawInput {
-                    client: self.client,
-                    request: Some(*request),
-                    reply: Some(reply),
-                };
-                if self.driver.withdraw.send(input).await.is_ok() {
-                    let _ = self.driver.wake.send(());
-                    if let Ok(reply) = result.await {
-                        let _ = self.outbound.send(ServiceMessage::CredentialReply(reply));
-                    }
-                }
-            }
-            other => return Err(other),
-        }
-        Ok(())
-    }
 }

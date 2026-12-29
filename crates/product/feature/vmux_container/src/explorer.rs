@@ -117,40 +117,6 @@ pub struct ContainerLogFilterRequest {
 pub struct LogHighlightPattern<'a>(pub &'a str);
 
 impl LogHighlightPattern<'_> {
-    pub fn split_line(&self, line: &str) -> Result<Vec<(String, bool)>, String> {
-        let pattern = self.0.trim();
-        if pattern.is_empty() {
-            return Ok(vec![(line.to_string(), false)]);
-        }
-        let regex = RegexBuilder::new(pattern)
-            .case_insensitive(true)
-            .build()
-            .map_err(|error| error.to_string())?;
-        let mut segments = Vec::new();
-        let mut cursor = 0usize;
-        for found in regex.find_iter(line) {
-            if found.start() == found.end() {
-                continue;
-            }
-            if found.start() > cursor
-                && let Some(before) = line.get(cursor..found.start())
-            {
-                segments.push((before.to_string(), false));
-            }
-            segments.push((found.as_str().to_string(), true));
-            cursor = found.end();
-        }
-        if let Some(tail) = line.get(cursor..)
-            && !tail.is_empty()
-        {
-            segments.push((tail.to_string(), false));
-        }
-        if segments.is_empty() {
-            segments.push((line.to_string(), false));
-        }
-        Ok(segments)
-    }
-
     pub fn matching_lines(&self, text: &str) -> Result<Vec<String>, String> {
         let pattern = self.0.trim();
         if pattern.is_empty() {
@@ -173,23 +139,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn log_regex_highlighter_splits_matches_and_rejects_invalid_patterns() {
-        let spans = LogHighlightPattern("ERROR|WARN")
-            .split_line("2026-12-07 error: timeout then warn")
-            .unwrap();
-        assert_eq!(
-            spans,
-            vec![
-                ("2026-12-07 ".to_string(), false),
-                ("error".to_string(), true),
-                (": timeout then ".to_string(), false),
-                ("warn".to_string(), true),
-            ]
-        );
+    fn log_regex_matcher_filters_lines_and_rejects_invalid_patterns() {
         let matched = LogHighlightPattern("50[0-9]")
             .matching_lines("200 OK\n502 Bad Gateway\n504 Timeout\n")
             .unwrap();
         assert_eq!(matched, vec!["502 Bad Gateway", "504 Timeout"]);
-        assert!(LogHighlightPattern("[unclosed").split_line("abc").is_err());
+        assert!(
+            LogHighlightPattern("[unclosed")
+                .matching_lines("abc")
+                .is_err()
+        );
     }
 }
