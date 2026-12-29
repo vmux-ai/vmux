@@ -1,68 +1,74 @@
 use super::*;
 use crate::fold::{FoldState, FoldView};
 
+impl<'w> From<&EditCoreReadOnlyItem<'w, '_>> for MotionResolver<'w> {
+    fn from(core: &EditCoreReadOnlyItem<'w, '_>) -> Self {
+        MotionResolver::new(
+            core.buffer,
+            &core.viewport.fold_view,
+            core.viewport.rows,
+            core.viewport.top_row,
+        )
+    }
+}
+
+pub(super) struct ResolvedMotion(pub(super) Option<usize>);
+
+impl From<(&EditCoreReadOnlyItem<'_, '_>, usize, Motion, usize)> for ResolvedMotion {
+    fn from(
+        (core, from, motion, count): (&EditCoreReadOnlyItem<'_, '_>, usize, Motion, usize),
+    ) -> Self {
+        let count = count.max(1);
+        match motion {
+            Motion::FindChar { ch, forward, till } => {
+                Self(MotionResolver::from(core).find_char(from, ch, forward, till, count))
+            }
+            Motion::MatchPair => Self(MotionResolver::from(core).resolve(from, motion)),
+            Motion::SearchNext { reverse } => {
+                let mut at = from;
+                for _ in 0..count {
+                    let Some(next) = core.search_step(at, reverse) else {
+                        return Self(None);
+                    };
+                    at = next;
+                }
+                Self(Some(at))
+            }
+            _ => {
+                let mut at = from;
+                for _ in 0..count {
+                    let next = core.resolve_motion(at, motion);
+                    if next == at {
+                        break;
+                    }
+                    at = next;
+                }
+                Self(Some(at))
+            }
+        }
+    }
+}
+
 impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     pub(super) fn resolve_motion(&self, from: usize, motion: Motion) -> usize {
         match motion {
             Motion::SearchNext { reverse } => self.search_step(from, reverse).unwrap_or(from),
-            _ => self.motion().resolve(from, motion).unwrap_or(from),
+            _ => MotionResolver::from(self)
+                .resolve(from, motion)
+                .unwrap_or(from),
         }
-    }
-
-    pub(super) fn motion(&self) -> MotionResolver<'w> {
-        MotionResolver::new(
-            self.buffer,
-            &self.viewport.fold_view,
-            self.viewport.rows,
-            self.viewport.top_row,
-        )
     }
 
     pub(super) fn normal_cursor_target(&self, at: usize) -> usize {
-        self.motion().normal_cursor_target(at)
+        MotionResolver::from(self).normal_cursor_target(at)
     }
 
     pub(super) fn first_non_blank(&self, from: usize) -> usize {
-        self.motion().first_non_blank(from)
+        MotionResolver::from(self).first_non_blank(from)
     }
 
     pub(super) fn word_prev(&self, from: usize, big: bool) -> usize {
-        self.motion().word_prev(from, big)
-    }
-
-    pub(super) fn try_resolve_motion_n(&self, from: usize, m: Motion, n: usize) -> Option<usize> {
-        match m {
-            Motion::FindChar { ch, forward, till } => {
-                self.motion().find_char(from, ch, forward, till, n.max(1))
-            }
-            Motion::MatchPair => self.motion().resolve(from, m),
-            Motion::SearchNext { reverse } => {
-                let mut at = from;
-                for _ in 0..n.max(1) {
-                    at = self.search_step(at, reverse)?;
-                }
-                Some(at)
-            }
-            _ => Some(self.resolve_motion_n(from, m, n)),
-        }
-    }
-
-    pub(super) fn resolve_motion_n(&self, from: usize, m: Motion, n: usize) -> usize {
-        if let Motion::FindChar { ch, forward, till } = m {
-            return self
-                .motion()
-                .find_char(from, ch, forward, till, n.max(1))
-                .unwrap_or(from);
-        }
-        let mut at = from;
-        for _ in 0..n.max(1) {
-            let next = self.resolve_motion(at, m);
-            if next == at {
-                break;
-            }
-            at = next;
-        }
-        at
+        MotionResolver::from(self).word_prev(from, big)
     }
 
     pub fn autoscroll(&self, top: u32, rows: u16) -> Option<u32> {

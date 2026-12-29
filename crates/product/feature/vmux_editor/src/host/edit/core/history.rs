@@ -51,15 +51,6 @@ impl EditCoreItem<'_, '_> {
         (true, None)
     }
 
-    pub(super) fn snapshot(&mut self) {
-        let _ = HistoryPush::from((
-            &mut *self.history,
-            &self.buffer.rope,
-            &self.carets.selections[..],
-            self.revision.current,
-        ));
-    }
-
     pub(super) fn restore(&mut self, state: Restored) {
         self.revision.content = uuid::Uuid::new_v4();
         self.buffer.rope = state.rope;
@@ -79,7 +70,12 @@ impl EditCoreItem<'_, '_> {
     pub(super) fn checkpoint(&mut self, group: Group) {
         let wants_snapshot = self.transaction.last_group != Some(group) || group == Group::Other;
         if wants_snapshot && !(self.transaction.in_sweep && self.transaction.sweep_snapshotted) {
-            self.snapshot();
+            let _ = HistoryPush::from((
+                &mut *self.history,
+                &self.buffer.rope,
+                &self.carets.selections[..],
+                self.revision.current,
+            ));
             self.transaction.sweep_snapshotted = true;
         }
         self.transaction.last_group = Some(group);

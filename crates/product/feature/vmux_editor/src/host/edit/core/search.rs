@@ -1,5 +1,5 @@
 use super::*;
-use crate::edit::search::Search;
+use crate::edit::search::{Search, SearchStep};
 
 impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
     pub fn word_occurrences(&self) -> Option<(Range<usize>, Vec<Range<usize>>)> {
@@ -48,7 +48,8 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         let mut out = Vec::new();
         let mut byte = 0usize;
         let mut chars = 0usize;
-        for r in search.matches(&text) {
+        for matched in search.regex.find_iter(&text) {
+            let r = matched.range();
             chars += text.get(byte..r.start).unwrap_or_default().chars().count();
             byte = r.start;
             let len = text.get(r.clone()).unwrap_or_default().chars().count();
@@ -71,10 +72,10 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
             && *rev == self.revision.current
             && *pattern == search.pattern
         {
-            return Search::step(cached, from, forward);
+            return SearchStep::from((cached.as_slice(), from, forward)).0;
         }
         let matches = self.search_matches();
-        Search::step(&matches, from, forward)
+        SearchStep::from((matches.as_slice(), from, forward)).0
     }
 
     pub(super) fn word_under_cursor(&self) -> Option<String> {
@@ -186,7 +187,7 @@ impl EditCoreItem<'_, '_> {
             return false;
         };
         let source = RopeSlice::from((&self.buffer.rope, span.clone())).to_string();
-        let replacement = SubstituteReplacement(replacement).translate();
+        let replacement = SubstituteReplacement::from(replacement).0;
         let mut out = String::with_capacity(source.len());
         for raw_line in source.split_inclusive('\n') {
             let (body, ending) = if let Some(stripped) = raw_line.strip_suffix("\r\n") {
@@ -215,12 +216,12 @@ impl EditCoreItem<'_, '_> {
     }
 }
 
-struct SubstituteReplacement<'a>(&'a str);
+struct SubstituteReplacement(String);
 
-impl SubstituteReplacement<'_> {
-    fn translate(&self) -> String {
-        let mut out = String::with_capacity(self.0.len());
-        let mut chars = self.0.chars();
+impl From<&str> for SubstituteReplacement {
+    fn from(input: &str) -> Self {
+        let mut out = String::with_capacity(input.len());
+        let mut chars = input.chars();
         while let Some(ch) = chars.next() {
             match ch {
                 '$' => out.push_str("$$"),
@@ -244,6 +245,6 @@ impl SubstituteReplacement<'_> {
                 other => out.push(other),
             }
         }
-        out
+        Self(out)
     }
 }

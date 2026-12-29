@@ -3,7 +3,7 @@ use std::ops::Range;
 pub struct Search {
     pub pattern: String,
     pub forward: bool,
-    regex: regex::Regex,
+    pub(crate) regex: regex::Regex,
 }
 
 impl Search {
@@ -14,10 +14,6 @@ impl Search {
             forward,
             regex,
         })
-    }
-
-    pub fn matches(&self, text: &str) -> Vec<Range<usize>> {
-        self.regex.find_iter(text).map(|m| m.range()).collect()
     }
 
     pub(crate) fn translate(pattern: &str) -> String {
@@ -66,12 +62,16 @@ impl Search {
         }
         output
     }
+}
 
-    pub(crate) fn step(matches: &[Range<usize>], from: usize, forward: bool) -> Option<usize> {
+pub(crate) struct SearchStep(pub(crate) Option<usize>);
+
+impl From<(&[Range<usize>], usize, bool)> for SearchStep {
+    fn from((matches, from, forward): (&[Range<usize>], usize, bool)) -> Self {
         if matches.is_empty() {
-            return None;
+            return Self(None);
         }
-        if forward {
+        Self(if forward {
             matches
                 .iter()
                 .find(|range| range.start > from)
@@ -84,7 +84,7 @@ impl Search {
                 .find(|range| range.start < from)
                 .or_else(|| matches.last())
                 .map(|range| range.start)
-        }
+        })
     }
 }
 
@@ -133,13 +133,13 @@ mod tests {
 
     #[test]
     fn stepping_wraps_at_both_ends() {
-        let m = vec![2..5, 10..12];
-        assert_eq!(Search::step(&m, 0, true), Some(2));
-        assert_eq!(Search::step(&m, 2, true), Some(10));
-        assert_eq!(Search::step(&m, 10, true), Some(2));
-        assert_eq!(Search::step(&m, 12, false), Some(10));
-        assert_eq!(Search::step(&m, 2, false), Some(10));
-        assert_eq!(Search::step(&[], 0, true), None);
+        let m = [2..5, 10..12];
+        assert_eq!(SearchStep::from((&m[..], 0, true)).0, Some(2));
+        assert_eq!(SearchStep::from((&m[..], 2, true)).0, Some(10));
+        assert_eq!(SearchStep::from((&m[..], 10, true)).0, Some(2));
+        assert_eq!(SearchStep::from((&m[..], 12, false)).0, Some(10));
+        assert_eq!(SearchStep::from((&m[..], 2, false)).0, Some(10));
+        assert_eq!(SearchStep::from((&[][..], 0, true)).0, None);
     }
 
     #[test]

@@ -105,7 +105,7 @@ impl EditCoreItem<'_, '_> {
         let mut merged: Vec<Selection> = Vec::with_capacity(self.carets.selections.len());
         for sel in self.carets.selections.drain(..) {
             if let Some(prev) = merged.last_mut()
-                && let Some(combined) = SelectionMerge(*prev).try_merge(sel)
+                && let Some(combined) = SelectionMerge::from((*prev, sel)).0
             {
                 *prev = combined;
                 continue;
@@ -128,23 +128,23 @@ impl EditCoreItem<'_, '_> {
     }
 }
 
-struct SelectionMerge(Selection);
+struct SelectionMerge(Option<Selection>);
 
-impl SelectionMerge {
-    fn try_merge(self, other: Selection) -> Option<Selection> {
-        let a = self.0.range();
+impl From<(Selection, Selection)> for SelectionMerge {
+    fn from((first, other): (Selection, Selection)) -> Self {
+        let a = first.range();
         let b = other.range();
         let overlaps = if a.is_empty() && b.is_empty() {
-            self.0.head == other.head
+            first.head == other.head
         } else {
             b.start < a.end || (b.start == a.end && (a.is_empty() || b.is_empty()))
         };
         if !overlaps {
-            return None;
+            return Self(None);
         }
         let start = a.start.min(b.start);
         let end = a.end.max(b.end);
-        Some(if self.0.head >= self.0.anchor {
+        Self(Some(if first.head >= first.anchor {
             Selection {
                 anchor: start,
                 head: end,
@@ -154,7 +154,7 @@ impl SelectionMerge {
                 anchor: end,
                 head: start,
             }
-        })
+        }))
     }
 }
 
@@ -167,21 +167,21 @@ mod merge_tests {
         let a = Selection { anchor: 1, head: 5 };
         let b = Selection { anchor: 3, head: 7 };
         assert_eq!(
-            SelectionMerge(a).try_merge(b),
+            SelectionMerge::from((a, b)).0,
             Some(Selection { anchor: 1, head: 7 })
         );
 
         let rev_a = Selection { anchor: 5, head: 1 };
         let rev_b = Selection { anchor: 7, head: 3 };
         assert_eq!(
-            SelectionMerge(rev_a).try_merge(rev_b),
+            SelectionMerge::from((rev_a, rev_b)).0,
             Some(Selection { anchor: 7, head: 1 })
         );
 
         let caret = Selection::caret(3);
-        assert_eq!(SelectionMerge(a).try_merge(caret), Some(a));
+        assert_eq!(SelectionMerge::from((a, caret)).0, Some(a));
 
         let adj = Selection { anchor: 5, head: 8 };
-        assert_eq!(SelectionMerge(a).try_merge(adj), None);
+        assert_eq!(SelectionMerge::from((a, adj)).0, None);
     }
 }

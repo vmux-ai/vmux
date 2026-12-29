@@ -48,20 +48,6 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
         start..end
     }
 
-    pub(super) fn line_span(&self, from: usize, count: usize) -> Range<usize> {
-        let BufferCoords(l0, _) = (self.buffer, from).into();
-        let last = l0
-            .saturating_add(count.max(1).saturating_sub(1))
-            .min(LineCount::from(&self.buffer.rope).0.saturating_sub(1));
-        let start = LineStart::from((self.buffer, l0)).0;
-        let end = if last + 1 < LineCount::from(&self.buffer.rope).0 {
-            LineStart::from((self.buffer, last + 1)).0
-        } else {
-            CharLen::from(&self.buffer.rope).0
-        };
-        start..end
-    }
-
     pub fn block_rows(&self) -> Vec<Range<usize>> {
         let sel = self.primary();
         let BufferCoords(l0, c0) = (self.buffer, sel.anchor).into();
@@ -81,7 +67,10 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
 
     pub(super) fn ex_range(&self, range: ExRange) -> Range<usize> {
         match range {
-            ExRange::CurrentLine => self.line_span(self.primary().head, 1),
+            ExRange::CurrentLine => {
+                let at = self.primary().head;
+                self.expand_linewise(at..at)
+            }
             ExRange::WholeFile => 0..CharLen::from(&self.buffer.rope).0,
             ExRange::Selection => self.expand_linewise(self.primary().range()),
             ExRange::Lines(first, last) => {
@@ -149,33 +138,33 @@ impl EditCoreItem<'_, '_> {
         self.set_caret(self.first_non_blank(at));
         true
     }
+}
 
-    pub(super) fn apply_line_shift(
-        &mut self,
-        operator: Operator,
-        range: Range<usize>,
-    ) -> (bool, Option<RegisterValue>) {
-        let range = self.expand_linewise(range);
-        let BufferCoords(l0, _) = (&self.buffer, range.start).into();
+pub(super) struct LineShift(pub(super) (bool, Option<RegisterValue>));
+
+impl From<(&mut EditCoreItem<'_, '_>, Operator, Range<usize>)> for LineShift {
+    fn from((core, operator, range): (&mut EditCoreItem<'_, '_>, Operator, Range<usize>)) -> Self {
+        let range = core.expand_linewise(range);
+        let BufferCoords(l0, _) = (&core.buffer, range.start).into();
         let BufferCoords(l1, _) =
-            (&self.buffer, range.end.saturating_sub(1).max(range.start)).into();
-        self.checkpoint(Group::Other);
+            (&core.buffer, range.end.saturating_sub(1).max(range.start)).into();
+        core.checkpoint(Group::Other);
         for line in (l0..=l1).rev() {
-            let base = LineStart::from((&self.buffer, line)).0;
+            let base = LineStart::from((&core.buffer, line)).0;
             if operator == Operator::Indent {
-                if LineLength::from((&self.buffer, line)).0 == 0 {
+                if LineLength::from((&core.buffer, line)).0 == 0 {
                     continue;
                 }
-                self.buf_insert(base, "\t");
+                core.buf_insert(base, "\t");
             } else {
-                let width = self.outdent_width(line);
+                let width = core.outdent_width(line);
                 if width > 0 {
-                    self.buf_remove(base..base + width);
+                    core.buf_remove(base..base + width);
                 }
             }
         }
-        let caret = self.first_non_blank(LineStart::from((&self.buffer, l0)).0);
-        self.set_caret(caret);
-        (true, None)
+        let caret = core.first_non_blank(LineStart::from((&core.buffer, l0)).0);
+        core.set_caret(caret);
+        Self((true, None))
     }
 }

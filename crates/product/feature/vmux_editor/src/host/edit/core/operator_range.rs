@@ -13,16 +13,21 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
             }
             return Some((rows, RegisterKind::Blockwise));
         }
-        let (range, kind) = self.operator_range(target)?;
-        Some((vec![range], kind))
-    }
-
-    pub(super) fn operator_range(&self, target: Target) -> Option<(Range<usize>, RegisterKind)> {
-        match target {
-            Target::Line(count) => Some((
-                self.line_span(self.primary().head, count),
-                RegisterKind::Linewise,
-            )),
+        let (range, kind) = match target {
+            Target::Line(count) => {
+                let BufferCoords(l0, _) = (self.buffer, self.primary().head).into();
+                let total = LineCount::from(&self.buffer.rope).0;
+                let last = l0
+                    .saturating_add(count.max(1).saturating_sub(1))
+                    .min(total.saturating_sub(1));
+                let start = LineStart::from((self.buffer, l0)).0;
+                let end = if last + 1 < total {
+                    LineStart::from((self.buffer, last + 1)).0
+                } else {
+                    CharLen::from(&self.buffer.rope).0
+                };
+                (start..end, RegisterKind::Linewise)
+            }
             Target::TextObject(obj) => {
                 let r = obj.resolve(self.buffer, self.primary().head)?;
                 if r.start >= r.end {
@@ -33,7 +38,7 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
                 } else {
                     RegisterKind::Charwise
                 };
-                Some((r, kind))
+                (r, kind)
             }
             Target::Selection => {
                 let r = self.visual_range();
@@ -45,16 +50,19 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
                 } else {
                     RegisterKind::Charwise
                 };
-                Some((r, kind))
+                (r, kind)
             }
             Target::Motion(m, count) => {
                 let from = self.primary().head;
-                let to = self.try_resolve_motion_n(from, m, count)?;
+                let to = super::motion::ResolvedMotion::from((self, from, m, count)).0?;
                 let start = from.min(to);
                 let mut end = from.max(to);
-                match m.kind() {
+                match MotionKind::from(m) {
                     MotionKind::Linewise => {
-                        return Some((self.expand_linewise(start..end), RegisterKind::Linewise));
+                        return Some((
+                            vec![self.expand_linewise(start..end)],
+                            RegisterKind::Linewise,
+                        ));
                     }
                     MotionKind::Inclusive => {
                         end = NextGrapheme::from((self.buffer, end))
@@ -71,7 +79,7 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
                                 end = prev_end;
                                 if start <= self.first_non_blank(start) {
                                     return Some((
-                                        self.expand_linewise(start..end),
+                                        vec![self.expand_linewise(start..end)],
                                         RegisterKind::Linewise,
                                     ));
                                 }
@@ -82,20 +90,10 @@ impl<'w, 's> EditCoreReadOnlyItem<'w, 's> {
                 if start >= end {
                     return None;
                 }
-                Some((start..end, RegisterKind::Charwise))
+                (start..end, RegisterKind::Charwise)
             }
-        }
-    }
-
-    pub(super) fn change_allows_empty_span(&self, target: Target) -> bool {
-        match target {
-            Target::Line(_) => true,
-            Target::TextObject(obj) => obj.resolve(self.buffer, self.primary().head).is_some(),
-            Target::Motion(m @ (Motion::LineEnd | Motion::Right), count) => self
-                .try_resolve_motion_n(self.primary().head, m, count)
-                .is_some(),
-            _ => false,
-        }
+        };
+        Some((vec![range], kind))
     }
 }
 
@@ -116,7 +114,12 @@ impl EditCoreItem<'_, '_> {
         register: Option<char>,
     ) -> (bool, Option<RegisterValue>) {
         let Some((ranges, kind)) = self.operator_span(target) else {
-            if operator == Operator::Change && self.view().change_allows_empty_span(target) {
+            let allows_empty = match target {
+                Target::Line(_) | Target::Motion(Motion::LineEnd | Motion::Right, _) => true,
+                Target::TextObject(obj) => obj.resolve(&self.buffer, self.primary().head).is_some(),
+                _ => false,
+            };
+            if operator == Operator::Change && allows_empty {
                 self.mode.value = EditMode::Insert;
             }
             return (false, None);
@@ -173,7 +176,7 @@ impl EditCoreItem<'_, '_> {
                 if was_visual {
                     self.mode.value = EditMode::Normal;
                 }
-                self.apply_line_shift(operator, range)
+                super::ranges::LineShift::from((self, operator, range)).0
             }
             Operator::Upper | Operator::Lower | Operator::ToggleCase => {
                 let src = RopeSlice::from((&self.buffer.rope, range.clone())).to_string();
