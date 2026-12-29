@@ -3,11 +3,10 @@ use bevy_ecs::prelude::*;
 use vmux_time::Clock;
 
 pub use model::{
-    DEFAULT_MAX_EVENT_LOG, ExportInspectJsonRequest, InspectEntitySummary, InspectEventRecord,
-    InspectOverlayState, InspectResourceSummary, InspectSnapshot, InspectSnapshotUpdated,
-    InspectTab, RecordInspectEventRequest, RefreshInspectSnapshotRequest,
-    SelectInspectEntityRequest, SetInspectFilterRequest, SetInspectTabRequest,
-    ToggleInspectOverlayRequest,
+    DEFAULT_MAX_EVENT_LOG, EntitySummary, EventRecord, ExportInspectJsonRequest, OverlayState,
+    RecordInspectEventRequest, RefreshInspectSnapshotRequest, ResourceSummary,
+    SelectInspectEntityRequest, SetInspectFilterRequest, SetInspectTabRequest, Snapshot,
+    SnapshotUpdated, Tab, ToggleInspectOverlayRequest,
 };
 
 mod control;
@@ -37,7 +36,7 @@ impl Plugin for InspectOverlayPlugin {
             .add_message::<RefreshInspectSnapshotRequest>()
             .add_message::<RecordInspectEventRequest>()
             .add_message::<ExportInspectJsonRequest>()
-            .add_message::<InspectSnapshotUpdated>()
+            .add_message::<SnapshotUpdated>()
             .configure_sets(
                 Update,
                 (
@@ -59,23 +58,11 @@ impl Plugin for InspectOverlayPlugin {
                     .spawn((Name::new("Inspect overlay"), InspectOverlayRuntime))
                     .id()
             });
-        if world
-            .query::<&InspectOverlayState>()
-            .iter(world)
-            .next()
-            .is_none()
-        {
-            world
-                .entity_mut(runtime)
-                .insert(InspectOverlayState::default());
+        if world.query::<&OverlayState>().iter(world).next().is_none() {
+            world.entity_mut(runtime).insert(OverlayState::default());
         }
-        if world
-            .query::<&InspectSnapshot>()
-            .iter(world)
-            .next()
-            .is_none()
-        {
-            world.entity_mut(runtime).insert(InspectSnapshot::default());
+        if world.query::<&Snapshot>().iter(world).next().is_none() {
+            world.entity_mut(runtime).insert(Snapshot::default());
         }
         if world
             .query::<&model::OverlayCursor>()

@@ -3,8 +3,7 @@ use bevy_ecs::prelude::*;
 use bevy_state::app::StatesPlugin;
 use bevy_state::prelude::*;
 use vmux_capture::recording::{
-    CaptureRecordingFinishRequest, CaptureRecordingPauseRequest, CaptureRecordingResumeRequest,
-    RecordingStatus,
+    RecordingFinishRequest, RecordingPauseRequest, RecordingResumeRequest, RecordingStatus,
 };
 use vmux_command::{CommandDefinition, ReadCommandRequests, ResolvedLocale};
 use vmux_i18n::Locale;
@@ -154,28 +153,28 @@ fn contribute_items(locales: Query<&ResolvedLocale>, mut commands: Commands) {
 
 fn forward_pause(
     mut requests: MessageReader<PauseRecordingRequest>,
-    mut out: MessageWriter<CaptureRecordingPauseRequest>,
+    mut out: MessageWriter<RecordingPauseRequest>,
 ) {
     for _ in requests.read() {
-        out.write(CaptureRecordingPauseRequest);
+        out.write(RecordingPauseRequest);
     }
 }
 
 fn forward_resume(
     mut requests: MessageReader<ResumeRecordingRequest>,
-    mut out: MessageWriter<CaptureRecordingResumeRequest>,
+    mut out: MessageWriter<RecordingResumeRequest>,
 ) {
     for _ in requests.read() {
-        out.write(CaptureRecordingResumeRequest);
+        out.write(RecordingResumeRequest);
     }
 }
 
 fn forward_finish(
     mut requests: MessageReader<FinishRecordingRequest>,
-    mut out: MessageWriter<CaptureRecordingFinishRequest>,
+    mut out: MessageWriter<RecordingFinishRequest>,
 ) {
     for _ in requests.read() {
-        out.write(CaptureRecordingFinishRequest);
+        out.write(RecordingFinishRequest);
     }
 }
 
@@ -250,9 +249,9 @@ mod tests {
             .add_message::<TrayItemSelected>()
             .add_message::<TrayIconUpdate>()
             .add_message::<TrayItemUpdate>()
-            .add_message::<CaptureRecordingPauseRequest>()
-            .add_message::<CaptureRecordingResumeRequest>()
-            .add_message::<CaptureRecordingFinishRequest>();
+            .add_message::<RecordingPauseRequest>()
+            .add_message::<RecordingResumeRequest>()
+            .add_message::<RecordingFinishRequest>();
         app.world_mut().spawn(ResolvedLocale(Locale::from("en-US")));
         app.update();
 
@@ -262,7 +261,7 @@ mod tests {
 
         assert_eq!(
             app.world_mut()
-                .resource_mut::<Messages<CaptureRecordingPauseRequest>>()
+                .resource_mut::<Messages<RecordingPauseRequest>>()
                 .drain()
                 .count(),
             1
@@ -276,9 +275,9 @@ mod tests {
             .add_message::<TrayItemSelected>()
             .add_message::<TrayIconUpdate>()
             .add_message::<TrayItemUpdate>()
-            .add_message::<CaptureRecordingPauseRequest>()
-            .add_message::<CaptureRecordingResumeRequest>()
-            .add_message::<CaptureRecordingFinishRequest>();
+            .add_message::<RecordingPauseRequest>()
+            .add_message::<RecordingResumeRequest>()
+            .add_message::<RecordingFinishRequest>();
         app.world_mut().spawn(DefaultTrayIcon {
             data: TrayIconData::from_rgba(vec![0; 16 * 16 * 4], 16, 16),
             template: true,

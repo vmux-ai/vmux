@@ -3,7 +3,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{TransactionBehavior, params};
 
-use crate::model::{DbError, DbMigration, DbOutcome};
+use crate::model::{DbError, Migration, Outcome};
 use crate::storage::{SqliteConnection, SqliteTarget};
 
 const CREATE_MIGRATIONS_TABLE: &str = "CREATE TABLE IF NOT EXISTS _vmux_migrations (
@@ -15,7 +15,7 @@ const CREATE_MIGRATIONS_TABLE: &str = "CREATE TABLE IF NOT EXISTS _vmux_migratio
 pub(crate) struct SqliteMigrator(pub(crate) SqliteTarget);
 
 impl SqliteMigrator {
-    pub(crate) fn run(&self, migrations: Vec<DbMigration>) -> Result<DbOutcome, DbError> {
+    pub(crate) fn run(&self, migrations: Vec<Migration>) -> Result<Outcome, DbError> {
         let mut previous = 0u32;
         for migration in &migrations {
             if migration.version == 0 || migration.version <= previous {
@@ -81,7 +81,7 @@ impl SqliteMigrator {
             current_version = current_version.max(migration.version);
             applied += 1;
         }
-        Ok(DbOutcome::Migrated {
+        Ok(Outcome::Migrated {
             version: current_version,
             applied,
             wal_enabled,

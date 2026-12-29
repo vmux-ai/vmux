@@ -3,8 +3,8 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{UiEvent, UiIpcEventPlugin};
 use vmux_flag::{
-    ClearLocalFlagOverrideRequest, FlagDefinition, FlagEnvOverrides, FlagIndex, FlagKey, FlagState,
-    FlagType, FlagValue, SetLocalFlagOverrideRequest,
+    ClearLocalFlagOverrideRequest, EnvOverrides, FlagType, Index, Key, SetLocalFlagOverrideRequest,
+    Spec, State, Value,
 };
 
 use super::state::Settings;
@@ -50,9 +50,9 @@ fn filter(
 
 fn set_override(
     trigger: On<UiEvent<SetFlagOverrideUiEvent>>,
-    env: Query<&FlagEnvOverrides>,
-    If(index): If<Res<FlagIndex>>,
-    definitions: Query<&FlagDefinition>,
+    env: Query<&EnvOverrides>,
+    If(index): If<Res<Index>>,
+    definitions: Query<&Spec>,
     If(mut requests): If<ResMut<Messages<SetLocalFlagOverrideRequest>>>,
 ) {
     let payload = &trigger.event().payload;
@@ -69,20 +69,20 @@ fn set_override(
     let Ok(definition) = definitions.get(entity) else {
         return;
     };
-    let value = FlagValue::from(&payload.value);
+    let value = Value::from(&payload.value);
     if FlagType::from(&value) != FlagType::from(&definition.default) {
         return;
     }
     requests.write(SetLocalFlagOverrideRequest {
-        key: FlagKey::from(key),
+        key: Key::from(key),
         value,
     });
 }
 
 fn clear_override(
     trigger: On<UiEvent<ClearFlagOverrideUiEvent>>,
-    env: Query<&FlagEnvOverrides>,
-    If(index): If<Res<FlagIndex>>,
+    env: Query<&EnvOverrides>,
+    If(index): If<Res<Index>>,
     If(mut requests): If<ResMut<Messages<ClearLocalFlagOverrideRequest>>>,
 ) {
     let key = trigger.event().payload.key.trim();
@@ -96,13 +96,13 @@ fn clear_override(
         return;
     }
     requests.write(ClearLocalFlagOverrideRequest {
-        key: FlagKey::from(key),
+        key: Key::from(key),
     });
 }
 
 fn project(
-    flags: Query<(&FlagDefinition, &FlagState)>,
-    env: Query<&FlagEnvOverrides>,
+    flags: Query<(&Spec, &State)>,
+    env: Query<&EnvOverrides>,
     mut views: Populated<(&SettingsFlagsViewState, &mut SettingsFlagsProjection), With<Settings>>,
 ) {
     let env = env.single().ok();

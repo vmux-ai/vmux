@@ -20,9 +20,7 @@ use vmux_ecs::{
     PageMetadata, PageOpenRequest, UiEvent, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision,
     UiState,
 };
-use vmux_inspect::{
-    InspectProbePlugin, InspectWatchers, PostMortemArchive, SnapshotRecord, TraceSession,
-};
+use vmux_inspect::{InspectProbePlugin, PostMortemArchive, SnapshotRecord, TraceSession, Watchers};
 use vmux_job::JobsPlugin;
 use vmux_test::{TestCorePlugins, TestDriver, TestTempDir};
 use vmux_tool::QueryRequest;
@@ -88,7 +86,7 @@ fn watcher_refcount_tracks_page_lifetime_and_projects_state() {
     assert!(
         !(app
             .world_mut()
-            .query::<&InspectWatchers>()
+            .query::<&Watchers>()
             .single(app.world())
             .unwrap()
             .count
@@ -113,7 +111,7 @@ fn watcher_refcount_tracks_page_lifetime_and_projects_state() {
 
     assert!(
         app.world_mut()
-            .query::<&InspectWatchers>()
+            .query::<&Watchers>()
             .single(app.world())
             .unwrap()
             .count
@@ -133,7 +131,7 @@ fn watcher_refcount_tracks_page_lifetime_and_projects_state() {
     assert!(
         !(app
             .world_mut()
-            .query::<&InspectWatchers>()
+            .query::<&Watchers>()
             .single(app.world())
             .unwrap()
             .count
@@ -625,7 +623,7 @@ fn external_socket_runtime_queries_run_off_thread_and_block_mutations() {
 struct SeenCaptureIds(Vec<u64>);
 
 fn record_capture_ids(
-    mut requests: MessageReader<vmux_inspect::InspectSnapshotCaptureRequest>,
+    mut requests: MessageReader<vmux_inspect::SnapshotCaptureRequest>,
     mut seen: ResMut<SeenCaptureIds>,
 ) {
     for req in requests.read() {
@@ -694,15 +692,14 @@ fn diff_jobs_despawn_and_respect_runtime_generation_and_correlation_ids_are_dist
     });
     app.world_mut().flush();
     let diff_corr = TestDriver(&mut app)
-        .drain_messages::<vmux_inspect::InspectDiffPrepareRequest>()
+        .drain_messages::<vmux_inspect::DiffPrepareRequest>()
         .pop()
         .unwrap()
         .correlation_id;
-    app.world_mut()
-        .write_message(vmux_inspect::InspectDiffPrepared {
-            correlation_id: diff_corr,
-            result: Ok((before, after)),
-        });
+    app.world_mut().write_message(vmux_inspect::DiffPrepared {
+        correlation_id: diff_corr,
+        result: Ok((before, after)),
+    });
     app.update();
 
     app.world_mut()
@@ -833,7 +830,7 @@ fn stale_diff_generation_does_not_overwrite_newer_diff_and_prepare_error_clears_
     });
     app.world_mut().flush();
     let corrs: Vec<u64> = TestDriver(&mut app)
-        .drain_messages::<vmux_inspect::InspectDiffPrepareRequest>()
+        .drain_messages::<vmux_inspect::DiffPrepareRequest>()
         .into_iter()
         .map(|req| req.correlation_id)
         .collect();
@@ -851,16 +848,14 @@ fn stale_diff_generation_does_not_overwrite_newer_diff_and_prepare_error_clears_
         .get_mut::<InspectorSession>(page)
         .unwrap()
         .diff_pending = true;
-    app.world_mut()
-        .write_message(vmux_inspect::InspectDiffPrepared {
-            correlation_id: corrs[0],
-            result: Ok((before, after)),
-        });
-    app.world_mut()
-        .write_message(vmux_inspect::InspectDiffPrepared {
-            correlation_id: corrs[1],
-            result: Err("snapshot missing".into()),
-        });
+    app.world_mut().write_message(vmux_inspect::DiffPrepared {
+        correlation_id: corrs[0],
+        result: Ok((before, after)),
+    });
+    app.world_mut().write_message(vmux_inspect::DiffPrepared {
+        correlation_id: corrs[1],
+        result: Err("snapshot missing".into()),
+    });
     app.update();
 
     let session = app.world().get::<InspectorSession>(page).unwrap();

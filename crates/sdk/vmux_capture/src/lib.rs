@@ -18,29 +18,37 @@ pub mod studio;
 pub(crate) type WakeFn = Arc<dyn Fn() + Send + Sync>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CaptureSize {
+pub struct Size {
     pub width: u32,
     pub height: u32,
 }
 
-impl CaptureSize {
-    pub fn new(width: u32, height: u32) -> Self {
+impl From<(u32, u32)> for Size {
+    fn from((width, height): (u32, u32)) -> Self {
         Self { width, height }
     }
+}
 
-    pub fn downscaled(self, max_edge: u32) -> Self {
-        let long = self.width.max(self.height);
+impl From<(Size, u32)> for Size {
+    fn from((size, max_edge): (Size, u32)) -> Self {
+        let long = size.width.max(size.height);
         if long == 0 {
-            return Self::new(1, 1);
+            return Self {
+                width: 1,
+                height: 1,
+            };
         }
         if long <= max_edge {
-            return Self::new(self.width.max(1), self.height.max(1));
+            return Self {
+                width: size.width.max(1),
+                height: size.height.max(1),
+            };
         }
         let scale = max_edge as f64 / long as f64;
-        Self::new(
-            ((self.width as f64 * scale).round() as u32).max(1),
-            ((self.height as f64 * scale).round() as u32).max(1),
-        )
+        Self {
+            width: ((size.width as f64 * scale).round() as u32).max(1),
+            height: ((size.height as f64 * scale).round() as u32).max(1),
+        }
     }
 }
 
@@ -53,7 +61,7 @@ pub struct CropRect {
 }
 
 impl CropRect {
-    pub fn clamp(left: f32, top: f32, width: f32, height: f32, image: CaptureSize) -> Self {
+    pub fn clamp(left: f32, top: f32, width: f32, height: f32, image: Size) -> Self {
         let x = (left.round().max(0.0) as u32).min(image.width.saturating_sub(1));
         let y = (top.round().max(0.0) as u32).min(image.height.saturating_sub(1));
         let w = (width.round().max(1.0) as u32).min(image.width - x);
@@ -63,9 +71,9 @@ impl CropRect {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct CaptureTarget {
+pub struct Target {
     pub window: Entity,
-    pub size: CaptureSize,
+    pub size: Size,
     pub scale: f64,
     pub crop: Option<CropRect>,
 }
@@ -77,22 +85,19 @@ mod tests {
     #[test]
     fn downscale_caps_long_edge_without_upscaling() {
         assert_eq!(
-            CaptureSize::new(800, 600).downscaled(800),
-            CaptureSize::new(800, 600)
+            Size::from((Size::from((800, 600)), 800)),
+            Size::from((800, 600))
         );
         assert_eq!(
-            CaptureSize::new(1600, 800).downscaled(800),
-            CaptureSize::new(800, 400)
+            Size::from((Size::from((1600, 800)), 800)),
+            Size::from((800, 400))
         );
-        assert_eq!(
-            CaptureSize::new(0, 0).downscaled(800),
-            CaptureSize::new(1, 1)
-        );
+        assert_eq!(Size::from((Size::from((0, 0)), 800)), Size::from((1, 1)));
     }
 
     #[test]
     fn crop_rect_clamps_to_image() {
-        let rect = CropRect::clamp(60.0, 70.0, 80.0, 60.0, CaptureSize::new(1000, 1000));
+        let rect = CropRect::clamp(60.0, 70.0, 80.0, 60.0, Size::from((1000, 1000)));
         assert_eq!(
             rect,
             CropRect {
@@ -103,7 +108,7 @@ mod tests {
             }
         );
 
-        let rect = CropRect::clamp(970.0, 970.0, 40.0, 40.0, CaptureSize::new(1000, 1000));
+        let rect = CropRect::clamp(970.0, 970.0, 40.0, 40.0, Size::from((1000, 1000)));
         assert_eq!(
             rect,
             CropRect {

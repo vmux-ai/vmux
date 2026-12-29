@@ -104,10 +104,10 @@ impl bevy_app::Plugin for ReleaseFlagsPlugin {
 
 fn load_env_overrides(
     env_config: Res<ReleaseFlagsEnvConfig>,
-    If(mut env_overrides): If<Single<&mut vmux_flag::FlagEnvOverrides>>,
+    If(mut env_overrides): If<Single<&mut vmux_flag::EnvOverrides>>,
 ) {
     if let Some(raw) = env_config.flag_overrides_raw.as_deref()
-        && let Ok(overrides) = vmux_flag::FlagEnvOverrides::try_from(raw)
+        && let Ok(overrides) = vmux_flag::EnvOverrides::try_from(raw)
     {
         for (key, value) in overrides.0 {
             env_overrides.0.entry(key).or_insert(value);

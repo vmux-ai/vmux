@@ -4,9 +4,9 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_inspect::{
     DEFAULT_MAX_EVENT_LOG, ExportInspectJsonRequest, InspectOverlayPlugin, InspectOverlaySet,
-    InspectOverlayState, InspectSnapshot, InspectSnapshotUpdated, InspectTab,
-    RecordInspectEventRequest, RefreshInspectSnapshotRequest, SelectInspectEntityRequest,
-    SetInspectFilterRequest, SetInspectTabRequest, ToggleInspectOverlayRequest,
+    OverlayState, RecordInspectEventRequest, RefreshInspectSnapshotRequest,
+    SelectInspectEntityRequest, SetInspectFilterRequest, SetInspectTabRequest, Snapshot,
+    SnapshotUpdated, Tab, ToggleInspectOverlayRequest,
 };
 use vmux_time::Clock;
 
@@ -23,21 +23,18 @@ struct EnemyMarker;
 struct Scoreboard;
 
 #[derive(Resource, Default)]
-struct ReceivedMessages(Vec<InspectSnapshotUpdated>);
+struct ReceivedMessages(Vec<SnapshotUpdated>);
 
 #[derive(Resource, Default)]
-struct ObservedEvents(Vec<InspectSnapshotUpdated>);
+struct ObservedEvents(Vec<SnapshotUpdated>);
 
-fn collect_messages(
-    mut reader: MessageReader<InspectSnapshotUpdated>,
-    mut out: ResMut<ReceivedMessages>,
-) {
+fn collect_messages(mut reader: MessageReader<SnapshotUpdated>, mut out: ResMut<ReceivedMessages>) {
     for event in reader.read() {
         out.0.push(*event);
     }
 }
 
-fn observe_updates(trigger: On<InspectSnapshotUpdated>, mut out: ResMut<ObservedEvents>) {
+fn observe_updates(trigger: On<SnapshotUpdated>, mut out: ResMut<ObservedEvents>) {
     out.0.push(*trigger.event());
 }
 
@@ -52,22 +49,18 @@ fn test_app() -> App {
     app
 }
 
-fn overlay_state(app: &mut App) -> InspectOverlayState {
+fn overlay_state(app: &mut App) -> OverlayState {
     let world = app.world_mut();
     world
-        .query::<&InspectOverlayState>()
+        .query::<&OverlayState>()
         .single(world)
         .unwrap()
         .clone()
 }
 
-fn overlay_snapshot(app: &mut App) -> InspectSnapshot {
+fn overlay_snapshot(app: &mut App) -> Snapshot {
     let world = app.world_mut();
-    world
-        .query::<&InspectSnapshot>()
-        .single(world)
-        .unwrap()
-        .clone()
+    world.query::<&Snapshot>().single(world).unwrap().clone()
 }
 
 #[test]
@@ -76,7 +69,7 @@ fn overlay_toggle_tab_filter_and_entity_selection_update_state() {
 
     let initial = overlay_state(&mut app);
     assert!(!initial.open);
-    assert_eq!(initial.active_tab, InspectTab::Entities);
+    assert_eq!(initial.active_tab, Tab::Entities);
     assert!(initial.filter_query.is_empty());
     assert_eq!(initial.selected_entity, None);
     assert_eq!(initial.max_event_log, DEFAULT_MAX_EVENT_LOG);
@@ -84,7 +77,7 @@ fn overlay_toggle_tab_filter_and_entity_selection_update_state() {
     let target = app.world_mut().spawn(Name::new("FocusedPane")).id();
     app.world_mut().write_message(ToggleInspectOverlayRequest);
     app.world_mut().write_message(SetInspectTabRequest {
-        tab: InspectTab::Resources,
+        tab: Tab::Resources,
     });
     app.world_mut().write_message(SetInspectFilterRequest {
         query: "pane".to_string(),
@@ -96,13 +89,13 @@ fn overlay_toggle_tab_filter_and_entity_selection_update_state() {
 
     let state = overlay_state(&mut app);
     assert!(state.open);
-    assert_eq!(state.active_tab, InspectTab::Resources);
+    assert_eq!(state.active_tab, Tab::Resources);
     assert_eq!(state.filter_query, "pane");
     assert_eq!(state.selected_entity, Some(target.to_bits()));
 
     app.world_mut().write_message(ToggleInspectOverlayRequest);
     app.world_mut().write_message(SetInspectTabRequest {
-        tab: InspectTab::Performance,
+        tab: Tab::Performance,
     });
     app.world_mut()
         .write_message(SelectInspectEntityRequest { entity_bits: None });
@@ -110,7 +103,7 @@ fn overlay_toggle_tab_filter_and_entity_selection_update_state() {
 
     let state = overlay_state(&mut app);
     assert!(!state.open);
-    assert_eq!(state.active_tab, InspectTab::Performance);
+    assert_eq!(state.active_tab, Tab::Performance);
     assert_eq!(state.selected_entity, None);
 }
 
@@ -185,8 +178,8 @@ fn live_world_introspection_captures_named_entities_components_and_resources_det
     assert!(resource_names.contains(&"Scoreboard"));
     assert!(resource_names.contains(&"Clock"));
     assert!(snapshot.entities.iter().any(|row| {
-        row.components.iter().any(|c| c == "InspectOverlayState")
-            && row.components.iter().any(|c| c == "InspectSnapshot")
+        row.components.iter().any(|c| c == "OverlayState")
+            && row.components.iter().any(|c| c == "Snapshot")
     }));
 }
 
@@ -243,7 +236,7 @@ fn event_ring_uses_clock_and_enforces_max_event_log() {
     let mut app = test_app();
     let world = app.world_mut();
     world
-        .query::<&mut InspectOverlayState>()
+        .query::<&mut OverlayState>()
         .single_mut(world)
         .unwrap()
         .max_event_log = 3;
@@ -281,7 +274,7 @@ fn event_ring_uses_clock_and_enforces_max_event_log() {
 
     let world = app.world_mut();
     world
-        .query::<&mut InspectOverlayState>()
+        .query::<&mut OverlayState>()
         .single_mut(world)
         .unwrap()
         .max_event_log = 0;
@@ -317,7 +310,7 @@ fn json_export_round_trips_snapshot_and_delivers_message_and_observer_updates() 
         .json_export
         .as_deref()
         .expect("json export populated");
-    let decoded: InspectSnapshot = serde_json::from_str(json).expect("valid snapshot json");
+    let decoded: Snapshot = serde_json::from_str(json).expect("valid snapshot json");
     assert_eq!(decoded.revision, snapshot.revision);
     assert_eq!(decoded.entity_count, entity_count);
     assert_eq!(decoded.entities, snapshot.entities);
@@ -335,10 +328,10 @@ fn json_export_round_trips_snapshot_and_delivers_message_and_observer_updates() 
         .json_export
         .as_deref()
         .expect("re-exported json");
-    let redecoded: InspectSnapshot = serde_json::from_str(reexported).expect("valid re-export");
+    let redecoded: Snapshot = serde_json::from_str(reexported).expect("valid re-export");
     assert_eq!(redecoded.json_export, None);
 
-    let expected = InspectSnapshotUpdated {
+    let expected = SnapshotUpdated {
         revision: 1,
         entity_count,
     };

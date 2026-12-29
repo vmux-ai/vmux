@@ -5,7 +5,7 @@ use std::time::Duration;
 use bevy_ecs::prelude::*;
 use rusqlite::{Connection, OpenFlags};
 
-use crate::model::{DbError, DbOutcome};
+use crate::model::{DbError, Outcome};
 use crate::storage::SqliteTarget;
 
 const BUSY_TIMEOUT_MS: u64 = 5_000;
@@ -64,12 +64,12 @@ impl SqliteConnection {
         })
     }
 
-    pub(crate) fn checkpoint(&self) -> Result<DbOutcome, DbError> {
+    pub(crate) fn checkpoint(&self) -> Result<Outcome, DbError> {
         let SqliteTarget::File(path) = &self.0 else {
-            return Ok(DbOutcome::Checkpointed);
+            return Ok(Outcome::Checkpointed);
         };
         if !path.exists() {
-            return Ok(DbOutcome::Checkpointed);
+            return Ok(Outcome::Checkpointed);
         }
         let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)
             .map_err(|error| DbError::Sqlite(error.to_string()))?;
@@ -77,7 +77,7 @@ impl SqliteConnection {
             .map_err(|error| DbError::Sqlite(error.to_string()))?;
         conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
             .map_err(|error| DbError::Sqlite(error.to_string()))?;
-        Ok(DbOutcome::Checkpointed)
+        Ok(Outcome::Checkpointed)
     }
 
     fn memory_uri(name: &str) -> Result<String, DbError> {

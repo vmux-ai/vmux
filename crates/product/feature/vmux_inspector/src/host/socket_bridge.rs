@@ -4,9 +4,9 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::inspect::{PostMortemSnapshot, RuntimeTargetRow, TraceQuery, WorldInspectQuery};
 use vmux_ecs::{OperationBundle, OperationTarget, UiEvent, UiIpcSet};
-use vmux_inspect::InspectWatchers;
 #[cfg(test)]
 use vmux_inspect::PostMortemArchive;
+use vmux_inspect::Watchers;
 use vmux_job::{BlockingTaskFailed, JobSet};
 use vmux_profile::ServicePaths;
 
@@ -78,7 +78,7 @@ struct PendingSocketGeneration {
 }
 
 fn discover_local_sockets(
-    watchers: Query<&InspectWatchers>,
+    watchers: Query<&Watchers>,
     If(mut config): If<Single<&mut SocketDiscoveryConfig>>,
     mut commands: Commands,
 ) {

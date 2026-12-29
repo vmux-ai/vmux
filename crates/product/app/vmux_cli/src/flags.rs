@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_feature::manifest::{FeatureManifest, ManifestLocation};
 use vmux_flag::{
-    ENV_VAR, FlagDefinition, FlagEnvOverrides, FlagError, FlagKey, FlagKind, FlagLocalOverrides,
-    FlagSource, FlagType, FlagValue, ManifestFlagDefinition,
+    ENV_VAR, EnvOverrides, FlagError, FlagType, Key, Kind, LocalOverrides, ManifestFlagDefinition,
+    Source, Spec, Value,
 };
 use vmux_path::{AtomicFile, BoundedFile, DirectoryEntries};
 use vmux_profile::{Paths, Profile};
@@ -33,9 +33,9 @@ impl Plugin for FlagsCliPlugin {
 struct FlagCatalogRow {
     key: String,
     kind: String,
-    default: FlagValue,
-    value: FlagValue,
-    override_value: Option<FlagValue>,
+    default: Value,
+    value: Value,
+    override_value: Option<Value>,
     enabled: bool,
     source: String,
     owner: String,
@@ -48,19 +48,9 @@ struct FlagCatalogSnapshot {
     rows: Vec<FlagCatalogRow>,
 }
 
-impl
-    From<(
-        &BTreeMap<String, FlagDefinition>,
-        &FlagLocalOverrides,
-        &FlagEnvOverrides,
-    )> for FlagCatalogSnapshot
-{
+impl From<(&BTreeMap<String, Spec>, &LocalOverrides, &EnvOverrides)> for FlagCatalogSnapshot {
     fn from(
-        (declarations, local, env): (
-            &BTreeMap<String, FlagDefinition>,
-            &FlagLocalOverrides,
-            &FlagEnvOverrides,
-        ),
+        (declarations, local, env): (&BTreeMap<String, Spec>, &LocalOverrides, &EnvOverrides),
     ) -> Self {
         let keys: BTreeSet<&str> = declarations
             .keys()
@@ -72,17 +62,15 @@ impl
         let mut raw_entries = BTreeMap::new();
         for key in &keys {
             let def = declarations.get(*key);
-            let default = def
-                .map(|d| d.default.clone())
-                .unwrap_or(FlagValue::Bool(false));
+            let default = def.map(|d| d.default.clone()).unwrap_or(Value::Bool(false));
             let (value, override_value, source) = if let Some(val) = env.0.get(*key) {
-                (val.clone(), Some(val.clone()), FlagSource::Env)
+                (val.clone(), Some(val.clone()), Source::Env)
             } else if let Some(val) = local.0.get(*key)
                 && def.is_none_or(|d| FlagType::from(val) == FlagType::from(&d.default))
             {
-                (val.clone(), Some(val.clone()), FlagSource::Local)
+                (val.clone(), Some(val.clone()), Source::Local)
             } else {
-                (default.clone(), None, FlagSource::Default)
+                (default.clone(), None, Source::Default)
             };
             raw_enabled.insert(*key, bool::from(&value));
             raw_entries.insert(*key, (def, default, value, override_value, source));
@@ -109,17 +97,17 @@ impl
                     }
                 }
             }
-            let kind = match def.map(|d| d.kind).unwrap_or(FlagKind::Dev) {
-                FlagKind::KillSwitch => "kill_switch",
-                FlagKind::Release => "release",
-                FlagKind::Experiment => "experiment",
-                FlagKind::Dev => "dev",
+            let kind = match def.map(|d| d.kind).unwrap_or(Kind::Dev) {
+                Kind::KillSwitch => "kill_switch",
+                Kind::Release => "release",
+                Kind::Experiment => "experiment",
+                Kind::Dev => "dev",
             };
             let source_label = match source {
-                FlagSource::Default => "default",
-                FlagSource::Cloud => "cloud",
-                FlagSource::Local => "local",
-                FlagSource::Env => "env",
+                Source::Default => "default",
+                Source::Cloud => "cloud",
+                Source::Local => "local",
+                Source::Env => "env",
             };
             rows.push(FlagCatalogRow {
                 key: key.to_string(),
@@ -142,8 +130,8 @@ impl
 struct FlagSetOutput {
     key: String,
     action: String,
-    value: FlagValue,
-    override_value: Option<FlagValue>,
+    value: Value,
+    override_value: Option<Value>,
     enabled: bool,
     source: String,
     path: String,
@@ -158,9 +146,9 @@ impl fmt::Display for FlagSetOutput {
 impl
     TryFrom<(
         &Path,
-        &BTreeMap<String, FlagDefinition>,
-        &FlagLocalOverrides,
-        &FlagEnvOverrides,
+        &BTreeMap<String, Spec>,
+        &LocalOverrides,
+        &EnvOverrides,
         &str,
         &str,
     )> for FlagSetOutput
@@ -170,9 +158,9 @@ impl
     fn try_from(
         (path, declarations, local, env, key, action): (
             &Path,
-            &BTreeMap<String, FlagDefinition>,
-            &FlagLocalOverrides,
-            &FlagEnvOverrides,
+            &BTreeMap<String, Spec>,
+            &LocalOverrides,
+            &EnvOverrides,
             &str,
             &str,
         ),
@@ -186,8 +174,8 @@ impl
             .unwrap_or_else(|| FlagCatalogRow {
                 key: key.to_string(),
                 kind: "dev".into(),
-                default: FlagValue::Bool(false),
-                value: FlagValue::Bool(false),
+                default: Value::Bool(false),
+                value: Value::Bool(false),
                 override_value: None,
                 enabled: false,
                 source: "default".into(),
@@ -214,7 +202,7 @@ struct FlagResetAllOutput {
     path: String,
 }
 
-struct LoadedFlagDeclarations(BTreeMap<String, FlagDefinition>);
+struct LoadedFlagDeclarations(BTreeMap<String, Spec>);
 
 impl TryFrom<(&Query<'_, '_, &FeatureManifest>, Option<&str>)> for LoadedFlagDeclarations {
     type Error = String;
@@ -273,7 +261,7 @@ impl TryFrom<(&Query<'_, '_, &FeatureManifest>, Option<&str>)> for LoadedFlagDec
     }
 }
 
-struct LoadedFlagOverrides(PathBuf, FlagLocalOverrides, FlagEnvOverrides);
+struct LoadedFlagOverrides(PathBuf, LocalOverrides, EnvOverrides);
 
 impl TryFrom<(&CliEnvConfig, Option<&str>)> for LoadedFlagOverrides {
     type Error = String;
@@ -284,12 +272,11 @@ impl TryFrom<(&CliEnvConfig, Option<&str>)> for LoadedFlagOverrides {
             None => Paths::current(),
         };
         let path = paths.storage().flag_overrides();
-        let local =
-            FlagLocalOverrides::try_from(path.as_path()).map_err(|error| error.to_string())?;
+        let local = LocalOverrides::try_from(path.as_path()).map_err(|error| error.to_string())?;
         let env = match env_config.flag_overrides_raw.as_deref() {
-            Some(raw) if !raw.trim().is_empty() => FlagEnvOverrides::try_from(raw)
+            Some(raw) if !raw.trim().is_empty() => EnvOverrides::try_from(raw)
                 .map_err(|error| format!("invalid {ENV_VAR}: {error}"))?,
-            _ => FlagEnvOverrides::default(),
+            _ => EnvOverrides::default(),
         };
         Ok(Self(path, local, env))
     }
@@ -358,7 +345,7 @@ fn set(
         let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
         let outcome = (|| -> Result<u8, String> {
             let key = value("key").ok_or_else(|| "missing feature flag key".to_string())?;
-            if !FlagKey::from(key).is_valid() {
+            if key.parse::<Key>().is_err() {
                 return Err(FlagError::InvalidKey(key.to_string()).to_string());
             }
             let raw_value = value("value").ok_or_else(|| {
@@ -380,7 +367,7 @@ fn set(
                 let expected = declarations
                     .get(key)
                     .map(|def| FlagType::from(&def.default));
-                let parsed = FlagValue::try_from((key, expected, raw_value))
+                let parsed = Value::try_from((key, expected, raw_value))
                     .map_err(|error| error.to_string())?;
                 local.0.insert(key.to_string(), parsed);
             }
@@ -418,7 +405,7 @@ fn unset(
         let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
         let outcome = (|| -> Result<u8, String> {
             let key = value("key").ok_or_else(|| "missing feature flag key".to_string())?;
-            if !FlagKey::from(key).is_valid() {
+            if key.parse::<Key>().is_err() {
                 return Err(FlagError::InvalidKey(key.to_string()).to_string());
             }
             let declarations = LoadedFlagDeclarations::try_from((&manifests, value("root")))?.0;
@@ -469,7 +456,7 @@ fn reset(
                 LoadedFlagOverrides::try_from((&*env_config, value("profile")))?;
             let json = vmux_ecs::cli::CliFlag::from((invocation, "json")).0;
             if let Some(key) = value("key") {
-                if !FlagKey::from(key).is_valid() {
+                if key.parse::<Key>().is_err() {
                     return Err(FlagError::InvalidKey(key.to_string()).to_string());
                 }
                 if !declarations.is_empty()

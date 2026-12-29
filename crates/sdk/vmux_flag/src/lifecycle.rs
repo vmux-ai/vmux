@@ -3,14 +3,13 @@ use bevy_ecs::prelude::*;
 
 use crate::FlagSet;
 use crate::model::{
-    FlagDefinition, FlagError, FlagIndex, FlagLocalOverrides, FlagSource, FlagState, FlagType,
-    LocalOverrideDirty,
+    FlagError, FlagType, Index, Key, LocalOverrideDirty, LocalOverrides, Source, Spec, State,
 };
 use crate::requests::{
-    ApplyFlagSnapshotRequest, ClearLocalFlagOverrideRequest, FlagOverrideFailed,
-    RegisterFlagRequest, SetLocalFlagOverrideRequest,
+    ApplyFlagSnapshotRequest, ClearLocalFlagOverrideRequest, OverrideFailed, RegisterFlagRequest,
+    SetLocalFlagOverrideRequest,
 };
-use crate::rules::FlagCloudSnapshot;
+use crate::rules::CloudSnapshot;
 
 pub(crate) struct FlagLifecyclePlugin;
 
@@ -33,7 +32,7 @@ impl Plugin for FlagLifecyclePlugin {
 
 fn register(
     mut requests: MessageReader<RegisterFlagRequest>,
-    mut index: ResMut<FlagIndex>,
+    mut index: ResMut<Index>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
@@ -42,10 +41,10 @@ fn register(
             commands.entity(entity).insert(request.definition.clone());
             continue;
         }
-        let initial_state = FlagState {
+        let initial_state = State {
             enabled: bool::from(&request.definition.default),
             value: request.definition.default.clone(),
-            source: FlagSource::Default,
+            source: Source::Default,
             variant: None,
         };
         let entity = commands
@@ -57,19 +56,19 @@ fn register(
 
 fn apply_local_overrides(
     mut requests: MessageReader<SetLocalFlagOverrideRequest>,
-    index: Res<FlagIndex>,
-    definitions: Query<&FlagDefinition>,
-    mut locals: Query<&mut FlagLocalOverrides>,
+    index: Res<Index>,
+    definitions: Query<&Spec>,
+    mut locals: Query<&mut LocalOverrides>,
     mut dirties: Query<&mut LocalOverrideDirty>,
-    mut failed: MessageWriter<FlagOverrideFailed>,
+    mut failed: MessageWriter<OverrideFailed>,
     mut commands: Commands,
 ) {
     let (Ok(mut local), Ok(mut dirty)) = (locals.single_mut(), dirties.single_mut()) else {
         return;
     };
     for request in requests.read() {
-        if !request.key.is_valid() {
-            let failure = FlagOverrideFailed {
+        if request.key.0.parse::<Key>().is_err() {
+            let failure = OverrideFailed {
                 error: FlagError::InvalidKey(request.key.0.clone()),
             };
             failed.write(failure.clone());
@@ -81,7 +80,7 @@ fn apply_local_overrides(
                 let expected = FlagType::from(&definition.default);
                 let actual = FlagType::from(&request.value);
                 if expected != actual {
-                    let failure = FlagOverrideFailed {
+                    let failure = OverrideFailed {
                         error: FlagError::TypeMismatch {
                             key: request.key.0.clone(),
                             expected,
@@ -94,7 +93,7 @@ fn apply_local_overrides(
                 }
             }
         } else if !index.0.is_empty() {
-            let failure = FlagOverrideFailed {
+            let failure = OverrideFailed {
                 error: FlagError::UnknownFlag(request.key.0.clone()),
             };
             failed.write(failure.clone());
@@ -110,17 +109,17 @@ fn apply_local_overrides(
 
 fn clear_local_overrides(
     mut requests: MessageReader<ClearLocalFlagOverrideRequest>,
-    mut locals: Query<&mut FlagLocalOverrides>,
+    mut locals: Query<&mut LocalOverrides>,
     mut dirties: Query<&mut LocalOverrideDirty>,
-    mut failed: MessageWriter<FlagOverrideFailed>,
+    mut failed: MessageWriter<OverrideFailed>,
     mut commands: Commands,
 ) {
     let (Ok(mut local), Ok(mut dirty)) = (locals.single_mut(), dirties.single_mut()) else {
         return;
     };
     for request in requests.read() {
-        if !request.key.is_valid() {
-            let failure = FlagOverrideFailed {
+        if request.key.0.parse::<Key>().is_err() {
+            let failure = OverrideFailed {
                 error: FlagError::InvalidKey(request.key.0.clone()),
             };
             failed.write(failure.clone());
@@ -135,7 +134,7 @@ fn clear_local_overrides(
 
 fn apply_snapshot(
     mut requests: MessageReader<ApplyFlagSnapshotRequest>,
-    mut snapshots: Query<&mut FlagCloudSnapshot>,
+    mut snapshots: Query<&mut CloudSnapshot>,
 ) {
     let Ok(mut snapshot) = snapshots.single_mut() else {
         return;

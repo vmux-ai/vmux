@@ -7,9 +7,8 @@ use vmux_account::{ACCOUNT_CLOUD_FLAG, AccountPlugin, PROFILE_SYNC_FLAG};
 use vmux_flag::{
     ApplyFlagSnapshotRequest, AttributeCondition, CONTEXT_ACCOUNT_ID, CONTEXT_APP_VERSION,
     CONTEXT_BUILD_PROFILE, CONTEXT_INSTALLATION_ID, CONTEXT_PLAN, ClearLocalFlagOverrideRequest,
-    CloudFlagRule, FlagChanged, FlagCloudSnapshot, FlagContext, FlagEnvOverrides, FlagKey,
-    FlagSource, FlagValue, Flags, MatchOperator, RolloutRule, SetLocalFlagOverrideRequest,
-    TargetingRule,
+    CloudFlagRule, CloudSnapshot, Context, EnvOverrides, Flags, Key, MatchOperator, RolloutRule,
+    SetLocalFlagOverrideRequest, Source, TargetingRule, Value, ValueChanged,
 };
 use vmux_test::{EventRecorder, EventRecorderPlugin, ScheduleAmbiguityPlugin, TestApp};
 
@@ -22,13 +21,13 @@ impl AccountFlagsFixture {
         let mut app = TestApp::default().with_plugins((
             ScheduleAmbiguityPlugin::IGNORE,
             AccountPlugin::core(),
-            EventRecorderPlugin::<FlagChanged>::default(),
+            EventRecorderPlugin::<ValueChanged>::default(),
         ));
         app.update();
         Self { app }
     }
 
-    fn read(&mut self, key: &str) -> (bool, Option<FlagSource>, Option<String>) {
+    fn read(&mut self, key: &str) -> (bool, Option<Source>, Option<String>) {
         let target = key.to_string();
         self.app
             .world_mut()
@@ -43,27 +42,26 @@ impl AccountFlagsFixture {
     }
 
     fn apply_snapshot(&mut self, revision: u64, rules: BTreeMap<String, CloudFlagRule>) {
-        self.app
-            .send(ApplyFlagSnapshotRequest::from(FlagCloudSnapshot {
-                revision,
-                rules,
-            }));
+        self.app.send(ApplyFlagSnapshotRequest::from(CloudSnapshot {
+            revision,
+            rules,
+        }));
     }
 
-    fn context(&mut self) -> FlagContext {
+    fn context(&mut self) -> Context {
         let world = self.app.world_mut();
-        world.query::<&FlagContext>().single(world).unwrap().clone()
+        world.query::<&Context>().single(world).unwrap().clone()
     }
 
-    fn update_context(&mut self, update: impl FnOnce(&mut FlagContext)) {
+    fn update_context(&mut self, update: impl FnOnce(&mut Context)) {
         let world = self.app.world_mut();
-        let mut ctx = world.query::<&mut FlagContext>().single_mut(world).unwrap();
+        let mut ctx = world.query::<&mut Context>().single_mut(world).unwrap();
         update(&mut ctx);
         self.app.update();
     }
 
-    fn observed_changes(&self) -> &[FlagChanged] {
-        &self.app.assert_resource::<EventRecorder<FlagChanged>>().0
+    fn observed_changes(&self) -> &[ValueChanged] {
+        &self.app.assert_resource::<EventRecorder<ValueChanged>>().0
     }
 }
 
@@ -73,16 +71,16 @@ fn account_flags_register_and_follow_env_over_local_over_cloud_over_default_prec
 
     assert_eq!(
         fixture.read(ACCOUNT_CLOUD_FLAG),
-        (false, Some(FlagSource::Default), None)
+        (false, Some(Source::Default), None)
     );
     assert_eq!(
         fixture.read(PROFILE_SYNC_FLAG),
-        (false, Some(FlagSource::Default), None)
+        (false, Some(Source::Default), None)
     );
 
     let world = fixture.app.world_mut();
-    let definitions: BTreeMap<String, (vmux_flag::FlagKind, String, String)> = world
-        .query::<&vmux_flag::FlagDefinition>()
+    let definitions: BTreeMap<String, (vmux_flag::Kind, String, String)> = world
+        .query::<&vmux_flag::Spec>()
         .iter(world)
         .map(|def| {
             (
@@ -94,7 +92,7 @@ fn account_flags_register_and_follow_env_over_local_over_cloud_over_default_prec
     assert_eq!(
         definitions.get(ACCOUNT_CLOUD_FLAG),
         Some(&(
-            vmux_flag::FlagKind::Release,
+            vmux_flag::Kind::Release,
             "vmux".to_string(),
             "Enable Vmux cloud account authentication and connectivity".to_string(),
         ))
@@ -102,7 +100,7 @@ fn account_flags_register_and_follow_env_over_local_over_cloud_over_default_prec
     assert_eq!(
         definitions.get(PROFILE_SYNC_FLAG),
         Some(&(
-            vmux_flag::FlagKind::Release,
+            vmux_flag::Kind::Release,
             "vmux".to_string(),
             "Enable cloud synchronization for local profiles".to_string(),
         ))
@@ -118,7 +116,7 @@ fn account_flags_register_and_follow_env_over_local_over_cloud_over_default_prec
             (
                 ACCOUNT_CLOUD_FLAG.to_string(),
                 CloudFlagRule {
-                    default_value: Some(FlagValue::Bool(true)),
+                    default_value: Some(Value::Bool(true)),
                     default_variant: Some("cloud-ga".to_string()),
                     targeting: Vec::new(),
                     rollout: None,
@@ -127,7 +125,7 @@ fn account_flags_register_and_follow_env_over_local_over_cloud_over_default_prec
             (
                 PROFILE_SYNC_FLAG.to_string(),
                 CloudFlagRule {
-                    default_value: Some(FlagValue::Bool(true)),
+                    default_value: Some(Value::Bool(true)),
                     default_variant: Some("sync-v1".to_string()),
                     targeting: Vec::new(),
                     rollout: None,
@@ -138,33 +136,33 @@ fn account_flags_register_and_follow_env_over_local_over_cloud_over_default_prec
 
     assert_eq!(
         fixture.read(ACCOUNT_CLOUD_FLAG),
-        (true, Some(FlagSource::Cloud), Some("cloud-ga".to_string()))
+        (true, Some(Source::Cloud), Some("cloud-ga".to_string()))
     );
     assert_eq!(
         fixture.read(PROFILE_SYNC_FLAG),
-        (true, Some(FlagSource::Cloud), Some("sync-v1".to_string()))
+        (true, Some(Source::Cloud), Some("sync-v1".to_string()))
     );
 
     fixture.app.send(SetLocalFlagOverrideRequest {
-        key: FlagKey::from(ACCOUNT_CLOUD_FLAG),
-        value: FlagValue::Bool(false),
+        key: Key::from(ACCOUNT_CLOUD_FLAG),
+        value: Value::Bool(false),
     });
 
     assert_eq!(
         fixture.read(ACCOUNT_CLOUD_FLAG),
-        (false, Some(FlagSource::Local), None)
+        (false, Some(Source::Local), None)
     );
     assert_eq!(
         fixture.read(PROFILE_SYNC_FLAG),
-        (true, Some(FlagSource::Cloud), Some("sync-v1".to_string()))
+        (true, Some(Source::Cloud), Some("sync-v1".to_string()))
     );
 
-    let env_overrides = FlagEnvOverrides::try_from("account.cloud=true,profile.sync=0")
+    let env_overrides = EnvOverrides::try_from("account.cloud=true,profile.sync=0")
         .expect("parse account env overrides");
     {
         let world = fixture.app.world_mut();
         *world
-            .query::<&mut FlagEnvOverrides>()
+            .query::<&mut EnvOverrides>()
             .single_mut(world)
             .unwrap() = env_overrides;
     }
@@ -172,17 +170,17 @@ fn account_flags_register_and_follow_env_over_local_over_cloud_over_default_prec
 
     assert_eq!(
         fixture.read(ACCOUNT_CLOUD_FLAG),
-        (true, Some(FlagSource::Env), None)
+        (true, Some(Source::Env), None)
     );
     assert_eq!(
         fixture.read(PROFILE_SYNC_FLAG),
-        (false, Some(FlagSource::Env), None)
+        (false, Some(Source::Env), None)
     );
 
     {
         let world = fixture.app.world_mut();
         world
-            .query::<&mut FlagEnvOverrides>()
+            .query::<&mut EnvOverrides>()
             .single_mut(world)
             .unwrap()
             .0
@@ -192,23 +190,23 @@ fn account_flags_register_and_follow_env_over_local_over_cloud_over_default_prec
 
     assert_eq!(
         fixture.read(ACCOUNT_CLOUD_FLAG),
-        (false, Some(FlagSource::Local), None)
+        (false, Some(Source::Local), None)
     );
     assert_eq!(
         fixture.read(PROFILE_SYNC_FLAG),
-        (true, Some(FlagSource::Cloud), Some("sync-v1".to_string()))
+        (true, Some(Source::Cloud), Some("sync-v1".to_string()))
     );
 
     fixture.app.send(ClearLocalFlagOverrideRequest {
-        key: FlagKey::from(ACCOUNT_CLOUD_FLAG),
+        key: Key::from(ACCOUNT_CLOUD_FLAG),
     });
 
     assert_eq!(
         fixture.read(ACCOUNT_CLOUD_FLAG),
-        (true, Some(FlagSource::Cloud), Some("cloud-ga".to_string()))
+        (true, Some(Source::Cloud), Some("cloud-ga".to_string()))
     );
 
-    let account_transitions: Vec<(FlagValue, FlagSource)> = fixture
+    let account_transitions: Vec<(Value, Source)> = fixture
         .observed_changes()
         .iter()
         .filter(|change| change.key.as_ref() == ACCOUNT_CLOUD_FLAG)
@@ -217,11 +215,11 @@ fn account_flags_register_and_follow_env_over_local_over_cloud_over_default_prec
     assert_eq!(
         account_transitions,
         vec![
-            (FlagValue::Bool(true), FlagSource::Cloud),
-            (FlagValue::Bool(false), FlagSource::Local),
-            (FlagValue::Bool(true), FlagSource::Env),
-            (FlagValue::Bool(false), FlagSource::Local),
-            (FlagValue::Bool(true), FlagSource::Cloud),
+            (Value::Bool(true), Source::Cloud),
+            (Value::Bool(false), Source::Local),
+            (Value::Bool(true), Source::Env),
+            (Value::Bool(false), Source::Local),
+            (Value::Bool(true), Source::Cloud),
         ]
     );
 }
@@ -235,7 +233,7 @@ fn account_cloud_targeting_and_identity_bucketing_recompute_reactively() {
         BTreeMap::from([(
             ACCOUNT_CLOUD_FLAG.to_string(),
             CloudFlagRule {
-                default_value: Some(FlagValue::Bool(false)),
+                default_value: Some(Value::Bool(false)),
                 default_variant: Some("control".to_string()),
                 targeting: vec![TargetingRule {
                     conditions: vec![
@@ -250,7 +248,7 @@ fn account_cloud_targeting_and_identity_bucketing_recompute_reactively() {
                             values: vec!["acct-".to_string()],
                         },
                     ],
-                    value: FlagValue::Bool(true),
+                    value: Value::Bool(true),
                     variant: Some("pro-cloud".to_string()),
                     rollout: None,
                 }],
@@ -258,7 +256,7 @@ fn account_cloud_targeting_and_identity_bucketing_recompute_reactively() {
                     percentage: 25,
                     bucket_by: String::new(),
                     salt: "account-cloud-2026".to_string(),
-                    value: FlagValue::Bool(true),
+                    value: Value::Bool(true),
                     variant: Some("rollout-25".to_string()),
                 }),
             },
@@ -275,7 +273,7 @@ fn account_cloud_targeting_and_identity_bucketing_recompute_reactively() {
                 .insert(CONTEXT_INSTALLATION_ID.to_string(), installation.clone());
         });
         let (first, source, _) = fixture.read(ACCOUNT_CLOUD_FLAG);
-        assert_eq!(source, Some(FlagSource::Cloud));
+        assert_eq!(source, Some(Source::Cloud));
         fixture.app.update();
         let (second, _, _) = fixture.read(ACCOUNT_CLOUD_FLAG);
         assert_eq!(first, second);
@@ -289,12 +287,12 @@ fn account_cloud_targeting_and_identity_bucketing_recompute_reactively() {
     fixture
         .app
         .world_mut()
-        .write_message(ApplyFlagSnapshotRequest::from(FlagCloudSnapshot {
+        .write_message(ApplyFlagSnapshotRequest::from(CloudSnapshot {
             revision: 2,
             rules: BTreeMap::from([(
                 ACCOUNT_CLOUD_FLAG.to_string(),
                 CloudFlagRule {
-                    default_value: Some(FlagValue::Bool(false)),
+                    default_value: Some(Value::Bool(false)),
                     default_variant: Some("control".to_string()),
                     targeting: vec![TargetingRule {
                         conditions: vec![
@@ -309,7 +307,7 @@ fn account_cloud_targeting_and_identity_bucketing_recompute_reactively() {
                                 values: vec!["acct-".to_string()],
                             },
                         ],
-                        value: FlagValue::Bool(true),
+                        value: Value::Bool(true),
                         variant: Some("pro-cloud".to_string()),
                         rollout: None,
                     }],
@@ -317,7 +315,7 @@ fn account_cloud_targeting_and_identity_bucketing_recompute_reactively() {
                         percentage: 50,
                         bucket_by: String::new(),
                         salt: "account-cloud-2026".to_string(),
-                        value: FlagValue::Bool(true),
+                        value: Value::Bool(true),
                         variant: Some("rollout-50".to_string()),
                     }),
                 },
@@ -330,7 +328,7 @@ fn account_cloud_targeting_and_identity_bucketing_recompute_reactively() {
         });
         let (enabled, source, variant) = fixture.read(ACCOUNT_CLOUD_FLAG);
         assert!(enabled);
-        assert_eq!(source, Some(FlagSource::Cloud));
+        assert_eq!(source, Some(Source::Cloud));
         assert_eq!(variant.as_deref(), Some("rollout-50"));
     }
 
@@ -342,7 +340,7 @@ fn account_cloud_targeting_and_identity_bucketing_recompute_reactively() {
     });
     assert_eq!(
         fixture.read(ACCOUNT_CLOUD_FLAG),
-        (true, Some(FlagSource::Cloud), Some("pro-cloud".to_string()))
+        (true, Some(Source::Cloud), Some("pro-cloud".to_string()))
     );
 }
 
@@ -410,7 +408,7 @@ fn release_flags_plugin_syncs_installation_and_account_identity_into_vmux_flag_c
         BTreeMap::from([(
             ACCOUNT_CLOUD_FLAG.to_string(),
             CloudFlagRule {
-                default_value: Some(FlagValue::Bool(false)),
+                default_value: Some(Value::Bool(false)),
                 default_variant: None,
                 targeting: vec![TargetingRule {
                     conditions: vec![AttributeCondition {
@@ -418,7 +416,7 @@ fn release_flags_plugin_syncs_installation_and_account_identity_into_vmux_flag_c
                         operator: MatchOperator::Equals,
                         values: vec![account.to_string()],
                     }],
-                    value: FlagValue::Bool(true),
+                    value: Value::Bool(true),
                     variant: Some("targeted-account".to_string()),
                     rollout: None,
                 }],
@@ -446,7 +444,7 @@ fn release_flags_plugin_syncs_installation_and_account_identity_into_vmux_flag_c
         fixture.read(ACCOUNT_CLOUD_FLAG),
         (
             true,
-            Some(FlagSource::Cloud),
+            Some(Source::Cloud),
             Some("targeted-account".to_string())
         )
     );
@@ -463,6 +461,6 @@ fn release_flags_plugin_syncs_installation_and_account_identity_into_vmux_flag_c
     assert!(!ctx.attributes.contains_key("workspace_id"));
     assert_eq!(
         fixture.read(ACCOUNT_CLOUD_FLAG),
-        (false, Some(FlagSource::Cloud), None)
+        (false, Some(Source::Cloud), None)
     );
 }

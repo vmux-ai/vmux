@@ -13,7 +13,7 @@ use super::{
 };
 use crate::platform::ReplacedFile;
 use crate::recording::ports::CaptureHandle;
-use crate::recording::{CaptureRecordingStopResponse, CapturedRecording};
+use crate::recording::{CapturedRecording, RecordingStopResponse};
 use crate::storage::{DirectoryRemoved, DirectoryTreeCreated, FileMetadata, FileRemoved};
 
 pub(super) struct RecordingDeliveryPlugin;
@@ -314,14 +314,14 @@ fn cleanup(
 fn respond(
     receipts: Query<(Entity, &StopReceipt)>,
     results: Query<&TerminalOutcome, With<Attempt>>,
-    mut responses: MessageWriter<CaptureRecordingStopResponse>,
+    mut responses: MessageWriter<RecordingStopResponse>,
     mut commands: Commands,
 ) {
     for (entity, receipt) in &receipts {
         let Ok(result) = results.get(receipt.attempt) else {
             continue;
         };
-        responses.write(CaptureRecordingStopResponse {
+        responses.write(RecordingStopResponse {
             request_id: receipt.request_id,
             result: result.0.clone(),
         });

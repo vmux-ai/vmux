@@ -4,10 +4,10 @@ use vmux_feature::RegistryPlugin;
 use vmux_feature::manifest::{FeatureManifest, FeaturePlugin};
 
 use super::*;
-use crate::flag::{Declaration, Value};
+use crate::flag::{Declaration, Value as ApiValue};
 use crate::{
-    ClearLocalFlagOverrideRequest, FlagClass, FlagDefinition, FlagKey, FlagKind, FlagLifecycle,
-    FlagPlugin, FlagState, FlagType, FlagValue, SetLocalFlagOverrideRequest,
+    ClearLocalFlagOverrideRequest, FlagClass, FlagLifecycle, FlagPlugin, FlagType, Key, Kind,
+    SetLocalFlagOverrideRequest, Spec, State, Value,
 };
 
 struct GatedFeature;
@@ -123,7 +123,7 @@ fn manifest_flags_auto_register_and_reactively_gate_surfaces_without_restart() {
 
     let registered = app
         .world_mut()
-        .query::<(&FlagDefinition, &FlagState)>()
+        .query::<(&Spec, &State)>()
         .iter(app.world())
         .map(|(def, state)| {
             (
@@ -135,23 +135,23 @@ fn manifest_flags_auto_register_and_reactively_gate_surfaces_without_restart() {
     assert_eq!(registered.len(), 4);
     assert_eq!(
         registered["demo.root"],
-        (FlagKind::Release, "Master gate for gated_demo".into(), true)
+        (Kind::Release, "Master gate for gated_demo".into(), true)
     );
     assert_eq!(
         registered["demo.page"],
-        (FlagKind::Experiment, "Gate for demo page".into(), true)
+        (Kind::Experiment, "Gate for demo page".into(), true)
     );
     assert_eq!(
         registered["demo.command"],
         (
-            FlagKind::KillSwitch,
+            Kind::KillSwitch,
             "Kill switch for demo command".into(),
             false
         )
     );
     assert_eq!(
         registered["demo.tool"],
-        (FlagKind::Dev, "Gate for demo tool".into(), true)
+        (Kind::Dev, "Gate for demo tool".into(), true)
     );
 
     let snapshot = |world: &mut World| {
@@ -161,7 +161,7 @@ fn manifest_flags_auto_register_and_reactively_gate_surfaces_without_restart() {
             .unwrap()
             .enabled;
         let surfaces = world
-            .query::<&FlagGatedSurface>()
+            .query::<&GatedSurface>()
             .iter(world)
             .map(|surface| ((surface.kind, surface.target.clone()), surface.enabled))
             .collect::<BTreeMap<_, _>>();
@@ -177,16 +177,16 @@ fn manifest_flags_auto_register_and_reactively_gate_surfaces_without_restart() {
     assert!(surfaces[&(GatedSurfaceKind::Tool, "demo_inspect".into())]);
 
     app.world_mut().write_message(SetLocalFlagOverrideRequest {
-        key: FlagKey::from("demo.command"),
-        value: FlagValue::Bool(true),
+        key: Key::from("demo.command"),
+        value: Value::Bool(true),
     });
     app.update();
     let (_, surfaces) = snapshot(app.world_mut());
     assert!(surfaces[&(GatedSurfaceKind::Command, "demo.run".into())]);
 
     app.world_mut().write_message(SetLocalFlagOverrideRequest {
-        key: FlagKey::from("demo.page"),
-        value: FlagValue::Bool(false),
+        key: Key::from("demo.page"),
+        value: Value::Bool(false),
     });
     app.update();
     let (gate, surfaces) = snapshot(app.world_mut());
@@ -196,8 +196,8 @@ fn manifest_flags_auto_register_and_reactively_gate_surfaces_without_restart() {
     assert!(!surfaces[&(GatedSurfaceKind::Tool, "demo_inspect".into())]);
 
     app.world_mut().write_message(SetLocalFlagOverrideRequest {
-        key: FlagKey::from("demo.root"),
-        value: FlagValue::Bool(false),
+        key: Key::from("demo.root"),
+        value: Value::Bool(false),
     });
     app.update();
     let (gate, surfaces) = snapshot(app.world_mut());
@@ -209,11 +209,11 @@ fn manifest_flags_auto_register_and_reactively_gate_surfaces_without_restart() {
 
     app.world_mut()
         .write_message(ClearLocalFlagOverrideRequest {
-            key: FlagKey::from("demo.root"),
+            key: Key::from("demo.root"),
         });
     app.world_mut()
         .write_message(ClearLocalFlagOverrideRequest {
-            key: FlagKey::from("demo.page"),
+            key: Key::from("demo.page"),
         });
     app.update();
     let (gate, surfaces) = snapshot(app.world_mut());
@@ -285,19 +285,19 @@ fn manifest_only_flag_registers_and_gates_surfaces() {
     assert_eq!(parsed.flags[0].value_type, FlagType::Boolean);
     assert_eq!(parsed.flags[0].class, FlagClass::Release);
     assert_eq!(parsed.flags[0].lifecycle, FlagLifecycle::Temporary);
-    assert_eq!(parsed.flags[0].default, Value::Boolean(false));
+    assert_eq!(parsed.flags[0].default, ApiValue::Boolean(false));
 
     assert_eq!(parsed.flags[1].key, "rollout.limit");
     assert_eq!(parsed.flags[1].value_type, FlagType::Integer);
     assert_eq!(parsed.flags[1].class, FlagClass::Release);
     assert_eq!(parsed.flags[1].lifecycle, FlagLifecycle::Permanent);
-    assert_eq!(parsed.flags[1].default, Value::Integer(42));
+    assert_eq!(parsed.flags[1].default, ApiValue::Integer(42));
 
     assert_eq!(parsed.flags[2].key, "release.channel");
     assert_eq!(parsed.flags[2].value_type, FlagType::String);
     assert_eq!(parsed.flags[2].class, FlagClass::Release);
     assert_eq!(parsed.flags[2].lifecycle, FlagLifecycle::Permanent);
-    assert_eq!(parsed.flags[2].default, Value::String("canary".into()));
+    assert_eq!(parsed.flags[2].default, ApiValue::String("canary".into()));
 
     for invalid in [
         r#"(flags: [(key: "bad.type", type: Integer, default: false)])"#,
@@ -323,7 +323,7 @@ fn manifest_only_flag_registers_and_gates_surfaces() {
 
     let registered = app
         .world_mut()
-        .query::<(&FlagDefinition, &FlagState)>()
+        .query::<(&Spec, &State)>()
         .iter(app.world())
         .map(|(def, state)| {
             (
@@ -340,35 +340,25 @@ fn manifest_only_flag_registers_and_gates_surfaces() {
     assert_eq!(registered.len(), 3);
     assert_eq!(
         registered["account.cloud"],
-        (
-            FlagKind::Release,
-            FlagValue::Bool(false),
-            FlagValue::Bool(false),
-            false
-        )
+        (Kind::Release, Value::Bool(false), Value::Bool(false), false)
     );
     assert_eq!(
         registered["rollout.limit"],
-        (
-            FlagKind::Release,
-            FlagValue::Int(42),
-            FlagValue::Int(42),
-            true
-        )
+        (Kind::Release, Value::Int(42), Value::Int(42), true)
     );
     assert_eq!(
         registered["release.channel"],
         (
-            FlagKind::Release,
-            FlagValue::String("canary".into()),
-            FlagValue::String("canary".into()),
+            Kind::Release,
+            Value::String("canary".into()),
+            Value::String("canary".into()),
             true,
         )
     );
 
     let read_surfaces = |world: &mut World| {
         world
-            .query::<&FlagGatedSurface>()
+            .query::<&GatedSurface>()
             .iter(world)
             .map(|surface| ((surface.kind, surface.target.clone()), surface.enabled))
             .collect::<BTreeMap<_, _>>()
@@ -380,8 +370,8 @@ fn manifest_only_flag_registers_and_gates_surfaces() {
     assert!(!initial[&(GatedSurfaceKind::Tool, "concise_tool".into())]);
 
     app.world_mut().write_message(SetLocalFlagOverrideRequest {
-        key: FlagKey::from("account.cloud"),
-        value: FlagValue::Bool(true),
+        key: Key::from("account.cloud"),
+        value: Value::Bool(true),
     });
     app.update();
 
@@ -392,7 +382,7 @@ fn manifest_only_flag_registers_and_gates_surfaces() {
 
     app.world_mut()
         .write_message(ClearLocalFlagOverrideRequest {
-            key: FlagKey::from("account.cloud"),
+            key: Key::from("account.cloud"),
         });
     app.update();
 
@@ -405,27 +395,22 @@ fn manifest_only_flag_registers_and_gates_surfaces() {
 #[test]
 fn untagged_flag_value_roundtrips_cleanly_in_ron_and_json() {
     let cases = [
-        (FlagValue::Bool(false), "false", "false"),
-        (FlagValue::Bool(true), "true", "true"),
-        (FlagValue::Int(42), "42", "42"),
-        (FlagValue::Int(-7), "-7", "-7"),
-        (
-            FlagValue::String("canary".into()),
-            "\"canary\"",
-            "\"canary\"",
-        ),
+        (Value::Bool(false), "false", "false"),
+        (Value::Bool(true), "true", "true"),
+        (Value::Int(42), "42", "42"),
+        (Value::Int(-7), "-7", "-7"),
+        (Value::String("canary".into()), "\"canary\"", "\"canary\""),
     ];
     for (value, expected_ron, expected_json) in cases {
-        let encoded_ron = ron::to_string(&value).expect("serialize FlagValue to RON");
+        let encoded_ron = ron::to_string(&value).expect("serialize Value to RON");
         assert_eq!(encoded_ron, expected_ron);
-        let decoded_ron: FlagValue =
-            ron::from_str(&encoded_ron).expect("deserialize FlagValue from RON");
+        let decoded_ron: Value = ron::from_str(&encoded_ron).expect("deserialize Value from RON");
         assert_eq!(decoded_ron, value);
 
-        let encoded_json = serde_json::to_string(&value).expect("serialize FlagValue to JSON");
+        let encoded_json = serde_json::to_string(&value).expect("serialize Value to JSON");
         assert_eq!(encoded_json, expected_json);
-        let decoded_json: FlagValue =
-            serde_json::from_str(&encoded_json).expect("deserialize FlagValue from JSON");
+        let decoded_json: Value =
+            serde_json::from_str(&encoded_json).expect("deserialize Value from JSON");
         assert_eq!(decoded_json, value);
     }
 

@@ -1,7 +1,7 @@
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::{EntityEvent, Has, MessageWriter, On, Query};
 use vmux_ecs::UiEvent;
-use vmux_inspect::InspectTraceControlRequest;
+use vmux_inspect::TraceControlRequest;
 
 use super::InspectorSession;
 use super::service_bridge::{ServiceInspectControlRequest, ServiceRuntime};
@@ -32,7 +32,7 @@ fn on_toggle(
     targets: Query<(&RuntimeTarget, Has<ServiceRuntime>)>,
     local: Query<&vmux_inspect::RuntimeIdentity>,
     mut sessions: Query<&mut InspectorSession>,
-    mut local_control: MessageWriter<InspectTraceControlRequest>,
+    mut local_control: MessageWriter<TraceControlRequest>,
     mut remote_control: MessageWriter<ServiceInspectControlRequest>,
 ) {
     let page = event.event_target();
@@ -58,7 +58,7 @@ fn on_toggle(
     } else if is_external {
         session.status_error = Some("Trace control is not supported for this runtime".to_string());
     } else {
-        local_control.write(InspectTraceControlRequest {
+        local_control.write(TraceControlRequest {
             correlation_id: 0,
             recording: Some(event.payload.recording),
             clear: false,
@@ -72,7 +72,7 @@ fn on_clear(
     targets: Query<(&RuntimeTarget, Has<ServiceRuntime>)>,
     local: Query<&vmux_inspect::RuntimeIdentity>,
     mut sessions: Query<&mut InspectorSession>,
-    mut local_control: MessageWriter<InspectTraceControlRequest>,
+    mut local_control: MessageWriter<TraceControlRequest>,
     mut remote_control: MessageWriter<ServiceInspectControlRequest>,
 ) {
     let page = event.event_target();
@@ -104,7 +104,7 @@ fn on_clear(
         session.selected_trace_seq = None;
         session.trace_limit = 200;
         session.trace_loading_more = false;
-        local_control.write(InspectTraceControlRequest {
+        local_control.write(TraceControlRequest {
             correlation_id: 0,
             recording: None,
             clear: true,

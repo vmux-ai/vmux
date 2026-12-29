@@ -5,28 +5,26 @@ use bevy_ecs::prelude::*;
 
 #[cfg(feature = "manifest-gate")]
 pub use manifest_gate::{
-    FlagGatedSurface, GatedSurfaceKind, ManifestCapabilityGate, ManifestFlagGatePlugin,
+    GatedSurface, GatedSurfaceKind, ManifestCapabilityGate, ManifestFlagGatePlugin,
     ManifestFlagGateSet, ManifestGateIndex, ManifestGates,
 };
 #[cfg(feature = "ecs")]
-pub use model::FlagIndex;
+pub use model::Index;
 pub use model::{
     CONTEXT_ACCOUNT_ID, CONTEXT_APP_VERSION, CONTEXT_ARCH, CONTEXT_BUILD_PROFILE, CONTEXT_CHANNEL,
-    CONTEXT_INSTALLATION_ID, CONTEXT_OS, CONTEXT_PLAN, ENV_VAR, FlagClass, FlagContext,
-    FlagDefinition, FlagEnvOverrides, FlagError, FlagKey, FlagKind, FlagLifecycle,
-    FlagLocalOverrides, FlagOfflinePolicy, FlagParseError, FlagSource, FlagState, FlagType,
-    FlagValue, ManifestFlagDefinition,
+    CONTEXT_INSTALLATION_ID, CONTEXT_OS, CONTEXT_PLAN, Context, ENV_VAR, EnvOverrides, FlagClass,
+    FlagError, FlagLifecycle, FlagOfflinePolicy, FlagParseError, FlagType, Key, Kind,
+    LocalOverrides, ManifestFlagDefinition, Source, Spec, State, Value,
 };
 #[cfg(feature = "ecs")]
 pub use query::Flags;
 #[cfg(feature = "ecs")]
 pub use requests::{
-    ApplyFlagSnapshotRequest, ClearLocalFlagOverrideRequest, FlagChanged, FlagExposure,
-    FlagOverrideFailed, RecordFlagExposureRequest, RegisterFlagRequest,
-    SetLocalFlagOverrideRequest,
+    ApplyFlagSnapshotRequest, ClearLocalFlagOverrideRequest, Exposure, OverrideFailed,
+    RecordFlagExposureRequest, RegisterFlagRequest, SetLocalFlagOverrideRequest, ValueChanged,
 };
 pub use rules::{
-    AttributeCondition, CloudFlagRule, FlagCloudSnapshot, MatchOperator, RolloutRule, TargetingRule,
+    AttributeCondition, CloudFlagRule, CloudSnapshot, MatchOperator, RolloutRule, TargetingRule,
 };
 #[cfg(feature = "ecs")]
 pub use runtime::{
@@ -35,7 +33,7 @@ pub use runtime::{
     Receive, RefreshFailed, ReleaseProvider, RuntimePlugin, Set, SnapshotAccepted, Tick,
 };
 #[cfg(feature = "sync")]
-pub use sync::{FlagOverrideStore, FlagOverrideSyncPlugin, FlagOverrideSyncSet};
+pub use sync::{FlagOverrideSyncPlugin, FlagOverrideSyncSet, OverrideStore};
 
 #[cfg(feature = "cache")]
 pub mod cache;
@@ -87,15 +85,15 @@ pub struct FlagPlugin;
 #[cfg(feature = "ecs")]
 impl Plugin for FlagPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<FlagIndex>()
+        app.init_resource::<Index>()
             .add_message::<RegisterFlagRequest>()
             .add_message::<SetLocalFlagOverrideRequest>()
             .add_message::<ClearLocalFlagOverrideRequest>()
             .add_message::<ApplyFlagSnapshotRequest>()
             .add_message::<RecordFlagExposureRequest>()
-            .add_message::<FlagChanged>()
-            .add_message::<FlagExposure>()
-            .add_message::<FlagOverrideFailed>()
+            .add_message::<ValueChanged>()
+            .add_message::<Exposure>()
+            .add_message::<OverrideFailed>()
             .configure_sets(
                 Update,
                 (FlagSet::Register, FlagSet::Evaluate, FlagSet::Notify).chain(),
@@ -121,38 +119,22 @@ impl Plugin for FlagPlugin {
             .iter(world)
             .next()
             .unwrap_or_else(|| world.spawn((Name::new("Flag runtime"), FlagRuntime)).id());
+        if world.query::<&EnvOverrides>().iter(world).next().is_none() {
+            world.entity_mut(runtime).insert(EnvOverrides::default());
+        }
         if world
-            .query::<&FlagEnvOverrides>()
+            .query::<&LocalOverrides>()
             .iter(world)
             .next()
             .is_none()
         {
-            world
-                .entity_mut(runtime)
-                .insert(FlagEnvOverrides::default());
+            world.entity_mut(runtime).insert(LocalOverrides::default());
         }
-        if world
-            .query::<&FlagLocalOverrides>()
-            .iter(world)
-            .next()
-            .is_none()
-        {
-            world
-                .entity_mut(runtime)
-                .insert(FlagLocalOverrides::default());
+        if world.query::<&CloudSnapshot>().iter(world).next().is_none() {
+            world.entity_mut(runtime).insert(CloudSnapshot::default());
         }
-        if world
-            .query::<&FlagCloudSnapshot>()
-            .iter(world)
-            .next()
-            .is_none()
-        {
-            world
-                .entity_mut(runtime)
-                .insert(FlagCloudSnapshot::default());
-        }
-        if world.query::<&FlagContext>().iter(world).next().is_none() {
-            world.entity_mut(runtime).insert(FlagContext::default());
+        if world.query::<&Context>().iter(world).next().is_none() {
+            world.entity_mut(runtime).insert(Context::default());
         }
         if world
             .query::<&model::LocalOverrideDirty>()

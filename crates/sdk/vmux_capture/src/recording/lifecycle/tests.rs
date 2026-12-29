@@ -90,12 +90,12 @@ impl Fixture {
         }
     }
 
-    fn start_request(&self, request_id: [u8; 16], gif: bool) -> CaptureRecordingStartRequest {
-        CaptureRecordingStartRequest {
+    fn start_request(&self, request_id: [u8; 16], gif: bool) -> RecordingStartRequest {
+        RecordingStartRequest {
             request_id,
-            target: CaptureTarget {
+            target: Target {
                 window: self.window,
-                size: CaptureSize::new(1280, 800),
+                size: Size::from((1280, 800)),
                 scale: 1.0,
                 crop: None,
             },
@@ -148,13 +148,11 @@ impl Fixture {
     }
 
     fn stop(&mut self, request_id: [u8; 16], name: &str) {
-        self.app
-            .world_mut()
-            .write_message(CaptureRecordingStopRequest {
-                request_id,
-                dir: None,
-                name: Some(name.into()),
-            });
+        self.app.world_mut().write_message(RecordingStopRequest {
+            request_id,
+            dir: None,
+            name: Some(name.into()),
+        });
         self.app.update();
     }
 
@@ -171,26 +169,24 @@ impl Fixture {
         self.app.update();
     }
 
-    fn stop_responses(&mut self) -> Vec<CaptureRecordingStopResponse> {
+    fn stop_responses(&mut self) -> Vec<RecordingStopResponse> {
         self.app
             .world_mut()
-            .resource_mut::<Messages<CaptureRecordingStopResponse>>()
+            .resource_mut::<Messages<RecordingStopResponse>>()
             .drain()
             .collect()
     }
 
-    fn start_responses(&mut self) -> Vec<CaptureRecordingStartResponse> {
+    fn start_responses(&mut self) -> Vec<RecordingStartResponse> {
         self.app
             .world_mut()
-            .resource_mut::<Messages<CaptureRecordingStartResponse>>()
+            .resource_mut::<Messages<RecordingStartResponse>>()
             .drain()
             .collect()
     }
 
     fn automatic(&mut self) {
-        self.app
-            .world_mut()
-            .write_message(CaptureRecordingFinishRequest);
+        self.app.world_mut().write_message(RecordingFinishRequest);
         self.app.update();
         self.encoded(Ok(750), true);
     }
@@ -319,14 +315,11 @@ fn same_frame_stop_receipts_share_the_first_accepted_destination() {
     fixture.start([8; 16], false);
     fixture.opened();
     for (request_id, name) in [([9; 16], "first"), ([10; 16], "second")] {
-        fixture
-            .app
-            .world_mut()
-            .write_message(CaptureRecordingStopRequest {
-                request_id,
-                dir: None,
-                name: Some(name.into()),
-            });
+        fixture.app.world_mut().write_message(RecordingStopRequest {
+            request_id,
+            dir: None,
+            name: Some(name.into()),
+        });
     }
     fixture.app.update();
     fixture.encoded(Ok(50), false);
@@ -545,10 +538,7 @@ fn pause_keeps_the_deadline_and_expiry_finishes_the_current_attempt() {
     let mut fixture = Fixture::new();
     fixture.start([23; 16], false);
     fixture.opened();
-    fixture
-        .app
-        .world_mut()
-        .write_message(CaptureRecordingPauseRequest);
+    fixture.app.world_mut().write_message(RecordingPauseRequest);
     fixture.app.update();
     let entity = fixture.native.as_ref().unwrap().0.attempt;
     fixture
@@ -706,7 +696,7 @@ fn cancel_request_drains_without_publishing_its_output() {
     fixture
         .app
         .world_mut()
-        .write_message(CaptureRecordingCancelRequest {
+        .write_message(RecordingCancelRequest {
             reason: Some("profile retired".into()),
         });
     fixture.app.update();

@@ -14,7 +14,7 @@ use crate::feature_flags::state::{
     AssignmentRow, ChangeRow, FeaturesUiState, FlagRow, HistoryRow, InspectionRow,
 };
 use vmux_flag::flag::Configuration;
-use vmux_flag::inspection::FlagInspection;
+use vmux_flag::inspection::InspectionCache;
 
 pub(super) struct ProjectionPlugin;
 
@@ -194,7 +194,7 @@ fn emit(
     drafts: Query<(&Name, &Revision, &ChildOf, &Draft)>,
     history: Query<(&ChildOf, &History)>,
     declarations: Declarations,
-    inspection: FlagInspection,
+    inspection: Res<InspectionCache>,
     mut writer: UiStateWriter<FeaturesUiState>,
     access: Access,
 ) {
@@ -217,8 +217,11 @@ fn emit(
             });
         let defaults = declarations.defaults(&environment);
         let inspection_rows = inspection
-            .rows(&environment)
-            .into_iter()
+            .rows_by_environment
+            .get(&environment)
+            .unwrap_or(&inspection.declarations)
+            .iter()
+            .cloned()
             .map(|entry| {
                 let mut row = InspectionRow::from(entry);
                 if row.key == selection.key {
@@ -229,12 +232,12 @@ fn emit(
             .collect();
         let mut state = FeaturesUiState {
             assignments: inspection
-                .generations(&environment)
-                .into_iter()
-                .map(AssignmentRow::from)
-                .collect(),
+                .assignments_by_environment
+                .get(&environment)
+                .map(|rows| rows.iter().cloned().map(AssignmentRow::from).collect())
+                .unwrap_or_default(),
             inspection: inspection_rows,
-            can_override: inspection.allows_overrides(),
+            can_override: inspection.can_override,
             override_error: outcome.map_or(String::new(), |o| o.0.clone()),
             environment: environment.clone(),
             environments: declarations

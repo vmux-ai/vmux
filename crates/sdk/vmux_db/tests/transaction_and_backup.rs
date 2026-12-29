@@ -4,43 +4,43 @@ use std::time::{Duration, Instant};
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_db::{
-    DbBackupCompleted, DbBackupRequest, DbError, DbFailed, DbLocation, DbMigrateRequest,
-    DbMigration, DbMigrationCompleted, DbParam, DbPlugin, DbQueryCompleted, DbQueryRequest, DbSet,
-    DbState, DbStatement, DbTransactionCompleted, DbTransactionRequest, DbValue,
+    BackupCompleted, BackupRequest, DbError, DbPlugin, DbSet, Failed, Location, MigrateRequest,
+    Migration, MigrationCompleted, Param, QueryCompleted, QueryRequest, State, Statement,
+    TransactionCompleted, TransactionRequest, Value,
 };
 
 #[derive(Resource, Default)]
 struct RecordedEvents {
-    migrations: Vec<DbMigrationCompleted>,
-    transactions: Vec<DbTransactionCompleted>,
-    backups: Vec<DbBackupCompleted>,
-    queries: Vec<DbQueryCompleted>,
-    failures: Vec<DbFailed>,
+    migrations: Vec<MigrationCompleted>,
+    transactions: Vec<TransactionCompleted>,
+    backups: Vec<BackupCompleted>,
+    queries: Vec<QueryCompleted>,
+    failures: Vec<Failed>,
 }
 
 fn capture_migrations(
-    mut reader: MessageReader<DbMigrationCompleted>,
+    mut reader: MessageReader<MigrationCompleted>,
     mut out: ResMut<RecordedEvents>,
 ) {
     out.migrations.extend(reader.read().copied());
 }
 
 fn capture_transactions(
-    mut reader: MessageReader<DbTransactionCompleted>,
+    mut reader: MessageReader<TransactionCompleted>,
     mut out: ResMut<RecordedEvents>,
 ) {
     out.transactions.extend(reader.read().cloned());
 }
 
-fn capture_backups(mut reader: MessageReader<DbBackupCompleted>, mut out: ResMut<RecordedEvents>) {
+fn capture_backups(mut reader: MessageReader<BackupCompleted>, mut out: ResMut<RecordedEvents>) {
     out.backups.extend(reader.read().cloned());
 }
 
-fn capture_queries(mut reader: MessageReader<DbQueryCompleted>, mut out: ResMut<RecordedEvents>) {
+fn capture_queries(mut reader: MessageReader<QueryCompleted>, mut out: ResMut<RecordedEvents>) {
     out.queries.extend(reader.read().cloned());
 }
 
-fn capture_failures(mut reader: MessageReader<DbFailed>, mut out: ResMut<RecordedEvents>) {
+fn capture_failures(mut reader: MessageReader<Failed>, mut out: ResMut<RecordedEvents>) {
     out.failures.extend(reader.read().cloned());
 }
 
@@ -82,12 +82,12 @@ fn atomic_transaction_commits_multiple_tables_together() {
     let mut app = build_app();
     let db = app
         .world_mut()
-        .spawn(DbLocation::Memory("tx_commit_two_tables".into()))
+        .spawn(Location::Memory("tx_commit_two_tables".into()))
         .id();
 
-    app.world_mut().write_message(DbMigrateRequest {
+    app.world_mut().write_message(MigrateRequest {
         db,
-        migrations: vec![DbMigration {
+        migrations: vec![Migration {
             version: 1,
             name: "create_accounts_and_ledger".into(),
             sql: "CREATE TABLE accounts (id INTEGER PRIMARY KEY, balance INTEGER NOT NULL CHECK (balance >= 0));
@@ -99,33 +99,33 @@ fn atomic_transaction_commits_multiple_tables_together() {
         world.resource::<RecordedEvents>().migrations.len() == 1
     });
 
-    app.world_mut().write_message(DbTransactionRequest {
+    app.world_mut().write_message(TransactionRequest {
         db,
         tag: "seed_transfer".into(),
         statements: vec![
-            DbStatement {
+            Statement {
                 sql: "INSERT INTO accounts (id, balance) VALUES (?1, ?2)".into(),
-                params: vec![DbParam::Integer(1), DbParam::Integer(500)],
+                params: vec![Param::Integer(1), Param::Integer(500)],
             },
-            DbStatement {
+            Statement {
                 sql: "INSERT INTO accounts (id, balance) VALUES (?1, ?2)".into(),
-                params: vec![DbParam::Integer(2), DbParam::Integer(100)],
+                params: vec![Param::Integer(2), Param::Integer(100)],
             },
-            DbStatement {
+            Statement {
                 sql: "UPDATE accounts SET balance = balance - ?1 WHERE id = ?2".into(),
-                params: vec![DbParam::Integer(150), DbParam::Integer(1)],
+                params: vec![Param::Integer(150), Param::Integer(1)],
             },
-            DbStatement {
+            Statement {
                 sql: "UPDATE accounts SET balance = balance + ?1 WHERE id = ?2".into(),
-                params: vec![DbParam::Integer(150), DbParam::Integer(2)],
+                params: vec![Param::Integer(150), Param::Integer(2)],
             },
-            DbStatement {
+            Statement {
                 sql: "INSERT INTO ledger (account_id, delta) VALUES (?1, ?2), (?3, ?4)".into(),
                 params: vec![
-                    DbParam::Integer(1),
-                    DbParam::Integer(-150),
-                    DbParam::Integer(2),
-                    DbParam::Integer(150),
+                    Param::Integer(1),
+                    Param::Integer(-150),
+                    Param::Integer(2),
+                    Param::Integer(150),
                 ],
             },
         ],
@@ -140,13 +140,13 @@ fn atomic_transaction_commits_multiple_tables_together() {
     assert_eq!(completed.total_rows_affected, 6);
     assert!(app.world().resource::<RecordedEvents>().failures.is_empty());
 
-    app.world_mut().write_message(DbQueryRequest {
+    app.world_mut().write_message(QueryRequest {
         db,
         tag: "check_accounts".into(),
         sql: "SELECT id, balance FROM accounts ORDER BY id ASC".into(),
         params: Vec::new(),
     });
-    app.world_mut().write_message(DbQueryRequest {
+    app.world_mut().write_message(QueryRequest {
         db,
         tag: "check_ledger".into(),
         sql: "SELECT account_id, delta FROM ledger ORDER BY id ASC".into(),
@@ -164,11 +164,11 @@ fn atomic_transaction_commits_multiple_tables_together() {
     assert_eq!(accounts.rows.len(), 2);
     assert_eq!(
         accounts.rows[0].values,
-        vec![DbValue::Integer(1), DbValue::Integer(350)]
+        vec![Value::Integer(1), Value::Integer(350)]
     );
     assert_eq!(
         accounts.rows[1].values,
-        vec![DbValue::Integer(2), DbValue::Integer(250)]
+        vec![Value::Integer(2), Value::Integer(250)]
     );
 
     let ledger = queries
@@ -178,11 +178,11 @@ fn atomic_transaction_commits_multiple_tables_together() {
     assert_eq!(ledger.rows.len(), 2);
     assert_eq!(
         ledger.rows[0].values,
-        vec![DbValue::Integer(1), DbValue::Integer(-150)]
+        vec![Value::Integer(1), Value::Integer(-150)]
     );
     assert_eq!(
         ledger.rows[1].values,
-        vec![DbValue::Integer(2), DbValue::Integer(150)]
+        vec![Value::Integer(2), Value::Integer(150)]
     );
 }
 
@@ -191,12 +191,12 @@ fn atomic_transaction_rolls_back_all_statements_on_constraint_violation() {
     let mut app = build_app();
     let db = app
         .world_mut()
-        .spawn(DbLocation::Memory("tx_rollback_constraint".into()))
+        .spawn(Location::Memory("tx_rollback_constraint".into()))
         .id();
 
-    app.world_mut().write_message(DbMigrateRequest {
+    app.world_mut().write_message(MigrateRequest {
         db,
-        migrations: vec![DbMigration {
+        migrations: vec![Migration {
             version: 1,
             name: "create_unique_and_checked_tables".into(),
             sql: "CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE);
@@ -208,20 +208,17 @@ fn atomic_transaction_rolls_back_all_statements_on_constraint_violation() {
         world.resource::<RecordedEvents>().migrations.len() == 1
     });
 
-    app.world_mut().write_message(DbTransactionRequest {
+    app.world_mut().write_message(TransactionRequest {
         db,
         tag: "failing_check_tx".into(),
         statements: vec![
-            DbStatement {
+            Statement {
                 sql: "INSERT INTO users (id, email) VALUES (?1, ?2)".into(),
-                params: vec![
-                    DbParam::Integer(1),
-                    DbParam::Text("alice@example.com".into()),
-                ],
+                params: vec![Param::Integer(1), Param::Text("alice@example.com".into())],
             },
-            DbStatement {
+            Statement {
                 sql: "INSERT INTO quotas (user_id, remaining) VALUES (?1, ?2)".into(),
-                params: vec![DbParam::Integer(1), DbParam::Integer(-5)],
+                params: vec![Param::Integer(1), Param::Integer(-5)],
             },
         ],
     });
@@ -240,17 +237,17 @@ fn atomic_transaction_rolls_back_all_statements_on_constraint_violation() {
             .is_empty()
     );
 
-    app.world_mut().write_message(DbTransactionRequest {
+    app.world_mut().write_message(TransactionRequest {
         db,
         tag: "failing_unique_tx".into(),
         statements: vec![
-            DbStatement {
+            Statement {
                 sql: "INSERT INTO users (id, email) VALUES (?1, ?2)".into(),
-                params: vec![DbParam::Integer(2), DbParam::Text("bob@example.com".into())],
+                params: vec![Param::Integer(2), Param::Text("bob@example.com".into())],
             },
-            DbStatement {
+            Statement {
                 sql: "INSERT INTO users (id, email) VALUES (?1, ?2)".into(),
-                params: vec![DbParam::Integer(3), DbParam::Text("bob@example.com".into())],
+                params: vec![Param::Integer(3), Param::Text("bob@example.com".into())],
             },
         ],
     });
@@ -262,13 +259,13 @@ fn atomic_transaction_rolls_back_all_statements_on_constraint_violation() {
         DbError::Sqlite(_)
     ));
 
-    app.world_mut().write_message(DbQueryRequest {
+    app.world_mut().write_message(QueryRequest {
         db,
         tag: "verify_zero_users".into(),
         sql: "SELECT COUNT(*) FROM users".into(),
         params: Vec::new(),
     });
-    app.world_mut().write_message(DbQueryRequest {
+    app.world_mut().write_message(QueryRequest {
         db,
         tag: "verify_zero_quotas".into(),
         sql: "SELECT COUNT(*) FROM quotas".into(),
@@ -283,13 +280,13 @@ fn atomic_transaction_rolls_back_all_statements_on_constraint_violation() {
         .iter()
         .find(|q| q.tag == "verify_zero_users")
         .expect("user count query");
-    assert_eq!(user_count.rows[0].values, vec![DbValue::Integer(0)]);
+    assert_eq!(user_count.rows[0].values, vec![Value::Integer(0)]);
 
     let quota_count = queries
         .iter()
         .find(|q| q.tag == "verify_zero_quotas")
         .expect("quota count query");
-    assert_eq!(quota_count.rows[0].values, vec![DbValue::Integer(0)]);
+    assert_eq!(quota_count.rows[0].values, vec![Value::Integer(0)]);
 }
 
 #[test]
@@ -299,11 +296,11 @@ fn wal_safe_online_backup_produces_standalone_readable_snapshot() {
     let backup_path = temp.path().join("snapshots/nested/backup.sqlite");
 
     let mut app = build_app();
-    let live_db = app.world_mut().spawn(DbLocation::File(live_path)).id();
+    let live_db = app.world_mut().spawn(Location::File(live_path)).id();
 
-    app.world_mut().write_message(DbMigrateRequest {
+    app.world_mut().write_message(MigrateRequest {
         db: live_db,
-        migrations: vec![DbMigration {
+        migrations: vec![Migration {
             version: 1,
             name: "create_notes".into(),
             sql: "CREATE TABLE notes (id INTEGER PRIMARY KEY, title TEXT NOT NULL);".into(),
@@ -314,22 +311,22 @@ fn wal_safe_online_backup_produces_standalone_readable_snapshot() {
     });
     assert!(
         app.world()
-            .get::<DbState>(live_db)
-            .expect("DbState")
+            .get::<State>(live_db)
+            .expect("State")
             .wal_enabled
     );
 
-    app.world_mut().write_message(DbTransactionRequest {
+    app.world_mut().write_message(TransactionRequest {
         db: live_db,
         tag: "insert_notes".into(),
         statements: vec![
-            DbStatement {
+            Statement {
                 sql: "INSERT INTO notes (id, title) VALUES (?1, ?2)".into(),
-                params: vec![DbParam::Integer(1), DbParam::Text("first".into())],
+                params: vec![Param::Integer(1), Param::Text("first".into())],
             },
-            DbStatement {
+            Statement {
                 sql: "INSERT INTO notes (id, title) VALUES (?1, ?2)".into(),
-                params: vec![DbParam::Integer(2), DbParam::Text("second".into())],
+                params: vec![Param::Integer(2), Param::Text("second".into())],
             },
         ],
     });
@@ -337,7 +334,7 @@ fn wal_safe_online_backup_produces_standalone_readable_snapshot() {
         world.resource::<RecordedEvents>().transactions.len() == 1
     });
 
-    app.world_mut().write_message(DbBackupRequest {
+    app.world_mut().write_message(BackupRequest {
         db: live_db,
         tag: "nightly_backup".into(),
         destination: backup_path.clone(),
@@ -353,7 +350,7 @@ fn wal_safe_online_backup_produces_standalone_readable_snapshot() {
     assert!(backup.byte_len > 0);
     assert!(backup_path.is_file());
 
-    app.world_mut().write_message(DbBackupRequest {
+    app.world_mut().write_message(BackupRequest {
         db: live_db,
         tag: "duplicate_backup".into(),
         destination: backup_path.clone(),
@@ -366,8 +363,8 @@ fn wal_safe_online_backup_produces_standalone_readable_snapshot() {
         DbError::InvalidQuery(_)
     ));
 
-    let backup_db = app.world_mut().spawn(DbLocation::File(backup_path)).id();
-    app.world_mut().write_message(DbQueryRequest {
+    let backup_db = app.world_mut().spawn(Location::File(backup_path)).id();
+    app.world_mut().write_message(QueryRequest {
         db: backup_db,
         tag: "read_backup".into(),
         sql: "SELECT id, title FROM notes ORDER BY id ASC".into(),
@@ -381,11 +378,11 @@ fn wal_safe_online_backup_produces_standalone_readable_snapshot() {
     assert_eq!(rows.len(), 2);
     assert_eq!(
         rows[0].values,
-        vec![DbValue::Integer(1), DbValue::Text("first".into())]
+        vec![Value::Integer(1), Value::Text("first".into())]
     );
     assert_eq!(
         rows[1].values,
-        vec![DbValue::Integer(2), DbValue::Text("second".into())]
+        vec![Value::Integer(2), Value::Text("second".into())]
     );
 }
 
@@ -396,15 +393,15 @@ fn missing_db_entity_for_transaction_and_backup_emits_db_failed() {
     let ghost = app.world_mut().spawn_empty().id();
     app.world_mut().despawn(ghost);
 
-    app.world_mut().write_message(DbTransactionRequest {
+    app.world_mut().write_message(TransactionRequest {
         db: ghost,
         tag: "ghost_tx".into(),
-        statements: vec![DbStatement {
+        statements: vec![Statement {
             sql: "SELECT 1".into(),
             params: Vec::new(),
         }],
     });
-    app.world_mut().write_message(DbBackupRequest {
+    app.world_mut().write_message(BackupRequest {
         db: ghost,
         tag: "ghost_backup".into(),
         destination: temp.path().join("ghost.sqlite"),

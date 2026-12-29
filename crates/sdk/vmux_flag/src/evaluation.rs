@@ -7,14 +7,12 @@ use sha2::{Digest, Sha256};
 
 use crate::FlagSet;
 use crate::model::{
-    CONTEXT_ACCOUNT_ID, CONTEXT_INSTALLATION_ID, FlagContext, FlagDefinition, FlagEnvOverrides,
-    FlagEvaluated, FlagLocalOverrides, FlagSource, FlagState, FlagType, FlagValue,
+    CONTEXT_ACCOUNT_ID, CONTEXT_INSTALLATION_ID, Context, EnvOverrides, FlagEvaluated, FlagType,
+    LocalOverrides, Source, Spec, State, Value,
 };
 use crate::query::Flags;
-use crate::requests::{FlagChanged, FlagExposure, RecordFlagExposureRequest};
-use crate::rules::{
-    AttributeCondition, CloudFlagRule, FlagCloudSnapshot, MatchOperator, RolloutRule,
-};
+use crate::requests::{Exposure, RecordFlagExposureRequest, ValueChanged};
+use crate::rules::{AttributeCondition, CloudFlagRule, CloudSnapshot, MatchOperator, RolloutRule};
 
 pub(crate) struct FlagEvaluationPlugin;
 
@@ -27,10 +25,10 @@ impl Plugin for FlagEvaluationPlugin {
 
 #[derive(SystemParam)]
 struct FlagEvaluator<'w, 's> {
-    env: Single<'w, 's, Ref<'static, FlagEnvOverrides>>,
-    local: Single<'w, 's, Ref<'static, FlagLocalOverrides>>,
-    cloud: Single<'w, 's, Ref<'static, FlagCloudSnapshot>>,
-    context: Single<'w, 's, Ref<'static, FlagContext>>,
+    env: Single<'w, 's, Ref<'static, EnvOverrides>>,
+    local: Single<'w, 's, Ref<'static, LocalOverrides>>,
+    cloud: Single<'w, 's, Ref<'static, CloudSnapshot>>,
+    context: Single<'w, 's, Ref<'static, Context>>,
 }
 
 impl FlagEvaluator<'_, '_> {
@@ -41,22 +39,22 @@ impl FlagEvaluator<'_, '_> {
             || self.context.is_changed()
     }
 
-    fn evaluate_raw(&self, definition: &FlagDefinition) -> FlagState {
+    fn evaluate_raw(&self, definition: &Spec) -> State {
         let key = definition.key.0.as_str();
         let (value, source, variant) = if let Some(value) = self.env.0.get(key) {
-            (value.clone(), FlagSource::Env, None)
+            (value.clone(), Source::Env, None)
         } else if let Some(value) = self.local.0.get(key)
             && FlagType::from(value) == FlagType::from(&definition.default)
         {
-            (value.clone(), FlagSource::Local, None)
+            (value.clone(), Source::Local, None)
         } else if let Some(rule) = self.cloud.rules.get(key)
             && let Some((value, variant)) = self.evaluate_cloud(key, rule)
         {
-            (value, FlagSource::Cloud, variant)
+            (value, Source::Cloud, variant)
         } else {
-            (definition.default.clone(), FlagSource::Default, None)
+            (definition.default.clone(), Source::Default, None)
         };
-        FlagState {
+        State {
             enabled: bool::from(&value),
             value,
             source,
@@ -64,11 +62,7 @@ impl FlagEvaluator<'_, '_> {
         }
     }
 
-    fn evaluate_cloud(
-        &self,
-        key: &str,
-        rule: &CloudFlagRule,
-    ) -> Option<(FlagValue, Option<String>)> {
+    fn evaluate_cloud(&self, key: &str, rule: &CloudFlagRule) -> Option<(Value, Option<String>)> {
         for targeting in &rule.targeting {
             if !targeting
                 .conditions
@@ -140,14 +134,9 @@ impl FlagEvaluator<'_, '_> {
 
 fn recompute(
     evaluator: FlagEvaluator,
-    mut flags: Query<(
-        Entity,
-        &FlagDefinition,
-        &mut FlagState,
-        Option<&FlagEvaluated>,
-    )>,
-    changed_defs: Query<(), Changed<FlagDefinition>>,
-    mut changed: MessageWriter<FlagChanged>,
+    mut flags: Query<(Entity, &Spec, &mut State, Option<&FlagEvaluated>)>,
+    changed_defs: Query<(), Changed<Spec>>,
+    mut changed: MessageWriter<ValueChanged>,
     mut commands: Commands,
 ) {
     let has_unevaluated = flags.iter().any(|(_, _, _, evaluated)| evaluated.is_none());
@@ -155,7 +144,7 @@ fn recompute(
         return;
     }
 
-    let mut raw: BTreeMap<String, (FlagState, Vec<String>)> = BTreeMap::new();
+    let mut raw: BTreeMap<String, (State, Vec<String>)> = BTreeMap::new();
     for (_, definition, _, _) in &flags {
         let state = evaluator.evaluate_raw(definition);
         raw.insert(
@@ -216,7 +205,7 @@ fn recompute(
             next_state.enabled = false;
             next_state.variant = None;
             next_state.value = match next_state.value {
-                FlagValue::Bool(_) => FlagValue::Bool(false),
+                Value::Bool(_) => Value::Bool(false),
                 _ => definition.default.clone(),
             };
         }
@@ -224,7 +213,7 @@ fn recompute(
             *state = next_state;
             commands.entity(entity).insert(FlagEvaluated);
         } else if *state != next_state {
-            let change = FlagChanged {
+            let change = ValueChanged {
                 key: definition.key.clone(),
                 previous: state.value.clone(),
                 current: next_state.value.clone(),
@@ -240,14 +229,14 @@ fn recompute(
 fn record_exposures(
     mut requests: MessageReader<RecordFlagExposureRequest>,
     flags: Flags,
-    mut writer: MessageWriter<FlagExposure>,
+    mut writer: MessageWriter<Exposure>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
         let Some(state) = flags.state(&request.key.0) else {
             continue;
         };
-        let exposure = FlagExposure {
+        let exposure = Exposure {
             key: request.key.clone(),
             variant: state.variant.clone(),
             source: state.source,

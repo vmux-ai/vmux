@@ -18,10 +18,10 @@ use vmux_store::{
 
 use crate::FlagSet;
 use crate::model::{
-    FlagDefinition, FlagError, FlagIndex, FlagKey, FlagLocalOverrides, FlagType, FlagValue,
-    LocalOverrideDirty, MAX_OVERRIDE_FILE_BYTES,
+    FlagError, FlagType, Index, Key, LocalOverrideDirty, LocalOverrides, MAX_OVERRIDE_FILE_BYTES,
+    Spec, Value,
 };
-use crate::requests::FlagOverrideFailed;
+use crate::requests::OverrideFailed;
 
 #[vmux_ecs::system_set]
 pub enum FlagOverrideSyncSet {
@@ -31,13 +31,13 @@ pub enum FlagOverrideSyncSet {
 }
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
-pub struct FlagOverrideStore {
+pub struct OverrideStore {
     pub path: Option<PathBuf>,
 }
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
-struct FlagOverrideDocument(BTreeMap<String, FlagValue>);
+struct FlagOverrideDocument(BTreeMap<String, Value>);
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct FlagOverrideWatch;
@@ -136,15 +136,8 @@ impl Plugin for FlagOverrideSyncPlugin {
         world
             .entity_mut(runtime)
             .insert(FlagOverrideSyncState::default());
-        if world
-            .query::<&FlagOverrideStore>()
-            .iter(world)
-            .next()
-            .is_none()
-        {
-            world
-                .entity_mut(runtime)
-                .insert(FlagOverrideStore::default());
+        if world.query::<&OverrideStore>().iter(world).next().is_none() {
+            world.entity_mut(runtime).insert(OverrideStore::default());
         }
         #[cfg(feature = "profile")]
         app.add_systems(
@@ -157,7 +150,7 @@ impl Plugin for FlagOverrideSyncPlugin {
 #[cfg(feature = "profile")]
 fn bind_profile_override_store(
     profiles: Query<vmux_profile::ActiveProfileQuery>,
-    mut stores: Query<&mut FlagOverrideStore>,
+    mut stores: Query<&mut OverrideStore>,
     mut states: Query<&mut FlagOverrideSyncState>,
 ) {
     let Ok(profile) = profiles.single() else {
@@ -191,12 +184,12 @@ fn detect_watch_events(
 }
 
 fn reconcile_watch(
-    stores: Query<&FlagOverrideStore>,
+    stores: Query<&OverrideStore>,
     mut states: Query<&mut FlagOverrideSyncState>,
     mut doc_configs: Query<&mut DocumentStoreConfig<FlagOverrideDocument>>,
     watches: Query<(Entity, &FlagOverrideWatch)>,
-    mut locals: Query<&mut FlagLocalOverrides>,
-    mut failed: MessageWriter<FlagOverrideFailed>,
+    mut locals: Query<&mut LocalOverrides>,
+    mut failed: MessageWriter<OverrideFailed>,
     mut commands: Commands,
 ) -> EcsResult {
     let (Ok(store), Ok(mut state), Ok(mut doc_config), Ok(mut local)) = (
@@ -231,7 +224,7 @@ fn reconcile_watch(
             path: path.display().to_string(),
             reason: error.to_string(),
         };
-        let failure = FlagOverrideFailed {
+        let failure = OverrideFailed {
             error: error.clone(),
         };
         failed.write(failure.clone());
@@ -262,7 +255,7 @@ fn reconcile_watch(
 }
 
 fn dispatch_reload(
-    stores: Query<&FlagOverrideStore>,
+    stores: Query<&OverrideStore>,
     mut states: Query<&mut FlagOverrideSyncState>,
     mut reload: MessageWriter<DocumentReloadRequest<FlagOverrideDocument>>,
 ) {
@@ -282,10 +275,10 @@ fn apply_loaded(
     mut loaded: MessageReader<DocumentLoaded<FlagOverrideDocument>>,
     docs: Query<&FlagOverrideDocument>,
     mut states: Query<&mut FlagOverrideSyncState>,
-    index: Res<FlagIndex>,
-    definitions: Query<&FlagDefinition>,
-    mut locals: Query<&mut FlagLocalOverrides>,
-    mut failed: MessageWriter<FlagOverrideFailed>,
+    index: Res<Index>,
+    definitions: Query<&Spec>,
+    mut locals: Query<&mut LocalOverrides>,
+    mut failed: MessageWriter<OverrideFailed>,
     mut commands: Commands,
 ) {
     let (Ok(doc), Ok(mut state), Ok(mut local)) =
@@ -310,7 +303,7 @@ fn apply_loaded(
                 state.has_file_on_disk = true;
                 let mut validation_error = None;
                 for (key, value) in &doc.0 {
-                    if !FlagKey(key.clone()).is_valid() {
+                    if key.parse::<Key>().is_err() {
                         validation_error = Some(FlagError::InvalidKey(key.clone()));
                         break;
                     }
@@ -331,7 +324,7 @@ fn apply_loaded(
                 }
                 if let Some(error) = validation_error {
                     warn!(path = %event.path.display(), "flag override reload rejected: {error}");
-                    let failure = FlagOverrideFailed { error };
+                    let failure = OverrideFailed { error };
                     failed.write(failure.clone());
                     commands.trigger(failure);
                     continue;
@@ -346,7 +339,7 @@ fn apply_loaded(
                     reason: reason.clone(),
                 };
                 warn!(path = %event.path.display(), "flag override load failed: {error}");
-                let failure = FlagOverrideFailed { error };
+                let failure = OverrideFailed { error };
                 failed.write(failure.clone());
                 commands.trigger(failure);
             }
@@ -356,7 +349,7 @@ fn apply_loaded(
                     reason: error.to_string(),
                 };
                 warn!(path = %event.path.display(), "flag override load failed: {error}");
-                let failure = FlagOverrideFailed { error };
+                let failure = OverrideFailed { error };
                 failed.write(failure.clone());
                 commands.trigger(failure);
             }
@@ -367,7 +360,7 @@ fn apply_loaded(
 fn apply_saved(
     mut saved: MessageReader<DocumentSaved<FlagOverrideDocument>>,
     mut states: Query<&mut FlagOverrideSyncState>,
-    mut failed: MessageWriter<FlagOverrideFailed>,
+    mut failed: MessageWriter<OverrideFailed>,
     mut commands: Commands,
 ) {
     let Ok(mut state) = states.single_mut() else {
@@ -385,7 +378,7 @@ fn apply_saved(
                     reason: error.to_string(),
                 };
                 warn!(path = %event.path.display(), "flag override persist failed: {error}");
-                let failure = FlagOverrideFailed { error };
+                let failure = OverrideFailed { error };
                 failed.write(failure.clone());
                 commands.trigger(failure);
             }
@@ -394,8 +387,8 @@ fn apply_saved(
 }
 
 fn persist_local_overrides(
-    stores: Query<&FlagOverrideStore>,
-    locals: Query<&FlagLocalOverrides>,
+    stores: Query<&OverrideStore>,
+    locals: Query<&LocalOverrides>,
     mut dirties: Query<&mut LocalOverrideDirty>,
     mut docs: Query<(
         &mut DocumentStoreConfig<FlagOverrideDocument>,
@@ -403,7 +396,7 @@ fn persist_local_overrides(
     )>,
     mut flush: MessageWriter<DocumentFlushRequest<FlagOverrideDocument>>,
     mut suppressions: MessageWriter<SuppressWatchPath>,
-    mut failed: MessageWriter<FlagOverrideFailed>,
+    mut failed: MessageWriter<OverrideFailed>,
     mut commands: Commands,
 ) -> EcsResult {
     let (Ok(store), Ok(local), Ok(mut dirty), Ok((mut doc_config, mut doc))) = (
@@ -428,7 +421,7 @@ fn persist_local_overrides(
                 path: path.display().to_string(),
                 reason: error.to_string(),
             };
-            let failure = FlagOverrideFailed {
+            let failure = OverrideFailed {
                 error: error.clone(),
             };
             failed.write(failure.clone());

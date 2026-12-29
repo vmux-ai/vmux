@@ -8,8 +8,8 @@ use crate::detail::TypeName;
 
 use super::InspectOverlaySet;
 use super::model::{
-    ExportInspectJsonRequest, InspectEntitySummary, InspectOverlayState, InspectResourceSummary,
-    InspectSnapshot, InspectSnapshotUpdated, OverlayCursor, RefreshInspectSnapshotRequest,
+    EntitySummary, ExportInspectJsonRequest, OverlayCursor, OverlayState,
+    RefreshInspectSnapshotRequest, ResourceSummary, Snapshot, SnapshotUpdated,
 };
 
 pub(super) struct SnapshotPlugin;
@@ -29,8 +29,8 @@ impl Plugin for SnapshotPlugin {
 fn capture(
     world: &World,
     mut requests: PopulatedMessageReader<RefreshInspectSnapshotRequest>,
-    overlay: Single<&InspectOverlayState>,
-    snapshot: Single<(Entity, &InspectSnapshot)>,
+    overlay: Single<&OverlayState>,
+    snapshot: Single<(Entity, &Snapshot)>,
     mut commands: Commands,
 ) {
     requests.clear();
@@ -81,7 +81,7 @@ fn capture(
                     continue;
                 }
             }
-            entities.push(InspectEntitySummary {
+            entities.push(EntitySummary {
                 entity_bits,
                 name,
                 component_count: components.len(),
@@ -100,14 +100,14 @@ fn capture(
         if !filter.is_empty() && !type_name.to_ascii_lowercase().contains(&filter) {
             continue;
         }
-        resources.push(InspectResourceSummary { type_name });
+        resources.push(ResourceSummary { type_name });
     }
     resources.sort_by(|left, right| left.type_name.cmp(&right.type_name));
     resources.dedup();
 
     let revision = current.revision.saturating_add(1);
     let entity_count = entities.len();
-    commands.entity(snapshot_entity).insert(InspectSnapshot {
+    commands.entity(snapshot_entity).insert(Snapshot {
         revision,
         entity_count,
         entities,
@@ -118,16 +118,16 @@ fn capture(
 }
 
 fn notify(
-    snapshot: Single<&InspectSnapshot>,
+    snapshot: Single<&Snapshot>,
     mut cursor: Single<&mut OverlayCursor>,
-    mut writer: MessageWriter<InspectSnapshotUpdated>,
+    mut writer: MessageWriter<SnapshotUpdated>,
     mut commands: Commands,
 ) {
     if snapshot.revision == cursor.last_notified_revision {
         return;
     }
     cursor.last_notified_revision = snapshot.revision;
-    let updated = InspectSnapshotUpdated {
+    let updated = SnapshotUpdated {
         revision: snapshot.revision,
         entity_count: snapshot.entity_count,
     };
@@ -137,7 +137,7 @@ fn notify(
 
 fn export_json(
     mut requests: PopulatedMessageReader<ExportInspectJsonRequest>,
-    mut snapshot: Single<&mut InspectSnapshot>,
+    mut snapshot: Single<&mut Snapshot>,
 ) {
     requests.clear();
     snapshot.json_export = None;

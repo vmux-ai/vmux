@@ -8,7 +8,7 @@ use vmux_ecs::{Operation, UnixMillis};
 
 use crate::detail::TypeName;
 use crate::redaction::{RedactedField, RedactedType, RedactionConfig};
-use crate::{InspectProbeSet, InspectProbeUpdateSet, InspectProjection, InspectSubscription};
+use crate::{InspectProbeSet, InspectProbeUpdateSet, Projection, Subscription};
 
 pub const MAX_TRACE_ENTRIES: usize = 2_048;
 pub const MAX_TRACE_BYTES: u64 = 2 * 1024 * 1024;
@@ -20,10 +20,10 @@ impl Plugin for TraceTapPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<TraceRecordRequest>()
             .add_message::<TraceAuditRequest>()
-            .add_message::<InspectTraceControlRequest>()
-            .add_message::<InspectTraceControlResponse>()
-            .add_message::<InspectTraceQueryRequest>()
-            .add_message::<InspectTraceQueryResponse>()
+            .add_message::<TraceControlRequest>()
+            .add_message::<TraceControlResponse>()
+            .add_message::<TraceQueryRequest>()
+            .add_message::<TraceQueryResponse>()
             .add_systems(
                 Update,
                 (
@@ -167,35 +167,35 @@ pub struct TraceRecordRequest {
 pub struct TraceAuditRequest(pub TraceRecordRequest);
 
 #[derive(Message, Clone, Debug)]
-pub struct InspectTraceControlRequest {
+pub struct TraceControlRequest {
     pub correlation_id: u64,
     pub recording: Option<bool>,
     pub clear: bool,
 }
 
 #[derive(Message, Clone, Debug)]
-pub struct InspectTraceControlResponse {
+pub struct TraceControlResponse {
     pub correlation_id: u64,
     pub recording: bool,
 }
 
 #[derive(Message, Clone, Debug)]
-pub struct InspectTraceQueryRequest {
+pub struct TraceQueryRequest {
     pub correlation_id: u64,
     pub query: TraceQuery,
 }
 
 #[derive(Message, Clone, Debug)]
-pub struct InspectTraceQueryResponse {
+pub struct TraceQueryResponse {
     pub correlation_id: u64,
     pub page: TracePage,
 }
 
 fn handle_control(
-    mut requests: PopulatedMessageReader<InspectTraceControlRequest>,
+    mut requests: PopulatedMessageReader<TraceControlRequest>,
     mut session: Single<&mut TraceSession>,
     mut ring: Single<&mut TraceRing>,
-    mut responses: MessageWriter<InspectTraceControlResponse>,
+    mut responses: MessageWriter<TraceControlResponse>,
 ) {
     for req in requests.read() {
         if let Some(recording) = req.recording {
@@ -206,7 +206,7 @@ fn handle_control(
             ring.ring_bytes = 0;
             ring.dropped_count = 0;
         }
-        responses.write(InspectTraceControlResponse {
+        responses.write(TraceControlResponse {
             correlation_id: req.correlation_id,
             recording: session.recording,
         });
@@ -258,10 +258,10 @@ fn tap_operations(
 }
 
 fn handle_queries(
-    mut requests: PopulatedMessageReader<InspectTraceQueryRequest>,
+    mut requests: PopulatedMessageReader<TraceQueryRequest>,
     ring: Single<&TraceRing>,
     session: Single<&TraceSession>,
-    mut responses: MessageWriter<InspectTraceQueryResponse>,
+    mut responses: MessageWriter<TraceQueryResponse>,
 ) {
     for req in requests.read() {
         let filter = &req.query;
@@ -290,7 +290,7 @@ fn handle_queries(
                 break;
             }
         }
-        responses.write(InspectTraceQueryResponse {
+        responses.write(TraceQueryResponse {
             correlation_id: req.correlation_id,
             page: TracePage {
                 recording: session.recording,
@@ -306,7 +306,7 @@ fn handle_queries(
 fn project_traces(
     ring: Single<&TraceRing>,
     session: Single<&TraceSession>,
-    mut subs: Populated<(&InspectSubscription, &mut InspectProjection)>,
+    mut subs: Populated<(&Subscription, &mut Projection)>,
 ) {
     for (sub, mut projection) in &mut subs {
         if !sub.dirty && !session.recording {

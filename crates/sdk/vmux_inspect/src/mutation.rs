@@ -8,11 +8,10 @@ use rollback::RollbackMutationCommand;
 use crate::InspectProbeUpdateSet;
 use crate::detail::TypeName;
 use crate::mutate_value::{
-    InspectMutateComponentRequest, InspectMutationUnlockRequest, InspectMutationUnlockResponse,
-    MutateComponentReply, MutationAudit, MutationPolicy, RollbackMutationReply,
-    RollbackMutationRequest,
+    MutateComponentReply, MutateComponentRequest, MutationAudit, MutationPolicy,
+    MutationUnlockRequest, MutationUnlockResponse, RollbackMutationReply, RollbackMutationRequest,
 };
-use crate::snapshot::{InspectSnapshotCaptureRequest, InspectSnapshotCaptured, SnapshotApplySet};
+use crate::snapshot::{SnapshotApplySet, SnapshotCaptureRequest, SnapshotCaptured};
 
 mod apply;
 mod rollback;
@@ -25,9 +24,9 @@ struct MutationRuntime;
 impl Plugin for MutationProbePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<StagedMutationSeq>()
-            .add_message::<InspectMutationUnlockRequest>()
-            .add_message::<InspectMutationUnlockResponse>()
-            .add_message::<InspectMutateComponentRequest>()
+            .add_message::<MutationUnlockRequest>()
+            .add_message::<MutationUnlockResponse>()
+            .add_message::<MutateComponentRequest>()
             .add_message::<MutateComponentReply>()
             .add_message::<RollbackMutationRequest>()
             .add_message::<RollbackMutationReply>()
@@ -78,21 +77,21 @@ struct StagedMutationSeq {
 }
 
 #[derive(Component, Default)]
-struct SnapshotCursor(bevy_ecs::message::MessageCursor<InspectSnapshotCaptured>);
+struct SnapshotCursor(bevy_ecs::message::MessageCursor<SnapshotCaptured>);
 
 #[derive(Component)]
 struct StagedMutation {
     snapshot_corr: u64,
-    request: InspectMutateComponentRequest,
+    request: MutateComponentRequest,
 }
 
 fn stage_requests(world: &mut World) {
-    let unlocks: Vec<InspectMutationUnlockRequest> = world
-        .resource_mut::<bevy_ecs::message::Messages<InspectMutationUnlockRequest>>()
+    let unlocks: Vec<MutationUnlockRequest> = world
+        .resource_mut::<bevy_ecs::message::Messages<MutationUnlockRequest>>()
         .drain()
         .collect();
-    let mutations: Vec<InspectMutateComponentRequest> = world
-        .resource_mut::<bevy_ecs::message::Messages<InspectMutateComponentRequest>>()
+    let mutations: Vec<MutateComponentRequest> = world
+        .resource_mut::<bevy_ecs::message::Messages<MutateComponentRequest>>()
         .drain()
         .collect();
     let rollbacks: Vec<RollbackMutationRequest> = world
@@ -118,7 +117,7 @@ fn stage_requests(world: &mut World) {
     }
 }
 
-struct MutationUnlockCommand(InspectMutationUnlockRequest);
+struct MutationUnlockCommand(MutationUnlockRequest);
 
 impl Command for MutationUnlockCommand {
     type Out = ();
@@ -134,12 +133,12 @@ impl Command for MutationUnlockCommand {
         if req.unlocked && (!cfg!(debug_assertions) || !policy.build_enabled) {
             let error = "ECS mutation is disabled in release builds".to_string();
             world.write_message(MutationAudit::message(
-                "InspectMutationUnlockRequest",
+                "MutationUnlockRequest",
                 None,
                 req.actor,
                 format!("rejected unlock: {error}"),
             ));
-            world.write_message(InspectMutationUnlockResponse {
+            world.write_message(MutationUnlockResponse {
                 correlation_id: req.correlation_id,
                 unlocked: false,
                 allowed: false,
@@ -152,12 +151,12 @@ impl Command for MutationUnlockCommand {
         }
         let action = if req.unlocked { "unlocked" } else { "locked" };
         world.write_message(MutationAudit::message(
-            "InspectMutationUnlockRequest",
+            "MutationUnlockRequest",
             None,
             req.actor,
             format!("dev mutation session {action}"),
         ));
-        world.write_message(InspectMutationUnlockResponse {
+        world.write_message(MutationUnlockResponse {
             correlation_id: req.correlation_id,
             unlocked: req.unlocked,
             allowed: policy.build_enabled && cfg!(debug_assertions),
@@ -166,7 +165,7 @@ impl Command for MutationUnlockCommand {
     }
 }
 
-struct StageMutateCommand(InspectMutateComponentRequest);
+struct StageMutateCommand(MutateComponentRequest);
 
 impl Command for StageMutateCommand {
     type Out = ();
@@ -226,7 +225,7 @@ impl Command for StageMutateCommand {
                 request: req,
             },
         ));
-        world.write_message(InspectSnapshotCaptureRequest {
+        world.write_message(SnapshotCaptureRequest {
             correlation_id: snap_corr,
             label: Some(format!("Pre-mutate {short_name}")),
         });
@@ -241,28 +240,26 @@ fn finalize_mutations(world: &mut World) {
             .map(|(entity, staged)| (entity, staged.snapshot_corr))
             .collect()
     };
-    let captured: Vec<InspectSnapshotCaptured> = world
-        .resource_scope::<bevy_ecs::message::Messages<InspectSnapshotCaptured>, _>(
-            |world, messages| {
-                let Ok(mut cursor) = world.query::<&mut SnapshotCursor>().single_mut(world) else {
-                    return Vec::new();
-                };
-                if staged_entities.is_empty() {
-                    cursor.0.clear(&messages);
-                    return Vec::new();
-                }
-                cursor
-                    .0
-                    .read(&messages)
-                    .filter(|item| {
-                        staged_entities
-                            .iter()
-                            .any(|(_, corr)| *corr == item.correlation_id)
-                    })
-                    .cloned()
-                    .collect()
-            },
-        );
+    let captured: Vec<SnapshotCaptured> = world
+        .resource_scope::<bevy_ecs::message::Messages<SnapshotCaptured>, _>(|world, messages| {
+            let Ok(mut cursor) = world.query::<&mut SnapshotCursor>().single_mut(world) else {
+                return Vec::new();
+            };
+            if staged_entities.is_empty() {
+                cursor.0.clear(&messages);
+                return Vec::new();
+            }
+            cursor
+                .0
+                .read(&messages)
+                .filter(|item| {
+                    staged_entities
+                        .iter()
+                        .any(|(_, corr)| *corr == item.correlation_id)
+                })
+                .cloned()
+                .collect()
+        });
     if captured.is_empty() {
         return;
     }

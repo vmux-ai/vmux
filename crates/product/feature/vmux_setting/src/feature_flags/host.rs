@@ -13,6 +13,7 @@ use vmux_feature::manifest::FeatureManifest;
 use vmux_flag::Now;
 use vmux_flag::flag::Configuration;
 use vmux_flag::http::{AdminEndpointSchema, Credential, CredentialSource};
+use vmux_flag::inspection::InspectionSet;
 
 pub(crate) mod client;
 mod drafts;
@@ -58,7 +59,8 @@ impl Plugin for FeatureHostPlugin {
             Update,
             (HostPhase::Receive, HostPhase::Adopt)
                 .chain()
-                .after(JobSet::Apply),
+                .after(JobSet::Apply)
+                .after(InspectionSet),
         )
         .add_plugins((
             navigation::NavigationPlugin,

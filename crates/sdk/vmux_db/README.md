@@ -2,7 +2,7 @@
 
 Async WAL SQLite, versioned transactional migrations, and FTS5 full-text search for pure Data-Oriented Bevy ECS.
 
-Part of [`vmux_sdk`](https://crates.io/crates/vmux_sdk) (`MIT OR Apache-2.0`). Each database is an ECS entity carrying `DbLocation` (`File` or `Memory`) and `DbState`; migrations, SQL execution, queries, FTS5 searches, and graceful shutdown WAL checkpoints run asynchronously on `vmux_ecs::IoTask` without blocking the frame loop.
+Part of [`vmux_sdk`](https://crates.io/crates/vmux_sdk) (`MIT OR Apache-2.0`). Each database is an ECS entity carrying `Location` (`File` or `Memory`) and `State`; migrations, SQL execution, queries, FTS5 searches, and graceful shutdown WAL checkpoints run asynchronously on `vmux_ecs::IoTask` without blocking the frame loop.
 
 ## Quickstart
 
@@ -10,7 +10,7 @@ Part of [`vmux_sdk`](https://crates.io/crates/vmux_sdk) (`MIT OR Apache-2.0`). E
 use bevy_app::{App, Startup, Update};
 use bevy_ecs::prelude::{Commands, MessageReader, MessageWriter};
 use vmux_db::{
-    DbLocation, DbMigrateRequest, DbMigration, DbMigrationCompleted, DbPlugin,
+    Location, MigrateRequest, Migration, MigrationCompleted, DbPlugin,
 };
 
 fn main() {
@@ -21,11 +21,11 @@ fn main() {
     app.update();
 }
 
-fn open_db(mut commands: Commands, mut migrate: MessageWriter<DbMigrateRequest>) {
-    let db = commands.spawn(DbLocation::Memory("docs".into())).id();
-    migrate.write(DbMigrateRequest {
+fn open_db(mut commands: Commands, mut migrate: MessageWriter<MigrateRequest>) {
+    let db = commands.spawn(Location::Memory("docs".into())).id();
+    migrate.write(MigrateRequest {
         db,
-        migrations: vec![DbMigration {
+        migrations: vec![Migration {
             version: 1,
             name: "create_docs_fts".into(),
             sql: "CREATE VIRTUAL TABLE docs_fts USING fts5(title, body);".into(),
@@ -33,7 +33,7 @@ fn open_db(mut commands: Commands, mut migrate: MessageWriter<DbMigrateRequest>)
     });
 }
 
-fn on_migrated(mut completed: MessageReader<DbMigrationCompleted>) {
+fn on_migrated(mut completed: MessageReader<MigrationCompleted>) {
     for event in completed.read() {
         let _ = (event.db, event.version, event.applied);
     }
@@ -52,10 +52,10 @@ When consuming through [`vmux_sdk`](https://crates.io/crates/vmux_sdk), enable t
 
 - **Plugin**: `DbPlugin` (registers `ShutdownPlugin` and `IoTaskPlugin` pipelines).
 - **System sets**: `DbSet::{Prepare, Admit, Dispatch, Collect}`.
-- **Components**: `DbLocation` (`File(PathBuf)` / `Memory(String)`), `DbState`, `DbOperation`, `DbOutcome`.
-- **Request messages**: `DbMigrateRequest`, `DbExecuteRequest`, `DbQueryRequest`, `DbFtsSearchRequest`.
-- **Outcome messages**: `DbMigrationCompleted`, `DbExecuteCompleted`, `DbQueryCompleted`, `DbFtsSearchCompleted`, `DbFailed`.
-- **Data & error types**: `DbMigration`, `DbParam`, `DbValue`, `DbRow`, `DbFtsHit`, `DbOperationKind`, `DbError`.
+- **Components**: `Location` (`File(PathBuf)` / `Memory(String)`), `State`, `Operation`, `Outcome`.
+- **Request messages**: `MigrateRequest`, `ExecuteRequest`, `QueryRequest`, `FtsSearchRequest`.
+- **Outcome messages**: `MigrationCompleted`, `ExecuteCompleted`, `QueryCompleted`, `FtsSearchCompleted`, `Failed`.
+- **Data & error types**: `Migration`, `Param`, `Value`, `Row`, `FtsHit`, `OperationKind`, `DbError`.
 
 ## Documentation
 

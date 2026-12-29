@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::params;
 
-use crate::model::{DbError, DbOutcome};
+use crate::model::{DbError, Outcome};
 use crate::storage::{SqliteConnection, SqliteTarget};
 
 pub(crate) struct SqliteBackup {
@@ -12,7 +12,7 @@ pub(crate) struct SqliteBackup {
     pub(crate) destination: PathBuf,
 }
 
-impl TryFrom<SqliteBackup> for DbOutcome {
+impl TryFrom<SqliteBackup> for Outcome {
     type Error = DbError;
 
     fn try_from(request: SqliteBackup) -> Result<Self, Self::Error> {
@@ -65,7 +65,7 @@ impl TryFrom<SqliteBackup> for DbOutcome {
         let byte_len = fs::metadata(&destination)
             .map_err(|error| DbError::Sqlite(error.to_string()))?
             .len();
-        Ok(DbOutcome::Backup {
+        Ok(Outcome::Backup {
             destination,
             byte_len,
             wal_enabled,

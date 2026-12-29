@@ -7,12 +7,11 @@ use vmux_api::inspect::{InspectRemoteRequest, InspectRemoteResponse};
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_contract::service::Protocols;
 use vmux_inspect::{
-    InspectEntityRequest, InspectEntityResponse, InspectGraphRequest, InspectGraphResponse,
-    InspectProbePlugin, InspectProbeUpdateSet, InspectResourceRequest, InspectResourceResponse,
-    InspectRuntimesRequest, InspectRuntimesResponse, InspectSnapshotCaptureRequest,
-    InspectSnapshotCaptured, InspectSnapshotsListRequest, InspectSnapshotsListed,
-    InspectTraceControlRequest, InspectTraceControlResponse, InspectTraceQueryRequest,
-    InspectTraceQueryResponse, InspectWorldRequest, InspectWorldResponse, RuntimeIdentity,
+    EntityRequest, EntityResponse, GraphRequest, GraphResponse, InspectProbePlugin,
+    InspectProbeUpdateSet, ResourceRequest, ResourceResponse, RuntimeIdentity, RuntimesRequest,
+    RuntimesResponse, SnapshotCaptureRequest, SnapshotCaptured, SnapshotsListRequest,
+    SnapshotsListed, TraceControlRequest, TraceControlResponse, TraceQueryRequest,
+    TraceQueryResponse, WorldRequest, WorldResponse,
 };
 use vmux_transport::service::{ServiceProtocolConnection, ServiceProtocolHandle};
 use vmux_transport::{Register, Wake};
@@ -165,15 +164,15 @@ struct PendingReply {
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct ProbeWriters<'w> {
-    runtimes: MessageWriter<'w, InspectRuntimesRequest>,
-    graphs: MessageWriter<'w, InspectGraphRequest>,
-    worlds: MessageWriter<'w, InspectWorldRequest>,
-    entities: MessageWriter<'w, InspectEntityRequest>,
-    resources: MessageWriter<'w, InspectResourceRequest>,
-    trace_queries: MessageWriter<'w, InspectTraceQueryRequest>,
-    trace_controls: MessageWriter<'w, InspectTraceControlRequest>,
-    captures: MessageWriter<'w, InspectSnapshotCaptureRequest>,
-    lists: MessageWriter<'w, InspectSnapshotsListRequest>,
+    runtimes: MessageWriter<'w, RuntimesRequest>,
+    graphs: MessageWriter<'w, GraphRequest>,
+    worlds: MessageWriter<'w, WorldRequest>,
+    entities: MessageWriter<'w, EntityRequest>,
+    resources: MessageWriter<'w, ResourceRequest>,
+    trace_queries: MessageWriter<'w, TraceQueryRequest>,
+    trace_controls: MessageWriter<'w, TraceControlRequest>,
+    captures: MessageWriter<'w, SnapshotCaptureRequest>,
+    lists: MessageWriter<'w, SnapshotsListRequest>,
 }
 
 fn register(
@@ -211,54 +210,50 @@ fn receive(
             });
             match request {
                 InspectRemoteRequest::Runtimes => {
-                    writers
-                        .runtimes
-                        .write(InspectRuntimesRequest { correlation_id });
+                    writers.runtimes.write(RuntimesRequest { correlation_id });
                 }
                 InspectRemoteRequest::Graph => {
-                    writers.graphs.write(InspectGraphRequest { correlation_id });
+                    writers.graphs.write(GraphRequest { correlation_id });
                 }
                 InspectRemoteRequest::World(query) => {
-                    writers.worlds.write(InspectWorldRequest {
+                    writers.worlds.write(WorldRequest {
                         correlation_id,
                         query,
                     });
                 }
                 InspectRemoteRequest::Entity(entity) => {
-                    writers.entities.write(InspectEntityRequest {
+                    writers.entities.write(EntityRequest {
                         correlation_id,
                         entity,
                     });
                 }
                 InspectRemoteRequest::Resource(name) => {
-                    writers.resources.write(InspectResourceRequest {
+                    writers.resources.write(ResourceRequest {
                         correlation_id,
                         name,
                     });
                 }
                 InspectRemoteRequest::Trace(query) => {
-                    writers.trace_queries.write(InspectTraceQueryRequest {
+                    writers.trace_queries.write(TraceQueryRequest {
                         correlation_id,
                         query,
                     });
                 }
                 InspectRemoteRequest::TraceControl { recording, clear } => {
-                    writers.trace_controls.write(InspectTraceControlRequest {
+                    writers.trace_controls.write(TraceControlRequest {
                         correlation_id,
                         recording,
                         clear,
                     });
                 }
                 InspectRemoteRequest::SnapshotCapture(label) => {
-                    writers.captures.write(InspectSnapshotCaptureRequest {
+                    writers.captures.write(SnapshotCaptureRequest {
                         correlation_id,
                         label,
                     });
                 }
                 InspectRemoteRequest::SnapshotsList => {
-                    writers
-                        .lists
-                        .write(InspectSnapshotsListRequest { correlation_id });
+                    writers.lists.write(SnapshotsListRequest { correlation_id });
                 }
             }
         }
@@ -272,7 +267,7 @@ struct InspectReply {
 }
 
 fn reply_runtimes(
-    mut runtimes: PopulatedMessageReader<InspectRuntimesResponse>,
+    mut runtimes: PopulatedMessageReader<RuntimesResponse>,
     mut replies: MessageWriter<InspectReply>,
 ) {
     for resp in runtimes.read() {
@@ -284,7 +279,7 @@ fn reply_runtimes(
 }
 
 fn reply_graph(
-    mut graphs: PopulatedMessageReader<InspectGraphResponse>,
+    mut graphs: PopulatedMessageReader<GraphResponse>,
     mut replies: MessageWriter<InspectReply>,
 ) {
     for resp in graphs.read() {
@@ -296,7 +291,7 @@ fn reply_graph(
 }
 
 fn reply_world(
-    mut worlds: PopulatedMessageReader<InspectWorldResponse>,
+    mut worlds: PopulatedMessageReader<WorldResponse>,
     mut replies: MessageWriter<InspectReply>,
 ) {
     for resp in worlds.read() {
@@ -308,8 +303,8 @@ fn reply_world(
 }
 
 fn reply_details(
-    mut entities: MessageReader<InspectEntityResponse>,
-    mut resources: MessageReader<InspectResourceResponse>,
+    mut entities: MessageReader<EntityResponse>,
+    mut resources: MessageReader<ResourceResponse>,
     mut replies: MessageWriter<InspectReply>,
 ) {
     for resp in entities.read() {
@@ -327,8 +322,8 @@ fn reply_details(
 }
 
 fn reply_trace(
-    mut trace_queries: MessageReader<InspectTraceQueryResponse>,
-    mut trace_controls: MessageReader<InspectTraceControlResponse>,
+    mut trace_queries: MessageReader<TraceQueryResponse>,
+    mut trace_controls: MessageReader<TraceControlResponse>,
     mut replies: MessageWriter<InspectReply>,
 ) {
     for resp in trace_queries.read() {
@@ -348,8 +343,8 @@ fn reply_trace(
 }
 
 fn reply_snapshots(
-    mut captures: MessageReader<InspectSnapshotCaptured>,
-    mut lists: MessageReader<InspectSnapshotsListed>,
+    mut captures: MessageReader<SnapshotCaptured>,
+    mut lists: MessageReader<SnapshotsListed>,
     mut replies: MessageWriter<InspectReply>,
 ) {
     for resp in captures.read() {

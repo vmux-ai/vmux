@@ -5,28 +5,28 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 #[derive(Component, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[require(DbState)]
-pub enum DbLocation {
+#[require(State)]
+pub enum Location {
     File(PathBuf),
     Memory(String),
 }
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DbState {
+pub struct State {
     pub schema_version: u32,
     pub wal_enabled: bool,
     pub ready: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DbMigration {
+pub struct Migration {
     pub version: u32,
     pub name: String,
     pub sql: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub enum DbParam {
+pub enum Param {
     Null,
     Integer(i64),
     Real(f64),
@@ -35,7 +35,7 @@ pub enum DbParam {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub enum DbValue {
+pub enum Value {
     Null,
     Integer(i64),
     Real(f64),
@@ -44,13 +44,13 @@ pub enum DbValue {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct DbRow {
+pub struct Row {
     pub columns: Vec<String>,
-    pub values: Vec<DbValue>,
+    pub values: Vec<Value>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct DbFtsHit {
+pub struct FtsHit {
     pub row_id: i64,
     pub rank: f64,
     pub fields: Vec<String>,
@@ -59,7 +59,7 @@ pub struct DbFtsHit {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Statement {
     pub sql: String,
-    pub params: Vec<DbParam>,
+    pub params: Vec<Param>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
@@ -77,7 +77,7 @@ pub enum DbError {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum DbOperationKind {
+pub enum OperationKind {
     Migrate,
     Execute,
     Query,
@@ -88,14 +88,14 @@ pub enum DbOperationKind {
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct DbOperation {
+pub struct Operation {
     pub tag: String,
-    pub kind: DbOperationKind,
+    pub kind: OperationKind,
 }
 
 #[derive(Component, Clone, Debug, PartialEq)]
 #[component(storage = "SparseSet")]
-pub enum DbOutcome {
+pub enum Outcome {
     Migrated {
         version: u32,
         applied: usize,
@@ -106,11 +106,11 @@ pub enum DbOutcome {
         wal_enabled: bool,
     },
     Queried {
-        rows: Vec<DbRow>,
+        rows: Vec<Row>,
         wal_enabled: bool,
     },
     FtsSearched {
-        hits: Vec<DbFtsHit>,
+        hits: Vec<FtsHit>,
         wal_enabled: bool,
     },
     Transaction {
@@ -126,29 +126,29 @@ pub enum DbOutcome {
 }
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
-pub struct DbMigrateRequest {
+pub struct MigrateRequest {
     pub db: Entity,
-    pub migrations: Vec<DbMigration>,
+    pub migrations: Vec<Migration>,
 }
 
 #[derive(Message, Clone, Debug, PartialEq)]
-pub struct DbExecuteRequest {
+pub struct ExecuteRequest {
     pub db: Entity,
     pub tag: String,
     pub sql: String,
-    pub params: Vec<DbParam>,
+    pub params: Vec<Param>,
 }
 
 #[derive(Message, Clone, Debug, PartialEq)]
-pub struct DbQueryRequest {
+pub struct QueryRequest {
     pub db: Entity,
     pub tag: String,
     pub sql: String,
-    pub params: Vec<DbParam>,
+    pub params: Vec<Param>,
 }
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
-pub struct DbFtsSearchRequest {
+pub struct FtsSearchRequest {
     pub db: Entity,
     pub tag: String,
     pub table: String,
@@ -171,31 +171,31 @@ pub struct BackupRequest {
 }
 
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DbMigrationCompleted {
+pub struct MigrationCompleted {
     pub db: Entity,
     pub version: u32,
     pub applied: usize,
 }
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
-pub struct DbExecuteCompleted {
+pub struct ExecuteCompleted {
     pub db: Entity,
     pub tag: String,
     pub rows_affected: usize,
 }
 
 #[derive(Message, Clone, Debug, PartialEq)]
-pub struct DbQueryCompleted {
+pub struct QueryCompleted {
     pub db: Entity,
     pub tag: String,
-    pub rows: Vec<DbRow>,
+    pub rows: Vec<Row>,
 }
 
 #[derive(Message, Clone, Debug, PartialEq)]
-pub struct DbFtsSearchCompleted {
+pub struct FtsSearchCompleted {
     pub db: Entity,
     pub tag: String,
-    pub hits: Vec<DbFtsHit>,
+    pub hits: Vec<FtsHit>,
 }
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
@@ -214,7 +214,7 @@ pub struct BackupCompleted {
 }
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
-pub struct DbFailed {
+pub struct Failed {
     pub db: Entity,
     pub tag: String,
     pub error: DbError,
@@ -223,21 +223,21 @@ pub struct DbFailed {
 #[derive(Component)]
 #[component(storage = "SparseSet")]
 pub(crate) struct PendingMigrate {
-    pub(crate) migrations: Vec<DbMigration>,
+    pub(crate) migrations: Vec<Migration>,
 }
 
 #[derive(Component)]
 #[component(storage = "SparseSet")]
 pub(crate) struct PendingExecute {
     pub(crate) sql: String,
-    pub(crate) params: Vec<DbParam>,
+    pub(crate) params: Vec<Param>,
 }
 
 #[derive(Component)]
 #[component(storage = "SparseSet")]
 pub(crate) struct PendingQuery {
     pub(crate) sql: String,
-    pub(crate) params: Vec<DbParam>,
+    pub(crate) params: Vec<Param>,
 }
 
 #[derive(Component)]

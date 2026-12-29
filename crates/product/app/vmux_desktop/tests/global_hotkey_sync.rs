@@ -4,7 +4,7 @@ use bevy_ecs::prelude::*;
 use vmux_desktop::{DesktopSdkHostPlugin, INSPECT_OVERLAY_HOTKEY_ID};
 use vmux_feature::command::{Binding, CommandDefinition, KeyCombo, Keymap, Shortcut, Source, When};
 use vmux_flag::FlagPlugin;
-use vmux_inspect::InspectOverlayState;
+use vmux_inspect::OverlayState;
 use vmux_window::hotkey::{
     HotkeyBackend, HotkeyBindingSpec, HotkeyChord, HotkeyId, HotkeyRegistration, HotkeyTriggered,
     InjectHotkeyPress, SyncHotkeysRequest,
@@ -149,7 +149,7 @@ fn global_keymap_changes_emit_sync_hotkeys_and_update_registrations_live() {
 
     assert!(
         !app.world_mut()
-            .query::<&InspectOverlayState>()
+            .query::<&OverlayState>()
             .single(app.world())
             .unwrap()
             .open
@@ -160,7 +160,7 @@ fn global_keymap_changes_emit_sync_hotkeys_and_update_registrations_live() {
     app.update();
     assert!(
         !app.world_mut()
-            .query::<&InspectOverlayState>()
+            .query::<&OverlayState>()
             .single(app.world())
             .unwrap()
             .open,
@@ -179,7 +179,7 @@ fn global_keymap_changes_emit_sync_hotkeys_and_update_registrations_live() {
     );
     assert!(
         app.world_mut()
-            .query::<&InspectOverlayState>()
+            .query::<&OverlayState>()
             .single(app.world())
             .unwrap()
             .open

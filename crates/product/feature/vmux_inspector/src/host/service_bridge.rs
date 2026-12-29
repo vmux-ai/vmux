@@ -6,7 +6,7 @@ use vmux_api::inspect::{
 };
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_ecs::UiIpcSet;
-use vmux_inspect::{InspectWatchers, TraceRecordRequest, TraceSession};
+use vmux_inspect::{TraceRecordRequest, TraceSession, Watchers};
 use vmux_transport::{ServiceInbound, ServiceMessageIngressSet, ServiceRequest};
 
 use super::session::InspectorSession;
@@ -75,7 +75,7 @@ struct RemoteInspectOperation {
 }
 
 fn discover_service_runtime(
-    watchers: Query<&InspectWatchers>,
+    watchers: Query<&Watchers>,
     If(mut probe): If<Single<&mut ServiceProbeState>>,
     mut seq: ResMut<RemoteInspectSeq>,
     mut outbound: MessageWriter<ServiceRequest>,
@@ -296,7 +296,7 @@ fn receive_remote_responses(
 fn reap_orphaned_operations(
     pending: Populated<(Entity, &RemoteInspectOperation)>,
     sessions: Query<&InspectorSession>,
-    watchers: Query<&InspectWatchers>,
+    watchers: Query<&Watchers>,
     probes: Query<&ServiceProbeState>,
     mut commands: Commands,
 ) {

@@ -42,14 +42,14 @@ pub struct MutationRollbackEntry {
 }
 
 #[derive(Message, Clone, Debug)]
-pub struct InspectMutationUnlockRequest {
+pub struct MutationUnlockRequest {
     pub correlation_id: u64,
     pub unlocked: bool,
     pub actor: MutationActor,
 }
 
 #[derive(Message, Clone, Debug)]
-pub struct InspectMutationUnlockResponse {
+pub struct MutationUnlockResponse {
     pub correlation_id: u64,
     pub unlocked: bool,
     pub allowed: bool,
@@ -57,7 +57,7 @@ pub struct InspectMutationUnlockResponse {
 }
 
 #[derive(Message, Clone, Debug)]
-pub struct InspectMutateComponentRequest {
+pub struct MutateComponentRequest {
     pub correlation_id: u64,
     pub entity: u64,
     pub component_name: String,
@@ -375,7 +375,7 @@ impl TryFrom<(&mut dyn PartialReflect, &Value)> for AppliedOpaqueMutation {
     }
 }
 
-pub(crate) struct PrevalidateMutateCommand(pub(crate) crate::InspectMutateComponentRequest);
+pub(crate) struct PrevalidateMutateCommand(pub(crate) crate::MutateComponentRequest);
 
 impl Command for PrevalidateMutateCommand {
     type Out = Result<(), String>;

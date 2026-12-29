@@ -10,8 +10,8 @@ Part of [`vmux_sdk`](https://crates.io/crates/vmux_sdk) (`MIT OR Apache-2.0`). `
 use bevy_app::{App, Startup, Update};
 use bevy_ecs::prelude::{IntoScheduleConfigs, MessageReader, MessageWriter, Query};
 use vmux_inspect::{
-    InspectOverlayPlugin, InspectOverlaySet, InspectOverlayState, InspectSnapshot,
-    InspectSnapshotUpdated, RefreshInspectSnapshotRequest, ToggleInspectOverlayRequest,
+    InspectOverlayPlugin, InspectOverlaySet, OverlayState, Snapshot,
+    SnapshotUpdated, RefreshInspectSnapshotRequest, ToggleInspectOverlayRequest,
 };
 
 fn main() {
@@ -31,8 +31,8 @@ fn open_inspector(
 }
 
 fn read_snapshot(
-    mut updated: MessageReader<InspectSnapshotUpdated>,
-    state: Query<(&InspectOverlayState, &InspectSnapshot)>,
+    mut updated: MessageReader<SnapshotUpdated>,
+    state: Query<(&OverlayState, &Snapshot)>,
 ) {
     for _event in updated.read() {
         for (overlay, snapshot) in &state {
@@ -54,9 +54,9 @@ When consuming through [`vmux_sdk`](https://crates.io/crates/vmux_sdk), enable t
 
 - **Plugins**: `InspectProbePlugin`, `InspectOverlayPlugin`, `TraceTapPlugin`.
 - **System sets**: `InspectProbeUpdateSet`, `InspectProbeSet::{Collect, Finish}`, `InspectOverlaySet::{Control, Events, Snapshot, Export}`.
-- **Components**: `InspectWatchers`, `InspectSubscription`, `InspectProjection`, `RuntimeIdentity`, `PluginGraphCatalog`, `RedactionConfig`, `SnapshotRecord`, `CapturedSnapshot`, `InspectOverlayState`, `InspectSnapshot`, `TraceRing`, `TraceSession`, `PostMortemArchive`, `MobileInspectOptIn`, `MutationPolicy`.
-- **Overlay messages**: `ToggleInspectOverlayRequest`, `SetInspectTabRequest`, `SetInspectFilterRequest`, `SelectInspectEntityRequest`, `RefreshInspectSnapshotRequest`, `RecordInspectEventRequest`, `ExportInspectJsonRequest`, `InspectSnapshotUpdated`.
-- **Probe messages**: `InspectWorldRequest`/`Response`, `InspectEntityRequest`/`Response`, `InspectResourceRequest`/`Response`, `InspectGraphRequest`/`Response`, `InspectRuntimesRequest`/`Response`, `InspectSnapshotCaptureRequest`/`Captured`, `InspectDiffPrepareRequest`/`Prepared`, `InspectTraceControlRequest`/`QueryRequest`, `InspectMutateComponentRequest`/`RollbackMutationRequest`.
+- **Components**: `Watchers`, `Subscription`, `Projection`, `RuntimeIdentity`, `PluginGraphCatalog`, `RedactionConfig`, `SnapshotRecord`, `CapturedSnapshot`, `OverlayState`, `Snapshot`, `TraceRing`, `TraceSession`, `PostMortemArchive`, `MobileInspectOptIn`, `MutationPolicy`.
+- **Overlay messages**: `ToggleInspectOverlayRequest`, `SetInspectTabRequest`, `SetInspectFilterRequest`, `SelectInspectEntityRequest`, `RefreshInspectSnapshotRequest`, `RecordInspectEventRequest`, `ExportInspectJsonRequest`, `SnapshotUpdated`.
+- **Probe messages**: `WorldRequest`/`Response`, `EntityRequest`/`Response`, `ResourceRequest`/`Response`, `GraphRequest`/`Response`, `RuntimesRequest`/`Response`, `SnapshotCaptureRequest`/`Captured`, `DiffPrepareRequest`/`Prepared`, `TraceControlRequest`/`QueryRequest`, `MutateComponentRequest`/`RollbackMutationRequest`.
 
 ## Documentation
 

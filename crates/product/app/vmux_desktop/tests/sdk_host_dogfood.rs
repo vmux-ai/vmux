@@ -9,11 +9,10 @@ use vmux_desktop::{
     DESKTOP_APP_ID, DesktopSdkHostPlugin, ExternalUrlOpened, INSPECT_OVERLAY_HOTKEY_ID,
 };
 use vmux_flag::{
-    CONTEXT_APP_VERSION, CONTEXT_BUILD_PROFILE, FlagChanged, FlagContext, FlagDefinition, FlagKey,
-    FlagKind, FlagPlugin, FlagSource, FlagState, FlagValue, RegisterFlagRequest,
-    SetLocalFlagOverrideRequest,
+    CONTEXT_APP_VERSION, CONTEXT_BUILD_PROFILE, Context, FlagPlugin, Key, Kind,
+    RegisterFlagRequest, SetLocalFlagOverrideRequest, Source, Spec, State, Value, ValueChanged,
 };
-use vmux_inspect::{InspectOverlayPlugin, InspectOverlayState, InspectSnapshot};
+use vmux_inspect::{InspectOverlayPlugin, OverlayState, Snapshot};
 use vmux_os::acl::{
     AclDecision, AclEvaluated, AclPlugin, CapabilityGrant, CapabilityId, CheckFsReadAccess,
     CheckIpcAccess, DenialReason, FsScope, IpcScope, OriginPattern, RegisterCapabilityRequest,
@@ -165,7 +164,7 @@ fn desktop_sdk_host_installs_all_wave_a_plugins_and_processes_round_trips() {
 
     let flag_context = app
         .world_mut()
-        .query::<&FlagContext>()
+        .query::<&Context>()
         .single(app.world())
         .unwrap()
         .clone();
@@ -361,7 +360,7 @@ fn desktop_sdk_host_installs_all_wave_a_plugins_and_processes_round_trips() {
     app.update();
     assert!(
         !app.world_mut()
-            .query::<&InspectOverlayState>()
+            .query::<&OverlayState>()
             .single(app.world())
             .unwrap()
             .open
@@ -377,14 +376,14 @@ fn desktop_sdk_host_installs_all_wave_a_plugins_and_processes_round_trips() {
     );
     assert!(
         app.world_mut()
-            .query::<&InspectOverlayState>()
+            .query::<&OverlayState>()
             .single(app.world())
             .unwrap()
             .open
     );
     assert!(
         app.world_mut()
-            .query::<&InspectSnapshot>()
+            .query::<&Snapshot>()
             .single(app.world())
             .unwrap()
             .revision
@@ -426,12 +425,12 @@ fn desktop_sdk_host_installs_all_wave_a_plugins_and_processes_round_trips() {
         1
     );
 
-    let key = FlagKey::from("desktop.wave_a.dogfood");
+    let key = Key::from("desktop.wave_a.dogfood");
     app.world_mut().write_message(RegisterFlagRequest {
-        definition: FlagDefinition {
+        definition: Spec {
             key: key.clone(),
-            kind: FlagKind::Release,
-            default: FlagValue::Bool(false),
+            kind: Kind::Release,
+            default: Value::Bool(false),
             owner: "desktop".to_string(),
             description: "Wave A dogfooding verification flag".to_string(),
             requires: Vec::new(),
@@ -440,28 +439,28 @@ fn desktop_sdk_host_installs_all_wave_a_plugins_and_processes_round_trips() {
     app.update();
     app.world_mut().write_message(SetLocalFlagOverrideRequest {
         key: key.clone(),
-        value: FlagValue::Bool(true),
+        value: Value::Bool(true),
     });
     app.update();
     assert!(
         app.world()
-            .resource::<Messages<FlagChanged>>()
+            .resource::<Messages<ValueChanged>>()
             .iter_current_update_messages()
             .any(|event| {
                 event.key == key
-                    && event.current == FlagValue::Bool(true)
-                    && event.source == FlagSource::Local
+                    && event.current == Value::Bool(true)
+                    && event.source == Source::Local
             })
     );
     let flag_state = app
         .world_mut()
-        .query::<(&FlagDefinition, &FlagState)>()
+        .query::<(&Spec, &State)>()
         .iter(app.world())
         .find(|(def, _)| def.key == key)
         .map(|(_, state)| state.clone())
         .expect("registered flag state");
     assert!(flag_state.enabled);
-    assert_eq!(flag_state.source, FlagSource::Local);
+    assert_eq!(flag_state.source, Source::Local);
 }
 
 const TEST_MINISIGN_PUBLIC_KEY: &str = "RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3";

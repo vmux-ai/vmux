@@ -8,40 +8,33 @@ use vmux_api::inspect::{
     WorldPage,
 };
 
-pub use detail::{
-    InspectEntityRequest, InspectEntityResponse, InspectResourceRequest, InspectResourceResponse,
-    TypeName,
-};
-pub use graph::{
-    InspectGraphRequest, InspectGraphResponse, InspectRuntimesRequest, InspectRuntimesResponse,
-    SourcePath,
-};
+pub use detail::{EntityRequest, EntityResponse, ResourceRequest, ResourceResponse, TypeName};
+pub use graph::{GraphRequest, GraphResponse, RuntimesRequest, RuntimesResponse, SourcePath};
 pub use mutate_value::{
-    INSPECT_MUTATE_PERMISSION, InspectMutateComponentRequest, InspectMutationUnlockRequest,
-    InspectMutationUnlockResponse, MUTATION_BUILD_ENABLED, MutateComponentReply, MutationPolicy,
-    MutationRollbackEntry, RollbackMutationReply, RollbackMutationRequest,
+    INSPECT_MUTATE_PERMISSION, MUTATION_BUILD_ENABLED, MutateComponentReply,
+    MutateComponentRequest, MutationPolicy, MutationRollbackEntry, MutationUnlockRequest,
+    MutationUnlockResponse, RollbackMutationReply, RollbackMutationRequest,
 };
 pub use overlay::{
-    DEFAULT_MAX_EVENT_LOG, ExportInspectJsonRequest, InspectEntitySummary, InspectEventRecord,
-    InspectOverlayPlugin, InspectOverlaySet, InspectOverlayState, InspectResourceSummary,
-    InspectSnapshot, InspectSnapshotUpdated, InspectTab, RecordInspectEventRequest,
-    RefreshInspectSnapshotRequest, SelectInspectEntityRequest, SetInspectFilterRequest,
-    SetInspectTabRequest, ToggleInspectOverlayRequest,
+    DEFAULT_MAX_EVENT_LOG, EntitySummary, EventRecord, ExportInspectJsonRequest,
+    InspectOverlayPlugin, InspectOverlaySet, OverlayState, RecordInspectEventRequest,
+    RefreshInspectSnapshotRequest, ResourceSummary, SelectInspectEntityRequest,
+    SetInspectFilterRequest, SetInspectTabRequest, Snapshot, SnapshotUpdated, Tab,
+    ToggleInspectOverlayRequest,
 };
 pub use post_mortem::{MAX_POST_MORTEM_BYTES, MobileInspectOptIn, PostMortemArchive};
 pub use redaction::RedactionConfig;
 pub use snapshot::{
-    InspectDiffPrepareRequest, InspectDiffPrepared, InspectSnapshotCaptureRequest,
-    InspectSnapshotCaptured, InspectSnapshotDeleteRequest, InspectSnapshotDeleted,
-    InspectSnapshotPinRequest, InspectSnapshotPinned, InspectSnapshotsListRequest,
-    InspectSnapshotsListed, MAX_PINNED, MAX_SNAPSHOTS, MAX_TOTAL_BYTES,
+    DiffPrepareRequest, DiffPrepared, MAX_PINNED, MAX_SNAPSHOTS, MAX_TOTAL_BYTES,
+    SnapshotCaptureRequest, SnapshotCaptured, SnapshotDeleteRequest, SnapshotDeleted,
+    SnapshotPinRequest, SnapshotPinned, SnapshotsListRequest, SnapshotsListed,
 };
 pub use trace::{
-    InspectTraceControlRequest, InspectTraceControlResponse, InspectTraceQueryRequest,
-    InspectTraceQueryResponse, MAX_TRACE_BYTES, MAX_TRACE_ENTRIES, TraceRecordRequest, TraceRing,
-    TraceSession, TraceTapPlugin,
+    MAX_TRACE_BYTES, MAX_TRACE_ENTRIES, TraceControlRequest, TraceControlResponse,
+    TraceQueryRequest, TraceQueryResponse, TraceRecordRequest, TraceRing, TraceSession,
+    TraceTapPlugin,
 };
-pub use world::{InspectWorldRequest, InspectWorldResponse};
+pub use world::{WorldRequest, WorldResponse};
 
 mod detail;
 pub mod diff;
@@ -98,13 +91,8 @@ impl Plugin for InspectProbePlugin {
                 .entity_mut(runtime)
                 .insert(PluginGraphCatalog::default());
         }
-        if world
-            .query::<&InspectWatchers>()
-            .iter(world)
-            .next()
-            .is_none()
-        {
-            world.entity_mut(runtime).insert(InspectWatchers::default());
+        if world.query::<&Watchers>().iter(world).next().is_none() {
+            world.entity_mut(runtime).insert(Watchers::default());
         }
         if world
             .query::<&MobileInspectOptIn>()
@@ -145,12 +133,12 @@ pub enum InspectProbeSet {
 }
 
 #[derive(Component, Default, Debug)]
-pub struct InspectWatchers {
+pub struct Watchers {
     pub count: u32,
 }
 
 #[derive(Component, Clone, Debug, Default)]
-pub struct InspectSubscription {
+pub struct Subscription {
     pub query: WorldInspectQuery,
     pub trace_query: TraceQuery,
     pub selected_entity: Option<u64>,
@@ -159,7 +147,7 @@ pub struct InspectSubscription {
 }
 
 #[derive(Component, Clone, Debug, Default)]
-pub struct InspectProjection {
+pub struct Projection {
     pub runtimes: Vec<RuntimeTargetRow>,
     pub graph: PluginGraphSnapshot,
     pub world: WorldPage,

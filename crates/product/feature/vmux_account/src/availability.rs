@@ -238,8 +238,8 @@ mod tests {
             .app
             .world_mut()
             .write_message(vmux_flag::SetLocalFlagOverrideRequest {
-                key: vmux_flag::FlagKey::from(ACCOUNT_CLOUD_FLAG),
-                value: vmux_flag::FlagValue::Bool(true),
+                key: vmux_flag::Key::from(ACCOUNT_CLOUD_FLAG),
+                value: vmux_flag::Value::Bool(true),
             });
         fixture.app.update();
         assert!(fixture.available());
@@ -251,13 +251,13 @@ mod tests {
 
         let world = fixture.app.world_mut();
         world
-            .query::<&mut vmux_flag::FlagEnvOverrides>()
+            .query::<&mut vmux_flag::EnvOverrides>()
             .single_mut(world)
             .unwrap()
             .0
             .insert(
                 ACCOUNT_CLOUD_FLAG.to_string(),
-                vmux_flag::FlagValue::Bool(false),
+                vmux_flag::Value::Bool(false),
             );
         fixture.app.update();
         assert!(!fixture.available());
@@ -265,7 +265,7 @@ mod tests {
 
         let world = fixture.app.world_mut();
         world
-            .query::<&mut vmux_flag::FlagEnvOverrides>()
+            .query::<&mut vmux_flag::EnvOverrides>()
             .single_mut(world)
             .unwrap()
             .0
@@ -277,7 +277,7 @@ mod tests {
             .app
             .world_mut()
             .write_message(vmux_flag::ClearLocalFlagOverrideRequest {
-                key: vmux_flag::FlagKey::from(ACCOUNT_CLOUD_FLAG),
+                key: vmux_flag::Key::from(ACCOUNT_CLOUD_FLAG),
             });
         fixture.app.update();
         assert!(!fixture.available());
@@ -313,12 +313,12 @@ mod tests {
             fixture
                 .app
                 .world_mut()
-                .query::<&vmux_flag::FlagLocalOverrides>()
+                .query::<&vmux_flag::LocalOverrides>()
                 .single(fixture.app.world())
                 .unwrap()
                 .0
                 .get(ACCOUNT_CLOUD_FLAG),
-            Some(&vmux_flag::FlagValue::Bool(true))
+            Some(&vmux_flag::Value::Bool(true))
         );
 
         fixture
@@ -332,7 +332,7 @@ mod tests {
             !fixture
                 .app
                 .world_mut()
-                .query::<&vmux_flag::FlagLocalOverrides>()
+                .query::<&vmux_flag::LocalOverrides>()
                 .single(fixture.app.world())
                 .unwrap()
                 .0

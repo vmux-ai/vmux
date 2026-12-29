@@ -11,9 +11,9 @@ use bevy_ecs::prelude::*;
 use rusqlite::Connection;
 use tempfile::tempdir;
 use vmux_db::{
-    DbError, DbExecuteCompleted, DbExecuteRequest, DbFailed, DbFtsSearchCompleted,
-    DbFtsSearchRequest, DbLocation, DbMigrateRequest, DbMigration, DbMigrationCompleted, DbParam,
-    DbPlugin, DbQueryCompleted, DbQueryRequest, DbRow, DbSet, DbState, DbValue,
+    DbError, DbPlugin, DbSet, ExecuteCompleted, ExecuteRequest, Failed, FtsSearchCompleted,
+    FtsSearchRequest, Location, MigrateRequest, Migration, MigrationCompleted, Param,
+    QueryCompleted, QueryRequest, Row, State, Value,
 };
 use vmux_ecs::{Shutdown, ShutdownBarrier, ShutdownComplete};
 
@@ -27,39 +27,36 @@ const V3_GOLDEN_DIGEST: &str = "b78cd10fd00c7a0a";
 
 #[derive(Resource, Default)]
 struct RecordedEvents {
-    migrations: Vec<DbMigrationCompleted>,
-    executes: Vec<DbExecuteCompleted>,
-    queries: Vec<DbQueryCompleted>,
-    searches: Vec<DbFtsSearchCompleted>,
-    failures: Vec<DbFailed>,
+    migrations: Vec<MigrationCompleted>,
+    executes: Vec<ExecuteCompleted>,
+    queries: Vec<QueryCompleted>,
+    searches: Vec<FtsSearchCompleted>,
+    failures: Vec<Failed>,
 }
 
 fn capture_migrations(
-    mut reader: MessageReader<DbMigrationCompleted>,
+    mut reader: MessageReader<MigrationCompleted>,
     mut out: ResMut<RecordedEvents>,
 ) {
     out.migrations.extend(reader.read().copied());
 }
 
-fn capture_executes(
-    mut reader: MessageReader<DbExecuteCompleted>,
-    mut out: ResMut<RecordedEvents>,
-) {
+fn capture_executes(mut reader: MessageReader<ExecuteCompleted>, mut out: ResMut<RecordedEvents>) {
     out.executes.extend(reader.read().cloned());
 }
 
-fn capture_queries(mut reader: MessageReader<DbQueryCompleted>, mut out: ResMut<RecordedEvents>) {
+fn capture_queries(mut reader: MessageReader<QueryCompleted>, mut out: ResMut<RecordedEvents>) {
     out.queries.extend(reader.read().cloned());
 }
 
 fn capture_searches(
-    mut reader: MessageReader<DbFtsSearchCompleted>,
+    mut reader: MessageReader<FtsSearchCompleted>,
     mut out: ResMut<RecordedEvents>,
 ) {
     out.searches.extend(reader.read().cloned());
 }
 
-fn capture_failures(mut reader: MessageReader<DbFailed>, mut out: ResMut<RecordedEvents>) {
+fn capture_failures(mut reader: MessageReader<Failed>, mut out: ResMut<RecordedEvents>) {
     out.failures.extend(reader.read().cloned());
 }
 
@@ -106,38 +103,38 @@ fn fnv1a_hex(source: &str) -> String {
     format!("{hash:016x}")
 }
 
-fn v1_migration() -> DbMigration {
-    DbMigration {
+fn v1_migration() -> Migration {
+    Migration {
         version: 1,
         name: "v1_notes_schema".into(),
         sql: V1_SQL.into(),
     }
 }
 
-fn v2_migration() -> DbMigration {
-    DbMigration {
+fn v2_migration() -> Migration {
+    Migration {
         version: 2,
         name: "v2_add_tags_and_summary".into(),
         sql: V2_SQL.into(),
     }
 }
 
-fn v3_migration() -> DbMigration {
-    DbMigration {
+fn v3_migration() -> Migration {
+    Migration {
         version: 3,
         name: "v3_rebuild_fts5".into(),
         sql: V3_SQL.into(),
     }
 }
 
-fn all_migrations() -> Vec<DbMigration> {
+fn all_migrations() -> Vec<Migration> {
     vec![v1_migration(), v2_migration(), v3_migration()]
 }
 
-fn run_migrate(app: &mut App, db: Entity, migrations: Vec<DbMigration>) -> DbMigrationCompleted {
+fn run_migrate(app: &mut App, db: Entity, migrations: Vec<Migration>) -> MigrationCompleted {
     let expected = app.world().resource::<RecordedEvents>().migrations.len() + 1;
     app.world_mut()
-        .write_message(DbMigrateRequest { db, migrations });
+        .write_message(MigrateRequest { db, migrations });
     wait_until(app, |world| {
         world.resource::<RecordedEvents>().migrations.len() == expected
     });
@@ -153,10 +150,10 @@ fn run_execute(
     db: Entity,
     tag: &str,
     sql: &str,
-    params: Vec<DbParam>,
-) -> DbExecuteCompleted {
+    params: Vec<Param>,
+) -> ExecuteCompleted {
     let expected = app.world().resource::<RecordedEvents>().executes.len() + 1;
-    app.world_mut().write_message(DbExecuteRequest {
+    app.world_mut().write_message(ExecuteRequest {
         db,
         tag: tag.into(),
         sql: sql.into(),
@@ -173,9 +170,9 @@ fn run_execute(
         .expect("execute completion")
 }
 
-fn run_query(app: &mut App, db: Entity, tag: &str, sql: &str, params: Vec<DbParam>) -> Vec<DbRow> {
+fn run_query(app: &mut App, db: Entity, tag: &str, sql: &str, params: Vec<Param>) -> Vec<Row> {
     let expected = app.world().resource::<RecordedEvents>().queries.len() + 1;
-    app.world_mut().write_message(DbQueryRequest {
+    app.world_mut().write_message(QueryRequest {
         db,
         tag: tag.into(),
         sql: sql.into(),
@@ -200,9 +197,9 @@ fn run_fts_search(
     table: &str,
     query: &str,
     limit: usize,
-) -> DbFtsSearchCompleted {
+) -> FtsSearchCompleted {
     let expected = app.world().resource::<RecordedEvents>().searches.len() + 1;
-    app.world_mut().write_message(DbFtsSearchRequest {
+    app.world_mut().write_message(FtsSearchRequest {
         db,
         tag: tag.into(),
         table: table.into(),
@@ -220,10 +217,10 @@ fn run_fts_search(
         .expect("fts completion")
 }
 
-fn expect_migrate_failure(app: &mut App, db: Entity, migrations: Vec<DbMigration>) -> DbFailed {
+fn expect_migrate_failure(app: &mut App, db: Entity, migrations: Vec<Migration>) -> Failed {
     let expected = app.world().resource::<RecordedEvents>().failures.len() + 1;
     app.world_mut()
-        .write_message(DbMigrateRequest { db, migrations });
+        .write_message(MigrateRequest { db, migrations });
     wait_until(app, |world| {
         world.resource::<RecordedEvents>().failures.len() == expected
     });
@@ -260,15 +257,15 @@ fn forward_migration_v1_to_v2_to_v3_preserves_rows_and_rebuilds_fts5() {
     let temp = tempdir().expect("tempdir");
     let db_path = temp.path().join("forward_golden.sqlite");
     let mut app = build_app();
-    let db = app.world_mut().spawn(DbLocation::File(db_path)).id();
+    let db = app.world_mut().spawn(Location::File(db_path)).id();
 
     let m1 = run_migrate(&mut app, db, vec![v1_migration()]);
     assert_eq!(m1.version, 1);
     assert_eq!(m1.applied, 1);
-    let v1_state = app.world().get::<DbState>(db).copied().expect("DbState");
+    let v1_state = app.world().get::<State>(db).copied().expect("State");
     assert_eq!(
         v1_state,
-        DbState {
+        State {
             schema_version: 1,
             wal_enabled: true,
             ready: true,
@@ -286,9 +283,9 @@ fn forward_migration_v1_to_v2_to_v3_preserves_rows_and_rebuilds_fts5() {
         "insert_v1_user_row",
         "INSERT INTO notes (id, title, body) VALUES (?1, ?2, ?3)",
         vec![
-            DbParam::Integer(4),
-            DbParam::Text("User Draft".into()),
-            DbParam::Text("Created while running on schema v1".into()),
+            Param::Integer(4),
+            Param::Text("User Draft".into()),
+            Param::Text("Created while running on schema v1".into()),
         ],
     );
     assert_eq!(inserted.rows_affected, 1);
@@ -297,10 +294,7 @@ fn forward_migration_v1_to_v2_to_v3_preserves_rows_and_rebuilds_fts5() {
     assert_eq!(m2.version, 2);
     assert_eq!(m2.applied, 1);
     assert_eq!(
-        app.world()
-            .get::<DbState>(db)
-            .expect("DbState")
-            .schema_version,
+        app.world().get::<State>(db).expect("State").schema_version,
         2
     );
 
@@ -315,10 +309,10 @@ fn forward_migration_v1_to_v2_to_v3_preserves_rows_and_rebuilds_fts5() {
     assert_eq!(
         row4_defaults[0].values,
         vec![
-            DbValue::Text("User Draft".into()),
-            DbValue::Text(String::new()),
-            DbValue::Text(String::new()),
-            DbValue::Integer(0),
+            Value::Text("User Draft".into()),
+            Value::Text(String::new()),
+            Value::Text(String::new()),
+            Value::Integer(0),
         ]
     );
 
@@ -328,8 +322,8 @@ fn forward_migration_v1_to_v2_to_v3_preserves_rows_and_rebuilds_fts5() {
         "tag_row4",
         "UPDATE notes SET tags = ?1, summary = ?2 WHERE id = 4",
         vec![
-            DbParam::Text("draft,roadmap".into()),
-            DbParam::Text("Pending user draft".into()),
+            Param::Text("draft,roadmap".into()),
+            Param::Text("Pending user draft".into()),
         ],
     );
 
@@ -337,10 +331,7 @@ fn forward_migration_v1_to_v2_to_v3_preserves_rows_and_rebuilds_fts5() {
     assert_eq!(m3.version, 3);
     assert_eq!(m3.applied, 1);
     assert_eq!(
-        app.world()
-            .get::<DbState>(db)
-            .expect("DbState")
-            .schema_version,
+        app.world().get::<State>(db).expect("State").schema_version,
         3
     );
 
@@ -374,11 +365,11 @@ fn forward_migration_v1_to_v2_to_v3_preserves_rows_and_rebuilds_fts5() {
         "insert_v3_row",
         "INSERT INTO notes (id, title, body, tags, summary) VALUES (?1, ?2, ?3, ?4, ?5)",
         vec![
-            DbParam::Integer(5),
-            DbParam::Text("Post Migration Note".into()),
-            DbParam::Text("Indexed immediately by v3 trigger".into()),
-            DbParam::Text("fresh,trigger".into()),
-            DbParam::Text("Live v3 write".into()),
+            Param::Integer(5),
+            Param::Text("Post Migration Note".into()),
+            Param::Text("Indexed immediately by v3 trigger".into()),
+            Param::Text("fresh,trigger".into()),
+            Param::Text("Live v3 write".into()),
         ],
     );
     let live_hits = run_fts_search(&mut app, db, "v3_live_search", "notes_fts", "trigger", 10);
@@ -395,18 +386,18 @@ fn forward_migration_v1_to_v2_to_v3_preserves_rows_and_rebuilds_fts5() {
     assert_eq!(ledger.len(), 3);
     assert_eq!(
         ledger[0].values,
-        vec![DbValue::Integer(1), DbValue::Text("v1_notes_schema".into())]
+        vec![Value::Integer(1), Value::Text("v1_notes_schema".into())]
     );
     assert_eq!(
         ledger[1].values,
         vec![
-            DbValue::Integer(2),
-            DbValue::Text("v2_add_tags_and_summary".into())
+            Value::Integer(2),
+            Value::Text("v2_add_tags_and_summary".into())
         ]
     );
     assert_eq!(
         ledger[2].values,
-        vec![DbValue::Integer(3), DbValue::Text("v3_rebuild_fts5".into())]
+        vec![Value::Integer(3), Value::Text("v3_rebuild_fts5".into())]
     );
     assert!(app.world().resource::<RecordedEvents>().failures.is_empty());
 }
@@ -418,10 +409,7 @@ fn reopening_already_migrated_database_is_idempotent() {
 
     let (initial_notes, initial_ledger) = {
         let mut app = build_app();
-        let db = app
-            .world_mut()
-            .spawn(DbLocation::File(db_path.clone()))
-            .id();
+        let db = app.world_mut().spawn(Location::File(db_path.clone())).id();
         let first = run_migrate(&mut app, db, all_migrations());
         assert_eq!(first.version, 3);
         assert_eq!(first.applied, 3);
@@ -445,13 +433,13 @@ fn reopening_already_migrated_database_is_idempotent() {
     };
 
     let mut reopened = build_app();
-    let db = reopened.world_mut().spawn(DbLocation::File(db_path)).id();
+    let db = reopened.world_mut().spawn(Location::File(db_path)).id();
     let rerun = run_migrate(&mut reopened, db, all_migrations());
     assert_eq!(rerun.version, 3);
     assert_eq!(rerun.applied, 0);
     assert_eq!(
-        reopened.world().get::<DbState>(db).copied(),
-        Some(DbState {
+        reopened.world().get::<State>(db).copied(),
+        Some(State {
             schema_version: 3,
             wal_enabled: true,
             ready: true,
@@ -485,12 +473,12 @@ fn reopening_already_migrated_database_is_idempotent() {
 
 fn verify_recovered_wal_db(db_path: PathBuf) {
     let mut app = build_app();
-    let db = app.world_mut().spawn(DbLocation::File(db_path)).id();
+    let db = app.world_mut().spawn(Location::File(db_path)).id();
 
     let migrated = run_migrate(&mut app, db, all_migrations());
     assert_eq!(migrated.version, 3);
     assert_eq!(migrated.applied, 0);
-    assert!(app.world().get::<DbState>(db).expect("DbState").wal_enabled);
+    assert!(app.world().get::<State>(db).expect("State").wal_enabled);
 
     let rows = run_query(
         &mut app,
@@ -503,17 +491,17 @@ fn verify_recovered_wal_db(db_path: PathBuf) {
     assert_eq!(
         rows[3].values,
         vec![
-            DbValue::Integer(10),
-            DbValue::Text("WAL Recovery Alpha".into()),
-            DbValue::Text("wal,recovery".into()),
+            Value::Integer(10),
+            Value::Text("WAL Recovery Alpha".into()),
+            Value::Text("wal,recovery".into()),
         ]
     );
     assert_eq!(
         rows[4].values,
         vec![
-            DbValue::Integer(11),
-            DbValue::Text("WAL Recovery Beta".into()),
-            DbValue::Text("wal,durability".into()),
+            Value::Integer(11),
+            Value::Text("WAL Recovery Beta".into()),
+            Value::Text("wal,durability".into()),
         ]
     );
 
@@ -529,7 +517,7 @@ fn verify_recovered_wal_db(db_path: PathBuf) {
         Vec::new(),
     );
     assert_eq!(integrity.len(), 1);
-    assert_eq!(integrity[0].values, vec![DbValue::Text("ok".into())]);
+    assert_eq!(integrity[0].values, vec![Value::Text("ok".into())]);
     assert!(app.world().resource::<RecordedEvents>().failures.is_empty());
 
     shutdown_db(&mut app, db);
@@ -544,7 +532,7 @@ fn wal_recovery_after_unclean_checkpoint_and_torn_trailing_frame() {
         let mut app = build_app();
         let db = app
             .world_mut()
-            .spawn(DbLocation::File(source_db.clone()))
+            .spawn(Location::File(source_db.clone()))
             .id();
         run_migrate(&mut app, db, all_migrations());
         shutdown_db(&mut app, db);
@@ -611,7 +599,7 @@ fn version_and_checksum_mismatch_rejects_cleanly_without_corrupting_rows() {
     let temp = tempdir().expect("tempdir");
     let db_path = temp.path().join("mismatch_guard.sqlite");
     let mut app = build_app();
-    let db = app.world_mut().spawn(DbLocation::File(db_path)).id();
+    let db = app.world_mut().spawn(Location::File(db_path)).id();
 
     run_migrate(&mut app, db, all_migrations());
     for (version, digest) in [
@@ -624,7 +612,7 @@ fn version_and_checksum_mismatch_rejects_cleanly_without_corrupting_rows() {
             db,
             "record_checksum",
             "INSERT INTO _schema_checksums (version, digest) VALUES (?1, ?2)",
-            vec![DbParam::Integer(version), DbParam::Text(digest.into())],
+            vec![Param::Integer(version), Param::Text(digest.into())],
         );
     }
 
@@ -660,7 +648,7 @@ fn version_and_checksum_mismatch_rejects_cleanly_without_corrupting_rows() {
     let zero_ver = expect_migrate_failure(
         &mut app,
         db,
-        vec![DbMigration {
+        vec![Migration {
             version: 0,
             name: "invalid_zero".into(),
             sql: "SELECT 1;".into(),
@@ -669,7 +657,7 @@ fn version_and_checksum_mismatch_rejects_cleanly_without_corrupting_rows() {
     assert_eq!(zero_ver.error, DbError::InvalidMigrationOrder);
 
     let mut checksum_mismatch = all_migrations();
-    checksum_mismatch.push(DbMigration {
+    checksum_mismatch.push(Migration {
         version: 4,
         name: "v4_checksum_guarded".into(),
         sql: "UPDATE notes SET title = 'CORRUPTED' WHERE id = 1;
@@ -697,10 +685,7 @@ fn version_and_checksum_mismatch_rejects_cleanly_without_corrupting_rows() {
     }
 
     assert_eq!(
-        app.world()
-            .get::<DbState>(db)
-            .expect("DbState")
-            .schema_version,
+        app.world().get::<State>(db).expect("State").schema_version,
         3
     );
     let after_notes = run_query(
@@ -733,7 +718,7 @@ fn version_and_checksum_mismatch_rejects_cleanly_without_corrupting_rows() {
     fs::write(&corrupt_path, garbage).expect("write corrupt sqlite");
     let corrupt_db = app
         .world_mut()
-        .spawn(DbLocation::File(corrupt_path.clone()))
+        .spawn(Location::File(corrupt_path.clone()))
         .id();
     let corrupt_fail = expect_migrate_failure(&mut app, corrupt_db, all_migrations());
     assert!(matches!(corrupt_fail.error, DbError::Sqlite(_)));
@@ -776,13 +761,13 @@ fn persisted_v1_sqlite_db_migrates_directly_to_latest_with_zero_data_loss() {
     }
 
     let mut app = build_app();
-    let db = app.world_mut().spawn(DbLocation::File(db_path)).id();
+    let db = app.world_mut().spawn(Location::File(db_path)).id();
     let migrated = run_migrate(&mut app, db, all_migrations());
     assert_eq!(migrated.version, 3);
     assert_eq!(migrated.applied, 2);
     assert_eq!(
-        app.world().get::<DbState>(db).copied(),
-        Some(DbState {
+        app.world().get::<State>(db).copied(),
+        Some(State {
             schema_version: 3,
             wal_enabled: true,
             ready: true,
@@ -800,34 +785,34 @@ fn persisted_v1_sqlite_db_migrates_directly_to_latest_with_zero_data_loss() {
     assert_eq!(
         all_rows[0].values,
         vec![
-            DbValue::Integer(1),
-            DbValue::Text("Bevy ECS Persistence".into()),
-            DbValue::Text("Pure data oriented ECS stores canonical entities in SQLite WAL".into()),
-            DbValue::Text("ecs,sqlite,wal".into()),
-            DbValue::Text("Core ECS persistence guide".into()),
-            DbValue::Integer(0),
+            Value::Integer(1),
+            Value::Text("Bevy ECS Persistence".into()),
+            Value::Text("Pure data oriented ECS stores canonical entities in SQLite WAL".into()),
+            Value::Text("ecs,sqlite,wal".into()),
+            Value::Text("Core ECS persistence guide".into()),
+            Value::Integer(0),
         ]
     );
     assert_eq!(
         all_rows[2].values,
         vec![
-            DbValue::Integer(3),
-            DbValue::Text("Unicode Fixture".into()),
-            DbValue::Text("Café résumé 日本語 🚀 handles UTF-8 cleanly".into()),
-            DbValue::Text("utf8,i18n,unicode".into()),
-            DbValue::Text("Multilingual content check".into()),
-            DbValue::Integer(0),
+            Value::Integer(3),
+            Value::Text("Unicode Fixture".into()),
+            Value::Text("Café résumé 日本語 🚀 handles UTF-8 cleanly".into()),
+            Value::Text("utf8,i18n,unicode".into()),
+            Value::Text("Multilingual content check".into()),
+            Value::Integer(0),
         ]
     );
     assert_eq!(
         all_rows[3].values,
         vec![
-            DbValue::Integer(42),
-            DbValue::Text("Legacy V1 User Record".into()),
-            DbValue::Text("Persisted before v2 and v3 schemas existed".into()),
-            DbValue::Text(String::new()),
-            DbValue::Text(String::new()),
-            DbValue::Integer(0),
+            Value::Integer(42),
+            Value::Text("Legacy V1 User Record".into()),
+            Value::Text("Persisted before v2 and v3 schemas existed".into()),
+            Value::Text(String::new()),
+            Value::Text(String::new()),
+            Value::Integer(0),
         ]
     );
 
@@ -849,9 +834,9 @@ fn persisted_v1_sqlite_db_migrates_directly_to_latest_with_zero_data_loss() {
     assert_eq!(
         revision_join[1].values,
         vec![
-            DbValue::Integer(2),
-            DbValue::Integer(1),
-            DbValue::Text("v2-baseline-2".into()),
+            Value::Integer(2),
+            Value::Integer(1),
+            Value::Text("v2-baseline-2".into()),
         ]
     );
 
@@ -862,7 +847,7 @@ fn persisted_v1_sqlite_db_migrates_directly_to_latest_with_zero_data_loss() {
         "SELECT COUNT(*) FROM notes WHERE archived = 0",
         Vec::new(),
     );
-    assert_eq!(indexed_active[0].values, vec![DbValue::Integer(4)]);
+    assert_eq!(indexed_active[0].values, vec![Value::Integer(4)]);
 
     let integrity = run_query(
         &mut app,
@@ -871,7 +856,7 @@ fn persisted_v1_sqlite_db_migrates_directly_to_latest_with_zero_data_loss() {
         "PRAGMA integrity_check;",
         Vec::new(),
     );
-    assert_eq!(integrity[0].values, vec![DbValue::Text("ok".into())]);
+    assert_eq!(integrity[0].values, vec![Value::Text("ok".into())]);
     assert!(app.world().resource::<RecordedEvents>().failures.is_empty());
 
     shutdown_db(&mut app, db);

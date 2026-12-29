@@ -10,7 +10,7 @@ Part of [`vmux_sdk`](https://crates.io/crates/vmux_sdk) (`MIT OR Apache-2.0`).
 use bevy_app::{App, Startup, Update};
 use bevy_ecs::prelude::{IntoScheduleConfigs, MessageWriter};
 use vmux_flag::{
-    FlagDefinition, FlagKey, FlagKind, FlagPlugin, FlagSet, FlagValue, Flags,
+    Spec, Key, Kind, FlagPlugin, FlagSet, Value, Flags,
     RegisterFlagRequest,
 };
 
@@ -23,10 +23,10 @@ fn main() {
 }
 
 fn register_flags(mut register: MessageWriter<RegisterFlagRequest>) {
-    register.write(RegisterFlagRequest::from(FlagDefinition {
-        key: FlagKey::from("editor.inline_diff"),
-        kind: FlagKind::Release,
-        default: FlagValue::Bool(false),
+    register.write(RegisterFlagRequest::from(Spec {
+        key: Key::from("editor.inline_diff"),
+        kind: Kind::Release,
+        default: Value::Bool(false),
         owner: "editor".into(),
         description: "Enable inline diff rendering".into(),
         requires: Vec::new(),
@@ -43,7 +43,7 @@ fn check_flag(flags: Flags) {
 | Feature | Default | Description |
 | --- | --- | --- |
 | `ecs` | Yes | Registers `FlagPlugin`, `RuntimePlugin`, `Flags`, and Bevy ECS components/messages |
-| `sync` | Yes | Persists and file-watches local overrides (`FlagOverrideSyncPlugin`, `FlagOverrideStore`) |
+| `sync` | Yes | Persists and file-watches local overrides (`FlagOverrideSyncPlugin`, `OverrideStore`) |
 | `manifest-gate` | No | Gates feature manifests on flag state (`ManifestFlagGatePlugin`) |
 | `profile` | No | Integrates profile-scoped override paths via `vmux_profile` |
 | `cache` | No | Durable retention cache, sticky `experiment` assignments, and `inspection` snapshots |
@@ -56,8 +56,8 @@ When consuming through [`vmux_sdk`](https://crates.io/crates/vmux_sdk), enable t
 - **Plugins**: `FlagPlugin`, `RuntimePlugin`, `FlagOverrideSyncPlugin` (`sync`), `ManifestFlagGatePlugin` (`manifest-gate`).
 - **System sets**: `FlagSet::{Register, Evaluate, Notify}`, `Set::{Clock, Prepare, Accept, Evaluate, Retain, Publish}`, `FlagOverrideSyncSet` (`sync`), `ManifestFlagGateSet` (`manifest-gate`).
 - **SystemParam**: `Flags` (`enabled`, `value`, `source`, `variant`, `definition`, `state`, `when_enabled`).
-- **Components & resources**: `FlagIndex`, `FlagDefinition`, `FlagState`, `FlagContext`, `FlagEnvOverrides`, `FlagLocalOverrides`, `FlagCloudSnapshot`, `Provider`, `ReleaseProvider`, `Now`, `OverridePolicy`.
-- **Messages & events**: `RegisterFlagRequest`, `SetLocalFlagOverrideRequest`, `ClearLocalFlagOverrideRequest`, `ApplyFlagSnapshotRequest`, `RecordFlagExposureRequest`, `FlagChanged`, `FlagExposure`, `FlagOverrideFailed`.
+- **Components & resources**: `Index`, `Spec`, `State`, `Context`, `EnvOverrides`, `LocalOverrides`, `CloudSnapshot`, `Provider`, `ReleaseProvider`, `Now`, `OverridePolicy`.
+- **Messages & events**: `RegisterFlagRequest`, `SetLocalFlagOverrideRequest`, `ClearLocalFlagOverrideRequest`, `ApplyFlagSnapshotRequest`, `RecordFlagExposureRequest`, `ValueChanged`, `Exposure`, `OverrideFailed`.
 - **Rules**: `TargetingRule`, `RolloutRule`, `AttributeCondition`, `MatchOperator`, `CloudFlagRule`.
 
 ## Documentation

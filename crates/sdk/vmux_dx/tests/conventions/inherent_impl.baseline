@@ -335,7 +335,6 @@ crates/product/feature/vmux_annotation/src/host/capture.rs|RegionCrop|2
 crates/product/feature/vmux_annotation/src/host/dispatch.rs|AnchorDetails|1
 crates/product/feature/vmux_annotation/src/host/dispatch.rs|AnchorPromptView|1
 crates/product/feature/vmux_annotation/src/host/dispatch.rs|AnnotationPromptFormatter|1
-crates/product/feature/vmux_annotation/src/host/dispatch.rs|RegionLabel|1
 crates/product/feature/vmux_annotation/src/host/enrich.rs|HoverHitQuery|1
 crates/product/feature/vmux_annotation/src/host/enrich.rs|NormalizedUrl|2
 crates/product/feature/vmux_annotation/src/host/enrich.rs|SnapshotNodes|1
@@ -1434,7 +1433,6 @@ crates/sdk/vmux_api/src/url_presentation.rs|UrlPresentation|6
 crates/sdk/vmux_api/src/url_presentation.rs|UrlPresentationEditor|1
 crates/sdk/vmux_capture/src/demo.rs|ChapterTrack|1
 crates/sdk/vmux_capture/src/demo.rs|DemoAssertion|1
-crates/sdk/vmux_capture/src/lib.rs|CaptureSize|2
 crates/sdk/vmux_capture/src/lib.rs|CropRect|1
 crates/sdk/vmux_capture/src/platform.rs|Completion|3
 crates/sdk/vmux_capture/src/platform/fallback.rs|RecordingHandle|3
@@ -2056,7 +2054,6 @@ crates/sdk/vmux_flag/src/flag/targeting.rs|Rollout|3
 crates/sdk/vmux_flag/src/flag/targeting.rs|Rule|2
 crates/sdk/vmux_flag/src/http.rs|Credential|2
 crates/sdk/vmux_flag/src/http.rs|Endpoint|1
-crates/sdk/vmux_flag/src/model.rs|FlagKey|1
 crates/sdk/vmux_flag/src/runtime.rs|Definition|1
 crates/sdk/vmux_flag/src/runtime.rs|OverridePolicy|1
 crates/sdk/vmux_flag/src/runtime.rs|ProviderBundle|1

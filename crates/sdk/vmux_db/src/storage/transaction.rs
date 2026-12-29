@@ -1,6 +1,6 @@
 use rusqlite::{TransactionBehavior, params_from_iter};
 
-use crate::model::{DbError, DbOutcome, Statement};
+use crate::model::{DbError, Outcome, Statement};
 use crate::storage::{SqlValue, SqliteConnection, SqliteTarget};
 
 pub(crate) struct SqliteTransaction {
@@ -8,7 +8,7 @@ pub(crate) struct SqliteTransaction {
     pub(crate) statements: Vec<Statement>,
 }
 
-impl TryFrom<SqliteTransaction> for DbOutcome {
+impl TryFrom<SqliteTransaction> for Outcome {
     type Error = DbError;
 
     fn try_from(request: SqliteTransaction) -> Result<Self, Self::Error> {
@@ -36,7 +36,7 @@ impl TryFrom<SqliteTransaction> for DbOutcome {
         }
         tx.commit()
             .map_err(|error| DbError::Sqlite(error.to_string()))?;
-        Ok(DbOutcome::Transaction {
+        Ok(Outcome::Transaction {
             total_rows_affected,
             wal_enabled,
         })

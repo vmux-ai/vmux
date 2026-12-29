@@ -106,8 +106,8 @@ fn publish_state(
     pages: Query<Entity, (With<HostedPage>, With<UiIpcReady>)>,
     mut writer: UiStateWriter<CaptureDemoUiState>,
 ) {
-    let source = CaptureSize::new(geometry.width, geometry.height);
-    let scaled = source.downscaled(geometry.max_edge);
+    let source = CaptureSize::from((geometry.width, geometry.height));
+    let scaled = CaptureSize::from((source, geometry.max_edge));
     let crop = CropRect::clamp(120.0, 80.0, 900.0, 600.0, source);
     let recording_status = status
         .single()

@@ -42,16 +42,13 @@ impl bevy_app::Plugin for RuntimePlugin {
                 Update,
                 (install, ApplyDeferred).chain().in_set(Set::Publish),
             );
+        #[cfg(feature = "cache")]
+        app.add_plugins(crate::inspection::InspectionPlugin);
         let world = app.world_mut();
-        if world.query::<&Now>().iter(world).next().is_none() {
+        if world.query::<&Now>().single(world).is_err() {
             world.spawn((Name::new("Flag clock"), Now::default()));
         }
-        if world
-            .query::<&OverridePolicy>()
-            .iter(world)
-            .next()
-            .is_none()
-        {
+        if world.query::<&OverridePolicy>().single(world).is_err() {
             world.spawn((Name::new("Flag override policy"), OverridePolicy::default()));
         }
     }
@@ -173,7 +170,7 @@ pub struct Decided {
 #[derive(Component)]
 pub struct DevelopmentOverride(pub Value);
 
-#[derive(Component, Default)]
+#[derive(Component, Default, PartialEq, Eq)]
 pub struct OverridePolicy {
     pub(crate) allowed: bool,
 }
