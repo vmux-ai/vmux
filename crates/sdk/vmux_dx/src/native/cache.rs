@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::str;
@@ -17,32 +18,41 @@ use crate::temporary::Temporary;
 
 const MAX_RELOCATE_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
+pub(super) struct DirectoryFiles(pub(super) Vec<PathBuf>);
+
+impl TryFrom<&Path> for DirectoryFiles {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(root: &Path) -> Result<Self> {
+        let mut output = Vec::new();
+        let mut stack = vec![root.to_path_buf()];
+        while let Some(path) = stack.pop() {
+            for entry in ReadDir::try_from(path)?.0 {
+                let entry = entry?;
+                let name = entry.file_name();
+                if matches!(
+                    name.to_str(),
+                    Some(".git" | ".worktrees" | ".vmux" | ".build-tools" | "target")
+                ) {
+                    continue;
+                }
+                let kind = entry.file_type()?;
+                if kind.is_dir() {
+                    stack.push(entry.path());
+                } else if kind.is_file() {
+                    output.push(entry.path());
+                }
+            }
+        }
+        Ok(Self(output))
+    }
+}
+
 pub(crate) struct SeedCache(pub(crate) Native);
 
 impl SeedCache {
-    pub(super) fn files(path: &Path, output: &mut Vec<PathBuf>) -> Result<()> {
-        for entry in ReadDir::try_from(path.to_path_buf())?.0 {
-            let entry = entry?;
-            let name = entry.file_name();
-            if matches!(
-                name.to_str(),
-                Some(".git" | ".worktrees" | ".vmux" | ".build-tools" | "target")
-            ) {
-                continue;
-            }
-            let kind = entry.file_type()?;
-            if kind.is_dir() {
-                Self::files(&entry.path(), output)?;
-            } else if kind.is_file() {
-                output.push(entry.path());
-            }
-        }
-        Ok(())
-    }
-
     pub(crate) fn seed_key(&self) -> Result<String> {
-        let mut paths = Vec::new();
-        Self::files(&self.0.checkout.root, &mut paths)?;
+        let mut paths = DirectoryFiles::try_from(self.0.checkout.root.as_path())?.0;
         paths.retain(|path| {
             matches!(
                 path.file_name().and_then(|name| name.to_str()),
@@ -224,8 +234,7 @@ pub(crate) struct TargetRelocator {
 
 impl TargetRelocator {
     pub(crate) fn relocate(&self, source: &Path, destination: &Path) -> Result<()> {
-        let mut files = Vec::new();
-        SeedCache::files(&self.staging, &mut files)?;
+        let files = DirectoryFiles::try_from(self.staging.as_path())?.0;
         let mut prefixes = vec![source.to_string_lossy().into_owned()];
         for path in &files {
             if path.file_name() != Some(OsStr::new("CMakeCache.txt"))
@@ -279,19 +288,18 @@ impl TargetRelocator {
             }
             AtomicFile::write(&path, text.as_bytes())?;
         }
-        Self::remove_incremental(&self.staging)
-    }
-
-    fn remove_incremental(path: &Path) -> Result<()> {
-        for entry in ReadDir::try_from(path.to_path_buf())?.0 {
-            let entry = entry?;
-            if !entry.file_type()?.is_dir() {
-                continue;
-            }
-            if entry.file_name() == "incremental" {
-                RemoveDirAll::try_from(entry.path())?;
-            } else {
-                Self::remove_incremental(&entry.path())?;
+        let mut stack = vec![self.staging.clone()];
+        while let Some(dir) = stack.pop() {
+            for entry in ReadDir::try_from(dir)?.0 {
+                let entry = entry?;
+                if !entry.file_type()?.is_dir() {
+                    continue;
+                }
+                if entry.file_name() == "incremental" {
+                    RemoveDirAll::try_from(entry.path())?;
+                } else {
+                    stack.push(entry.path());
+                }
             }
         }
         Ok(())

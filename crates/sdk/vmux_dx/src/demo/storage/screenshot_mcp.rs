@@ -49,15 +49,30 @@ impl McpClient {
             stdout: BufReader::new(stdout),
             next_id: 1,
         };
-        let _ = McpRpcRequest {
-            method: "initialize",
-            params: json!({
+        let id = client.next_id;
+        client.next_id += 1;
+        let payload = json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "initialize",
+            "params": {
                 "protocolVersion": "2025-11-25",
                 "capabilities": {},
                 "clientInfo": { "name": "vmux-dx-screenshot", "version": "1" }
-            }),
+            },
+        });
+        writeln!(client.stdin, "{payload}")?;
+        client.stdin.flush()?;
+        let mut line = String::new();
+        if client.stdout.read_line(&mut line)? == 0 {
+            return Err(
+                "vmux mcp closed stdout unexpectedly; ensure Vmux Desktop is running".into(),
+            );
         }
-        .send(&mut client)?;
+        let response: Value = serde_json::from_str(&line)?;
+        if let Some(error) = response.get("error") {
+            return Err(format!("vmux mcp error: {error}").into());
+        }
         Ok(client)
     }
 }
@@ -76,11 +91,27 @@ pub(crate) struct McpToolCall<'a> {
 
 impl McpToolCall<'_> {
     pub(crate) fn run(self, client: &mut McpClient) -> Result<String> {
-        let result = McpRpcRequest {
-            method: "tools/call",
-            params: json!({ "name": self.name, "arguments": self.arguments }),
+        let id = client.next_id;
+        client.next_id += 1;
+        let payload = json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "tools/call",
+            "params": { "name": self.name, "arguments": self.arguments },
+        });
+        writeln!(client.stdin, "{payload}")?;
+        client.stdin.flush()?;
+        let mut line = String::new();
+        if client.stdout.read_line(&mut line)? == 0 {
+            return Err(
+                "vmux mcp closed stdout unexpectedly; ensure Vmux Desktop is running".into(),
+            );
         }
-        .send(client)?;
+        let response: Value = serde_json::from_str(&line)?;
+        if let Some(error) = response.get("error") {
+            return Err(format!("vmux mcp error: {error}").into());
+        }
+        let result = response.get("result").cloned().unwrap_or(Value::Null);
         let text = result
             .get("content")
             .and_then(Value::as_array)
@@ -97,38 +128,6 @@ impl McpToolCall<'_> {
             return Err(format!("vmux mcp tool '{}' failed: {text}", self.name).into());
         }
         Ok(text)
-    }
-}
-
-struct McpRpcRequest {
-    method: &'static str,
-    params: Value,
-}
-
-impl McpRpcRequest {
-    fn send(self, client: &mut McpClient) -> Result<Value> {
-        let id = client.next_id;
-        client.next_id += 1;
-        let payload = json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "method": self.method,
-            "params": self.params,
-        });
-        writeln!(client.stdin, "{payload}")?;
-        client.stdin.flush()?;
-        let mut line = String::new();
-        let read = client.stdout.read_line(&mut line)?;
-        if read == 0 {
-            return Err(
-                "vmux mcp closed stdout unexpectedly; ensure Vmux Desktop is running".into(),
-            );
-        }
-        let response: Value = serde_json::from_str(&line)?;
-        if let Some(error) = response.get("error") {
-            return Err(format!("vmux mcp error: {error}").into());
-        }
-        Ok(response.get("result").cloned().unwrap_or(Value::Null))
     }
 }
 

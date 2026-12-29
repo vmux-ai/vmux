@@ -128,66 +128,59 @@ pub(crate) struct RecordedDemo {
     pub telemetry: Option<DemoTelemetry>,
 }
 
-struct DemosRonIndex<'a>(&'a str);
-
-impl DemosRonIndex<'_> {
-    fn slug_line_offset(&self, needle: &str) -> Option<usize> {
-        let mut offset = 0usize;
-        for line in self.0.split_inclusive('\n') {
-            if line.trim() == needle {
-                return Some(offset);
-            }
-            offset += line.len();
-        }
-        None
-    }
-
-    fn entry_end_offset(&self, start_idx: usize) -> usize {
-        let mut lines = self
-            .0
-            .get(start_idx..)
-            .unwrap_or_default()
-            .split_inclusive('\n');
-        let Some(first) = lines.next() else {
-            return self.0.len();
-        };
-        let slug_indent = first.len() - first.trim_start().len();
-        let mut offset = start_idx + first.len();
-        for line in lines {
-            let indent = line.len() - line.trim_start().len();
-            let trimmed = line.trim_start();
-            if trimmed.starts_with("links:")
-                || trimmed.starts_with("variants:")
-                || trimmed.starts_with("slug:")
-                || (trimmed.starts_with(')') && indent < slug_indent)
-            {
-                return offset;
-            }
-            offset += line.len();
-        }
-        self.0.len()
-    }
-}
-
 impl RecordedDemo {
     pub(crate) fn sync_demos_ron_text(source: &str, manifest: &[Self]) -> String {
         let mut text = source.to_owned();
         for item in manifest {
             let needle = format!("slug: \"{}\",", item.slug);
-            let Some(start_idx) = DemosRonIndex(&text).slug_line_offset(&needle) else {
+            let mut offset = 0usize;
+            let mut start_idx = None;
+            for line in text.split_inclusive('\n') {
+                if line.trim() == needle {
+                    start_idx = Some(offset);
+                    break;
+                }
+                offset += line.len();
+            }
+            let Some(start_idx) = start_idx else {
                 continue;
             };
-            let end_idx = DemosRonIndex(&text).entry_end_offset(start_idx);
+            let mut end_idx = text.len();
+            let mut lines = text
+                .get(start_idx..)
+                .unwrap_or_default()
+                .split_inclusive('\n');
+            if let Some(first) = lines.next() {
+                let slug_indent = first.len() - first.trim_start().len();
+                let mut cursor = start_idx + first.len();
+                for line in lines {
+                    let indent = line.len() - line.trim_start().len();
+                    let trimmed = line.trim_start();
+                    if trimmed.starts_with("links:")
+                        || trimmed.starts_with("variants:")
+                        || trimmed.starts_with("slug:")
+                        || (trimmed.starts_with(')') && indent < slug_indent)
+                    {
+                        end_idx = cursor;
+                        break;
+                    }
+                    cursor += line.len();
+                }
+            }
             let Some(block) = text.get(start_idx..end_idx) else {
                 continue;
             };
-            let updated = item.rewrite_entry_block(block);
+            let updated = RewrittenEntryBlock::from((item, block)).0;
             text.replace_range(start_idx..end_idx, &updated);
         }
         text
     }
+}
 
-    fn rewrite_entry_block(&self, block: &str) -> String {
+struct RewrittenEntryBlock(String);
+
+impl From<(&RecordedDemo, &str)> for RewrittenEntryBlock {
+    fn from((item, block): (&RecordedDemo, &str)) -> Self {
         let mut out = Vec::new();
         let mut chapter_idx = 0usize;
         let has_agent_line = block
@@ -201,42 +194,42 @@ impl RecordedDemo {
             let indent = line.get(..indent_len).unwrap_or_default();
             let trimmed = line.trim_start();
             if trimmed.starts_with("video:") {
-                out.push(format!("{indent}video: \"/{}\",", self.r2_key));
+                out.push(format!("{indent}video: \"/{}\",", item.r2_key));
             } else if trimmed.starts_with("poster:") {
-                out.push(format!("{indent}poster: \"/{}\",", self.poster_r2_key));
+                out.push(format!("{indent}poster: \"/{}\",", item.poster_r2_key));
             } else if trimmed.starts_with("r2_key:") {
-                out.push(format!("{indent}r2_key: Some(\"{}\"),", self.r2_key));
+                out.push(format!("{indent}r2_key: Some(\"{}\"),", item.r2_key));
             } else if trimmed.starts_with("poster_r2_key:") {
                 out.push(format!(
                     "{indent}poster_r2_key: Some(\"{}\"),",
-                    self.poster_r2_key
+                    item.poster_r2_key
                 ));
             } else if trimmed.starts_with("sha256:") {
-                out.push(format!("{indent}sha256: Some(\"{}\"),", self.mp4_sha256));
-                if !has_fp_line && let Some(fp) = self.ui_fingerprint.as_deref() {
+                out.push(format!("{indent}sha256: Some(\"{}\"),", item.mp4_sha256));
+                if !has_fp_line && let Some(fp) = item.ui_fingerprint.as_deref() {
                     out.push(format!("{indent}ui_fingerprint: Some(\"{fp}\"),"));
                 }
             } else if trimmed.starts_with("ui_fingerprint:") {
-                if let Some(fp) = self.ui_fingerprint.as_deref() {
+                if let Some(fp) = item.ui_fingerprint.as_deref() {
                     out.push(format!("{indent}ui_fingerprint: Some(\"{fp}\"),"));
                 } else {
                     out.push(line.to_owned());
                 }
             } else if trimmed.starts_with("duration_sec:") {
-                out.push(format!("{indent}duration_sec: {:.1},", self.duration_sec));
+                out.push(format!("{indent}duration_sec: {:.1},", item.duration_sec));
             } else if trimmed.starts_with("agent:") {
-                if let Some(label) = self.agent_label.as_deref() {
+                if let Some(label) = item.agent_label.as_deref() {
                     out.push(format!("{indent}agent: Some(\"{label}\"),"));
                 } else {
                     out.push(format!("{indent}agent: None,"));
                 }
             } else if trimmed.starts_with("prompt:") {
                 out.push(line.to_owned());
-                if !has_agent_line && let Some(label) = self.agent_label.as_deref() {
+                if !has_agent_line && let Some(label) = item.agent_label.as_deref() {
                     out.push(format!("{indent}agent: Some(\"{label}\"),"));
                 }
             } else if trimmed.starts_with("start_sec:") {
-                let val = self
+                let val = item
                     .chapters_start_sec
                     .get(chapter_idx)
                     .copied()
@@ -251,7 +244,7 @@ impl RecordedDemo {
         if block.ends_with('\n') {
             joined.push('\n');
         }
-        joined
+        Self(joined)
     }
 }
 

@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::error::Error;
 use std::str::FromStr;
 
 use ron::error::SpannedError;
@@ -222,19 +223,12 @@ pub(crate) struct ScreenshotSpec {
     pub expect: Option<StepExpect>,
 }
 
-impl ScreenshotSpec {
-    fn validate<'a>(&'a self, seen_shots: &mut BTreeSet<&'a str>, errors: &mut Vec<String>) {
-        super::batch::ScreenshotValidator(self).validate(seen_shots, errors);
-        if self.space_name.is_some() {
-            SpaceNameRule(self.space_name.as_deref()).validate(&self.slug, errors);
-        }
-    }
-}
+pub(crate) struct CatalogSettingsRon(pub(crate) String);
 
-impl ScenarioCatalog {
-    pub(crate) fn settings_ron(&self, search_engine: Option<&str>) -> String {
+impl From<(&ScenarioCatalog, Option<&str>)> for CatalogSettingsRon {
+    fn from((catalog, search_engine): (&ScenarioCatalog, Option<&str>)) -> Self {
         let mut acp_lines = Vec::new();
-        for agent in &self.agents {
+        for agent in &catalog.agents {
             let args_ron: Vec<String> = agent
                 .args
                 .iter()
@@ -249,20 +243,27 @@ impl ScenarioCatalog {
             ));
         }
         let engine = search_engine.unwrap_or("google");
-        format!(
+        Self(format!(
             "(\n    appearance: (\n        mode: {},\n        preset: {},\n        locale: \"{}\",\n    ),\n    browser: (\n        search_engine: \"{}\",\n    ),\n    agent: (\n        acp: [\n{}\n        ],\n    ),\n)\n",
-            self.defaults.appearance_mode,
-            self.defaults.appearance_preset,
-            self.defaults.locale,
+            catalog.defaults.appearance_mode,
+            catalog.defaults.appearance_preset,
+            catalog.defaults.locale,
             engine,
             acp_lines.join("\n")
-        )
+        ))
     }
+}
 
-    pub(crate) fn validate(&self, manifest: &ManifestSummary) -> crate::Result<()> {
+#[derive(Debug)]
+pub(crate) struct ValidatedCatalog(());
+
+impl TryFrom<(&ScenarioCatalog, &ManifestSummary)> for ValidatedCatalog {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((catalog, manifest): (&ScenarioCatalog, &ManifestSummary)) -> crate::Result<Self> {
         let mut errors = Vec::new();
-        let agent_ids: BTreeSet<&str> = self.agents.iter().map(|a| a.id.as_str()).collect();
-        for agent in &self.agents {
+        let agent_ids: BTreeSet<&str> = catalog.agents.iter().map(|a| a.id.as_str()).collect();
+        for agent in &catalog.agents {
             if agent.command.starts_with("/Users/") || agent.command.starts_with("/home/") {
                 errors.push(format!(
                     "agent '{}' uses non-portable personal path '{}'",
@@ -273,7 +274,7 @@ impl ScenarioCatalog {
         let mut agent_counts: BTreeMap<&str, usize> = BTreeMap::new();
         let mut seen_slugs = BTreeSet::new();
         let mut external_host_owners: BTreeMap<String, &str> = BTreeMap::new();
-        for demo in &self.demos {
+        for demo in &catalog.demos {
             if demo.slug.trim().is_empty() {
                 errors.push("demo entry has empty slug".into());
                 continue;
@@ -281,15 +282,25 @@ impl ScenarioCatalog {
             if !seen_slugs.insert(demo.slug.as_str()) {
                 errors.push(format!("[{}] duplicate demo slug", demo.slug));
             }
-            SpaceNameRule(demo.space_name.as_deref()).validate(&demo.slug, &mut errors);
-            demo.validate(
+            errors.extend(SpaceNameError::from((demo.space_name.as_deref(), demo.slug.as_str())).0);
+            let DemoValidation(used_agent, hosts, demo_errors) = DemoValidation::from((
+                demo,
                 &agent_ids,
                 manifest,
-                &self.defaults.forbidden_url_patterns,
-                &mut agent_counts,
-                &mut external_host_owners,
-                &mut errors,
-            );
+                catalog.defaults.forbidden_url_patterns.as_slice(),
+            ));
+            if let Some(agent) = used_agent {
+                *agent_counts.entry(agent).or_default() += 1;
+            }
+            for host in hosts {
+                if let Some(prev) = external_host_owners.insert(host.clone(), demo.slug.as_str()) {
+                    errors.push(format!(
+                        "[{}] repeats external host '{host}' already used by '{prev}'",
+                        demo.slug
+                    ));
+                }
+            }
+            errors.extend(demo_errors);
         }
         for slug in manifest.chapter_counts.keys() {
             if !seen_slugs.contains(slug.as_str()) {
@@ -299,8 +310,13 @@ impl ScenarioCatalog {
             }
         }
         let mut seen_shots = BTreeSet::new();
-        for shot in &self.screenshots {
-            shot.validate(&mut seen_shots, &mut errors);
+        for shot in &catalog.screenshots {
+            super::batch::ScreenshotValidator(shot).validate(&mut seen_shots, &mut errors);
+            if shot.space_name.is_some() {
+                errors.extend(
+                    SpaceNameError::from((shot.space_name.as_deref(), shot.slug.as_str())).0,
+                );
+            }
         }
         let total: usize = agent_counts.values().sum();
         if total >= agent_ids.len() && !agent_ids.is_empty() {
@@ -318,55 +334,56 @@ impl ScenarioCatalog {
         if !errors.is_empty() {
             return Err(format!("Demo validation failed:\n- {}", errors.join("\n- ")).into());
         }
-        Ok(())
+        Ok(Self(()))
     }
 }
 
-struct SpaceNameRule<'a>(Option<&'a str>);
+struct SpaceNameError(Option<String>);
 
-impl SpaceNameRule<'_> {
-    fn validate(self, slug: &str, errors: &mut Vec<String>) {
+impl From<(Option<&str>, &str)> for SpaceNameError {
+    fn from((name, slug): (Option<&str>, &str)) -> Self {
         const PLANET_NAMES: &[&str] = &[
             "mercury", "venus", "earth", "mars", "jupiter", "saturn", "uranus", "neptune", "pluto",
             "ceres", "makemake", "eris", "haumea",
         ];
-        match self.0.map(str::trim) {
-            None | Some("") => {
-                errors.push(format!("[{slug}] requires a meaningful space_name"));
+        match name.map(str::trim) {
+            None | Some("") => Self(Some(format!("[{slug}] requires a meaningful space_name"))),
+            Some(value) if PLANET_NAMES.contains(&value.to_ascii_lowercase().as_str()) => {
+                Self(Some(format!(
+                    "[{slug}] uses planet space_name '{value}'; choose a domain name instead"
+                )))
             }
-            Some(name) if PLANET_NAMES.contains(&name.to_ascii_lowercase().as_str()) => {
-                errors.push(format!(
-                    "[{slug}] uses planet space_name '{name}'; choose a domain name instead"
-                ));
-            }
-            Some(_) => {}
+            Some(_) => Self(None),
         }
     }
 }
 
-impl DemoSpec {
-    fn validate<'a>(
-        &'a self,
-        agent_ids: &BTreeSet<&str>,
-        manifest: &ManifestSummary,
-        forbidden: &[String],
-        agent_counts: &mut BTreeMap<&'a str, usize>,
-        external_host_owners: &mut BTreeMap<String, &'a str>,
-        errors: &mut Vec<String>,
-    ) {
-        let slug = &self.slug;
-        if let Some(agent) = self.agent.as_deref() {
+struct DemoValidation<'a>(Option<&'a str>, BTreeSet<String>, Vec<String>);
+
+impl<'a> From<(&'a DemoSpec, &BTreeSet<&str>, &ManifestSummary, &[String])> for DemoValidation<'a> {
+    fn from(
+        (demo, agent_ids, manifest, forbidden): (
+            &'a DemoSpec,
+            &BTreeSet<&str>,
+            &ManifestSummary,
+            &[String],
+        ),
+    ) -> Self {
+        let slug = demo.slug.as_str();
+        let mut errors = Vec::new();
+        let mut used_agent = None;
+        if let Some(agent) = demo.agent.as_deref() {
             if !agent_ids.contains(agent) {
                 errors.push(format!("[{slug}] unknown agent '{agent}'"));
             } else {
-                *agent_counts.entry(agent).or_default() += 1;
+                used_agent = Some(agent);
             }
         }
         if !manifest.chapter_counts.is_empty() {
             match manifest.chapter_counts.get(slug) {
                 None => errors.push(format!("[{slug}] missing from demos manifest")),
                 Some(&expected_chapters) => {
-                    let scenario_chapters = 1 + self.steps.iter().filter(|s| s.mark).count();
+                    let scenario_chapters = 1 + demo.steps.iter().filter(|s| s.mark).count();
                     if expected_chapters > 0 && scenario_chapters != expected_chapters {
                         errors.push(format!(
                             "[{slug}] chapter parity mismatch: demos.ron declares {expected_chapters} chapters but scenario marks {scenario_chapters}"
@@ -375,31 +392,29 @@ impl DemoSpec {
                 }
             }
         }
-        if self.steps.is_empty() {
+        if demo.steps.is_empty() {
             errors.push(format!("[{slug}] has no steps"));
-            return;
+            return Self(used_agent, BTreeSet::new(), errors);
         }
         let mut urls = Vec::new();
         let mut actions = BTreeSet::new();
         let mut terminal_had_command = false;
         let mut has_session_prompt = false;
-        for (idx, step) in self.steps.iter().enumerate() {
-            step.collect_validation(
-                slug,
-                idx + 1,
-                &mut urls,
-                &mut actions,
-                &mut terminal_had_command,
-                &mut has_session_prompt,
-                errors,
-            );
+        for (idx, step) in demo.steps.iter().enumerate() {
+            actions.insert(step.action.as_str());
+            let StepValidation(step_urls, had_cmd, prompt, step_errors) =
+                StepValidation::from((step, slug, idx + 1, terminal_had_command));
+            urls.extend(step_urls);
+            terminal_had_command |= had_cmd;
+            has_session_prompt |= prompt;
+            errors.extend(step_errors);
         }
-        if self.agent.is_some() && !has_session_prompt {
+        if demo.agent.is_some() && !has_session_prompt {
             errors.push(format!(
                 "[{slug}] agentic demo requires start_session prompt"
             ));
         }
-        if self.agent.is_none() && actions.contains("start_session") {
+        if demo.agent.is_none() && actions.contains("start_session") {
             errors.push(format!(
                 "[{slug}] non-agentic demo cannot call start_session"
             ));
@@ -411,57 +426,50 @@ impl DemoSpec {
                     errors.push(format!("[{slug}] uses forbidden URL '{pat}'"));
                 }
             }
-            if let Some(host) = StepSpec::external_target_host(url) {
-                demo_hosts.insert(host);
+            if let Some(rest) = url
+                .strip_prefix("https://")
+                .or_else(|| url.strip_prefix("http://"))
+                && let Some(host) = rest.split('/').next()
+            {
+                let clean = host.trim_start_matches("www.").to_ascii_lowercase();
+                if clean != "duckduckgo.com" && !clean.starts_with("127.0.0.1") {
+                    demo_hosts.insert(clean);
+                }
             }
         }
-        for host in demo_hosts {
-            if let Some(prev) = external_host_owners.insert(host.clone(), slug.as_str()) {
-                errors.push(format!(
-                    "[{slug}] repeats external host '{host}' already used by '{prev}'"
-                ));
-            }
-        }
-        super::browser_actions::DemoScenarioRules {
-            demo: self,
-            urls: &urls,
-        }
-        .validate(&actions, errors);
+        super::browser_actions::DemoScenarioRules { demo, urls: &urls }
+            .validate(&actions, &mut errors);
+        Self(used_agent, demo_hosts, errors)
     }
 }
 
-impl StepSpec {
-    fn collect_validation<'a>(
-        &'a self,
-        slug: &str,
-        step_num: usize,
-        urls: &mut Vec<&'a str>,
-        actions: &mut BTreeSet<&'a str>,
-        terminal_had_command: &mut bool,
-        has_session_prompt: &mut bool,
-        errors: &mut Vec<String>,
-    ) {
-        actions.insert(self.action.as_str());
-        if !self.hold_sec.is_finite() || self.hold_sec <= 0.0 || self.hold_sec > 3600.0 {
+struct StepValidation<'a>(Vec<&'a str>, bool, bool, Vec<String>);
+
+impl<'a> From<(&'a StepSpec, &str, usize, bool)> for StepValidation<'a> {
+    fn from((step, slug, step_num, prev_cmd): (&'a StepSpec, &str, usize, bool)) -> Self {
+        let mut urls = Vec::new();
+        let mut errors = Vec::new();
+        let mut has_session_prompt = false;
+        if !step.hold_sec.is_finite() || step.hold_sec <= 0.0 || step.hold_sec > 3600.0 {
             errors.push(format!(
                 "[{slug}] step {step_num} requires positive hold_sec"
             ));
         }
-        if !self.max_wait_sec.is_finite() || self.max_wait_sec < 0.0 || self.max_wait_sec > 3600.0 {
+        if !step.max_wait_sec.is_finite() || step.max_wait_sec < 0.0 || step.max_wait_sec > 3600.0 {
             errors.push(format!(
                 "[{slug}] step {step_num} requires finite max_wait_sec in 0..=3600"
             ));
         }
-        if self.action == "split_beside" && self.panes.is_empty() {
+        if step.action == "split_beside" && step.panes.is_empty() {
             errors.push(format!(
                 "[{slug}] step {step_num} split_beside requires at least one pane"
             ));
         }
-        if self.action == "start_session"
-            && let Some(prompt) = self.prompt.as_deref()
+        if step.action == "start_session"
+            && let Some(prompt) = step.prompt.as_deref()
             && !prompt.trim().is_empty()
         {
-            *has_session_prompt = true;
+            has_session_prompt = true;
             let lower = prompt.to_ascii_lowercase();
             for banned in [
                 "without calling tools",
@@ -477,45 +485,38 @@ impl StepSpec {
                 }
             }
         }
-        if let Some(url) = self.url.as_deref() {
+        if let Some(url) = step.url.as_deref() {
             urls.push(url);
         }
-        let has_terminal = self.panes.iter().any(|pane| pane.kind == "terminal");
-        let has_cmd = self
+        let has_cmd = step
             .terminal_command
             .as_deref()
             .is_some_and(|cmd| !cmd.trim().is_empty());
-        if has_cmd {
-            *terminal_had_command = true;
-        }
-        if let Some(cmd) = self.terminal_command.as_deref()
-            && cmd.trim_start().starts_with("printf ")
+        if step
+            .terminal_command
+            .as_deref()
+            .is_some_and(|cmd| cmd.trim_start().starts_with("printf "))
         {
             errors.push(format!(
                 "[{slug}] step {step_num} uses fake printf slogan instead of real terminal command"
             ));
         }
-        if has_terminal && !has_cmd {
+        if step.panes.iter().any(|pane| pane.kind == "terminal") && !has_cmd {
             errors.push(format!("[{slug}] step {step_num} opens idle terminal"));
         }
-        if self.preserve_terminal && !*terminal_had_command {
+        if step.preserve_terminal && !(prev_cmd || has_cmd) {
             errors.push(format!("[{slug}] step {step_num} preserves idle terminal"));
         }
-        super::browser_actions::BrowserStepValidator { step: self, slug }
-            .validate(step_num, errors);
-        super::knowledge_actions::KnowledgeStepValidator(self).validate(slug, step_num, errors);
-        for pane in &self.panes {
+        super::browser_actions::BrowserStepValidator { step, slug }.validate(step_num, &mut errors);
+        super::knowledge_actions::KnowledgeStepValidator(step).validate(
+            slug,
+            step_num,
+            &mut errors,
+        );
+        for pane in &step.panes {
             urls.push(pane.url.as_str());
         }
-    }
-
-    fn external_target_host(url: &str) -> Option<String> {
-        let rest = url
-            .strip_prefix("https://")
-            .or_else(|| url.strip_prefix("http://"))?;
-        let host = rest.split('/').next()?;
-        let clean = host.trim_start_matches("www.").to_ascii_lowercase();
-        (clean != "duckduckgo.com" && !clean.starts_with("127.0.0.1")).then_some(clean)
+        Self(urls, has_cmd, has_session_prompt, errors)
     }
 }
 
@@ -611,9 +612,10 @@ mod tests {
         )"#;
         let summary = ManifestSummary::parse_ron(ron);
         assert_eq!(summary.chapter_counts.get("demo-a"), Some(&2));
-        assert!(sample_catalog("npx", 1).validate(&summary).is_ok());
+        assert!(ValidatedCatalog::try_from((&sample_catalog("npx", 1), &summary)).is_ok());
 
-        let mismatch = sample_catalog("npx", 2).validate(&summary).unwrap_err();
+        let mismatch =
+            ValidatedCatalog::try_from((&sample_catalog("npx", 2), &summary)).unwrap_err();
         assert!(mismatch.to_string().contains("chapter parity mismatch"));
     }
 
@@ -622,10 +624,12 @@ mod tests {
         let mut summary = ManifestSummary::default();
         summary.chapter_counts.insert("demo-a".into(), 2);
         summary.chapter_counts.insert("orphan-demo".into(), 2);
-        let err = sample_catalog("/Users/alice/.local/bin/agent", 1)
-            .validate(&summary)
-            .unwrap_err()
-            .to_string();
+        let err = ValidatedCatalog::try_from((
+            &sample_catalog("/Users/alice/.local/bin/agent", 1),
+            &summary,
+        ))
+        .unwrap_err()
+        .to_string();
         assert!(err.contains("non-portable personal path"), "{err}");
         assert!(err.contains("orphan-demo"), "{err}");
     }
@@ -638,7 +642,9 @@ mod tests {
         catalog.demos[0].steps[0].max_wait_sec = f64::INFINITY;
         let mut summary = ManifestSummary::default();
         summary.chapter_counts.insert("demo-a".into(), 2);
-        let err = catalog.validate(&summary).unwrap_err().to_string();
+        let err = ValidatedCatalog::try_from((&catalog, &summary))
+            .unwrap_err()
+            .to_string();
         assert!(
             err.contains("split_beside requires at least one pane"),
             "{err}"
@@ -661,7 +667,7 @@ mod tests {
         let catalog: ScenarioCatalog = spec_raw.parse().expect("parse scenarios");
         let manifest = ManifestSummary::parse_ron(&demos_raw);
         assert_eq!(manifest.chapter_counts.get("layout"), Some(&6));
-        catalog.validate(&manifest).expect("gate 1 validation");
+        ValidatedCatalog::try_from((&catalog, &manifest)).expect("gate 1 validation");
         for shot in &catalog.screenshots {
             let expect = shot
                 .expect

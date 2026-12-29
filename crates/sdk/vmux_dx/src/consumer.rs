@@ -51,29 +51,65 @@ impl Consumer {
             return Err("usage: dx test sdk [--host] [--git] [--publish]".into());
         }
         if host && !git {
-            return HostConsumer(self.clone()).run(&self.root.join("tests/sdk/host"), None);
+            HostConsumer::try_from((self, self.root.join("tests/sdk/host").as_path(), None))?;
+            return Ok(());
         }
         if !git {
-            CoreConsumer(self.clone()).run()?;
-            PureConsumer(self.clone()).run(&self.root.join("tests/sdk/pure"))?;
-            return self.workspace(&self.root.join("tests/sdk/core"), "sdk-core", None);
+            CoreConsumer::try_from(self)?;
+            PureConsumer::try_from((self, self.root.join("tests/sdk/pure").as_path()))?;
+            WorkspaceConsumer::try_from((
+                self,
+                self.root.join("tests/sdk/core").as_path(),
+                "sdk-core",
+                None,
+            ))?;
+            return Ok(());
         }
-        GitConsumer(self.clone()).run(host)
+        GitConsumer::try_from((self, host))?;
+        Ok(())
     }
+}
 
-    fn workspace(&self, directory: &Path, target: &str, revision: Option<&str>) -> Result<()> {
+struct CargoCommand(Command);
+
+impl From<(&Consumer, &[&str])> for CargoCommand {
+    fn from((consumer, args): (&Consumer, &[&str])) -> Self {
+        let mut command = consumer.environment.command(
+            consumer
+                .environment
+                .get("CARGO_BIN")
+                .unwrap_or(OsStr::new("cargo")),
+            &consumer.root,
+        );
+        command.current_dir(&consumer.root).args(args);
+        Self(command)
+    }
+}
+
+struct WorkspaceConsumer(());
+
+impl TryFrom<(&Consumer, &Path, &str, Option<&str>)> for WorkspaceConsumer {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (consumer, directory, target, revision): (&Consumer, &Path, &str, Option<&str>),
+    ) -> Result<Self> {
         let manifest = directory.join("Cargo.toml");
-        let mut command = self.cargo(&["test", "--locked"]);
+        let mut command = CargoCommand::from((consumer, &["test", "--locked"][..])).0;
         command
             .arg("--manifest-path")
             .arg(&manifest)
             .arg("--target-dir")
-            .arg(self.target.join(target));
+            .arg(consumer.target.join(target));
         Execution::new(command).run()?;
-        let mut command = self.cargo(&["tree", "--locked", "--prefix", "none", "--format", "{p}"]);
+        let mut command = CargoCommand::from((
+            consumer,
+            &["tree", "--locked", "--prefix", "none", "--format", "{p}"][..],
+        ))
+        .0;
         command.arg("--manifest-path").arg(&manifest);
         let output = Execution::new(command).output(None)?;
-        Graph::check_named(&self.root, "core", &String::from_utf8(output.stdout)?)?;
+        Graph::check_named(&consumer.root, "core", &String::from_utf8(output.stdout)?)?;
         if let Some(revision) = revision {
             VerifiedGitLock::try_from((
                 vmux_path::BoundedFile::read_following_symlinks_to_string(
@@ -86,27 +122,18 @@ impl Consumer {
             println!("All SDK packages use the same immutable Git revision");
         }
         println!("Framework consumer uses the public core without Profile or UI dependencies");
-        Ok(())
-    }
-
-    fn cargo(&self, args: &[&str]) -> Command {
-        let mut command = self.environment.command(
-            self.environment
-                .get("CARGO_BIN")
-                .unwrap_or(OsStr::new("cargo")),
-            &self.root,
-        );
-        command.current_dir(&self.root).args(args);
-        command
+        Ok(Self(()))
     }
 }
 
-struct HostConsumer(Consumer);
+struct HostConsumer(());
 
-impl HostConsumer {
-    fn run(&self, directory: &Path, revision: Option<&str>) -> Result<()> {
+impl TryFrom<(&Consumer, &Path, Option<&str>)> for HostConsumer {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((consumer, directory, revision): (&Consumer, &Path, Option<&str>)) -> Result<Self> {
         let manifest = directory.join("Cargo.toml");
-        let target = self.0.target.join(if revision.is_some() {
+        let target = consumer.target.join(if revision.is_some() {
             "sdk-host-git"
         } else {
             "sdk-host"
@@ -116,13 +143,13 @@ impl HostConsumer {
             ("Atlas", "org.example.atlas"),
             ("Atlas", "net.example.atlas"),
         ] {
-            let mut command = self.0.cargo(&["test", "--locked"]);
+            let mut command = CargoCommand::from((consumer, &["test", "--locked"][..])).0;
             command
                 .arg("--manifest-path")
                 .arg(&manifest)
                 .arg("--target-dir")
                 .arg(&target);
-            for key in self.0.environment.names() {
+            for key in consumer.environment.names() {
                 if key
                     .to_str()
                     .is_some_and(|key| key.starts_with("VMUX_HOST_"))
@@ -140,12 +167,14 @@ impl HostConsumer {
                 .env("EXPECTED_NAMESPACE", namespace);
             Execution::new(command).run()?;
         }
-        let mut command = self
-            .0
-            .cargo(&["tree", "--locked", "--prefix", "none", "--format", "{p}"]);
+        let mut command = CargoCommand::from((
+            consumer,
+            &["tree", "--locked", "--prefix", "none", "--format", "{p}"][..],
+        ))
+        .0;
         command.arg("--manifest-path").arg(&manifest);
         let output = Execution::new(command).output(None)?;
-        Graph::check_named(&self.0.root, "host", &String::from_utf8(output.stdout)?)?;
+        Graph::check_named(&consumer.root, "host", &String::from_utf8(output.stdout)?)?;
         if let Some(revision) = revision {
             VerifiedGitLock::try_from((
                 vmux_path::BoundedFile::read_following_symlinks_to_string(
@@ -158,14 +187,16 @@ impl HostConsumer {
             println!("Host consumer uses one immutable Git SDK revision");
         }
         println!("Host consumer keeps product namespaces isolated without renderer dependencies");
-        Ok(())
+        Ok(Self(()))
     }
 }
 
-struct CoreConsumer(Consumer);
+struct CoreConsumer(());
 
-impl CoreConsumer {
-    fn run(&self) -> Result<()> {
+impl TryFrom<&Consumer> for CoreConsumer {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(consumer: &Consumer) -> Result<Self> {
         for (package, features, lib) in [
             ("vmux_ecs", "", true),
             ("vmux_ecs", "contracts", true),
@@ -184,9 +215,11 @@ impl CoreConsumer {
             ("vmux_layout", "store", true),
             ("vmux_lsp", "", true),
         ] {
-            let mut command =
-                self.0
-                    .cargo(&["test", "--locked", "-p", package, "--no-default-features"]);
+            let mut command = CargoCommand::from((
+                consumer,
+                &["test", "--locked", "-p", package, "--no-default-features"][..],
+            ))
+            .0;
             if !features.is_empty() {
                 command.args(["--features", features]);
             }
@@ -195,61 +228,80 @@ impl CoreConsumer {
             }
             Execution::new(command).run()?;
         }
-        Ok(())
+        Ok(Self(()))
     }
 }
 
-struct PureConsumer(Consumer);
+struct PureConsumer(());
 
-impl PureConsumer {
-    fn run(&self, directory: &Path) -> Result<()> {
+impl TryFrom<(&Consumer, &Path)> for PureConsumer {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((consumer, directory): (&Consumer, &Path)) -> Result<Self> {
         let manifest = directory.join("Cargo.toml");
-        let mut command = self.0.cargo(&["test", "--locked"]);
+        let mut command = CargoCommand::from((consumer, &["test", "--locked"][..])).0;
         command
             .arg("--manifest-path")
             .arg(&manifest)
             .arg("--target-dir")
-            .arg(self.0.target.join("sdk-pure"))
+            .arg(consumer.target.join("sdk-pure"))
             .env("VMUX_SKIP_DX_BUILD", "1");
         Execution::new(command).run()?;
-        let mut command = self
-            .0
-            .cargo(&["tree", "--locked", "--prefix", "none", "--format", "{p}"]);
+        let mut command = CargoCommand::from((
+            consumer,
+            &["tree", "--locked", "--prefix", "none", "--format", "{p}"][..],
+        ))
+        .0;
         command.arg("--manifest-path").arg(&manifest);
         let output = Execution::new(command).output(None)?;
-        Graph::check_named(&self.0.root, "pure", &String::from_utf8(output.stdout)?)?;
+        Graph::check_named(&consumer.root, "pure", &String::from_utf8(output.stdout)?)?;
         println!("Pure MIT/Apache-2.0 vmux_sdk consumer compiles without product or CEF crates");
-        Ok(())
+        Ok(Self(()))
     }
 }
 
-struct GitConsumer(Consumer);
+struct GitOutput(String);
 
-impl GitConsumer {
-    fn git(&self, args: &[&str]) -> Result<String> {
-        let mut command = self.0.environment.command("git", &self.0.root);
-        command.current_dir(&self.0.root).args(args);
+impl TryFrom<(&Consumer, &[&str])> for GitOutput {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((consumer, args): (&Consumer, &[&str])) -> Result<Self> {
+        let mut command = consumer.environment.command("git", &consumer.root);
+        command.current_dir(&consumer.root).args(args);
         let output = Execution::new(command).output(None)?;
-        Ok(String::from_utf8(output.stdout)?.trim().to_owned())
+        Ok(Self(String::from_utf8(output.stdout)?.trim().to_owned()))
     }
+}
 
-    fn run(&self, host: bool) -> Result<()> {
-        let revision = self
-            .0
+struct GitConsumer(());
+
+impl TryFrom<(&Consumer, bool)> for GitConsumer {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((consumer, host): (&Consumer, bool)) -> Result<Self> {
+        let revision = consumer
             .environment
             .get("VMUX_SDK_REVISION")
             .unwrap_or(OsStr::new("HEAD"))
             .to_string_lossy();
-        let revision = self.git(&["rev-parse", "--verify", &format!("{revision}^{{commit}}")])?;
-        let repository = match self.0.environment.get("VMUX_SDK_REPOSITORY") {
+        let revision = GitOutput::try_from((
+            consumer,
+            &["rev-parse", "--verify", &format!("{revision}^{{commit}}")][..],
+        ))?
+        .0;
+        let repository = match consumer.environment.get("VMUX_SDK_REPOSITORY") {
             Some(repository) => repository.to_string_lossy().into_owned(),
             None => format!(
                 "file://{}",
-                self.git(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?
+                GitOutput::try_from((
+                    consumer,
+                    &["rev-parse", "--path-format=absolute", "--git-common-dir"][..],
+                ))?
+                .0
             ),
         };
         let temporary = Temporary::create(&env::temp_dir(), "vmux-git-consumer")?;
-        let source = self.0.root.join(if host {
+        let source = consumer.root.join(if host {
             "tests/sdk/host"
         } else {
             "tests/sdk/core"
@@ -273,16 +325,23 @@ impl GitConsumer {
         ))?
         .0;
         vmux_path::AtomicFile::write(temporary.path().join("Cargo.toml"), manifest.as_bytes())?;
-        let mut command = self.0.cargo(&["metadata", "--format-version", "1"]);
+        let mut command =
+            CargoCommand::from((consumer, &["metadata", "--format-version", "1"][..])).0;
         command
             .arg("--manifest-path")
             .arg(temporary.path().join("Cargo.toml"));
         Execution::new(command).output(None)?;
         if host {
-            return HostConsumer(self.0.clone()).run(temporary.path(), Some(&revision));
+            HostConsumer::try_from((consumer, temporary.path(), Some(revision.as_str())))?;
+            return Ok(Self(()));
         }
-        self.0
-            .workspace(temporary.path(), "sdk-core-git", Some(&revision))
+        WorkspaceConsumer::try_from((
+            consumer,
+            temporary.path(),
+            "sdk-core-git",
+            Some(revision.as_str()),
+        ))?;
+        Ok(Self(()))
     }
 }
 
