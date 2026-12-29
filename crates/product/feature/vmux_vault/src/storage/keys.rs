@@ -56,45 +56,6 @@ impl NativeKeyAccess {
         self.directory.join("vault").join(format!("{name}.bin"))
     }
 
-    pub(crate) fn read(&self, vault_id: &str) -> Result<Zeroizing<Vec<u8>>, String> {
-        #[cfg(test)]
-        if let Some(fixture) = &self.fixture {
-            return fixture.read(vault_id);
-        }
-        let key = VaultKeyRead::try_from((&self.context, vault_id))?.0;
-        VaultCrypto::new(&key)?;
-        Ok(key)
-    }
-
-    pub(crate) fn observe(&self, vault_id: &str) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
-        #[cfg(test)]
-        if let Some(fixture) = &self.fixture {
-            return fixture.observe(vault_id);
-        }
-        let Some(key) = VaultKeyObserved::try_from((&self.context, vault_id))?.0 else {
-            return Ok(None);
-        };
-        VaultCrypto::new(&key)?;
-        Ok(Some(key))
-    }
-
-    pub(crate) fn generate(&self) -> Result<Zeroizing<Vec<u8>>, String> {
-        #[cfg(test)]
-        if let Some(fixture) = &self.fixture {
-            return fixture.generate();
-        }
-        GeneratedVaultKey::try_from(KEY_LEN).map(|key| key.0)
-    }
-
-    pub(crate) fn write(&self, vault_id: &str, key: &[u8]) -> Result<KeyWriteReceipt, String> {
-        #[cfg(test)]
-        if let Some(fixture) = &self.fixture {
-            return fixture.write(vault_id, key);
-        }
-        VaultCrypto::new(key)?;
-        VaultKeyWritten::try_from((&self.context, vault_id, key)).map(|receipt| receipt.0)
-    }
-
     #[cfg(test)]
     pub(crate) fn fixture(directory: PathBuf, fixture: Arc<dyn NativeKeyFixture>) -> Self {
         Self {
@@ -102,6 +63,61 @@ impl NativeKeyAccess {
             directory,
             fixture: Some(fixture),
         }
+    }
+}
+
+impl TryFrom<(&NativeKeyAccess, &str)> for VaultKeyRead {
+    type Error = String;
+
+    fn try_from((access, vault_id): (&NativeKeyAccess, &str)) -> Result<Self, String> {
+        #[cfg(test)]
+        if let Some(fixture) = &access.fixture {
+            return fixture.read(vault_id).map(Self);
+        }
+        let key = Self::try_from((&access.context, vault_id))?.0;
+        VaultCrypto::try_from(key.as_slice())?;
+        Ok(Self(key))
+    }
+}
+
+impl TryFrom<(&NativeKeyAccess, &str)> for VaultKeyObserved {
+    type Error = String;
+
+    fn try_from((access, vault_id): (&NativeKeyAccess, &str)) -> Result<Self, String> {
+        #[cfg(test)]
+        if let Some(fixture) = &access.fixture {
+            return fixture.observe(vault_id).map(Self);
+        }
+        let Some(key) = Self::try_from((&access.context, vault_id))?.0 else {
+            return Ok(Self(None));
+        };
+        VaultCrypto::try_from(key.as_slice())?;
+        Ok(Self(Some(key)))
+    }
+}
+
+impl TryFrom<&NativeKeyAccess> for GeneratedVaultKey {
+    type Error = String;
+
+    fn try_from(_access: &NativeKeyAccess) -> Result<Self, String> {
+        #[cfg(test)]
+        if let Some(fixture) = &_access.fixture {
+            return fixture.generate().map(Self);
+        }
+        Self::try_from(KEY_LEN)
+    }
+}
+
+impl TryFrom<(&NativeKeyAccess, &str, &[u8])> for VaultKeyWritten {
+    type Error = String;
+
+    fn try_from((access, vault_id, key): (&NativeKeyAccess, &str, &[u8])) -> Result<Self, String> {
+        #[cfg(test)]
+        if let Some(fixture) = &access.fixture {
+            return fixture.write(vault_id, key).map(Self);
+        }
+        VaultCrypto::try_from(key)?;
+        Self::try_from((&access.context, vault_id, key))
     }
 }
 
@@ -155,7 +171,7 @@ impl VaultKeyBlob {
         if vault_id.is_empty() || vault_id.len() > u16::MAX as usize {
             return Err("invalid Vault id for credential blob".into());
         }
-        VaultCrypto::new(key)?;
+        VaultCrypto::try_from(key)?;
         Ok(Self {
             vault_id,
             key: Zeroizing::new(key.to_vec()),

@@ -3,7 +3,9 @@ use std::path::PathBuf;
 
 use ring::rand::{SecureRandom, SystemRandom};
 use vmux_path::UserHome;
-use vmux_profile::safe_storage::{SafeStorage, SafeStorageContext, SafeStorageName};
+use vmux_profile::safe_storage::{
+    ProtectedFileBytes, ProtectedFileSaved, SafeStorage, SafeStorageContext, SafeStorageName,
+};
 use zeroize::Zeroizing;
 
 use super::{
@@ -76,9 +78,9 @@ impl TryFrom<(&VaultKeyContext, &str)> for VaultKeyRead {
         let file = context.protected_file(
             PathBuf::from("vault").join(format!("{}.bin", SafeStorageName::of(vault_id))),
         );
-        let envelope = file
-            .read()
+        let envelope = ProtectedFileBytes::try_from(&file)
             .map_err(|error| error.to_string())?
+            .0
             .ok_or_else(|| LOCKED.to_string())?;
         SafeStorage::unwrap_vault_key(context, vault_id, &envelope)
             .map(Self)
@@ -93,7 +95,10 @@ impl TryFrom<(&VaultKeyContext, &str)> for VaultKeyObserved {
         let file = context.protected_file(
             PathBuf::from("vault").join(format!("{}.bin", SafeStorageName::of(vault_id))),
         );
-        let Some(envelope) = file.read().map_err(|error| error.to_string())? else {
+        let Some(envelope) = ProtectedFileBytes::try_from(&file)
+            .map_err(|error| error.to_string())?
+            .0
+        else {
             return Ok(Self(None));
         };
         SafeStorage::unwrap_vault_key_silent(context, vault_id, &envelope)
@@ -121,10 +126,14 @@ impl TryFrom<(&VaultKeyContext, &str, &[u8])> for VaultKeyWritten {
         let file = context.protected_file(
             PathBuf::from("vault").join(format!("{}.bin", SafeStorageName::of(vault_id))),
         );
-        let created = file.read().map_err(|error| error.to_string())?.is_none();
+        let created = ProtectedFileBytes::try_from(&file)
+            .map_err(|error| error.to_string())?
+            .0
+            .is_none();
         let envelope = SafeStorage::wrap_vault_key(context, vault_id, key)
             .map_err(|error| error.to_string())?;
-        file.write(&envelope).map_err(|error| error.to_string())?;
+        ProtectedFileSaved::try_from((&file, envelope.as_slice()))
+            .map_err(|error| error.to_string())?;
         Ok(Self(KeyWriteReceipt { created }))
     }
 }

@@ -9,9 +9,10 @@ use super::{
     ConnectWriteSnapshot, FailConnect, InitCheckTask, OriginMutation, RecoveryCheckTask,
     SnapshotLoadTask, SnapshotWriteTask,
 };
-use crate::storage::{Hex, RecoveryEnvelope, VaultRepositoryPath};
+use crate::storage::{Hex, RecoveryEnvelope, RemoteManifest, VaultRepositoryPath};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use std::collections::BTreeMap;
 use std::task::Waker;
 use vmux_ecs::{JobWake, OperationBundle, OperationRetained, TaskPoll};
 use zeroize::Zeroizing;
@@ -76,10 +77,10 @@ fn submit_init_check(
         let repository = storage.0.repository().to_path_buf();
         let task = InitCheckTask::from((wake, job_wake.as_deref(), move || {
             let vault = VaultRepositoryPath::at(&repository);
-            match vault.manifest() {
+            match RemoteManifest::try_from(&vault) {
                 Ok(manifest) => Ok(Some(manifest)),
                 Err(_) => {
-                    vault.validate_empty()?;
+                    <()>::try_from(&vault)?;
                     Ok(None)
                 }
             }
@@ -119,7 +120,7 @@ fn drain_init_check(
                     .entity(entity)
                     .insert((ConnectVaultId(manifest.vault_id), ConnectInitAcquireKey));
             }
-            Ok(None) => match Hex::random(16) {
+            Ok(None) => match Hex::try_from(16).map(String::from) {
                 Ok(vault_id) => {
                     commands
                         .entity(entity)
@@ -245,7 +246,8 @@ fn drain_init_key(
             Err(error) => {
                 let repository = storage.0.repository().to_path_buf();
                 let task = RecoveryCheckTask::from((wake, job_wake.as_deref(), move || {
-                    RecoveryEnvelope::read(&repository).is_ok_and(|envelope| envelope.is_some())
+                    Option::<RecoveryEnvelope>::try_from(&VaultRepositoryPath::at(&repository))
+                        .is_ok_and(|envelope| envelope.is_some())
                 }));
                 commands
                     .entity(entity)
@@ -313,10 +315,12 @@ fn submit_init_load_previous(
         let repository = storage.0.repository().to_path_buf();
         let key = Zeroizing::new(loan.key.to_vec());
         let task = SnapshotLoadTask::from((wake, job_wake.as_deref(), move || {
-            let files = VaultRepositoryPath::at(&repository)
-                .load_encrypted_snapshot(&key)
-                .map(|(_, files)| files)
-                .unwrap_or_default();
+            let mut files = BTreeMap::new();
+            let _ = RemoteManifest::try_from((
+                &VaultRepositoryPath::at(&repository),
+                key.as_slice(),
+                &mut files,
+            ));
             Ok(files)
         }));
         commands.entity(entity).insert(task);
@@ -384,12 +388,14 @@ fn submit_write_snapshot(
         let files = files.0.clone();
         let previous = previous.map(|p| p.0.clone());
         let task = SnapshotWriteTask::from((wake, job_wake.as_deref(), move || {
-            VaultRepositoryPath::at(&repository).write_encrypted_snapshot(
-                &vault_id,
-                &key,
+            VaultRepositoryPath::try_from((
+                &VaultRepositoryPath::at(&repository),
+                vault_id.as_str(),
+                key.as_slice(),
                 &files,
                 previous.as_ref(),
-            )
+            ))
+            .map(|_| ())
         }));
         commands.entity(entity).insert(task);
     }

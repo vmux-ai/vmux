@@ -1,5 +1,7 @@
+use std::collections::BTreeMap;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -17,7 +19,9 @@ use crate::host::reconcile::{
     ReconcileCounts, ReconcileDone, ReconcileInputs, ReconcilePlugin, ReconcileRoot,
     ReconcileSession, ReconcileSpawning,
 };
-use crate::storage::{GeneratedRecoveryKey, VaultRecovery, VaultRepositoryPath, VaultSync};
+use crate::storage::{
+    GeneratedRecoveryKey, LocalEntry, VaultRecovery, VaultRepositoryPath, VaultSync,
+};
 
 use super::{IsolatedKeyFixture, VaultHarness};
 
@@ -296,7 +300,7 @@ fn concurrent_local_edit_is_preserved_without_overwrite() {
     let root = TempDir::new("vmux-vault-lifecycle").unwrap();
     let target_path = root.path().join("settings.ron");
     std::fs::write(&target_path, "(v: 1)\n").unwrap();
-    let local_captured = VaultSync(root.path()).collect().unwrap();
+    let local_captured = BTreeMap::<String, LocalEntry>::try_from(VaultSync(root.path())).unwrap();
     let baseline = local_captured.clone();
     let mut remote = local_captured.clone();
     remote.insert(
@@ -459,7 +463,7 @@ fn durable_local_state_failure_is_never_acknowledged_as_success() {
         IsolatedKeyFixture::fixed(root.path().join("keys"), 26),
     );
     harness.connect_remote(remote.to_str().unwrap()).unwrap();
-    let state_path = VaultRepositoryPath::at(&repo).state_path();
+    let state_path = PathBuf::from(&VaultRepositoryPath::at(&repo));
     std::fs::remove_file(&state_path).unwrap();
     std::fs::create_dir(&state_path).unwrap();
     std::fs::write(root.path().join("settings.ron"), "(v: 2)\n").unwrap();

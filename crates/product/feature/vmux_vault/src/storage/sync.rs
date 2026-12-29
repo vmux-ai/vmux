@@ -1,13 +1,15 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs::{self, DirEntry, Metadata};
-use std::path::{Component, MAIN_SEPARATOR, Path};
+use std::path::{Component, MAIN_SEPARATOR, Path, PathBuf};
 
 use ron::ser;
 use ron::value::Map;
+use vmux_path::{AtomicFile, BoundedFile};
 
+use super::files::VaultFile;
 use super::repository::VaultRepositoryPath;
 use super::snapshot::{
-    EntryKind, FileTimestamp, LocalEntry, LocalFingerprint, LocalState, LocalStateEntry,
+    EntryKind, FileTimestamp, Hex, LocalEntry, LocalFingerprint, LocalState, LocalStateEntry,
     SnapshotPath,
 };
 use crate::platform::{FileMode, SymlinkTarget};
@@ -16,7 +18,10 @@ pub(crate) struct VaultSync<'a>(pub(crate) &'a Path);
 
 pub(crate) struct VaultLocalState<'a>(pub(crate) &'a Path);
 
-pub(crate) struct VaultLocalStateFile<'a>(pub(crate) &'a Path);
+pub(crate) struct VaultLocalStateFile<'a>(
+    pub(crate) &'a Path,
+    pub(crate) &'a BTreeMap<String, LocalEntry>,
+);
 
 pub(super) struct ManagedPath<'a>(pub(super) &'a Path);
 
@@ -24,105 +29,120 @@ pub(crate) struct LocalPath<'a>(pub(crate) &'a Path);
 
 pub(crate) struct RonMap<'a>(pub(crate) &'a Map);
 
-impl VaultSync<'_> {
-    pub(crate) fn collect(&self) -> Result<BTreeMap<String, LocalEntry>, String> {
-        let mut files = BTreeMap::new();
-        if self.0.exists() {
-            self.walk(self.0, &mut |relative, path, kind, metadata| {
-                let data = match kind {
-                    EntryKind::File => crate::storage::VaultFile(path).read_regular_bounded()?,
-                    EntryKind::Symlink => {
-                        let target = SymlinkTarget::try_from(path)?.0;
-                        SnapshotPath(&relative).validate_symlink_target(&target)?;
-                        target
-                    }
-                };
-                let mode = FileMode::from(metadata).0;
-                let (modified_secs, modified_nanos) = FileTimestamp(metadata).get();
-                let digest = kind.digest(mode, &data);
-                files.insert(
-                    relative,
-                    LocalEntry {
-                        kind,
-                        mode,
-                        size: metadata.len(),
-                        modified_secs,
-                        modified_nanos,
-                        data,
-                        digest,
-                    },
-                );
-                Ok(())
-            })?;
-        }
-        Ok(files)
-    }
+impl TryFrom<VaultSync<'_>> for Vec<(String, PathBuf, EntryKind, Metadata)> {
+    type Error = String;
 
-    fn collect_local_fingerprints(&self) -> Result<BTreeMap<String, LocalFingerprint>, String> {
-        let mut files = BTreeMap::new();
-        if self.0.exists() {
-            self.walk(self.0, &mut |relative, _path, kind, metadata| {
-                let (modified_secs, modified_nanos) = FileTimestamp(metadata).get();
-                files.insert(
-                    relative,
-                    LocalFingerprint {
-                        kind,
-                        mode: FileMode::from(metadata).0,
-                        size: metadata.len(),
-                        modified_secs,
-                        modified_nanos,
-                    },
-                );
-                Ok(())
-            })?;
+    fn try_from(sync: VaultSync<'_>) -> Result<Self, String> {
+        let mut results = Vec::new();
+        if !sync.0.exists() {
+            return Ok(results);
         }
-        Ok(files)
-    }
-
-    fn walk(
-        &self,
-        directory: &Path,
-        visit: &mut impl FnMut(String, &Path, EntryKind, &Metadata) -> Result<(), String>,
-    ) -> Result<(), String> {
-        let mut entries = fs::read_dir(directory)
-            .map_err(|error| error.to_string())?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|error| error.to_string())?;
-        entries.sort_by_key(DirEntry::file_name);
-        for entry in entries {
-            let path = entry.path();
-            let relative = path
-                .strip_prefix(self.0)
+        let mut stack = vec![sync.0.to_path_buf()];
+        while let Some(directory) = stack.pop() {
+            let mut entries = fs::read_dir(&directory)
+                .map_err(|error| error.to_string())?
+                .collect::<Result<Vec<_>, _>>()
                 .map_err(|error| error.to_string())?;
-            if ManagedPath(relative).ignored() {
-                continue;
+            entries.sort_by_key(DirEntry::file_name);
+            let mut subdirs = Vec::new();
+            for entry in entries {
+                let path = entry.path();
+                let relative = path
+                    .strip_prefix(sync.0)
+                    .map_err(|error| error.to_string())?;
+                if ManagedPath(relative).ignored() {
+                    continue;
+                }
+                let metadata = fs::symlink_metadata(&path).map_err(|error| error.to_string())?;
+                if metadata.file_type().is_dir() {
+                    subdirs.push(path);
+                    continue;
+                }
+                let kind = if metadata.file_type().is_symlink() {
+                    EntryKind::Symlink
+                } else if metadata.file_type().is_file() {
+                    EntryKind::File
+                } else {
+                    continue;
+                };
+                let relative = relative
+                    .to_str()
+                    .ok_or_else(|| "Vault paths must be valid UTF-8".to_string())?
+                    .replace(MAIN_SEPARATOR, "/");
+                SnapshotPath(&relative).validate()?;
+                results.push((relative, path, kind, metadata));
             }
-            let metadata = fs::symlink_metadata(&path).map_err(|error| error.to_string())?;
-            if metadata.file_type().is_dir() {
-                self.walk(&path, visit)?;
-                continue;
+            for subdir in subdirs.into_iter().rev() {
+                stack.push(subdir);
             }
-            let kind = if metadata.file_type().is_symlink() {
-                EntryKind::Symlink
-            } else if metadata.file_type().is_file() {
-                EntryKind::File
-            } else {
-                continue;
-            };
-            let relative = relative
-                .to_str()
-                .ok_or_else(|| "Vault paths must be valid UTF-8".to_string())?
-                .replace(MAIN_SEPARATOR, "/");
-            SnapshotPath(&relative).validate()?;
-            visit(relative, &path, kind, &metadata)?;
         }
-        Ok(())
+        Ok(results)
+    }
+}
+
+impl TryFrom<VaultSync<'_>> for BTreeMap<String, LocalEntry> {
+    type Error = String;
+
+    fn try_from(sync: VaultSync<'_>) -> Result<Self, String> {
+        let mut files = BTreeMap::new();
+        for (relative, path, kind, metadata) in
+            Vec::<(String, PathBuf, EntryKind, Metadata)>::try_from(sync)?
+        {
+            let data = match kind {
+                EntryKind::File => Vec::try_from(VaultFile(&path))?,
+                EntryKind::Symlink => {
+                    let target = SymlinkTarget::try_from(path.as_path())?.0;
+                    SnapshotPath::try_from((SnapshotPath(&relative), target.as_slice()))?;
+                    target
+                }
+            };
+            let mode = FileMode::from(&metadata).0;
+            let (modified_secs, modified_nanos) = <(u64, u32)>::from(FileTimestamp(&metadata));
+            let digest = String::from(Hex::from((kind, mode, data.as_slice())));
+            files.insert(
+                relative,
+                LocalEntry {
+                    kind,
+                    mode,
+                    size: metadata.len(),
+                    modified_secs,
+                    modified_nanos,
+                    data,
+                    digest,
+                },
+            );
+        }
+        Ok(files)
+    }
+}
+
+impl TryFrom<VaultSync<'_>> for BTreeMap<String, LocalFingerprint> {
+    type Error = String;
+
+    fn try_from(sync: VaultSync<'_>) -> Result<Self, String> {
+        let mut files = BTreeMap::new();
+        for (relative, _path, kind, metadata) in
+            Vec::<(String, PathBuf, EntryKind, Metadata)>::try_from(sync)?
+        {
+            let (modified_secs, modified_nanos) = <(u64, u32)>::from(FileTimestamp(&metadata));
+            files.insert(
+                relative,
+                LocalFingerprint {
+                    kind,
+                    mode: FileMode::from(&metadata).0,
+                    size: metadata.len(),
+                    modified_secs,
+                    modified_nanos,
+                },
+            );
+        }
+        Ok(files)
     }
 }
 
 impl ManagedPath<'_> {
     pub(super) fn ignored(&self) -> bool {
-        if self.ignored_for_snapshot() {
+        if bool::from(ManagedPath(self.0)) {
             return true;
         }
         self.0
@@ -134,12 +154,14 @@ impl ManagedPath<'_> {
                     .any(|suffix| name.ends_with(suffix))
             })
     }
+}
 
-    pub(super) fn ignored_for_snapshot(&self) -> bool {
-        if self.0.file_name().is_some_and(|name| name == ".DS_Store") {
+impl From<ManagedPath<'_>> for bool {
+    fn from(path: ManagedPath<'_>) -> Self {
+        if path.0.file_name().is_some_and(|name| name == ".DS_Store") {
             return true;
         }
-        if self.0.components().any(|component| {
+        if path.0.components().any(|component| {
             matches!(
                 component,
                 Component::Normal(value) if value == ".git" || value == ".vmux-vault"
@@ -147,7 +169,7 @@ impl ManagedPath<'_> {
         }) {
             return true;
         }
-        let first = self
+        let first = path
             .0
             .components()
             .next()
@@ -170,24 +192,24 @@ impl<'a> RonMap<'a> {
 impl LocalEntry {
     pub(crate) fn same(left: Option<&Self>, right: Option<&Self>) -> bool {
         match (left, right) {
-            (Some(left), Some(right)) => {
-                left.digest == right.digest && left.kind == right.kind && left.mode == right.mode
-            }
+            (Some(l), Some(r)) => l.digest == r.digest && l.kind == r.kind && l.mode == r.mode,
             (None, None) => true,
             _ => false,
         }
     }
 }
 
-impl LocalPath<'_> {
-    pub(crate) fn remove(&self) -> Result<(), String> {
-        let Ok(metadata) = fs::symlink_metadata(self.0) else {
+impl TryFrom<LocalPath<'_>> for () {
+    type Error = String;
+
+    fn try_from(path: LocalPath<'_>) -> Result<Self, String> {
+        let Ok(metadata) = fs::symlink_metadata(path.0) else {
             return Ok(());
         };
         if metadata.file_type().is_dir() && !metadata.file_type().is_symlink() {
-            fs::remove_dir_all(self.0).map_err(|error| error.to_string())
+            fs::remove_dir_all(path.0).map_err(|error| error.to_string())
         } else {
-            fs::remove_file(self.0).map_err(|error| error.to_string())
+            fs::remove_file(path.0).map_err(|error| error.to_string())
         }
     }
 }
@@ -196,12 +218,16 @@ impl VaultLocalState<'_> {
     const FORMAT_VERSION: u32 = 1;
 
     pub(crate) fn write(&self, root: &Path) -> Result<(), String> {
-        let files = VaultSync(root).collect()?;
-        VaultLocalStateFile(self.0).write_entries(&files)
+        let files = BTreeMap::<String, LocalEntry>::try_from(VaultSync(root))?;
+        <()>::try_from(VaultLocalStateFile(self.0, &files))
     }
+}
 
-    pub(crate) fn baseline(&self) -> Result<BTreeMap<String, LocalEntry>, String> {
-        self.read_local_state()?
+impl TryFrom<VaultLocalState<'_>> for BTreeMap<String, LocalEntry> {
+    type Error = String;
+
+    fn try_from(state: VaultLocalState<'_>) -> Result<Self, String> {
+        BTreeMap::<String, LocalStateEntry>::try_from(state)?
             .into_iter()
             .map(|(path, entry)| {
                 let data = entry
@@ -222,51 +248,19 @@ impl VaultLocalState<'_> {
             })
             .collect::<Result<_, String>>()
     }
+}
 
-    pub(super) fn inventory(&self, root: &Path) -> Result<(u32, u32, Vec<String>), String> {
-        let local = VaultSync(root).collect_local_fingerprints()?;
-        let state = self.read_local_state().unwrap_or_default();
-        let tracked_count = local.len() as u32;
-        let paths = local
-            .keys()
-            .chain(state.keys())
-            .cloned()
-            .collect::<BTreeSet<_>>();
-        let changed: Vec<String> = paths
-            .into_iter()
-            .filter(|path| {
-                let local = local.get(path);
-                let state = state.get(path);
-                match (local, state) {
-                    (Some(local), Some(state)) => {
-                        local.kind != state.kind
-                            || local.mode != state.mode
-                            || local.size != state.size
-                            || local.modified_secs != state.modified_secs
-                            || local.modified_nanos != state.modified_nanos
-                    }
-                    (None, None) => false,
-                    _ => true,
-                }
-            })
-            .collect();
-        let dirty_count = changed.len() as u32;
-        let preview = if !changed.is_empty() {
-            changed.into_iter().take(12).collect()
-        } else {
-            local.keys().take(12).cloned().collect()
-        };
-        Ok((tracked_count, dirty_count, preview))
-    }
+impl TryFrom<VaultLocalState<'_>> for BTreeMap<String, LocalStateEntry> {
+    type Error = String;
 
-    fn read_local_state(&self) -> Result<BTreeMap<String, LocalStateEntry>, String> {
-        let state = vmux_path::BoundedFile::read_decoded_str(
-            VaultRepositoryPath::at(self.0).state_path(),
-            crate::storage::VaultFile::MAX_FILE_BYTES,
+    fn try_from(state: VaultLocalState<'_>) -> Result<Self, String> {
+        let state = BoundedFile::read_decoded_str(
+            PathBuf::from(&VaultRepositoryPath::at(state.0)),
+            VaultFile::MAX_FILE_BYTES,
             |source| ron::from_str::<LocalState>(source),
         )
         .map_err(|error| error.to_string())?;
-        if state.version != Self::FORMAT_VERSION {
+        if state.version != VaultLocalState::FORMAT_VERSION {
             return Err("unsupported Vault local state".to_string());
         }
         Ok(state
@@ -277,11 +271,14 @@ impl VaultLocalState<'_> {
     }
 }
 
-impl VaultLocalStateFile<'_> {
-    pub(crate) fn write_entries(&self, files: &BTreeMap<String, LocalEntry>) -> Result<(), String> {
+impl TryFrom<VaultLocalStateFile<'_>> for () {
+    type Error = String;
+
+    fn try_from(file: VaultLocalStateFile<'_>) -> Result<Self, String> {
         let state = LocalState {
             version: VaultLocalState::FORMAT_VERSION,
-            files: files
+            files: file
+                .1
                 .iter()
                 .map(|(path, entry)| LocalStateEntry {
                     path: path.clone(),
@@ -295,8 +292,8 @@ impl VaultLocalStateFile<'_> {
                 })
                 .collect(),
         };
-        vmux_path::AtomicFile::write_encoded_private(
-            VaultRepositoryPath::at(self.0).state_path(),
+        AtomicFile::write_encoded_private(
+            PathBuf::from(&VaultRepositoryPath::at(file.0)),
             &state,
             ser::to_string,
         )

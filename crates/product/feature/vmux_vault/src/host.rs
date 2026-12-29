@@ -135,8 +135,8 @@ struct VaultWorkflow {
     state: VaultWorkflowState,
 }
 
-impl VaultSubscriber {
-    fn pending(operation_id: u64, kind: VaultOperationKind) -> Self {
+impl From<(u64, VaultOperationKind)> for VaultSubscriber {
+    fn from((operation_id, kind): (u64, VaultOperationKind)) -> Self {
         let mut subscriber = Self::default();
         subscriber.state.operation = Some(VaultOperation::pending(operation_id, kind));
         subscriber.revision = 1;
@@ -186,19 +186,10 @@ struct VaultAutoSync {
     remote_check: bool,
 }
 
-#[derive(Component)]
+#[derive(Component, Default)]
 struct VaultRecoveryState {
     service: VaultRecovery,
     pending_key: Option<GeneratedRecoveryKey>,
-}
-
-impl Default for VaultRecoveryState {
-    fn default() -> Self {
-        Self {
-            service: VaultRecovery::current(),
-            pending_key: None,
-        }
-    }
 }
 
 #[derive(Component)]

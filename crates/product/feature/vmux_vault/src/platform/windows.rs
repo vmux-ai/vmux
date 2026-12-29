@@ -61,22 +61,16 @@ unsafe extern "system" {
 
 struct WideNullString(Vec<u16>);
 
-impl WideNullString {
-    fn from_str(value: &str) -> Result<Self, String> {
+impl TryFrom<&str> for WideNullString {
+    type Error = String;
+
+    fn try_from(value: &str) -> Result<Self, String> {
         if value.contains('\0') {
             return Err("Windows credential string contains interior nul".to_string());
         }
         let mut units: Vec<u16> = value.encode_utf16().collect();
         units.push(0);
         Ok(Self(units))
-    }
-
-    fn as_ptr(&self) -> *const u16 {
-        self.0.as_ptr()
-    }
-
-    fn as_mut_ptr(&mut self) -> *mut u16 {
-        self.0.as_mut_ptr()
     }
 }
 
@@ -102,19 +96,25 @@ struct WindowsCredentialStore {
     user: WideNullString,
 }
 
-impl WindowsCredentialStore {
-    fn for_vault(service: &str, vault_id: &str) -> Result<Self, String> {
+impl TryFrom<(&str, &str)> for WindowsCredentialStore {
+    type Error = String;
+
+    fn try_from((service, vault_id): (&str, &str)) -> Result<Self, String> {
         let target = VaultCredentialTarget::new(service, vault_id);
         let target_name = target.target_name()?;
         Ok(Self {
-            target: WideNullString::from_str(&target_name)?,
-            user: WideNullString::from_str(target.user_name())?,
+            target: WideNullString::try_from(target_name.as_str())?,
+            user: WideNullString::try_from(target.user_name())?,
         })
     }
+}
 
-    fn read_raw(&self) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
+impl TryFrom<&WindowsCredentialStore> for Option<Zeroizing<Vec<u8>>> {
+    type Error = String;
+
+    fn try_from(store: &WindowsCredentialStore) -> Result<Self, String> {
         let mut raw_ptr: *mut CredentialW = ptr::null_mut();
-        let ok = unsafe { CredReadW(self.target.as_ptr(), CRED_TYPE_GENERIC, 0, &mut raw_ptr) };
+        let ok = unsafe { CredReadW(store.target.0.as_ptr(), CRED_TYPE_GENERIC, 0, &mut raw_ptr) };
         if ok == 0 {
             let error = io::Error::last_os_error();
             if error.raw_os_error() == Some(ERROR_NOT_FOUND) {
@@ -137,48 +137,19 @@ impl WindowsCredentialStore {
         };
         Ok(Some(Zeroizing::new(bytes.to_vec())))
     }
-
-    fn write_raw(&mut self, blob: &[u8]) -> Result<(), String> {
-        let blob_len = u32::try_from(blob.len())
-            .map_err(|_| "Vault credential blob exceeds u32 length".to_string())?;
-        let mut payload = Zeroizing::new(blob.to_vec());
-        let credential = CredentialW {
-            _flags: 0,
-            _kind: CRED_TYPE_GENERIC,
-            _target_name: self.target.as_mut_ptr(),
-            _comment: ptr::null_mut(),
-            _last_written: FileTime {
-                _dw_low_date_time: 0,
-                _dw_high_date_time: 0,
-            },
-            credential_blob_size: blob_len,
-            credential_blob: payload.as_mut_ptr(),
-            _persist: CRED_PERSIST_LOCAL_MACHINE,
-            _attribute_count: 0,
-            _attributes: ptr::null_mut(),
-            _target_alias: ptr::null_mut(),
-            _user_name: self.user.as_mut_ptr(),
-        };
-        let ok = unsafe { CredWriteW(&credential, 0) };
-        if ok == 0 {
-            return Err(format!(
-                "failed to write Windows Credential Manager: {}",
-                io::Error::last_os_error()
-            ));
-        }
-        Ok(())
-    }
 }
 
 struct WindowsEnvVar(&'static str);
 
-impl WindowsEnvVar {
-    fn read_os(self) -> Option<OsString> {
-        env::var_os(self.0)
+impl From<WindowsEnvVar> for Option<OsString> {
+    fn from(var: WindowsEnvVar) -> Self {
+        env::var_os(var.0)
     }
+}
 
-    fn read_string(self) -> Option<String> {
-        self.read_os().and_then(|value| value.into_string().ok())
+impl From<WindowsEnvVar> for Option<String> {
+    fn from(var: WindowsEnvVar) -> Self {
+        Option::<OsString>::from(var).and_then(|value| value.into_string().ok())
     }
 }
 
@@ -228,9 +199,8 @@ impl TryFrom<(&Path, &[u8])> for CreatedSymlink {
 impl From<()> for HostDeviceName {
     fn from((): ()) -> Self {
         Self(
-            WindowsEnvVar("COMPUTERNAME")
-                .read_string()
-                .or_else(|| WindowsEnvVar("HOSTNAME").read_string())
+            Option::<String>::from(WindowsEnvVar("COMPUTERNAME"))
+                .or_else(|| Option::<String>::from(WindowsEnvVar("HOSTNAME")))
                 .map(|device| device.trim().to_string())
                 .filter(|device| !device.is_empty()),
         )
@@ -241,12 +211,10 @@ impl From<()> for VaultEnvConfig {
     fn from((): ()) -> Self {
         Self {
             home_dir: vmux_path::UserHome::current().map(PathBuf::from),
-            onedrive: WindowsEnvVar("OneDrive").read_os().map(PathBuf::from),
-            onedrive_commercial: WindowsEnvVar("OneDriveCommercial")
-                .read_os()
+            onedrive: Option::<OsString>::from(WindowsEnvVar("OneDrive")).map(PathBuf::from),
+            onedrive_commercial: Option::<OsString>::from(WindowsEnvVar("OneDriveCommercial"))
                 .map(PathBuf::from),
-            onedrive_consumer: WindowsEnvVar("OneDriveConsumer")
-                .read_os()
+            onedrive_consumer: Option::<OsString>::from(WindowsEnvVar("OneDriveConsumer"))
                 .map(PathBuf::from),
         }
     }
@@ -273,8 +241,9 @@ impl TryFrom<(&VaultKeyContext, &str)> for VaultKeyRead {
     type Error = String;
 
     fn try_from((context, vault_id): (&VaultKeyContext, &str)) -> Result<Self, String> {
-        let store = WindowsCredentialStore::for_vault(&context.service, vault_id)?;
-        let raw = store.read_raw()?.ok_or_else(|| LOCKED.to_string())?;
+        let store = WindowsCredentialStore::try_from((context.service.as_str(), vault_id))?;
+        let raw =
+            Option::<Zeroizing<Vec<u8>>>::try_from(&store)?.ok_or_else(|| LOCKED.to_string())?;
         VaultKeyBlob::try_from(raw.as_slice())?
             .key_for(vault_id)
             .map(Self)
@@ -285,8 +254,8 @@ impl TryFrom<(&VaultKeyContext, &str)> for VaultKeyObserved {
     type Error = String;
 
     fn try_from((context, vault_id): (&VaultKeyContext, &str)) -> Result<Self, String> {
-        let store = WindowsCredentialStore::for_vault(&context.service, vault_id)?;
-        let Some(raw) = store.read_raw()? else {
+        let store = WindowsCredentialStore::try_from((context.service.as_str(), vault_id))?;
+        let Some(raw) = Option::<Zeroizing<Vec<u8>>>::try_from(&store)? else {
             return Ok(Self(None));
         };
         VaultKeyBlob::try_from(raw.as_slice())?
@@ -311,11 +280,36 @@ impl TryFrom<(&VaultKeyContext, &str, &[u8])> for VaultKeyWritten {
     type Error = String;
 
     fn try_from((context, vault_id, key): (&VaultKeyContext, &str, &[u8])) -> Result<Self, String> {
-        let mut store = WindowsCredentialStore::for_vault(&context.service, vault_id)?;
+        let mut store = WindowsCredentialStore::try_from((context.service.as_str(), vault_id))?;
         let blob = VaultKeyBlob::new(vault_id, key)?;
-        let encoded = Zeroizing::<Vec<u8>>::from(&blob);
-        let created = store.read_raw()?.is_none();
-        store.write_raw(&encoded)?;
+        let mut payload = Zeroizing::<Vec<u8>>::from(&blob);
+        let created = Option::<Zeroizing<Vec<u8>>>::try_from(&store)?.is_none();
+        let blob_len = u32::try_from(payload.len())
+            .map_err(|_| "Vault credential blob exceeds u32 length".to_string())?;
+        let credential = CredentialW {
+            _flags: 0,
+            _kind: CRED_TYPE_GENERIC,
+            _target_name: store.target.0.as_mut_ptr(),
+            _comment: ptr::null_mut(),
+            _last_written: FileTime {
+                _dw_low_date_time: 0,
+                _dw_high_date_time: 0,
+            },
+            credential_blob_size: blob_len,
+            credential_blob: payload.as_mut_ptr(),
+            _persist: CRED_PERSIST_LOCAL_MACHINE,
+            _attribute_count: 0,
+            _attributes: ptr::null_mut(),
+            _target_alias: ptr::null_mut(),
+            _user_name: store.user.0.as_mut_ptr(),
+        };
+        let ok = unsafe { CredWriteW(&credential, 0) };
+        if ok == 0 {
+            return Err(format!(
+                "failed to write Windows Credential Manager: {}",
+                io::Error::last_os_error()
+            ));
+        }
         Ok(Self(KeyWriteReceipt { created }))
     }
 }

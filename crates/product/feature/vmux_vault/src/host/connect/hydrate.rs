@@ -15,7 +15,9 @@ use super::{
     ConnectResultMessage, ConnectSetUpstream, ConnectWriteSnapshot, FailConnect, OriginMutation,
     SnapshotLoadTask,
 };
-use crate::storage::{VaultGitExec, VaultRepositoryPath, VaultSync};
+use crate::storage::{
+    LocalEntry, RemoteManifest, VaultGitExec, VaultRepositoryPath, VaultStatus, VaultSync,
+};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use std::collections::BTreeMap;
@@ -227,7 +229,13 @@ fn drain_set_upstream(
                 let message = result_message
                     .map(|m| m.0.clone())
                     .or_else(|| {
-                        url.and_then(|u| crate::storage::VaultStatus::sanitize_remote_url(&u.0))
+                        url.and_then(|u| {
+                            VaultStatus {
+                                remote: u.0.clone(),
+                                ..VaultStatus::default()
+                            }
+                            .sanitized_remote()
+                        })
                     })
                     .unwrap_or_default();
                 commands
@@ -269,9 +277,13 @@ fn submit_decode_remote(
         let repository = storage.0.repository().to_path_buf();
         let key = Zeroizing::new(loan.key.to_vec());
         let task = SnapshotLoadTask::from((wake, job_wake.as_deref(), move || {
-            VaultRepositoryPath::at(&repository)
-                .load_encrypted_snapshot(&key)
-                .map(|(_, files)| files)
+            let mut files = BTreeMap::new();
+            RemoteManifest::try_from((
+                &VaultRepositoryPath::at(&repository),
+                key.as_slice(),
+                &mut files,
+            ))?;
+            Ok(files)
         }));
         commands.entity(entity).insert(task);
     }
@@ -334,7 +346,7 @@ fn submit_collect_before(
         let (entity, storage, wake) = (op.entity, op.storage, op.wake);
         let root = storage.0.root().to_path_buf();
         let task = CollectFilesTask::from((wake, job_wake.as_deref(), move || {
-            VaultSync(&root).collect()
+            BTreeMap::<String, LocalEntry>::try_from(VaultSync(&root))
         }));
         commands.entity(entity).insert(task);
     }
@@ -451,7 +463,7 @@ fn submit_collect_after(
         let (entity, storage, wake) = (op.entity, op.storage, op.wake);
         let root = storage.0.root().to_path_buf();
         let task = CollectFilesTask::from((wake, job_wake.as_deref(), move || {
-            VaultSync(&root).collect()
+            BTreeMap::<String, LocalEntry>::try_from(VaultSync(&root))
         }));
         commands.entity(entity).insert(task);
     }

@@ -19,7 +19,7 @@ use super::{
     FailConnect, FolderDialogTask, FsUnitTask, InitCheckTask, LocalStateWriteTask, OriginMutation,
     RecoveryCheckTask, SnapshotLoadTask, SnapshotWriteTask,
 };
-use crate::storage::{VaultGitExec, VaultLocalState};
+use crate::storage::{VaultGitExec, VaultLocalState, VaultStatus};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use std::task::Waker;
@@ -187,7 +187,13 @@ fn drain_local_state(
                 let message = result_message
                     .map(|m| m.0.clone())
                     .or_else(|| {
-                        url.and_then(|u| crate::storage::VaultStatus::sanitize_remote_url(&u.0))
+                        url.and_then(|u| {
+                            VaultStatus {
+                                remote: u.0.clone(),
+                                ..VaultStatus::default()
+                            }
+                            .sanitized_remote()
+                        })
                     })
                     .unwrap_or_default();
                 commands

@@ -10,9 +10,13 @@ use super::{
     SyncFetch, SyncGitTask, SyncKeyError, SyncKeyLoan, SyncKeyPending, SyncLoadBaseline,
     SyncManifest, SyncPhase,
 };
-use crate::storage::{RecoveryEnvelope, VaultGitExec, VaultLocalState, VaultRepositoryPath};
+use crate::storage::{
+    LocalEntry, RecoveryEnvelope, RemoteManifest, VaultGitExec, VaultLocalState,
+    VaultRepositoryPath,
+};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use std::collections::BTreeMap;
 use std::task::Waker;
 use vmux_ecs::{JobWake, OperationBundle, OperationRetained, TaskPoll};
 use zeroize::Zeroizing;
@@ -79,7 +83,7 @@ fn submit_check_repo(
             if !repository.join(".git").is_dir() {
                 return Err("Vault is not connected to Git".to_string());
             }
-            VaultRepositoryPath::at(&repository).manifest()
+            RemoteManifest::try_from(&VaultRepositoryPath::at(&repository))
         }));
         commands.entity(entity).insert(task);
     }
@@ -321,7 +325,8 @@ fn drain_key_load(
             Err(error) => {
                 let repository = storage.0.repository().to_path_buf();
                 let task = RecoveryCheckTask::from((wake, job_wake.as_deref(), move || {
-                    RecoveryEnvelope::read(&repository).is_ok_and(|envelope| envelope.is_some())
+                    Option::<RecoveryEnvelope>::try_from(&VaultRepositoryPath::at(&repository))
+                        .is_ok_and(|envelope| envelope.is_some())
                 }));
                 commands
                     .entity(entity)
@@ -387,12 +392,16 @@ fn submit_baseline(
         let repository = storage.0.repository().to_path_buf();
         let key = Zeroizing::new(loan.key.to_vec());
         let task = BaselineReadTask::from((wake, job_wake.as_deref(), move || {
-            let files = VaultLocalState(&repository).baseline().unwrap_or_else(|_| {
-                VaultRepositoryPath::at(&repository)
-                    .load_encrypted_snapshot(&key)
-                    .map(|(_, files)| files)
-                    .unwrap_or_default()
-            });
+            let files = BTreeMap::<String, LocalEntry>::try_from(VaultLocalState(&repository))
+                .unwrap_or_else(|_| {
+                    let mut files = BTreeMap::new();
+                    let _ = RemoteManifest::try_from((
+                        &VaultRepositoryPath::at(&repository),
+                        key.as_slice(),
+                        &mut files,
+                    ));
+                    files
+                });
             Ok(files)
         }));
         commands.entity(entity).insert(task);
