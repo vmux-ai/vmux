@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fmt;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,7 +24,7 @@ impl fmt::Display for ProcParseError {
     }
 }
 
-impl std::error::Error for ProcParseError {}
+impl Error for ProcParseError {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct ProcStat {

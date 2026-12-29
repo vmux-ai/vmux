@@ -1,3 +1,5 @@
+#[cfg(target_os = "windows")]
+use std::env;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -146,7 +148,7 @@ impl WindowsShellEnv {
     pub(super) fn from_process_env() -> Self {
         let mut env = Self::default();
         let mut windir = None;
-        for (key, value) in std::env::vars() {
+        for (key, value) in env::vars() {
             if key.eq_ignore_ascii_case("COMSPEC") {
                 env.comspec = Some(value);
             } else if key.eq_ignore_ascii_case("PATH") {

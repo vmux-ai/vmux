@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -7,10 +7,11 @@ use vmux_api::target::TargetSpec;
 use vmux_contract::GlobalStartupDir;
 use vmux_contract::agent::{
     AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
+    CommandOrigin,
 };
 use vmux_contract::layout::pane::{Pane, PaneSplit};
 use vmux_contract::layout::space::FocusedSpace;
-use vmux_contract::layout::stack::FocusedStack;
+use vmux_contract::layout::stack::{FocusedStack, StackBundle};
 use vmux_contract::layout::target::LayoutTargets;
 use vmux_contract::space::{SpaceWorkspaces, WorkspaceCwd};
 use vmux_ecs::{KeyboardOwner, LastActivatedAt, PageMetadata};
@@ -184,10 +185,8 @@ fn send_to(
             )));
             continue;
         }
-        if matches!(
-            request.origin,
-            vmux_contract::agent::CommandOrigin::Agent { .. }
-        ) && explicit_terminal.is_none()
+        if matches!(request.origin, CommandOrigin::Agent { .. })
+            && explicit_terminal.is_none()
             && explicit_target.is_none()
         {
             responses.write(request.reply.response(AgentCommandResult::Error(
@@ -275,13 +274,9 @@ fn respond_process_stack_spawn(
             LastActivatedAt(0)
         };
         let stack = commands
-            .spawn((
-                vmux_contract::layout::stack::StackBundle::default(),
-                stack_ts,
-                ChildOf(request.pane),
-            ))
+            .spawn((StackBundle::default(), stack_ts, ChildOf(request.pane)))
             .id();
-        let title = std::path::Path::new(&request.command)
+        let title = Path::new(&request.command)
             .file_name()
             .and_then(|name| name.to_str())
             .unwrap_or(&request.command)
@@ -312,7 +307,11 @@ fn respond_process_stack_spawn(
 mod tests {
     use super::*;
     use crate::Terminal;
-    use vmux_contract::agent::{AgentReply, CommandOrigin};
+    use vmux_api::protocol::AgentRequestId;
+    use vmux_contract::agent::AgentReply;
+    use vmux_contract::layout::space::{Space, SpaceId};
+    use vmux_contract::layout::stack::Stack;
+    use vmux_contract::layout::tab::Tab;
 
     #[test]
     fn send_to_reports_error_when_target_terminal_is_missing() {
@@ -323,7 +322,7 @@ mod tests {
             .add_systems(Update, send_to);
 
         let missing = vmux_ecs::ProcessId::new();
-        let req_id = vmux_api::protocol::AgentRequestId::new();
+        let req_id = AgentRequestId::new();
         app.world_mut().write_message(AgentRequestMessage {
             reply: AgentReply::new(req_id),
             origin: CommandOrigin::User,
@@ -366,8 +365,8 @@ mod tests {
         let space = app
             .world_mut()
             .spawn((
-                vmux_contract::layout::space::Space,
-                vmux_contract::layout::space::SpaceId("work".into()),
+                Space,
+                SpaceId("work".into()),
                 Name::new("Work"),
                 vmux_ecs::Active,
             ))
@@ -375,7 +374,7 @@ mod tests {
         let tab = app
             .world_mut()
             .spawn((
-                vmux_contract::layout::tab::Tab {
+                Tab {
                     name: "shell".into(),
                     startup_dir: None,
                 },
@@ -386,16 +385,13 @@ mod tests {
         let pane = app.world_mut().spawn((Pane, ChildOf(tab))).id();
         let stack = app
             .world_mut()
-            .spawn((
-                vmux_contract::layout::stack::Stack::default(),
-                ChildOf(pane),
-            ))
+            .spawn((Stack::default(), ChildOf(pane)))
             .id();
         let pid = vmux_ecs::ProcessId::new();
         app.world_mut().spawn((Terminal, pid, ChildOf(stack)));
 
         app.world_mut().write_message(AgentRequestMessage {
-            reply: AgentReply::new(vmux_api::protocol::AgentRequestId::new()),
+            reply: AgentReply::new(AgentRequestId::new()),
             origin: CommandOrigin::User,
             payload: AgentTerminalSend {
                 text: "ls\r".into(),
@@ -405,7 +401,7 @@ mod tests {
             },
         });
         app.world_mut().write_message(AgentRequestMessage {
-            reply: AgentReply::new(vmux_api::protocol::AgentRequestId::new()),
+            reply: AgentReply::new(AgentRequestId::new()),
             origin: CommandOrigin::User,
             payload: AgentTerminalSend {
                 text: "ls\r".into(),

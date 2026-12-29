@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_contract::event::TerminalUiState;
 use vmux_ecs::ProcessId;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
@@ -14,27 +15,41 @@ use super::plugin::{ServiceSyncSet, ShellOutputSeen};
 
 struct ShellLoadingDeadline;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum LoadingPhase {
+    Arm,
+    Restart,
+    Clear,
+    Announce,
+    Icon,
+}
+
 pub(crate) struct LoadingPlugin;
 
 impl Plugin for LoadingPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(DeadlinePlugin::<ShellLoadingDeadline>::default())
-            .add_systems(
+            .configure_sets(
                 Update,
                 (
-                    arm_shell,
-                    ApplyDeferred.ambiguous_with_all(),
-                    arm_shell_on_restart,
-                    ApplyDeferred.ambiguous_with_all(),
-                    clear_shell,
-                    ApplyDeferred.ambiguous_with_all(),
-                    announce_slow_shell_boot,
-                    set_shell_icon,
+                    LoadingPhase::Arm,
+                    LoadingPhase::Restart,
+                    LoadingPhase::Clear,
+                    LoadingPhase::Announce,
+                    LoadingPhase::Icon,
                 )
                     .chain()
                     .after(ServiceMessageSet)
                     .after(ServiceSyncSet),
-            );
+            )
+            .add_systems(Update, arm_shell.in_set(LoadingPhase::Arm))
+            .add_systems(Update, arm_shell_on_restart.in_set(LoadingPhase::Restart))
+            .add_systems(Update, clear_shell.in_set(LoadingPhase::Clear))
+            .add_systems(
+                Update,
+                announce_slow_shell_boot.in_set(LoadingPhase::Announce),
+            )
+            .add_systems(Update, set_shell_icon.in_set(LoadingPhase::Icon));
     }
 }
 
@@ -136,9 +151,7 @@ fn announce_slow_shell_boot(
                 .entity(entity)
                 .insert(Deadline::<ShellLoadingDeadline>::after(clock, remaining));
         }
-        commands.trigger(vmux_ecs::UiStateWrite::<
-            vmux_contract::event::TerminalUiState,
-        >::from_event(
+        commands.trigger(vmux_ecs::UiStateWrite::<TerminalUiState>::from_event(
             entity,
             &TermLoadingEvent {
                 loading: true,
@@ -219,9 +232,7 @@ fn clear_shell(
         if !state.announced {
             continue;
         }
-        commands.trigger(vmux_ecs::UiStateWrite::<
-            vmux_contract::event::TerminalUiState,
-        >::from_event(
+        commands.trigger(vmux_ecs::UiStateWrite::<TerminalUiState>::from_event(
             entity,
             &TermLoadingEvent {
                 loading: false,
@@ -270,7 +281,7 @@ mod tests {
     fn clear_shell_runs_before_announce_on_timeout_jump_and_clears_on_process_exit() {
         let mut app = TestApp::new(1_000)
             .with_plugin(LoadingPlugin)
-            .record_ui_state::<vmux_contract::event::TerminalUiState>();
+            .record_ui_state::<TerminalUiState>();
 
         let jumped = app.app.world_mut().spawn((Terminal, PageReady)).id();
         app.update();
@@ -280,9 +291,7 @@ mod tests {
             app.app
                 .world()
                 .iter_entities()
-                .find_map(
-                    |entity| entity.get::<RecordedUiState<vmux_contract::event::TerminalUiState>>()
-                )
+                .find_map(|entity| entity.get::<RecordedUiState<TerminalUiState>>())
                 .expect("recorded terminal state")
                 .writes
                 .iter()
@@ -305,9 +314,7 @@ mod tests {
             .app
             .world()
             .iter_entities()
-            .find_map(|entity| {
-                entity.get::<RecordedUiState<vmux_contract::event::TerminalUiState>>()
-            })
+            .find_map(|entity| entity.get::<RecordedUiState<TerminalUiState>>())
             .expect("recorded terminal state")
             .writes
             .iter()

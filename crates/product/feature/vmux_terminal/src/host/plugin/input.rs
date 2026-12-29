@@ -355,7 +355,10 @@ fn term_key(
 mod tests {
     use super::*;
     use vmux_api::input::KeyModifiers;
-    use vmux_feature::command::CommandDefinition;
+    use vmux_contract::layout::pane::Pane;
+    use vmux_contract::layout::stack::Stack;
+    use vmux_contract::layout::tab::Tab;
+    use vmux_feature::command::{Binding, CommandDefinition, KeyCombo, Shortcut, Source};
 
     #[test]
     fn web_terminal_shortcuts_emit_command_before_pty_input() {
@@ -420,24 +423,18 @@ mod tests {
     fn web_terminal_repeatable_chord_stays_armed_and_cancels_on_escape() {
         let mut keymap = Keymap::defaults();
         keymap.register(["select_pane_left", "close_pane"]);
-        let leader = vmux_feature::command::KeyCombo::parse("Ctrl+b").unwrap();
+        let leader = KeyCombo::parse("Ctrl+b").unwrap();
         keymap.extend(
-            vmux_feature::command::Source::Default,
+            Source::Default,
             [
-                vmux_feature::command::Binding {
-                    shortcut: vmux_feature::command::Shortcut::Chord(
-                        leader,
-                        vmux_feature::command::KeyCombo::parse("h").unwrap(),
-                    ),
+                Binding {
+                    shortcut: Shortcut::Chord(leader, KeyCombo::parse("h").unwrap()),
                     command: "select_pane_left".into(),
                     when: None,
                     repeatable: true,
                 },
-                vmux_feature::command::Binding {
-                    shortcut: vmux_feature::command::Shortcut::Chord(
-                        leader,
-                        vmux_feature::command::KeyCombo::parse("x").unwrap(),
-                    ),
+                Binding {
+                    shortcut: Shortcut::Chord(leader, KeyCombo::parse("x").unwrap()),
                     command: "close_pane".into(),
                     when: None,
                     repeatable: false,
@@ -518,10 +515,7 @@ mod tests {
             .spawn((
                 Terminal,
                 TerminalShortcutState {
-                    pending_prefix: Some((
-                        vmux_feature::command::KeyCombo::parse("Ctrl+b").unwrap(),
-                        std::time::Instant::now(),
-                    )),
+                    pending_prefix: Some((KeyCombo::parse("Ctrl+b").unwrap(), Instant::now())),
                     repeating: true,
                 },
             ))
@@ -548,40 +542,22 @@ mod tests {
         app.world_mut().spawn(Keymap::default());
         let tab = app
             .world_mut()
-            .spawn((vmux_contract::layout::tab::Tab::default(), SynchronizePanes))
+            .spawn((Tab::default(), SynchronizePanes))
             .id();
-        let pane_a = app
-            .world_mut()
-            .spawn((vmux_contract::layout::pane::Pane, ChildOf(tab)))
-            .id();
-        let pane_b = app
-            .world_mut()
-            .spawn((vmux_contract::layout::pane::Pane, ChildOf(tab)))
-            .id();
-        let pane_exited = app
-            .world_mut()
-            .spawn((vmux_contract::layout::pane::Pane, ChildOf(tab)))
-            .id();
+        let pane_a = app.world_mut().spawn((Pane, ChildOf(tab))).id();
+        let pane_b = app.world_mut().spawn((Pane, ChildOf(tab))).id();
+        let pane_exited = app.world_mut().spawn((Pane, ChildOf(tab))).id();
         let stack_a = app
             .world_mut()
-            .spawn((
-                vmux_contract::layout::stack::Stack::default(),
-                ChildOf(pane_a),
-            ))
+            .spawn((Stack::default(), ChildOf(pane_a)))
             .id();
         let stack_b = app
             .world_mut()
-            .spawn((
-                vmux_contract::layout::stack::Stack::default(),
-                ChildOf(pane_b),
-            ))
+            .spawn((Stack::default(), ChildOf(pane_b)))
             .id();
         let stack_exited = app
             .world_mut()
-            .spawn((
-                vmux_contract::layout::stack::Stack::default(),
-                ChildOf(pane_exited),
-            ))
+            .spawn((Stack::default(), ChildOf(pane_exited)))
             .id();
         let pid_a = ProcessId::new();
         let pid_b = ProcessId::new();

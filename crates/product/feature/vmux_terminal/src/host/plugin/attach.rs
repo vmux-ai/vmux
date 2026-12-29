@@ -4,7 +4,8 @@ use vmux_contract::layout::pane::{Pane, PlaceStackRequest, PlacementStarting, St
 use vmux_contract::layout::stack::{Stack, StackBundle};
 use vmux_contract::session::Session;
 use vmux_ecs::{
-    EntityTarget, LastActivatedAt, LayoutSet, PageMetadata, ProcessPresentationRequest,
+    EntityTarget, LastActivatedAt, LayoutSet, OperationBundle, OperationRetained, PageMetadata,
+    ProcessPresentationRequest,
 };
 
 use super::TerminalPlugin;
@@ -70,9 +71,8 @@ fn present(
         let operation = commands
             .spawn((
                 Name::new("Place process presentation"),
-                vmux_ecs::OperationBundle::try_new("terminal.presentation.placement")
-                    .expect("fixed presentation placement operation"),
-                vmux_ecs::OperationRetained,
+                OperationBundle::named("terminal.presentation.placement"),
+                OperationRetained,
                 PendingPresentationPlacement {
                     request,
                     source_stack,
@@ -154,6 +154,8 @@ fn validate_presentation(
 
 #[cfg(test)]
 pub(crate) mod test_placement {
+    use std::collections::HashMap;
+
     use bevy_app::prelude::*;
     use bevy_ecs::prelude::*;
     use vmux_api::open_target::PaneDirection;
@@ -224,7 +226,7 @@ pub(crate) mod test_placement {
         mut counters: Query<&mut SpawnCounter>,
         mut commands: Commands,
     ) {
-        let mut split_target = std::collections::HashMap::<Entity, Entity>::new();
+        let mut split_target = HashMap::<Entity, Entity>::new();
         let mut next_seq = seqs.iter().map(|s| s.0).max().unwrap_or(0);
         for (operation, intent, state) in &pending {
             commands.entity(operation).remove::<PendingPlacement>();

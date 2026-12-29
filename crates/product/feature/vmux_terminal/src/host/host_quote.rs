@@ -192,6 +192,9 @@ impl ScriptText<'_> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use std::process::Command;
+
     use super::*;
 
     #[test]
@@ -296,7 +299,7 @@ mod tests {
             let check = HostQuote("/bin/sh")
                 .hand_to("sh", "printf '%s' ok\n")
                 .expect("sh");
-            let out = std::process::Command::new("/bin/sh")
+            let out = Command::new("/bin/sh")
                 .arg("-c")
                 .arg(&check)
                 .output()

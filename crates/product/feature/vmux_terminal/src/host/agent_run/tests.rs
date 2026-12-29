@@ -2,13 +2,16 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentPayload, AgentRequest, AgentRequestId, ProcessId};
 use vmux_contract::AgentPaneDirection;
-use vmux_contract::agent::{AgentCommandResponse, AgentRequestInput, CommandOrigin};
+use vmux_contract::agent::{
+    AgentCommandResponse, AgentRequestDispatchPlugin, AgentRequestInput, CommandOrigin,
+};
 use vmux_contract::layout::pane::{PaneBundle, SpawnSeq};
 use vmux_contract::layout::stack::StackBundle;
 use vmux_contract::layout::tab::Tab;
 use vmux_ecs::PageMetadata;
 
 use super::super::plugin::SpawnPlacedTerminal;
+use super::super::plugin::attach::test_placement::TestPlacementPlugin;
 use super::{AgentRun, AgentRunPlugin, PlacementMode};
 use crate::launch::TerminalLaunch;
 use crate::settings::TerminalSettings;
@@ -61,8 +64,8 @@ impl PlacementFixture {
         };
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            vmux_contract::agent::AgentRequestDispatchPlugin,
-            crate::host::plugin::attach::test_placement::TestPlacementPlugin,
+            AgentRequestDispatchPlugin,
+            TestPlacementPlugin,
             AgentRunPlugin,
         ))
         .add_message::<AgentCommandResponse>()

@@ -252,6 +252,7 @@ mod tests {
 
     use super::super::tests::process_id;
     use crate::host::input_queue::{InputQueuePlugin, PendingInputProbe, QueueTerminalInput};
+    use crate::host::request::TerminalRequestPlugin;
 
     #[test]
     fn terminal_reinput_preserves_existing_queued_input() {
@@ -313,7 +314,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            crate::host::request::TerminalRequestPlugin,
+            TerminalRequestPlugin,
         ));
         app.world_mut()
             .spawn(LocalActiveStackBundle::from(ActiveStack::default()));

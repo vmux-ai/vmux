@@ -327,6 +327,8 @@ impl ProcessCounter {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use std::os::unix::fs::symlink;
     use std::path::Path;
     use std::time::Duration;
 
@@ -373,12 +375,12 @@ mod tests {
             if let Some(cwd) = entry.cwd_target {
                 let link = dir.join("cwd");
                 let _ = fs::remove_file(&link);
-                std::os::unix::fs::symlink(cwd, link).unwrap();
+                symlink(cwd, link).unwrap();
             }
             if let Some(exe) = entry.exe_target {
                 let link = dir.join("exe");
                 let _ = fs::remove_file(&link);
-                std::os::unix::fs::symlink(exe, link).unwrap();
+                symlink(exe, link).unwrap();
             }
         }
     }

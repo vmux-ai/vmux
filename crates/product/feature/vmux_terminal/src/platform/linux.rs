@@ -4,6 +4,8 @@ use std::path::PathBuf;
 #[cfg(target_os = "linux")]
 use super::{DefaultShell, SamplerDiscovered, SamplerNeedsDiscovery, SamplerSnapshotRequest};
 #[cfg(target_os = "linux")]
+use crate::host::cli::{ProcessTerminalEnv, TerminalEnvConfig};
+#[cfg(target_os = "linux")]
 use crate::host::process_sampler::ProcessSnapshot;
 
 mod proc_codec;
@@ -33,7 +35,7 @@ impl Default for LinuxProcessSamplerBackend {
 impl From<()> for DefaultShell {
     fn from((): ()) -> Self {
         Self(
-            crate::host::cli::TerminalEnvConfig::from(crate::host::cli::ProcessTerminalEnv)
+            TerminalEnvConfig::from(ProcessTerminalEnv)
                 .shell
                 .unwrap_or_else(|| "/bin/sh".to_string()),
         )

@@ -10,6 +10,7 @@ use unicode_width::UnicodeWidthChar;
 use vmux_ecs::scroll::{EDGE_TRIGGER_K, ScrollWindow};
 use vmux_ui::hooks::{DeferredSend, send};
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
+use vmux_ui::platform::Platform;
 
 use crate::event::*;
 pub use container::Page;
@@ -148,7 +149,7 @@ impl ContainerLocator {
                         return;
                     }
                 }
-                vmux_ui::platform::Platform::sleep(32).await;
+                Platform::sleep(32).await;
             }
         });
     }
@@ -442,7 +443,12 @@ mod tests {
     use super::*;
 
     use std::cell::{Cell, RefCell};
+
+    use rkyv::rancor;
     use vmux_api::BinEvent;
+    #[cfg(feature = "host")]
+    use vmux_api::page::UiPermissionQuery;
+    use vmux_api::terminal::CursorStyle;
     use vmux_ui::transport::{HostBinding, PageHost};
 
     struct SizingHost {
@@ -469,8 +475,8 @@ mod tests {
             HostBinding::new(PageHost {
                 send: Box::new(move |id, bytes| {
                     if id == TermResizeEvent::id() {
-                        let event = rkyv::from_bytes::<TermResizeEvent, rkyv::rancor::Error>(bytes)
-                            .unwrap();
+                        let event =
+                            rkyv::from_bytes::<TermResizeEvent, rancor::Error>(bytes).unwrap();
                         send_host
                             .reports
                             .borrow_mut()
@@ -527,7 +533,7 @@ mod tests {
         let permissions = TerminalPage::page().page_permissions();
         for permission in ["TerminalUiState", "TermResizeEvent", "KeyClaimsUiState"] {
             assert!(
-                vmux_api::page::UiPermissionQuery::new("vmux://terminal/29876", permission)
+                UiPermissionQuery::new("vmux://terminal/29876", permission)
                     .allowed_by_page(&permissions)
             );
         }
@@ -585,7 +591,7 @@ mod tests {
             font_size: 14.0,
             line_height: 1.2,
             padding: 4.0,
-            cursor_style: vmux_api::terminal::CursorStyle::Block,
+            cursor_style: CursorStyle::Block,
             cursor_blink: true,
             follow_app_theme: true,
         };

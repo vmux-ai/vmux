@@ -14,7 +14,10 @@ use vmux_contract::layout::tab::TabHierarchy;
 use vmux_contract::layout::target::LayoutTargets;
 use vmux_contract::session::Session;
 use vmux_contract::space::WorkspaceCwd;
-use vmux_ecs::{Cwd, EntityTarget, EntityTargetOps, LayoutSet, OperationState};
+use vmux_ecs::{
+    Cwd, EntityTarget, EntityTargetOps, LayoutSet, OperationBundle, OperationRetained,
+    OperationState,
+};
 use vmux_feature::settings::SettingsDocument;
 
 use super::allocation::PendingAgentPlacement;
@@ -156,31 +159,34 @@ fn run_agent_commands(
     )>,
 ) {
     let (requests, blocked) = {
-        let (mut requests, mut blocked) = inputs.get_mut(world).unwrap();
+        let Ok((mut requests, mut blocked)) = inputs.get_mut(world) else {
+            return;
+        };
         (
             requests.read().cloned().collect::<Vec<_>>(),
             blocked.read().cloned().collect::<Vec<_>>(),
         )
     };
     for request in requests {
-        let operation = world
-            .spawn((
-                Name::new("Agent terminal placement"),
-                vmux_ecs::OperationBundle::try_new("terminal.agent.placement")
-                    .expect("fixed agent placement operation"),
-                vmux_ecs::OperationRetained,
-                ReceivedRun(request),
-            ))
-            .id();
-        if let Some((run, _)) =
-            Option::<(AgentRun, bool)>::from(world.get::<ReceivedRun>(operation).unwrap())
-            && let Some(anchor) = run.anchor
-            && let Some(reason) = blocked.iter().find(|reason| reason.anchor == anchor)
-        {
-            world
-                .entity_mut(operation)
-                .insert(BlockedRun(reason.reason.clone()));
+        let received = ReceivedRun(request);
+        let blocked_reason = Option::<(AgentRun, bool)>::from(&received)
+            .and_then(|(run, _)| run.anchor)
+            .and_then(|anchor| {
+                blocked
+                    .iter()
+                    .find(|reason| reason.anchor == anchor)
+                    .map(|reason| reason.reason.clone())
+            });
+        let mut entity = world.spawn((
+            Name::new("Agent terminal placement"),
+            OperationBundle::named("terminal.agent.placement"),
+            OperationRetained,
+            received,
+        ));
+        if let Some(reason) = blocked_reason {
+            entity.insert(BlockedRun(reason));
         }
+        let operation = entity.id();
         world.trigger(PrepareRun { operation });
         world.flush();
     }

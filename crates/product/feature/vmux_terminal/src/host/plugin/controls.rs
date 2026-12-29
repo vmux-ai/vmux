@@ -5,7 +5,9 @@ use bevy_input::prelude::*;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_cef::prelude::Browsers;
 use vmux_contract::event::TerminalUiState;
+use vmux_contract::layout::pane::SiblingDirection;
 use vmux_contract::layout::stack::{CloseRequest as StackCloseRequest, FocusRequest, FocusedStack};
+use vmux_ecs::ui::UiIpcReady;
 use vmux_ecs::{
     DomainSet, KeyboardOwner, PageIdentity, PipelinePlugin, UiStateWrite, clipboard::Clipboard,
 };
@@ -25,6 +27,16 @@ use crate::host::service::TerminalSelectionText;
 use crate::host::state::TerminalCopyMode;
 use crate::{LiveTerminal, Terminal};
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ControlsPhase {
+    Close,
+    Focus,
+    Clear,
+    CopyMode,
+    Prefix,
+    Respawn,
+}
+
 pub(super) struct TerminalControlsPlugin;
 
 impl Plugin for TerminalControlsPlugin {
@@ -39,19 +51,30 @@ impl Plugin for TerminalControlsPlugin {
                     .in_set(DomainSet::Command)
                     .in_set(ServiceSyncSet),
             )
-            .add_systems(
+            .configure_sets(
                 Update,
                 (
-                    close_focused,
-                    focus_sibling,
-                    clear,
-                    enter_copy_mode,
-                    send_prefix,
-                    respawn_pane,
+                    ControlsPhase::Close,
+                    ControlsPhase::Focus,
+                    ControlsPhase::Clear,
+                    ControlsPhase::CopyMode,
+                    ControlsPhase::Prefix,
+                    ControlsPhase::Respawn,
                 )
                     .chain()
                     .in_set(DomainSet::Domain)
                     .after(ServiceSyncSet),
+            )
+            .add_systems(
+                Update,
+                (
+                    close_focused.in_set(ControlsPhase::Close),
+                    focus_sibling.in_set(ControlsPhase::Focus),
+                    clear.in_set(ControlsPhase::Clear),
+                    enter_copy_mode.in_set(ControlsPhase::CopyMode),
+                    send_prefix.in_set(ControlsPhase::Prefix),
+                    respawn_pane.in_set(ControlsPhase::Respawn),
+                ),
             );
     }
 }
@@ -171,14 +194,10 @@ fn focus_sibling(
         return;
     }
     for _ in next_requests.read() {
-        stack_focus_requests.write(FocusRequest(
-            vmux_contract::layout::pane::SiblingDirection::Next,
-        ));
+        stack_focus_requests.write(FocusRequest(SiblingDirection::Next));
     }
     for _ in previous_requests.read() {
-        stack_focus_requests.write(FocusRequest(
-            vmux_contract::layout::pane::SiblingDirection::Previous,
-        ));
+        stack_focus_requests.write(FocusRequest(SiblingDirection::Previous));
     }
 }
 
@@ -318,7 +337,7 @@ fn apply_osc_title(
     mut reader: PopulatedMessageReader<OscTitleChanged>,
     mut commands: Commands,
     process_index: Single<&TerminalProcessIndex>,
-    terminals: Query<(Option<&PageIdentity>, Has<vmux_ecs::ui::UiIpcReady>), With<Terminal>>,
+    terminals: Query<(Option<&PageIdentity>, Has<UiIpcReady>), With<Terminal>>,
     browsers: Option<NonSend<Browsers>>,
 ) {
     for ev in reader.read() {
@@ -407,7 +426,7 @@ mod tests {
     use vmux_contract::layout::stack::{ActiveStack, LocalActiveStackBundle};
 
     use super::super::tests::process_id;
-    use crate::host::input_queue::InputQueuePlugin;
+    use crate::host::input_queue::{InputQueuePlugin, PendingInputProbe};
 
     #[test]
     fn terminal_input_targets_fallback_to_focused_terminal_in_user_mode() {
@@ -584,10 +603,7 @@ mod tests {
             app.update();
 
             assert_eq!(
-                crate::host::input_queue::PendingInputProbe::pending_input(
-                    app.world_mut(),
-                    terminal
-                ),
+                PendingInputProbe::pending_input(app.world_mut(), terminal),
                 [expected]
             );
         }

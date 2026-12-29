@@ -26,7 +26,7 @@ impl Plugin for InputQueuePlugin {
             .add_systems(Update, enqueue_reinput.after(ServiceMessageSet))
             .add_systems(
                 PostUpdate,
-                (queue_input, bevy_ecs::schedule::ApplyDeferred, flush_input).chain(),
+                (queue_input, ApplyDeferred, flush_input).chain(),
             );
     }
 }

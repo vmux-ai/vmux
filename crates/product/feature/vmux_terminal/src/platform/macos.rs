@@ -1,8 +1,10 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::{mem, ptr, slice, str};
 
 use super::{DefaultShell, SamplerDiscovered, SamplerNeedsDiscovery, SamplerSnapshotRequest};
+use crate::host::cli::{ProcessTerminalEnv, TerminalEnvConfig};
 use crate::host::process_sampler::{LocalProcess, ProcSample, ProcessSnapshot};
 
 #[derive(Default)]
@@ -15,7 +17,7 @@ pub(crate) struct MacProcessSamplerBackend {
 impl From<()> for DefaultShell {
     fn from((): ()) -> Self {
         Self(
-            crate::host::cli::TerminalEnvConfig::from(crate::host::cli::ProcessTerminalEnv)
+            TerminalEnvConfig::from(ProcessTerminalEnv)
                 .shell
                 .unwrap_or_else(|| "/bin/zsh".to_string()),
         )
@@ -219,8 +221,8 @@ struct MacProcess {
 
 impl MacProcess {
     fn new(pid: u32) -> Option<Self> {
-        let mut info = unsafe { std::mem::zeroed::<libc::proc_bsdinfo>() };
-        let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
+        let mut info = unsafe { mem::zeroed::<libc::proc_bsdinfo>() };
+        let size = mem::size_of::<libc::proc_bsdinfo>() as i32;
         let read = unsafe {
             libc::proc_pidinfo(
                 pid as i32,
@@ -234,14 +236,14 @@ impl MacProcess {
     }
 
     fn all() -> Vec<u32> {
-        let count = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
+        let count = unsafe { libc::proc_listallpids(ptr::null_mut(), 0) };
         Self::read_pid_list(count, |buffer, size| unsafe {
             libc::proc_listallpids(buffer, size)
         })
     }
 
     fn children(pid: u32) -> Vec<u32> {
-        let count = unsafe { libc::proc_listchildpids(pid as i32, std::ptr::null_mut(), 0) };
+        let count = unsafe { libc::proc_listchildpids(pid as i32, ptr::null_mut(), 0) };
         Self::read_pid_list(count, |buffer, size| unsafe {
             libc::proc_listchildpids(pid as i32, buffer, size)
         })
@@ -252,7 +254,7 @@ impl MacProcess {
             return Vec::new();
         }
         let mut pids = vec![0u32; count as usize];
-        let size = (pids.len() * std::mem::size_of::<u32>()) as i32;
+        let size = (pids.len() * mem::size_of::<u32>()) as i32;
         let read = read(pids.as_mut_ptr().cast(), size);
         if read <= 0 {
             return Vec::new();
@@ -263,8 +265,8 @@ impl MacProcess {
     }
 
     fn task(&self) -> Option<libc::proc_taskinfo> {
-        let mut task = unsafe { std::mem::zeroed::<libc::proc_taskinfo>() };
-        let size = std::mem::size_of::<libc::proc_taskinfo>() as i32;
+        let mut task = unsafe { mem::zeroed::<libc::proc_taskinfo>() };
+        let size = mem::size_of::<libc::proc_taskinfo>() as i32;
         let read = unsafe {
             libc::proc_pidinfo(
                 self.pid as i32,
@@ -305,12 +307,12 @@ impl MacProcess {
         if read <= 0 {
             return "";
         }
-        std::str::from_utf8(&buffer[..read as usize]).unwrap_or_default()
+        str::from_utf8(&buffer[..read as usize]).unwrap_or_default()
     }
 
     fn cwd(&self) -> String {
-        let mut paths = unsafe { std::mem::zeroed::<libc::proc_vnodepathinfo>() };
-        let size = std::mem::size_of::<libc::proc_vnodepathinfo>() as i32;
+        let mut paths = unsafe { mem::zeroed::<libc::proc_vnodepathinfo>() };
+        let size = mem::size_of::<libc::proc_vnodepathinfo>() as i32;
         let read = unsafe {
             libc::proc_pidinfo(
                 self.pid as i32,
@@ -324,8 +326,7 @@ impl MacProcess {
             return String::new();
         }
         let path = paths.pvi_cdir.vip_path.as_ptr().cast::<libc::c_char>();
-        let bytes =
-            unsafe { std::slice::from_raw_parts(path.cast::<u8>(), libc::MAXPATHLEN as usize) };
+        let bytes = unsafe { slice::from_raw_parts(path.cast::<u8>(), libc::MAXPATHLEN as usize) };
         let end = bytes
             .iter()
             .position(|byte| *byte == 0)
@@ -334,7 +335,7 @@ impl MacProcess {
     }
 
     fn c_chars<const N: usize>(value: &[libc::c_char; N]) -> String {
-        let bytes = unsafe { std::slice::from_raw_parts(value.as_ptr().cast::<u8>(), N) };
+        let bytes = unsafe { slice::from_raw_parts(value.as_ptr().cast::<u8>(), N) };
         let end = bytes
             .iter()
             .position(|byte| *byte == 0)
@@ -345,6 +346,7 @@ impl MacProcess {
 
 #[cfg(test)]
 mod tests {
+    use std::process;
     use std::time::Duration;
 
     use super::*;
@@ -363,7 +365,7 @@ mod tests {
 
     #[test]
     fn native_sampler_reads_the_current_process() {
-        let pid = std::process::id();
+        let pid = process::id();
         assert!(MacProcess::all().contains(&pid));
         assert!(MacProcess::new(pid).unwrap().task().is_some());
         let base = MachTimebase::current();
