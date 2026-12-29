@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use vmux_path::GitCheckoutRoot;
+use vmux_tool::io::LocalFs;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkspaceRoot {
@@ -13,7 +14,7 @@ impl WorkspaceRoot {
         let mut current = if cwd.is_file() { cwd.parent()? } else { cwd };
         loop {
             let dot_git = current.join(".git");
-            if vmux_tool::io::LocalFs(&dot_git).symlink_metadata().is_ok() {
+            if LocalFs(&dot_git).symlink_metadata().is_ok() {
                 let checkout_root = current
                     .canonicalize()
                     .unwrap_or_else(|_| current.to_path_buf());

@@ -6,6 +6,8 @@ use std::time::Duration;
 
 use crossbeam_channel::{Receiver, bounded};
 use serde_json::{Value, json};
+use tokio::runtime::Handle;
+use tokio::time::timeout;
 use url::Url;
 use vmux_ecs::TokioTask;
 use vmux_ecs::time::Clock;
@@ -63,7 +65,7 @@ impl StdioConnection {
         env: &BTreeMap<String, String>,
         cwd: Option<&str>,
         workspace_root: Option<&PathBuf>,
-        runtime: &tokio::runtime::Handle,
+        runtime: &Handle,
     ) -> Result<Self, String> {
         let resolved_cwd = cwd
             .map(str::trim)
@@ -220,7 +222,7 @@ struct SseConnector {
     header_env: BTreeMap<String, String>,
     bearer_env: Option<String>,
     auth: AuthSpec,
-    runtime: tokio::runtime::Handle,
+    runtime: Handle,
 }
 
 impl SseConnector {
@@ -257,7 +259,7 @@ impl SseConnector {
         }
         let base_url = Url::parse(&self.url).map_err(|error| error.to_string())?;
         let (endpoint, leftover) = sse.block_on(&self.runtime, async {
-            tokio::time::timeout(
+            timeout(
                 RESPONSE_TIMEOUT,
                 sse.read_endpoint(&mut response, &base_url),
             )
@@ -306,7 +308,7 @@ impl SseConnection {
         profile: &Profile,
         paths: &Paths,
         workspace_root: Option<PathBuf>,
-        runtime: &tokio::runtime::Handle,
+        runtime: &Handle,
     ) -> Result<Self, String> {
         let ServerSpec::Sse {
             url,
@@ -387,7 +389,7 @@ impl ExternalConnection {
         paths: &Paths,
         workspace_root: Option<PathBuf>,
         init_id: u64,
-        runtime: &tokio::runtime::Handle,
+        runtime: &Handle,
     ) -> Result<Self, String> {
         let mut connection = match &server.spec {
             ServerSpec::Stdio {

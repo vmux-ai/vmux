@@ -1,8 +1,10 @@
 use std::collections::BTreeMap;
+use std::error::Error;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
+use vmux_tool::io::LocalFs;
 
 use crate::mcp_config::{AuthSpec, ResolvedServer, ServerSpec};
 use crate::mcp_oauth::{OauthFlow, OauthStatus};
@@ -81,7 +83,7 @@ impl Doctor {
             ".mcp.json",
         ] {
             let path = self.home.join(relative);
-            let Ok(source) = vmux_tool::io::LocalFs(&path).read_to_string() else {
+            let Ok(source) = LocalFs(&path).read_to_string() else {
                 continue;
             };
             let Ok(document) = ConfigDocument::parse(&source) else {
@@ -130,7 +132,7 @@ impl fmt::Display for McpSyncError {
     }
 }
 
-impl std::error::Error for McpSyncError {}
+impl Error for McpSyncError {}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SyncAgent {
@@ -506,6 +508,8 @@ impl VibeSyncRenderer {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
     use crate::mcp_config::ConfigScope;
 
@@ -590,7 +594,7 @@ mod tests {
     #[test]
     fn doctor_reports_untrusted_oauth_and_external_duplicates() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
+        fs::write(
             dir.path().join(".claude.json"),
             r#"{"mcpServers":{"linear-vmx":{"type":"http","url":"https://mcp.linear.app/mcp"}}}"#,
         )

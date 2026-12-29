@@ -1,3 +1,7 @@
+use std::any::TypeId;
+use std::collections::{HashMap, HashSet};
+use std::mem;
+
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::reflect::{AppTypeRegistry, ReflectComponent};
@@ -6,8 +10,7 @@ use bevy_reflect::{
     Typed,
 };
 use serde::{Deserialize, Serialize};
-use std::any::TypeId;
-use std::collections::{HashMap, HashSet};
+use serde_json::value::Serializer;
 use uuid::Uuid;
 
 pub use crate::{Revision, Uuid as Id};
@@ -242,7 +245,7 @@ impl TryFrom<(&ReflectStored, &TypeRegistration, &dyn Reflect)> for StoredCompon
             .data::<ReflectSerialize>()
             .ok_or_else(|| format!("missing serde serialization for {}", metadata.key))?;
         let value = serializer
-            .serialize(value, serde_json::value::Serializer)
+            .serialize(value, Serializer)
             .map_err(|error| error.to_string())?;
         Ok(Self {
             key: metadata.key.to_string(),
@@ -470,7 +473,7 @@ fn confirm(
     mut commands: Commands,
 ) {
     for (request, mut confirmed) in &mut requests {
-        for (entity, receipt) in std::mem::take(&mut confirmed.0) {
+        for (entity, receipt) in mem::take(&mut confirmed.0) {
             let Ok((id, revision, mut persisted)) = revisions.get_mut(entity) else {
                 continue;
             };

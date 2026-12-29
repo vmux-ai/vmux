@@ -1,6 +1,10 @@
+use std::fs::File;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::Component;
+use vmux_tool::io::LocalFs;
+use vmux_tool::storage::LegacyToolsMigration;
 
 use super::{ConfigFile, ServerOverride};
 
@@ -22,13 +26,13 @@ impl McpConfigStore {
     }
 
     pub(crate) fn read(&self) -> Result<ConfigFile, String> {
-        vmux_tool::storage::LegacyToolsMigration(&self.config_dir)
+        LegacyToolsMigration(&self.config_dir)
             .migrate()
             .map_err(|error| error.to_string())?;
         let path = self.config_dir.join("mcp.ron");
-        match vmux_tool::io::LocalFs(&path).read_to_string() {
+        match LocalFs(&path).read_to_string() {
             Ok(source) => ConfigFile::parse(&source).map_err(|error| error.to_string()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(ConfigFile::default()),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(ConfigFile::default()),
             Err(error) => Err(error.to_string()),
         }
     }
@@ -61,7 +65,7 @@ impl McpConfigStore {
             .map_err(|error| error.to_string())
     }
 
-    fn lock(&self) -> Result<std::fs::File, String> {
+    fn lock(&self) -> Result<File, String> {
         let file = vmux_path::FileLock::open_regular(self.config_dir.join(".mcp.ron.lock"))
             .map_err(|error| error.to_string())?;
         vmux_path::FileLock::lock_exclusive(&file).map_err(|error| error.to_string())?;

@@ -1,10 +1,16 @@
+use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
+use std::mem;
 use std::rc::Rc;
 use std::task::Waker;
 
+use tokio::runtime::Handle;
 use vmux_api::BinEvent;
+#[cfg(feature = "host")]
+use vmux_ecs::clipboard::Clipboard;
 use vmux_ui::hooks::EventListenerError;
+use vmux_ui::motion::Motion;
 use vmux_ui::transport::{
     BytesListener, DismissAnswer, DismissWatch, HostBinding, HostEffect, HostMeasurement, PageHost,
     TextOffsetAnswer, TypedListener,
@@ -51,7 +57,7 @@ impl DeferredSends {
 
     pub(super) fn take(&mut self, revision: u64, epoch: u64) -> Vec<DeferredSend> {
         let mut current = Vec::new();
-        for send in std::mem::take(&mut self.0) {
+        for send in mem::take(&mut self.0) {
             if send.revision == revision && send.epoch == epoch {
                 current.push(send);
             }
@@ -92,7 +98,7 @@ impl DeferredEvents {
         revision: u64,
         epoch: u64,
     ) -> Vec<(EventRequest, EventSelection)> {
-        std::mem::take(&mut self.events)
+        mem::take(&mut self.events)
             .into_iter()
             .filter(|deferred| deferred.revision == revision && deferred.epoch == epoch)
             .map(|deferred| (deferred.event, deferred.selection))
@@ -121,12 +127,7 @@ pub(super) struct SurfaceHost {
 }
 
 impl SurfaceHost {
-    pub(super) fn deliver(
-        self: &Rc<Self>,
-        reactor: &tokio::runtime::Handle,
-        id: &str,
-        payload: &[u8],
-    ) -> bool {
+    pub(super) fn deliver(self: &Rc<Self>, reactor: &Handle, id: &str, payload: &[u8]) -> bool {
         Self::dispatch(
             &self.listeners,
             reactor,
@@ -139,9 +140,9 @@ impl SurfaceHost {
 
     pub(super) fn deliver_typed(
         self: &Rc<Self>,
-        reactor: &tokio::runtime::Handle,
+        reactor: &Handle,
         id: &str,
-        value: &dyn std::any::Any,
+        value: &dyn Any,
     ) -> bool {
         Self::dispatch(
             &self.typed_listeners,
@@ -160,7 +161,7 @@ impl SurfaceHost {
 
     fn dispatch<L>(
         listeners: &ListenerMap<L>,
-        reactor: &tokio::runtime::Handle,
+        reactor: &Handle,
         waker: &Waker,
         lifecycle: &LifecycleSink,
         id: &str,
@@ -256,14 +257,14 @@ impl TryFrom<HostEffect> for DomRequest {
                 duration_ms,
             } => Self::AnimateHeight {
                 element,
-                duration_ms: duration_ms.min(vmux_ui::motion::Motion::MAX_MS),
+                duration_ms: duration_ms.min(Motion::MAX_MS),
             },
             HostEffect::AnimateLayout {
                 element,
                 duration_ms,
             } => Self::AnimateLayout {
                 element,
-                duration_ms: duration_ms.min(vmux_ui::motion::Motion::MAX_MS),
+                duration_ms: duration_ms.min(Motion::MAX_MS),
             },
             HostEffect::PreserveScroll => Self::PreserveScroll,
             HostEffect::SelectText { element } => Self::SelectAll { element },
@@ -415,7 +416,7 @@ impl From<SurfaceBridge> for HostBinding {
                 }
                 Err(HostEffect::WriteClipboard { text }) => {
                     #[cfg(feature = "host")]
-                    vmux_ecs::clipboard::Clipboard::write(text);
+                    Clipboard::write(text);
                     #[cfg(not(feature = "host"))]
                     let _ = text;
                 }

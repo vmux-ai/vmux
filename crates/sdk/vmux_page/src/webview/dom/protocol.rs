@@ -1,4 +1,5 @@
 use tracing::{error, warn};
+use wry::http::{HeaderMap, Request, Response, StatusCode, header::CONTENT_TYPE};
 
 use super::Dom;
 use crate::EventRequest;
@@ -22,7 +23,7 @@ pub(super) enum EventAdmission {
 
 impl EventAdmission {
     pub(super) fn admit(
-        headers: &wry::http::HeaderMap,
+        headers: &HeaderMap,
         navigation_revision: u64,
         ipc_epoch: u64,
         blocked: bool,
@@ -119,7 +120,7 @@ pub(super) struct FramePoll {
 }
 
 impl FramePoll {
-    pub(super) fn from(request: &wry::http::Request<Vec<u8>>) -> Option<Self> {
+    pub(super) fn from(request: &Request<Vec<u8>>) -> Option<Self> {
         let headers = request.headers();
         let revision = headers
             .get(NAVIGATION_REVISION)?
@@ -153,7 +154,7 @@ impl FramePoll {
         })
     }
 
-    fn sequence(headers: &wry::http::HeaderMap, name: &str) -> Option<u64> {
+    fn sequence(headers: &HeaderMap, name: &str) -> Option<u64> {
         headers
             .get(name)
             .and_then(|value| value.to_str().ok())
@@ -204,36 +205,35 @@ impl FrameResponse {
     }
 
     pub(super) fn json(self, body: Vec<u8>) {
-        let response = wry::http::Response::builder()
-            .header(wry::http::header::CONTENT_TYPE, "application/json")
+        let response = Response::builder()
+            .header(CONTENT_TYPE, "application/json")
             .body(body)
-            .unwrap_or_else(|_| wry::http::Response::new(Vec::new()));
+            .unwrap_or_else(|_| Response::new(Vec::new()));
         self.0.respond(response);
     }
 
     pub(super) fn refuse(self, revision: u64, epoch: u64, capability: u64, sequence: u64) {
-        let response = wry::http::Response::builder()
-            .status(wry::http::StatusCode::PRECONDITION_FAILED)
+        let response = Response::builder()
+            .status(StatusCode::PRECONDITION_FAILED)
             .header(NAVIGATION_REVISION, revision.to_string())
             .header(FRAME_EPOCH, epoch.to_string())
             .header(FRAME_CAPABILITY, capability.to_string())
             .header(FRAME_SEQUENCE, sequence.to_string())
             .body(Vec::new())
-            .unwrap_or_else(|_| wry::http::Response::new(Vec::new()));
+            .unwrap_or_else(|_| Response::new(Vec::new()));
         self.0.respond(response);
     }
 
     pub(super) fn conflict(self) {
-        let response = wry::http::Response::builder()
-            .status(wry::http::StatusCode::CONFLICT)
+        let response = Response::builder()
+            .status(StatusCode::CONFLICT)
             .body(Vec::new())
-            .unwrap_or_else(|_| wry::http::Response::new(Vec::new()));
+            .unwrap_or_else(|_| Response::new(Vec::new()));
         self.0.respond(response);
     }
 
     pub(super) fn frame(self, frame: PageFrame, identity: Option<(u64, u64, u64, u64)>) {
-        let mut builder = wry::http::Response::builder()
-            .header(wry::http::header::CONTENT_TYPE, "application/octet-stream");
+        let mut builder = Response::builder().header(CONTENT_TYPE, "application/octet-stream");
         if let Some((revision, sequence, epoch, capability)) = identity {
             builder = builder.header(NAVIGATION_REVISION, revision.to_string());
             builder = builder
@@ -245,7 +245,7 @@ impl FrameResponse {
             Ok(response) => self.0.respond(response),
             Err(error) => {
                 error!("vmux_page: a frame would not build a response: {error}");
-                self.0.respond(wry::http::Response::new(Vec::new()));
+                self.0.respond(Response::new(Vec::new()));
             }
         }
     }

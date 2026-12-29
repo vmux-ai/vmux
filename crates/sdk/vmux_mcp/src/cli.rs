@@ -1,15 +1,20 @@
+use std::env;
 use std::io::{self, Write};
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::path::PathBuf;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::{Mutex, PoisonError};
+use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use bevy_app::{App, Plugin, PreStartup, PreUpdate, Update};
 use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::ApplyDeferred;
 use bevy_state::app::StatesPlugin;
 use bevy_state::state::NextState;
+use tokio::runtime::Handle;
 use vmux_ecs::ProcessId;
-use vmux_ecs::cli::{CliInvocation, CliOutcome, CliSet, CliWake};
+use vmux_ecs::cli::{CliArgValue, CliFlag, CliInvocation, CliOutcome, CliSet, CliWake};
 use vmux_feature::manifest::FeaturePlugin;
 
 use crate::disclosure::ToolDisclosureMode;
@@ -28,9 +33,7 @@ impl Plugin for McpCliPlugin {
         .add_systems(PreStartup, spawn_runtime)
         .add_systems(
             PreUpdate,
-            (bevy_ecs::schedule::ApplyDeferred, start_stdio)
-                .chain()
-                .after(CliSet::Parse),
+            (ApplyDeferred, start_stdio).chain().after(CliSet::Parse),
         )
         .add_systems(Update, receive_stdio.in_set(McpSet::Input))
         .add_systems(
@@ -41,7 +44,7 @@ impl Plugin for McpCliPlugin {
 }
 
 fn spawn_runtime(world: &mut World) {
-    let handle = tokio::runtime::Handle::current();
+    let handle = Handle::current();
     world.insert_resource(vmux_ecs::TokioRuntime::from_handle(handle.clone()));
     world.spawn((Name::new("MCP async runtime"), McpRuntime(handle)));
 }
@@ -52,7 +55,7 @@ impl McpConfig {
         profile: Option<&str>,
         runtime: vmux_ecs::TokioRuntime,
     ) -> Result<Self, String> {
-        let anchor = vmux_ecs::cli::CliArgValue::from((invocation, "anchor"))
+        let anchor = CliArgValue::from((invocation, "anchor"))
             .0
             .map(str::trim)
             .filter(|value| !value.is_empty())
@@ -62,27 +65,25 @@ impl McpConfig {
                     .map_err(|error| format!("invalid --anchor process ID: {error}"))
             })
             .transpose()?;
-        let run_timeout_secs = vmux_ecs::cli::CliArgValue::from((invocation, "run_timeout_secs"))
+        let run_timeout_secs = CliArgValue::from((invocation, "run_timeout_secs"))
             .0
             .unwrap_or("50")
             .parse::<u64>()
             .map_err(|error| format!("invalid --run-timeout-secs: {error}"))?;
-        let cwd = vmux_ecs::cli::CliArgValue::from((invocation, "cwd"))
+        let cwd = CliArgValue::from((invocation, "cwd"))
             .0
             .map(str::trim)
             .filter(|value| !value.is_empty())
-            .map(std::path::PathBuf::from)
-            .or_else(|| std::env::current_dir().ok());
-        let servers = vmux_ecs::cli::CliArgValue::from((invocation, "servers"))
-            .0
-            .map(|raw| {
-                raw.split(',')
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                    .map(str::to_string)
-                    .collect::<Vec<_>>()
-            });
-        let external_only = vmux_ecs::cli::CliFlag::from((invocation, "external_only")).0;
+            .map(PathBuf::from)
+            .or_else(|| env::current_dir().ok());
+        let servers = CliArgValue::from((invocation, "servers")).0.map(|raw| {
+            raw.split(',')
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        });
+        let external_only = CliFlag::from((invocation, "external_only")).0;
         let gateway = crate::GatewayHandle::spawn_with_runtime(
             crate::Gateway::for_current_profile(profile, cwd, servers),
             runtime,
@@ -90,10 +91,10 @@ impl McpConfig {
         Ok(Self {
             anchor,
             profile: profile.map(str::to_string),
-            acp_session: vmux_ecs::cli::CliFlag::from((invocation, "acp_session")).0,
-            acp_terminals: vmux_ecs::cli::CliFlag::from((invocation, "acp_terminals")).0,
+            acp_session: CliFlag::from((invocation, "acp_session")).0,
+            acp_terminals: CliFlag::from((invocation, "acp_terminals")).0,
             run_block_timeout: Duration::from_secs(run_timeout_secs),
-            shell: vmux_ecs::cli::CliArgValue::from((invocation, "shell"))
+            shell: CliArgValue::from((invocation, "shell"))
                 .0
                 .unwrap_or_default()
                 .to_string(),
@@ -113,7 +114,7 @@ struct McpStdio {
 }
 
 #[derive(Component)]
-struct McpStdinWorker(Option<std::thread::JoinHandle<()>>);
+struct McpStdinWorker(Option<JoinHandle<()>>);
 
 fn start_stdio(
     invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
@@ -131,13 +132,13 @@ fn start_stdio(
         if !(invocation.command == "mcp") {
             continue;
         }
-        let profile = vmux_ecs::cli::CliArgValue::from((invocation, "profile"))
+        let profile = CliArgValue::from((invocation, "profile"))
             .0
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_string);
         let disclosure_mode = ToolDisclosureMode::from_env_and_flag(
-            vmux_ecs::cli::CliFlag::from((invocation, "full_tools")).0,
+            CliFlag::from((invocation, "full_tools")).0,
             env.vars
                 .get(ToolDisclosureMode::FULL_TOOLS_ENV)
                 .map(String::as_str),
@@ -151,9 +152,9 @@ fn start_stdio(
                 }
             };
         next_disclosure.set(disclosure_mode);
-        let (sender, receiver) = std::sync::mpsc::sync_channel(64);
+        let (sender, receiver) = mpsc::sync_channel(64);
         let wake = wake.as_ref().clone();
-        let worker = std::thread::Builder::new()
+        let worker = thread::Builder::new()
             .name("mcp-stdin".into())
             .spawn(move || {
                 let stdin = io::stdin();
@@ -291,11 +292,13 @@ mod tests {
     use std::collections::BTreeMap;
     use std::ffi::OsString;
 
+    use tokio::runtime::Builder;
+
     use super::*;
 
     #[test]
     fn finish_stdio_detaches_blocked_stdin_worker_on_failure() {
-        let runtime = tokio::runtime::Builder::new_multi_thread()
+        let runtime = Builder::new_multi_thread()
             .worker_threads(1)
             .enable_all()
             .build()
@@ -314,9 +317,9 @@ mod tests {
             .world_mut()
             .spawn(CliOutcome(Err("broken pipe".to_string())))
             .id();
-        let (_keep_open_tx, receiver) = std::sync::mpsc::sync_channel(1);
-        let (unblock_tx, unblock_rx) = std::sync::mpsc::channel::<()>();
-        let worker = std::thread::spawn(move || {
+        let (_keep_open_tx, receiver) = mpsc::sync_channel(1);
+        let (unblock_tx, unblock_rx) = mpsc::channel::<()>();
+        let worker = thread::spawn(move || {
             let _ = unblock_rx.recv();
         });
         let server = app
@@ -343,13 +346,13 @@ mod tests {
 
     #[test]
     fn config_from_invocation_keeps_profile_without_mutating_env() {
-        let runtime = tokio::runtime::Builder::new_multi_thread()
+        let runtime = Builder::new_multi_thread()
             .worker_threads(1)
             .enable_all()
             .build()
             .unwrap();
         let _guard = runtime.enter();
-        let before = std::env::var("VMUX_PROFILE").ok();
+        let before = env::var("VMUX_PROFILE").ok();
         let invocation = CliInvocation {
             command: "mcp".to_string(),
             arguments: BTreeMap::from([(
@@ -360,12 +363,12 @@ mod tests {
 
         let config = McpConfig::from_invocation(
             &invocation,
-            vmux_ecs::cli::CliArgValue::from((&invocation, "profile")).0,
+            CliArgValue::from((&invocation, "profile")).0,
             vmux_ecs::TokioRuntime::from_handle(runtime.handle().clone()),
         )
         .unwrap();
 
         assert_eq!(config.profile.as_deref(), Some("isolated-mcp-profile"));
-        assert_eq!(std::env::var("VMUX_PROFILE").ok(), before);
+        assert_eq!(env::var("VMUX_PROFILE").ok(), before);
     }
 }

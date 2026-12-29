@@ -1,5 +1,8 @@
 use std::collections::BTreeMap;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
+use std::io;
+use std::sync::Arc;
+use std::task::Wake;
 use std::thread;
 
 use bevy_ecs::prelude::*;
@@ -34,8 +37,8 @@ impl CliWake {
     }
 }
 
-impl std::task::Wake for CliWake {
-    fn wake(self: std::sync::Arc<Self>) {
+impl Wake for CliWake {
+    fn wake(self: Arc<Self>) {
         self.0.unpark();
     }
 }
@@ -77,7 +80,7 @@ impl<'a> From<(&'a CliInvocation, &str)> for CliArgValues<'a> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CliArgOsValue<'a>(pub Option<&'a std::ffi::OsStr>);
+pub struct CliArgOsValue<'a>(pub Option<&'a OsStr>);
 
 impl<'a> From<(&'a CliInvocation, &str)> for CliArgOsValue<'a> {
     fn from((invocation, id): (&'a CliInvocation, &str)) -> Self {
@@ -109,8 +112,8 @@ impl Default for CliOutcome {
     }
 }
 
-impl From<std::io::Result<i32>> for CliOutcome {
-    fn from(result: std::io::Result<i32>) -> Self {
+impl From<io::Result<i32>> for CliOutcome {
+    fn from(result: io::Result<i32>) -> Self {
         Self(
             result
                 .map(|code| u8::try_from(code).unwrap_or(1))
@@ -119,8 +122,8 @@ impl From<std::io::Result<i32>> for CliOutcome {
     }
 }
 
-impl From<std::io::Result<()>> for CliOutcome {
-    fn from(result: std::io::Result<()>) -> Self {
+impl From<io::Result<()>> for CliOutcome {
+    fn from(result: io::Result<()>) -> Self {
         Self(result.map(|()| 0).map_err(|error| error.to_string()))
     }
 }

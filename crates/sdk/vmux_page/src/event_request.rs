@@ -1,3 +1,6 @@
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use dioxus_html::HtmlEvent;
@@ -45,8 +48,8 @@ pub enum EventRequestError {
     NotAnEvent(serde_json::Error),
 }
 
-impl std::fmt::Display for EventRequestError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl Display for EventRequestError {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotBase64 => write!(f, "the {} header is not base64", EventRequest::HEADER),
             Self::NotAnEvent(error) => write!(f, "not an event: {error}"),
@@ -54,7 +57,7 @@ impl std::fmt::Display for EventRequestError {
     }
 }
 
-impl std::error::Error for EventRequestError {}
+impl Error for EventRequestError {}
 
 #[derive(Serialize)]
 pub struct EventOutcome {

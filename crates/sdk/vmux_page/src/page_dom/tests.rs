@@ -1,31 +1,36 @@
+use std::any::Any;
+use std::cell::Cell;
+use std::future::ready;
+use std::pin::Pin;
+use std::rc::Rc;
+
 use dioxus::prelude::*;
 use dioxus_core::ElementId;
 use dioxus_html::{EventData, HtmlEvent, SerializedMouseData};
+use vmux_ui::components::page_address::AddressSurface;
+use vmux_ui::transport::{HostBinding, PageHost};
 
 use super::*;
-
-use std::cell::Cell;
-use std::rc::Rc;
 
 #[derive(Default)]
 struct BindingHost(Cell<usize>);
 
 impl BindingHost {
-    fn binding(self: &Rc<Self>) -> vmux_ui::transport::HostBinding {
+    fn binding(self: &Rc<Self>) -> HostBinding {
         let host = Rc::clone(self);
-        vmux_ui::transport::HostBinding::new(vmux_ui::transport::PageHost {
+        HostBinding::new(PageHost {
             send: Box::new(move |_, _| {
                 host.0.set(host.0.get() + 1);
                 Ok(())
             }),
-            ..vmux_ui::transport::PageHost::default()
+            ..PageHost::default()
         })
     }
 }
 
 #[component]
 fn BoundPage() -> Element {
-    consume_context::<vmux_ui::transport::HostBinding>()
+    consume_context::<HostBinding>()
         .0
         .send("binding", &[])
         .unwrap();
@@ -64,7 +69,7 @@ fn ClickableAddress() -> Element {
     let url = clicks.url;
     let item = clicks.item;
     rsx! {
-        vmux_ui::components::page_address::AddressSurface {
+        AddressSurface {
             url: "vmux://settings/".to_string(),
             onactivate: move |_| url.set(url.get() + 1),
             button { id: "address-navigation-item".to_string(), onclick: move |_| item.set(item.get() + 1), "Settings" }
@@ -319,16 +324,16 @@ fn a_mounted_element_reaches_the_page_able_to_answer_for_itself() {
     struct Focusable(Rc<Cell<bool>>);
 
     impl dioxus_html::RenderedElementBacking for Focusable {
-        fn as_any(&self) -> &dyn std::any::Any {
+        fn as_any(&self) -> &dyn Any {
             self
         }
 
         fn set_focus(
             &self,
             _: bool,
-        ) -> std::pin::Pin<Box<dyn Future<Output = dioxus_html::MountedResult<()>>>> {
+        ) -> Pin<Box<dyn Future<Output = dioxus_html::MountedResult<()>>>> {
             self.0.set(true);
-            Box::pin(std::future::ready(Ok(())))
+            Box::pin(ready(Ok(())))
         }
     }
 

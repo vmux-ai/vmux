@@ -1,10 +1,14 @@
+use std::fs;
+use std::mem;
 use std::path::Path;
+use std::slice;
 use std::sync::{Arc, mpsc};
 use std::task::{Wake, Waker};
 use std::time::{Duration, Instant};
 
 use bevy_app::Update;
 use bevy_ecs::system::RunSystemOnce;
+use notify::event::{AccessKind, CreateKind, Flag, ModifyKind, RemoveKind, RenameMode};
 use vmux_channel::ChannelWake;
 
 use super::*;
@@ -130,25 +134,25 @@ impl WatchFixture {
 
 #[test]
 fn access_events_are_ignored_before_sending() {
-    let access = notify::Event::new(notify::EventKind::Access(notify::event::AccessKind::Read))
+    let access = notify::Event::new(notify::EventKind::Access(AccessKind::Read))
         .add_path(PathBuf::from("/tmp/sample.txt"));
     assert!(FileWatchEvent::from_notify(Ok(access)).is_none());
 
-    let create = notify::Event::new(notify::EventKind::Create(notify::event::CreateKind::File))
+    let create = notify::Event::new(notify::EventKind::Create(CreateKind::File))
         .add_path(PathBuf::from("/tmp/sample.txt"));
     let converted = FileWatchEvent::from_notify(Ok(create)).unwrap();
     assert_eq!(converted.kind, FileWatchEventKind::Created);
     assert!(!converted.directory_removed);
     assert!(converted.error.is_none());
 
-    let remove = notify::Event::new(notify::EventKind::Remove(notify::event::RemoveKind::Folder))
+    let remove = notify::Event::new(notify::EventKind::Remove(RemoveKind::Folder))
         .add_path(PathBuf::from("/tmp/removed"));
     let converted = FileWatchEvent::from_notify(Ok(remove)).unwrap();
     assert_eq!(converted.kind, FileWatchEventKind::Removed);
     assert!(converted.directory_removed);
 
-    let rename = notify::Event::new(notify::EventKind::Modify(notify::event::ModifyKind::Name(
-        notify::event::RenameMode::From,
+    let rename = notify::Event::new(notify::EventKind::Modify(ModifyKind::Name(
+        RenameMode::From,
     )))
     .add_path(PathBuf::from("/tmp/renamed"));
     let converted = FileWatchEvent::from_notify(Ok(rename)).unwrap();
@@ -174,7 +178,7 @@ fn shared_watches_reference_count_and_upgrade_or_downgrade_mode() {
     );
     assert_eq!(
         fixture.app.world().resource::<RecordedReconciled>().0,
-        std::slice::from_ref(&root)
+        slice::from_ref(&root)
     );
 
     let second = fixture
@@ -217,7 +221,7 @@ fn missing_path_records_watch_error_and_reconciles_once_created() {
     let error = fixture.app.world().get::<WatchError>(entity).unwrap();
     assert!(!error.0.is_empty());
 
-    std::fs::create_dir(&missing).unwrap();
+    fs::create_dir(&missing).unwrap();
     fixture.app.update();
     assert!(fixture.app.world().get::<Watching>(entity).is_some());
     assert!(fixture.app.world().get::<WatchError>(entity).is_none());
@@ -273,7 +277,7 @@ fn native_filesystem_changes_deliver_events_and_wake_the_channel() {
     fixture.discard_wakes();
 
     let file = fixture.directory.path().join("hello.txt");
-    std::fs::write(&file, "v1\n").unwrap();
+    fs::write(&file, "v1\n").unwrap();
     let events = fixture.wait_for_path(&file);
     assert!(!events.is_empty());
 
@@ -284,7 +288,7 @@ fn native_filesystem_changes_deliver_events_and_wake_the_channel() {
         .0
         .clear();
     fixture.discard_wakes();
-    std::fs::write(&file, "v2\n").unwrap();
+    fs::write(&file, "v2\n").unwrap();
     let events = fixture.wait_for_path(&file);
     assert!(!events.is_empty());
 
@@ -295,7 +299,7 @@ fn native_filesystem_changes_deliver_events_and_wake_the_channel() {
         .0
         .clear();
     fixture.discard_wakes();
-    std::fs::remove_file(&file).unwrap();
+    fs::remove_file(&file).unwrap();
     let events = fixture.wait_for_path(&file);
     assert!(!events.is_empty());
 
@@ -306,8 +310,7 @@ fn native_filesystem_changes_deliver_events_and_wake_the_channel() {
 
 #[test]
 fn rescan_flag_populates_need_rescan_and_emits_reconciled() {
-    let notify_event =
-        notify::Event::new(notify::EventKind::Other).set_flag(notify::event::Flag::Rescan);
+    let notify_event = notify::Event::new(notify::EventKind::Other).set_flag(Flag::Rescan);
     let mapped = FileWatchEvent::from_notify(Ok(notify_event)).expect("rescan event");
     assert!(mapped.need_rescan);
     assert_eq!(mapped.kind, FileWatchEventKind::Other);
@@ -371,7 +374,7 @@ impl FakeWatchFixture {
     }
 
     fn take_batches(&mut self) -> Vec<FileWatchBatch> {
-        std::mem::take(&mut self.app.world_mut().resource_mut::<RecordedBatches>().0)
+        mem::take(&mut self.app.world_mut().resource_mut::<RecordedBatches>().0)
     }
 }
 
@@ -437,7 +440,7 @@ fn content_hash_suppression_passes_external_edits_and_deletions_before_ttl() {
     let mut fixture = FakeWatchFixture::new();
     let root = fixture.canonical_root();
     let file = root.join("flags.json");
-    std::fs::write(&file, b"{\"flag\":true}").unwrap();
+    fs::write(&file, b"{\"flag\":true}").unwrap();
     let watcher = fixture
         .app
         .world_mut()
@@ -461,7 +464,7 @@ fn content_hash_suppression_passes_external_edits_and_deletions_before_ttl() {
     assert!(fixture.take_batches().is_empty());
 
     fixture.clock.advance(Duration::from_millis(50));
-    std::fs::write(&file, b"{\"flag\":false}").unwrap();
+    fs::write(&file, b"{\"flag\":false}").unwrap();
     fixture
         .app
         .world_mut()
@@ -484,7 +487,7 @@ fn content_hash_suppression_passes_external_edits_and_deletions_before_ttl() {
             .with_content_bytes(b"{\"flag\":false}"),
     );
     fixture.app.update();
-    std::fs::remove_file(&file).unwrap();
+    fs::remove_file(&file).unwrap();
     fixture
         .app
         .world_mut()

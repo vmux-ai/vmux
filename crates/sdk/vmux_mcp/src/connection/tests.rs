@@ -1,25 +1,33 @@
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use vmux_api::mcp::{
+    ConnectorSetupRoute, McpAuthorization, McpLinkOpenRequest, McpServerCancelRequest,
+    McpServerRequest,
+};
+use vmux_ecs::time::TimePlugin;
+use vmux_ecs::{EntityTarget, OperationTarget, UiEvent, UiPageReady};
+use vmux_profile::mcp_credentials::{McpCredentialAccess, McpCredentialStorage};
+use vmux_tool::io::ObservationIoPlugin;
+
 use super::links::ExternalLink;
 use super::{
     Cancellation, ConnectorConnectionCompleted, McpAuthorizationUrl, McpConnectionOperation,
     McpPageState, OperationCancelGuard, PendingMcpOperation,
 };
 use crate::oauth::{CancelledWait, DevicePollStep, DeviceToken, OauthCallbackTarget, OauthClient};
-use bevy_app::prelude::*;
-use bevy_ecs::prelude::*;
-use std::sync::Mutex;
-use vmux_api::mcp::{
-    McpAuthorization, McpLinkOpenRequest, McpServerCancelRequest, McpServerRequest,
-};
-use vmux_ecs::{EntityTarget, OperationTarget, UiEvent, UiPageReady};
 
 #[test]
 fn connector_links_open_in_app_and_queue_external_opening_only_on_request() {
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_job::JobsPlugin,
-        vmux_tool::io::ObservationIoPlugin,
+        ObservationIoPlugin,
         crate::McpRegistryPlugin,
         super::McpConnectionPlugin,
     ));
@@ -78,10 +86,10 @@ fn connector_links_open_in_app_and_queue_external_opening_only_on_request() {
 fn connector_links_reject_unpublished_urls_and_non_https_schemes() {
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_job::JobsPlugin,
-        vmux_tool::io::ObservationIoPlugin,
+        ObservationIoPlugin,
         crate::McpRegistryPlugin,
         super::McpConnectionPlugin,
     ));
@@ -113,10 +121,10 @@ fn connector_links_reject_unpublished_urls_and_non_https_schemes() {
 fn sign_in_progress_opens_from_its_setup_page_and_keeps_the_verification_code() {
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_job::JobsPlugin,
-        vmux_tool::io::ObservationIoPlugin,
+        ObservationIoPlugin,
         crate::McpRegistryPlugin,
         super::McpConnectionPlugin,
     ));
@@ -175,10 +183,10 @@ fn leaving_a_setup_page_cancels_polling_without_removing_its_account() {
     ] {
         let mut app = App::new();
         app.add_plugins((
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_job::JobsPlugin,
-            vmux_tool::io::ObservationIoPlugin,
+            ObservationIoPlugin,
             crate::McpRegistryPlugin,
             super::McpConnectionPlugin,
         ));
@@ -187,7 +195,7 @@ fn leaving_a_setup_page_cancels_polling_without_removing_its_account() {
         let target = app
             .world_mut()
             .spawn((
-                super::SetupOwner(vmux_api::mcp::ConnectorSetupRoute("github".into())),
+                super::SetupOwner(ConnectorSetupRoute("github".into())),
                 vmux_ecs::PageMetadata {
                     url: destination.into(),
                     ..Default::default()
@@ -220,7 +228,7 @@ fn leaving_a_setup_page_cancels_polling_without_removing_its_account() {
             .insert(EntityTarget::<McpConnectionOperation>::new(operation));
         app.world_mut().trigger(UiPageReady { page: target });
         app.world_mut().flush();
-        assert!(cancellation.0.load(std::sync::atomic::Ordering::Acquire));
+        assert!(cancellation.0.load(Ordering::Acquire));
         let state = app.world().get::<McpPageState>(target).unwrap();
         assert!(!state.pending && state.authorization.is_none());
     }
@@ -229,14 +237,14 @@ fn leaving_a_setup_page_cancels_polling_without_removing_its_account() {
 #[test]
 fn closing_setup_reports_cancellation_even_before_sign_in_starts() {
     for running in [false, true] {
-        let recorded = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let recorded = Arc::new(Mutex::new(Vec::new()));
         let received = recorded.clone();
         let mut app = App::new();
         app.add_plugins((
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_job::JobsPlugin,
-            vmux_tool::io::ObservationIoPlugin,
+            ObservationIoPlugin,
             crate::McpRegistryPlugin,
             super::McpConnectionPlugin,
         ))
@@ -247,7 +255,7 @@ fn closing_setup_reports_cancellation_even_before_sign_in_starts() {
         let owner = app
             .world_mut()
             .spawn((
-                super::SetupOwner(vmux_api::mcp::ConnectorSetupRoute("github".into())),
+                super::SetupOwner(ConnectorSetupRoute("github".into())),
                 McpPageState::default(),
             ))
             .id();
@@ -266,10 +274,7 @@ fn closing_setup_reports_cancellation_even_before_sign_in_starts() {
         assert_eq!(outcomes.len(), 1);
         assert_eq!(outcomes[0].id, "github");
         assert!(!outcomes[0].success);
-        assert_eq!(
-            cancellation.0.load(std::sync::atomic::Ordering::Acquire),
-            running
-        );
+        assert_eq!(cancellation.0.load(Ordering::Acquire), running);
     }
 }
 
@@ -279,10 +284,10 @@ fn disposing_an_authentication_operation_cancels_its_polling() {
     let mut app = App::new();
     let entity = app
         .world_mut()
-        .spawn(OperationCancelGuard(std::sync::Arc::clone(&cancellation.0)))
+        .spawn(OperationCancelGuard(Arc::clone(&cancellation.0)))
         .id();
     app.world_mut().despawn(entity);
-    assert!(cancellation.0.load(std::sync::atomic::Ordering::Acquire));
+    assert!(cancellation.0.load(Ordering::Acquire));
 }
 
 #[test]
@@ -328,28 +333,26 @@ fn device_authorization_waits_slows_down_and_stops_on_denial_or_expiry() {
 #[test]
 fn cancelling_device_sign_in_interrupts_the_polling_wait() {
     let cancellation = Cancellation::default();
-    cancellation
-        .0
-        .store(true, std::sync::atomic::Ordering::Release);
-    let started = std::time::Instant::now();
+    cancellation.0.store(true, Ordering::Release);
+    let started = Instant::now();
     assert!(
         CancelledWait {
-            duration: std::time::Duration::from_secs(30),
+            duration: Duration::from_secs(30),
         }
         .run(&cancellation.0)
         .is_err()
     );
-    assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    assert!(started.elapsed() < Duration::from_secs(1));
 }
 
 #[test]
 fn snapshot_requests_are_retained_before_the_browser_is_ready() {
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_job::JobsPlugin,
-        vmux_tool::io::ObservationIoPlugin,
+        ObservationIoPlugin,
         crate::McpRegistryPlugin,
         super::McpConnectionPlugin,
     ));
@@ -369,10 +372,10 @@ fn snapshot_requests_are_retained_before_the_browser_is_ready() {
 fn only_connector_pages_load_account_connections_on_page_ready() {
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_job::JobsPlugin,
-        vmux_tool::io::ObservationIoPlugin,
+        ObservationIoPlugin,
         crate::McpRegistryPlugin,
         super::McpConnectionPlugin,
     ));
@@ -457,10 +460,10 @@ fn admission_uses_shared_server_facts_and_refuses_foreign_or_unreadable_slots() 
     ] {
         let mut app = App::new();
         app.add_plugins((
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_job::JobsPlugin,
-            vmux_tool::io::ObservationIoPlugin,
+            ObservationIoPlugin,
             crate::McpRegistryPlugin,
             super::McpConnectionPlugin,
         ));
@@ -469,8 +472,8 @@ fn admission_uses_shared_server_facts_and_refuses_foreign_or_unreadable_slots() 
         let owner = app
             .world_mut()
             .spawn(vmux_profile::McpCredentials {
-                access: vmux_profile::mcp_credentials::McpCredentialAccess::default(),
-                storage: vmux_profile::mcp_credentials::McpCredentialStorage::at(
+                access: McpCredentialAccess::default(),
+                storage: McpCredentialStorage::at(
                     profile.clone(),
                     vmux_profile::Paths::at(profile, directory.path().to_path_buf()),
                 ),
@@ -550,10 +553,10 @@ fn admission_uses_shared_server_facts_and_refuses_foreign_or_unreadable_slots() 
 fn one_server_binding_refuses_a_second_page_admission() {
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_job::JobsPlugin,
-        vmux_tool::io::ObservationIoPlugin,
+        ObservationIoPlugin,
         crate::McpRegistryPlugin,
         super::McpConnectionPlugin,
     ));
@@ -562,8 +565,8 @@ fn one_server_binding_refuses_a_second_page_admission() {
     let owner = app
         .world_mut()
         .spawn(vmux_profile::McpCredentials {
-            access: vmux_profile::mcp_credentials::McpCredentialAccess::default(),
-            storage: vmux_profile::mcp_credentials::McpCredentialStorage::at(
+            access: McpCredentialAccess::default(),
+            storage: McpCredentialStorage::at(
                 profile.clone(),
                 vmux_profile::Paths::at(profile, directory.path().to_path_buf()),
             ),
@@ -643,14 +646,14 @@ fn one_server_binding_refuses_a_second_page_admission() {
 
 #[test]
 fn cancelling_detaches_old_operation_and_reports_cancellation_once() {
-    let recorded = std::sync::Arc::new(Mutex::new(Vec::new()));
+    let recorded = Arc::new(Mutex::new(Vec::new()));
     let received = recorded.clone();
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_job::JobsPlugin,
-        vmux_tool::io::ObservationIoPlugin,
+        ObservationIoPlugin,
         crate::McpRegistryPlugin,
         super::McpConnectionPlugin,
     ))
@@ -707,7 +710,7 @@ fn cancelling_detaches_old_operation_and_reports_cancellation_once() {
         payload: McpServerCancelRequest,
     });
     app.update();
-    assert!(cancellation.0.load(std::sync::atomic::Ordering::Acquire));
+    assert!(cancellation.0.load(Ordering::Acquire));
     assert_eq!(recorded.lock().unwrap().len(), 1);
     assert!(!recorded.lock().unwrap()[0].success);
     assert_eq!(

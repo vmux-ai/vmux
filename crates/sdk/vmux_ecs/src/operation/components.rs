@@ -1,6 +1,8 @@
+use std::error::Error;
 use std::fmt;
 use std::time::Duration;
 
+use bevy_ecs::entity::ContainsEntity;
 use bevy_ecs::prelude::*;
 use bevy_reflect::{Reflect, std_traits::ReflectDefault};
 use serde::{Deserialize, Serialize};
@@ -30,7 +32,7 @@ impl fmt::Display for OperationValidationError {
     }
 }
 
-impl std::error::Error for OperationValidationError {}
+impl Error for OperationValidationError {}
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
 #[reflect(Component, Default)]
@@ -228,7 +230,7 @@ impl OperationTarget {
     }
 }
 
-impl bevy_ecs::entity::ContainsEntity for OperationTarget {
+impl ContainsEntity for OperationTarget {
     fn entity(&self) -> Entity {
         self.0
     }

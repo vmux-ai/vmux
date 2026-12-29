@@ -5,6 +5,7 @@ use std::fs::OpenOptions;
 use bevy_app::{App, Plugin, PostUpdate};
 use bevy_ecs::prelude::IntoScheduleConfigs;
 use bevy_ecs::system::NonSendMarker;
+use gtk::gdk;
 use tracing::error;
 use wry::{Error as WryError, WebView, WebViewBuilder};
 
@@ -55,7 +56,7 @@ impl TryFrom<()> for WebViewRuntimeReady {
         if gtk::is_initialized() {
             return Ok(Self(()));
         }
-        gtk::gdk::set_allowed_backends("x11");
+        gdk::set_allowed_backends("x11");
         gtk::init()
             .map(|()| Self(()))
             .map_err(|_| WryError::UnsupportedWindowHandle)

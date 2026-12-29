@@ -11,6 +11,7 @@ use crate::webview::measurement::{Measured, PendingReads};
 use crate::webview::route::PageRoutes;
 
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use vmux_api::BinEvent;
 use vmux_ui::transport::bin_ipc_envelope::BinIpcEnvelope;
 
@@ -198,7 +199,7 @@ impl PageMessage {
     }
 
     fn emit(&self, payload: &str, ipc_epoch: u64) {
-        let Ok(bytes) = base64::engine::general_purpose::STANDARD
+        let Ok(bytes) = STANDARD
             .decode(payload)
             .inspect_err(|error| error!("vmux_page: ipc payload was not base64: {error}"))
         else {
@@ -272,7 +273,7 @@ mod tests {
 
     fn emitted(id: &str) -> String {
         let envelope = BinIpcEnvelope::new(id, &[]);
-        let payload = base64::engine::general_purpose::STANDARD.encode(envelope.as_bytes());
+        let payload = STANDARD.encode(envelope.as_bytes());
         format!("1:1:{payload}")
     }
 

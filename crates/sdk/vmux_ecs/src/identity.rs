@@ -1,5 +1,6 @@
 use std::any::TypeId;
 use std::collections::HashMap;
+use std::fmt::{self, Debug, Display, Formatter};
 use std::hash::Hash;
 use std::marker::PhantomData;
 
@@ -85,8 +86,8 @@ pub enum IdentityLookupError<I> {
     Duplicate(I),
 }
 
-impl<I: std::fmt::Debug> std::fmt::Display for IdentityLookupError<I> {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl<I: Debug> Display for IdentityLookupError<I> {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::Duplicate(id) => write!(formatter, "duplicate ID {id:?}"),
         }

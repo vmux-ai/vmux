@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use ring::digest::{SHA256, digest};
+use ron::ser::{PrettyConfig, to_string_pretty};
 use serde::{Deserialize, Serialize};
 
 use super::{AuthSpec, Disclosure, McpConfigError, ServerOverride, ServerSpec};
@@ -134,11 +135,10 @@ impl TryFrom<&ConfigFile> for String {
         let mut config = config.clone();
         config.version = ConfigFile::VERSION;
         config.normalize();
-        let pretty = ron::ser::PrettyConfig::new()
+        let pretty = PrettyConfig::new()
             .struct_names(false)
             .separate_tuple_members(true);
-        let mut text =
-            ron::ser::to_string_pretty(&config, pretty).map_err(|error| error.to_string())?;
+        let mut text = to_string_pretty(&config, pretty).map_err(|error| error.to_string())?;
         text.push('\n');
         Ok(text)
     }
@@ -272,11 +272,10 @@ impl TryFrom<&TrustStore> for String {
     fn try_from(store: &TrustStore) -> Result<Self, Self::Error> {
         let mut store = store.clone();
         store.version = ConfigFile::VERSION;
-        let pretty = ron::ser::PrettyConfig::new()
+        let pretty = PrettyConfig::new()
             .struct_names(false)
             .separate_tuple_members(true);
-        let mut text =
-            ron::ser::to_string_pretty(&store, pretty).map_err(|error| error.to_string())?;
+        let mut text = to_string_pretty(&store, pretty).map_err(|error| error.to_string())?;
         text.push('\n');
         Ok(text)
     }

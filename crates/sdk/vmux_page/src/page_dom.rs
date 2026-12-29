@@ -1,6 +1,8 @@
 use std::any::Any;
 use std::future::Future;
+use std::pin::pin;
 use std::rc::Rc;
+use std::sync::Once;
 use std::task::{Context, Poll, Waker};
 
 use dioxus_core::{Element, Event, VirtualDom};
@@ -29,7 +31,7 @@ pub struct PageDom {
 
 impl PageDom {
     pub fn mount(app: PageComponent, instance: Instance) -> Self {
-        static ONCE: std::sync::Once = std::sync::Once::new();
+        static ONCE: Once = Once::new();
         ONCE.call_once(|| dioxus_html::set_event_converter(Box::new(LiveElements::new())));
         let snapshots = UiStateSnapshots::default();
         let dom = VirtualDom::from(PageMountConfig::from((
@@ -102,7 +104,7 @@ impl PageDom {
     fn has_work(&mut self, waker: &Waker) -> bool {
         let mut ctx = Context::from_waker(waker);
         matches!(
-            std::pin::pin!(self.dom.wait_for_work()).poll(&mut ctx),
+            pin!(self.dom.wait_for_work()).poll(&mut ctx),
             Poll::Ready(())
         )
     }

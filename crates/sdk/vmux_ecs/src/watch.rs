@@ -9,6 +9,7 @@ use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_ecs::world::DeferredWorld;
+use notify::event::{ModifyKind, RenameMode};
 use vmux_path::PathIdentity;
 use vmux_time::{Clock, Deadline};
 use web_time::{Duration, Instant};
@@ -279,9 +280,7 @@ impl FileWatchEvent {
                 let need_rescan = event.need_rescan();
                 let kind = match event.kind {
                     notify::EventKind::Create(_) => FileWatchEventKind::Created,
-                    notify::EventKind::Modify(notify::event::ModifyKind::Name(_)) => {
-                        FileWatchEventKind::Renamed
-                    }
+                    notify::EventKind::Modify(ModifyKind::Name(_)) => FileWatchEventKind::Renamed,
                     notify::EventKind::Modify(_) => FileWatchEventKind::Modified,
                     notify::EventKind::Remove(_) => FileWatchEventKind::Removed,
                     notify::EventKind::Any
@@ -291,10 +290,8 @@ impl FileWatchEvent {
                 let directory_removed = matches!(
                     event.kind,
                     notify::EventKind::Remove(_)
-                        | notify::EventKind::Modify(notify::event::ModifyKind::Name(
-                            notify::event::RenameMode::From
-                                | notify::event::RenameMode::Both
-                                | notify::event::RenameMode::Any
+                        | notify::EventKind::Modify(ModifyKind::Name(
+                            RenameMode::From | RenameMode::Both | RenameMode::Any
                         ))
                 );
                 let paths = event

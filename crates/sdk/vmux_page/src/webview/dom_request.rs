@@ -1,4 +1,5 @@
 use std::cell::{Cell, RefCell};
+use std::mem;
 use std::rc::Rc;
 use std::task::Waker;
 
@@ -258,7 +259,7 @@ impl RequestQueue {
             return Vec::new();
         };
 
-        std::mem::take(&mut *queued)
+        mem::take(&mut *queued)
     }
 }
 

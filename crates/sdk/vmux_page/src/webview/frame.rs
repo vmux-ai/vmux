@@ -70,6 +70,8 @@ impl InitialFrame {
 
 #[cfg(test)]
 mod tests {
+    use std::str;
+
     use super::*;
     use crate::webview::dom_request::{DomRequest, RequestQueue};
 
@@ -85,7 +87,7 @@ mod tests {
         ));
 
         let length = u32::from_le_bytes(body[..4].try_into().unwrap()) as usize;
-        let requests = std::str::from_utf8(&body[4..4 + length]).unwrap();
+        let requests = str::from_utf8(&body[4..4 + length]).unwrap();
 
         assert!(requests.contains(r#""kind":"focus""#));
         assert!(requests.contains(r#""element":"prompt""#));

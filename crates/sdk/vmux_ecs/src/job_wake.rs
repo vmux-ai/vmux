@@ -62,6 +62,7 @@ fn clear_task_wake(mut world: DeferredWorld, _context: HookContext) {
 #[cfg(all(test, not(target_family = "wasm")))]
 mod tests {
     use std::sync::{Arc, mpsc};
+    use std::task::Wake;
 
     use bevy_app::App;
 
@@ -72,7 +73,7 @@ mod tests {
         source: JobWake,
     }
 
-    impl std::task::Wake for ChannelWakeProbe {
+    impl Wake for ChannelWakeProbe {
         fn wake(self: Arc<Self>) {
             self.source.0.wake_by_ref();
             let _ = self.output.try_send(());
@@ -151,14 +152,14 @@ mod tests {
         assert!(wake_rx.try_recv().is_ok());
 
         let fallback = (None).map_or_else(
-            || std::task::Waker::noop().clone(),
+            || Waker::noop().clone(),
             |wake: &crate::JobWake| wake.0.clone(),
         );
         fallback.wake_by_ref();
         assert!(wake_rx.try_recv().is_err());
 
         let forwarded = (Some(&wake)).map_or_else(
-            || std::task::Waker::noop().clone(),
+            || Waker::noop().clone(),
             |wake: &crate::JobWake| wake.0.clone(),
         );
         forwarded.wake();

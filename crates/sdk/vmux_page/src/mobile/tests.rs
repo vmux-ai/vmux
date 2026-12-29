@@ -1,4 +1,5 @@
 use std::future::Future;
+use std::pin::pin;
 use std::task::{Context, Waker};
 
 use crate::{HostedPage, Page};
@@ -76,7 +77,7 @@ static SHARED_COUNTER_PAGE: Page = Page::pane("app://counter/", SharedCounterVie
 fn flush_dom(dom: &mut VirtualDom) {
     let mut cx = Context::from_waker(Waker::noop());
     for _ in 0..8 {
-        let _ = std::pin::pin!(dom.wait_for_work()).poll(&mut cx);
+        let _ = pin!(dom.wait_for_work()).poll(&mut cx);
         let _ = dom.render_immediate_to_vec();
     }
 }

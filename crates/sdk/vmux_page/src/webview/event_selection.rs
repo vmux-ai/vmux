@@ -1,11 +1,13 @@
+use wry::http::HeaderMap;
+
 #[derive(Default)]
 pub(crate) struct EventSelection {
     field: Option<(String, usize, usize)>,
     document: bool,
 }
 
-impl From<&wry::http::HeaderMap> for EventSelection {
-    fn from(headers: &wry::http::HeaderMap) -> Self {
+impl From<&HeaderMap> for EventSelection {
+    fn from(headers: &HeaderMap) -> Self {
         Self {
             field: Self::field_in(headers),
             document: headers
@@ -30,7 +32,7 @@ impl EventSelection {
         self.document
     }
 
-    fn field_in(headers: &wry::http::HeaderMap) -> Option<(String, usize, usize)> {
+    fn field_in(headers: &HeaderMap) -> Option<(String, usize, usize)> {
         let reported = headers.get(Self::FIELD)?.to_str().ok()?;
         let (rest, end) = reported.rsplit_once(':')?;
         let (element, start) = rest.rsplit_once(':')?;
@@ -44,7 +46,7 @@ mod tests {
     use super::*;
 
     fn reported(field: &str, document: &str) -> EventSelection {
-        let mut headers = wry::http::HeaderMap::new();
+        let mut headers = HeaderMap::new();
         headers.insert(
             EventSelection::FIELD,
             field.parse().expect("a header value"),
@@ -68,7 +70,7 @@ mod tests {
 
     #[test]
     fn an_event_that_reports_nothing_has_nothing_selected() {
-        let selection = EventSelection::from(&wry::http::HeaderMap::new());
+        let selection = EventSelection::from(&HeaderMap::new());
 
         assert_eq!(selection.in_field("vmux:prompt"), (0, 0));
         assert!(!selection.in_document());

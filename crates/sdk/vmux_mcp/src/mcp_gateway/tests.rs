@@ -1,6 +1,10 @@
 use std::collections::BTreeMap;
-use std::io::{Read, Write};
+use std::fs;
+use std::io::{ErrorKind, Read, Write};
 use std::net::TcpListener;
+use std::str;
+use std::sync::mpsc;
+use std::thread;
 
 use serde_json::{Value, json};
 
@@ -13,7 +17,7 @@ fn gateway_lazily_lists_caches_filters_and_calls_http_external_server() {
     let port = listener.local_addr().unwrap().port();
     let url = format!("http://127.0.0.1:{port}/mcp");
 
-    let server_thread = std::thread::spawn(move || {
+    let server_thread = thread::spawn(move || {
         let mut list_count = 0usize;
         for _ in 0..4 {
             let (mut stream, _) = listener.accept().unwrap();
@@ -78,7 +82,7 @@ fn gateway_lazily_lists_caches_filters_and_calls_http_external_server() {
 
     let dir = tempfile::tempdir().unwrap();
     let config_dir = dir.path().join("config");
-    std::fs::create_dir_all(&config_dir).unwrap();
+    fs::create_dir_all(&config_dir).unwrap();
     let mut config = ConfigFile::default();
     config.servers.insert(
         "linear".into(),
@@ -93,7 +97,7 @@ fn gateway_lazily_lists_caches_filters_and_calls_http_external_server() {
             disclosure: Disclosure::Compact,
         }),
     );
-    std::fs::write(
+    fs::write(
         config_dir.join("mcp.ron"),
         String::try_from(&config).unwrap(),
     )
@@ -131,9 +135,9 @@ fn dropping_sse_gateway_closes_underlying_stream_socket_promptly() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let sse_url = format!("http://127.0.0.1:{port}/sse");
-    let (closed_tx, closed_rx) = std::sync::mpsc::channel::<bool>();
+    let (closed_tx, closed_rx) = mpsc::channel::<bool>();
 
-    let server_thread = std::thread::spawn(move || {
+    let server_thread = thread::spawn(move || {
         let (mut sse_stream, _) = listener.accept().unwrap();
         let mut buf = [0u8; 4096];
         let _ = sse_stream.read(&mut buf).unwrap();
@@ -177,8 +181,7 @@ fn dropping_sse_gateway_closes_underlying_stream_socket_promptly() {
                 assert!(count > 0, "unexpected EOF reading POST body");
                 raw.extend_from_slice(&chunk[..count]);
             }
-            let body_text =
-                std::str::from_utf8(&raw[header_end..header_end + content_len]).unwrap();
+            let body_text = str::from_utf8(&raw[header_end..header_end + content_len]).unwrap();
             let msg: Value = serde_json::from_str(body_text).unwrap();
             let method = msg["method"].as_str().unwrap_or("");
             let id = msg.get("id").cloned();
@@ -221,10 +224,7 @@ fn dropping_sse_gateway_closes_underlying_stream_socket_promptly() {
         let mut probe = [0u8; 64];
         let closed = match sse_stream.read(&mut probe) {
             Ok(0) => true,
-            Err(error) => !matches!(
-                error.kind(),
-                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-            ),
+            Err(error) => !matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut),
             Ok(_) => false,
         };
         let _ = closed_tx.send(closed);
@@ -232,7 +232,7 @@ fn dropping_sse_gateway_closes_underlying_stream_socket_promptly() {
 
     let dir = tempfile::tempdir().unwrap();
     let config_dir = dir.path().join("config");
-    std::fs::create_dir_all(&config_dir).unwrap();
+    fs::create_dir_all(&config_dir).unwrap();
     let mut config = ConfigFile::default();
     config.servers.insert(
         "sse-srv".into(),
@@ -247,7 +247,7 @@ fn dropping_sse_gateway_closes_underlying_stream_socket_promptly() {
             disclosure: Disclosure::Compact,
         }),
     );
-    std::fs::write(
+    fs::write(
         config_dir.join("mcp.ron"),
         String::try_from(&config).unwrap(),
     )

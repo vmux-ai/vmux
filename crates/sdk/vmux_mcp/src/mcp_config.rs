@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::error::Error;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -56,7 +57,7 @@ impl fmt::Display for McpConfigError {
     }
 }
 
-impl std::error::Error for McpConfigError {}
+impl Error for McpConfigError {}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Disclosure {
@@ -328,9 +329,12 @@ pub enum AuthSpec {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::fs;
+
+    use ring::digest::{SHA256, digest};
     use vmux_api::protocol::ManagedMcpTransport;
+
+    use super::*;
 
     impl ServerSpec {
         fn test_http(url: &str) -> Self {
@@ -481,7 +485,7 @@ mod tests {
             disclosure: Disclosure::Compact,
         });
         let legacy_canonical = "Define(Http(url:\"https://mcp.example.com/rpc\",headers:{},header_env:{},bearer_token_env_var:None,auth:None,enabled:true,agents:[\"claude-acp\"],disclosure:Compact))";
-        let hash = ring::digest::digest(&ring::digest::SHA256, legacy_canonical.as_bytes());
+        let hash = digest(&SHA256, legacy_canonical.as_bytes());
         let mut legacy_digest = String::with_capacity(hash.as_ref().len() * 2);
         for byte in hash.as_ref() {
             let _ = fmt::Write::write_fmt(&mut legacy_digest, format_args!("{byte:02x}"));

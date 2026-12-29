@@ -252,6 +252,8 @@ mod tests {
         atomic::{AtomicUsize, Ordering},
     };
     use std::task::{Wake, Waker};
+    use std::thread;
+    use std::time::Instant;
 
     use bevy_ecs::prelude::Single;
 
@@ -371,10 +373,10 @@ mod tests {
         app.update();
         assert_eq!(counter.0.load(Ordering::Relaxed), 0);
 
-        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        let deadline = Instant::now() + Duration::from_secs(2);
         while counter.0.load(Ordering::Relaxed) == 0 {
-            assert!(std::time::Instant::now() < deadline, "timer did not wake");
-            std::thread::sleep(Duration::from_millis(5));
+            assert!(Instant::now() < deadline, "timer did not wake");
+            thread::sleep(Duration::from_millis(5));
         }
         app.update();
         assert_eq!(

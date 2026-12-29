@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fmt;
 #[cfg(test)]
 use std::path::PathBuf;
@@ -71,7 +72,7 @@ impl fmt::Display for McpOauthError {
     }
 }
 
-impl std::error::Error for McpOauthError {}
+impl Error for McpOauthError {}
 
 impl From<McpCredentialAccessError<McpOauthError>> for McpOauthError {
     fn from(error: McpCredentialAccessError<McpOauthError>) -> Self {
@@ -331,6 +332,7 @@ impl OauthFlow {
 mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
+    use std::thread;
 
     use super::*;
 
@@ -364,7 +366,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let base = format!("http://127.0.0.1:{port}");
-        let server_thread = std::thread::spawn(move || {
+        let server_thread = thread::spawn(move || {
             for expected_refresh in ["refresh-vmx", "refresh-mistral"] {
                 let (mut stream, _) = listener.accept().unwrap();
                 let mut buf = [0u8; 4096];

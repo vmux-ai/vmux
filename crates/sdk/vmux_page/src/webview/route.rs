@@ -1,6 +1,8 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use wry::http::{Request, Response};
+
 use crate::page::{Page, PageShell};
 #[cfg(test)]
 use crate::platform::NormalizedWebView2Url;
@@ -51,20 +53,16 @@ impl PageRoutes {
         }
     }
 
-    pub(crate) fn serve(
-        &self,
-        request: wry::http::Request<Vec<u8>>,
-        responder: wry::RequestAsyncResponder,
-    ) {
+    pub(crate) fn serve(&self, request: Request<Vec<u8>>, responder: wry::RequestAsyncResponder) {
         let url = request.uri().to_string();
         let page = self.page.get();
         let route = Route::for_page(&url, page);
         if !route.is_served_by(&url, page) {
             responder.respond(
-                wry::http::Response::builder()
+                Response::builder()
                     .status(404)
                     .body(Vec::new())
-                    .unwrap_or_else(|_| wry::http::Response::new(Vec::new())),
+                    .unwrap_or_else(|_| Response::new(Vec::new())),
             );
             return;
         }

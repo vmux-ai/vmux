@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fmt::{self, Write as _};
 use std::io::{self, Read};
 #[cfg(not(feature = "headless-host"))]
@@ -118,7 +119,7 @@ impl fmt::Display for ContentDigestError {
     }
 }
 
-impl std::error::Error for ContentDigestError {}
+impl Error for ContentDigestError {}
 
 #[vmux_ecs::component(reflect = "vmux_ecs", default, ord, hash)]
 pub struct ContentDigest(String);
@@ -279,6 +280,8 @@ impl TryFrom<&mut dyn Read> for ContentDigest {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     #[test]
@@ -289,7 +292,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let canonical_dir = directory.path().canonicalize().unwrap();
         let existing = directory.path().join("note.md");
-        std::fs::write(&existing, b"hello").unwrap();
+        fs::write(&existing, b"hello").unwrap();
 
         assert_eq!(
             FilePath::resolve(&existing).as_ref(),
@@ -327,14 +330,14 @@ mod tests {
 
         let directory = tempfile::tempdir().unwrap();
         let file = directory.path().join("sample.txt");
-        std::fs::write(&file, b"abc").unwrap();
+        fs::write(&file, b"abc").unwrap();
         let digest = ContentDigest::from_file(&file).unwrap();
         assert_eq!(digest, ContentDigest::sha256(b"abc"));
         assert_ne!(digest, ContentDigest::sha256(b"abd"));
 
         let chunked = directory.path().join("chunked.bin");
         let payload = vec![b'z'; 20_000];
-        std::fs::write(&chunked, &payload).unwrap();
+        fs::write(&chunked, &payload).unwrap();
         assert_eq!(
             ContentDigest::from_file(&chunked).unwrap(),
             ContentDigest::sha256(&payload)

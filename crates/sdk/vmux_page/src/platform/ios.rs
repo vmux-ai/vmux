@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 #[cfg(any(feature = "hot-reload", native_host))]
 use std::fs::OpenOptions;
+use std::ptr;
 
 use bevy_app::{App, Plugin};
 use objc2_ui_kit::{UIUserInterfaceStyle, UIView};
@@ -93,7 +94,7 @@ impl IosWebView<'_> {
             SiblingOrder::Front => subviews.lastObject(),
             SiblingOrder::Back => subviews.firstObject(),
         };
-        if occupant.is_some_and(|held| std::ptr::eq(&*held, view)) {
+        if occupant.is_some_and(|held| ptr::eq(&*held, view)) {
             return;
         }
         match order {
