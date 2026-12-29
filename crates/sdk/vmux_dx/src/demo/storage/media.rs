@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -26,44 +27,49 @@ pub(crate) struct EncodeJob {
 impl EncodeJob {
     pub(crate) fn render_and_audit(&self, out_dir: &Path) -> Result<RecordedDemo> {
         let slug = &self.slug;
-        let raw_dur = MediaTool::probe_duration(&self.raw_mp4)?;
+        let raw_dur = f64::try_from(MediaTool("ffprobe", &[], Some(&self.raw_mp4)))?;
         let plan = PacingPlan::build(&self.segments, raw_dur, self.target_duration_sec);
         let out_mp4 = out_dir.join(format!("{slug}.mp4"));
         let out_poster = out_dir.join(format!("{slug}.jpg"));
         let out_audit = out_dir.join(format!("audit_{slug}.png"));
         let filter = plan.ffmpeg_filter_complex(self.max_width);
 
-        MediaTool::ffmpeg().run(&[
-            "-y",
-            "-i",
-            self.raw_mp4.to_str().unwrap_or_default(),
-            "-filter_complex",
-            &filter,
-            "-map",
-            "[vout]",
-            "-r",
-            "30",
-            "-c:v",
-            "libx264",
-            "-pix_fmt",
-            "yuv420p",
-            "-crf",
-            "23",
-            "-preset",
-            "fast",
-            "-g",
-            "15",
-            "-keyint_min",
-            "15",
-            "-sc_threshold",
-            "0",
-            "-movflags",
-            "+faststart",
-            "-an",
-            out_mp4.to_str().unwrap_or_default(),
-        ])?;
+        <()>::try_from(MediaTool(
+            "ffmpeg",
+            &[
+                "-y",
+                "-i",
+                self.raw_mp4.to_str().unwrap_or_default(),
+                "-filter_complex",
+                &filter,
+                "-map",
+                "[vout]",
+                "-r",
+                "30",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+                "-crf",
+                "23",
+                "-preset",
+                "fast",
+                "-g",
+                "15",
+                "-keyint_min",
+                "15",
+                "-sc_threshold",
+                "0",
+                "-movflags",
+                "+faststart",
+                "-an",
+                out_mp4.to_str().unwrap_or_default(),
+            ],
+            None,
+        ))?;
 
-        let final_dur = (MediaTool::probe_duration(&out_mp4)? * 10.0).round() / 10.0;
+        let final_dur =
+            (f64::try_from(MediaTool("ffprobe", &[], Some(&out_mp4)))? * 10.0).round() / 10.0;
         let scaled_marks = ChapterMarkScaler(&plan).scale(&self.marks, final_dur);
 
         let last_mark = scaled_marks.last().copied().unwrap_or(0.0);
@@ -71,28 +77,34 @@ impl EncodeJob {
             .min(final_dur - 0.8)
             .max(1.0);
         let poster_ss_arg = format!("{poster_ss:.2}");
-        MediaTool::ffmpeg().run(&[
-            "-y",
-            "-ss",
-            &poster_ss_arg,
-            "-i",
-            out_mp4.to_str().unwrap_or_default(),
-            "-frames:v",
-            "1",
-            "-q:v",
-            "3",
-            out_poster.to_str().unwrap_or_default(),
-        ])?;
+        <()>::try_from(MediaTool(
+            "ffmpeg",
+            &[
+                "-y",
+                "-ss",
+                &poster_ss_arg,
+                "-i",
+                out_mp4.to_str().unwrap_or_default(),
+                "-frames:v",
+                "1",
+                "-q:v",
+                "3",
+                out_poster.to_str().unwrap_or_default(),
+            ],
+            None,
+        ))?;
 
-        ContactSheet {
+        <()>::try_from(ContactSheet {
             slug: slug.to_owned(),
             out_dir: out_dir.to_path_buf(),
             out_audit: out_audit.clone(),
-        }
-        .build(&out_mp4, &scaled_marks, final_dur)?;
+            mp4: &out_mp4,
+            marks: &scaled_marks,
+            final_dur,
+        })?;
 
-        let mp4_sha = MediaTool::sha256_hex(&out_mp4)?;
-        let poster_sha = MediaTool::sha256_hex(&out_poster)?;
+        let mp4_sha = String::try_from(MediaTool("sha256", &[], Some(&out_mp4)))?;
+        let poster_sha = String::try_from(MediaTool("sha256", &[], Some(&out_poster)))?;
         Ok(RecordedDemo {
             slug: slug.to_owned(),
             raw_duration_sec: (raw_dur * 10.0).round() / 10.0,
@@ -129,60 +141,61 @@ impl MediaStore {
         explicit: Option<&Path>,
         default_wallpaper: Option<&Path>,
     ) -> Result<PathBuf> {
+        let ensure_image = |source: &Path| -> Result<PathBuf> {
+            let is_video = source
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| {
+                    ext.eq_ignore_ascii_case("mov") || ext.eq_ignore_ascii_case("mp4")
+                });
+            if !is_video {
+                return Ok(source.to_path_buf());
+            }
+            fs::create_dir_all(&self.0)?;
+            let out_path = self.0.join("os_wallpaper.png");
+            let src = source.to_string_lossy();
+            let dst = out_path.to_string_lossy();
+            <()>::try_from(MediaTool(
+                "ffmpeg",
+                &["-y", "-i", src.as_ref(), "-frames:v", "1", dst.as_ref()],
+                None,
+            ))?;
+            Ok(out_path)
+        };
+        let write_frosted = |fallback: &Path| -> Result<()> {
+            if let Some(parent) = fallback.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            let png = Vec::<u8>::try_from(WallpaperSpec {
+                width: 1600,
+                height: 1000,
+                dark: false,
+            })?;
+            vmux_path::AtomicFile::write_with_mode(fallback, &png, 0o644)?;
+            Ok(())
+        };
         if let Some(path) = explicit {
             if path == Path::new("os") {
-                return self.resolve_os_wallpaper();
+                if let Some(wallpaper) = OsWallpaperPath::from(()).0 {
+                    return ensure_image(&wallpaper);
+                }
+                let fallback = self.0.join("frosted_wallpaper_light.png");
+                write_frosted(&fallback)?;
+                return Ok(fallback);
             }
             if !fs::metadata(path).is_ok_and(|meta| meta.is_file()) {
                 return Err(format!("wallpaper file not found: {}", path.display()).into());
             }
-            return self.ensure_image_wallpaper(path);
+            return ensure_image(path);
         }
         if let Some(default_path) = default_wallpaper
             && fs::metadata(default_path).is_ok_and(|meta| meta.is_file())
         {
-            return self.ensure_image_wallpaper(default_path);
+            return ensure_image(default_path);
         }
         let fallback = self.0.join("frosted_wallpaper_light.png");
-        Self::new(&fallback).ensure_frosted_wallpaper()?;
+        write_frosted(&fallback)?;
         Ok(fallback)
-    }
-
-    fn ensure_image_wallpaper(&self, source: &Path) -> Result<PathBuf> {
-        let is_video = source
-            .extension()
-            .and_then(|ext| ext.to_str())
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("mov") || ext.eq_ignore_ascii_case("mp4"));
-        if !is_video {
-            return Ok(source.to_path_buf());
-        }
-        fs::create_dir_all(&self.0)?;
-        let out_path = self.0.join("os_wallpaper.png");
-        let src = source.to_string_lossy();
-        let dst = out_path.to_string_lossy();
-        MediaTool::ffmpeg().run(&["-y", "-i", src.as_ref(), "-frames:v", "1", dst.as_ref()])?;
-        Ok(out_path)
-    }
-
-    fn resolve_os_wallpaper(&self) -> Result<PathBuf> {
-        if let Some(wallpaper) = OsWallpaperPath::from(()).0 {
-            return self.ensure_image_wallpaper(&wallpaper);
-        }
-        let fallback = self.0.join("frosted_wallpaper_light.png");
-        Self::new(&fallback).ensure_frosted_wallpaper()?;
-        Ok(fallback)
-    }
-
-    pub(crate) fn ensure_frosted_wallpaper(&self) -> Result<()> {
-        if let Some(parent) = self.0.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let spec = WallpaperSpec {
-            width: 1600,
-            height: 1000,
-        };
-        vmux_path::AtomicFile::write_with_mode(&self.0, &spec.render_png()?, 0o644)?;
-        Ok(())
     }
 
     pub(crate) fn ensure_dark_wallpaper(&self) -> Result<()> {
@@ -192,11 +205,12 @@ impl MediaStore {
         if let Some(parent) = self.0.parent() {
             fs::create_dir_all(parent)?;
         }
-        let spec = WallpaperSpec {
+        let png = Vec::<u8>::try_from(WallpaperSpec {
             width: 1600,
             height: 1000,
-        };
-        vmux_path::AtomicFile::write_with_mode(&self.0, &spec.render_dark_png()?, 0o644)?;
+            dark: true,
+        })?;
+        vmux_path::AtomicFile::write_with_mode(&self.0, &png, 0o644)?;
         Ok(())
     }
 
@@ -208,14 +222,20 @@ impl MediaStore {
     }
 }
 
-struct ContactSheet {
+struct ContactSheet<'a> {
     slug: String,
     out_dir: PathBuf,
     out_audit: PathBuf,
+    mp4: &'a Path,
+    marks: &'a [f64],
+    final_dur: f64,
 }
 
-impl ContactSheet {
-    fn build(&self, mp4: &Path, marks: &[f64], final_dur: f64) -> Result<()> {
+impl TryFrom<ContactSheet<'_>> for () {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(sheet: ContactSheet<'_>) -> Result<Self> {
+        let (mp4, marks, final_dur) = (sheet.mp4, sheet.marks, sheet.final_dur);
         let mut times = Vec::new();
         for (idx, &start) in marks.iter().enumerate() {
             let end = marks.get(idx + 1).copied().unwrap_or(final_dur);
@@ -232,20 +252,26 @@ impl ContactSheet {
         }
         let mut frames = Vec::with_capacity(times.len());
         for (idx, ts) in times.iter().enumerate() {
-            let fp = self.out_dir.join(format!("_frame_{}_{idx}.png", self.slug));
+            let fp = sheet
+                .out_dir
+                .join(format!("_frame_{}_{idx}.png", sheet.slug));
             let ts_arg = format!("{ts:.2}");
-            MediaTool::ffmpeg().run(&[
-                "-y",
-                "-ss",
-                &ts_arg,
-                "-i",
-                mp4.to_str().unwrap_or_default(),
-                "-frames:v",
-                "1",
-                "-vf",
-                "scale=720:-1",
-                fp.to_str().unwrap_or_default(),
-            ])?;
+            <()>::try_from(MediaTool(
+                "ffmpeg",
+                &[
+                    "-y",
+                    "-ss",
+                    &ts_arg,
+                    "-i",
+                    mp4.to_str().unwrap_or_default(),
+                    "-frames:v",
+                    "1",
+                    "-vf",
+                    "scale=720:-1",
+                    fp.to_str().unwrap_or_default(),
+                ],
+                None,
+            ))?;
             frames.push(fp);
         }
         let mut blank_chapters = Vec::new();
@@ -253,7 +279,7 @@ impl ContactSheet {
             if let Ok(bytes) = vmux_path::BoundedFile::read_regular(fp, 32 * 1024 * 1024)
                 && let Ok(surface) = PngSurface::try_from(bytes.as_slice())
             {
-                surface.verify_aspect_ratio(&self.slug)?;
+                surface.verify_aspect_ratio(&sheet.slug)?;
                 if surface.is_blank_pane((0.48, 0.14, 0.98, 0.88)) {
                     blank_chapters.push(format!(
                         "chapter {} ({:.0}% uniform)",
@@ -282,9 +308,9 @@ impl ContactSheet {
         }
         args.push("-filter_complex".to_string());
         args.push(filter_complex);
-        args.push(self.out_audit.to_string_lossy().into_owned());
+        args.push(sheet.out_audit.to_string_lossy().into_owned());
         let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
-        let result = MediaTool::ffmpeg().run(&arg_refs);
+        let result = <()>::try_from(MediaTool("ffmpeg", arg_refs.as_slice(), None));
         for fp in frames {
             let _ = fs::remove_file(fp);
         }
@@ -292,9 +318,9 @@ impl ContactSheet {
         if !blank_chapters.is_empty() {
             return Err(format!(
                 "[{}] Gate 2 visual audit rejected blank pane in {} (see {})",
-                self.slug,
+                sheet.slug,
                 blank_chapters.join(", "),
-                self.out_audit.display()
+                sheet.out_audit.display()
             )
             .into());
         }
@@ -302,27 +328,30 @@ impl ContactSheet {
     }
 }
 
-struct MediaTool(&'static str);
+struct MediaTool<'a>(&'static str, &'a [&'a str], Option<&'a Path>);
 
-impl MediaTool {
-    const fn ffmpeg() -> Self {
-        Self("ffmpeg")
-    }
+impl TryFrom<MediaTool<'_>> for () {
+    type Error = Box<dyn Error + Send + Sync>;
 
-    fn run(&self, args: &[&str]) -> Result<()> {
-        let status = Command::new(self.0)
+    fn try_from(MediaTool(bin, args, _): MediaTool<'_>) -> Result<Self> {
+        let status = Command::new(bin)
             .args(args)
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()?;
         if !status.success() {
-            return Err(format!("{} failed with status {status}", self.0).into());
+            return Err(format!("{bin} failed with status {status}").into());
         }
         Ok(())
     }
+}
 
-    fn probe_duration(path: &Path) -> Result<f64> {
-        let output = Command::new("ffprobe")
+impl TryFrom<MediaTool<'_>> for f64 {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(MediaTool(bin, _, path): MediaTool<'_>) -> Result<Self> {
+        let path = path.ok_or("ffprobe requires path")?;
+        let output = Command::new(bin)
             .args([
                 "-v",
                 "error",
@@ -334,15 +363,20 @@ impl MediaTool {
             .arg(path)
             .output()?;
         if !output.status.success() {
-            return Err(format!("ffprobe failed on {}", path.display()).into());
+            return Err(format!("{bin} failed on {}", path.display()).into());
         }
         let text = String::from_utf8_lossy(&output.stdout);
         text.trim()
             .parse::<f64>()
             .map_err(|error| format!("invalid ffprobe duration '{text}': {error}").into())
     }
+}
 
-    fn sha256_hex(path: &Path) -> Result<String> {
+impl TryFrom<MediaTool<'_>> for String {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(MediaTool(_, _, path): MediaTool<'_>) -> Result<Self> {
+        let path = path.ok_or("sha256 requires path")?;
         let bytes = vmux_path::BoundedFile::read_regular(path, 256 * 1024 * 1024)?;
         let digest = Sha256::digest(bytes);
         let mut hex = String::with_capacity(64);

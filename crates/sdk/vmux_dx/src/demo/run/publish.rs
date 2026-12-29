@@ -48,14 +48,40 @@ impl SigV4Signer<'_> {
             "AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n{}",
             Self::sha256_hex(canonical_request.as_bytes())
         );
-        let k_date = Self::hmac_sha256(
+        let hmac_sha256 = |key: &[u8], msg: &[u8]| -> [u8; 32] {
+            let mut block = [0u8; 64];
+            if key.len() > 64 {
+                block[..32].copy_from_slice(&Sha256::digest(key));
+            } else {
+                block[..key.len()].copy_from_slice(key);
+            }
+            let mut ipad = [0x36u8; 64];
+            let mut opad = [0x5cu8; 64];
+            for i in 0..64 {
+                ipad[i] ^= block[i];
+                opad[i] ^= block[i];
+            }
+            let mut inner = Sha256::new();
+            inner.update(ipad);
+            inner.update(msg);
+            let inner_hash = inner.finalize();
+            let mut outer = Sha256::new();
+            outer.update(opad);
+            outer.update(inner_hash);
+            outer.finalize().into()
+        };
+        let k_date = hmac_sha256(
             format!("AWS4{}", self.0.secret_access_key).as_bytes(),
             date_stamp.as_bytes(),
         );
-        let k_region = Self::hmac_sha256(&k_date, b"auto");
-        let k_service = Self::hmac_sha256(&k_region, b"s3");
-        let k_signing = Self::hmac_sha256(&k_service, b"aws4_request");
-        let sig = Self::hex(&Self::hmac_sha256(&k_signing, string_to_sign.as_bytes()));
+        let k_region = hmac_sha256(&k_date, b"auto");
+        let k_service = hmac_sha256(&k_region, b"s3");
+        let k_signing = hmac_sha256(&k_service, b"aws4_request");
+        let digest = hmac_sha256(&k_signing, string_to_sign.as_bytes());
+        let mut sig = String::with_capacity(64);
+        for b in digest {
+            sig.push_str(&format!("{b:02x}"));
+        }
         let auth = format!(
             "AWS4-HMAC-SHA256 Credential={}/{scope}, SignedHeaders={signed_headers}, Signature={sig}",
             self.0.access_key_id
@@ -73,35 +99,9 @@ impl SigV4Signer<'_> {
     }
 
     pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
-        Self::hex(&Sha256::digest(bytes))
-    }
-
-    fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
-        let mut block = [0u8; 64];
-        if key.len() > 64 {
-            block[..32].copy_from_slice(&Sha256::digest(key));
-        } else {
-            block[..key.len()].copy_from_slice(key);
-        }
-        let mut ipad = [0x36u8; 64];
-        let mut opad = [0x5cu8; 64];
-        for i in 0..64 {
-            ipad[i] ^= block[i];
-            opad[i] ^= block[i];
-        }
-        let mut inner = Sha256::new();
-        inner.update(ipad);
-        inner.update(msg);
-        let inner_hash = inner.finalize();
-        let mut outer = Sha256::new();
-        outer.update(opad);
-        outer.update(inner_hash);
-        outer.finalize().into()
-    }
-
-    fn hex(bytes: &[u8]) -> String {
-        let mut out = String::with_capacity(bytes.len() * 2);
-        for b in bytes {
+        let digest = Sha256::digest(bytes);
+        let mut out = String::with_capacity(digest.len() * 2);
+        for b in digest {
             out.push_str(&format!("{b:02x}"));
         }
         out
@@ -116,24 +116,29 @@ pub(crate) struct DemoCdnManifest {
 
 impl DemoCdnManifest {
     pub(crate) fn parse_demos_ron(source: &str) -> Result<Self, String> {
+        let extract_quoted: fn(&str) -> Option<&str> = |fragment| {
+            let (_, rest) = fragment.split_once('"')?;
+            let (val, _) = rest.split_once('"')?;
+            (!val.is_empty()).then_some(val)
+        };
         let mut base_url = String::new();
         let mut seen = BTreeSet::new();
         let mut assets = Vec::new();
         for raw_line in source.lines() {
             let line = raw_line.trim();
             if let Some(rest) = line.strip_prefix("media_base_url:")
-                && let Some(val) = Self::extract_quoted(rest)
+                && let Some(val) = extract_quoted(rest)
             {
                 base_url = val.trim_end_matches('/').to_owned();
             } else if let Some(rest) = line.strip_prefix("r2_key:")
-                && let Some(key) = Self::extract_quoted(rest)
+                && let Some(key) = extract_quoted(rest)
             {
                 let clean = key.trim_start_matches('/').to_owned();
                 if seen.insert(clean.clone()) {
                     assets.push((clean, "video/mp4"));
                 }
             } else if let Some(rest) = line.strip_prefix("poster_r2_key:")
-                && let Some(key) = Self::extract_quoted(rest)
+                && let Some(key) = extract_quoted(rest)
             {
                 let clean = key.trim_start_matches('/').to_owned();
                 if seen.insert(clean.clone()) {
@@ -149,26 +154,11 @@ impl DemoCdnManifest {
             assets,
         })
     }
-
-    fn extract_quoted(fragment: &str) -> Option<&str> {
-        let (_, rest) = fragment.split_once('"')?;
-        let (val, _) = rest.split_once('"')?;
-        (!val.is_empty()).then_some(val)
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn hmac_sha256_matches_rfc_4231_test_case_2() {
-        let digest = SigV4Signer::hmac_sha256(b"Jefe", b"what do ya want for nothing?");
-        assert_eq!(
-            SigV4Signer::hex(&digest),
-            "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
-        );
-    }
 
     #[test]
     fn sigv4_signer_builds_immutable_r2_put_request() {
@@ -195,10 +185,10 @@ mod tests {
             .find(|(k, _)| k == "Authorization")
             .map(|(_, v)| v.as_str())
             .unwrap();
-        assert!(auth.starts_with(
-            "AWS4-HMAC-SHA256 Credential=AKID/20261208/auto/s3/aws4_request, SignedHeaders=cache-control;content-type;host;x-amz-content-sha256;x-amz-date, Signature="
-        ));
-        assert_eq!(auth.rsplit('=').next().unwrap().len(), 64);
+        assert_eq!(
+            auth,
+            "AWS4-HMAC-SHA256 Credential=AKID/20261208/auto/s3/aws4_request, SignedHeaders=cache-control;content-type;host;x-amz-content-sha256;x-amz-date, Signature=38a3b033fbece2deb4df959ea07aeded2a17362719b1a28727f6678fe5d1bb93"
+        );
     }
 
     #[test]

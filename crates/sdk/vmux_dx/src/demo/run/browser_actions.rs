@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::error::Error;
 use std::thread;
 use std::time::Duration;
 
@@ -10,12 +11,16 @@ use super::quality::SegmentKind;
 use super::session::{DemoPageActions, DemoSession};
 use super::spec::{DemoSpec, StepSpec};
 
-pub(crate) struct SnapshotNodePicker<'a>(pub &'a Value);
+pub(crate) struct SnapshotNodePicker<'a> {
+    pub snap: &'a Value,
+    pub match_text: Option<&'a str>,
+    pub role: Option<&'a str>,
+}
 
-impl SnapshotNodePicker<'_> {
-    pub(crate) fn find_input(&self, match_text: Option<&str>) -> Option<u64> {
-        let nodes = self.0.get("nodes")?.as_array()?;
-        let needle = match_text.map(str::to_ascii_lowercase);
+impl From<SnapshotNodePicker<'_>> for Option<u64> {
+    fn from(picker: SnapshotNodePicker<'_>) -> Self {
+        let nodes = picker.snap.get("nodes")?.as_array()?;
+        let needle = picker.match_text.map(str::to_ascii_lowercase);
         let is_input_role = |role: &str| {
             matches!(
                 role.to_ascii_lowercase().as_str(),
@@ -39,15 +44,13 @@ impl SnapshotNodePicker<'_> {
             })
             .and_then(|node| node.get("ref").and_then(Value::as_u64))
     }
+}
 
-    pub(crate) fn find_clickable(
-        &self,
-        match_text: &str,
-        role_filter: Option<&str>,
-    ) -> Option<(u64, bool)> {
-        let nodes = self.0.get("nodes")?.as_array()?;
-        let needle = match_text.trim().to_ascii_lowercase();
-        let wanted_role = role_filter.map(|r| r.trim().to_ascii_lowercase());
+impl From<SnapshotNodePicker<'_>> for Option<(u64, bool)> {
+    fn from(picker: SnapshotNodePicker<'_>) -> Self {
+        let nodes = picker.snap.get("nodes")?.as_array()?;
+        let needle = picker.match_text?.trim().to_ascii_lowercase();
+        let wanted_role = picker.role.map(|r| r.trim().to_ascii_lowercase());
         let matches_node = |node: &Value, require_role: bool| {
             let role = node.get("role").and_then(Value::as_str).unwrap_or("");
             let name = node.get("name").and_then(Value::as_str).unwrap_or("");
@@ -89,105 +92,96 @@ pub(crate) struct DemoBrowserActions<'a> {
 impl DemoBrowserActions<'_> {
     pub(crate) fn run(&mut self, hold: Duration) -> Result<SegmentKind> {
         match self.step.action.as_str() {
-            "browser_fill" => self.run_fill(hold),
-            "browser_click" => self.run_click(hold),
-            "browser_scroll" => self.run_scroll(hold),
-            "browser_key" => DemoKeyAction {
-                session: self.session,
-                step: self.step,
+            "browser_fill" => {
+                let value = self
+                    .step
+                    .value
+                    .as_deref()
+                    .filter(|v| !v.trim().is_empty())
+                    .ok_or("browser_fill step requires non-empty value")?;
+                let mut target_ref = None;
+                for _ in 0..30 {
+                    if let Ok((false, txt)) = self.session.call("browser_snapshot", json!({}))
+                        && let Ok(snap) = serde_json::from_str::<Value>(&txt)
+                        && let Some(found) = Option::<u64>::from(SnapshotNodePicker {
+                            snap: &snap,
+                            match_text: self.step.match_text.as_deref(),
+                            role: None,
+                        })
+                    {
+                        target_ref = Some(found);
+                        break;
+                    }
+                    thread::sleep(Duration::from_millis(400));
+                }
+                let node_ref =
+                    target_ref.ok_or("browser_fill could not find an input in snapshot")?;
+                let (err, txt) = self.session.call(
+                    "browser_fill",
+                    json!({ "ref": node_ref, "value": value, "submit": self.step.submit }),
+                )?;
+                if err {
+                    return Err(format!("browser_fill failed: {txt}").into());
+                }
+                let _ = self.session.wait_settled(10.0);
+                thread::sleep(hold);
+                Ok(SegmentKind::Action)
             }
-            .run(hold),
+            "browser_click" => {
+                let match_text = self
+                    .step
+                    .match_text
+                    .as_deref()
+                    .filter(|v| !v.trim().is_empty())
+                    .ok_or("browser_click step requires non-empty match_text")?;
+                let mut target_ref = None;
+                for _ in 0..32 {
+                    if let Ok((false, txt)) = self.session.call("browser_snapshot", json!({}))
+                        && let Ok(snap) = serde_json::from_str::<Value>(&txt)
+                        && let Some((found, in_viewport)) =
+                            Option::<(u64, bool)>::from(SnapshotNodePicker {
+                                snap: &snap,
+                                match_text: Some(match_text),
+                                role: self.step.role.as_deref(),
+                            })
+                    {
+                        if in_viewport {
+                            target_ref = Some(found);
+                            break;
+                        }
+                        let _ = self.session.call("browser_scroll", json!({ "delta": 380 }));
+                    }
+                    thread::sleep(Duration::from_millis(450));
+                }
+                let node_ref = target_ref.ok_or_else(|| {
+                    format!(
+                        "browser_click could not find element matching '{match_text}' in snapshot"
+                    )
+                })?;
+                let (err, txt) = self
+                    .session
+                    .call("browser_click", json!({ "ref": node_ref }))?;
+                if err {
+                    return Err(format!("browser_click failed: {txt}").into());
+                }
+                thread::sleep(Duration::from_millis(900));
+                let _ = self.session.wait_settled(14.0);
+                let _ = DemoPageActions {
+                    session: self.session,
+                }
+                .wait_pane_painted((0.20, 0.14, 0.98, 0.95), 10.0);
+                thread::sleep(hold);
+                Ok(SegmentKind::Action)
+            }
+            "browser_scroll" | "browser_key" => SegmentKind::try_from((
+                DemoKeyAction {
+                    session: self.session,
+                    step: self.step,
+                },
+                hold,
+            )),
             other => Err(format!("unknown browser step action '{other}'").into()),
         }
-    }
-
-    fn run_fill(&mut self, hold: Duration) -> Result<SegmentKind> {
-        let value = self
-            .step
-            .value
-            .as_deref()
-            .filter(|v| !v.trim().is_empty())
-            .ok_or("browser_fill step requires non-empty value")?;
-        let mut target_ref = None;
-        for _ in 0..30 {
-            if let Ok((false, txt)) = self.session.call("browser_snapshot", json!({}))
-                && let Ok(snap) = serde_json::from_str::<Value>(&txt)
-                && let Some(found) =
-                    SnapshotNodePicker(&snap).find_input(self.step.match_text.as_deref())
-            {
-                target_ref = Some(found);
-                break;
-            }
-            thread::sleep(Duration::from_millis(400));
-        }
-        let node_ref = target_ref.ok_or("browser_fill could not find an input in snapshot")?;
-        let (err, txt) = self.session.call(
-            "browser_fill",
-            json!({ "ref": node_ref, "value": value, "submit": self.step.submit }),
-        )?;
-        if err {
-            return Err(format!("browser_fill failed: {txt}").into());
-        }
-        let _ = self.session.wait_settled(10.0);
-        thread::sleep(hold);
-        Ok(SegmentKind::Action)
-    }
-
-    fn run_click(&mut self, hold: Duration) -> Result<SegmentKind> {
-        let match_text = self
-            .step
-            .match_text
-            .as_deref()
-            .filter(|v| !v.trim().is_empty())
-            .ok_or("browser_click step requires non-empty match_text")?;
-        let mut target_ref = None;
-        for _ in 0..32 {
-            if let Ok((false, txt)) = self.session.call("browser_snapshot", json!({}))
-                && let Ok(snap) = serde_json::from_str::<Value>(&txt)
-                && let Some((found, in_viewport)) =
-                    SnapshotNodePicker(&snap).find_clickable(match_text, self.step.role.as_deref())
-            {
-                if in_viewport {
-                    target_ref = Some(found);
-                    break;
-                }
-                let _ = self.session.call("browser_scroll", json!({ "delta": 380 }));
-            }
-            thread::sleep(Duration::from_millis(450));
-        }
-        let node_ref = target_ref.ok_or_else(|| {
-            format!("browser_click could not find element matching '{match_text}' in snapshot")
-        })?;
-        let (err, txt) = self
-            .session
-            .call("browser_click", json!({ "ref": node_ref }))?;
-        if err {
-            return Err(format!("browser_click failed: {txt}").into());
-        }
-        thread::sleep(Duration::from_millis(900));
-        let _ = self.session.wait_settled(14.0);
-        let _ = DemoPageActions {
-            session: self.session,
-        }
-        .wait_pane_painted((0.20, 0.14, 0.98, 0.95), 10.0);
-        thread::sleep(hold);
-        Ok(SegmentKind::Action)
-    }
-
-    fn run_scroll(&mut self, hold: Duration) -> Result<SegmentKind> {
-        let args = if let Some(to) = self.step.scroll_to.as_deref() {
-            json!({ "to": to })
-        } else if let Some(delta) = self.step.scroll_delta {
-            json!({ "delta": delta })
-        } else {
-            return Err("browser_scroll step requires scroll_delta or scroll_to".into());
-        };
-        let (err, txt) = self.session.call("browser_scroll", args)?;
-        if err {
-            return Err(format!("browser_scroll failed: {txt}").into());
-        }
-        thread::sleep(hold);
-        Ok(SegmentKind::Action)
     }
 }
 
@@ -196,21 +190,38 @@ pub(crate) struct DemoKeyAction<'a> {
     pub step: &'a StepSpec,
 }
 
-impl DemoKeyAction<'_> {
-    pub(crate) fn run(&mut self, hold: Duration) -> Result<SegmentKind> {
-        let key = self
+impl TryFrom<(DemoKeyAction<'_>, Duration)> for SegmentKind {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((action, hold): (DemoKeyAction<'_>, Duration)) -> Result<Self> {
+        if action.step.action == "browser_scroll" {
+            let args = if let Some(to) = action.step.scroll_to.as_deref() {
+                json!({ "to": to })
+            } else if let Some(delta) = action.step.scroll_delta {
+                json!({ "delta": delta })
+            } else {
+                return Err("browser_scroll step requires scroll_delta or scroll_to".into());
+            };
+            let (err, txt) = action.session.call("browser_scroll", args)?;
+            if err {
+                return Err(format!("browser_scroll failed: {txt}").into());
+            }
+            thread::sleep(hold);
+            return Ok(Self::Action);
+        }
+        let key = action
             .step
             .key
             .as_deref()
             .filter(|v| !v.trim().is_empty())
             .ok_or("browser_key step requires non-empty key")?;
-        let (err, txt) = self.session.call("browser_key", json!({ "key": key }))?;
+        let (err, txt) = action.session.call("browser_key", json!({ "key": key }))?;
         if err {
             return Err(format!("browser_key failed: {txt}").into());
         }
-        let _ = self.session.wait_settled(8.0);
+        let _ = action.session.wait_settled(8.0);
         thread::sleep(hold);
-        Ok(SegmentKind::Action)
+        Ok(Self::Action)
     }
 }
 
@@ -308,17 +319,45 @@ mod tests {
                 { "ref": 9, "role": "link", "name": "Kyoto Travel Guide", "inViewport": false }
             ]
         });
-        let picker = SnapshotNodePicker(&snap);
-        assert_eq!(picker.find_input(None), Some(1));
-        assert_eq!(picker.find_clickable("duckduckgo", None), Some((2, true)));
         assert_eq!(
-            picker.find_clickable("wikipedia", Some("link")),
+            Option::<u64>::from(SnapshotNodePicker {
+                snap: &snap,
+                match_text: None,
+                role: None,
+            }),
+            Some(1)
+        );
+        assert_eq!(
+            Option::<(u64, bool)>::from(SnapshotNodePicker {
+                snap: &snap,
+                match_text: Some("duckduckgo"),
+                role: None,
+            }),
+            Some((2, true))
+        );
+        assert_eq!(
+            Option::<(u64, bool)>::from(SnapshotNodePicker {
+                snap: &snap,
+                match_text: Some("wikipedia"),
+                role: Some("link"),
+            }),
             Some((7, true))
         );
         assert_eq!(
-            picker.find_clickable("travel guide", Some("link")),
+            Option::<(u64, bool)>::from(SnapshotNodePicker {
+                snap: &snap,
+                match_text: Some("travel guide"),
+                role: Some("link"),
+            }),
             Some((9, false))
         );
-        assert_eq!(picker.find_clickable("missing", None), None);
+        assert_eq!(
+            Option::<(u64, bool)>::from(SnapshotNodePicker {
+                snap: &snap,
+                match_text: Some("missing"),
+                role: None,
+            }),
+            None
+        );
     }
 }

@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::thread;
 use std::time::Duration;
 
@@ -27,7 +28,8 @@ impl DemoTerminalRunner<'_> {
                     .find(|tab| tab.get("is_active").and_then(Value::as_bool) == Some(true))
                     .or_else(|| tabs.last());
                 if let Some(root) = active.and_then(|tab| tab.get("root"))
-                    && let Some((term_pane, pid)) = StageLayout(root).find_terminal()
+                    && let Some((term_pane, pid)) =
+                        Option::<(Value, Option<String>)>::from(StageLayout(root))
                 {
                     let ready = pid.is_some();
                     found_term = Some((term_pane, pid, snap));
@@ -54,14 +56,31 @@ impl DemoTerminalRunner<'_> {
                 json!({ "tabs": snap["tabs"], "focused": focused }),
             );
         }
-        let _ = self.wait_for_prompt(pid.as_deref());
-        let _ = TerminalLineRunner(self).send(
-            pid.as_deref(),
-            "$env.PROMPT_COMMAND_RIGHT = {|| \"\" }; clear",
-        );
+        let _ = String::from(TerminalLineRunner {
+            runner: self,
+            pid: pid.as_deref(),
+            command: "",
+            baseline: "",
+        });
+        let clear_text = "$env.PROMPT_COMMAND_RIGHT = {|| \"\" }; clear";
+        let clear_args = match pid.as_deref() {
+            Some(id) => json!({ "terminal": id, "text": clear_text, "enter": true }),
+            None => json!({ "text": clear_text, "enter": true }),
+        };
+        let _ = self.session.call("terminal_send", clear_args);
         thread::sleep(Duration::from_millis(350));
-        let baseline = self.wait_for_prompt(pid.as_deref());
-        TerminalLineRunner(self).run_lines(pid.as_deref(), command, &baseline)?;
+        let baseline = String::from(TerminalLineRunner {
+            runner: self,
+            pid: pid.as_deref(),
+            command: "",
+            baseline: "",
+        });
+        <()>::try_from(TerminalLineRunner {
+            runner: self,
+            pid: pid.as_deref(),
+            command,
+            baseline: &baseline,
+        })?;
         if pid.is_none() {
             thread::sleep(Duration::from_millis(1600));
             let _ = self.session.call(
@@ -71,15 +90,25 @@ impl DemoTerminalRunner<'_> {
         }
         Ok(())
     }
+}
 
-    fn wait_for_prompt(&mut self, pid: Option<&str>) -> String {
-        let Some(id) = pid else {
+struct TerminalLineRunner<'a, 'b> {
+    runner: &'a mut DemoTerminalRunner<'b>,
+    pid: Option<&'a str>,
+    command: &'a str,
+    baseline: &'a str,
+}
+
+impl From<TerminalLineRunner<'_, '_>> for String {
+    fn from(req: TerminalLineRunner<'_, '_>) -> Self {
+        let Some(id) = req.pid else {
             thread::sleep(Duration::from_millis(1200));
             return String::new();
         };
         let mut text = String::new();
         for _ in 0..16 {
-            if let Ok((false, out)) = self
+            if let Ok((false, out)) = req
+                .runner
                 .session
                 .call("read_terminal", json!({ "terminal": id }))
                 && !out.trim().is_empty()
@@ -92,60 +121,54 @@ impl DemoTerminalRunner<'_> {
         thread::sleep(Duration::from_millis(350));
         text
     }
-
-    fn wait_for_output(&mut self, id: &str, baseline: &str) {
-        let baseline_trimmed = baseline.trim();
-        let (mut prev, mut stable) = (String::new(), 0u8);
-        for _ in 0..30 {
-            if let Ok((false, out)) = self
-                .session
-                .call("read_terminal", json!({ "terminal": id }))
-                && out.trim() != baseline_trimmed
-                && out.lines().filter(|l| !l.trim().is_empty()).count() >= 2
-            {
-                stable = if out == prev { stable + 1 } else { 0 };
-                prev = out;
-                if stable >= 2 {
-                    break;
-                }
-            }
-            thread::sleep(Duration::from_millis(400));
-        }
-    }
 }
 
-struct TerminalLineRunner<'a, 'b>(&'a mut DemoTerminalRunner<'b>);
+impl TryFrom<TerminalLineRunner<'_, '_>> for () {
+    type Error = Box<dyn Error + Send + Sync>;
 
-impl TerminalLineRunner<'_, '_> {
-    fn send(&mut self, pid: Option<&str>, text: &str) -> Result<(bool, String)> {
-        let args = match pid {
-            Some(id) => json!({ "terminal": id, "text": text, "enter": true }),
-            None => json!({ "text": text, "enter": true }),
-        };
-        self.0.session.call("terminal_send", args)
-    }
-
-    fn run_lines(
-        &mut self,
-        pid: Option<&str>,
-        command: &str,
-        initial_baseline: &str,
-    ) -> Result<()> {
-        let mut baseline = initial_baseline.to_owned();
-        let lines: Vec<&str> = command
+    fn try_from(req: TerminalLineRunner<'_, '_>) -> Result<Self> {
+        let mut baseline = req.baseline.to_owned();
+        let lines: Vec<&str> = req
+            .command
             .lines()
             .map(str::trim)
             .filter(|line| !line.is_empty())
             .collect();
         for (idx, line) in lines.iter().enumerate() {
-            let (serr, stxt) = self.send(pid, line)?;
+            let args = match req.pid {
+                Some(id) => json!({ "terminal": id, "text": line, "enter": true }),
+                None => json!({ "text": line, "enter": true }),
+            };
+            let (serr, stxt) = req.runner.session.call("terminal_send", args)?;
             if serr {
                 return Err(format!("terminal_send failed: {stxt}").into());
             }
-            if let Some(id) = pid {
-                self.0.wait_for_output(id, &baseline);
+            if let Some(id) = req.pid {
+                let baseline_trimmed = baseline.trim();
+                let (mut prev, mut stable) = (String::new(), 0u8);
+                for _ in 0..30 {
+                    if let Ok((false, out)) = req
+                        .runner
+                        .session
+                        .call("read_terminal", json!({ "terminal": id }))
+                        && out.trim() != baseline_trimmed
+                        && out.lines().filter(|l| !l.trim().is_empty()).count() >= 2
+                    {
+                        stable = if out == prev { stable + 1 } else { 0 };
+                        prev = out;
+                        if stable >= 2 {
+                            break;
+                        }
+                    }
+                    thread::sleep(Duration::from_millis(400));
+                }
                 if idx + 1 < lines.len() {
-                    baseline = self.0.wait_for_prompt(Some(id));
+                    baseline = String::from(TerminalLineRunner {
+                        runner: req.runner,
+                        pid: Some(id),
+                        command: "",
+                        baseline: "",
+                    });
                 }
             } else if idx + 1 < lines.len() {
                 thread::sleep(Duration::from_millis(2500));

@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::error::Error;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -9,7 +10,7 @@ use serde_json::{Value, json};
 use crate::Result;
 use crate::demo::storage::publish::DemoEnvConfig;
 
-use super::spec::{PaneSpec, StepSpec};
+use super::spec::StepSpec;
 
 pub(crate) struct DemoPaths<'a>(pub &'a Path);
 
@@ -79,71 +80,63 @@ impl DemoPaths<'_> {
 pub(crate) struct WallpaperSpec {
     pub width: u32,
     pub height: u32,
+    pub dark: bool,
 }
 
-impl WallpaperSpec {
-    pub(crate) fn render_png(&self) -> Result<Vec<u8>> {
-        let mut raw = Vec::with_capacity((self.height as usize) * (1 + (self.width as usize) * 3));
-        for y in 0..self.height {
+impl TryFrom<WallpaperSpec> for Vec<u8> {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(spec: WallpaperSpec) -> Result<Self> {
+        let mut raw = Vec::with_capacity((spec.height as usize) * (1 + (spec.width as usize) * 3));
+        for y in 0..spec.height {
             raw.push(0);
-            let v = f64::from(y) / f64::from(self.height - 1);
-            for x in 0..self.width {
-                let u = f64::from(x) / f64::from(self.width - 1);
-                let r = (224.0 + 14.0 * (1.0 - u) * (1.0 - v) + 10.0 * v * u).min(255.0) as u8;
-                let g = (226.0 + 14.0 * (1.0 - v) + 10.0 * (1.0 - (u - 0.5).abs() * 2.0) * v)
-                    .min(255.0) as u8;
-                let b = (240.0 + 12.0 * (1.0 - v) + 8.0 * (1.0 - u) * v).min(255.0) as u8;
+            let v = f64::from(y) / f64::from(spec.height - 1);
+            for x in 0..spec.width {
+                let u = f64::from(x) / f64::from(spec.width - 1);
+                let (r, g, b) = if spec.dark {
+                    (
+                        (18.0 + 18.0 * (1.0 - u) * (1.0 - v) + 12.0 * v * u).min(255.0) as u8,
+                        (22.0 + 16.0 * (1.0 - v) + 14.0 * (1.0 - (u - 0.5).abs() * 2.0) * v)
+                            .min(255.0) as u8,
+                        (36.0 + 24.0 * u * (1.0 - v) + 18.0 * (1.0 - u) * v).min(255.0) as u8,
+                    )
+                } else {
+                    (
+                        (224.0 + 14.0 * (1.0 - u) * (1.0 - v) + 10.0 * v * u).min(255.0) as u8,
+                        (226.0 + 14.0 * (1.0 - v) + 10.0 * (1.0 - (u - 0.5).abs() * 2.0) * v)
+                            .min(255.0) as u8,
+                        (240.0 + 12.0 * (1.0 - v) + 8.0 * (1.0 - u) * v).min(255.0) as u8,
+                    )
+                };
                 raw.extend_from_slice(&[r, g, b]);
             }
         }
-        self.write_png_bytes(&raw)
-    }
-
-    pub(crate) fn render_dark_png(&self) -> Result<Vec<u8>> {
-        let mut raw = Vec::with_capacity((self.height as usize) * (1 + (self.width as usize) * 3));
-        for y in 0..self.height {
-            raw.push(0);
-            let v = f64::from(y) / f64::from(self.height - 1);
-            for x in 0..self.width {
-                let u = f64::from(x) / f64::from(self.width - 1);
-                let r = (18.0 + 18.0 * (1.0 - u) * (1.0 - v) + 12.0 * v * u).min(255.0) as u8;
-                let g = (22.0 + 16.0 * (1.0 - v) + 14.0 * (1.0 - (u - 0.5).abs() * 2.0) * v)
-                    .min(255.0) as u8;
-                let b = (36.0 + 24.0 * u * (1.0 - v) + 18.0 * (1.0 - u) * v).min(255.0) as u8;
-                raw.extend_from_slice(&[r, g, b]);
-            }
-        }
-        self.write_png_bytes(&raw)
-    }
-
-    fn write_png_bytes(&self, raw: &[u8]) -> Result<Vec<u8>> {
         let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
-        encoder.write_all(raw)?;
+        encoder.write_all(&raw)?;
         let idat = encoder.finish()?;
         let mut ihdr = Vec::with_capacity(13);
-        ihdr.extend_from_slice(&self.width.to_be_bytes());
-        ihdr.extend_from_slice(&self.height.to_be_bytes());
+        ihdr.extend_from_slice(&spec.width.to_be_bytes());
+        ihdr.extend_from_slice(&spec.height.to_be_bytes());
         ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
-        let mut png = Vec::from(&b"\x89PNG\r\n\x1a\n"[..]);
-        self.write_chunk(&mut png, b"IHDR", &ihdr);
-        self.write_chunk(&mut png, b"IDAT", &idat);
-        self.write_chunk(&mut png, b"IEND", &[]);
-        Ok(png)
-    }
-
-    fn write_chunk(&self, out: &mut Vec<u8>, tag: &[u8; 4], data: &[u8]) {
-        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
-        out.extend_from_slice(tag);
-        out.extend_from_slice(data);
-        let mut crc: u32 = 0xffff_ffff;
-        for &byte in tag.iter().chain(data.iter()) {
-            crc ^= u32::from(byte);
-            for _ in 0..8 {
-                let mask = (crc & 1).wrapping_neg();
-                crc = (crc >> 1) ^ (0xedb8_8320 & mask);
+        let write_chunk = |out: &mut Vec<u8>, tag: &[u8; 4], data: &[u8]| {
+            out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+            out.extend_from_slice(tag);
+            out.extend_from_slice(data);
+            let mut crc: u32 = 0xffff_ffff;
+            for &byte in tag.iter().chain(data.iter()) {
+                crc ^= u32::from(byte);
+                for _ in 0..8 {
+                    let mask = (crc & 1).wrapping_neg();
+                    crc = (crc >> 1) ^ (0xedb8_8320 & mask);
+                }
             }
-        }
-        out.extend_from_slice(&(!crc).to_be_bytes());
+            out.extend_from_slice(&(!crc).to_be_bytes());
+        };
+        let mut png = Vec::from(&b"\x89PNG\r\n\x1a\n"[..]);
+        write_chunk(&mut png, b"IHDR", &ihdr);
+        write_chunk(&mut png, b"IDAT", &idat);
+        write_chunk(&mut png, b"IEND", &[]);
+        Ok(png)
     }
 }
 
@@ -155,7 +148,23 @@ impl<'a> StageLayoutMut<'a> {
         focused_pane: Option<&str>,
         prefer_url: Option<&str>,
     ) -> Option<String> {
-        let stacks = self.find_pane_stacks_mut(focused_pane)?;
+        let mut stack = vec![self.0];
+        let mut target_stacks = None;
+        while let Some(node) = stack.pop() {
+            if node.get("kind").and_then(Value::as_str) == Some("pane") {
+                let matches = focused_pane
+                    .is_none_or(|target| node.get("id").and_then(Value::as_str) == Some(target));
+                if matches {
+                    target_stacks = node.get_mut("stacks").and_then(Value::as_array_mut);
+                    break;
+                }
+            } else if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
+                for child in children.iter_mut().rev() {
+                    stack.push(child);
+                }
+            }
+        }
+        let stacks = target_stacks?;
         if stacks.len() <= 1 {
             return None;
         }
@@ -179,25 +188,6 @@ impl<'a> StageLayoutMut<'a> {
             .unwrap_or_default();
         *stacks = vec![active];
         Some(id)
-    }
-
-    fn find_pane_stacks_mut(self, focused_pane: Option<&str>) -> Option<&'a mut Vec<Value>> {
-        if self.0.get("kind").and_then(Value::as_str) == Some("pane") {
-            let matches = focused_pane
-                .is_none_or(|target| self.0.get("id").and_then(Value::as_str) == Some(target));
-            if matches {
-                return self.0.get_mut("stacks").and_then(Value::as_array_mut);
-            }
-            return None;
-        }
-        if let Some(children) = self.0.get_mut("children").and_then(Value::as_array_mut) {
-            for child in children {
-                if let Some(stacks) = StageLayoutMut(child).find_pane_stacks_mut(focused_pane) {
-                    return Some(stacks);
-                }
-            }
-        }
-        None
     }
 }
 
@@ -234,64 +224,37 @@ impl StageLayout<'_> {
         }
         None
     }
+}
 
-    pub(crate) fn collect_panes(&self, out: &mut Vec<Value>) {
-        if self.0.get("kind").and_then(Value::as_str) == Some("pane") {
-            out.push(self.0.clone());
-            return;
-        }
-        if let Some(children) = self.0.get("children").and_then(Value::as_array) {
-            for child in children {
-                StageLayout(child).collect_panes(out);
-            }
-        }
-    }
-
-    pub(crate) fn find_terminal(&self) -> Option<(Value, Option<String>)> {
-        if self.0.get("kind").and_then(Value::as_str) == Some("pane") {
-            for stack in self.0.get("stacks").and_then(Value::as_array)? {
-                let kind = stack.get("kind").and_then(Value::as_str).unwrap_or("");
-                let url = stack.get("url").and_then(Value::as_str).unwrap_or("");
-                let pid = stack
-                    .get("process_id")
-                    .and_then(Value::as_str)
-                    .filter(|value| !value.is_empty())
-                    .map(str::to_owned);
-                let is_term = kind == "terminal"
-                    || url.contains("://terminal")
-                    || (pid.is_some() && url.is_empty());
-                if is_term {
-                    return Some((self.0.clone(), pid));
+impl From<StageLayout<'_>> for Option<(Value, Option<String>)> {
+    fn from(layout: StageLayout<'_>) -> Self {
+        let mut stack = vec![layout.0];
+        while let Some(node) = stack.pop() {
+            if node.get("kind").and_then(Value::as_str) == Some("pane") {
+                if let Some(stacks) = node.get("stacks").and_then(Value::as_array) {
+                    for item in stacks {
+                        let kind = item.get("kind").and_then(Value::as_str).unwrap_or("");
+                        let url = item.get("url").and_then(Value::as_str).unwrap_or("");
+                        let pid = item
+                            .get("process_id")
+                            .and_then(Value::as_str)
+                            .filter(|value| !value.is_empty())
+                            .map(str::to_owned);
+                        let is_term = kind == "terminal"
+                            || url.contains("://terminal")
+                            || (pid.is_some() && url.is_empty());
+                        if is_term {
+                            return Some((node.clone(), pid));
+                        }
+                    }
                 }
-            }
-            return None;
-        }
-        for child in self.0.get("children").and_then(Value::as_array)? {
-            if let Some(found) = StageLayout(child).find_terminal() {
-                return Some(found);
+            } else if let Some(children) = node.get("children").and_then(Value::as_array) {
+                for child in children.iter().rev() {
+                    stack.push(child);
+                }
             }
         }
         None
-    }
-
-    pub(crate) fn split_existing(&self, anchor_id: &str) -> (Option<Value>, Option<Value>) {
-        let mut all_panes = Vec::new();
-        self.collect_panes(&mut all_panes);
-        let mut existing_term = None;
-        let mut existing_top = None;
-        for pane in all_panes {
-            if pane.get("id").and_then(Value::as_str) == Some(anchor_id) {
-                continue;
-            }
-            if StageLayout(&pane).find_terminal().is_some() && existing_term.is_none() {
-                let mut cloned = pane;
-                cloned["is_zoomed"] = json!(false);
-                existing_term = Some(cloned);
-            } else if existing_top.is_none() {
-                existing_top = Some(pane);
-            }
-        }
-        (existing_top, existing_term)
     }
 }
 
@@ -301,25 +264,19 @@ pub(crate) struct LayoutBuilder<'a> {
     pub docker_sock: &'a str,
 }
 
-impl LayoutBuilder<'_> {
-    pub(crate) fn format_tpl(&self, raw: &str) -> String {
-        raw.replace("{repo}", &self.repo.display().to_string())
-            .replace("{workspace}", &self.workspace.display().to_string())
-            .replace("{docker_sock}", self.docker_sock)
-    }
+pub(crate) struct TabLayoutBuilder<'a> {
+    pub builder: &'a LayoutBuilder<'a>,
+    pub snap: &'a Value,
+    pub step: &'a StepSpec,
+}
 
-    pub(crate) fn make_pane(url: &str, kind: &str) -> Value {
-        json!({ "kind": "pane", "is_zoomed": false, "stacks": [{ "url": url, "kind": kind }] })
-    }
-
-    pub(crate) fn build_beside(
-        &self,
-        snap: &Value,
-        right_specs: &[PaneSpec],
-        weights: Option<&[f64]>,
-        col_weights: Option<&[f64]>,
-        preserve_terminal: bool,
-    ) -> Option<Value> {
+impl From<&TabLayoutBuilder<'_>> for Option<Value> {
+    fn from(req: &TabLayoutBuilder<'_>) -> Self {
+        let TabLayoutBuilder {
+            builder,
+            snap,
+            step,
+        } = *req;
         let pane_id = snap.pointer("/focused/pane").and_then(Value::as_str)?;
         let mut tabs = snap.get("tabs").and_then(Value::as_array)?.clone();
         let idx = tabs
@@ -328,28 +285,61 @@ impl LayoutBuilder<'_> {
         let root = tabs[idx]["root"].clone();
         let mut anchor = StageLayout(&root).find_pane(pane_id)?;
         anchor["is_zoomed"] = json!(false);
-        let (existing_top, existing_term) = StageLayout(&root).split_existing(pane_id);
-        let first = right_specs.first()?;
-        let top_url = self.format_tpl(&first.url);
-        let rhs = match (right_specs.get(1), preserve_terminal, existing_term) {
-            (None, false, term) => {
-                PaneSlot(existing_top.or(term)).reuse_or_replace(&top_url, &first.kind)
+        let mut stack = vec![&root];
+        let (mut existing_top, mut existing_term) = (None, None);
+        while let Some(node) = stack.pop() {
+            if node.get("kind").and_then(Value::as_str) == Some("pane") {
+                if node.get("id").and_then(Value::as_str) == Some(pane_id) {
+                    continue;
+                }
+                if Option::<(Value, Option<String>)>::from(StageLayout(node)).is_some()
+                    && existing_term.is_none()
+                {
+                    let mut cloned = node.clone();
+                    cloned["is_zoomed"] = json!(false);
+                    existing_term = Some(cloned);
+                } else if existing_top.is_none() {
+                    existing_top = Some(node.clone());
+                }
+            } else if let Some(children) = node.get("children").and_then(Value::as_array) {
+                for child in children.iter().rev() {
+                    stack.push(child);
+                }
             }
-            (None, true, Some(term)) => {
-                let top_pane = PaneSlot(existing_top).reuse_or_replace(&top_url, &first.kind);
-                json!({ "kind": "split", "direction": "column", "flex_weights": col_weights.unwrap_or(&[1.0, 1.0]), "children": [top_pane, term] })
-            }
-            (None, true, None) => PaneSlot(existing_top).reuse_or_replace(&top_url, &first.kind),
-            (Some(bot), _, Some(term)) if bot.kind == "terminal" => {
-                let top_pane = PaneSlot(existing_top).reuse_or_replace(&top_url, &first.kind);
-                json!({ "kind": "split", "direction": "column", "flex_weights": col_weights.unwrap_or(&[1.0, 1.0]), "children": [top_pane, term] })
-            }
-            (Some(bot), _, _) => {
-                let top_pane = PaneSlot(existing_top).reuse_or_replace(&top_url, &first.kind);
-                json!({ "kind": "split", "direction": "column", "flex_weights": col_weights.unwrap_or(&[1.0, 1.0]), "children": [top_pane, Self::make_pane(&self.format_tpl(&bot.url), &bot.kind)] })
+        }
+        let first = step.panes.first()?;
+        let fmt_tpl = |raw: &str| {
+            raw.replace("{repo}", &builder.repo.display().to_string())
+                .replace("{workspace}", &builder.workspace.display().to_string())
+                .replace("{docker_sock}", builder.docker_sock)
+        };
+        let top_url = fmt_tpl(&first.url);
+        let col_weights = if step.column_weights.is_empty() {
+            &[1.0, 1.0][..]
+        } else {
+            &step.column_weights
+        };
+        let row_weights = if step.weights.is_empty() {
+            &[1.0, 1.0][..]
+        } else {
+            &step.weights
+        };
+        let top_slot = |existing| Value::from(PaneSlot(existing, &top_url, &first.kind));
+        let rhs = match (step.panes.get(1), step.preserve_terminal, existing_term) {
+            (None, false, term) => top_slot(existing_top.or(term)),
+            (None, true, None) => top_slot(existing_top),
+            (bot, _, term) => {
+                let top_pane = top_slot(existing_top);
+                let bottom = match (bot, term) {
+                    (None, Some(t)) => t,
+                    (Some(b), Some(t)) if b.kind == "terminal" => t,
+                    (Some(b), _) => Value::from(PaneSlot(None, &fmt_tpl(&b.url), &b.kind)),
+                    (None, None) => return None,
+                };
+                json!({ "kind": "split", "direction": "column", "flex_weights": col_weights, "children": [top_pane, bottom] })
             }
         };
-        let mut new_root = json!({ "kind": "split", "direction": "row", "flex_weights": weights.unwrap_or(&[1.0, 1.0]), "children": [anchor, rhs] });
+        let mut new_root = json!({ "kind": "split", "direction": "row", "flex_weights": row_weights, "children": [anchor, rhs] });
         if root.get("kind").and_then(Value::as_str) == Some("split")
             && let Some(old_id) = root.get("id").and_then(Value::as_str)
         {
@@ -360,10 +350,18 @@ impl LayoutBuilder<'_> {
     }
 }
 
-pub(crate) struct TabLayoutBuilder<'a>(pub &'a LayoutBuilder<'a>);
-
-impl TabLayoutBuilder<'_> {
-    pub(crate) fn build(&self, snap: &Value, step: &StepSpec) -> Option<Value> {
+impl From<TabLayoutBuilder<'_>> for Option<Value> {
+    fn from(req: TabLayoutBuilder<'_>) -> Self {
+        let TabLayoutBuilder {
+            builder,
+            snap,
+            step,
+        } = req;
+        let fmt_tpl = |raw: &str| {
+            raw.replace("{repo}", &builder.repo.display().to_string())
+                .replace("{workspace}", &builder.workspace.display().to_string())
+                .replace("{docker_sock}", builder.docker_sock)
+        };
         let pane_id = snap.pointer("/focused/pane").and_then(Value::as_str)?;
         let mut tabs = snap.get("tabs").and_then(Value::as_array)?.clone();
         let idx = tabs
@@ -376,7 +374,7 @@ impl TabLayoutBuilder<'_> {
             let rhs_panes: Vec<Value> = step
                 .panes
                 .iter()
-                .map(|p| LayoutBuilder::make_pane(&self.0.format_tpl(&p.url), &p.kind))
+                .map(|p| Value::from(PaneSlot(None, &fmt_tpl(&p.url), &p.kind)))
                 .collect();
             let rhs = if rhs_panes.len() == 1 {
                 rhs_panes[0].clone()
@@ -399,7 +397,7 @@ impl TabLayoutBuilder<'_> {
         let tab_children: Vec<Value> = step
             .tab_panes
             .iter()
-            .map(|p| LayoutBuilder::make_pane(&self.0.format_tpl(&p.url), &p.kind))
+            .map(|p| Value::from(PaneSlot(None, &fmt_tpl(&p.url), &p.kind)))
             .collect();
         let tab_root = if tab_children.len() == 1 {
             tab_children[0].clone()
@@ -421,16 +419,16 @@ impl TabLayoutBuilder<'_> {
     }
 }
 
-pub(crate) struct PaneSlot(pub Option<Value>);
+pub(crate) struct PaneSlot<'a>(pub Option<Value>, pub &'a str, pub &'a str);
 
-impl PaneSlot {
-    pub(crate) fn reuse_or_replace(self, url: &str, kind: &str) -> Value {
-        let Some(mut pane) = self.0 else {
-            return LayoutBuilder::make_pane(url, kind);
+impl From<PaneSlot<'_>> for Value {
+    fn from(PaneSlot(existing, url, kind): PaneSlot<'_>) -> Self {
+        let Some(mut pane) = existing else {
+            return json!({ "kind": "pane", "is_zoomed": false, "stacks": [{ "url": url, "kind": kind }] });
         };
         pane["is_zoomed"] = json!(false);
         let Some(stacks) = pane.get_mut("stacks").and_then(Value::as_array_mut) else {
-            return LayoutBuilder::make_pane(url, kind);
+            return json!({ "kind": "pane", "is_zoomed": false, "stacks": [{ "url": url, "kind": kind }] });
         };
         let target_norm = url.replacen("file:///private/tmp/", "file:///tmp/", 1);
         let found = stacks.iter().position(|s| {
@@ -524,12 +522,18 @@ mod tests {
 
     #[test]
     fn dark_wallpaper_is_valid_png_and_darker_than_light() {
-        let spec = WallpaperSpec {
+        let light = Vec::<u8>::try_from(WallpaperSpec {
             width: 32,
             height: 20,
-        };
-        let light = spec.render_png().expect("light png");
-        let dark = spec.render_dark_png().expect("dark png");
+            dark: false,
+        })
+        .expect("light png");
+        let dark = Vec::<u8>::try_from(WallpaperSpec {
+            width: 32,
+            height: 20,
+            dark: true,
+        })
+        .expect("dark png");
         assert!(light.starts_with(b"\x89PNG\r\n\x1a\n"));
         assert!(dark.starts_with(b"\x89PNG\r\n\x1a\n"));
         assert_ne!(light, dark);

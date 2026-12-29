@@ -1,3 +1,5 @@
+use std::error::Error;
+
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -45,12 +47,11 @@ pub(crate) struct SnapshotExpect {
 }
 
 impl SnapshotExpect {
-    pub(crate) fn is_empty(&self) -> bool {
-        self.dom_contains.is_empty() && self.dom_absent.is_empty() && self.roles_present.is_empty()
-    }
-
     pub(crate) fn verify(&self, snap: &Value, label: &str) -> Result<()> {
-        if self.is_empty() {
+        if self.dom_contains.is_empty()
+            && self.dom_absent.is_empty()
+            && self.roles_present.is_empty()
+        {
             return Ok(());
         }
         let mut texts = Vec::new();
@@ -141,43 +142,46 @@ impl LogAudit<'_> {
 pub(crate) struct PngDiff<'a> {
     pub baseline: &'a PngSurface,
     pub candidate: &'a PngSurface,
+    pub tolerance: u8,
+    pub limit: Option<(f32, &'a str)>,
 }
 
-impl PngDiff<'_> {
-    pub(crate) fn changed_ratio(&self, channel_tolerance: u8) -> Result<f32> {
-        if self.baseline.width != self.candidate.width
-            || self.baseline.height != self.candidate.height
+impl TryFrom<PngDiff<'_>> for f32 {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(diff: PngDiff<'_>) -> Result<Self> {
+        if diff.baseline.width != diff.candidate.width
+            || diff.baseline.height != diff.candidate.height
         {
             return Err(format!(
                 "visual diff dimension mismatch: baseline {}x{} vs candidate {}x{}",
-                self.baseline.width,
-                self.baseline.height,
-                self.candidate.width,
-                self.candidate.height
+                diff.baseline.width,
+                diff.baseline.height,
+                diff.candidate.width,
+                diff.candidate.height
             )
             .into());
         }
-        let total = self.baseline.width.saturating_mul(self.baseline.height);
-        if total == 0 {
-            return Ok(0.0);
-        }
-        let mut changed = 0usize;
-        for pixel_idx in 0..total {
-            let a = pixel_idx * self.baseline.channels;
-            let b = pixel_idx * self.candidate.channels;
-            let dr = self.baseline.pixels[a].abs_diff(self.candidate.pixels[b]);
-            let dg = self.baseline.pixels[a + 1].abs_diff(self.candidate.pixels[b + 1]);
-            let db = self.baseline.pixels[a + 2].abs_diff(self.candidate.pixels[b + 2]);
-            if dr.max(dg).max(db) > channel_tolerance {
-                changed += 1;
+        let total = diff.baseline.width.saturating_mul(diff.baseline.height);
+        let ratio = if total == 0 {
+            0.0
+        } else {
+            let mut changed = 0usize;
+            for pixel_idx in 0..total {
+                let a = pixel_idx * diff.baseline.channels;
+                let b = pixel_idx * diff.candidate.channels;
+                let dr = diff.baseline.pixels[a].abs_diff(diff.candidate.pixels[b]);
+                let dg = diff.baseline.pixels[a + 1].abs_diff(diff.candidate.pixels[b + 1]);
+                let db = diff.baseline.pixels[a + 2].abs_diff(diff.candidate.pixels[b + 2]);
+                if dr.max(dg).max(db) > diff.tolerance {
+                    changed += 1;
+                }
             }
-        }
-        Ok(changed as f32 / total as f32)
-    }
-
-    pub(crate) fn verify_within(&self, max_diff_ratio: f32, label: &str) -> Result<f32> {
-        let ratio = self.changed_ratio(6)?;
-        if ratio > max_diff_ratio {
+            changed as f32 / total as f32
+        };
+        if let Some((max_diff_ratio, label)) = diff.limit
+            && ratio > max_diff_ratio
+        {
             return Err(format!(
                 "[{label}] visual diff {:.2}% exceeds budget {:.2}%",
                 ratio * 100.0,
@@ -187,7 +191,9 @@ impl PngDiff<'_> {
         }
         Ok(ratio)
     }
+}
 
+impl PngDiff<'_> {
     pub(crate) fn report_against_bytes(
         existing_bytes: &[u8],
         candidate: &PngSurface,
@@ -197,14 +203,20 @@ impl PngDiff<'_> {
         let Ok(baseline) = PngSurface::try_from(existing_bytes) else {
             return Ok(());
         };
-        let diff = PngDiff {
+        if let Some(limit) = max_diff_ratio {
+            let ratio = f32::try_from(PngDiff {
+                baseline: &baseline,
+                candidate,
+                tolerance: 6,
+                limit: Some((limit, label)),
+            })?;
+            println!("  [visual-diff] {label}: {:.2}%", ratio * 100.0);
+        } else if let Ok(ratio) = f32::try_from(PngDiff {
             baseline: &baseline,
             candidate,
-        };
-        if let Some(limit) = max_diff_ratio {
-            let ratio = diff.verify_within(limit, label)?;
-            println!("  [visual-diff] {label}: {:.2}%", ratio * 100.0);
-        } else if let Ok(ratio) = diff.changed_ratio(6) {
+            tolerance: 6,
+            limit: None,
+        }) {
             println!("  [visual-diff] {label}: {:.2}%", ratio * 100.0);
         }
         Ok(())
@@ -287,20 +299,22 @@ mod tests {
             pixels: vec![250, 10, 10, 20, 20, 20, 30, 30, 30, 40, 40, 40],
         };
         assert_eq!(
-            PngDiff {
+            f32::try_from(PngDiff {
                 baseline: &base,
                 candidate: &same,
-            }
-            .verify_within(0.01, "same")
+                tolerance: 6,
+                limit: Some((0.01, "same")),
+            })
             .unwrap(),
             0.0
         );
         assert!(
-            PngDiff {
+            f32::try_from(PngDiff {
                 baseline: &base,
                 candidate: &changed,
-            }
-            .verify_within(0.10, "changed")
+                tolerance: 6,
+                limit: Some((0.10, "changed")),
+            })
             .is_err()
         );
     }
