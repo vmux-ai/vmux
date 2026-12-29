@@ -51,9 +51,19 @@ impl From<&GitDirectoryNavigation> for DirectoryState {
         let Some(current) = navigation.current.as_ref() else {
             return Self::default();
         };
+        let parent_entries = if navigation.show_hidden {
+            current.parent_entries.clone()
+        } else {
+            current
+                .parent_entries
+                .iter()
+                .filter(|entry| !entry.name.starts_with('.'))
+                .cloned()
+                .collect()
+        };
         Self {
             path: current.path.to_string_lossy().into_owned(),
-            parent_entries: current.visible_parent_entries(navigation.show_hidden),
+            parent_entries,
             entries: current.visible_entries(navigation.show_hidden),
             children: navigation
                 .preview
@@ -76,17 +86,26 @@ struct DirectoryListing {
 
 impl DirectoryListing {
     fn read(path: &Path) -> Self {
-        let path = Self::initial_path(path);
+        let mut current = path.to_path_buf();
+        while !current.is_dir() && current.pop() {}
+        let path = if current.is_dir() && !current.as_os_str().is_empty() {
+            current
+        } else {
+            vmux_path::UserHome::current()
+                .map(PathBuf::from)
+                .filter(|home| home.is_dir())
+                .unwrap_or_else(|| PathBuf::from("/"))
+        };
         let parent_path = path.parent().map(Path::to_path_buf);
         let parent_entries = parent_path
             .as_deref()
-            .map(Self::read_entries)
+            .map(|parent| DirectoryEntries::from(parent).0)
             .unwrap_or_default();
         let repo_root = super::repository::Repository::discover(&path)
             .ok()
             .map(|repository| repository.0);
         Self {
-            entries: Self::read_entries(&path),
+            entries: DirectoryEntries::from(path.as_path()).0,
             path,
             parent_path,
             parent_entries,
@@ -94,28 +113,15 @@ impl DirectoryListing {
         }
     }
 
-    fn initial_path(path: &Path) -> PathBuf {
-        let mut current = path.to_path_buf();
-        while !current.is_dir() && current.pop() {}
-        if current.is_dir() && !current.as_os_str().is_empty() {
-            return current;
-        }
-        vmux_path::UserHome::current()
-            .map(PathBuf::from)
-            .filter(|home| home.is_dir())
-            .unwrap_or_else(|| PathBuf::from("/"))
-    }
-
-    fn read_entries(path: &Path) -> Vec<FileDirEntry> {
-        DirectoryEntries::from(path).0
-    }
-
     fn visible_entries(&self, show_hidden: bool) -> Vec<FileDirEntry> {
-        Self::visible(&self.entries, show_hidden)
-    }
-
-    fn visible_parent_entries(&self, show_hidden: bool) -> Vec<FileDirEntry> {
-        Self::visible(&self.parent_entries, show_hidden)
+        if show_hidden {
+            return self.entries.clone();
+        }
+        self.entries
+            .iter()
+            .filter(|entry| !entry.name.starts_with('.'))
+            .cloned()
+            .collect()
     }
 
     fn visible_entry(&self, show_hidden: bool, index: usize) -> Option<&FileDirEntry> {
@@ -126,17 +132,6 @@ impl DirectoryListing {
             .iter()
             .filter(|entry| !entry.name.starts_with('.'))
             .nth(index)
-    }
-
-    fn visible(entries: &[FileDirEntry], show_hidden: bool) -> Vec<FileDirEntry> {
-        if show_hidden {
-            return entries.to_vec();
-        }
-        entries
-            .iter()
-            .filter(|entry| !entry.name.starts_with('.'))
-            .cloned()
-            .collect()
     }
 
     #[cfg(test)]

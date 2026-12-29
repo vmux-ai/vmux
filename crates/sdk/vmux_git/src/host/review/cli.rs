@@ -10,7 +10,7 @@ use crate::platform::{ConfiguredCommand, GhExecutable, PlatformQuery};
 pub(super) struct GitHubCli(pub(super) PathBuf, pub(super) CancelToken);
 
 impl GitHubCli {
-    const TIMEOUT: Duration = Duration::from_secs(30);
+    pub(super) const TIMEOUT: Duration = Duration::from_secs(30);
     const MAX_OUTPUT_BYTES: usize = 1024 * 1024;
 
     pub(super) fn submit_review(
@@ -19,41 +19,19 @@ impl GitHubCli {
         payload_json: &str,
     ) -> Result<String, String> {
         let endpoint = format!("repos/{{owner}}/{{repo}}/pulls/{pr_number}/reviews");
-        let mut command = self.base_command();
-        command.args(["api", &endpoint, "--method", "POST", "--input", "-"]);
-        Self::run_with_stdin(command, Some(payload_json), Self::TIMEOUT, &self.1)
-            .map(|_| format!("Submitted GitHub review for PR #{pr_number}"))
-    }
-
-    pub(super) fn fetch_pr_view_json(&self, pr_override: Option<u64>) -> Result<Vec<u8>, String> {
-        let mut view = self.base_command();
-        view.arg("pr").arg("view");
-        if let Some(num) = pr_override {
-            view.arg(num.to_string());
-        }
-        view.args(["--json", "number,title,url,state"]);
-        Self::run_with_stdin(view, None, Self::TIMEOUT, &self.1)
-    }
-
-    pub(super) fn fetch_pr_comments_json(&self, pr_number: u64) -> Result<Vec<u8>, String> {
-        let endpoint = format!("repos/{{owner}}/{{repo}}/pulls/{pr_number}/comments");
-        let mut comments = self.base_command();
-        comments.args(["api", &endpoint, "--paginate"]);
-        Self::run_with_stdin(comments, None, Self::TIMEOUT, &self.1)
-    }
-
-    fn base_command(&self) -> Command {
         let mut command =
             crate::storage::LocalCommand::command(GhExecutable::from(PlatformQuery(())).0);
         let _ = ConfiguredCommand::from(&mut command);
         command
             .current_dir(&self.0)
             .env("GH_PROMPT_DISABLED", "1")
-            .env("GIT_TERMINAL_PROMPT", "0");
-        command
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .args(["api", &endpoint, "--method", "POST", "--input", "-"]);
+        Self::run_with_stdin(command, Some(payload_json), Self::TIMEOUT, &self.1)
+            .map(|_| format!("Submitted GitHub review for PR #{pr_number}"))
     }
 
-    fn run_with_stdin(
+    pub(super) fn run_with_stdin(
         command: Command,
         payload: Option<&str>,
         timeout: Duration,

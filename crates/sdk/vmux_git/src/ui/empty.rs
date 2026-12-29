@@ -71,30 +71,22 @@ impl RepositoryEmpty {
             _ => None,
         }
     }
-
-    fn title(&self) -> String {
-        translate(match self {
-            Self::WorkingTree => "git-repository-clean",
-            Self::Branch { .. } => "git-no-changes",
-            Self::Commits => "git-no-commits",
-            Self::Stashes => "git-no-stashes",
-        })
-    }
-
-    fn icon(&self) -> LineIcon {
-        match self {
-            Self::WorkingTree => LineIcon::Check,
-            Self::Branch { .. } => LineIcon::GitBranch,
-            Self::Commits => LineIcon::GitCommit,
-            Self::Stashes => LineIcon::Archive,
-        }
-    }
 }
 
 #[component]
 pub(super) fn RepositoryEmptyView(state: RepositoryEmpty) -> Element {
-    let icon = state.icon();
-    let title = state.title();
+    let icon = match state {
+        RepositoryEmpty::WorkingTree => LineIcon::Check,
+        RepositoryEmpty::Branch { .. } => LineIcon::GitBranch,
+        RepositoryEmpty::Commits => LineIcon::GitCommit,
+        RepositoryEmpty::Stashes => LineIcon::Archive,
+    };
+    let title = translate(match state {
+        RepositoryEmpty::WorkingTree => "git-repository-clean",
+        RepositoryEmpty::Branch { .. } => "git-no-changes",
+        RepositoryEmpty::Commits => "git-no-commits",
+        RepositoryEmpty::Stashes => "git-no-stashes",
+    });
     let detail = match state {
         RepositoryEmpty::Branch { comparison } => comparison,
         _ => String::new(),

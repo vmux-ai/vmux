@@ -22,21 +22,22 @@ pub struct SourceIdentity {
 impl SourceIdentity {
     pub fn capture(path: &Path) -> Self {
         let path = PathIdentity::resolve(path);
+        let directory = path
+            .as_path()
+            .metadata()
+            .ok()
+            .map(|metadata| MetadataIdentity::from(&metadata).0);
+        let marker = path
+            .as_path()
+            .join(".git")
+            .metadata()
+            .ok()
+            .map(|metadata| MetadataMarker::from(&metadata).0);
         Self {
-            directory: Self::metadata(path.as_path()),
-            marker: Self::marker(&path.as_path().join(".git")),
+            directory,
+            marker,
             path,
         }
-    }
-
-    fn metadata(path: &Path) -> Option<(u64, u64)> {
-        let metadata = path.metadata().ok()?;
-        Some(MetadataIdentity::from(&metadata).0)
-    }
-
-    fn marker(path: &Path) -> Option<(u64, u64, u64, i64, i64)> {
-        let metadata = path.metadata().ok()?;
-        Some(MetadataMarker::from(&metadata).0)
     }
 
     pub fn matches(&self, path: &Path) -> bool {

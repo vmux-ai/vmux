@@ -13,9 +13,15 @@ use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::scroll::{ScrollIntoView, ScrollPreload, Target};
 
-use crate::event::{DiffRetryRequest, GitDiffRow, GitDiffViewport};
+use crate::event::{
+    DiffNextRequest as DiffNextEvent, DiffRetryRequest, DiffSeekRequest, GitDiffRow,
+    GitDiffViewport,
+};
 
-use geometry::{DIFF_LINE_HEIGHT, DIFF_OVERSCAN, DiffVirtualModelCache, ScrollAnchor};
+use geometry::{
+    DIFF_LINE_HEIGHT, DIFF_OVERSCAN, DiffFlatItem, DiffVirtualModel, DiffVirtualModelCache,
+    ScrollAnchor,
+};
 use layout::{DiffLayoutCache, DiffLayoutRevision};
 use layout_update::{DiffDerived, DiffDerivedCache, ViewedFiles};
 use section_body::{DiffNextRequest, DiffNextRequestKey, DiffVirtualItemView};
@@ -63,224 +69,6 @@ impl PartialEq for DiffViewState {
     }
 }
 
-impl DiffViewState {
-    fn use_state() -> Self {
-        Self {
-            collapsed_files: use_signal(HashSet::<String>::new),
-            viewed_files: use_signal(ViewedFiles::default),
-            revealed_file: use_signal(String::new),
-            active_file: use_signal(String::new),
-            scroll_target: use_signal(|| None::<usize>),
-            anchored_pins: use_signal(Vec::<usize>::new),
-            next_request: use_hook(|| Rc::new(DiffNextRequest::default())),
-            derived_cache: use_hook(|| Rc::new(RefCell::new(DiffDerivedCache::default()))),
-            layout_cache: use_hook(|| Rc::new(RefCell::new(DiffLayoutCache::default()))),
-            model_cache: use_hook(|| Rc::new(RefCell::new(DiffVirtualModelCache::default()))),
-            visible_range: use_hook(|| Rc::new(Cell::new(VirtualRange::default()))),
-            pending_anchor: use_hook(|| Rc::new(RefCell::new(None::<ScrollAnchor>))),
-            range_context: use_hook(|| Rc::new(RefCell::new(DiffRangeContext::default()))),
-        }
-    }
-
-    fn use_derived(
-        &self,
-        viewport: ReadSignal<Option<GitDiffViewport>>,
-        rows_from: ReadSignal<Option<u32>>,
-    ) -> Memo<DiffDerived> {
-        let derived_cache = Rc::clone(&self.derived_cache);
-        use_memo(move || {
-            let viewport = viewport.read();
-            let mut cache = derived_cache.borrow_mut();
-            cache.update(viewport.as_ref(), *rows_from.read())
-        })
-    }
-
-    fn use_layout_revision(
-        &self,
-        derived: Memo<DiffDerived>,
-        viewport: ReadSignal<Option<GitDiffViewport>>,
-        display_rows: ReadSignal<Vec<GitDiffRow>>,
-        rows_from: ReadSignal<Option<u32>>,
-        path: ReadSignal<String>,
-        expected_paths: Vec<String>,
-        identity: String,
-    ) -> Memo<DiffLayoutRevision> {
-        let derived_cache = Rc::clone(&self.derived_cache);
-        let layout_cache = Rc::clone(&self.layout_cache);
-        let model_cache = Rc::clone(&self.model_cache);
-        let visible_range = Rc::clone(&self.visible_range);
-        let pending_anchor = Rc::clone(&self.pending_anchor);
-        use_memo(use_reactive!(|(expected_paths, identity)| {
-            derived.read();
-            let viewport = viewport.read();
-            let rows = display_rows.read();
-            let derived = derived_cache.borrow();
-            let anchor = {
-                let layout = layout_cache.borrow();
-                let model = model_cache.borrow();
-                if layout.has_viewport
-                    && viewport
-                        .as_ref()
-                        .is_some_and(|viewport| viewport.generation == layout.generation)
-                    && model.identity == *identity
-                {
-                    ScrollAnchor::capture(&model.model, visible_range.get())
-                } else {
-                    None
-                }
-            };
-            let mut layout = layout_cache.borrow_mut();
-            let previous = layout.version;
-            let revision = layout.update(
-                viewport.as_ref(),
-                &rows,
-                &expected_paths,
-                &derived.fingerprints,
-                *rows_from.read(),
-                !path.read().is_empty(),
-            );
-            if revision.version != previous {
-                *pending_anchor.borrow_mut() = anchor;
-            }
-            revision
-        }))
-    }
-
-    fn use_model_revision(
-        &self,
-        layout_revision: Memo<DiffLayoutRevision>,
-        identity: String,
-    ) -> Memo<u64> {
-        let layout_cache = Rc::clone(&self.layout_cache);
-        let model_cache = Rc::clone(&self.model_cache);
-        let pending_anchor = Rc::clone(&self.pending_anchor);
-        let collapsed_files = self.collapsed_files;
-        let mut scroll_target = self.scroll_target;
-        let mut anchored_pins = self.anchored_pins;
-        use_memo(use_reactive!(|(identity,)| {
-            layout_revision.read();
-            let layout = layout_cache.borrow();
-            let mut cache = model_cache.borrow_mut();
-            let same_document = cache.identity == *identity;
-            let revision = cache.update(&layout, &identity, &collapsed_files.read());
-            if !same_document {
-                scroll_target.set(None);
-                anchored_pins.set(Vec::new());
-            }
-            if let Some(anchor) = pending_anchor.borrow_mut().take()
-                && same_document
-                && let Some((target_index, pins)) = anchor.restore(&cache.model)
-            {
-                anchored_pins.set(pins);
-                scroll_target.set(Some(target_index));
-            }
-            revision
-        }))
-    }
-
-    fn use_reveal_effect(
-        &self,
-        layout_revision: Memo<DiffLayoutRevision>,
-        model_revision: Memo<u64>,
-        reveal_path: Option<ReadSignal<Target>>,
-        identity: String,
-    ) {
-        let model_cache = Rc::clone(&self.model_cache);
-        let mut revealed_file = self.revealed_file;
-        let mut scroll_target = self.scroll_target;
-        use_effect(use_reactive!(|(identity,)| {
-            layout_revision.read();
-            model_revision.read();
-            let Some(reveal_path) = reveal_path else {
-                return;
-            };
-            let request = reveal_path();
-            let path = request.target;
-            if path.is_empty() {
-                return;
-            }
-            let key = format!("{identity}\0{}\0{path}", request.revision);
-            if *revealed_file.peek() == key {
-                return;
-            }
-            let cache = model_cache.borrow();
-            let Some(header_index) = cache.model.file_header_index(&path) else {
-                return;
-            };
-            let Some(offset) = cache.model.file_offset(&path) else {
-                return;
-            };
-            revealed_file.set(key);
-            if request.behavior == ScrollBehavior::Smooth {
-                ScrollIntoView::element_to_smooth("git-diff-viewport", offset);
-            } else {
-                scroll_target.set(Some(header_index));
-            }
-        }));
-    }
-
-    fn use_viewed_effect(
-        &self,
-        layout_revision: Memo<DiffLayoutRevision>,
-        onviewedchange: Option<EventHandler<usize>>,
-        identity: String,
-    ) {
-        let layout_cache = Rc::clone(&self.layout_cache);
-        let mut viewed_files = self.viewed_files;
-        let mut collapsed_files = self.collapsed_files;
-        use_effect(use_reactive!(|(identity,)| {
-            layout_revision.read();
-            let layout = layout_cache.borrow();
-            let mut viewed = viewed_files.write();
-            let mut collapsed = collapsed_files.write();
-            viewed.reconcile(&identity, &layout.layout, &mut collapsed);
-            if let Some(handler) = onviewedchange {
-                handler.call(viewed.count(&identity, layout.layout.file_paths()));
-            }
-        }));
-    }
-
-    fn handle_range_change(&self, range: VirtualRange) {
-        self.visible_range.set(range);
-        if !self.anchored_pins.peek().is_empty()
-            && self
-                .scroll_target
-                .peek()
-                .is_some_and(|target| target >= range.start && target < range.end)
-        {
-            let mut anchored_pins = self.anchored_pins;
-            anchored_pins.set(Vec::new());
-        }
-        let ctx = self.range_context.borrow().clone();
-        let cache = self.model_cache.borrow();
-        let mut active_file = self.active_file;
-        if let Some(path) = cache.model.file_at_range(range)
-            && *active_file.peek() != path
-        {
-            active_file.set(path.clone());
-            if let Some(handler) = ctx.onactivefile {
-                handler.call(path);
-            }
-        }
-        if let Some(path) = cache.model.prioritized_placeholder(range) {
-            self.next_request.send_seek(ctx.next_request_key, path);
-        } else if ctx.has_more
-            && !ctx.loading
-            && range.end >= cache.model.items.len()
-            && !cache.model.items.is_empty()
-        {
-            self.next_request.send_key(ctx.next_request_key);
-        }
-    }
-
-    fn handle_load_more(&self) {
-        let ctx = self.range_context.borrow().clone();
-        if !ctx.has_placeholders {
-            self.next_request.send_key(ctx.next_request_key);
-        }
-    }
-}
-
 #[component]
 pub fn DiffView(
     repo_root: ReadSignal<String>,
@@ -297,26 +85,163 @@ pub fn DiffView(
     loading: bool,
     visible: bool,
 ) -> Element {
-    let state = DiffViewState::use_state();
+    let state = DiffViewState {
+        collapsed_files: use_signal(HashSet::<String>::new),
+        viewed_files: use_signal(ViewedFiles::default),
+        revealed_file: use_signal(String::new),
+        active_file: use_signal(String::new),
+        scroll_target: use_signal(|| None::<usize>),
+        anchored_pins: use_signal(Vec::<usize>::new),
+        next_request: use_hook(|| Rc::new(DiffNextRequest::default())),
+        derived_cache: use_hook(|| Rc::new(RefCell::new(DiffDerivedCache::default()))),
+        layout_cache: use_hook(|| Rc::new(RefCell::new(DiffLayoutCache::default()))),
+        model_cache: use_hook(|| Rc::new(RefCell::new(DiffVirtualModelCache::default()))),
+        visible_range: use_hook(|| Rc::new(Cell::new(VirtualRange::default()))),
+        pending_anchor: use_hook(|| Rc::new(RefCell::new(None::<ScrollAnchor>))),
+        range_context: use_hook(|| Rc::new(RefCell::new(DiffRangeContext::default()))),
+    };
     let expected_path_count = expected_paths.len();
-    let derived = state.use_derived(viewport, rows_from);
-    let layout_revision = state.use_layout_revision(
-        derived,
-        viewport,
-        display_rows,
-        rows_from,
-        path,
-        expected_paths,
-        identity.clone(),
-    );
-    let model_revision = state.use_model_revision(layout_revision, identity.clone());
-    state.use_reveal_effect(
-        layout_revision,
-        model_revision,
-        reveal_path,
-        identity.clone(),
-    );
-    state.use_viewed_effect(layout_revision, onviewedchange, identity.clone());
+    let derived_cache = Rc::clone(&state.derived_cache);
+    let derived = use_memo(move || {
+        let viewport = viewport.read();
+        let mut cache = derived_cache.borrow_mut();
+        DiffDerived::from((&mut *cache, viewport.as_ref(), *rows_from.read()))
+    });
+    let layout_derived_cache = Rc::clone(&state.derived_cache);
+    let layout_cache = Rc::clone(&state.layout_cache);
+    let layout_model_cache = Rc::clone(&state.model_cache);
+    let layout_visible_range = Rc::clone(&state.visible_range);
+    let layout_pending_anchor = Rc::clone(&state.pending_anchor);
+    let layout_identity = identity.clone();
+    let layout_revision = use_memo(use_reactive!(|(expected_paths, layout_identity)| {
+        derived.read();
+        let viewport = viewport.read();
+        let rows = display_rows.read();
+        let derived = layout_derived_cache.borrow();
+        let anchor = {
+            let layout = layout_cache.borrow();
+            let model = layout_model_cache.borrow();
+            if layout.has_viewport
+                && viewport
+                    .as_ref()
+                    .is_some_and(|viewport| viewport.generation == layout.generation)
+                && model.identity == *layout_identity
+            {
+                ScrollAnchor::try_from((&model.model, layout_visible_range.get())).ok()
+            } else {
+                None
+            }
+        };
+        let mut layout = layout_cache.borrow_mut();
+        let previous = layout.version;
+        let revision = DiffLayoutRevision::from((
+            &mut *layout,
+            viewport.as_ref(),
+            rows.as_slice(),
+            expected_paths.as_slice(),
+            &derived.fingerprints,
+            *rows_from.read(),
+            !path.read().is_empty(),
+        ));
+        if revision.version != previous {
+            *layout_pending_anchor.borrow_mut() = anchor;
+        }
+        revision
+    }));
+    let model_layout_cache = Rc::clone(&state.layout_cache);
+    let model_cache = Rc::clone(&state.model_cache);
+    let model_pending_anchor = Rc::clone(&state.pending_anchor);
+    let model_collapsed_files = state.collapsed_files;
+    let mut model_scroll_target = state.scroll_target;
+    let mut model_anchored_pins = state.anchored_pins;
+    let model_identity = identity.clone();
+    let model_revision = use_memo(use_reactive!(|(model_identity,)| {
+        layout_revision.read();
+        let layout = model_layout_cache.borrow();
+        let mut cache = model_cache.borrow_mut();
+        let same_document = cache.identity == *model_identity;
+        let collapsed = model_collapsed_files.read();
+        let revision = if cache.layout_version == layout.version
+            && cache.identity == *model_identity
+            && cache.collapsed == *collapsed
+        {
+            cache.version
+        } else {
+            cache.model =
+                DiffVirtualModel::from((&layout.layout, model_identity.as_str(), &*collapsed));
+            cache.layout_version = layout.version;
+            cache.identity.clear();
+            cache.identity.push_str(&model_identity);
+            cache.collapsed.clone_from(&collapsed);
+            cache.version = cache.version.wrapping_add(1).max(1);
+            cache.version
+        };
+        if !same_document {
+            model_scroll_target.set(None);
+            model_anchored_pins.set(Vec::new());
+        }
+        if let Some(anchor) = model_pending_anchor.borrow_mut().take()
+            && same_document
+            && let Some(&header_index) = cache.model.file_headers.get(&anchor.path)
+        {
+            let count = cache.model.items.len();
+            if count > 0 {
+                let target = header_index
+                    .saturating_add(anchor.row_offset)
+                    .min(count.saturating_sub(1));
+                let pin_start = target.saturating_sub(anchor.lead_rows);
+                let pin_end = target.saturating_add(anchor.tail_rows).min(count);
+                model_anchored_pins.set((pin_start..pin_end).collect());
+                model_scroll_target.set(Some(target));
+            }
+        }
+        revision
+    }));
+    let reveal_model_cache = Rc::clone(&state.model_cache);
+    let mut revealed_file = state.revealed_file;
+    let mut reveal_scroll_target = state.scroll_target;
+    let reveal_identity = identity.clone();
+    use_effect(use_reactive!(|(reveal_identity,)| {
+        layout_revision.read();
+        model_revision.read();
+        let Some(reveal_path) = reveal_path else {
+            return;
+        };
+        let request = reveal_path();
+        let path = request.target;
+        if path.is_empty() {
+            return;
+        }
+        let key = format!("{reveal_identity}\0{}\0{path}", request.revision);
+        if *revealed_file.peek() == key {
+            return;
+        }
+        let cache = reveal_model_cache.borrow();
+        let Some(&header_index) = cache.model.file_headers.get(&path) else {
+            return;
+        };
+        let offset = cache.model.virtual_layout.item_offset(header_index);
+        revealed_file.set(key);
+        if request.behavior == ScrollBehavior::Smooth {
+            ScrollIntoView::element_to_smooth("git-diff-viewport", offset);
+        } else {
+            reveal_scroll_target.set(Some(header_index));
+        }
+    }));
+    let viewed_layout_cache = Rc::clone(&state.layout_cache);
+    let mut viewed_files = state.viewed_files;
+    let mut viewed_collapsed_files = state.collapsed_files;
+    let viewed_identity = identity.clone();
+    use_effect(use_reactive!(|(viewed_identity,)| {
+        layout_revision.read();
+        let layout = viewed_layout_cache.borrow();
+        let mut viewed = viewed_files.write();
+        let mut collapsed = viewed_collapsed_files.write();
+        viewed.reconcile(&viewed_identity, &layout.layout, &mut collapsed);
+        if let Some(handler) = onviewedchange {
+            handler.call(viewed.count(&viewed_identity, layout.layout.file_paths()));
+        }
+    }));
 
     let viewport_state = viewport.read();
     let vp = viewport_state.as_ref();
@@ -343,7 +268,15 @@ pub fn DiffView(
     };
     let item_count = items.len();
     let pinned_indices = (state.anchored_pins)();
-    let has_placeholders = state.model_cache.borrow().model.has_placeholder();
+    let has_placeholders = state.model_cache.borrow().model.items.iter().any(|item| {
+        matches!(
+            item,
+            DiffFlatItem::FileHeader {
+                placeholder: true,
+                ..
+            } | DiffFlatItem::PlaceholderBody { .. }
+        )
+    });
     *state.range_context.borrow_mut() = DiffRangeContext {
         next_request_key,
         has_more,
@@ -397,10 +330,132 @@ pub fn DiffView(
             skeleton_tail_count: if initial_loading { 6 } else { 3 },
             preload: Some(ScrollPreload::DOCUMENT),
             on_load_more: move |_| {
-                load_more_state.handle_load_more();
+                let ctx = load_more_state.range_context.borrow().clone();
+                if !ctx.has_placeholders
+                    && let Some(key) = ctx.next_request_key
+                    && load_more_state.next_request.claim(key)
+                    && send(&DiffNextEvent {
+                        generation: key.generation,
+                        revision: key.revision,
+                    })
+                    .is_err()
+                {
+                    load_more_state.next_request.next.set(None);
+                }
             },
             on_range_change: move |range| {
-                range_state.handle_range_change(range);
+                range_state.visible_range.set(range);
+                if !range_state.anchored_pins.peek().is_empty()
+                    && range_state
+                        .scroll_target
+                        .peek()
+                        .is_some_and(|target| target >= range.start && target < range.end)
+                {
+                    let mut anchored_pins = range_state.anchored_pins;
+                    anchored_pins.set(Vec::new());
+                }
+                let ctx = range_state.range_context.borrow().clone();
+                let cache = range_state.model_cache.borrow();
+                let count = cache.model.items.len();
+                let (core_start, core_end) = if count == 0 || range.start >= range.end {
+                    (0, 0)
+                } else {
+                    let start = if range.start == 0 {
+                        0
+                    } else {
+                        range
+                            .start
+                            .saturating_add(DIFF_OVERSCAN)
+                            .min(range.end.saturating_sub(1))
+                    };
+                    let end = if range.end >= count {
+                        count
+                    } else {
+                        range
+                            .end
+                            .saturating_sub(DIFF_OVERSCAN)
+                            .max(start.saturating_add(1))
+                            .min(count)
+                    };
+                    (start, end)
+                };
+                let mut active_file = range_state.active_file;
+                if core_start < core_end {
+                    let clamped = core_start.min(count.saturating_sub(1));
+                    let mut current_file = None;
+                    for item in cache.model.items[..=clamped].iter().rev() {
+                        let candidate = match item {
+                            DiffFlatItem::SectionGap { .. } => None,
+                            DiffFlatItem::FileHeader { file_path, .. }
+                            | DiffFlatItem::PlaceholderBody { file_path, .. } => {
+                                Some(file_path.as_str())
+                            }
+                            DiffFlatItem::Line { file_path, .. }
+                            | DiffFlatItem::Gap { file_path, .. } => file_path.as_deref(),
+                        };
+                        if let Some(found) = candidate {
+                            current_file = Some(found.to_string());
+                            break;
+                        }
+                    }
+                    if let Some(path) = current_file
+                        && *active_file.peek() != path
+                    {
+                        active_file.set(path.clone());
+                        if let Some(handler) = ctx.onactivefile {
+                            handler.call(path);
+                        }
+                    }
+                }
+                let mut placeholder = None;
+                'search: for (start, end) in [(core_start, core_end), (range.start, range.end)] {
+                    let end = end.min(count);
+                    let start = start.min(end);
+                    for item in &cache.model.items[start..end] {
+                        match item {
+                            DiffFlatItem::FileHeader {
+                                file_path,
+                                placeholder: true,
+                                ..
+                            }
+                            | DiffFlatItem::PlaceholderBody { file_path, .. } => {
+                                placeholder = Some(file_path.clone());
+                                break 'search;
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                if let Some(path) = placeholder {
+                    if let Some(key) = ctx.next_request_key {
+                        let current = (key, path.clone());
+                        if range_state.next_request.seek.borrow().as_ref() != Some(&current) {
+                            range_state.next_request.seek.borrow_mut().replace(current);
+                            if send(&DiffSeekRequest {
+                                generation: key.generation,
+                                revision: key.revision,
+                                path,
+                            })
+                            .is_err()
+                            {
+                                range_state.next_request.seek.borrow_mut().take();
+                            }
+                        }
+                    }
+                } else if ctx.has_more
+                    && !ctx.loading
+                    && range.end >= count
+                    && count > 0
+                    && let Some(key) = ctx.next_request_key
+                    && range_state.next_request.claim(key)
+                    && send(&DiffNextEvent {
+                        generation: key.generation,
+                        revision: key.revision,
+                    })
+                    .is_err()
+                {
+                    range_state.next_request.next.set(None);
+                }
             },
             empty,
             render_row: move |vrow: VirtualListRow| {

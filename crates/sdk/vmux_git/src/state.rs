@@ -18,6 +18,65 @@ pub use patch::{
 mod controller;
 mod patch;
 
+#[cfg(any(feature = "ui", test))]
+impl From<(&[DiffLine], &[(usize, usize)], usize, usize)> for DiffRowsPatch {
+    fn from(
+        (lines, revealed, context_lines, start): (&[DiffLine], &[(usize, usize)], usize, usize),
+    ) -> Self {
+        let start = start.min(lines.len());
+        let mut visible = vec![false; lines.len().saturating_sub(start)];
+        let scan_start = start.saturating_sub(context_lines);
+        for (index, line) in lines.iter().enumerate().skip(scan_start) {
+            if matches!(line.kind, DiffKind::Context) {
+                continue;
+            }
+            let visible_start = index.saturating_sub(context_lines).max(start) - start;
+            let visible_end = (index + context_lines + 1).min(lines.len()) - start;
+            visible[visible_start..visible_end].fill(true);
+        }
+        for (revealed_start, revealed_end) in revealed {
+            let revealed_start = (*revealed_start).clamp(start, lines.len()) - start;
+            let revealed_end = (*revealed_end).clamp(start, lines.len()) - start;
+            if revealed_start < revealed_end {
+                visible[revealed_start..revealed_end].fill(true);
+            }
+        }
+        let chunk = crate::event::DiffRevealRequest::CHUNK as usize;
+        let mut rows = Vec::new();
+        let mut index = start;
+        while index < lines.len() {
+            if visible[index - start] {
+                rows.push(GitDiffRow::Line(index as u32));
+                index += 1;
+                continue;
+            }
+            let hidden_start = index;
+            while index < lines.len() && !visible[index - start] {
+                index += 1;
+            }
+            let hidden = index - hidden_start;
+            let (reveal_start, reveal_end) = if hidden <= chunk {
+                (hidden_start, index)
+            } else if hidden_start == 0 {
+                (index - chunk, index)
+            } else {
+                (hidden_start, hidden_start + chunk)
+            };
+            rows.push(GitDiffRow::Gap {
+                start: hidden_start as u32,
+                end: index as u32,
+                reveal_start: reveal_start as u32,
+                reveal_end: reveal_end as u32,
+            });
+        }
+        Self {
+            generation: 0,
+            revision: 0,
+            rows,
+        }
+    }
+}
+
 #[cfg(feature = "ui")]
 pub struct CatalogProgressLookup(pub CatalogProgress);
 
@@ -67,16 +126,6 @@ pub struct CatalogProgress {
     pub failed: bool,
 }
 
-#[cfg(feature = "ui")]
-impl CatalogProgress {
-    pub(crate) fn refresh(&mut self) {
-        *self = Self {
-            initialized: self.initialized,
-            ..Default::default()
-        };
-    }
-}
-
 impl Default for PageSnapshot {
     fn default() -> Self {
         Self {
@@ -106,6 +155,91 @@ impl Default for PageSnapshot {
             fetching: false,
             message: String::new(),
             nonce: 0,
+        }
+    }
+}
+
+impl<'a> Extend<&'a CatalogPatch> for PageSnapshot {
+    fn extend<T: IntoIterator<Item = &'a CatalogPatch>>(&mut self, iter: T) {
+        for patch in iter {
+            *self.catalog_mut(patch.catalog) = patch.progress;
+            if let Some(message) = patch.message.as_ref() {
+                self.message.clone_from(message);
+            }
+            let Some(entries) = patch.entries.as_ref() else {
+                continue;
+            };
+            let Some(repository) = self.repository.as_mut() else {
+                continue;
+            };
+            let offset = patch.offset as usize;
+            match entries {
+                CatalogEntries::LocalBranches(entries) => {
+                    if repository.branches.len() >= offset {
+                        repository.branches.truncate(offset);
+                        repository.branches.extend_from_slice(entries);
+                    }
+                }
+                CatalogEntries::RemoteBranches(entries) => {
+                    if repository.remote_branches.len() >= offset {
+                        repository.remote_branches.truncate(offset);
+                        repository.remote_branches.extend_from_slice(entries);
+                    }
+                }
+                CatalogEntries::Tags(entries) => {
+                    if repository.tags.len() >= offset {
+                        repository.tags.truncate(offset);
+                        repository.tags.extend_from_slice(entries);
+                    }
+                }
+                CatalogEntries::Commits(entries) => {
+                    if repository.commits.len() >= offset {
+                        repository.commits.truncate(offset);
+                        repository.commits.extend_from_slice(entries);
+                    }
+                }
+                CatalogEntries::Stashes(entries) => {
+                    if repository.stashes.len() >= offset {
+                        repository.stashes.truncate(offset);
+                        repository.stashes.extend_from_slice(entries);
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl<'a> Extend<&'a BranchFilesPatch> for PageSnapshot {
+    fn extend<T: IntoIterator<Item = &'a BranchFilesPatch>>(&mut self, iter: T) {
+        for patch in iter {
+            if self.branch_files_reference != patch.reference {
+                self.branch_files.clear();
+                self.branch_diff_paths.clear();
+                self.branch_files_base_ref.clear();
+                self.branch_files_total = 0;
+                self.branch_files_has_more = false;
+                self.branch_files_reference.clone_from(&patch.reference);
+            }
+            if let Some(base_ref) = patch.base_ref.as_ref() {
+                self.branch_files_base_ref.clone_from(base_ref);
+            }
+            if let Some(paths) = patch.diff_paths.as_ref() {
+                self.branch_diff_paths.clone_from(paths);
+            }
+            if let Some(page) = patch.page.as_ref() {
+                let offset = page.offset as usize;
+                if self.branch_files.len() >= offset {
+                    self.branch_files.truncate(offset);
+                    self.branch_files.extend_from_slice(&page.files);
+                }
+                self.branch_files_total = page.total;
+                self.branch_files_has_more = page.has_more;
+            }
+            if let Some(diff_loading) = patch.diff_loading {
+                self.diff_loading = diff_loading;
+            }
+            self.branch_files_loading = patch.loading;
+            self.branch_files_error.clone_from(&patch.error);
         }
     }
 }
@@ -158,69 +292,11 @@ impl PageSnapshot {
     }
 
     pub(crate) fn apply_catalog_patch(&mut self, patch: &CatalogPatch) {
-        *self.catalog_mut(patch.catalog) = patch.progress;
-        if let Some(message) = patch.message.as_ref() {
-            self.message.clone_from(message);
-        }
-        let Some(entries) = patch.entries.as_ref() else {
-            return;
-        };
-        let Some(repository) = self.repository.as_mut() else {
-            return;
-        };
-        let offset = patch.offset as usize;
-        match entries {
-            CatalogEntries::LocalBranches(entries) => {
-                Self::replace_page(&mut repository.branches, offset, entries);
-            }
-            CatalogEntries::RemoteBranches(entries) => {
-                Self::replace_page(&mut repository.remote_branches, offset, entries);
-            }
-            CatalogEntries::Tags(entries) => {
-                Self::replace_page(&mut repository.tags, offset, entries);
-            }
-            CatalogEntries::Commits(entries) => {
-                Self::replace_page(&mut repository.commits, offset, entries);
-            }
-            CatalogEntries::Stashes(entries) => {
-                Self::replace_page(&mut repository.stashes, offset, entries);
-            }
-        }
+        self.extend([patch]);
     }
 
     pub(crate) fn apply_branch_files_patch(&mut self, patch: &BranchFilesPatch) {
-        if self.branch_files_reference != patch.reference {
-            self.branch_files.clear();
-            self.branch_diff_paths.clear();
-            self.branch_files_base_ref.clear();
-            self.branch_files_total = 0;
-            self.branch_files_has_more = false;
-            self.branch_files_reference.clone_from(&patch.reference);
-        }
-        if let Some(base_ref) = patch.base_ref.as_ref() {
-            self.branch_files_base_ref.clone_from(base_ref);
-        }
-        if let Some(paths) = patch.diff_paths.as_ref() {
-            self.branch_diff_paths.clone_from(paths);
-        }
-        if let Some(page) = patch.page.as_ref() {
-            Self::replace_page(&mut self.branch_files, page.offset as usize, &page.files);
-            self.branch_files_total = page.total;
-            self.branch_files_has_more = page.has_more;
-        }
-        if let Some(diff_loading) = patch.diff_loading {
-            self.diff_loading = diff_loading;
-        }
-        self.branch_files_loading = patch.loading;
-        self.branch_files_error.clone_from(&patch.error);
-    }
-
-    fn replace_page<T: Clone>(target: &mut Vec<T>, offset: usize, page: &[T]) {
-        if target.len() < offset {
-            return;
-        }
-        target.truncate(offset);
-        target.extend_from_slice(page);
+        self.extend([patch]);
     }
 
     #[cfg(any(feature = "ui", test))]
@@ -254,11 +330,18 @@ impl PageSnapshot {
 
     #[cfg(feature = "ui")]
     pub(crate) fn refresh_catalogs(&mut self) {
-        self.local_branches.refresh();
-        self.remote_branches.refresh();
-        self.tags.refresh();
-        self.commits.refresh();
-        self.stashes.refresh();
+        for progress in [
+            &mut self.local_branches,
+            &mut self.remote_branches,
+            &mut self.tags,
+            &mut self.commits,
+            &mut self.stashes,
+        ] {
+            *progress = CatalogProgress {
+                initialized: progress.initialized,
+                ..Default::default()
+            };
+        }
     }
 
     #[cfg(feature = "ui")]
@@ -314,12 +397,13 @@ impl PageSnapshot {
             .diff_viewport
             .as_ref()
             .map(|viewport| {
-                Self::projected_diff_rows(
-                    &viewport.lines,
+                DiffRowsPatch::from((
+                    viewport.lines.as_slice(),
                     revealed,
                     Self::DIFF_CONTEXT_LINES,
                     rows_from as usize,
-                )
+                ))
+                .rows
             })
             .unwrap_or_default();
         self.diff_rows.retain(|row| row.end() <= rows_from);
@@ -337,63 +421,8 @@ impl PageSnapshot {
             self.diff_rows.clear();
             return;
         };
-        self.diff_rows = Self::projected_diff_rows(&viewport.lines, revealed, context_lines, 0);
-    }
-
-    #[cfg(any(feature = "ui", test))]
-    fn projected_diff_rows(
-        lines: &[DiffLine],
-        revealed: &[(usize, usize)],
-        context_lines: usize,
-        start: usize,
-    ) -> Vec<GitDiffRow> {
-        let start = start.min(lines.len());
-        let mut visible = vec![false; lines.len().saturating_sub(start)];
-        let scan_start = start.saturating_sub(context_lines);
-        for (index, line) in lines.iter().enumerate().skip(scan_start) {
-            if matches!(line.kind, DiffKind::Context) {
-                continue;
-            }
-            let visible_start = index.saturating_sub(context_lines).max(start) - start;
-            let visible_end = (index + context_lines + 1).min(lines.len()) - start;
-            visible[visible_start..visible_end].fill(true);
-        }
-        for (revealed_start, revealed_end) in revealed {
-            let revealed_start = (*revealed_start).clamp(start, lines.len()) - start;
-            let revealed_end = (*revealed_end).clamp(start, lines.len()) - start;
-            if revealed_start < revealed_end {
-                visible[revealed_start..revealed_end].fill(true);
-            }
-        }
-        let mut rows = Vec::new();
-        let mut index = start;
-        while index < lines.len() {
-            if visible[index - start] {
-                rows.push(GitDiffRow::Line(index as u32));
-                index += 1;
-                continue;
-            }
-            let hidden_start = index;
-            while index < lines.len() && !visible[index - start] {
-                index += 1;
-            }
-            let hidden = index - hidden_start;
-            let chunk = crate::event::DiffRevealRequest::CHUNK as usize;
-            let (reveal_start, reveal_end) = if hidden <= chunk {
-                (hidden_start, index)
-            } else if hidden_start == 0 {
-                (index - chunk, index)
-            } else {
-                (hidden_start, hidden_start + chunk)
-            };
-            rows.push(GitDiffRow::Gap {
-                start: hidden_start as u32,
-                end: index as u32,
-                reveal_start: reveal_start as u32,
-                reveal_end: reveal_end as u32,
-            });
-        }
-        rows
+        self.diff_rows =
+            DiffRowsPatch::from((viewport.lines.as_slice(), revealed, context_lines, 0)).rows;
     }
 }
 

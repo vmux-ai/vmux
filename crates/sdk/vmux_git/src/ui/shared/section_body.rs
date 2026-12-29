@@ -6,15 +6,15 @@ use dioxus::prelude::*;
 use vmux_api::annotation::{
     AnnotationAnchor, AnnotationDiffSide, AnnotationItem, AnnotationStatus, AnnotationUiState,
 };
-use vmux_ui::hooks::{send, use_ui_state};
+use vmux_ui::hooks::use_ui_state;
 
-use crate::event::{self, DiffLine, DiffSeekRequest, GitDiffRow, GitDiffViewport};
+use crate::event::{DiffLine, GitDiffRow, GitDiffViewport};
 use crate::review::{ReviewRemoteComment, ReviewUiState};
 
 use super::DiffViewState;
 use super::diff_comments::{DiffInlineDraftComposer, DiffRowAnnotations, DiffRowRemoteComments};
 use super::geometry::{DIFF_GAP_HEIGHT, DIFF_HUNK_ACTIONS_HEIGHT, DIFF_LINE_HEIGHT, DiffFlatItem};
-use super::section::{DiffGap, DiffLineRow, DiffPlaceholderLines, DiffPresentation};
+use super::section::{DiffGap, DiffLineRow, DiffPlaceholderLines};
 use super::section_header::DiffSectionHeader;
 
 #[component]
@@ -44,10 +44,8 @@ pub(super) fn DiffVirtualItemView(
             ..
         } => {
             let collapse_key = format!("{identity}\0{file_path}");
-            let viewed = state
-                .viewed_files
-                .read()
-                .contains(&collapse_key, fingerprint);
+            let viewed = fingerprint
+                .is_some_and(|fp| state.viewed_files.read().0.get(&collapse_key) == Some(&fp));
             let height_element = format!(
                 "git-diff-section-{}",
                 crate::DiffAnchor::from(file_path.as_bytes()).0
@@ -92,7 +90,9 @@ pub(super) fn DiffVirtualItemView(
                 return rsx! {};
             };
             let show_hunk_actions = !path().is_empty();
-            let hunk = DiffPresentation::hunk_end(&rows, index).filter(|_| show_hunk_actions);
+            let hunk = line.hunk.filter(|&hunk| {
+                show_hunk_actions && rows.get(index + 1).and_then(|next| next.hunk) != Some(hunk)
+            });
             rsx! {
                 DiffAnnotatedLine {
                     line: line.clone(),
@@ -141,7 +141,7 @@ fn DiffAnnotatedLine(
         .remote_comments
         .iter()
         .filter(|comment| {
-            DiffAnnotationPath(&comment.path).matches(&effective_file)
+            DiffAnnotationPath(&comment.path) == *effective_file
                 && if comment.side.eq_ignore_ascii_case("LEFT") {
                     line.old_no == Some(comment.line)
                 } else {
@@ -167,7 +167,7 @@ fn DiffAnnotatedLine(
                 } if (normalized_repo.is_empty()
                         || ann_repo.is_empty()
                         || ann_repo.trim_end_matches('/') == normalized_repo)
-                    && DiffAnnotationPath(file_path).matches(&effective_file)
+                    && DiffAnnotationPath(file_path) == *effective_file
                     && match side {
                         AnnotationDiffSide::Right => line.new_no.is_some_and(|n| n >= *start_line && n <= *end_line),
                         AnnotationDiffSide::Left => line.old_no.is_some_and(|n| n >= *start_line && n <= *end_line),
@@ -187,7 +187,7 @@ fn DiffAnnotatedLine(
             } if (normalized_repo.is_empty()
                     || ann_repo.is_empty()
                     || ann_repo.trim_end_matches('/') == normalized_repo)
-                && DiffAnnotationPath(file_path).matches(&effective_file)
+                && DiffAnnotationPath(file_path) == *effective_file
                 && match side {
                     AnnotationDiffSide::Right => line.new_no == Some(*start_line),
                     AnnotationDiffSide::Left => line.old_no == Some(*start_line),
@@ -238,28 +238,11 @@ impl From<&GitDiffViewport> for DiffNextRequestKey {
 
 #[derive(Default)]
 pub(super) struct DiffNextRequest {
-    next: Cell<Option<DiffNextRequestKey>>,
-    seek: RefCell<Option<(DiffNextRequestKey, String)>>,
+    pub(super) next: Cell<Option<DiffNextRequestKey>>,
+    pub(super) seek: RefCell<Option<(DiffNextRequestKey, String)>>,
 }
 
 impl DiffNextRequest {
-    pub(super) fn send_key(&self, key: Option<DiffNextRequestKey>) {
-        let Some(key) = key else {
-            return;
-        };
-        if !self.claim(key) {
-            return;
-        }
-        if send(&event::DiffNextRequest {
-            generation: key.generation,
-            revision: key.revision,
-        })
-        .is_err()
-        {
-            self.next.set(None);
-        }
-    }
-
     pub(super) fn claim(&self, key: DiffNextRequestKey) -> bool {
         if self.next.get() == Some(key) {
             return false;
@@ -267,36 +250,16 @@ impl DiffNextRequest {
         self.next.set(Some(key));
         true
     }
-
-    pub(super) fn send_seek(&self, key: Option<DiffNextRequestKey>, path: String) {
-        let Some(key) = key else {
-            return;
-        };
-        let current = (key, path.clone());
-        if self.seek.borrow().as_ref() == Some(&current) {
-            return;
-        }
-        self.seek.borrow_mut().replace(current);
-        if send(&DiffSeekRequest {
-            generation: key.generation,
-            revision: key.revision,
-            path,
-        })
-        .is_err()
-        {
-            self.seek.borrow_mut().take();
-        }
-    }
 }
 
-pub(super) struct DiffRowHeight(pub(super) GitDiffRow);
+pub(super) struct DiffRowHeight(pub(super) GitDiffRow, pub(super) bool);
 
-impl DiffRowHeight {
-    pub(super) fn px(self, hunk_control: bool) -> f64 {
-        match self.0 {
+impl From<DiffRowHeight> for f64 {
+    fn from(height: DiffRowHeight) -> Self {
+        match height.0 {
             GitDiffRow::Line(_) => {
                 DIFF_LINE_HEIGHT
-                    + if hunk_control {
+                    + if height.1 {
                         DIFF_HUNK_ACTIONS_HEIGHT
                     } else {
                         0.0
@@ -309,8 +272,8 @@ impl DiffRowHeight {
 
 struct DiffAnnotationPath<'a>(&'a str);
 
-impl DiffAnnotationPath<'_> {
-    fn matches(self, diff_path: &str) -> bool {
+impl PartialEq<str> for DiffAnnotationPath<'_> {
+    fn eq(&self, diff_path: &str) -> bool {
         let ann = self.0.trim_start_matches("./").trim_end_matches('/');
         let diff = diff_path.trim_start_matches("./").trim_end_matches('/');
         if ann.is_empty() || diff.is_empty() {
@@ -332,12 +295,12 @@ mod tests {
 
     #[test]
     fn diff_file_path_matching_requires_non_empty_and_segment_boundaries() {
-        assert!(!DiffAnnotationPath("").matches("src/main.rs"));
-        assert!(!DiffAnnotationPath("src/main.rs").matches(""));
-        assert!(DiffAnnotationPath("src/router.rs").matches("src/router.rs"));
-        assert!(DiffAnnotationPath("src/router.rs").matches("/repo/src/router.rs"));
-        assert!(DiffAnnotationPath("/repo/src/router.rs").matches("src/router.rs"));
-        assert!(!DiffAnnotationPath("router.rs").matches("src/api_router.rs"));
-        assert!(!DiffAnnotationPath("src/api_router.rs").matches("router.rs"));
+        assert!(DiffAnnotationPath("") != *"src/main.rs");
+        assert!(DiffAnnotationPath("src/main.rs") != *"");
+        assert!(DiffAnnotationPath("src/router.rs") == *"src/router.rs");
+        assert!(DiffAnnotationPath("src/router.rs") == *"/repo/src/router.rs");
+        assert!(DiffAnnotationPath("/repo/src/router.rs") == *"src/router.rs");
+        assert!(DiffAnnotationPath("router.rs") != *"src/api_router.rs");
+        assert!(DiffAnnotationPath("src/api_router.rs") != *"router.rs");
     }
 }

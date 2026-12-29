@@ -37,15 +37,49 @@ pub(super) fn RepositoryHeader(
         commits_progress,
         routes,
     });
-    let toolbar = HeaderToolbar {
-        repo_root: &repository.repo_root,
-        focused_panel,
-        can_push,
-        branch_checkout,
-        viewed_count,
-        viewed_total,
+    let mut toolbar = Vec::new();
+    if focused_panel == Panel::Branches && viewed_total > 0 {
+        toolbar.push(ToolbarControl::badge(format!(
+            "{viewed_count} / {viewed_total} {}",
+            translate("git-viewed")
+        )));
     }
-    .build();
+    let toolbar_root = repository.repo_root.clone();
+    if focused_panel == Panel::Branches
+        && let Some(checkout) = branch_checkout
+    {
+        toolbar.push(
+            ToolbarControl::button(translate("git-checkout"), move |_| {
+                if checkout.start_point.is_empty() {
+                    let _ = send(&ProjectActivateRequest {
+                        path: toolbar_root.clone(),
+                        branch: checkout.branch.clone(),
+                        checkout: checkout.checkout.clone(),
+                        pane_id: None,
+                    });
+                } else {
+                    let _ = send(&CreateBranchRequest {
+                        repo_root: toolbar_root.clone(),
+                        branch: checkout.branch.clone(),
+                        start_point: checkout.start_point.clone(),
+                    });
+                }
+            })
+            .icon(LineIcon::GitBranch)
+            .primary(),
+        );
+    } else {
+        toolbar.push(
+            ToolbarControl::button(translate("git-push-label"), move |_| {
+                let _ = send(&PushRequest {
+                    path: toolbar_root.clone(),
+                });
+            })
+            .icon(LineIcon::Upload)
+            .primary()
+            .disabled(!can_push),
+        );
+    }
     let picker_root = repository.repo_root.clone();
     let first_commit = repository
         .commits
@@ -155,7 +189,7 @@ impl From<&HeaderAddress<'_>> for AddressCrumb {
             if let Some(url) = BuiltRoute::from((header.routes, root, panel, choice)).0 {
                 views.push(AddressOption {
                     label_key: label.into(),
-                    icon: Some(panel.icon()),
+                    icon: Some(BuiltinIcon::from(panel)),
                     intent: Some(AddressIntent::Navigate { url }),
                     ..Default::default()
                 });
@@ -164,7 +198,7 @@ impl From<&HeaderAddress<'_>> for AddressCrumb {
         Self {
             entry: AddressOption {
                 label_key: panel_label.into(),
-                icon: Some(header.focused_panel.icon()),
+                icon: Some(BuiltinIcon::from(header.focused_panel)),
                 intent: BuiltRoute::from((header.routes, root, header.focused_panel, selection))
                     .0
                     .map(|url| AddressIntent::Navigate { url }),
@@ -262,64 +296,6 @@ impl From<&HeaderAddress<'_>> for PageAddress {
             });
         }
         address
-    }
-}
-
-struct HeaderToolbar<'a> {
-    repo_root: &'a str,
-    focused_panel: Panel,
-    can_push: bool,
-    branch_checkout: Option<BranchCheckout>,
-    viewed_count: usize,
-    viewed_total: u32,
-}
-
-impl HeaderToolbar<'_> {
-    fn build(self) -> Vec<ToolbarControl> {
-        let mut toolbar = Vec::new();
-        if self.focused_panel == Panel::Branches && self.viewed_total > 0 {
-            toolbar.push(ToolbarControl::badge(format!(
-                "{} / {} {}",
-                self.viewed_count,
-                self.viewed_total,
-                translate("git-viewed")
-            )));
-        }
-        let root = self.repo_root.to_string();
-        if self.focused_panel == Panel::Branches
-            && let Some(checkout) = self.branch_checkout
-        {
-            toolbar.push(
-                ToolbarControl::button(translate("git-checkout"), move |_| {
-                    if checkout.start_point.is_empty() {
-                        let _ = send(&ProjectActivateRequest {
-                            path: root.clone(),
-                            branch: checkout.branch.clone(),
-                            checkout: checkout.checkout.clone(),
-                            pane_id: None,
-                        });
-                    } else {
-                        let _ = send(&CreateBranchRequest {
-                            repo_root: root.clone(),
-                            branch: checkout.branch.clone(),
-                            start_point: checkout.start_point.clone(),
-                        });
-                    }
-                })
-                .icon(LineIcon::GitBranch)
-                .primary(),
-            );
-        } else {
-            toolbar.push(
-                ToolbarControl::button(translate("git-push-label"), move |_| {
-                    let _ = send(&PushRequest { path: root.clone() });
-                })
-                .icon(LineIcon::Upload)
-                .primary()
-                .disabled(!self.can_push),
-            );
-        }
-        toolbar
     }
 }
 

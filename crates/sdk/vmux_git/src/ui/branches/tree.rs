@@ -43,7 +43,30 @@ pub(super) fn BranchFileTreeView(
     let mut revealed_path = use_signal(String::new);
     let mut scroll_target = use_signal(|| None::<usize>);
     let collapsed_snapshot = collapsed.read().clone();
-    let flat_rows = tree.flatten(&collapsed_snapshot);
+    let mut flat_rows = Vec::new();
+    let mut stack: Vec<(u32, &BranchFileNode)> = tree.roots.iter().rev().map(|n| (0, n)).collect();
+    while let Some((depth, node)) = stack.pop() {
+        match node {
+            BranchFileNode::Directory(directory) => {
+                let expanded = !collapsed_snapshot.contains(&directory.path);
+                flat_rows.push(FlatBranchRow::Directory {
+                    path: directory.path.clone(),
+                    label: directory.label.clone(),
+                    depth,
+                    expanded,
+                });
+                if expanded {
+                    stack.extend(directory.children.iter().rev().map(|n| (depth + 1, n)));
+                }
+            }
+            BranchFileNode::File(entry) => {
+                flat_rows.push(FlatBranchRow::File {
+                    entry: entry.clone(),
+                    depth,
+                });
+            }
+        }
+    }
     let current_path = active_path();
     let selected_index = flat_rows.iter().position(|row| match row {
         FlatBranchRow::File { entry, .. } => {
@@ -81,11 +104,28 @@ pub(super) fn BranchFileTreeView(
                 collapsed.remove(&parent);
             }
         }
-        let rows = follow_tree.flatten(&collapsed.peek());
-        let index = rows
-            .iter()
-            .position(|row| matches!(row, FlatBranchRow::File { entry, .. } if entry.path == path));
-        if let Some(index) = index {
+        let collapsed_ref = collapsed.peek();
+        let mut stack: Vec<&BranchFileNode> = follow_tree.roots.iter().rev().collect();
+        let mut row_index = 0usize;
+        let mut found = None;
+        while let Some(node) = stack.pop() {
+            match node {
+                BranchFileNode::Directory(directory) => {
+                    if !collapsed_ref.contains(&directory.path) {
+                        stack.extend(directory.children.iter().rev());
+                    }
+                    row_index += 1;
+                }
+                BranchFileNode::File(entry) => {
+                    if entry.path == path {
+                        found = Some(row_index);
+                        break;
+                    }
+                    row_index += 1;
+                }
+            }
+        }
+        if let Some(index) = found {
             revealed_path.set(path);
             scroll_target.set(Some(index));
         }
@@ -218,21 +258,31 @@ impl BranchFileTree {
     pub(super) fn from_files(files: Vec<BranchFileEntry>) -> Self {
         let mut root = BranchDirectoryBuilder::default();
         for file in files {
-            root.insert(file);
+            let segments = file.path.split('/').collect::<Vec<_>>();
+            let mut directory = &mut root;
+            for segment in segments.iter().take(segments.len().saturating_sub(1)) {
+                directory = directory
+                    .directories
+                    .entry((*segment).to_string())
+                    .or_default();
+            }
+            directory.files.push(file);
         }
-        Self {
-            roots: root.finish(String::new()),
+        let mut roots = Vec::with_capacity(root.directories.len() + root.files.len());
+        for (name, directory) in root.directories {
+            roots.push(BranchFileNode::Directory(BranchDirectoryNode::from((
+                directory,
+                name.clone(),
+                name,
+            ))));
         }
+        roots.extend(root.files.into_iter().map(BranchFileNode::File));
+        roots.sort_by(|left, right| left.as_ref().cmp(right.as_ref()));
+        Self { roots }
     }
 
     pub(super) fn is_empty(&self) -> bool {
         self.roots.is_empty()
-    }
-
-    fn flatten(&self, collapsed: &HashSet<String>) -> Vec<FlatBranchRow> {
-        let mut out = Vec::new();
-        BranchFileNode::flatten(&self.roots, 0, collapsed, &mut out);
-        out
     }
 }
 
@@ -242,41 +292,11 @@ enum BranchFileNode {
     File(BranchFileEntry),
 }
 
-impl BranchFileNode {
-    fn first_path_bytes(&self) -> &[u8] {
+impl AsRef<[u8]> for BranchFileNode {
+    fn as_ref(&self) -> &[u8] {
         match self {
             Self::Directory(directory) => &directory.first_path_bytes,
             Self::File(entry) => &entry.path_bytes,
-        }
-    }
-
-    fn flatten(
-        nodes: &[Self],
-        depth: u32,
-        collapsed: &HashSet<String>,
-        out: &mut Vec<FlatBranchRow>,
-    ) {
-        for node in nodes {
-            match node {
-                Self::Directory(directory) => {
-                    let expanded = !collapsed.contains(&directory.path);
-                    out.push(FlatBranchRow::Directory {
-                        path: directory.path.clone(),
-                        label: directory.label.clone(),
-                        depth,
-                        expanded,
-                    });
-                    if expanded {
-                        Self::flatten(&directory.children, depth + 1, collapsed, out);
-                    }
-                }
-                Self::File(entry) => {
-                    out.push(FlatBranchRow::File {
-                        entry: entry.clone(),
-                        depth,
-                    });
-                }
-            }
         }
     }
 }
@@ -289,64 +309,45 @@ struct BranchDirectoryNode {
     first_path_bytes: Vec<u8>,
 }
 
-#[derive(Default)]
-struct BranchDirectoryBuilder {
-    directories: BTreeMap<String, BranchDirectoryBuilder>,
-    files: Vec<BranchFileEntry>,
-}
-
-impl BranchDirectoryBuilder {
-    fn insert(&mut self, file: BranchFileEntry) {
-        let segments = file.path.split('/').collect::<Vec<_>>();
-        let mut directory = self;
-        for segment in segments.iter().take(segments.len().saturating_sub(1)) {
-            directory = directory
-                .directories
-                .entry((*segment).to_string())
-                .or_default();
-        }
-        directory.files.push(file);
-    }
-
-    fn finish(self, parent: String) -> Vec<BranchFileNode> {
-        let mut nodes = Vec::with_capacity(self.directories.len() + self.files.len());
-        for (name, directory) in self.directories {
-            let path = if parent.is_empty() {
-                name.clone()
-            } else {
-                format!("{parent}/{name}")
-            };
-            nodes.push(BranchFileNode::Directory(directory.node(path, name)));
-        }
-        nodes.extend(self.files.into_iter().map(BranchFileNode::File));
-        nodes.sort_by(|left, right| left.first_path_bytes().cmp(right.first_path_bytes()));
-        nodes
-    }
-
-    fn node(mut self, mut path: String, mut label: String) -> BranchDirectoryNode {
-        while self.files.is_empty() && self.directories.len() == 1 {
-            let Some((name, next)) = self.directories.pop_first() else {
+impl From<(BranchDirectoryBuilder, String, String)> for BranchDirectoryNode {
+    fn from((mut builder, mut path, mut label): (BranchDirectoryBuilder, String, String)) -> Self {
+        while builder.files.is_empty() && builder.directories.len() == 1 {
+            let Some((name, next)) = builder.directories.pop_first() else {
                 break;
             };
             path.push('/');
             path.push_str(&name);
             label.push('/');
             label.push_str(&name);
-            self = next;
+            builder = next;
         }
-        let children = self.finish(path.clone());
+        let mut children = Vec::with_capacity(builder.directories.len() + builder.files.len());
+        for (name, directory) in builder.directories {
+            let child_path = format!("{path}/{name}");
+            children.push(BranchFileNode::Directory(Self::from((
+                directory, child_path, name,
+            ))));
+        }
+        children.extend(builder.files.into_iter().map(BranchFileNode::File));
+        children.sort_by(|left, right| left.as_ref().cmp(right.as_ref()));
         let first_path_bytes = children
             .first()
-            .map(BranchFileNode::first_path_bytes)
+            .map(AsRef::as_ref)
             .unwrap_or_default()
             .to_vec();
-        BranchDirectoryNode {
+        Self {
             children,
             path,
             label,
             first_path_bytes,
         }
     }
+}
+
+#[derive(Default)]
+struct BranchDirectoryBuilder {
+    directories: BTreeMap<String, BranchDirectoryBuilder>,
+    files: Vec<BranchFileEntry>,
 }
 
 #[cfg(test)]

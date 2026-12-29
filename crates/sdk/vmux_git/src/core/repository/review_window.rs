@@ -200,7 +200,7 @@ impl ReviewWindow<'_> {
         )?)))
     }
 
-    #[cfg(feature = "host")]
+    #[cfg(feature = "ui")]
     pub(crate) fn stash_source(self, reference: &str) -> Result<DiffSource, GitError> {
         let reference = GitRepositoryCmd(self.0).revision(reference)?;
         let mut command = GitCommand::command(self.0);
