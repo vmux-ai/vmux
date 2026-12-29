@@ -46,7 +46,7 @@ impl ProcessHarness {
             app.world_mut().run_schedule(vmux_ecs::ShutdownComplete);
             app.update();
         });
-        let id = ProcessId::new();
+        let id = ProcessId::default();
         let created = rt
             .block_on(runtime.create(Launch {
                 id,

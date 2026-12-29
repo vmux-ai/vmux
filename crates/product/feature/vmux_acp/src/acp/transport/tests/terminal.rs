@@ -59,7 +59,7 @@ impl ProcessHarness {
         let shared = Arc::new(AcpShared::new(
             "s1".to_string(),
             cwd,
-            ProcessId::new(),
+            ProcessId::default(),
             stream_tx,
             self.runtime.clone(),
         ));
@@ -89,7 +89,7 @@ fn explicit_workspace_rebind_updates_host_file_scope() {
     let shared = Arc::new(AcpShared::new(
         "s1".to_string(),
         std::env::temp_dir(),
-        ProcessId::new(),
+        ProcessId::default(),
         stream_tx,
         ProcessHarness::inactive(),
     ));
@@ -148,7 +148,7 @@ fn workspace_change_rebinds_runtime_file_operations() {
     let shared = AcpShared::new(
         "s1".into(),
         original.path().canonicalize().unwrap(),
-        ProcessId::new(),
+        ProcessId::default(),
         stream_tx,
         ProcessHarness::inactive(),
     );
@@ -272,7 +272,7 @@ fn create_terminal_rejects_nonexistent_cwd() {
     let cwd = std::env::temp_dir().join(format!(
         "vmux-acp-missing-cwd-{}-{}",
         std::process::id(),
-        ProcessId::new()
+        ProcessId::default()
     ));
 
     let launcher = AcpTerminalLauncher::new(shared);

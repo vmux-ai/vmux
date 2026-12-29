@@ -87,7 +87,10 @@ fn invoke(
     let mut emitted_invocations = Vec::new();
     let mut emitted_responses = Vec::new();
     for request in requests.read() {
-        let args = match vmux_ecs::JsonArguments::try_from(&request.payload.args) {
+        let args = match serde_json::Value::try_from(&request.payload.args)
+            .map_err(|error| format!("invalid JSON arguments: {error}"))
+            .and_then(vmux_ecs::JsonArguments::try_from)
+        {
             Ok(args) => args.0,
             Err(message) => {
                 emitted_responses.push(request.reply.response(AgentCommandResult::Error(message)));

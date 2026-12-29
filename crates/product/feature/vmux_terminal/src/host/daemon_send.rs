@@ -6,6 +6,7 @@ use vmux_api::protocol::{
     AgentCommandResult, AgentPayload, AgentRequest, AgentRequestId, ClientMessage, ProcessId,
     ProcessInfo, ServiceMessage,
 };
+use vmux_profile::ServicePaths;
 use vmux_transport::service::ServiceConnection;
 
 use super::AgentTerminalSend;
@@ -38,13 +39,11 @@ impl DaemonTerminalSend {
         }))?;
         let request_id = AgentRequestId::new();
         let timeout = Duration::from_secs(65);
-        let conn = time::timeout(
-            timeout,
-            ServiceConnection::connect_for_profile(self.profile.as_deref()),
-        )
-        .await
-        .map_err(|_| "timed out connecting to vmux_service".to_string())?
-        .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;
+        let socket = ServicePaths::from(self.profile.as_deref()).socket();
+        let conn = time::timeout(timeout, ServiceConnection::connect(&socket))
+            .await
+            .map_err(|_| "timed out connecting to vmux_service".to_string())?
+            .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;
         time::timeout(
             timeout,
             conn.send(&ClientMessage::AgentRequest {
@@ -81,13 +80,11 @@ impl DaemonTerminalSend {
 
     async fn send_daemon(self, desktop_err: String) -> Result<String, String> {
         let timeout = Duration::from_secs(15);
-        let conn = time::timeout(
-            timeout,
-            ServiceConnection::connect_for_profile(self.profile.as_deref()),
-        )
-        .await
-        .map_err(|_| desktop_err.clone())?
-        .map_err(|_| desktop_err.clone())?;
+        let socket = ServicePaths::from(self.profile.as_deref()).socket();
+        let conn = time::timeout(timeout, ServiceConnection::connect(&socket))
+            .await
+            .map_err(|_| desktop_err.clone())?
+            .map_err(|_| desktop_err.clone())?;
         time::timeout(timeout, conn.send(&ClientMessage::ListProcesses))
             .await
             .map_err(|_| desktop_err.clone())?

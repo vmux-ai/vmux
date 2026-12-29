@@ -7,10 +7,8 @@ use super::Chat;
 
 impl Chat {
     pub fn agent_chip(&self) -> ComposerChip {
-        ComposerChip::ready(self.header_name(), self.header_name()).with_agent(
-            vmux_api::PageIcon::favicon(self.identity.icon()),
-            self.agent(),
-        )
+        ComposerChip::ready(self.header_name(), self.header_name())
+            .with_agent(self.identity.icon().into(), self.agent())
     }
 
     pub fn model_chip(&self) -> Option<ComposerChip> {

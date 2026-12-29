@@ -93,7 +93,7 @@ impl InstallFixture {
                 SessionId("session".into()),
                 AgentId("agent".into()),
                 Cwd(PathBuf::from("/workspace")),
-                ProcessAnchor(ProcessId::new()),
+                ProcessAnchor(ProcessId::default()),
                 RunState::Idle,
                 AcpLaunchStarted,
                 AcpInstallWaiter {

@@ -24,7 +24,7 @@ struct DirectoryFixture {
 impl DirectoryFixture {
     fn new() -> Self {
         let root =
-            std::env::temp_dir().join(format!("vmux-directory-{}", vmux_api::ProcessId::new()));
+            std::env::temp_dir().join(format!("vmux-directory-{}", vmux_api::ProcessId::default()));
         let path = root.join("space ' $name $(false) `false` \"quoted\" % # ? \\");
         std::fs::create_dir_all(&path).unwrap();
         Self { root, path }

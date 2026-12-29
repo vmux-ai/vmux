@@ -55,7 +55,7 @@ fn capture_and_deliver(trigger: On<UiEmitEvent>, mut delivered: ResMut<Delivered
         return;
     }
     let frame =
-        rkyv::from_bytes::<CounterFrame, rkyv::rancor::Error>(trigger.event().payload.bytes())
+        rkyv::from_bytes::<CounterFrame, rkyv::rancor::Error>(trigger.event().payload.as_ref())
             .expect("decode extracted UiStateFrame");
     delivered.0.push((trigger.event().target, frame));
     trigger.event().receipt.mark_delivered();

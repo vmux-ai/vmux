@@ -271,7 +271,7 @@ mod tests {
             .world_mut()
             .spawn((Stack::default(), ChildOf(pane_bg)))
             .id();
-        let pid = ProcessId::new();
+        let pid = ProcessId::default();
         let term = app
             .world_mut()
             .spawn((Terminal, pid, ChildOf(stack_bg)))

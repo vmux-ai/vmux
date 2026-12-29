@@ -41,7 +41,7 @@ serde_json = { workspace = true, optional = true }
 toml = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
 vmux_contract = { version = "=0.0.35", path = "../../vmux_contract", features = ["contracts", "product"] }
-vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["contracts", "product"] }
+vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["contracts"] }
 vmux_git = { version = "=0.0.35", path = "../../../sdk/vmux_git", optional = true }
 vmux_markdown = { version = "=0.0.35", path = "../../../sdk/vmux_markdown" }
 vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", optional = true }

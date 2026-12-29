@@ -39,7 +39,7 @@ fn model_selection_emits_remembered_state_before_response() {
             SessionId("s1".into()),
             AgentId("claude".into()),
             vmux_ecs::Cwd("/tmp".into()),
-            vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::new()),
+            vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::default()),
             AcpSessionConfigState {
                 configs: vec![vmux_api::protocol::AcpSessionConfig {
                     config_id: Some("model".into()),
@@ -167,7 +167,7 @@ fn mode_selection_updates_cached_state_before_response() {
             SessionId("s1".into()),
             AgentId("claude".into()),
             vmux_ecs::Cwd("/tmp".into()),
-            vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::new()),
+            vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::default()),
             AcpSessionConfigState {
                 configs: vec![vmux_api::protocol::AcpSessionConfig {
                     config_id: None,
@@ -247,7 +247,7 @@ fn acp_mode_catalog_remembers_the_session_agent_identity() {
         SessionId("s1".into()),
         AgentId("codex-acp".into()),
         vmux_ecs::Cwd("/tmp".into()),
-        vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::new()),
+        vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::default()),
         AcpSessionConfigState {
             configs: vec![vmux_api::protocol::AcpSessionConfig {
                 config_id: Some("mode".into()),
@@ -305,7 +305,7 @@ fn fresh_agent_session_applies_last_used_model() {
             SessionId("s2".into()),
             AgentId("claude".into()),
             vmux_ecs::Cwd("/tmp".into()),
-            vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::new()),
+            vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::default()),
             AcpSessionConfigState {
                 configs: vec![vmux_api::protocol::AcpSessionConfig {
                     config_id: Some("model".into()),

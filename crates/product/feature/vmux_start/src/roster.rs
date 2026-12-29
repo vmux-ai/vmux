@@ -94,7 +94,7 @@ fn project(
             url: agent.url.clone(),
             title: agent.name.clone(),
             keywords: Vec::new(),
-            icon: PageIcon::favicon(agent.icon.clone()),
+            icon: PageIcon::from(agent.icon.clone()),
             shortcut: String::new(),
             prompt_target: true,
             startup: false,

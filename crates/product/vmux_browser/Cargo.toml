@@ -66,7 +66,7 @@ serde_json = { workspace = true, optional = true }
 url = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
 vmux_contract = { version = "=0.0.35", path = "../vmux_contract", features = ["host", "product"] }
-vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["host", "product"] }
+vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", features = ["host"] }
 vmux_profile = { version = "=0.0.35", path = "../../sdk/vmux_profile", features = ["ecs"] }
 vmux_transport = { version = "=0.0.35", path = "../../sdk/vmux_transport", features = ["ecs"] }
 vmux_flex = { version = "=0.0.35", path = "../../sdk/vmux_flex", optional = true }

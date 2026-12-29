@@ -11,7 +11,7 @@ use vmux_api::address::{
 use vmux_contract::FileUiStateWrite;
 use vmux_contract::event::*;
 use vmux_contract::page::{AddressContribution, AddressIntentRequest};
-use vmux_ecs::{PageMetadata, UiStateWrite};
+use vmux_ecs::{PageMetadata, UiIpcEventPlugin, UiStateWrite};
 
 use super::editor::{FileDocumentRevision, FileView};
 
@@ -19,7 +19,8 @@ pub(super) struct AddressPlugin;
 
 impl Plugin for AddressPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(capture)
+        app.add_plugins(UiIpcEventPlugin::<PageAddressRequest>::default())
+            .add_observer(capture)
             .add_observer(capture_projects)
             .add_observer(request)
             .add_observer(forward)

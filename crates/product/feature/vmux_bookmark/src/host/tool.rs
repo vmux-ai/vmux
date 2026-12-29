@@ -162,7 +162,7 @@ fn add(
                 metadata: PageMetadata {
                     url: url.to_string(),
                     title: args.title.clone().unwrap_or_default(),
-                    icon: PageIcon::favicon(args.favicon_url.clone().unwrap_or_default()),
+                    icon: PageIcon::from(args.favicon_url.clone().unwrap_or_default()),
                     bg_color: None,
                 },
                 folder: args.folder.clone(),
@@ -216,7 +216,7 @@ fn pin(
                         metadata: PageMetadata {
                             url: url.to_string(),
                             title: args.title.clone().unwrap_or_default(),
-                            icon: PageIcon::favicon(args.favicon_url.clone().unwrap_or_default()),
+                            icon: PageIcon::from(args.favicon_url.clone().unwrap_or_default()),
                             bg_color: None,
                         },
                     }))
@@ -313,7 +313,7 @@ impl BookmarkTree<'_, '_> {
                                 child_uuid.0.clone(),
                                 metadata.url.clone(),
                                 metadata.title.clone(),
-                                metadata.icon.favicon_url(),
+                                metadata.icon.as_ref(),
                             ),
                         },
                     ));
@@ -346,7 +346,7 @@ impl BookmarkTree<'_, '_> {
                         uuid.0.clone(),
                         metadata.url.clone(),
                         metadata.title.clone(),
-                        metadata.icon.favicon_url(),
+                        metadata.icon.as_ref(),
                     ),
                 )
             })
@@ -367,7 +367,7 @@ impl BookmarkTree<'_, '_> {
                         uuid.0.clone(),
                         metadata.url.clone(),
                         metadata.title.clone(),
-                        metadata.icon.favicon_url(),
+                        metadata.icon.as_ref(),
                     ),
                 },
             ));

@@ -131,7 +131,7 @@ mod tests {
 
     #[test]
     fn mcp_args_always_append_profile() {
-        let anchor = ProcessId::new();
+        let anchor = ProcessId::default();
         for profile in ["personal", "gregor"] {
             let args = McpLaunchSpec::acp(Path::new("/workspace"), anchor, "nu").args(profile);
             assert!(
@@ -143,7 +143,7 @@ mod tests {
 
     #[test]
     fn acp_args_append_acp_terminals_flag() {
-        let anchor = ProcessId::new();
+        let anchor = ProcessId::default();
         let acp = McpLaunchSpec::acp(Path::new("/workspace"), anchor, "").args("personal");
         assert!(acp.iter().any(|a| a == "--acp-session"));
         assert!(acp.iter().any(|a| a == "--acp-terminals"));
@@ -186,7 +186,7 @@ mod tests {
         std::fs::create_dir_all(&workspace).unwrap();
         std::fs::write(workspace.join("Cargo.toml"), b"[workspace]\n").unwrap();
 
-        let anchor = ProcessId::new();
+        let anchor = ProcessId::default();
         let config = McpLaunchSpec::acp(&workspace, anchor, "/bin/zsh")
             .resolve_with_sidecar(&temp.join("missing-vmux"), "personal")
             .unwrap();

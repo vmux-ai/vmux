@@ -94,7 +94,7 @@ objc2-ui-kit = { workspace = true, features = [
     "UIView",
     "UIViewController",
 ] }
-vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["host", "product"] }
+vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["host"] }
 
 [lints]
 workspace = true

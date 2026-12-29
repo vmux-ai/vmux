@@ -187,7 +187,7 @@ impl RemoteFixture {
         let shared = Arc::new(AcpShared::new(
             "remote-session".into(),
             PathBuf::from("/tmp"),
-            ProcessId::new(),
+            ProcessId::default(),
             stream,
             processes,
         ));
@@ -500,7 +500,7 @@ fn subscriptions_receive_no_empty_snapshot_while_history_is_replaying() {
     let shared = Arc::new(AcpShared::new(
         "session".into(),
         PathBuf::from("/tmp"),
-        ProcessId::new(),
+        ProcessId::default(),
         stream,
         processes,
     ));
@@ -554,7 +554,7 @@ fn accepted_user_input_is_projected_before_agent_startup() {
     let shared = Arc::new(AcpShared::new(
         "s1".into(),
         PathBuf::from("/tmp"),
-        ProcessId::new(),
+        ProcessId::default(),
         stream_tx,
         processes,
     ));

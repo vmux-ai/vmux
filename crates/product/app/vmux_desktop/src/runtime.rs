@@ -474,7 +474,7 @@ mod tests {
                 )
                     .chain(),
             );
-        app.world_mut().spawn((Terminal, ProcessId::new()));
+        app.world_mut().spawn((Terminal, ProcessId::default()));
         app.world_mut().write_message(QuitRequest);
         app.update();
         assert!(app.world().resource::<Messages<AppExit>>().is_empty());

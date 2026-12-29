@@ -6,7 +6,7 @@ use bevy_ecs::prelude::{
     Commands, Component, Entity, In, IntoScheduleConfigs, Name, Query, Res, Resource, Single, With,
 };
 use bevy_ecs::system::SystemId;
-use vmux_api::{BinEvent, PageReady, UiEventPermissions};
+use vmux_channel::wire::{BinEvent, PageReady, RouteMatch, RouteSpecificity, UiEventPermissions};
 
 use crate::FrameSet;
 
@@ -105,7 +105,13 @@ fn deliver_page_ready(
         return;
     }
     let allowed = permissions.iter().any(|page| {
-        vmux_api::RoutePattern::new(page.url, page.owns_subtree).matches(&event.page_url)
+        RouteSpecificity::from(RouteMatch {
+            pattern_url: page.url,
+            owns_subtree: page.owns_subtree,
+            candidate: &event.page_url,
+        })
+        .0
+        .is_some()
     });
     if allowed && UiEvent::<PageReady>::try_from(&event).is_ok() {
         commands.trigger(UiPageReady { page: event.page });
@@ -117,17 +123,17 @@ mod tests {
     use super::*;
     use bevy_ecs::prelude::{Commands, Entity, On, ResMut, Resource};
 
-    #[vmux_api::host_event]
+    #[vmux_macro::host_event]
     struct HostSample {
         value: u32,
     }
 
-    #[vmux_api::ui_event(Eq)]
+    #[vmux_macro::ui_event(Eq)]
     struct IncrementEvent {
         delta: i32,
     }
 
-    #[vmux_api::ui_event(Eq)]
+    #[vmux_macro::ui_event(Eq)]
     struct LabelEvent {
         text: String,
     }
@@ -211,7 +217,7 @@ mod tests {
         );
         event.receipt.mark_delivered();
         assert!(receipt.delivered());
-        let decoded = rkyv::from_bytes::<HostSample, rkyv::rancor::Error>(event.payload.bytes())
+        let decoded = rkyv::from_bytes::<HostSample, rkyv::rancor::Error>(event.payload.as_ref())
             .expect("decode");
         assert_eq!(decoded, original);
     }
@@ -226,11 +232,12 @@ mod tests {
         );
         let typed = event
             .payload
-            .typed()
-            .and_then(|value| value.downcast_ref::<HostSample>())
+            .typed
+            .as_ref()
+            .and_then(|(value, _)| value.downcast_ref::<HostSample>())
             .expect("typed payload");
         assert_eq!(*typed, original);
-        let decoded = rkyv::from_bytes::<HostSample, rkyv::rancor::Error>(event.payload.bytes())
+        let decoded = rkyv::from_bytes::<HostSample, rkyv::rancor::Error>(event.payload.as_ref())
             .expect("decode");
         assert_eq!(decoded, original);
     }

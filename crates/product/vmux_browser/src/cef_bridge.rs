@@ -110,20 +110,20 @@ fn forward_emit(
     if !cef_targets.contains(target) || !browsers.can_emit_to(&target) {
         return;
     }
-    let bin_event = match (event.payload.typed(), event.payload.encoder()) {
-        (Some(typed), Some(encode)) => BinHostEmitEvent::from_typed(
+    let bin_event = match &event.payload.typed {
+        Some((typed, encode)) => BinHostEmitEvent::from_typed(
             target,
             event.id,
             event.permission,
             std::sync::Arc::clone(typed),
-            encode,
+            *encode,
             (event.generation, event.navigation_revision, event.ipc_epoch),
         ),
-        _ => BinHostEmitEvent::from_raw(
+        None => BinHostEmitEvent::from_raw(
             target,
             event.id,
             event.permission,
-            std::sync::Arc::clone(event.payload.bytes()),
+            std::sync::Arc::from(&event.payload),
             (event.generation, event.navigation_revision, event.ipc_epoch),
         ),
     };

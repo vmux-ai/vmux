@@ -86,7 +86,7 @@ impl ModalFixture {
                 vmux_ecs::PageMetadata {
                     url: "vmux://start/onboarding/agent".into(),
                     title: "Setup Mistral Vibe".into(),
-                    icon: vmux_api::PageIcon::favicon("https://example.test/favicon.svg"),
+                    icon: vmux_api::PageIcon::from("https://example.test/favicon.svg"),
                     ..Default::default()
                 },
             ))
@@ -134,8 +134,8 @@ impl ModalFixture {
 #[cfg(target_os = "macos")]
 fn a_replaced_launch_cannot_open_a_popup_for_the_same_setup_session() {
     let mut fixture = ModalFixture::new();
-    let old = vmux_api::ProcessId::new();
-    let current = vmux_api::ProcessId::new();
+    let old = vmux_api::ProcessId::default();
+    let current = vmux_api::ProcessId::default();
     fixture
         .app
         .world_mut()

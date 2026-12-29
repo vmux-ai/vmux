@@ -381,7 +381,7 @@ mod tests {
         ))
         .add_message::<ServiceRequest>();
         let stack = app.world_mut().spawn(Stack::default()).id();
-        let pid = ProcessId::new();
+        let pid = ProcessId::default();
         app.world_mut()
             .spawn((Terminal, pid, KeyboardOwner, ChildOf(stack)));
 

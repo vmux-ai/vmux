@@ -40,7 +40,7 @@ impl ProjectionFixture {
         let shared = Arc::new(AcpShared::new(
             "s1".into(),
             cwd.clone(),
-            ProcessId::new(),
+            ProcessId::default(),
             stream_tx,
             processes,
         ));

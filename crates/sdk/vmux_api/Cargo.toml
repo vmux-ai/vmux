@@ -11,7 +11,7 @@ keywords = ["bevy", "ecs", "ipc", "contracts", "rkyv"]
 categories = ["data-structures", "encoding"]
 [features]
 default = []
-bevy = ["dep:bevy_ecs", "dep:bevy_reflect"]
+bevy = ["dep:bevy_ecs", "dep:bevy_reflect", "vmux_channel/bevy"]
 product = []
 
 [dependencies]
@@ -20,6 +20,7 @@ percent-encoding = { workspace = true }
 rkyv = { workspace = true, features = ["uuid-1"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
+vmux_channel = { version = "=0.0.35", path = "../vmux_channel", default-features = false, features = ["wire"] }
 vmux_macro = { version = "=0.0.35", path = "../vmux_macro" }
 url = { workspace = true }
 uuid = { workspace = true }

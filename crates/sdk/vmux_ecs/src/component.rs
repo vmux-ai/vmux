@@ -16,7 +16,7 @@ pub struct PagePresented;
 #[derive(Component, Reflect)]
 #[reflect(Component, Default)]
 #[type_path = "vmux_ecs"]
-#[cfg_attr(feature = "contracts", vmux_api::contract(Copy, Default, Eq))]
+#[cfg_attr(feature = "contracts", vmux_macro::contract(Copy, Default, Eq))]
 #[cfg_attr(
     not(feature = "contracts"),
     derive(Clone, Copy, Debug, Default, PartialEq, Eq)
@@ -48,13 +48,10 @@ pub struct Description(pub String);
 #[derive(Component, Clone, Debug, Default, PartialEq)]
 pub struct JsonArguments(pub serde_json::Value);
 
-#[cfg(feature = "contracts")]
-impl TryFrom<&vmux_api::json::JsonValue> for JsonArguments {
+impl TryFrom<serde_json::Value> for JsonArguments {
     type Error = String;
 
-    fn try_from(input: &vmux_api::json::JsonValue) -> Result<Self, Self::Error> {
-        let value = serde_json::Value::try_from(input)
-            .map_err(|error| format!("invalid JSON arguments: {error}"))?;
+    fn try_from(value: serde_json::Value) -> Result<Self, Self::Error> {
         if !value.is_object() {
             return Err("command arguments must be a JSON object".to_string());
         }

@@ -38,7 +38,7 @@ fn run_terminal_candidates_fail_closed_when_agent_tab_missing() {
     let desired_cwd = env::temp_dir();
     app.world_mut().spawn((
         Terminal,
-        ProcessId::new(),
+        ProcessId::default(),
         AgentRunTerminal,
         TerminalLaunch {
             command: "/bin/zsh".to_string(),
@@ -78,8 +78,8 @@ fn run_terminal_candidates_require_agent_run_marker() {
         .spawn((Pane, SpawnSeq(1), ChildOf(tab)))
         .id();
     let desired_cwd = env::temp_dir();
-    let agent_pid = ProcessId::new();
-    let user_pid = ProcessId::new();
+    let agent_pid = ProcessId::default();
+    let user_pid = ProcessId::default();
     let mut agent_terminal = None;
     for (sequence, pid, agent_run) in [(2, agent_pid, true), (3, user_pid, false)] {
         let pane = app
@@ -147,7 +147,7 @@ fn run_terminal_candidates_exclude_stale_launch_cwd() {
         .world_mut()
         .spawn((StackBundle::default(), ChildOf(current_pane)))
         .id();
-    let current_pid = ProcessId::new();
+    let current_pid = ProcessId::default();
     app.world_mut().spawn((
         Terminal,
         current_pid,
@@ -170,7 +170,7 @@ fn run_terminal_candidates_exclude_stale_launch_cwd() {
         .id();
     app.world_mut().spawn((
         Terminal,
-        ProcessId::new(),
+        ProcessId::default(),
         AgentRunTerminal,
         TerminalLaunch {
             command: "/bin/zsh".into(),
@@ -343,7 +343,7 @@ fn split_run_pane_becomes_newest_for_followup_placement() {
 
 #[test]
 fn run_reuses_existing_terminal_when_region_cache_is_empty() {
-    let terminal = ProcessId::new();
+    let terminal = ProcessId::default();
     let agent_pane = Entity::from_bits(10);
     let terminal_pane = Entity::from_bits(20);
     let region = AgentTerminalRegion::default();
@@ -364,8 +364,8 @@ fn run_reuses_existing_terminal_when_region_cache_is_empty() {
 
 #[test]
 fn run_reuses_cached_terminal_before_newer_terminal_candidates() {
-    let cached = ProcessId::new();
-    let newer = ProcessId::new();
+    let cached = ProcessId::default();
+    let newer = ProcessId::default();
     let agent_pane = Entity::from_bits(10);
     let cached_pane = Entity::from_bits(20);
     let newer_pane = Entity::from_bits(30);
@@ -426,7 +426,7 @@ fn reused_run_terminal_focus_activates_stack_pane_and_tab() {
     app.insert_resource(ReusedRunTerminalFocusInput {
         candidate: RunTerminalCandidate {
             terminal: Entity::from_bits(4),
-            pid: ProcessId::new(),
+            pid: ProcessId::default(),
             stack,
             pane,
             pane_spawn_seq: 7,
@@ -442,7 +442,7 @@ fn reused_run_terminal_focus_activates_stack_pane_and_tab() {
 
 #[test]
 fn split_run_stacks_into_cached_terminal_bucket_pane() {
-    let terminal = ProcessId::new();
+    let terminal = ProcessId::default();
     let agent_pane = Entity::from_bits(10);
     let terminal_pane = Entity::from_bits(20);
     let region = AgentTerminalRegion {

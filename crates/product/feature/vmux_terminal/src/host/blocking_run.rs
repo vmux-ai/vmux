@@ -20,7 +20,8 @@ pub(super) struct BlockingRun {
 
 impl BlockingRun {
     pub(super) async fn execute(mut self) -> Result<Value, String> {
-        let connection = ServiceConnection::connect_for_profile(self.profile.as_deref())
+        let socket = vmux_profile::ServicePaths::from(self.profile.as_deref()).socket();
+        let connection = ServiceConnection::connect(&socket)
             .await
             .map_err(|error| format!("cannot connect to vmux_service: {error}"))?;
         let request_id = AgentRequestId::new();

@@ -119,7 +119,7 @@ pub(crate) fn spawn_file_touch_layout(
         .world_mut()
         .spawn((StackBundle::default(), ChildOf(agent_pane)))
         .id();
-    let anchor = ProcessId::new();
+    let anchor = ProcessId::default();
     app.world_mut().spawn((anchor, ChildOf(agent_stack)));
     let file_pane = app.world_mut().spawn((Pane, ChildOf(tab))).id();
     let file_stack = app
@@ -215,7 +215,7 @@ fn file_read_replaces_clean_follow_stack_across_nested_split() {
         .world_mut()
         .spawn((StackBundle::default(), ChildOf(agent_pane)))
         .id();
-    let anchor = ProcessId::new();
+    let anchor = ProcessId::default();
     app.world_mut().spawn((anchor, ChildOf(agent_stack)));
     let nested = app
         .world_mut()
@@ -270,7 +270,7 @@ fn file_search_forwards_results_to_editor() {
             FollowPlugin,
         ));
     app.world_mut().spawn(test_settings());
-    let anchor = ProcessId::new();
+    let anchor = ProcessId::default();
     app.world_mut()
         .resource_mut::<Messages<AgentRequestInput>>()
         .write(AgentRequestInput {
@@ -457,7 +457,7 @@ fn skill_file_read_does_not_open_follow_pane() {
         .world_mut()
         .spawn((StackBundle::default(), ChildOf(pane)))
         .id();
-    let anchor = ProcessId::new();
+    let anchor = ProcessId::default();
     app.world_mut().spawn((anchor, ChildOf(stack)));
 
     app.world_mut()
@@ -514,7 +514,7 @@ fn file_touch_emits_tab_directory_observation_when_file_follow_is_disabled() {
         .world_mut()
         .spawn((StackBundle::default(), ChildOf(pane)))
         .id();
-    let anchor = ProcessId::new();
+    let anchor = ProcessId::default();
     app.world_mut().spawn((anchor, ChildOf(stack)));
     let path = std::env::temp_dir().join("vmux-observed-file.rs");
 
@@ -584,7 +584,7 @@ fn file_touch_rejects_command_anchor_mismatched_with_origin() {
         .world_mut()
         .spawn((StackBundle::default(), ChildOf(pane)))
         .id();
-    let command_anchor = ProcessId::new();
+    let command_anchor = ProcessId::default();
     app.world_mut().spawn((command_anchor, ChildOf(stack)));
     app.world_mut()
         .resource_mut::<Messages<AgentRequestInput>>()
@@ -592,7 +592,7 @@ fn file_touch_rejects_command_anchor_mismatched_with_origin() {
             request_id: AgentRequestId::new(),
             origin: CommandOrigin::Agent {
                 sid: None,
-                anchor: Some(ProcessId::new()),
+                anchor: Some(ProcessId::default()),
             },
             request: AgentRequest::try_from(AgentPayload(&AgentFileTouched {
                 anchor: command_anchor,
@@ -688,7 +688,7 @@ fn edit_file_touch_rebinds_tab_in_same_frame() {
         .world_mut()
         .spawn((StackBundle::default(), ChildOf(pane)))
         .id();
-    let anchor = ProcessId::new();
+    let anchor = ProcessId::default();
     app.world_mut().spawn((anchor, ChildOf(stack)));
     app.world_mut()
         .resource_mut::<Messages<AgentRequestInput>>()
@@ -823,8 +823,8 @@ fn live_view_terminal_policy_gates_process_presentation() {
             },
         ))
         .id();
-    let quiet_pid = ProcessId::new();
-    let live_pid = ProcessId::new();
+    let quiet_pid = ProcessId::default();
+    let live_pid = ProcessId::default();
     app.world_mut()
         .resource_mut::<Messages<AcpTerminalCreated>>()
         .write_batch([

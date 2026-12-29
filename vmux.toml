@@ -245,14 +245,14 @@ tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
-name = "vmux_api"
-dir = "crates/sdk/vmux_api"
+name = "vmux_channel"
+dir = "crates/sdk/vmux_channel"
 tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
-name = "vmux_channel"
-dir = "crates/sdk/vmux_channel"
+name = "vmux_api"
+dir = "crates/sdk/vmux_api"
 tier = "sdk"
 in_sdk_closure = true
 

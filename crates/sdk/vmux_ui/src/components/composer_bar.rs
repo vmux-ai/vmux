@@ -290,7 +290,7 @@ fn ComposerChipSlot(
     let icon = match chip.visual.clone() {
         ComposerChipVisual::Kind => rsx! { ComposerChipIcon { kind } },
         ComposerChipVisual::Agent { icon, seed } => {
-            let icon_url = icon.favicon_url().to_string();
+            let icon_url = icon.as_ref().to_string();
             rsx! {
                 ProviderThumbnail {
                     src: (!icon_url.is_empty()).then_some(icon_url),

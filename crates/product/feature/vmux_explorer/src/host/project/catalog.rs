@@ -202,7 +202,7 @@ fn apply_queued_pages(
                     url.as_str()
                 }
             };
-            page.icon = PageIcon::favicon(IdenticonSpec::favicon_with_variant(
+            page.icon = PageIcon::from(IdenticonSpec::favicon_with_variant(
                 seed,
                 settings.project_icon,
             ));
@@ -251,7 +251,7 @@ fn sync_icons(
             } else {
                 &detail.identity
             };
-            page.icon = PageIcon::favicon(IdenticonSpec::favicon_with_variant(
+            page.icon = PageIcon::from(IdenticonSpec::favicon_with_variant(
                 seed,
                 settings.project_icon,
             ));

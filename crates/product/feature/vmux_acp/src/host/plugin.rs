@@ -141,7 +141,7 @@ fn attach(
             bg_color: None,
             icon: icon.clone(),
         };
-        let profile_icon = (!icon.favicon_url().is_empty()).then(|| icon.favicon_url().to_string());
+        let profile_icon = (!icon.as_ref().is_empty()).then(|| icon.as_ref().to_string());
         world.sync_tab_workspace(stack, cwd);
         world
             .commands

@@ -224,14 +224,14 @@ pub fn PageIconView(
     if file_entry && let PageIcon::Builtin(builtin) = &icon {
         return rsx! { BuiltinIconView { icon: *builtin, class: icon_class } };
     }
-    if url.starts_with("file:") && icon.favicon_url().is_empty() {
+    if url.starts_with("file:") && icon.as_ref().is_empty() {
         let is_dir = url.ends_with('/');
         return rsx! { TypeIcon { path: url, is_dir, class: icon_class } };
     }
     if let PageIcon::Builtin(builtin) = &icon {
         return rsx! { BuiltinIconView { icon: *builtin, class: icon_class } };
     }
-    let favicon_url = icon.favicon_url().to_string();
+    let favicon_url = icon.as_ref().to_string();
     let session_detail = url
         .split_once("://")
         .filter(|(scheme, _)| {

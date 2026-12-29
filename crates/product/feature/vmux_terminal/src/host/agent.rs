@@ -321,7 +321,7 @@ mod tests {
             .add_message::<AgentCommandResponse>()
             .add_systems(Update, send_to);
 
-        let missing = vmux_ecs::ProcessId::new();
+        let missing = vmux_ecs::ProcessId::default();
         let req_id = AgentRequestId::new();
         app.world_mut().write_message(AgentRequestMessage {
             reply: AgentReply::new(req_id),
@@ -387,7 +387,7 @@ mod tests {
             .world_mut()
             .spawn((Stack::default(), ChildOf(pane)))
             .id();
-        let pid = vmux_ecs::ProcessId::new();
+        let pid = vmux_ecs::ProcessId::default();
         app.world_mut().spawn((Terminal, pid, ChildOf(stack)));
 
         app.world_mut().write_message(AgentRequestMessage {

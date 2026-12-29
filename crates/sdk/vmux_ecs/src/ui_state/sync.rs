@@ -4,7 +4,7 @@ use bevy_app::{App, Last, Plugin};
 use bevy_ecs::prelude::{
     Changed, Commands, Component, Entity, IntoScheduleConfigs, Populated, Resource,
 };
-use vmux_api::UiState as UiStateContract;
+use vmux_channel::wire::UiState as UiStateContract;
 
 use super::{UiStateEmitSet, UiStateWrite};
 
@@ -49,9 +49,9 @@ mod tests {
     use bevy_app::{PostUpdate, Update};
     use bevy_ecs::prelude::{Query, ResMut, Resource};
     use rkyv::rancor::Error as RkyvError;
-    use vmux_api::BinEvent;
+    use vmux_channel::wire::BinEvent;
 
-    #[vmux_api::ui_state(Default, Eq)]
+    #[vmux_macro::ui_state(Default, Eq)]
     #[derive(Component)]
     struct SyncPanelState {
         items: Vec<String>,
@@ -78,7 +78,7 @@ mod tests {
             return;
         }
         trigger.event().receipt.mark_delivered();
-        let bytes = trigger.event().payload.bytes();
+        let bytes = trigger.event().payload.as_ref();
         let frame = rkyv::from_bytes::<SyncPanelFrame, RkyvError>(bytes).expect("decode frame");
         recorded.0.push((bytes.len(), frame));
     }

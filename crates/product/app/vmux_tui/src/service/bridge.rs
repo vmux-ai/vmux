@@ -24,7 +24,8 @@ pub(crate) struct TuiWindowRequest {
 
 impl TuiWindowRequest {
     pub(crate) fn send(self) -> Result<(), String> {
-        if !vmux_profile::ServicePaths::current().socket().exists() {
+        let socket = vmux_profile::ServicePaths::current().socket();
+        if !socket.exists() {
             return Err("Desktop service unavailable".into());
         }
         let anchor = self.anchor;
@@ -35,11 +36,13 @@ impl TuiWindowRequest {
         };
         let request_id = AgentRequestId::new();
         runtime.handle.block_on(async move {
-            let conn =
-                tokio::time::timeout(Duration::from_millis(500), ServiceConnection::connect())
-                    .await
-                    .map_err(|_| "Timed out connecting to Desktop service".to_owned())?
-                    .map_err(|error| error.to_string())?;
+            let conn = tokio::time::timeout(
+                Duration::from_millis(500),
+                ServiceConnection::connect(&socket),
+            )
+            .await
+            .map_err(|_| "Timed out connecting to Desktop service".to_owned())?
+            .map_err(|error| error.to_string())?;
             conn.send(&ClientMessage::AgentRequest {
                 request_id,
                 anchor,
@@ -133,16 +136,19 @@ struct DaemonConnector(TokioRuntime);
 
 impl DaemonConnector {
     fn connect(self) -> Option<ServiceDriver> {
-        if !vmux_profile::ServicePaths::current().socket().exists() {
+        let socket = vmux_profile::ServicePaths::current().socket();
+        if !socket.exists() {
             return None;
         }
         let runtime = self.0;
         let connection = runtime.handle.block_on(async {
-            let conn =
-                tokio::time::timeout(Duration::from_millis(120), ServiceConnection::connect())
-                    .await
-                    .ok()?
-                    .ok()?;
+            let conn = tokio::time::timeout(
+                Duration::from_millis(120),
+                ServiceConnection::connect(&socket),
+            )
+            .await
+            .ok()?
+            .ok()?;
             let probed = tokio::time::timeout(Duration::from_millis(200), async {
                 conn.send(&ClientMessage::ListProcesses).await.ok()?;
                 conn.recv().await.ok()?

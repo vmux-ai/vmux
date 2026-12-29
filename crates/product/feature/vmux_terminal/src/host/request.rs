@@ -150,7 +150,7 @@ mod tests {
         let stack = app.world_mut().spawn_empty().id();
         let terminal = app
             .world_mut()
-            .spawn((Terminal, ProcessId::new(), ChildOf(stack)))
+            .spawn((Terminal, ProcessId::default(), ChildOf(stack)))
             .id();
         app.world_mut()
             .spawn(LocalActiveStackBundle::from(ActiveStack {

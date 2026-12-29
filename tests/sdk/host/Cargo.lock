@@ -1572,6 +1572,7 @@ dependencies = [
  "serde_json",
  "url",
  "uuid",
+ "vmux_channel",
  "vmux_macro",
  "zeroize",
 ]
@@ -1584,6 +1585,16 @@ dependencies = [
  "vmux_feature",
  "vmux_macro",
  "vmux_profile",
+]
+
+[[package]]
+name = "vmux_channel"
+version = "0.0.35"
+dependencies = [
+ "rkyv",
+ "serde",
+ "url",
+ "uuid",
 ]
 
 [[package]]

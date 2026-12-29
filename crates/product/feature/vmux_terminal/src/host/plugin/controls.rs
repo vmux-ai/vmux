@@ -515,7 +515,7 @@ mod tests {
         ))
         .add_message::<OscTitleChanged>()
         .add_systems(Update, apply_osc_title);
-        let pid = ProcessId::new();
+        let pid = ProcessId::default();
         let e = app.world_mut().spawn((Terminal, pid)).id();
 
         app.world_mut()
@@ -551,7 +551,7 @@ mod tests {
         ))
         .add_message::<ProcessExitedEvent>()
         .add_systems(Update, clear_osc_title_on_exit);
-        let pid = ProcessId::new();
+        let pid = ProcessId::default();
         let e = app
             .world_mut()
             .spawn((Terminal, pid, PageIdentity::from("working")))
@@ -589,7 +589,7 @@ mod tests {
             .add_systems(Update, send_prefix);
             app.world_mut().spawn(keymap);
             let stack = app.world_mut().spawn_empty().id();
-            let pid = ProcessId::new();
+            let pid = ProcessId::default();
             let terminal = app.world_mut().spawn((Terminal, pid, ChildOf(stack))).id();
             app.world_mut()
                 .spawn(LocalActiveStackBundle::from(ActiveStack {

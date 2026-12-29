@@ -104,7 +104,7 @@ impl FileViewPath<'_> {
         #[cfg(feature = "ui")]
         {
             let path = self.0.to_string_lossy();
-            vmux_api::PageIcon::favicon(
+            vmux_api::PageIcon::from(
                 vmux_ui::file_icon::FilePath(&path)
                     .icon(self.0.is_dir())
                     .favicon(),

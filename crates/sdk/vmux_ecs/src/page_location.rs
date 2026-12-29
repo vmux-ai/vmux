@@ -1,7 +1,9 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::{Changed, Commands, Entity, On, Query};
-use vmux_api::page_location::{PageLocationRequest, PageLocationUiState};
-use vmux_api::{BinEvent, PageMetadata, UiEventPermissions};
+use vmux_channel::wire::{
+    BinEvent, PageLocationRequest, PageLocationUiState, PageLocationUrl, PageMetadata,
+    UiEventPermissions, UiPermissionAllowed,
+};
 
 use crate::UiPlugin;
 use crate::ui::{UiEvent, UiPageReady};
@@ -18,13 +20,13 @@ impl Plugin for PageLocationPlugin {
 }
 
 fn request(event: On<UiEvent<PageLocationRequest>>, mut pages: Query<&mut PageMetadata>) {
-    let Some(location) = event.payload.location() else {
+    let Ok(location) = PageLocationUiState::try_from(&event.payload) else {
         return;
     };
     let Ok(mut metadata) = pages.get_mut(event.page) else {
         return;
     };
-    let url = location.url(&metadata.url);
+    let url = PageLocationUrl::from((&location, metadata.url.as_str())).0;
     if metadata.url != url {
         metadata.url = url;
     }
@@ -39,14 +41,18 @@ fn ready(
     let Ok(metadata) = pages.get(event.page) else {
         return;
     };
-    if !vmux_api::page::UiPermissionQuery::new(&metadata.url, PageLocationUiState::PERMISSION)
-        .allowed_by(permissions.iter())
+    if !UiPermissionAllowed::from((
+        permissions.iter(),
+        metadata.url.as_str(),
+        PageLocationUiState::PERMISSION,
+    ))
+    .0
     {
         return;
     }
     commands.trigger(crate::UiStateWrite::<PageLocationUiState>::from_event(
         event.page,
-        &PageLocationUiState::from_url(&metadata.url),
+        &PageLocationUiState::from(metadata.url.as_str()),
     ));
 }
 
@@ -63,12 +69,16 @@ fn sync(
     mut commands: Commands,
 ) {
     for (entity, metadata, state) in &pages {
-        if !vmux_api::page::UiPermissionQuery::new(&metadata.url, PageLocationUiState::PERMISSION)
-            .allowed_by(permissions.iter())
+        if !UiPermissionAllowed::from((
+            permissions.iter(),
+            metadata.url.as_str(),
+            PageLocationUiState::PERMISSION,
+        ))
+        .0
         {
             continue;
         }
-        let location = PageLocationUiState::from_url(&metadata.url);
+        let location = PageLocationUiState::from(metadata.url.as_str());
         if state.and_then(|state| state.retained.as_ref()) == Some(&location) {
             continue;
         }

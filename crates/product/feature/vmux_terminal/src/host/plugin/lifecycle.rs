@@ -385,7 +385,7 @@ fn restart_pty(
     }
 
     let (cols, rows) = grid.map(|g| (g.cols, g.rows)).unwrap_or((80, 24));
-    let new_id = ProcessId::new();
+    let new_id = ProcessId::default();
     let is_connected = connected.is_some();
     if is_connected {
         let mut process_env = env.clone();
@@ -571,9 +571,9 @@ mod tests {
         let mut app = App::new();
         app.add_message::<ServiceRequest>().add_observer(removed);
 
-        let closed_pid = ProcessId::new();
+        let closed_pid = ProcessId::default();
         let closed = app.world_mut().spawn((Terminal, closed_pid)).id();
-        let detached_pid = ProcessId::new();
+        let detached_pid = ProcessId::default();
         let detached = app
             .world_mut()
             .spawn((Terminal, detached_pid, DetachOnRemove))
@@ -595,7 +595,7 @@ mod tests {
             ] if *p1 == closed_pid && *p2 == detached_pid
         ));
 
-        let global_detach_pid = ProcessId::new();
+        let global_detach_pid = ProcessId::default();
         let global_detached = app.world_mut().spawn((Terminal, global_detach_pid)).id();
         app.insert_resource(ServiceDetaching);
         app.world_mut().entity_mut(global_detached).despawn();

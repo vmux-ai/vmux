@@ -343,7 +343,7 @@ mod tests {
 
         app.world_mut().trigger(ProcessPresentationRequest {
             owner: session,
-            process_id: ProcessId::new(),
+            process_id: ProcessId::default(),
         });
         app.update();
 
@@ -456,7 +456,7 @@ mod tests {
         });
         app.world_mut().trigger(ProcessPresentationRequest {
             owner: session,
-            process_id: ProcessId::new(),
+            process_id: ProcessId::default(),
         });
         app.update();
         assert!(app.world().get::<PaneSplit>(pane).is_none());

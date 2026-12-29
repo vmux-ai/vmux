@@ -3,8 +3,8 @@ use bevy_ecs::prelude::Changed;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::{Commands, SystemParam};
 use vmux_contract::event::team::{TeamMemberRow, TeamUiState};
+use vmux_contract::page::ActiveTaskProjection;
 use vmux_ecs::CascadeRemovePlugin;
-use vmux_ecs::page::ActiveTaskProjection;
 
 use crate::cef::{Browser, LayoutCef};
 use crate::event::{

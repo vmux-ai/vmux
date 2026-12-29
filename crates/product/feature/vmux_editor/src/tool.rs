@@ -202,7 +202,8 @@ impl FileToolExecution<'_> {
                 .and_then(|path| path.canonicalize())
                 .map_err(|error| format!("cannot resolve current directory: {error}"));
         }
-        let result = ServiceRpc::new(self.profile.map(str::to_string), Duration::from_secs(60))
+        let socket = vmux_profile::ServicePaths::from(self.profile).socket();
+        let result = ServiceRpc::new(socket, Duration::from_secs(60))
             .query(AgentRequest::try_from(AgentPayload(
                 &AgentWorkingDirectory {
                     anchor: self.anchor,
@@ -229,7 +230,8 @@ impl FileToolExecution<'_> {
     }
 
     async fn send(&self, request: AgentRequest) -> Result<Value, String> {
-        let result = ServiceRpc::new(self.profile.map(str::to_string), Duration::from_secs(60))
+        let socket = vmux_profile::ServicePaths::from(self.profile).socket();
+        let result = ServiceRpc::new(socket, Duration::from_secs(60))
             .command(request, self.anchor)
             .await
             .map_err(|error| error.to_string())?;

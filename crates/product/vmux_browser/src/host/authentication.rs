@@ -69,7 +69,7 @@ impl From<ModalStateInput<'_>> for BrowserModalState {
             .ok()
             .and_then(|url| url.host_str().map(str::to_string))
             .unwrap_or_default();
-        let icon = metadata.icon.favicon_url();
+        let icon = metadata.icon.as_ref();
         Self {
             id: popup.id.clone(),
             title: metadata.title.clone(),

@@ -84,7 +84,7 @@ impl TestSession {
             SessionId(sid.to_string()),
             AgentId(agent_id.to_string()),
             Cwd(PathBuf::from("/workspace")),
-            ProcessAnchor(vmux_ecs::ProcessId::new()),
+            ProcessAnchor(vmux_ecs::ProcessId::default()),
         )
     }
 }
@@ -313,7 +313,7 @@ fn deliver_injects_resolved_profile_and_project_mcp_servers_into_spawn_request()
             SessionId("s-mcp".into()),
             AgentId("claude-acp".into()),
             Cwd(repo),
-            ProcessAnchor(vmux_ecs::ProcessId::new()),
+            ProcessAnchor(vmux_ecs::ProcessId::default()),
             AcpLaunchStarted,
             AcpInstallWaiter {
                 job,

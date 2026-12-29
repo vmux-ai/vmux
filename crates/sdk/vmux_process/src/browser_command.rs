@@ -42,7 +42,7 @@ mod tests {
         let output = fixture.path().join("arguments");
         let source = "source with 'quotes'";
         let url = "https://example.test/auth?state=$(printf%20unsafe)&challenge=%2F%2B#`test`";
-        let anchor = vmux_api::ProcessId::new();
+        let anchor = vmux_api::ProcessId::default();
         let status = std::process::Command::new("python3")
             .args(["-c", "import os,sys,webbrowser; b=webbrowser.get(os.environ['BROWSER']); sys.exit(0 if b.open(sys.argv[1]) else 1)"])
             .arg(url)

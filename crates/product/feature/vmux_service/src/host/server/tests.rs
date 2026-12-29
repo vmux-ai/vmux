@@ -256,7 +256,7 @@ async fn client_disconnect_reaps_created_processes() {
     let (r, mut w) = stream.into_split();
 
     let create = ClientMessage::CreateProcess {
-        process_id: ProcessId::new(),
+        process_id: ProcessId::default(),
         command: "/bin/sh".into(),
         args: vec![
             "-c".into(),
@@ -319,7 +319,7 @@ async fn a_client_that_dies_mid_frame_still_has_its_processes_reaped() {
     let (r, mut w) = stream.into_split();
 
     let create = ClientMessage::CreateProcess {
-        process_id: ProcessId::new(),
+        process_id: ProcessId::default(),
         command: "/bin/sh".into(),
         args: vec![
             "-c".into(),
@@ -392,7 +392,7 @@ async fn persistent_process_survives_client_disconnect_and_dies_on_explicit_kill
     let (wake_tx, _wake_rx) = mpsc::unbounded_channel();
     let server = tokio::spawn(run_test_server(listener, wake_tx));
 
-    let process_id = ProcessId::new();
+    let process_id = ProcessId::default();
     {
         let stream = tokio::net::UnixStream::connect(&sock).await.unwrap();
         let (mut r, mut w) = stream.into_split();

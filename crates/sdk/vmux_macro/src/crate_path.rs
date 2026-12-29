@@ -101,11 +101,16 @@ fn from_manifest(
         &[("vmux_store", ""), ("vmux_sdk", "::store")],
         "::vmux_store",
     );
-    let api_crate = resolve_first(
-        ctx,
-        &[("vmux_api", ""), ("vmux_sdk", "::api")],
-        "::vmux_api",
-    );
+    let primary_api = resolve_first(ctx, &[("vmux_api", ""), ("vmux_sdk", "::api")], "");
+    let api_crate = if !primary_api.is_empty() {
+        primary_api
+    } else {
+        resolve_first(
+            ctx,
+            &[("vmux_channel", "::wire"), ("vmux_ecs", "::channel::wire")],
+            "::vmux_api",
+        )
+    };
     let page_crate = resolve_first(
         ctx,
         &[("vmux_page", ""), ("vmux_sdk", "::page")],

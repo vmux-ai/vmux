@@ -1,4 +1,5 @@
 use std::fmt;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use vmux_api::protocol::{
@@ -46,13 +47,13 @@ impl fmt::Display for ServiceRpcError {
 impl std::error::Error for ServiceRpcError {}
 
 pub struct ServiceRpc {
-    profile: Option<String>,
+    socket: PathBuf,
     timeout: Duration,
 }
 
 impl ServiceRpc {
-    pub fn new(profile: Option<String>, timeout: Duration) -> Self {
-        Self { profile, timeout }
+    pub fn new(socket: PathBuf, timeout: Duration) -> Self {
+        Self { socket, timeout }
     }
 
     pub async fn command(
@@ -61,7 +62,7 @@ impl ServiceRpc {
         anchor: Option<ProcessId>,
     ) -> Result<AgentCommandResult, ServiceRpcError> {
         tokio::time::timeout(self.timeout, async {
-            let conn = ServiceConnection::connect_for_profile(self.profile.as_deref())
+            let conn = ServiceConnection::connect(&self.socket)
                 .await
                 .map_err(|e| ServiceRpcError::Connect(e.to_string()))?;
             Self::command_on(&conn, request, anchor, self.timeout).await
@@ -72,7 +73,7 @@ impl ServiceRpc {
 
     pub async fn query(&self, query: AgentRequest) -> Result<AgentQueryResult, ServiceRpcError> {
         tokio::time::timeout(self.timeout, async {
-            let conn = ServiceConnection::connect_for_profile(self.profile.as_deref())
+            let conn = ServiceConnection::connect(&self.socket)
                 .await
                 .map_err(|e| ServiceRpcError::Connect(e.to_string()))?;
             Self::query_on(&conn, query, self.timeout).await

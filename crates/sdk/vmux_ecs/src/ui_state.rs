@@ -8,8 +8,9 @@ use bevy_ecs::system::{Command, SystemParam};
 use rkyv::api::high::HighSerializer;
 use rkyv::ser::allocator::ArenaHandle;
 use rkyv::util::AlignedVec;
-use vmux_api::{
-    UiEventPermissions, UiState as UiStateContract, UiStateFrame, UiStateRegistrar, UiStateSet,
+use vmux_channel::wire::{
+    UiEventPermissions, UiPermissionAllowed, UiState as UiStateContract, UiStateFrame,
+    UiStateRegistrar, UiStateSet,
 };
 
 pub use bundle::UiPlugin;
@@ -399,9 +400,7 @@ fn retry_permission<S: UiStateContract>(
         return;
     };
     for (mut state, metadata) in &mut states {
-        if vmux_api::page::UiPermissionQuery::new(&metadata.url, S::PERMISSION)
-            .allowed_by_page(permission)
-        {
+        if UiPermissionAllowed::from((permission, metadata.url.as_str(), S::PERMISSION)).0 {
             state.dirty = true;
         }
     }

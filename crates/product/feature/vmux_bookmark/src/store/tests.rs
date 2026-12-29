@@ -42,7 +42,7 @@ fn unsupported_icons_do_not_prevent_saved_bookmarks_from_loading() {
     let (id, metadata) = pins.single(app.world()).unwrap();
     assert_eq!(id.0, "retained");
     assert_eq!(metadata.url, "vmux://containers/");
-    assert!(metadata.icon.is_none());
+    assert!(metadata.icon == vmux_api::PageIcon::None);
     assert_eq!(std::fs::read_to_string(path).unwrap(), body);
 }
 

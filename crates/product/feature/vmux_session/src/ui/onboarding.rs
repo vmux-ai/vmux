@@ -111,7 +111,7 @@ fn AgentSelector(state: OnboardingUiState) -> Element {
     let enabled = agent.is_some();
     let chip = agent.map(|agent| {
         ComposerChip::ready(agent.name.clone(), agent.name.clone()).with_agent(
-            vmux_api::PageIcon::favicon(agent.icon.clone()),
+            vmux_api::PageIcon::from(agent.icon.clone()),
             agent.id.clone(),
         )
     });

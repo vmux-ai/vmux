@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
 use vmux_contract::event::team::TeamMemberRow;
 use vmux_contract::git_url::GIT_PAGE_URL;
-use vmux_ecs::page::ActiveTaskProjection;
+use vmux_contract::page::ActiveTaskProjection;
 
 use crate::cef::LayoutCef;
 use crate::event::{

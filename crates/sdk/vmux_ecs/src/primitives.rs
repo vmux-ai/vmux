@@ -1,5 +1,7 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
+#[cfg(feature = "contracts")]
+use vmux_channel::wire::{BuiltinIcon, PageIcon};
 
 use crate::{
     Active, Busy, Collapsed, CollectionView, ContentDigest, ContextMenuAnchor, Cwd, Description,
@@ -48,8 +50,8 @@ impl Plugin for PrimitivesPlugin {
             .register_type::<ChildOf>();
         #[cfg(feature = "contracts")]
         app.register_type::<crate::PageMetadata>()
-            .register_type::<vmux_api::PageIcon>()
-            .register_type::<vmux_api::BuiltinIcon>();
+            .register_type::<PageIcon>()
+            .register_type::<BuiltinIcon>();
     }
 }
 

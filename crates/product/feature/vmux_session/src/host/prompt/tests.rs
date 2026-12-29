@@ -23,7 +23,7 @@ impl TestSession {
             SessionId("session".into()),
             vmux_session::AgentId("mock".into()),
             vmux_ecs::Cwd("/tmp".into()),
-            vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::new()),
+            vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::default()),
         )
     }
 }

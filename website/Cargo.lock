@@ -4487,6 +4487,7 @@ dependencies = [
  "serde_json",
  "url",
  "uuid",
+ "vmux_channel",
  "vmux_macro",
  "zeroize",
 ]
@@ -4497,6 +4498,11 @@ version = "0.0.35"
 dependencies = [
  "bevy_app",
  "bevy_ecs",
+ "bevy_reflect",
+ "rkyv",
+ "serde",
+ "url",
+ "uuid",
 ]
 
 [[package]]
@@ -4530,7 +4536,6 @@ dependencies = [
  "serde_json",
  "tracing",
  "uuid",
- "vmux_api",
  "vmux_channel",
  "vmux_macro",
  "vmux_task",

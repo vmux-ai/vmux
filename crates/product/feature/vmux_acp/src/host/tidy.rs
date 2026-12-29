@@ -383,7 +383,7 @@ mod tests {
             .world_mut()
             .spawn((Stack::default(), ChildOf(agent_pane)))
             .id();
-        let pid = ProcessId::new();
+        let pid = ProcessId::default();
         let agent = app
             .world_mut()
             .spawn((Agent { sid: "s1".into() }, pid, ChildOf(agent_stack)))

@@ -479,7 +479,7 @@ fn apply_service_errors(
                 cwd: String::new(),
                 env: vec![],
             });
-            let new_id = ProcessId::new();
+            let new_id = ProcessId::default();
             if agent_run {
                 vmux_process::LoginShellEnvironment::merge(
                     &mut launch.env,
@@ -555,9 +555,9 @@ mod tests {
         .add_message::<TerminalProcessCreated>()
         .add_message::<TerminalProcessCreateFailed>()
         .add_systems(Update, apply_process_start);
-        let id1 = ProcessId::new();
-        let id2 = ProcessId::new();
-        let id3 = ProcessId::new();
+        let id1 = ProcessId::default();
+        let id2 = ProcessId::default();
+        let id3 = ProcessId::default();
         let e1 = app
             .world_mut()
             .spawn((
@@ -626,7 +626,7 @@ mod tests {
         .add_message::<TerminalProcessCreated>()
         .add_message::<TerminalProcessCreateFailed>()
         .add_systems(Update, apply_process_start);
-        let process_id = ProcessId::new();
+        let process_id = ProcessId::default();
         let entity = app
             .world_mut()
             .spawn((Terminal, process_id, AwaitingProcessCreated))
@@ -671,7 +671,7 @@ mod tests {
         .add_message::<CloseStackRequest>()
         .add_systems(Update, apply_process_exits);
         let stack = app.world_mut().spawn_empty().id();
-        let pid = ProcessId::new();
+        let pid = ProcessId::default();
         app.world_mut()
             .spawn((Terminal, pid, RetainOnProcessExit, ChildOf(stack)));
         app.update();
@@ -699,7 +699,7 @@ mod tests {
         .add_systems(Update, apply_process_exits);
         app.world_mut().spawn(settings);
         let stack = app.world_mut().spawn_empty().id();
-        let pid = ProcessId::new();
+        let pid = ProcessId::default();
         let entity = app.world_mut().spawn((Terminal, pid, ChildOf(stack))).id();
         app.update();
         app.world_mut()
@@ -727,7 +727,7 @@ mod tests {
         .add_systems(Update, apply_service_errors);
         app.world_mut().spawn(test_settings());
 
-        let stale_id = ProcessId::new();
+        let stale_id = ProcessId::default();
         let entity = app
             .world_mut()
             .spawn((

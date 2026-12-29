@@ -385,7 +385,7 @@ mod tests {
     fn browser_open_cli_routes_to_agent_open_browser_and_enforces_anchor_source() {
         let mut app = App::new();
         app.add_plugins(BrowserToolPlugin);
-        let anchor = ProcessId::new();
+        let anchor = ProcessId::default();
         let url = "https://example.test/auth?state=%2B%2F&challenge=a+b";
         let inv = app
             .world_mut()

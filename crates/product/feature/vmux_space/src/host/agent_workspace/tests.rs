@@ -73,7 +73,7 @@ impl WorkspaceFixture {
             Name::new("Managed worktree root"),
             ManagedWorktreeRoot(root.path().into()),
         ));
-        let anchor = ProcessId::new();
+        let anchor = ProcessId::default();
         let tab = app
             .world_mut()
             .spawn((
@@ -571,7 +571,7 @@ fn failure_of_a_same_session_workspace_group_retires_its_inactive_sibling_gate()
             .1
             .parent()
     };
-    let sibling = ProcessId::new();
+    let sibling = ProcessId::default();
     fixture.app.world_mut().spawn((sibling, ChildOf(stack)));
     fixture.named("invalid branch");
     fixture.anchor = sibling;

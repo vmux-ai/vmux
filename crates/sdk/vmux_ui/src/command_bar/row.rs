@@ -97,7 +97,7 @@ fn RowIcon(item: CommandBarResultItem) -> Element {
         .unwrap_or(false);
     if is_agent_row {
         let icon = if item.favicon_url.is_empty() {
-            item.icon.favicon_url().to_string()
+            item.icon.as_ref().to_string()
         } else {
             item.favicon_url.clone()
         };
@@ -121,7 +121,7 @@ fn RowIcon(item: CommandBarResultItem) -> Element {
             }
         };
     }
-    if !item.url.is_empty() || !item.icon.is_none() {
+    if !item.url.is_empty() || item.icon != vmux_api::PageIcon::None {
         return rsx! {
             PageIconView {
                 icon: item.icon,

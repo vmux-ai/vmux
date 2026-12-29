@@ -1,3 +1,4 @@
+use std::marker::PhantomData;
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -7,8 +8,10 @@ use bevy_reflect::Reflect;
 use rkyv::api::high::HighSerializer;
 use rkyv::ser::allocator::ArenaHandle;
 use rkyv::util::AlignedVec;
-pub use vmux_api::UiEmitPayload;
-use vmux_api::{HostEvent, UiEvent as UiEventContract, UiEventPermissions};
+pub use vmux_channel::wire::UiEmitPayload;
+use vmux_channel::wire::{
+    HostEvent, OwnedEmitPayload, PageIcon, UiEvent as UiEventContract, UiEventPermissions,
+};
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
 #[reflect(Component)]
@@ -61,7 +64,7 @@ impl UiSurface {
             metadata: crate::PageMetadata {
                 title: title.into(),
                 url: url.to_string(),
-                icon: vmux_api::PageIcon::None,
+                icon: PageIcon::None,
                 bg_color: None,
             },
             permissions: UiEventPermissions {
@@ -147,7 +150,7 @@ impl UiEmitEvent {
             target,
             id: C::id(),
             permission: C::PERMISSION,
-            payload: UiEmitPayload::from_bytes(payload),
+            payload: UiEmitPayload::from(payload),
             generation,
             navigation_revision,
             ipc_epoch,
@@ -170,7 +173,7 @@ impl UiEmitEvent {
             target,
             id: C::id(),
             permission: C::PERMISSION,
-            payload: UiEmitPayload::from_owned::<C, P>(value),
+            payload: UiEmitPayload::from(OwnedEmitPayload::<C, P>(value, PhantomData)),
             generation,
             navigation_revision,
             ipc_epoch,

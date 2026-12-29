@@ -623,7 +623,7 @@ mod tests {
         let mut app = App::new();
         app.add_message::<AgentRequestInput>()
             .add_observer(chat_select_workspace);
-        let anchor = vmux_ecs::ProcessId::new();
+        let anchor = vmux_ecs::ProcessId::default();
         let session = app
             .world_mut()
             .spawn((Session, Cwd("/tmp".into()), ProcessAnchor(anchor)))
@@ -660,7 +660,7 @@ mod tests {
         let mut app = App::new();
         app.add_message::<AgentRequestInput>()
             .add_observer(chat_go_to_branch);
-        let anchor = vmux_ecs::ProcessId::new();
+        let anchor = vmux_ecs::ProcessId::default();
         let session = app
             .world_mut()
             .spawn((Session, Cwd("/tmp/here".into()), ProcessAnchor(anchor)))

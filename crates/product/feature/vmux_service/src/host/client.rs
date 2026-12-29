@@ -152,10 +152,11 @@ impl ServiceHandle {
         let runtime = vmux_ecs::TokioRuntime::new();
         let handle = &runtime.handle;
 
+        let socket = vmux_profile::ServicePaths::current().socket();
         let connection = match handle.block_on(async {
             tokio::time::timeout(
                 std::time::Duration::from_secs(2),
-                ServiceConnection::connect(),
+                ServiceConnection::connect(&socket),
             )
             .await
         }) {

@@ -128,7 +128,7 @@ fn worktree_activation_rebinds_existing_acp_session_without_replacing_view() {
         .add_worktree(&path, "feature/fun-terminal", "HEAD")
         .unwrap();
     let execution_dir = path.canonicalize().unwrap();
-    let anchor = ProcessId::new();
+    let anchor = ProcessId::default();
     let projects_dir = TestTempDir::new("vmux-space-ws-projects").unwrap();
     let projects = projects_dir.path().to_path_buf();
     let mut app = App::new();

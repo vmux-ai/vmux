@@ -374,8 +374,8 @@ fn real_vmux_api_sources_extract_cleanly() {
             include_str!("../../vmux_api/src/editor.rs"),
         )
         .with_source(
-            "crates/sdk/vmux_api/src/ui_state.rs",
-            include_str!("../../vmux_api/src/ui_state.rs"),
+            "crates/sdk/vmux_channel/src/wire/ui_state.rs",
+            include_str!("../../vmux_channel/src/wire/ui_state.rs"),
         );
 
     let schema = ContractSchema::try_from(&batch).expect("parse real vmux_api files");

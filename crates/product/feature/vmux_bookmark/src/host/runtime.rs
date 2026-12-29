@@ -150,7 +150,7 @@ fn sync_metadata(
             if bookmark.title == bookmark.url && !page.title.is_empty() {
                 metadata.title.clone_from(&page.title);
             }
-            if !page.icon.is_none() && bookmark.icon != page.icon {
+            if page.icon != PageIcon::None && bookmark.icon != page.icon {
                 metadata.icon.clone_from(&page.icon);
             }
         }

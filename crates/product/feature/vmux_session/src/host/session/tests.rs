@@ -621,9 +621,7 @@ fn agent_activity_keeps_the_session_identicon_visible() {
     assert_eq!(conversation.reported(&app).icon, favicon);
     assert_eq!(
         favicon,
-        Some(vmux_api::PageIcon::favicon(IdenticonSpec::favicon(
-            "session"
-        )))
+        Some(vmux_api::PageIcon::from(IdenticonSpec::favicon("session")))
     );
 }
 
@@ -767,7 +765,7 @@ fn host_title_finalization_fills_description_without_overwriting_native_title() 
 #[test]
 fn agent_choice_request_and_selection_emit_a_continuation() {
     let mut app = projection_app(false);
-    let anchor = ProcessId::new();
+    let anchor = ProcessId::default();
     let session = app.world_mut().spawn((Session, AgentSessionRoot)).id();
     let stack = app
         .world_mut()

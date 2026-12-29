@@ -18,7 +18,6 @@ const GUARD_REL_PATH: &str = "crates/sdk/vmux_dx/tests/conventions/sdk_product_g
 
 const ALLOWED_SDK_PRODUCT_MANIFESTS: &[&str] = &[
     "crates/sdk/vmux_api/Cargo.toml",
-    "crates/sdk/vmux_ecs/Cargo.toml",
     "crates/sdk/vmux_i18n/Cargo.toml",
     "crates/sdk/vmux_ui/Cargo.toml",
 ];

@@ -2,6 +2,7 @@ use std::path::Path;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use vmux_api::page_location::{PageLocationUiState, PageLocationUrl};
 
 use crate::state::{BranchCollection, OperationEligibility, PageControllerState, Panel};
 
@@ -320,7 +321,8 @@ fn sync_url(
         else {
             continue;
         };
-        let url = vmux_api::page_location::PageLocationUiState::from_url(&page.url).url(&url);
+        let location = PageLocationUiState::from(page.url.as_str());
+        let url = PageLocationUrl::from((&location, url.as_str())).0;
         if page.url != url {
             page.url = url;
         }

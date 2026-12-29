@@ -417,7 +417,7 @@ mod tests {
             SessionId("s1".into()),
             AgentId("claude-acp".into()),
             Cwd(PathBuf::from("/tmp")),
-            ProcessAnchor(ProcessId::new()),
+            ProcessAnchor(ProcessId::default()),
             RunState::Idle,
             AcpInstallWaiter {
                 job,
@@ -489,7 +489,7 @@ mod tests {
                 SessionId("s2".into()),
                 AgentId("claude-acp".into()),
                 Cwd(PathBuf::from("/tmp")),
-                ProcessAnchor(ProcessId::new()),
+                ProcessAnchor(ProcessId::default()),
                 RunState::Idle,
                 vmux_ecs::Loading,
                 AcpInstallWaiter {

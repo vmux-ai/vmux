@@ -124,7 +124,7 @@ fn mirror_metadata_to_url(
                 if !tab_meta.title.is_empty() {
                     url_meta.title.clone_from(&tab_meta.title);
                 }
-                if !tab_meta.icon.is_none() {
+                if tab_meta.icon != PageIcon::None {
                     url_meta.icon.clone_from(&tab_meta.icon);
                 }
                 if tab_meta.bg_color.is_some() {
@@ -179,7 +179,7 @@ impl CefMetadataUpdate {
             meta.title = title;
         }
         if let Some(favicon) = ev.favicon_url {
-            meta.icon = PageIcon::favicon(favicon);
+            meta.icon = PageIcon::from(favicon);
         }
     }
 }

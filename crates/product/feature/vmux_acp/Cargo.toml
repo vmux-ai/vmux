@@ -77,7 +77,7 @@ path = "src/lib.rs"
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
 bevy_ecs = { workspace = true, optional = true }
 vmux_contract = { version = "=0.0.35", path = "../../vmux_contract", default-features = false, features = ["contracts", "product"], optional = true }
-vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", optional = true, default-features = false, features = ["contracts", "product"] }
+vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", optional = true, default-features = false, features = ["contracts"] }
 vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job", optional = true }
 bevy_app = { workspace = true, optional = true }
 serde = { workspace = true }

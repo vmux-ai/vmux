@@ -274,7 +274,7 @@ fn restore_reattaches_saved_process_id_when_persistent_service_is_active() {
     let mut app = PageOpenFixture::app(None);
     app.world_mut().spawn(vmux_transport::ServicePersistent);
 
-    let saved_pid = ProcessId::new();
+    let saved_pid = ProcessId::default();
     let stack = app
         .world_mut()
         .spawn((

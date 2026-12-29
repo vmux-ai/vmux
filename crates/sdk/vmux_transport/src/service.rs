@@ -1,4 +1,5 @@
 use std::future::Future;
+use std::path::Path;
 use std::pin::Pin;
 
 use tokio::io::{AsyncRead, AsyncWrite, BufReader};
@@ -7,7 +8,6 @@ use vmux_api::protocol::{
     ClientMessage, ServiceMessage, SharedEvent, SharedMessage, SharedResponse,
 };
 use vmux_api::session::ClientOpId;
-use vmux_profile::ServicePaths;
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::framing::LengthPrefixed;
@@ -226,7 +226,7 @@ pub struct ServiceConnection {
 
 impl ServiceConnection {
     pub async fn connect_checked(
-        path: &std::path::Path,
+        path: &Path,
         requirement: &crate::service_peer::CodeRequirement,
         uid: u32,
     ) -> std::io::Result<Self> {
@@ -246,18 +246,8 @@ impl ServiceConnection {
         })
     }
 
-    pub async fn connect() -> std::io::Result<Self> {
-        Self::connect_for_profile(None).await
-    }
-
-    pub async fn connect_for_profile(profile: Option<&str>) -> std::io::Result<Self> {
-        let paths = match profile.map(str::trim).filter(|value| !value.is_empty()) {
-            Some(name) => ServicePaths::for_profile(vmux_profile::Profile::named(name)),
-            None => ServicePaths::current(),
-        };
-        let stream = SocketConnectFuture::from(paths.socket().as_path())
-            .0
-            .await?;
+    pub async fn connect(path: &Path) -> std::io::Result<Self> {
+        let stream = SocketConnectFuture::from(path).0.await?;
         let peer = LocalPeer::inspect(&stream, None)?;
         if CurrentEuid::from(PlatformQuery(()))
             .0
@@ -340,7 +330,7 @@ mod peer_tests {
         } else {
             "/bin/sh"
         };
-        let foreign = CodeRequirement::for_binary(std::path::Path::new(foreign_path)).unwrap();
+        let foreign = CodeRequirement::for_binary(Path::new(foreign_path)).unwrap();
         let server = tokio::spawn(async move {
             let (stream, _) = listener.accept().await.unwrap();
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
@@ -548,7 +538,7 @@ mod buffer_tests {
 
     #[tokio::test]
     async fn serialized_payload_survives_aligned_buffer_growth_and_service_decode() {
-        let id = ProcessId::new();
+        let id = ProcessId::default();
         let data: Vec<u8> = (0..=255).cycle().take(8193).collect();
         let message = ClientMessage::ProcessInput {
             process_id: id,
@@ -583,7 +573,7 @@ mod buffer_tests {
     #[tokio::test]
     async fn a_serialized_message_over_the_wire_limit_emits_no_partial_frame() {
         let message = ClientMessage::ProcessInput {
-            process_id: ProcessId::new(),
+            process_id: ProcessId::default(),
             data: vec![1; 64 * 1024 * 1024],
         };
         let mut stream = Vec::new();

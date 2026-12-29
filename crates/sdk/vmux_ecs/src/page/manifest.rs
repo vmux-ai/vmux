@@ -1,5 +1,6 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::Component;
+use vmux_channel::wire::{BuiltinIcon, PageIcon, RouteMatch, RouteSpecificity, SameRoutePage};
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PageManifest {
@@ -11,7 +12,7 @@ pub struct PageManifest {
     pub title_message_id: Option<&'static str>,
     pub replaces_command: Option<&'static str>,
     pub keywords: &'static [&'static str],
-    pub icon: Option<vmux_api::BuiltinIcon>,
+    pub icon: Option<BuiltinIcon>,
     pub command_bar: bool,
     pub startup: bool,
     pub reports_title: bool,
@@ -23,10 +24,18 @@ pub struct PageRouteSpecificity(pub Option<(bool, usize)>);
 
 impl From<(&PageManifest, &str)> for PageRouteSpecificity {
     fn from((manifest, url): (&PageManifest, &str)) -> Self {
-        let primary =
-            vmux_api::RoutePattern::new(manifest.route, manifest.owns_subtree).specificity(url);
-        let secondary =
-            vmux_api::RoutePattern::new(manifest.url, manifest.owns_subtree).specificity(url);
+        let primary = RouteSpecificity::from(RouteMatch {
+            pattern_url: manifest.route,
+            owns_subtree: manifest.owns_subtree,
+            candidate: url,
+        })
+        .0;
+        let secondary = RouteSpecificity::from(RouteMatch {
+            pattern_url: manifest.url,
+            owns_subtree: manifest.owns_subtree,
+            candidate: url,
+        })
+        .0;
         Self(primary.max(secondary))
     }
 }
@@ -39,10 +48,7 @@ impl From<(&PageManifest, &str)> for PageManifestMetadata {
         Self(crate::PageMetadata {
             title: manifest.title.to_string(),
             url: url.to_string(),
-            icon: manifest
-                .icon
-                .map(vmux_api::PageIcon::Builtin)
-                .unwrap_or_default(),
+            icon: manifest.icon.map(PageIcon::Builtin).unwrap_or_default(),
             bg_color: None,
         })
     }
@@ -53,10 +59,7 @@ impl From<(&PageManifest, String)> for PageManifestMetadata {
         Self(crate::PageMetadata {
             title: manifest.title.to_string(),
             url,
-            icon: manifest
-                .icon
-                .map(vmux_api::PageIcon::Builtin)
-                .unwrap_or_default(),
+            icon: manifest.icon.map(PageIcon::Builtin).unwrap_or_default(),
             bg_color: None,
         })
     }
@@ -127,15 +130,7 @@ impl PagePlacement {
         match self.reuse {
             PageReuse::Exact => request_url == existing_url,
             PageReuse::Group => true,
-            PageReuse::Route => {
-                let Some(request) = vmux_api::VmuxRoute::parse(request_url) else {
-                    return false;
-                };
-                let Some(existing) = vmux_api::VmuxRoute::parse(existing_url) else {
-                    return false;
-                };
-                request.same_page(&existing)
-            }
+            PageReuse::Route => SameRoutePage::from((request_url, existing_url)).0,
             PageReuse::Fragmentless => {
                 let request = request_url.split('#').next().unwrap_or(request_url);
                 let existing = existing_url.split('#').next().unwrap_or(existing_url);

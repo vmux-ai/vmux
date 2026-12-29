@@ -91,7 +91,7 @@ impl Emitted {
             event.receipt.mark_delivered();
             emitted
                 .0
-                .push((event.target, event.payload.bytes().to_vec()));
+                .push((event.target, event.payload.as_ref().to_vec()));
         }
     }
 

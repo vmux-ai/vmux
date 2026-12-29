@@ -22,7 +22,6 @@ host = [
     "vmux_transport/ecs",
     "vmux_ecs/host",
     "vmux_contract/host",
-    "vmux_ecs/product",
     "vmux_contract/product",
 ]
 client = [
@@ -45,7 +44,6 @@ client = [
     "dep:vmux_ui",
     "vmux_ecs/host",
     "vmux_contract/host",
-    "vmux_ecs/product",
     "vmux_contract/product",
 ]
 

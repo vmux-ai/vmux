@@ -202,7 +202,7 @@ fn create(
         let name = value("name").map(str::to_string);
         let client = DaemonSessionClient { profile };
         spawner.spawn_task(entity, json_out, async move {
-            let process_id = ProcessId::new();
+            let process_id = ProcessId::default();
             let mut env = vec![("VMUX_PROCESS_ID".to_string(), process_id.to_string())];
             if let Some(label) = name.as_deref() {
                 env.push(("VMUX_SESSION_NAME".to_string(), label.to_string()));

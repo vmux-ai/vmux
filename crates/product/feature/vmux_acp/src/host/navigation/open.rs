@@ -283,11 +283,7 @@ fn active_sessions(
             transition_webview: transition,
             url,
             title,
-            icon: agent
-                .icon
-                .clone()
-                .map(PageIcon::favicon)
-                .unwrap_or_default(),
+            icon: agent.icon.clone().map(PageIcon::from).unwrap_or_default(),
             session: open.session,
             anchor,
             setup: open.setup,

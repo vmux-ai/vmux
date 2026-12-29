@@ -134,7 +134,7 @@ fn agent_run_is_handled_by_the_terminal_feature() {
             AgentRunPlugin,
         ));
     app.world_mut().spawn(test_settings());
-    let process_id = ProcessId::new();
+    let process_id = ProcessId::default();
     app.world_mut().spawn(SpawnCounter::default());
     app.world_mut().spawn((
         Terminal,
@@ -152,7 +152,7 @@ fn agent_run_is_handled_by_the_terminal_feature() {
         request_id,
         origin: CommandOrigin::User,
         request: AgentRequest::try_from(AgentPayload(&AgentRun {
-            anchor: Some(ProcessId::new()),
+            anchor: Some(ProcessId::default()),
             command: "pwd".to_string(),
             direction: AgentPaneDirection::Right,
             focus: false,
@@ -231,7 +231,7 @@ fn agent_run_resolves_layout_target_without_anchor() {
             ChildOf(pane),
         ))
         .id();
-    let process_id = ProcessId::new();
+    let process_id = ProcessId::default();
     app.world_mut().spawn((
         Terminal,
         process_id,
@@ -461,11 +461,11 @@ fn existing_agent_run_terminal_uses_launch_shell_for_input() {
 #[test]
 fn explicit_run_terminal_errors_distinguish_missing_page_and_launch() {
     let mut fixture = PlacementFixture::new();
-    let terminal_pid = ProcessId::new();
-    let missing_pid = ProcessId::new();
+    let terminal_pid = ProcessId::default();
+    let missing_pid = ProcessId::default();
     fixture.app.world_mut().spawn((Terminal, terminal_pid));
-    let missing_id = AgentRequestId::new();
-    let launch_id = AgentRequestId::new();
+    let missing_id = AgentRequestId::default();
+    let launch_id = AgentRequestId::default();
     for (request_id, target_pid) in [(missing_id, missing_pid), (launch_id, terminal_pid)] {
         fixture.app.world_mut().write_message(AgentRequestInput {
             request_id,
@@ -507,7 +507,7 @@ fn explicit_run_terminal_errors_distinguish_missing_page_and_launch() {
 
 #[test]
 fn existing_agent_run_terminal_routes_input_through_terminal_queue() {
-    let process_id = ProcessId::new();
+    let process_id = ProcessId::default();
     let mut app = App::new();
     app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
         .add_message::<TerminalReinputRequest>();
@@ -651,7 +651,7 @@ fn run_placement_policy_rejects_override_by_default() {
 #[test]
 fn run_placement_policy_allows_bare_run() {
     let run = AgentRun {
-        anchor: Some(ProcessId::new()),
+        anchor: Some(ProcessId::default()),
         command: "pwd".into(),
         direction: AgentPaneDirection::Right,
         focus: false,
@@ -667,7 +667,7 @@ fn run_placement_policy_allows_bare_run() {
 #[test]
 fn run_placement_policy_honors_user_opt_out() {
     let run = AgentRun {
-        anchor: Some(ProcessId::new()),
+        anchor: Some(ProcessId::default()),
         command: "pwd".into(),
         direction: AgentPaneDirection::Bottom,
         focus: false,

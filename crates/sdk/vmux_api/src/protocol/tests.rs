@@ -296,7 +296,7 @@ fn agent_recording_rkyv_round_trip() {
 
 #[test]
 fn bell_service_message_rkyv_roundtrip() {
-    let pid = ProcessId::new();
+    let pid = ProcessId::default();
     let msg = ServiceMessage::Bell { process_id: pid };
     let bytes = rkyv::to_bytes::<rancor::Error>(&msg).unwrap();
     let back: ServiceMessage = rkyv::from_bytes::<ServiceMessage, rancor::Error>(&bytes).unwrap();
@@ -308,7 +308,7 @@ fn bell_service_message_rkyv_roundtrip() {
 
 #[test]
 fn clipboard_write_and_copy_mode_search_roundtrip() {
-    let pid = ProcessId::new();
+    let pid = ProcessId::default();
     let msg = ServiceMessage::ClipboardWrite {
         process_id: pid,
         text: "copied text".into(),
@@ -396,7 +396,7 @@ fn status_response_roundtrips() {
 
 #[test]
 fn process_created_round_trips_pid() {
-    let id = ProcessId::new();
+    let id = ProcessId::default();
     let msg = ServiceMessage::ProcessCreated {
         process_id: id,
         pid: 12345,
@@ -414,7 +414,7 @@ fn process_created_round_trips_pid() {
 
 #[test]
 fn process_create_failed_round_trips_reason() {
-    let id = ProcessId::new();
+    let id = ProcessId::default();
     let msg = ServiceMessage::ProcessCreateFailed {
         process_id: id,
         reason: "missing PID after spawn".into(),
@@ -577,7 +577,7 @@ fn acp_protocol_messages_roundtrip() {
         args: vec!["run".into()],
         env: vec![("K".into(), "V".into())],
         cwd: "/tmp".into(),
-        anchor: ProcessId::new(),
+        anchor: ProcessId::default(),
         mcp_command: Some("vmux".into()),
         mcp_args: vec!["mcp".into(), "--anchor".into()],
         managed_mcp_servers: vec![ManagedMcpServer {
@@ -625,7 +625,7 @@ fn acp_protocol_messages_roundtrip() {
         ServiceMessage::AcpTerminalCreated {
             sid: "s".into(),
             terminal_id: "t".into(),
-            process_id: ProcessId::new(),
+            process_id: ProcessId::default(),
             command: "ls".into(),
             args: vec![],
             cwd: None,
@@ -733,7 +733,7 @@ fn page_agent_service_messages_roundtrip() {
 #[test]
 fn create_process_persistent_flag_roundtrips() {
     for persistent in [false, true] {
-        let id = ProcessId::new();
+        let id = ProcessId::default();
         let message = ClientMessage::CreateProcess {
             process_id: id,
             command: "/bin/sh".into(),

@@ -100,13 +100,16 @@ impl ChatCommand {
             .split_whitespace()
             .next()?
             .trim_matches(['\'', '"']);
-        if let Some(icon) = crate::BuiltinIcon::for_shell(program) {
+        if let Ok(icon) = crate::BuiltinIcon::try_from(crate::icon::ShellIcon(program)) {
             return Some(icon);
         }
         if let ChatToolArguments::Fields(arguments) = &self.metadata {
             for argument in arguments {
                 if argument.name == "shell" {
-                    return crate::BuiltinIcon::for_shell(argument.value.text()?);
+                    return crate::BuiltinIcon::try_from(crate::icon::ShellIcon(
+                        argument.value.text()?,
+                    ))
+                    .ok();
                 }
             }
         }

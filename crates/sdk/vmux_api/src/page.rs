@@ -3,13 +3,8 @@ use rkyv::api::high::HighSerializer;
 use rkyv::rancor;
 use rkyv::ser::allocator::ArenaHandle;
 use rkyv::util::AlignedVec;
-
-#[derive(bevy_ecs::component::Component, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct UiEventPermissions {
-    pub url: &'static str,
-    pub owns_subtree: bool,
-    pub permissions: &'static [&'static str],
-}
+pub use vmux_channel::wire::page::UiEventPermissions;
+use vmux_channel::wire::page::UiPermissionAllowed;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UiPermissionQuery<'a> {
@@ -26,31 +21,11 @@ impl<'a> UiPermissionQuery<'a> {
     }
 
     pub fn allowed_by_page(&self, page: &UiEventPermissions) -> bool {
-        crate::RoutePattern::new(page.url, page.owns_subtree).matches(self.page_url)
-            && page.permissions.contains(&self.permission)
+        UiPermissionAllowed::from((page, self.page_url, self.permission)).0
     }
 
     pub fn allowed_by<'p>(&self, pages: impl IntoIterator<Item = &'p UiEventPermissions>) -> bool {
-        let mut specificity = None;
-        let mut allowed = false;
-        for page in pages {
-            let Some(candidate) =
-                crate::RoutePattern::new(page.url, page.owns_subtree).specificity(self.page_url)
-            else {
-                continue;
-            };
-            match specificity {
-                Some(current) if candidate < current => {}
-                Some(current) if candidate == current => {
-                    allowed |= page.permissions.contains(&self.permission);
-                }
-                _ => {
-                    specificity = Some(candidate);
-                    allowed = page.permissions.contains(&self.permission);
-                }
-            }
-        }
-        allowed
+        UiPermissionAllowed::from((pages, self.page_url, self.permission)).0
     }
 }
 

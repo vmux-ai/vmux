@@ -478,9 +478,10 @@ mod tests {
     struct CapturedEmits(Vec<(&'static str, Vec<u8>)>);
 
     fn capture_emit(trigger: On<UiEmitEvent>, mut captured: ResMut<CapturedEmits>) {
-        captured
-            .0
-            .push((trigger.event().id, trigger.event().payload.bytes().to_vec()));
+        captured.0.push((
+            trigger.event().id,
+            trigger.event().payload.as_ref().to_vec(),
+        ));
     }
 
     #[component]

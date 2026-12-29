@@ -301,7 +301,7 @@ fn deliver_host_emit(
         return;
     }
     dom.host().set_navigation_revision(revision.0);
-    if dom.deliver_host_bytes(event.id, event.payload.bytes()) {
+    if dom.deliver_host_bytes(event.id, event.payload.as_ref()) {
         event.receipt.mark_delivered();
         TuiDomMut(dom).tree_mut().mark_dirty();
         if let Some(wake) = wake.as_deref() {

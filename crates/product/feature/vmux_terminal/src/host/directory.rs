@@ -288,7 +288,7 @@ mod tests {
                 DirectoryPlugin,
             ))
             .add_message::<ServiceInbound>();
-            let process_id = ProcessId::new();
+            let process_id = ProcessId::default();
             app.world_mut().spawn(ServiceConnected);
             let terminal = app
                 .world_mut()

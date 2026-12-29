@@ -18,7 +18,6 @@ host = [
     "vmux_contract/host",
     "vmux_contract/product",
     "vmux_ecs/host",
-    "vmux_ecs/product",
     "dep:bevy_app",
     "dep:bevy_ecs",
     "dep:bevy_tasks",

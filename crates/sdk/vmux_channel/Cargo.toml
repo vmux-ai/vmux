@@ -9,9 +9,21 @@ repository.workspace = true
 readme = "README.md"
 keywords = ["bevy", "ecs", "channel", "async"]
 categories = ["asynchronous", "concurrency"]
+
+[features]
+default = ["ecs"]
+ecs = ["dep:bevy_app", "dep:bevy_ecs"]
+bevy = ["dep:bevy_ecs", "dep:bevy_reflect"]
+wire = ["dep:rkyv", "dep:serde", "dep:url", "dep:uuid"]
+
 [dependencies]
-bevy_app = { workspace = true }
-bevy_ecs = { workspace = true }
+bevy_app = { workspace = true, optional = true }
+bevy_ecs = { workspace = true, optional = true }
+bevy_reflect = { workspace = true, optional = true }
+rkyv = { workspace = true, features = ["uuid-1"], optional = true }
+serde = { workspace = true, optional = true }
+url = { workspace = true, optional = true }
+uuid = { workspace = true, optional = true }
 
 [lints]
 workspace = true

@@ -5,7 +5,7 @@ use bevy_ecs::prelude::{
     Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, On, Query, With,
 };
 use bevy_ecs::system::SystemParam;
-pub use vmux_api::PageReady;
+pub use vmux_channel::wire::PageReady;
 
 use crate::ui::{UiIpcEventPlugin, UiPageReady};
 
@@ -32,9 +32,6 @@ mod manifest;
 mod route;
 #[cfg(test)]
 mod tests;
-
-#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
-pub struct ActiveTaskProjection(pub vmux_api::page_metadata::ActiveTask);
 
 #[derive(EntityEvent, Clone)]
 pub struct CloseItemRequest {
@@ -126,7 +123,7 @@ pub struct PagePlugin;
 impl Plugin for PagePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            UiIpcEventPlugin::<(PageReady, vmux_api::address::PageAddressRequest)>::default(),
+            UiIpcEventPlugin::<PageReady>::default(),
             crate::page_location::PageLocationPlugin,
             HostHistoryPlugin,
         ))

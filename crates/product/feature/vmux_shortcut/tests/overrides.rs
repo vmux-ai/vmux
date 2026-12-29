@@ -51,7 +51,7 @@ fn record_published(trigger: On<vmux_ecs::UiEmitEvent>, mut published: ResMut<Pu
     let Ok(frame) = rkyv::from_bytes::<
         UiStateFrame<ShortcutUiState, <ShortcutUiState as UiStateContract>::Update>,
         rkyv::rancor::Error,
-    >(trigger.event().payload.bytes()) else {
+    >(trigger.event().payload.as_ref()) else {
         return;
     };
     let previous = published

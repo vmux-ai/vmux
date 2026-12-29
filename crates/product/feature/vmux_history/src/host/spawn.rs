@@ -70,7 +70,7 @@ fn committed(
             if !browser.title.is_empty() {
                 metadata.title.clone_from(&browser.title);
             }
-            if !browser.icon.is_none() {
+            if browser.icon != vmux_api::PageIcon::None {
                 metadata.icon.clone_from(&browser.icon);
             }
         }
@@ -271,7 +271,7 @@ fn apply(
             if !metadata.title.is_empty() && current.title != metadata.title {
                 current.title.clone_from(&metadata.title);
             }
-            if !metadata.icon.is_none() && current.icon != metadata.icon {
+            if metadata.icon != vmux_api::PageIcon::None && current.icon != metadata.icon {
                 current.icon.clone_from(&metadata.icon);
             }
             entity
