@@ -17,13 +17,10 @@ impl EventMaterializer<'_, '_> {
         message: &Message,
         created_at: u64,
     ) -> Vec<(Entity, Option<usize>, Option<usize>)> {
-        let sequence = index
-            .latest_sequences
-            .get(&session)
-            .copied()
-            .unwrap_or_default()
-            .checked_add(1)
-            .expect("preflight bounded history sequence");
+        let prev = index.latest_sequences.get(&session).copied().unwrap_or(0);
+        let Some(sequence) = prev.checked_add(1) else {
+            return Vec::new();
+        };
         let id = EventId::new(format!(
             "session:{}:event:{sequence}",
             read.session.as_str()

@@ -362,7 +362,10 @@ fn archive(
             return;
         }
     };
-    let (_, agent, written, _) = sources.get(source).expect("current archive source");
+    let Ok((_, agent, written, _)) = sources.get(source) else {
+        *state = OperationState::Canceled;
+        return;
+    };
     let current = match (started, written) {
         (Some(read), Some(written)) => read.0 >= written.0,
         _ => true,

@@ -27,10 +27,10 @@ impl Plugin for TraceTapPlugin {
             .add_systems(
                 Update,
                 (
-                    handle_control,
+                    apply_control,
                     ingest_records,
                     tap_operations,
-                    handle_queries,
+                    answer_queries,
                 )
                     .chain()
                     .in_set(InspectProbeUpdateSet),
@@ -191,7 +191,7 @@ pub struct TraceQueryResponse {
     pub page: TracePage,
 }
 
-fn handle_control(
+fn apply_control(
     mut requests: PopulatedMessageReader<TraceControlRequest>,
     mut session: Single<&mut TraceSession>,
     mut ring: Single<&mut TraceRing>,
@@ -257,7 +257,7 @@ fn tap_operations(
     }
 }
 
-fn handle_queries(
+fn answer_queries(
     mut requests: PopulatedMessageReader<TraceQueryRequest>,
     ring: Single<&TraceRing>,
     session: Single<&TraceSession>,

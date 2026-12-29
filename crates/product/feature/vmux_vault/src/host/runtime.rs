@@ -21,6 +21,13 @@ use super::{
 
 struct VaultAutoSyncDebounce;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum RuntimeStep {
+    Watch,
+    Scan,
+    AutoSync,
+}
+
 impl Plugin for RuntimePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
@@ -28,18 +35,28 @@ impl Plugin for RuntimePlugin {
             DeadlinePlugin::<VaultAutoSyncDebounce>::default(),
         ))
         .add_observer(on_auto_sync_debounce)
+        .configure_sets(
+            Update,
+            (RuntimeStep::Watch, RuntimeStep::Scan, RuntimeStep::AutoSync)
+                .chain()
+                .in_set(RuntimeSet),
+        )
         .add_systems(Startup, (start_watch, spawn).chain())
         .add_systems(
             Update,
             (
-                drain_watch.after(FileWatchSet::Receive),
-                start_scan,
-                launch_scan.run_if(any_with_component::<PendingVaultScan>),
-                drain_scan.run_if(any_with_component::<VaultScanTask>),
-                queue_auto_sync,
-            )
-                .chain()
-                .in_set(RuntimeSet),
+                drain_watch
+                    .after(FileWatchSet::Receive)
+                    .in_set(RuntimeStep::Watch),
+                (
+                    start_scan,
+                    launch_scan.run_if(any_with_component::<PendingVaultScan>),
+                    drain_scan.run_if(any_with_component::<VaultScanTask>),
+                )
+                    .chain()
+                    .in_set(RuntimeStep::Scan),
+                queue_auto_sync.in_set(RuntimeStep::AutoSync),
+            ),
         );
     }
 }
@@ -159,9 +176,7 @@ fn start_scan(
     }
     let entity = commands
         .spawn((
-            vmux_ecs::OperationBundle::try_new("vault.scan")
-                .unwrap()
-                .running(),
+            vmux_ecs::OperationBundle::named("vault.scan").running(),
             vmux_ecs::OperationRetained,
             vmux_ecs::OperationTarget::new(namespace),
             vmux_ecs::OperationTargetRevision(namespace_generation.value),

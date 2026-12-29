@@ -32,24 +32,39 @@ struct LayoutFrameRateDeadline;
 
 pub(crate) struct FrameRatePlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum FrameRateStep {
+    Activity,
+    Sync,
+}
+
 impl Plugin for FrameRatePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(DeadlinePlugin::<LayoutFrameRateDeadline>::default())
             .add_message::<PointerUpdated>()
             .add_observer(request_layout_frame_burst)
+            .configure_sets(
+                Last,
+                (FrameRateStep::Activity, FrameRateStep::Sync)
+                    .chain()
+                    .after(PointerRegionsSyncSet)
+                    .before(PointerSendSet),
+            )
             .add_systems(Update, cap_uncapped_webview)
             .add_systems(
                 Last,
                 (
-                    refresh_layout_hover,
-                    refresh_active_windowed_hover,
-                    record_keyboard_activity,
-                    sync_layout_cef,
-                    keep_asset_replies_moving,
-                )
-                    .chain()
-                    .after(PointerRegionsSyncSet)
-                    .before(PointerSendSet),
+                    (
+                        refresh_layout_hover,
+                        refresh_active_windowed_hover,
+                        record_keyboard_activity,
+                    )
+                        .chain()
+                        .in_set(FrameRateStep::Activity),
+                    (sync_layout_cef, keep_asset_replies_moving)
+                        .chain()
+                        .in_set(FrameRateStep::Sync),
+                ),
             );
     }
 }

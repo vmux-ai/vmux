@@ -80,9 +80,7 @@ impl Plugin for WorkspaceStorePlugin {
         .add_observer(forward_dirty)
         .add_systems(
             Update,
-            (scope_pages, handle_save_requests)
-                .chain()
-                .before(DrainWritesSet),
+            (scope_pages, trigger_saves).chain().before(DrainWritesSet),
         )
         .add_systems(Update, track_hierarchy)
         .add_systems(PostUpdate, sync_gate.before(AutoSaveSet::Apply));
@@ -260,7 +258,7 @@ fn write_autosave(
     });
 }
 
-fn handle_save_requests(
+fn trigger_saves(
     mut requests: PopulatedMessageReader<WorkspaceSaveRequest>,
     store: Single<&SnapshotFilter, With<AutoSave<WorkspaceStore>>>,
     mut commands: Commands,

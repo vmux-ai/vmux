@@ -75,7 +75,11 @@ pub(super) struct SnapshotWriter {
 
 impl SnapshotWriter {
     pub(super) fn poll_pending_write(write: &mut PendingWrite) -> Option<Result<(), String>> {
-        let result = write.result.as_mut()?.get_mut().unwrap().try_recv();
+        let receiver = match write.result.as_mut()?.get_mut() {
+            Ok(receiver) => receiver,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        let result = receiver.try_recv();
         match result {
             Ok(result) => {
                 write.result = None;
@@ -90,14 +94,16 @@ impl SnapshotWriter {
     }
 
     pub(super) fn finish_pending_write(write: &mut PendingWrite) -> Result<(), String> {
-        write
+        let receiver = match write
             .result
             .take()
             .ok_or("workspace writer result already consumed")?
             .into_inner()
-            .unwrap()
-            .recv()
-            .map_err(|error| error.to_string())?
+        {
+            Ok(receiver) => receiver,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        receiver.recv().map_err(|error| error.to_string())?
     }
     fn write(self) -> Result<(), String> {
         let data = self

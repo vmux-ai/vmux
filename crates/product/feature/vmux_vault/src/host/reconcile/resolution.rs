@@ -19,26 +19,34 @@ use vmux_ecs::{JobWake, OperationTarget, TaskPoll};
 
 pub(super) struct ResolutionPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Step {
+    Merge,
+    Label,
+    Readiness,
+    Allocate,
+}
+
 impl Plugin for ResolutionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                submit_text_merge,
-                drain_text_merge,
-                request_conflict_label,
-                drain_conflict_label,
-                allocate_conflict_copies,
-            )
+            (Step::Merge, Step::Label, Step::Readiness, Step::Allocate)
                 .chain()
                 .in_set(ReconcilePhase::Resolution),
         )
         .add_systems(
             Update,
-            sync_merge_readiness
-                .in_set(ReconcilePhase::Resolution)
-                .after(drain_conflict_label)
-                .before(allocate_conflict_copies),
+            (
+                (submit_text_merge, drain_text_merge)
+                    .chain()
+                    .in_set(Step::Merge),
+                (request_conflict_label, drain_conflict_label)
+                    .chain()
+                    .in_set(Step::Label),
+                sync_merge_readiness.in_set(Step::Readiness),
+                allocate_conflict_copies.in_set(Step::Allocate),
+            ),
         );
     }
 }

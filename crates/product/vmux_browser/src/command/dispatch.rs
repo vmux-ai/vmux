@@ -28,6 +28,13 @@ use vmux_ecs::{Active, DomainSet, PageOpenRequest, PageOpenTarget, PipelinePlugi
 
 pub(super) struct CommandDispatchPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Step {
+    Nav,
+    Open,
+    Surface,
+}
+
 impl Plugin for CommandDispatchPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(PipelinePlugin)
@@ -45,22 +52,35 @@ impl Plugin for CommandDispatchPlugin {
             .add_message::<PaneRestartRequest>()
             .add_observer(stop_loading)
             .add_observer(on_deep_link)
+            .configure_sets(
+                Update,
+                (Step::Nav, Step::Open, Step::Surface)
+                    .chain()
+                    .in_set(DomainSet::Domain),
+            )
             .add_systems(
                 Update,
                 (
-                    initialize_gestures,
-                    resolve_origin_navigation,
-                    resolve_surface_navigation,
-                    apply_navigation_requests,
-                    resolve_open_requests,
-                    open_pages,
-                    resolve_zoom_requests,
-                    apply_zoom_requests,
-                    resolve_dev_tools,
-                    show_dev_tools,
-                )
-                    .chain()
-                    .in_set(DomainSet::Domain),
+                    (
+                        initialize_gestures,
+                        resolve_origin_navigation,
+                        resolve_surface_navigation,
+                        apply_navigation_requests,
+                    )
+                        .chain()
+                        .in_set(Step::Nav),
+                    (resolve_open_requests, open_pages)
+                        .chain()
+                        .in_set(Step::Open),
+                    (
+                        resolve_zoom_requests,
+                        apply_zoom_requests,
+                        resolve_dev_tools,
+                        show_dev_tools,
+                    )
+                        .chain()
+                        .in_set(Step::Surface),
+                ),
             );
     }
 }
@@ -135,12 +155,10 @@ fn resolve_origin_navigation(
             let Some(space) = hierarchy
                 .get(origin)
                 .and_then(|_| scope.current_space(origin))
+                .filter(|&s| space_hierarchy.get(origin).is_none_or(|o| o == s))
             else {
                 continue;
             };
-            if space_hierarchy.get(origin).is_some_and(|s| s != space) {
-                continue;
-            }
             let tab = nodes.iter().find_map(|n| {
                 (n.is_tab
                     && n.is_active
@@ -222,30 +240,22 @@ fn apply_navigation_requests(
             continue;
         };
         let (is_terminal, handles_restart) = surface_flags.get(webview).unwrap_or((false, false));
-        if request.target_kind == NavigationTargetKind::Surface
-            && matches!(
-                request.operation,
-                NavigationOperation::Back | NavigationOperation::Forward
-            )
-        {
-            if is_terminal {
-                continue;
-            }
-            let now = Instant::now();
-            let Ok(mut gesture) = cooldowns.get_mut(active) else {
-                continue;
-            };
-            if gesture.0.is_some_and(|last| {
-                now.saturating_duration_since(last) < Duration::from_millis(650)
-            }) {
-                continue;
-            }
-            gesture.0 = Some(now);
-        }
         match request.operation {
             NavigationOperation::Back | NavigationOperation::Forward => {
                 if is_terminal {
                     continue;
+                }
+                if request.target_kind == NavigationTargetKind::Surface {
+                    let now = Instant::now();
+                    let Ok(mut gesture) = cooldowns.get_mut(active) else {
+                        continue;
+                    };
+                    if gesture.0.is_some_and(|last| {
+                        now.saturating_duration_since(last) < Duration::from_millis(650)
+                    }) {
+                        continue;
+                    }
+                    gesture.0 = Some(now);
                 }
                 let delta = if request.operation == NavigationOperation::Back {
                     HostHistoryDelta::Back
@@ -322,12 +332,10 @@ fn resolve_open_requests(
             let Some(space) = hierarchy
                 .get(origin)
                 .and_then(|_| scope.current_space(origin))
+                .filter(|&s| space_hierarchy.get(origin).is_none_or(|o| o == s))
             else {
                 continue;
             };
-            if space_hierarchy.get(origin).is_some_and(|s| s != space) {
-                continue;
-            }
             let tab = nodes.iter().find_map(|n| {
                 (n.is_tab
                     && n.is_active
@@ -373,14 +381,13 @@ fn open_pages(
         } else {
             focused_space.startup_url()
         };
-        let resolved = [request.url.as_deref(), startup_url]
+        let Some(resolved) = [request.url.as_deref(), startup_url]
             .into_iter()
             .flatten()
             .find(|url| !url.is_empty())
-            .unwrap_or_default();
-        if resolved.is_empty() {
+        else {
             continue;
-        }
+        };
         let resolved =
             VmuxRoute::canonical(resolved).unwrap_or_else(|| resolved.trim().to_string());
         page_open_requests.write(PageOpenRequest {
@@ -408,12 +415,10 @@ fn resolve_zoom_requests(
             let Some(space) = hierarchy
                 .get(origin)
                 .and_then(|_| scope.current_space(origin))
+                .filter(|&s| space_hierarchy.get(origin).is_none_or(|o| o == s))
             else {
                 continue;
             };
-            if space_hierarchy.get(origin).is_some_and(|s| s != space) {
-                continue;
-            }
             let tab = nodes.iter().find_map(|n| {
                 (n.is_tab
                     && n.is_active
@@ -447,14 +452,13 @@ fn apply_zoom_requests(
             continue;
         };
         if font_zoom_panes.contains(webview) {
-            let change = match request.change {
-                ZoomChange::In => PaneFontZoomChange::Increase,
-                ZoomChange::Out => PaneFontZoomChange::Decrease,
-                ZoomChange::Reset => PaneFontZoomChange::Reset,
-            };
             font_zoom_writer.write(PaneFontZoomRequest {
                 entity: webview,
-                change,
+                change: match request.change {
+                    ZoomChange::In => PaneFontZoomChange::Increase,
+                    ZoomChange::Out => PaneFontZoomChange::Decrease,
+                    ZoomChange::Reset => PaneFontZoomChange::Reset,
+                },
             });
         } else if let Ok(mut zoom) = zoom_q.get_mut(webview) {
             zoom.0 = match request.change {
@@ -483,12 +487,10 @@ fn resolve_dev_tools(
             let Some(space) = hierarchy
                 .get(origin)
                 .and_then(|_| scope.current_space(origin))
+                .filter(|&s| space_hierarchy.get(origin).is_none_or(|o| o == s))
             else {
                 continue;
             };
-            if space_hierarchy.get(origin).is_some_and(|s| s != space) {
-                continue;
-            }
             let tab = nodes.iter().find_map(|n| {
                 (n.is_tab
                     && n.is_active
@@ -513,9 +515,8 @@ fn show_dev_tools(
     mut commands: Commands,
 ) {
     for request in requests.read() {
-        let Some(webview) = surfaces.current(request.0) else {
-            continue;
-        };
-        commands.trigger(RequestShowDevTool { webview });
+        if let Some(webview) = surfaces.current(request.0) {
+            commands.trigger(RequestShowDevTool { webview });
+        }
     }
 }

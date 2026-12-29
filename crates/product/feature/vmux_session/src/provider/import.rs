@@ -133,14 +133,11 @@ fn import(
         }
         return;
     }
+    let Ok(operation_bundle) = vmux_ecs::OperationBundle::try_new("provider import") else {
+        return;
+    };
     let operation = commands
-        .spawn((
-            bundle,
-            request.agent.clone(),
-            vmux_ecs::OperationBundle::try_new("provider import")
-                .expect("import operation kind")
-                .running(),
-        ))
+        .spawn((bundle, request.agent.clone(), operation_bundle.running()))
         .id();
     commands.trigger(CreateImportOperation {
         operation,
@@ -199,10 +196,10 @@ fn begin(
             return;
         }
         Err(error) => {
-            commands.entity(operation).insert((
-                OperationState::Failed,
-                OperationError::new(error).expect("bounded import error"),
-            ));
+            commands.entity(operation).insert(OperationState::Failed);
+            if let Ok(error) = OperationError::new(error) {
+                commands.entity(operation).insert(error);
+            }
             return;
         }
     };

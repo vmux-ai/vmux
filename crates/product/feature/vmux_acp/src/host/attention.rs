@@ -32,7 +32,7 @@ impl Plugin for AttentionPlugin {
                 Update,
                 (
                     bell,
-                    handle_turn_ended
+                    notify_turn_ended
                         .in_set(TurnEndedSet)
                         .after(vmux_contract::agent::AgentRequestDispatchSet)
                         .after(ServiceMessageSet),
@@ -203,7 +203,7 @@ fn clear_done(
     }
 }
 
-fn handle_turn_ended(
+fn notify_turn_ended(
     mut reader: PopulatedMessageReader<AgentRequestReady>,
     agents: Query<(Entity, &ProcessId), With<Agent>>,
     mut attention: MessageWriter<AgentAttention>,

@@ -10,6 +10,13 @@ use super::{SpaceConfig, SpaceKey, SpaceProject, SpaceProjectRecord};
 
 pub struct SpaceSettingsPolicyPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum PolicyStep {
+    Project,
+    Known,
+    Sync,
+}
+
 impl Plugin for SpaceSettingsPolicyPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<RememberSpaceProject>()
@@ -17,18 +24,23 @@ impl Plugin for SpaceSettingsPolicyPlugin {
             .add_message::<ForgetSpaceProject>()
             .add_message::<RenameKnownProject>()
             .add_message::<AssociateKnownProject>()
+            .configure_sets(
+                Update,
+                (PolicyStep::Project, PolicyStep::Known, PolicyStep::Sync)
+                    .chain()
+                    .in_set(SpaceSettingsPolicySet),
+            )
             .add_systems(
                 Update,
                 (
-                    remember_project,
-                    activate_project,
-                    forget_project,
-                    apply_rename_known_project,
-                    apply_associate_known_project,
-                    sync_entities,
-                )
-                    .chain()
-                    .in_set(SpaceSettingsPolicySet),
+                    (remember_project, activate_project, forget_project)
+                        .chain()
+                        .in_set(PolicyStep::Project),
+                    (apply_rename_known_project, apply_associate_known_project)
+                        .chain()
+                        .in_set(PolicyStep::Known),
+                    sync_entities.in_set(PolicyStep::Sync),
+                ),
             );
     }
 }

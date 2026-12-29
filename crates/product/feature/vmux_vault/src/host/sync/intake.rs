@@ -29,21 +29,34 @@ use zeroize::Zeroizing;
 
 pub(super) struct IntakePlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Step {
+    Admit,
+    Recovery,
+}
+
 impl Plugin for IntakePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                admit,
-                admit_recovery_unlock,
-                cancel,
-                claim_repo,
-                submit_recovery_decrypt,
-                drain_recovery_decrypt,
-                drain_recovery_store,
-            )
+            (Step::Admit, Step::Recovery)
                 .chain()
                 .in_set(SyncPhase::Intake),
+        )
+        .add_systems(
+            Update,
+            (
+                (admit, admit_recovery_unlock, cancel, claim_repo)
+                    .chain()
+                    .in_set(Step::Admit),
+                (
+                    submit_recovery_decrypt,
+                    drain_recovery_decrypt,
+                    drain_recovery_store,
+                )
+                    .chain()
+                    .in_set(Step::Recovery),
+            ),
         );
     }
 }
@@ -87,7 +100,7 @@ fn admit(
             .entity(entity)
             .remove::<ReadyVaultOperation>()
             .insert((
-                OperationBundle::try_new("vault.sync").unwrap().running(),
+                OperationBundle::named("vault.sync").running(),
                 OperationRetained,
                 OperationTarget::new(namespace),
                 OperationTargetRevision(generation.value),
@@ -145,9 +158,7 @@ fn admit_recovery_unlock(
             .entity(entity)
             .remove::<ReadyVaultOperation>()
             .insert((
-                OperationBundle::try_new("vault.unlock_recovery_key")
-                    .unwrap()
-                    .running(),
+                OperationBundle::named("vault.unlock_recovery_key").running(),
                 OperationRetained,
                 OperationTarget::new(namespace),
                 OperationTargetRevision(generation.value),
@@ -306,9 +317,7 @@ fn drain_recovery_decrypt(
             Ok((manifest, key, remote_files)) => {
                 let request = commands
                     .spawn((
-                        OperationBundle::try_new("vault.key.store")
-                            .unwrap()
-                            .running(),
+                        OperationBundle::named("vault.key.store").running(),
                         OperationRetained,
                         KeyRequester(port.origin),
                         VaultId(manifest.vault_id.clone()),

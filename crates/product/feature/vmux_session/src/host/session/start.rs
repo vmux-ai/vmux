@@ -158,7 +158,7 @@ fn start(
             } else {
                 let entity = commands
                     .spawn((
-                        vmux_ecs::OperationBundle::try_new("session.start").unwrap(),
+                        vmux_ecs::OperationBundle::named("session.start"),
                         PendingStart(request.clone()),
                     ))
                     .id();
@@ -184,9 +184,7 @@ fn start(
         } else {
             let entity = commands
                 .spawn((
-                    vmux_ecs::OperationBundle::try_new("session.start")
-                        .unwrap()
-                        .running(),
+                    vmux_ecs::OperationBundle::named("session.start").running(),
                     PendingStart(request.clone()),
                 ))
                 .id();
@@ -246,9 +244,9 @@ fn reject(
                 continue;
             }
             *state = vmux_ecs::OperationState::Failed;
-            commands
-                .entity(entity)
-                .insert(vmux_ecs::OperationError::new(format!("{:?}", rejection.reason)).unwrap());
+            if let Ok(error) = vmux_ecs::OperationError::new(format!("{:?}", rejection.reason)) {
+                commands.entity(entity).insert(error);
+            }
         }
     }
 }

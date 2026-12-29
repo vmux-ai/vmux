@@ -15,6 +15,12 @@ use super::{
 
 pub(super) struct RetentionPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum RetentionStep {
+    Archive,
+    Reclaim,
+}
+
 impl Plugin for RetentionPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ArchiveSequence>()
@@ -24,17 +30,22 @@ impl Plugin for RetentionPlugin {
             .add_message::<ProviderArchiveCompleted>()
             .add_message::<ProviderSessionRestoreRequest>()
             .add_message::<CleanupRequest>()
+            .configure_sets(
+                Update,
+                (RetentionStep::Archive, RetentionStep::Reclaim)
+                    .chain()
+                    .in_set(RetentionSet),
+            )
             .add_systems(
                 Update,
                 (
-                    archive,
-                    archive_provider,
-                    finish_provider_archives,
-                    restore_tombstones,
-                    cleanup,
-                )
-                    .chain()
-                    .in_set(RetentionSet),
+                    (archive, archive_provider, finish_provider_archives)
+                        .chain()
+                        .in_set(RetentionStep::Archive),
+                    (restore_tombstones, cleanup)
+                        .chain()
+                        .in_set(RetentionStep::Reclaim),
+                ),
             );
     }
 }

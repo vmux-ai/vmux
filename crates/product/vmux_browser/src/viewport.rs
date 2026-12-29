@@ -15,18 +15,33 @@ use vmux_contract::overlay::WindowOverlay;
 
 pub(crate) struct ViewportPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ViewportStep {
+    Prepare,
+    Apply,
+}
+
 impl Plugin for ViewportPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<WindowResized>()
             .add_message::<ResizeRequested>()
             .add_message::<ResizeCompleted>()
             .add_message::<WakeRequested>()
-            .add_systems(
+            .configure_sets(
                 PostUpdate,
-                (initialize, observe, request, apply, confirm, wake)
+                (ViewportStep::Prepare, ViewportStep::Apply)
                     .chain()
                     .in_set(ViewportSet)
                     .after(crate::present::RepaintSet),
+            )
+            .add_systems(
+                PostUpdate,
+                (
+                    (initialize, observe, request)
+                        .chain()
+                        .in_set(ViewportStep::Prepare),
+                    (apply, confirm, wake).chain().in_set(ViewportStep::Apply),
+                ),
             )
             .add_observer(retire::<Browser>)
             .add_observer(retire::<WebviewSize>)

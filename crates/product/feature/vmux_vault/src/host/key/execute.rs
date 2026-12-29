@@ -17,21 +17,39 @@ use super::{
 
 pub(super) struct ExecutePlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Step {
+    Drain,
+    Settle,
+}
+
 impl Plugin for ExecutePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                drain_read.run_if(any_with_component::<ReadTask>),
-                drain_observe.run_if(any_with_component::<ObserveTask>),
-                drain_generate.run_if(any_with_component::<GenerateTask>),
-                drain_store.run_if(any_with_component::<StoreTask>),
-                adopt_jobs.run_if(any_with_component::<PendingKeyOutcome>),
-                deliver_replies.run_if(any_with_component::<PendingKeyOutcome>),
-                cleanup.run_if(any_with_component::<KeyWaiting>),
-            )
+            (Step::Drain, Step::Settle)
                 .chain()
                 .in_set(KeyPhase::Execute),
+        )
+        .add_systems(
+            Update,
+            (
+                (
+                    drain_read.run_if(any_with_component::<ReadTask>),
+                    drain_observe.run_if(any_with_component::<ObserveTask>),
+                    drain_generate.run_if(any_with_component::<GenerateTask>),
+                    drain_store.run_if(any_with_component::<StoreTask>),
+                )
+                    .chain()
+                    .in_set(Step::Drain),
+                (
+                    adopt_jobs.run_if(any_with_component::<PendingKeyOutcome>),
+                    deliver_replies.run_if(any_with_component::<PendingKeyOutcome>),
+                    cleanup.run_if(any_with_component::<KeyWaiting>),
+                )
+                    .chain()
+                    .in_set(Step::Settle),
+            ),
         );
     }
 }

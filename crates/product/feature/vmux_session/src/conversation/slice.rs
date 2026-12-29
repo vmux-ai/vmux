@@ -24,16 +24,16 @@ impl EventMaterializer<'_, '_> {
         let Message::Assistant { blocks: current } = &content.0 else {
             return;
         };
-        let mut targets = Vec::with_capacity(bindings.len());
-        for (_, _, target) in bindings.iter() {
-            targets.push(target.unwrap());
+        let mut targets: Vec<_> = bindings.iter().filter_map(|(_, _, t)| *t).collect();
+        if targets.len() != bindings.len() {
+            return;
         }
         targets.sort_unstable();
         targets.dedup();
-        let Some(start) = targets.first().copied() else {
+        let (Some(&start), Some(&last)) = (targets.first(), targets.last()) else {
             return;
         };
-        let end = targets.last().copied().unwrap() + 1;
+        let end = last + 1;
         if end > current.len() || end - start != targets.len() {
             return;
         }

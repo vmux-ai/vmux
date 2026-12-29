@@ -116,7 +116,7 @@ fn install<R: Clone + Send + Sync + 'static>(
         let native = commands
             .spawn((
                 Name::new(format!("Prepare ACP tool {id}")),
-                OperationBundle::try_new("acp.tool.prepare").unwrap(),
+                OperationBundle::named("acp.tool.prepare"),
                 OperationRetained,
                 OperationTarget::new(entity),
                 package::ConfigurationPending,
@@ -214,7 +214,7 @@ fn uninstall(
         let native = commands
             .spawn((
                 Name::new(format!("Remove ACP tool {name}")),
-                OperationBundle::try_new("acp.tool.remove").unwrap(),
+                OperationBundle::named("acp.tool.remove"),
                 OperationRetained,
                 OperationTarget::new(entity),
                 package::ConfigurationPending,

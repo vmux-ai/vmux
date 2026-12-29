@@ -27,11 +27,11 @@ impl EventMaterializer<'_, '_> {
             let Ok(current) = self.existing.get(*entity) else {
                 continue;
             };
-            if source.is_some() && target.is_none() {
+            if let (Some(source_slot), None) = (*source, *target) {
                 let Message::Assistant { blocks: incoming } = message else {
                     continue;
                 };
-                let Some(block) = incoming.get(source.unwrap()) else {
+                let Some(block) = incoming.get(source_slot) else {
                     continue;
                 };
                 let Message::Assistant {

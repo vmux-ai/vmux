@@ -17,6 +17,12 @@ use crate::platform::WindowedViewWindowMatch;
 
 pub(crate) struct LayoutPlacementPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum PlacementStep {
+    Prepare,
+    Apply,
+}
+
 impl Plugin for LayoutPlacementPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<PlacementRequested>()
@@ -25,22 +31,24 @@ impl Plugin for LayoutPlacementPlugin {
             .add_message::<PlacementCompleted>()
             .add_message::<RaiseRequested>()
             .add_message::<RaiseCompleted>()
-            .add_systems(
+            .configure_sets(
                 PostUpdate,
-                (
-                    initialize,
-                    select,
-                    match_window,
-                    place,
-                    apply,
-                    confirm,
-                    raise,
-                    finish,
-                )
+                (PlacementStep::Prepare, PlacementStep::Apply)
                     .chain()
                     .in_set(PlacementSet)
                     .after(crate::present::LayoutChildrenSet)
                     .before(crate::BrowserSystemSet::SyncWindowedFrames),
+            )
+            .add_systems(
+                PostUpdate,
+                (
+                    (initialize, select, match_window, place)
+                        .chain()
+                        .in_set(PlacementStep::Prepare),
+                    (apply, confirm, raise, finish)
+                        .chain()
+                        .in_set(PlacementStep::Apply),
+                ),
             )
             .add_observer(retire::<LayoutCef>)
             .add_observer(retire::<WebviewWindowed>)

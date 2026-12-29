@@ -30,20 +30,32 @@ use vmux_window::dialog::FolderPickSpec;
 
 pub(super) struct IntakePlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Step {
+    Local,
+    Cloud,
+    Cancel,
+}
+
 impl Plugin for IntakePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                admit_create,
-                admit_remote,
-                admit_folder,
-                admit_create_cloud_folder,
-                admit_choose_cloud_folder,
-                cancel,
-            )
+            (Step::Local, Step::Cloud, Step::Cancel)
                 .chain()
                 .in_set(ConnectPhase::Intake),
+        )
+        .add_systems(
+            Update,
+            (
+                (admit_create, admit_remote, admit_folder)
+                    .chain()
+                    .in_set(Step::Local),
+                (admit_create_cloud_folder, admit_choose_cloud_folder)
+                    .chain()
+                    .in_set(Step::Cloud),
+                cancel.in_set(Step::Cancel),
+            ),
         );
     }
 }
