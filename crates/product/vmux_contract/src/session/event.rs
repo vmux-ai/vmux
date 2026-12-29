@@ -118,10 +118,103 @@ pub struct PendingApproval {
 
 impl PendingApproval {
     pub fn new(call_id: String, name: String, args: &JsonValue) -> Self {
+        let mut details = Vec::new();
+        let mut stack = vec![(String::new(), args)];
+        while let Some((path, value)) = stack.pop() {
+            if let JsonValue::Object(fields) = value {
+                for (field, child) in fields.iter().rev() {
+                    let child_path = if path.is_empty() {
+                        field.clone()
+                    } else {
+                        format!("{path}.{field}")
+                    };
+                    stack.push((child_path, child));
+                }
+                continue;
+            }
+            let rendered = match value {
+                JsonValue::String(text) => text.clone(),
+                other => {
+                    let readable = match serde_json::Value::try_from(other) {
+                        Ok(parsed) => parsed,
+                        Err(_) => {
+                            let mut work = vec![(false, other)];
+                            let mut values = Vec::<serde_json::Value>::new();
+                            while let Some((expanded, node)) = work.pop() {
+                                match node {
+                                    JsonValue::Null => values.push(serde_json::Value::Null),
+                                    JsonValue::Bool(v) => values.push(serde_json::Value::Bool(*v)),
+                                    JsonValue::Number(v) => {
+                                        values.push(serde_json::from_str(v).unwrap_or_else(|_| {
+                                            serde_json::Value::String(v.clone())
+                                        }))
+                                    }
+                                    JsonValue::String(v) => {
+                                        values.push(serde_json::Value::String(v.clone()))
+                                    }
+                                    JsonValue::Array(items) if !expanded => {
+                                        work.push((true, node));
+                                        for item in items.iter().rev() {
+                                            work.push((false, item));
+                                        }
+                                    }
+                                    JsonValue::Array(items) => {
+                                        let start = values.len().saturating_sub(items.len());
+                                        let array = values.drain(start..).collect();
+                                        values.push(serde_json::Value::Array(array));
+                                    }
+                                    JsonValue::Object(fields) if !expanded => {
+                                        work.push((true, node));
+                                        for (_, child) in fields.iter().rev() {
+                                            work.push((false, child));
+                                        }
+                                    }
+                                    JsonValue::Object(fields) => {
+                                        let start = values.len().saturating_sub(fields.len());
+                                        let mut object = serde_json::Map::new();
+                                        for ((key, _), val) in
+                                            fields.iter().zip(values.drain(start..))
+                                        {
+                                            object.insert(key.clone(), val);
+                                        }
+                                        values.push(serde_json::Value::Object(object));
+                                    }
+                                }
+                            }
+                            values.pop().unwrap_or(serde_json::Value::Null)
+                        }
+                    };
+                    serde_json::to_string_pretty(&readable).unwrap_or_default()
+                }
+            };
+            let trimmed = path.strip_prefix("arguments.").unwrap_or(&path);
+            let label = if trimmed.is_empty() {
+                "Details".to_string()
+            } else {
+                trimmed
+                    .split('.')
+                    .map(|part| {
+                        let words = part.replace('_', " ");
+                        let mut chars = words.chars();
+                        match chars.next() {
+                            Some(first) => {
+                                first.to_uppercase().collect::<String>() + chars.as_str()
+                            }
+                            None => String::new(),
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            };
+            details.push(ApprovalDetail {
+                label,
+                value: rendered,
+            });
+        }
         Self {
             call_id,
             name,
-            details: ApprovalDetail::rows(args),
+            details,
         }
     }
 }
@@ -130,71 +223,4 @@ impl PendingApproval {
 pub struct ApprovalDetail {
     pub label: String,
     pub value: String,
-}
-
-impl ApprovalDetail {
-    fn rows(value: &JsonValue) -> Vec<Self> {
-        let mut details = Vec::new();
-        Self::flatten("", value, &mut details);
-        details
-    }
-
-    fn flatten(path: &str, value: &JsonValue, details: &mut Vec<Self>) {
-        if let JsonValue::Object(fields) = value {
-            for (name, value) in fields {
-                let child_path = if path.is_empty() {
-                    name.clone()
-                } else {
-                    format!("{path}.{name}")
-                };
-                Self::flatten(&child_path, value, details);
-            }
-            return;
-        }
-        let value = match value {
-            JsonValue::String(value) => value.clone(),
-            other => serde_json::to_string_pretty(&Self::readable(other)).unwrap_or_default(),
-        };
-        details.push(Self {
-            label: Self::label(path),
-            value,
-        });
-    }
-
-    fn readable(value: &JsonValue) -> serde_json::Value {
-        match value {
-            JsonValue::Null => serde_json::Value::Null,
-            JsonValue::Bool(value) => serde_json::Value::Bool(*value),
-            JsonValue::Number(value) => serde_json::from_str(value)
-                .unwrap_or_else(|_| serde_json::Value::String(value.clone())),
-            JsonValue::String(value) => serde_json::Value::String(value.clone()),
-            JsonValue::Array(values) => {
-                serde_json::Value::Array(values.iter().map(Self::readable).collect())
-            }
-            JsonValue::Object(fields) => {
-                let mut object = serde_json::Map::new();
-                for (name, value) in fields {
-                    object.insert(name.clone(), Self::readable(value));
-                }
-                serde_json::Value::Object(object)
-            }
-        }
-    }
-
-    fn label(path: &str) -> String {
-        let path = path.strip_prefix("arguments.").unwrap_or(path);
-        let label = if path.is_empty() { "details" } else { path };
-        label
-            .split('.')
-            .map(|part| {
-                let words = part.replace('_', " ");
-                let mut chars = words.chars();
-                match chars.next() {
-                    Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-                    None => String::new(),
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(" · ")
-    }
 }

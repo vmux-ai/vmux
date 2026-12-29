@@ -72,7 +72,7 @@ pub struct QueuedPrompts<'w, 's> {
     commands: Commands<'w, 's>,
 }
 
-impl<'w, 's> QueuedPrompts<'w, 's> {
+impl QueuedPrompts<'_, '_> {
     pub fn enqueue(
         &mut self,
         session: Entity,
@@ -91,35 +91,33 @@ impl<'w, 's> QueuedPrompts<'w, 's> {
     }
 
     pub fn ready(&self, session: Entity, idle: bool) -> bool {
-        idle && self.queues.get(session).is_ok_and(|queue| !queue.paused) && !self.empty(session)
+        idle && self.queues.get(session).is_ok_and(|q| !q.paused) && !self.empty(session)
     }
 
     pub fn empty(&self, session: Entity) -> bool {
-        self.root(session).is_none_or(|root| {
-            !self
-                .items
-                .iter()
-                .any(|(_, parent, _, item, ..)| parent.parent() == root && !item.consumed)
-        })
+        let Some(r) = self.root(session) else {
+            return true;
+        };
+        !self
+            .items
+            .iter()
+            .any(|i| i.1.parent() == r && !i.3.consumed)
     }
 
     pub fn request_flush(&mut self, session: Entity) -> bool {
-        if self.empty(session) {
-            return false;
+        if !self.empty(session)
+            && let Ok(mut queue) = self.queues.get_mut(session)
+        {
+            queue.paused = false;
+            queue.flush_pending = true;
+            queue.revision = queue.revision.wrapping_add(1);
+            return true;
         }
-        let Ok(mut queue) = self.queues.get_mut(session) else {
-            return false;
-        };
-        queue.paused = false;
-        queue.flush_pending = true;
-        queue.revision = queue.revision.wrapping_add(1);
-        true
+        false
     }
 
     pub fn flush_pending(&self, session: Entity) -> bool {
-        self.queues
-            .get(session)
-            .is_ok_and(|queue| queue.flush_pending)
+        self.queues.get(session).is_ok_and(|q| q.flush_pending)
     }
 
     pub fn cancel_flush(&mut self, session: Entity) {
@@ -139,46 +137,51 @@ impl<'w, 's> QueuedPrompts<'w, 's> {
 
     pub fn clear(&mut self, session: Entity) {
         if let Some(root) = self.root(session) {
-            self.items().clear(root);
+            for (entity, parent, _, mut item, ..) in &mut self.items {
+                if parent.parent() == root && !item.consumed {
+                    item.consumed = true;
+                    self.commands.entity(entity).despawn();
+                }
+            }
             self.resume(session);
         }
     }
 
     pub fn remove(&mut self, session: Entity, id: u64) -> bool {
-        let Some(root) = self.root(session) else {
-            return false;
-        };
-        if !self.items().remove(root, id) {
-            return false;
+        if let Some(r) = self.root(session)
+            && let Some((e, _, _, mut item, ..)) = self
+                .items
+                .iter_mut()
+                .find(|i| i.1.parent() == r && i.2.0 == id && !i.3.consumed)
+        {
+            item.consumed = true;
+            self.commands.entity(e).despawn();
+            if self.empty(session) {
+                self.resume(session);
+            } else if let Ok(mut queue) = self.queues.get_mut(session) {
+                queue.revision = queue.revision.wrapping_add(1);
+            }
+            return true;
         }
-        if self.empty(session) {
-            self.resume(session);
-        } else if let Ok(mut queue) = self.queues.get_mut(session) {
-            queue.revision = queue.revision.wrapping_add(1);
-        }
-        true
+        false
     }
 
     pub fn take_next(&mut self, session: Entity) -> Option<(u64, String, Vec<AgentAttachment>)> {
         let root = self.root(session)?;
-        self.items().take_next(session, root)
-    }
-
-    fn items(&mut self) -> PromptItems<'_, 'w, 's> {
         PromptItems {
             queues: &mut self.queues,
             items: &mut self.items,
             commands: &mut self.commands,
         }
+        .take_next(session, root)
     }
 
     fn root(&self, session: Entity) -> Option<Entity> {
-        let root = self.queues.get(session).ok()?.root?;
+        let r = self.queues.get(session).ok()?.root?;
         self.roots
-            .get(root)
-            .ok()
-            .filter(|parent| parent.parent() == session)
-            .map(|_| root)
+            .get(r)
+            .is_ok_and(|p| p.parent() == session)
+            .then_some(r)
     }
 }
 
@@ -201,26 +204,6 @@ struct PromptItems<'a, 'w, 's> {
 }
 
 impl PromptItems<'_, '_, '_> {
-    fn clear(self, root: Entity) {
-        for (entity, parent, _, mut item, ..) in self.items.iter_mut() {
-            if parent.parent() == root && !item.consumed {
-                item.consumed = true;
-                self.commands.entity(entity).despawn();
-            }
-        }
-    }
-
-    fn remove(self, root: Entity, id: u64) -> bool {
-        for (entity, parent, candidate, mut item, _, _, _) in self.items.iter_mut() {
-            if parent.parent() == root && candidate.0 == id && !item.consumed {
-                item.consumed = true;
-                self.commands.entity(entity).despawn();
-                return true;
-            }
-        }
-        false
-    }
-
     fn take_next(
         self,
         session: Entity,

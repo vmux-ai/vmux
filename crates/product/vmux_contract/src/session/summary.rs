@@ -84,8 +84,10 @@ impl SessionAge {
     pub const WEEK: u64 = 7 * Self::DAY;
     pub const MONTH: u64 = 30 * Self::DAY;
     pub const YEAR: u64 = 365 * Self::DAY;
+}
 
-    pub fn from_millis(timestamp: i64, now: i64) -> Self {
+impl From<(i64, i64)> for SessionAge {
+    fn from((timestamp, now): (i64, i64)) -> Self {
         if timestamp <= 0 {
             return Self(0);
         }
@@ -107,14 +109,42 @@ impl SessionSummaryProjection {
     pub const STALE_AFTER: u64 = 3 * SessionAge::DAY;
 
     pub fn new(session: &SessionSummary, stages: &[StageSummary], now: i64) -> Self {
-        let title = Self::title(session);
-        let stage = Self::stage(session, stages);
-        let terminal = stage.is_some_and(|stage| stage.terminal);
+        let mut title = String::new();
+        for candidate in [
+            &session.conversation_title,
+            &session.name,
+            &session.last_prompt,
+            &session.sid,
+        ] {
+            if !candidate.trim().is_empty() {
+                title = candidate.clone();
+                break;
+            }
+        }
+        let mut preview = String::new();
+        for candidate in [
+            &session.last_prompt,
+            &session.last_message,
+            &session.description,
+        ] {
+            if !candidate.trim().is_empty() && candidate != &title {
+                preview = candidate.clone();
+                break;
+            }
+        }
+        let terminal = stages
+            .iter()
+            .find(|stage| stage.id == session.stage)
+            .is_some_and(|stage| stage.terminal);
         let archived = session.archived_at > 0;
-        let age = SessionAge::from_millis(session.last_activated_at, now);
-        let stale = Self::stale(session, terminal, age);
+        let age = SessionAge::from((session.last_activated_at, now));
+        let active = matches!(
+            session.runtime.as_str(),
+            "streaming" | "awaiting" | "installing" | "errored"
+        );
+        let stale = !terminal && !active && age.0 >= Self::STALE_AFTER;
         Self {
-            preview: Self::preview(session, &title),
+            preview,
             title,
             age,
             terminal,
@@ -124,16 +154,11 @@ impl SessionSummaryProjection {
     }
 
     pub fn is_stale(session: &SessionSummary, stages: &[StageSummary], now: i64) -> bool {
-        let terminal = Self::stage(session, stages).is_some_and(|stage| stage.terminal);
-        let age = SessionAge::from_millis(session.last_activated_at, now);
-        Self::stale(session, terminal, age)
-    }
-
-    fn stage<'a>(session: &SessionSummary, stages: &'a [StageSummary]) -> Option<&'a StageSummary> {
-        stages.iter().find(|stage| stage.id == session.stage)
-    }
-
-    fn stale(session: &SessionSummary, terminal: bool, age: SessionAge) -> bool {
+        let terminal = stages
+            .iter()
+            .find(|stage| stage.id == session.stage)
+            .is_some_and(|stage| stage.terminal);
+        let age = SessionAge::from((session.last_activated_at, now));
         let active = matches!(
             session.runtime.as_str(),
             "streaming" | "awaiting" | "installing" | "errored"
@@ -155,33 +180,6 @@ impl SessionSummaryProjection {
             || session.last_prompt.to_ascii_lowercase().contains(query)
             || session.last_message.to_ascii_lowercase().contains(query)
     }
-
-    fn title(session: &SessionSummary) -> String {
-        for title in [
-            &session.conversation_title,
-            &session.name,
-            &session.last_prompt,
-            &session.sid,
-        ] {
-            if !title.trim().is_empty() {
-                return title.clone();
-            }
-        }
-        String::new()
-    }
-
-    fn preview(session: &SessionSummary, title: &str) -> String {
-        for preview in [
-            &session.last_prompt,
-            &session.last_message,
-            &session.description,
-        ] {
-            if !preview.trim().is_empty() && preview != title {
-                return preview.clone();
-            }
-        }
-        String::new()
-    }
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -193,55 +191,51 @@ pub struct ConversationPreview {
 
 impl ConversationPreview {
     pub fn from(title: Option<&AgentConversationTitle>, messages: &[Message]) -> Self {
-        let title = title
-            .map(|title| Self::compact(&title.0))
-            .unwrap_or_default();
-        let last_prompt = messages
-            .iter()
-            .rev()
-            .find_map(Self::prompt)
-            .unwrap_or_default();
-        let last_message = messages
-            .iter()
-            .rev()
-            .find_map(Self::message)
-            .unwrap_or_default();
+        let compact = |value: &str| {
+            let normalized = value.split_whitespace().collect::<Vec<_>>().join(" ");
+            if normalized.chars().count() <= 160 {
+                return normalized;
+            }
+            let mut compact = normalized.chars().take(159).collect::<String>();
+            compact.push('…');
+            compact
+        };
+        let title = title.map(|title| compact(&title.0)).unwrap_or_default();
+        let mut last_prompt = String::new();
+        for message in messages.iter().rev() {
+            if let Message::User { text, .. } = message {
+                let text = compact(text);
+                if !text.is_empty() {
+                    last_prompt = text;
+                    break;
+                }
+            }
+        }
+        let mut last_message = String::new();
+        for message in messages.iter().rev() {
+            let text = match message {
+                Message::User { text, .. } => Some(text),
+                Message::Assistant { blocks } => {
+                    blocks.iter().rev().find_map(|block| match block {
+                        AssistantBlock::Text(text) => Some(text),
+                        _ => None,
+                    })
+                }
+                Message::ToolResult { .. } => None,
+            };
+            if let Some(text) = text {
+                let text = compact(text);
+                if !text.is_empty() {
+                    last_message = text;
+                    break;
+                }
+            }
+        }
         Self {
             title,
             last_prompt,
             last_message,
         }
-    }
-
-    fn prompt(message: &Message) -> Option<String> {
-        let Message::User { text, .. } = message else {
-            return None;
-        };
-        let text = Self::compact(text);
-        (!text.is_empty()).then_some(text)
-    }
-
-    fn message(message: &Message) -> Option<String> {
-        let text = match message {
-            Message::User { text, .. } => text,
-            Message::Assistant { blocks } => blocks.iter().rev().find_map(|block| match block {
-                AssistantBlock::Text(text) => Some(text),
-                _ => None,
-            })?,
-            Message::ToolResult { .. } => return None,
-        };
-        let text = Self::compact(text);
-        (!text.is_empty()).then_some(text)
-    }
-
-    fn compact(value: &str) -> String {
-        let normalized = value.split_whitespace().collect::<Vec<_>>().join(" ");
-        if normalized.chars().count() <= 160 {
-            return normalized;
-        }
-        let mut compact = normalized.chars().take(159).collect::<String>();
-        compact.push('…');
-        compact
     }
 }
 

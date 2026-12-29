@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use bevy_ecs::prelude::{Component, Entity, Message};
-use vmux_api::protocol::{AcpSpawnWithMcp, AgentCommandResult, AgentRequestId};
+use vmux_api::protocol::{AgentCommandResult, AgentRequestId};
 use vmux_api::session::Message as SessionMessage;
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
@@ -72,13 +72,6 @@ pub struct McpServerConfig {
     pub command: String,
     pub args: Vec<String>,
     pub cwd: Option<PathBuf>,
-}
-
-impl McpServerConfig {
-    pub fn apply_to_spawn(self, spawn: &mut AcpSpawnWithMcp) {
-        spawn.mcp_command = Some(self.command);
-        spawn.mcp_args = self.args;
-    }
 }
 
 #[derive(Debug, Clone)]

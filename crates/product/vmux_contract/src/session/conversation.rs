@@ -130,25 +130,6 @@ pub struct Transcript {
     pub event_ids: Vec<EventId>,
 }
 
-impl Transcript {
-    fn from_items(mut items: Vec<((bool, u64), Message, u64, EventId)>) -> Self {
-        items.sort_by_key(|(sequence, _, _, _)| *sequence);
-        let mut messages = Vec::with_capacity(items.len());
-        let mut created_at = Vec::with_capacity(items.len());
-        let mut event_ids = Vec::with_capacity(items.len());
-        for (_, message, timestamp, event_id) in items {
-            messages.push(message);
-            created_at.push(timestamp);
-            event_ids.push(event_id);
-        }
-        Self {
-            messages,
-            created_at,
-            event_ids,
-        }
-    }
-}
-
 #[derive(Component, Default)]
 pub struct TranscriptCache {
     pub transcript: Transcript,
@@ -187,7 +168,7 @@ impl Transcripts<'_, '_> {
     }
 
     fn materialize(&self, session: Entity) -> Transcript {
-        let items = self
+        let mut items: Vec<_> = self
             .children
             .get(session)
             .ok()
@@ -206,6 +187,19 @@ impl Transcripts<'_, '_> {
                 ))
             })
             .collect();
-        Transcript::from_items(items)
+        items.sort_by_key(|(sequence, _, _, _)| *sequence);
+        let mut messages = Vec::with_capacity(items.len());
+        let mut created_at = Vec::with_capacity(items.len());
+        let mut event_ids = Vec::with_capacity(items.len());
+        for (_, message, timestamp, event_id) in items {
+            messages.push(message);
+            created_at.push(timestamp);
+            event_ids.push(event_id);
+        }
+        Transcript {
+            messages,
+            created_at,
+            event_ids,
+        }
     }
 }

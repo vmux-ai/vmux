@@ -144,25 +144,19 @@ pub struct AgentPreferences<'w, 's> {
 
 impl AgentPreferences<'_, '_> {
     pub fn profile_matches(&self, directory: &Path) -> bool {
-        self.roots
-            .single()
-            .is_ok_and(|(_, _, cwd)| cwd.0 == directory)
+        self.roots.single().is_ok_and(|r| r.2.0 == directory)
     }
 
     pub fn file(&self, kind: Kind) -> Option<Entity> {
-        let root = self.roots.single().ok().map(|(entity, _, _)| entity)?;
-        for (entity, parent, candidate, _, _) in &self.files {
-            if *candidate == kind && parent.parent() == root {
-                return Some(entity);
-            }
-        }
-        None
+        let r = self.roots.single().ok()?.0;
+        self.files
+            .iter()
+            .find_map(|f| (*f.2 == kind && f.1.parent() == r).then_some(f.0))
     }
 
     pub fn ready(&self, kind: Kind) -> bool {
         self.file(kind)
-            .and_then(|file| self.files.get(file).ok())
-            .is_some_and(|(_, _, _, _, ready)| ready.is_some())
+            .is_some_and(|f| self.files.get(f).is_ok_and(|r| r.4.is_some()))
     }
 
     pub fn load_error(&self, kind: Kind) -> Option<(Entity, &str)> {
@@ -171,18 +165,12 @@ impl AgentPreferences<'_, '_> {
     }
 
     pub fn changed(&self, kind: Kind) -> bool {
-        let Some(file) = self.file(kind) else {
-            return false;
-        };
-        let Ok((_, parent, _, revision, ready)) = self.files.get(file) else {
-            return false;
-        };
-        revision.is_changed()
-            || ready.is_some_and(|ready| ready.is_changed())
-            || self
-                .roots
-                .get(parent.parent())
-                .is_ok_and(|(_, active, _)| active.is_changed())
+        let r = self.file(kind).and_then(|f| self.files.get(f).ok());
+        r.is_some_and(|r| {
+            r.3.is_changed()
+                || r.4.is_some_and(|x| x.is_changed())
+                || self.roots.get(r.1.parent()).is_ok_and(|x| x.1.is_changed())
+        })
     }
 
     pub fn model(&self, agent: &str) -> Option<&str> {
@@ -194,148 +182,77 @@ impl AgentPreferences<'_, '_> {
     }
 
     pub fn model_catalogs(&self) -> Vec<AgentModels> {
-        AgentPreferenceCatalog(self).model_catalogs()
+        let file = self.file(Kind::Models);
+        let mut out = file.map_or_else(Vec::new, |f| self.file_models(f));
+        out.retain(|r| !r.url.is_empty() && !r.models.is_empty());
+        out.sort_by(|a, b| a.agent_key.cmp(&b.agent_key));
+        out
     }
 
     pub fn mode_catalogs(&self) -> Vec<AgentModes> {
-        AgentPreferenceCatalog(self).mode_catalogs()
+        let file = self.file(Kind::Modes);
+        let mut out = file.map_or_else(Vec::new, |f| self.file_modes(f));
+        out.retain(|r| !r.url.is_empty() && !r.modes.is_empty());
+        out.sort_by(|a, b| a.agent_key.cmp(&b.agent_key));
+        out
     }
 
     pub fn file_models(&self, file: Entity) -> Vec<AgentModels> {
-        let catalog = AgentPreferenceCatalog(self);
         let mut rows = Vec::new();
-        for (entity, agent, selected, url) in catalog.records(file) {
+        for (entity, _, a, s, u) in self.entries.iter().filter(|e| e.1.parent() == file) {
+            let mut models = Vec::new();
+            for (id, n, d, _) in self.options(entity) {
+                models.push(ModelOptionEntry {
+                    id: id.0.clone(),
+                    name: n.as_str().into(),
+                    description: d.0.clone(),
+                });
+            }
             rows.push(AgentModels {
-                agent_key: agent.0.clone(),
-                url: url.0.clone(),
-                selected: selected.0.clone(),
-                models: catalog.model_options(entity),
+                agent_key: a.0.clone(),
+                url: u.0.clone(),
+                selected: s.0.clone(),
+                models,
             });
         }
         rows
     }
 
     pub fn file_modes(&self, file: Entity) -> Vec<AgentModes> {
-        let catalog = AgentPreferenceCatalog(self);
         let mut rows = Vec::new();
-        for (entity, agent, selected, url) in catalog.records(file) {
+        for (entity, _, a, s, u) in self.entries.iter().filter(|e| e.1.parent() == file) {
+            let mut modes = Vec::new();
+            for (id, n, d, desc) in self.options(entity) {
+                modes.push(AcpModeOption {
+                    id: id.0.clone(),
+                    name: n.as_str().into(),
+                    description: desc.then(|| d.0.clone()),
+                });
+            }
             rows.push(AgentModes {
-                agent_key: agent.0.clone(),
-                url: url.0.clone(),
-                selected: selected.0.clone(),
-                modes: catalog.mode_options(entity),
+                agent_key: a.0.clone(),
+                url: u.0.clone(),
+                selected: s.0.clone(),
+                modes,
             });
         }
         rows
     }
 
     fn selected(&self, kind: Kind, agent: &str) -> Option<&str> {
-        let file = self.file(kind)?;
-        if !self.ready(kind) {
-            return None;
-        }
-        for (_, parent, id, selection, _) in &self.entries {
-            if parent.parent() == file && id.0 == agent {
-                return Some(&selection.0);
-            }
-        }
-        None
-    }
-}
-
-struct AgentPreferenceCatalog<'a, 'w, 's>(&'a AgentPreferences<'w, 's>);
-
-impl<'a> AgentPreferenceCatalog<'a, '_, '_> {
-    fn records(&self, file: Entity) -> Vec<(Entity, &'a AgentId, &'a Selection, &'a SourceUrl)> {
-        let mut records = Vec::new();
-        for (entity, parent, agent, selected, url) in &self.0.entries {
-            if parent.parent() == file {
-                records.push((entity, agent, selected, url));
-            }
-        }
-        records
+        let f = self.ready(kind).then(|| self.file(kind)).flatten()?;
+        self.entries
+            .iter()
+            .find_map(|e| (e.1.parent() == f && e.2.0 == agent).then_some(e.3.0.as_str()))
     }
 
-    fn options(&self, entity: Entity) -> Vec<Entity> {
-        let mut ordered = Vec::new();
-        for (option, parent, _, _, _, order, _) in &self.0.options {
-            if parent.parent() == entity {
-                ordered.push((order.0, option));
-            }
-        }
-        ordered.sort_unstable_by_key(|(order, _)| *order);
-        ordered.into_iter().map(|(_, entity)| entity).collect()
-    }
-
-    fn model_options(&self, entity: Entity) -> Vec<ModelOptionEntry> {
-        let mut result = Vec::new();
-        for option in self.options(entity) {
-            let Ok((_, _, id, name, description, _, _)) = self.0.options.get(option) else {
-                continue;
-            };
-            result.push(ModelOptionEntry {
-                id: id.0.clone(),
-                name: name.as_str().to_string(),
-                description: description.0.clone(),
-            });
-        }
-        result
-    }
-
-    fn mode_options(&self, entity: Entity) -> Vec<AcpModeOption> {
-        let mut result = Vec::new();
-        for option in self.options(entity) {
-            let Ok((_, _, id, name, description, _, described)) = self.0.options.get(option) else {
-                continue;
-            };
-            result.push(AcpModeOption {
-                id: id.0.clone(),
-                name: name.as_str().to_string(),
-                description: described.then(|| description.0.clone()),
-            });
-        }
-        result
-    }
-
-    fn model_catalogs(&self) -> Vec<AgentModels> {
-        let Some(file) = self.0.file(Kind::Models) else {
-            return Vec::new();
-        };
-        let mut result = Vec::new();
-        for (entity, agent, selected, url) in self.records(file) {
-            let models = self.model_options(entity);
-            if url.0.is_empty() || models.is_empty() {
-                continue;
-            }
-            result.push(AgentModels {
-                agent_key: agent.0.clone(),
-                url: url.0.clone(),
-                selected: selected.0.clone(),
-                models,
-            });
-        }
-        result.sort_by(|a, b| a.agent_key.cmp(&b.agent_key));
-        result
-    }
-
-    fn mode_catalogs(&self) -> Vec<AgentModes> {
-        let Some(file) = self.0.file(Kind::Modes) else {
-            return Vec::new();
-        };
-        let mut result = Vec::new();
-        for (entity, agent, selected, url) in self.records(file) {
-            let modes = self.mode_options(entity);
-            if url.0.is_empty() || modes.is_empty() {
-                continue;
-            }
-            result.push(AgentModes {
-                agent_key: agent.0.clone(),
-                url: url.0.clone(),
-                selected: selected.0.clone(),
-                modes,
-            });
-        }
-        result.sort_by(|a, b| a.agent_key.cmp(&b.agent_key));
-        result
+    fn options(&self, entity: Entity) -> Vec<(&OptionId, &Name, &Description, bool)> {
+        let mut out: Vec<_> = self
+            .options
+            .iter()
+            .filter(|o| o.1.parent() == entity)
+            .collect();
+        out.sort_unstable_by_key(|o| o.5.0);
+        out.into_iter().map(|o| (o.2, o.3, o.4, o.6)).collect()
     }
 }
