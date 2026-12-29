@@ -10,49 +10,45 @@ use vmux_path::GitCheckoutRoot;
 use crate::Result;
 use crate::environment::Environment;
 
-pub(crate) struct WorktreeInspector<'a> {
-    pub(crate) root: &'a Path,
-    pub(crate) env: &'a Environment,
+pub(crate) struct WorktreeInspector {
+    pub(crate) is_linked: bool,
+    pub(crate) current_branch: Option<String>,
+    pub(crate) owner: String,
+    pub(crate) repo: String,
 }
 
-impl WorktreeInspector<'_> {
-    pub(crate) fn inspect_context(&self) -> (bool, Option<String>, String, String) {
-        let primary = GitCheckoutRoot::primary_for_checkout(self.root);
-        let is_linked = self.root.join(".git").is_file() || primary != self.root;
+impl From<(&Path, &Environment)> for WorktreeInspector {
+    fn from((root, env): (&Path, &Environment)) -> Self {
+        let primary = GitCheckoutRoot::primary_for_checkout(root);
+        let is_linked = root.join(".git").is_file() || primary != root;
         let current_branch = GitStdout::from((
-            self.root,
-            self.env,
+            root,
+            env,
             ["symbolic-ref", "--quiet", "--short", "HEAD"].as_slice(),
         ))
         .0
         .filter(|value| !value.is_empty());
-        let (owner, repo) = GitStdout::from((
-            self.root,
-            self.env,
-            ["remote", "get-url", "origin"].as_slice(),
-        ))
-        .0
-        .and_then(|url| RemoteSlug::try_from(url.as_str()).ok())
-        .map(|slug| (slug.owner, slug.repo))
-        .unwrap_or_else(|| {
-            let name = primary
-                .file_name()
-                .and_then(OsStr::to_str)
-                .filter(|value| !value.is_empty())
-                .unwrap_or("vmux")
-                .to_owned();
-            let owner = if name == "vmux" { "vmux-ai" } else { "local" };
-            (owner.to_owned(), name)
-        });
-        (is_linked, current_branch, owner, repo)
-    }
-
-    pub(crate) fn list_worktrees(&self) -> Vec<(Option<String>, PathBuf)> {
-        ListedWorktrees::from((self.root, self.env)).0
-    }
-
-    pub(crate) fn create(&self, destination: &Path, branch: &str) -> Result<PathBuf> {
-        Ok(CreatedWorktree::try_from((self.root, self.env, destination, branch))?.0)
+        let (owner, repo) =
+            GitStdout::from((root, env, ["remote", "get-url", "origin"].as_slice()))
+                .0
+                .and_then(|url| RemoteSlug::try_from(url.as_str()).ok())
+                .map(|slug| (slug.owner, slug.repo))
+                .unwrap_or_else(|| {
+                    let name = primary
+                        .file_name()
+                        .and_then(OsStr::to_str)
+                        .filter(|value| !value.is_empty())
+                        .unwrap_or("vmux")
+                        .to_owned();
+                    let owner = if name == "vmux" { "vmux-ai" } else { "local" };
+                    (owner.to_owned(), name)
+                });
+        Self {
+            is_linked,
+            current_branch,
+            owner,
+            repo,
+        }
     }
 }
 
@@ -76,7 +72,7 @@ impl From<(&Path, &Environment, &[&str])> for GitStdout {
     }
 }
 
-struct ListedWorktrees(Vec<(Option<String>, PathBuf)>);
+pub(crate) struct ListedWorktrees(pub(crate) Vec<(Option<String>, PathBuf)>);
 
 impl From<(&Path, &Environment)> for ListedWorktrees {
     fn from((root, env): (&Path, &Environment)) -> Self {
@@ -109,7 +105,7 @@ impl From<(&Path, &Environment)> for ListedWorktrees {
     }
 }
 
-struct CreatedWorktree(PathBuf);
+pub(crate) struct CreatedWorktree(pub(crate) PathBuf);
 
 impl TryFrom<(&Path, &Environment, &Path, &str)> for CreatedWorktree {
     type Error = Box<dyn Error + Send + Sync>;

@@ -183,13 +183,29 @@ fn execute_step(
             &target,
             "Run workflow step",
             move |checkout, env, _, _, _| {
-                WorkflowFiles::new(checkout.root.clone()).run_shell(
-                    &env,
-                    &script,
-                    workdir.as_deref(),
-                    &env_pairs,
-                    continue_on_error,
-                )
+                let cwd = match workdir.as_deref() {
+                    Some(rel) if rel.is_absolute() => rel.to_path_buf(),
+                    Some(rel) => checkout.root.join(rel),
+                    None => checkout.root.clone(),
+                };
+                let mut command = env.command("sh", &cwd);
+                command.args(["-e", "-c", &script]);
+                for (key, value) in &env_pairs {
+                    command.env(key, value);
+                }
+                match Execution::new(command).run() {
+                    Ok(()) => Ok(()),
+                    Err(error)
+                        if continue_on_error
+                            && crate::platform::SignalPending::from(()).0.is_none() =>
+                    {
+                        ProgressFeed::global().push_recent_log(&format!(
+                            "! step failed (continue-on-error): {error}"
+                        ));
+                        Ok(())
+                    }
+                    Err(error) => Err(error),
+                }
             },
         );
     }
@@ -262,37 +278,6 @@ impl WorkflowFiles {
             path,
             MAX_WORKFLOW_BYTES,
         )?)
-    }
-
-    pub(crate) fn run_shell(
-        &self,
-        env: &Environment,
-        script: &str,
-        workdir: Option<&Path>,
-        step_env: &[(String, String)],
-        continue_on_error: bool,
-    ) -> Result<()> {
-        let cwd = match workdir {
-            Some(rel) if rel.is_absolute() => rel.to_path_buf(),
-            Some(rel) => self.root.join(rel),
-            None => self.root.clone(),
-        };
-        let mut command = env.command("sh", &cwd);
-        command.args(["-e", "-c", script]);
-        for (key, value) in step_env {
-            command.env(key, value);
-        }
-        match Execution::new(command).run() {
-            Ok(()) => Ok(()),
-            Err(error)
-                if continue_on_error && crate::platform::SignalPending::from(()).0.is_none() =>
-            {
-                ProgressFeed::global()
-                    .push_recent_log(&format!("! step failed (continue-on-error): {error}"));
-                Ok(())
-            }
-            Err(error) => Err(error),
-        }
     }
 }
 

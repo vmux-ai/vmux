@@ -1,7 +1,7 @@
 use syn::parse::{Parse, ParseStream, Parser};
 use syn::punctuated::Punctuated;
 use syn::token::Paren;
-use syn::{Attribute, Expr, Field, LitInt, LitStr, Meta, Path, Token, parenthesized};
+use syn::{Attribute, Expr, Field, LitInt, LitStr, Meta, MetaList, Path, Token, parenthesized};
 
 use crate::typegen::case::CaseConvention;
 use crate::typegen::schema::TypegenError;
@@ -26,28 +26,35 @@ pub(crate) struct CfgGuard {
     pub(crate) is_test_only: bool,
 }
 
-impl CfgGuard {
-    fn meta_requires_test(meta: &Meta) -> bool {
+impl From<&Meta> for CfgGuard {
+    fn from(meta: &Meta) -> Self {
         if meta.path().is_ident("test") {
-            return true;
+            return Self { is_test_only: true };
         }
         let Meta::List(list) = meta else {
-            return false;
+            return Self {
+                is_test_only: false,
+            };
         };
         if list.path.is_ident("not") {
-            return false;
+            return Self {
+                is_test_only: false,
+            };
         }
         let Ok(items) = Punctuated::<Meta, Token![,]>::parse_terminated.parse2(list.tokens.clone())
         else {
-            return false;
+            return Self {
+                is_test_only: false,
+            };
         };
-        if list.path.is_ident("all") {
-            return items.iter().any(Self::meta_requires_test);
-        }
-        if list.path.is_ident("any") {
-            return !items.is_empty() && items.iter().all(Self::meta_requires_test);
-        }
-        false
+        let is_test_only = if list.path.is_ident("all") {
+            items.iter().any(|item| Self::from(item).is_test_only)
+        } else if list.path.is_ident("any") {
+            !items.is_empty() && items.iter().all(|item| Self::from(item).is_test_only)
+        } else {
+            false
+        };
+        Self { is_test_only }
     }
 }
 
@@ -65,7 +72,7 @@ impl From<&[Attribute]> for CfgGuard {
             else {
                 return false;
             };
-            items.len() == 1 && Self::meta_requires_test(&items[0])
+            items.len() == 1 && Self::from(&items[0]).is_test_only
         });
         Self { is_test_only }
     }
@@ -233,62 +240,6 @@ impl ContainerAttrs {
                 || self.ui_state.is_some()
                 || self.ui_event_variants.is_some())
     }
-
-    fn inspect_derive_list(&mut self, list: &syn::MetaList) {
-        let _ = list.parse_nested_meta(|meta| {
-            let Some(last) = meta.path.segments.last() else {
-                return Ok(());
-            };
-            let is_serde = last.ident == "Serialize"
-                && (meta.path.segments.len() == 1
-                    || meta
-                        .path
-                        .segments
-                        .iter()
-                        .any(|segment| segment.ident == "serde"));
-            if is_serde {
-                self.has_serialize = true;
-            }
-            Ok(())
-        });
-    }
-
-    fn apply_vmux_attr(&mut self, attr: &Attribute, last: &str) -> Result<(), TypegenError> {
-        match last {
-            "ui_event" => {
-                let parsed = match &attr.meta {
-                    Meta::List(list) => syn::parse2::<EventMeta>(list.tokens.clone())
-                        .map_err(|error| TypegenError::new(format!("invalid ui_event: {error}")))?,
-                    _ => EventMeta::default(),
-                };
-                self.ui_event = Some(parsed);
-            }
-            "ui_state" => {
-                let parsed = match &attr.meta {
-                    Meta::List(list) => syn::parse2::<StateMeta>(list.tokens.clone())
-                        .map_err(|error| TypegenError::new(format!("invalid ui_state: {error}")))?,
-                    _ => StateMeta::default(),
-                };
-                self.ui_state = Some(parsed);
-            }
-            "ui_event_variants" => {
-                let parsed = match &attr.meta {
-                    Meta::List(list) => {
-                        syn::parse2::<VariantsMeta>(list.tokens.clone()).map_err(|error| {
-                            TypegenError::new(format!("invalid ui_event_variants: {error}"))
-                        })?
-                    }
-                    _ => VariantsMeta::default(),
-                };
-                self.ui_event_variants = Some(parsed);
-            }
-            "contract" | "ui_state_patch" | "host_event" | "event" | "agent_request" => {
-                self.is_contract = true;
-            }
-            _ => {}
-        }
-        Ok(())
-    }
 }
 
 impl TryFrom<&[Attribute]> for ContainerAttrs {
@@ -300,10 +251,28 @@ impl TryFrom<&[Attribute]> for ContainerAttrs {
             ..Self::default()
         };
         let serde_scan = SerdeMetaScanner::try_from(attrs)?;
+        let mut inspect_derive = |list: &MetaList| {
+            let _ = list.parse_nested_meta(|meta| {
+                let Some(last) = meta.path.segments.last() else {
+                    return Ok(());
+                };
+                let is_serde = last.ident == "Serialize"
+                    && (meta.path.segments.len() == 1
+                        || meta
+                            .path
+                            .segments
+                            .iter()
+                            .any(|segment| segment.ident == "serde"));
+                if is_serde {
+                    parsed.has_serialize = true;
+                }
+                Ok(())
+            });
+        };
         for attr in attrs {
             if attr.path().is_ident("derive") {
                 if let Meta::List(list) = &attr.meta {
-                    parsed.inspect_derive_list(list);
+                    inspect_derive(list);
                 }
                 continue;
             }
@@ -316,21 +285,50 @@ impl TryFrom<&[Attribute]> for ContainerAttrs {
                         if let Meta::List(inner) = item
                             && inner.path.is_ident("derive")
                         {
-                            parsed.inspect_derive_list(inner);
+                            inspect_derive(inner);
                         }
                     }
                 }
                 continue;
             }
-            if let Some(last) = attr.path().segments.last() {
-                let name = last.ident.to_string();
-                let is_vmux_or_bare = attr.path().segments.len() == 1
-                    || attr.path().segments.first().is_some_and(|first| {
-                        matches!(first.ident.to_string().as_str(), "vmux_api" | "vmux_sdk")
+            let Some(last) = attr.path().segments.last() else {
+                continue;
+            };
+            let is_vmux_or_bare = attr.path().segments.len() == 1
+                || attr.path().segments.first().is_some_and(|first| {
+                    matches!(first.ident.to_string().as_str(), "vmux_api" | "vmux_sdk")
+                });
+            if !is_vmux_or_bare {
+                continue;
+            }
+            match last.ident.to_string().as_str() {
+                "ui_event" => {
+                    parsed.ui_event = Some(match &attr.meta {
+                        Meta::List(list) => syn::parse2::<EventMeta>(list.tokens.clone())
+                            .map_err(|e| TypegenError::from(format!("invalid ui_event: {e}")))?,
+                        _ => EventMeta::default(),
                     });
-                if is_vmux_or_bare {
-                    parsed.apply_vmux_attr(attr, &name)?;
                 }
+                "ui_state" => {
+                    parsed.ui_state = Some(match &attr.meta {
+                        Meta::List(list) => syn::parse2::<StateMeta>(list.tokens.clone())
+                            .map_err(|e| TypegenError::from(format!("invalid ui_state: {e}")))?,
+                        _ => StateMeta::default(),
+                    });
+                }
+                "ui_event_variants" => {
+                    parsed.ui_event_variants = Some(match &attr.meta {
+                        Meta::List(list) => syn::parse2::<VariantsMeta>(list.tokens.clone())
+                            .map_err(|e| {
+                                TypegenError::from(format!("invalid ui_event_variants: {e}"))
+                            })?,
+                        _ => VariantsMeta::default(),
+                    });
+                }
+                "contract" | "ui_state_patch" | "host_event" | "event" | "agent_request" => {
+                    parsed.is_contract = true;
+                }
+                _ => {}
             }
         }
         parsed.rename_all = serde_scan.rename_all;
