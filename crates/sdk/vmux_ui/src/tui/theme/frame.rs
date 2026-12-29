@@ -25,24 +25,6 @@ impl Theme {
         self.fg_bg(edge_color, p.header, "│")
     }
 
-    pub fn sidebar_column(
-        self,
-        rows: &[String],
-        width: usize,
-        height: usize,
-        highlighted_edge: bool,
-    ) -> Vec<String> {
-        let inner = width.saturating_sub(1);
-        let edge = self.sidebar_edge(highlighted_edge);
-        let mut out = Vec::with_capacity(height);
-        for index in 0..height {
-            let raw = rows.get(index).map(String::as_str).unwrap_or("");
-            let body = self.panel_row(raw, inner);
-            out.push(format!("{body}{edge}"));
-        }
-        out
-    }
-
     pub fn status_bar_row(
         self,
         mode_bg: Rgb,

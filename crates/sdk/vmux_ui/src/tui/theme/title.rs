@@ -1,20 +1,15 @@
 use super::Theme;
 
 impl Theme {
-    pub fn shorten_path(text: &str) -> String {
-        text.to_owned()
-    }
-
     pub fn fit_title(text: &str, max_width: usize) -> String {
         if max_width == 0 {
             return String::new();
         }
-        let shortened = Self::shorten_path(text);
-        if Self::display_width(&shortened) <= max_width {
-            return shortened;
+        if Self::display_width(text) <= max_width {
+            return text.to_owned();
         }
-        if shortened.contains('/') {
-            let segments: Vec<&str> = shortened.split('/').filter(|seg| !seg.is_empty()).collect();
+        if text.contains('/') {
+            let segments: Vec<&str> = text.split('/').filter(|seg| !seg.is_empty()).collect();
             if !segments.is_empty() {
                 let mut kept: Vec<&str> = Vec::new();
                 let mut width = 2usize;
@@ -33,9 +28,43 @@ impl Theme {
                     return format!("…/{}", kept.join("/"));
                 }
             }
-            Self::truncate_start_ellipsis(&shortened, max_width)
+            if max_width == 1 {
+                return "…".to_owned();
+            }
+            let mut plain = String::with_capacity(text.len());
+            let mut chars = text.chars().peekable();
+            while let Some(ch) = chars.next() {
+                if ch == '\x1b' && chars.peek() == Some(&'[') {
+                    chars.next();
+                    for esc in chars.by_ref() {
+                        if ('\x40'..='\x7e').contains(&esc) {
+                            break;
+                        }
+                    }
+                    continue;
+                }
+                plain.push(ch);
+            }
+            let limit = max_width - 1;
+            let mut kept = Vec::new();
+            let mut width = 0usize;
+            for ch in plain.chars().rev() {
+                let w = Self::char_width(ch);
+                if width + w > limit {
+                    break;
+                }
+                kept.push(ch);
+                width += w;
+            }
+            kept.reverse();
+            let mut out = String::with_capacity(kept.len() + 3);
+            out.push('…');
+            for ch in kept {
+                out.push(ch);
+            }
+            out
         } else {
-            Self::truncate_ellipsis(&shortened, max_width)
+            Self::truncate_ellipsis(text, max_width)
         }
     }
 

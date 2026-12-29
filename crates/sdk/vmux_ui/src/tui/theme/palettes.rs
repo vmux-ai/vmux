@@ -170,6 +170,6 @@ impl ThemePreset {
             Self::SolarizedDark => SOLARIZED_DARK,
             Self::SolarizedLight => SOLARIZED_LIGHT,
         };
-        Palette::from_desktop(colors)
+        Palette::from(colors)
     }
 }

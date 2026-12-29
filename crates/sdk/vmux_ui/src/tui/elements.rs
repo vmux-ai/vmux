@@ -126,28 +126,51 @@ impl NodeSpec {
                 None,
                 false,
             )]),
-            Self::listener_attr(KEY_ATTR, listeners.on_key),
-            Self::listener_attr(MOUSE_ATTR, listeners.on_mouse),
-            Self::listener_attr(WHEEL_ATTR, listeners.on_wheel),
-            Self::listener_attr(CHANGE_ATTR, listeners.on_change),
-            Self::listener_attr(SUBMIT_ATTR, listeners.on_submit),
+            Box::new([Attribute::new(
+                KEY_ATTR,
+                listeners
+                    .on_key
+                    .map_or(AttributeValue::None, AttributeValue::Listener),
+                None,
+                false,
+            )]),
+            Box::new([Attribute::new(
+                MOUSE_ATTR,
+                listeners
+                    .on_mouse
+                    .map_or(AttributeValue::None, AttributeValue::Listener),
+                None,
+                false,
+            )]),
+            Box::new([Attribute::new(
+                WHEEL_ATTR,
+                listeners
+                    .on_wheel
+                    .map_or(AttributeValue::None, AttributeValue::Listener),
+                None,
+                false,
+            )]),
+            Box::new([Attribute::new(
+                CHANGE_ATTR,
+                listeners
+                    .on_change
+                    .map_or(AttributeValue::None, AttributeValue::Listener),
+                None,
+                false,
+            )]),
+            Box::new([Attribute::new(
+                SUBMIT_ATTR,
+                listeners
+                    .on_submit
+                    .map_or(AttributeValue::None, AttributeValue::Listener),
+                None,
+                false,
+            )]),
         ]);
         let child = match children {
             Some(Ok(node)) => DynamicNode::Fragment(vec![node]),
             _ => DynamicNode::Placeholder(Default::default()),
         };
         VNode::new(None, ELEMENT_TEMPLATE, Box::new([child]), attrs)
-    }
-
-    fn listener_attr(name: &'static str, callback: Option<ListenerCallback>) -> Box<[Attribute]> {
-        match callback {
-            Some(callback) => Box::new([Attribute::new(
-                name,
-                AttributeValue::Listener(callback),
-                None,
-                false,
-            )]),
-            None => Box::new([Attribute::new(name, AttributeValue::None, None, false)]),
-        }
     }
 }

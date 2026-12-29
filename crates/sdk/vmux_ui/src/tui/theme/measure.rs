@@ -25,24 +25,6 @@ impl Theme {
         }
         unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0)
     }
-
-    pub(super) fn strip_ansi(text: &str) -> String {
-        let mut out = String::with_capacity(text.len());
-        let mut chars = text.chars().peekable();
-        while let Some(ch) = chars.next() {
-            if ch == '\x1b' && chars.peek() == Some(&'[') {
-                chars.next();
-                for esc in chars.by_ref() {
-                    if ('\x40'..='\x7e').contains(&esc) {
-                        break;
-                    }
-                }
-                continue;
-            }
-            out.push(ch);
-        }
-        out
-    }
 }
 
 #[cfg(test)]

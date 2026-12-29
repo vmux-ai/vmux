@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 
 use crate::tui::grid::CellGrid;
 use crate::tui::render::TuiRenderSet;
-use crate::tui::style::{CellModifiers, CellStyle, Color, ColorProfile};
+use crate::tui::style::{CellStyle, Color, ColorProfile};
 use crate::tui::terminal::TerminalDriver;
 use crate::tui::terminal_plugin::{TuiSession, TuiViewport};
 
@@ -120,12 +120,47 @@ impl From<FrameDiffEncoder<'_>> for Vec<u8> {
                 let _ = write!(out, "\x1b[{};{}H", row + 1, col + 1);
             }
             let style = CellStyle {
-                fg: cell.style.fg.downgrade(profile),
-                bg: cell.style.bg.downgrade(profile),
+                fg: Color::from((cell.style.fg, profile)),
+                bg: Color::from((cell.style.bg, profile)),
                 modifiers: cell.style.modifiers,
             };
             if last_style != Some(style) {
-                FrameDiffEncoder::write_sgr(&mut out, style);
+                out.push_str("\x1b[0");
+                for (enabled, code) in [
+                    (style.modifiers.bold, ";1"),
+                    (style.modifiers.dim, ";2"),
+                    (style.modifiers.italic, ";3"),
+                    (style.modifiers.underline, ";4"),
+                    (style.modifiers.reverse, ";7"),
+                    (style.modifiers.strikethrough, ";9"),
+                ] {
+                    if enabled {
+                        out.push_str(code);
+                    }
+                }
+                for (color, background) in [(style.fg, false), (style.bg, true)] {
+                    match color {
+                        Color::Reset => {}
+                        Color::Ansi(code) => {
+                            let base = match (background, code >= 8) {
+                                (false, false) => 30 + code,
+                                (false, true) => 90 + (code - 8),
+                                (true, false) => 40 + code,
+                                (true, true) => 100 + (code - 8),
+                            };
+                            let _ = write!(out, ";{base}");
+                        }
+                        Color::Indexed(index) => {
+                            let prefix = if background { 48 } else { 38 };
+                            let _ = write!(out, ";{prefix};5;{index}");
+                        }
+                        Color::Rgb(r, g, b) => {
+                            let prefix = if background { 48 } else { 38 };
+                            let _ = write!(out, ";{prefix};2;{r};{g};{b}");
+                        }
+                    }
+                }
+                out.push('m');
                 last_style = Some(style);
             }
             out.push_str(&cell.symbol);
@@ -139,60 +174,6 @@ impl From<FrameDiffEncoder<'_>> for Vec<u8> {
         }
         out.push_str("\x1b[?2026l");
         out.into_bytes()
-    }
-}
-
-impl FrameDiffEncoder<'_> {
-    fn write_sgr(out: &mut String, style: CellStyle) {
-        out.push_str("\x1b[0");
-        Self::write_modifiers(out, style.modifiers);
-        Self::write_color(out, style.fg, false);
-        Self::write_color(out, style.bg, true);
-        out.push('m');
-    }
-
-    fn write_modifiers(out: &mut String, modifiers: CellModifiers) {
-        if modifiers.bold {
-            out.push_str(";1");
-        }
-        if modifiers.dim {
-            out.push_str(";2");
-        }
-        if modifiers.italic {
-            out.push_str(";3");
-        }
-        if modifiers.underline {
-            out.push_str(";4");
-        }
-        if modifiers.reverse {
-            out.push_str(";7");
-        }
-        if modifiers.strikethrough {
-            out.push_str(";9");
-        }
-    }
-
-    fn write_color(out: &mut String, color: Color, background: bool) {
-        match color {
-            Color::Reset => {}
-            Color::Ansi(code) => {
-                let base = match (background, code >= 8) {
-                    (false, false) => 30 + code,
-                    (false, true) => 90 + (code - 8),
-                    (true, false) => 40 + code,
-                    (true, true) => 100 + (code - 8),
-                };
-                let _ = write!(out, ";{base}");
-            }
-            Color::Indexed(index) => {
-                let prefix = if background { 48 } else { 38 };
-                let _ = write!(out, ";{prefix};5;{index}");
-            }
-            Color::Rgb(r, g, b) => {
-                let prefix = if background { 48 } else { 38 };
-                let _ = write!(out, ";{prefix};2;{r};{g};{b}");
-            }
-        }
     }
 }
 

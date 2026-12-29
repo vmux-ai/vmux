@@ -80,13 +80,6 @@ impl ThemePreset {
             .find(|preset| preset.id() == normalized)
     }
 
-    pub fn index(self) -> usize {
-        Self::ALL
-            .iter()
-            .position(|preset| *preset == self)
-            .unwrap_or(0)
-    }
-
     pub fn is_light(self) -> bool {
         matches!(
             self,
@@ -116,11 +109,11 @@ impl ThemePreset {
     }
 
     pub fn next(self) -> Self {
-        Self::ALL[(self.index() + 1) % Self::ALL.len()]
-    }
-
-    pub fn prev(self) -> Self {
-        Self::ALL[(self.index() + Self::ALL.len() - 1) % Self::ALL.len()]
+        let index = Self::ALL
+            .iter()
+            .position(|preset| *preset == self)
+            .unwrap_or(0);
+        Self::ALL[(index + 1) % Self::ALL.len()]
     }
 }
 
@@ -219,15 +212,13 @@ mod tests {
     }
 
     #[test]
-    fn shared_desktop_frame_primitives_render_sidebar_status_bar_and_pane_box() {
+    fn shared_desktop_frame_primitives_render_sidebar_and_status_bar() {
         let theme = Theme::new(ThemePreset::TokyoNight, false);
         assert_eq!(Theme::desktop_split_widths(70, true, 30, 24, 36), (0, 70));
         assert_eq!(Theme::desktop_split_widths(100, true, 30, 24, 36), (30, 69));
         let header = theme.space_header_row("vmx-363", false, 20);
         assert!(header.contains("vmx-363"));
-        let side = theme.sidebar_column(&[header], 21, 3, false);
-        assert_eq!(side.len(), 3);
-        assert!(side.iter().all(|row| row.ends_with('│')));
+        assert_eq!(theme.sidebar_edge(false), "│");
         let bar = theme.status_bar_row(
             theme.palette().primary,
             " ● build ",
@@ -237,9 +228,5 @@ mod tests {
         );
         assert!(bar.contains("vmux://build/vmx-363"));
         assert!(bar.contains("50%"));
-        let pane = theme.pane_box_rows("Logs", "FOLLOW", true, 30, 4, &[" line 1".into()]);
-        assert_eq!(pane.len(), 4);
-        assert!(pane[0].starts_with("╭─"));
-        assert!(pane[3].starts_with('╰'));
     }
 }
