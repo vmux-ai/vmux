@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use syntect::parsing::{ParseState, ScopeStack, SyntaxSet};
 use syntect::util::LinesWithEndings;
+use vmux_syntax::{GrammarPack, ResolvedGrammar};
 
 const INCLUDED_CODE_FILES: &[(&str, &str)] = &[
     ("rust", "../examples/tests/sdk_docs/todo.rs"),
@@ -116,7 +117,7 @@ pub fn generate_highlights(manifest_dir: &Path, out_dir: &Path, extra_rust_files
         assert!(count > 0, "expected CODE_* constants in {rel_path}");
     }
 
-    let syntaxes = vmux_syntax::Palette::syntax_set();
+    let syntaxes = GrammarPack::default().0;
     let mut table: BTreeMap<u128, (String, String, String)> = BTreeMap::new();
     for (lang, code) in snippets {
         let norm_lang = normalize_lang_token(&lang);
@@ -478,7 +479,7 @@ fn highlight_line(
 
 fn render_highlighted_code(syntaxes: &SyntaxSet, token: &str, code: &str) -> String {
     let is_shell = matches!(token, "bash" | "sh" | "zsh" | "shell");
-    let syntax = vmux_syntax::Palette::syntax_for_token(token);
+    let syntax = ResolvedGrammar::from(token).0;
     let mut out = String::with_capacity(code.len() * 2);
     if is_shell {
         for line in LinesWithEndings::from(code) {
