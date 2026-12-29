@@ -49,11 +49,6 @@ impl RepoInfoIndex {
         resolved
     }
 
-    pub(super) fn remove_path(&mut self, path: &Path) {
-        self.canonical.retain(|_, canonical| canonical != path);
-        self.repositories.retain(|_, entry| entry != path);
-    }
-
     pub(super) fn remember_repository(
         &mut self,
         path: PathBuf,
@@ -67,7 +62,8 @@ impl RepoInfoIndex {
             .unwrap_or_else(|| path.clone());
         let replaced = (entry != path).then_some(entry.clone());
         if replaced.is_some() {
-            self.remove_path(&path);
+            self.canonical.retain(|_, canonical| canonical != &path);
+            self.repositories.retain(|_, entry| entry != &path);
         }
         self.canonical.insert(path.clone(), info.identity.clone());
         self.repositories.insert(path, entry.clone());
@@ -90,23 +86,79 @@ pub struct RepoInfoStore {
     pub(super) maintenance_dirty: bool,
 }
 
+struct RepoInfoLookup(Option<RepoInfo>);
+
+impl From<(&mut RepoInfoStore, PathBuf, bool)> for RepoInfoLookup {
+    fn from((store, path, insert_missing): (&mut RepoInfoStore, PathBuf, bool)) -> Self {
+        let now = Instant::now();
+        if insert_missing && !store.entries.contains_key(&path) {
+            if store.entries.len() >= RepoInfoCache::CACHE_CAPACITY {
+                let leased: HashSet<_> =
+                    store.leases.values().flat_map(|(p, _)| p.iter()).collect();
+                let Some(expired) = store
+                    .entries
+                    .iter()
+                    .filter(|(c, _)| !store.pending_tasks.contains_key(*c) && !leased.contains(c))
+                    .min_by_key(|(_, e)| e.last_accessed)
+                    .map(|(c, _)| c.clone())
+                else {
+                    return Self(None);
+                };
+                store.remove(&expired);
+            }
+            store.maintenance_dirty = true;
+            store.dirty.insert(path.clone());
+            store.entries.insert(
+                path.clone(),
+                RepoInfoEntryState {
+                    loaded: false,
+                    dirty: true,
+                    branches_dirty: true,
+                    watch_attempted: false,
+                    last_accessed: now,
+                },
+            );
+        }
+        let Some(entry) = store.entries.get_mut(&path) else {
+            return Self(None);
+        };
+        if insert_missing && entry.dirty && !store.pending_tasks.contains_key(&path) {
+            store.dirty.insert(path.clone());
+        }
+        entry.last_accessed = now;
+        Self(store.infos.get(&path).cloned())
+    }
+}
+
 impl RepoInfoStore {
     pub fn observe(&mut self, owner: Entity, path: &Path) -> Option<RepoInfo> {
-        self.observe_with(owner, path, false)
+        let path = self.index.entry_path(path);
+        let lease = (HashSet::from([path.clone()]), false);
+        if self.leases.get(&owner) != Some(&lease) {
+            self.maintenance_dirty = true;
+        }
+        self.leases.insert(owner, lease);
+        RepoInfoLookup::from((self, path, true)).0
     }
 
     pub fn observe_active(&mut self, owner: Entity, path: &Path) -> Option<RepoInfo> {
-        self.observe_with(owner, path, true)
+        let path = self.index.entry_path(path);
+        let lease = (HashSet::from([path.clone()]), true);
+        if self.leases.get(&owner) != Some(&lease) {
+            self.maintenance_dirty = true;
+        }
+        self.leases.insert(owner, lease);
+        RepoInfoLookup::from((self, path, true)).0
     }
 
     pub fn snapshot(&mut self, path: &Path) -> Option<RepoInfo> {
         let entry = self.index.entry_path(path);
-        self.access(entry, true)
+        RepoInfoLookup::from((self, entry, true)).0
     }
 
     pub fn cached(&mut self, path: &Path) -> Option<RepoInfo> {
         let path = self.index.entry_path(path);
-        self.access(path, false)
+        RepoInfoLookup::from((self, path, false)).0
     }
 
     pub fn observe_active_paths(
@@ -127,7 +179,7 @@ impl RepoInfoStore {
         }
         self.leases.insert(owner, lease);
         for path in observed {
-            let _ = self.access(path, true);
+            let _ = RepoInfoLookup::from((&mut *self, path, true));
         }
     }
 
@@ -151,51 +203,10 @@ impl RepoInfoStore {
         self.pending_tasks.remove(path);
         self.dirty.remove(path);
         self.pending.remove(path);
-        self.index.remove_path(path);
-    }
-
-    fn observe_with(&mut self, owner: Entity, path: &Path, active_only: bool) -> Option<RepoInfo> {
-        let path = self.index.entry_path(path);
-        let lease = (HashSet::from([path.clone()]), active_only);
-        if self.leases.get(&owner) != Some(&lease) {
-            self.maintenance_dirty = true;
-        }
-        self.leases.insert(owner, lease);
-        self.access(path, true)
-    }
-
-    fn access(&mut self, path: PathBuf, insert_missing: bool) -> Option<RepoInfo> {
-        let now = Instant::now();
-        if insert_missing && !self.entries.contains_key(&path) {
-            if self.entries.len() >= RepoInfoCache::CACHE_CAPACITY {
-                let leased: HashSet<_> = self.leases.values().flat_map(|(p, _)| p.iter()).collect();
-                let expired = self
-                    .entries
-                    .iter()
-                    .filter(|(c, _)| !self.pending_tasks.contains_key(*c) && !leased.contains(c))
-                    .min_by_key(|(_, e)| e.last_accessed)
-                    .map(|(c, _)| c.clone())?;
-                self.remove(&expired);
-            }
-            self.maintenance_dirty = true;
-            self.dirty.insert(path.clone());
-            self.entries.insert(
-                path.clone(),
-                RepoInfoEntryState {
-                    loaded: false,
-                    dirty: true,
-                    branches_dirty: true,
-                    watch_attempted: false,
-                    last_accessed: now,
-                },
-            );
-        }
-        let entry = self.entries.get_mut(&path)?;
-        if insert_missing && entry.dirty && !self.pending_tasks.contains_key(&path) {
-            self.dirty.insert(path.clone());
-        }
-        entry.last_accessed = now;
-        self.infos.get(&path).cloned()
+        self.index
+            .canonical
+            .retain(|_, canonical| canonical != path);
+        self.index.repositories.retain(|_, entry| entry != path);
     }
 }
 

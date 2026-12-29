@@ -103,15 +103,15 @@ fn sync_wake(
     }
 }
 
-struct WatchDirty<'a>(&'a mut bool, &'a Option<Waker>);
+struct WatchDirty(bool);
 
-impl WatchDirty<'_> {
-    fn mark(self) {
-        if !mem::replace(self.0, true)
-            && let Some(waker) = self.1
-        {
+impl From<(&mut bool, &Option<Waker>)> for WatchDirty {
+    fn from((dirty, wake): (&mut bool, &Option<Waker>)) -> Self {
+        let changed = !mem::replace(dirty, true);
+        if changed && let Some(waker) = wake {
             waker.wake_by_ref();
         }
+        Self(changed)
     }
 }
 
@@ -152,6 +152,142 @@ struct GitWatchOwners {
     repo_info: HashSet<PathBuf>,
 }
 
+#[cfg(feature = "ui")]
+struct TakenPageSubscription(Option<GitWatchSubscription>);
+
+#[cfg(feature = "ui")]
+impl From<(&mut GitWatch, Entity)> for TakenPageSubscription {
+    fn from((watch, entity): (&mut GitWatch, Entity)) -> Self {
+        if watch
+            .subscriptions
+            .get(&entity)
+            .is_none_or(|subscription| subscription.kind != GitSubscriptionKind::Page)
+        {
+            return Self(None);
+        }
+        let Some(subscription) = watch.subscriptions.remove(&entity) else {
+            return Self(None);
+        };
+        if subscription.complete {
+            let _ = SubscriptionOwnerRemoval::from((
+                &mut watch.subscription_owners,
+                entity,
+                subscription.targets.as_slice(),
+            ))
+            .0;
+            watch.release_targets(&subscription.targets);
+        } else {
+            watch.dirty_retry_deadline = true;
+        }
+        Self(Some(GitWatchSubscription {
+            repo_root: subscription.repo_root,
+            targets: subscription.targets,
+        }))
+    }
+}
+
+#[cfg(any(feature = "ui", test))]
+struct SubscriptionOwnerRemoval(usize);
+
+#[cfg(any(feature = "ui", test))]
+impl
+    From<(
+        &mut HashMap<GitWatchTarget, HashSet<Entity>>,
+        Entity,
+        &[GitWatchTarget],
+    )> for SubscriptionOwnerRemoval
+{
+    fn from(
+        (subscription_owners, entity, targets): (
+            &mut HashMap<GitWatchTarget, HashSet<Entity>>,
+            Entity,
+            &[GitWatchTarget],
+        ),
+    ) -> Self {
+        let mut removed = 0;
+        for target in targets {
+            if let Some(owners) = subscription_owners.get_mut(target) {
+                if owners.remove(&entity) {
+                    removed += 1;
+                }
+                if owners.is_empty() {
+                    subscription_owners.remove(target);
+                }
+            }
+        }
+        Self(removed)
+    }
+}
+
+#[cfg(any(feature = "ui", test))]
+struct SubscribedRepoRoot(PathBuf);
+
+#[cfg(any(feature = "ui", test))]
+impl
+    From<(
+        &mut GitWatch,
+        Entity,
+        &Path,
+        GitSubscriptionKind,
+        GitWatchSubscription,
+    )> for SubscribedRepoRoot
+{
+    fn from(
+        (watch, entity, path, kind, prepared): (
+            &mut GitWatch,
+            Entity,
+            &Path,
+            GitSubscriptionKind,
+            GitWatchSubscription,
+        ),
+    ) -> Self {
+        let path = PathBuf::from(PathIdentity::lexical(path));
+        if let Some(subscription) = watch.subscriptions.get_mut(&entity).filter(|subscription| {
+            subscription.path == path
+                && subscription.repo_root == prepared.repo_root
+                && subscription.targets == prepared.targets
+                && subscription.complete
+        }) {
+            subscription.kind = kind;
+            return Self(subscription.repo_root.clone());
+        }
+        let (repo_root, targets) = (prepared.repo_root, prepared.targets);
+        let complete = watch.acquire_targets(&targets);
+        let previous = watch.subscriptions.insert(
+            entity,
+            GitSubscription {
+                kind,
+                path,
+                repo_root: repo_root.clone(),
+                targets: targets.clone(),
+                complete,
+                retry_at: Instant::now() + RepoInfoCache::WATCH_RETRY_DELAY,
+            },
+        );
+        if let Some(previous) = previous.filter(|previous| previous.complete) {
+            let _ = SubscriptionOwnerRemoval::from((
+                &mut watch.subscription_owners,
+                entity,
+                previous.targets.as_slice(),
+            ))
+            .0;
+            watch.release_targets(&previous.targets);
+        }
+        if complete {
+            for target in &targets {
+                watch
+                    .subscription_owners
+                    .entry(target.clone())
+                    .or_default()
+                    .insert(entity);
+            }
+        } else {
+            watch.dirty_retry_deadline = true;
+        }
+        Self(repo_root)
+    }
+}
+
 impl GitWatch {
     #[cfg(feature = "ui")]
     fn has_page_subscription(&self, entity: Entity, path: &Path) -> bool {
@@ -164,55 +300,13 @@ impl GitWatch {
     }
 
     fn matches_watched_path(&self, path: &Path) -> bool {
-        !GitWatchTarget::is_lock_path(path)
+        !path
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().ends_with(".lock"))
             && self
                 .watch_references
                 .keys()
                 .any(|target| target.matches(path))
-    }
-
-    #[cfg(any(feature = "ui", test))]
-    fn subscribe(
-        &mut self,
-        entity: Entity,
-        path: &Path,
-        kind: GitSubscriptionKind,
-        prepared: GitWatchSubscription,
-    ) -> Result<PathBuf, super::repository::GitError> {
-        let path = PathBuf::from(PathIdentity::lexical(path));
-        if let Some(subscription) = self.subscriptions.get_mut(&entity).filter(|subscription| {
-            subscription.path == path
-                && subscription.repo_root == prepared.repo_root
-                && subscription.targets == prepared.targets
-                && subscription.complete
-        }) {
-            subscription.kind = kind;
-            return Ok(subscription.repo_root.clone());
-        }
-        let (repo_root, targets) = (prepared.repo_root, prepared.targets);
-        let complete = self.acquire_targets(&targets);
-        let previous = self.subscriptions.insert(
-            entity,
-            GitSubscription {
-                kind,
-                path,
-                repo_root: repo_root.clone(),
-                targets: targets.clone(),
-                complete,
-                retry_at: Instant::now() + RepoInfoCache::WATCH_RETRY_DELAY,
-            },
-        );
-        if let Some(previous) = previous.filter(|previous| previous.complete) {
-            self.remove_subscription_owner(entity, &previous.targets);
-            self.release_targets(&previous.targets);
-        }
-        if complete {
-            self.add_subscription_owner(entity, &targets);
-        }
-        if !complete {
-            self.dirty_retry_deadline = true;
-        }
-        Ok(repo_root)
     }
 
     #[cfg(any(feature = "ui", test))]
@@ -222,7 +316,7 @@ impl GitWatch {
         path: &Path,
         prepared: GitWatchSubscription,
     ) -> Result<PathBuf, super::repository::GitError> {
-        self.subscribe(entity, path, GitSubscriptionKind::File, prepared)
+        Ok(SubscribedRepoRoot::from((self, entity, path, GitSubscriptionKind::File, prepared)).0)
     }
 
     #[cfg(any(feature = "ui", test))]
@@ -232,7 +326,7 @@ impl GitWatch {
         path: &Path,
         prepared: GitWatchSubscription,
     ) -> Result<PathBuf, super::repository::GitError> {
-        self.subscribe(entity, path, GitSubscriptionKind::Page, prepared)
+        Ok(SubscribedRepoRoot::from((self, entity, path, GitSubscriptionKind::Page, prepared)).0)
     }
 
     #[cfg(feature = "ui")]
@@ -240,24 +334,7 @@ impl GitWatch {
         &mut self,
         entity: Entity,
     ) -> Option<GitWatchSubscription> {
-        if self
-            .subscriptions
-            .get(&entity)
-            .is_none_or(|subscription| subscription.kind != GitSubscriptionKind::Page)
-        {
-            return None;
-        }
-        let subscription = self.subscriptions.remove(&entity)?;
-        if subscription.complete {
-            self.remove_subscription_owner(entity, &subscription.targets);
-            self.release_targets(&subscription.targets);
-        } else {
-            self.dirty_retry_deadline = true;
-        }
-        Some(GitWatchSubscription {
-            repo_root: subscription.repo_root,
-            targets: subscription.targets,
-        })
+        TakenPageSubscription::from((self, entity)).0
     }
 
     #[cfg(test)]
@@ -277,7 +354,12 @@ impl GitWatch {
             return;
         };
         if subscription.complete {
-            self.remove_subscription_owner(entity, &subscription.targets);
+            let _ = SubscriptionOwnerRemoval::from((
+                &mut self.subscription_owners,
+                entity,
+                subscription.targets.as_slice(),
+            ))
+            .0;
             self.release_targets(&subscription.targets);
         } else {
             self.dirty_retry_deadline = true;
@@ -318,7 +400,12 @@ impl GitWatch {
         subscription.complete = complete;
         subscription.retry_at = now + RepoInfoCache::WATCH_RETRY_DELAY;
         if complete {
-            self.add_subscription_owner(entity, &targets);
+            for target in &targets {
+                self.subscription_owners
+                    .entry(target.clone())
+                    .or_default()
+                    .insert(entity);
+            }
         }
         self.dirty_retry_deadline = true;
     }
@@ -343,7 +430,7 @@ impl GitWatch {
                 continue;
             }
             self.watch_references.insert(target.clone(), 1);
-            WatchDirty(&mut self.dirty_watches, &self.wake).mark();
+            let _ = WatchDirty::from((&mut self.dirty_watches, &self.wake)).0;
         }
         true
     }
@@ -355,40 +442,9 @@ impl GitWatch {
                     *references -= 1;
                 } else {
                     self.watch_references.remove(target);
-                    WatchDirty(&mut self.dirty_watches, &self.wake).mark();
+                    let _ = WatchDirty::from((&mut self.dirty_watches, &self.wake)).0;
                 }
             }
-        }
-    }
-
-    #[cfg(any(feature = "ui", test))]
-    fn add_subscription_owner(&mut self, entity: Entity, targets: &[GitWatchTarget]) {
-        for target in targets {
-            self.subscription_owners
-                .entry(target.clone())
-                .or_default()
-                .insert(entity);
-        }
-    }
-
-    #[cfg(any(feature = "ui", test))]
-    fn remove_subscription_owner(&mut self, entity: Entity, targets: &[GitWatchTarget]) {
-        for target in targets {
-            if let Some(owners) = self.subscription_owners.get_mut(target) {
-                owners.remove(&entity);
-                if owners.is_empty() {
-                    self.subscription_owners.remove(target);
-                }
-            }
-        }
-    }
-
-    fn add_repo_info_owner(&mut self, path: &Path, targets: &[GitWatchTarget]) {
-        for target in targets {
-            self.repo_info_owners
-                .entry(target.clone())
-                .or_default()
-                .insert(path.to_path_buf());
         }
     }
 
@@ -457,7 +513,12 @@ impl GitWatch {
             self.remove_repo_info_owner(&path, &previous);
             self.release_targets(&previous);
         }
-        self.add_repo_info_owner(&path, &targets);
+        for target in &targets {
+            self.repo_info_owners
+                .entry(target.clone())
+                .or_default()
+                .insert(path.clone());
+        }
         true
     }
 

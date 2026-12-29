@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -35,24 +34,62 @@ pub enum RepositoryProvisionOperation {
     },
 }
 
-impl RepositoryProvisionOperation {
-    fn destination(&self) -> &Path {
+impl AsRef<Path> for RepositoryProvisionOperation {
+    fn as_ref(&self) -> &Path {
         match self {
             Self::Initialize { destination, .. } | Self::Clone { destination, .. } => destination,
         }
     }
+}
 
-    fn run(self) -> Result<(), String> {
-        match self {
-            Self::Initialize {
+impl TryFrom<RepositoryProvisionOperation> for () {
+    type Error = String;
+
+    fn try_from(operation: RepositoryProvisionOperation) -> Result<Self, Self::Error> {
+        let (staging, stdout, stderr, ok) = match operation {
+            RepositoryProvisionOperation::Initialize {
                 destination,
                 initial_branch,
-            } => RepositoryStaging::for_destination(&destination)?.initialize(&initial_branch),
-            Self::Clone {
+            } => {
+                let staging = RepositoryStaging::try_from(destination.as_path())?;
+                if initial_branch.is_empty()
+                    || initial_branch.starts_with('-')
+                    || initial_branch.contains("..")
+                    || initial_branch
+                        .chars()
+                        .any(|ch| ch.is_whitespace() || ch.is_control())
+                {
+                    return Err("invalid initial branch name".to_string());
+                }
+                let branch_arg = format!("--initial-branch={initial_branch}");
+                let (stdout, stderr, ok) = GitCommand::run_with_timeout(
+                    staging.directory.path(),
+                    &["init", "--quiet", &branch_arg],
+                    PROVISION_TIMEOUT,
+                )
+                .map_err(|error| error.0)?;
+                (staging, stdout, stderr, ok)
+            }
+            RepositoryProvisionOperation::Clone {
                 remote,
                 destination,
-            } => RepositoryStaging::for_destination(&destination)?.clone_from(&remote),
+            } => {
+                let staging = RepositoryStaging::try_from(destination.as_path())?;
+                let (stdout, stderr, ok) = GitCommand::run_with_timeout(
+                    staging.directory.path(),
+                    &["clone", "--", &remote, "."],
+                    PROVISION_TIMEOUT,
+                )
+                .map_err(|error| error.0)?;
+                (staging, stdout, stderr, ok)
+            }
+        };
+        if !ok {
+            return Err(GitCommand::error(&stdout, &stderr).0);
         }
+        ExclusiveRename::try_from((staging.directory.path(), staging.destination.as_path()))
+            .map_err(|error| error.to_string())?;
+        Ok(())
     }
 }
 
@@ -86,15 +123,17 @@ impl PendingRepositoryProvision {
     const BACKLOG_LIMIT: usize = 8;
 }
 
+const PROVISION_TIMEOUT: Duration = Duration::from_secs(900);
+
 struct RepositoryStaging {
     destination: PathBuf,
     directory: tempfile::TempDir,
 }
 
-impl RepositoryStaging {
-    const TIMEOUT: Duration = Duration::from_secs(900);
+impl TryFrom<&Path> for RepositoryStaging {
+    type Error = String;
 
-    fn for_destination(destination: &Path) -> Result<Self, String> {
+    fn try_from(destination: &Path) -> Result<Self, Self::Error> {
         if destination.exists() {
             return Err("repository destination already exists".to_string());
         }
@@ -107,49 +146,6 @@ impl RepositoryStaging {
             directory,
         })
     }
-
-    fn initialize(self, initial_branch: &str) -> Result<(), String> {
-        if initial_branch.is_empty()
-            || initial_branch.starts_with('-')
-            || initial_branch.contains("..")
-            || initial_branch
-                .chars()
-                .any(|ch| ch.is_whitespace() || ch.is_control())
-        {
-            return Err("invalid initial branch name".to_string());
-        }
-        let branch_arg = format!("--initial-branch={initial_branch}");
-        let (stdout, stderr, ok) = GitCommand::run_with_timeout(
-            self.directory.path(),
-            &["init", "--quiet", &branch_arg],
-            Self::TIMEOUT,
-        )
-        .map_err(|error| error.0)?;
-        self.finish(&stdout, &stderr, ok)
-    }
-
-    fn clone_from(self, remote: &str) -> Result<(), String> {
-        let (stdout, stderr, ok) = GitCommand::run_with_timeout(
-            self.directory.path(),
-            &["clone", "--", remote, "."],
-            Self::TIMEOUT,
-        )
-        .map_err(|error| error.0)?;
-        self.finish(&stdout, &stderr, ok)
-    }
-
-    fn finish(self, stdout: &str, stderr: &str, ok: bool) -> Result<(), String> {
-        if !ok {
-            return Err(GitCommand::error(stdout, stderr).0);
-        }
-        self.move_into_place().map_err(|error| error.to_string())?;
-        Ok(())
-    }
-
-    fn move_into_place(&self) -> io::Result<()> {
-        ExclusiveRename::try_from((self.directory.path(), self.destination.as_path()))?;
-        Ok(())
-    }
 }
 
 fn queue(
@@ -161,12 +157,11 @@ fn queue(
 ) {
     let mut queued = HashMap::<PathBuf, (Entity, PendingRepositoryProvision)>::new();
     for request in requests.read() {
-        let destination = PathBuf::from(vmux_path::PathIdentity::lexical(
-            request.operation.destination(),
-        ));
+        let destination =
+            PathBuf::from(vmux_path::PathIdentity::lexical(request.operation.as_ref()));
         let mut accepted = false;
         for mut existing in &mut pending {
-            if vmux_path::PathIdentity::lexical(existing.operation.destination()).as_path()
+            if vmux_path::PathIdentity::lexical(existing.operation.as_ref()).as_path()
                 != destination.as_path()
             {
                 continue;
@@ -242,11 +237,11 @@ fn start(
     let wake = wake.as_deref().map(|wake| wake.0.clone());
     for (entity, pending) in &pending {
         let operation = pending.operation.clone();
-        let destination = PathBuf::from(vmux_path::PathIdentity::lexical(operation.destination()));
+        let destination = PathBuf::from(vmux_path::PathIdentity::lexical(operation.as_ref()));
         let queued_operation = operation.clone();
         let Some(task) = runtime
             .operations
-            .try_spawn(wake.clone(), move || operation.run())
+            .try_spawn(wake.clone(), move || <()>::try_from(operation))
             .ok()
         else {
             break;
@@ -339,7 +334,7 @@ mod tests {
             destination: destination.clone(),
         };
 
-        assert!(operation.run().is_err());
+        assert!(<()>::try_from(operation).is_err());
         assert!(!destination.exists());
         assert!(fs::read_dir(root.path()).unwrap().next().is_none());
     }
@@ -353,7 +348,7 @@ mod tests {
             initial_branch: "main".to_string(),
         };
 
-        operation.run().unwrap();
+        <()>::try_from(operation).unwrap();
 
         assert!(destination.join(".git").is_dir());
         assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
@@ -364,11 +359,14 @@ mod tests {
     fn destination_created_during_provision_is_not_replaced() {
         let root = tempfile::tempdir().unwrap();
         let destination = root.path().join("repo");
-        let staging = RepositoryStaging::for_destination(&destination).unwrap();
+        let staging = RepositoryStaging::try_from(destination.as_path()).unwrap();
         fs::create_dir(&destination).unwrap();
         fs::write(destination.join("existing"), "keep").unwrap();
 
-        assert!(staging.move_into_place().is_err());
+        assert!(
+            ExclusiveRename::try_from((staging.directory.path(), staging.destination.as_path()))
+                .is_err()
+        );
         assert_eq!(
             fs::read_to_string(destination.join("existing")).unwrap(),
             "keep"

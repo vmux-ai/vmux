@@ -347,50 +347,6 @@ impl DiffLineMarkers<'_> {
                 }
             }
         }
-        let replacements = Self::replacement_lines(lines);
-        let mut markers = HashMap::new();
-        for (index, line) in lines.iter().enumerate() {
-            match line.kind {
-                DiffKind::Add => {
-                    let Some(line_number) = line.new_no else {
-                        continue;
-                    };
-                    let modified = line
-                        .hunk
-                        .and_then(|hunk| hunk_kinds.get(&hunk))
-                        .is_some_and(|(added, removed)| *added && *removed)
-                        || replacements.contains(&index);
-                    let status = if modified {
-                        GitLineStatus::Modified
-                    } else {
-                        GitLineStatus::Added
-                    };
-                    Self::insert_marker(&mut markers, line_number, status);
-                }
-                DiffKind::Remove => {
-                    let next = lines[index + 1..].iter().find_map(|next| next.new_no);
-                    let prev = lines[..index].iter().rev().find_map(|prev| prev.new_no);
-                    if let Some(line_number) = next.or(prev) {
-                        Self::insert_marker(&mut markers, line_number, GitLineStatus::Deleted);
-                    }
-                }
-                DiffKind::Staged => {
-                    if let Some(line_number) = line.new_no {
-                        Self::insert_marker(&mut markers, line_number, GitLineStatus::Staged);
-                    }
-                }
-                DiffKind::Context | DiffKind::Hunk => {}
-            }
-        }
-        let mut markers: Vec<_> = markers
-            .into_iter()
-            .map(|(line, status)| GitLineMarker { line, status })
-            .collect();
-        markers.sort_by_key(|marker| marker.line);
-        markers
-    }
-
-    fn replacement_lines(lines: &[DiffLine]) -> HashSet<usize> {
         let mut replacements = HashSet::new();
         let mut index = 0;
         while index < lines.len() {
@@ -414,22 +370,61 @@ impl DiffLineMarkers<'_> {
                 replacements.extend(start..index);
             }
         }
-        replacements
-    }
-
-    fn insert_marker(markers: &mut HashMap<u32, GitLineStatus>, line: u32, status: GitLineStatus) {
-        let rank = |s| match s {
-            GitLineStatus::Staged => 0u8,
-            GitLineStatus::Deleted => 1,
-            GitLineStatus::Added => 2,
-            GitLineStatus::Modified => 3,
-        };
-        if markers
-            .get(&line)
-            .is_none_or(|current| rank(*current) < rank(status))
-        {
-            markers.insert(line, status);
+        let insert_marker =
+            |markers: &mut HashMap<u32, GitLineStatus>, line: u32, status: GitLineStatus| {
+                let rank = |s| match s {
+                    GitLineStatus::Staged => 0u8,
+                    GitLineStatus::Deleted => 1,
+                    GitLineStatus::Added => 2,
+                    GitLineStatus::Modified => 3,
+                };
+                if markers
+                    .get(&line)
+                    .is_none_or(|current| rank(*current) < rank(status))
+                {
+                    markers.insert(line, status);
+                }
+            };
+        let mut markers = HashMap::new();
+        for (index, line) in lines.iter().enumerate() {
+            match line.kind {
+                DiffKind::Add => {
+                    let Some(line_number) = line.new_no else {
+                        continue;
+                    };
+                    let modified = line
+                        .hunk
+                        .and_then(|hunk| hunk_kinds.get(&hunk))
+                        .is_some_and(|(added, removed)| *added && *removed)
+                        || replacements.contains(&index);
+                    let status = if modified {
+                        GitLineStatus::Modified
+                    } else {
+                        GitLineStatus::Added
+                    };
+                    insert_marker(&mut markers, line_number, status);
+                }
+                DiffKind::Remove => {
+                    let next = lines[index + 1..].iter().find_map(|next| next.new_no);
+                    let prev = lines[..index].iter().rev().find_map(|prev| prev.new_no);
+                    if let Some(line_number) = next.or(prev) {
+                        insert_marker(&mut markers, line_number, GitLineStatus::Deleted);
+                    }
+                }
+                DiffKind::Staged => {
+                    if let Some(line_number) = line.new_no {
+                        insert_marker(&mut markers, line_number, GitLineStatus::Staged);
+                    }
+                }
+                DiffKind::Context | DiffKind::Hunk => {}
+            }
         }
+        let mut markers: Vec<_> = markers
+            .into_iter()
+            .map(|(line, status)| GitLineMarker { line, status })
+            .collect();
+        markers.sort_by_key(|marker| marker.line);
+        markers
     }
 }
 
