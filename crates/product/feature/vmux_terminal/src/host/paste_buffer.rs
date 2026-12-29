@@ -295,7 +295,7 @@ fn contribute(
     let mut ordered: Vec<_> = buffers.iter().collect();
     ordered.sort_by_key(|(_, _, order, _)| order.0);
     for (rank_idx, (entity, name, _, content)) in ordered.into_iter().take(10).enumerate() {
-        let preview = PasteBufferPreview(&content.0).truncate(60);
+        let preview = String::from(PasteBufferPreview(&content.0, 60));
         let subtitle = format!("{} bytes · {}", content.0.len(), preview);
         commands.spawn((
             Name::new(format!("Paste buffer row {}", name.as_str())),
@@ -329,12 +329,12 @@ fn activate(
     }
 }
 
-pub struct PasteBufferPreview<'a>(pub &'a str);
+pub struct PasteBufferPreview<'a>(pub &'a str, pub usize);
 
-impl PasteBufferPreview<'_> {
-    pub fn truncate(self, max_chars: usize) -> String {
-        let mut out = String::new();
-        for ch in self.0.chars() {
+impl From<PasteBufferPreview<'_>> for String {
+    fn from(PasteBufferPreview(text, max_chars): PasteBufferPreview<'_>) -> Self {
+        let mut out = Self::new();
+        for ch in text.chars() {
             if out.chars().count() >= max_chars {
                 out.push('…');
                 break;

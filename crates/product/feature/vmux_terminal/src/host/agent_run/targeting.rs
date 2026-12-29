@@ -30,16 +30,16 @@ pub(super) struct RunTerminalCandidate {
     pub(super) pane_spawn_seq: u64,
 }
 
-impl RunTerminalCandidate {
-    pub(super) fn choose_reusable_terminal(
-        region: &AgentTerminalRegion,
-        agent_pane: Entity,
-        candidates: &[Self],
-    ) -> Option<Self> {
+impl TryFrom<(&AgentTerminalRegion, Entity, &[RunTerminalCandidate])> for RunTerminalCandidate {
+    type Error = ();
+
+    fn try_from(
+        (region, agent_pane, candidates): (&AgentTerminalRegion, Entity, &[RunTerminalCandidate]),
+    ) -> Result<Self, Self::Error> {
         if let Some(pid) = region.run_terminal
             && let Some(candidate) = candidates.iter().find(|candidate| candidate.pid == pid)
         {
-            return Some(*candidate);
+            return Ok(*candidate);
         }
         if let Some(pane) = region.run_pane
             && let Some(candidate) = candidates
@@ -47,26 +47,19 @@ impl RunTerminalCandidate {
                 .filter(|candidate| candidate.pane == pane)
                 .max_by_key(|candidate| candidate.pane_spawn_seq)
         {
-            return Some(*candidate);
+            return Ok(*candidate);
         }
         candidates
             .iter()
             .filter(|c| c.pane != agent_pane)
             .max_by_key(|c| c.pane_spawn_seq)
             .copied()
+            .ok_or(())
     }
+}
 
-    pub(super) fn choose_bucket_pane(
-        region: &AgentTerminalRegion,
-        agent_pane: Entity,
-        candidates: &[Self],
-    ) -> Option<Entity> {
-        Self::choose_reusable_terminal(region, agent_pane, candidates)
-            .map(|c| c.pane)
-            .or_else(|| region.run_pane.filter(|pane| *pane != agent_pane))
-    }
-
-    #[cfg(test)]
+#[cfg(test)]
+impl RunTerminalCandidate {
     pub(super) fn launch_matches_cwd(launch_cwd: &str, desired_cwd: &Path) -> bool {
         let desired_cwd = desired_cwd
             .canonicalize()

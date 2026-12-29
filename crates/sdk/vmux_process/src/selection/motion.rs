@@ -1,4 +1,3 @@
-use super::SelectionBounds;
 use crate::emulator::{EmulatorRow, TerminalEmulator};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -15,7 +14,7 @@ impl From<(&TerminalEmulator, u16, u16, bool)> for CopyModeCharClass {
         };
         if ch.is_whitespace() {
             Self::Space
-        } else if big_word || SelectionBounds::is_word_char(ch) {
+        } else if big_word || ch.is_alphanumeric() || matches!(ch, '_' | '.' | '/' | '-') {
             Self::Word
         } else {
             Self::Punct

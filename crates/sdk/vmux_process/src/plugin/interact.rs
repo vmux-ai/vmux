@@ -210,14 +210,13 @@ fn mouse_wheel(
                 let emulator = emulator.0.get();
                 let delta = if request.up { 1 } else { -1 };
                 if let Some(state) = copy_mode.state.as_mut() {
-                    let op = CopyModeScrollOp {
-                        cols: size.cols,
-                        rows: size.rows,
-                    };
+                    let dims = (size.cols, size.rows);
                     if let Ok(mut vp) = viewports.get_mut(entity)
-                        && op.scroll_viewport(state, delta, emulator, &input.0, &mut vp) != 0
+                        && i32::from(CopyModeScrollOp(
+                            dims, state, delta, emulator, &input.0, &mut vp,
+                        )) != 0
                     {
-                        selection.0 = state.selection_range(size.cols);
+                        *selection = ProcessSelection::from((&*state, size.cols));
                         ViewportFrame::apply(
                             &mut vp,
                             emulator,
@@ -313,9 +312,15 @@ fn resize(
                 let _ = ResizedPty::from((&*pty.0.get(), cols, rows));
                 emulator.0.get().resize(cols, rows);
                 if let Some(state) = copy_mode.state.as_mut() {
-                    state.clamp(cols, rows);
+                    let (max_col, max_row) = (cols.saturating_sub(1), rows.saturating_sub(1));
+                    state.cursor = (state.cursor.0.min(max_col), state.cursor.1.min(max_row));
+                    state.anchor = (
+                        state.anchor.0.min(max_col),
+                        state.anchor.1.clamp(0, i32::from(max_row)),
+                    );
                 }
-                SelectionBounds { cols, rows }.clamp_selection(&mut selection);
+                let range = selection.0.take();
+                *selection = ProcessSelection::from((SelectionBounds { cols, rows }, range));
                 if let Ok(mut vp) = viewports.get_mut(entity) {
                     vp.line_hashes.clear();
                     vp.win_hashes.clear();
@@ -415,7 +420,8 @@ fn set_selection(
             None => Err(ProcessRuntimeError::NotFound(request.process_id)),
             Some((entity, _, size, updates, mut emulator, mut selection, copy_mode)) => {
                 let (cols, rows) = (size.cols, size.rows);
-                SelectionBounds { cols, rows }.set(&mut selection, request.range);
+                *selection =
+                    ProcessSelection::from((SelectionBounds { cols, rows }, request.range));
                 let emu = emulator.0.get();
                 if let Ok(mut vp) = viewports.get_mut(entity) {
                     ViewportFrame::apply(&mut vp, emu, &mut selection, copy_mode, &updates.0);
@@ -440,7 +446,12 @@ fn extend_selection(
             None => Err(ProcessRuntimeError::NotFound(request.process_id)),
             Some((entity, _, size, updates, mut emulator, mut selection, copy_mode)) => {
                 let (cols, rows) = (size.cols, size.rows);
-                SelectionBounds { cols, rows }.extend_to(&mut selection, request.col, request.row);
+                *selection = ProcessSelection::from((
+                    SelectionBounds { cols, rows },
+                    selection.0.take(),
+                    request.col,
+                    request.row,
+                ));
                 let emu = emulator.0.get();
                 if let Ok(mut vp) = viewports.get_mut(entity) {
                     ViewportFrame::apply(&mut vp, emu, &mut selection, copy_mode, &updates.0);
@@ -465,8 +476,8 @@ fn select_word(
             None => Err(ProcessRuntimeError::NotFound(request.process_id)),
             Some((entity, _, _, updates, mut emulator, mut selection, copy_mode)) => {
                 let emu = emulator.0.get();
-                if let Some(range) = CellSelection(request.col, request.row)
-                    .select_word(emu, SelectionBounds::is_word_char)
+                if let Some(range) =
+                    Option::from(CellSelection::Word(request.col, request.row, emu))
                 {
                     selection.0 = Some(range);
                     if let Ok(mut vp) = viewports.get_mut(entity) {
@@ -493,7 +504,7 @@ fn select_line(
             None => Err(ProcessRuntimeError::NotFound(request.process_id)),
             Some((entity, _, _, updates, mut emulator, mut selection, copy_mode)) => {
                 let emu = emulator.0.get();
-                if let Some(range) = CellSelection::select_line(request.row, emu) {
+                if let Some(range) = Option::from(CellSelection::Line(request.row, emu)) {
                     selection.0 = Some(range);
                     if let Ok(mut vp) = viewports.get_mut(entity) {
                         ViewportFrame::apply(&mut vp, emu, &mut selection, copy_mode, &updates.0);

@@ -6,6 +6,7 @@ use bevy_ecs::relationship::Relationship;
 use bevy_ecs::system::SystemState;
 use vmux_api::protocol::{AgentCommandResult, AgentPayload, ProcessId};
 use vmux_api::target::TargetSpec;
+use vmux_contract::AgentPaneDirection;
 use vmux_contract::agent::{
     AgentCommandResponse, AgentReply, AgentRequestApplySet, AgentRequestBlocked, AgentRequestReady,
     CommandOrigin,
@@ -25,7 +26,7 @@ use super::targeting::{
     ActivateRunCandidate, AgentTerminalRegion, CollectRunCandidates, RunCandidates,
     RunTerminalCandidate, TouchPaneSpawnSeq,
 };
-use super::{AgentRun, AgentRunShell, AgentRunWithPlacementOverride, PlacementMode};
+use super::{AgentRun, AgentRunWithPlacementOverride, PlacementMode};
 use crate::launch::TerminalLaunch;
 use crate::{Terminal, TerminalReinputRequest, TerminalStackSpawnSet};
 
@@ -221,15 +222,20 @@ fn prepare_run(
             .and_then(|agent| agent.get("allow_run_placement_override"))
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(false);
-        if let Err(error) = run.validate_placement(placement_override, allow_override) {
-            break 'check error.into();
+        if !allow_override
+            && (placement_override
+                || run.beside.is_some()
+                || run.mode != PlacementMode::Auto
+                || run.direction != AgentPaneDirection::Right)
+        {
+            break 'check AgentRun::OVERRIDE_DISABLED.into();
         }
         let raw_target = run
             .target
             .as_deref()
             .map(str::trim)
             .filter(|v| !v.is_empty());
-        let explicit_terminal = match (run.terminal, raw_target) {
+        let explicit_terminal = match match (run.terminal, raw_target) {
             (Some(_), Some(_)) => Err("run accepts either terminal or target, not both".into()),
             (Some(pid), None) => Ok(Some(pid)),
             (None, None) => Ok(None),
@@ -242,8 +248,7 @@ fn prepare_run(
                         .map(Some)
                         .ok_or_else(|| format!("target '{raw}' has no terminal process"))
                 }),
-        };
-        let explicit_terminal = match explicit_terminal {
+        } {
             Ok(terminal) => terminal,
             Err(error) => break 'check error,
         };
@@ -328,13 +333,10 @@ fn send_explicit_run(
                 "run terminal launch not found: {process_id}"
             ));
         };
-        terminal_reinput.write(AgentRunShell::reinput(
-            process_id,
-            launch,
-            &explicit.command,
-            explicit.done_marker.as_deref(),
-            false,
-        ));
+        let (cmd, marker) = (explicit.command.as_str(), explicit.done_marker.as_deref());
+        terminal_reinput.write(TerminalReinputRequest::from((
+            process_id, launch, cmd, marker, false,
+        )));
         AgentCommandResult::Text(process_id.to_string())
     };
     responses.write(explicit.reply.response(result));
@@ -421,8 +423,7 @@ fn try_append_run(
     mut pending: Query<(Entity, &mut PendingAgentPlacement, &OperationState)>,
     mut commands: Commands,
 ) {
-    let operation = event.operation;
-    let Ok(ready) = prepared.get(operation) else {
+    let Ok(ready) = prepared.get(event.operation) else {
         return;
     };
     if ready.run.beside.is_none()
@@ -447,13 +448,12 @@ fn try_append_run(
             if !active || !matched || req.process_id.is_none() || !same_cwd {
                 continue;
             }
-            let data = AgentRunShell(shell).format_input(
-                &ready.run.command,
-                ready.run.done_marker.as_deref(),
-                false,
+            let (cmd, marker) = (ready.run.command.as_str(), ready.run.done_marker.as_deref());
+            req.pending_input.get_or_insert_default().extend(
+                TerminalReinputRequest::from((ProcessId::default(), shell, cmd, marker, false))
+                    .data,
             );
-            req.pending_input.get_or_insert_default().extend(data);
-            commands.entity(operation).insert(PendingRunReply {
+            commands.entity(event.operation).insert(PendingRunReply {
                 placement,
                 reply: ready.reply,
             });
@@ -461,11 +461,13 @@ fn try_append_run(
         }
     }
     commands.queue(CollectRunCandidates {
-        operation,
+        operation: event.operation,
         agent_pane: ready.pane,
         desired_cwd: ready.cwd.clone(),
     });
-    commands.trigger(TryReuseRun { operation });
+    commands.trigger(TryReuseRun {
+        operation: event.operation,
+    });
 }
 
 fn try_reuse_run(
@@ -490,18 +492,14 @@ fn try_reuse_run(
     };
     if ready.run.beside.is_none() && ready.run.mode == PlacementMode::Auto {
         let candidates = candidates.map_or(&[][..], |found| found.0.as_slice());
-        if let Some(candidate) =
-            RunTerminalCandidate::choose_reusable_terminal(&region, ready.pane, candidates)
-        {
+        if let Ok(candidate) = RunTerminalCandidate::try_from((&*region, ready.pane, candidates)) {
             let result = match launches.get(candidate.terminal) {
                 Ok(launch) => {
-                    terminal_reinput.write(AgentRunShell::reinput(
-                        candidate.pid,
-                        launch,
-                        &ready.run.command,
-                        ready.run.done_marker.as_deref(),
-                        true,
-                    ));
+                    let (cmd, marker) =
+                        (ready.run.command.as_str(), ready.run.done_marker.as_deref());
+                    let msg =
+                        TerminalReinputRequest::from((candidate.pid, launch, cmd, marker, true));
+                    terminal_reinput.write(msg);
                     region.run_terminal = Some(candidate.pid);
                     region.run_pane = Some(candidate.pane);
                     commands.queue(TouchPaneSpawnSeq(candidate.pane));

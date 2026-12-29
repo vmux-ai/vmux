@@ -55,7 +55,11 @@ impl From<CurrentProcessEnv> for ProcessEnvConfig {
     }
 }
 
-static CACHE: EnvironmentCache = EnvironmentCache::new();
+static CACHE: EnvironmentCache = EnvironmentCache {
+    values: OnceLock::new(),
+    capture: Mutex::new(()),
+    allow_isolation: true,
+};
 
 struct EnvironmentCache {
     values: OnceLock<Vec<(String, String)>>,
@@ -63,109 +67,82 @@ struct EnvironmentCache {
     allow_isolation: bool,
 }
 
-impl EnvironmentCache {
-    const fn new() -> Self {
-        Self {
-            values: OnceLock::new(),
-            capture: Mutex::new(()),
-            allow_isolation: true,
-        }
-    }
-
-    #[cfg(test)]
-    const fn native() -> Self {
-        Self {
-            values: OnceLock::new(),
-            capture: Mutex::new(()),
-            allow_isolation: false,
-        }
-    }
-
-    fn get(&self, shell: &str, cancel: &CancelToken) -> &[(String, String)] {
-        if let Some(values) = self.values.get() {
-            return values;
+impl From<(&'static EnvironmentCache, &str, &CancelToken)> for LoginShellEnvironment {
+    fn from((cache, shell, cancel): (&'static EnvironmentCache, &str, &CancelToken)) -> Self {
+        if let Some(values) = cache.values.get() {
+            return Self { entries: values };
         }
         let _capture = loop {
             if cancel.is_canceled() {
-                return &[];
+                return Self { entries: &[] };
             }
-            match self.capture.try_lock() {
+            match cache.capture.try_lock() {
                 Ok(guard) => break guard,
                 Err(TryLockError::Poisoned(error)) => break error.into_inner(),
                 Err(TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(5)),
             }
         };
-        if let Some(values) = self.values.get() {
-            return values;
+        if let Some(values) = cache.values.get() {
+            return Self { entries: values };
         }
-        let Some(values) = (if self.allow_isolation {
-            Self::capture_snapshot(shell, cancel)
-        } else {
-            let args = Self::capture_args(shell, cancel);
-            CapturedPtyOutput::from((shell, args.as_slice(), cancel))
-                .0
-                .map(|bytes| CapturedEnvironment(&bytes).extract())
-        }) else {
-            return &[];
-        };
-        if cancel.is_canceled() {
-            return &[];
-        }
-        let _ = self.values.set(values);
-        self.values.get().map(Vec::as_slice).unwrap_or(&[])
-    }
-
-    fn capture_snapshot(shell: &str, cancel: &CancelToken) -> Option<Vec<(String, String)>> {
         let paths = vmux_profile::Paths::current();
-        if paths.isolates_agent_home() {
+        let values = if cache.allow_isolation && paths.isolates_agent_home() {
             let env = ProcessEnvConfig::from(CurrentProcessEnv);
-            return Some(IsolatedEnvironment(&paths.tool_home()).build(env.vars));
-        }
-        let args = Self::capture_args(shell, cancel);
-        CapturedPtyOutput::from((shell, args.as_slice(), cancel))
-            .0
-            .map(|bytes| CapturedEnvironment(&bytes).extract())
-    }
-
-    fn capture_args(shell: &str, cancel: &CancelToken) -> Vec<String> {
-        let base = Path::new(shell)
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or(shell);
-        match base {
-            "nu" | "nushell" => {
-                let command = format!("print '{ENV_BEGIN}'; /usr/bin/env; print '{ENV_END}'");
-                match NuConfigPaths::from((shell, cancel)).0 {
-                    Some((env_path, config_path)) => vec![
-                        "--env-config".to_string(),
-                        env_path,
-                        "--config".to_string(),
-                        config_path,
+            Some(Vec::from(IsolatedEnvironment(&paths.tool_home(), env.vars)))
+        } else {
+            let base = Path::new(shell)
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or(shell);
+            let args = match base {
+                "nu" | "nushell" => {
+                    let command = format!("print '{ENV_BEGIN}'; /usr/bin/env; print '{ENV_END}'");
+                    match NuConfigPaths::from((shell, cancel)).0 {
+                        Some((env_path, config_path)) => vec![
+                            "--env-config".to_string(),
+                            env_path,
+                            "--config".to_string(),
+                            config_path,
+                            "-c".to_string(),
+                            command,
+                        ],
+                        None => vec!["-l".to_string(), "-c".to_string(), command],
+                    }
+                }
+                _ => {
+                    let command = format!(
+                        "printf '%s\\n' '{ENV_BEGIN}'; /usr/bin/env; printf '%s\\n' '{ENV_END}'"
+                    );
+                    vec![
+                        "-l".to_string(),
+                        "-i".to_string(),
                         "-c".to_string(),
                         command,
-                    ],
-                    None => vec!["-l".to_string(), "-c".to_string(), command],
+                    ]
                 }
-            }
-            _ => {
-                let command = format!(
-                    "printf '%s\\n' '{ENV_BEGIN}'; /usr/bin/env; printf '%s\\n' '{ENV_END}'"
-                );
-                vec![
-                    "-l".to_string(),
-                    "-i".to_string(),
-                    "-c".to_string(),
-                    command,
-                ]
-            }
+            };
+            CapturedPtyOutput::from((shell, args.as_slice(), cancel))
+                .0
+                .map(|bytes| Vec::from(CapturedEnvironment(&bytes)))
+        };
+        let Some(values) = values else {
+            return Self { entries: &[] };
+        };
+        if cancel.is_canceled() {
+            return Self { entries: &[] };
+        }
+        let _ = cache.values.set(values);
+        Self {
+            entries: cache.values.get().map(Vec::as_slice).unwrap_or(&[]),
         }
     }
 }
 
-struct IsolatedCommand<'a>(&'a mut Command);
+struct IsolatedCommand<'a>(&'a mut Command, &'a [(String, String)]);
 
-impl IsolatedCommand<'_> {
-    fn protect(&mut self, environment: &[(String, String)]) {
+impl From<IsolatedCommand<'_>> for usize {
+    fn from(IsolatedCommand(command, environment): IsolatedCommand<'_>) -> Self {
+        let mut applied = 0;
         for (key, value) in environment {
             if matches!(
                 key.as_str(),
@@ -181,34 +158,39 @@ impl IsolatedCommand<'_> {
                     | "VIBE_HOME"
                     | "VIBE_TEST_DISABLE_KEYRING"
             ) {
-                self.0.env(key, value);
+                command.env(key, value);
+                applied += 1;
             }
         }
+        applied
     }
 }
 
-struct IsolatedPty<'a>(&'a mut CommandBuilder);
+pub(crate) struct IsolatedPty<'a>(
+    pub(crate) &'a mut CommandBuilder,
+    pub(crate) &'a [(String, String)],
+);
 
-impl IsolatedPty<'_> {
-    fn apply(&mut self, environment: &[(String, String)]) {
-        self.0.env_clear();
+impl From<IsolatedPty<'_>> for usize {
+    fn from(IsolatedPty(pty, environment): IsolatedPty<'_>) -> Self {
+        pty.env_clear();
         for (key, value) in environment {
-            self.0.env(key, value);
+            pty.env(key, value);
         }
+        environment.len()
     }
 }
 
-struct IsolatedEnvironment<'a>(&'a Path);
+struct IsolatedEnvironment<'a>(&'a Path, Vec<(String, String)>);
 
-impl IsolatedEnvironment<'_> {
-    fn build(self, inherited: impl IntoIterator<Item = (String, String)>) -> Vec<(String, String)> {
-        let inherited: Vec<(String, String)> = inherited.into_iter().collect();
+impl From<IsolatedEnvironment<'_>> for Vec<(String, String)> {
+    fn from(IsolatedEnvironment(home, inherited): IsolatedEnvironment<'_>) -> Self {
         let keys = inherited
             .iter()
             .rev()
             .find(|(key, _)| key == "VMUX_TEST_ENV_KEYS")
             .is_some_and(|(_, value)| value == "1");
-        let mut environment = Vec::new();
+        let mut environment = Self::new();
         let mut original_home = None;
         let mut rustup_home = None;
         for (key, value) in inherited {
@@ -249,7 +231,6 @@ impl IsolatedEnvironment<'_> {
                 original_home.join(".rustup").to_string_lossy().into_owned(),
             ));
         }
-        let home = self.0;
         for (key, suffix) in [
             ("CARGO_HOME", ".cargo"),
             ("VIBE_HOME", ".vibe"),
@@ -271,11 +252,11 @@ impl IsolatedEnvironment<'_> {
 
 struct CapturedEnvironment<'a>(&'a [u8]);
 
-impl CapturedEnvironment<'_> {
-    fn extract(&self) -> Vec<(String, String)> {
-        let text = String::from_utf8_lossy(self.0);
+impl From<CapturedEnvironment<'_>> for Vec<(String, String)> {
+    fn from(captured: CapturedEnvironment<'_>) -> Self {
+        let text = String::from_utf8_lossy(captured.0);
         let mut started = false;
-        let mut body = String::new();
+        let mut entries = Self::new();
         for line in text.lines() {
             if !started {
                 if line.contains(ENV_BEGIN) {
@@ -286,53 +267,49 @@ impl CapturedEnvironment<'_> {
             if line.contains(ENV_END) {
                 break;
             }
-            body.push_str(line);
-            body.push('\n');
+            if let Some((key, value)) = line.split_once('=')
+                && !key.is_empty()
+            {
+                entries.push((key.to_string(), value.to_string()));
+            }
         }
-        CapturedEnvironment(body.as_bytes()).parse()
-    }
-
-    fn parse(&self) -> Vec<(String, String)> {
-        String::from_utf8_lossy(self.0)
-            .lines()
-            .filter_map(|line| line.split_once('='))
-            .filter(|(key, _)| !key.is_empty())
-            .map(|(key, value)| (key.to_string(), value.to_string()))
-            .collect()
+        entries
     }
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct LoginShellEnvironment {
-    entries: &'static [(String, String)],
+    pub(crate) entries: &'static [(String, String)],
 }
 
-impl LoginShellEnvironment {
-    pub fn load(shell: &str) -> Self {
-        Self {
-            entries: CACHE.get(shell, &CancelToken::none()),
-        }
+impl From<&str> for LoginShellEnvironment {
+    fn from(shell: &str) -> Self {
+        Self::from((&CACHE, shell, &CancelToken::none()))
     }
+}
 
-    pub fn load_cancellable(shell: &str, cancel: &CancelToken) -> Self {
-        Self {
-            entries: CACHE.get(shell, cancel),
-        }
+impl From<(&str, &CancelToken)> for LoginShellEnvironment {
+    fn from((shell, cancel): (&str, &CancelToken)) -> Self {
+        Self::from((&CACHE, shell, cancel))
     }
+}
 
-    fn current() -> Self {
+impl Default for LoginShellEnvironment {
+    fn default() -> Self {
         let shell = ProcessEnvConfig::from(CurrentProcessEnv)
             .shell
             .unwrap_or_else(|| "/bin/sh".into());
-        Self::load(&shell)
+        Self::from(shell.as_str())
     }
+}
 
+impl LoginShellEnvironment {
     pub fn get(shell: &str) -> &'static [(String, String)] {
-        Self::load(shell).entries
+        Self::from(shell).entries
     }
 
     pub fn get_cancellable(shell: &str, cancel: &CancelToken) -> &'static [(String, String)] {
-        Self::load_cancellable(shell, cancel).entries
+        Self::from((shell, cancel)).entries
     }
 
     pub fn prewarm(shell: String) {
@@ -342,87 +319,12 @@ impl LoginShellEnvironment {
         let _ = thread::Builder::new()
             .name("login-shell-env-prewarm".to_string())
             .spawn(move || {
-                Self::load(&shell);
+                let _ = Self::from(shell.as_str());
             });
     }
 
     pub fn merge(env: &mut Vec<(String, String)>, shell: &str) {
-        Self::load(shell).merge_into(env);
-    }
-
-    pub fn apply_isolation(command: &mut Command) {
-        if vmux_profile::Paths::current().isolates_agent_home() {
-            command
-                .env_clear()
-                .envs(Self::current().entries.iter().cloned());
-        }
-    }
-
-    pub fn protect_isolated_configuration(command: &mut Command) {
-        if !vmux_profile::Paths::current().isolates_agent_home() {
-            return;
-        }
-        IsolatedCommand(command).protect(Self::current().entries);
-    }
-
-    pub fn apply_pty_isolation(command: &mut CommandBuilder) {
-        if vmux_profile::Paths::current().isolated() {
-            IsolatedPty(command).apply(Self::current().entries);
-        }
-    }
-
-    fn merge_into(&self, env: &mut Vec<(String, String)>) {
-        env.extend(self.entries.iter().cloned());
-        Self::dedup(env);
-    }
-
-    #[cfg(test)]
-    fn protect_configuration(command: &mut Command, environment: &[(String, String)]) {
-        IsolatedCommand(command).protect(environment);
-    }
-
-    #[cfg(test)]
-    fn isolate_pty(command: &mut CommandBuilder, environment: &[(String, String)]) {
-        IsolatedPty(command).apply(environment);
-    }
-
-    #[cfg(test)]
-    fn isolated(
-        home: &Path,
-        inherited: impl IntoIterator<Item = (String, String)>,
-    ) -> Vec<(String, String)> {
-        IsolatedEnvironment(home).build(inherited)
-    }
-
-    #[cfg(test)]
-    fn capture(shell: &str) -> Vec<(String, String)> {
-        EnvironmentCache::capture_snapshot(shell, &CancelToken::none()).unwrap_or_default()
-    }
-
-    #[cfg(test)]
-    fn capture_via_pty(shell: &str, cancel: &CancelToken) -> Option<Vec<(String, String)>> {
-        let args = EnvironmentCache::capture_args(shell, cancel);
-        CapturedPtyOutput::from((shell, args.as_slice(), cancel))
-            .0
-            .map(|bytes| CapturedEnvironment(&bytes).extract())
-    }
-
-    #[cfg(test)]
-    fn nu_config_paths(shell: &str) -> Option<(String, String)> {
-        NuConfigPaths::from((shell, &CancelToken::none())).0
-    }
-
-    #[cfg(test)]
-    fn extract(bytes: &[u8]) -> Vec<(String, String)> {
-        CapturedEnvironment(bytes).extract()
-    }
-
-    #[cfg(test)]
-    fn parse(bytes: &[u8]) -> Vec<(String, String)> {
-        CapturedEnvironment(bytes).parse()
-    }
-
-    fn dedup(env: &mut Vec<(String, String)>) {
+        env.extend(Self::from(shell).entries.iter().cloned());
         let mut seen = HashSet::new();
         let mut deduped = Vec::with_capacity(env.len());
         for (key, value) in mem::take(env).into_iter().rev() {
@@ -432,6 +334,37 @@ impl LoginShellEnvironment {
         }
         deduped.reverse();
         *env = deduped;
+    }
+
+    pub fn apply_isolation(command: &mut Command) {
+        if vmux_profile::Paths::current().isolates_agent_home() {
+            command
+                .env_clear()
+                .envs(Self::default().entries.iter().cloned());
+        }
+    }
+
+    pub fn protect_isolated_configuration(command: &mut Command) {
+        if !vmux_profile::Paths::current().isolates_agent_home() {
+            return;
+        }
+        let _ = usize::from(IsolatedCommand(command, Self::default().entries));
+    }
+
+    #[cfg(test)]
+    fn capture_via_pty(shell: &str, cancel: &CancelToken) -> Option<Vec<(String, String)>> {
+        let cache: &'static EnvironmentCache = Box::leak(Box::new(EnvironmentCache {
+            values: OnceLock::new(),
+            capture: Mutex::new(()),
+            allow_isolation: false,
+        }));
+        let _ = Self::from((cache, shell, cancel));
+        cache.values.get().cloned()
+    }
+
+    #[cfg(test)]
+    fn nu_config_paths(shell: &str) -> Option<(String, String)> {
+        NuConfigPaths::from((shell, &CancelToken::none())).0
     }
 }
 

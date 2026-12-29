@@ -17,7 +17,7 @@ impl From<(&str, &str)> for PasteBufferRow {
         Self {
             name: name.to_string(),
             bytes: content.len(),
-            preview: vmux_terminal::PasteBufferPreview(content).truncate(48),
+            preview: String::from(vmux_terminal::PasteBufferPreview(content, 48)),
         }
     }
 }

@@ -91,62 +91,67 @@ impl SignedSelection {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct CellSelection(pub(crate) u16, pub(crate) u16);
+pub(crate) enum CellSelection<'a> {
+    Word(u16, u16, &'a TerminalEmulator),
+    Line(u16, &'a TerminalEmulator),
+}
 
-impl CellSelection {
-    pub(crate) fn select_word(
-        self,
-        emulator: &TerminalEmulator,
-        is_word: impl Fn(char) -> bool,
-    ) -> Option<TermSelectionRange> {
-        let (num_cols, screen_lines, _) = emulator.dimensions();
-        if (self.1 as usize) >= screen_lines || (self.0 as usize) >= num_cols {
-            return None;
-        }
-        let line_idx = i32::from(self.1) - emulator.display_offset();
-        let line = EmulatorRow::from((emulator, line_idx)).0?;
-        let (mut start, mut end) = (self.0 as usize, self.0 as usize);
-        if line.cells.get(start).is_some_and(|cell| is_word(cell.ch)) {
-            while start > 0
-                && line
+impl From<CellSelection<'_>> for Option<TermSelectionRange> {
+    fn from(selection: CellSelection<'_>) -> Self {
+        match selection {
+            CellSelection::Word(col, row, emulator) => {
+                let is_word =
+                    |ch: char| ch.is_alphanumeric() || matches!(ch, '_' | '.' | '/' | '-');
+                let (num_cols, screen_lines, _) = emulator.dimensions();
+                if (row as usize) >= screen_lines || (col as usize) >= num_cols {
+                    return None;
+                }
+                let line_idx = i32::from(row) - emulator.display_offset();
+                let line = EmulatorRow::from((emulator, line_idx)).0?;
+                let (mut start, mut end) = (col as usize, col as usize);
+                if line.cells.get(start).is_some_and(|item| is_word(item.ch)) {
+                    while start > 0
+                        && line
+                            .cells
+                            .get(start - 1)
+                            .is_some_and(|item| is_word(item.ch))
+                    {
+                        start -= 1;
+                    }
+                    while end + 1 < num_cols
+                        && line.cells.get(end + 1).is_some_and(|item| is_word(item.ch))
+                    {
+                        end += 1;
+                    }
+                }
+                Some(TermSelectionRange {
+                    start_col: start as u16,
+                    start_row: row,
+                    end_col: end as u16,
+                    end_row: row,
+                    is_block: false,
+                })
+            }
+            CellSelection::Line(row, emulator) => {
+                let (_, screen_lines, _) = emulator.dimensions();
+                if (row as usize) >= screen_lines {
+                    return None;
+                }
+                let line_idx = i32::from(row) - emulator.display_offset();
+                let line = EmulatorRow::from((emulator, line_idx)).0?;
+                let end_col = line
                     .cells
-                    .get(start - 1)
-                    .is_some_and(|cell| is_word(cell.ch))
-            {
-                start -= 1;
-            }
-            while end + 1 < num_cols && line.cells.get(end + 1).is_some_and(|cell| is_word(cell.ch))
-            {
-                end += 1;
+                    .iter()
+                    .rposition(|cell| !cell.ch.is_whitespace())
+                    .unwrap_or(0) as u16;
+                Some(TermSelectionRange {
+                    start_col: 0,
+                    start_row: row,
+                    end_col,
+                    end_row: row,
+                    is_block: false,
+                })
             }
         }
-        Some(TermSelectionRange {
-            start_col: start as u16,
-            start_row: self.1,
-            end_col: end as u16,
-            end_row: self.1,
-            is_block: false,
-        })
-    }
-
-    pub(crate) fn select_line(row: u16, emulator: &TerminalEmulator) -> Option<TermSelectionRange> {
-        let (_, screen_lines, _) = emulator.dimensions();
-        if (row as usize) >= screen_lines {
-            return None;
-        }
-        let line_idx = i32::from(row) - emulator.display_offset();
-        let line = EmulatorRow::from((emulator, line_idx)).0?;
-        let end_col = line
-            .cells
-            .iter()
-            .rposition(|cell| !cell.ch.is_whitespace())
-            .unwrap_or(0) as u16;
-        Some(TermSelectionRange {
-            start_col: 0,
-            start_row: row,
-            end_col,
-            end_row: row,
-            is_block: false,
-        })
     }
 }
