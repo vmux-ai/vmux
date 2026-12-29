@@ -1,4 +1,6 @@
 use crate::StoryDefinition;
+use ron::Options;
+use ron::extensions::Extensions;
 #[cfg(feature = "ui")]
 pub(crate) use route::RegisteredStory;
 use sources::{ALL_STORIES, STORY_SOURCES};
@@ -129,42 +131,45 @@ impl Story {
         "gallery-category-feedback",
         "gallery-category-icons",
     ];
+}
 
-    pub fn metadata_source(self) -> &'static str {
-        STORY_SOURCES[self as usize]
+impl From<Story> for &'static str {
+    fn from(story: Story) -> Self {
+        STORY_SOURCES[story as usize]
     }
+}
 
-    pub(crate) fn definition(self) -> StoryDefinition {
-        ron::Options::default()
-            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
-            .from_str(self.metadata_source())
-            .expect("compiled story metadata must decode")
+impl From<Story> for StoryDefinition {
+    fn from(story: Story) -> Self {
+        Options::default()
+            .with_default_extension(Extensions::IMPLICIT_SOME)
+            .from_str(<&str>::from(story))
+            .unwrap_or_default()
     }
+}
 
-    pub fn name(self) -> String {
-        self.definition().title
+impl From<Story> for String {
+    fn from(story: Story) -> Self {
+        format!("vmux://ui/{}", StoryDefinition::from(story).id)
     }
+}
 
-    pub fn slug(self) -> String {
-        self.definition().id
-    }
+impl TryFrom<&str> for Story {
+    type Error = ();
 
-    pub fn control_names(self) -> Vec<String> {
-        self.definition().controls
-    }
-
-    pub fn url(self) -> String {
-        format!("vmux://ui/{}", self.slug())
-    }
-
-    pub fn from_url(url: &str) -> Option<Self> {
-        let path = url.split(['?', '#']).next()?.strip_prefix("vmux://ui")?;
+    fn try_from(url: &str) -> Result<Self, Self::Error> {
+        let path = url
+            .split(['?', '#'])
+            .next()
+            .and_then(|value| value.strip_prefix("vmux://ui"))
+            .ok_or(())?;
         if path.is_empty() || path == "/" {
-            return Some(Self::default());
+            return Ok(Self::default());
         }
-        let slug = path.strip_prefix('/')?.trim_end_matches('/');
+        let slug = path.strip_prefix('/').ok_or(())?.trim_end_matches('/');
         Self::ALL
             .into_iter()
-            .find(|story| slug == story.slug().as_str())
+            .find(|story| slug == StoryDefinition::from(*story).id.as_str())
+            .ok_or(())
     }
 }

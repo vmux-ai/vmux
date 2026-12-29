@@ -5,10 +5,12 @@ use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{
     Add, Changed, Commands, Entity, EntityEvent, IntoScheduleConfigs, On, Or, Populated, Query,
 };
+use std::mem;
+use vmux_api::BuiltinIcon;
 use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress};
 use vmux_ecs::{PageMetadata, UiIpcSet, UiStatePlugin, UiStateWrite};
 
-use crate::{Examples, GalleryUiState, Story};
+use crate::{Examples, GalleryUiState, Story, StoryDefinition};
 
 pub(super) struct PreviewPlugin;
 
@@ -26,10 +28,10 @@ impl Plugin for PreviewPlugin {
 
 impl From<(&Preview, &str)> for GalleryUiState {
     fn from((preview, url): (&Preview, &str)) -> Self {
-        let current = preview.story.definition();
+        let current = StoryDefinition::from(preview.story);
         let mut options = Vec::new();
         for story in Story::ALL {
-            let entry = story.definition();
+            let entry = StoryDefinition::from(story);
             if entry.category != current.category {
                 continue;
             }
@@ -45,7 +47,7 @@ impl From<(&Preview, &str)> for GalleryUiState {
             url: url.to_string(),
             current: AddressOption {
                 label_key: "gallery-title".into(),
-                icon: Some(vmux_api::BuiltinIcon::Layers),
+                icon: Some(BuiltinIcon::Layers),
                 intent: Some(AddressIntent::Navigate {
                     url: GalleryPlugin::url().into(),
                 }),
@@ -118,15 +120,15 @@ fn initialize(event: On<Add<Preview>>, mut previews: Query<(&PageMetadata, &mut 
     let Ok((metadata, mut preview)) = previews.get_mut(event.event_target()) else {
         return;
     };
-    let story = Story::from_url(&metadata.url).unwrap_or(Story::Button);
-    *preview = Preview::from((std::mem::take(&mut *preview), story));
+    let story = Story::try_from(metadata.url.as_str()).unwrap_or(Story::Button);
+    *preview = Preview::from((mem::take(&mut *preview), story));
 }
 
 fn sync(mut previews: Populated<(&PageMetadata, &mut Preview), Changed<PageMetadata>>) {
     for (metadata, mut preview) in &mut previews {
-        let story = Story::from_url(&metadata.url).unwrap_or(Story::Button);
+        let story = Story::try_from(metadata.url.as_str()).unwrap_or(Story::Button);
         if preview.story != story {
-            *preview = Preview::from((std::mem::take(&mut *preview), story));
+            *preview = Preview::from((mem::take(&mut *preview), story));
         }
     }
 }
@@ -139,7 +141,10 @@ fn publish(
     mut commands: Commands,
 ) {
     for (entity, preview, metadata) in &previews {
-        let url = metadata.map_or_else(|| preview.story.url(), |metadata| metadata.url.clone());
+        let url = metadata.map_or_else(
+            || String::from(preview.story),
+            |metadata| metadata.url.clone(),
+        );
         let state = GalleryUiState::from((preview, url.as_str()));
         commands.trigger(UiStateWrite::<GalleryUiState>::from_event(entity, &state));
     }

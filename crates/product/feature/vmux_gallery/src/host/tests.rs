@@ -1,28 +1,31 @@
 use super::*;
-use crate::ArgsPatch;
-use vmux_ecs::{PageMetadata, UiEvent};
+use crate::{ArgsPatch, Examples, StoryDefinition};
+use vmux_api::RoutePattern;
+use vmux_ecs::page::HostedPage;
+use vmux_ecs::{PageMetadata, UiEvent, UiIpcPlugin};
+use vmux_feature::RegistryPlugin;
 
 #[test]
 fn registered_ron_definitions_decode_and_accept_every_named_preset() {
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::UiIpcPlugin, PreviewPlugin));
+    app.add_plugins((UiIpcPlugin, PreviewPlugin));
     for story in Story::ALL {
         let page = app
             .world_mut()
             .spawn((
                 PageMetadata {
-                    url: story.url(),
+                    url: String::from(story),
                     ..Default::default()
                 },
                 Preview::default(),
             ))
             .id();
         let preview = app.world().get::<Preview>(page).unwrap();
-        let definition = preview.story.definition();
+        let definition = StoryDefinition::from(preview.story);
         assert!(
-            args::ArgsValidator(&definition.defaults).is_valid(),
+            <()>::try_from(&definition.defaults).is_ok(),
             "{}",
-            story.name()
+            definition.title
         );
         for (index, preset) in definition.presets.iter().enumerate() {
             let revision = app.world().get::<Preview>(page).unwrap().revision;
@@ -36,7 +39,7 @@ fn registered_ron_definitions_decode_and_accept_every_named_preset() {
                 preview.revision,
                 revision + 1,
                 "rejected RON preset: {} / {}",
-                story.name(),
+                definition.title,
                 preset.name,
             );
         }
@@ -47,7 +50,7 @@ fn registered_ron_definitions_decode_and_accept_every_named_preset() {
 #[test]
 fn colocated_ron_presets_apply_typed_conditions_and_reset_prior_args() {
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::UiIpcPlugin, PreviewPlugin));
+    app.add_plugins((UiIpcPlugin, PreviewPlugin));
     let page = app.world_mut().spawn(Preview::default()).id();
     app.world_mut().trigger(UiEvent {
         page,
@@ -59,7 +62,7 @@ fn colocated_ron_presets_apply_typed_conditions_and_reset_prior_args() {
             },
         },
     });
-    let definition = app.world().get::<Preview>(page).unwrap().story.definition();
+    let definition = StoryDefinition::from(app.world().get::<Preview>(page).unwrap().story);
     let index = definition
         .presets
         .iter()
@@ -91,7 +94,7 @@ fn colocated_ron_presets_apply_typed_conditions_and_reset_prior_args() {
 #[test]
 fn controls_change_multiple_conditions_while_the_preview_is_disabled() {
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::UiIpcPlugin, PreviewPlugin));
+    app.add_plugins((UiIpcPlugin, PreviewPlugin));
     let page = app.world_mut().spawn(Preview::default()).id();
     app.world_mut().trigger(UiEvent {
         page,
@@ -159,34 +162,30 @@ fn controls_change_multiple_conditions_while_the_preview_is_disabled() {
 #[test]
 fn every_gallery_link_is_claimed_by_the_registered_host() {
     let mut app = App::new();
-    app.add_plugins((
-        vmux_ecs::UiIpcPlugin,
-        vmux_feature::RegistryPlugin,
-        GalleryPlugin,
-    ));
-    let mut registered = app.world_mut().query::<&vmux_ecs::page::HostedPage>();
+    app.add_plugins((UiIpcPlugin, RegistryPlugin, GalleryPlugin));
+    let mut registered = app.world_mut().query::<&HostedPage>();
     for story in Story::ALL {
-        let url = story.url();
+        let url = String::from(story);
         assert!(
             registered
                 .iter(app.world())
-                .any(|page| vmux_api::RoutePattern::new(page.url, page.owns_subtree).matches(&url)),
+                .any(|page| RoutePattern::new(page.url, page.owns_subtree).matches(&url)),
             "unregistered gallery link: {url}",
         );
     }
     assert!(!registered.iter(app.world()).any(|page| {
-        vmux_api::RoutePattern::new(page.url, page.owns_subtree).matches("vmux://uis/favicon")
+        RoutePattern::new(page.url, page.owns_subtree).matches("vmux://uis/favicon")
     }),);
 }
 
 #[test]
 fn component_routes_drive_selection_and_discard_stale_preview_callbacks() {
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::UiIpcPlugin, PreviewPlugin));
+    app.add_plugins((UiIpcPlugin, PreviewPlugin));
     let page = app
         .world_mut()
         .spawn(PageMetadata {
-            url: Story::Input.url(),
+            url: String::from(Story::Input),
             title: "Input".into(),
             ..Default::default()
         })
@@ -201,7 +200,8 @@ fn component_routes_drive_selection_and_discard_stale_preview_callbacks() {
     });
     app.update();
     assert_eq!(app.world().get::<Preview>(page).unwrap().text, "hello");
-    app.world_mut().get_mut::<PageMetadata>(page).unwrap().url = Story::PromptComposer.url();
+    app.world_mut().get_mut::<PageMetadata>(page).unwrap().url =
+        String::from(Story::PromptComposer);
     app.update();
     let preview = app.world().get::<Preview>(page).unwrap();
     assert_eq!(preview.story, Story::PromptComposer);
@@ -226,7 +226,7 @@ fn component_routes_drive_selection_and_discard_stale_preview_callbacks() {
         "gallery-category-composition"
     );
     assert_eq!(address.fixed[1].entry.label, "PromptComposer");
-    app.world_mut().get_mut::<PageMetadata>(page).unwrap().url = Story::Input.url();
+    app.world_mut().get_mut::<PageMetadata>(page).unwrap().url = String::from(Story::Input);
     app.update();
     assert_eq!(
         app.world().get::<Preview>(page).unwrap().story,
@@ -237,7 +237,7 @@ fn component_routes_drive_selection_and_discard_stale_preview_callbacks() {
 #[test]
 fn composer_submit_attachment_and_stop_remain_isolated_preview_operations() {
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::UiIpcPlugin, PreviewPlugin));
+    app.add_plugins((UiIpcPlugin, PreviewPlugin));
     let first = app.world_mut().spawn(Preview::default()).id();
     let second = app.world_mut().spawn(Preview::default()).id();
     app.world_mut().trigger(UiEvent {
@@ -260,7 +260,7 @@ fn composer_submit_attachment_and_stop_remain_isolated_preview_operations() {
     assert!(preview.running);
     assert_eq!(preview.submitted, "Explain this component");
     assert!(preview.text.is_empty());
-    assert_eq!(crate::Examples::from(preview).attachments.len(), 1);
+    assert_eq!(Examples::from(preview).attachments.len(), 1);
     assert!(!app.world().get::<Preview>(second).unwrap().running);
     app.world_mut().trigger(UiEvent {
         page: first,
@@ -276,13 +276,13 @@ fn composer_submit_attachment_and_stop_remain_isolated_preview_operations() {
     app.update();
     let preview = app.world().get::<Preview>(first).unwrap();
     assert!(!preview.running);
-    assert!(crate::Examples::from(preview).attachments.is_empty());
+    assert!(Examples::from(preview).attachments.is_empty());
 }
 
 #[test]
 fn disabled_controls_refuse_preview_input_and_reset_restores_controls() {
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::UiIpcPlugin, PreviewPlugin));
+    app.add_plugins((UiIpcPlugin, PreviewPlugin));
     let page = app.world_mut().spawn(Preview::default()).id();
     app.world_mut().trigger(UiEvent {
         page,
@@ -324,7 +324,7 @@ fn disabled_controls_refuse_preview_input_and_reset_restores_controls() {
 #[test]
 fn progress_refuses_non_finite_values_and_clamps_finite_input() {
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::UiIpcPlugin, PreviewPlugin));
+    app.add_plugins((UiIpcPlugin, PreviewPlugin));
     let page = app.world_mut().spawn(Preview::default()).id();
     for (value, expected) in [
         (150.0, 100.0),
@@ -355,6 +355,6 @@ fn component_urls_parse_root_queries_and_reject_foreign_or_unknown_paths() {
         ("https://ui/composer", None),
         ("vmux://ui/unknown", None),
     ] {
-        assert_eq!(Story::from_url(url), expected, "{url}");
+        assert_eq!(Story::try_from(url).ok(), expected, "{url}");
     }
 }

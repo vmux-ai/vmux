@@ -1,9 +1,10 @@
 use super::Preview;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::{On, Query};
+use std::mem;
 use vmux_ecs::UiEvent;
 
-use crate::{ArgsPatch, GalleryConfigureRequest, GalleryPresetRequest};
+use crate::{ArgsPatch, GalleryConfigureRequest, GalleryPresetRequest, StoryDefinition};
 
 pub(super) struct PreviewArgsPlugin;
 
@@ -13,15 +14,14 @@ impl Plugin for PreviewArgsPlugin {
     }
 }
 
-pub(super) struct ArgsValidator<'a>(pub(super) &'a ArgsPatch);
+impl TryFrom<&ArgsPatch> for () {
+    type Error = ();
 
-impl ArgsValidator<'_> {
-    pub(super) fn is_valid(&self) -> bool {
-        let args = self.0;
+    fn try_from(args: &ArgsPatch) -> Result<Self, Self::Error> {
         if args.progress.is_some_and(|value| !value.is_finite())
             || args.cursor.is_some_and(|value| value > 16)
         {
-            return false;
+            return Err(());
         }
         for (value, allowed) in [
             (
@@ -85,10 +85,10 @@ impl ArgsValidator<'_> {
             ),
         ] {
             if value.is_some_and(|value| !allowed.contains(&value)) {
-                return false;
+                return Err(());
             }
         }
-        true
+        Ok(())
     }
 }
 
@@ -96,11 +96,10 @@ fn configure(event: On<UiEvent<GalleryConfigureRequest>>, mut previews: Query<&m
     let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
-    if preview.revision != event.payload.revision || !ArgsValidator(&event.payload.args).is_valid()
-    {
+    if preview.revision != event.payload.revision || <()>::try_from(&event.payload.args).is_err() {
         return;
     }
-    let current = std::mem::take(&mut *preview);
+    let current = mem::take(&mut *preview);
     *preview = Preview::from((current, &event.payload.args));
     preview.interaction_count = preview.interaction_count.saturating_add(1);
     preview.last_event = "GalleryConfigureRequest".into();
@@ -113,15 +112,15 @@ fn preset(event: On<UiEvent<GalleryPresetRequest>>, mut previews: Query<&mut Pre
     if preview.revision != event.payload.revision {
         return;
     }
-    let definition = preview.story.definition();
+    let definition = StoryDefinition::from(preview.story);
     let Some(selected) = definition.presets.get(event.payload.index) else {
         return;
     };
-    if !ArgsValidator(&selected.args).is_valid() {
+    if <()>::try_from(&selected.args).is_err() {
         return;
     }
     let story = preview.story;
-    let reset = Preview::from((std::mem::take(&mut *preview), story));
+    let reset = Preview::from((mem::take(&mut *preview), story));
     *preview = Preview::from((reset, &selected.args));
     preview.interaction_count = preview.interaction_count.saturating_add(1);
     preview.last_event = "GalleryPresetRequest".into();
