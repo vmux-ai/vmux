@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::path::Path;
 
 use bevy_ecs::prelude::*;
@@ -48,24 +49,30 @@ pub struct DxProjectConfig {
 
 impl DxProjectConfig {
     pub fn load(root: &Path) -> Result<Self> {
-        ProjectConfigLoader::load(root)
+        Self::try_from(ProjectConfigLoader::from(root))
     }
 
     pub fn from_toml(source: &str, origin: &Path) -> Result<Self> {
         let config: Self = toml::from_str(source)
             .map_err(|error| format!("Invalid project manifest {}: {error}", origin.display()))?;
-        config.validated(origin)
+        Ok(ValidatedProjectConfig::try_from((config, origin))?.0)
     }
+}
 
-    pub fn validated(self, origin: &Path) -> Result<Self> {
-        if self.project.name.trim().is_empty() {
+pub(super) struct ValidatedProjectConfig(pub(super) DxProjectConfig);
+
+impl TryFrom<(DxProjectConfig, &Path)> for ValidatedProjectConfig {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((config, origin): (DxProjectConfig, &Path)) -> Result<Self> {
+        if config.project.name.trim().is_empty() {
             return Err(format!(
                 "Invalid project manifest {}: missing required field 'project.name'",
                 origin.display()
             )
             .into());
         }
-        if let Some(desktop) = &self.targets.desktop {
+        if let Some(desktop) = &config.targets.desktop {
             if desktop.package.trim().is_empty() {
                 return Err(format!(
                     "Invalid project manifest {}: 'targets.desktop.package' must not be empty",
@@ -73,7 +80,7 @@ impl DxProjectConfig {
                 )
                 .into());
             }
-            if desktop.bundle_mode == BundleMode::MacosApp && self.packaging.is_none() {
+            if desktop.bundle_mode == BundleMode::MacosApp && config.packaging.is_none() {
                 return Err(format!(
                     "Invalid project manifest {}: 'targets.desktop.bundle_mode = \"macos-app\"' requires a [packaging] section",
                     origin.display()
@@ -81,7 +88,7 @@ impl DxProjectConfig {
                 .into());
             }
         }
-        if let Some(packaging) = &self.packaging
+        if let Some(packaging) = &config.packaging
             && let Some(cef) = &packaging.cef
             && (cef.manifest_path.trim().is_empty() || cef.helper_bin.trim().is_empty())
         {
@@ -91,7 +98,7 @@ impl DxProjectConfig {
             )
             .into());
         }
-        if let Some(frontend) = &self.targets.frontend
+        if let Some(frontend) = &config.targets.frontend
             && frontend.dir.trim().is_empty()
         {
             return Err(format!(
@@ -100,6 +107,6 @@ impl DxProjectConfig {
             )
             .into());
         }
-        Ok(self)
+        Ok(Self(config))
     }
 }

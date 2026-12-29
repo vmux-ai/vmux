@@ -1,8 +1,11 @@
+use std::error::Error;
 use std::ffi::OsString;
+use std::fmt;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::Result;
 use crate::environment::Environment;
 use crate::execution::Execution;
 use crate::frontend::{FrontendBuildPlan, FrontendPlanner};
@@ -11,12 +14,10 @@ use crate::native::Native;
 use crate::native::tailwind::NativeTailwind;
 use crate::platform::Host;
 use crate::project_config::DxProjectConfig;
-use crate::project_kind::ProjectKind;
+use crate::project_kind::{PackagerConfigPresent, ProjectKind};
 use crate::repository::Checkout;
 use crate::tailwind::TailwindPlan;
 use crate::ts_codegen::TsRustSync;
-
-use crate::Result;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BundlePlatform {
@@ -28,6 +29,33 @@ pub enum BundlePlatform {
     Ios,
     Tui,
     Service,
+}
+
+impl Default for BundlePlatform {
+    fn default() -> Self {
+        match Host::BUNDLE_DEFAULT_LABEL {
+            "macos" => Self::Macos,
+            "linux" => Self::Linux,
+            "windows" => Self::Windows,
+            _ => Self::Desktop,
+        }
+    }
+}
+
+impl fmt::Display for BundlePlatform {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let label = match self {
+            Self::Desktop => "desktop",
+            Self::Web => "web",
+            Self::Macos => "macos",
+            Self::Linux => "linux",
+            Self::Windows => "windows",
+            Self::Ios => "ios",
+            Self::Tui => "tui",
+            Self::Service => "service",
+        };
+        formatter.write_str(label)
+    }
 }
 
 impl BundlePlatform {
@@ -47,63 +75,15 @@ impl BundlePlatform {
             .into()),
         }
     }
-
-    pub fn host_default() -> Self {
-        match Host::BUNDLE_DEFAULT_LABEL {
-            "macos" => Self::Macos,
-            "linux" => Self::Linux,
-            "windows" => Self::Windows,
-            _ => Self::Desktop,
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Desktop => "desktop",
-            Self::Web => "web",
-            Self::Macos => "macos",
-            Self::Linux => "linux",
-            Self::Windows => "windows",
-            Self::Ios => "ios",
-            Self::Tui => "tui",
-            Self::Service => "service",
-        }
-    }
-
-    pub fn packager_format(self) -> Option<&'static str> {
-        match self {
-            Self::Macos => Some("app"),
-            Self::Linux => Some("appimage"),
-            Self::Windows => Some("nsis"),
-            Self::Desktop | Self::Web | Self::Ios | Self::Tui | Self::Service => None,
-        }
-    }
-
-    fn feature_candidates(self) -> &'static [&'static str] {
-        match self {
-            Self::Desktop | Self::Macos | Self::Linux | Self::Windows => &["desktop", "window"],
-            Self::Web => &["web"],
-            Self::Ios => &["mobile", "ios"],
-            Self::Tui => &["tui"],
-            Self::Service => &["service", "service-daemon"],
-        }
-    }
-
-    fn tailwind_scope(self) -> &'static str {
-        match self {
-            Self::Web => "web",
-            Self::Ios => "ios",
-            Self::Tui | Self::Service => "service",
-            Self::Desktop | Self::Macos | Self::Linux | Self::Windows => "desktop",
-        }
-    }
 }
 
-struct BundleTarget(BundlePlatform);
+struct WorkspacePackage(String);
 
-impl BundleTarget {
-    fn workspace_package(self, config: &DxProjectConfig) -> Result<String> {
-        let package = match self.0 {
+impl TryFrom<(BundlePlatform, &DxProjectConfig)> for WorkspacePackage {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((platform, config): (BundlePlatform, &DxProjectConfig)) -> Result<Self> {
+        let package = match platform {
             BundlePlatform::Web => config
                 .targets
                 .web
@@ -135,26 +115,57 @@ impl BundleTarget {
         };
         package
             .filter(|name| !name.is_empty())
-            .map(str::to_owned)
+            .map(|name| Self(name.to_owned()))
             .ok_or_else(|| {
-                format!(
-                    "Missing target package for bundle platform '{}' in vmux.toml",
-                    self.0.label()
-                )
-                .into()
+                format!("Missing target package for bundle platform '{platform}' in vmux.toml")
+                    .into()
             })
     }
+}
 
-    fn packager_args(self, release: bool) -> Vec<OsString> {
+struct PackagerArgs(Vec<OsString>);
+
+impl From<(BundlePlatform, bool)> for PackagerArgs {
+    fn from((platform, release): (BundlePlatform, bool)) -> Self {
         let mut args = vec![OsString::from("packager")];
         if release {
             args.push(OsString::from("--release"));
         }
-        if let Some(format) = self.0.packager_format() {
+        let format = match platform {
+            BundlePlatform::Macos => Some("app"),
+            BundlePlatform::Linux => Some("appimage"),
+            BundlePlatform::Windows => Some("nsis"),
+            BundlePlatform::Desktop
+            | BundlePlatform::Web
+            | BundlePlatform::Ios
+            | BundlePlatform::Tui
+            | BundlePlatform::Service => None,
+        };
+        if let Some(format) = format {
             args.push(OsString::from("--formats"));
             args.push(OsString::from(format));
         }
-        args
+        Self(args)
+    }
+}
+
+struct ExternalCargoArgs(Vec<OsString>);
+
+impl From<(Option<&str>, Option<&str>, bool)> for ExternalCargoArgs {
+    fn from((bin, feature, release): (Option<&str>, Option<&str>, bool)) -> Self {
+        let mut args = vec![OsString::from("build")];
+        if release {
+            args.push(OsString::from("--release"));
+        }
+        if let Some(bin) = bin {
+            args.push(OsString::from("--bin"));
+            args.push(OsString::from(bin));
+        }
+        if let Some(feature) = feature {
+            args.push(OsString::from("--features"));
+            args.push(OsString::from(feature));
+        }
+        Self(args)
     }
 }
 
@@ -173,23 +184,44 @@ pub struct BundlePlan {
 
 impl BundlePlan {
     pub fn resolve(dir: &Path, platform: Option<BundlePlatform>, release: bool) -> Result<Self> {
+        Self::try_from((dir, platform, release))
+    }
+
+    pub fn execute(&self, checkout: &Checkout, environment: Environment) -> Result<()> {
+        let _ = BundleExecution::try_from((self, checkout, environment))?;
+        Ok(())
+    }
+}
+
+impl TryFrom<(&Path, Option<BundlePlatform>, bool)> for BundlePlan {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((dir, platform, release): (&Path, Option<BundlePlatform>, bool)) -> Result<Self> {
         let project = ProjectKind::detect(dir)?;
         let work_dir = project.root().to_path_buf();
-        let platform = platform.unwrap_or_else(BundlePlatform::host_default);
+        let platform = platform.unwrap_or_default();
         let (tailwind, frontend, cargo_args, summary_binary_name) = match &project {
             ProjectKind::VmuxMonorepo { root } => {
                 let config = DxProjectConfig::load(root)?;
-                let tailwind =
-                    TailwindPlan::detect_workspace(root, platform.tailwind_scope(), true)
-                        .into_iter()
-                        .next();
+                let tailwind_scope = match platform {
+                    BundlePlatform::Web => "web",
+                    BundlePlatform::Ios => "ios",
+                    BundlePlatform::Tui | BundlePlatform::Service => "service",
+                    BundlePlatform::Desktop
+                    | BundlePlatform::Macos
+                    | BundlePlatform::Linux
+                    | BundlePlatform::Windows => "desktop",
+                };
+                let tailwind = TailwindPlan::detect_workspace(root, tailwind_scope, true)
+                    .into_iter()
+                    .next();
                 let frontend = config
                     .targets
                     .frontend
                     .as_ref()
                     .map(|fe| FrontendPlanner { root, config: fe }.build_plan())
                     .transpose()?;
-                let package = BundleTarget(platform).workspace_package(&config)?;
+                let package = WorkspacePackage::try_from((platform, &config))?.0;
                 let mut args = vec![OsString::from("build")];
                 if release {
                     args.push(OsString::from("--release"));
@@ -207,19 +239,28 @@ impl BundlePlan {
                     .transpose()?;
                 let tailwind = TailwindPlan::detect(root, true);
                 let declared = project.declared_features();
-                let feature = platform
-                    .feature_candidates()
+                let candidates: &[&str] = match platform {
+                    BundlePlatform::Desktop
+                    | BundlePlatform::Macos
+                    | BundlePlatform::Linux
+                    | BundlePlatform::Windows => &["desktop", "window"],
+                    BundlePlatform::Web => &["web"],
+                    BundlePlatform::Ios => &["mobile", "ios"],
+                    BundlePlatform::Tui => &["tui"],
+                    BundlePlatform::Service => &["service", "service-daemon"],
+                };
+                let feature = candidates
                     .iter()
                     .copied()
                     .find(|candidate| declared.iter().any(|item| item == candidate));
-                let args = Self::external_cargo_args(bin.as_deref(), feature, release);
+                let args = ExternalCargoArgs::from((bin.as_deref(), feature, release)).0;
                 let name = bin.clone().unwrap_or_else(|| package.clone());
                 (tailwind, frontend, args, name)
             }
         };
-        let packager_args = project
-            .has_packager_config()
-            .then(|| BundleTarget(platform).packager_args(release));
+        let packager_args = PackagerConfigPresent::from(project.root())
+            .0
+            .then(|| PackagerArgs::from((platform, release)).0);
         Ok(Self {
             project,
             platform,
@@ -232,36 +273,17 @@ impl BundlePlan {
             summary_binary_name,
         })
     }
-
-    pub fn execute(&self, checkout: &Checkout, environment: Environment) -> Result<()> {
-        BundleRunner(Native::new(checkout, environment)).run(self)
-    }
-
-    fn external_cargo_args(
-        bin: Option<&str>,
-        feature: Option<&str>,
-        release: bool,
-    ) -> Vec<OsString> {
-        let mut args = vec![OsString::from("build")];
-        if release {
-            args.push(OsString::from("--release"));
-        }
-        if let Some(bin) = bin {
-            args.push(OsString::from("--bin"));
-            args.push(OsString::from(bin));
-        }
-        if let Some(feature) = feature {
-            args.push(OsString::from("--features"));
-            args.push(OsString::from(feature));
-        }
-        args
-    }
 }
 
-struct BundleRunner(Native);
+struct BundleExecution;
 
-impl BundleRunner {
-    fn run(&self, plan: &BundlePlan) -> Result<()> {
+impl TryFrom<(&BundlePlan, &Checkout, Environment)> for BundleExecution {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (plan, checkout, environment): (&BundlePlan, &Checkout, Environment),
+    ) -> Result<Self> {
+        let native = Native::new(checkout, environment);
         if let Some(frontend) = &plan.frontend {
             if let Some(codegen) = &frontend.codegen
                 && ReadSymlinkMetadata::try_from(codegen.src.clone()).is_ok()
@@ -273,7 +295,7 @@ impl BundleRunner {
                 .write_if_changed()?;
             }
             if let Some((program, args)) = frontend.build_command.split_first() {
-                let mut fe_build = self.0.env_command(program, &frontend.dir);
+                let mut fe_build = native.env_command(program, &frontend.dir);
                 fe_build.args(args);
                 Execution::new(fe_build).run()?;
             }
@@ -284,23 +306,22 @@ impl BundleRunner {
                 )
                 .into());
             }
-            self.0
-                .env_set("VMUX_FRONTEND_DIST", frontend.dist.as_os_str());
+            native.env_set("VMUX_FRONTEND_DIST", frontend.dist.as_os_str());
         }
 
         if let Some(tailwind) = &plan.tailwind {
-            let runner = NativeTailwind(self.0.clone());
+            let runner = NativeTailwind(native.clone());
             runner.prepare()?;
             runner.compile(tailwind)?;
         }
 
-        let cargo = self.0.get("CARGO_BIN", "cargo");
-        let mut build: Command = self.0.env_command(&cargo, &plan.work_dir);
+        let cargo = native.get("CARGO_BIN", "cargo");
+        let mut build: Command = native.env_command(&cargo, &plan.work_dir);
         build.args(&plan.cargo_args);
         Execution::new(build).run()?;
 
         if let Some(packager_args) = &plan.packager_args {
-            let mut packager: Command = self.0.env_command(&cargo, &plan.work_dir);
+            let mut packager: Command = native.env_command(&cargo, &plan.work_dir);
             packager.args(packager_args);
             Execution::new(packager).run()?;
         }
@@ -310,9 +331,7 @@ impl BundleRunner {
         writeln!(
             stdout,
             "Bundled {} ({}, {})",
-            plan.summary_binary_name,
-            plan.platform.label(),
-            profile
+            plan.summary_binary_name, plan.platform, profile
         )?;
         if let Some(tailwind) = &plan.tailwind {
             writeln!(stdout, "Stylesheet: {}", tailwind.target.output.display())?;
@@ -320,7 +339,7 @@ impl BundleRunner {
         if let Some(frontend) = &plan.frontend {
             writeln!(stdout, "Frontend dist: {}", frontend.dist.display())?;
         }
-        Ok(())
+        Ok(Self)
     }
 }
 

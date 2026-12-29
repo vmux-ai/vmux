@@ -1,56 +1,50 @@
 use syn::punctuated::Punctuated;
 use syn::{Attribute, Meta, Token};
 
-pub(super) struct Condition<'a>(&'a Meta);
+pub(super) struct ConditionEvaluation(pub(super) Option<bool>);
 
-impl<'a> Condition<'a> {
-    pub(super) fn new(meta: &'a Meta) -> Self {
-        Self(meta)
-    }
-
-    pub(super) fn of(&self) -> Option<bool> {
-        self.evaluate(false)
-    }
-
-    pub(super) fn evaluate(&self, linux_tests: bool) -> Option<bool> {
-        match self.0 {
-            Meta::Path(path) if path.is_ident("test") => Some(linux_tests),
+impl From<(&Meta, bool)> for ConditionEvaluation {
+    fn from((meta, linux_tests): (&Meta, bool)) -> Self {
+        match meta {
+            Meta::Path(path) if path.is_ident("test") => Self(Some(linux_tests)),
             Meta::Path(path) if linux_tests && (path.is_ident("unix") || path.is_ident("host")) => {
-                Some(true)
+                Self(Some(true))
             }
             Meta::List(list) => {
                 let Ok(parts) =
                     list.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
                 else {
-                    return None;
+                    return Self(None);
                 };
                 if list.path.is_ident("not") && parts.len() == 1 {
-                    return Condition::new(&parts[0])
-                        .evaluate(linux_tests)
-                        .map(|value| !value);
+                    return Self(Self::from((&parts[0], linux_tests)).0.map(|value| !value));
                 }
                 let all = list.path.is_ident("all");
                 if !all && !list.path.is_ident("any") {
-                    return None;
+                    return Self(None);
                 }
                 let mut unknown = false;
                 for part in &parts {
-                    match Condition::new(part).evaluate(linux_tests) {
-                        Some(false) if all => return Some(false),
-                        Some(true) if !all => return Some(true),
+                    match Self::from((part, linux_tests)).0 {
+                        Some(false) if all => return Self(Some(false)),
+                        Some(true) if !all => return Self(Some(true)),
                         None => unknown = true,
                         _ => {}
                     }
                 }
-                if unknown { None } else { Some(all) }
+                if unknown { Self(None) } else { Self(Some(all)) }
             }
-            _ => None,
+            _ => Self(None),
         }
     }
+}
 
-    pub(super) fn portable(&self) -> bool {
-        match self.0 {
-            Meta::Path(path) => path.is_ident("test") || path.is_ident("unix"),
+pub(super) struct PortableCondition(pub(super) bool);
+
+impl From<&Meta> for PortableCondition {
+    fn from(meta: &Meta) -> Self {
+        match meta {
+            Meta::Path(path) => Self(path.is_ident("test") || path.is_ident("unix")),
             Meta::List(list)
                 if list.path.is_ident("all")
                     || list.path.is_ident("any")
@@ -59,16 +53,16 @@ impl<'a> Condition<'a> {
                 let Ok(parts) =
                     list.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
                 else {
-                    return false;
+                    return Self(false);
                 };
                 for part in &parts {
-                    if !Condition::new(part).portable() {
-                        return false;
+                    if !Self::from(part).0 {
+                        return Self(false);
                     }
                 }
-                true
+                Self(true)
             }
-            _ => false,
+            _ => Self(false),
         }
     }
 }
@@ -93,7 +87,7 @@ impl From<&Meta> for PlatformMeta {
         if list.path.is_ident("cfg") && parts.len() != 1 {
             return Self(true);
         }
-        if !Condition::new(condition).portable() {
+        if !PortableCondition::from(condition).0 {
             return Self(true);
         }
         if list.path.is_ident("cfg_attr") {
@@ -124,7 +118,7 @@ impl From<&Meta> for LinuxMeta {
         let Some(condition) = parts.first() else {
             return Self(false);
         };
-        let value = Condition::new(condition).evaluate(true);
+        let value = ConditionEvaluation::from((condition, true)).0;
         if list.path.is_ident("cfg") {
             return Self(parts.len() == 1 && value == Some(true));
         }
@@ -166,40 +160,40 @@ impl From<&Meta> for PathMeta {
     }
 }
 
-pub(super) struct ModuleAttributes<'a>(&'a [Attribute]);
+pub(super) struct LinuxCovered(pub(super) bool);
 
-impl<'a> ModuleAttributes<'a> {
-    pub(super) fn new(attributes: &'a [Attribute]) -> Self {
-        Self(attributes)
-    }
-
-    pub(super) fn linux_covered(&self) -> bool {
-        for attribute in self.0 {
+impl From<&[Attribute]> for LinuxCovered {
+    fn from(attributes: &[Attribute]) -> Self {
+        for attribute in attributes {
             if !LinuxMeta::from(&attribute.meta).0 {
-                return false;
+                return Self(false);
             }
         }
-        true
+        Self(true)
     }
+}
 
-    pub(super) fn path_unknown(&self) -> bool {
-        for attribute in self.0 {
+pub(super) struct PathUnknown(pub(super) bool);
+
+impl From<&[Attribute]> for PathUnknown {
+    fn from(attributes: &[Attribute]) -> Self {
+        for attribute in attributes {
             let path = attribute.path();
             if path.is_ident("path") {
-                return true;
+                return Self(true);
             }
             if path.is_ident("cfg_attr") {
                 let Meta::List(list) = &attribute.meta else {
-                    return true;
+                    return Self(true);
                 };
                 let Ok(parts) =
                     list.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
                 else {
-                    return true;
+                    return Self(true);
                 };
                 for emitted in parts.iter().skip(1) {
                     if PathMeta::from(emitted).0 {
-                        return true;
+                        return Self(true);
                     }
                 }
             } else if !path.is_ident("cfg")
@@ -210,9 +204,9 @@ impl<'a> ModuleAttributes<'a> {
                 && !path.is_ident("doc")
                 && !path.is_ident("deprecated")
             {
-                return true;
+                return Self(true);
             }
         }
-        false
+        Self(false)
     }
 }

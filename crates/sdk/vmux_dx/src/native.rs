@@ -219,24 +219,22 @@ impl NativeCargo {
             .env_incremental(args.first().map(OsString::as_os_str));
         dependencies::CargoEnvironment(self.0.clone()).configure()?;
         self.0.env_set("CARGO_INCREMENTAL", incremental);
-        let result = self.cargo_configured(args);
+        let result = (|| -> Result<()> {
+            self.tool(OsStr::new("cargo"), args)?;
+            if matches!(
+                args.first().and_then(|arg| arg.to_str()),
+                Some("bench" | "build" | "check" | "clippy" | "doc" | "rustc" | "test")
+            ) && !self.0.env_eq("CI", "true")
+            {
+                cache::SeedCache(self.0.clone()).record_seed()?;
+            }
+            Ok(())
+        })();
         match original {
             Some(value) => self.0.env_set("CARGO_INCREMENTAL", value),
             None => self.0.env_remove("CARGO_INCREMENTAL"),
         }
         result
-    }
-
-    fn cargo_configured(&self, args: &[OsString]) -> Result<()> {
-        self.tool(OsStr::new("cargo"), args)?;
-        if matches!(
-            args.first().and_then(|arg| arg.to_str()),
-            Some("bench" | "build" | "check" | "clippy" | "doc" | "rustc" | "test")
-        ) && !self.0.env_eq("CI", "true")
-        {
-            cache::SeedCache(self.0.clone()).record_seed()?;
-        }
-        Ok(())
     }
 }
 

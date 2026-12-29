@@ -18,10 +18,34 @@ impl Package {
             .and_then(toml::Value::as_str)
             .ok_or("Missing historical CI package name")?;
         let mut dependencies = BTreeSet::new();
-        Self::dependencies(&document, workspace, &mut dependencies)?;
+        let mut sections = vec![&document];
         if let Some(targets) = document.get("target").and_then(toml::Value::as_table) {
-            for target in targets.values() {
-                Self::dependencies(target, workspace, &mut dependencies)?;
+            sections.extend(targets.values());
+        }
+        for section in sections {
+            for kind in ["dependencies", "dev-dependencies", "build-dependencies"] {
+                let Some(entries) = section.get(kind).and_then(toml::Value::as_table) else {
+                    continue;
+                };
+                for (alias, value) in entries {
+                    let value =
+                        if value.get("workspace").and_then(toml::Value::as_bool) == Some(true) {
+                            workspace
+                                .get("workspace")
+                                .and_then(|workspace| workspace.get("dependencies"))
+                                .and_then(|entries| entries.get(alias))
+                                .ok_or("Missing inherited historical CI dependency")?
+                        } else {
+                            value
+                        };
+                    dependencies.insert(
+                        value
+                            .get("package")
+                            .and_then(toml::Value::as_str)
+                            .unwrap_or(alias)
+                            .to_owned(),
+                    );
+                }
             }
         }
         Ok(Self {
@@ -32,36 +56,5 @@ impl Package {
                 .to_owned(),
             dependencies,
         })
-    }
-
-    fn dependencies(
-        document: &toml::Value,
-        workspace: &toml::Value,
-        names: &mut BTreeSet<String>,
-    ) -> Result<()> {
-        for kind in ["dependencies", "dev-dependencies", "build-dependencies"] {
-            let Some(dependencies) = document.get(kind).and_then(toml::Value::as_table) else {
-                continue;
-            };
-            for (alias, value) in dependencies {
-                let value = if value.get("workspace").and_then(toml::Value::as_bool) == Some(true) {
-                    workspace
-                        .get("workspace")
-                        .and_then(|workspace| workspace.get("dependencies"))
-                        .and_then(|dependencies| dependencies.get(alias))
-                        .ok_or("Missing inherited historical CI dependency")?
-                } else {
-                    value
-                };
-                names.insert(
-                    value
-                        .get("package")
-                        .and_then(toml::Value::as_str)
-                        .unwrap_or(alias)
-                        .to_owned(),
-                );
-            }
-        }
-        Ok(())
     }
 }

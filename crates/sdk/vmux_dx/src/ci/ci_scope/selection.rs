@@ -70,36 +70,35 @@ impl Selection {
         println!("render_free={}", self.render_free);
         println!("tooling={}", self.tooling);
         println!("macos_lint={}", self.macos_lint);
+        let resolve_paths = |names: &BTreeSet<String>| -> Vec<String> {
+            if self.workspace {
+                return vec![
+                    "crates/**".into(),
+                    "patches/**".into(),
+                    "examples/**".into(),
+                ];
+            }
+            let mut paths = BTreeSet::new();
+            for package in workspace.packages.iter().chain(&workspace.previous) {
+                if names.contains(&package.name) {
+                    paths.insert(format!("{}/**", package.directory.display()));
+                }
+            }
+            paths.into_iter().collect()
+        };
         let mut paths = BTreeMap::new();
         for (key, names) in &self.inputs {
-            paths.insert(key.clone(), self.paths(workspace, names));
+            paths.insert(key.clone(), resolve_paths(names));
         }
         if !paths.contains_key("test-rust") {
             paths.insert(
                 "test-rust".into(),
-                self.paths(workspace, &workspace.dependencies(packages)),
+                resolve_paths(&workspace.dependencies(packages)),
             );
         }
         println!(
             "inputs={}",
             serde_json::to_string(&paths).expect("CI path serialization")
         );
-    }
-
-    pub(super) fn paths(&self, workspace: &Workspace, names: &BTreeSet<String>) -> Vec<String> {
-        if self.workspace {
-            return vec![
-                "crates/**".into(),
-                "patches/**".into(),
-                "examples/**".into(),
-            ];
-        }
-        let mut paths = BTreeSet::new();
-        for package in workspace.packages.iter().chain(&workspace.previous) {
-            if names.contains(&package.name) {
-                paths.insert(format!("{}/**", package.directory.display()));
-            }
-        }
-        paths.into_iter().collect()
     }
 }

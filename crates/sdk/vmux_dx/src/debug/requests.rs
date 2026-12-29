@@ -1,4 +1,3 @@
-use std::error::Error;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process;
@@ -6,7 +5,6 @@ use std::process;
 use bevy_ecs::prelude::*;
 
 use super::Work;
-use crate::product::ProductMetadata;
 use crate::repository::Checkout;
 
 #[derive(Component, Clone)]
@@ -329,76 +327,6 @@ pub struct Signature {
     pub stamp: PathBuf,
     pub identifier: Option<String>,
     pub suffix: String,
-}
-
-pub(super) struct DevSignatureTargets(pub(super) Vec<(PathBuf, String, Option<PathBuf>)>);
-
-impl TryFrom<(&Checkout, &crate::environment::Environment)> for DevSignatureTargets {
-    type Error = Box<dyn Error + Send + Sync>;
-
-    fn try_from(
-        (checkout, environment): (&Checkout, &crate::environment::Environment),
-    ) -> crate::Result<Self> {
-        let product = environment.product(&checkout.root)?;
-        let config = crate::project_config::DxProjectConfig::load(&checkout.root)?;
-        let mut items = Vec::new();
-        if let Some(cef) = config.packaging.as_ref().and_then(|pkg| pkg.cef.as_ref()) {
-            let framework = match environment.get("CEF_FRAMEWORK_DIR") {
-                Some(path) => PathBuf::from(path),
-                None => match environment.get("HOME") {
-                    Some(path) => PathBuf::from(path)
-                        .join(".local/share/Chromium Embedded Framework.framework"),
-                    None => return Err("Missing HOME".into()),
-                },
-            };
-            let slug = cef.helper_bin.replace('_', "-");
-            items.push((
-                framework.join("Libraries").join(&cef.helper_bin),
-                format!("{}.dev.helper.{slug}", product.value("VMUX_HOST_BUNDLE_ID")),
-                None,
-            ));
-        }
-        items.push((
-            crate::repository::CheckoutDirectory::from((checkout, "debug"))
-                .0
-                .join(config.targets.desktop_bin(&config.project.name)),
-            format!("{}.dev", product.value("VMUX_HOST_BUNDLE_ID")),
-            None,
-        ));
-        if let Some(desktop) = config.targets.desktop.as_ref() {
-            for helper in &desktop.helpers {
-                if let Some(suffix) = &helper.bundle_id_suffix {
-                    items.push((
-                        crate::repository::CheckoutDirectory::from((checkout, "debug"))
-                            .0
-                            .join(&helper.bin),
-                        format!("{}.dev.{suffix}", product.value("VMUX_HOST_NAMESPACE")),
-                        helper
-                            .entitlements
-                            .as_deref()
-                            .map(|path| checkout.root.join(path)),
-                    ));
-                }
-            }
-        }
-        Ok(Self(items))
-    }
-}
-
-pub(super) struct SignatureEntitlements(pub(super) PathBuf);
-
-impl From<(&Signature, &Checkout, &ProductMetadata)> for SignatureEntitlements {
-    fn from((signature, checkout, product): (&Signature, &Checkout, &ProductMetadata)) -> Self {
-        if let Ok(config) = crate::project_config::DxProjectConfig::load(&checkout.root)
-            && let Some(desktop) = config.targets.desktop.as_ref()
-            && let Some(file_name) = signature.path.file_name().and_then(OsStr::to_str)
-            && let Some(helper) = desktop.helpers.iter().find(|h| h.bin == file_name)
-            && let Some(entitlements) = helper.entitlements.as_deref()
-        {
-            return Self(checkout.root.join(entitlements));
-        }
-        Self(product.value("VMUX_HOST_DEV_ENTITLEMENTS").into())
-    }
 }
 
 #[derive(Component, Default, Clone, Copy, Debug, PartialEq, Eq)]

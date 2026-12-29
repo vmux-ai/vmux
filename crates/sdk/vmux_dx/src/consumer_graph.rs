@@ -20,22 +20,19 @@ impl<'a> Graph<'a> {
     }
 
     pub fn check_rule(tree: &'a str, rule: &ConsumerGraphRule) -> Result<()> {
-        Self(tree).packages(&rule.required, &rule.forbidden)
-    }
-
-    fn packages(&self, required: &[String], forbidden: &[String]) -> Result<()> {
+        let graph = Self(tree);
         let mut packages = HashSet::new();
-        for line in self.0.lines() {
+        for line in graph.0.lines() {
             if let Some(package) = line.split_whitespace().next() {
                 packages.insert(package);
             }
         }
-        for required in required {
+        for required in &rule.required {
             if !packages.contains(required.as_str()) {
                 return Err(format!("The consumer must exercise SDK package {required}").into());
             }
         }
-        for forbidden in forbidden {
+        for forbidden in &rule.forbidden {
             if packages.contains(forbidden.as_str()) {
                 return Err(format!(
                     "Framework consumer links native application dependency {forbidden}"

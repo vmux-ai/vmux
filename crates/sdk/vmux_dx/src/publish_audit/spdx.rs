@@ -54,7 +54,7 @@ impl LicenseAudit {
             .filter(|spec| spec.in_sdk_closure)
             .map(|spec| spec.name.as_str())
             .collect();
-        let visited = MetadataGraph::new(packages, nodes).closure(&sdk_set);
+        let visited = SdkClosure::from((packages.as_slice(), nodes.as_slice(), &sdk_set)).0;
         let mut violations = Vec::new();
         for id in visited {
             let Some(pkg) = by_id.get(id) else {
@@ -75,7 +75,7 @@ impl LicenseAudit {
                 violations.push(format!("{name} {version}: missing SPDX license expression"));
                 continue;
             };
-            if !self.is_expression_allowed(license) {
+            if !SpdxAllowed::from((&self.allowed, license)).0 {
                 violations.push(format!("{name} {version}: disallowed license {license:?}"));
             }
         }
@@ -88,49 +88,55 @@ impl LicenseAudit {
         }
         Ok(())
     }
-
-    pub fn is_expression_allowed(&self, expression: &str) -> bool {
-        SpdxEvaluator::new(&self.allowed).eval(expression)
-    }
 }
 
-struct SpdxEvaluator<'a> {
-    allowed: &'a BTreeSet<&'static str>,
-}
+struct SpdxAllowed(bool);
 
-impl<'a> SpdxEvaluator<'a> {
-    fn new(allowed: &'a BTreeSet<&'static str>) -> Self {
-        Self { allowed }
-    }
-
-    fn eval(&self, expression: &str) -> bool {
+impl From<(&BTreeSet<&'static str>, &str)> for SpdxAllowed {
+    fn from((allowed, expression): (&BTreeSet<&'static str>, &str)) -> Self {
         let normalized = expression.replace('/', " OR ");
-        self.eval_or(normalized.trim())
+        Self(SpdxOr::from((allowed, normalized.trim())).0)
     }
+}
 
-    fn eval_or(&self, expr: &str) -> bool {
-        let stripped = Self::strip_outer_parens(expr);
-        let parts = Self::split_top_level(stripped, b"OR");
+struct SpdxOr(bool);
+
+impl From<(&BTreeSet<&'static str>, &str)> for SpdxOr {
+    fn from((allowed, expr): (&BTreeSet<&'static str>, &str)) -> Self {
+        let stripped = StrippedSpdx::from(expr).0;
+        let parts = SplitSpdx::from((stripped, b"OR".as_slice())).0;
         if parts.len() > 1 {
-            return parts.into_iter().any(|part| self.eval_or(part));
+            return Self(parts.into_iter().any(|part| Self::from((allowed, part)).0));
         }
-        self.eval_and(stripped)
+        Self(SpdxAnd::from((allowed, stripped)).0)
     }
+}
 
-    fn eval_and(&self, expr: &str) -> bool {
-        let stripped = Self::strip_outer_parens(expr);
-        let parts = Self::split_top_level(stripped, b"AND");
+struct SpdxAnd(bool);
+
+impl From<(&BTreeSet<&'static str>, &str)> for SpdxAnd {
+    fn from((allowed, expr): (&BTreeSet<&'static str>, &str)) -> Self {
+        let stripped = StrippedSpdx::from(expr).0;
+        let parts = SplitSpdx::from((stripped, b"AND".as_slice())).0;
         if parts.len() > 1 {
-            return parts.into_iter().all(|part| self.eval_or(part));
+            return Self(
+                parts
+                    .into_iter()
+                    .all(|part| SpdxOr::from((allowed, part)).0),
+            );
         }
-        self.allowed.contains(stripped)
+        Self(allowed.contains(stripped))
     }
+}
 
-    fn strip_outer_parens(mut expr: &str) -> &str {
+struct StrippedSpdx<'a>(&'a str);
+
+impl<'a> From<&'a str> for StrippedSpdx<'a> {
+    fn from(mut expr: &'a str) -> Self {
         loop {
             let trimmed = expr.trim();
             if !(trimmed.starts_with('(') && trimmed.ends_with(')')) {
-                return trimmed;
+                return Self(trimmed);
             }
             let mut depth = 0usize;
             let wraps_all = trimmed.char_indices().all(|(index, ch)| {
@@ -145,16 +151,20 @@ impl<'a> SpdxEvaluator<'a> {
                 true
             });
             if !wraps_all {
-                return trimmed;
+                return Self(trimmed);
             }
             let Some(inner) = trimmed.strip_prefix('(').and_then(|s| s.strip_suffix(')')) else {
-                return trimmed;
+                return Self(trimmed);
             };
             expr = inner;
         }
     }
+}
 
-    fn split_top_level<'b>(expr: &'b str, operator: &[u8]) -> Vec<&'b str> {
+struct SplitSpdx<'a>(Vec<&'a str>);
+
+impl<'a> From<(&'a str, &[u8])> for SplitSpdx<'a> {
+    fn from((expr, operator): (&'a str, &[u8])) -> Self {
         let mut parts = Vec::new();
         let mut depth = 0usize;
         let mut start = 0usize;
@@ -164,53 +174,51 @@ impl<'a> SpdxEvaluator<'a> {
             match bytes[index] {
                 b'(' => depth += 1,
                 b')' => depth = depth.saturating_sub(1),
-                _ if depth == 0 && Self::is_operator_at(bytes, index, operator) => {
-                    parts.push(expr.get(start..index).unwrap_or_default().trim());
-                    index += operator.len();
-                    start = index;
-                    continue;
+                _ if depth == 0 => {
+                    let end = index + operator.len();
+                    let matches_operator = end <= bytes.len()
+                        && &bytes[index..end] == operator
+                        && index > 0
+                        && (bytes[index - 1].is_ascii_whitespace() || bytes[index - 1] == b')')
+                        && end < bytes.len()
+                        && (bytes[end].is_ascii_whitespace() || bytes[end] == b'(');
+                    if matches_operator {
+                        parts.push(expr.get(start..index).unwrap_or_default().trim());
+                        index += operator.len();
+                        start = index;
+                        continue;
+                    }
                 }
                 _ => {}
             }
             index += 1;
         }
         parts.push(expr.get(start..).unwrap_or_default().trim());
-        parts
-    }
-
-    fn is_operator_at(bytes: &[u8], index: usize, operator: &[u8]) -> bool {
-        let end = index + operator.len();
-        if end > bytes.len() || &bytes[index..end] != operator {
-            return false;
-        }
-        let left_ok =
-            index > 0 && (bytes[index - 1].is_ascii_whitespace() || bytes[index - 1] == b')');
-        let right_ok =
-            end < bytes.len() && (bytes[end].is_ascii_whitespace() || bytes[end] == b'(');
-        left_ok && right_ok
+        Self(parts)
     }
 }
 
-struct MetadataGraph<'a> {
-    packages: &'a [serde_json::Value],
-    deps_by_id: BTreeMap<&'a str, &'a serde_json::Value>,
-}
+struct SdkClosure<'a>(BTreeSet<&'a str>);
 
-impl<'a> MetadataGraph<'a> {
-    fn new(packages: &'a [serde_json::Value], nodes: &'a [serde_json::Value]) -> Self {
-        let deps_by_id = nodes
+impl<'a>
+    From<(
+        &'a [serde_json::Value],
+        &'a [serde_json::Value],
+        &BTreeSet<&str>,
+    )> for SdkClosure<'a>
+{
+    fn from(
+        (packages, nodes, roots): (
+            &'a [serde_json::Value],
+            &'a [serde_json::Value],
+            &BTreeSet<&str>,
+        ),
+    ) -> Self {
+        let deps_by_id: BTreeMap<&'a str, &'a serde_json::Value> = nodes
             .iter()
             .filter_map(|node| Some((node.get("id")?.as_str()?, node)))
             .collect();
-        Self {
-            packages,
-            deps_by_id,
-        }
-    }
-
-    fn closure(&self, roots: &BTreeSet<&str>) -> BTreeSet<&'a str> {
-        let mut stack: Vec<&'a str> = self
-            .packages
+        let mut stack: Vec<&'a str> = packages
             .iter()
             .filter_map(|pkg| {
                 let name = pkg.get("name")?.as_str()?;
@@ -223,8 +231,7 @@ impl<'a> MetadataGraph<'a> {
             if !visited.insert(id) {
                 continue;
             }
-            let Some(deps) = self
-                .deps_by_id
+            let Some(deps) = deps_by_id
                 .get(id)
                 .and_then(|node| node.get("deps"))
                 .and_then(serde_json::Value::as_array)
@@ -249,7 +256,7 @@ impl<'a> MetadataGraph<'a> {
                 }
             }
         }
-        visited
+        Self(visited)
     }
 }
 
@@ -260,18 +267,18 @@ mod tests {
     #[test]
     fn license_audit_accepts_permissive_dual_options_and_rejects_gpl_only() {
         let audit = LicenseAudit::default();
-        assert!(audit.is_expression_allowed("MIT OR Apache-2.0"));
-        assert!(audit.is_expression_allowed("Apache-2.0 OR GPL-2.0-only"));
-        assert!(audit.is_expression_allowed("MIT OR Apache-2.0 OR LGPL-2.1-or-later"));
-        assert!(audit.is_expression_allowed("(MIT OR Apache-2.0) AND Unicode-3.0"));
-        assert!(audit.is_expression_allowed("MIT/Apache-2.0"));
-        assert!(audit.is_expression_allowed("MPL-2.0"));
-        assert!(audit.is_expression_allowed("MIT OR GPL-3.0-only AND GPL-2.0-only"));
-        assert!(audit.is_expression_allowed("(MIT OR Apache-2.0)AND BSD-3-Clause"));
-        assert!(!audit.is_expression_allowed("(MIT OR GPL-3.0-only) AND GPL-2.0-only"));
-        assert!(!audit.is_expression_allowed("é"));
-        assert!(!audit.is_expression_allowed("GPL-3.0-or-later"));
-        assert!(!audit.is_expression_allowed("MIT AND GPL-3.0-only"));
-        assert!(!audit.is_expression_allowed("AGPL-3.0-only"));
+        assert!(SpdxAllowed::from((&audit.allowed, "MIT OR Apache-2.0")).0);
+        assert!(SpdxAllowed::from((&audit.allowed, "Apache-2.0 OR GPL-2.0-only")).0);
+        assert!(SpdxAllowed::from((&audit.allowed, "MIT OR Apache-2.0 OR LGPL-2.1-or-later")).0);
+        assert!(SpdxAllowed::from((&audit.allowed, "(MIT OR Apache-2.0) AND Unicode-3.0")).0);
+        assert!(SpdxAllowed::from((&audit.allowed, "MIT/Apache-2.0")).0);
+        assert!(SpdxAllowed::from((&audit.allowed, "MPL-2.0")).0);
+        assert!(SpdxAllowed::from((&audit.allowed, "MIT OR GPL-3.0-only AND GPL-2.0-only")).0);
+        assert!(SpdxAllowed::from((&audit.allowed, "(MIT OR Apache-2.0)AND BSD-3-Clause")).0);
+        assert!(!SpdxAllowed::from((&audit.allowed, "(MIT OR GPL-3.0-only) AND GPL-2.0-only")).0);
+        assert!(!SpdxAllowed::from((&audit.allowed, "é")).0);
+        assert!(!SpdxAllowed::from((&audit.allowed, "GPL-3.0-or-later")).0);
+        assert!(!SpdxAllowed::from((&audit.allowed, "MIT AND GPL-3.0-only")).0);
+        assert!(!SpdxAllowed::from((&audit.allowed, "AGPL-3.0-only")).0);
     }
 }

@@ -21,40 +21,17 @@ pub(super) struct SourceWrite {
     pub(super) source: Option<usize>,
 }
 
-impl Compilation {
-    pub(super) fn source(&self, arguments: &[Option<String>]) -> Option<usize> {
-        let name = concrete(&self.name, arguments)?;
-        let targets = self.target_paths(&name);
-        let mut written = BTreeMap::new();
-        for write in &self.writes {
-            let mut resolved = Vec::new();
-            for part in &write.path {
-                let part = concrete(part, arguments)?;
-                resolved.extend(project::relative(&part)?);
-            }
-            written.insert(resolved, write.source);
-        }
-        let mut selected = None;
-        for target in targets {
-            let Some(source) = written.get(&target) else {
-                continue;
-            };
-            if selected.is_some() {
-                return None;
-            }
-            selected = Some(*source);
-        }
-        selected.flatten()
-    }
+struct TargetPaths(Vec<Vec<String>>);
 
-    fn target_paths(&self, name: &str) -> Vec<Vec<String>> {
-        let manifest = &self.manifest;
-        let kind = self.kind.as_str();
+impl From<(&Compilation, &str)> for TargetPaths {
+    fn from((compilation, name): (&Compilation, &str)) -> Self {
+        let manifest = &compilation.manifest;
+        let kind = compilation.kind.as_str();
         let group = match kind {
             "--example" => "example",
             "--bin" => "bin",
             "--lib" => "lib",
-            _ => return Vec::new(),
+            _ => return Self(Vec::new()),
         };
         if group == "lib" {
             let path = manifest
@@ -62,7 +39,7 @@ impl Compilation {
                 .and_then(|value| value.get("path"))
                 .and_then(toml::Value::as_str)
                 .unwrap_or("src/lib.rs");
-            return project::relative(path).into_iter().collect();
+            return Self(project::relative(path).into_iter().collect());
         }
         if let Some(targets) = manifest.get(group).and_then(toml::Value::as_array) {
             for target in targets {
@@ -70,7 +47,7 @@ impl Compilation {
                     continue;
                 }
                 if let Some(path) = target.get("path").and_then(toml::Value::as_str) {
-                    return project::relative(path).into_iter().collect();
+                    return Self(project::relative(path).into_iter().collect());
                 }
             }
         }
@@ -85,11 +62,11 @@ impl Compilation {
             .and_then(toml::Value::as_bool)
             == Some(false)
         {
-            return Vec::new();
+            return Self(Vec::new());
         }
         let parts = match project::relative(name) {
             Some(parts) if parts.len() == 1 => parts,
-            _ => return Vec::new(),
+            _ => return Self(Vec::new()),
         };
         let prefix = if group == "example" {
             vec!["examples".into()]
@@ -111,7 +88,43 @@ impl Compilation {
         {
             paths.push(vec!["src".into(), "main.rs".into()]);
         }
-        paths
+        Self(paths)
+    }
+}
+
+struct ResolvedSource(Option<usize>);
+
+impl From<(&Compilation, &[Option<String>])> for ResolvedSource {
+    fn from((compilation, arguments): (&Compilation, &[Option<String>])) -> Self {
+        let Some(name) = concrete(&compilation.name, arguments) else {
+            return Self(None);
+        };
+        let targets = TargetPaths::from((compilation, name.as_str())).0;
+        let mut written = BTreeMap::new();
+        for write in &compilation.writes {
+            let mut resolved = Vec::new();
+            for part in &write.path {
+                let Some(part) = concrete(part, arguments) else {
+                    return Self(None);
+                };
+                let Some(relative) = project::relative(&part) else {
+                    return Self(None);
+                };
+                resolved.extend(relative);
+            }
+            written.insert(resolved, write.source);
+        }
+        let mut selected = None;
+        for target in targets {
+            let Some(source) = written.get(&target) else {
+                continue;
+            };
+            if selected.is_some() {
+                return Self(None);
+            }
+            selected = Some(*source);
+        }
+        Self(selected.flatten())
     }
 }
 
@@ -172,7 +185,7 @@ pub(super) fn record_tuple_call(
             arguments.push(literal);
         }
         for compilation in compilations {
-            let Some(position) = compilation.source(&arguments) else {
+            let Some(position) = ResolvedSource::from((compilation, arguments.as_slice())).0 else {
                 continue;
             };
             let Some(Expr::Path(argument)) = call.args.iter().nth(position) else {
