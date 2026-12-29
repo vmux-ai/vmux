@@ -459,6 +459,7 @@ mod tests {
     use super::*;
     use crate::settings::SpaceOverrides;
     use vmux_contract::layout::space::SpaceId;
+    use vmux_feature::settings::SettingsSection;
 
     #[test]
     fn external_reload_removing_active_space_activates_surviving_space() {
@@ -497,7 +498,7 @@ mod tests {
             .any(|(id, active)| id.0 == "alpha" && active);
         assert!(alpha_active);
 
-        <SpaceConfig as vmux_feature::settings::SettingsSection>::get_mut_in(app.world_mut())
+        <SpaceConfig as SettingsSection>::get_mut_in(app.world_mut())
             .unwrap()
             .spaces
             .remove("alpha");

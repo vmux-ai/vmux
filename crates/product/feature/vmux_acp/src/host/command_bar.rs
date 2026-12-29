@@ -12,6 +12,7 @@ use vmux_feature::command::{CommandBarWorkDirectory, ContributedPage};
 use super::acp::environment::AcpEnvConfig;
 use super::acp::installed::{InstalledAgent, InstalledSet};
 use super::acp::registry::RegistryAgent;
+use super::local_models::LocalAgentAllowed;
 use vmux_contract::session::Route as SessionRoute;
 
 pub(super) struct CommandBarPlugin;
@@ -113,12 +114,7 @@ fn publish(
                     shortcut: String::new(),
                     prompt_target: true,
                     startup: false,
-                    is_local: crate::host::local_models::LocalAgentAllowed::from((
-                        agent.id.as_str(),
-                        None,
-                        env.as_deref(),
-                    ))
-                    .0,
+                    is_local: LocalAgentAllowed::from((agent.id.as_str(), None, env.as_deref())).0,
                     ..Default::default()
                 },
             },

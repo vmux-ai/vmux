@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::OperationState;
+use vmux_os::installer::activation::ActivationSet;
 use vmux_profile::ActiveProfileQuery;
 use vmux_tool::state::{InstallRequest, OperationKey, UninstallRequest, UpdateRequest};
 use vmux_tool::{
@@ -26,7 +27,7 @@ impl Plugin for AcpToolPlugin {
                 Update,
                 (ToolPhase::Cancel, ToolPhase::Complete)
                     .chain()
-                    .before(vmux_os::installer::activation::ActivationSet)
+                    .before(ActivationSet)
                     .before(vmux_job::JobSet::Submit),
             )
             .add_systems(

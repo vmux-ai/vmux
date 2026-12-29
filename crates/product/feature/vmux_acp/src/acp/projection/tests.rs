@@ -1,3 +1,4 @@
+use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -9,8 +10,10 @@ use agent_client_protocol::schema::v1::{
 };
 use bevy_ecs::system::RunSystemOnce;
 use tokio::sync::{broadcast, mpsc, oneshot};
-use vmux_api::protocol::{AgentFileTouched, AgentPayload, ServiceMessage, SharedEvent};
-use vmux_api::session::AssistantBlock;
+use vmux_api::protocol::{
+    AgentFileTouched, AgentPayload, AgentPromptEnvelope, ServiceMessage, SharedEvent,
+};
+use vmux_api::session::{AssistantBlock, ToolKind as SessionToolKind};
 use vmux_ecs::ProcessId;
 use vmux_process::Runtime;
 
@@ -177,7 +180,7 @@ fn tool_kind_survives_title_changes_and_updates_without_kind_metadata() {
         panic!("assistant tool");
     };
     assert!(
-        matches!(blocks.first(), Some(AssistantBlock::ToolUse { kind: Some(vmux_api::session::ToolKind::Read), name, .. }) if name == "Execute command")
+        matches!(blocks.first(), Some(AssistantBlock::ToolUse { kind: Some(SessionToolKind::Read), name, .. }) if name == "Execute command")
     );
 }
 
@@ -185,7 +188,7 @@ fn tool_kind_survives_title_changes_and_updates_without_kind_metadata() {
 fn session_info_worktree_metadata_emits_workspace_change() {
     let project = tempfile::tempdir().unwrap();
     let working = project.path().join("quiet-amber-wolf");
-    std::fs::create_dir(&working).unwrap();
+    fs::create_dir(&working).unwrap();
     let working_path = working.to_string_lossy().into_owned();
     let project_path = project.path().to_string_lossy().into_owned();
     let mut meta = serde_json::Map::new();
@@ -420,10 +423,8 @@ fn session_info_update_ignores_truncated_handoff_envelope_and_unwraps_full_envel
             .any(|message| matches!(message, ServiceMessage::AcpSessionTitleUpdated { .. }))
     );
 
-    let full = vmux_api::protocol::AgentPromptEnvelope::compose(
-        "Plan a relaxed city bike build",
-        Some("private context"),
-    );
+    let full =
+        AgentPromptEnvelope::compose("Plan a relaxed city bike build", Some("private context"));
     let unwrapped = fixture.apply(SessionUpdate::SessionInfoUpdate(
         SessionInfoUpdate::new().title(full),
     ));

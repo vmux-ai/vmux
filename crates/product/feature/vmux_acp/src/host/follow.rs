@@ -7,13 +7,13 @@ use bevy_ecs::relationship::Relationship;
 use vmux_api::protocol::{
     AgentFileSearch, AgentFileTouched, AgentPayload, FileTouchKind, ProcessId,
 };
-use vmux_contract::agent::AgentRequestReady;
+use vmux_contract::agent::{AgentRequestDispatchSet, AgentRequestReady};
 use vmux_contract::event::{
     ExplorerSearchFile, ExplorerSearchMatch, FILE_PAGE_URL, FileViewMode, FileViewModeRequest,
     GlobalSearchRequest,
 };
 use vmux_contract::layout::pane::{OpenBesideRequest, Pane};
-use vmux_contract::layout::stack::{ActivatePane, Stack};
+use vmux_contract::layout::stack::{ActivatePane, ActiveStack, ProfileId, Stack};
 use vmux_contract::layout::tab::Tab;
 use vmux_contract::session::{LiveViewPolicy, Session, SessionId};
 use vmux_ecs::page::{PageManifest, PagePlacement};
@@ -52,7 +52,7 @@ impl Plugin for FollowPlugin {
                     .in_set(DomainSet::Command)
                     .after(ServiceMessageSet)
                     .after(super::command::CommandSet::Commands)
-                    .after(vmux_contract::agent::AgentRequestDispatchSet),
+                    .after(AgentRequestDispatchSet),
             )
             .add_systems(Update, present_process.after(ServiceMessageSet))
             .add_systems(
@@ -411,8 +411,8 @@ fn apply_file_touch(
         }
         if let Some(pane) = preview.activate_pane {
             activate.write(ActivatePane {
-                profile: vmux_contract::layout::stack::ProfileId::from(preview.profile_key.clone()),
-                active: vmux_contract::layout::stack::ActiveStack {
+                profile: ProfileId::from(preview.profile_key.clone()),
+                active: ActiveStack {
                     tab: None,
                     pane: Some(pane),
                     stack: None,

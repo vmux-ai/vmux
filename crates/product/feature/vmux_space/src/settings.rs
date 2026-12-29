@@ -1,8 +1,9 @@
 use std::collections::BTreeMap;
 
 use bevy_ecs::prelude::Component;
+use ron::extensions::Extensions;
 use serde::{Deserialize, Serialize};
-use vmux_feature::settings::SettingsSection;
+use vmux_feature::settings::{SettingsError, SettingsSection};
 
 pub use access::SpaceProjectRecord;
 pub use policy::{
@@ -73,35 +74,32 @@ impl SettingsSection for SpaceConfig {
         }
     }
 
-    fn apply_ron(
-        &mut self,
-        raw_fields: &BTreeMap<String, String>,
-    ) -> Result<(), vmux_feature::settings::SettingsError> {
-        let options = ron::Options::default()
-            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
+    fn apply_ron(&mut self, raw_fields: &BTreeMap<String, String>) -> Result<(), SettingsError> {
+        let options = ron::Options::default().with_default_extension(Extensions::IMPLICIT_SOME);
         if let Some(raw_spaces) = raw_fields.get("spaces") {
-            self.spaces = options.from_str(raw_spaces).map_err(|error| {
-                vmux_feature::settings::SettingsError::InvalidRon {
-                    section: "'spaces'".to_string(),
-                    detail: error.to_string(),
-                }
-            })?;
+            self.spaces =
+                options
+                    .from_str(raw_spaces)
+                    .map_err(|error| SettingsError::InvalidRon {
+                        section: "'spaces'".to_string(),
+                        detail: error.to_string(),
+                    })?;
         }
         if let Some(raw_projects) = raw_fields.get("projects") {
-            self.projects = options.from_str(raw_projects).map_err(|error| {
-                vmux_feature::settings::SettingsError::InvalidRon {
-                    section: "'projects'".to_string(),
-                    detail: error.to_string(),
-                }
-            })?;
+            self.projects =
+                options
+                    .from_str(raw_projects)
+                    .map_err(|error| SettingsError::InvalidRon {
+                        section: "'projects'".to_string(),
+                        detail: error.to_string(),
+                    })?;
         }
         self.normalize();
         Ok(())
     }
 
     fn needs_migration(raw_fields: &BTreeMap<String, String>) -> bool {
-        let options = ron::Options::default()
-            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
+        let options = ron::Options::default().with_default_extension(Extensions::IMPLICIT_SOME);
         if let Some(raw_projects) = raw_fields.get("projects")
             && let Ok(projects) = options.from_str::<Vec<SpaceProject>>(raw_projects)
             && projects.iter().any(|project| project.id.is_empty())

@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use crate::host::{
     CefPointerHitCheck, CefPointerHitRect, CefPointerHitRegions, LayoutPointerCapture,
 };
@@ -25,6 +27,7 @@ use vmux_contract::layout::{
 };
 use vmux_contract::overlay::{OverlayShownInline, OverlayState, WindowOverlay};
 use vmux_ecs::input::{PointerButtons, PointerCapture, PointerState, PointerUpdated};
+use vmux_ecs::time::Clock;
 use vmux_ecs::{KeyboardOwner, PointerSet};
 use vmux_flex::prelude::{ComputedNode, Node, Visibility};
 
@@ -453,21 +456,21 @@ fn log_command_bar_keyboard(
     }
 }
 
-pub(crate) const RECENT_INTERACTION_WINDOW: std::time::Duration = std::time::Duration::from_secs(2);
+pub(crate) const RECENT_INTERACTION_WINDOW: Duration = Duration::from_secs(2);
 
 #[derive(Component)]
 pub(crate) struct RecentBrowserInteraction {
-    pub(crate) at: std::time::Instant,
+    pub(crate) at: Instant,
 }
 
 impl RecentBrowserInteraction {
     pub(crate) fn now() -> Self {
         Self {
-            at: vmux_ecs::time::Clock::real().now(),
+            at: Clock::real().now(),
         }
     }
 
-    pub(crate) fn at(at: std::time::Instant) -> Self {
+    pub(crate) fn at(at: Instant) -> Self {
         Self { at }
     }
 }
@@ -477,7 +480,7 @@ fn track_pointer_interaction(
     mut mouse_wheels: MessageReader<MouseWheel>,
     focus: FocusedStack,
     browsers: Query<&ChildOf, With<Browser>>,
-    clock: Option<Res<vmux_ecs::time::Clock>>,
+    clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
     let mut mouse_pressed = false;
@@ -502,7 +505,7 @@ fn track_keyboard_interaction(
     mut keyboard: PopulatedMessageReader<KeyboardInput>,
     focus: FocusedStack,
     browsers: Query<&ChildOf, With<Browser>>,
-    clock: Option<Res<vmux_ecs::time::Clock>>,
+    clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
     let mut key_pressed = false;
@@ -526,6 +529,7 @@ fn track_keyboard_interaction(
 mod tests {
     use super::*;
     use vmux_ecs::input::{PointerInput, PointerTransition};
+    use vmux_ecs::time::TimePlugin as VmuxTimePlugin;
 
     #[derive(Resource, Default)]
     struct Dismissals(usize);
@@ -601,7 +605,7 @@ mod tests {
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             bevy_input::InputPlugin,
-            vmux_ecs::time::TimePlugin,
+            VmuxTimePlugin,
             InputPlugin,
             crate::frame_rate::FrameRatePlugin,
         ))

@@ -1,5 +1,13 @@
-use super::*;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use vmux_api::protocol::{AcpSessionConfig, AcpSessionConfigValue};
+use vmux_contract::agent::AgentRequestDispatchPlugin;
+use vmux_contract::session::preferences::ProfileRequested;
 use vmux_ecs::EntityTarget;
+use vmux_session::preferences::PreferencesPlugin;
+
+use super::*;
 
 fn pending_for(app: &mut App, session: Entity) -> Vec<PendingAcpSessionConfig> {
     app.world_mut()
@@ -10,11 +18,7 @@ fn pending_for(app: &mut App, session: Entity) -> Vec<PendingAcpSessionConfig> {
         .collect()
 }
 
-fn display_value_for(
-    app: &mut App,
-    session: Entity,
-    config: &vmux_api::protocol::AcpSessionConfig,
-) -> String {
+fn display_value_for(app: &mut App, session: Entity, config: &AcpSessionConfig) -> String {
     pending_for(app, session)
         .into_iter()
         .find(|entry| entry.config_id == config.config_id)
@@ -41,20 +45,20 @@ fn model_selection_emits_remembered_state_before_response() {
             vmux_ecs::Cwd("/tmp".into()),
             vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::default()),
             AcpSessionConfigState {
-                configs: vec![vmux_api::protocol::AcpSessionConfig {
+                configs: vec![AcpSessionConfig {
                     config_id: Some("model".into()),
                     name: "Model".into(),
                     description: None,
                     category: Some("model".into()),
                     current_value: "default".into(),
                     values: vec![
-                        vmux_api::protocol::AcpSessionConfigValue {
+                        AcpSessionConfigValue {
                             value: "default".into(),
                             name: "Default".into(),
                             description: None,
                             group: None,
                         },
-                        vmux_api::protocol::AcpSessionConfigValue {
+                        AcpSessionConfigValue {
                             value: "fable".into(),
                             name: "Fable".into(),
                             description: None,
@@ -169,20 +173,20 @@ fn mode_selection_updates_cached_state_before_response() {
             vmux_ecs::Cwd("/tmp".into()),
             vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::default()),
             AcpSessionConfigState {
-                configs: vec![vmux_api::protocol::AcpSessionConfig {
+                configs: vec![AcpSessionConfig {
                     config_id: None,
                     name: "Mode".into(),
                     description: None,
                     category: Some("mode".into()),
                     current_value: "ask".into(),
                     values: vec![
-                        vmux_api::protocol::AcpSessionConfigValue {
+                        AcpSessionConfigValue {
                             value: "ask".into(),
                             name: "Ask".into(),
                             description: None,
                             group: None,
                         },
-                        vmux_api::protocol::AcpSessionConfigValue {
+                        AcpSessionConfigValue {
                             value: "auto".into(),
                             name: "Auto Allow".into(),
                             description: None,
@@ -249,13 +253,13 @@ fn acp_mode_catalog_remembers_the_session_agent_identity() {
         vmux_ecs::Cwd("/tmp".into()),
         vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::default()),
         AcpSessionConfigState {
-            configs: vec![vmux_api::protocol::AcpSessionConfig {
+            configs: vec![AcpSessionConfig {
                 config_id: Some("mode".into()),
                 name: "Mode".into(),
                 description: None,
                 category: Some("mode".into()),
                 current_value: "agent".into(),
-                values: vec![vmux_api::protocol::AcpSessionConfigValue {
+                values: vec![AcpSessionConfigValue {
                     value: "agent".into(),
                     name: "Agent".into(),
                     description: None,
@@ -289,15 +293,13 @@ fn fresh_agent_session_applies_last_used_model() {
         )
         .unwrap();
     app.add_plugins((
-        vmux_contract::agent::AgentRequestDispatchPlugin,
+        AgentRequestDispatchPlugin,
         vmux_job::JobsPlugin,
-        vmux_session::preferences::PreferencesPlugin,
+        PreferencesPlugin,
         super::ConfigPlugin,
     ));
     app.world_mut()
-        .write_message(vmux_contract::session::preferences::ProfileRequested(
-            directory.path().to_path_buf(),
-        ));
+        .write_message(ProfileRequested(directory.path().to_path_buf()));
     let stack = app
         .world_mut()
         .spawn((
@@ -307,20 +309,20 @@ fn fresh_agent_session_applies_last_used_model() {
             vmux_ecs::Cwd("/tmp".into()),
             vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::default()),
             AcpSessionConfigState {
-                configs: vec![vmux_api::protocol::AcpSessionConfig {
+                configs: vec![AcpSessionConfig {
                     config_id: Some("model".into()),
                     name: "Model".into(),
                     description: None,
                     category: Some("model".into()),
                     current_value: "default".into(),
                     values: vec![
-                        vmux_api::protocol::AcpSessionConfigValue {
+                        AcpSessionConfigValue {
                             value: "default".into(),
                             name: "Default".into(),
                             description: None,
                             group: None,
                         },
-                        vmux_api::protocol::AcpSessionConfigValue {
+                        AcpSessionConfigValue {
                             value: "fable".into(),
                             name: "Fable".into(),
                             description: None,
@@ -339,7 +341,7 @@ fn fresh_agent_session_applies_last_used_model() {
         },
     ));
 
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let deadline = Instant::now() + Duration::from_secs(3);
     loop {
         app.update();
         let model = app
@@ -355,10 +357,10 @@ fn fresh_agent_session_applies_last_used_model() {
             break;
         }
         assert!(
-            std::time::Instant::now() < deadline,
+            Instant::now() < deadline,
             "stored model did not apply after loading"
         );
-        std::thread::sleep(std::time::Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
 
     let model = app

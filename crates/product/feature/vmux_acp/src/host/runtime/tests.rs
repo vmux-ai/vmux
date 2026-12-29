@@ -1,20 +1,31 @@
-use super::super::prompt_workspace::AcpWorkspaceState;
-use bevy_ecs::system::RunSystemOnce;
-use vmux_api::protocol::AcpSessionConfigValue;
-use vmux_ecs::Cwd;
-use vmux_ecs::ProcessId;
-use vmux_test::{Driver, TempDir};
+use std::fs::{self, OpenOptions};
+use std::path::PathBuf;
+use std::process::Command;
+use std::thread;
+use std::time::{Duration, Instant};
 
+use bevy_ecs::system::RunSystemOnce;
+use vmux_api::protocol::{AcpSessionConfigValue, AgentAttachment};
+use vmux_contract::session::preferences::{ProfileRequested, RememberMode};
+use vmux_contract::session::{
+    Authentication, Preparation, PreparationPhase, PromptQueue, QueuedPromptReads, RunError,
+};
+use vmux_contract::space::{PendingProject, RepositoryNeedsWorktree};
+use vmux_ecs::{Cwd, ProcessId};
+use vmux_git::worktree::CheckoutInfo;
+use vmux_os::installer::activation::PackageActivationPlugin;
+use vmux_session::preferences::PreferencesPlugin;
+use vmux_test::{Driver, TempDir};
+use vmux_tool::io::ObservationIoPlugin;
+
+use super::super::prompt_workspace::AcpWorkspaceState;
 use super::*;
+use crate::host::model_selection::{AgentPreferences, Kind};
 
 pub(super) struct TestSession;
 
 impl TestSession {
-    pub(super) fn bundle(
-        agent: &str,
-        sid: &str,
-        cwd: impl Into<std::path::PathBuf>,
-    ) -> impl Bundle {
+    pub(super) fn bundle(agent: &str, sid: &str, cwd: impl Into<PathBuf>) -> impl Bundle {
         (
             Session,
             SessionId(sid.into()),
@@ -39,43 +50,37 @@ impl DispatchFixture {
             bevy_time::TimePlugin,
             vmux_feature::RegistryPlugin,
             vmux_job::JobsPlugin,
-            vmux_tool::io::ObservationIoPlugin,
-            vmux_os::installer::activation::PackageActivationPlugin,
+            ObservationIoPlugin,
+            PackageActivationPlugin,
             vmux_session::QueuePlugin,
-            vmux_session::preferences::PreferencesPlugin,
+            PreferencesPlugin,
             super::RuntimePlugin,
         ));
         app.world_mut()
-            .write_message(vmux_contract::session::preferences::ProfileRequested(
-                directory.path().to_path_buf(),
-            ));
+            .write_message(ProfileRequested(directory.path().to_path_buf()));
         let session = app
             .world_mut()
             .spawn((
                 TestSession::bundle("mock", "queue-session", "/tmp"),
-                vmux_contract::session::PromptQueue::default(),
+                PromptQueue::default(),
                 state,
             ))
             .id();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             app.update();
             if app
                 .world_mut()
-                .run_system_once(
-                    |preferences: crate::host::model_selection::AgentPreferences| {
-                        preferences.ready(crate::host::model_selection::Kind::Modes)
-                    },
-                )
+                .run_system_once(|preferences: AgentPreferences| preferences.ready(Kind::Modes))
                 .unwrap()
             {
                 break;
             }
             assert!(
-                std::time::Instant::now() < deadline,
+                Instant::now() < deadline,
                 "dispatch preferences did not load"
             );
-            std::thread::sleep(std::time::Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
         Self {
             app,
@@ -84,12 +89,7 @@ impl DispatchFixture {
         }
     }
 
-    fn enqueue(
-        &mut self,
-        session: Entity,
-        text: &str,
-        media: Vec<vmux_api::protocol::AgentAttachment>,
-    ) {
+    fn enqueue(&mut self, session: Entity, text: &str, media: Vec<AgentAttachment>) {
         let text = text.to_string();
         self.app
             .world_mut()
@@ -109,21 +109,21 @@ fn queued_work_waits_for_preparation_and_authentication_to_finish() {
     for stage in 0..3 {
         let mut fixture = DispatchFixture::new(RunState::Idle);
         let preparation = match stage {
-            0 => vmux_contract::session::Preparation {
-                phase: vmux_contract::session::PreparationPhase::Preparing,
+            0 => Preparation {
+                phase: PreparationPhase::Preparing,
                 ..Default::default()
             },
-            1 => vmux_contract::session::Preparation {
-                phase: vmux_contract::session::PreparationPhase::Installing,
+            1 => Preparation {
+                phase: PreparationPhase::Installing,
                 detail: "Install".into(),
                 percent: None,
             },
-            _ => vmux_contract::session::Preparation::default(),
+            _ => Preparation::default(),
         };
         fixture.app.world_mut().entity_mut(fixture.session).insert((
             AcpSpawnQueued,
             preparation,
-            vmux_contract::session::Authentication {
+            Authentication {
                 active: stage == 2,
                 ..Default::default()
             },
@@ -131,10 +131,11 @@ fn queued_work_waits_for_preparation_and_authentication_to_finish() {
         fixture.enqueue(fixture.session, "queued work", Vec::new());
         fixture.app.update();
         assert!(fixture.requests().is_empty());
-        fixture.app.world_mut().entity_mut(fixture.session).insert((
-            vmux_contract::session::Preparation::default(),
-            vmux_contract::session::Authentication::default(),
-        ));
+        fixture
+            .app
+            .world_mut()
+            .entity_mut(fixture.session)
+            .insert((Preparation::default(), Authentication::default()));
         fixture.app.update();
         assert!(
             matches!(fixture.requests().as_slice(), [ServiceRequest(ClientMessage::Shared(SharedMessage::AgentInput { text, .. }))] if text == "queued work")
@@ -186,9 +187,7 @@ fn refused_dispatch_retains_the_prompt_until_the_session_is_rearmed() {
         .app
         .world_mut()
         .entity_mut(fixture.session)
-        .insert(vmux_contract::session::RunError(
-            "thread already has an active writer".into(),
-        ));
+        .insert(RunError("thread already has an active writer".into()));
     fixture.enqueue(fixture.session, "retained", Vec::new());
     fixture
         .app
@@ -212,13 +211,13 @@ fn refused_dispatch_retains_the_prompt_until_the_session_is_rearmed() {
 #[test]
 fn flushed_dispatch_keeps_attachment_order_and_other_sessions_separate() {
     let mut fixture = DispatchFixture::new(RunState::Idle);
-    let first = vmux_api::protocol::AgentAttachment {
+    let first = AgentAttachment {
         path: "/tmp/first.png".into(),
         name: "first".into(),
         mime_type: "image/png".into(),
         size: 1,
     };
-    let second = vmux_api::protocol::AgentAttachment {
+    let second = AgentAttachment {
         path: "/tmp/second.png".into(),
         name: "second".into(),
         mime_type: "image/png".into(),
@@ -244,7 +243,7 @@ fn flushed_dispatch_keeps_attachment_order_and_other_sessions_separate() {
         .world_mut()
         .spawn((
             TestSession::bundle("mock", "other", "/tmp"),
-            vmux_contract::session::PromptQueue::default(),
+            PromptQueue::default(),
             RunState::Idle,
             AcpSpawnQueued,
         ))
@@ -281,12 +280,12 @@ fn flushed_dispatch_keeps_attachment_order_and_other_sessions_separate() {
 #[test]
 fn queued_prompts_wait_for_stored_modes_and_use_current_agent_preferences_once() {
     let directory = tempfile::tempdir().unwrap();
-    std::fs::write(
+    fs::write(
         directory.path().join("agent-modes.json"),
         r#"{"one":{"selected":"auto","modes":[{"id":"auto","name":"Auto"},{"id":"ask","name":"Ask"}]},"two":{"selected":"ask","modes":[]}}"#,
     )
     .unwrap();
-    let lock = std::fs::OpenOptions::new()
+    let lock = OpenOptions::new()
         .create(true)
         .truncate(false)
         .read(true)
@@ -299,16 +298,14 @@ fn queued_prompts_wait_for_stored_modes_and_use_current_agent_preferences_once()
         bevy_app::TaskPoolPlugin::default(),
         vmux_feature::RegistryPlugin,
         vmux_job::JobsPlugin,
-        vmux_tool::io::ObservationIoPlugin,
-        vmux_os::installer::activation::PackageActivationPlugin,
-        vmux_session::preferences::PreferencesPlugin,
+        ObservationIoPlugin,
+        PackageActivationPlugin,
+        PreferencesPlugin,
         vmux_session::QueuePlugin,
         super::RuntimePlugin,
     ));
     app.world_mut()
-        .write_message(vmux_contract::session::preferences::ProfileRequested(
-            directory.path().to_path_buf(),
-        ));
+        .write_message(ProfileRequested(directory.path().to_path_buf()));
     let mut entities = Vec::new();
     for (agent, sid, text) in [("one", "s1", "first"), ("two", "s2", "second")] {
         let entity = app
@@ -340,16 +337,14 @@ fn queued_prompts_wait_for_stored_modes_and_use_current_agent_preferences_once()
             app.world_mut()
                 .run_system_once({
                     let entity = *entity;
-                    move |rows: vmux_contract::session::QueuedPromptReads| {
-                        rows.visible(entity).len()
-                    }
+                    move |rows: QueuedPromptReads| rows.visible(entity).len()
                 })
                 .unwrap(),
             1
         );
     }
     drop(lock);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(5);
     let mut dispatched = Vec::new();
     loop {
         app.update();
@@ -372,11 +367,8 @@ fn queued_prompts_wait_for_stored_modes_and_use_current_agent_preferences_once()
         if dispatched.len() == 2 {
             break;
         }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "queued prompts did not dispatch"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(1));
+        assert!(Instant::now() < deadline, "queued prompts did not dispatch");
+        thread::sleep(Duration::from_millis(1));
     }
     dispatched.sort();
     assert_eq!(
@@ -391,9 +383,7 @@ fn queued_prompts_wait_for_stored_modes_and_use_current_agent_preferences_once()
             app.world_mut()
                 .run_system_once({
                     let entity = *entity;
-                    move |rows: vmux_contract::session::QueuedPromptReads| {
-                        rows.visible(entity).is_empty()
-                    }
+                    move |rows: QueuedPromptReads| rows.visible(entity).is_empty()
                 })
                 .unwrap()
         );
@@ -410,11 +400,10 @@ fn queued_prompts_wait_for_stored_modes_and_use_current_agent_preferences_once()
             .count(),
         0
     );
-    app.world_mut()
-        .write_message(vmux_contract::session::preferences::RememberMode {
-            agent_id: "one".into(),
-            mode_id: "ask".into(),
-        });
+    app.world_mut().write_message(RememberMode {
+        agent_id: "one".into(),
+        mode_id: "ask".into(),
+    });
     app.world_mut()
         .run_system_once({
             let entity = entities[0];
@@ -558,14 +547,14 @@ fn ancestor_workspace_state_tracks_pending_and_bound_tab() {
     assert_eq!(state(&mut app), Some(AcpWorkspaceState::Unbound));
     app.world_mut()
         .entity_mut(tab)
-        .insert(vmux_contract::space::PendingProject("/repo".into()));
+        .insert(PendingProject("/repo".into()));
     assert_eq!(state(&mut app), Some(AcpWorkspaceState::PendingWorktree));
     app.world_mut().entity_mut(tab).insert((
         Tab {
             name: "Tab 1".into(),
             startup_dir: Some("/repo".into()),
         },
-        vmux_contract::space::RepositoryNeedsWorktree,
+        RepositoryNeedsWorktree,
     ));
     assert_eq!(
         state(&mut app),
@@ -576,7 +565,7 @@ fn ancestor_workspace_state_tracks_pending_and_bound_tab() {
         .insert(TabWorkspace {
             project_dir: "/repo".into(),
         })
-        .remove::<vmux_contract::space::RepositoryNeedsWorktree>();
+        .remove::<RepositoryNeedsWorktree>();
     assert_eq!(state(&mut app), Some(AcpWorkspaceState::Bound));
 }
 
@@ -584,7 +573,7 @@ fn ancestor_workspace_state_tracks_pending_and_bound_tab() {
 fn acp_workspace_update_rebinds_only_matching_tab() {
     let repo = tempfile::tempdir().unwrap();
     let git = |args: &[&str]| {
-        let status = std::process::Command::new("git")
+        let status = Command::new("git")
             .current_dir(repo.path())
             .args(args)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -599,12 +588,12 @@ fn acp_workspace_update_rebinds_only_matching_tab() {
     git(&["config", "user.email", "t@example.com"]);
     git(&["config", "user.name", "Test"]);
     git(&["config", "commit.gpgsign", "false"]);
-    std::fs::write(repo.path().join("seed.txt"), "seed\n").unwrap();
+    fs::write(repo.path().join("seed.txt"), "seed\n").unwrap();
     git(&["add", "seed.txt"]);
     git(&["commit", "-qm", "init"]);
     let worktree_parent = tempfile::tempdir().unwrap();
     let worktree = worktree_parent.path().join("quiet-amber-wolf");
-    vmux_git::worktree::CheckoutInfo::try_from(repo.path())
+    CheckoutInfo::try_from(repo.path())
         .unwrap()
         .add_worktree(&worktree, "vibe/quiet-amber-wolf", "main")
         .unwrap();
@@ -615,8 +604,8 @@ fn acp_workspace_update_rebinds_only_matching_tab() {
         bevy_time::TimePlugin,
         vmux_feature::RegistryPlugin,
         vmux_job::JobsPlugin,
-        vmux_tool::io::ObservationIoPlugin,
-        vmux_os::installer::activation::PackageActivationPlugin,
+        ObservationIoPlugin,
+        PackageActivationPlugin,
         vmux_session::SessionDomainPlugin,
         super::RuntimePlugin,
     ));
@@ -650,8 +639,8 @@ fn acp_workspace_update_rebinds_only_matching_tab() {
         })
         .id();
     app.world_mut()
-        .resource_mut::<Messages<crate::host::event::AcpWorkspaceChanged>>()
-        .write(crate::host::event::AcpWorkspaceChanged {
+        .resource_mut::<Messages<AcpWorkspaceChanged>>()
+        .write(AcpWorkspaceChanged {
             sid: "matching-sid".into(),
             branch: "vibe/quiet-amber-wolf".into(),
             cwd: worktree_dir.to_string_lossy().into_owned(),
@@ -683,8 +672,8 @@ fn acp_workspace_update_rebinds_only_matching_tab() {
         ))
         .id();
     app.world_mut()
-        .resource_mut::<Messages<crate::host::event::AcpWorkspaceChanged>>()
-        .write(crate::host::event::AcpWorkspaceChanged {
+        .resource_mut::<Messages<AcpWorkspaceChanged>>()
+        .write(AcpWorkspaceChanged {
             sid: "background-sid".into(),
             branch: "vibe/quiet-amber-wolf".into(),
             cwd: worktree_dir.to_string_lossy().into_owned(),
@@ -703,8 +692,8 @@ fn live_acp_identity_updates_only_matching_profile() {
         bevy_app::TaskPoolPlugin::default(),
         vmux_feature::RegistryPlugin,
         vmux_job::JobsPlugin,
-        vmux_tool::io::ObservationIoPlugin,
-        vmux_os::installer::activation::PackageActivationPlugin,
+        ObservationIoPlugin,
+        PackageActivationPlugin,
         super::RuntimePlugin,
     ));
     let matching = app
@@ -765,8 +754,8 @@ fn live_acp_config_state_updates_only_matching_session() {
         bevy_app::TaskPoolPlugin::default(),
         vmux_feature::RegistryPlugin,
         vmux_job::JobsPlugin,
-        vmux_tool::io::ObservationIoPlugin,
-        vmux_os::installer::activation::PackageActivationPlugin,
+        ObservationIoPlugin,
+        PackageActivationPlugin,
         super::RuntimePlugin,
     ));
     let matching = app
@@ -960,8 +949,8 @@ fn plugin_builds_and_runs_without_panic() {
         bevy_app::TaskPoolPlugin::default(),
         vmux_feature::RegistryPlugin,
         vmux_job::JobsPlugin,
-        vmux_tool::io::ObservationIoPlugin,
-        vmux_os::installer::activation::PackageActivationPlugin,
+        ObservationIoPlugin,
+        PackageActivationPlugin,
         super::RuntimePlugin,
     ));
     app.world_mut()

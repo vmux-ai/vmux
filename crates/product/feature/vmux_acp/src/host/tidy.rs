@@ -22,6 +22,7 @@ use vmux_feature::settings::SettingsSaveRequest;
 #[cfg(test)]
 use vmux_path::FileUrl;
 
+use super::attention::TurnEndedSet;
 use crate::AgentSettings;
 
 pub(super) struct TidyPlugin;
@@ -40,7 +41,7 @@ impl Plugin for TidyPlugin {
                 attention
                     .in_set(TidySet)
                     .after(ComputeFocusSet)
-                    .after(crate::host::attention::TurnEndedSet),
+                    .after(TurnEndedSet),
             )
             .add_systems(Update, idle.after(ComputeFocusSet))
             .add_systems(

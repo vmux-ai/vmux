@@ -1,24 +1,34 @@
-use std::time::Duration;
+use std::collections::BTreeMap;
+use std::env::consts;
+use std::fs;
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
 
+use vmux_contract::agent::SwapStackSession;
+use vmux_contract::session::{AgentId, RunState, Session, SessionId, provider};
+use vmux_job::blocking::{BlockingPool, Lane};
+use vmux_os::installer::activation::PackageActivationPlugin;
+use vmux_os::installer::package_path::Sha256Digest;
+use vmux_os::installer::store::ReceiptWritten;
 use vmux_profile::{ActiveProfile, Paths, Profile, ProfileDirectories};
 use vmux_test::{JobWake, TempDir};
+use vmux_tool::io::ObservationIoPlugin;
 
 use super::super::registry::{BinaryTarget, Distribution, PackageDist};
 use super::*;
-use vmux_os::installer::package_path::Sha256Digest;
-use vmux_os::installer::store::ReceiptWritten;
 
 struct ShortGate {
-    release: std::sync::mpsc::Sender<()>,
+    release: mpsc::Sender<()>,
     task: vmux_job::BlockingTask<()>,
 }
 
 impl ShortGate {
     fn new(runtime: &vmux_job::BlockingRuntime) -> Self {
-        let (started, entered) = std::sync::mpsc::channel();
-        let (release, wait) = std::sync::mpsc::channel();
+        let (started, entered) = mpsc::channel();
+        let (release, wait) = mpsc::channel();
         let task = runtime
-            .try_spawn(vmux_job::blocking::Lane::Short, None, move || {
+            .try_spawn(Lane::Short, None, move || {
                 started.send(()).unwrap();
                 let _ = wait.recv_timeout(Duration::from_secs(10));
             })
@@ -31,13 +41,13 @@ impl ShortGate {
 impl Drop for ShortGate {
     fn drop(&mut self) {
         let _ = self.release.send(());
-        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        let deadline = Instant::now() + Duration::from_secs(3);
         while !self.task.is_finished() {
             assert!(
-                std::time::Instant::now() < deadline,
+                Instant::now() < deadline,
                 "fixture native hold failed to drain"
             );
-            std::thread::yield_now();
+            thread::yield_now();
         }
     }
 }
@@ -49,7 +59,7 @@ struct Fixture {
     catalog: Entity,
     profile: Entity,
     node: PathBuf,
-    wakes: std::sync::mpsc::Receiver<()>,
+    wakes: mpsc::Receiver<()>,
 }
 
 #[cfg(test)]
@@ -58,7 +68,7 @@ impl Fixture {
         let directory = TempDir::new("vmux-acp-installed").unwrap();
         let paths = Paths::at(Profile::named("test"), directory.path().join("data"));
         let agents = paths.agents();
-        let target = match (std::env::consts::OS, std::env::consts::ARCH) {
+        let target = match (consts::OS, consts::ARCH) {
             ("macos", "aarch64") => "darwin-arm64",
             ("macos", "x86_64") => "darwin-x64",
             ("linux", "aarch64") => "linux-arm64",
@@ -68,10 +78,10 @@ impl Fixture {
         let node = agents
             .join("packages/node")
             .join(format!("node-v22.24.0-{target}"));
-        std::fs::create_dir_all(node.join("bin")).unwrap();
-        std::fs::create_dir_all(node.join("lib/node_modules/npm/bin")).unwrap();
-        std::fs::write(node.join("bin/node"), b"native node fixture").unwrap();
-        std::fs::write(
+        fs::create_dir_all(node.join("bin")).unwrap();
+        fs::create_dir_all(node.join("lib/node_modules/npm/bin")).unwrap();
+        fs::write(node.join("bin/node"), b"native node fixture").unwrap();
+        fs::write(
             node.join("lib/node_modules/npm/bin/npx-cli.js"),
             b"native npx fixture",
         )
@@ -103,21 +113,21 @@ impl Fixture {
             },
         ))
         .unwrap();
-        std::fs::write(agents.join("npmrc"), b"user configuration sentinel").unwrap();
+        fs::write(agents.join("npmrc"), b"user configuration sentinel").unwrap();
         let runtime_name = directory.path().file_name().unwrap().to_string_lossy();
         let runtime = vmux_job::BlockingRuntime::new(
-            vmux_job::blocking::BlockingPool::new(&format!("{runtime_name}-short"), 1, 16),
-            vmux_job::blocking::BlockingPool::new(&format!("{runtime_name}-long"), 1, 16),
-            vmux_job::blocking::BlockingPool::new(&format!("{runtime_name}-process"), 1, 16),
+            BlockingPool::new(&format!("{runtime_name}-short"), 1, 16),
+            BlockingPool::new(&format!("{runtime_name}-long"), 1, 16),
+            BlockingPool::new(&format!("{runtime_name}-process"), 1, 16),
         );
         let mut app = App::new();
         app.insert_resource(runtime)
-            .add_message::<vmux_contract::agent::SwapStackSession>()
+            .add_message::<SwapStackSession>()
             .add_message::<vmux_transport::ServiceRequest>();
         let (wake, wakes) = JobWake::channel(64);
         app.insert_resource(wake).add_plugins((
-            vmux_tool::io::ObservationIoPlugin,
-            vmux_os::installer::activation::PackageActivationPlugin,
+            ObservationIoPlugin,
+            PackageActivationPlugin,
             super::super::install::InstallPlugin,
             InstalledPlugin,
         ));
@@ -203,7 +213,7 @@ impl Fixture {
             .spawn((
                 vmux_ecs::OperationBundle::try_new("fixture.catalog").unwrap(),
                 vmux_ecs::OperationRetained,
-                vmux_contract::session::provider::Read {
+                provider::Read {
                     generation: 1,
                     wire_id: 1,
                 },
@@ -295,7 +305,7 @@ impl Fixture {
 fn readiness_preserves_persisted_pin_and_never_writes_configuration() {
     let mut fixture = Fixture::new();
     let receipt = fixture.agents().join("packages/agent/vmux-receipt.json");
-    let before = std::fs::read(&receipt).unwrap();
+    let before = fs::read(&receipt).unwrap();
     fixture.checked();
     assert!(
         fixture
@@ -312,10 +322,10 @@ fn readiness_preserves_persisted_pin_and_never_writes_configuration() {
     assert!(launch.agent.args.contains(&"@fixture/agent@0.9.0".into()));
     assert!(!launch.agent.args.contains(&"@fixture/agent@2.0.0".into()));
     assert_eq!(
-        std::fs::read(fixture.agents().join("npmrc")).unwrap(),
+        fs::read(fixture.agents().join("npmrc")).unwrap(),
         b"user configuration sentinel"
     );
-    assert_eq!(std::fs::read(receipt).unwrap(), before);
+    assert_eq!(fs::read(receipt).unwrap(), before);
     assert!(!fixture.agents().join("staging").exists());
     assert!(fixture.directory.path().exists());
 }
@@ -324,7 +334,7 @@ fn readiness_preserves_persisted_pin_and_never_writes_configuration() {
 fn catalog_replacement_and_missing_runtime_refuse_old_readiness() {
     let mut fixture = Fixture::new();
     fixture.checked();
-    std::fs::remove_file(fixture.node.join("lib/node_modules/npm/bin/npx-cli.js")).unwrap();
+    fs::remove_file(fixture.node.join("lib/node_modules/npm/bin/npx-cli.js")).unwrap();
     fixture
         .app
         .world_mut()
@@ -355,7 +365,7 @@ fn catalog_replacement_and_missing_runtime_refuse_old_readiness() {
             .is_none()
     );
     assert_eq!(
-        std::fs::read(fixture.agents().join("npmrc")).unwrap(),
+        fs::read(fixture.agents().join("npmrc")).unwrap(),
         b"user configuration sentinel"
     );
 }
@@ -397,7 +407,7 @@ fn competing_package_lease_and_profile_replacement_prevent_stale_publication() {
             .is_none()
     );
     assert_eq!(
-        std::fs::read(fixture.agents().join("npmrc")).unwrap(),
+        fs::read(fixture.agents().join("npmrc")).unwrap(),
         b"user configuration sentinel"
     );
 }
@@ -406,7 +416,7 @@ fn catalog_preparation_commits_native_npmrc_and_preserves_receipt_pin() {
     let mut fixture = Fixture::new();
     fixture.checked();
     let receipt = fixture.agents().join("packages/agent/vmux-receipt.json");
-    let before = std::fs::read(&receipt).unwrap();
+    let before = fs::read(&receipt).unwrap();
     let (_, preparation) = fixture.launch();
     fixture.completed(preparation);
     let result = &fixture
@@ -418,10 +428,10 @@ fn catalog_preparation_commits_native_npmrc_and_preserves_receipt_pin() {
     let launch = result.as_ref().unwrap();
     assert!(launch.args.contains(&"@fixture/agent@0.9.0".into()));
     assert_eq!(
-        std::fs::read(fixture.agents().join("npmrc")).unwrap(),
+        fs::read(fixture.agents().join("npmrc")).unwrap(),
         b"registry=https://registry.npmjs.org/\nignore-scripts=false\n"
     );
-    assert_eq!(std::fs::read(receipt).unwrap(), before);
+    assert_eq!(fs::read(receipt).unwrap(), before);
 }
 
 #[test]
@@ -458,7 +468,7 @@ fn canceled_queued_catalog_write_retains_lease_until_drain_and_blocks_removal() 
         Some(&OperationState::Pending)
     );
     assert_eq!(
-        std::fs::read(fixture.agents().join("npmrc")).unwrap(),
+        fs::read(fixture.agents().join("npmrc")).unwrap(),
         b"user configuration sentinel"
     );
     drop(gate);
@@ -483,7 +493,7 @@ fn canceled_queued_catalog_write_retains_lease_until_drain_and_blocks_removal() 
             .is_none()
     );
     assert_eq!(
-        std::fs::read(fixture.agents().join("npmrc")).unwrap(),
+        fs::read(fixture.agents().join("npmrc")).unwrap(),
         b"user configuration sentinel"
     );
 }
@@ -534,7 +544,7 @@ fn native_package_pin_commit_reconciles_readiness_without_session_notification()
 #[test]
 fn cached_uv_readiness_requires_uvx_without_installing_uv() {
     let mut fixture = Fixture::new();
-    let target = match (std::env::consts::OS, std::env::consts::ARCH) {
+    let target = match (consts::OS, consts::ARCH) {
         ("macos", "aarch64") => "aarch64-apple-darwin",
         ("macos", "x86_64") => "x86_64-apple-darwin",
         ("linux", "aarch64") => "aarch64-unknown-linux-gnu",
@@ -545,8 +555,8 @@ fn cached_uv_readiness_requires_uvx_without_installing_uv() {
         .agents()
         .join("packages/uv")
         .join(format!("uv-{target}"));
-    std::fs::create_dir_all(&directory).unwrap();
-    std::fs::write(directory.join("uvx"), b"uvx fixture").unwrap();
+    fs::create_dir_all(&directory).unwrap();
+    fs::write(directory.join("uvx"), b"uvx fixture").unwrap();
     fixture
         .app
         .world_mut()
@@ -576,7 +586,7 @@ fn cached_uv_readiness_requires_uvx_without_installing_uv() {
     assert!(launch.agent.args.contains(&"fast-agent@0.9.0".into()));
     assert!(!directory.join("uv").exists());
     assert_eq!(
-        std::fs::read(fixture.agents().join("npmrc")).unwrap(),
+        fs::read(fixture.agents().join("npmrc")).unwrap(),
         b"user configuration sentinel"
     );
 }
@@ -586,7 +596,7 @@ fn cached_binary_source_and_digest_changes_refuse_old_launch_without_changing_by
     for change_url in [true, false] {
         let mut fixture = Fixture::new();
         let target = Distribution::host_target().unwrap().to_string();
-        let mut targets = std::collections::BTreeMap::new();
+        let mut targets = BTreeMap::new();
         targets.insert(
             target.clone(),
             BinaryTarget {
@@ -615,7 +625,7 @@ fn cached_binary_source_and_digest_changes_refuse_old_launch_without_changing_by
         let name = PackageName::try_from("agent").unwrap();
         ReceiptWritten::try_from((&store, &name, &Receipt { name: name.clone(), version: Some("0.9.0".into()), source_id: "acp:agent:binary-v3:e0efd477c6a9c9c95bcb949d54389083bcf4f65bc6b2d58c4b29eb1ca91c44f7".into(), bin: Default::default() })).unwrap();
         let executable = PackageDir::from((&store, &name)).0.join("agent");
-        std::fs::write(&executable, b"fixture executable").unwrap();
+        fs::write(&executable, b"fixture executable").unwrap();
         fixture.checked();
         assert!(
             fixture
@@ -663,7 +673,7 @@ fn cached_binary_source_and_digest_changes_refuse_old_launch_without_changing_by
                 .get::<InstalledLaunch>(fixture.agent)
                 .is_none()
         );
-        assert_eq!(std::fs::read(executable).unwrap(), b"fixture executable");
+        assert_eq!(fs::read(executable).unwrap(), b"fixture executable");
     }
 }
 #[test]
@@ -688,7 +698,7 @@ fn probe_owner_despawn_preserves_lease_until_native_drain() {
     drop(gate);
     fixture.retired(probe);
     assert_eq!(
-        std::fs::read(fixture.agents().join("npmrc")).unwrap(),
+        fs::read(fixture.agents().join("npmrc")).unwrap(),
         b"user configuration sentinel"
     );
 }
@@ -710,7 +720,7 @@ fn catalog_owner_despawn_cancels_queued_native_write_and_releases_after_drain() 
     drop(gate);
     fixture.retired(preparation);
     assert_eq!(
-        std::fs::read(fixture.agents().join("npmrc")).unwrap(),
+        fs::read(fixture.agents().join("npmrc")).unwrap(),
         b"user configuration sentinel"
     );
 }
@@ -774,12 +784,12 @@ fn session_installer_consumes_package_result_without_losing_pin_notification() {
         .clone();
     let agents = fixture.agents();
     fixture.app.world_mut().spawn((
-        vmux_contract::session::Session,
-        vmux_contract::session::SessionId("fixture-session".into()),
-        vmux_contract::session::AgentId("agent".into()),
+        Session,
+        SessionId("fixture-session".into()),
+        AgentId("agent".into()),
         vmux_ecs::Cwd(agents.clone()),
         vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::default()),
-        vmux_contract::session::RunState::Idle,
+        RunState::Idle,
         super::super::PendingAcpInstall {
             profile: Some(fixture.profile),
             agents,

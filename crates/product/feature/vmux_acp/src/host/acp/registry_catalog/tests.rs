@@ -1,18 +1,28 @@
-use vmux_test::Driver;
+use std::fs;
+use std::sync::mpsc;
+use std::time::Duration;
 
-use super::*;
-use crate::host::acp::{
-    AcpInstallJob, AcpInstallKey, AcpInstallOutcome, AcpInstallTaskOutcome, AcpInstallWaiter,
-    AcpLaunchStarted, InstallState, PendingAcpInstall,
-};
-use crate::policy::AcpWorkspacePolicy;
 use bevy_app::prelude::App;
 use bevy_ecs::prelude::{Entity, Name};
-use vmux_contract::session::{AgentId, RunState, Session, SessionId};
+use vmux_contract::agent::SwapStackSession;
+use vmux_contract::session::{AgentId, RunError, RunState, Session, SessionId};
 use vmux_ecs::{Cwd, ProcessAnchor, ProcessId};
 use vmux_feature::manifest::FeaturePlugin;
+use vmux_os::installer::activation::PackageActivationPlugin;
+use vmux_os::installer::http::HttpBytes;
 use vmux_profile::{ActiveProfile, Profile};
+use vmux_test::Driver;
+use vmux_tool::io::ObservationIoPlugin;
 use vmux_transport::ServiceRequest;
+
+use super::*;
+use crate::host::acp::install::InstallPlugin;
+use crate::host::acp::installer::ResolvedAgent;
+use crate::host::acp::{
+    AcpInstallJob, AcpInstallKey, AcpInstallOutcome, AcpInstallTaskOutcome, AcpInstallWaiter,
+    AcpLaunchStarted, AcpPackageChanged, InstallState, PendingAcpInstall,
+};
+use crate::policy::AcpWorkspacePolicy;
 
 struct InstallFixture {
     app: App,
@@ -27,12 +37,12 @@ impl InstallFixture {
         let mut app = App::new();
         app.add_plugins((
             vmux_job::JobsPlugin,
-            vmux_tool::io::ObservationIoPlugin,
-            vmux_os::installer::activation::PackageActivationPlugin,
-            crate::host::acp::install::InstallPlugin,
+            ObservationIoPlugin,
+            PackageActivationPlugin,
+            InstallPlugin,
         ))
         .add_message::<ServiceRequest>()
-        .add_message::<vmux_contract::agent::SwapStackSession>();
+        .add_message::<SwapStackSession>();
         let paths = Paths::current();
         let agents = paths.agents();
         let profile = app
@@ -144,7 +154,7 @@ fn install_delivery_requires_the_original_profile_and_catalog() {
         current
             .app
             .world()
-            .get::<vmux_contract::session::RunError>(current.session)
+            .get::<RunError>(current.session)
             .map(|error| error.0.as_str()),
         Some("ACP installation failed: selected outcome")
     );
@@ -197,7 +207,7 @@ fn install_resolution_prefers_registry_and_uses_the_accepted_fallback_after_fail
             .unwrap()
             .outcome = None;
         let agent = if registry_available {
-            Ok(crate::host::acp::installer::ResolvedAgent {
+            Ok(ResolvedAgent {
                 command: "/registry/agent".into(),
                 args: vec!["--registered".into()],
                 env: vec![("MODE".into(), "registry".into())],
@@ -277,7 +287,7 @@ fn install_resolution_refuses_registry_failure_without_a_fallback_and_obsolete_r
         failure
             .app
             .world()
-            .get::<vmux_contract::session::RunError>(failure.session)
+            .get::<RunError>(failure.session)
             .map(|error| error.0.as_str()),
         Some("ACP installation failed: registry install refused")
     );
@@ -294,7 +304,7 @@ fn install_resolution_refuses_registry_failure_without_a_fallback_and_obsolete_r
             .world_mut()
             .entity_mut(fixture.job)
             .insert(AcpInstallTaskOutcome {
-                agent: Ok(crate::host::acp::installer::ResolvedAgent {
+                agent: Ok(ResolvedAgent {
                     command: "/registry/agent".into(),
                     args: Vec::new(),
                     env: Vec::new(),
@@ -323,7 +333,7 @@ fn install_resolution_refuses_registry_failure_without_a_fallback_and_obsolete_r
             fixture
                 .app
                 .world()
-                .resource::<Messages<crate::host::acp::AcpPackageChanged>>()
+                .resource::<Messages<AcpPackageChanged>>()
                 .len(),
             0
         );
@@ -333,25 +343,22 @@ fn install_resolution_refuses_registry_failure_without_a_fallback_and_obsolete_r
 #[test]
 fn retired_install_keeps_native_ownership_until_completion() {
     let mut fixture = InstallFixture::new();
-    let (release, wait) = std::sync::mpsc::channel();
-    let (started, entered) = std::sync::mpsc::channel();
+    let (release, wait) = mpsc::channel();
+    let (started, entered) = mpsc::channel();
     let task = fixture
         .app
         .world()
         .resource::<vmux_job::BlockingRuntime>()
         .spawn_process(None, move || {
             started.send(()).unwrap();
-            wait.recv_timeout(std::time::Duration::from_secs(5))
-                .unwrap();
+            wait.recv_timeout(Duration::from_secs(5)).unwrap();
             AcpInstallTaskOutcome {
                 agent: Err("late outcome".into()),
                 login_env: Vec::new(),
             }
         })
         .unwrap();
-    entered
-        .recv_timeout(std::time::Duration::from_secs(5))
-        .unwrap();
+    entered.recv_timeout(Duration::from_secs(5)).unwrap();
     {
         let mut job = fixture
             .app
@@ -380,7 +387,7 @@ fn retired_install_keeps_native_ownership_until_completion() {
     release.send(()).unwrap();
     let job = fixture.job;
     Driver(&mut fixture.app)
-        .drive_until(std::time::Duration::from_secs(5), |world| {
+        .drive_until(Duration::from_secs(5), |world| {
             world.get::<AcpInstallJob>(job).is_none()
         })
         .expect("retired native install did not drain");
@@ -432,13 +439,13 @@ fn cached_registry_roundtrips_and_corrupt_cache_settles_without_panicking() {
         (app, entity)
     };
 
-    let (mut app, entity) = build_app(GetOutcome(Ok(vmux_os::installer::http::HttpBytes(Some(
+    let (mut app, entity) = build_app(GetOutcome(Ok(HttpBytes(Some(
         br#"{"agents":[{"id":"claude-acp","name":"Claude","distribution":{"npx":{"package":"@agentclientprotocol/claude-agent-acp"}}}]}"#
             .to_vec(),
     )))));
 
     Driver(&mut app)
-        .drive_until(std::time::Duration::from_secs(5), |world| {
+        .drive_until(Duration::from_secs(5), |world| {
             world
                 .get::<Catalog>(entity)
                 .is_some_and(|catalog| catalog.ready)
@@ -455,7 +462,7 @@ fn cached_registry_roundtrips_and_corrupt_cache_settles_without_panicking() {
 
     let (mut offline, offline_entity) = build_app(GetOutcome(Err("offline".into())));
     Driver(&mut offline)
-        .drive_until(std::time::Duration::from_secs(5), |world| {
+        .drive_until(Duration::from_secs(5), |world| {
             world
                 .get::<Catalog>(offline_entity)
                 .is_some_and(|catalog| catalog.ready)
@@ -471,10 +478,10 @@ fn cached_registry_roundtrips_and_corrupt_cache_settles_without_panicking() {
         vec!["claude-acp"]
     );
 
-    std::fs::write(&cache, [0xff, 0xfe, 0x80]).unwrap();
+    fs::write(&cache, [0xff, 0xfe, 0x80]).unwrap();
     let (mut corrupt, corrupt_entity) = build_app(GetOutcome(Err("offline".into())));
     Driver(&mut corrupt)
-        .drive_until(std::time::Duration::from_secs(5), |world| {
+        .drive_until(Duration::from_secs(5), |world| {
             world
                 .get::<Catalog>(corrupt_entity)
                 .is_some_and(|catalog| catalog.ready)

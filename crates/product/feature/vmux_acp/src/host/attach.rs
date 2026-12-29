@@ -1,11 +1,15 @@
+use std::path::Path;
+
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::protocol::ProcessId;
+use vmux_contract::agent::AgentSessionRoot;
 use vmux_contract::layout::tab::{Tab, TabWorkspace};
 use vmux_contract::session::{
-    AgentConversationTitle, PromptQueue, QueuedPrompts, SessionId, TitlePending,
+    AgentConversationTitle, AgentId, Authentication, Preparation, PreparationPhase, PromptQueue,
+    QueuedPrompts, RunState, Session, SessionId, TitlePending, Transcripts, mutation,
 };
-use vmux_contract::{PageNavigation, PendingPrompt, PendingPromptAttachments};
+use vmux_contract::{PageNavigation, PendingPrompt, PendingPromptAttachments, team};
 use vmux_ecs::ProcessAnchor;
 
 pub(super) use super::attachment::AcpAgentAttachment;
@@ -15,9 +19,9 @@ use crate::AcpSessionId;
 #[derive(SystemParam)]
 pub(super) struct AttachWorld<'w, 's> {
     pub(super) entities: Query<'w, 's, ()>,
-    pub(super) sessions: Query<'w, 's, (), With<vmux_contract::session::Session>>,
+    pub(super) sessions: Query<'w, 's, (), With<Session>>,
     titles: Query<'w, 's, (), With<AgentConversationTitle>>,
-    transcripts: vmux_contract::session::Transcripts<'w, 's>,
+    transcripts: Transcripts<'w, 's>,
     pub(super) navigations: Query<'w, 's, &'static PageNavigation>,
     pub(super) open_tasks: Query<'w, 's, &'static vmux_contract::PageOpenTask>,
     child_of: Query<'w, 's, &'static ChildOf>,
@@ -28,7 +32,7 @@ pub(super) struct AttachWorld<'w, 's> {
 }
 
 impl AttachWorld<'_, '_> {
-    pub(super) fn sync_tab_workspace(&mut self, stack: Entity, cwd: &std::path::Path) {
+    pub(super) fn sync_tab_workspace(&mut self, stack: Entity, cwd: &Path) {
         let mut ancestor = stack;
         loop {
             if let Ok(mut tab) = self.tabs.get_mut(ancestor) {
@@ -54,7 +58,7 @@ impl AttachWorld<'_, '_> {
         &mut self,
         (session_entity, stack): (Entity, Entity),
         (session_name, agent_name, agent_id, sid): (&str, &str, &str, &str),
-        cwd: &std::path::Path,
+        cwd: &Path,
         (profile_icon, resume): (Option<String>, Option<String>),
         prompt: Option<&DeferredAttachmentPrompt>,
     ) -> ProcessId {
@@ -80,27 +84,23 @@ impl AttachWorld<'_, '_> {
             .entity(session_entity)
             .remove::<super::page_opener::RetryRequested>();
         self.commands.entity(session_entity).insert((
-            vmux_contract::agent::AgentSessionRoot,
+            AgentSessionRoot,
             ProcessAnchor(anchor),
-            vmux_contract::session::RunState::Idle,
-            vmux_contract::session::Preparation {
-                phase: vmux_contract::session::PreparationPhase::Preparing,
+            RunState::Idle,
+            Preparation {
+                phase: PreparationPhase::Preparing,
                 ..Default::default()
             },
-            vmux_contract::session::Authentication::default(),
-            vmux_contract::team::Profile::registry(agent_name, agent_id).with_icon(profile_icon),
-            vmux_contract::team::Agent {
+            Authentication::default(),
+            team::Profile::registry(agent_name, agent_id).with_icon(profile_icon),
+            team::Agent {
                 sid: sid.to_string(),
             },
         ));
-        self.commands
-            .queue(vmux_contract::session::mutation::Request::local(
-                SessionId(sid.to_string()),
-                vmux_contract::session::mutation::Mutation::bind_agent(
-                    vmux_contract::session::AgentId(agent_id.to_string()),
-                    cwd.to_path_buf(),
-                ),
-            ));
+        self.commands.queue(mutation::Request::local(
+            SessionId(sid.to_string()),
+            mutation::Mutation::bind_agent(AgentId(agent_id.to_string()), cwd.to_path_buf()),
+        ));
         self.commands
             .entity(session_entity)
             .entry::<PromptQueue>()

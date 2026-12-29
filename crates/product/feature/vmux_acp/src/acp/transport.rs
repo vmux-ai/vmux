@@ -1,3 +1,4 @@
+use std::array;
 use std::future::{Future, IntoFuture};
 use std::path::Path;
 use std::pin::Pin;
@@ -14,8 +15,12 @@ use agent_client_protocol::schema::v1::{
 };
 use agent_client_protocol::{Client, JsonRpcResponse, Responder};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+use tokio::process::{ChildStderr, ChildStdin, ChildStdout, Command};
 use tokio::sync::{mpsc, oneshot};
-use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
+use tokio::task;
+use tokio::time::{Instant as TokioInstant, timeout_at};
+use tokio_util::compat::{Compat, TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
+use vmux_api::json::JsonValue;
 use vmux_api::protocol::{AgentRunStatus, ApprovalDecision};
 use vmux_api::session::RemoteApproval;
 
@@ -57,7 +62,7 @@ pub(crate) struct AcpTransportInputs {
 }
 
 pub(crate) struct AcpTransport {
-    pub(crate) launch: tokio::process::Command,
+    pub(crate) launch: Command,
     pub(crate) profile: Option<String>,
     pub(crate) mcp_servers: AcpMcpServers,
     pub(crate) resume: Option<String>,
@@ -142,10 +147,7 @@ struct AcpClientConnection {
     resume: Option<String>,
     shared: Arc<AcpShared>,
     inputs: AcpTransportInputs,
-    transport: agent_client_protocol::ByteStreams<
-        tokio_util::compat::Compat<tokio::process::ChildStdin>,
-        tokio_util::compat::Compat<tokio::process::ChildStdout>,
-    >,
+    transport: agent_client_protocol::ByteStreams<Compat<ChildStdin>, Compat<ChildStdout>>,
 }
 
 impl IntoFuture for AcpClientConnection {
@@ -155,7 +157,7 @@ impl IntoFuture for AcpClientConnection {
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             let [perm, update, main, read, write, create, output, wait, kill] =
-                std::array::from_fn(|_| self.shared.clone());
+                array::from_fn(|_| self.shared.clone());
             let release = self.shared;
             Client
                 .builder()
@@ -271,13 +273,12 @@ impl IntoFuture for AcpFileRead {
         Box::pin(async move {
             let Self(shared, req, responder) = self;
             let scope = AcpFsScope { cwd: shared.cwd() };
-            let result = tokio::task::spawn_blocking(move || {
-                String::try_from(AcpReadTextFile(&scope, &req))
-            })
-            .await
-            .map_err(|error| format!("read task failed: {error}"))
-            .and_then(|inner| inner)
-            .map(ReadTextFileResponse::new);
+            let result =
+                task::spawn_blocking(move || String::try_from(AcpReadTextFile(&scope, &req)))
+                    .await
+                    .map_err(|error| format!("read task failed: {error}"))
+                    .and_then(|inner| inner)
+                    .map(ReadTextFileResponse::new);
             <()>::try_from(AcpReply(responder, result))
         })
     }
@@ -298,7 +299,7 @@ impl IntoFuture for AcpFileWrite {
             let Self(shared, req, responder) = self;
             let scope = AcpFsScope { cwd: shared.cwd() };
             let result =
-                tokio::task::spawn_blocking(move || <()>::try_from(AcpWriteTextFile(&scope, &req)))
+                task::spawn_blocking(move || <()>::try_from(AcpWriteTextFile(&scope, &req)))
                     .await
                     .map_err(|error| format!("write task failed: {error}"))
                     .and_then(|inner| inner)
@@ -387,7 +388,7 @@ impl IntoFuture for AcpPermissionRequestHandler {
                 .send(AcpProjectionEvent::ApprovalRequested(RemoteApproval {
                     call_id: call_id.clone(),
                     name,
-                    args: vmux_api::json::JsonValue::parse_or_string(&args_json),
+                    args: JsonValue::parse_or_string(&args_json),
                 }));
             let decision = rx.await.ok();
             drop(_guard);
@@ -412,7 +413,7 @@ impl<'a> IntoFuture for ApprovalDetailsLookup<'a> {
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
             let Self(shared, request) = self;
-            let deadline = tokio::time::Instant::now() + APPROVAL_DETAILS_WAIT;
+            let deadline = TokioInstant::now() + APPROVAL_DETAILS_WAIT;
             let mut updates = shared.projector_updates.subscribe();
             let query = ApprovalDetailsQuery::from(request);
             let fallback = Option::<(String, String)>::from(&query);
@@ -427,15 +428,12 @@ impl<'a> IntoFuture for ApprovalDetailsLookup<'a> {
                             response,
                         },
                     ));
-                match tokio::time::timeout_at(deadline, receiver).await {
+                match timeout_at(deadline, receiver).await {
                     Ok(Ok(Some(details))) => return Some(details),
                     Ok(Ok(None)) => {}
                     _ => return fallback,
                 }
-                if tokio::time::timeout_at(deadline, updates.changed())
-                    .await
-                    .is_err()
-                {
+                if timeout_at(deadline, updates.changed()).await.is_err() {
                     return fallback;
                 }
             }
@@ -443,7 +441,7 @@ impl<'a> IntoFuture for ApprovalDetailsLookup<'a> {
     }
 }
 
-struct AcpStderrDrain(Arc<AcpShared>, tokio::process::ChildStderr);
+struct AcpStderrDrain(Arc<AcpShared>, ChildStderr);
 
 impl IntoFuture for AcpStderrDrain {
     type Output = ();

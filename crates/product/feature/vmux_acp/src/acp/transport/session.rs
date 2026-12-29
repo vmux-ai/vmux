@@ -1,3 +1,5 @@
+#[cfg(test)]
+use std::fmt::Display;
 use std::future::{Future, IntoFuture};
 use std::pin::Pin;
 use std::sync::Arc;
@@ -11,6 +13,7 @@ use agent_client_protocol::schema::v1::{
 };
 use agent_client_protocol::{Agent, ConnectionTo};
 use tokio::sync::mpsc;
+use tokio::time::timeout;
 use vmux_api::protocol::{AgentRunStatus, AuthenticationMethod, ServiceMessage};
 
 use super::AcpTransportInputs;
@@ -74,7 +77,7 @@ impl<'a> IntoFuture for SessionAuthenticator<'a> {
                 emit_status(true);
                 let request = AuthenticateRequest::new(method_id);
                 let conn = self.cx.clone();
-                let operation = tokio::time::timeout(
+                let operation = timeout(
                     Duration::from_secs(300),
                     conn.send_request(request).block_task(),
                 );
@@ -183,7 +186,7 @@ impl<'a> IntoFuture for SessionEstablishment<'a> {
             }
             loop {
                 let response = {
-                    let operation = tokio::time::timeout(
+                    let operation = timeout(
                         STARTUP_TIMEOUT,
                         SessionRequest {
                             cx: self.cx.clone(),
@@ -296,7 +299,7 @@ impl SessionEstablisher {
     where
         F: FnOnce(SessionId) -> Fut,
         Fut: Future<Output = Result<(), E>>,
-        E: std::fmt::Display,
+        E: Display,
     {
         let Some(resume) = resume else {
             return Ok(None);
@@ -332,8 +335,7 @@ impl<'a> IntoFuture for SessionInitializer<'a> {
             init.client_capabilities.fs.read_text_file = true;
             init.client_capabilities.fs.write_text_file = true;
             init.client_capabilities.terminal = true;
-            let operation =
-                tokio::time::timeout(STARTUP_TIMEOUT, self.cx.send_request(init).block_task());
+            let operation = timeout(STARTUP_TIMEOUT, self.cx.send_request(init).block_task());
             tokio::pin!(operation);
             let initialized = tokio::select! {
                 biased;

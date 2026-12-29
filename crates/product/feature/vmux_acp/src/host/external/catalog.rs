@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -5,7 +6,8 @@ use std::time::{Duration, Instant};
 use crate::AgentSettings;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_api::protocol::AcpProviderSession;
+use vmux_api::protocol::{AcpProviderSession, ClientMessage};
+use vmux_contract::layout::surface::SurfaceBlocked;
 use vmux_contract::session::provider::{
     Capability as CatalogCapability, Discovery as CatalogDiscovery,
     Generation as CatalogGeneration, Origin as CatalogOrigin, Read as CatalogRead,
@@ -113,7 +115,7 @@ pub(super) struct CatalogBatch {
 
 #[derive(Component)]
 #[component(storage = "SparseSet")]
-pub(super) struct CatalogQueued(pub(super) vmux_api::protocol::ClientMessage);
+pub(super) struct CatalogQueued(pub(super) ClientMessage);
 
 #[derive(Component)]
 pub(super) struct CatalogBinding {
@@ -172,7 +174,7 @@ impl From<&AcpCatalogReceived> for Vec<ProviderSession> {
                 }
             })
             .collect::<Vec<_>>();
-        sessions.sort_by_key(|session| std::cmp::Reverse(session.updated_at));
+        sessions.sort_by_key(|session| Reverse(session.updated_at));
         sessions
     }
 }
@@ -266,7 +268,7 @@ fn refresh(
             With<SessionView>,
             With<PageReady>,
             With<vmux_ecs::KeyboardOwner>,
-            Without<vmux_contract::layout::surface::SurfaceBlocked>,
+            Without<SurfaceBlocked>,
         ),
     >,
     connected: Query<Ref<ServiceConnected>>,
@@ -390,11 +392,9 @@ fn cancel(
         }
         state.refresh |= retiring || revoked;
         if started.is_some() && online {
-            requests.write(ServiceRequest(
-                vmux_api::protocol::ClientMessage::CancelAcpSessionCatalog {
-                    request_id: read.wire_id,
-                },
-            ));
+            requests.write(ServiceRequest(ClientMessage::CancelAcpSessionCatalog {
+                request_id: read.wire_id,
+            }));
         }
         let status = if timeout {
             vmux_ecs::OperationState::Failed
@@ -421,16 +421,15 @@ fn cancel(
 
 #[cfg(test)]
 mod tests {
+    use vmux_ecs::time::TimePlugin;
+    use vmux_session::provider::ProviderPlugin;
+
     use super::*;
 
     #[test]
     fn catalog_timeout_rearms_early_drop_and_fails_on_fake_clock() {
         let mut app = App::new();
-        app.add_plugins((
-            vmux_ecs::time::TimePlugin,
-            vmux_session::provider::ProviderPlugin,
-            CatalogPlugin,
-        ));
+        app.add_plugins((TimePlugin, ProviderPlugin, CatalogPlugin));
         let clock = Clock::fake(0);
         app.insert_resource(clock.clone());
         app.world_mut()
@@ -455,9 +454,7 @@ mod tests {
                     wire_id: 42,
                 },
                 vmux_ecs::OperationState::Pending,
-                CatalogQueued(vmux_api::protocol::ClientMessage::CancelAcpSessionCatalog {
-                    request_id: 42,
-                }),
+                CatalogQueued(ClientMessage::CancelAcpSessionCatalog { request_id: 42 }),
             ))
             .id();
         app.world_mut()

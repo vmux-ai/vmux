@@ -1,11 +1,15 @@
+use std::env;
+use std::path::PathBuf;
+
 use bevy_app::prelude::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::{
     Added, Commands, Component, Entity, IntoScheduleConfigs, Name, Populated, Res, Resource,
 };
 use serde::Deserialize;
-use vmux_api::browser::AgentOpenBrowser;
+use vmux_api::browser::{AgentOpenBrowser, Url as BrowserUrl};
 use vmux_api::protocol::{AgentPayload, AgentRequest, ProcessId};
-use vmux_ecs::cli::{CliInvocation, CliOutcome, CliToolSet};
+use vmux_contract::agent::{AgentDisabledSkillRoot, AgentPromptContribution};
+use vmux_ecs::cli::{CliArgValue, CliInvocation, CliOutcome, CliToolSet};
 use vmux_ecs::{ProcessAnchor, ToolCallSet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
@@ -70,7 +74,7 @@ impl NavigationUrlPolicy<'_> {
 
 #[derive(Resource, Clone, Debug, PartialEq, Eq)]
 pub struct BrowserToolEnvConfig {
-    pub codex_home: std::path::PathBuf,
+    pub codex_home: PathBuf,
 }
 
 struct ProcessBrowserToolEnv;
@@ -79,14 +83,14 @@ impl From<ProcessBrowserToolEnv> for BrowserToolEnvConfig {
     fn from(_: ProcessBrowserToolEnv) -> Self {
         let mut home = None;
         let mut codex_home = None;
-        for (key, value) in std::env::vars_os() {
+        for (key, value) in env::vars_os() {
             if key == "HOME" {
-                home = Some(std::path::PathBuf::from(value));
+                home = Some(PathBuf::from(value));
             } else if key == "CODEX_HOME" {
-                codex_home = Some(std::path::PathBuf::from(value));
+                codex_home = Some(PathBuf::from(value));
             }
         }
-        let home = home.unwrap_or_else(|| std::path::PathBuf::from("/"));
+        let home = home.unwrap_or_else(|| PathBuf::from("/"));
         let codex_home = codex_home.unwrap_or_else(|| home.join(".codex"));
         Self { codex_home }
     }
@@ -120,13 +124,11 @@ impl Plugin for BrowserToolPlugin {
 fn register_agent_policy(env: Res<BrowserToolEnvConfig>, mut commands: Commands) {
     commands.spawn((
         Name::new("Browser agent policy"),
-        vmux_contract::agent::AgentPromptContribution(
+        AgentPromptContribution(
             "Use the available vmux browser tools and layout tools to navigate web URLs and any registered vmux:// page (browser, terminal, git, knowledge, containers, simulator, workflows, settings, debug, ui, etc.), and discover specialized page tools gradually via vmux_list_tools / vmux_describe_tools / vmux_call_tool as needed. Do not look for a built-in web search or connector discovery. For website visuals, use code-native design or available project assets when no image tool is available."
                 .to_string(),
         ),
-        vmux_contract::agent::AgentDisabledSkillRoot(
-            env.codex_home.join("plugins/cache/openai-bundled/browser"),
-        ),
+        AgentDisabledSkillRoot(env.codex_home.join("plugins/cache/openai-bundled/browser")),
     ));
 }
 
@@ -247,7 +249,7 @@ fn route_open(
     mut commands: Commands,
 ) {
     for (entity, invocation, command) in &invocations {
-        let anchor = match vmux_ecs::cli::CliArgValue::from((invocation, "anchor"))
+        let anchor = match CliArgValue::from((invocation, "anchor"))
             .0
             .map(str::parse::<ProcessId>)
             .transpose()
@@ -266,7 +268,7 @@ fn route_open(
             )));
             continue;
         }
-        let url = match vmux_api::browser::Url::parse(&command.url) {
+        let url = match BrowserUrl::parse(&command.url) {
             Ok(url) => url,
             Err(error) => {
                 commands
@@ -310,6 +312,8 @@ fn format_open(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use vmux_tool::CliToolCompleted;
 
     use super::*;
@@ -320,10 +324,9 @@ mod tests {
         app.add_plugins(BrowserToolPlugin);
         app.update();
 
-        let mut policies = app.world_mut().query::<(
-            &vmux_contract::agent::AgentPromptContribution,
-            &vmux_contract::agent::AgentDisabledSkillRoot,
-        )>();
+        let mut policies = app
+            .world_mut()
+            .query::<(&AgentPromptContribution, &AgentDisabledSkillRoot)>();
         let policies = policies.iter(app.world()).collect::<Vec<_>>();
         assert_eq!(policies.len(), 1);
         assert!(policies[0].0.0.contains("vmux browser tools"));
@@ -392,7 +395,7 @@ mod tests {
             .spawn((
                 CliInvocation {
                     command: "browser.open".into(),
-                    arguments: std::collections::BTreeMap::from([
+                    arguments: BTreeMap::from([
                         ("url".into(), vec![url.into()]),
                         ("source".into(), vec!["setup-session".into()]),
                         ("anchor".into(), vec![anchor.to_string().into()]),
@@ -409,7 +412,7 @@ mod tests {
             .spawn((
                 CliInvocation {
                     command: "browser.open".into(),
-                    arguments: std::collections::BTreeMap::from([
+                    arguments: BTreeMap::from([
                         ("url".into(), vec![url.into()]),
                         ("anchor".into(), vec![anchor.to_string().into()]),
                     ]),

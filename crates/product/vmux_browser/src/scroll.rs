@@ -5,7 +5,7 @@ use vmux_cef::prelude::Browsers;
 use vmux_contract::browser::{
     BrowserClickRequest, BrowserFillRequest, BrowserHoverRequest, BrowserInteractResponse,
     BrowserPressKeyRequest, BrowserScrollRequest, BrowserScrollResponse, BrowserSelectRequest,
-    BrowserSnapshotRequest,
+    BrowserSnapshotRequest, SensitiveUrl,
 };
 use vmux_contract::layout::pane::LeafPane;
 use vmux_contract::layout::stack::{FocusedStack, LayoutFocus, LiveStack};
@@ -112,7 +112,7 @@ impl PageInteractionTargets<'_, '_> {
         self.metadata
             .get(webview)
             .ok()
-            .is_some_and(|meta| bool::from(vmux_contract::browser::SensitiveUrl(&meta.url)))
+            .is_some_and(|meta| bool::from(SensitiveUrl(&meta.url)))
     }
 
     fn resolve_ref(&self, tool: &str, webview: Entity, reference: u32) -> Result<[i32; 4], String> {
@@ -548,30 +548,22 @@ mod tests {
 
     #[test]
     fn sensitive_url_policy_detects_banking_and_billing_pages() {
-        assert!(bool::from(vmux_contract::browser::SensitiveUrl(
+        assert!(bool::from(SensitiveUrl(
             "https://billing.stripe.com/p/login"
         )));
-        assert!(bool::from(vmux_contract::browser::SensitiveUrl(
+        assert!(bool::from(SensitiveUrl(
             "https://mybank.example.com/accounts"
         )));
-        assert!(bool::from(vmux_contract::browser::SensitiveUrl(
+        assert!(bool::from(SensitiveUrl(
             "https://app.example.com/settings/invoices"
         )));
-        assert!(!bool::from(vmux_contract::browser::SensitiveUrl(
+        assert!(!bool::from(SensitiveUrl(
             "https://en.wikipedia.org/wiki/Budget"
         )));
-        assert!(!bool::from(vmux_contract::browser::SensitiveUrl(
-            "vmux://knowledge/"
-        )));
-        assert!(bool::from(vmux_contract::browser::SensitiveUrl(
-            "https://chase.com/login"
-        )));
-        assert!(bool::from(vmux_contract::browser::SensitiveUrl(
-            "https://coinbase.com/trade"
-        )));
-        assert!(bool::from(vmux_contract::browser::SensitiveUrl(
-            "https://app.example.com/transfer"
-        )));
+        assert!(!bool::from(SensitiveUrl("vmux://knowledge/")));
+        assert!(bool::from(SensitiveUrl("https://chase.com/login")));
+        assert!(bool::from(SensitiveUrl("https://coinbase.com/trade")));
+        assert!(bool::from(SensitiveUrl("https://app.example.com/transfer")));
     }
 
     #[test]

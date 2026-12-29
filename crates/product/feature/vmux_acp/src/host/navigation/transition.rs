@@ -1,9 +1,10 @@
 use bevy_ecs::prelude::*;
-use vmux_contract::launcher::{StartInlineTransition, StartInlineTransitionView};
-use vmux_contract::session::Route;
+use vmux_contract::launcher::{HostsLauncher, StartInlineTransition, StartInlineTransitionView};
 use vmux_contract::session::event::{ChatSnapshot, ChatTranscriptState};
 use vmux_contract::session::state::{ChatUiState, SessionDetailUiState};
 use vmux_contract::session::surface::{SessionManagerView, SessionView};
+use vmux_contract::session::{Route, SessionManagerRoute};
+use vmux_ecs::page::PageReady;
 use vmux_ecs::{PageMetadata, PageOpenId, UiState};
 use vmux_i18n::translate;
 
@@ -45,8 +46,8 @@ impl Command for CaptureTransitionSnapshot {
             session_view: entity.contains::<SessionView>(),
             session_manager_view: entity.contains::<SessionManagerView>(),
             transition_view: entity.contains::<StartInlineTransitionView>(),
-            hosts_launcher: entity.contains::<vmux_contract::launcher::HostsLauncher>(),
-            page_ready: entity.contains::<vmux_ecs::page::PageReady>(),
+            hosts_launcher: entity.contains::<HostsLauncher>(),
+            page_ready: entity.contains::<PageReady>(),
             chat_state: entity
                 .get::<UiState<ChatUiState>>()
                 .map(|state| state.retained.as_ref().cloned()),
@@ -75,19 +76,15 @@ impl Command for BeginInlineTransition {
             entity.contains::<SessionView>()
                 && !entity.contains::<SessionManagerView>()
                 && !entity.contains::<StartInlineTransitionView>()
-                && !entity.contains::<vmux_contract::launcher::HostsLauncher>()
+                && !entity.contains::<HostsLauncher>()
         });
         let metadata = PageMetadata::from(TransitionTarget(&self.route, &self.url));
         if let Ok(mut target) = world.get_entity_mut(self.view) {
             target
                 .insert((metadata, SessionView, PreparingAgentChatView))
-                .remove::<(
-                    SessionManagerView,
-                    StartInlineTransitionView,
-                    vmux_contract::launcher::HostsLauncher,
-                )>();
+                .remove::<(SessionManagerView, StartInlineTransitionView, HostsLauncher)>();
             if !already_session {
-                target.remove::<vmux_ecs::page::PageReady>();
+                target.remove::<PageReady>();
             }
         }
         world.trigger(vmux_ecs::UiStateWrite::<ChatUiState>::from_event(
@@ -125,7 +122,7 @@ impl From<TransitionTarget<'_>> for PageMetadata {
                 ..Default::default()
             },
             Route::Manager => PageMetadata {
-                url: vmux_contract::session::SessionManagerRoute(target.1)
+                url: SessionManagerRoute(target.1)
                     .canonical_url()
                     .unwrap_or_else(|| Route::Manager.url("vmux")),
                 title: translate("sessions-title"),

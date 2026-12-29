@@ -1,17 +1,26 @@
+use std::env;
 use std::fs;
 use std::process::Command;
 
-use super::*;
-use crate::host::event::AgentRequestInput;
-use crate::host::test_support::test_settings;
-use vmux_api::protocol::{AgentFileSearch, AgentFileTouched, AgentRequestId, ProcessId};
-use vmux_api::protocol::{AgentPayload, AgentRequest, FileSearchMatch};
+use bevy_ecs::schedule::Schedules;
+use vmux_api::protocol::{
+    AgentFileSearch, AgentFileTouched, AgentPayload, AgentRequest, AgentRequestId, FileSearchMatch,
+    ProcessId,
+};
+use vmux_contract::agent::AgentRequestDispatchPlugin;
 use vmux_contract::layout::LayoutContractPlugin;
 use vmux_contract::layout::pane::{Pane, PaneSplit, PaneSplitDirection};
 use vmux_contract::layout::stack::StackBundle;
 use vmux_contract::layout::tab::Tab;
+use vmux_contract::space::WorkspaceCwd;
 use vmux_ecs::PageMetadata;
+use vmux_ecs::time;
+use vmux_feature::settings::SettingsSection;
 use vmux_git::DiffSource;
+
+use super::*;
+use crate::host::event::AgentRequestInput;
+use crate::host::test_support::test_settings;
 
 struct TestRepo(tempfile::TempDir);
 
@@ -56,14 +65,14 @@ fn workspace_prerequisites_compose_with_command_dispatch_and_file_follow() {
             bevy_app::TaskPoolPlugin::default(),
             bevy_time::TimePlugin,
             vmux_ecs::OperationPlugin,
-            vmux_contract::agent::AgentRequestDispatchPlugin,
+            AgentRequestDispatchPlugin,
         ),
         super::super::command::CommandPlugin,
         FollowPlugin,
     ));
     let mut schedule = app
         .world_mut()
-        .resource_mut::<bevy_ecs::schedule::Schedules>()
+        .resource_mut::<Schedules>()
         .remove(Update)
         .unwrap();
     schedule.initialize(app.world_mut()).unwrap();
@@ -100,10 +109,7 @@ pub(crate) fn file_touch_test_app() -> App {
     .add_message::<GlobalSearchRequest>()
     .add_message::<AgentRequestInput>()
     .add_message::<PageOpenRequest>()
-    .add_plugins((
-        vmux_contract::agent::AgentRequestDispatchPlugin,
-        FollowPlugin,
-    ));
+    .add_plugins((AgentRequestDispatchPlugin, FollowPlugin));
     app.world_mut().spawn(test_settings());
     app
 }
@@ -265,10 +271,7 @@ fn file_search_forwards_results_to_editor() {
         .add_message::<FileViewModeRequest>()
         .add_message::<GlobalSearchRequest>()
         .add_message::<AgentRequestInput>()
-        .add_plugins((
-            vmux_contract::agent::AgentRequestDispatchPlugin,
-            FollowPlugin,
-        ));
+        .add_plugins((AgentRequestDispatchPlugin, FollowPlugin));
     app.world_mut().spawn(test_settings());
     let anchor = ProcessId::default();
     app.world_mut()
@@ -445,10 +448,7 @@ fn skill_file_read_does_not_open_follow_pane() {
     .add_message::<GlobalSearchRequest>()
     .add_message::<AgentRequestInput>()
     .add_message::<PageOpenRequest>()
-    .add_plugins((
-        vmux_contract::agent::AgentRequestDispatchPlugin,
-        FollowPlugin,
-    ));
+    .add_plugins((AgentRequestDispatchPlugin, FollowPlugin));
     app.world_mut().spawn(test_settings());
 
     let tab = app.world_mut().spawn(Tab::default()).id();
@@ -502,10 +502,7 @@ fn file_touch_emits_tab_directory_observation_when_file_follow_is_disabled() {
     .add_message::<GlobalSearchRequest>()
     .add_message::<AgentRequestInput>()
     .add_message::<PageOpenRequest>()
-    .add_plugins((
-        vmux_contract::agent::AgentRequestDispatchPlugin,
-        FollowPlugin,
-    ));
+    .add_plugins((AgentRequestDispatchPlugin, FollowPlugin));
     app.world_mut().spawn(settings);
 
     let tab = app.world_mut().spawn(Tab::default()).id();
@@ -516,7 +513,7 @@ fn file_touch_emits_tab_directory_observation_when_file_follow_is_disabled() {
         .id();
     let anchor = ProcessId::default();
     app.world_mut().spawn((anchor, ChildOf(stack)));
-    let path = std::env::temp_dir().join("vmux-observed-file.rs");
+    let path = env::temp_dir().join("vmux-observed-file.rs");
 
     app.world_mut()
         .resource_mut::<Messages<AgentRequestInput>>()
@@ -572,10 +569,7 @@ fn file_touch_rejects_command_anchor_mismatched_with_origin() {
     .add_message::<GlobalSearchRequest>()
     .add_message::<AgentRequestInput>()
     .add_message::<PageOpenRequest>()
-    .add_plugins((
-        vmux_contract::agent::AgentRequestDispatchPlugin,
-        FollowPlugin,
-    ));
+    .add_plugins((AgentRequestDispatchPlugin, FollowPlugin));
     app.world_mut().spawn(settings);
 
     let tab = app.world_mut().spawn(Tab::default()).id();
@@ -596,7 +590,7 @@ fn file_touch_rejects_command_anchor_mismatched_with_origin() {
             },
             request: AgentRequest::try_from(AgentPayload(&AgentFileTouched {
                 anchor: command_anchor,
-                path: std::env::temp_dir()
+                path: env::temp_dir()
                     .join("vmux-mismatched-anchor.rs")
                     .to_string_lossy()
                     .into_owned(),
@@ -630,8 +624,7 @@ fn capture_run_cwd(
             continue;
         }
         for (tab, mut captured) in &mut tabs {
-            captured.0 =
-                vmux_contract::space::WorkspaceCwd::resolve(tab.startup_dir.as_deref(), None).ok();
+            captured.0 = WorkspaceCwd::resolve(tab.startup_dir.as_deref(), None).ok();
         }
     }
 }
@@ -653,7 +646,7 @@ fn edit_file_touch_rebinds_tab_in_same_frame() {
         (
             bevy_app::TaskPoolPlugin::default(),
             bevy_time::TimePlugin,
-            vmux_ecs::time::TimePlugin,
+            time::TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_job::JobsPlugin,
         ),
@@ -667,10 +660,7 @@ fn edit_file_touch_rebinds_tab_in_same_frame() {
     .add_message::<GlobalSearchRequest>()
     .add_message::<AgentRequestInput>()
     .add_message::<PageOpenRequest>()
-    .add_plugins((
-        vmux_contract::agent::AgentRequestDispatchPlugin,
-        FollowPlugin,
-    ))
+    .add_plugins((AgentRequestDispatchPlugin, FollowPlugin))
     .add_systems(Update, capture_run_cwd.after(LayoutSet::TabDirectoryRebind));
     app.world_mut().spawn(settings);
     let tab = app
@@ -775,11 +765,9 @@ fn live_view_editor_policy_gates_file_follow_over_global_setting() {
         0
     );
 
-    <crate::AgentSettings as vmux_feature::settings::SettingsSection>::get_mut_in(
-        app.world_mut(),
-    )
-    .unwrap()
-    .follow_files = false;
+    <crate::AgentSettings as SettingsSection>::get_mut_in(app.world_mut())
+        .unwrap()
+        .follow_files = false;
     app.world_mut().entity_mut(session).insert(LiveViewPolicy {
         editor: true,
         ..LiveViewPolicy::quiet()

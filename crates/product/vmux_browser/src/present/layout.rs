@@ -18,7 +18,7 @@ use vmux_contract::layout::{
     Header, NativeSelectionCommitted, Open, PendingWebviewReveal, SideSheet, StackRect,
 };
 use vmux_contract::overlay::WindowOverlay;
-use vmux_ecs::page::PageReady;
+use vmux_ecs::page::{HostsPage, PageReady};
 use vmux_ecs::{KeyboardOwner, PagePresented};
 use vmux_flex::prelude::*;
 
@@ -221,9 +221,7 @@ impl Command for ApplyChildTransform {
 
     fn apply(self, world: &mut World) {
         let ready = world.get::<PageReady>(self.browser).is_some();
-        let hosted = world
-            .get::<vmux_ecs::page::HostsPage>(self.browser)
-            .is_some();
+        let hosted = world.get::<HostsPage>(self.browser).is_some();
         let presentation_ready = world
             .get::<SurfacePresentationReady>(self.browser)
             .is_some();

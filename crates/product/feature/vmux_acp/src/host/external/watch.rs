@@ -1,10 +1,12 @@
 use std::collections::{HashMap, HashSet};
+use std::mem;
 use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_contract::session::provider::{
-    Capability as CatalogCapability, Entries as ProviderEntries, Source as CatalogSource,
+    Capability as CatalogCapability, Entries as ProviderEntries, Entry as CatalogEntry,
+    Source as CatalogSource,
 };
 use vmux_contract::session::surface::{SessionManagerView, SessionView, SessionViews};
 use vmux_contract::session::{
@@ -345,16 +347,13 @@ fn forward_events(
 fn watch(
     runtime: Single<(Entity, &mut Runtime)>,
     source_entries: Query<(Entity, &SourceKind), With<CatalogSource>>,
-    mut entries: Query<
-        (&ProviderSessionId, &AgentId, &mut SourceUpdatedAt),
-        With<vmux_contract::session::provider::Entry>,
-    >,
+    mut entries: Query<(&ProviderSessionId, &AgentId, &mut SourceUpdatedAt), With<CatalogEntry>>,
     mut catalogs: Single<&mut CatalogControl>,
     mut conversations: MessageWriter<ProviderConversationChanged>,
     mut commands: Commands,
 ) {
     let (_, mut runtime) = runtime.into_inner();
-    let mut changes = std::mem::take(&mut runtime.pending_changes);
+    let mut changes = mem::take(&mut runtime.pending_changes);
     while let Some(received) = runtime.conversation_rx.try_recv() {
         changes.insert(received);
     }

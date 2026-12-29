@@ -3,10 +3,17 @@ use bevy_math::prelude::*;
 #[cfg(target_os = "macos")]
 use bevy_window::prelude::*;
 use vmux_api::browser::AgentOpenBrowser;
+#[cfg(target_os = "macos")]
+use vmux_api::browser::{BrowserModalBoundsRequest, BrowserModalCloseRequest};
 use vmux_api::open_target::PaneDirection;
+use vmux_api::session::SessionId;
 use vmux_cef::prelude::Browsers;
 #[cfg(target_os = "macos")]
 use vmux_cef::prelude::HostWindow;
+use vmux_contract::agent::AgentRequestDispatchPlugin;
+use vmux_contract::browser::BrowserSource;
+#[cfg(target_os = "macos")]
+use vmux_contract::browser::{BrowserAuthDismissed, BrowserAuthTarget};
 use vmux_contract::layout::stack::{ActiveStack, LocalActiveStackBundle, StackBundle};
 #[cfg(target_os = "macos")]
 use vmux_contract::layout::surface::LayoutCef;
@@ -15,6 +22,7 @@ use vmux_contract::layout::window::WindowHost;
 use vmux_ecs::LastActivatedAt;
 #[cfg(target_os = "macos")]
 use vmux_ecs::UiEvent;
+use vmux_ecs::time::TimePlugin as VmuxTimePlugin;
 use vmux_ecs::{PageOpenRequest, PageOpenTarget};
 use vmux_flex::prelude::ComputedNode;
 
@@ -35,10 +43,10 @@ impl ModalFixture {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            vmux_ecs::time::TimePlugin,
+            VmuxTimePlugin,
             vmux_ecs::PrimitivesPlugin,
             vmux_ecs::UiIpcPlugin,
-            vmux_contract::agent::AgentRequestDispatchPlugin,
+            AgentRequestDispatchPlugin,
             BrowserOpenPlugin,
         ))
         .insert_non_send(Browsers::default());
@@ -56,16 +64,13 @@ impl ModalFixture {
             ))
             .id();
         let pane = app.world_mut().spawn(ComputedNode::default()).id();
-        let session = app
-            .world_mut()
-            .spawn(vmux_api::session::SessionId("source".into()))
-            .id();
+        let session = app.world_mut().spawn(SessionId("source".into())).id();
         let stack = app
             .world_mut()
             .spawn((
                 StackBundle::default(),
                 ChildOf(pane),
-                vmux_contract::browser::BrowserSource {
+                BrowserSource {
                     entity: session,
                     id: "source".into(),
                     auth_pending: true,
@@ -79,7 +84,7 @@ impl ModalFixture {
         let view = app
             .world_mut()
             .spawn((
-                vmux_contract::browser::BrowserAuthTarget { source: session },
+                BrowserAuthTarget { source: session },
                 ChildOf(stack),
                 HostWindow(window),
                 WindowHost(window),
@@ -186,7 +191,7 @@ fn authentication_keyboard_ownership_tracks_its_window_and_preserves_the_popup()
     let popup = fixture.open("https://example.test/auth");
     fixture.app.world_mut().trigger(UiEvent {
         page: fixture.owner,
-        payload: vmux_api::browser::BrowserModalBoundsRequest {
+        payload: BrowserModalBoundsRequest {
             id: fixture.request_id.clone(),
             left: 10.0,
             top: 20.0,
@@ -291,12 +296,7 @@ fn setup_sign_in_opens_a_source_window_modal_without_replacing_the_conversation(
         url
     );
     assert_eq!(
-        fixture
-            .app
-            .world()
-            .get::<vmux_cef::prelude::HostWindow>(popup)
-            .unwrap()
-            .0,
+        fixture.app.world().get::<HostWindow>(popup).unwrap().0,
         fixture.window
     );
     assert_eq!(
@@ -341,10 +341,7 @@ fn setup_sign_in_stays_open_while_target_active_and_closes_when_dismissed_or_cle
     #[derive(Resource, Default)]
     struct Dismissed(Vec<Entity>);
 
-    fn record_dismissed(
-        trigger: On<vmux_contract::browser::BrowserAuthDismissed>,
-        mut dismissed: ResMut<Dismissed>,
-    ) {
+    fn record_dismissed(trigger: On<BrowserAuthDismissed>, mut dismissed: ResMut<Dismissed>) {
         dismissed.0.push(trigger.event().view);
     }
 
@@ -359,7 +356,7 @@ fn setup_sign_in_stays_open_while_target_active_and_closes_when_dismissed_or_cle
 
     fixture.app.world_mut().trigger(UiEvent {
         page: fixture.owner,
-        payload: vmux_api::browser::BrowserModalCloseRequest {
+        payload: BrowserModalCloseRequest {
             id: fixture.request_id.clone(),
         },
     });
@@ -377,7 +374,7 @@ fn setup_sign_in_stays_open_while_target_active_and_closes_when_dismissed_or_cle
         .app
         .world_mut()
         .entity_mut(fixture.view)
-        .remove::<vmux_contract::browser::BrowserAuthTarget>();
+        .remove::<BrowserAuthTarget>();
     fixture.app.update();
     assert!(fixture.app.world().get_entity(popup).is_err());
 }
@@ -392,14 +389,14 @@ fn modal_bounds_and_close_intents_are_scoped_to_the_current_window_and_request()
     assert!(fixture.app.world().get_entity(old).is_err());
     fixture.app.world_mut().trigger(UiEvent {
         page: fixture.owner,
-        payload: vmux_api::browser::BrowserModalCloseRequest { id },
+        payload: BrowserModalCloseRequest { id },
     });
     fixture.app.world_mut().flush();
     assert!(fixture.app.world().get_entity(popup).is_ok());
     let current = fixture.request_id.clone();
     fixture.app.world_mut().trigger(UiEvent {
         page: fixture.view,
-        payload: vmux_api::browser::BrowserModalBoundsRequest {
+        payload: BrowserModalBoundsRequest {
             id: current.clone(),
             left: 10.0,
             top: 20.0,
@@ -417,7 +414,7 @@ fn modal_bounds_and_close_intents_are_scoped_to_the_current_window_and_request()
     );
     fixture.app.world_mut().trigger(UiEvent {
         page: fixture.owner,
-        payload: vmux_api::browser::BrowserModalBoundsRequest {
+        payload: BrowserModalBoundsRequest {
             id: current.clone(),
             left: 10.0,
             top: 20.0,
@@ -437,7 +434,7 @@ fn modal_bounds_and_close_intents_are_scoped_to_the_current_window_and_request()
         .app
         .world_mut()
         .entity_mut(fixture.view)
-        .remove::<vmux_contract::browser::BrowserAuthTarget>();
+        .remove::<BrowserAuthTarget>();
     fixture.app.update();
     assert!(fixture.app.world().get_entity(popup).is_err());
 }
@@ -452,10 +449,10 @@ fn account_pages_preserve_the_source_and_choose_layout_from_logical_width() {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            vmux_ecs::time::TimePlugin,
+            VmuxTimePlugin,
             vmux_ecs::PrimitivesPlugin,
             vmux_ecs::UiIpcPlugin,
-            vmux_contract::agent::AgentRequestDispatchPlugin,
+            AgentRequestDispatchPlugin,
         ))
         .add_plugins(BrowserOpenPlugin)
         .insert_non_send(Browsers::default())
@@ -473,16 +470,13 @@ fn account_pages_preserve_the_source_and_choose_layout_from_logical_width() {
             .id();
         let source = "sign-in/source?draft#1";
         let source_url = "vmux://start/onboarding/agent";
-        let session = app
-            .world_mut()
-            .spawn(vmux_api::session::SessionId(source.into()))
-            .id();
+        let session = app.world_mut().spawn(SessionId(source.into())).id();
         let stack = app
             .world_mut()
             .spawn((StackBundle::default(), ChildOf(pane)))
             .id();
         app.world_mut().entity_mut(stack).insert((
-            vmux_contract::browser::BrowserSource {
+            BrowserSource {
                 entity: session,
                 id: source.into(),
                 auth_pending: !cfg!(target_os = "macos"),

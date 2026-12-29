@@ -1,4 +1,6 @@
 use std::collections::BTreeMap;
+use std::env;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -86,8 +88,8 @@ fn open_form(
     mut commands: Commands,
 ) {
     let suggestion = if trigger.event().payload.space_id.is_none() {
-        let start = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        let start = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
             .map(|duration| duration.subsec_nanos() as usize)
             .unwrap_or_default()
             % PLANETS.len();
@@ -146,8 +148,8 @@ fn regenerate_form(
     let Ok(mut form) = forms.get_mut(trigger.event().page) else {
         return;
     };
-    let start = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let start = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
         .map(|duration| duration.subsec_nanos() as usize)
         .unwrap_or_default()
         % PLANETS.len();
@@ -204,7 +206,7 @@ fn sync_rows(
         .single()
         .ok()
         .map_or("Personal", |current| current.name.as_str());
-    let home = std::env::home_dir();
+    let home = env::home_dir();
     let build_rows = |main: Option<Entity>| -> Vec<SpaceRow> {
         let mut rows: Vec<(u32, SpaceRow)> = Vec::new();
         for row in &spaces {

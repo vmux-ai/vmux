@@ -1,10 +1,13 @@
 use std::path::Path;
+use std::process;
+use std::thread;
+use std::time::{Duration, Instant};
 use vmux_git::worktree;
 
 use crate::settings::SpaceConfig;
 use bevy_ecs::message::MessageCursor;
 use vmux_api::protocol::{AgentNotify, AgentPayload, AgentRequest, ServiceMessage};
-use vmux_contract::agent::{AgentCommandResponse, AgentRequestReady};
+use vmux_contract::agent::{AgentCommandResponse, AgentRequestDispatchPlugin, AgentRequestReady};
 use vmux_contract::layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_contract::session::{Session, SessionId};
 use vmux_ecs::{Cwd, EntityTarget};
@@ -47,7 +50,7 @@ impl WorkspaceFixture {
             ],
         ] {
             assert!(
-                std::process::Command::new("git")
+                process::Command::new("git")
                     .current_dir(repository.path())
                     .args(args)
                     .status()
@@ -64,7 +67,7 @@ impl WorkspaceFixture {
                 TestCorePlugins,
                 worktree::JobsPlugin,
             ),
-            vmux_contract::agent::AgentRequestDispatchPlugin,
+            AgentRequestDispatchPlugin,
             worktree::CheckoutPlugin,
             AgentWorkspaceRequestPlugin,
         ));
@@ -145,7 +148,7 @@ impl WorkspaceFixture {
     }
 
     fn wait_for_rebind(&mut self) -> (AgentRequestId, String, String) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             self.app.update();
             for request in self
@@ -161,11 +164,8 @@ impl WorkspaceFixture {
                     return (*request_id, sid.clone(), cwd.clone());
                 }
             }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "native rebind was not requested"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(1));
+            assert!(Instant::now() < deadline, "native rebind was not requested");
+            thread::sleep(Duration::from_millis(1));
         }
     }
 }
@@ -175,7 +175,7 @@ fn checkout_commit_and_acp_rebind_precede_reply_and_following_command_delivery()
     let mut fixture = WorkspaceFixture::new();
     let setup = fixture.named("feature/test");
     let following = fixture.following();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(10);
     let mut rebind = false;
     let mut replied = false;
     loop {
@@ -251,11 +251,8 @@ fn checkout_commit_and_acp_rebind_precede_reply_and_following_command_delivery()
             assert!(replied);
             break;
         }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "workspace batch did not finish"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(1));
+        assert!(Instant::now() < deadline, "workspace batch did not finish");
+        thread::sleep(Duration::from_millis(1));
     }
     let directory = fixture
         .app
@@ -291,7 +288,7 @@ fn failed_native_rebind_does_not_activate_the_tab_or_release_following_commands(
             error: Some("controlled native refusal".into()),
         },
     ));
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(10);
     let mut replied = false;
     loop {
         fixture.app.update();
@@ -331,11 +328,8 @@ fn failed_native_rebind_does_not_activate_the_tab_or_release_following_commands(
             assert!(matches!(response.result, AgentCommandResult::Error(_)));
             break;
         }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "failed rebind did not finish"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(1));
+        assert!(Instant::now() < deadline, "failed rebind did not finish");
+        thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(
         fixture.app.world().get::<Cwd>(fixture.session).unwrap().0,
@@ -405,7 +399,7 @@ fn reconnecting_resends_the_correlated_rebind_and_releases_the_workspace_gate() 
             error: None,
         },
     ));
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(10);
     let mut replied = false;
     loop {
         fixture.app.update();
@@ -434,10 +428,10 @@ fn reconnecting_resends_the_correlated_rebind_and_releases_the_workspace_gate() 
             break;
         }
         assert!(
-            std::time::Instant::now() < deadline,
+            Instant::now() < deadline,
             "reconnected workspace did not finish"
         );
-        std::thread::sleep(std::time::Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(
         fixture.app.world().get::<Cwd>(fixture.session).unwrap().0,
@@ -520,7 +514,7 @@ fn removing_the_tab_during_rebind_drains_native_rollback_before_checkout_cleanup
                 error,
             },
         ));
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             fixture.app.update();
             if fixture
@@ -538,11 +532,8 @@ fn removing_the_tab_during_rebind_drains_native_rollback_before_checkout_cleanup
             {
                 break;
             }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "retired rebind did not finish"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(1));
+            assert!(Instant::now() < deadline, "retired rebind did not finish");
+            thread::sleep(Duration::from_millis(1));
         }
         assert_eq!(Path::new(&cwd).exists(), rollback_fails);
         let expected = if rollback_fails {
@@ -577,7 +568,7 @@ fn failure_of_a_same_session_workspace_group_retires_its_inactive_sibling_gate()
     fixture.anchor = sibling;
     let second = fixture.named("feature/queued");
     fixture.anchor = original;
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         fixture.app.update();
         if fixture
@@ -595,11 +586,8 @@ fn failure_of_a_same_session_workspace_group_retires_its_inactive_sibling_gate()
         {
             break;
         }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "sibling request did not fail"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(1));
+        assert!(Instant::now() < deadline, "sibling request did not fail");
+        thread::sleep(Duration::from_millis(1));
     }
     let retry = fixture.named("another invalid branch");
     loop {
@@ -620,10 +608,10 @@ fn failure_of_a_same_session_workspace_group_retires_its_inactive_sibling_gate()
             break;
         }
         assert!(
-            std::time::Instant::now() < deadline,
+            Instant::now() < deadline,
             "inactive gate blocked a new workspace request"
         );
-        std::thread::sleep(std::time::Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
 }
 
@@ -632,7 +620,7 @@ fn failed_workspace_prerequisite_denies_following_commands() {
     let mut fixture = WorkspaceFixture::new();
     let setup = fixture.named("invalid branch");
     let following = fixture.following();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(10);
     let mut replied = false;
     loop {
         fixture.app.update();
@@ -673,10 +661,10 @@ fn failed_workspace_prerequisite_denies_following_commands() {
             break;
         }
         assert!(
-            std::time::Instant::now() < deadline,
+            Instant::now() < deadline,
             "failed workspace batch did not finish"
         );
-        std::thread::sleep(std::time::Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(
         fixture.app.world().get::<Cwd>(fixture.session).unwrap().0,

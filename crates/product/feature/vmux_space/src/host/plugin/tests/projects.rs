@@ -2,6 +2,7 @@ use crate::settings::{GlobalStartupUrl, SpaceConfig, SpaceKey, SpaceOverrides, S
 use vmux_contract::layout::pane::Pane;
 use vmux_contract::layout::space::CurrentSpace;
 use vmux_contract::layout::tab::Tab;
+use vmux_feature::settings::{SettingsDocument, SettingsSection};
 
 use super::super::*;
 use super::{IdentityFixture, test_settings};
@@ -83,7 +84,7 @@ fn legacy_tab_without_startup_dir_is_not_migrated() {
         app.world().get::<Tab>(tab).unwrap().startup_dir.as_deref(),
         None
     );
-    <SpaceConfig as vmux_feature::settings::SettingsSection>::get_mut_in(app.world_mut())
+    <SpaceConfig as SettingsSection>::get_mut_in(app.world_mut())
         .unwrap()
         .spaces
         .get_mut("work")
@@ -227,10 +228,7 @@ fn project_activation_targets_the_space_that_owns_the_pane() {
         },
     );
     let mut fixture = IdentityFixture::new();
-    <SpaceConfig as vmux_feature::settings::SettingsSection>::set_in(
-        settings,
-        fixture.app.world_mut(),
-    );
+    <SpaceConfig as SettingsSection>::set_in(settings, fixture.app.world_mut());
     fixture
         .app
         .world_mut()
@@ -254,9 +252,7 @@ fn project_activation_targets_the_space_that_owns_the_pane() {
         pane_id: Some(pane.to_bits()),
     });
 
-    let settings =
-        <SpaceConfig as vmux_feature::settings::SettingsSection>::get_in(fixture.app.world_mut())
-            .unwrap();
+    let settings = <SpaceConfig as SettingsSection>::get_in(fixture.app.world_mut()).unwrap();
     assert_eq!(
         SpaceKey("work".to_string())
             .find_in(&settings.spaces)
@@ -416,7 +412,7 @@ fn effective_startup_dir_re_resolves_when_current_directory_disappears() {
             ..Default::default()
         },
     );
-    let mut document = vmux_feature::settings::SettingsDocument::default();
+    let mut document = SettingsDocument::default();
     document.values.insert(
         "terminal".to_string(),
         serde_json::json!({

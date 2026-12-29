@@ -45,8 +45,13 @@ pub(crate) mod storage;
     any(feature = "host", feature = "service", feature = "approvals")
 ))]
 mod tests {
+    use std::any;
+
     use bevy_ecs::component::StorageType;
     use bevy_ecs::prelude::*;
+
+    #[cfg(feature = "service")]
+    use crate::service::task::Joined;
 
     fn assert_sparse_set<T: Component>(world: &mut World) {
         let id = world.register_component::<T>();
@@ -54,7 +59,7 @@ mod tests {
             world.components().get_info(id).unwrap().storage_type(),
             StorageType::SparseSet,
             "expected {} to use StorageType::SparseSet",
-            std::any::type_name::<T>(),
+            any::type_name::<T>(),
         );
     }
 
@@ -66,6 +71,6 @@ mod tests {
         assert_sparse_set::<crate::PendingScope>(&mut world);
 
         #[cfg(feature = "service")]
-        assert_sparse_set::<crate::service::task::Joined>(&mut world);
+        assert_sparse_set::<Joined>(&mut world);
     }
 }

@@ -3,6 +3,7 @@ use std::path::Path;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
+use ron::ser;
 use vmux_api::layout::{TabBoundary, TabBoundaryState, WorkspaceBranch};
 use vmux_api::space::ProjectRowKind;
 use vmux_cef::prelude::Browsers;
@@ -280,7 +281,7 @@ fn publish_snapshot(
                 b.branch = branch.to_string();
             }
         }
-        let body = ron::ser::to_string(&payload).unwrap_or_default();
+        let body = ser::to_string(&payload).unwrap_or_default();
         let emit = target.page_ready_changed || previous.is_none_or(|p| p.body != body);
         commands
             .entity(entity)

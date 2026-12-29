@@ -378,6 +378,8 @@ fn create_worktree(
 
 #[cfg(test)]
 mod tests {
+    use vmux_api::protocol::AgentRequestId;
+
     use super::*;
 
     #[test]
@@ -411,7 +413,7 @@ mod tests {
             Active,
             ChildOf(second_root),
         ));
-        let request_id = vmux_api::protocol::AgentRequestId([1; 16]);
+        let request_id = AgentRequestId([1; 16]);
         app.world_mut().write_message(QueryRequest {
             request_id,
             query: AgentRequest::try_from(AgentPayload(&AgentListSpaces::default())).unwrap(),
@@ -446,8 +448,8 @@ mod tests {
             .add_systems(Update, answer_queries);
         app.world_mut()
             .spawn((Space, SpaceId("work".into()), Name::new("Work"), Active));
-        let ok_id = vmux_api::protocol::AgentRequestId([2; 16]);
-        let bad_id = vmux_api::protocol::AgentRequestId([3; 16]);
+        let ok_id = AgentRequestId([2; 16]);
+        let bad_id = AgentRequestId([3; 16]);
         app.world_mut().write_message(QueryRequest {
             request_id: ok_id,
             query: AgentRequest::try_from(AgentPayload(&AgentListSpaces {

@@ -1,6 +1,7 @@
 use bevy_asset::AssetPlugin;
 use bevy_math::{IVec2, Vec2};
 use bevy_window::Window;
+use std::fs;
 use std::path::PathBuf;
 
 use bevy_ecs::system::Command;
@@ -152,10 +153,10 @@ fn persisted_git_branch_icon_still_loads() {
     save_space_to_path(&mut app_save, path.clone());
     app_save.update();
 
-    let current = std::fs::read_to_string(&path).expect("saved store");
+    let current = fs::read_to_string(&path).expect("saved store");
     let legacy = current.replacen("Builtin(Project)", "Builtin(GitBranch)", 1);
     assert_ne!(legacy, current, "project icon serialized differently");
-    std::fs::write(&path, legacy).expect("legacy store");
+    fs::write(&path, legacy).expect("legacy store");
 
     let mut app_load = load_app();
     app_load.update();
