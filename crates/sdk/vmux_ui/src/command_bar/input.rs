@@ -2,6 +2,7 @@ use super::readline::Edited;
 use crate::dom::{DomCaret, DomSelection};
 use crate::focus::FocusClaim;
 use crate::hooks::KeyClaim;
+use crate::transport::{HostBinding, HostEffect};
 use dioxus::prelude::*;
 use vmux_api::command_bar::{CommandBarOpenEvent, OpenId};
 
@@ -39,7 +40,9 @@ impl PaletteInput {
             return;
         }
         self.last_host_input.set((open_id, revision));
-        DomCaret::in_field(input_id).place_at_end();
+        HostBinding::emit_effect(HostEffect::CaretToEnd {
+            element: input_id.to_string(),
+        });
     }
 }
 
@@ -81,7 +84,7 @@ impl CommandBarField {
             return;
         }
         FocusClaim::new(self.input_id).request();
-        DomCaret::in_field(self.input_id).select_all_from_start_next_frame();
+        DomCaret::select_all_in_next_frame(self.input_id);
     }
 }
 
@@ -109,7 +112,9 @@ impl Readline {
         if plain_meta && event.code() == Code::KeyA {
             event.prevent_default();
             event.stop_propagation();
-            DomCaret::in_field(self.input_id).select_all();
+            HostBinding::emit_effect(HostEffect::SelectText {
+                element: self.input_id.to_string(),
+            });
             return Some(query.to_string());
         }
         let command = keys.command(event)?;
@@ -122,11 +127,14 @@ impl Readline {
         let edited = Edited::try_from((
             command.as_str(),
             query,
-            DomSelection::caret_in(self.input_id),
+            DomSelection::from(self.input_id).start,
             ghost,
         ))
         .ok()?;
-        DomCaret::in_field(self.input_id).place(edited.caret);
+        HostBinding::emit_effect(HostEffect::PlaceCaret {
+            element: self.input_id.to_string(),
+            byte: edited.caret,
+        });
         Some(edited.value)
     }
 }

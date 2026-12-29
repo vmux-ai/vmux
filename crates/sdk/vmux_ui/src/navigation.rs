@@ -71,13 +71,6 @@ impl PageNavigation {
             target: OpenTarget::InNewStack,
         }));
     }
-
-    pub fn tab(url: impl Into<String>) {
-        let _ = send(&OpenRequest::from(Self {
-            url: url.into(),
-            target: OpenTarget::InNewTab,
-        }));
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,15 +87,45 @@ pub struct ListKeyNav {
     pub wrap: bool,
 }
 
-impl ListKeyNav {
-    pub fn wrapping(len: usize, selected: usize) -> Self {
-        Self {
-            len,
-            selected,
-            wrap: true,
+impl TryFrom<(ListKeyNav, &Key)> for ListNavIntent {
+    type Error = ();
+
+    fn try_from((nav, key): (ListKeyNav, &Key)) -> Result<Self, Self::Error> {
+        if nav.len == 0 {
+            return matches!(key, Key::Escape).then_some(Self::Cancel).ok_or(());
+        }
+        let current = nav.selected.min(nav.len - 1);
+        match key {
+            Key::ArrowDown => {
+                let next = if current + 1 < nav.len {
+                    current + 1
+                } else if nav.wrap {
+                    0
+                } else {
+                    nav.len - 1
+                };
+                Ok(Self::Move(next))
+            }
+            Key::ArrowUp => {
+                let next = if current > 0 {
+                    current - 1
+                } else if nav.wrap {
+                    nav.len - 1
+                } else {
+                    0
+                };
+                Ok(Self::Move(next))
+            }
+            Key::Home => Ok(Self::Move(0)),
+            Key::End => Ok(Self::Move(nav.len - 1)),
+            Key::Enter => Ok(Self::Confirm),
+            Key::Escape => Ok(Self::Cancel),
+            _ => Err(()),
         }
     }
+}
 
+impl ListKeyNav {
     pub fn intent_optional(
         len: usize,
         selected: Option<usize>,
@@ -117,46 +140,15 @@ impl ListKeyNav {
             (None, Key::ArrowUp | Key::End) => Some(ListNavIntent::Move(len - 1)),
             (None, Key::Escape) => Some(ListNavIntent::Cancel),
             (None, _) => None,
-            (Some(current), _) => Self {
-                len,
-                selected: current,
-                wrap,
-            }
-            .intent(key),
-        }
-    }
-
-    pub fn intent(&self, key: &Key) -> Option<ListNavIntent> {
-        if self.len == 0 {
-            return matches!(key, Key::Escape).then_some(ListNavIntent::Cancel);
-        }
-        let current = self.selected.min(self.len - 1);
-        match key {
-            Key::ArrowDown => {
-                let next = if current + 1 < self.len {
-                    current + 1
-                } else if self.wrap {
-                    0
-                } else {
-                    self.len - 1
-                };
-                Some(ListNavIntent::Move(next))
-            }
-            Key::ArrowUp => {
-                let next = if current > 0 {
-                    current - 1
-                } else if self.wrap {
-                    self.len - 1
-                } else {
-                    0
-                };
-                Some(ListNavIntent::Move(next))
-            }
-            Key::Home => Some(ListNavIntent::Move(0)),
-            Key::End => Some(ListNavIntent::Move(self.len - 1)),
-            Key::Enter => Some(ListNavIntent::Confirm),
-            Key::Escape => Some(ListNavIntent::Cancel),
-            _ => None,
+            (Some(current), _) => ListNavIntent::try_from((
+                Self {
+                    len,
+                    selected: current,
+                    wrap,
+                },
+                key,
+            ))
+            .ok(),
         }
     }
 }
@@ -167,12 +159,17 @@ mod tests {
 
     #[test]
     fn list_key_nav_handles_wrapping_clamping_confirm_and_cancel() {
+        let wrapping = |len, selected| ListKeyNav {
+            len,
+            selected,
+            wrap: true,
+        };
         assert_eq!(
-            ListKeyNav::wrapping(3, 2).intent(&Key::ArrowDown),
+            ListNavIntent::try_from((wrapping(3, 2), &Key::ArrowDown)).ok(),
             Some(ListNavIntent::Move(0))
         );
         assert_eq!(
-            ListKeyNav::wrapping(3, 0).intent(&Key::ArrowUp),
+            ListNavIntent::try_from((wrapping(3, 0), &Key::ArrowUp)).ok(),
             Some(ListNavIntent::Move(2))
         );
         let clamped = |len, selected| ListKeyNav {
@@ -181,30 +178,33 @@ mod tests {
             wrap: false,
         };
         assert_eq!(
-            clamped(3, 2).intent(&Key::ArrowDown),
+            ListNavIntent::try_from((clamped(3, 2), &Key::ArrowDown)).ok(),
             Some(ListNavIntent::Move(2))
         );
         assert_eq!(
-            clamped(3, 0).intent(&Key::ArrowUp),
+            ListNavIntent::try_from((clamped(3, 0), &Key::ArrowUp)).ok(),
             Some(ListNavIntent::Move(0))
         );
         assert_eq!(
-            clamped(3, 1).intent(&Key::Home),
+            ListNavIntent::try_from((clamped(3, 1), &Key::Home)).ok(),
             Some(ListNavIntent::Move(0))
         );
         assert_eq!(
-            clamped(3, 1).intent(&Key::End),
+            ListNavIntent::try_from((clamped(3, 1), &Key::End)).ok(),
             Some(ListNavIntent::Move(2))
         );
         assert_eq!(
-            clamped(3, 1).intent(&Key::Enter),
+            ListNavIntent::try_from((clamped(3, 1), &Key::Enter)).ok(),
             Some(ListNavIntent::Confirm)
         );
         assert_eq!(
-            clamped(0, 0).intent(&Key::Escape),
+            ListNavIntent::try_from((clamped(0, 0), &Key::Escape)).ok(),
             Some(ListNavIntent::Cancel)
         );
-        assert_eq!(clamped(0, 0).intent(&Key::ArrowDown), None);
+        assert_eq!(
+            ListNavIntent::try_from((clamped(0, 0), &Key::ArrowDown)).ok(),
+            None
+        );
         assert_eq!(
             ListKeyNav::intent_optional(4, None, false, &Key::ArrowDown),
             Some(ListNavIntent::Move(0))

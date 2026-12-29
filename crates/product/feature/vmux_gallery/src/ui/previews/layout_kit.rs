@@ -42,19 +42,19 @@ pub(crate) fn LayoutKitPreview(state: GalleryUiState) -> Element {
         PropertyEntry {
             key: "size".into(),
             label: "Bundle size".into(),
-            value: ByteSizeFormat(4_820_992).text(),
+            value: ByteSizeFormat(4_820_992).to_string(),
             monospace: true,
         },
         PropertyEntry {
             key: "build".into(),
             label: "Build time".into(),
-            value: DurationFormat(1_840).text(),
+            value: DurationFormat(1_840).to_string(),
             monospace: true,
         },
         PropertyEntry {
             key: "updated".into(),
             label: "Last updated".into(),
-            value: RelativeTimeFormat(-180).text(),
+            value: RelativeTimeFormat(-180).to_string(),
             monospace: false,
         },
     ];
@@ -62,22 +62,22 @@ pub(crate) fn LayoutKitPreview(state: GalleryUiState) -> Element {
         TimelineEntry {
             id: "e1".into(),
             title: "Query cache hydrated".into(),
-            detail: Some(DurationFormat(420).text()),
-            timestamp: RelativeTimeFormat(-5).text(),
+            detail: Some(DurationFormat(420).to_string()),
+            timestamp: RelativeTimeFormat(-5).to_string(),
             tone: TimelineTone::Success,
         },
         TimelineEntry {
             id: "e2".into(),
             title: "Background SWR refresh".into(),
-            detail: Some(ByteSizeFormat(12_800).text()),
-            timestamp: RelativeTimeFormat(-90).text(),
+            detail: Some(ByteSizeFormat(12_800).to_string()),
+            timestamp: RelativeTimeFormat(-90).to_string(),
             tone: TimelineTone::Primary,
         },
         TimelineEntry {
             id: "e3".into(),
             title: "Retry scheduled".into(),
             detail: Some("Backoff 500ms".into()),
-            timestamp: RelativeTimeFormat(-7_200).text(),
+            timestamp: RelativeTimeFormat(-7_200).to_string(),
             tone: TimelineTone::Warning,
         },
     ];
