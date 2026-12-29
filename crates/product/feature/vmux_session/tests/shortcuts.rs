@@ -4,6 +4,7 @@ use bevy_app::App;
 use bevy_ecs::prelude::*;
 use vmux_api::command_bar::OpenRequest;
 use vmux_api::open_target::OpenTarget;
+use vmux_contract::agent::AgentRequestDispatchPlugin;
 use vmux_ecs::UiEvent;
 use vmux_feature::command::{
     Binding, CommandDefinition, CommandInvocation, CommandRuntimePlugin, KeyCombo, KeyContext,
@@ -47,7 +48,7 @@ fn session_command_app() -> (App, TempDir) {
         bevy_time::TimePlugin,
         TestCorePlugins,
         vmux_job::JobsPlugin,
-        vmux_contract::agent::AgentRequestDispatchPlugin,
+        AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
         CommandRuntimePlugin,
         SessionPlugin,

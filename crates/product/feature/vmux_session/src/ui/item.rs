@@ -2,7 +2,7 @@ use dioxus::prelude::*;
 use vmux_api::chat::ChatItem;
 use vmux_api::command_bar::OpenRequest;
 use vmux_api::open_target::{OpenTarget, PaneDirection, PaneOpenMode, PaneTarget};
-use vmux_api::prompt_media::ChatAttachment;
+use vmux_api::prompt_media::{ChatAttachment, PromptMediaPaths};
 use vmux_ecs::time::{CivilDateTime, EpochMillis, HourMinute, Local};
 use vmux_markdown::{RichLinkLabel, TextUrlParts};
 use vmux_ui::components::avatar::{Avatar, ProviderThumbnail};
@@ -11,8 +11,10 @@ use vmux_ui::components::copy::CopyButton;
 use vmux_ui::components::message::MessageFrame;
 use vmux_ui::favicon::Favicon;
 use vmux_ui::file_icon::FilePath;
+use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
+use vmux_ui::media::MediaElement;
 use vmux_ui::navigation::NavigationGesture;
 
 pub(super) use tool::ToolFileMenu;
@@ -195,7 +197,7 @@ pub fn ChatItemRow(
             ..
         } => {
             let mut attachments = attachments.clone();
-            vmux_api::prompt_media::PromptMediaPaths(text).append_videos(&mut attachments);
+            PromptMediaPaths(text).append_videos(&mut attachments);
             rsx! {
             UserBubble {
                 avatar_name: user_name,
@@ -286,7 +288,7 @@ pub(super) fn UserAttachment(attachment: ChatAttachment, onload: EventHandler<()
                             class: "absolute inset-0 flex cursor-pointer items-center justify-center bg-black/10",
                             aria_label: translate("agent-video-play"),
                             disabled: attachment.media_url.is_empty(),
-                            onclick: move |_| vmux_ui::media::MediaElement::with_id(&play_id).toggle_playback(),
+                            onclick: move |_| MediaElement::with_id(&play_id).toggle_playback(),
                             span { class: "flex size-12 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm transition-transform hover:scale-105 motion-reduce:transition-none",
                                 svg { class: "size-6", view_box: "0 0 24 24", fill: "currentColor", "aria-hidden": "true",
                                     path { d: "M8 5v14l11-7z" }
@@ -373,7 +375,7 @@ fn RichUrlChip(url: String) -> Element {
                 } else {
                     gesture
                 };
-                let _ = vmux_ui::hooks::send(&OpenRequest {
+                let _ = send(&OpenRequest {
                     value: clicked_url.clone(),
                     open: Some(target),
                 });

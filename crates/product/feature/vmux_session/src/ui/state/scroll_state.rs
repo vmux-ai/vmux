@@ -1,5 +1,7 @@
+use dioxus::html::{ScrollBehavior, ScrollData};
 use dioxus::prelude::*;
 use vmux_ui::hooks::send;
+use vmux_ui::scroll::{ScrollIntoView, ScrollPreload};
 
 use super::super::scroll;
 use super::transcript::Transcript;
@@ -46,7 +48,7 @@ impl Transcript {
         }
     }
 
-    pub(in super::super) fn scrolled(self, event: &dioxus::html::ScrollData) {
+    pub(in super::super) fn scrolled(self, event: &ScrollData) {
         if event.client_height() <= 0 {
             return;
         }
@@ -57,7 +59,7 @@ impl Transcript {
                 .round()
                 .max(0.0) as i32;
         self.observe_scroll(top, distance, event.client_height());
-        if vmux_ui::scroll::ScrollPreload::HISTORY.reached_start(event) {
+        if ScrollPreload::HISTORY.reached_start(event) {
             self.request_history();
         }
     }
@@ -102,10 +104,6 @@ impl Transcript {
         initial_follow.set(false);
         let mut at_bottom = self.at_bottom;
         at_bottom.set(true);
-        vmux_ui::scroll::ScrollIntoView::section(
-            "chat-scroll",
-            "chat-bottom",
-            dioxus::html::ScrollBehavior::Smooth,
-        );
+        ScrollIntoView::section("chat-scroll", "chat-bottom", ScrollBehavior::Smooth);
     }
 }

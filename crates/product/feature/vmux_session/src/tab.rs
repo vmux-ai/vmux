@@ -1,3 +1,5 @@
+use vmux_ui::agent_accent::AgentAccent;
+
 #[derive(Clone, PartialEq)]
 pub struct Accent {
     pub css: String,
@@ -6,10 +8,7 @@ pub struct Accent {
 
 impl Accent {
     pub fn for_agent(profile_color: &str, agent: &str) -> Self {
-        Self::resolve(
-            profile_color,
-            vmux_ui::agent_accent::AgentAccent::for_agent(agent).rain_rgb,
-        )
+        Self::resolve(profile_color, AgentAccent::for_agent(agent).rain_rgb)
     }
 
     pub fn resolve(profile_color: &str, fallback_rgb: &str) -> Self {

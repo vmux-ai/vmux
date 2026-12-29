@@ -1,27 +1,28 @@
 use super::*;
 use vmux_api::chat::{
-    ChatDiffLineKind, ChatSubagent, ChatToolArgumentValue, ChatToolArguments, ChatToolChild,
-    ChatToolKind,
+    ChatDiffLineKind, ChatPlanStep, ChatSubagent, ChatToolArgumentValue, ChatToolArguments,
+    ChatToolChild, ChatToolKind,
 };
+use vmux_api::session::ToolKind;
 
 #[test]
 fn guardian_authorization_uses_its_own_activity_instead_of_general_thinking() {
     for (name, protocol, kind, activity) in [
         (
             "Guardian Review",
-            vmux_api::session::ToolKind::Think,
+            ToolKind::Think,
             ChatToolKind::Guardian,
             ChatActivityKind::Guardian,
         ),
         (
             "Consider the next step",
-            vmux_api::session::ToolKind::Think,
+            ToolKind::Think,
             ChatToolKind::Other,
             ChatActivityKind::Thinking,
         ),
         (
             "guardian_read_policy",
-            vmux_api::session::ToolKind::Read,
+            ToolKind::Read,
             ChatToolKind::ReadFile,
             ChatActivityKind::ReadFile,
         ),
@@ -55,7 +56,7 @@ fn typed_tool_kind_takes_precedence_over_an_agent_specific_title() {
             name: "execute command".into(),
             args: "{}".into(),
             parent_call_id: None,
-            kind: Some(vmux_api::session::ToolKind::Read),
+            kind: Some(ToolKind::Read),
         }],
         ..Default::default()
     };
@@ -286,11 +287,11 @@ fn activity_counts_use_projected_turn_state() {
             })),
             ChatBlock::Plan {
                 steps: vec![
-                    vmux_api::chat::ChatPlanStep {
+                    ChatPlanStep {
                         content: "done".into(),
                         status: "completed".into(),
                     },
-                    vmux_api::chat::ChatPlanStep {
+                    ChatPlanStep {
                         content: "next".into(),
                         status: "pending".into(),
                     },

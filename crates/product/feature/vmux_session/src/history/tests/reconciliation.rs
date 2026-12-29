@@ -1,4 +1,6 @@
 use super::*;
+use vmux_api::protocol::AgentPromptEnvelope;
+use vmux_api::session::ToolKind;
 
 #[test]
 fn file_generations_and_decoder_subrecords_have_separate_aliases() {
@@ -144,12 +146,12 @@ fn accepted_source_identity_survives_adoption_until_metadata_commit() {
 
 #[test]
 fn provider_tail_reconciles_grouping_prompt_metadata_and_equivalent_tool_arguments() {
-    let prompt = vmux_api::protocol::AgentPromptEnvelope::compose("first", Some("private context"));
+    let prompt = AgentPromptEnvelope::compose("first", Some("private context"));
     let tool = AssistantBlock::ToolUse {
         call_id: "call".into(),
         name: "Bash".into(),
         args: "{\"a\":1,\"b\":2}".into(),
-        kind: Some(vmux_api::session::ToolKind::Execute),
+        kind: Some(ToolKind::Execute),
         parent_call_id: None,
     };
     let mut fixture = Fixture::new(vec![

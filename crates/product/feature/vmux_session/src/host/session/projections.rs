@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet};
+
 use bevy_ecs::prelude::*;
 pub use vmux_contract::session::surface::{
     ChatBranchesProjection, ChatComposerContext, ChatSynced, SessionView, SessionViews,
@@ -6,6 +8,7 @@ pub use vmux_contract::session::surface::{
 use crate::event::{
     ChatAttachment, ChatItem, ChatMediaState, ChatResumeState, ChatSnapshot, ChatTranscriptState,
 };
+use crate::host::media::video::Source;
 
 #[derive(Component, Default)]
 pub struct ChatSnapshotProjection(pub ChatSnapshot);
@@ -13,10 +16,10 @@ pub struct ChatSnapshotProjection(pub ChatSnapshot);
 #[derive(Component, Default)]
 pub struct ChatAttachmentProjection {
     pub selected: Vec<ChatAttachment>,
-    pub previews: std::collections::HashMap<String, ChatAttachment>,
-    pub pending: std::collections::HashSet<String>,
-    pub resolved: std::collections::HashSet<String>,
-    pub(crate) videos: std::collections::HashMap<String, crate::host::media::video::Source>,
+    pub previews: HashMap<String, ChatAttachment>,
+    pub pending: HashSet<String>,
+    pub resolved: HashSet<String>,
+    pub(crate) videos: HashMap<String, Source>,
 }
 
 #[derive(Component, Default)]

@@ -1,3 +1,5 @@
+use std::mem;
+
 use super::conversation::{Agents, Conversation, ConversationTranscript, LiveTurn, Log, Snapshot};
 use super::model::{Models, Picker};
 use super::prompt::{AttachmentPreviews, Attachments, Browsed, Media};
@@ -104,7 +106,7 @@ fn emit_ui(
     if projection.patches.is_empty() {
         return;
     }
-    let patches = std::mem::take(&mut projection.patches);
+    let patches = mem::take(&mut projection.patches);
     for patch in patches {
         vmux_api::UiStateProjection::apply(&mut projection.state, patch);
     }
@@ -120,7 +122,7 @@ fn emit_ui(
     targets: Populated<Entity, With<super::session::SessionView>>,
     mut commands: Commands,
 ) {
-    let patches = std::mem::take(&mut projection.patches);
+    let patches = mem::take(&mut projection.patches);
     for target in &targets {
         for patch in &patches {
             commands.trigger(UiStateWrite::<ChatUiState>::from_event(target, patch));
@@ -132,6 +134,7 @@ fn emit_ui(
 mod tests {
     use super::*;
     use crate::event::{ChatSnapshot, ModelState};
+    use rkyv::rancor;
 
     #[test]
     fn patches_build_a_retained_tree() {
@@ -139,8 +142,8 @@ mod tests {
             None,
             vec![ChatSnapshot::default().into(), ModelState::default().into()],
         );
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&event).unwrap();
-        let decoded = rkyv::from_bytes::<ChatUiState, rkyv::rancor::Error>(&bytes).unwrap();
+        let bytes = rkyv::to_bytes::<rancor::Error>(&event).unwrap();
+        let decoded = rkyv::from_bytes::<ChatUiState, rancor::Error>(&bytes).unwrap();
         assert!(decoded.snapshot_ready);
         assert!(decoded.model_ready);
     }

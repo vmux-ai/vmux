@@ -1,4 +1,5 @@
 use super::*;
+use crate::host::state::ChatUiStatePlugin;
 use vmux_api::chat::ChatBlock;
 use vmux_api::session::{ConversationEvent, RemoteAgent, RemoteSession};
 
@@ -12,7 +13,7 @@ impl Started {
         let mut app = App::new();
         app.add_plugins((
             vmux_ecs::UiIpcPlugin,
-            crate::host::state::ChatUiStatePlugin,
+            ChatUiStatePlugin,
             ChatConversationPlugin,
         ));
         app.update();
@@ -337,7 +338,7 @@ fn a_roster_that_arrives_late_still_names_the_speaker() {
     );
     assert_eq!(
         started.snapshot().accent_color,
-        vmux_api::avatar::AvatarSpec::agent_color("ada")
+        AvatarSpec::agent_color("ada")
     );
 }
 

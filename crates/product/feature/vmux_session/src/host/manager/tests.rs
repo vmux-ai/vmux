@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::slice;
 
 use super::super::manager_fixture::ManagerFixture;
 use super::*;
@@ -67,7 +68,7 @@ fn session_without_stage_definition_remains_visible() {
         ..Default::default()
     };
 
-    let groups = ManagerFilterOps::from_catalog(&[], std::slice::from_ref(&session), "");
+    let groups = ManagerFilterOps::from_catalog(&[], slice::from_ref(&session), "");
 
     assert_eq!(groups.len(), 1);
     assert_eq!(groups[0].stage.id, "active");
@@ -91,7 +92,7 @@ fn stale_session_moves_out_of_its_persisted_stage() {
         ..Default::default()
     };
 
-    let groups = ManagerFilterOps::from_catalog(&stages, std::slice::from_ref(&session), "");
+    let groups = ManagerFilterOps::from_catalog(&stages, slice::from_ref(&session), "");
     let active = groups
         .iter()
         .find(|group| group.stage.id == "in_progress")

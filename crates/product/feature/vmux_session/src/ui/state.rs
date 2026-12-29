@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 use vmux_api::mcp::McpServersUiState;
 use vmux_ui::components::composer::{PROMPT_INPUT_ID, PromptFocus};
-use vmux_ui::hooks::{UiStateBinding, use_selector, use_theme, use_versioned_effect};
+use vmux_ui::hooks::{UiStateBinding, use_selector, use_theme, use_ui_state, use_versioned_effect};
 
 pub use menus::ChatMenu;
 pub use pickers::{
@@ -111,7 +111,7 @@ pub fn use_chat(session: String) -> Chat {
     };
     let chat = Chat {
         key_input_requested: use_signal(|| false),
-        setup: vmux_ui::hooks::use_ui_state::<crate::onboarding::OnboardingUiState>().state,
+        setup: use_ui_state::<crate::onboarding::OnboardingUiState>().state,
         root,
         transcript: use_transcript(root, session),
         run: RunState { snapshot },

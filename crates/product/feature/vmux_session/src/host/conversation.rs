@@ -3,6 +3,7 @@ use super::presentation::ChatPresentation;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
+use vmux_api::avatar::AvatarSpec;
 use vmux_api::chat::ChatItem;
 use vmux_api::session::{
     AssistantBlock, Message as ConversationMessage, RemoteEvent, RemoteStatus, SessionId,
@@ -348,7 +349,7 @@ fn project_snapshot(
         agent_name: session.name.clone(),
         conversation_title: session.name.clone(),
         agent_icon,
-        accent_color: vmux_api::avatar::AvatarSpec::agent_color(&agent_id),
+        accent_color: AvatarSpec::agent_color(&agent_id),
         ..ChatSnapshot::default()
     };
     ChatPresentation::apply(&mut next, transcript.state.items.is_empty());

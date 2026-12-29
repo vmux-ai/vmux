@@ -1,4 +1,5 @@
 use dioxus::prelude::*;
+use vmux_api::session::PlanSnapshot;
 use vmux_session::{SessionSummary, StageSummary};
 use vmux_ui::components::avatar::IdentityOrb;
 use vmux_ui::components::dropdown::{Dropdown, DropdownPopup};
@@ -18,7 +19,7 @@ pub(in super::super) fn SessionMetaPanel(
     session: SessionSummary,
     repository: Option<SessionRepository>,
     stages: Vec<StageSummary>,
-    #[props(default)] plan: Option<vmux_api::session::PlanSnapshot>,
+    #[props(default)] plan: Option<PlanSnapshot>,
 ) -> Element {
     let presentation = SessionPresentation::new(&session, repository, &stages, &session.stage);
     let plan = plan.filter(|plan| !plan.items.is_empty());

@@ -1,4 +1,5 @@
 use dioxus::prelude::*;
+use vmux_api::session::PlanSummary;
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
 
@@ -6,7 +7,7 @@ use vmux_ui::icon::{LineIcon, LineIconView};
 pub(super) fn DetailsToggle(
     details_available: bool,
     details_open: bool,
-    #[props(default)] plan_summary: Option<vmux_api::session::PlanSummary>,
+    #[props(default)] plan_summary: Option<PlanSummary>,
     on_details_toggle: EventHandler<()>,
 ) -> Element {
     let summary = (!details_open)

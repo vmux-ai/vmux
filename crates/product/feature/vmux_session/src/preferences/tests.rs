@@ -1,10 +1,15 @@
+use std::fs;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use super::file::FileJob;
 use super::*;
 use bevy_app::AppExit;
 use bevy_ecs::system::RunSystemOnce;
-use std::time::{Duration, Instant};
 use vmux_api::protocol::AcpModeOption;
 use vmux_api::session::ModelOptionEntry;
 use vmux_ecs::OperationState;
+use vmux_ecs::time::TimePlugin;
 use vmux_store::Save;
 use vmux_test::TempDir;
 
@@ -17,17 +22,13 @@ impl Fixture {
     fn new(models: Option<&str>, modes: Option<&str>) -> Self {
         let directory = TempDir::new("vmux-session-prefs").unwrap();
         if let Some(data) = models {
-            std::fs::write(directory.path().join("agent-models.json"), data).unwrap();
+            fs::write(directory.path().join("agent-models.json"), data).unwrap();
         }
         if let Some(data) = modes {
-            std::fs::write(directory.path().join("agent-modes.json"), data).unwrap();
+            fs::write(directory.path().join("agent-modes.json"), data).unwrap();
         }
         let mut app = App::new();
-        app.add_plugins((
-            vmux_ecs::time::TimePlugin,
-            vmux_job::JobsPlugin,
-            super::PreferencesPlugin,
-        ));
+        app.add_plugins((TimePlugin, vmux_job::JobsPlugin, super::PreferencesPlugin));
         app.world_mut()
             .write_message(ProfileRequested(directory.path().to_path_buf()));
         Self { app, directory }
@@ -59,7 +60,7 @@ impl Fixture {
                 return;
             }
             assert!(Instant::now() < deadline, "preference IO did not settle");
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
     }
 
@@ -87,7 +88,7 @@ impl Fixture {
         let canonical = self.directory.path().join("session-preferences.ron");
         if canonical.exists() {
             let store = super::codec::StoredSessionPreferences::try_from(
-                std::fs::read(&canonical).unwrap().as_slice(),
+                fs::read(&canonical).unwrap().as_slice(),
             )
             .unwrap();
             return match kind {
@@ -99,7 +100,7 @@ impl Fixture {
             Kind::Models => "agent-models.json",
             Kind::Modes => "agent-modes.json",
         };
-        serde_json::from_slice(&std::fs::read(self.directory.path().join(legacy)).unwrap()).unwrap()
+        serde_json::from_slice(&fs::read(self.directory.path().join(legacy)).unwrap()).unwrap()
     }
 }
 
@@ -232,8 +233,8 @@ fn failed_writes_retain_the_choice_and_rearm_on_a_later_input() {
         .directory
         .path()
         .join(".session-preferences.ron.lock");
-    std::fs::remove_file(&lock).unwrap();
-    std::fs::create_dir(&lock).unwrap();
+    fs::remove_file(&lock).unwrap();
+    fs::create_dir(&lock).unwrap();
     fixture.send(RememberMode {
         agent_id: "one".into(),
         mode_id: "new".into(),
@@ -255,7 +256,7 @@ fn failed_writes_retain_the_choice_and_rearm_on_a_later_input() {
             Instant::now() < deadline,
             "failed write was not acknowledged"
         );
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(fixture.mode("one").as_deref(), Some("new"));
     assert_eq!(fixture.stored(Kind::Modes)["one"]["selected"], "old");
@@ -268,7 +269,7 @@ fn failed_writes_retain_the_choice_and_rearm_on_a_later_input() {
         fixture.app.update();
     }
     assert_eq!(failures.iter(fixture.app.world()).count(), before);
-    std::fs::remove_dir(&lock).unwrap();
+    fs::remove_dir(&lock).unwrap();
     fixture.send(RetryPreferences { kind: Kind::Models });
     fixture.send(RememberMode {
         agent_id: "one".into(),
@@ -286,7 +287,7 @@ fn a_late_read_cannot_replace_the_new_profiles_preferences() {
         .directory
         .path()
         .join(".session-preferences.ron.lock");
-    let lock = std::fs::OpenOptions::new()
+    let lock = fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .read(true)
@@ -296,7 +297,7 @@ fn a_late_read_cannot_replace_the_new_profiles_preferences() {
     lock.lock().unwrap();
     fixture.app.update();
     let directory = TempDir::new("vmux-session-prefs").unwrap();
-    std::fs::write(
+    fs::write(
         directory.path().join("agent-models.json"),
         r#"{"one":{"url":"","selected":"new","models":[]}}"#,
     )
@@ -312,7 +313,7 @@ fn a_late_read_cannot_replace_the_new_profiles_preferences() {
             Instant::now() < deadline,
             "replacement profile did not load"
         );
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     drop(lock);
     fixture.settle();
@@ -327,7 +328,7 @@ fn failed_initial_read_keeps_inputs_and_preserves_other_agents_on_recovery() {
         .directory
         .path()
         .join(".session-preferences.ron.lock");
-    std::fs::create_dir(&lock).unwrap();
+    fs::create_dir(&lock).unwrap();
     fixture.send(RememberMode {
         agent_id: "one".into(),
         mode_id: "new".into(),
@@ -343,7 +344,7 @@ fn failed_initial_read_keeps_inputs_and_preserves_other_agents_on_recovery() {
             Instant::now() < deadline,
             "initial read failure was not reported"
         );
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     assert!(fixture.mode("one").is_none());
     assert_eq!(fixture.stored(Kind::Modes)["two"]["selected"], "auto");
@@ -353,7 +354,7 @@ fn failed_initial_read_keeps_inputs_and_preserves_other_agents_on_recovery() {
         fixture.app.update();
     }
     assert_eq!(fixture.stored(Kind::Modes)["one"]["selected"], "old");
-    std::fs::remove_dir(&lock).unwrap();
+    fs::remove_dir(&lock).unwrap();
     fixture.send(RetryPreferences { kind: Kind::Models });
     fixture.send(RememberMode {
         agent_id: "one".into(),
@@ -370,7 +371,7 @@ fn failed_initial_read_keeps_inputs_and_preserves_other_agents_on_recovery() {
 fn quitting_during_initial_loading_applies_retained_choices_before_saving() {
     let modes = r#"{"one":{"selected":"old","modes":[{"id":"old","name":"Old"},{"id":"new","name":"New"}]},"two":{"selected":"auto","modes":[]}}"#;
     let mut fixture = Fixture::new(None, Some(modes));
-    let lock = std::fs::OpenOptions::new()
+    let lock = fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .read(true)
@@ -389,8 +390,8 @@ fn quitting_during_initial_loading_applies_retained_choices_before_saving() {
     });
     fixture.app.update();
     assert!(fixture.mode("one").is_none());
-    let release = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(50));
+    let release = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(50));
         drop(lock);
     });
     fixture.app.world_mut().write_message(AppExit::Success);
@@ -404,7 +405,7 @@ fn quitting_during_initial_loading_applies_retained_choices_before_saving() {
 fn switching_profiles_during_loading_retains_the_original_profiles_choices() {
     let modes = r#"{"one":{"selected":"old","modes":[{"id":"old","name":"Old"},{"id":"new","name":"New"}]}}"#;
     let mut fixture = Fixture::new(None, Some(modes));
-    let lock = std::fs::OpenOptions::new()
+    let lock = fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .read(true)
@@ -423,7 +424,7 @@ fn switching_profiles_during_loading_retains_the_original_profiles_choices() {
     });
     fixture.app.update();
     let other = TempDir::new("vmux-session-prefs").unwrap();
-    std::fs::write(
+    fs::write(
         other.path().join("agent-modes.json"),
         r#"{"one":{"selected":"other","modes":[]}}"#,
     )
@@ -439,7 +440,7 @@ fn switching_profiles_during_loading_retains_the_original_profiles_choices() {
             Instant::now() < deadline,
             "replacement profile did not become ready"
         );
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     let mut queued = fixture.app.world_mut().query::<&RememberMode>();
     assert_eq!(queued.iter(fixture.app.world()).count(), 1);
@@ -454,7 +455,7 @@ fn switching_profiles_during_loading_retains_the_original_profiles_choices() {
 fn quitting_refuses_an_unavailable_lock_within_a_bounded_wait() {
     let modes = r#"{"one":{"selected":"old","modes":[]}}"#;
     let mut fixture = Fixture::new(None, Some(modes));
-    let lock = std::fs::OpenOptions::new()
+    let lock = fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .read(true)
@@ -472,8 +473,8 @@ fn quitting_refuses_an_unavailable_lock_within_a_bounded_wait() {
         mode_id: "new".into(),
     });
     fixture.app.update();
-    let release = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_secs(4));
+    let release = thread::spawn(move || {
+        thread::sleep(Duration::from_secs(4));
         drop(lock);
     });
     fixture.app.world_mut().write_message(AppExit::Success);
@@ -494,7 +495,7 @@ fn an_inactive_profiles_locks_cannot_starve_the_current_profiles_exit_save() {
     let mut fixture = Fixture::new(Some(models), Some(modes));
     let mut locks = Vec::new();
     {
-        let lock = std::fs::OpenOptions::new()
+        let lock = fs::OpenOptions::new()
             .create(true)
             .truncate(false)
             .read(true)
@@ -519,7 +520,7 @@ fn an_inactive_profiles_locks_cannot_starve_the_current_profiles_exit_save() {
     });
     fixture.app.update();
     let other = TempDir::new("vmux-session-prefs").unwrap();
-    std::fs::write(other.path().join("agent-modes.json"), modes).unwrap();
+    fs::write(other.path().join("agent-modes.json"), modes).unwrap();
     fixture.send(ProfileRequested(other.path().to_path_buf()));
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
@@ -528,10 +529,10 @@ fn an_inactive_profiles_locks_cannot_starve_the_current_profiles_exit_save() {
             break;
         }
         assert!(Instant::now() < deadline, "current profile did not load");
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
-    let release = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_secs(5));
+    let release = thread::spawn(move || {
+        thread::sleep(Duration::from_secs(5));
         drop(locks);
     });
     fixture.send(RememberMode {
@@ -541,7 +542,7 @@ fn an_inactive_profiles_locks_cannot_starve_the_current_profiles_exit_save() {
     fixture.app.world_mut().write_message(AppExit::Success);
     fixture.app.update();
     let stored = super::codec::StoredSessionPreferences::try_from(
-        std::fs::read(other.path().join("session-preferences.ron"))
+        fs::read(other.path().join("session-preferences.ron"))
             .unwrap()
             .as_slice(),
     )
@@ -574,13 +575,13 @@ fn malformed_mode_data_reports_failure_and_explicit_retry_replays_retained_input
             Instant::now() < deadline,
             "mode loading failure was not exposed"
         );
-        std::thread::sleep(Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(
-        std::fs::read_to_string(fixture.directory.path().join("agent-modes.json")).unwrap(),
+        fs::read_to_string(fixture.directory.path().join("agent-modes.json")).unwrap(),
         "{"
     );
-    std::fs::write(fixture.directory.path().join("agent-modes.json"), r#"{"one":{"selected":"old","modes":[{"id":"old","name":"Old"},{"id":"new","name":"New"}]},"two":{"selected":"kept","modes":[]}}"#).unwrap();
+    fs::write(fixture.directory.path().join("agent-modes.json"), r#"{"one":{"selected":"old","modes":[{"id":"old","name":"Old"},{"id":"new","name":"New"}]},"two":{"selected":"kept","modes":[]}}"#).unwrap();
     fixture.send(RetryPreferences { kind: Kind::Modes });
     fixture.settle();
     assert_eq!(fixture.mode("one").as_deref(), Some("new"));
@@ -599,24 +600,24 @@ fn malformed_mode_data_reports_failure_and_explicit_retry_replays_retained_input
 #[test]
 fn legacy_models_modes_and_onboarding_migrate_into_single_session_preferences_ron() {
     let directory = TempDir::new("vmux-session-prefs").unwrap();
-    std::fs::write(
+    fs::write(
         directory.path().join("agent-models.json"),
         r#"{"one":{"url":"vmux://sessions/inbox?agent=one","selected":"m1","models":[{"id":"m1","name":"M1"}]}}"#,
     )
     .unwrap();
-    std::fs::write(
+    fs::write(
         directory.path().join("agent-modes.json"),
         r#"{"one":{"url":"vmux://sessions/inbox?agent=one","selected":"ask","modes":[{"id":"ask","name":"Ask"}]}}"#,
     )
     .unwrap();
-    std::fs::write(
+    fs::write(
         directory.path().join("onboarding.json"),
         r#"{"schema":2,"agent_id":"claude","session_id":"s1","paused":false,"setup_started":true,"replies":[],"key_entry_requested":false}"#,
     )
     .unwrap();
 
     let canonical = directory.path().join("session-preferences.ron");
-    let onboarding = crate::preferences::file::FileJob::load_onboarding(&canonical).unwrap();
+    let onboarding = FileJob::load_onboarding(&canonical).unwrap();
     assert_eq!(onboarding.agent_id, "claude");
     assert!(onboarding.setup_started);
     assert!(canonical.is_file());
@@ -631,12 +632,11 @@ fn legacy_models_modes_and_onboarding_migrate_into_single_session_preferences_ro
 
     let mut updated = onboarding.clone();
     updated.paused = true;
-    crate::preferences::file::FileJob::save_onboarding(&canonical, &updated).unwrap();
+    FileJob::save_onboarding(&canonical, &updated).unwrap();
 
-    let stored = super::codec::StoredSessionPreferences::try_from(
-        std::fs::read(&canonical).unwrap().as_slice(),
-    )
-    .unwrap();
+    let stored =
+        super::codec::StoredSessionPreferences::try_from(fs::read(&canonical).unwrap().as_slice())
+            .unwrap();
     assert_eq!(stored.models["one"].selected, "m1");
     assert_eq!(stored.modes["one"].selected, "ask");
     assert!(stored.onboarding.paused);

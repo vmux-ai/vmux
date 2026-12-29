@@ -1,7 +1,9 @@
-use std::io::Read;
+use std::io::{Cursor, Read};
 use std::path::Path;
 
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use vmux_api::media::MediaKind;
 
 use crate::platform::RegularReadFile;
 
@@ -13,7 +15,7 @@ impl MediaThumbnail {
     pub const MAX_EDGE: u32 = 512;
 
     pub fn read(path: &Path, limit: u64, edge: u32) -> String {
-        let Some(mime) = vmux_api::media::MediaKind::image_mime(&path.to_string_lossy()) else {
+        let Some(mime) = MediaKind::image_mime(&path.to_string_lossy()) else {
             return String::new();
         };
         if mime == "image/svg+xml" || mime == "image/avif" {
@@ -39,7 +41,7 @@ impl MediaThumbnail {
             return String::new();
         };
         let thumbnail = image.thumbnail(edge, edge);
-        let mut output = std::io::Cursor::new(Vec::new());
+        let mut output = Cursor::new(Vec::new());
         if thumbnail
             .write_to(&mut output, image::ImageFormat::Png)
             .is_err()
@@ -48,13 +50,18 @@ impl MediaThumbnail {
         }
         format!(
             "data:image/png;base64,{}",
-            base64::engine::general_purpose::STANDARD.encode(output.into_inner())
+            STANDARD.encode(output.into_inner())
         )
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use std::ffi::CString;
+    use std::fs::File;
+    use std::io;
+
     use super::*;
 
     struct CountingZeroReader {
@@ -63,7 +70,7 @@ mod tests {
     }
 
     impl Read for CountingZeroReader {
-        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
             let count = (buf.len() as u64).min(self.remaining) as usize;
             buf[..count].fill(0);
             self.remaining -= count as u64;
@@ -92,7 +99,7 @@ mod tests {
     fn rejects_oversized_file_on_disk() {
         let dir = vmux_test::TempDir::new("vmux-session-thumb").unwrap();
         let path = dir.path().join("huge.png");
-        let file = std::fs::File::create(&path).unwrap();
+        let file = File::create(&path).unwrap();
         file.set_len(MediaThumbnail::SOURCE_LIMIT + 4096).unwrap();
 
         let encoded = MediaThumbnail::read(
@@ -108,7 +115,7 @@ mod tests {
     fn rejects_fifo_and_symlink_without_blocking() {
         let dir = vmux_test::TempDir::new("vmux-session-thumb").unwrap();
         let fifo = dir.path().join("pipe.png");
-        let cname = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        let cname = CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(cname.as_ptr(), 0o600) }, 0);
         assert!(
             MediaThumbnail::read(

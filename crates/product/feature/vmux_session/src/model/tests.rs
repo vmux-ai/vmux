@@ -4,6 +4,7 @@ use vmux_ecs::time::TimePlugin;
 use super::*;
 use bevy_ecs::reflect::AppTypeRegistry;
 use bevy_ecs::system::RunSystemOnce;
+use vmux_contract::store::WorkspaceStored;
 use vmux_ecs::{CreatedAt, Cwd, Description, Order, PageMetadata};
 
 #[derive(Resource, Default)]
@@ -601,7 +602,7 @@ fn domain_plugin_registers_its_durable_components() {
     let mut app = App::new();
     app.add_plugins((TimePlugin, vmux_ecs::OperationPlugin, crate::DomainPlugin));
     let registry = app.world().resource::<AppTypeRegistry>().read();
-    let filter = vmux_contract::store::WorkspaceStored::filter(&registry);
+    let filter = WorkspaceStored::filter(&registry);
 
     assert!(filter.is_allowed::<Session>());
     assert!(filter.is_allowed::<SetupPending>());

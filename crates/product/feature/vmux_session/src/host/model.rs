@@ -5,9 +5,13 @@ pub use vmux_contract::session::remote::{
 };
 
 use super::state::{ChatRuntime, ChatUiStateProjection, RepublishChatUiState};
-#[cfg(all(test, host))]
+#[cfg(host)]
 use crate::event::SlashCommand;
 use crate::event::{ModeState, ModelState, SlashCommands};
+#[cfg(host)]
+use vmux_feature::command::ResolvedLocale;
+#[cfg(host)]
+use vmux_ui::i18n::Locale;
 
 pub struct ChatModelPlugin;
 
@@ -79,7 +83,7 @@ fn emit_picker(
 #[cfg(host)]
 fn publish_state(
     trigger: On<ChatModelStateChanged>,
-    locales: Query<&vmux_feature::command::ResolvedLocale>,
+    locales: Query<&ResolvedLocale>,
     mut commands: Commands,
 ) {
     let event = trigger.event();
@@ -96,11 +100,9 @@ fn publish_state(
         .iter()
         .next()
         .map(|resolved| resolved.0.clone())
-        .unwrap_or_else(vmux_ui::i18n::Locale::current);
+        .unwrap_or_else(Locale::current);
     let commands_list =
-        vmux_api::chat::SlashCommand::entries(!event.state.models.is_empty(), |key| {
-            locale.translate(key)
-        });
+        SlashCommand::entries(!event.state.models.is_empty(), |key| locale.translate(key));
     commands
         .entity(event.webview)
         .insert(SlashCommandProjection(SlashCommands {

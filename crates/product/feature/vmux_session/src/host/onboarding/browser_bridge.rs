@@ -1,5 +1,6 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use vmux_contract::agent::AgentRequestApplySet;
 use vmux_contract::browser::{BrowserAuthDismissed, BrowserAuthTarget, BrowserSource};
 use vmux_ecs::{EntityTarget, EntityTargetOps, UiEvent};
 
@@ -15,7 +16,7 @@ impl Plugin for BrowserBridgePlugin {
             (sync_browser_sources, sync_browser_auth_targets)
                 .chain()
                 .after(vmux_transport::ServiceMessageSet)
-                .before(vmux_contract::agent::AgentRequestApplySet),
+                .before(AgentRequestApplySet),
         );
     }
 }

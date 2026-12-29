@@ -7,6 +7,7 @@ use super::state::Chat;
 use super::transcript::QueuedPrompts;
 use crate::event::{ChatPasteMedia, ChatPickFiles};
 use dioxus::prelude::*;
+use vmux_api::space::ProjectRow;
 use vmux_ui::agent_accent::AgentAccent;
 use vmux_ui::components::composer::PromptComposer;
 use vmux_ui::components::composer_bar::{ComposerBar, ComposerChip};
@@ -136,11 +137,10 @@ fn ComposerFooter(chat: Chat) -> Element {
     let mut model = chat.model_chip();
     let mut effort = chat.effort_chip();
     let mut permission = chat.permission_chip();
-    let project_seed =
-        match vmux_api::space::ProjectRow::for_directory(&context.projects, &context.cwd) {
-            Some(project) => project.identity_seed(),
-            None => context.cwd.as_str(),
-        };
+    let project_seed = match ProjectRow::for_directory(&context.projects, &context.cwd) {
+        Some(project) => project.identity_seed(),
+        None => context.cwd.as_str(),
+    };
     let project = if !chat.projects.context_ready() {
         Some(ComposerChip::loading())
     } else if context.cwd.is_empty() {
@@ -198,14 +198,17 @@ mod tests {
     use crate::ui::state::use_chat;
     use dioxus::core::VirtualDom;
     use dioxus_html::SerializedHtmlEventConverter;
+    use rkyv::rancor;
     use std::{cell::RefCell, rc::Rc};
+    use tokio::runtime::Builder;
     use vmux_api::{BinEvent, UiStateFrame};
     use vmux_contract::event::ProjectRow;
+    use vmux_ui::hooks::use_ui_state;
     use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
 
     #[component]
     fn LockedComposer() -> Element {
-        vmux_ui::hooks::use_ui_state::<ChatUiState>();
+        use_ui_state::<ChatUiState>();
         let chat = use_chat("locked-session".into());
         let keys = use_chat_keys(chat);
         use_context_provider(|| keys);
@@ -226,7 +229,7 @@ mod tests {
                 send: Box::new(move |id, bytes| {
                     if id == ChatComposerMenuRequest::id() {
                         let request =
-                            rkyv::from_bytes::<ChatComposerMenuRequest, rkyv::rancor::Error>(bytes)
+                            rkyv::from_bytes::<ChatComposerMenuRequest, rancor::Error>(bytes)
                                 .unwrap();
                         send_host.menus.borrow_mut().push(request.menu);
                     }
@@ -277,7 +280,7 @@ mod tests {
                 composer_menu: ChatComposerMenuState { menu, index: 0 },
                 ..Default::default()
             });
-            let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&frame).unwrap();
+            let bytes = rkyv::to_bytes::<rancor::Error>(&frame).unwrap();
             for listener in &mut *self.listeners.borrow_mut() {
                 listener(&bytes);
             }
@@ -286,10 +289,7 @@ mod tests {
 
     #[test]
     fn busy_sessions_keep_drafts_and_show_their_own_workspace_without_selectors() {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_time()
-            .build()
-            .unwrap();
+        let runtime = Builder::new_current_thread().enable_time().build().unwrap();
         let _runtime = runtime.enter();
         dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
         let host = Rc::new(ComposerHost::default());

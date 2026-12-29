@@ -1,4 +1,5 @@
 use dioxus::prelude::*;
+use vmux_api::protocol::AuthenticationMethod;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 
@@ -19,13 +20,9 @@ impl Chat {
         let _ = send(&crate::onboarding::ChatKeyEntryChanged { requested });
     }
 
-    pub fn authentication_methods(&self) -> Vec<vmux_api::protocol::AuthenticationMethod> {
-        self.identity
-            .snapshot
-            .value
-            .read()
-            .authentication_methods
-            .clone()
+    pub fn authentication_methods(&self) -> Vec<AuthenticationMethod> {
+        let snapshot = self.identity.snapshot.value.read();
+        snapshot.authentication_methods.clone()
     }
 
     pub fn authentication_pending(&self) -> bool {

@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use super::ManagerFilterOps;
 use crate::SessionSummary;
 use crate::event::SessionRepositories;
@@ -24,9 +26,7 @@ impl ManagerFilterOps<'_> {
             SessionFilter::Current | SessionFilter::Stage(_) | SessionFilter::Archived => true,
             SessionFilter::Agent(agent) => Self::agent(session) == *agent,
             SessionFilter::Project(project) => {
-                if project.starts_with('/')
-                    && std::path::Path::new(&session.cwd).starts_with(project)
-                {
+                if project.starts_with('/') && Path::new(&session.cwd).starts_with(project) {
                     return true;
                 }
                 repositories

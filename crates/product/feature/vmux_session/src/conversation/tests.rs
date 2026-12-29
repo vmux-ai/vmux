@@ -1,21 +1,27 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use super::*;
 use bevy_app::TaskPoolPlugin;
 use bevy_asset::AssetPlugin;
+use bevy_ecs::reflect::AppTypeRegistry;
 use bevy_ecs::system::{Command, RunSystemOnce};
 use vmux_api::session::AssistantBlock;
 use vmux_api::session::{ClientOpId, ConversationEvent as SerializedEvent, EventId, Message};
+use vmux_contract::store::WorkspaceStored;
 use vmux_ecs::{CreatedAt, IdentityIndex};
 use vmux_store::{LoadWorldSnapshot, Save, SaveWorldSnapshot};
 
 #[test]
 fn read_lifecycle_children_do_not_rewrite_the_transcript_cache() {
-    let observed = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let observed = Arc::new(AtomicUsize::new(0));
     let writes = observed.clone();
     let mut app = App::new();
     app.add_plugins(crate::history::HistoryPlugin).add_systems(
         PostUpdate,
         move |changed: Query<Entity, Changed<TranscriptCache>>| {
-            writes.fetch_add(changed.iter().count(), std::sync::atomic::Ordering::SeqCst);
+            writes.fetch_add(changed.iter().count(), Ordering::SeqCst);
         },
     );
     let session = app
@@ -32,7 +38,7 @@ fn read_lifecycle_children_do_not_rewrite_the_transcript_cache() {
         messages: vec![Message::user("first")],
     });
     app.update();
-    assert_eq!(observed.swap(0, std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(observed.swap(0, Ordering::SeqCst), 1);
     let read = app
         .world_mut()
         .run_system_once(move |versions: Versions| versions.capture(session, false))
@@ -40,23 +46,23 @@ fn read_lifecycle_children_do_not_rewrite_the_transcript_cache() {
         .unwrap();
     let operation = app.world_mut().spawn((read, ChildOf(session))).id();
     app.update();
-    assert_eq!(observed.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert_eq!(observed.load(Ordering::SeqCst), 0);
     app.world_mut().despawn(operation);
     app.update();
-    assert_eq!(observed.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert_eq!(observed.load(Ordering::SeqCst), 0);
     app.world_mut().write_message(ConversationAppendReceived {
         session: SessionId::new("cache"),
         messages: vec![Message::user("next")],
     });
     app.update();
-    assert_eq!(observed.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(observed.load(Ordering::SeqCst), 1);
 }
 
 #[test]
 fn a_session_created_with_its_first_message_is_materialized_in_one_update() {
     let mut app = App::new();
     app.add_plugins((vmux_ecs::OperationPlugin, crate::DomainPlugin));
-    let request = crate::CreateRequest::new("Task", "", std::path::PathBuf::from("/tmp"), None);
+    let request = crate::CreateRequest::new("Task", "", PathBuf::from("/tmp"), None);
     let id = request.id.clone();
     app.world_mut().write_message(request);
     let messages = vec![Message::user("first message")];
@@ -144,11 +150,8 @@ fn saved_history_is_available_before_replay_and_replaced_without_duplicates() {
         .world_mut()
         .run_system_once(move |transcripts: Transcripts| transcripts.get(session))
         .unwrap();
-    let registry = source
-        .world()
-        .resource::<bevy_ecs::reflect::AppTypeRegistry>()
-        .read();
-    let filter = vmux_contract::store::WorkspaceStored::filter(&registry)
+    let registry = source.world().resource::<AppTypeRegistry>().read();
+    let filter = WorkspaceStored::filter(&registry)
         .allow::<Save>()
         .allow::<ChildOf>()
         .allow::<Children>()

@@ -2,6 +2,7 @@ use vmux_api::chat::{
     ChatBlock, ChatSubagentSummary, ChatToolArguments, ChatToolCall, ChatToolChild,
     ChatToolChildCall, ChatTurn,
 };
+use vmux_api::session::ToolKind;
 
 use super::arguments::RawToolArguments;
 use super::classify::ToolClassification;
@@ -13,7 +14,7 @@ pub(super) struct ToolCallProjection<'a> {
     pub(super) index: u32,
     pub(super) name: &'a str,
     pub(super) args: &'a str,
-    pub(super) kind: Option<vmux_api::session::ToolKind>,
+    pub(super) kind: Option<ToolKind>,
     pub(super) live: bool,
     pub(super) children: &'a [usize],
 }
@@ -46,7 +47,7 @@ struct ToolChildCallProjection<'a> {
     index: usize,
     name: &'a str,
     args: &'a str,
-    kind: Option<vmux_api::session::ToolKind>,
+    kind: Option<ToolKind>,
 }
 
 impl From<ToolChildCallProjection<'_>> for ChatToolChildCall {
