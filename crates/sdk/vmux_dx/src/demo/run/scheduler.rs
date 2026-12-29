@@ -12,7 +12,7 @@ use crate::demo::storage::jobs::{
     PendingDemoFinalizeManifest, PendingDemoLoad, PendingDemoRecordVideo, PendingDemoUtility,
 };
 
-use super::batch::ScreenshotBatch;
+use super::batch::{ScreenshotBatch, ScreenshotBatchInput};
 use super::{
     DemoRunBound, DemoRunCatalog, DemoRunCompleted, DemoRunPhase, DemoRunSpec, DemoTask,
     DemoTaskPhase, DemoTaskRecorded, DemoTaskShot, DemoTaskVideo,
@@ -205,7 +205,7 @@ fn collect_load(
                 .filter(|s| wanted(&s.slug))
                 .cloned()
                 .collect();
-            let batches = ScreenshotBatch::group_all(&selected_shots);
+            let batches = Vec::<ScreenshotBatch>::from(ScreenshotBatchInput(&selected_shots));
             commands.entity(run_entity).insert((
                 DemoRunCatalog {
                     catalog: loaded.catalog,

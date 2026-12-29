@@ -12,55 +12,60 @@ use crate::demo::storage::publish::DemoEnvConfig;
 
 use super::spec::StepSpec;
 
-pub(crate) struct DemoPaths<'a>(pub &'a Path);
+pub(crate) struct ResolvedDemoPath<'a>(pub &'a Path, pub &'a Path);
 
-impl DemoPaths<'_> {
-    pub(crate) fn resolve(&self, path: &Path) -> PathBuf {
+impl From<ResolvedDemoPath<'_>> for PathBuf {
+    fn from(ResolvedDemoPath(base, path): ResolvedDemoPath<'_>) -> Self {
         if path.is_absolute() {
             path.to_path_buf()
         } else {
-            self.0.join(path)
+            base.join(path)
         }
     }
+}
 
-    pub(crate) fn build_env(
-        &self,
-        profile: &str,
-        wallpaper: &Path,
-        env_config: &DemoEnvConfig,
-    ) -> BTreeMap<String, String> {
-        let mut env_map = BTreeMap::new();
-        env_map.insert("VMUX_DATA_DIR".into(), self.0.display().to_string());
-        env_map.insert("VMUX_PROFILE".into(), profile.to_owned());
-        env_map.insert("VMUX_TEST".into(), "1".into());
-        env_map.insert("VMUX_BACKGROUND".into(), "1".into());
-        env_map.insert("VMUX_DEMO_ISOLATED".into(), "1".into());
-        env_map.insert("VMUX_DISABLE_NOTIFICATIONS".into(), "1".into());
-        env_map.insert("VMUX_DEMO_AGENT_AUTH".into(), "1".into());
-        let agent_home = self.0.join("demo-agent-home");
+pub(crate) struct DemoEnvMap<'a>(
+    pub &'a Path,
+    pub &'a str,
+    pub &'a Path,
+    pub &'a DemoEnvConfig,
+);
+
+impl From<DemoEnvMap<'_>> for BTreeMap<String, String> {
+    fn from(DemoEnvMap(data_dir, profile, wallpaper, env_config): DemoEnvMap<'_>) -> Self {
+        let agent_home = data_dir.join("demo-agent-home");
         let claude_dir = agent_home.join(".claude").display().to_string();
-        env_map.insert("CLAUDE_CONFIG_DIR".into(), claude_dir.clone());
-        env_map.insert("CLAUDE_SECURESTORAGE_CONFIG_DIR".into(), claude_dir);
-        env_map.insert(
-            "CODEX_HOME".into(),
-            agent_home.join(".codex").display().to_string(),
-        );
-        env_map.insert(
-            "VIBE_HOME".into(),
-            agent_home.join(".vibe").display().to_string(),
-        );
         let gemini_model = env_config
             .gemini_model
             .clone()
             .unwrap_or_else(|| "gemini-4-neon".to_string());
-        env_map.insert("GEMINI_MODEL".into(), gemini_model);
-        env_map.insert(
-            "VMUX_BACKGROUND_WALLPAPER".into(),
-            wallpaper.display().to_string(),
-        );
-        env_map.insert("LANG".into(), "en_US.UTF-8".into());
-        env_map.insert("LC_ALL".into(), "en_US.UTF-8".into());
-        env_map.insert("GEMINI_CLI_TRUST_WORKSPACE".into(), "true".into());
+        let mut env_map = BTreeMap::from([
+            ("VMUX_DATA_DIR".into(), data_dir.display().to_string()),
+            ("VMUX_PROFILE".into(), profile.to_owned()),
+            ("VMUX_TEST".into(), "1".into()),
+            ("VMUX_BACKGROUND".into(), "1".into()),
+            ("VMUX_DEMO_ISOLATED".into(), "1".into()),
+            ("VMUX_DISABLE_NOTIFICATIONS".into(), "1".into()),
+            ("VMUX_DEMO_AGENT_AUTH".into(), "1".into()),
+            ("CLAUDE_CONFIG_DIR".into(), claude_dir.clone()),
+            ("CLAUDE_SECURESTORAGE_CONFIG_DIR".into(), claude_dir),
+            (
+                "CODEX_HOME".into(),
+                agent_home.join(".codex").display().to_string(),
+            ),
+            (
+                "VIBE_HOME".into(),
+                agent_home.join(".vibe").display().to_string(),
+            ),
+            ("GEMINI_MODEL".into(), gemini_model),
+            (
+                "VMUX_BACKGROUND_WALLPAPER".into(),
+                wallpaper.display().to_string(),
+            ),
+            ("LANG".into(), "en_US.UTF-8".into()),
+            ("LC_ALL".into(), "en_US.UTF-8".into()),
+            ("GEMINI_CLI_TRUST_WORKSPACE".into(), "true".into()),
+        ]);
         if let Some(home_dir) = &env_config.home_dir {
             let rustup_home = env_config
                 .rustup_home
@@ -140,15 +145,11 @@ impl TryFrom<WallpaperSpec> for Vec<u8> {
     }
 }
 
-pub(crate) struct StageLayoutMut<'a>(pub &'a mut Value);
+pub(crate) struct StageLayoutMut<'a>(pub &'a mut Value, pub Option<&'a str>, pub Option<&'a str>);
 
-impl<'a> StageLayoutMut<'a> {
-    pub(crate) fn prune_to_active_stack(
-        self,
-        focused_pane: Option<&str>,
-        prefer_url: Option<&str>,
-    ) -> Option<String> {
-        let mut stack = vec![self.0];
+impl From<StageLayoutMut<'_>> for Option<String> {
+    fn from(StageLayoutMut(root, focused_pane, prefer_url): StageLayoutMut<'_>) -> Self {
+        let mut stack = vec![root];
         let mut target_stacks = None;
         while let Some(node) = stack.pop() {
             if node.get("kind").and_then(Value::as_str) == Some("pane") {
@@ -193,11 +194,10 @@ impl<'a> StageLayoutMut<'a> {
 
 pub(crate) struct StageLayout<'a>(pub &'a Value);
 
-impl StageLayout<'_> {
-    pub(crate) fn is_loading(&self) -> bool {
-        if self.0.get("kind").and_then(Value::as_str) == Some("pane") {
-            return self
-                .0
+impl From<StageLayout<'_>> for bool {
+    fn from(StageLayout(node): StageLayout<'_>) -> Self {
+        if node.get("kind").and_then(Value::as_str) == Some("pane") {
+            return node
                 .get("stacks")
                 .and_then(Value::as_array)
                 .is_some_and(|stacks| {
@@ -206,19 +206,21 @@ impl StageLayout<'_> {
                         .any(|s| s.get("is_loading").and_then(Value::as_bool) == Some(true))
                 });
         }
-        self.0
-            .get("children")
+        node.get("children")
             .and_then(Value::as_array)
-            .is_some_and(|children| children.iter().any(|child| StageLayout(child).is_loading()))
+            .is_some_and(|children| children.iter().any(|child| bool::from(StageLayout(child))))
     }
+}
 
-    pub(crate) fn find_pane(&self, pane_id: &str) -> Option<Value> {
-        if self.0.get("kind").and_then(Value::as_str) == Some("pane") {
-            return (self.0.get("id").and_then(Value::as_str) == Some(pane_id))
-                .then(|| self.0.clone());
+pub(crate) struct StagePaneLookup<'a>(pub &'a Value, pub &'a str);
+
+impl From<StagePaneLookup<'_>> for Option<Value> {
+    fn from(StagePaneLookup(node, pane_id): StagePaneLookup<'_>) -> Self {
+        if node.get("kind").and_then(Value::as_str) == Some("pane") {
+            return (node.get("id").and_then(Value::as_str) == Some(pane_id)).then(|| node.clone());
         }
-        for child in self.0.get("children").and_then(Value::as_array)? {
-            if let Some(found) = StageLayout(child).find_pane(pane_id) {
+        for child in node.get("children").and_then(Value::as_array)? {
+            if let Some(found) = Option::<Value>::from(StagePaneLookup(child, pane_id)) {
                 return Some(found);
             }
         }
@@ -283,7 +285,7 @@ impl From<&TabLayoutBuilder<'_>> for Option<Value> {
             .iter()
             .position(|tab| tab.get("is_active").and_then(Value::as_bool) == Some(true))?;
         let root = tabs[idx]["root"].clone();
-        let mut anchor = StageLayout(&root).find_pane(pane_id)?;
+        let mut anchor = Option::<Value>::from(StagePaneLookup(&root, pane_id))?;
         anchor["is_zoomed"] = json!(false);
         let mut stack = vec![&root];
         let (mut existing_top, mut existing_term) = (None, None);
@@ -369,7 +371,8 @@ impl From<TabLayoutBuilder<'_>> for Option<Value> {
             .position(|tab| tab.get("is_active").and_then(Value::as_bool) == Some(true))
             .unwrap_or(0);
         if !step.panes.is_empty() {
-            let mut anchor = StageLayout(tabs.get(idx)?.get("root")?).find_pane(pane_id)?;
+            let mut anchor =
+                Option::<Value>::from(StagePaneLookup(tabs.get(idx)?.get("root")?, pane_id))?;
             anchor["is_zoomed"] = json!(false);
             let rhs_panes: Vec<Value> = step
                 .panes
@@ -450,11 +453,11 @@ impl From<PaneSlot<'_>> for Value {
     }
 }
 
-pub(crate) struct DemoAgentConfig<'a>(pub &'a str);
+pub(crate) struct CleanClaudeSettings<'a>(pub &'a str);
 
-impl DemoAgentConfig<'_> {
-    pub(crate) fn clean_claude_settings(&self) -> Option<String> {
-        let mut parsed = serde_json::from_str::<Value>(self.0).ok()?;
+impl From<CleanClaudeSettings<'_>> for Option<String> {
+    fn from(CleanClaudeSettings(raw): CleanClaudeSettings<'_>) -> Self {
+        let mut parsed = serde_json::from_str::<Value>(raw).ok()?;
         if let Some(obj) = parsed.as_object_mut() {
             obj.remove("autoMemoryDirectory");
             obj.remove("hooks");
@@ -463,12 +466,16 @@ impl DemoAgentConfig<'_> {
         }
         serde_json::to_string_pretty(&parsed).ok()
     }
+}
 
-    pub(crate) fn prepare_vibe_config(&self) -> String {
-        let mut out = String::with_capacity(self.0.len() + 24);
+pub(crate) struct VibeConfig<'a>(pub &'a str);
+
+impl From<VibeConfig<'_>> for String {
+    fn from(VibeConfig(raw): VibeConfig<'_>) -> Self {
+        let mut out = String::with_capacity(raw.len() + 24);
         let mut skipping = false;
         let mut replaced = false;
-        for line in self.0.lines() {
+        for line in raw.lines() {
             let trimmed = line.trim();
             if trimmed.starts_with('[') && trimmed.ends_with(']') {
                 let inner = trimmed.trim_matches(|c| c == '[' || c == ']').trim();
@@ -493,11 +500,15 @@ impl DemoAgentConfig<'_> {
         }
         out
     }
+}
 
-    pub(crate) fn prepare_codex_config(&self) -> String {
-        let mut out = String::with_capacity(self.0.len());
+pub(crate) struct CodexConfig<'a>(pub &'a str);
+
+impl From<CodexConfig<'_>> for String {
+    fn from(CodexConfig(raw): CodexConfig<'_>) -> Self {
+        let mut out = String::with_capacity(raw.len());
         let mut skipping = false;
-        for line in self.0.lines() {
+        for line in raw.lines() {
             let trimmed = line.trim();
             if trimmed.starts_with('[') && trimmed.ends_with(']') {
                 let inner = trimmed.trim_matches(|c| c == '[' || c == ']').trim();
@@ -562,7 +573,7 @@ mod tests {
                 }
             ]
         });
-        let kept = StageLayoutMut(&mut split_root).prune_to_active_stack(Some("p1"), None);
+        let kept = Option::<String>::from(StageLayoutMut(&mut split_root, Some("p1"), None));
         assert_eq!(kept.as_deref(), Some("s2"));
         assert_eq!(
             split_root
@@ -583,9 +594,12 @@ mod tests {
             ]
         });
         assert_eq!(
-            StageLayoutMut(&mut pane_root)
-                .prune_to_active_stack(Some("p0"), Some("file:///tmp/router.rs"))
-                .as_deref(),
+            Option::<String>::from(StageLayoutMut(
+                &mut pane_root,
+                Some("p0"),
+                Some("file:///tmp/router.rs"),
+            ))
+            .as_deref(),
             Some("b")
         );
         assert_eq!(pane_root["stacks"].as_array().unwrap().len(), 1);

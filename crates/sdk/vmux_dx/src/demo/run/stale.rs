@@ -69,22 +69,31 @@ impl WatchedFilesHasher<'_> {
     }
 }
 
-pub(crate) struct DemoScenarioHash<'a>(pub &'a DemoSpec);
+pub(crate) struct DemoScenarioHash<'a> {
+    pub demo: &'a DemoSpec,
+    pub base_ui_hash: &'a str,
+    pub demo_ui_hash: Option<&'a str>,
+}
 
-impl DemoScenarioHash<'_> {
-    pub(crate) fn compute(&self, base_ui_hash: &str, demo_ui_hash: Option<&str>) -> String {
+impl From<DemoScenarioHash<'_>> for String {
+    fn from(req: DemoScenarioHash<'_>) -> Self {
+        let DemoScenarioHash {
+            demo,
+            base_ui_hash,
+            demo_ui_hash,
+        } = req;
         let mut hasher = Sha256::new();
-        hasher.update(self.0.slug.as_bytes());
+        hasher.update(demo.slug.as_bytes());
         hasher.update([0u8]);
-        if let Some(space) = self.0.space_name.as_deref() {
+        if let Some(space) = demo.space_name.as_deref() {
             hasher.update(space.as_bytes());
         }
         hasher.update([0u8]);
-        if let Some(agent) = self.0.agent.as_deref() {
+        if let Some(agent) = demo.agent.as_deref() {
             hasher.update(agent.as_bytes());
         }
         hasher.update([0u8]);
-        for step in &self.0.steps {
+        for step in &demo.steps {
             hasher.update(step.action.as_bytes());
             hasher.update([0u8]);
             if let Some(url) = step.url.as_deref() {
@@ -129,7 +138,11 @@ impl StaleAuditor<'_> {
                 let scope = demo_ui_hashes.get(&demo.slug).map(String::as_str);
                 (
                     demo.slug.clone(),
-                    DemoScenarioHash(demo).compute(base_ui_hash, scope),
+                    String::from(DemoScenarioHash {
+                        demo,
+                        base_ui_hash,
+                        demo_ui_hash: scope,
+                    }),
                 )
             })
             .collect()
@@ -145,7 +158,11 @@ impl StaleAuditor<'_> {
         let mut fresh = Vec::new();
         for demo in &self.0.demos {
             let scope = demo_ui_hashes.get(&demo.slug).map(String::as_str);
-            let current = DemoScenarioHash(demo).compute(base_ui_hash, scope);
+            let current = String::from(DemoScenarioHash {
+                demo,
+                base_ui_hash,
+                demo_ui_hash: scope,
+            });
             let recorded = manifest.ui_fingerprints.get(&demo.slug).cloned();
             if recorded.as_deref() == Some(current.as_str()) {
                 fresh.push(demo.slug.clone());

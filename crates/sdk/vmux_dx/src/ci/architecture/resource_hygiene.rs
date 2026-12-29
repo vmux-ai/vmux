@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::error::Error;
 use std::path::{Path, PathBuf};
 
 use syn::visit::Visit;
@@ -17,11 +18,13 @@ pub struct ResourceHygieneScanner<'a> {
     allowlist: &'a [String],
 }
 
-impl<'a> ResourceHygieneScanner<'a> {
-    pub fn new(
-        root: &'a Path,
-        layers: &'a LayerSpec,
-        rule: &'a ResourceHygieneRule,
+impl<'a> TryFrom<(&'a Path, &'a LayerSpec, &'a ResourceHygieneRule)>
+    for ResourceHygieneScanner<'a>
+{
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (root, layers, rule): (&'a Path, &'a LayerSpec, &'a ResourceHygieneRule),
     ) -> Result<Self> {
         let scope = PathScope::try_from((
             layers,
@@ -35,16 +38,18 @@ impl<'a> ResourceHygieneScanner<'a> {
             allowlist: &rule.allowlist,
         })
     }
+}
 
-    pub fn scan(&self) -> BTreeSet<String> {
+impl From<&ResourceHygieneScanner<'_>> for BTreeSet<String> {
+    fn from(scanner: &ResourceHygieneScanner<'_>) -> Self {
         let files = Vec::<PathBuf>::from(WorkspaceWalker::ProductionSources {
-            dir: self.root,
+            dir: scanner.root,
             skip_build_rs: true,
         });
         let mut sites = BTreeSet::new();
         for path in files {
-            let rel = String::from(RelativePath(self.root, &path));
-            if !bool::from(PathScopeMatch(&self.scope, &rel)) {
+            let rel = String::from(RelativePath(scanner.root, &path));
+            if !bool::from(PathScopeMatch(&scanner.scope, &rel)) {
                 continue;
             }
             let Ok(source) =
@@ -57,7 +62,7 @@ impl<'a> ResourceHygieneScanner<'a> {
             };
             let mut auditor = ResourceStructAuditor {
                 rel_path: &rel,
-                allowlist: self.allowlist,
+                allowlist: scanner.allowlist,
                 sites: &mut sites,
             };
             auditor.visit_file(&file);

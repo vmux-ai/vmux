@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::str;
 
@@ -14,11 +15,13 @@ pub struct ForbidBuildScriptCfgsScanner<'a> {
     forbid_cfgs: &'a [String],
 }
 
-impl<'a> ForbidBuildScriptCfgsScanner<'a> {
-    pub fn new(
-        root: &'a Path,
-        layers: &'a LayerSpec,
-        rule: &'a ForbidBuildScriptCfgsRule,
+impl<'a> TryFrom<(&'a Path, &'a LayerSpec, &'a ForbidBuildScriptCfgsRule)>
+    for ForbidBuildScriptCfgsScanner<'a>
+{
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (root, layers, rule): (&'a Path, &'a LayerSpec, &'a ForbidBuildScriptCfgsRule),
     ) -> Result<Self> {
         let scope = PathScope::try_from((
             layers,
@@ -32,13 +35,15 @@ impl<'a> ForbidBuildScriptCfgsScanner<'a> {
             forbid_cfgs: &rule.forbid_cfgs,
         })
     }
+}
 
-    pub fn scan(&self) -> BTreeSet<String> {
-        let scripts = Vec::<PathBuf>::from(WorkspaceWalker::BuildScripts(self.root));
+impl From<&ForbidBuildScriptCfgsScanner<'_>> for BTreeSet<String> {
+    fn from(scanner: &ForbidBuildScriptCfgsScanner<'_>) -> Self {
+        let scripts = Vec::<PathBuf>::from(WorkspaceWalker::BuildScripts(scanner.root));
         let mut found = BTreeSet::new();
         for path in scripts {
-            let rel = String::from(RelativePath(self.root, &path));
-            if !bool::from(PathScopeMatch(&self.scope, &rel)) {
+            let rel = String::from(RelativePath(scanner.root, &path));
+            if !bool::from(PathScopeMatch(&scanner.scope, &rel)) {
                 continue;
             }
             let Ok(source) =
@@ -48,7 +53,7 @@ impl<'a> ForbidBuildScriptCfgsScanner<'a> {
             };
             if bool::from(BuildScriptCfgDetector {
                 source: &source,
-                forbid_cfgs: self.forbid_cfgs,
+                forbid_cfgs: scanner.forbid_cfgs,
             }) {
                 found.insert(rel);
             }

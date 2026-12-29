@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::error::Error;
 use std::path::{Path, PathBuf};
 
 use syn::visit::{self, Visit};
@@ -20,11 +21,13 @@ pub struct CrossCrateSystemSetsScanner<'a> {
     allow_target_crates: &'a [String],
 }
 
-impl<'a> CrossCrateSystemSetsScanner<'a> {
-    pub fn new(
-        root: &'a Path,
-        layers: &'a LayerSpec,
-        rule: &'a CrossCrateSystemSetsRule,
+impl<'a> TryFrom<(&'a Path, &'a LayerSpec, &'a CrossCrateSystemSetsRule)>
+    for CrossCrateSystemSetsScanner<'a>
+{
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (root, layers, rule): (&'a Path, &'a LayerSpec, &'a CrossCrateSystemSetsRule),
     ) -> Result<Self> {
         let scope = PathScope::try_from((
             layers,
@@ -38,12 +41,14 @@ impl<'a> CrossCrateSystemSetsScanner<'a> {
             allow_target_crates: &rule.allow_target_crates,
         })
     }
+}
 
-    pub fn scan(&self) -> BTreeSet<String> {
-        let target_crates = BTreeMap::<String, PathBuf>::from(self);
+impl From<&CrossCrateSystemSetsScanner<'_>> for BTreeSet<String> {
+    fn from(scanner: &CrossCrateSystemSetsScanner<'_>) -> Self {
+        let target_crates = BTreeMap::<String, PathBuf>::from(scanner);
         let mut system_sets_by_crate = BTreeMap::new();
         for (crate_name, crate_dir) in &target_crates {
-            if self
+            if scanner
                 .allow_target_crates
                 .iter()
                 .any(|allowed| allowed == crate_name)
@@ -85,7 +90,7 @@ impl<'a> CrossCrateSystemSetsScanner<'a> {
                 let Ok(file) = syn::parse_file(&source) else {
                     continue;
                 };
-                let rel = String::from(RelativePath(self.root, &path));
+                let rel = String::from(RelativePath(scanner.root, &path));
                 let mut analyzer = ModuleSystemSetAnalyzer {
                     rel_path: &rel,
                     source_crate: crate_name,

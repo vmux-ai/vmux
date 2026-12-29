@@ -1,3 +1,4 @@
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
@@ -12,7 +13,7 @@ pub use cross_crate_system_sets::CrossCrateSystemSetsScanner;
 pub use entity_relationships::EntityRelationshipsScanner;
 pub use forbid_build_script_cfgs::ForbidBuildScriptCfgsScanner;
 pub use forbid_cfg_features::ForbidCfgFeaturesScanner;
-pub use forbid_deps::ForbidDepsScanner;
+pub use forbid_deps::{ForbidDepsScan, ForbidDepsScanner};
 pub use forbid_inventory::{ForbidInventoryScanner, InventoryUsageCounts};
 #[cfg(any(feature = "ci-syntax", test))]
 pub use plugin_bootstrap::PluginBootstrapScanner;
@@ -130,7 +131,8 @@ impl TryFrom<&WorkspaceAuditor> for AuditReport {
 
     fn try_from(auditor: &WorkspaceAuditor) -> Result<Self> {
         let mut outcomes = Vec::new();
-        let dep_scanner = ForbidDepsScanner::new(&auditor.root, &auditor.spec.layers)?;
+        let dep_scanner =
+            ForbidDepsScanner::try_from((auditor.root.as_path(), &auditor.spec.layers))?;
         for rule in &auditor.spec.forbid_deps {
             outcomes.push(RatchetOutcome::try_from((auditor, &dep_scanner, rule))?);
         }
@@ -174,7 +176,7 @@ impl TryFrom<(&WorkspaceAuditor, &ForbidDepsScanner<'_>, &ForbidDepsRule)> for R
             rule.baseline.as_deref(),
             rule.retired,
         ));
-        let current = dep_scanner.scan(rule)?;
+        let current = BTreeSet::try_from(ForbidDepsScan(dep_scanner, rule))?;
         Ok(ratchet.evaluate_workspace(&auditor.root, |_| current))
     }
 }
@@ -190,8 +192,9 @@ impl TryFrom<(&WorkspaceAuditor, &RuleSpec)> for RatchetOutcome {
             rule.baseline.as_deref(),
             rule.retired,
         ));
-        let scanner = PluginBootstrapScanner::from_rule(&auditor.root, &auditor.spec.layers, rule)?;
-        let current = scanner.scan();
+        let scanner =
+            PluginBootstrapScanner::try_from((auditor.root.as_path(), &auditor.spec.layers, rule))?;
+        let current = BTreeMap::from(&scanner);
         Ok(SetWorkspaceOutcome::from((&ratchet, auditor.root.as_path(), &current)).0)
     }
 
@@ -221,9 +224,12 @@ impl TryFrom<(&WorkspaceAuditor, &ForbidDepsScanner<'_>, &ArchitectureRule)> for
                     inner.baseline.as_deref(),
                     inner.retired,
                 ));
-                let scanner =
-                    ForbidCfgFeaturesScanner::new(&auditor.root, &auditor.spec.layers, inner)?;
-                let current = scanner.scan()?;
+                let scanner = ForbidCfgFeaturesScanner::try_from((
+                    auditor.root.as_path(),
+                    &auditor.spec.layers,
+                    inner,
+                ))?;
+                let current = BTreeMap::try_from(&scanner)?;
                 Ok(CountedWorkspaceOutcome::from((&ratchet, auditor.root.as_path(), &current)).0)
             }
             ArchitectureRule::ForbidBuildScriptCfgs(inner) => {
@@ -233,9 +239,12 @@ impl TryFrom<(&WorkspaceAuditor, &ForbidDepsScanner<'_>, &ArchitectureRule)> for
                     inner.baseline.as_deref(),
                     inner.retired,
                 ));
-                let scanner =
-                    ForbidBuildScriptCfgsScanner::new(&auditor.root, &auditor.spec.layers, inner)?;
-                Ok(ratchet.evaluate_workspace(&auditor.root, |_| scanner.scan()))
+                let scanner = ForbidBuildScriptCfgsScanner::try_from((
+                    auditor.root.as_path(),
+                    &auditor.spec.layers,
+                    inner,
+                ))?;
+                Ok(ratchet.evaluate_workspace(&auditor.root, |_| BTreeSet::from(&scanner)))
             }
             ArchitectureRule::ForbidInventory(inner) => {
                 let ratchet = Ratchet::from((
@@ -244,9 +253,12 @@ impl TryFrom<(&WorkspaceAuditor, &ForbidDepsScanner<'_>, &ArchitectureRule)> for
                     inner.baseline.as_deref(),
                     inner.retired,
                 ));
-                let scanner =
-                    ForbidInventoryScanner::new(&auditor.root, &auditor.spec.layers, inner)?;
-                let current = scanner.scan()?;
+                let scanner = ForbidInventoryScanner::try_from((
+                    auditor.root.as_path(),
+                    &auditor.spec.layers,
+                    inner,
+                ))?;
+                let current = BTreeMap::try_from(&scanner)?;
                 Ok(CountedWorkspaceOutcome::from((&ratchet, auditor.root.as_path(), &current)).0)
             }
             ArchitectureRule::CrossCrateSystemSets(inner) => {
@@ -289,19 +301,28 @@ impl TryFrom<(&WorkspaceAuditor, &ArchitectureRule, &Ratchet)> for RatchetOutcom
     ) -> Result<Self> {
         match rule {
             ArchitectureRule::CrossCrateSystemSets(inner) => {
-                let scanner =
-                    CrossCrateSystemSetsScanner::new(&auditor.root, &auditor.spec.layers, inner)?;
-                Ok(ratchet.evaluate_workspace(&auditor.root, |_| scanner.scan()))
+                let scanner = CrossCrateSystemSetsScanner::try_from((
+                    auditor.root.as_path(),
+                    &auditor.spec.layers,
+                    inner,
+                ))?;
+                Ok(ratchet.evaluate_workspace(&auditor.root, |_| BTreeSet::from(&scanner)))
             }
             ArchitectureRule::EntityRelationships(inner) => {
-                let scanner =
-                    EntityRelationshipsScanner::new(&auditor.root, &auditor.spec.layers, inner)?;
-                Ok(ratchet.evaluate_workspace(&auditor.root, |_| scanner.scan()))
+                let scanner = EntityRelationshipsScanner::try_from((
+                    auditor.root.as_path(),
+                    &auditor.spec.layers,
+                    inner,
+                ))?;
+                Ok(ratchet.evaluate_workspace(&auditor.root, |_| BTreeSet::from(&scanner)))
             }
             ArchitectureRule::ResourceHygiene(inner) => {
-                let scanner =
-                    ResourceHygieneScanner::new(&auditor.root, &auditor.spec.layers, inner)?;
-                Ok(ratchet.evaluate_workspace(&auditor.root, |_| scanner.scan()))
+                let scanner = ResourceHygieneScanner::try_from((
+                    auditor.root.as_path(),
+                    &auditor.spec.layers,
+                    inner,
+                ))?;
+                Ok(ratchet.evaluate_workspace(&auditor.root, |_| BTreeSet::from(&scanner)))
             }
             _ => Err("Unsupported syntax architecture rule".into()),
         }

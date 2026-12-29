@@ -9,18 +9,19 @@ use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 
 use crate::Result;
-use crate::demo::storage::mcp::{DemoMcp, McpWire};
+use crate::demo::storage::mcp::McpWire;
 
 use super::quality::PngSurface;
 use super::spec::BookmarkSeed;
-use super::stage::{StageLayout, StageLayoutMut};
+use super::stage::{StageLayout, StageLayoutMut, StagePaneLookup};
 
 struct DemoWireGuard(Option<McpWire>);
 
 impl Drop for DemoWireGuard {
     fn drop(&mut self) {
-        if let Some(wire) = self.0.take() {
-            DemoMcp::disconnect(wire);
+        if let Some(mut wire) = self.0.take() {
+            let _ = wire.0.kill();
+            let _ = wire.0.wait();
         }
     }
 }
@@ -111,7 +112,7 @@ impl DemoSession {
                     .find(|tab| tab.get("is_active").and_then(Value::as_bool) == Some(true))
                     .or_else(|| tabs.last());
                 if let Some(root) = active.and_then(|tab| tab.get("root"))
-                    && !StageLayout(root).is_loading()
+                    && !bool::from(StageLayout(root))
                 {
                     self.settle_ms
                         .push(now.duration_since(started).unwrap_or_default().as_millis() as u64);
@@ -279,14 +280,14 @@ impl SinglePaneNav<'_> {
             if root.get("kind").and_then(Value::as_str) == Some("split")
                 && let Some(pane) = focused_pane
                     .as_deref()
-                    .and_then(|pid| StageLayout(root).find_pane(pid))
+                    .and_then(|pid| Option::<Value>::from(StagePaneLookup(root, pid)))
             {
                 *root = pane;
                 changed = true;
             }
-            if let Some(sid) = StageLayoutMut(root)
-                .prune_to_active_stack(focused_pane.as_deref(), Some(url))
-                .or_else(|| StageLayoutMut(root).prune_to_active_stack(None, Some(url)))
+            if let Some(sid) =
+                Option::<String>::from(StageLayoutMut(root, focused_pane.as_deref(), Some(url)))
+                    .or_else(|| Option::<String>::from(StageLayoutMut(root, None, Some(url))))
             {
                 if !sid.is_empty() {
                     focused["stack"] = json!(sid);

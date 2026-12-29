@@ -6,7 +6,7 @@ use vmux_profile::storage::STORAGE_CATALOG;
 
 use crate::Result;
 use crate::demo::run::batch::DEMO_EXTENSIONS;
-use crate::demo::run::stage::DemoAgentConfig;
+use crate::demo::run::stage::{CleanClaudeSettings, CodexConfig, VibeConfig};
 
 const INITIAL_FILES: &[(&str, &str)] = &[
     (".gitignore", "/target\nCargo.lock\n/data/*.sqlite\n"),
@@ -296,7 +296,7 @@ impl AgentHomeSeeder {
         let claude_settings = self.home_dir.join(".claude/settings.json");
         if let Ok(raw) =
             vmux_path::BoundedFile::read_regular_to_string(&claude_settings, 1024 * 1024)
-            && let Some(cleaned) = DemoAgentConfig(&raw).clean_claude_settings()
+            && let Some(cleaned) = Option::<String>::from(CleanClaudeSettings(&raw))
         {
             let _ = vmux_path::AtomicFile::write_with_mode(
                 claude_dst.join("settings.json"),
@@ -312,7 +312,7 @@ impl AgentHomeSeeder {
         if let Ok(raw) = vmux_path::BoundedFile::read_regular_to_string(&codex_cfg, 1024 * 1024) {
             let _ = vmux_path::AtomicFile::write_with_mode(
                 codex_dst.join("config.toml"),
-                DemoAgentConfig(&raw).prepare_codex_config().as_bytes(),
+                String::from(CodexConfig(&raw)).as_bytes(),
                 0o644,
             );
         }
@@ -324,7 +324,7 @@ impl AgentHomeSeeder {
         if let Ok(raw) = vmux_path::BoundedFile::read_regular_to_string(&vibe_cfg, 1024 * 1024) {
             vmux_path::AtomicFile::write_with_mode(
                 vibe_dst.join("config.toml"),
-                DemoAgentConfig(&raw).prepare_vibe_config().as_bytes(),
+                String::from(VibeConfig(&raw)).as_bytes(),
                 0o644,
             )?;
         }

@@ -1,5 +1,7 @@
 #![deny(warnings)]
 
+#[cfg(not(feature = "ci-syntax"))]
+use std::collections::BTreeSet;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -8,7 +10,8 @@ use std::process::Command;
 use tempfile::TempDir;
 #[cfg(not(feature = "ci-syntax"))]
 use vmux_dx::ci::architecture::{
-    ArchitectureRule, ForbidBuildScriptCfgsScanner, ForbidDepsScanner, Ratchet, RatchetConfig,
+    ArchitectureRule, ForbidBuildScriptCfgsScanner, ForbidDepsScan, ForbidDepsScanner, Ratchet,
+    RatchetConfig,
 };
 use vmux_dx::ci::architecture::{RatchetViolationKind, WorkspaceAuditor};
 
@@ -91,7 +94,8 @@ fn workspace_non_syntax_rules_match_root_architecture_ron() {
     let spec = auditor.spec();
     assert!(!spec.forbid_deps.is_empty());
 
-    let dep_scanner = ForbidDepsScanner::new(&root, &spec.layers).expect("dep scanner");
+    let dep_scanner =
+        ForbidDepsScanner::try_from((root.as_path(), &spec.layers)).expect("dep scanner");
     for rule in &spec.forbid_deps {
         let ratchet = Ratchet::new(RatchetConfig {
             rule_id: rule.rule_id.clone(),
@@ -101,15 +105,17 @@ fn workspace_non_syntax_rules_match_root_architecture_ron() {
                 .map(|file| spec.resolve_baseline_path(file)),
             retired: rule.retired,
         });
-        let found = dep_scanner.scan(rule).expect("scan forbid_deps");
+        let found =
+            BTreeSet::try_from(ForbidDepsScan(&dep_scanner, rule)).expect("scan forbid_deps");
         let outcome = ratchet.evaluate_workspace(&root, |_| found);
         assert!(outcome.is_ok(), "forbid_deps violation: {outcome:?}");
     }
 
     for rule in &spec.architecture_rules {
         if let ArchitectureRule::ForbidBuildScriptCfgs(build_rule) = rule {
-            let scanner = ForbidBuildScriptCfgsScanner::new(&root, &spec.layers, build_rule)
-                .expect("build script scanner");
+            let scanner =
+                ForbidBuildScriptCfgsScanner::try_from((root.as_path(), &spec.layers, build_rule))
+                    .expect("build script scanner");
             let ratchet = Ratchet::new(RatchetConfig {
                 rule_id: build_rule.rule_id.clone(),
                 baseline_rel_path: build_rule
@@ -118,7 +124,7 @@ fn workspace_non_syntax_rules_match_root_architecture_ron() {
                     .map(|file| spec.resolve_baseline_path(file)),
                 retired: build_rule.retired,
             });
-            let outcome = ratchet.evaluate_workspace(&root, |_| scanner.scan());
+            let outcome = ratchet.evaluate_workspace(&root, |_| BTreeSet::from(&scanner));
             assert!(
                 outcome.is_ok(),
                 "forbid_build_script_cfgs violation: {outcome:?}"

@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
@@ -7,7 +8,7 @@ use std::time::Duration;
 
 use serde_json::json;
 
-use super::media::MediaStore;
+use super::media::DarkWallpaperFile;
 use super::process::ProcessControl;
 use super::publish::DemoEnvConfig;
 use super::screenshot_steps::{
@@ -18,7 +19,7 @@ use crate::demo::run::batch::{DemoSessionConnector, ScreenshotBookmarkSeeder, Sp
 use crate::demo::run::qa::DemoExpectVerifier;
 use crate::demo::run::session::{DemoSession, SettingsApplier, SinglePaneNav, SpaceRenamer};
 use crate::demo::run::spec::{ScenarioCatalog, ScreenshotSpec};
-use crate::demo::run::stage::DemoPaths;
+use crate::demo::run::stage::DemoEnvMap;
 use crate::demo::run::steps::DemoTerminalRunner;
 
 const MOCK_HTTP_SCRIPT: &str = concat!(
@@ -116,7 +117,7 @@ impl ScreenshotRunner {
             .is_some_and(|name| name == "frosted_wallpaper_light.png");
         let shot_wallpaper = if is_dark && is_synthetic_light {
             let dark_path = self.wallpaper.with_file_name("frosted_wallpaper_dark.png");
-            MediaStore::new(&dark_path).ensure_dark_wallpaper()?;
+            <()>::try_from(DarkWallpaperFile(&dark_path))?;
             dark_path
         } else {
             self.wallpaper.clone()
@@ -130,8 +131,12 @@ impl ScreenshotRunner {
             .as_ref()
             .map(|server| server.url.clone())
             .unwrap_or_default();
-        let env_map =
-            DemoPaths(&data_dir).build_env(&catalog.defaults.profile, &shot_wallpaper, env_config);
+        let env_map = BTreeMap::from(DemoEnvMap(
+            &data_dir,
+            &catalog.defaults.profile,
+            &shot_wallpaper,
+            env_config,
+        ));
         let app = ProcessControl::spawn_app_in(&app_bin, &env_map, app_cwd)?;
         let log_audit = ScreenshotLogAudit {
             data_dir: data_dir.clone(),
@@ -144,12 +149,12 @@ impl ScreenshotRunner {
             mock_http_url,
         };
         let outcome = (|| -> Result<()> {
-            let mut session = DemoSessionConnector {
+            let mut session = DemoSession::try_from(DemoSessionConnector {
                 catalog,
                 cli_bin: &cli_bin,
                 env_map: &env_map,
-            }
-            .connect_until_ready(96)?;
+                max_attempts: 96,
+            })?;
             let mut prev_had_settings = false;
             let mut prev_had_command_bar = false;
             for shot in shots {
@@ -245,11 +250,11 @@ impl ShotCapture {
             thread::sleep(Duration::from_millis(500));
         }
         if !shot.bookmark_folders.is_empty() || !shot.bookmarks.is_empty() {
-            ScreenshotBookmarkSeeder {
+            let _ = usize::from(ScreenshotBookmarkSeeder {
                 session,
                 folders: &shot.bookmark_folders,
-            }
-            .seed(&shot.bookmarks);
+                items: &shot.bookmarks,
+            });
             thread::sleep(Duration::from_millis(350));
         }
         for pre in &shot.pre_urls {
@@ -269,20 +274,21 @@ impl ShotCapture {
         if let Some(split) = shot.split_url.as_deref() {
             let split_kind = shot.split_kind.as_deref().unwrap_or("editor");
             let split_url = resolve(split);
-            SplitLayoutStager {
+            let _ = bool::from(SplitLayoutStager {
                 session,
                 url: &split_url,
-            }
-            .split_beside(split_kind, None, &[]);
+                kind: split_kind,
+                direction: None,
+                weights: &[],
+            });
             let _ = session.wait_settled(10.0);
         }
         if let Some(cmd) = shot.terminal_command.as_deref() {
             let resolved_cmd = resolve(cmd);
-            DemoTerminalRunner {
+            <()>::try_from(DemoTerminalRunner {
                 session,
                 command: &resolved_cmd,
-            }
-            .run()?;
+            })?;
         }
         let step_runner = ScreenshotStepRunner {
             root: self.root.clone(),
@@ -302,7 +308,11 @@ impl ShotCapture {
             ScreenshotFrameSink::open_command_bar(session, mode)?;
         }
         if let Some(expect) = &shot.expect {
-            DemoExpectVerifier { session, expect }.verify(&shot.slug)?;
+            <()>::try_from(DemoExpectVerifier {
+                session,
+                expect,
+                label: &shot.slug,
+            })?;
             if expect.zero_errors {
                 log_audit.audit_since(log_offset, &shot.slug)?;
             }

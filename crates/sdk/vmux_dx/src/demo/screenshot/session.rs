@@ -43,8 +43,10 @@ pub(super) struct ScreenshotSession {
     guard: LayoutRestoreGuard,
 }
 
-impl ScreenshotSession {
-    pub(super) fn connect(profile: Option<&str>) -> Result<Self> {
+impl TryFrom<Option<&str>> for ScreenshotSession {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(profile: Option<&str>) -> Result<Self> {
         let mut session = Self {
             guard: LayoutRestoreGuard {
                 mcp: McpClient::new(profile, DEFAULT_PROFILE)?,
@@ -57,52 +59,40 @@ impl ScreenshotSession {
         session.guard.saved_layout = Some(snapshot);
         Ok(session)
     }
+}
 
-    pub(super) fn available_acp_agents(&self) -> Vec<String> {
+impl From<&ScreenshotSession> for Vec<String> {
+    fn from(_: &ScreenshotSession) -> Self {
         McpEnvironment::default().available_acp_agents()
     }
+}
 
-    pub(super) fn default_seed(&self) -> u64 {
+impl From<&ScreenshotSession> for u64 {
+    fn from(_: &ScreenshotSession) -> Self {
         McpEnvironment::default().default_seed()
     }
+}
 
-    pub(super) fn stage_conversation(
-        &mut self,
-        stage: &ConversationStage,
-        agent: &str,
-    ) -> Result<String> {
-        String::try_from(ConversationStageWire {
-            stage,
-            session: self,
-            agent,
-        })
-    }
+impl TryFrom<&mut ScreenshotSession> for () {
+    type Error = Box<dyn Error + Send + Sync>;
 
-    pub(super) fn stage(&mut self, layout: &StagedLayout, timeout_ms: u64) -> Result<bool> {
-        bool::try_from(LayoutStageRetry {
-            session: self,
-            layout,
-            timeout_ms,
-        })
-    }
-
-    pub(super) fn restore(&mut self) -> Result<()> {
-        let Some(original) = self.guard.saved_layout.clone() else {
+    fn try_from(session: &mut ScreenshotSession) -> Result<Self> {
+        let Some(original) = session.guard.saved_layout.clone() else {
             return Ok(());
         };
-        if let Some(url) = self.guard.original_anchor_url.clone() {
+        if let Some(url) = session.guard.original_anchor_url.clone() {
             let _ = McpToolCall {
                 name: "browser_navigate",
                 arguments: json!({ "url": url }),
             }
-            .run(&mut self.guard.mcp);
+            .run(&mut session.guard.mcp);
         }
         let _ = McpToolCall {
             name: "update_layout",
             arguments: original,
         }
-        .run(&mut self.guard.mcp)?;
-        self.guard.saved_layout = None;
+        .run(&mut session.guard.mcp)?;
+        session.guard.saved_layout = None;
         Ok(())
     }
 }
@@ -121,10 +111,10 @@ impl TryFrom<&mut ScreenshotSession> for Value {
     }
 }
 
-struct ConversationStageWire<'a> {
-    stage: &'a ConversationStage,
-    session: &'a mut ScreenshotSession,
-    agent: &'a str,
+pub(super) struct ConversationStageWire<'a> {
+    pub(super) stage: &'a ConversationStage,
+    pub(super) session: &'a mut ScreenshotSession,
+    pub(super) agent: &'a str,
 }
 
 impl TryFrom<ConversationStageWire<'_>> for String {
@@ -202,10 +192,10 @@ impl TryFrom<ConversationStageWire<'_>> for String {
     }
 }
 
-struct LayoutStageRetry<'a> {
-    session: &'a mut ScreenshotSession,
-    layout: &'a StagedLayout,
-    timeout_ms: u64,
+pub(super) struct LayoutStageRetry<'a> {
+    pub(super) session: &'a mut ScreenshotSession,
+    pub(super) layout: &'a StagedLayout,
+    pub(super) timeout_ms: u64,
 }
 
 impl TryFrom<LayoutStageRetry<'_>> for bool {

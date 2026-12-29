@@ -14,22 +14,30 @@ pub struct LayerMatcher {
     has_any_pattern: bool,
 }
 
-impl LayerMatcher {
-    pub fn new(spec: &LayerSpec) -> DxResult<Self> {
+impl TryFrom<&LayerSpec> for LayerMatcher {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(spec: &LayerSpec) -> DxResult<Self> {
         let has_any_pattern = !spec.sdk.is_empty()
             || !spec.features.is_empty()
             || !spec.apps.is_empty()
             || !spec.drivers.is_empty();
         Ok(Self {
-            sdk: Self::compile_globs(&spec.sdk)?,
-            features: Self::compile_globs(&spec.features)?,
-            apps: Self::compile_globs(&spec.apps)?,
-            drivers: Self::compile_globs(&spec.drivers)?,
+            sdk: CompiledGlobs::try_from(spec.sdk.as_slice())?.0,
+            features: CompiledGlobs::try_from(spec.features.as_slice())?.0,
+            apps: CompiledGlobs::try_from(spec.apps.as_slice())?.0,
+            drivers: CompiledGlobs::try_from(spec.drivers.as_slice())?.0,
             has_any_pattern,
         })
     }
+}
 
-    pub(super) fn compile_globs(patterns: &[String]) -> DxResult<GlobSet> {
+pub(super) struct CompiledGlobs(pub(super) GlobSet);
+
+impl TryFrom<&[String]> for CompiledGlobs {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(patterns: &[String]) -> DxResult<Self> {
         let mut builder = GlobSetBuilder::new();
         for raw in patterns {
             let trimmed = raw.trim().trim_end_matches('/');
@@ -41,7 +49,7 @@ impl LayerMatcher {
                 builder.add(Glob::new(&format!("{trimmed}/**"))?);
             }
         }
-        Ok(builder.build()?)
+        Ok(Self(builder.build()?))
     }
 }
 
@@ -106,9 +114,9 @@ impl TryFrom<(&LayerSpec, &[String], &[LayerKind], &[String])> for PathScope {
         ),
     ) -> DxResult<Self> {
         Ok(Self {
-            matcher: LayerMatcher::new(layer_spec)?,
-            include: LayerMatcher::compile_globs(crate_globs)?,
-            exclude: LayerMatcher::compile_globs(exclude_globs)?,
+            matcher: LayerMatcher::try_from(layer_spec)?,
+            include: CompiledGlobs::try_from(crate_globs)?.0,
+            exclude: CompiledGlobs::try_from(exclude_globs)?.0,
             layers: layers.to_vec(),
             has_include: !crate_globs.is_empty(),
             has_exclude: !exclude_globs.is_empty(),

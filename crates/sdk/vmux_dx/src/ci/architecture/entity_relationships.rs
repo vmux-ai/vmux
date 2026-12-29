@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::error::Error;
 use std::path::{Path, PathBuf};
 
 use syn::visit::Visit;
@@ -21,11 +22,13 @@ pub struct EntityRelationshipsScanner<'a> {
     rule: &'a EntityRelationshipRule,
 }
 
-impl<'a> EntityRelationshipsScanner<'a> {
-    pub fn new(
-        root: &'a Path,
-        layers: &'a LayerSpec,
-        rule: &'a EntityRelationshipRule,
+impl<'a> TryFrom<(&'a Path, &'a LayerSpec, &'a EntityRelationshipRule)>
+    for EntityRelationshipsScanner<'a>
+{
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (root, layers, rule): (&'a Path, &'a LayerSpec, &'a EntityRelationshipRule),
     ) -> Result<Self> {
         let scope = PathScope::try_from((
             layers,
@@ -35,16 +38,18 @@ impl<'a> EntityRelationshipsScanner<'a> {
         ))?;
         Ok(Self { root, scope, rule })
     }
+}
 
-    pub fn scan(&self) -> BTreeSet<String> {
+impl From<&EntityRelationshipsScanner<'_>> for BTreeSet<String> {
+    fn from(scanner: &EntityRelationshipsScanner<'_>) -> Self {
         let files = Vec::<PathBuf>::from(WorkspaceWalker::ProductionSources {
-            dir: self.root,
+            dir: scanner.root,
             skip_build_rs: true,
         });
         let mut sites = BTreeSet::new();
         for path in files {
-            let rel = String::from(RelativePath(self.root, &path));
-            if !bool::from(PathScopeMatch(&self.scope, &rel)) {
+            let rel = String::from(RelativePath(scanner.root, &path));
+            if !bool::from(PathScopeMatch(&scanner.scope, &rel)) {
                 continue;
             }
             let Ok(source) =
@@ -57,7 +62,7 @@ impl<'a> EntityRelationshipsScanner<'a> {
             };
             let mut auditor = StructForeignKeyAuditor {
                 rel_path: &rel,
-                rule: self.rule,
+                rule: scanner.rule,
                 sites: &mut sites,
             };
             auditor.visit_file(&file);

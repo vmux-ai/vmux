@@ -6,10 +6,12 @@ use std::process::Command;
 use bevy_ecs::prelude::Resource;
 
 use crate::Result;
-use crate::demo::run::publish::{DemoCdnManifest, R2Credentials, SigV4Signer};
+use crate::demo::run::publish::{
+    DemoCdnManifest, R2Credentials, Sha256Hex, SigV4Signer, SignedPut,
+};
 use crate::demo::run::sync::RecordedDemo;
 
-use super::media::MediaStore;
+use super::media::DemosRonSync;
 
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub struct DemoEnvConfig {
@@ -139,7 +141,7 @@ impl PublishStore {
                 PathBuf::from(&entry.poster_path)
             };
             let mp4_bytes = vmux_path::BoundedFile::read_regular(&mp4, 256 * 1024 * 1024)?;
-            let mp4_sha = SigV4Signer::sha256_hex(&mp4_bytes);
+            let mp4_sha = String::from(Sha256Hex(&mp4_bytes));
             if !entry.mp4_sha256.is_empty() && mp4_sha != entry.mp4_sha256 {
                 return Err(format!(
                     "[{}] sha256 mismatch: manifest={} file={}",
@@ -149,7 +151,7 @@ impl PublishStore {
             }
             R2ObjectClient::upload(creds, &mp4, &entry.r2_key, "video/mp4", &mp4_sha)?;
             let jpg_bytes = vmux_path::BoundedFile::read_regular(&jpg, 32 * 1024 * 1024)?;
-            let jpg_sha = SigV4Signer::sha256_hex(&jpg_bytes);
+            let jpg_sha = String::from(Sha256Hex(&jpg_bytes));
             R2ObjectClient::upload(creds, &jpg, &entry.poster_r2_key, "image/jpeg", &jpg_sha)?;
             client.verify(&entry.r2_key, "video/mp4")?;
             client.verify(&entry.poster_r2_key, "image/jpeg")?;
@@ -158,7 +160,10 @@ impl PublishStore {
                 entry.slug, entry.r2_key, entry.poster_r2_key
             );
         }
-        MediaStore::new(&self.0).sync_demos_ron(&entries)?;
+        <()>::try_from(DemosRonSync {
+            path: &self.0,
+            manifest: &entries,
+        })?;
         println!(
             "Published {} demo(s) to R2 and synced {}",
             entries.len(),
@@ -169,7 +174,7 @@ impl PublishStore {
 
     pub(crate) fn verify_cdn(&self) -> Result<()> {
         let raw = vmux_path::BoundedFile::read_regular_to_string(&self.0, 4 * 1024 * 1024)?;
-        let manifest = DemoCdnManifest::parse_demos_ron(&raw)?;
+        let manifest: DemoCdnManifest = raw.parse()?;
         let client = R2ObjectClient(manifest.media_base_url.clone());
         let mut failures = Vec::new();
         for (key, content_type) in &manifest.assets {
@@ -211,7 +216,13 @@ impl R2ObjectClient {
             return Err("failed to read UTC timestamp via date -u".into());
         }
         let amz_date = String::from_utf8_lossy(&date_out.stdout).trim().to_owned();
-        let signed = SigV4Signer(creds).sign_put(key, content_type, sha256, &amz_date);
+        let signed = SignedPut::from(SigV4Signer {
+            creds,
+            key,
+            content_type,
+            payload_sha256: sha256,
+            amz_date: &amz_date,
+        });
         let mut cmd = Command::new("curl");
         cmd.args(["-fsS", "-X", "PUT", &signed.url]);
         for (name, value) in &signed.headers {

@@ -12,11 +12,11 @@ use vmux_job::{
 
 use crate::demo::run::DemoOptions;
 use crate::demo::run::spec::{DemoSpec, ScenarioCatalog, ScreenshotSpec};
-use crate::demo::run::stage::DemoPaths;
+use crate::demo::run::stage::ResolvedDemoPath;
 use crate::demo::run::stale::{DemoScenarioHash, StaleAuditor};
 use crate::demo::run::sync::{ManifestSummary, RecordedDemo};
 
-use super::media::MediaStore;
+use super::media::DemoWallpaperLookup;
 use super::publish::{DemoEnvConfig, ProcessDemoEnv};
 use super::runner::{BundleStager, DemoRunner, RawDemoCapture, WatchHasher};
 use super::screenshots::ScreenshotRunner;
@@ -182,9 +182,8 @@ fn submit_load(
             Lane::Process,
             move |_| {
                 let result = (|| -> std::result::Result<DemoLoadedCatalog, String> {
-                    let paths = DemoPaths(&job.root);
-                    let spec_path = paths.resolve(&job.spec);
-                    let demos_ron_path = paths.resolve(&job.demos_ron);
+                    let spec_path = PathBuf::from(ResolvedDemoPath(&job.root, &job.spec));
+                    let demos_ron_path = PathBuf::from(ResolvedDemoPath(&job.root, &job.demos_ron));
                     let catalog = DemoRunner::load_and_validate(&spec_path, &demos_ron_path)
                         .map_err(|e| e.to_string())?;
                     println!(
@@ -193,26 +192,24 @@ fn submit_load(
                         catalog.screenshots.len(),
                         spec_path.display()
                     );
-                    let out_dir = paths.resolve(&job.out_dir);
+                    let out_dir = PathBuf::from(ResolvedDemoPath(&job.root, &job.out_dir));
                     fs::create_dir_all(&out_dir).map_err(|e| e.to_string())?;
                     let explicit_wallpaper = job.wallpaper.as_deref().map(|path| {
                         if path == std::path::Path::new("os") {
                             path.to_path_buf()
                         } else {
-                            paths.resolve(path)
+                            PathBuf::from(ResolvedDemoPath(&job.root, path))
                         }
                     });
-                    let default_wallpaper = catalog
-                        .defaults
-                        .wallpaper
-                        .as_deref()
-                        .map(|path| paths.resolve(std::path::Path::new(path)));
-                    let wallpaper = MediaStore::new(&out_dir)
-                        .resolve_demo_wallpaper(
-                            explicit_wallpaper.as_deref(),
-                            default_wallpaper.as_deref(),
-                        )
-                        .map_err(|e| e.to_string())?;
+                    let default_wallpaper = catalog.defaults.wallpaper.as_deref().map(|path| {
+                        PathBuf::from(ResolvedDemoPath(&job.root, std::path::Path::new(path)))
+                    });
+                    let wallpaper = PathBuf::try_from(DemoWallpaperLookup {
+                        store_dir: &out_dir,
+                        explicit: explicit_wallpaper.as_deref(),
+                        default_wallpaper: default_wallpaper.as_deref(),
+                    })
+                    .map_err(|e| e.to_string())?;
                     let manifest = if demos_ron_path.is_file() {
                         ManifestSummary::parse_ron(
                             &vmux_path::BoundedFile::read_regular_to_string(
@@ -374,7 +371,7 @@ fn submit_record_video(
                             raw_dir,
                         }
                         .capture(&job.demo, &job.catalog, &env_config)?;
-                        let mut meta = raw.render_and_audit(&job.out_dir)?;
+                        let mut meta = RecordedDemo::try_from((&raw, job.out_dir.as_path()))?;
                         let mut groups: Vec<(&str, &[String])> =
                             vec![("", job.catalog.defaults.watch_paths.as_slice())];
                         if !job.demo.watch_paths.is_empty() {
@@ -383,8 +380,11 @@ fn submit_record_video(
                         let hashes = WatchHasher(job.root.clone()).hash_watch_groups(&groups)?;
                         let ui_hash = hashes.get("").map(String::as_str).unwrap_or_default();
                         let demo_ui_hash = hashes.get(&job.demo.slug).map(String::as_str);
-                        meta.ui_fingerprint =
-                            Some(DemoScenarioHash(&job.demo).compute(ui_hash, demo_ui_hash));
+                        meta.ui_fingerprint = Some(String::from(DemoScenarioHash {
+                            demo: &job.demo,
+                            base_ui_hash: ui_hash,
+                            demo_ui_hash,
+                        }));
                         println!(
                             "  -> {} ({:.1}s, fp={}, audit={})",
                             meta.r2_key,

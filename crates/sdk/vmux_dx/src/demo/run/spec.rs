@@ -6,6 +6,9 @@ use ron::error::SpannedError;
 use ron::extensions::Extensions;
 use serde::Deserialize;
 
+use super::batch::ScreenshotValidator;
+use super::browser_actions::{BrowserStepValidator, DemoScenarioRules};
+use super::knowledge_actions::KnowledgeStepValidator;
 use super::quality::StepExpect;
 pub(crate) use super::sync::ManifestSummary;
 use super::telemetry::ResourceBudget;
@@ -311,7 +314,7 @@ impl TryFrom<(&ScenarioCatalog, &ManifestSummary)> for ValidatedCatalog {
         }
         let mut seen_shots = BTreeSet::new();
         for shot in &catalog.screenshots {
-            super::batch::ScreenshotValidator(shot).validate(&mut seen_shots, &mut errors);
+            errors.extend(Vec::from(ScreenshotValidator(shot, &mut seen_shots)));
             if shot.space_name.is_some() {
                 errors.extend(
                     SpaceNameError::from((shot.space_name.as_deref(), shot.slug.as_str())).0,
@@ -437,8 +440,7 @@ impl<'a> From<(&'a DemoSpec, &BTreeSet<&str>, &ManifestSummary, &[String])> for 
                 }
             }
         }
-        super::browser_actions::DemoScenarioRules { demo, urls: &urls }
-            .validate(&actions, &mut errors);
+        errors.extend(Vec::from(DemoScenarioRules(demo, &urls, &actions)));
         Self(used_agent, demo_hosts, errors)
     }
 }
@@ -507,12 +509,8 @@ impl<'a> From<(&'a StepSpec, &str, usize, bool)> for StepValidation<'a> {
         if step.preserve_terminal && !(prev_cmd || has_cmd) {
             errors.push(format!("[{slug}] step {step_num} preserves idle terminal"));
         }
-        super::browser_actions::BrowserStepValidator { step, slug }.validate(step_num, &mut errors);
-        super::knowledge_actions::KnowledgeStepValidator(step).validate(
-            slug,
-            step_num,
-            &mut errors,
-        );
+        errors.extend(Vec::from(BrowserStepValidator(step, slug, step_num)));
+        errors.extend(Vec::from(KnowledgeStepValidator(step, slug, step_num)));
         for pane in &step.panes {
             urls.push(pane.url.as_str());
         }
