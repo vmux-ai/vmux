@@ -1,3 +1,5 @@
+use std::vec;
+
 use dioxus::prelude::*;
 use vmux_contract::event::{
     EditorCapability, FileCodeActionDismissRequest, FileCodeActionMoveRequest, FileCodeActionPick,
@@ -139,7 +141,7 @@ pub(super) fn EditorContextMenu(
             z_index: 40,
             class: "min-w-56 overflow-hidden bg-foreground/[0.06] py-1 text-foreground/90 ring-1 ring-inset ring-foreground/10 backdrop-blur-2xl shadow-lg dark:shadow-[0_8px_40px_-12px_rgba(0,0,0,0.7)]".to_string(),
             on_dismiss: move |_| position.set(None),
-            for (index, row) in EditorMenu::offering(&offered()).rows().into_iter().enumerate() {
+            for (index, row) in EditorMenu::from(offered().as_slice()).into_iter().enumerate() {
                 div {
                     key: "{index}",
                     class: if row.opens_group && index > 0 {
@@ -149,7 +151,15 @@ pub(super) fn EditorContextMenu(
                     },
                     onmousedown: move |event: Event<MouseData>| {
                         event.prevent_default();
-                        row.invoke(line, col);
+                        match row.operation {
+                            Some(operation) => operation.send(line, col),
+                            None if row.label == "editor-go-to-definition" => {
+                                let _ = send(&FileDefinitionRequest { line, col });
+                            }
+                            None => {
+                                let _ = send(&FileReferencesRequest { line, col });
+                            }
+                        }
                         position.set(None);
                     },
                     span { class: "grow whitespace-nowrap", {translate(row.label)} }
@@ -210,20 +220,6 @@ struct MenuRow {
     opens_group: bool,
 }
 
-impl MenuRow {
-    fn invoke(self, line: u32, col: u32) {
-        match self.operation {
-            Some(operation) => operation.send(line, col),
-            None if self.label == "editor-go-to-definition" => {
-                let _ = send(&FileDefinitionRequest { line, col });
-            }
-            None => {
-                let _ = send(&FileReferencesRequest { line, col });
-            }
-        }
-    }
-}
-
 struct EditorMenu {
     offered: Vec<EditorCapability>,
 }
@@ -231,14 +227,21 @@ struct EditorMenu {
 impl EditorMenu {
     const RENAME_ID: &str = "file-rename";
     const CODE_ACTION_ID: &str = "file-code-action";
+}
 
-    fn offering(offered: &[EditorCapability]) -> Self {
+impl From<&[EditorCapability]> for EditorMenu {
+    fn from(offered: &[EditorCapability]) -> Self {
         Self {
             offered: offered.to_vec(),
         }
     }
+}
 
-    fn rows(&self) -> Vec<MenuRow> {
+impl IntoIterator for EditorMenu {
+    type Item = MenuRow;
+    type IntoIter = vec::IntoIter<MenuRow>;
+
+    fn into_iter(self) -> Self::IntoIter {
         let lsp = |label, shortcut, operation, opens_group| MenuRow {
             label,
             shortcut,
@@ -337,7 +340,7 @@ impl EditorMenu {
             FileEditorOperation::CommandPalette,
             true,
         ));
-        rows
+        rows.into_iter()
     }
 }
 
@@ -347,8 +350,7 @@ mod tests {
 
     impl EditorMenu {
         fn labels(offered: &[EditorCapability]) -> Vec<&'static str> {
-            Self::offering(offered)
-                .rows()
+            Self::from(offered)
                 .into_iter()
                 .map(|row| row.label)
                 .collect()
@@ -386,8 +388,7 @@ mod tests {
             EditorCapability::FormatDocument,
             EditorCapability::FormatSelection,
         ];
-        let opens = EditorMenu::offering(&all)
-            .rows()
+        let opens = EditorMenu::from(all.as_slice())
             .into_iter()
             .filter(|row| row.opens_group)
             .count();

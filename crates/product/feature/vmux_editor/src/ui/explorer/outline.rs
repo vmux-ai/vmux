@@ -364,28 +364,6 @@ pub(super) enum TitleGlyph {
     Clear,
 }
 
-impl TitleGlyph {
-    fn line_icon(self) -> Option<LineIcon> {
-        match self {
-            Self::NewFile => Some(LineIcon::FilePlus),
-            Self::NewFolder => Some(LineIcon::FolderPlus),
-            Self::Refresh => Some(LineIcon::RefreshCw),
-            Self::CollapseAll | Self::Clear => None,
-        }
-    }
-
-    fn paths(self) -> &'static [&'static str] {
-        match self {
-            Self::CollapseAll => &["m7 20 5-5 5 5", "m7 4 5 5 5-5"],
-            Self::Clear => &[
-                "M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z",
-                "m6.34 6.34 11.32 11.32",
-            ],
-            Self::NewFile | Self::NewFolder | Self::Refresh => &[],
-        }
-    }
-}
-
 #[component]
 pub(super) fn TitleButton(glyph: TitleGlyph, label: String, on_press: EventHandler<()>) -> Element {
     rsx! {
@@ -403,9 +381,23 @@ pub(super) fn TitleButton(glyph: TitleGlyph, label: String, on_press: EventHandl
 
 #[component]
 pub(super) fn TitleButtonIcon(glyph: TitleGlyph) -> Element {
-    if let Some(icon) = glyph.line_icon() {
+    let icon = match glyph {
+        TitleGlyph::NewFile => Some(LineIcon::FilePlus),
+        TitleGlyph::NewFolder => Some(LineIcon::FolderPlus),
+        TitleGlyph::Refresh => Some(LineIcon::RefreshCw),
+        TitleGlyph::CollapseAll | TitleGlyph::Clear => None,
+    };
+    if let Some(icon) = icon {
         return rsx! { LineIconView { icon, class: "h-3.5 w-3.5".to_string() } };
     }
+    let paths: &[&str] = match glyph {
+        TitleGlyph::CollapseAll => &["m7 20 5-5 5 5", "m7 4 5 5 5-5"],
+        TitleGlyph::Clear => &[
+            "M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z",
+            "m6.34 6.34 11.32 11.32",
+        ],
+        TitleGlyph::NewFile | TitleGlyph::NewFolder | TitleGlyph::Refresh => &[],
+    };
     rsx! {
         svg {
             class: "h-3.5 w-3.5",
@@ -415,7 +407,7 @@ pub(super) fn TitleButtonIcon(glyph: TitleGlyph) -> Element {
             stroke_width: "1.8",
             stroke_linecap: "round",
             stroke_linejoin: "round",
-            for d in glyph.paths() {
+            for d in paths {
                 path { key: "{d}", d: "{d}" }
             }
         }

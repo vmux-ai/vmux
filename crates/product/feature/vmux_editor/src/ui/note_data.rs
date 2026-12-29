@@ -41,8 +41,8 @@ pub(super) fn NotePlainCodeBlock(lines: Vec<FileLine>, class: String) -> Element
 
 struct CsvRow(Vec<String>);
 
-impl CsvRow {
-    fn parse(line: &str) -> Self {
+impl From<&str> for CsvRow {
+    fn from(line: &str) -> Self {
         let mut cells = Vec::new();
         let mut current = String::new();
         let mut quoted = false;
@@ -79,77 +79,58 @@ struct ChartPoint {
     raw: String,
 }
 
-impl ChartPoint {
-    fn parse_number(raw: &str) -> Option<f64> {
-        let trimmed = raw.trim();
-        let (negative, rest) = if let Some(rest) = trimmed.strip_prefix('-') {
-            (true, rest.trim())
-        } else if let Some(rest) = trimmed.strip_prefix('+') {
-            (false, rest.trim())
-        } else {
-            (false, trimmed)
-        };
-        let rest = rest.trim_start_matches(['$', '€', '£', '¥']).trim();
-        let (negative, rest) = if !negative {
-            if let Some(rest) = rest.strip_prefix('-') {
-                (true, rest.trim())
-            } else if let Some(rest) = rest.strip_prefix('+') {
-                (false, rest.trim())
-            } else {
-                (false, rest)
-            }
-        } else {
-            (true, rest)
-        };
-        let cleaned = rest.replace(',', "").trim_end_matches('%').to_string();
-        let parsed = cleaned.parse::<f64>().ok()?;
-        if !parsed.is_finite() {
-            return None;
-        }
-        Some(if negative { -parsed } else { parsed })
-    }
+impl TryFrom<&str> for ChartPoint {
+    type Error = ();
 
-    fn parse(trimmed: &str) -> Option<Self> {
-        if let Some((label, raw_val)) = trimmed.split_once('\t')
-            && let Some(value) = Self::parse_number(raw_val)
-        {
-            return Some(Self {
-                label: label.trim().to_string(),
-                value,
-                raw: raw_val.trim().to_string(),
-            });
+    fn try_from(trimmed: &str) -> Result<Self, Self::Error> {
+        let mut candidates = Vec::new();
+        if let Some((label, raw_val)) = trimmed.split_once('\t') {
+            candidates.push((label.trim().to_string(), raw_val.trim().to_string()));
         }
-        if let Some((label, raw_val)) = trimmed.split_once(':')
-            && let Some(value) = Self::parse_number(raw_val)
-        {
-            return Some(Self {
-                label: label.trim().to_string(),
-                value,
-                raw: raw_val.trim().to_string(),
-            });
+        if let Some((label, raw_val)) = trimmed.split_once(':') {
+            candidates.push((label.trim().to_string(), raw_val.trim().to_string()));
         }
         if trimmed.contains(',') {
-            let cells = CsvRow::parse(trimmed).0;
-            if cells.len() == 2
-                && let Some(value) = Self::parse_number(&cells[1])
-            {
-                return Some(Self {
-                    label: cells[0].clone(),
-                    value,
-                    raw: cells[1].clone(),
-                });
+            let cells = CsvRow::from(trimmed).0;
+            if cells.len() == 2 {
+                candidates.push((cells[0].clone(), cells[1].clone()));
             }
-            if let Some((label, raw_val)) = trimmed.rsplit_once(',')
-                && let Some(value) = Self::parse_number(raw_val)
-            {
-                return Some(Self {
-                    label: label.trim().to_string(),
-                    value,
-                    raw: raw_val.trim().to_string(),
-                });
+            if let Some((label, raw_val)) = trimmed.rsplit_once(',') {
+                candidates.push((label.trim().to_string(), raw_val.trim().to_string()));
             }
         }
-        None
+        for (label, raw) in candidates {
+            let trimmed_num = raw.trim();
+            let (negative, rest) = if let Some(rest) = trimmed_num.strip_prefix('-') {
+                (true, rest.trim())
+            } else if let Some(rest) = trimmed_num.strip_prefix('+') {
+                (false, rest.trim())
+            } else {
+                (false, trimmed_num)
+            };
+            let rest = rest.trim_start_matches(['$', '€', '£', '¥']).trim();
+            let (negative, rest) = if !negative {
+                if let Some(rest) = rest.strip_prefix('-') {
+                    (true, rest.trim())
+                } else if let Some(rest) = rest.strip_prefix('+') {
+                    (false, rest.trim())
+                } else {
+                    (false, rest)
+                }
+            } else {
+                (true, rest)
+            };
+            let cleaned = rest.replace(',', "").trim_end_matches('%').to_string();
+            let Ok(parsed) = cleaned.parse::<f64>() else {
+                continue;
+            };
+            if !parsed.is_finite() {
+                continue;
+            }
+            let value = if negative { -parsed } else { parsed };
+            return Ok(Self { label, value, raw });
+        }
+        Err(())
     }
 }
 
@@ -162,7 +143,7 @@ fn NoteCsvTable(lines: Vec<FileLine>, class: String) -> Element {
         if trimmed.is_empty() {
             continue;
         }
-        rows.push(CsvRow::parse(trimmed).0);
+        rows.push(CsvRow::from(trimmed).0);
     }
     let Some((header, body)) = rows.split_first() else {
         return rsx! { NotePlainCodeBlock { lines, class } };
@@ -222,7 +203,7 @@ fn NoteChartBlock(lines: Vec<FileLine>, class: String) -> Element {
         if trimmed.is_empty() {
             continue;
         }
-        if let Some(point) = ChartPoint::parse(trimmed) {
+        if let Ok(point) = ChartPoint::try_from(trimmed) {
             series.push(point);
         }
     }
@@ -281,20 +262,20 @@ mod tests {
 
     #[test]
     fn chart_point_preserves_thousands_commas_in_colon_and_tab_entries() {
-        let colon = ChartPoint::parse("Rent: $1,800").unwrap();
+        let colon = ChartPoint::try_from("Rent: $1,800").unwrap();
         assert_eq!(colon.label, "Rent");
         assert_eq!(colon.value, 1800.0);
         assert_eq!(colon.raw, "$1,800");
 
-        let tab = ChartPoint::parse("Revenue\t€2,450.50").unwrap();
+        let tab = ChartPoint::try_from("Revenue\t€2,450.50").unwrap();
         assert_eq!(tab.label, "Revenue");
         assert_eq!(tab.value, 2450.5);
 
-        let negative = ChartPoint::parse("Refund: -$200").unwrap();
+        let negative = ChartPoint::try_from("Refund: -$200").unwrap();
         assert_eq!(negative.label, "Refund");
         assert_eq!(negative.value, -200.0);
 
-        let quoted = ChartPoint::parse("\"Rent, Utils\", \"$1,800\"").unwrap();
+        let quoted = ChartPoint::try_from("\"Rent, Utils\", \"$1,800\"").unwrap();
         assert_eq!(quoted.label, "Rent, Utils");
         assert_eq!(quoted.value, 1800.0);
     }

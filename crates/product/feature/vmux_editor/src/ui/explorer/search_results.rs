@@ -1,3 +1,4 @@
+use std::fmt;
 use std::path::Path;
 
 use dioxus::prelude::*;
@@ -5,6 +6,7 @@ use vmux_contract::event::*;
 use vmux_ui::components::tree_row::{FILE_TREE_ROW_BASE, FILE_TREE_STICKY_SURFACE, TreeRowAccent};
 use vmux_ui::components::virtual_list::{VirtualList, VirtualListRow, VirtualScrollAlign};
 use vmux_ui::file_icon::TypeIcon;
+use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate_with};
 
 use super::files::Chevron;
@@ -39,28 +41,25 @@ impl From<&ExplorerSearchEvent> for SearchSummary {
     }
 }
 
-impl SearchSummary {
-    pub(super) fn text(&self) -> String {
+impl fmt::Display for SearchSummary {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let id = match self.floor {
             true => "editor-search-summary-capped",
             false => "editor-search-summary",
         };
-        translate_with(
+        let text = translate_with(
             id,
             &[
                 ("results", TranslationValue::Number(self.total as i64)),
                 ("files", TranslationValue::Number(self.files as i64)),
             ],
-        )
+        );
+        f.write_str(&text)
     }
+}
 
-    pub(super) fn file_name(path: &str) -> String {
-        Path::new(path)
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| path.to_string())
-    }
-
+#[cfg(test)]
+impl SearchSummary {
     pub(super) fn relative_parent(root: &str, path: &str) -> String {
         let relative = Path::new(path)
             .strip_prefix(root)
@@ -70,14 +69,6 @@ impl SearchSummary {
         };
         parent.to_string_lossy().into_owned()
     }
-
-    pub(super) fn count_for_file(file: &ExplorerSearchFile) -> String {
-        let shown = file.matches.len();
-        match file.capped {
-            true => format!("{shown}+"),
-            false => format!("{shown}"),
-        }
-    }
 }
 
 pub(super) struct PreviewSpan {
@@ -86,34 +77,31 @@ pub(super) struct PreviewSpan {
     pub(super) after: String,
 }
 
-impl PreviewSpan {
-    pub(super) fn split(preview: &str, col: u32, end_col: u32) -> Self {
-        let start = Self::char_at(preview, col);
-        let end = Self::char_at(preview, end_col).max(start);
+impl From<(&str, u32, u32)> for PreviewSpan {
+    fn from((preview, col, end_col): (&str, u32, u32)) -> Self {
+        let mut seen = 0u32;
         let mut before = String::new();
         let mut hit = String::new();
         let mut after = String::new();
-        for (index, character) in preview.chars().enumerate() {
-            if index < start {
+        let end_utf16 = end_col.max(col);
+        for character in preview.chars() {
+            if seen < col {
                 before.push(character);
-            } else if index < end {
+            } else if seen < end_utf16 {
                 hit.push(character);
             } else {
                 after.push(character);
             }
+            seen += character.len_utf16() as u32;
         }
         Self { before, hit, after }
     }
+}
 
-    pub(super) fn char_at(preview: &str, utf16: u32) -> usize {
-        let mut seen = 0u32;
-        for (index, character) in preview.chars().enumerate() {
-            if seen >= utf16 {
-                return index;
-            }
-            seen += character.len_utf16() as u32;
-        }
-        preview.chars().count()
+#[cfg(test)]
+impl PreviewSpan {
+    pub(super) fn split(preview: &str, col: u32, end_col: u32) -> Self {
+        Self::from((preview, col, end_col))
     }
 }
 
@@ -144,8 +132,8 @@ struct SearchVirtualPlan {
     hit_keys: Vec<String>,
 }
 
-impl SearchVirtualPlan {
-    fn build(results: &ExplorerSearchEvent, focused: &str) -> Self {
+impl From<(&ExplorerSearchEvent, &str)> for SearchVirtualPlan {
+    fn from((results, focused): (&ExplorerSearchEvent, &str)) -> Self {
         let mut rows = Vec::new();
         let mut sticky_indices = Vec::new();
         let mut pinned_indices = Vec::new();
@@ -153,7 +141,13 @@ impl SearchVirtualPlan {
         let mut hit_keys = Vec::new();
         for file in &results.files {
             let collapsed = results.collapsed.iter().any(|entry| entry == &file.path);
-            let directory = SearchSummary::relative_parent(&results.root, &file.path);
+            let relative = Path::new(&file.path)
+                .strip_prefix(&results.root)
+                .unwrap_or(Path::new(&file.path));
+            let directory = relative
+                .parent()
+                .map(|parent| parent.to_string_lossy().into_owned())
+                .unwrap_or_default();
             let header_index = rows.len();
             sticky_indices.push(header_index);
             rows.push(SearchListRow {
@@ -209,9 +203,10 @@ pub(super) fn SearchResultsVirtualList(
     hit_focus: TreeFocus,
     on_load_more: EventHandler<()>,
 ) -> Element {
+    let _ = search;
     let focused = hit_focus.key.cloned();
     let opened = results.opened.clone();
-    let plan = SearchVirtualPlan::build(&results, &focused);
+    let plan = SearchVirtualPlan::from((&results, focused.as_str()));
     let rows = plan.rows;
     let item_count = rows.len();
     let hit_keys = plan.hit_keys;
@@ -242,7 +237,6 @@ pub(super) fn SearchResultsVirtualList(
                     return rsx! {
                         SearchFileHeader {
                             header: header.clone(),
-                            search,
                         }
                     };
                 }
@@ -251,7 +245,6 @@ pub(super) fn SearchResultsVirtualList(
                         SearchHitRow {
                             path: hit_row.path.clone(),
                             hit: hit_row.hit.clone(),
-                            search,
                             hit_focus,
                             hit_keys: hit_keys.clone(),
                             opened: opened.clone(),
@@ -266,22 +259,35 @@ pub(super) fn SearchResultsVirtualList(
 }
 
 #[component]
-fn SearchFileHeader(header: SearchFileHeaderRow, search: SearchState) -> Element {
+fn SearchFileHeader(header: SearchFileHeaderRow) -> Element {
     let path_toggle = header.file.path.clone();
+    let file_name = Path::new(&header.file.path)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| header.file.path.clone());
+    let shown = header.file.matches.len();
+    let count = match header.file.capped {
+        true => format!("{shown}+"),
+        false => format!("{shown}"),
+    };
     rsx! {
         div {
             class: "{FILE_TREE_STICKY_SURFACE} flex h-[22px] cursor-default items-center gap-1 px-1 text-foreground/85 transition-colors duration-100 hover:bg-foreground/[0.08]",
             title: "{header.file.path}",
-            onclick: move |_| search.toggle_group(&path_toggle),
+            onclick: move |_| {
+                let _ = send(&ExplorerSearchGroupToggle {
+                    path: path_toggle.clone(),
+                });
+            },
             Chevron { expanded: !header.collapsed, loading: false }
             {rsx! { TypeIcon { path: header.file.path.clone(), is_dir: false, class: "h-4 w-4 shrink-0 opacity-80" } }}
-            span { class: "shrink-0 truncate", {SearchSummary::file_name(&header.file.path)} }
+            span { class: "shrink-0 truncate", "{file_name}" }
             if !header.directory.is_empty() {
                 span { class: "min-w-0 truncate text-[10px] text-muted-foreground", "{header.directory}" }
             }
             span {
                 class: "ml-auto shrink-0 rounded-full bg-foreground/[0.12] px-1.5 text-[10px] tabular-nums text-muted-foreground",
-                {SearchSummary::count_for_file(&header.file)}
+                "{count}"
             }
         }
     }
@@ -291,7 +297,6 @@ fn SearchFileHeader(header: SearchFileHeaderRow, search: SearchState) -> Element
 fn SearchHitRow(
     path: String,
     hit: ExplorerSearchMatch,
-    search: SearchState,
     hit_focus: TreeFocus,
     hit_keys: Vec<String>,
     opened: String,
@@ -299,7 +304,7 @@ fn SearchHitRow(
 ) -> Element {
     let key = format!("{}:{}:{}", path, hit.line, hit.col);
     let accent = TreeRowAccent::resolve(key == opened, key == focused);
-    let span = PreviewSpan::split(&hit.preview, hit.col, hit.end_col);
+    let span = PreviewSpan::from((hit.preview.as_str(), hit.col, hit.end_col));
     let key_click = key.clone();
     let path_click = path.clone();
     let hit_click = hit.clone();
@@ -318,7 +323,12 @@ fn SearchHitRow(
                     Key::Enter => {
                         event.prevent_default();
                         event.stop_propagation();
-                        search.open(&path_key, &hit_key);
+                        let _ = send(&ExplorerSearchOpen {
+                            path: path_key.clone(),
+                            line: hit_key.line,
+                            col: hit_key.col,
+                            end_col: hit_key.end_col,
+                        });
                         return;
                     }
                     _ => return,
@@ -329,7 +339,12 @@ fn SearchHitRow(
             },
             onclick: move |_| {
                 hit_focus.at(key_click.clone());
-                search.open(&path_click, &hit_click);
+                let _ = send(&ExplorerSearchOpen {
+                    path: path_click.clone(),
+                    line: hit_click.line,
+                    col: hit_click.col,
+                    end_col: hit_click.end_col,
+                });
             },
             span { class: "w-full truncate font-mono text-[10px]",
                 span { class: "text-muted-foreground", "{span.before}" }
