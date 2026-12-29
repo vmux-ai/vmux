@@ -1,6 +1,5 @@
 use bevy_app::{App, Plugin, PostUpdate, Startup};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 
 use super::{ContextMenu, Entry, MenuBar, MenuPlugin, NativeMenuWindow, Submenu, Transient};
 use crate::platform::menu::MenuPlatformPlugin;
@@ -66,48 +65,6 @@ pub(crate) struct NativeMenu {
     pub(crate) pending_context: Option<(Entity, usize)>,
 }
 
-#[derive(SystemParam)]
-struct BarMenuTree<'w, 's> {
-    submenus: Query<'w, 's, Option<&'static Children>, With<Submenu>>,
-    entries: Query<'w, 's, &'static mut Entry>,
-    parents: Query<'w, 's, &'static ChildOf>,
-    changed_children:
-        Query<'w, 's, Entity, (Or<(With<MenuBar>, With<Submenu>)>, Changed<Children>)>,
-}
-
-impl BarMenuTree<'_, '_> {
-    fn in_bar(&self, mut entity: Entity, root: Entity) -> bool {
-        loop {
-            if entity == root {
-                return true;
-            }
-            let Ok(parent) = self.parents.get(entity) else {
-                return false;
-            };
-            entity = parent.parent();
-        }
-    }
-
-    fn assign_ids(&mut self, children: &[Entity]) {
-        for &child in children {
-            let nested = self
-                .submenus
-                .get(child)
-                .ok()
-                .and_then(|list| list.map(|children| children.iter().collect::<Vec<_>>()));
-            if let Some(nested) = nested {
-                self.assign_ids(&nested);
-                continue;
-            }
-            if let Ok(mut entry) = self.entries.get_mut(child) {
-                let _ = entry
-                    .id
-                    .get_or_insert_with(|| format!("vmux_menu_item_{}", child.to_bits()));
-            }
-        }
-    }
-}
-
 fn sync_bar(
     mut native: Single<&mut NativeMenu>,
     bars: Query<(
@@ -117,7 +74,10 @@ fn sync_bar(
         Ref<MenuBar>,
     )>,
     mut removed_children: RemovedComponents<Children>,
-    mut tree: BarMenuTree,
+    submenus: Query<Option<&Children>, With<Submenu>>,
+    mut entries: Query<&mut Entry>,
+    parents: Query<&ChildOf>,
+    changed_children: Query<Entity, (Or<(With<MenuBar>, With<Submenu>)>, Changed<Children>)>,
 ) {
     let Some((bar_entity, children, window, bar)) = bars.iter().next() else {
         removed_children.read().for_each(drop);
@@ -130,12 +90,19 @@ fn sync_bar(
         }
         return;
     };
-    let children_changed = tree
-        .changed_children
-        .iter()
-        .any(|entity| tree.in_bar(entity, bar_entity));
+    let children_changed = changed_children.iter().any(|mut entity| {
+        loop {
+            if entity == bar_entity {
+                return true;
+            }
+            let Ok(parent) = parents.get(entity) else {
+                return false;
+            };
+            entity = parent.parent();
+        }
+    });
     let children_removed = removed_children.read().fold(false, |hit, e| {
-        hit || e == bar_entity || tree.submenus.contains(e)
+        hit || e == bar_entity || submenus.contains(e)
     });
     let available = native.available;
     if native.root_entity != Some(bar_entity)
@@ -147,11 +114,23 @@ fn sync_bar(
         || children_changed
         || children_removed
     {
-        let root_children = children
-            .map(|l| l.iter().collect::<Vec<_>>())
-            .unwrap_or_default();
         native.sync_generation = native.sync_generation.wrapping_add(1);
-        tree.assign_ids(&root_children);
+        let mut stack: Vec<Entity> = children
+            .map(|list| list.iter().collect())
+            .unwrap_or_default();
+        while let Some(child) = stack.pop() {
+            if let Ok(nested) = submenus.get(child) {
+                if let Some(list) = nested {
+                    stack.extend(list.iter());
+                }
+                continue;
+            }
+            if let Ok(mut entry) = entries.get_mut(child) {
+                let _ = entry
+                    .id
+                    .get_or_insert_with(|| format!("vmux_menu_item_{}", child.to_bits()));
+            }
+        }
         native.root_entity = Some(bar_entity);
         native.built_native = available;
         if available {

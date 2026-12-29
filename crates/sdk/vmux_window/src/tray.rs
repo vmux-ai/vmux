@@ -64,7 +64,7 @@ impl Plugin for WindowTrayPlugin {
             .add_systems(Startup, setup.in_set(WindowTraySet::Setup))
             .add_systems(
                 Update,
-                dispatch_selections
+                forward_selections
                     .in_set(MenuSet::Dispatch)
                     .in_set(WindowTraySet::Dispatch)
                     .after(TraySet::Dispatch),
@@ -287,7 +287,7 @@ fn setup(
 }
 
 #[cfg(feature = "menu")]
-fn dispatch_selections(
+fn forward_selections(
     mut menu_selections: MessageReader<Selection>,
     mut tray_clicks: MessageReader<TrayMenuItemClicked>,
     items: Query<&TrayItem>,

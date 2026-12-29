@@ -53,6 +53,7 @@ use super::{Browsers, WebviewBrowser};
 
 const CEF_OSR_BACKGROUND_COLOR_ARGB: u32 = 0xFFFFFFFF;
 
+#[derive(Clone)]
 pub struct BrowserSenders {
     pub requester: SchemeRequestSender,
     pub raw_media_requester: RawMediaRequestSender,

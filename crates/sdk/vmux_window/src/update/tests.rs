@@ -48,19 +48,75 @@ fn endpoint_lookup_ignores_missing_and_empty_channels() {
 
 #[test]
 fn manual_update_check_bypasses_auto_check_policy() {
-    assert!(UpdateSchedule::should_start(true, false, false, false));
+    let config = UpdateConfig::new("1.0.0").with_endpoint("stable", "https://example.com/u");
+    let policy = UpdatePolicy {
+        active_channel: "stable".to_string(),
+        auto_check: false,
+    };
+    let (mut app, _) = test_app(config, policy);
+    app.update();
+    assert_eq!(update_status(&mut app), UpdateStatus::idle());
+
+    app.world_mut()
+        .resource_mut::<Messages<CheckUpdatesRequest>>()
+        .write(CheckUpdatesRequest {
+            force: false,
+            channel: None,
+        });
+    app.update();
+    assert_eq!(update_status(&mut app), UpdateStatus::checking());
 }
 
 #[test]
 fn automatic_update_check_requires_enabled_policy_and_due_deadline() {
-    assert!(UpdateSchedule::should_start(false, true, true, false));
-    assert!(!UpdateSchedule::should_start(false, false, true, false));
-    assert!(!UpdateSchedule::should_start(false, true, false, false));
+    let disabled_config = UpdateConfig::new("1.0.0")
+        .with_endpoint("stable", "https://example.com/u")
+        .with_initial_delay(Duration::from_secs(5));
+    let (mut disabled_app, disabled_clock) = test_app(
+        disabled_config,
+        UpdatePolicy {
+            active_channel: "stable".to_string(),
+            auto_check: false,
+        },
+    );
+    disabled_app.update();
+    disabled_clock.advance(Duration::from_secs(10));
+    disabled_app.update();
+    assert_eq!(update_status(&mut disabled_app), UpdateStatus::idle());
+
+    let enabled_config = UpdateConfig::new("1.0.0")
+        .with_endpoint("stable", "https://example.com/u")
+        .with_initial_delay(Duration::from_secs(5));
+    let (mut enabled_app, enabled_clock) = test_app(enabled_config, UpdatePolicy::default());
+    enabled_app.update();
+    assert_eq!(update_status(&mut enabled_app), UpdateStatus::idle());
+
+    enabled_clock.advance(Duration::from_secs(5));
+    enabled_app.update();
+    enabled_app.update();
+    assert_eq!(update_status(&mut enabled_app), UpdateStatus::checking());
 }
 
 #[test]
 fn changing_release_channel_checks_immediately() {
-    assert!(UpdateSchedule::should_start(false, false, false, true));
+    let config = UpdateConfig::new("1.0.0")
+        .with_endpoint("stable", "https://example.com/stable")
+        .with_endpoint("preview", "https://example.com/preview");
+    let policy = UpdatePolicy {
+        active_channel: "stable".to_string(),
+        auto_check: false,
+    };
+    let (mut app, _) = test_app(config, policy);
+    app.update();
+    assert_eq!(update_status(&mut app), UpdateStatus::idle());
+
+    app.world_mut()
+        .query::<&mut UpdatePolicy>()
+        .single_mut(app.world_mut())
+        .expect("single UpdatePolicy")
+        .active_channel = "preview".to_string();
+    app.update();
+    assert_eq!(update_status(&mut app), UpdateStatus::checking());
 }
 
 #[test]
@@ -268,26 +324,6 @@ fn channel_change_during_in_flight_check_survives_install_completion() {
     let checker = query.single(app.world()).unwrap();
     assert!(!checker.done);
     assert_eq!(checker.channel.as_deref(), Some("preview"));
-}
-
-#[test]
-fn progress_step_emits_on_percent_increase() {
-    assert_eq!(UpdateSchedule::progress_step(50, 100, 0), Some(50));
-    assert_eq!(UpdateSchedule::progress_step(50, 100, 50), None);
-    assert_eq!(UpdateSchedule::progress_step(100, 100, 50), Some(100));
-}
-
-#[test]
-fn progress_step_caps_at_100() {
-    assert_eq!(UpdateSchedule::progress_step(250, 100, 0), Some(100));
-}
-
-#[test]
-fn progress_step_unknown_total_buckets_by_512k() {
-    let bucket = 512 * 1024;
-    assert_eq!(UpdateSchedule::progress_step(0, 0, 0), None);
-    assert_eq!(UpdateSchedule::progress_step(bucket + 1, 0, 0), Some(1));
-    assert_eq!(UpdateSchedule::progress_step(bucket + 1, 0, 1), None);
 }
 
 #[test]

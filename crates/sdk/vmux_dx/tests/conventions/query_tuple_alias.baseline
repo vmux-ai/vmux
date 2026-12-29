@@ -54,7 +54,6 @@ crates/product/vmux_browser/src/present.rs|LayoutKeyboardCapture
 crates/product/vmux_browser/src/present.rs|LayoutKeyboardHost
 crates/product/vmux_browser/src/present/layout.rs|ChildTransformInput
 crates/product/vmux_contract/src/layout/space.rs|SpaceRow
-crates/sdk/vmux_cef/src/webview.rs|CreateWebviewItem
 crates/sdk/vmux_db/src/lib.rs|AnchorlessMemory
 crates/sdk/vmux_db/src/lib.rs|CompletedOpFilter
 crates/sdk/vmux_db/src/lib.rs|CompletedOpQuery
@@ -149,5 +148,3 @@ crates/sdk/vmux_ui/src/widgets/radio.rs|RadioItemRow
 crates/sdk/vmux_ui/src/widgets/roving.rs|RovingItemRow
 crates/sdk/vmux_vm/src/batch.rs|ObservationRow
 crates/sdk/vmux_vm/src/batch.rs|RootData
-crates/sdk/vmux_window/src/dialog.rs|PendingDialogData
-crates/sdk/vmux_window/src/dialog.rs|PendingDialogFilter

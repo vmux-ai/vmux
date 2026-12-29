@@ -105,6 +105,7 @@ pub struct Browsers {
     pub(super) control_wake: Option<TextureWake>,
     pub(super) embedded_config: Rc<RefCell<EmbeddedPageEnvConfig>>,
     pub(super) permissions: PendingMediaPermissions,
+    pub(crate) senders: Option<BrowserSenders>,
 }
 
 pub fn new_browsers(

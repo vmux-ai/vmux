@@ -82,9 +82,3 @@ crates/sdk/vmux_git/src/host/status/scheduler.rs|dispatch_requests
 crates/sdk/vmux_inspect/src/trace.rs|handle_control
 crates/sdk/vmux_inspect/src/trace.rs|handle_queries
 crates/sdk/vmux_query/src/infinite/systems.rs|dispatch_initial
-crates/sdk/vmux_window/src/dialog.rs|dispatch_files
-crates/sdk/vmux_window/src/dialog.rs|dispatch_folders
-crates/sdk/vmux_window/src/dialog.rs|dispatch_messages
-crates/sdk/vmux_window/src/persistence.rs|dispatch_load
-crates/sdk/vmux_window/src/persistence.rs|dispatch_save
-crates/sdk/vmux_window/src/tray.rs|dispatch_selections

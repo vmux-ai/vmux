@@ -8,7 +8,8 @@ use bevy_app::{App, AppExit, Plugin, Startup, Update};
 #[cfg(feature = "relaunch")]
 use bevy_ecs::error::{ContextExt, Result as EcsResult, ResultSeverityExt};
 use bevy_ecs::prelude::*;
-use bevy_ecs::schedule::ApplyDeferred;
+#[cfg(all(feature = "native", feature = "menu-native"))]
+use bevy_ecs::system::NonSendMarker;
 use bevy_math::{IRect, IVec2};
 use bevy_window::{
     CompositeAlphaMode, ExitCondition, Monitor, MonitorSelection, PrimaryWindow, Window,
@@ -225,26 +226,17 @@ impl Plugin for WindowHostPlugin {
         app.add_plugins(self.window_plugin());
         #[cfg(feature = "winit")]
         {
-            let initial = app
-                .world_mut()
-                .query::<&ReactiveWakePolicy>()
-                .iter(app.world())
-                .next()
-                .copied();
-            let initial = initial.unwrap_or_else(|| {
-                let policy = ReactiveWakePolicy::default();
-                app.world_mut()
-                    .spawn((Name::new("Reactive wake policy"), policy));
-                policy
-            });
-            if app
-                .world_mut()
-                .query::<&ReactivePowerState>()
-                .iter(app.world())
-                .next()
-                .is_none()
-            {
-                app.world_mut().spawn((
+            let world = app.world_mut();
+            let initial = match world.query::<&ReactiveWakePolicy>().iter(world).next() {
+                Some(policy) => *policy,
+                None => {
+                    let policy = ReactiveWakePolicy::default();
+                    world.spawn((Name::new("Reactive wake policy"), policy));
+                    policy
+                }
+            };
+            if world.query::<&ReactivePowerState>().iter(world).count() == 0 {
+                world.spawn((
                     Name::new("Reactive power state"),
                     ReactivePowerState::default(),
                 ));
@@ -276,12 +268,16 @@ impl Plugin for WindowHostPlugin {
             .add_message::<CloseWindowRequest>()
             .add_message::<HideAllWindowsRequest>()
             .add_message::<ShowAllWindowsRequest>()
+            .configure_sets(Update, WindowHostSet::Lifecycle.before(WindowHostSet::Exit))
             .add_systems(Startup, mark_primary)
             .add_systems(
                 Update,
                 (
                     relocate,
-                    (open, close, ApplyDeferred, check_exit, hide_all, show_all).chain(),
+                    (open, close).chain().in_set(WindowHostSet::Lifecycle),
+                    (check_exit, hide_all, show_all)
+                        .chain()
+                        .in_set(WindowHostSet::Exit),
                 ),
             );
         let world = app.world_mut();
@@ -290,12 +286,7 @@ impl Plugin for WindowHostPlugin {
         } else {
             world.spawn((Name::new("Window host config"), self.config.clone()));
         }
-        if world
-            .query::<&ClosedWindowsThisFrame>()
-            .iter(world)
-            .next()
-            .is_none()
-        {
+        if world.query::<&ClosedWindowsThisFrame>().iter(world).count() == 0 {
             world.spawn((
                 Name::new("Closed windows this frame"),
                 ClosedWindowsThisFrame::default(),
@@ -313,6 +304,12 @@ impl Plugin for WindowHostPlugin {
             "WindowHostPlugin requires ShutdownPlugin"
         );
     }
+}
+
+#[vmux_ecs::system_set]
+enum WindowHostSet {
+    Lifecycle,
+    Exit,
 }
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -492,20 +489,15 @@ fn spawn_relaunch(
     let exe = env::current_exe()
         .context("failed to spawn relauncher: current_exe() is unavailable")
         .error()?;
-    let req = RelaunchRequest {
+    let profile = &request.profile;
+    SpawnedRelaunch::try_from(RelaunchRequest {
         exe: &exe,
-        profile: &request.profile,
+        profile,
         data_dir: env_config.data_dir.as_deref(),
         dyld_library_path: env_config.dyld_library_path.as_deref(),
-    };
-    SpawnedRelaunch::try_from(req)
-        .with_context(|| {
-            format!(
-                "failed to spawn relauncher for profile '{}'",
-                request.profile
-            )
-        })
-        .error()?;
+    })
+    .with_context(|| format!("failed to spawn relauncher for profile '{profile}'"))
+    .error()?;
     spawned.write(RelaunchExeSpawned {
         profile: request.profile,
         restarting: request.restarting,
@@ -515,7 +507,7 @@ fn spawn_relaunch(
 
 #[cfg(all(feature = "native", feature = "menu-native"))]
 fn attach_native_menu(
-    _main_thread: bevy_ecs::system::NonSendMarker,
+    _main_thread: NonSendMarker,
     primary: Query<Entity, With<PrimaryWindow>>,
     bars: Populated<Entity, (With<menu::MenuBar>, Without<menu::NativeMenuWindow>)>,
     mut commands: Commands,

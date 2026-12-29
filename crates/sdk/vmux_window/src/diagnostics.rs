@@ -4,7 +4,7 @@ use std::sync::Once;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::Resource;
-use tracing_subscriber::Layer;
+use tracing_subscriber::{Layer, fmt};
 use vmux_profile::ServicePaths;
 use vmux_profile::driver::logging::{PanicHook as ProfilePanicHook, RollingLog};
 
@@ -71,17 +71,12 @@ impl From<&DiagnosticsConfig> for bevy_log::LogPlugin {
                     .cloned()
                     .unwrap_or_default();
                 let writer = RollingLog::from(&config).non_blocking_writer()?;
-                Some(
-                    tracing_subscriber::fmt::layer()
-                        .with_writer(writer)
-                        .with_ansi(false)
-                        .boxed(),
-                )
+                Some(fmt::layer().with_writer(writer).with_ansi(false).boxed())
             },
             fmt_layer: |_app: &mut App| {
                 let (writer, guard) = tracing_appender::non_blocking(io::stderr());
                 Box::leak(Box::new(guard));
-                Some(tracing_subscriber::fmt::layer().with_writer(writer).boxed())
+                Some(fmt::layer().with_writer(writer).boxed())
             },
             ..Self::default()
         }

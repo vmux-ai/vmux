@@ -57,7 +57,7 @@ impl Plugin for NativeDialogPlugin {
             )
             .add_systems(
                 Update,
-                (dispatch_folders, dispatch_files, dispatch_messages)
+                (start_folders, start_files, start_messages)
                     .chain()
                     .in_set(NativeDialogSet::Dispatch),
             );
@@ -229,15 +229,6 @@ struct ActiveDialog {
     kind: ActiveDialogKind,
 }
 
-type PendingDialogData<R> = (
-    Entity,
-    &'static R,
-    &'static mut OperationState,
-    Option<&'static OperationTarget>,
-);
-
-type PendingDialogFilter<T> = (With<Operation>, Without<ActiveDialog>, Without<T>);
-
 fn cancel_active(
     active: Query<(Entity, &ActiveDialog, &OperationState)>,
     mut cancel_requests: MessageWriter<CancelDialogRequest>,
@@ -257,8 +248,20 @@ fn cancel_active(
     }
 }
 
-fn dispatch_folders(
-    mut pending: Query<PendingDialogData<FolderPickSpec>, PendingDialogFilter<FolderPickOutcome>>,
+fn start_folders(
+    mut pending: Query<
+        (
+            Entity,
+            &FolderPickSpec,
+            &mut OperationState,
+            Option<&OperationTarget>,
+        ),
+        (
+            With<Operation>,
+            Without<ActiveDialog>,
+            Without<FolderPickOutcome>,
+        ),
+    >,
     active: Query<(&OperationTarget, &OperationState, &ActiveDialog)>,
     mut requests: MessageWriter<OpenFileDialogRequest>,
     wake: Option<Res<JobWake>>,
@@ -305,8 +308,20 @@ fn dispatch_folders(
     }
 }
 
-fn dispatch_files(
-    mut pending: Query<PendingDialogData<FilePickSpec>, PendingDialogFilter<FilePickOutcome>>,
+fn start_files(
+    mut pending: Query<
+        (
+            Entity,
+            &FilePickSpec,
+            &mut OperationState,
+            Option<&OperationTarget>,
+        ),
+        (
+            With<Operation>,
+            Without<ActiveDialog>,
+            Without<FilePickOutcome>,
+        ),
+    >,
     active: Query<(&OperationTarget, &OperationState, &ActiveDialog)>,
     mut requests: MessageWriter<OpenFileDialogRequest>,
     wake: Option<Res<JobWake>>,
@@ -353,10 +368,19 @@ fn dispatch_files(
     }
 }
 
-fn dispatch_messages(
+fn start_messages(
     mut pending: Query<
-        PendingDialogData<MessageDialogSpec>,
-        PendingDialogFilter<MessageDialogOutcome>,
+        (
+            Entity,
+            &MessageDialogSpec,
+            &mut OperationState,
+            Option<&OperationTarget>,
+        ),
+        (
+            With<Operation>,
+            Without<ActiveDialog>,
+            Without<MessageDialogOutcome>,
+        ),
     >,
     active: Query<(&OperationTarget, &OperationState, &ActiveDialog)>,
     mut requests: MessageWriter<AlertDialogRequest>,

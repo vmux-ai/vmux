@@ -1814,15 +1814,4 @@ crates/sdk/vmux_vm/src/storage/image.rs|13
 crates/sdk/vmux_vm/src/storage/root.rs|8
 crates/sdk/vmux_vm/src/storage/settings.rs|6
 crates/sdk/vmux_vm/src/storage/ssh.rs|9
-crates/sdk/vmux_window/src/diagnostics.rs|2
-crates/sdk/vmux_window/src/lib.rs|1
-crates/sdk/vmux_window/src/notify.rs|1
-crates/sdk/vmux_window/src/persistence.rs|1
-crates/sdk/vmux_window/src/platform/fallback.rs|3
-crates/sdk/vmux_window/src/platform/linux.rs|1
-crates/sdk/vmux_window/src/platform/macos.rs|1
-crates/sdk/vmux_window/src/platform/unix.rs|5
-crates/sdk/vmux_window/src/platform/windows.rs|5
-crates/sdk/vmux_window/src/relaunch.rs|2
-crates/sdk/vmux_window/src/update/transfer.rs|4
 crates/sdk/vmux_window/tests/state_and_drop.rs|1
