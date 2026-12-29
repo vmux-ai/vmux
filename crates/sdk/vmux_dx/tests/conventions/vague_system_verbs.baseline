@@ -16,9 +16,6 @@ crates/product/feature/vmux_editor/src/host/app_key.rs|dispatch_panel_previous_c
 crates/product/feature/vmux_editor/src/host/page_open.rs|handle_file
 crates/product/feature/vmux_inspector/src/host/service_bridge.rs|dispatch_remote_queries
 crates/product/feature/vmux_inspector/src/host/service_bridge.rs|dispatch_remote_trace_control
-crates/product/feature/vmux_layout/src/host/archive/tab_close.rs|handle_requests
-crates/product/feature/vmux_layout/src/host/pane/close.rs|process_force_closes
-crates/product/feature/vmux_layout/src/host/pane/display_panes.rs|handle_keyboard
 crates/product/feature/vmux_remote/src/client/connection/lifecycle.rs|handle_unauthorized
 crates/product/feature/vmux_remote/src/client/stream/adopt.rs|dispatch_read_events
 crates/product/feature/vmux_service/src/host/server.rs|dispatch_clients

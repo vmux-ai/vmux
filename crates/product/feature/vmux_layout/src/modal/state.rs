@@ -11,20 +11,32 @@ pub(super) struct OverlayStatePlugin;
 
 impl Plugin for OverlayStatePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<OverlayLayerCounter>().add_systems(
-            Update,
-            (
-                open,
-                close,
-                dismiss_top,
-                dismiss_outside,
-                move_surface,
-                resize_surface,
+        app.init_resource::<OverlayLayerCounter>()
+            .configure_sets(
+                Update,
+                (ApplyPhase::Lifecycle, ApplyPhase::Geometry)
+                    .chain()
+                    .in_set(OverlaySet::Apply),
             )
-                .chain()
-                .in_set(OverlaySet::Apply),
-        );
+            .add_systems(
+                Update,
+                (open, close, dismiss_top, dismiss_outside)
+                    .chain()
+                    .in_set(ApplyPhase::Lifecycle),
+            )
+            .add_systems(
+                Update,
+                (move_surface, resize_surface)
+                    .chain()
+                    .in_set(ApplyPhase::Geometry),
+            );
     }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ApplyPhase {
+    Lifecycle,
+    Geometry,
 }
 
 #[derive(Resource, Default)]

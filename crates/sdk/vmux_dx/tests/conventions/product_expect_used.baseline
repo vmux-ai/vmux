@@ -24,11 +24,6 @@ crates/product/feature/vmux_extension/src/host/manager_page/web_store.rs|2
 crates/product/feature/vmux_extension/src/host/model.rs|4
 crates/product/feature/vmux_extension/src/host/windows/update.rs|1
 crates/product/feature/vmux_history/src/host/spawn.rs|3
-crates/product/feature/vmux_layout/src/host/page_context.rs|1
-crates/product/feature/vmux_layout/src/host/page_context/discover.rs|1
-crates/product/feature/vmux_layout/src/host/page_context/state.rs|1
-crates/product/feature/vmux_layout/src/host/placement.rs|3
-crates/product/feature/vmux_layout/src/host/worktree/reconcile.rs|1
 crates/product/feature/vmux_remote/src/domain.rs|1
 crates/product/feature/vmux_service/src/host/control.rs|3
 crates/product/feature/vmux_service/src/host/control_delivery/lease.rs|2

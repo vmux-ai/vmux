@@ -162,17 +162,29 @@ fn commit(
     }
     pending.sort_by_key(|(order, _)| *order);
     for (_, entity) in pending {
-        let intent = world.get::<Reconcile>(entity).unwrap().clone();
+        let Some(intent) = world.get::<Reconcile>(entity).cloned() else {
+            continue;
+        };
         let scope = world
             .get::<OperationTarget>(entity)
             .map(|target| target.entity());
-        let revision = *world.get::<OperationTargetRevision>(entity).unwrap();
-        let (validated, previous) = {
-            let (layout, _, _, _) = params.get_mut(world).unwrap();
-            (
+        let Some(revision) = world.get::<OperationTargetRevision>(entity).copied() else {
+            world.entity_mut(entity).insert(Completed(Err(
+                "update_layout: missing layout revision".into(),
+            )));
+            continue;
+        };
+        let (validated, previous) = match params.get_mut(world) {
+            Ok((layout, _, _, _)) => (
                 layout.preflight(&intent, scope, revision),
                 layout.entities(scope),
-            )
+            ),
+            Err(_) => {
+                world.entity_mut(entity).insert(Completed(Err(
+                    "update_layout: layout state unavailable".into(),
+                )));
+                continue;
+            }
         };
         let (retained, roots) = match validated {
             Ok(retained) => retained,
@@ -181,27 +193,41 @@ fn commit(
                 continue;
             }
         };
-        let window = {
-            let (layout, archive, windows, mut commands) = params.get_mut(world).unwrap();
-            for &target in &previous {
-                if !retained.contains(&target) && layout.is_stack(target) {
-                    archive.capture_stack(target, &mut commands);
+        let window = match params.get_mut(world) {
+            Ok((layout, archive, windows, mut commands)) => {
+                for &target in &previous {
+                    if !retained.contains(&target) && layout.is_stack(target) {
+                        archive.capture_stack(target, &mut commands);
+                    }
                 }
+                scope.and_then(|scope| windows.get(scope))
             }
-            scope.and_then(|scope| windows.get(scope))
+            Err(_) => {
+                world.entity_mut(entity).insert(Completed(Err(
+                    "update_layout: layout state unavailable".into(),
+                )));
+                continue;
+            }
         };
         params.apply(world);
         world.flush();
         for &target in &retained {
             world.entity_mut(target).remove::<ChildOf>();
         }
-        let Ok((active, all_tabs)) = (ApplyLayoutTabs {
+        let (active, all_tabs) = match (ApplyLayoutTabs {
             tabs: intent.snapshot.tabs.clone(),
             scope,
             window,
             roots,
         })
-        .apply(world);
+        .apply(world)
+        {
+            Ok(applied) => applied,
+            Err(error) => {
+                world.entity_mut(entity).insert(Completed(Err(error)));
+                continue;
+            }
+        };
         world.flush();
         for target in previous.into_iter().rev() {
             if !retained.contains(&target) && world.get_entity(target).is_ok() {

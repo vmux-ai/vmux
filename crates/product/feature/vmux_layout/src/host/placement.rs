@@ -89,26 +89,36 @@ fn admit_open(
     mut responses: MessageWriter<vmux_contract::agent::AgentCommandResponse>,
 ) {
     for request in requests.read() {
-        let Some(scope) = topology.scope(request.pane) else {
-            if let Some(request_id) = request.request_id {
-                responses.write(
-                    vmux_contract::agent::AgentReply::new(vmux_api::protocol::AgentRequestId(
-                        request_id,
-                    ))
-                    .response(vmux_api::protocol::AgentCommandResult::Error(
-                        "placement source is unavailable".into(),
-                    )),
-                );
+        let scope_and_next = topology
+            .scope(request.pane)
+            .ok_or("placement source is unavailable")
+            .and_then(|scope| {
+                sequence
+                    .0
+                    .checked_add(1)
+                    .map(|next| (scope, next))
+                    .ok_or("placement admission sequence exhausted")
+            });
+        let (scope, next) = match scope_and_next {
+            Ok(pair) => pair,
+            Err(message) => {
+                if let Some(request_id) = request.request_id {
+                    responses.write(
+                        vmux_contract::agent::AgentReply::new(vmux_api::protocol::AgentRequestId(
+                            request_id,
+                        ))
+                        .response(
+                            vmux_api::protocol::AgentCommandResult::Error(message.into()),
+                        ),
+                    );
+                }
+                continue;
             }
-            continue;
         };
-        sequence.0 = sequence
-            .0
-            .checked_add(1)
-            .expect("placement admission sequence exhausted");
+        sequence.0 = next;
         commands.spawn((
             Name::new("Place opened page"),
-            OperationBundle::try_new("layout.place-page").expect("fixed placement operation"),
+            OperationBundle::named("layout.place-page"),
             OperationRetained,
             EntityTarget::<Pane>::new(request.pane),
             scope,
@@ -136,28 +146,34 @@ fn admit_stack(
     let valid = states
         .get(request.operation)
         .is_ok_and(|state| matches!(state, OperationState::Pending | OperationState::Running));
-    let scope = topology.scope(request.anchor);
-    if !valid
-        || scope.is_none()
-        || !stacks.contains(request.stack)
-        || topology.parent(request.stack).is_some()
-    {
+    let scope =
+        if valid && stacks.contains(request.stack) && topology.parent(request.stack).is_none() {
+            topology.scope(request.anchor)
+        } else {
+            None
+        };
+    let Some(scope) = scope else {
         commands.trigger(StackPlaced {
             operation: request.operation,
             stack: request.stack,
             result: Err("placement source is unavailable".into()),
         });
         return;
-    }
-    sequence.0 = sequence
-        .0
-        .checked_add(1)
-        .expect("placement admission sequence exhausted");
+    };
+    let Some(next) = sequence.0.checked_add(1) else {
+        commands.trigger(StackPlaced {
+            operation: request.operation,
+            stack: request.stack,
+            result: Err("placement admission sequence exhausted".into()),
+        });
+        return;
+    };
+    sequence.0 = next;
     commands.entity(request.operation).insert((
         Order(sequence.0),
         EntityTarget::<Pane>::new(request.anchor),
         EntityTarget::<Stack>::new(request.stack),
-        scope.unwrap(),
+        scope,
         StackIntent {
             url: request.url.clone(),
             direction: request.direction,

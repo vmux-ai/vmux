@@ -150,7 +150,7 @@ fn start(
     let operation = commands
         .spawn((
             Name::new("Restore archived layout"),
-            vmux_ecs::OperationBundle::try_new("archive.restore").unwrap(),
+            vmux_ecs::OperationBundle::named("archive.restore"),
             vmux_ecs::OperationRetained,
         ))
         .id();
@@ -183,7 +183,7 @@ fn finish(
         let operation = commands
             .spawn((
                 Name::new("Restore archived layout"),
-                vmux_ecs::OperationBundle::try_new("archive.restore").unwrap(),
+                vmux_ecs::OperationBundle::named("archive.restore"),
                 vmux_ecs::OperationRetained,
             ))
             .id();

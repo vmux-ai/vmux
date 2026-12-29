@@ -25,14 +25,14 @@ pub(super) struct ApplyLayoutTabs {
 }
 
 impl Command for ApplyLayoutTabs {
-    type Out = Result<(Option<Entity>, Vec<Entity>), std::convert::Infallible>;
+    type Out = Result<(Option<Entity>, Vec<Entity>), String>;
 
     fn apply(self, world: &mut World) -> Self::Out {
         let mut active = None;
         let mut tabs = Vec::new();
         for tab in &self.tabs {
             let target = match tab.id.as_deref() {
-                Some(id) => NodeIdParser(id).parse().unwrap().1,
+                Some(id) => NodeIdParser(id).parse()?.1,
                 None => world
                     .spawn((TabBundle::default(), CreatedAt::now(), LastActivatedAt(0)))
                     .id(),
@@ -47,14 +47,14 @@ impl Command for ApplyLayoutTabs {
             if let Some(scope) = self.scope {
                 world.entity_mut(target).insert(ChildOf(scope));
             }
-            let Ok((root, zoomed, hidden)) = (ApplyLayoutNode {
+            let (root, zoomed, hidden) = (ApplyLayoutNode {
                 node: tab.root.clone(),
                 parent: target,
                 reuse: self.roots.get(&target).copied(),
                 root: true,
                 window: self.window,
             })
-            .apply(world);
+            .apply(world)?;
             ReplaceLayoutChildren {
                 parent: target,
                 desired: vec![root],
@@ -91,7 +91,7 @@ struct ApplyLayoutNode {
 }
 
 impl Command for ApplyLayoutNode {
-    type Out = Result<(Entity, Option<Entity>, Vec<Entity>), std::convert::Infallible>;
+    type Out = Result<(Entity, Option<Entity>, Vec<Entity>), String>;
 
     fn apply(self, world: &mut World) -> Self::Out {
         match self.node {
@@ -140,18 +140,17 @@ struct ApplyLayoutSplit {
 }
 
 impl Command for ApplyLayoutSplit {
-    type Out = Result<(Entity, Option<Entity>, Vec<Entity>), std::convert::Infallible>;
+    type Out = Result<(Entity, Option<Entity>, Vec<Entity>), String>;
 
     fn apply(self, world: &mut World) -> Self::Out {
         let direction = match self.direction {
             proto::SplitDirection::Row => PaneSplitDirection::Row,
             proto::SplitDirection::Column => PaneSplitDirection::Column,
         };
-        let target = self
-            .id
-            .as_deref()
-            .map(|id| NodeIdParser(id).parse().unwrap().1)
-            .or(self.reuse);
+        let target = match self.id.as_deref() {
+            Some(id) => Some(NodeIdParser(id).parse()?.1),
+            None => self.reuse,
+        };
         let entity = match target {
             Some(entity) => entity,
             None => world
@@ -182,14 +181,14 @@ impl Command for ApplyLayoutSplit {
         let mut branch = None;
         let mut hidden = Vec::new();
         for (index, child) in self.children.into_iter().enumerate() {
-            let Ok((target, child_zoomed, child_hidden)) = (ApplyLayoutNode {
+            let (target, child_zoomed, child_hidden) = (ApplyLayoutNode {
                 node: child,
                 parent: entity,
                 reuse: None,
                 root: false,
                 window: self.window,
             })
-            .apply(world);
+            .apply(world)?;
             if let Some(&weight) = self.flex_weights.get(index) {
                 world
                     .entity_mut(target)
@@ -227,11 +226,11 @@ struct ApplyLayoutPane {
 }
 
 impl Command for ApplyLayoutPane {
-    type Out = Result<(Entity, Option<Entity>, Vec<Entity>), std::convert::Infallible>;
+    type Out = Result<(Entity, Option<Entity>, Vec<Entity>), String>;
 
     fn apply(self, world: &mut World) -> Self::Out {
         let entity = match self.id.as_deref() {
-            Some(id) => NodeIdParser(id).parse().unwrap().1,
+            Some(id) => NodeIdParser(id).parse()?.1,
             None => world
                 .spawn((PaneBundle::default(), LastActivatedAt(0)))
                 .id(),
@@ -246,18 +245,16 @@ impl Command for ApplyLayoutPane {
                 .entity_mut(entity)
                 .insert((HostWindow(window), crate::window::WindowHost(window)));
         }
-        let ordered: Vec<Entity> = self
-            .stacks
-            .into_iter()
-            .map(|stack| {
-                let Ok(entity) = (ApplyLayoutStack {
+        let mut ordered = Vec::with_capacity(self.stacks.len());
+        for stack in self.stacks {
+            ordered.push(
+                (ApplyLayoutStack {
                     stack,
                     parent: entity,
                 })
-                .apply(world);
-                entity
-            })
-            .collect();
+                .apply(world)?,
+            );
+        }
         ReplaceLayoutChildren {
             parent: entity,
             desired: ordered,
@@ -273,11 +270,11 @@ struct ApplyLayoutStack {
 }
 
 impl Command for ApplyLayoutStack {
-    type Out = Result<Entity, std::convert::Infallible>;
+    type Out = Result<Entity, String>;
 
     fn apply(self, world: &mut World) -> Self::Out {
         if let Some(id) = self.stack.id.as_deref() {
-            let entity = NodeIdParser(id).parse().unwrap().1;
+            let entity = NodeIdParser(id).parse()?.1;
             world
                 .entity_mut(entity)
                 .insert(ChildOf(self.parent))
@@ -347,8 +344,8 @@ impl Command for ApplyLayoutFocus {
             .as_deref()
             .or(self.0.pane.as_deref())
             .or(self.0.tab.as_deref())
+            && let Ok((_, entity)) = NodeIdParser(id).parse()
         {
-            let entity = NodeIdParser(id).parse().unwrap().1;
             world.trigger(vmux_ecs::ActivateRequest { entity });
         }
     }

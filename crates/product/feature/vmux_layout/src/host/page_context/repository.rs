@@ -21,20 +21,35 @@ pub(super) struct RepositoryPlugin;
 
 impl Plugin for RepositoryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
+            Update,
+            (InspectPhase::Metadata, InspectPhase::Root)
+                .chain()
+                .in_set(ActivationStep::Repository),
+        )
+        .add_systems(
+            Update,
+            (source_info, head, git_directory)
+                .chain()
+                .in_set(InspectPhase::Metadata),
+        )
+        .add_systems(
             Update,
             (
-                source_info,
-                head,
-                git_directory,
                 project_root,
                 configured_project_root,
                 canonical_project_root,
             )
                 .chain()
-                .in_set(ActivationStep::Repository),
+                .in_set(InspectPhase::Root),
         );
     }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum InspectPhase {
+    Metadata,
+    Root,
 }
 
 fn source_info(

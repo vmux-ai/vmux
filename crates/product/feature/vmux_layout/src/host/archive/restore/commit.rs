@@ -35,8 +35,12 @@ fn transfer(world: &mut World, allocated: &mut QueryState<Entity, With<Allocated
             continue;
         }
         PromotionCommit { operation }.apply(world);
-        for archive in ArchivedPages(intent.root).apply(world).unwrap() {
-            let stack = world.get::<RestoreBinding>(archive).unwrap().live;
+        let Ok(pages) = ArchivedPages(intent.root).apply(world);
+        for archive in pages {
+            let Some(binding) = world.get::<RestoreBinding>(archive) else {
+                continue;
+            };
+            let stack = binding.live;
             world.trigger(vmux_ecs::page::ArchiveRestoreRequest { archive, stack });
             world.entity_mut(archive).insert(Transferred);
         }
@@ -58,7 +62,7 @@ impl Command for BindingValidation {
 
     fn apply(self, world: &mut World) -> Result<(), String> {
         let Self { intent, operation } = self;
-        let pages = ArchivedPages(intent.root).apply(world).unwrap();
+        let Ok(pages) = ArchivedPages(intent.root).apply(world);
         if pages.is_empty() {
             return Err("archive has no pages".into());
         }
@@ -67,11 +71,13 @@ impl Command for BindingValidation {
             let Some(binding) = world.get::<RestoreBinding>(page) else {
                 return Err("archive page mapping is missing".into());
             };
+            let binding_operation = binding.operation;
             let live = binding.live;
-            if binding.operation != operation
+            let Ok(in_space) = InSpace(live, intent.space).apply(world);
+            if binding_operation != operation
                 || !targets.insert(live)
                 || world.get::<crate::stack::Stack>(live).is_none()
-                || !InSpace(live, intent.space).apply(world).unwrap()
+                || !in_space
                 || world
                     .get::<ScaffoldOwner>(live)
                     .is_none_or(|owner| owner.0 != operation)
@@ -104,28 +110,23 @@ impl Command for PromotionCommit {
             })
             .collect::<Vec<_>>();
         for (archive, live, direction) in pending {
-            let survivor = SurvivorPromotion { live, operation }.apply(world).unwrap();
-            let target_order = OrderedChildren(archive)
-                .apply(world)
-                .unwrap()
-                .into_iter()
+            let Ok(survivor) = (SurvivorPromotion { live, operation }).apply(world);
+            let Ok(children) = OrderedChildren(archive).apply(world);
+            let target_order = children
+                .iter()
                 .find_map(|child| {
                     world
-                        .get::<RestoreBinding>(child)
+                        .get::<RestoreBinding>(*child)
                         .filter(|binding| binding.operation == operation)
-                        .and_then(|_| world.get::<vmux_ecs::Order>(child))
+                        .and_then(|_| world.get::<vmux_ecs::Order>(*child))
                         .map(|order| order.0)
                 })
                 .unwrap_or(1);
-            let slot = OrderedChildren(archive)
-                .apply(world)
-                .unwrap()
-                .into_iter()
-                .find(|child| {
-                    world
-                        .get::<vmux_ecs::Order>(*child)
-                        .is_some_and(|order| order.0 != target_order)
-                });
+            let slot = children.into_iter().find(|child| {
+                world
+                    .get::<vmux_ecs::Order>(*child)
+                    .is_some_and(|order| order.0 != target_order)
+            });
             let weight = slot
                 .and_then(|slot| world.get::<Weight>(slot))
                 .map_or(1.0, |weight| weight.0);
@@ -269,7 +270,8 @@ fn consume(
         let Some(intent) = world.get::<RestoreIntent>(operation).copied() else {
             continue;
         };
-        if !ArchivedPages(intent.root).apply(world).unwrap().is_empty() {
+        let Ok(remaining) = ArchivedPages(intent.root).apply(world);
+        if !remaining.is_empty() {
             RefuseRestore {
                 operation,
                 error: "archive transfer target retired".into(),
@@ -307,10 +309,8 @@ fn cleanup(
             if world.get_entity(node).is_err() {
                 continue;
             }
-            if (EmptyScaffoldCheck { operation, node })
-                .apply(world)
-                .unwrap()
-            {
+            let Ok(empty) = (EmptyScaffoldCheck { operation, node }).apply(world);
+            if empty {
                 world.despawn(node);
             } else {
                 world.entity_mut(node).remove::<ScaffoldOwner>();

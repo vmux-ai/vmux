@@ -23,20 +23,42 @@ pub(super) struct ActivationPlugin;
 
 impl Plugin for ActivationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
             (
-                selection_ready,
-                checkout_prepared,
-                apply_selection,
-                commit_selection,
-                finish_selection,
-                cancel_drained,
+                FinishPhase::Resolve,
+                FinishPhase::Apply,
+                FinishPhase::Finalize,
             )
                 .chain()
                 .in_set(ActivationStep::Finish),
+        )
+        .add_systems(
+            Update,
+            (selection_ready, checkout_prepared)
+                .chain()
+                .in_set(FinishPhase::Resolve),
+        )
+        .add_systems(
+            Update,
+            (apply_selection, commit_selection)
+                .chain()
+                .in_set(FinishPhase::Apply),
+        )
+        .add_systems(
+            Update,
+            (finish_selection, cancel_drained)
+                .chain()
+                .in_set(FinishPhase::Finalize),
         );
     }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum FinishPhase {
+    Resolve,
+    Apply,
+    Finalize,
 }
 
 fn selection_ready(

@@ -26,7 +26,7 @@ impl Plugin for TabClosePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            handle_requests
+            admit_closes
                 .after(TabCommandSet)
                 .after(StackCommandSet)
                 .after(CloseStackSet)
@@ -37,7 +37,7 @@ impl Plugin for TabClosePlugin {
             (capture, finish_tabs)
                 .chain()
                 .in_set(super::CaptureLateSet)
-                .after(handle_requests)
+                .after(admit_closes)
                 .in_set(LayoutRequestSet::Handle),
         );
     }
@@ -138,10 +138,7 @@ impl TabCloseLayout<'_, '_> {
     }
 }
 
-fn handle_requests(
-    mut reader: PopulatedMessageReader<CloseTabRequest>,
-    mut layout: TabCloseLayout,
-) {
+fn admit_closes(mut reader: PopulatedMessageReader<CloseTabRequest>, mut layout: TabCloseLayout) {
     let mut seen = HashSet::new();
     let requests: Vec<Entity> = reader
         .read()
@@ -158,7 +155,7 @@ fn handle_requests(
         if let Some((incoming, transition)) = layout.retaining(request.tab) {
             let transition = Transition::from((transition, request.tab));
             layout.commands.spawn((
-                vmux_ecs::OperationBundle::try_new("archive.capture-tab").unwrap(),
+                vmux_ecs::OperationBundle::named("archive.capture-tab"),
                 vmux_ecs::OperationRetained,
                 TabCaptureIntent { tab: request.tab },
             ));
@@ -225,7 +222,7 @@ fn handle_requests(
         }
 
         layout.commands.spawn((
-            vmux_ecs::OperationBundle::try_new("archive.capture-tab").unwrap(),
+            vmux_ecs::OperationBundle::named("archive.capture-tab"),
             vmux_ecs::OperationRetained,
             TabCaptureIntent { tab: request.tab },
         ));
@@ -271,7 +268,7 @@ impl Command for TabCapture {
 
     fn apply(self, world: &mut World) {
         let tab = self.tab;
-        let Some(root) = (TabRootSpawn { tab }).apply(world).unwrap() else {
+        let Ok(Some(root)) = (TabRootSpawn { tab }).apply(world) else {
             return;
         };
         let mut state = SystemState::<TabArchiveLayout>::new(world);
@@ -284,16 +281,17 @@ impl Command for TabCapture {
         let mut active = None;
         while let Some((live_parent, archive_parent)) = pending.pop() {
             if live_parent != tab && world.get::<PaneSplit>(live_parent).is_none() {
-                (selected_page, active) = TabPagesCapture {
+                let Ok((next_selected, next_active)) = (TabPagesCapture {
                     root,
                     live: live_parent,
                     archive: archive_parent,
                     selected_stack,
                     selected_page,
                     active,
-                }
-                .apply(world)
-                .unwrap();
+                })
+                .apply(world);
+                selected_page = next_selected;
+                active = next_active;
                 continue;
             }
             let children = world
@@ -418,11 +416,15 @@ impl Command for TabPagesCapture {
             })
             .unwrap_or_default();
         for (index, stack) in stacks.into_iter().enumerate() {
-            let request = state.get(world).unwrap().request_page(stack, true);
-            let Some(request) = request else {
+            let Ok(layout) = state.get(world) else {
                 continue;
             };
-            let closed_at = world.get::<CreatedAt>(self.root).unwrap().0;
+            let Some(request) = layout.request_page(stack, true) else {
+                continue;
+            };
+            let Some(closed_at) = world.get::<CreatedAt>(self.root).map(|created| created.0) else {
+                continue;
+            };
             let Some((intent, metadata, _)) = PageCaptureIntent::new(&request, closed_at, true)
             else {
                 continue;

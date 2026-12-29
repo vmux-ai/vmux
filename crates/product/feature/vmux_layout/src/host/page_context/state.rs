@@ -128,7 +128,7 @@ impl<C: Component> Command for SpawnResolutionIo<C> {
         let task = world
             .spawn((
                 Name::new("Workspace resolution IO"),
-                OperationBundle::try_new("workspace.resolve.io").expect("fixed resolution IO kind"),
+                OperationBundle::named("workspace.resolve.io"),
                 self.request,
                 ChildOf(self.operation),
             ))

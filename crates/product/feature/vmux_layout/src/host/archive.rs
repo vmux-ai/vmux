@@ -124,7 +124,7 @@ impl TabArchiveLayout<'_, '_> {
         {
             let operation = commands
                 .spawn((
-                    vmux_ecs::OperationBundle::try_new("archive.capture-page").unwrap(),
+                    vmux_ecs::OperationBundle::named("archive.capture-page"),
                     vmux_ecs::OperationRetained,
                     bundle,
                 ))
@@ -191,7 +191,6 @@ impl TabArchiveLayout<'_, '_> {
             .iter()
             .filter(|entity| self.stacks.contains(*entity))
             .position(|entity| entity == stack)?;
-
         let mut steps = Vec::new();
         let mut current = leaf;
         loop {
@@ -200,25 +199,17 @@ impl TabArchiveLayout<'_, '_> {
                 break;
             }
             let split = self.splits.get(parent).ok()?;
-            let pane_children = self
+            let panes: Vec<Entity> = self
                 .children_q
                 .get(parent)
-                .map(|children| {
-                    children
-                        .iter()
-                        .filter(|entity| self.panes.contains(*entity))
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default();
-            let child_index = pane_children.iter().position(|entity| *entity == current)?;
-            let flex_weights = pane_children
+                .ok()?
                 .iter()
-                .map(|entity| {
-                    self.pane_sizes
-                        .get(*entity)
-                        .map(|size| size.flex_grow)
-                        .unwrap_or(1.0)
-                })
+                .filter(|entity| self.panes.contains(*entity))
+                .collect();
+            let child_index = panes.iter().position(|entity| *entity == current)?;
+            let flex_weights = panes
+                .iter()
+                .map(|entity| self.pane_sizes.get(*entity).map_or(1.0, |s| s.flex_grow))
                 .collect();
             steps.push(PaneStep {
                 split_id: self.pane_ids.get(parent).ok()?.0.clone(),

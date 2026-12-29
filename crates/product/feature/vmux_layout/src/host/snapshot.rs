@@ -37,19 +37,28 @@ pub struct LayoutSnapshotQuery<'w, 's> {
 impl LayoutSnapshotQuery<'_, '_> {
     pub fn build(&self, focused: &ActiveStack, self_stack: Option<Entity>) -> LayoutSnapshot {
         let mut ordered: Vec<Entity> = self.tabs.iter().map(|(entity, _, _)| entity).collect();
-        ordered.sort_by_key(|&entity| self.ordinal(entity));
-        let mut tabs = Vec::new();
+        ordered.sort_by_key(|&entity| {
+            let parent = self.parents.get(entity).ok().map(ChildOf::parent);
+            let order = parent
+                .and_then(|parent| self.children.get(parent).ok())
+                .and_then(|children| children.iter().position(|child| child == entity))
+                .unwrap_or(usize::MAX);
+            (parent, order, entity)
+        });
+        let mut tabs = Vec::with_capacity(ordered.len());
         for tab_entity in ordered {
-            let (_, tab, children) = self.tabs.get(tab_entity).unwrap();
-            let zoomed_leaf = self.zoomed.get(tab_entity).ok().map(|zoomed| zoomed.leaf);
-            let root = children
-                .and_then(|children| children.iter().next())
-                .map(|root| self.node(root, zoomed_leaf, self_stack))
-                .unwrap_or(LayoutNode::Pane {
+            let Ok((_, tab, children)) = self.tabs.get(tab_entity) else {
+                continue;
+            };
+            let zoomed = self.zoomed.get(tab_entity).ok().map(|zoomed| zoomed.leaf);
+            let root = match children.and_then(|list| list.iter().next()) {
+                Some(root) => self.node(root, zoomed, self_stack),
+                None => LayoutNode::Pane {
                     id: None,
                     is_zoomed: false,
                     stacks: Vec::new(),
-                });
+                },
+            };
             tabs.push(TabDto {
                 id: Some(NodeKind::Tab.id(tab_entity.to_bits())),
                 name: tab.name.clone(),
@@ -57,43 +66,29 @@ impl LayoutSnapshotQuery<'_, '_> {
                 root,
             });
         }
-        let id = |kind: NodeKind, e: Option<Entity>| e.map(|entity| kind.id(entity.to_bits()));
         LayoutSnapshot {
             space_id: None,
             tabs,
             focused: Focus {
-                tab: id(NodeKind::Tab, focused.tab),
-                pane: id(NodeKind::Pane, focused.pane),
-                stack: id(NodeKind::Stack, focused.stack),
+                tab: focused.tab.map(|e| NodeKind::Tab.id(e.to_bits())),
+                pane: focused.pane.map(|e| NodeKind::Pane.id(e.to_bits())),
+                stack: focused.stack.map(|e| NodeKind::Stack.id(e.to_bits())),
             },
         }
     }
 
-    fn ordinal(&self, entity: Entity) -> (Option<Entity>, usize, Entity) {
-        let parent = self.parents.get(entity).ok().map(ChildOf::parent);
-        let order = parent
-            .and_then(|parent| self.children.get(parent).ok())
-            .and_then(|children| children.iter().position(|child| child == entity))
-            .unwrap_or(usize::MAX);
-        (parent, order, entity)
-    }
-
-    pub(super) fn fill_process_ids(
-        &self,
-        node: &mut LayoutNode,
-        pid_by_stack: &HashMap<u64, String>,
-    ) {
+    pub(super) fn fill_process_ids(&self, node: &mut LayoutNode, pids: &HashMap<u64, String>) {
         match node {
             LayoutNode::Split { children, .. } => {
                 for child in children {
-                    self.fill_process_ids(child, pid_by_stack);
+                    self.fill_process_ids(child, pids);
                 }
             }
             LayoutNode::Pane { stacks, .. } => {
                 for stack in stacks {
                     if let Some(id) = &stack.id
                         && let Ok((NodeKind::Stack, bits)) = NodeKind::parse_id(id)
-                        && let Some(pid) = pid_by_stack.get(&bits)
+                        && let Some(pid) = pids.get(&bits)
                     {
                         stack.process_id = Some(pid.clone());
                     }
@@ -105,69 +100,59 @@ impl LayoutSnapshotQuery<'_, '_> {
     fn node(
         &self,
         entity: Entity,
-        zoomed_leaf: Option<Entity>,
+        zoomed: Option<Entity>,
         self_stack: Option<Entity>,
     ) -> LayoutNode {
         if let Ok((split_entity, split, children)) = self.splits.get(entity) {
-            let child_entities: Vec<_> = children.into_iter().flatten().copied().collect();
-            let flex_weights = child_entities
+            let kids: Vec<_> = children.into_iter().flatten().copied().collect();
+            let flex_weights = kids
                 .iter()
                 .map(|c| self.pane_sizes.get(*c).map_or(1.0, |s| s.flex_grow))
                 .collect();
-            let children = child_entities
+            let direction = match split.direction {
+                PaneSplitDirection::Row => SplitDirection::Row,
+                PaneSplitDirection::Column => SplitDirection::Column,
+            };
+            let children = kids
                 .into_iter()
-                .map(|child| self.node(child, zoomed_leaf, self_stack))
+                .map(|child| self.node(child, zoomed, self_stack))
                 .collect();
             return LayoutNode::Split {
                 id: Some(NodeKind::Split.id(split_entity.to_bits())),
-                direction: match split.direction {
-                    PaneSplitDirection::Row => SplitDirection::Row,
-                    PaneSplitDirection::Column => SplitDirection::Column,
-                },
+                direction,
                 flex_weights,
                 children,
             };
         }
-        if let Ok((leaf_entity, leaf_children)) = self.leaves.get(entity) {
-            let stacks = leaf_children
-                .map(|children| {
-                    children
-                        .iter()
-                        .filter_map(|child| self.stacks.get(child).ok())
-                        .map(|(stack, _, page)| self.stack(stack, page, self_stack))
-                        .collect()
-                })
-                .unwrap_or_default();
+        let Ok((leaf, leaf_children)) = self.leaves.get(entity) else {
             return LayoutNode::Pane {
-                id: Some(NodeKind::Pane.id(leaf_entity.to_bits())),
-                is_zoomed: zoomed_leaf == Some(leaf_entity),
-                stacks,
+                id: None,
+                is_zoomed: false,
+                stacks: Vec::new(),
             };
+        };
+        let mut stacks = Vec::new();
+        for child in leaf_children.into_iter().flatten().copied() {
+            let Ok((stack_entity, _, page)) = self.stacks.get(child) else {
+                continue;
+            };
+            let url = page.map_or_else(String::new, |p| p.url.clone());
+            let kind = PagePlacement::from((self.manifests.iter(), url.as_str())).group;
+            stacks.push(StackDto {
+                id: Some(NodeKind::Stack.id(stack_entity.to_bits())),
+                title: page.map_or_else(String::new, |p| p.title.clone()),
+                kind: kind.to_string(),
+                url,
+                is_loading: false,
+                icon: page.map(|p| p.icon.clone()).unwrap_or_default(),
+                is_self: Some(stack_entity) == self_stack,
+                process_id: None,
+            });
         }
         LayoutNode::Pane {
-            id: None,
-            is_zoomed: false,
-            stacks: Vec::new(),
-        }
-    }
-
-    fn stack(
-        &self,
-        stack_entity: Entity,
-        page: Option<&PageMetadata>,
-        self_stack: Option<Entity>,
-    ) -> StackDto {
-        let url = page.map(|page| page.url.clone()).unwrap_or_default();
-        let kind = PagePlacement::from((self.manifests.iter(), url.as_str())).group;
-        StackDto {
-            id: Some(NodeKind::Stack.id(stack_entity.to_bits())),
-            title: page.map(|page| page.title.clone()).unwrap_or_default(),
-            kind: kind.to_string(),
-            url,
-            is_loading: false,
-            icon: page.map(|page| page.icon.clone()).unwrap_or_default(),
-            is_self: Some(stack_entity) == self_stack,
-            process_id: None,
+            id: Some(NodeKind::Pane.id(leaf.to_bits())),
+            is_zoomed: zoomed == Some(leaf),
+            stacks,
         }
     }
 }
