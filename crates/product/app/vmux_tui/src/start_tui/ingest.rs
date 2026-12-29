@@ -31,12 +31,14 @@ impl Plugin for StartIngestPlugin {
     }
 }
 
-#[derive(Clone, Copy)]
-struct SharedEventIngest<'a>(&'a SharedEvent);
+struct SharedEventIngest<'a> {
+    event: &'a SharedEvent,
+    session: &'a mut StartSession,
+}
 
-impl SharedEventIngest<'_> {
-    fn apply(self, session: &mut StartSession) {
-        match self.0 {
+impl From<SharedEventIngest<'_>> for () {
+    fn from(SharedEventIngest { event, session }: SharedEventIngest<'_>) {
+        match event {
             SharedEvent::AgentDelta { sid, text } => {
                 if session.active_session_id.as_deref() != Some(sid.as_str()) {
                     return;
@@ -271,7 +273,10 @@ fn service(
                     });
                     session.dirty = true;
                 }
-                ServiceMessage::Shared(event) => SharedEventIngest(event).apply(&mut session),
+                ServiceMessage::Shared(event) => <()>::from(SharedEventIngest {
+                    event,
+                    session: &mut session,
+                }),
                 ServiceMessage::Error { message } => {
                     session.error_message = Some(message.clone());
                     session.run_status = RunStatusKind::Errored;

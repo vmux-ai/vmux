@@ -1,5 +1,5 @@
 crates/product/app/vmux_cli/src/flags.rs|9
-crates/product/app/vmux_tui/src/cli.rs|11
+crates/product/app/vmux_tui/src/cli.rs|9
 crates/product/app/vmux_tui/src/navigator.rs|1
 crates/product/app/vmux_tui/src/page_host/tests.rs|4
 crates/product/app/vmux_tui/src/render/sidebar.rs|3

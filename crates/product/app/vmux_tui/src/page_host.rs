@@ -2,9 +2,9 @@ use std::collections::HashSet;
 use std::env;
 use std::path::PathBuf;
 
-use bevy_app::{App, AppExit, Plugin};
+use bevy_app::{App, AppExit};
 use bevy_ecs::prelude::{ChildOf, Entity, With};
-use vmux_api::{BinEvent, PageReady, UiEventPermissions};
+use vmux_api::{BinEvent, PageReady, RoutePattern, UiEventPermissions};
 use vmux_contract::git_url::{BuiltGitPageUrl, ParsedGitUrl};
 use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation, CliOutcome};
 use vmux_ecs::time::TimePlugin;
@@ -41,11 +41,6 @@ type InstalledPagePlugin = (
     Vec<(TuiPageRegistration, TuiPageComponent)>,
     Vec<&'static [&'static str]>,
 );
-type ResolvedPage<'a> = (
-    (TuiPageRegistration, TuiPageComponent),
-    &'a [(TuiPageRegistration, TuiPageComponent)],
-    &'a [&'static [&'static str]],
-);
 
 pub(crate) struct PageLaunch {
     url: String,
@@ -54,8 +49,8 @@ pub(crate) struct PageLaunch {
     with_service: bool,
 }
 
-impl PageLaunch {
-    pub(crate) fn start(init: StartInitRequest, mouse_enabled: bool) -> Self {
+impl From<(StartInitRequest, bool)> for PageLaunch {
+    fn from((init, mouse_enabled): (StartInitRequest, bool)) -> Self {
         Self {
             url: START_PAGE_URL.to_string(),
             mouse_enabled,
@@ -63,16 +58,99 @@ impl PageLaunch {
             with_service: true,
         }
     }
+}
 
-    pub(crate) fn open_url(url: impl Into<String>, mouse_enabled: bool) -> Self {
+impl From<(String, bool)> for PageLaunch {
+    fn from((url, mouse_enabled): (String, bool)) -> Self {
         Self {
-            url: url.into(),
+            url,
             mouse_enabled,
             start_init: None,
             with_service: true,
         }
     }
+}
 
+impl TryFrom<&CliInvocation> for PageLaunch {
+    type Error = String;
+
+    fn try_from(invocation: &CliInvocation) -> Result<Self, Self::Error> {
+        let mouse_enabled = !CliFlag::from((invocation, "no-mouse")).0;
+        let resolve_workspace = || -> Result<String, String> {
+            let raw_path = match CliArgOsValue::from((invocation, "path")).0 {
+                Some(path) => {
+                    let candidate = PathBuf::from(path);
+                    if candidate.is_absolute() {
+                        candidate
+                    } else {
+                        env::current_dir()
+                            .map_err(|error| error.to_string())?
+                            .join(candidate)
+                    }
+                }
+                None => env::current_dir().map_err(|error| error.to_string())?,
+            };
+            let path = raw_path.canonicalize().unwrap_or(raw_path);
+            Ok(path.to_string_lossy().into_owned())
+        };
+        match invocation.command.as_str() {
+            "dx.tui.git" => {
+                let path = PathBuf::from(resolve_workspace()?);
+                let commit = CliArgValue::from((invocation, "commit")).0;
+                let panel = match CliArgValue::from((invocation, "view")).0 {
+                    Some(route) => Panel::from_route(route)
+                        .ok_or_else(|| format!("unknown git view `{route}`"))?,
+                    None if commit.is_some() => Panel::Commits,
+                    None => Panel::Files,
+                };
+                let url = BuiltGitPageUrl::from((path.as_path(), panel.route(), commit))
+                    .0
+                    .ok_or_else(|| format!("cannot build git page URL for {}", path.display()))?;
+                Ok(Self::from((url, mouse_enabled)))
+            }
+            "dx.tui.edit" => {
+                let path = resolve_workspace()?;
+                Ok(Self::from((format!("file://{path}"), mouse_enabled)))
+            }
+            "dx.tui.open" => {
+                let url = CliArgValue::from((invocation, "url"))
+                    .0
+                    .ok_or_else(|| "vmux tui open requires a URL".to_string())?;
+                Ok(Self::from((url.to_string(), mouse_enabled)))
+            }
+            other => Err(format!("unsupported TUI page command `{other}`")),
+        }
+    }
+}
+
+impl From<PageLaunch> for CliOutcome {
+    fn from(launch: PageLaunch) -> Self {
+        let env = TuiEnvConfig::from(ProcessTuiEnv);
+        let options = TerminalOptions {
+            mouse_enabled: launch.mouse_enabled,
+            color_profile: ColorProfile::from_env(env.colorterm.as_deref(), env.term.as_deref()),
+            ..TerminalOptions::default()
+        };
+        let palette = ThemeStore::load().palette();
+        let mut app = App::new();
+        app.add_plugins((
+            TimePlugin,
+            vmux_feature::RegistryPlugin,
+            vmux_job::JobsPlugin,
+            TuiDomPlugin::interactive(options).with_palette(palette),
+        ));
+        if let Err(error) = launch.configure(&mut app) {
+            return CliOutcome(Err(error));
+        }
+        match TuiRunner::new(options).run(app) {
+            Ok(AppExit::Success) => CliOutcome(Ok(0)),
+            Ok(AppExit::Error(code)) => CliOutcome(Ok(code.get())),
+            Err(error) => CliOutcome(Err(error.to_string())),
+        }
+    }
+}
+
+impl PageLaunch {
     #[cfg(test)]
     pub(crate) fn for_test(
         url: impl Into<String>,
@@ -87,160 +165,124 @@ impl PageLaunch {
         }
     }
 
-    pub(crate) fn from_git(invocation: &CliInvocation) -> Result<Self, String> {
-        let path = PathBuf::from(Self::resolve_workspace(invocation)?);
-        let commit = CliArgValue::from((invocation, "commit")).0;
-        let panel = match CliArgValue::from((invocation, "view")).0 {
-            Some(route) => {
-                Panel::from_route(route).ok_or_else(|| format!("unknown git view `{route}`"))?
-            }
-            None if commit.is_some() => Panel::Commits,
-            None => Panel::Files,
-        };
-        let url = BuiltGitPageUrl::from((path.as_path(), panel.route(), commit))
-            .0
-            .ok_or_else(|| format!("cannot build git page URL for {}", path.display()))?;
-        Ok(Self::open_url(
-            url,
-            !CliFlag::from((invocation, "no-mouse")).0,
-        ))
-    }
-
-    pub(crate) fn from_open(invocation: &CliInvocation) -> Result<Self, String> {
-        let url = CliArgValue::from((invocation, "url"))
-            .0
-            .ok_or_else(|| "vmux tui open requires a URL".to_string())?;
-        Ok(Self::open_url(
-            url,
-            !CliFlag::from((invocation, "no-mouse")).0,
-        ))
-    }
-
-    pub(crate) fn resolve_workspace(invocation: &CliInvocation) -> Result<String, String> {
-        let raw_path = match CliArgOsValue::from((invocation, "path")).0 {
-            Some(path) => {
-                let candidate = PathBuf::from(path);
-                if candidate.is_absolute() {
-                    candidate
-                } else {
-                    env::current_dir()
-                        .map_err(|error| error.to_string())?
-                        .join(candidate)
+    pub(crate) fn configure(self, app: &mut App) -> Result<Entity, String> {
+        let url = self.url.as_str();
+        let catalog = PageCatalog::from(&mut *app);
+        let resolved = PageInstaller::try_from((&catalog, url))?;
+        let is_start = url.starts_with(START_PAGE_URL) || url.starts_with(SESSIONS_PAGE_URL);
+        if is_start && self.with_service {
+            app.add_plugins(ServiceBridgePlugin::default());
+        }
+        let mut manifest_page: Option<ManifestPage> = None;
+        {
+            let world = app.world_mut();
+            let mut query = world.query::<&FeatureManifest>();
+            for manifest in query.iter(world) {
+                if let Some(found) = manifest.pages.iter().find(|page| {
+                    resolved
+                        .siblings
+                        .iter()
+                        .any(|(registration, _)| registration.url == page.url)
+                }) {
+                    manifest_page = Some(found.clone());
+                    break;
                 }
             }
-            None => env::current_dir().map_err(|error| error.to_string())?,
-        };
-        let path = raw_path.canonicalize().unwrap_or(raw_path);
-        Ok(path.to_string_lossy().into_owned())
-    }
-
-    pub(crate) fn run(self) -> CliOutcome {
-        let env = TuiEnvConfig::from(ProcessTuiEnv);
-        let options = TerminalOptions {
-            mouse_enabled: self.mouse_enabled,
-            color_profile: ColorProfile::from_env(env.colorterm.as_deref(), env.term.as_deref()),
-            ..TerminalOptions::default()
-        };
-        let palette = ThemeStore::load().palette();
-        let mut app = App::new();
-        app.add_plugins((
-            TimePlugin,
-            vmux_feature::RegistryPlugin,
-            vmux_job::JobsPlugin,
-            TuiDomPlugin::interactive(options).with_palette(palette),
-        ));
-        if let Err(error) = self.configure(&mut app) {
-            return CliOutcome(Err(error));
         }
-        match TuiRunner::new(options).run(app) {
-            Ok(AppExit::Success) => CliOutcome(Ok(0)),
-            Ok(AppExit::Error(code)) => CliOutcome(Ok(code.get())),
-            Err(error) => CliOutcome(Err(error.to_string())),
-        }
-    }
-
-    pub(crate) fn configure(self, app: &mut App) -> Result<Entity, String> {
-        PageInstaller {
-            with_service: self.with_service,
-        }
-        .configure(app, &self.url, self.start_init)
-    }
-}
-
-#[derive(Default)]
-struct PageCatalog {
-    entries: Vec<InstalledPagePlugin>,
-}
-
-impl PageCatalog {
-    fn install_all(app: &mut App) -> Self {
-        let mut catalog = Self::default();
-        catalog.install_plugin(app, GitTuiPlugin);
-        catalog.install_plugin(app, StartTuiPlugin);
-        catalog.install_plugin(app, EditorTuiPlugin);
-        catalog.install_plugin(app, KnowledgeTuiPlugin);
-        catalog.install_plugin(app, TasksTuiPlugin);
-        catalog.install_plugin(app, WorkflowsTuiPlugin);
-        catalog.install_plugin(app, ContainersTuiPlugin);
-        catalog
-    }
-
-    fn install_plugin<P: Plugin>(&mut self, app: &mut App, plugin: P) {
-        let perm_start = app
-            .world()
-            .get_resource::<RegisteredUiPermissions>()
-            .map_or(0, |registered| registered.0.len());
-        let existing: HashSet<Entity> = {
-            let world = app.world_mut();
-            let mut query = world.query_filtered::<Entity, With<TuiPageRegistration>>();
-            query.iter(world).collect()
-        };
-        app.add_plugins(plugin);
-        let permissions = app
-            .world()
-            .get_resource::<RegisteredUiPermissions>()
-            .map(|registered| registered.0[perm_start..].to_vec())
-            .unwrap_or_default();
-        let registrations: Vec<(TuiPageRegistration, TuiPageComponent)> = {
-            let world = app.world_mut();
-            let mut query = world.query::<(Entity, &TuiPageRegistration)>();
-            let items: Vec<(Entity, TuiPageRegistration)> = query
-                .iter(world)
-                .filter(|(entity, _)| !existing.contains(entity))
-                .map(|(entity, registration)| (entity, *registration))
-                .collect();
-            let store = world.get_non_send::<TuiDomStore>();
-            items
-                .into_iter()
-                .filter_map(|(entity, registration)| {
-                    let component = store.and_then(|store| store.registration(entity))?;
-                    Some((registration, component))
+        const WORKSPACE_TITLES: [(&str, &str); 6] = [
+            (EDITOR_PAGE_URL, "Editor"),
+            (FILE_PAGE_PREFIX, "Editor"),
+            (KNOWLEDGE_PAGE_URL, "Knowledge"),
+            (TASKS_PAGE_URL, "Tasks"),
+            (WORKFLOWS_PAGE_URL, "Workflows"),
+            (CONTAINERS_PAGE_URL, "Containers"),
+        ];
+        let title = manifest_page
+            .as_ref()
+            .map(|page| page.title.clone())
+            .or_else(|| is_start.then(|| "Start".to_string()))
+            .or_else(|| {
+                WORKSPACE_TITLES
+                    .iter()
+                    .find_map(|(prefix, name)| url.starts_with(prefix).then(|| (*name).to_string()))
+            })
+            .unwrap_or_else(|| "Page".to_string());
+        let derived_permissions: Vec<&'static [&'static str]> = match manifest_page.as_ref() {
+            Some(page) => resolved
+                .permissions
+                .iter()
+                .copied()
+                .filter(|slice| {
+                    !slice.is_empty()
+                        && slice
+                            .iter()
+                            .all(|perm| page.permissions.iter().any(|e| e == perm))
                 })
-                .collect()
+                .collect(),
+            None => resolved.permissions.to_vec(),
         };
-        self.entries.push((registrations, permissions));
+        let mut surface =
+            UiSurface::new(resolved.registration.url, title, &[PageReady::PERMISSION]);
+        if resolved.registration.owns_subtree {
+            surface = surface.owning_subtree();
+        }
+        surface.metadata.url = self.url.clone();
+        let page = app
+            .world_mut()
+            .spawn((surface, PagePresented, TuiPage::new(resolved.component)))
+            .id();
+        for permissions in derived_permissions {
+            app.world_mut().spawn((
+                ChildOf(page),
+                UiEventPermissions {
+                    url: resolved.registration.url,
+                    owns_subtree: resolved.registration.owns_subtree,
+                    permissions,
+                },
+            ));
+        }
+        if let Some(event) = Option::<UiReceiveRaw>::from(WorkspacePageInit {
+            page,
+            url,
+            is_start,
+            start_init: self.start_init,
+        }) {
+            app.world_mut().write_message(event);
+        }
+        Ok(page)
     }
+}
 
-    fn resolve(&self, url: &str) -> Result<ResolvedPage<'_>, String> {
-        self.entries
+struct PageInstaller<'a> {
+    registration: TuiPageRegistration,
+    component: TuiPageComponent,
+    siblings: &'a [(TuiPageRegistration, TuiPageComponent)],
+    permissions: &'a [&'static [&'static str]],
+}
+
+impl<'a> TryFrom<(&'a PageCatalog, &str)> for PageInstaller<'a> {
+    type Error = String;
+
+    fn try_from((catalog, url): (&'a PageCatalog, &str)) -> Result<Self, Self::Error> {
+        catalog
+            .entries
             .iter()
             .find_map(|(registrations, permissions)| {
                 registrations
                     .iter()
                     .find(|(entry, _)| {
-                        vmux_api::RoutePattern::new(entry.url, entry.owns_subtree).matches(url)
+                        RoutePattern::new(entry.url, entry.owns_subtree).matches(url)
                     })
                     .copied()
-                    .map(|registration| {
-                        (
-                            registration,
-                            registrations.as_slice(),
-                            permissions.as_slice(),
-                        )
+                    .map(|(registration, component)| Self {
+                        registration,
+                        component,
+                        siblings: registrations.as_slice(),
+                        permissions: permissions.as_slice(),
                     })
             })
             .ok_or_else(|| {
-                let supported: Vec<&str> = self
+                let supported: Vec<&str> = catalog
                     .entries
                     .iter()
                     .flat_map(|(registrations, _)| registrations.iter().map(|(entry, _)| entry.url))
@@ -251,131 +293,93 @@ impl PageCatalog {
                 )
             })
     }
+}
 
-    fn manifest_page(
-        app: &mut App,
-        siblings: &[(TuiPageRegistration, TuiPageComponent)],
-    ) -> Option<ManifestPage> {
-        let world = app.world_mut();
-        let mut query = world.query::<&FeatureManifest>();
-        for manifest in query.iter(world) {
-            for page in &manifest.pages {
-                if siblings
-                    .iter()
-                    .any(|(registration, _)| registration.url == page.url)
-                {
-                    return Some(page.clone());
-                }
-            }
+#[derive(Default)]
+struct PageCatalog {
+    entries: Vec<InstalledPagePlugin>,
+}
+
+impl From<&mut App> for PageCatalog {
+    fn from(app: &mut App) -> Self {
+        let mut catalog = Self::default();
+        let installers: [fn(&mut App); 7] = [
+            |app| {
+                app.add_plugins(GitTuiPlugin);
+            },
+            |app| {
+                app.add_plugins(StartTuiPlugin);
+            },
+            |app| {
+                app.add_plugins(EditorTuiPlugin);
+            },
+            |app| {
+                app.add_plugins(KnowledgeTuiPlugin);
+            },
+            |app| {
+                app.add_plugins(TasksTuiPlugin);
+            },
+            |app| {
+                app.add_plugins(WorkflowsTuiPlugin);
+            },
+            |app| {
+                app.add_plugins(ContainersTuiPlugin);
+            },
+        ];
+        for install in installers {
+            let perm_start = app
+                .world()
+                .get_resource::<RegisteredUiPermissions>()
+                .map_or(0, |registered| registered.0.len());
+            let existing: HashSet<Entity> = {
+                let world = app.world_mut();
+                let mut query = world.query_filtered::<Entity, With<TuiPageRegistration>>();
+                query.iter(world).collect()
+            };
+            install(app);
+            let permissions = app
+                .world()
+                .get_resource::<RegisteredUiPermissions>()
+                .map(|registered| registered.0[perm_start..].to_vec())
+                .unwrap_or_default();
+            let registrations: Vec<(TuiPageRegistration, TuiPageComponent)> = {
+                let world = app.world_mut();
+                let mut query = world.query::<(Entity, &TuiPageRegistration)>();
+                let items: Vec<(Entity, TuiPageRegistration)> = query
+                    .iter(world)
+                    .filter(|(entity, _)| !existing.contains(entity))
+                    .map(|(entity, registration)| (entity, *registration))
+                    .collect();
+                let store = world.get_non_send::<TuiDomStore>();
+                items
+                    .into_iter()
+                    .filter_map(|(entity, registration)| {
+                        let component = store.and_then(|store| store.registration(entity))?;
+                        Some((registration, component))
+                    })
+                    .collect()
+            };
+            catalog.entries.push((registrations, permissions));
         }
-        None
+        catalog
     }
 }
 
-struct PageInstaller {
-    with_service: bool,
-}
-
-impl PageInstaller {
-    fn configure(
-        &self,
-        app: &mut App,
-        url: &str,
-        start_init: Option<StartInitRequest>,
-    ) -> Result<Entity, String> {
-        let catalog = PageCatalog::install_all(app);
-        let ((registration, component), siblings, registered_permissions) = catalog.resolve(url)?;
-        let is_start = url.starts_with(START_PAGE_URL) || url.starts_with(SESSIONS_PAGE_URL);
-        if is_start && self.with_service {
-            app.add_plugins(ServiceBridgePlugin::default());
-        }
-
-        let manifest_page = PageCatalog::manifest_page(app, siblings);
-        let title = manifest_page
-            .as_ref()
-            .map(|page| page.title.clone())
-            .or_else(|| is_start.then(|| "Start".to_string()))
-            .or_else(|| Self::workspace_title(url).map(str::to_string))
-            .unwrap_or_else(|| "Page".to_string());
-        let derived_permissions = Self::scoped_permissions(
-            registered_permissions,
-            manifest_page
-                .as_ref()
-                .map(|page| page.permissions.as_slice()),
-        );
-
-        let mut surface = UiSurface::new(registration.url, title, &[PageReady::PERMISSION]);
-        if registration.owns_subtree {
-            surface = surface.owning_subtree();
-        }
-        surface.metadata.url = url.to_string();
-        let page = app
-            .world_mut()
-            .spawn((surface, PagePresented, TuiPage::new(component)))
-            .id();
-        for permissions in derived_permissions {
-            app.world_mut().spawn((
-                ChildOf(page),
-                UiEventPermissions {
-                    url: registration.url,
-                    owns_subtree: registration.owns_subtree,
-                    permissions,
-                },
-            ));
-        }
-
-        WorkspacePageInit { page }.dispatch(app, url, is_start, start_init);
-        Ok(page)
-    }
-
-    fn scoped_permissions(
-        registered: &[&'static [&'static str]],
-        manifest_permissions: Option<&[String]>,
-    ) -> Vec<&'static [&'static str]> {
-        let Some(allowed) = manifest_permissions else {
-            return registered.to_vec();
-        };
-        registered
-            .iter()
-            .copied()
-            .filter(|slice| {
-                !slice.is_empty()
-                    && slice
-                        .iter()
-                        .all(|permission| allowed.iter().any(|entry| entry == permission))
-            })
-            .collect()
-    }
-
-    fn workspace_title(url: &str) -> Option<&'static str> {
-        if url.starts_with(EDITOR_PAGE_URL) || url.starts_with(FILE_PAGE_PREFIX) {
-            Some("Editor")
-        } else if url.starts_with(KNOWLEDGE_PAGE_URL) {
-            Some("Knowledge")
-        } else if url.starts_with(TASKS_PAGE_URL) {
-            Some("Tasks")
-        } else if url.starts_with(WORKFLOWS_PAGE_URL) {
-            Some("Workflows")
-        } else if url.starts_with(CONTAINERS_PAGE_URL) {
-            Some("Containers")
-        } else {
-            None
-        }
-    }
-}
-
-struct WorkspacePageInit {
+struct WorkspacePageInit<'a> {
     page: Entity,
+    url: &'a str,
+    is_start: bool,
+    start_init: Option<StartInitRequest>,
 }
 
-impl WorkspacePageInit {
-    fn dispatch(
-        self,
-        app: &mut App,
-        url: &str,
-        is_start: bool,
-        start_init: Option<StartInitRequest>,
-    ) {
+impl From<WorkspacePageInit<'_>> for Option<UiReceiveRaw> {
+    fn from(init_ctx: WorkspacePageInit<'_>) -> Self {
+        let WorkspacePageInit {
+            page,
+            url,
+            is_start,
+            start_init,
+        } = init_ctx;
         let cwd = env::current_dir()
             .map(|path| path.to_string_lossy().into_owned())
             .unwrap_or_else(|_| ".".to_string());
@@ -384,84 +388,70 @@ impl WorkspacePageInit {
                 workspace: cwd,
                 ..StartInitRequest::default()
             });
-            app.world_mut().write_message(UiReceiveRaw::from_event(
-                self.page,
-                url,
-                (1, 1, 1),
-                &init,
-            ));
-        } else if self.dispatch_workspace(app, url, &cwd) {
-        } else if let Some(repo_path) = ParsedGitUrl::from(url).path {
-            let mut request = RepositoryRequest::at(repo_path.to_string_lossy().into_owned());
-            if let Some(commit) = ParsedGitUrl::from(url).commit {
-                request = request.with_commit(Some(commit));
-            }
-            app.world_mut().write_message(UiReceiveRaw::from_event(
-                self.page,
-                url,
-                (1, 1, 1),
-                &request,
-            ));
+            return Some(UiReceiveRaw::from_event(page, url, (1, 1, 1), &init));
         }
-    }
-
-    fn dispatch_workspace(&self, app: &mut App, url: &str, cwd: &str) -> bool {
-        let page = self.page;
-        let event = if url.starts_with(EDITOR_PAGE_URL) || url.starts_with(FILE_PAGE_PREFIX) {
-            let (workspace, file) = Self::editor_target(url, cwd);
+        if url.starts_with(EDITOR_PAGE_URL) || url.starts_with(FILE_PAGE_PREFIX) {
+            let (workspace, file) = match url.strip_prefix(FILE_PAGE_PREFIX) {
+                None => (cwd.clone(), None),
+                Some(raw) => {
+                    let path = PathBuf::from(raw);
+                    if path.is_dir() {
+                        (path.to_string_lossy().into_owned(), None)
+                    } else {
+                        let cwd_path = PathBuf::from(&cwd);
+                        if let Ok(rel) = path.strip_prefix(&cwd_path) {
+                            (cwd.clone(), Some(rel.to_string_lossy().into_owned()))
+                        } else if let (Ok(cf), Ok(cc)) =
+                            (path.canonicalize(), cwd_path.canonicalize())
+                            && let Ok(rel) = cf.strip_prefix(&cc)
+                        {
+                            (cwd.clone(), Some(rel.to_string_lossy().into_owned()))
+                        } else {
+                            let parent = path
+                                .parent()
+                                .map(|p| p.to_string_lossy().into_owned())
+                                .unwrap_or_else(|| cwd.clone());
+                            let rel = path
+                                .file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_else(|| raw.to_string());
+                            (parent, Some(rel))
+                        }
+                    }
+                }
+            };
             let req = EditorTuiInitRequest { workspace, file };
-            UiReceiveRaw::from_event(page, url, (1, 1, 1), &req)
-        } else if url.starts_with(KNOWLEDGE_PAGE_URL) {
-            UiReceiveRaw::from_event(
+            return Some(UiReceiveRaw::from_event(page, url, (1, 1, 1), &req));
+        }
+        if url.starts_with(KNOWLEDGE_PAGE_URL) {
+            return Some(UiReceiveRaw::from_event(
                 page,
                 url,
                 (1, 1, 1),
                 &KnowledgeTuiInitRequest { root: None },
-            )
-        } else if url.starts_with(TASKS_PAGE_URL) {
-            let req = TasksTuiInitRequest {
-                workspace: cwd.to_string(),
-            };
-            UiReceiveRaw::from_event(page, url, (1, 1, 1), &req)
-        } else if url.starts_with(WORKFLOWS_PAGE_URL) {
-            let req = WorkflowsTuiInitRequest {
-                workspace: cwd.to_string(),
-            };
-            UiReceiveRaw::from_event(page, url, (1, 1, 1), &req)
-        } else if url.starts_with(CONTAINERS_PAGE_URL) {
-            UiReceiveRaw::from_event(page, url, (1, 1, 1), &ContainersTuiInitRequest)
-        } else {
-            return false;
-        };
-        app.world_mut().write_message(event);
-        true
-    }
-
-    fn editor_target(url: &str, cwd: &str) -> (String, Option<String>) {
-        let Some(raw) = url.strip_prefix(FILE_PAGE_PREFIX) else {
-            return (cwd.to_string(), None);
-        };
-        let path = PathBuf::from(raw);
-        if path.is_dir() {
-            return (path.to_string_lossy().into_owned(), None);
+            ));
         }
-        let cwd_path = PathBuf::from(cwd);
-        if let Ok(rel) = path.strip_prefix(&cwd_path) {
-            return (cwd.to_string(), Some(rel.to_string_lossy().into_owned()));
+        if url.starts_with(TASKS_PAGE_URL) {
+            let req = TasksTuiInitRequest { workspace: cwd };
+            return Some(UiReceiveRaw::from_event(page, url, (1, 1, 1), &req));
         }
-        if let (Ok(cf), Ok(cc)) = (path.canonicalize(), cwd_path.canonicalize())
-            && let Ok(rel) = cf.strip_prefix(&cc)
-        {
-            return (cwd.to_string(), Some(rel.to_string_lossy().into_owned()));
+        if url.starts_with(WORKFLOWS_PAGE_URL) {
+            let req = WorkflowsTuiInitRequest { workspace: cwd };
+            return Some(UiReceiveRaw::from_event(page, url, (1, 1, 1), &req));
         }
-        let parent = path
-            .parent()
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_else(|| cwd.to_string());
-        let rel = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| raw.to_string());
-        (parent, Some(rel))
+        if url.starts_with(CONTAINERS_PAGE_URL) {
+            return Some(UiReceiveRaw::from_event(
+                page,
+                url,
+                (1, 1, 1),
+                &ContainersTuiInitRequest,
+            ));
+        }
+        let repo_path = ParsedGitUrl::from(url).path?;
+        let mut request = RepositoryRequest::at(repo_path.to_string_lossy().into_owned());
+        if let Some(commit) = ParsedGitUrl::from(url).commit {
+            request = request.with_commit(Some(commit));
+        }
+        Some(UiReceiveRaw::from_event(page, url, (1, 1, 1), &request))
     }
 }

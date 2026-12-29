@@ -14,7 +14,7 @@ use crate::platform::{ProcessTuiEnv, RegularReadFlags, TuiEnvConfig};
 const MAX_CONFIG_BYTES: u64 = 64 * 1024;
 const MAX_SHARED_SETTINGS_BYTES: u64 = 256 * 1024;
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 struct StoredPreferences {
     #[serde(default)]
     theme: String,
@@ -24,48 +24,128 @@ struct StoredPreferences {
     sidebar_width: Option<u16>,
 }
 
+impl TryFrom<StoredPreferences> for String {
+    type Error = io::Error;
+
+    fn try_from(prefs: StoredPreferences) -> io::Result<Self> {
+        let pretty = PrettyConfig::new()
+            .struct_names(false)
+            .separate_tuple_members(true);
+        let mut text = ser::to_string_pretty(&prefs, pretty).map_err(io::Error::other)?;
+        text.push('\n');
+        Ok(text)
+    }
+}
+
+impl TryFrom<&Path> for StoredPreferences {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
+        match Vec::<u8>::try_from(BoundedConfigFile {
+            path,
+            max_bytes: MAX_CONFIG_BYTES,
+        }) {
+            Ok(bytes) => {
+                let text = str::from_utf8(&bytes)
+                    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+                ron::from_str::<Self>(text)
+                    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                if path.extension().and_then(|ext| ext.to_str()) != Some("ron") {
+                    return Ok(Self::default());
+                }
+                let legacy = path.with_extension("json");
+                let Ok(bytes) = Vec::<u8>::try_from(BoundedConfigFile {
+                    path: &legacy,
+                    max_bytes: MAX_CONFIG_BYTES,
+                }) else {
+                    return Ok(Self::default());
+                };
+                let Ok(prefs) = serde_json::from_slice::<Self>(&bytes) else {
+                    return Ok(Self::default());
+                };
+                if let Ok(text) = String::try_from(prefs.clone())
+                    && <()>::try_from(ThemeStorageFile {
+                        path,
+                        payload: text.as_bytes(),
+                    })
+                    .is_ok()
+                {
+                    let mut backup = legacy.as_os_str().to_os_string();
+                    backup.push(".migrated");
+                    let _ = fs::rename(&legacy, Path::new(&backup));
+                }
+                Ok(prefs)
+            }
+            Err(error) => Err(error),
+        }
+    }
+}
+
 pub struct ThemeStore {
-    config: Option<ThemeStorageFile>,
-    shared_settings: Option<ThemeStorageFile>,
+    config: Option<PathBuf>,
+    shared_settings: Option<PathBuf>,
     tui_bar: Option<String>,
     tui_theme: Option<String>,
 }
 
 impl Default for ThemeStore {
     fn default() -> Self {
-        Self::open()
-    }
-}
-
-impl ThemeStore {
-    pub fn open() -> Self {
         let env = TuiEnvConfig::from(ProcessTuiEnv);
+        let config = env.cli_tui_config.or_else(|| {
+            env.home
+                .as_ref()
+                .map(|home| PathBuf::from(home).join(".vmux/cli/tui.ron"))
+        });
+        let shared_settings = env.settings_path.or_else(|| {
+            env.home
+                .as_ref()
+                .map(|home| PathBuf::from(home).join(".vmux/settings.ron"))
+        });
         Self {
-            config: ThemeStorageFile::config(&env),
-            shared_settings: ThemeStorageFile::shared_settings(&env),
+            config,
+            shared_settings,
             tui_bar: env.tui_bar,
             tui_theme: env.tui_theme,
         }
     }
+}
 
+impl ThemeStore {
     pub fn load() -> ThemePreset {
-        let store = Self::open();
-        store
-            .read_explicit()
-            .or_else(|| store.read_shared_settings())
+        Self::load_explicit()
+            .or_else(|| {
+                let store = Self::default();
+                let path = store.shared_settings.as_deref()?;
+                if !fs::symlink_metadata(path).ok()?.file_type().is_file() {
+                    return None;
+                }
+                let bytes = Vec::<u8>::try_from(BoundedConfigFile {
+                    path,
+                    max_bytes: MAX_SHARED_SETTINGS_BYTES,
+                })
+                .ok()?;
+                let source = str::from_utf8(&bytes).ok()?;
+                Option::<ThemePreset>::from(SharedSettings(source))
+            })
             .unwrap_or_default()
     }
 
     pub fn load_explicit() -> Option<ThemePreset> {
-        Self::open().read_explicit()
-    }
-
-    pub fn load_shared_settings() -> Option<ThemePreset> {
-        Self::open().read_shared_settings()
+        let store = Self::default();
+        if let Some(name) = store.tui_theme.as_deref()
+            && let Some(preset) = ThemePreset::parse(name)
+        {
+            return Some(preset);
+        }
+        let path = store.config.as_deref()?;
+        let stored = StoredPreferences::try_from(path).ok()?;
+        ThemePreset::parse(&stored.theme)
     }
 
     pub fn load_bar_position() -> BarPosition {
-        let store = Self::open();
+        let store = Self::default();
         if let Some(value) = store.tui_bar.as_deref()
             && let Some(position) = BarPosition::parse(value)
         {
@@ -73,181 +153,70 @@ impl ThemeStore {
         }
         store
             .config
-            .as_ref()
-            .and_then(ThemeStorageFile::read_stored)
+            .as_deref()
+            .and_then(|path| StoredPreferences::try_from(path).ok())
             .map(|stored| stored.bar_position)
             .unwrap_or_default()
     }
 
     pub fn load_sidebar_width() -> Option<u16> {
-        Self::open()
+        Self::default()
             .config
-            .as_ref()
-            .and_then(ThemeStorageFile::read_stored)
+            .as_deref()
+            .and_then(|path| StoredPreferences::try_from(path).ok())
             .and_then(|stored| stored.sidebar_width)
     }
 
     pub fn save(preset: ThemePreset) -> io::Result<()> {
-        Self::open().config.as_ref().map_or(Ok(()), |file| {
-            file.update_stored(|prefs| prefs.theme = preset.id().to_owned())
+        let Some(path) = Self::default().config else {
+            return Ok(());
+        };
+        let mut prefs = StoredPreferences::try_from(path.as_path())?;
+        prefs.theme = preset.id().to_owned();
+        let text = String::try_from(prefs)?;
+        <()>::try_from(ThemeStorageFile {
+            path: path.as_path(),
+            payload: text.as_bytes(),
         })
     }
 
     pub fn save_bar_position(bar_position: BarPosition) -> io::Result<()> {
-        Self::open().config.as_ref().map_or(Ok(()), |file| {
-            file.update_stored(|prefs| prefs.bar_position = bar_position)
+        let Some(path) = Self::default().config else {
+            return Ok(());
+        };
+        let mut prefs = StoredPreferences::try_from(path.as_path())?;
+        prefs.bar_position = bar_position;
+        let text = String::try_from(prefs)?;
+        <()>::try_from(ThemeStorageFile {
+            path: path.as_path(),
+            payload: text.as_bytes(),
         })
     }
 
     pub fn save_sidebar_width(width: u16) -> io::Result<()> {
-        Self::open().config.as_ref().map_or(Ok(()), |file| {
-            file.update_stored(|prefs| prefs.sidebar_width = Some(width))
+        let Some(path) = Self::default().config else {
+            return Ok(());
+        };
+        let mut prefs = StoredPreferences::try_from(path.as_path())?;
+        prefs.sidebar_width = Some(width);
+        let text = String::try_from(prefs)?;
+        <()>::try_from(ThemeStorageFile {
+            path: path.as_path(),
+            payload: text.as_bytes(),
         })
     }
-
-    fn read_explicit(&self) -> Option<ThemePreset> {
-        if let Some(name) = self.tui_theme.as_deref()
-            && let Some(preset) = ThemePreset::parse(name)
-        {
-            return Some(preset);
-        }
-        self.config
-            .as_ref()
-            .and_then(ThemeStorageFile::read_stored)
-            .and_then(|stored| ThemePreset::parse(&stored.theme))
-    }
-
-    fn read_shared_settings(&self) -> Option<ThemePreset> {
-        let file = self.shared_settings.as_ref()?;
-        if !fs::symlink_metadata(file.path())
-            .ok()?
-            .file_type()
-            .is_file()
-        {
-            return None;
-        }
-        let bytes = file.read_regular_bounded(MAX_SHARED_SETTINGS_BYTES).ok()?;
-        let source = str::from_utf8(&bytes).ok()?;
-        SharedSettings::new(source).parse()
-    }
 }
 
-struct ThemeStorageFile(PathBuf);
-
-impl ThemeStorageFile {
-    fn config(env: &TuiEnvConfig) -> Option<Self> {
-        if let Some(path) = &env.cli_tui_config {
-            return Some(Self(path.clone()));
-        }
-        let home = env.home.as_ref()?;
-        Some(Self(PathBuf::from(home).join(".vmux/cli/tui.ron")))
-    }
-
-    fn shared_settings(env: &TuiEnvConfig) -> Option<Self> {
-        if let Some(path) = &env.settings_path {
-            return Some(Self(path.clone()));
-        }
-        let home = env.home.as_ref()?;
-        Some(Self(PathBuf::from(home).join(".vmux/settings.ron")))
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-
-    fn read_stored(&self) -> Option<StoredPreferences> {
-        self.read_stored_checked().ok().flatten()
-    }
-
-    fn read_stored_checked(&self) -> io::Result<Option<StoredPreferences>> {
-        match BoundedConfigFile(&self.0).read_bounded(MAX_CONFIG_BYTES) {
-            Ok(bytes) => {
-                let text = str::from_utf8(&bytes)
-                    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-                let prefs = ron::from_str::<StoredPreferences>(text)
-                    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-                Ok(Some(prefs))
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => self.migrate_legacy_json(),
-            Err(error) => Err(error),
-        }
-    }
-
-    fn write_stored(&self, prefs: &StoredPreferences) -> io::Result<()> {
-        let pretty = PrettyConfig::new()
-            .struct_names(false)
-            .separate_tuple_members(true);
-        let mut text = ser::to_string_pretty(prefs, pretty).map_err(io::Error::other)?;
-        text.push('\n');
-        BoundedConfigFile(&self.0).write_atomic(text.as_bytes())
-    }
-
-    fn update_stored(&self, update: impl FnOnce(&mut StoredPreferences)) -> io::Result<()> {
-        let mut prefs = self.read_stored_checked()?.unwrap_or_default();
-        update(&mut prefs);
-        self.write_stored(&prefs)
-    }
-
-    fn read_regular_bounded(&self, max_bytes: u64) -> io::Result<Vec<u8>> {
-        BoundedConfigFile(&self.0).read_bounded(max_bytes)
-    }
-
-    fn migrate_legacy_json(&self) -> io::Result<Option<StoredPreferences>> {
-        if self.0.extension().and_then(|ext| ext.to_str()) != Some("ron") {
-            return Ok(None);
-        }
-        let legacy = self.0.with_extension("json");
-        let bytes = match BoundedConfigFile(&legacy).read_bounded(MAX_CONFIG_BYTES) {
-            Ok(bytes) => bytes,
-            Err(_) => return Ok(None),
-        };
-        let Ok(prefs) = serde_json::from_slice::<StoredPreferences>(&bytes) else {
-            return Ok(None);
-        };
-        if self.write_stored(&prefs).is_ok() {
-            let mut backup = legacy.as_os_str().to_os_string();
-            backup.push(".migrated");
-            let _ = fs::rename(&legacy, Path::new(&backup));
-        }
-        Ok(Some(prefs))
-    }
+struct ThemeStorageFile<'a> {
+    path: &'a Path,
+    payload: &'a [u8],
 }
 
-struct BoundedConfigFile<'a>(&'a Path);
+impl TryFrom<ThemeStorageFile<'_>> for () {
+    type Error = io::Error;
 
-impl BoundedConfigFile<'_> {
-    fn read_bounded(&self, max_bytes: u64) -> io::Result<Vec<u8>> {
-        let meta = fs::symlink_metadata(self.0)?;
-        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "TUI config path must be a regular file",
-            ));
-        }
-        let mut options = fs::OpenOptions::new();
-        options.read(true);
-        let _ = RegularReadFlags::from(&mut options);
-        let file = options.open(self.0)?;
-        let opened = file.metadata()?;
-        if !opened.file_type().is_file() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "TUI config path must be a regular file",
-            ));
-        }
-        let mut bytes = Vec::new();
-        file.take(max_bytes + 1).read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > max_bytes {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "TUI config file exceeds size limit",
-            ));
-        }
-        Ok(bytes)
-    }
-
-    fn write_atomic(&self, payload: &[u8]) -> io::Result<()> {
-        if let Some(parent) = self.0.parent() {
+    fn try_from(write: ThemeStorageFile<'_>) -> io::Result<()> {
+        if let Some(parent) = write.path.parent() {
             if fs::symlink_metadata(parent).is_ok_and(|meta| meta.file_type().is_symlink()) {
                 return Err(io::Error::other(
                     "TUI config directory must not be a symlink",
@@ -255,14 +224,14 @@ impl BoundedConfigFile<'_> {
             }
             fs::create_dir_all(parent)?;
         }
-        if fs::symlink_metadata(self.0).is_ok_and(|meta| meta.file_type().is_symlink()) {
+        if fs::symlink_metadata(write.path).is_ok_and(|meta| meta.file_type().is_symlink()) {
             return Err(io::Error::other("TUI config file must not be a symlink"));
         }
         let mut attempt = 0u32;
         let (temp, mut file) = loop {
             let seq = AtomicFile::next_temp_sequence();
-            let temp = self
-                .0
+            let temp = write
+                .path
                 .with_extension(format!("{}.{seq}.ron.tmp", process::id()));
             match fs::OpenOptions::new()
                 .write(true)
@@ -276,12 +245,12 @@ impl BoundedConfigFile<'_> {
                 Err(error) => return Err(error),
             }
         };
-        if let Err(error) = file.write_all(payload).and_then(|()| file.sync_all()) {
+        if let Err(error) = file.write_all(write.payload).and_then(|()| file.sync_all()) {
             let _ = fs::remove_file(&temp);
             return Err(error);
         }
         drop(file);
-        if let Err(error) = fs::rename(&temp, self.0) {
+        if let Err(error) = fs::rename(&temp, write.path) {
             let _ = fs::remove_file(&temp);
             return Err(error);
         }
@@ -289,25 +258,126 @@ impl BoundedConfigFile<'_> {
     }
 }
 
+struct BoundedConfigFile<'a> {
+    path: &'a Path,
+    max_bytes: u64,
+}
+
+impl TryFrom<BoundedConfigFile<'_>> for Vec<u8> {
+    type Error = io::Error;
+
+    fn try_from(file_spec: BoundedConfigFile<'_>) -> io::Result<Self> {
+        let meta = fs::symlink_metadata(file_spec.path)?;
+        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "TUI config path must be a regular file",
+            ));
+        }
+        let mut options = fs::OpenOptions::new();
+        options.read(true);
+        let _ = RegularReadFlags::from(&mut options);
+        let file = options.open(file_spec.path)?;
+        let opened = file.metadata()?;
+        if !opened.file_type().is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "TUI config path must be a regular file",
+            ));
+        }
+        let mut bytes = Self::new();
+        file.take(file_spec.max_bytes + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > file_spec.max_bytes {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "TUI config file exceeds size limit",
+            ));
+        }
+        Ok(bytes)
+    }
+}
+
 struct SharedSettings<'a>(&'a str);
 
-impl<'a> SharedSettings<'a> {
-    fn new(source: &'a str) -> Self {
-        Self(source)
-    }
-
-    fn parse(&self) -> Option<ThemePreset> {
-        let terminal_block = Self::extract_balanced(self.0, "terminal:", '(', ')');
-        let preset = terminal_block.and_then(|block| {
-            let target = Self::extract_ron_string(block, "default_theme:").unwrap_or("default");
-            let themes = Self::extract_balanced(block, "themes:", '[', ']')?;
-            Self::extract_theme_scheme(themes, target)
-                .or_else(|| Self::extract_theme_scheme(themes, "default"))
-                .or_else(|| Self::extract_ron_string(themes, "color_scheme:"))
+impl<'a> From<SharedSettings<'a>> for Option<ThemePreset> {
+    fn from(settings: SharedSettings<'a>) -> Self {
+        let take_balanced = |source: &'a str, open: char, close: char| -> Option<&'a str> {
+            let mut depth = 0usize;
+            let mut in_string = false;
+            let mut escaped = false;
+            for (idx, ch) in source.char_indices() {
+                if in_string {
+                    if escaped {
+                        escaped = false;
+                    } else if ch == '\\' {
+                        escaped = true;
+                    } else if ch == '"' {
+                        in_string = false;
+                    }
+                    continue;
+                }
+                if ch == '"' {
+                    in_string = true;
+                } else if ch == open {
+                    depth += 1;
+                } else if ch == close {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        return source.get(..idx + ch.len_utf8());
+                    }
+                }
+            }
+            None
+        };
+        let extract_balanced =
+            |source: &'a str, key: &str, open: char, close: char| -> Option<&'a str> {
+                let idx = source.find(key)?;
+                let rest = source.get(idx + key.len()..)?.trim_start();
+                if !rest.starts_with(open) {
+                    return None;
+                }
+                take_balanced(rest, open, close)
+            };
+        let extract_ron_string = |source: &'a str, key: &str| -> Option<&'a str> {
+            let idx = source.find(key)?;
+            let rest = source.get(idx + key.len()..)?.trim_start();
+            let after_quote = rest.strip_prefix('"')?;
+            let (value, _) = after_quote.split_once('"')?;
+            Some(value)
+        };
+        let extract_theme_scheme = |themes: &'a str, target_name: &str| -> Option<&'a str> {
+            let mut cursor = themes;
+            while let Some(open) = cursor.find('(') {
+                let entry = take_balanced(cursor.get(open..)?, '(', ')')?;
+                if extract_ron_string(entry, "name:") == Some(target_name)
+                    && let Some(scheme) = extract_ron_string(entry, "color_scheme:")
+                {
+                    return Some(scheme);
+                }
+                cursor = cursor.get(open + entry.len()..).unwrap_or_default();
+            }
+            None
+        };
+        let preset = extract_balanced(settings.0, "terminal:", '(', ')').and_then(|block| {
+            let target = extract_ron_string(block, "default_theme:").unwrap_or("default");
+            let themes = extract_balanced(block, "themes:", '[', ']')?;
+            extract_theme_scheme(themes, target)
+                .or_else(|| extract_theme_scheme(themes, "default"))
+                .or_else(|| extract_ron_string(themes, "color_scheme:"))
                 .and_then(ThemePreset::parse)
         });
-        let mode = Self::extract_balanced(self.0, "appearance:", '(', ')')
-            .and_then(|block| Self::extract_ron_ident(block, "mode:"));
+        let mode = extract_balanced(settings.0, "appearance:", '(', ')').and_then(|block| {
+            let idx = block.find("mode:")?;
+            let rest = block
+                .get(idx + "mode:".len()..)?
+                .trim_start()
+                .trim_start_matches('"');
+            let end = rest
+                .find(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-')
+                .unwrap_or(rest.len());
+            let token = rest.get(..end)?;
+            (!token.is_empty()).then_some(token)
+        });
         match (preset, mode) {
             (Some(p), Some("light")) => Some(p.for_scheme(true)),
             (Some(p), Some("dark")) => Some(p.for_scheme(false)),
@@ -316,79 +386,6 @@ impl<'a> SharedSettings<'a> {
             (None, Some("dark")) => Some(ThemePreset::default().for_scheme(false)),
             (None, _) => None,
         }
-    }
-
-    fn extract_theme_scheme(themes: &'a str, target_name: &str) -> Option<&'a str> {
-        let mut cursor = themes;
-        while let Some(open) = cursor.find('(') {
-            let entry = Self::take_balanced(cursor.get(open..)?, '(', ')')?;
-            if Self::extract_ron_string(entry, "name:") == Some(target_name)
-                && let Some(scheme) = Self::extract_ron_string(entry, "color_scheme:")
-            {
-                return Some(scheme);
-            }
-            cursor = cursor.get(open + entry.len()..).unwrap_or_default();
-        }
-        None
-    }
-
-    fn extract_balanced(source: &'a str, key: &str, open: char, close: char) -> Option<&'a str> {
-        let idx = source.find(key)?;
-        let rest = source.get(idx + key.len()..)?.trim_start();
-        if !rest.starts_with(open) {
-            return None;
-        }
-        Self::take_balanced(rest, open, close)
-    }
-
-    fn take_balanced(source: &str, open: char, close: char) -> Option<&str> {
-        let mut depth = 0usize;
-        let mut in_string = false;
-        let mut escaped = false;
-        for (idx, ch) in source.char_indices() {
-            if in_string {
-                if escaped {
-                    escaped = false;
-                } else if ch == '\\' {
-                    escaped = true;
-                } else if ch == '"' {
-                    in_string = false;
-                }
-                continue;
-            }
-            if ch == '"' {
-                in_string = true;
-            } else if ch == open {
-                depth += 1;
-            } else if ch == close {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    return source.get(..idx + ch.len_utf8());
-                }
-            }
-        }
-        None
-    }
-
-    fn extract_ron_string(source: &'a str, key: &str) -> Option<&'a str> {
-        let idx = source.find(key)?;
-        let rest = source.get(idx + key.len()..)?.trim_start();
-        let after_quote = rest.strip_prefix('"')?;
-        let (value, _) = after_quote.split_once('"')?;
-        Some(value)
-    }
-
-    fn extract_ron_ident(source: &'a str, key: &str) -> Option<&'a str> {
-        let idx = source.find(key)?;
-        let rest = source
-            .get(idx + key.len()..)?
-            .trim_start()
-            .trim_start_matches('"');
-        let end = rest
-            .find(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-')
-            .unwrap_or(rest.len());
-        let token = rest.get(..end)?;
-        (!token.is_empty()).then_some(token)
     }
 }
 
@@ -407,20 +404,23 @@ mod tests {
                 ],
             ),
         )"#;
-        assert_eq!(SharedSettings::new(ron).parse(), Some(ThemePreset::Nord));
+        assert_eq!(
+            Option::<ThemePreset>::from(SharedSettings(ron)),
+            Some(ThemePreset::Nord)
+        );
         let light = r#"(
             appearance: (mode: light),
             terminal: (themes: [(name: "default", color_scheme: "catppuccin-mocha")]),
         )"#;
         assert_eq!(
-            SharedSettings::new(light).parse(),
+            Option::<ThemePreset>::from(SharedSettings(light)),
             Some(ThemePreset::CatppuccinLatte)
         );
         let fallback_light = "(appearance: (mode: light))";
         assert_eq!(
-            SharedSettings::new(fallback_light).parse(),
+            Option::<ThemePreset>::from(SharedSettings(fallback_light)),
             Some(ThemePreset::GithubLight)
         );
-        assert_eq!(SharedSettings::new("()").parse(), None);
+        assert_eq!(Option::<ThemePreset>::from(SharedSettings("()")), None);
     }
 }

@@ -5,7 +5,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_window::PrimaryWindow;
 use vmux_contract::store::{WorkspaceSaveRequest, WorkspaceStore};
-use vmux_ecs::cli::{CliInvocation, CliOutcome};
+use vmux_ecs::cli::{CliArgOsValue, CliInvocation, CliOutcome};
 use vmux_layout::space::Space;
 use vmux_path::DirectoryTreeCreated;
 use vmux_profile::{Paths, Profile};
@@ -44,7 +44,7 @@ fn handle_interactive(
         if invocation.command != "dx.tui" {
             continue;
         }
-        let cwd = match vmux_ecs::cli::CliArgOsValue::from((invocation, "root")).0 {
+        let cwd = match CliArgOsValue::from((invocation, "root")).0 {
             Some(path) => PathBuf::from(path),
             None => match env::current_dir() {
                 Ok(path) => path,
@@ -122,17 +122,14 @@ fn handle_interactive(
             .profile()
             .join("tui");
         let _ = DirectoryTreeCreated::try_from(store_dir.as_path());
-        let result = match (TuiSessionLaunch {
+        let result = CliOutcome::from(TuiSessionLaunch {
             theme,
             explicit_theme,
             color,
             launch_options,
-        })
-        .run(config, store_dir)
-        {
-            Ok(()) => CliOutcome::default(),
-            Err(error) => CliOutcome(Err(error)),
-        };
+            config,
+            store_dir,
+        });
         commands.entity(entity).insert(result);
     }
 }
@@ -161,7 +158,7 @@ fn handle_start(
                     let _ = StdoutWritten::from(summary.as_str());
                     CliOutcome::default()
                 } else {
-                    PageLaunch::start(init, !flag("no-mouse")).run()
+                    CliOutcome::from(PageLaunch::from((init, !flag("no-mouse"))))
                 }
             }
         };
@@ -174,24 +171,15 @@ fn handle_pages(
     mut commands: Commands,
 ) {
     for (entity, invocation) in &invocations {
-        let result = match invocation.command.as_str() {
-            "dx.tui.git" => match PageLaunch::from_git(invocation) {
-                Ok(launch) => launch.run(),
-                Err(error) => CliOutcome(Err(error)),
-            },
-            "dx.tui.edit" => match PageLaunch::resolve_workspace(invocation) {
-                Ok(path) => PageLaunch::open_url(
-                    format!("file://{path}"),
-                    !vmux_ecs::cli::CliFlag::from((invocation, "no-mouse")).0,
-                )
-                .run(),
-                Err(error) => CliOutcome(Err(error)),
-            },
-            "dx.tui.open" => match PageLaunch::from_open(invocation) {
-                Ok(launch) => launch.run(),
-                Err(error) => CliOutcome(Err(error)),
-            },
-            _ => continue,
+        if !matches!(
+            invocation.command.as_str(),
+            "dx.tui.git" | "dx.tui.edit" | "dx.tui.open"
+        ) {
+            continue;
+        }
+        let result = match PageLaunch::try_from(invocation) {
+            Ok(launch) => CliOutcome::from(launch),
+            Err(error) => CliOutcome(Err(error)),
         };
         commands.entity(entity).insert(result);
     }
@@ -212,7 +200,24 @@ impl TryFrom<&CliInvocation> for StartInitRequest {
     type Error = String;
 
     fn try_from(invocation: &CliInvocation) -> Result<Self, Self::Error> {
-        let workspace = PageLaunch::resolve_workspace(invocation)?;
+        let raw_path = match CliArgOsValue::from((invocation, "path")).0 {
+            Some(path) => {
+                let candidate = PathBuf::from(path);
+                if candidate.is_absolute() {
+                    candidate
+                } else {
+                    env::current_dir()
+                        .map_err(|error| error.to_string())?
+                        .join(candidate)
+                }
+            }
+            None => env::current_dir().map_err(|error| error.to_string())?,
+        };
+        let workspace = raw_path
+            .canonicalize()
+            .unwrap_or(raw_path)
+            .to_string_lossy()
+            .into_owned();
         let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
         let prompt_parts = vmux_ecs::cli::CliArgValues::from((invocation, "prompt")).0;
         let initial_prompt = (!prompt_parts.is_empty()).then(|| prompt_parts.join(" "));
@@ -259,48 +264,41 @@ impl StartCliSummary<'_> {
     }
 }
 
-#[derive(Clone, Copy)]
 struct TuiSessionLaunch {
     theme: ThemePreset,
     explicit_theme: bool,
     color: bool,
     launch_options: TtySessionLaunchOptions,
+    config: DesktopConfig,
+    store_dir: PathBuf,
 }
 
-impl TuiSessionLaunch {
-    fn run(self, config: DesktopConfig, store_dir: PathBuf) -> Result<(), String> {
-        let Self {
-            theme,
-            explicit_theme,
-            color,
-            launch_options,
-        } = self;
+impl From<TuiSessionLaunch> for CliOutcome {
+    fn from(launch: TuiSessionLaunch) -> Self {
         let (cols, rows) = TerminalDimensions::from(()).0;
-        let bar_position = ThemeStore::load_bar_position();
-        let sidebar_width = ThemeStore::load_sidebar_width();
         let mut app = App::new();
         app.add_plugins((
             TuiRuntimePlugin {
                 cols,
                 rows,
-                store_root: store_dir.clone(),
-                config,
+                store_root: launch.store_dir,
+                config: launch.config,
                 prefer_daemon: true,
             },
             TtySessionPlugin {
-                login_session_flag: launch_options.login_session_flag,
-                no_mouse_flag: launch_options.no_mouse_flag,
-                ascii_box_flag: launch_options.ascii_box_flag,
+                login_session_flag: launch.launch_options.login_session_flag,
+                no_mouse_flag: launch.launch_options.no_mouse_flag,
+                ascii_box_flag: launch.launch_options.ascii_box_flag,
                 environment: None,
             },
             TuiSessionPlugin {
                 cols,
                 rows,
-                bar_position,
-                sidebar_width,
-                theme,
-                explicit_theme,
-                color,
+                bar_position: ThemeStore::load_bar_position(),
+                sidebar_width: ThemeStore::load_sidebar_width(),
+                theme: launch.theme,
+                explicit_theme: launch.explicit_theme,
+                color: launch.color,
             },
         ));
         app.finish();
@@ -320,7 +318,10 @@ impl TuiSessionLaunch {
             .cloned()
             .unwrap_or_default();
         let modes = TtyTerminalModes::from((&profile, focus_follows_mouse));
-        let driver = TerminalDriver::try_from(modes).map_err(|error| error.to_string())?;
+        let driver = match TerminalDriver::try_from(modes) {
+            Ok(driver) => driver,
+            Err(error) => return CliOutcome(Err(error.to_string())),
+        };
         app.world_mut().spawn((Name::new("TerminalDriver"), driver));
         loop {
             app.update();
@@ -357,7 +358,7 @@ impl TuiSessionLaunch {
                     .write_message(crate::world::TuiDetachRequest);
                 app.update();
                 drop(app);
-                return outcome;
+                return Self(outcome.map(|()| 0));
             }
         }
     }

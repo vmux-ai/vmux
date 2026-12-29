@@ -11,8 +11,10 @@ pub(crate) struct RawGuard {
     modes: TtyTerminalModes,
 }
 
-impl RawGuard {
-    fn new(modes: TtyTerminalModes) -> io::Result<Self> {
+impl TryFrom<TtyTerminalModes> for RawGuard {
+    type Error = io::Error;
+
+    fn try_from(modes: TtyTerminalModes) -> io::Result<Self> {
         let mut original = unsafe { mem::zeroed::<libc::termios>() };
         if unsafe { libc::tcgetattr(libc::STDIN_FILENO, &mut original) } != 0 {
             return Err(io::Error::last_os_error());
@@ -59,7 +61,7 @@ impl TryFrom<TtyTerminalModes> for TerminalDriver {
 
     fn try_from(modes: TtyTerminalModes) -> io::Result<Self> {
         Ok(Self {
-            _guard: RawGuard::new(modes)?,
+            _guard: RawGuard::try_from(modes)?,
             pending_input: Vec::new(),
         })
     }
