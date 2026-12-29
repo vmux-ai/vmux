@@ -34,8 +34,15 @@ impl SystemdAgent {
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
         let unit_path = SystemdUserDir::current()?.unit_path(&spec.unit_name);
         SystemdUnitFile::new(unit_path.clone()).reconcile(&unit)?;
-        Self::run_systemctl(&["--user", "daemon-reload"])?;
-        Self::run_systemctl(&["--user", "enable", "--now", &spec.unit_name])?;
+        for args in [
+            &["--user", "daemon-reload"][..],
+            &["--user", "enable", "--now", &spec.unit_name][..],
+        ] {
+            let status = Command::new("systemctl").args(args).status()?;
+            if !status.success() {
+                tracing::warn!(?args, code = ?status.code(), "systemctl exited nonzero");
+            }
+        }
         Ok(unit_path)
     }
 
@@ -43,9 +50,19 @@ impl SystemdAgent {
         let unit_name = ServiceUnitSpec::unit_name_for_profile(&self.profile);
         let unit_path = SystemdUserDir::current()?.unit_path(&unit_name);
         if unit_path.exists() {
-            let _ = Self::run_systemctl(&["--user", "disable", "--now", &unit_name]);
+            let disable_args = ["--user", "disable", "--now", &unit_name];
+            if let Ok(status) = Command::new("systemctl").args(disable_args).status()
+                && !status.success()
+            {
+                tracing::warn!(args = ?disable_args, code = ?status.code(), "systemctl exited nonzero");
+            }
             SystemdUnitFile::new(unit_path.clone()).remove()?;
-            let _ = Self::run_systemctl(&["--user", "daemon-reload"]);
+            let reload_args = ["--user", "daemon-reload"];
+            if let Ok(status) = Command::new("systemctl").args(reload_args).status()
+                && !status.success()
+            {
+                tracing::warn!(args = ?reload_args, code = ?status.code(), "systemctl exited nonzero");
+            }
         }
         Ok(unit_path)
     }
@@ -63,24 +80,29 @@ impl SystemdAgent {
         let unit_path = SystemdUserDir::current()?.unit_path(&spec.unit_name);
         let rewrote = SystemdUnitFile::new(unit_path).reconcile(&unit)?;
         if rewrote {
-            Self::run_systemctl(&["--user", "daemon-reload"])?;
+            let args = ["--user", "daemon-reload"];
+            let status = Command::new("systemctl").args(args).status()?;
+            if !status.success() {
+                tracing::warn!(?args, code = ?status.code(), "systemctl exited nonzero");
+            }
         }
-        Self::run_systemctl(&["--user", "restart", &spec.unit_name])
+        let args = ["--user", "restart", &spec.unit_name];
+        let status = Command::new("systemctl").args(args).status()?;
+        if !status.success() {
+            tracing::warn!(?args, code = ?status.code(), "systemctl exited nonzero");
+        }
+        Ok(())
     }
 
     pub(super) fn stop(&self) -> io::Result<()> {
         let unit_name = ServiceUnitSpec::unit_name_for_profile(&self.profile);
         let unit_path = SystemdUserDir::current()?.unit_path(&unit_name);
         if unit_path.exists() {
-            Self::run_systemctl(&["--user", "stop", &unit_name])?;
-        }
-        Ok(())
-    }
-
-    fn run_systemctl(args: &[&str]) -> io::Result<()> {
-        let status = Command::new("systemctl").args(args).status()?;
-        if !status.success() {
-            tracing::warn!(?args, code = ?status.code(), "systemctl exited nonzero");
+            let args = ["--user", "stop", &unit_name];
+            let status = Command::new("systemctl").args(args).status()?;
+            if !status.success() {
+                tracing::warn!(?args, code = ?status.code(), "systemctl exited nonzero");
+            }
         }
         Ok(())
     }

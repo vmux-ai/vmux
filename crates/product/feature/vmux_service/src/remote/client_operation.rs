@@ -26,50 +26,44 @@ impl ClientOperations {
             ),
         )
     }
-
-    pub(crate) async fn claim(&self, id: ClientOpId) -> bool {
-        let (response, receiver) = oneshot::channel();
-        if self
-            .claims
-            .send(ClaimClientOperation {
-                id,
-                response: Some(response),
-            })
-            .is_err()
-        {
-            return false;
-        }
-        receiver.await.unwrap_or(false)
-    }
-
-    pub(crate) async fn release(&self, id: ClientOpId) {
-        let (response, receiver) = oneshot::channel();
-        if self
-            .releases
-            .send(ReleaseClientOperation {
-                id,
-                response: Some(response),
-            })
-            .is_err()
-        {
-            return;
-        }
-        let _ = receiver.await;
-    }
 }
 
 impl From<ClientOperations> for RemoteOperationHandle {
     fn from(operations: ClientOperations) -> Self {
-        let claim_ops = operations.clone();
-        let release_ops = operations;
+        let claims = operations.claims;
+        let releases = operations.releases;
         Self::new(
             move |id| {
-                let ops = claim_ops.clone();
-                Box::pin(async move { ops.claim(id).await })
+                let claims = claims.clone();
+                Box::pin(async move {
+                    let (response, receiver) = oneshot::channel();
+                    if claims
+                        .send(ClaimClientOperation {
+                            id,
+                            response: Some(response),
+                        })
+                        .is_err()
+                    {
+                        return false;
+                    }
+                    receiver.await.unwrap_or(false)
+                })
             },
             move |id| {
-                let ops = release_ops.clone();
-                Box::pin(async move { ops.release(id).await })
+                let releases = releases.clone();
+                Box::pin(async move {
+                    let (response, receiver) = oneshot::channel();
+                    if releases
+                        .send(ReleaseClientOperation {
+                            id,
+                            response: Some(response),
+                        })
+                        .is_err()
+                    {
+                        return;
+                    }
+                    let _ = receiver.await;
+                })
             },
         )
     }

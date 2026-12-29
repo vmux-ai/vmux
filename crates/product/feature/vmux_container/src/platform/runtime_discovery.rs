@@ -37,24 +37,6 @@ pub(crate) struct DiscoveredRuntime {
     pub(crate) cli: Option<String>,
 }
 
-#[cfg(any(target_os = "linux", test))]
-impl DiscoveredRuntime {
-    fn unix(
-        endpoint: String,
-        #[cfg(test)] kind: ContainerRuntimeKind,
-        #[cfg(test)] cli: &str,
-    ) -> Self {
-        Self {
-            #[cfg(test)]
-            kind,
-            transport: RuntimeTransport::UnixSocket,
-            endpoint,
-            #[cfg(test)]
-            cli: Some(cli.to_string()),
-        }
-    }
-}
-
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows", test))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct DockerHostEndpoint(pub(crate) Option<DiscoveredRuntime>);
@@ -185,49 +167,6 @@ pub(crate) struct LinuxRuntimeEnv {
 pub(crate) struct LinuxRuntimeCandidates(pub(crate) Vec<DiscoveredRuntime>);
 
 #[cfg(any(target_os = "linux", test))]
-impl LinuxRuntimeEnv {
-    fn append_home_candidates(&self, candidates: &mut Vec<DiscoveredRuntime>) {
-        let Some(home) = self
-            .home
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(|value| value.trim_end_matches('/'))
-        else {
-            return;
-        };
-        candidates.push(DiscoveredRuntime::unix(
-            format!("{home}/.colima/default/docker.sock"),
-            #[cfg(test)]
-            ContainerRuntimeKind::Colima,
-            #[cfg(test)]
-            "docker",
-        ));
-        candidates.push(DiscoveredRuntime::unix(
-            format!("{home}/.config/colima/default/docker.sock"),
-            #[cfg(test)]
-            ContainerRuntimeKind::Colima,
-            #[cfg(test)]
-            "docker",
-        ));
-        candidates.push(DiscoveredRuntime::unix(
-            format!("{home}/.lima/docker/sock/docker.sock"),
-            #[cfg(test)]
-            ContainerRuntimeKind::Lima,
-            #[cfg(test)]
-            "docker",
-        ));
-        candidates.push(DiscoveredRuntime::unix(
-            format!("{home}/.lima/default/sock/docker.sock"),
-            #[cfg(test)]
-            ContainerRuntimeKind::Lima,
-            #[cfg(test)]
-            "docker",
-        ));
-    }
-}
-
-#[cfg(any(target_os = "linux", test))]
 impl From<&LinuxRuntimeEnv> for LinuxRuntimeCandidates {
     fn from(env: &LinuxRuntimeEnv) -> Self {
         let mut candidates = Vec::new();
@@ -236,6 +175,7 @@ impl From<&LinuxRuntimeEnv> for LinuxRuntimeCandidates {
         {
             candidates.push(parsed);
         }
+        let mut unix_specs = Vec::new();
         let runtime_dir = env
             .xdg_runtime_dir
             .as_deref()
@@ -244,43 +184,76 @@ impl From<&LinuxRuntimeEnv> for LinuxRuntimeCandidates {
             .map(|value| value.trim_end_matches('/').to_string())
             .or_else(|| env.uid.map(|uid| format!("/run/user/{uid}")));
         if let Some(dir) = runtime_dir {
-            candidates.push(DiscoveredRuntime::unix(
-                format!("{dir}/podman/podman.sock"),
-                #[cfg(test)]
-                ContainerRuntimeKind::PodmanRootless,
-                #[cfg(test)]
-                "podman",
-            ));
-            candidates.push(DiscoveredRuntime::unix(
-                format!("{dir}/docker.sock"),
-                #[cfg(test)]
-                ContainerRuntimeKind::DockerRootless,
-                #[cfg(test)]
-                "docker",
-            ));
+            unix_specs.extend([
+                (
+                    format!("{dir}/podman/podman.sock"),
+                    #[cfg(test)]
+                    (ContainerRuntimeKind::PodmanRootless, "podman"),
+                ),
+                (
+                    format!("{dir}/docker.sock"),
+                    #[cfg(test)]
+                    (ContainerRuntimeKind::DockerRootless, "docker"),
+                ),
+            ]);
         }
-        candidates.push(DiscoveredRuntime::unix(
-            "/var/run/docker.sock".to_string(),
-            #[cfg(test)]
-            ContainerRuntimeKind::DockerDaemon,
-            #[cfg(test)]
-            "docker",
-        ));
-        candidates.push(DiscoveredRuntime::unix(
-            "/run/docker.sock".to_string(),
-            #[cfg(test)]
-            ContainerRuntimeKind::DockerDaemon,
-            #[cfg(test)]
-            "docker",
-        ));
-        candidates.push(DiscoveredRuntime::unix(
-            "/run/podman/podman.sock".to_string(),
-            #[cfg(test)]
-            ContainerRuntimeKind::PodmanSystem,
-            #[cfg(test)]
-            "podman",
-        ));
-        env.append_home_candidates(&mut candidates);
+        unix_specs.extend([
+            (
+                "/var/run/docker.sock".to_string(),
+                #[cfg(test)]
+                (ContainerRuntimeKind::DockerDaemon, "docker"),
+            ),
+            (
+                "/run/docker.sock".to_string(),
+                #[cfg(test)]
+                (ContainerRuntimeKind::DockerDaemon, "docker"),
+            ),
+            (
+                "/run/podman/podman.sock".to_string(),
+                #[cfg(test)]
+                (ContainerRuntimeKind::PodmanSystem, "podman"),
+            ),
+        ]);
+        if let Some(home) = env
+            .home
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(|value| value.trim_end_matches('/'))
+        {
+            unix_specs.extend([
+                (
+                    format!("{home}/.colima/default/docker.sock"),
+                    #[cfg(test)]
+                    (ContainerRuntimeKind::Colima, "docker"),
+                ),
+                (
+                    format!("{home}/.config/colima/default/docker.sock"),
+                    #[cfg(test)]
+                    (ContainerRuntimeKind::Colima, "docker"),
+                ),
+                (
+                    format!("{home}/.lima/docker/sock/docker.sock"),
+                    #[cfg(test)]
+                    (ContainerRuntimeKind::Lima, "docker"),
+                ),
+                (
+                    format!("{home}/.lima/default/sock/docker.sock"),
+                    #[cfg(test)]
+                    (ContainerRuntimeKind::Lima, "docker"),
+                ),
+            ]);
+        }
+        for spec in unix_specs {
+            candidates.push(DiscoveredRuntime {
+                #[cfg(test)]
+                kind: spec.1.0,
+                transport: RuntimeTransport::UnixSocket,
+                endpoint: spec.0,
+                #[cfg(test)]
+                cli: Some(spec.1.1.to_string()),
+            });
+        }
         let mut deduped = Vec::with_capacity(candidates.len());
         for candidate in candidates {
             if !deduped

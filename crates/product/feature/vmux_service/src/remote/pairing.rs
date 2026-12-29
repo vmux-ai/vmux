@@ -21,7 +21,7 @@ impl Relay {
         if let Some(persisted) = persisted
             && let Some(recorded) = PersistedRelay::parse(persisted)
         {
-            return recorded.relay();
+            return Relay::from(recorded);
         }
         Self::resolve(None)
     }
@@ -54,6 +54,12 @@ impl From<&Relay> for PersistedRelay {
     }
 }
 
+impl From<PersistedRelay> for Relay {
+    fn from(persisted: PersistedRelay) -> Self {
+        persisted.relay
+    }
+}
+
 impl PersistedRelay {
     const TRANSPORT: &'static str = "quic";
 
@@ -68,10 +74,6 @@ impl PersistedRelay {
 
     pub fn contents(&self) -> String {
         format!("{} {}", Self::TRANSPORT, self.relay.url())
-    }
-
-    pub fn relay(self) -> Relay {
-        self.relay
     }
 }
 
@@ -206,7 +208,11 @@ mod tests {
             ("  quic   https://relay.vmux.ai  ", "https://relay.vmux.ai"),
         ] {
             let parsed = PersistedRelay::parse(contents).expect("tagged file should parse");
-            assert_eq!(parsed.relay().url(), expected, "contents = {contents:?}");
+            assert_eq!(
+                Relay::from(parsed).url(),
+                expected,
+                "contents = {contents:?}"
+            );
         }
     }
 
@@ -216,7 +222,7 @@ mod tests {
         let contents = PersistedRelay::from(&relay).contents();
 
         assert_eq!(
-            PersistedRelay::parse(&contents).map(PersistedRelay::relay),
+            PersistedRelay::parse(&contents).map(Relay::from),
             Some(Relay::new("https://relay.example.com:9443"))
         );
     }

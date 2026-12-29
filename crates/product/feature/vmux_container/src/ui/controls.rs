@@ -56,10 +56,8 @@ impl Controls {
 
     pub(super) fn snapshot(self) -> ContainerUiState {
         let mut snapshot = (self.state)();
-        if let Some(pending) = (self.pending)()
-            && !pending.finished(&snapshot)
-        {
-            pending.intent.preview(&mut snapshot);
+        if let Some(pending) = (self.pending)() {
+            snapshot = ContainerUiState::from((snapshot, &pending));
         }
         if !(self.error)().is_empty() {
             snapshot.error = (self.error)();
@@ -69,11 +67,24 @@ impl Controls {
 
     pub(super) fn reconcile(mut self) {
         let snapshot = (self.state)();
-        let done = self
-            .pending
-            .peek()
-            .as_ref()
-            .is_some_and(|pending| pending.finished(&snapshot));
+        let done = self.pending.peek().as_ref().is_some_and(|pending| {
+            if snapshot.control_revision == pending.revision {
+                return false;
+            }
+            if !snapshot.control_error.is_empty() || !snapshot.inventory_error.is_empty() {
+                return true;
+            }
+            match &pending.intent {
+                Intent::Start => snapshot.ready,
+                Intent::Stop => !snapshot.running,
+                Intent::Containers { .. } => {
+                    !snapshot.available()
+                        || (snapshot.inventory_ready
+                            && snapshot.inventory_error.is_empty()
+                            && snapshot.inventory_revision == snapshot.engine_revision)
+                }
+            }
+        });
         if done {
             self.pending.set(None);
         }
@@ -85,13 +96,12 @@ impl Controls {
             return;
         }
         self.error.set(String::new());
-        self.pending.set(Some(Pending {
-            revision: self.state.peek().control_revision,
-            intent: intent.clone(),
-        }));
-        if let Err(error) = intent.send() {
-            self.pending.set(None);
-            self.error.set(error.to_string());
+        match Pending::try_from((self.state.peek().control_revision, intent)) {
+            Ok(pending) => self.pending.set(Some(pending)),
+            Err(error) => {
+                self.pending.set(None);
+                self.error.set(error.to_string());
+            }
         }
     }
 
@@ -132,77 +142,70 @@ struct Pending {
     intent: Intent,
 }
 
-impl Pending {
-    fn finished(&self, snapshot: &ContainerUiState) -> bool {
-        if snapshot.control_revision == self.revision {
-            return false;
-        }
-        if !snapshot.control_error.is_empty() || !snapshot.inventory_error.is_empty() {
-            return true;
-        }
-        match &self.intent {
-            Intent::Start => snapshot.ready,
-            Intent::Stop => !snapshot.running,
-            Intent::Containers { .. } => {
-                !snapshot.available()
-                    || (snapshot.inventory_ready
-                        && snapshot.inventory_error.is_empty()
-                        && snapshot.inventory_revision == snapshot.engine_revision)
-            }
-        }
-    }
-}
+impl TryFrom<(u64, Intent)> for Pending {
+    type Error = EventListenerError;
 
-#[derive(Clone)]
-pub(super) enum Intent {
-    Start,
-    Stop,
-    Containers {
-        ids: Vec<String>,
-        operation: ContainerChangeOperation,
-    },
-}
-
-impl Intent {
-    fn send(&self) -> Result<(), EventListenerError> {
-        match self {
-            Self::Start => send(&ContainerStartRequest),
-            Self::Stop => send(&ContainerStopRequest),
-            Self::Containers { ids, operation } => match operation {
+    fn try_from((revision, intent): (u64, Intent)) -> Result<Self, Self::Error> {
+        match &intent {
+            Intent::Start => send(&ContainerStartRequest)?,
+            Intent::Stop => send(&ContainerStopRequest)?,
+            Intent::Containers { ids, operation } => match operation {
                 ContainerChangeOperation::Start => {
-                    send(&ContainerChangeStartRequest { ids: ids.clone() })
+                    send(&ContainerChangeStartRequest { ids: ids.clone() })?
                 }
                 ContainerChangeOperation::Stop => {
-                    send(&ContainerChangeStopRequest { ids: ids.clone() })
+                    send(&ContainerChangeStopRequest { ids: ids.clone() })?
                 }
                 ContainerChangeOperation::Restart => {
-                    send(&ContainerChangeRestartRequest { ids: ids.clone() })
+                    send(&ContainerChangeRestartRequest { ids: ids.clone() })?
                 }
                 ContainerChangeOperation::Remove => {
-                    send(&ContainerChangeRemoveRequest { ids: ids.clone() })
+                    send(&ContainerChangeRemoveRequest { ids: ids.clone() })?
                 }
             },
         }
+        Ok(Self { revision, intent })
     }
+}
 
-    fn preview(&self, snapshot: &mut ContainerUiState) {
+impl From<(ContainerUiState, &Pending)> for ContainerUiState {
+    fn from((mut snapshot, pending): (ContainerUiState, &Pending)) -> Self {
+        let finished = if snapshot.control_revision == pending.revision {
+            false
+        } else if !snapshot.control_error.is_empty() || !snapshot.inventory_error.is_empty() {
+            true
+        } else {
+            match &pending.intent {
+                Intent::Start => snapshot.ready,
+                Intent::Stop => !snapshot.running,
+                Intent::Containers { .. } => {
+                    !snapshot.available()
+                        || (snapshot.inventory_ready
+                            && snapshot.inventory_error.is_empty()
+                            && snapshot.inventory_revision == snapshot.engine_revision)
+                }
+            }
+        };
+        if finished {
+            return snapshot;
+        }
         snapshot.busy = true;
         if snapshot.error == snapshot.control_error {
             snapshot.error.clear();
         }
-        match self {
-            Self::Start => snapshot.starting = true,
-            Self::Stop => {
+        match &pending.intent {
+            Intent::Start => snapshot.starting = true,
+            Intent::Stop => {
                 snapshot.starting = false;
                 snapshot.stopping = true;
             }
-            Self::Containers { ids, operation } => {
+            Intent::Containers { ids, operation } => {
                 if *operation == ContainerChangeOperation::Start && !snapshot.available() {
                     snapshot.starting = true;
                 }
                 if *operation == ContainerChangeOperation::Remove {
                     snapshot.containers.retain(|entry| !ids.contains(&entry.id));
-                    return;
+                    return snapshot;
                 }
                 for entry in &mut snapshot.containers {
                     if !ids.contains(&entry.id) {
@@ -222,5 +225,16 @@ impl Intent {
                 }
             }
         }
+        snapshot
     }
+}
+
+#[derive(Clone)]
+pub(super) enum Intent {
+    Start,
+    Stop,
+    Containers {
+        ids: Vec<String>,
+        operation: ContainerChangeOperation,
+    },
 }

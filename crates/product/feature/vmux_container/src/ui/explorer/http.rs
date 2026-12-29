@@ -1,3 +1,5 @@
+use std::fmt::{self, Display, Formatter};
+
 use dioxus::prelude::*;
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::copy::CopyButton;
@@ -42,28 +44,28 @@ const HTTP_PRESETS: [(&str, &str, &str, &str); 3] = [
 
 struct MethodTone<'a>(&'a str);
 
-impl MethodTone<'_> {
-    fn badge_class(self) -> &'static str {
-        match self.0 {
+impl Display for MethodTone<'_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.write_str(match self.0 {
             "GET" => "bg-success/15 text-success",
             "POST" => "bg-info/15 text-info",
             "PUT" | "PATCH" => "bg-warning/15 text-warning",
             "DELETE" => "bg-destructive/15 text-destructive",
             _ => "bg-foreground/10 text-foreground",
-        }
+        })
     }
 }
 
 struct StatusTone(u16);
 
-impl StatusTone {
-    fn badge_class(self) -> &'static str {
-        match self.0 {
+impl Display for StatusTone {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.write_str(match self.0 {
             200..=299 => "bg-success/15 text-success",
             300..=399 => "bg-info/15 text-info",
             400..=499 => "bg-warning/15 text-warning",
             _ => "bg-destructive/15 text-destructive",
-        }
+        })
     }
 }
 
@@ -107,7 +109,7 @@ pub fn HttpExplorerView() -> Element {
     let select_url = url.clone();
     let select_headers = headers_text.clone();
     let select_body = body.clone();
-    let select_tone = MethodTone(&method).badge_class();
+    let select_tone = MethodTone(&method);
     let hdr_method = method.clone();
     let hdr_url = url.clone();
     let hdr_body = body.clone();
@@ -155,7 +157,7 @@ pub fn HttpExplorerView() -> Element {
                                     let btn_url = url.clone();
                                     let btn_headers = headers_text.clone();
                                     let btn_body = body.clone();
-                                    let tone = MethodTone(verb).badge_class();
+                                    let tone = MethodTone(verb);
                                     rsx! {
                                         button {
                                             key: "{verb}",
@@ -304,7 +306,7 @@ pub fn HttpExplorerView() -> Element {
                                     "{translate(\"explorer-http-response\")}"
                                 }
                                 if let Some(code) = state.status_code {
-                                    span { class: format!("rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold {}", StatusTone(code).badge_class()),
+                                    span { class: format!("rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold {}", StatusTone(code)),
                                         "HTTP {code}"
                                     }
                                     span { class: "rounded-md bg-foreground/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground",
@@ -392,7 +394,7 @@ fn HttpSidebar(history: Vec<HttpHistoryRow>) -> Element {
                         let h = headers.to_string();
                         let b = body.to_string();
                         let short = url.strip_prefix("http://localhost:8080").unwrap_or(url);
-                        let tone = MethodTone(method).badge_class();
+                        let tone = MethodTone(method);
                         rsx! {
                             button {
                                 key: "{method}-{url}",
@@ -426,7 +428,7 @@ fn HttpSidebar(history: Vec<HttpHistoryRow>) -> Element {
                         {
                             let m = row.method.clone();
                             let u = row.url.clone();
-                            let tone = MethodTone(&row.method).badge_class();
+                            let tone = MethodTone(&row.method);
                             let short = row
                                 .url
                                 .split("://")
@@ -453,7 +455,7 @@ fn HttpSidebar(history: Vec<HttpHistoryRow>) -> Element {
                                         "{short}"
                                     }
                                     if let Some(code) = row.status_code {
-                                        span { class: format!("shrink-0 rounded px-1 py-px font-mono text-[9px] font-semibold {}", StatusTone(code).badge_class()),
+                                        span { class: format!("shrink-0 rounded px-1 py-px font-mono text-[9px] font-semibold {}", StatusTone(code)),
                                             "{code}"
                                         }
                                     }

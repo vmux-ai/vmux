@@ -49,11 +49,11 @@ impl AppService {
             Some(plist_name) => {
                 let name = NSString::from_str(plist_name);
                 let service = unsafe { SMAppService::agentServiceWithPlistName(&name) };
-                Status::of(&service)
+                Status::from(&*service)
             }
             None => {
                 let service = unsafe { SMAppService::mainAppService() };
-                Status::of(&service)
+                Status::from(&*service)
             }
         }
     }
@@ -67,8 +67,8 @@ pub enum Status {
     NotFound,
 }
 
-impl Status {
-    fn of(service: &SMAppService) -> Self {
+impl From<&SMAppService> for Status {
+    fn from(service: &SMAppService) -> Self {
         match unsafe { service.status() } {
             SMAppServiceStatus::NotRegistered => Self::NotRegistered,
             SMAppServiceStatus::Enabled => Self::Enabled,
