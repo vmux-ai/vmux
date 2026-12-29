@@ -33,6 +33,7 @@ mod tests {
         Code, EventData, Location, Modifiers, SerializedHtmlEventConverter, SerializedKeyboardData,
         SerializedMouseData,
     };
+    use rkyv::rancor;
     use std::{cell::RefCell, rc::Rc};
     use vmux_api::BinEvent;
 
@@ -48,11 +49,9 @@ mod tests {
             HostBinding::new(PageHost {
                 send: Box::new(move |id, bytes| {
                     if id == OpenExternalBrowserRequest::id() {
-                        let request = rkyv::from_bytes::<
-                            OpenExternalBrowserRequest,
-                            rkyv::rancor::Error,
-                        >(bytes)
-                        .unwrap();
+                        let request =
+                            rkyv::from_bytes::<OpenExternalBrowserRequest, rancor::Error>(bytes)
+                                .unwrap();
                         host.sent.borrow_mut().push(request.url);
                     }
                     Ok(())

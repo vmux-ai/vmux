@@ -1,3 +1,5 @@
+use std::cmp::Ordering;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SortDirection {
     #[default]
@@ -160,8 +162,8 @@ impl DataTableQuery {
                 let right_num = right.trim().parse::<f64>().ok().filter(|v| v.is_finite());
                 let ord = match (left_num, right_num) {
                     (Some(l), Some(r)) => l.total_cmp(&r),
-                    (Some(_), None) => std::cmp::Ordering::Less,
-                    (None, Some(_)) => std::cmp::Ordering::Greater,
+                    (Some(_), None) => Ordering::Less,
+                    (None, Some(_)) => Ordering::Greater,
                     (None, None) => left.cmp(right),
                 };
                 match spec.direction {

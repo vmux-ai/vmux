@@ -1,6 +1,11 @@
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+#[cfg(target_arch = "wasm32")]
+use gloo_timers::future::TimeoutFuture;
+#[cfg(not(target_arch = "wasm32"))]
+use tokio::time::sleep;
+
 pub enum Platform {}
 
 impl Platform {
@@ -17,12 +22,12 @@ impl Platform {
 
     #[cfg(target_arch = "wasm32")]
     pub async fn sleep(ms: u32) {
-        gloo_timers::future::TimeoutFuture::new(ms).await;
+        TimeoutFuture::new(ms).await;
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn sleep(ms: u32) {
-        tokio::time::sleep(Duration::from_millis(u64::from(ms))).await;
+        sleep(Duration::from_millis(u64::from(ms))).await;
     }
 
     #[cfg(target_arch = "wasm32")]

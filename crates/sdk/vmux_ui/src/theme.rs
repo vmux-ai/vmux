@@ -1,3 +1,5 @@
+use vmux_api::avatar::IdenticonVariant;
+
 #[vmux_api::contract(Copy, Eq, Default)]
 pub enum ThemeScheme {
     Light,
@@ -206,11 +208,13 @@ pub struct ThemeUiState {
     pub catalog: Option<String>,
     pub scheme: ThemeScheme,
     pub preset: ThemePreset,
-    pub project_icon: vmux_api::avatar::IdenticonVariant,
+    pub project_icon: IdenticonVariant,
 }
 
 #[cfg(test)]
 mod tests {
+    use rkyv::rancor;
+
     use super::*;
 
     fn relative_luminance([r, g, b]: [u8; 3]) -> f64 {
@@ -240,11 +244,11 @@ mod tests {
             catalog: None,
             scheme: ThemeScheme::Light,
             preset: ThemePreset::Paper,
-            project_icon: vmux_api::avatar::IdenticonVariant::Pixel,
+            project_icon: IdenticonVariant::Pixel,
         };
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&original).expect("serialize");
+        let bytes = rkyv::to_bytes::<rancor::Error>(&original).expect("serialize");
         let recovered =
-            rkyv::from_bytes::<ThemeUiState, rkyv::rancor::Error>(&bytes).expect("deserialize");
+            rkyv::from_bytes::<ThemeUiState, rancor::Error>(&bytes).expect("deserialize");
         assert_eq!(original, recovered);
     }
 

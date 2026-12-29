@@ -1,5 +1,10 @@
 use std::fmt;
 
+use rkyv::api::high::HighSerializer;
+use rkyv::rancor;
+use rkyv::ser::allocator::ArenaHandle;
+use rkyv::util::AlignedVec;
+
 use crate::transport::HostBinding;
 use vmux_api::UiEvent;
 
@@ -35,15 +40,9 @@ impl fmt::Display for EventListenerError {
 pub fn send<T>(payload: &T) -> Result<(), EventListenerError>
 where
     T: UiEvent
-        + for<'a> rkyv::Serialize<
-            rkyv::api::high::HighSerializer<
-                rkyv::util::AlignedVec,
-                rkyv::ser::allocator::ArenaHandle<'a>,
-                rkyv::rancor::Error,
-            >,
-        >,
+        + for<'a> rkyv::Serialize<HighSerializer<AlignedVec, ArenaHandle<'a>, rancor::Error>>,
 {
-    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(payload)
+    let bytes = rkyv::to_bytes::<rancor::Error>(payload)
         .map_err(|_| EventListenerError::SerializePayload)?;
     HostBinding::with_current(|host| host.send(T::id(), &bytes))?
 }
@@ -59,14 +58,10 @@ impl<'a, T> DeferredSend<'a, T> {
     where
         T: UiEvent
             + for<'allocator> rkyv::Serialize<
-                rkyv::api::high::HighSerializer<
-                    rkyv::util::AlignedVec,
-                    rkyv::ser::allocator::ArenaHandle<'allocator>,
-                    rkyv::rancor::Error,
-                >,
+                HighSerializer<AlignedVec, ArenaHandle<'allocator>, rancor::Error>,
             >,
     {
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(self.0)
+        let bytes = rkyv::to_bytes::<rancor::Error>(self.0)
             .map_err(|_| EventListenerError::SerializePayload)?;
         HostBinding::with_current(|host| host.send_deferred(T::id(), &bytes))?
     }

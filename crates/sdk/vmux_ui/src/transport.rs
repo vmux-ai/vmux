@@ -1,15 +1,27 @@
-use dioxus::prelude::try_consume_context;
+use std::any::Any;
+use std::cell::RefCell;
+use std::future::{Future, ready};
+use std::mem;
+use std::pin::Pin;
 use std::rc::Rc;
+
+use dioxus::core::Runtime;
+use dioxus::html::ScrollBehavior;
+use dioxus::prelude::try_consume_context;
+use rkyv::api::high::{HighDeserializer, HighValidator};
+use rkyv::bytecheck::CheckBytes;
+use rkyv::rancor;
+use rkyv::util::AlignedVec;
 
 use crate::transport::event_listener::EventListenerError;
 
 pub type BytesListener = Box<dyn FnMut(&[u8]) -> bool>;
 
-pub type TypedListener = Box<dyn FnMut(&dyn std::any::Any) -> bool>;
+pub type TypedListener = Box<dyn FnMut(&dyn Any) -> bool>;
 
-pub type TextOffsetAnswer = std::pin::Pin<Box<dyn std::future::Future<Output = Option<u32>>>>;
+pub type TextOffsetAnswer = Pin<Box<dyn Future<Output = Option<u32>>>>;
 
-pub type DismissAnswer = std::pin::Pin<Box<dyn std::future::Future<Output = bool>>>;
+pub type DismissAnswer = Pin<Box<dyn Future<Output = bool>>>;
 
 pub type SendHandler = Box<dyn Fn(&str, &[u8]) -> Result<(), EventListenerError>>;
 
@@ -60,7 +72,7 @@ pub enum HostEffect {
     ScrollSection {
         container: String,
         element: String,
-        behavior: dioxus::html::ScrollBehavior,
+        behavior: ScrollBehavior,
     },
     AnimateHeight {
         element: String,
@@ -186,14 +198,14 @@ impl PageHost {
     pub fn measure(&self, query: HostMeasurement) -> TextOffsetAnswer {
         match &self.measure {
             Some(handler) => handler(query),
-            None => Box::pin(std::future::ready(None)),
+            None => Box::pin(ready(None)),
         }
     }
 
     pub fn watch_dismiss(&self, watch: DismissWatch) -> DismissAnswer {
         match &self.watch_dismiss {
             Some(handler) => handler(watch),
-            None => Box::pin(std::future::ready(false)),
+            None => Box::pin(ready(false)),
         }
     }
 
@@ -216,21 +228,14 @@ impl PageHost {
     pub(crate) fn listen_state<T, F>(&self, on_event: F) -> Result<(), EventListenerError>
     where
         T: vmux_api::UiState + rkyv::Archive + 'static,
-        T::Archived: rkyv::Deserialize<T, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
-            + for<'a> rkyv::bytecheck::CheckBytes<
-                rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>,
-            >,
+        T::Archived: rkyv::Deserialize<T, HighDeserializer<rancor::Error>>
+            + for<'a> CheckBytes<HighValidator<'a, rancor::Error>>,
         vmux_api::UiStateFrame<T, T::Update>: rkyv::Archive + Clone + 'static,
-        <vmux_api::UiStateFrame<T, T::Update> as rkyv::Archive>::Archived:
-            rkyv::Deserialize<
-                    vmux_api::UiStateFrame<T, T::Update>,
-                    rkyv::api::high::HighDeserializer<rkyv::rancor::Error>,
-                > + for<'a> rkyv::bytecheck::CheckBytes<
-                    rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>,
-                >,
+        <vmux_api::UiStateFrame<T, T::Update> as rkyv::Archive>::Archived: rkyv::Deserialize<vmux_api::UiStateFrame<T, T::Update>, HighDeserializer<rancor::Error>>
+            + for<'a> CheckBytes<HighValidator<'a, rancor::Error>>,
         F: FnMut(vmux_api::UiStateFrame<T, T::Update>) -> bool + 'static,
     {
-        let on_event = Rc::new(std::cell::RefCell::new(on_event));
+        let on_event = Rc::new(RefCell::new(on_event));
         let typed = Rc::clone(&on_event);
         let _ = self.listen_typed(
             T::id(),
@@ -270,7 +275,7 @@ impl HostBinding {
     }
 
     pub fn current() -> Option<Self> {
-        if dioxus::core::Runtime::try_current().is_some() {
+        if Runtime::try_current().is_some() {
             return try_consume_context::<Self>();
         }
         None
@@ -298,7 +303,7 @@ impl HostBinding {
 
     pub(crate) fn watch_dismiss(watch: DismissWatch) -> DismissAnswer {
         Self::with_current(|host| host.watch_dismiss(watch))
-            .unwrap_or_else(|_| Box::pin(std::future::ready(false)))
+            .unwrap_or_else(|_| Box::pin(ready(false)))
     }
 
     pub(crate) fn watch_window_dismiss() -> DismissAnswer {
@@ -340,18 +345,18 @@ pub struct HostPayload<T>(pub T);
 impl<T> TryFrom<&[u8]> for HostPayload<T>
 where
     T: rkyv::Archive,
-    T::Archived: rkyv::Deserialize<T, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
-        + for<'b> rkyv::bytecheck::CheckBytes<rkyv::api::high::HighValidator<'b, rkyv::rancor::Error>>,
+    T::Archived: rkyv::Deserialize<T, HighDeserializer<rancor::Error>>
+        + for<'b> CheckBytes<HighValidator<'b, rancor::Error>>,
 {
-    type Error = rkyv::rancor::Error;
+    type Error = rancor::Error;
 
     fn try_from(bytes: &[u8]) -> Result<Self, Self::Error> {
-        if (bytes.as_ptr() as usize).is_multiple_of(std::mem::align_of::<T::Archived>()) {
-            rkyv::from_bytes::<T, rkyv::rancor::Error>(bytes).map(Self)
+        if (bytes.as_ptr() as usize).is_multiple_of(mem::align_of::<T::Archived>()) {
+            rkyv::from_bytes::<T, rancor::Error>(bytes).map(Self)
         } else {
-            let mut aligned = rkyv::util::AlignedVec::<16>::with_capacity(bytes.len());
+            let mut aligned = AlignedVec::<16>::with_capacity(bytes.len());
             aligned.extend_from_slice(bytes);
-            rkyv::from_bytes::<T, rkyv::rancor::Error>(&aligned).map(Self)
+            rkyv::from_bytes::<T, rancor::Error>(&aligned).map(Self)
         }
     }
 }
@@ -360,8 +365,6 @@ pub mod bin_ipc_envelope;
 pub mod event_listener;
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
-
     use dioxus::core::{ScopeId, VirtualDom};
     use dioxus::prelude::VNode;
 
@@ -397,7 +400,7 @@ mod tests {
             Ok(())
         }
 
-        fn send_typed(&self, id: &str, value: &dyn std::any::Any) {
+        fn send_typed(&self, id: &str, value: &dyn Any) {
             self.typed_listeners
                 .borrow_mut()
                 .retain_mut(|(registered, on_value)| registered != id || on_value(value));
@@ -448,7 +451,7 @@ mod tests {
             .unwrap()
             .unwrap();
 
-            let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&Ping { value: 7 }).unwrap();
+            let bytes = rkyv::to_bytes::<rancor::Error>(&Ping { value: 7 }).unwrap();
             HostBinding::with_current(|host| host.send("ping", &bytes))
                 .unwrap()
                 .unwrap();
@@ -498,7 +501,7 @@ mod tests {
             SnapshotState,
             <SnapshotState as vmux_api::UiState>::Update,
         >::Snapshot(SnapshotState { value: 7 });
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&frame).unwrap();
+        let bytes = rkyv::to_bytes::<rancor::Error>(&frame).unwrap();
 
         host.send(<SnapshotState as vmux_api::BinEvent>::id(), &bytes)
             .unwrap();

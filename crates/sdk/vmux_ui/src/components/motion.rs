@@ -113,6 +113,7 @@ impl Disclosure {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dioxus::core::VirtualDom;
     use std::io::Write;
     use std::process::{Command, Stdio};
 
@@ -158,17 +159,13 @@ mod tests {
 
     #[test]
     fn presence_mounts_when_open_and_stays_unmounted_when_initially_closed() {
-        let mut closed_dom = dioxus::core::VirtualDom::new_with_props(
-            PresenceProbe,
-            PresenceProbeProps { open: false },
-        );
+        let mut closed_dom =
+            VirtualDom::new_with_props(PresenceProbe, PresenceProbeProps { open: false });
         closed_dom.rebuild_in_place();
         assert!(!dioxus_ssr::render(&closed_dom).contains("visible"));
 
-        let mut open_dom = dioxus::core::VirtualDom::new_with_props(
-            PresenceProbe,
-            PresenceProbeProps { open: true },
-        );
+        let mut open_dom =
+            VirtualDom::new_with_props(PresenceProbe, PresenceProbeProps { open: true });
         open_dom.rebuild_in_place();
         let html = dioxus_ssr::render(&open_dom);
         assert!(html.contains("data-state=\"open\""), "{html}");

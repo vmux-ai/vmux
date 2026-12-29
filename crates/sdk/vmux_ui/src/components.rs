@@ -119,6 +119,7 @@ pub mod virtual_list;
 
 #[cfg(test)]
 mod naming_policy {
+    use std::fs;
     use std::path::Path;
 
     #[test]
@@ -354,7 +355,7 @@ mod naming_policy {
     }
 
     fn walk_rs_files(dir: &Path, visit: &mut dyn FnMut(&Path, &str)) {
-        let Ok(entries) = std::fs::read_dir(dir) else {
+        let Ok(entries) = fs::read_dir(dir) else {
             return;
         };
         for entry in entries.flatten() {
@@ -365,7 +366,7 @@ mod naming_policy {
                 }
                 walk_rs_files(&path, visit);
             } else if path.extension().and_then(|ext| ext.to_str()) == Some("rs")
-                && let Ok(source) = std::fs::read_to_string(&path)
+                && let Ok(source) = fs::read_to_string(&path)
             {
                 visit(&path, &source);
             }

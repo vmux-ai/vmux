@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::rc::Rc;
 use std::time::Duration;
 
 use crate::components::icon::Icon;
@@ -6,6 +7,7 @@ use crate::components::popup::{Dismissal, Surface};
 use crate::i18n::translate;
 use crate::navigation::{ListKeyNav, ListNavIntent};
 use crate::primitives::{Attributes, use_controlled_state};
+use dioxus::core::current_scope_id;
 use dioxus::prelude::*;
 
 #[derive(Clone, Copy)]
@@ -19,7 +21,7 @@ struct SelectState {
     live_indices: Signal<BTreeMap<usize, usize>>,
     roving_loop: ReadSignal<bool>,
     listbox_id: Signal<String>,
-    trigger_ref: Signal<Option<std::rc::Rc<MountedData>>>,
+    trigger_ref: Signal<Option<Rc<MountedData>>>,
 }
 
 impl SelectState {
@@ -134,7 +136,7 @@ pub struct SelectOptionProps<T: Clone + PartialEq + 'static> {
 
 #[component]
 pub fn Select<T: Clone + PartialEq + 'static>(props: SelectProps<T>) -> Element {
-    let owner = use_hook(|| dioxus::core::current_scope_id().0);
+    let owner = use_hook(|| current_scope_id().0);
     let mut open = use_signal(|| false);
     let selected_label = use_signal(|| None::<String>);
     let focused_index = use_signal(|| None::<usize>);
@@ -142,7 +144,7 @@ pub fn Select<T: Clone + PartialEq + 'static>(props: SelectProps<T>) -> Element 
     let live_indices = use_signal(BTreeMap::<usize, usize>::new);
     let root_id = use_hook(|| format!("vmux-select-root-{owner}"));
     let listbox_id = use_signal(|| format!("vmux-select-list-{owner}"));
-    let trigger_ref = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    let trigger_ref = use_signal(|| None::<Rc<MountedData>>);
     let (value, set_value) =
         use_controlled_state(props.value, props.default_value, props.on_value_change);
     let mut selected_label_sync = selected_label;
@@ -365,10 +367,10 @@ pub fn SelectOption<T: Clone + PartialEq + 'static>(props: SelectOptionProps<T>)
         .map(|group| (group.disabled)())
         .unwrap_or(false);
     let disabled = (props.disabled)() || (state.disabled)() || group_disabled;
-    let option_id = use_hook(|| dioxus::core::current_scope_id().0);
+    let option_id = use_hook(|| current_scope_id().0);
     let index = (props.index)();
     let selected = use_memo(move || (value_ctx.value)().as_ref() == Some(&(props.value)()));
-    let mut item_ref: Signal<Option<std::rc::Rc<MountedData>>> = use_signal(|| None);
+    let mut item_ref: Signal<Option<Rc<MountedData>>> = use_signal(|| None);
     use_context_provider(|| SelectOptionState { selected });
     use_effect(move || {
         let current = (props.index)();

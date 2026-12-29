@@ -1,3 +1,5 @@
+use std::str;
+
 pub struct BinIpcEnvelope(Vec<u8>);
 
 impl BinIpcEnvelope {
@@ -35,7 +37,7 @@ impl TryFrom<&[u8]> for BinIpcEnvelope {
         if bytes.len() < payload_start {
             return Err(());
         }
-        let _ = std::str::from_utf8(&bytes[id_start..payload_start]).map_err(|_| ())?;
+        let _ = str::from_utf8(&bytes[id_start..payload_start]).map_err(|_| ())?;
         Ok(Self(bytes.to_vec()))
     }
 }
@@ -50,7 +52,7 @@ impl From<BinIpcEnvelope> for (String, Vec<u8>) {
                 .expect("validated bin ipc envelope id len"),
         ) as usize;
         let payload_start = id_start + id_len;
-        let id = std::str::from_utf8(&envelope.0[id_start..payload_start])
+        let id = str::from_utf8(&envelope.0[id_start..payload_start])
             .expect("validated bin ipc envelope id")
             .to_string();
         (id, envelope.0[payload_start..].to_vec())

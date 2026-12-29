@@ -1,6 +1,8 @@
+use std::borrow::Cow;
+
 #[derive(Clone)]
 pub struct FocusClaim {
-    element_id: std::borrow::Cow<'static, str>,
+    element_id: Cow<'static, str>,
     caret: Caret,
 }
 
@@ -11,7 +13,7 @@ pub enum Caret {
 }
 
 impl FocusClaim {
-    pub fn new(element_id: impl Into<std::borrow::Cow<'static, str>>) -> Self {
+    pub fn new(element_id: impl Into<Cow<'static, str>>) -> Self {
         Self {
             element_id: element_id.into(),
             caret: Caret::AsIs,

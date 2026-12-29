@@ -2,7 +2,7 @@ use crate::agent_icon::{AgentIcon, AgentIconVariant, ProviderIconView};
 use crate::cn::cn;
 use crate::favicon::FaviconSource;
 use dioxus::prelude::*;
-use vmux_api::avatar::IdenticonSpec;
+use vmux_api::avatar::{AvatarSpec, IdenticonSpec};
 
 const AVATAR: &str = "inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--avatar-background)] font-semibold text-white";
 const PROVIDER_THUMBNAIL: &str = "[&_img]:size-3/4 [&_img]:object-contain";
@@ -197,7 +197,7 @@ impl ProviderThumbnailBackground<'_> {
         if !self.fallback.trim().is_empty() {
             return self.fallback.to_string();
         }
-        vmux_api::avatar::AvatarSpec::agent_color(self.seed)
+        AvatarSpec::agent_color(self.seed)
     }
 }
 

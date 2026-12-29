@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 
 use base64::Engine;
+use dioxus::core::current_scope_id;
 use dioxus::prelude::*;
 
 use crate::cn::cn;
@@ -342,7 +343,7 @@ pub fn ProviderIconView(
     #[props(default)] variant: AgentIconVariant,
     #[props(default)] class: String,
 ) -> Element {
-    let scope = use_hook(|| dioxus::core::current_scope_id().0);
+    let scope = use_hook(|| current_scope_id().0);
     let markup = icon.scoped_svg(variant, scope);
     let class = cn([
         "inline-flex shrink-0 items-center justify-center [&>svg]:size-full",

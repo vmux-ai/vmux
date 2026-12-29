@@ -2,6 +2,7 @@ use crate::cn::cn;
 use crate::components::floating::FloatingCollision;
 use crate::components::motion::use_presence;
 use crate::icon::{LineIcon, LineIconView};
+use dioxus::core::{Task, current_scope_id};
 use dioxus::prelude::*;
 
 #[component]
@@ -100,12 +101,12 @@ pub fn MenuSubmenu(
     #[props(default)] class: String,
     children: Element,
 ) -> Element {
-    let scope_id = use_hook(|| dioxus::core::current_scope_id().0);
+    let scope_id = use_hook(|| current_scope_id().0);
     let root_id = format!("vmux-submenu-root-{scope_id}");
     let submenu_id = format!("vmux-submenu-{scope_id}");
     let mount_id = submenu_id.clone();
     let mut open = use_signal(|| false);
-    let mut close_task = use_signal(|| None::<dioxus::core::Task>);
+    let mut close_task = use_signal(|| None::<Task>);
     use_drop(move || {
         if let Some(task) = close_task.write().take() {
             task.cancel();

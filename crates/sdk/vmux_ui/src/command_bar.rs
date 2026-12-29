@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use crate::command_bar::controls::PaletteResultsPopup;
 use crate::command_bar::input::{CommandBarField, PaletteInput, Readline, TypedDigit};
 use crate::command_bar::modal_input::PaletteModalBox;
@@ -144,7 +146,7 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
     } else {
         CommandPaletteUiState::default()
     };
-    let projection = std::rc::Rc::new(palette_data.projection.clone());
+    let projection = Rc::new(palette_data.projection.clone());
     let canonical_q = projection.query.clone();
     let url_presentation = vmux_api::UrlPresentation::new(&canonical_q);
     let q = if is_start {
@@ -459,8 +461,11 @@ pub struct PaletteProps {
 mod tests {
     use super::*;
     use crate::transport::{BytesListener, HostBinding, HostEffect, PageHost};
-    use std::{cell::RefCell, rc::Rc};
-    use vmux_api::command_bar::{CommandBarFocusEffect, CommandBarOpenEvent};
+    use rkyv::rancor;
+    use std::cell::RefCell;
+    use vmux_api::command_bar::{
+        CommandBarFocusEffect, CommandBarOpenEvent, CommandBarUiStatePatch, OpenId,
+    };
     use vmux_api::{BinEvent, UiStateFrame};
 
     #[component]
@@ -506,22 +511,21 @@ mod tests {
         }
 
         fn publish(&self, open_id: u64, focus: u64) {
-            let frame = UiStateFrame::<
-                CommandBarUiState,
-                vmux_api::command_bar::CommandBarUiStatePatch,
-            >::Snapshot(CommandBarUiState {
-                snapshot: CommandBarOpenEvent {
-                    open_id: vmux_api::command_bar::OpenId(open_id),
+            let frame = UiStateFrame::<CommandBarUiState, CommandBarUiStatePatch>::Snapshot(
+                CommandBarUiState {
+                    snapshot: CommandBarOpenEvent {
+                        open_id: OpenId(open_id),
+                        ..Default::default()
+                    },
+                    palette: CommandPaletteUiState {
+                        open_id: OpenId(open_id),
+                        ..Default::default()
+                    },
+                    focus: CommandBarFocusEffect { revision: focus },
                     ..Default::default()
                 },
-                palette: CommandPaletteUiState {
-                    open_id: vmux_api::command_bar::OpenId(open_id),
-                    ..Default::default()
-                },
-                focus: CommandBarFocusEffect { revision: focus },
-                ..Default::default()
-            });
-            let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&frame).unwrap();
+            );
+            let bytes = rkyv::to_bytes::<rancor::Error>(&frame).unwrap();
             self.receive(&bytes);
         }
     }

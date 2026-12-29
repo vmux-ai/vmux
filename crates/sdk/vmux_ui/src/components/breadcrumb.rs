@@ -7,6 +7,7 @@ use crate::i18n::translate;
 use crate::icon::BuiltinIconView;
 use dioxus::prelude::*;
 use vmux_api::BuiltinIcon;
+use vmux_api::address::{AddressIntent, AddressOption};
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct BreadcrumbOption {
@@ -18,13 +19,13 @@ pub struct BreadcrumbOption {
 }
 
 impl BreadcrumbOption {
-    pub fn address(self) -> vmux_api::address::AddressOption {
-        vmux_api::address::AddressOption {
+    pub fn address(self) -> AddressOption {
+        AddressOption {
             label: self.label,
             identity: self.identity_seed,
             icon: self.icon,
             icon_url: self.icon_url,
-            intent: Some(vmux_api::address::AddressIntent::Navigate { url: self.value }),
+            intent: Some(AddressIntent::Navigate { url: self.value }),
             ..Default::default()
         }
     }

@@ -3,9 +3,13 @@ use crate::transport::HostBinding;
 use crate::transport::event_listener::send;
 use dioxus::core::{Runtime, current_scope_id};
 use dioxus::prelude::*;
+use rkyv::api::high::{HighDeserializer, HighValidator};
+use rkyv::bytecheck::CheckBytes;
+use rkyv::rancor;
 use std::any::{Any, TypeId};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::mem;
 use std::rc::Rc;
 use vmux_api::{UiState, UiStateFrame};
 
@@ -20,7 +24,7 @@ struct SnapshotValues {
 
 impl UiStateSnapshots {
     pub fn capture(&self) {
-        let readers = std::mem::take(&mut self.0.borrow_mut().readers);
+        let readers = mem::take(&mut self.0.borrow_mut().readers);
         let mut values = HashMap::new();
         for (id, read) in readers {
             if let Some(value) = read() {
@@ -95,13 +99,11 @@ impl<T> Copy for UiStateBinding<T> {}
 pub fn use_ui_state<T>() -> UiStateBinding<T>
 where
     T: UiState + rkyv::Archive + Default + 'static,
-    T::Archived: rkyv::Deserialize<T, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
-        + for<'a> rkyv::bytecheck::CheckBytes<rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>>,
+    T::Archived: rkyv::Deserialize<T, HighDeserializer<rancor::Error>>
+        + for<'a> CheckBytes<HighValidator<'a, rancor::Error>>,
     UiStateFrame<T, T::Update>: rkyv::Archive,
-    <UiStateFrame<T, T::Update> as rkyv::Archive>::Archived: rkyv::Deserialize<
-            UiStateFrame<T, T::Update>,
-            rkyv::api::high::HighDeserializer<rkyv::rancor::Error>,
-        > + for<'a> rkyv::bytecheck::CheckBytes<rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>>,
+    <UiStateFrame<T, T::Update> as rkyv::Archive>::Archived: rkyv::Deserialize<UiStateFrame<T, T::Update>, HighDeserializer<rancor::Error>>
+        + for<'a> CheckBytes<HighValidator<'a, rancor::Error>>,
 {
     let inherited = use_hook(try_consume_context::<UiStateBinding<T>>);
     if let Some(binding) = inherited {
@@ -168,6 +170,7 @@ where
 #[cfg(test)]
 mod tests {
     use std::future::Future;
+    use std::pin::pin;
     use std::task::{Context, Waker};
 
     use super::*;
@@ -225,7 +228,7 @@ mod tests {
             let frame = UiStateFrame::<SharedState, <SharedState as UiState>::Update>::Snapshot(
                 SharedState { value },
             );
-            let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&frame).unwrap();
+            let bytes = rkyv::to_bytes::<rancor::Error>(&frame).unwrap();
             for listener in self.host.listeners.borrow_mut().iter_mut() {
                 listener(&bytes);
             }
@@ -240,7 +243,7 @@ mod tests {
         fn render(&mut self) -> String {
             for _ in 0..4 {
                 let mut context = Context::from_waker(Waker::noop());
-                let _ = std::pin::pin!(self.dom.wait_for_work()).poll(&mut context);
+                let _ = pin!(self.dom.wait_for_work()).poll(&mut context);
                 self.dom.render_immediate_to_vec();
             }
             dioxus_ssr::render(&self.dom)

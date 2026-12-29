@@ -1,4 +1,5 @@
 use std::future::Future;
+use std::pin::pin;
 use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
@@ -151,14 +152,14 @@ impl<'a> TuiDomMut<'a> {
     fn has_work(self, waker: &Waker) -> bool {
         let mut context = Context::from_waker(waker);
         matches!(
-            std::pin::pin!(self.0.dom.wait_for_work()).poll(&mut context),
+            pin!(self.0.dom.wait_for_work()).poll(&mut context),
             Poll::Ready(())
         )
     }
 
     fn arm_waker(self, waker: &Waker) {
         let mut context = Context::from_waker(waker);
-        if std::pin::pin!(self.0.dom.wait_for_work())
+        if pin!(self.0.dom.wait_for_work())
             .poll(&mut context)
             .is_ready()
         {

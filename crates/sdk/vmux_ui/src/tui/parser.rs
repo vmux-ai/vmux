@@ -1,3 +1,6 @@
+use std::mem;
+use std::str;
+
 use crate::tui::input::{
     TuiKeyCode, TuiKeyEvent, TuiKeyModifiers, TuiMouseButton, TuiMouseEvent, TuiMouseKind,
     TuiTerminalInput,
@@ -12,7 +15,7 @@ impl PendingBuffer {
             return false;
         }
         matches!(
-            std::str::from_utf8(slice),
+            str::from_utf8(slice),
             Err(error) if error.valid_up_to() == 0 && error.error_len().is_none()
         )
     }
@@ -88,7 +91,7 @@ impl InputParser {
         if self.pending.0.is_empty() {
             return self.consume(bytes, false);
         }
-        let mut combined = std::mem::take(&mut self.pending.0);
+        let mut combined = mem::take(&mut self.pending.0);
         combined.extend_from_slice(bytes);
         self.consume(&combined, false)
     }
@@ -97,7 +100,7 @@ impl InputParser {
         if self.pending.0.is_empty() || self.in_paste {
             return Vec::new();
         }
-        let buffered = std::mem::take(&mut self.pending.0);
+        let buffered = mem::take(&mut self.pending.0);
         self.consume(&buffered, true)
     }
 
@@ -109,9 +112,7 @@ impl InputParser {
             if self.in_paste {
                 if rest.starts_with(b"\x1b[201~") {
                     self.in_paste = false;
-                    output.push(TuiTerminalInput::Paste(std::mem::take(
-                        &mut self.paste_buffer,
-                    )));
+                    output.push(TuiTerminalInput::Paste(mem::take(&mut self.paste_buffer)));
                     idx += 6;
                     continue;
                 }
@@ -125,9 +126,7 @@ impl InputParser {
                 let DecodedUtf8Char(ch, len) = DecodedUtf8Char::from(ByteDecoder(rest));
                 if self.paste_buffer.len() + ch.len_utf8() > Self::MAX_PASTE_BYTES {
                     self.in_paste = false;
-                    output.push(TuiTerminalInput::Paste(std::mem::take(
-                        &mut self.paste_buffer,
-                    )));
+                    output.push(TuiTerminalInput::Paste(mem::take(&mut self.paste_buffer)));
                     continue;
                 }
                 self.paste_buffer.push(ch);
@@ -236,7 +235,7 @@ struct DecodedUtf8Char(char, usize);
 impl From<ByteDecoder<'_>> for DecodedUtf8Char {
     fn from(input: ByteDecoder<'_>) -> Self {
         let slice = input.0;
-        match std::str::from_utf8(slice) {
+        match str::from_utf8(slice) {
             Ok(valid) => valid
                 .chars()
                 .next()
@@ -245,7 +244,7 @@ impl From<ByteDecoder<'_>> for DecodedUtf8Char {
             Err(error) => {
                 if error.valid_up_to() > 0 {
                     let valid = &slice[..error.valid_up_to()];
-                    if let Ok(text) = std::str::from_utf8(valid)
+                    if let Ok(text) = str::from_utf8(valid)
                         && let Some(ch) = text.chars().next()
                     {
                         return Self(ch, ch.len_utf8());
@@ -267,7 +266,7 @@ impl CsiSequence<'_> {
             .iter()
             .position(|&byte| (0x40..=0x7e).contains(&byte))?;
         let final_byte = slice[end];
-        let params = std::str::from_utf8(&slice[..end]).ok()?;
+        let params = str::from_utf8(&slice[..end]).ok()?;
         let consumed = end + 1;
         if let Some(mouse) = params.strip_prefix('<')
             && matches!(final_byte, b'M' | b'm')

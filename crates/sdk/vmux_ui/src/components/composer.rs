@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use dioxus::prelude::*;
 pub use vmux_api::media::PromptComposerAttachment;
 
@@ -403,10 +405,10 @@ pub fn ComposerNotice(
     }
 }
 
-pub struct PromptFocus(std::borrow::Cow<'static, str>);
+pub struct PromptFocus(Cow<'static, str>);
 
 impl PromptFocus {
-    pub fn end(input_id: impl Into<std::borrow::Cow<'static, str>>) {
+    pub fn end(input_id: impl Into<Cow<'static, str>>) {
         Self(input_id.into()).request();
     }
 
@@ -421,13 +423,15 @@ impl PromptFocus {
 mod tests {
     use super::*;
     use crate::components::composer_bar::{ComposerBar, ComposerChip, ComposerMenuKind};
+    use crate::components::notice::Notice;
+    use crate::components::progress::TaskSteps;
     use std::io::Write;
     use std::process::{Command, Stdio};
 
     #[component]
     fn TaskFixture() -> Element {
         rsx! {
-            crate::components::progress::TaskSteps {
+            TaskSteps {
                 steps: vec!["Choose ACP".to_string(), "Install ACP".to_string(), "Connect ACP".to_string()],
                 completed_steps: vec![0],
                 pending_step: Some(1),
@@ -469,7 +473,7 @@ mod tests {
         let mut opened = use_signal(|| None::<ComposerMenuKind>);
         let notice = attached.then(|| {
             rsx! {
-                crate::components::notice::Notice {
+                Notice {
                     attached: true,
                     message: "This session is open elsewhere.".to_string(),
                     actions: rsx! { button { id: "retry-session", "Retry" } },

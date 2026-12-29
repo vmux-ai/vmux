@@ -1,3 +1,4 @@
+use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -24,13 +25,13 @@ impl Bundle {
     fn build() {
         let skip_env = Self::SKIP_ENV;
         println!("cargo:rerun-if-env-changed={skip_env}");
-        if std::env::var_os(Self::SKIP_ENV).is_some()
-            || std::env::var_os("CARGO_FEATURE_DIOXUS").is_none()
-            || std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("wasm32")
+        if env::var_os(Self::SKIP_ENV).is_some()
+            || env::var_os("CARGO_FEATURE_DIOXUS").is_none()
+            || env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("wasm32")
         {
             return;
         }
-        let manifest_dir = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
+        let manifest_dir = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
         let feature_bucket = manifest_dir.join("../../product/feature");
         if !feature_bucket.is_dir() {
             return;
@@ -132,7 +133,7 @@ impl Bundle {
     }
 
     fn compile_index_css(manifest_dir: &Path, assets: &Path) {
-        let tailwind = std::env::var_os("TAILWINDCSS")
+        let tailwind = env::var_os("TAILWINDCSS")
             .map(PathBuf::from)
             .filter(|path| !path.as_os_str().is_empty())
             .unwrap_or_else(|| PathBuf::from("tailwindcss"));

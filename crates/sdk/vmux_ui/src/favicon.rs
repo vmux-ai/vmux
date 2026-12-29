@@ -1,3 +1,5 @@
+use std::net::Ipv4Addr;
+
 use crate::agent_icon::{AgentIcon, AgentIconVariant};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -125,7 +127,7 @@ impl TryFrom<PublicDnsHost<'_>> for String {
                 host.rsplit_once('.').map(|(_, tld)| tld),
                 Some("local" | "internal" | "localhost")
             )
-            || host.parse::<std::net::Ipv4Addr>().is_ok();
+            || host.parse::<Ipv4Addr>().is_ok();
         let valid = !invalid
             && host
                 .bytes()

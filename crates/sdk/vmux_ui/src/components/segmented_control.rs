@@ -1,5 +1,6 @@
 use crate::cn::cn;
 use crate::icon::{LineIcon, LineIconView};
+use dioxus::core::current_scope_id;
 use dioxus::prelude::*;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,7 +32,7 @@ pub fn SegmentedControl(
     onselect: EventHandler<String>,
     #[props(default)] class: String,
 ) -> Element {
-    let scope_id = use_hook(|| dioxus::core::current_scope_id().0);
+    let scope_id = use_hook(|| current_scope_id().0);
     let count = items.len();
     let item_ids: Vec<String> = items.iter().map(|item| item.id.clone()).collect();
     let active_index = items.iter().position(|item| item.id == active);

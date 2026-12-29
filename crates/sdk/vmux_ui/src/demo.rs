@@ -105,6 +105,8 @@ mod ui_components {
 
 #[cfg(test)]
 mod tests {
+    use rkyv::rancor;
+
     use super::*;
 
     #[test]
@@ -117,9 +119,9 @@ mod tests {
             detail: "patch_knowledge updates the comparison table live".to_string(),
             progress: 0.45,
         };
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&original).expect("serialize");
-        let recovered = rkyv::from_bytes::<DemoCaptionUiState, rkyv::rancor::Error>(&bytes)
-            .expect("deserialize");
+        let bytes = rkyv::to_bytes::<rancor::Error>(&original).expect("serialize");
+        let recovered =
+            rkyv::from_bytes::<DemoCaptionUiState, rancor::Error>(&bytes).expect("deserialize");
         assert_eq!(original, recovered);
     }
 }

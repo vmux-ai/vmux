@@ -1,4 +1,5 @@
 use crate::cn::cn;
+use dioxus::core::current_scope_id;
 use dioxus::prelude::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -59,7 +60,7 @@ pub fn RadioGroup(
         .filter(|opt| !opt.disabled)
         .map(|opt| opt.value.clone())
         .collect();
-    let scope_id = use_hook(|| dioxus::core::current_scope_id().0);
+    let scope_id = use_hook(|| current_scope_id().0);
     let has_checked_enabled = enabled_values.iter().any(|candidate| candidate == &value);
     let fallback_focus = enabled_values.first().cloned();
 

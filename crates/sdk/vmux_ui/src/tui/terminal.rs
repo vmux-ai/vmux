@@ -1,3 +1,5 @@
+use std::error::Error;
+use std::fmt;
 use std::io;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,8 +19,8 @@ pub enum TerminalError {
     Io(io::Error),
 }
 
-impl std::fmt::Display for TerminalError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for TerminalError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotATty => write!(f, "vmux tui requires an interactive terminal (TTY)"),
             Self::Io(error) => write!(f, "terminal IO error: {error}"),
@@ -26,7 +28,7 @@ impl std::fmt::Display for TerminalError {
     }
 }
 
-impl std::error::Error for TerminalError {}
+impl Error for TerminalError {}
 
 impl From<io::Error> for TerminalError {
     fn from(value: io::Error) -> Self {

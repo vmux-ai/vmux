@@ -1,4 +1,7 @@
+use std::path::Path;
+
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 pub use components::TypeIcon;
 
 impl Logo {
@@ -305,7 +308,7 @@ impl<'a> FilePath<'a> {
     }
 
     pub fn extension_label(self) -> String {
-        let Some(extension) = std::path::Path::new(self.0).extension() else {
+        let Some(extension) = Path::new(self.0).extension() else {
             return "FILE".to_string();
         };
         let Some(extension) = extension.to_str() else {
@@ -369,8 +372,7 @@ impl FileIcon {
         if self == Self::Folder {
             return format!(
                 "data:image/svg+xml;base64,{}",
-                base64::engine::general_purpose::STANDARD
-                    .encode(include_bytes!("../assets/favicons/editor.svg")),
+                STANDARD.encode(include_bytes!("../assets/favicons/editor.svg")),
             );
         }
         let body = match self {
@@ -384,10 +386,7 @@ impl FileIcon {
         let svg = format!(
             r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{body}</svg>"##
         );
-        format!(
-            "data:image/svg+xml;base64,{}",
-            base64::engine::general_purpose::STANDARD.encode(svg)
-        )
+        format!("data:image/svg+xml;base64,{}", STANDARD.encode(svg))
     }
 }
 
