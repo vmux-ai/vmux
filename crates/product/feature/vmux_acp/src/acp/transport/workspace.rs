@@ -6,9 +6,9 @@ const MAX_GIT_POINTER_BYTES: u64 = 64 * 1024;
 
 pub(crate) struct WorkspaceProbe<'a>(pub(crate) &'a Path);
 
-impl WorkspaceProbe<'_> {
-    pub(crate) fn git_common_dir(&self) -> Option<PathBuf> {
-        for ancestor in self.0.ancestors() {
+impl From<WorkspaceProbe<'_>> for Option<PathBuf> {
+    fn from(probe: WorkspaceProbe<'_>) -> Self {
+        for ancestor in probe.0.ancestors() {
             let marker = ancestor.join(".git");
             let Ok(meta) = marker.symlink_metadata() else {
                 continue;
@@ -53,16 +53,16 @@ pub(crate) struct WorktreeVerifier<'a> {
     pub(crate) current_common: &'a Path,
 }
 
-impl WorktreeVerifier<'_> {
-    pub(crate) fn is_verified(&self) -> bool {
-        let worktrees_dir = self.current_common.join("worktrees");
-        for ancestor in self.target.ancestors() {
+impl From<WorktreeVerifier<'_>> for bool {
+    fn from(verifier: WorktreeVerifier<'_>) -> Self {
+        let worktrees_dir = verifier.current_common.join("worktrees");
+        for ancestor in verifier.target.ancestors() {
             let marker = ancestor.join(".git");
             let Ok(meta) = marker.symlink_metadata() else {
                 continue;
             };
             if meta.is_dir() {
-                return marker.canonicalize().ok().as_deref() == Some(self.current_common);
+                return marker.canonicalize().ok().as_deref() == Some(verifier.current_common);
             }
             if !meta.is_file() {
                 return false;
@@ -98,7 +98,7 @@ impl WorktreeVerifier<'_> {
             } else {
                 resolved_gitdir.join(common_candidate)
             };
-            if common_path.canonicalize().ok().as_deref() != Some(self.current_common) {
+            if common_path.canonicalize().ok().as_deref() != Some(verifier.current_common) {
                 return false;
             }
             let back_pointer = resolved_gitdir.join("gitdir");

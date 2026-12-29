@@ -55,11 +55,34 @@ pub(super) struct SpawnMessage {
 }
 
 impl SpawnMessage {
-    fn session_env(&self, anchor: &ProcessAnchor, profile: &str) -> Vec<(String, String)> {
+    pub(super) fn build(
+        &self,
+        session_id: &SessionId,
+        agent_id: &AgentId,
+        cwd: &Cwd,
+        anchor: &ProcessAnchor,
+        resume: Option<&AcpSessionId>,
+        managed_mcp_servers: Vec<ManagedMcpServer>,
+    ) -> ClientMessage {
+        let spec = if self.env_config.builtin_mcp {
+            let shell = self
+                .default_shell
+                .as_deref()
+                .or(self.env_config.shell.as_deref())
+                .unwrap_or_default();
+            McpLaunchSpec::acp(&cwd.0, anchor.0, shell)
+        } else {
+            McpLaunchSpec::proxy(&cwd.0)
+        };
+        let mcp = spec
+            .resolve()
+            .inspect_err(|e| tracing::warn!("acp: vmux sidecar unresolved: {e}"))
+            .ok();
+        let profile = vmux_profile::Profile::current().id().to_string();
         let mut env = self.launch.env.clone();
         env.retain(|(key, _)| key != "VMUX_ANCHOR" && key != "VMUX_PROFILE");
         env.push(("VMUX_ANCHOR".to_string(), anchor.0.to_string()));
-        env.push(("VMUX_PROFILE".to_string(), profile.to_string()));
+        env.push(("VMUX_PROFILE".to_string(), profile));
         if let Some(dir) = McpLaunchSpec::sidecar_dir() {
             let sep = PathSeparator::from(()).0;
             let dir_text = dir.to_string_lossy().into_owned();
@@ -86,33 +109,6 @@ impl SpawnMessage {
                 env.push(("PATH".to_string(), updated));
             }
         }
-        env
-    }
-
-    pub(super) fn build(
-        &self,
-        session_id: &SessionId,
-        agent_id: &AgentId,
-        cwd: &Cwd,
-        anchor: &ProcessAnchor,
-        resume: Option<&AcpSessionId>,
-        managed_mcp_servers: Vec<ManagedMcpServer>,
-    ) -> ClientMessage {
-        let spec = if self.env_config.builtin_mcp {
-            let shell = self
-                .default_shell
-                .as_deref()
-                .or(self.env_config.shell.as_deref())
-                .unwrap_or_default();
-            McpLaunchSpec::acp(&cwd.0, anchor.0, shell)
-        } else {
-            McpLaunchSpec::proxy(&cwd.0)
-        };
-        let mcp = spec
-            .resolve()
-            .inspect_err(|e| tracing::warn!("acp: vmux sidecar unresolved: {e}"))
-            .ok();
-        let mut env = self.session_env(anchor, vmux_profile::Profile::current().id());
         if !env.iter().any(|(key, _)| key == "BROWSER")
             && let Some(mcp) = &mcp
             && mcp.command != "cargo"
@@ -217,14 +213,6 @@ impl BinaryTarget {
             .unwrap_or("archive")
     }
 
-    pub(super) fn command_basename(&self) -> &str {
-        let relative = self.cmd.trim_start_matches("./").trim_start_matches(".\\");
-        Path::new(relative)
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or(relative)
-    }
-
     pub(super) fn command_path(
         &self,
         package_dir: &Path,
@@ -237,8 +225,27 @@ impl BinaryTarget {
             ArchiveKind::TarGz | ArchiveKind::Zip => {
                 Ok(package_dir.join(AsRef::<Path>::as_ref(&relative)))
             }
-            ArchiveKind::Gz | ArchiveKind::Raw => Ok(package_dir.join(self.command_basename())),
+            ArchiveKind::Gz | ArchiveKind::Raw => {
+                Ok(package_dir.join(CommandBasename::from(self).0))
+            }
         }
+    }
+}
+
+pub(super) struct CommandBasename<'a>(pub(super) &'a str);
+
+impl<'a> From<&'a BinaryTarget> for CommandBasename<'a> {
+    fn from(target: &'a BinaryTarget) -> Self {
+        let relative = target
+            .cmd
+            .trim_start_matches("./")
+            .trim_start_matches(".\\");
+        Self(
+            Path::new(relative)
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or(relative),
+        )
     }
 }
 
@@ -295,7 +302,7 @@ mod tests {
                 args: Vec::new(),
                 env: Default::default(),
             };
-            assert_eq!(target.command_basename(), expected);
+            assert_eq!(CommandBasename::from(&target).0, expected);
         }
     }
 

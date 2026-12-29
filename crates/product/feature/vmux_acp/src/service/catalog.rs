@@ -1,3 +1,4 @@
+use std::future::{Future, IntoFuture};
 use std::io;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -18,6 +19,11 @@ use crate::acp::agent_process::AgentProcess;
 use crate::platform::AgentCommand;
 
 const MAX_CATALOG_BYTES: usize = 32 * 1024 * 1024;
+const MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;
+const MAX_PAGES: usize = 100;
+const MAX_SESSIONS: usize = 50_000;
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 
 pub(crate) struct CatalogRequest {
     pub command: String,
@@ -37,23 +43,12 @@ struct BoundedLineReader<R> {
     max_line_bytes: usize,
 }
 
-impl<R> BoundedLineReader<R> {
-    const MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;
-
-    fn new(inner: R) -> Self {
+impl<R> From<R> for BoundedLineReader<R> {
+    fn from(inner: R) -> Self {
         Self {
             inner,
             line_bytes: 0,
-            max_line_bytes: Self::MAX_FRAME_BYTES,
-        }
-    }
-
-    #[cfg(test)]
-    fn with_limit(inner: R, max_line_bytes: usize) -> Self {
-        Self {
-            inner,
-            line_bytes: 0,
-            max_line_bytes,
+            max_line_bytes: MAX_FRAME_BYTES,
         }
     }
 }
@@ -99,131 +94,156 @@ struct CatalogBudget {
     used_bytes: usize,
 }
 
-impl CatalogBudget {
-    const MAX_PAGES: usize = 100;
-    const MAX_SESSIONS: usize = 50_000;
+struct BudgetCheck<'a> {
+    budget: &'a mut CatalogBudget,
+    session: &'a AcpProviderSession,
+}
 
-    fn try_push(&mut self, session: &AcpProviderSession) -> bool {
-        let bytes = session.id.len()
-            + session.cwd.len()
-            + session.title.len()
-            + session.updated_at.len()
+impl From<BudgetCheck<'_>> for bool {
+    fn from(check: BudgetCheck<'_>) -> Self {
+        let bytes = check.session.id.len()
+            + check.session.cwd.len()
+            + check.session.title.len()
+            + check.session.updated_at.len()
             + 64;
-        if self.used_bytes.saturating_add(bytes) > MAX_CATALOG_BYTES {
+        if check.budget.used_bytes.saturating_add(bytes) > MAX_CATALOG_BYTES {
             return false;
         }
-        self.used_bytes += bytes;
+        check.budget.used_bytes += bytes;
         true
     }
+}
 
-    async fn collect(
-        mut self,
-        connection: ConnectionTo<Agent>,
-    ) -> Result<CatalogResult, agent_client_protocol::Error> {
-        let initialize = InitializeRequest::new(ProtocolVersion::V1);
-        let initialized = connection.send_request(initialize).block_task().await?;
-        if initialized
-            .agent_capabilities
-            .session_capabilities
-            .list
-            .is_none()
-        {
-            return Ok(CatalogResult {
-                supported: false,
-                sessions: Vec::new(),
-            });
-        }
-        let mut cursor = None;
-        let mut sessions = Vec::new();
-        for _ in 0..Self::MAX_PAGES {
-            let request = ListSessionsRequest::new().cursor(cursor.clone());
-            let response = connection.send_request(request).block_task().await?;
-            for session in response.sessions {
-                let session = AcpProviderSession {
-                    id: session.session_id.to_string(),
-                    cwd: session.cwd.to_string_lossy().into_owned(),
-                    title: session.title.unwrap_or_default(),
-                    updated_at: session.updated_at.unwrap_or_default(),
-                };
-                if !self.try_push(&session) || sessions.len() == Self::MAX_SESSIONS {
-                    return Ok(CatalogResult {
-                        supported: true,
-                        sessions,
-                    });
+struct CatalogCollection {
+    budget: CatalogBudget,
+    connection: ConnectionTo<Agent>,
+}
+
+impl IntoFuture for CatalogCollection {
+    type Output = Result<CatalogResult, agent_client_protocol::Error>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
+
+    fn into_future(mut self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let initialize = InitializeRequest::new(ProtocolVersion::V1);
+            let initialized = self
+                .connection
+                .send_request(initialize)
+                .block_task()
+                .await?;
+            if initialized
+                .agent_capabilities
+                .session_capabilities
+                .list
+                .is_none()
+            {
+                return Ok(CatalogResult {
+                    supported: false,
+                    sessions: Vec::new(),
+                });
+            }
+            let mut cursor = None;
+            let mut sessions = Vec::new();
+            for _ in 0..MAX_PAGES {
+                let request = ListSessionsRequest::new().cursor(cursor.clone());
+                let response = self.connection.send_request(request).block_task().await?;
+                for session in response.sessions {
+                    let session = AcpProviderSession {
+                        id: session.session_id.to_string(),
+                        cwd: session.cwd.to_string_lossy().into_owned(),
+                        title: session.title.unwrap_or_default(),
+                        updated_at: session.updated_at.unwrap_or_default(),
+                    };
+                    if !bool::from(BudgetCheck {
+                        budget: &mut self.budget,
+                        session: &session,
+                    }) || sessions.len() == MAX_SESSIONS
+                    {
+                        return Ok(CatalogResult {
+                            supported: true,
+                            sessions,
+                        });
+                    }
+                    sessions.push(session);
                 }
-                sessions.push(session);
+                let next = response.next_cursor.filter(|next| !next.is_empty());
+                if next.is_none() || next == cursor {
+                    break;
+                }
+                cursor = next;
             }
-            let next = response.next_cursor.filter(|next| !next.is_empty());
-            if next.is_none() || next == cursor {
-                break;
-            }
-            cursor = next;
-        }
-        Ok(CatalogResult {
-            supported: true,
-            sessions,
+            Ok(CatalogResult {
+                supported: true,
+                sessions,
+            })
         })
     }
 }
 
-impl CatalogRequest {
-    const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
-    const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
+impl IntoFuture for CatalogRequest {
+    type Output = Result<CatalogResult, String>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
 
-    pub(crate) async fn list(self) -> Result<CatalogResult, String> {
-        if !self.cwd.is_dir() {
-            return Err(format!(
-                "ACP catalog cwd is unavailable: {}",
-                self.cwd.display()
-            ));
-        }
-        let std_cmd = AgentCommand::from((
-            self.command.as_str(),
-            self.args.as_slice(),
-            self.env.as_slice(),
-        ))
-        .0;
-        let mut command = Command::from(std_cmd);
-        command
-            .env_clear()
-            .envs(self.env)
-            .current_dir(self.cwd)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        let mut process = AgentProcess::new(&mut command)
-            .map_err(|error| format!("ACP catalog spawn failed: {error}"))?;
-        let stdin = process
-            .child
-            .stdin
-            .take()
-            .ok_or("ACP catalog stdin is unavailable")?
-            .compat_write();
-        let stdout = BoundedLineReader::new(
-            process
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            if !self.cwd.is_dir() {
+                return Err(format!(
+                    "ACP catalog cwd is unavailable: {}",
+                    self.cwd.display()
+                ));
+            }
+            let std_cmd = AgentCommand::from((
+                self.command.as_str(),
+                self.args.as_slice(),
+                self.env.as_slice(),
+            ))
+            .0;
+            let mut command = Command::from(std_cmd);
+            command
+                .env_clear()
+                .envs(self.env)
+                .current_dir(self.cwd)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null());
+            let mut process = AgentProcess::new(&mut command)
+                .map_err(|error| format!("ACP catalog spawn failed: {error}"))?;
+            let stdin = process
                 .child
-                .stdout
+                .stdin
                 .take()
-                .ok_or("ACP catalog stdout is unavailable")?,
-        )
-        .compat();
-        let transport = agent_client_protocol::ByteStreams::new(stdin, stdout);
-        let result = time::timeout(Self::REQUEST_TIMEOUT, async move {
-            Client
-                .connect_with(transport, async move |connection| {
-                    CatalogBudget { used_bytes: 0 }.collect(connection).await
-                })
-                .await
-                .map_err(|error| error.to_string())
+                .ok_or("ACP catalog stdin is unavailable")?
+                .compat_write();
+            let stdout = BoundedLineReader::from(
+                process
+                    .child
+                    .stdout
+                    .take()
+                    .ok_or("ACP catalog stdout is unavailable")?,
+            )
+            .compat();
+            let transport = agent_client_protocol::ByteStreams::new(stdin, stdout);
+            let result = time::timeout(REQUEST_TIMEOUT, async move {
+                Client
+                    .connect_with(transport, async move |connection| {
+                        CatalogCollection {
+                            budget: CatalogBudget { used_bytes: 0 },
+                            connection,
+                        }
+                        .await
+                    })
+                    .await
+                    .map_err(|error| error.to_string())
+            })
+            .await
+            .map_err(|_| "ACP session/list timed out".to_string())?;
+            let _ = time::timeout(SHUTDOWN_TIMEOUT, async {
+                let _ = process.group.kill();
+                let _ = process.child.kill().await;
+            })
+            .await;
+            result
         })
-        .await
-        .map_err(|_| "ACP session/list timed out".to_string())?;
-        let _ = time::timeout(Self::SHUTDOWN_TIMEOUT, async {
-            let _ = process.group.kill();
-            let _ = process.child.kill().await;
-        })
-        .await;
-        result
     }
 }
 
@@ -238,7 +258,11 @@ mod tests {
         let (mut writer, reader) = duplex(32);
         writer.write_all(b"12345\n").await.unwrap();
         drop(writer);
-        let mut reader = BoundedLineReader::with_limit(reader, 4);
+        let mut reader = BoundedLineReader {
+            inner: reader,
+            line_bytes: 0,
+            max_line_bytes: 4,
+        };
         let mut output = Vec::new();
         let error = reader.read_to_end(&mut output).await.unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
@@ -255,6 +279,9 @@ mod tests {
         let mut budget = CatalogBudget {
             used_bytes: MAX_CATALOG_BYTES - 64,
         };
-        assert!(!budget.try_push(&session));
+        assert!(!bool::from(BudgetCheck {
+            budget: &mut budget,
+            session: &session,
+        }));
     }
 }

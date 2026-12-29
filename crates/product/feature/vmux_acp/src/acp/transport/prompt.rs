@@ -1,4 +1,5 @@
-use std::future::Future;
+use std::future::{Future, IntoFuture};
+use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -22,6 +23,29 @@ use super::shared::AcpShared;
 pub(super) const PROMPT_MEDIA_FILE_LIMIT: u64 = 8 * 1024 * 1024;
 const PROMPT_MEDIA_TOTAL_LIMIT: u64 = 64 * 1024 * 1024;
 
+struct MediaBase64Read {
+    path: String,
+    limit: u64,
+}
+
+impl IntoFuture for MediaBase64Read {
+    type Output = Option<(String, u64)>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            task::spawn_blocking(move || {
+                let bytes = BoundedFile::read_regular(&self.path, self.limit).ok()?;
+                let size = u64::try_from(bytes.len()).ok()?;
+                Some((STANDARD.encode(bytes), size))
+            })
+            .await
+            .ok()
+            .flatten()
+        })
+    }
+}
+
 pub(super) struct PromptBuilder {
     capabilities: PromptCapabilities,
 }
@@ -29,17 +53,6 @@ pub(super) struct PromptBuilder {
 impl PromptBuilder {
     pub(super) fn new(capabilities: PromptCapabilities) -> Self {
         Self { capabilities }
-    }
-
-    async fn read_media_base64(path: String, limit: u64) -> Option<(String, u64)> {
-        task::spawn_blocking(move || {
-            let bytes = BoundedFile::read_regular(&path, limit).ok()?;
-            let size = u64::try_from(bytes.len()).ok()?;
-            Some((STANDARD.encode(bytes), size))
-        })
-        .await
-        .ok()
-        .flatten()
     }
 
     pub(super) async fn build_blocks(
@@ -61,7 +74,11 @@ impl PromptBuilder {
                 || (self.capabilities.audio && attachment.mime_type.starts_with("audio/"));
             let limit = PROMPT_MEDIA_FILE_LIMIT.min(remaining_media_bytes);
             let media = if media_supported && attachment.size <= limit && limit > 0 {
-                Self::read_media_base64(attachment.path.clone(), limit).await
+                MediaBase64Read {
+                    path: attachment.path.clone(),
+                    limit,
+                }
+                .await
             } else {
                 None
             };
@@ -174,8 +191,9 @@ impl PromptDispatch {
             PreferredModeDispatch {
                 cx: cx_prompt.clone(),
                 shared: shared.clone(),
+                active_session_id: active_session_id.clone(),
+                preferred_mode,
             }
-            .apply(&active_session_id, preferred_mode)
             .await;
             let prompt = PromptRequest::new(
                 active_session_id,
@@ -196,87 +214,94 @@ impl PromptDispatch {
 struct PreferredModeDispatch {
     cx: ConnectionTo<Agent>,
     shared: Arc<AcpShared>,
+    active_session_id: SessionId,
+    preferred_mode: Option<String>,
 }
 
-impl PreferredModeDispatch {
-    async fn apply(&self, active_session_id: &SessionId, preferred_mode: Option<String>) {
-        let Some(mode_id) = preferred_mode else {
-            return;
-        };
-        let available_mode = self
-            .shared
-            .projection
-            .selection_snapshot()
-            .await
-            .configs
-            .into_iter()
-            .find(|config| config.category.as_deref() == Some("mode"));
-        let Some(mode) = available_mode else {
-            return;
-        };
-        if mode.current_value == mode_id
-            || !mode.values.iter().any(|option| option.value == mode_id)
-        {
-            return;
-        }
-        if let Some(config_id) = mode.config_id.as_ref() {
-            match time::timeout(
-                Duration::from_secs(15),
-                self.cx
-                    .send_request(SetSessionConfigOptionRequest::new(
-                        active_session_id.clone(),
-                        config_id.clone(),
-                        mode_id.clone(),
-                    ))
-                    .block_task(),
-            )
-            .await
+impl IntoFuture for PreferredModeDispatch {
+    type Output = ();
+    type IntoFuture = Pin<Box<dyn Future<Output = ()> + Send>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let Some(mode_id) = self.preferred_mode else {
+                return;
+            };
+            let available_mode = self
+                .shared
+                .projection
+                .selection_snapshot()
+                .await
+                .configs
+                .into_iter()
+                .find(|config| config.category.as_deref() == Some("mode"));
+            let Some(mode) = available_mode else {
+                return;
+            };
+            if mode.current_value == mode_id
+                || !mode.values.iter().any(|option| option.value == mode_id)
             {
-                Ok(Ok(response)) => {
-                    self.shared
-                        .projection
-                        .selected_config(AcpSelectedConfigInput {
-                            config_id: Some(config_id.clone()),
-                            value: mode_id,
-                            config_options: response.config_options,
-                        });
+                return;
+            }
+            if let Some(config_id) = mode.config_id.as_ref() {
+                match time::timeout(
+                    Duration::from_secs(15),
+                    self.cx
+                        .send_request(SetSessionConfigOptionRequest::new(
+                            self.active_session_id,
+                            config_id.clone(),
+                            mode_id.clone(),
+                        ))
+                        .block_task(),
+                )
+                .await
+                {
+                    Ok(Ok(response)) => {
+                        self.shared
+                            .projection
+                            .selected_config(AcpSelectedConfigInput {
+                                config_id: Some(config_id.clone()),
+                                value: mode_id,
+                                config_options: response.config_options,
+                            });
+                    }
+                    Ok(Err(error)) => {
+                        tracing::warn!(target: "acp", sid = %self.shared.sid, "initial mode selection failed: {error}");
+                    }
+                    Err(_) => {
+                        tracing::warn!(target: "acp", sid = %self.shared.sid, "initial mode selection timed out");
+                    }
                 }
-                Ok(Err(error)) => {
-                    tracing::warn!(target: "acp", sid = %self.shared.sid, "initial mode selection failed: {error}");
-                }
-                Err(_) => {
-                    tracing::warn!(target: "acp", sid = %self.shared.sid, "initial mode selection timed out");
+            } else {
+                match time::timeout(
+                    Duration::from_secs(15),
+                    self.cx
+                        .send_request(SetSessionModeRequest::new(
+                            self.active_session_id,
+                            mode_id.clone(),
+                        ))
+                        .block_task(),
+                )
+                .await
+                {
+                    Ok(Ok(_)) => {
+                        self.shared
+                            .projection
+                            .selected_config(AcpSelectedConfigInput {
+                                config_id: None,
+                                value: mode_id,
+                                config_options: Vec::new(),
+                            });
+                    }
+                    Ok(Err(error)) => {
+                        tracing::warn!(target: "acp", sid = %self.shared.sid, "initial mode selection failed: {error}");
+                    }
+                    Err(_) => {
+                        tracing::warn!(target: "acp", sid = %self.shared.sid, "initial mode selection timed out");
+                    }
                 }
             }
-        } else {
-            match time::timeout(
-                Duration::from_secs(15),
-                self.cx
-                    .send_request(SetSessionModeRequest::new(
-                        active_session_id.clone(),
-                        mode_id.clone(),
-                    ))
-                    .block_task(),
-            )
-            .await
-            {
-                Ok(Ok(_)) => {
-                    self.shared
-                        .projection
-                        .selected_config(AcpSelectedConfigInput {
-                            config_id: None,
-                            value: mode_id,
-                            config_options: Vec::new(),
-                        });
-                }
-                Ok(Err(error)) => {
-                    tracing::warn!(target: "acp", sid = %self.shared.sid, "initial mode selection failed: {error}");
-                }
-                Err(_) => {
-                    tracing::warn!(target: "acp", sid = %self.shared.sid, "initial mode selection timed out");
-                }
-            }
-        }
+        })
     }
 }
 
@@ -387,18 +412,24 @@ mod tests {
 
         assert!(
             runtime
-                .block_on(PromptBuilder::read_media_base64(
-                    link.to_string_lossy().into_owned(),
-                    1024
-                ))
+                .block_on(
+                    MediaBase64Read {
+                        path: link.to_string_lossy().into_owned(),
+                        limit: 1024,
+                    }
+                    .into_future()
+                )
                 .is_none()
         );
         assert!(
             runtime
-                .block_on(PromptBuilder::read_media_base64(
-                    fifo.to_string_lossy().into_owned(),
-                    1024
-                ))
+                .block_on(
+                    MediaBase64Read {
+                        path: fifo.to_string_lossy().into_owned(),
+                        limit: 1024,
+                    }
+                    .into_future()
+                )
                 .is_none()
         );
     }

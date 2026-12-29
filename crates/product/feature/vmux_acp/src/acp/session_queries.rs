@@ -1,88 +1,141 @@
+use std::future::{Future, IntoFuture};
 use std::path::PathBuf;
+use std::pin::Pin;
 
 use tokio::sync::{broadcast, oneshot};
 use vmux_api::protocol::ServiceMessage;
 
 use super::{
-    AcpSessionAgentInfo, AcpSessionConfigQuery, AcpSessionStatusQuery, AcpSessions,
-    AuthenticateAcpSession, RebindAcpSession, SnapshotAcpSession, SubscribeAcpSession,
+    AcpSessionAgentInfo, AcpSessionConfigQuery, AcpSessionStatusQuery, AuthenticateAcpSession,
+    RebindAcpSession, SnapshotAcpSession, SubscribeAcpSession,
+};
+use crate::service::remote::{
+    AgentInfoSession, AuthenticateSession, ConfigStateSession, RebindSessionCwd, SnapshotSession,
+    StatusSession, SubscribeSession,
 };
 
-impl AcpSessions {
-    pub async fn authenticate(&self, sid: String, method_id: String) -> bool {
-        let (tx, rx) = oneshot::channel();
-        let response = Some(tx);
-        let req = AuthenticateAcpSession {
-            sid,
-            method_id,
-            response,
-        };
-        self.auths.send(req).is_ok() && rx.await.unwrap_or(false)
-    }
+impl IntoFuture for AuthenticateSession {
+    type Output = bool;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
 
-    pub async fn subscribe(&self, sid: String) -> Option<broadcast::Receiver<ServiceMessage>> {
-        let (tx, rx) = oneshot::channel();
-        let msg = SubscribeAcpSession {
-            sid,
-            response: Some(tx),
-        };
-        self.subscriptions.send(msg).ok()?;
-        rx.await.ok().flatten()
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let (tx, rx) = oneshot::channel();
+            let req = AuthenticateAcpSession {
+                sid: self.sid,
+                method_id: self.method_id,
+                response: Some(tx),
+            };
+            self.sessions.auths.send(req).is_ok() && rx.await.unwrap_or(false)
+        })
     }
+}
 
-    pub async fn snapshot(&self, sid: String) -> Option<ServiceMessage> {
-        let (tx, rx) = oneshot::channel();
-        let msg = SnapshotAcpSession {
-            sid,
-            response: Some(tx),
-        };
-        self.snapshots.send(msg).ok()?;
-        rx.await.ok().flatten()
+impl IntoFuture for SubscribeSession {
+    type Output = Option<broadcast::Receiver<ServiceMessage>>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let (tx, rx) = oneshot::channel();
+            let msg = SubscribeAcpSession {
+                sid: self.sid,
+                response: Some(tx),
+            };
+            self.sessions.subscriptions.send(msg).ok()?;
+            rx.await.ok().flatten()
+        })
     }
+}
 
-    pub async fn agent_info(&self, sid: String) -> Option<ServiceMessage> {
-        let (tx, rx) = oneshot::channel();
-        let msg = AcpSessionAgentInfo {
-            sid,
-            response: Some(tx),
-        };
-        self.agent_infos.send(msg).ok()?;
-        rx.await.ok().flatten()
+impl IntoFuture for SnapshotSession {
+    type Output = Option<ServiceMessage>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let (tx, rx) = oneshot::channel();
+            let msg = SnapshotAcpSession {
+                sid: self.sid,
+                response: Some(tx),
+            };
+            self.sessions.snapshots.send(msg).ok()?;
+            rx.await.ok().flatten()
+        })
     }
+}
 
-    pub async fn config_state(&self, sid: String) -> Option<ServiceMessage> {
-        let (tx, rx) = oneshot::channel();
-        let msg = AcpSessionConfigQuery {
-            sid,
-            response: Some(tx),
-        };
-        self.config_states.send(msg).ok()?;
-        rx.await.ok().flatten()
+impl IntoFuture for AgentInfoSession {
+    type Output = Option<ServiceMessage>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let (tx, rx) = oneshot::channel();
+            let msg = AcpSessionAgentInfo {
+                sid: self.sid,
+                response: Some(tx),
+            };
+            self.sessions.agent_infos.send(msg).ok()?;
+            rx.await.ok().flatten()
+        })
     }
+}
 
-    pub async fn status(&self, sid: String) -> Vec<ServiceMessage> {
-        let (tx, rx) = oneshot::channel();
-        let msg = AcpSessionStatusQuery {
-            sid,
-            response: Some(tx),
-        };
-        if self.statuses.send(msg).is_err() {
-            return Vec::new();
-        }
-        rx.await.unwrap_or_default()
+impl IntoFuture for ConfigStateSession {
+    type Output = Option<ServiceMessage>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let (tx, rx) = oneshot::channel();
+            let msg = AcpSessionConfigQuery {
+                sid: self.sid,
+                response: Some(tx),
+            };
+            self.sessions.config_states.send(msg).ok()?;
+            rx.await.ok().flatten()
+        })
     }
+}
 
-    pub async fn rebind_cwd(&self, sid: String, cwd: PathBuf) -> Result<PathBuf, String> {
-        let (tx, rx) = oneshot::channel();
-        let msg = RebindAcpSession {
-            sid,
-            cwd,
-            response: Some(tx),
-        };
-        self.rebinds
-            .send(msg)
-            .map_err(|_| "ACP session runtime unavailable".to_string())?;
-        rx.await
-            .map_err(|_| "ACP workspace rebind was cancelled".to_string())?
+impl IntoFuture for StatusSession {
+    type Output = Vec<ServiceMessage>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let (tx, rx) = oneshot::channel();
+            let msg = AcpSessionStatusQuery {
+                sid: self.sid,
+                response: Some(tx),
+            };
+            if self.sessions.statuses.send(msg).is_err() {
+                return Vec::new();
+            }
+            rx.await.unwrap_or_default()
+        })
+    }
+}
+
+impl IntoFuture for RebindSessionCwd {
+    type Output = Result<PathBuf, String>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let (tx, rx) = oneshot::channel();
+            let msg = RebindAcpSession {
+                sid: self.sid,
+                cwd: self.cwd,
+                response: Some(tx),
+            };
+            self.sessions
+                .rebinds
+                .send(msg)
+                .map_err(|_| "ACP session runtime unavailable".to_string())?;
+            rx.await
+                .map_err(|_| "ACP workspace rebind was cancelled".to_string())?
+        })
     }
 }

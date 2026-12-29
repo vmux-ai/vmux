@@ -29,22 +29,12 @@ impl ToolApprovalPolicy<'_> {
     }
 
     pub(super) fn is_safe_vmux_cli(&self) -> bool {
-        if !self.is_shell_tool() {
-            return false;
-        }
-        let Some(tokens) = ShellCommand(self.args_json).extract_tokens() else {
-            return false;
-        };
-        SafeVmuxTokens(&tokens).is_allowed()
-    }
-
-    fn is_shell_tool(&self) -> bool {
         let normalized = self.tool_name.trim().to_ascii_lowercase();
         let parts = normalized
             .split(|c: char| c.is_ascii_whitespace() || matches!(c, '-' | '.' | ':' | '_'))
             .filter(|part| !part.is_empty())
             .collect::<Vec<_>>();
-        matches!(
+        let is_shell_tool = matches!(
             parts.as_slice(),
             ["bash"]
                 | ["shell"]
@@ -57,22 +47,77 @@ impl ToolApprovalPolicy<'_> {
                 | ["shell", "command"]
                 | ["run", "terminal", "cmd"]
                 | ["run", "terminal", "command"]
-        )
+        );
+        if !is_shell_tool {
+            return false;
+        }
+        let Some(tokens) = Option::<Vec<String>>::from(ShellCommand(self.args_json)) else {
+            return false;
+        };
+        bool::from(SafeVmuxTokens(&tokens))
     }
 }
 
 struct ShellCommand<'a>(&'a str);
 
-impl ShellCommand<'_> {
-    fn extract_tokens(&self) -> Option<Vec<String>> {
-        let parsed: serde_json::Value = serde_json::from_str(self.0).ok()?;
+impl From<ShellCommand<'_>> for Option<Vec<String>> {
+    fn from(command: ShellCommand<'_>) -> Self {
+        let parsed: serde_json::Value = serde_json::from_str(command.0).ok()?;
         let object = parsed.as_object()?;
         let value = object
             .get("command")
             .or_else(|| object.get("cmd"))
             .or_else(|| object.get("args"))?;
         match value {
-            serde_json::Value::String(command) => Self::tokenize_shell(command),
+            serde_json::Value::String(command) => {
+                if command.chars().any(|c| FORBIDDEN_CHARS.contains(&c)) {
+                    return None;
+                }
+                let mut tokens = Vec::new();
+                let mut current = String::new();
+                let mut in_single = false;
+                let mut in_double = false;
+                let mut escaped = false;
+                let mut has_token = false;
+                for ch in command.chars() {
+                    if escaped {
+                        current.push(ch);
+                        escaped = false;
+                        has_token = true;
+                        continue;
+                    }
+                    match ch {
+                        '\\' if !in_single => {
+                            escaped = true;
+                        }
+                        '\'' if !in_double => {
+                            in_single = !in_single;
+                            has_token = true;
+                        }
+                        '"' if !in_single => {
+                            in_double = !in_double;
+                            has_token = true;
+                        }
+                        c if c.is_ascii_whitespace() && !in_single && !in_double => {
+                            if has_token {
+                                tokens.push(mem::take(&mut current));
+                                has_token = false;
+                            }
+                        }
+                        other => {
+                            current.push(other);
+                            has_token = true;
+                        }
+                    }
+                }
+                if escaped || in_single || in_double {
+                    return None;
+                }
+                if has_token {
+                    tokens.push(current);
+                }
+                (!tokens.is_empty()).then_some(tokens)
+            }
             serde_json::Value::Array(items) => {
                 let mut tokens = Vec::with_capacity(items.len());
                 for item in items {
@@ -87,63 +132,13 @@ impl ShellCommand<'_> {
             _ => None,
         }
     }
-
-    fn tokenize_shell(command: &str) -> Option<Vec<String>> {
-        if command.chars().any(|c| FORBIDDEN_CHARS.contains(&c)) {
-            return None;
-        }
-        let mut tokens = Vec::new();
-        let mut current = String::new();
-        let mut in_single = false;
-        let mut in_double = false;
-        let mut escaped = false;
-        let mut has_token = false;
-        for ch in command.chars() {
-            if escaped {
-                current.push(ch);
-                escaped = false;
-                has_token = true;
-                continue;
-            }
-            match ch {
-                '\\' if !in_single => {
-                    escaped = true;
-                }
-                '\'' if !in_double => {
-                    in_single = !in_single;
-                    has_token = true;
-                }
-                '"' if !in_single => {
-                    in_double = !in_double;
-                    has_token = true;
-                }
-                c if c.is_ascii_whitespace() && !in_single && !in_double => {
-                    if has_token {
-                        tokens.push(mem::take(&mut current));
-                        has_token = false;
-                    }
-                }
-                other => {
-                    current.push(other);
-                    has_token = true;
-                }
-            }
-        }
-        if escaped || in_single || in_double {
-            return None;
-        }
-        if has_token {
-            tokens.push(current);
-        }
-        (!tokens.is_empty()).then_some(tokens)
-    }
 }
 
 struct SafeVmuxTokens<'a>(&'a [String]);
 
-impl SafeVmuxTokens<'_> {
-    fn is_allowed(&self) -> bool {
-        let Some((program, rest)) = self.0.split_first() else {
+impl From<SafeVmuxTokens<'_>> for bool {
+    fn from(tokens: SafeVmuxTokens<'_>) -> Self {
+        let Some((program, rest)) = tokens.0.split_first() else {
             return false;
         };
         if program != "vmux" {
@@ -217,7 +212,7 @@ mod tests {
                 "-o=/tmp/pwn".to_string(),
             ],
         ] {
-            assert!(!SafeVmuxTokens(&args).is_allowed());
+            assert!(!bool::from(SafeVmuxTokens(&args)));
         }
     }
 }
