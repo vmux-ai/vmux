@@ -4,7 +4,7 @@ use serde_json::Value;
 use vmux_api::protocol::{
     AgentListCommands, AgentPayload, AgentRequest, ProcessId, ServiceMessage,
 };
-use vmux_tool::ToolDefinition;
+use vmux_tool::Definition;
 use vmux_transport::service::{ServiceConnection, ServiceRpc};
 
 use crate::protocol::Response;
@@ -38,8 +38,8 @@ impl AgentBridge {
 
     pub(crate) async fn merge_live_commands(
         self,
-        mut definitions: Vec<ToolDefinition>,
-    ) -> Result<Vec<ToolDefinition>, String> {
+        mut definitions: Vec<Definition>,
+    ) -> Result<Vec<Definition>, String> {
         if let Ok(connection) = ServiceConnection::connect_for_profile(self.0.as_deref()).await
             && let Ok(result) = ServiceRpc::query_on(
                 &connection,
@@ -50,7 +50,7 @@ impl AgentBridge {
             && !result.is_error
             && let Ok(commands) = serde_json::from_str(&result.content)
         {
-            definitions = ToolDefinition::merge_commands(definitions, commands)
+            definitions = Definition::merge_commands(definitions, commands)
                 .map_err(|error| error.to_string())?;
         }
         Ok(definitions)

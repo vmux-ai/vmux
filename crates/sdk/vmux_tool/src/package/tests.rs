@@ -6,13 +6,13 @@ use vmux_ecs::OperationBundle;
 use vmux_job::{BlockingSubmit, Lane};
 
 use super::*;
-use crate::ToolOperationSucceeded;
+use crate::OperationSucceeded;
 use crate::io::{Execute, ExecuteOutcome};
 
 struct ForgetFixture {
     app: App,
     directory: tempfile::TempDir,
-    store: ToolStore,
+    store: Store,
     source: Entity,
     provider: Entity,
 }
@@ -20,7 +20,7 @@ struct ForgetFixture {
 impl ForgetFixture {
     fn new() -> Self {
         let directory = tempfile::tempdir().unwrap();
-        let store = ToolStore::new(directory.path(), directory.path());
+        let store = Store::new(directory.path(), directory.path());
         let mut manifest = ToolsManifest::default();
         manifest = std::mem::take(&mut manifest).with_package("npm", "keep", true);
         manifest = std::mem::take(&mut manifest).with_package("npm", "remove", true);
@@ -47,7 +47,7 @@ impl ForgetFixture {
         app.update();
         let provider = app
             .world_mut()
-            .query::<(Entity, &ToolProviderId)>()
+            .query::<(Entity, &ProviderId)>()
             .iter(app.world())
             .find(|(_, id)| id.0.is("npm"))
             .unwrap()
@@ -68,8 +68,8 @@ impl ForgetFixture {
                 OperationBundle::try_new("test.npm.forget").unwrap(),
                 ToolStoreTarget::new(self.source),
                 ToolProviderTarget::new(self.provider),
-                ToolOperationSpec(ToolForgetRequest {
-                    provider: ToolProvider::new("npm"),
+                OperationSpec(ForgetRequest {
+                    provider: Provider::new("npm"),
                     id: "remove".into(),
                 }),
             ))
@@ -83,14 +83,14 @@ impl ForgetFixture {
             let pending = self
                 .app
                 .world_mut()
-                .query::<&ToolPackageRequester>()
+                .query::<&PackageRequester>()
                 .iter(self.app.world())
                 .any(|active| active.0 == requester);
             let finished = self.app.world().get_entity(requester).is_err()
                 || self
                     .app
                     .world()
-                    .get::<ToolOperationFinished>(requester)
+                    .get::<OperationFinished>(requester)
                     .is_some()
                 || self
                     .app
@@ -120,7 +120,7 @@ fn package_forget_commits_configuration_through_the_registered_store_systems() {
         fixture
             .app
             .world()
-            .get::<ToolOperationSucceeded>(request)
+            .get::<OperationSucceeded>(request)
             .is_some()
     );
     let manifest = ToolsManifest::read(&fixture.store.paths.manifest_path()).unwrap();
@@ -149,7 +149,7 @@ fn package_forget_refuses_cancelled_replaced_and_orphaned_configuration_owners()
                     .app
                     .world_mut()
                     .entity_mut(fixture.source)
-                    .insert(ToolStore::new(
+                    .insert(Store::new(
                         fixture.directory.path().join("replacement"),
                         fixture.directory.path(),
                     ));
@@ -174,7 +174,7 @@ fn package_forget_refuses_cancelled_replaced_and_orphaned_configuration_owners()
             fixture
                 .app
                 .world()
-                .get::<ToolOperationSucceeded>(request)
+                .get::<OperationSucceeded>(request)
                 .is_none()
         );
     }
@@ -239,16 +239,16 @@ fn capture(
 struct Fixture {
     app: App,
     directory: tempfile::TempDir,
-    store: ToolStore,
+    store: Store,
     source: Entity,
     provider: Entity,
-    id: ToolProvider,
+    id: Provider,
 }
 
 impl Fixture {
     fn new(provider: &str) -> Self {
         let directory = tempfile::tempdir().unwrap();
-        let store = ToolStore::new(directory.path(), directory.path());
+        let store = Store::new(directory.path(), directory.path());
         let mut manifest = ToolsManifest::default();
         manifest = std::mem::take(&mut manifest).with_package(provider, "keep", true);
         manifest = std::mem::take(&mut manifest).with_package("unrelated", "other", true);
@@ -277,13 +277,10 @@ impl Fixture {
                 crate::tool_inventory::Sequence::default(),
             ))
             .id();
-        let id = ToolProvider::new(provider);
+        let id = Provider::new(provider);
         let provider = app
             .world_mut()
-            .spawn((
-                ToolProviderId(id.clone()),
-                crate::observation::PackageProvider,
-            ))
+            .spawn((ProviderId(id.clone()), crate::observation::PackageProvider))
             .id();
         Self {
             app,
@@ -306,12 +303,12 @@ impl Fixture {
 
     fn request<R: Clone + Send + Sync + 'static>(&mut self, request: R) -> Entity
     where
-        ToolOperationKey: From<R>,
+        OperationKey: From<R>,
     {
         self.app
             .world_mut()
             .spawn((
-                ToolOperationSpec(request),
+                OperationSpec(request),
                 ToolStoreTarget::new(self.source),
                 ToolProviderTarget::new(self.provider),
             ))
@@ -321,7 +318,7 @@ impl Fixture {
     fn drained(&mut self, requester: Entity) -> bool {
         let world = self.app.world_mut();
         !world
-            .query::<&ToolPackageRequester>()
+            .query::<&PackageRequester>()
             .iter(world)
             .any(|active| active.0 == requester)
     }
@@ -374,24 +371,24 @@ fn package_mutations_preserve_other_declarations_and_commit_before_success() {
                     .insert(manifest);
             }
             let requester = match operation {
-                "install" => fixture.request(ToolInstallRequest {
+                "install" => fixture.request(InstallRequest {
                     provider: fixture.id.clone(),
                     id: "alpha".into(),
                 }),
-                "update" => fixture.request(ToolUpdateRequest {
+                "update" => fixture.request(UpdateRequest {
                     provider: fixture.id.clone(),
                     id: "alpha".into(),
                 }),
-                "uninstall" => fixture.request(ToolUninstallRequest {
+                "uninstall" => fixture.request(UninstallRequest {
                     provider: fixture.id.clone(),
                     id: "alpha".into(),
                 }),
-                "adopt" => fixture.request(ToolAdoptRequest {
+                "adopt" => fixture.request(AdoptRequest {
                     provider: fixture.id.clone(),
                     id: "alpha".into(),
                     value: String::new(),
                 }),
-                "forget" => fixture.request(ToolForgetRequest {
+                "forget" => fixture.request(ForgetRequest {
                     provider: fixture.id.clone(),
                     id: "alpha".into(),
                 }),
@@ -403,7 +400,7 @@ fn package_mutations_preserve_other_declarations_and_commit_before_success() {
                     fixture
                         .app
                         .world()
-                        .get::<ToolOperationSucceeded>(requester)
+                        .get::<OperationSucceeded>(requester)
                         .is_none()
                 );
                 assert_eq!(
@@ -446,7 +443,7 @@ fn package_mutations_preserve_other_declarations_and_commit_before_success() {
                 fixture
                     .app
                     .world()
-                    .get::<ToolOperationSucceeded>(requester)
+                    .get::<OperationSucceeded>(requester)
                     .is_some(),
                 "{provider}/{operation}"
             );
@@ -467,13 +464,13 @@ fn canceled_queued_configuration_never_changes_the_manifest() {
         let lease = fixture.store.execution.lease().unwrap();
         let notices = fixture.notifications();
         let requester = if adopt {
-            fixture.request(ToolAdoptRequest {
+            fixture.request(AdoptRequest {
                 provider: fixture.id.clone(),
                 id: "alpha".into(),
                 value: String::new(),
             })
         } else {
-            fixture.request(ToolForgetRequest {
+            fixture.request(ForgetRequest {
                 provider: fixture.id.clone(),
                 id: "keep".into(),
             })
@@ -519,7 +516,7 @@ fn canceled_and_replaced_package_work_retains_its_lease_until_native_drain() {
         "waiting",
     ] {
         let mut fixture = Fixture::new("npm");
-        let requester = fixture.request(ToolInstallRequest {
+        let requester = fixture.request(InstallRequest {
             provider: fixture.id.clone(),
             id: "alpha".into(),
         });
@@ -541,7 +538,7 @@ fn canceled_and_replaced_package_work_retains_its_lease_until_native_drain() {
                     .app
                     .world_mut()
                     .spawn((
-                        ToolProviderId(fixture.id.clone()),
+                        ProviderId(fixture.id.clone()),
                         crate::observation::PackageProvider,
                     ))
                     .id();
@@ -564,7 +561,7 @@ fn canceled_and_replaced_package_work_retains_its_lease_until_native_drain() {
                     .app
                     .world_mut()
                     .entity_mut(fixture.source)
-                    .insert(ToolStore::new(
+                    .insert(Store::new(
                         fixture.directory.path().join("replacement"),
                         fixture.directory.path(),
                     ));
@@ -577,7 +574,7 @@ fn canceled_and_replaced_package_work_retains_its_lease_until_native_drain() {
                     .app
                     .world_mut()
                     .entity_mut(requester)
-                    .insert(ToolOperationSpec(ToolInstallRequest {
+                    .insert(OperationSpec(InstallRequest {
                         provider: fixture.id.clone(),
                         id: "beta".into(),
                     }));
@@ -618,7 +615,7 @@ fn canceled_and_replaced_package_work_retains_its_lease_until_native_drain() {
             fixture
                 .app
                 .world()
-                .get::<ToolOperationSucceeded>(requester)
+                .get::<OperationSucceeded>(requester)
                 .is_none(),
             "{interruption}"
         );
@@ -652,7 +649,7 @@ fn canceled_and_replaced_package_work_retains_its_lease_until_native_drain() {
 fn package_process_and_save_failures_preserve_committed_declarations() {
     for failure in ["process", "save"] {
         let mut fixture = Fixture::new("npm");
-        let requester = fixture.request(ToolInstallRequest {
+        let requester = fixture.request(InstallRequest {
             provider: fixture.id.clone(),
             id: "alpha".into(),
         });
@@ -668,14 +665,14 @@ fn package_process_and_save_failures_preserve_committed_declarations() {
             fixture
                 .app
                 .world()
-                .get::<ToolOperationFailed>(requester)
+                .get::<OperationFailed>(requester)
                 .is_some()
         );
         assert!(
             fixture
                 .app
                 .world()
-                .get::<ToolOperationSucceeded>(requester)
+                .get::<OperationSucceeded>(requester)
                 .is_none()
         );
         assert!(
@@ -696,7 +693,7 @@ fn package_process_and_save_failures_preserve_committed_declarations() {
 fn protected_casks_and_option_like_package_names_never_start_native_mutation() {
     for (provider, name) in [("homebrew-cask", "vmux"), ("npm", "--prefix=/outside")] {
         let mut fixture = Fixture::new(provider);
-        let requester = fixture.request(ToolUninstallRequest {
+        let requester = fixture.request(UninstallRequest {
             provider: fixture.id.clone(),
             id: name.into(),
         });
@@ -705,7 +702,7 @@ fn protected_casks_and_option_like_package_names_never_start_native_mutation() {
             fixture
                 .app
                 .world()
-                .get::<ToolOperationFailed>(requester)
+                .get::<OperationFailed>(requester)
                 .is_some()
         );
         assert!(!fixture.directory.path().join("invocation.json").exists());

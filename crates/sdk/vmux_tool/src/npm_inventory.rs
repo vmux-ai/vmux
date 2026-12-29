@@ -10,7 +10,7 @@ use crate::npm::NpmProvider;
 use crate::observation::{
     Accepted, Finished, Observation, ObserveProviderRequest, ObservedPackage, ObservedTool,
 };
-use crate::state::ToolStatus;
+use crate::state::Status;
 
 pub(crate) struct NpmInventoryPlugin;
 
@@ -208,9 +208,9 @@ fn publish(
         if let Some(packages) = listed.0.get("dependencies").and_then(Value::as_object) {
             for (id, metadata) in packages {
                 let status = if outdated.is_some_and(|outdated| outdated.0.get(id).is_some()) {
-                    ToolStatus::Outdated
+                    Status::Outdated
                 } else {
-                    ToolStatus::Installed
+                    Status::Installed
                 };
                 let version = metadata
                     .get("version")
@@ -291,7 +291,7 @@ mod tests {
     #[test]
     fn native_npm_observations_reconcile_updates_and_preserve_unobserved_declarations() {
         let directory = tempfile::tempdir().unwrap();
-        let store = crate::ToolStore::new(directory.path(), directory.path());
+        let store = crate::Store::new(directory.path(), directory.path());
         let mut manifest = crate::ToolsManifest::default();
         manifest = std::mem::take(&mut manifest).with_package("npm", "declared", true);
         store.paths.write_manifest(&manifest).unwrap();
@@ -315,7 +315,7 @@ mod tests {
             .id();
         app.world_mut().spawn((
             NpmProvider,
-            crate::ToolProviderId(crate::state::ToolProvider::new("npm")),
+            crate::ProviderId(crate::state::Provider::new("npm")),
             crate::observation::Handler,
             crate::observation::PackageProvider,
         ));
@@ -341,14 +341,14 @@ mod tests {
         let mut query = app
             .world_mut()
             .query_filtered::<crate::catalog::ItemData, With<crate::catalog::Item>>();
-        let collected: Vec<(u32, crate::state::ToolItem)> = query
+        let collected: Vec<(u32, crate::state::Item)> = query
             .iter(app.world())
             .filter(|row| row.11.parent() == registry)
             .map(
                 |(_, p, id, name, order, version, icon, detail, status, ops, managed, _)| {
                     (
                         order.0,
-                        crate::state::ToolItem::from((
+                        crate::state::Item::from((
                             p, id, name, version, icon, detail, status, ops, managed,
                         )),
                     )
@@ -368,11 +368,11 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["@scope/tool", "alpha", "beta", "declared"]
         );
-        assert_eq!(items[0].status, ToolStatus::Outdated);
+        assert_eq!(items[0].status, Status::Outdated);
         assert_eq!(items[0].version.as_deref(), Some("2.0.0"));
-        assert_eq!(items[1].status, ToolStatus::Installed);
-        assert_eq!(items[2].status, ToolStatus::Outdated);
-        assert_eq!(items[3].status, ToolStatus::Missing);
+        assert_eq!(items[1].status, Status::Installed);
+        assert_eq!(items[2].status, Status::Outdated);
+        assert_eq!(items[3].status, Status::Missing);
         assert!(items.iter().all(|item| item.managed));
         assert_eq!(snapshot.updates, 2);
         let saved = crate::ToolsManifest::read(&store.paths.manifest_path()).unwrap();

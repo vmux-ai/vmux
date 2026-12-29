@@ -53,7 +53,7 @@ impl Plugin for ToolRegistryPlugin {
                 ToolResolveSet.in_set(ToolCallSet::Resolve),
                 ToolRequestSet.in_set(ToolCallSet::Request),
                 ToolDispatchSet.in_set(ToolCallSet::Dispatch),
-                ToolDispatchFlush.in_set(ToolCallSet::Flush),
+                DispatchFlush.in_set(ToolCallSet::Flush),
             ),
         )
         .add_systems(Update, (catalogs, invocations).in_set(ToolResolveSet))
@@ -68,19 +68,19 @@ impl Plugin for ToolRegistryPlugin {
         )
         .add_systems(
             Update,
-            bevy_ecs::schedule::ApplyDeferred.in_set(ToolDispatchFlush),
+            bevy_ecs::schedule::ApplyDeferred.in_set(DispatchFlush),
         );
     }
 }
 
 #[derive(Clone, Copy)]
-pub struct ToolInputRegistration {
+pub struct InputRegistration {
     pub(crate) name: &'static str,
     pub(crate) parse: fn(Entity, &Name, &JsonArguments, &mut Commands),
 }
 
-impl ToolInputRegistration {
-    pub const fn of<T: ToolInput>() -> Self {
+impl InputRegistration {
+    pub const fn of<T: Input>() -> Self {
         Self {
             name: T::NAME,
             parse: |request, name, arguments, commands| match serde_json::from_value::<T>(
@@ -101,7 +101,7 @@ impl ToolInputRegistration {
     }
 }
 
-pub trait ToolInput: Component + serde::de::DeserializeOwned {
+pub trait Input: Component + serde::de::DeserializeOwned {
     const NAME: &'static str;
 }
 
@@ -141,7 +141,7 @@ fn register(
 }
 
 fn parse(
-    calls: Query<(Entity, &Name, &JsonArguments, &ToolTarget), Added<ToolCall>>,
+    calls: Query<(Entity, &Name, &JsonArguments, &ToolTarget), Added<Call>>,
     tools: Query<&Name, With<RegisteredTool>>,
     inputs: Query<&crate::input::RegisteredToolInput>,
     mut commands: Commands,
@@ -200,11 +200,11 @@ struct ToolRequestFlush;
 pub struct ToolDispatchSet;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, SystemSet)]
-pub struct ToolDispatchFlush;
+pub struct DispatchFlush;
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ToolDefinition {
+pub struct Definition {
     pub name: String,
     pub description: String,
     pub input_schema: JsonSchema,
@@ -228,16 +228,16 @@ type RegisteredToolData = (
 );
 
 #[derive(Component, Clone, Copy)]
-pub struct ToolCatalogQuery;
+pub struct CatalogQuery;
 
 #[derive(Component, Clone, Debug)]
-pub struct ToolCatalog(pub Vec<ToolDefinition>);
+pub struct Catalog(pub Vec<Definition>);
 
 #[derive(Component, Clone, Copy)]
-pub struct ToolInvocation;
+pub struct Invocation;
 
 #[derive(Component, Clone, Copy)]
-pub struct ToolCommandFallback;
+pub struct CommandFallback;
 
 #[derive(Component, Clone, Copy)]
 pub struct UnclaimedToolInvocation;
@@ -256,7 +256,7 @@ fn catalogs(
             Has<AcpSessionContext>,
             Has<AcpTerminalContext>,
         ),
-        Added<ToolCatalogQuery>,
+        Added<CatalogQuery>,
     >,
     tools: Query<RegisteredToolData, With<RegisteredTool>>,
     mut commands: Commands,
@@ -302,7 +302,7 @@ fn catalogs(
             }
             definitions.push((
                 order.0,
-                ToolDefinition {
+                Definition {
                     name: name.as_str().to_string(),
                     description,
                     input_schema: JsonSchema::try_from(schema.0.clone())
@@ -317,9 +317,7 @@ fn catalogs(
             .into_iter()
             .map(|(_, definition)| definition)
             .collect();
-        commands
-            .entity(request_entity)
-            .insert(ToolCatalog(definitions));
+        commands.entity(request_entity).insert(Catalog(definitions));
     }
 }
 
@@ -331,9 +329,9 @@ fn invocations(
             &JsonArguments,
             Has<AcpSessionContext>,
             Has<AcpTerminalContext>,
-            Has<ToolCommandFallback>,
+            Has<CommandFallback>,
         ),
-        Added<ToolInvocation>,
+        Added<Invocation>,
     >,
     tools: Query<RegisteredToolData, With<RegisteredTool>>,
     mut commands: Commands,
@@ -361,7 +359,7 @@ fn invocations(
             }
             commands.entity(request_entity).insert((
                 Name::new(name.as_str().to_string()),
-                ToolCall,
+                Call,
                 ToolTarget::new(tool_entity),
             ));
             matched = Some(());
@@ -373,7 +371,7 @@ fn invocations(
         if command_fallback {
             commands.entity(request_entity).insert((
                 Name::new(normalized.to_string()),
-                ToolCall,
+                Call,
                 UnclaimedToolInvocation,
             ));
         } else {
@@ -386,7 +384,7 @@ fn invocations(
     }
 }
 
-impl From<&Tool> for ToolDefinition {
+impl From<&Tool> for Definition {
     fn from(tool: &Tool) -> Self {
         Self {
             name: tool.name.clone(),
@@ -417,7 +415,7 @@ impl fmt::Display for ToolRegistryError {
 
 impl std::error::Error for ToolRegistryError {}
 
-impl ToolDefinition {
+impl Definition {
     pub fn merge_commands(
         mut definitions: Vec<Self>,
         commands: Vec<AgentCommandTool>,
@@ -447,10 +445,10 @@ impl ToolDefinition {
 }
 
 #[derive(Component, Clone, Debug)]
-pub struct ToolCommand(pub Result<AgentRequest, String>);
+pub struct CommandCall(pub Result<AgentRequest, String>);
 
 #[derive(Component, Clone, Debug)]
-pub struct ToolQuery(pub Result<AgentRequest, String>);
+pub struct QueryCall(pub Result<AgentRequest, String>);
 
 #[derive(Component)]
 struct RegisteredTool;
@@ -489,9 +487,9 @@ impl ToolDispatchError {
 struct NextToolOrder(u32);
 
 #[derive(Clone, Copy, Component)]
-pub struct ToolCall;
+pub struct Call;
 
-pub type AddedTool<T> = (With<ToolCall>, Added<T>);
+pub type AddedTool<T> = (With<Call>, Added<T>);
 
 type ToolTarget = vmux_ecs::EntityTarget<RegisteredTool>;
 

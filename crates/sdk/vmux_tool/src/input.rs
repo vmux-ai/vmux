@@ -3,26 +3,26 @@ use std::marker::PhantomData;
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::Component;
 
-use crate::registry::{ToolInput, ToolInputRegistration};
+use crate::registry::{Input, InputRegistration};
 
 #[derive(Component, Clone, Copy)]
-pub(crate) struct RegisteredToolInput(pub(crate) ToolInputRegistration);
+pub(crate) struct RegisteredToolInput(pub(crate) InputRegistration);
 
-pub struct ToolInputPlugin<T: ToolInput>(PhantomData<fn() -> T>);
+pub struct ToolInputPlugin<T: Input>(PhantomData<fn() -> T>);
 
-impl<T: ToolInput> Default for ToolInputPlugin<T> {
+impl<T: Input> Default for ToolInputPlugin<T> {
     fn default() -> Self {
         Self(PhantomData)
     }
 }
 
-impl<T: ToolInput> Plugin for ToolInputPlugin<T> {
+impl<T: Input> Plugin for ToolInputPlugin<T> {
     fn is_unique(&self) -> bool {
         false
     }
 
     fn build(&self, app: &mut App) {
-        let registration = ToolInputRegistration::of::<T>();
+        let registration = InputRegistration::of::<T>();
         let already_registered = app
             .world_mut()
             .query::<&RegisteredToolInput>()
@@ -43,7 +43,7 @@ mod tests {
     use vmux_ecs::JsonArguments;
     use vmux_feature::manifest::FeaturePlugin;
 
-    use crate::registry::{ToolDispatchError, ToolInvocation, ToolRegistryPlugin};
+    use crate::registry::{Invocation, ToolDispatchError, ToolRegistryPlugin};
 
     struct TestFeature;
 
@@ -71,11 +71,7 @@ mod tests {
     fn invoke(app: &mut App, name: &str, args: serde_json::Value) -> Entity {
         let entity = app
             .world_mut()
-            .spawn((
-                ToolInvocation,
-                Name::new(name.to_string()),
-                JsonArguments(args),
-            ))
+            .spawn((Invocation, Name::new(name.to_string()), JsonArguments(args)))
             .id();
         app.update();
         entity

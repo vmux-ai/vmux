@@ -10,7 +10,7 @@ use super::{
     AgentSimulatorRecordVideo, AgentSimulatorScreenshot, AgentSimulatorSwipe, AgentSimulatorTap,
     AgentSimulatorTypeText, AgentSimulatorUiConfig, AgentSimulatorVisualDiff, SimulatorButton,
 };
-use vmux_tool::{AddedTool, ToolInputPlugin, ToolQuery};
+use vmux_tool::{AddedTool, QueryCall, ToolInputPlugin};
 
 pub struct SimulatorToolPlugin;
 
@@ -451,7 +451,7 @@ fn apply_queries(
     mut commands: Commands,
 ) {
     for (entity, query) in outcomes {
-        commands.entity(entity).insert(ToolQuery(query));
+        commands.entity(entity).insert(QueryCall(query));
     }
 }
 
@@ -459,9 +459,7 @@ fn apply_queries(
 mod tests {
     use super::*;
     use vmux_ecs::JsonArguments;
-    use vmux_tool::{
-        ToolCatalog, ToolCatalogQuery, ToolDispatchError, ToolInvocation, ToolRegistryPlugin,
-    };
+    use vmux_tool::{Catalog, CatalogQuery, Invocation, ToolDispatchError, ToolRegistryPlugin};
 
     struct SimulatorToolFixture;
 
@@ -475,11 +473,11 @@ mod tests {
 
         fn definitions() -> Vec<String> {
             let mut app = Self::app();
-            let request = app.world_mut().spawn(ToolCatalogQuery).id();
+            let request = app.world_mut().spawn(CatalogQuery).id();
             app.update();
             app.world_mut()
                 .entity_mut(request)
-                .take::<ToolCatalog>()
+                .take::<Catalog>()
                 .unwrap()
                 .0
                 .into_iter()
@@ -494,11 +492,11 @@ mod tests {
                 .spawn((
                     Name::new(name.to_string()),
                     JsonArguments(arguments),
-                    ToolInvocation,
+                    Invocation,
                 ))
                 .id();
             app.update();
-            if let Some(query) = app.world_mut().entity_mut(request).take::<ToolQuery>() {
+            if let Some(query) = app.world_mut().entity_mut(request).take::<QueryCall>() {
                 return query.0;
             }
             let error = app

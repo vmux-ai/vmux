@@ -11,7 +11,7 @@ use super::{
     ReturnedFile, ReturningFile, Reverted, Reverting, Saving, Selected, Source, Stage, Target,
 };
 use crate::dotfiles::{AdoptDotfile, DotfileLinkState};
-use vmux_tool::ToolStore;
+use vmux_tool::Store;
 use vmux_tool::io::{
     CleanupPath, FileIdentity, LinkPath, MovePath, MovePathOutcome, ObservePath,
     ObservePathOutcome, PathReceipt, UnlinkPath,
@@ -43,7 +43,7 @@ fn select(
             Entity,
             &CapturedAdoptPath,
             &CapturedPackage,
-            &ToolStore,
+            &Store,
             &OperationState,
         ),
         (

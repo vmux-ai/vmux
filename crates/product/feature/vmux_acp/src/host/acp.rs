@@ -4,7 +4,7 @@ use crate::AcpAgentConfig;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::ProcessAnchor;
-use vmux_tool::ToolProviderBinding;
+use vmux_tool::ProviderBinding;
 use vmux_transport::ServiceRequest;
 
 use self::environment::AcpEnvironment;
@@ -47,7 +47,7 @@ impl Plugin for AgentProviderPlugin {
 
 fn spawn_tool_provider(mut commands: Commands) {
     let provider = commands
-        .spawn(ToolProviderBinding::new::<crate::Feature>(0))
+        .spawn(ProviderBinding::new::<crate::Feature>(0))
         .id();
     commands.entity(provider).insert((
         vmux_tool::observation::Handler,

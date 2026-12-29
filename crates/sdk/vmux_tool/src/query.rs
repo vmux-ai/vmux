@@ -26,14 +26,11 @@ impl Plugin for ToolQueryRuntimePlugin {
     }
 
     fn build(&self, app: &mut App) {
-        if app
-            .world()
-            .contains_resource::<Messages<ToolQueryHandled>>()
-        {
+        if app.world().contains_resource::<Messages<QueryHandled>>() {
             return;
         }
-        app.add_plugins(ServiceMessagePlugin::<ToolQueryRequest>::default())
-            .add_message::<ToolQueryHandled>()
+        app.add_plugins(ServiceMessagePlugin::<QueryRequest>::default())
+            .add_message::<QueryHandled>()
             .add_message::<ServiceRequest>()
             .configure_sets(
                 Update,
@@ -50,12 +47,12 @@ impl Plugin for ToolQueryRuntimePlugin {
 pub struct ToolQueryRouteSet;
 
 #[derive(Message, Clone)]
-pub struct ToolQueryRequest {
+pub struct QueryRequest {
     pub request_id: AgentRequestId,
     pub query: AgentRequest,
 }
 
-impl ServiceMessageVariant for ToolQueryRequest {
+impl ServiceMessageVariant for QueryRequest {
     fn from_service_message(message: &ServiceMessage) -> Option<Self> {
         let ServiceMessage::AgentQuery { request_id, query } = message else {
             return None;
@@ -68,17 +65,17 @@ impl ServiceMessageVariant for ToolQueryRequest {
 }
 
 #[derive(Message, Clone, Copy)]
-pub struct ToolQueryHandled(pub AgentRequestId);
+pub struct QueryHandled(pub AgentRequestId);
 
 #[derive(Message)]
-pub struct ToolQueryMessage<T> {
+pub struct QueryMessage<T> {
     pub request_id: AgentRequestId,
     pub payload: T,
 }
 
 fn reject_unhandled(
-    mut queries: MessageReader<ToolQueryRequest>,
-    mut handled: MessageReader<ToolQueryHandled>,
+    mut queries: MessageReader<QueryRequest>,
+    mut handled: MessageReader<QueryHandled>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     let handled = handled
@@ -113,7 +110,7 @@ mod tests {
         let known = AgentRequestId([1; 16]);
         let unknown = AgentRequestId([2; 16]);
         let anchor = ProcessId([9; 16]);
-        app.world_mut().write_message(ToolQueryRequest {
+        app.world_mut().write_message(QueryRequest {
             request_id: known,
             query: AgentRequest::try_from(AgentPayload(&AgentWorkingDirectory {
                 anchor: Some(anchor),
@@ -121,7 +118,7 @@ mod tests {
             }))
             .unwrap(),
         });
-        app.world_mut().write_message(ToolQueryRequest {
+        app.world_mut().write_message(QueryRequest {
             request_id: unknown,
             query: AgentRequest {
                 id: "unknown@1".to_string(),
@@ -148,7 +145,7 @@ mod tests {
         app.add_plugins(ToolQueryPlugin::<AgentWorkingDirectory>::default());
         let request_id = AgentRequestId([3; 16]);
         let anchor = ProcessId([7; 16]);
-        app.world_mut().write_message(ToolQueryRequest {
+        app.world_mut().write_message(QueryRequest {
             request_id,
             query: AgentRequest::try_from(AgentPayload(&AgentWorkingDirectory {
                 anchor: Some(anchor),
@@ -161,7 +158,7 @@ mod tests {
 
         let routed = app
             .world_mut()
-            .resource_mut::<Messages<ToolQueryMessage<AgentWorkingDirectory>>>()
+            .resource_mut::<Messages<QueryMessage<AgentWorkingDirectory>>>()
             .drain()
             .collect::<Vec<_>>();
         assert_eq!(routed.len(), 1);
@@ -189,7 +186,7 @@ mod tests {
 
         let queries = app
             .world_mut()
-            .resource_mut::<Messages<ToolQueryRequest>>()
+            .resource_mut::<Messages<QueryRequest>>()
             .drain()
             .collect::<Vec<_>>();
         assert_eq!(queries.len(), 1);

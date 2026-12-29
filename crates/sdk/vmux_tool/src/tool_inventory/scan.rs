@@ -8,9 +8,9 @@ use super::{
     ScanSnapshot, Selected, Stage,
 };
 use crate::catalog::{Catalog, Received};
-use crate::state::{ToolProvider, ToolProviderMetadata, ToolsSnapshot};
+use crate::state::{Provider, ProviderMetadata, ToolsSnapshot};
 use crate::storage::{ReadOutcome, ReadSpec, WriteOutcome, WriteSpec};
-use crate::{ToolProviderId, ToolProviderTarget, ToolStore, ToolsManifest};
+use crate::{ProviderId, Store, ToolProviderTarget, ToolsManifest};
 
 pub(super) struct ScanPlugin;
 
@@ -26,11 +26,11 @@ impl Plugin for ScanPlugin {
 }
 
 fn request(
-    mut registry: Query<(Entity, &mut Registry, &mut Catalog, &ToolStore)>,
-    providers: Query<(Entity, &ToolProviderId), With<crate::observation::Handler>>,
+    mut registry: Query<(Entity, &mut Registry, &mut Catalog, &Store)>,
+    providers: Query<(Entity, &ProviderId), With<crate::observation::Handler>>,
     features: Query<&FeatureManifest>,
     scans: Query<(), With<Scan>>,
-    tool_operations: Query<&OperationState, With<EntityTarget<ToolStore>>>,
+    tool_operations: Query<&OperationState, With<EntityTarget<Store>>>,
     pending_tool_operations: Query<(), With<PendingToolOperation>>,
     mut commands: Commands,
 ) {
@@ -49,8 +49,8 @@ fn request(
     let mut metadata = Vec::new();
     for feature in &features {
         for entry in &feature.tool_providers {
-            metadata.push(ToolProviderMetadata {
-                provider: ToolProvider::new(entry.id.clone()),
+            metadata.push(ProviderMetadata {
+                provider: Provider::new(entry.id.clone()),
                 title: entry.title.clone(),
                 title_message_id: entry.title_message_id.clone(),
                 route_title: entry.route_title.clone(),
@@ -195,7 +195,7 @@ fn select(
 fn start(
     selected: Query<(Entity, &ChildOf, Option<&ToolProviderTarget>, &ScanProvider), With<Selected>>,
     scans: Query<(&Scan, &OperationState)>,
-    providers: Query<&ToolProviderId, With<crate::observation::Handler>>,
+    providers: Query<&ProviderId, With<crate::observation::Handler>>,
     mut commands: Commands,
 ) {
     for (child, parent, target, accepted) in &selected {
@@ -239,7 +239,7 @@ fn commit(
             &Scan,
             Option<&OperationTarget>,
             &OperationState,
-            &ToolStore,
+            &Store,
             &Manifest,
             &mut ScanSnapshot,
         ),
@@ -253,13 +253,13 @@ fn commit(
         Entity,
         &ChildOf,
         &ScanProvider,
-        Option<&EntityTarget<ToolProviderId>>,
+        Option<&EntityTarget<ProviderId>>,
         Has<Observed>,
     )>,
-    providers: Query<&ToolProviderId>,
+    providers: Query<&ProviderId>,
     native: Query<&OperationTarget>,
     owners: Query<&EntityTarget<crate::observation::Observation>>,
-    mut registry: Query<(&mut Registry, &ToolStore, &mut ToolsManifest)>,
+    mut registry: Query<(&mut Registry, &Store, &mut ToolsManifest)>,
     mut commands: Commands,
 ) {
     for (entity, scan, target, state, store, manifest, mut snapshot) in &mut scans {
@@ -330,20 +330,16 @@ fn finish_commits(
             &Scan,
             Option<&OperationTarget>,
             &OperationState,
-            &ToolStore,
+            &Store,
             &Manifest,
             &mut ScanSnapshot,
             &WriteOutcome,
         ),
         Without<ImportSink>,
     >,
-    observed: Query<(
-        &ChildOf,
-        &ScanProvider,
-        Option<&EntityTarget<ToolProviderId>>,
-    )>,
-    providers: Query<&ToolProviderId>,
-    mut registry: Query<(&mut Registry, &ToolStore, &mut ToolsManifest)>,
+    observed: Query<(&ChildOf, &ScanProvider, Option<&EntityTarget<ProviderId>>)>,
+    providers: Query<&ProviderId>,
+    mut registry: Query<(&mut Registry, &Store, &mut ToolsManifest)>,
     mut commands: Commands,
 ) {
     for (entity, scan, target, state, store, manifest, mut snapshot, result) in &mut scans {

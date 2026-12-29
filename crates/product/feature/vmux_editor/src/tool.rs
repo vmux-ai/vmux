@@ -13,8 +13,7 @@ use vmux_contract::{AgentOpenBeside, AgentPaneDirection};
 use vmux_ecs::{ProcessAnchor, ToolCallSet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
-    AgentWorkingDirectory, ToolCommand, ToolCommandOutput, ToolExecutionContext, ToolExecutor,
-    ToolInputPlugin,
+    AgentWorkingDirectory, CommandCall, CommandOutput, ExecutionContext, Executor, ToolInputPlugin,
 };
 use vmux_transport::service::ServiceRpc;
 
@@ -64,12 +63,12 @@ struct OpenFileTool {
 
 fn open_file(
     mut commands: Commands,
-    executor: ToolExecutor,
+    executor: Executor,
     requests: Populated<
         (Entity, &Name, Option<&ProcessAnchor>, &OpenFileTool),
         Added<OpenFileTool>,
     >,
-    protocol_requests: Query<&ToolExecutionContext>,
+    protocol_requests: Query<&ExecutionContext>,
 ) {
     for (entity, name, anchor, args) in &requests {
         let target = args
@@ -129,10 +128,10 @@ fn open_file(
                             focus: args.focus,
                         }))
                     });
-                commands.entity(entity).insert(ToolCommand(command));
+                commands.entity(entity).insert(CommandCall(command));
             }
             Err(error) => {
-                commands.entity(entity).insert(ToolCommand(Err(error)));
+                commands.entity(entity).insert(CommandCall(Err(error)));
             }
         }
     }
@@ -234,7 +233,7 @@ impl FileToolExecution<'_> {
             .command(request, self.anchor)
             .await
             .map_err(|error| error.to_string())?;
-        Value::try_from(ToolCommandOutput(result))
+        Value::try_from(CommandOutput(result))
     }
 }
 

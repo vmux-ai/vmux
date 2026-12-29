@@ -14,9 +14,9 @@ use crate::oauth::{
     AuthorizationServer, ClientRegistration, DeviceAuthorization,
     OauthCallback as CallbackListener, OauthTransport as Http, ProtectedResource, TokenResponse,
 };
-use vmux_tool::state::ToolProvider;
+use vmux_tool::state::Provider;
 use vmux_tool::storage::StoreLease;
-use vmux_tool::{ToolInventoryChanged, ToolStore};
+use vmux_tool::{InventoryChanged, Store};
 
 pub(super) struct CommitPlugin;
 
@@ -79,7 +79,7 @@ fn manifest_write(
             Entity,
             &PhaseState,
             &Source,
-            &ToolStore,
+            &Store,
             &McpCatalogServer,
             &OriginalManifest,
             Option<&McpConfigWritten>,
@@ -87,7 +87,7 @@ fn manifest_write(
         ),
         ActiveIdle,
     >,
-    mut changed: MessageWriter<ToolInventoryChanged>,
+    mut changed: MessageWriter<InventoryChanged>,
     mut commands: Commands,
 ) {
     for (entity, phase, source, store, server, _original, written, failure) in &requests {
@@ -107,7 +107,7 @@ fn manifest_write(
                 .entity(entity)
                 .remove::<McpConfigWritten>()
                 .insert(PhaseState(Phase::Complete));
-            changed.write(ToolInventoryChanged(ToolProvider::new("mcp")));
+            changed.write(InventoryChanged(Provider::new("mcp")));
         } else {
             let entry = ServerOverride::Define(crate::mcp_config::ServerSpec::from(server));
             let id = source.id.clone();
@@ -127,7 +127,7 @@ fn rollback(
             Entity,
             &PhaseState,
             &Source,
-            &ToolStore,
+            &Store,
             &Credentials,
             &OriginalManifest,
             &OriginalCredential,
@@ -139,7 +139,7 @@ fn rollback(
         ActiveIdle,
     >,
     mut failures: Query<&mut PrimaryFailure>,
-    mut changed: MessageWriter<ToolInventoryChanged>,
+    mut changed: MessageWriter<InventoryChanged>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
@@ -169,7 +169,7 @@ fn rollback(
                         .0
                         .push_str(&format!("; manifest rollback failed: {error}"));
                 } else {
-                    changed.write(ToolInventoryChanged(ToolProvider::new("mcp")));
+                    changed.write(InventoryChanged(Provider::new("mcp")));
                 }
                 commands
                     .entity(entity)
@@ -259,7 +259,7 @@ fn finish(
             CredentialLease,
         )>();
         commands.entity(entity).remove::<(
-            ToolStore,
+            Store,
             Credentials,
             McpCatalogServer,
             DeviceAuthorization,

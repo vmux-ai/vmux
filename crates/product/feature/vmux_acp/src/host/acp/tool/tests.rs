@@ -10,8 +10,8 @@ use vmux_os::installer::package_path::PackageName;
 use vmux_os::installer::store::PackageStore;
 use vmux_profile::{ActiveProfile, Paths, Profile, ProfileDirectories};
 use vmux_test::{TestDriver, TestJobWake, TestTempDir};
-use vmux_tool::state::ToolAdoptRequest;
-use vmux_tool::{ToolOperationFailed, ToolOperationSucceeded};
+use vmux_tool::state::AdoptRequest;
+use vmux_tool::{OperationFailed, OperationSucceeded};
 
 #[derive(Resource, Default)]
 struct Effects {
@@ -32,10 +32,7 @@ fn native(trigger: On<Add<package::PendingInstall>>, mut effects: ResMut<Effects
     effects.native.push(entity);
 }
 
-fn configuration(
-    trigger: On<Add<ToolOperationSpec<ToolAdoptRequest>>>,
-    mut effects: ResMut<Effects>,
-) {
+fn configuration(trigger: On<Add<OperationSpec<AdoptRequest>>>, mut effects: ResMut<Effects>) {
     effects.configured.push(trigger.event_target());
 }
 
@@ -96,7 +93,7 @@ struct Fixture {
     catalog: Entity,
     operation: Entity,
     provider: Entity,
-    store: ToolStore,
+    store: Store,
     gate: Option<IoGate>,
     _directory: TestTempDir,
 }
@@ -147,7 +144,7 @@ impl Fixture {
                 ProfileDirectories(paths),
             ))
             .id();
-        let captured = ToolStore::new(
+        let captured = Store::new(
             directory.path().join("config"),
             directory.path().join("home"),
         );
@@ -158,7 +155,7 @@ impl Fixture {
         let provider = app
             .world_mut()
             .spawn((
-                ToolProviderId(vmux_tool::state::ToolProvider::new("acp")),
+                ProviderId(vmux_tool::state::Provider::new("acp")),
                 vmux_tool::observation::PackageProvider,
             ))
             .id();
@@ -202,8 +199,8 @@ impl Fixture {
             .world_mut()
             .spawn((
                 OperationBundle::try_new("test.acp.tool").unwrap(),
-                ToolOperationSpec(ToolInstallRequest {
-                    provider: vmux_tool::state::ToolProvider::new("acp"),
+                OperationSpec(InstallRequest {
+                    provider: vmux_tool::state::Provider::new("acp"),
                     id: "agent".into(),
                 }),
                 ToolStoreTarget::new(store),
@@ -257,7 +254,7 @@ fn acp_tool_success_waits_for_typed_configuration_commit() {
         fixture
             .app
             .world()
-            .get::<ToolOperationSucceeded>(fixture.operation)
+            .get::<OperationSucceeded>(fixture.operation)
             .is_none()
     );
     assert!(
@@ -272,7 +269,7 @@ fn acp_tool_success_waits_for_typed_configuration_commit() {
         fixture
             .app
             .world()
-            .get::<ToolOperationSucceeded>(fixture.operation)
+            .get::<OperationSucceeded>(fixture.operation)
             .is_some()
     );
     let committed = vmux_tool::ToolsManifest::read(&fixture.store.paths.manifest_path()).unwrap();
@@ -337,7 +334,7 @@ fn queued_tool_changes_refuse_replaced_profiles_or_catalogs() {
             fixture
                 .app
                 .world()
-                .get::<ToolOperationSucceeded>(fixture.operation)
+                .get::<OperationSucceeded>(fixture.operation)
                 .is_none()
         );
     }
@@ -358,14 +355,14 @@ fn configuration_failure_preserves_manifest_and_refuses_outer_success() {
         fixture
             .app
             .world()
-            .get::<ToolOperationFailed>(fixture.operation)
+            .get::<OperationFailed>(fixture.operation)
             .is_some()
     );
     assert!(
         fixture
             .app
             .world()
-            .get::<ToolOperationSucceeded>(fixture.operation)
+            .get::<OperationSucceeded>(fixture.operation)
             .is_none()
     );
     for child in &fixture.app.world().resource::<Effects>().configured {
@@ -403,7 +400,7 @@ fn configuration_commit_and_retirement_complete_from_native_wakes() {
         fixture
             .app
             .world()
-            .get::<ToolOperationSucceeded>(fixture.operation)
+            .get::<OperationSucceeded>(fixture.operation)
             .is_some()
     );
 }
@@ -473,8 +470,8 @@ fn revoked_acp_configuration_preserves_manifest_and_native_lease_until_drain() {
                     .app
                     .world_mut()
                     .entity_mut(fixture.operation)
-                    .insert(ToolOperationSpec(ToolInstallRequest {
-                        provider: vmux_tool::state::ToolProvider::new("acp"),
+                    .insert(OperationSpec(InstallRequest {
+                        provider: vmux_tool::state::Provider::new("acp"),
                         id: "replacement".into(),
                     }));
             }
@@ -524,7 +521,7 @@ fn revoked_acp_configuration_preserves_manifest_and_native_lease_until_drain() {
             fixture
                 .app
                 .world()
-                .get::<ToolOperationSucceeded>(fixture.operation)
+                .get::<OperationSucceeded>(fixture.operation)
                 .is_none()
         );
     }

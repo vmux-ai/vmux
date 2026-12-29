@@ -3,10 +3,9 @@ use std::time::{Duration, Instant};
 use vmux_ecs::PageOpenRequest;
 use vmux_tool::catalog::Received;
 use vmux_tool::state::{
-    ToolCategory, ToolImportRequest, ToolItem, ToolProvider, ToolProviderMetadata, ToolStatus,
-    ToolsSnapshot,
+    Category, ImportRequest, Item, Provider, ProviderMetadata, Status, ToolsSnapshot,
 };
-use vmux_tool::{ToolStore, ToolsManifest};
+use vmux_tool::{Store, ToolsManifest};
 
 #[derive(Component)]
 struct Captured(ToolsUiState);
@@ -28,14 +27,14 @@ fn capture(
 pub(crate) struct Fixture {
     pub(crate) app: App,
     pub(crate) directory: tempfile::TempDir,
-    pub(crate) store: ToolStore,
+    pub(crate) store: Store,
     pub(crate) registry: Entity,
 }
 
 impl Fixture {
     pub(crate) fn new() -> Self {
         let directory = tempfile::tempdir().unwrap();
-        let store = ToolStore::new(
+        let store = Store::new(
             directory.path().join("config"),
             directory.path().join("home"),
         );
@@ -45,7 +44,7 @@ impl Fixture {
             .unwrap();
         let mut app = App::new();
         app.world_mut()
-            .spawn(vmux_tool::ToolProviderId(ToolProvider::new("npm")));
+            .spawn(vmux_tool::ProviderId(Provider::new("npm")));
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
             vmux_ecs::time::TimePlugin,
@@ -68,15 +67,15 @@ impl Fixture {
             .id();
         app.world_mut().spawn((
             vmux_tool::NpmProvider,
-            vmux_tool::ToolProviderId(ToolProvider::new("npm")),
-            vmux_tool::ToolProviderBinding::new::<crate::Feature>(2),
+            vmux_tool::ProviderId(Provider::new("npm")),
+            vmux_tool::ProviderBinding::new::<crate::Feature>(2),
             vmux_tool::observation::Handler,
             vmux_tool::observation::PackageProvider,
         ));
         let mut providers = Vec::new();
         for (id, title, brewfile) in [("npm", "NPM", false), ("homebrew", "Homebrew", true)] {
-            providers.push(ToolProviderMetadata {
-                provider: ToolProvider::new(id),
+            providers.push(ProviderMetadata {
+                provider: Provider::new(id),
                 title: title.into(),
                 title_message_id: String::new(),
                 route_title: title.into(),
@@ -91,13 +90,13 @@ impl Fixture {
         }
         let mut items = Vec::new();
         for (id, name, status, managed) in [
-            ("alpha", "Alpha", ToolStatus::Installed, true),
-            ("beta", "beta", ToolStatus::Installed, false),
-            ("zebra", "Zebra", ToolStatus::Outdated, false),
-            ("gamma", "Gamma", ToolStatus::Available, true),
+            ("alpha", "Alpha", Status::Installed, true),
+            ("beta", "beta", Status::Installed, false),
+            ("zebra", "Zebra", Status::Outdated, false),
+            ("gamma", "Gamma", Status::Available, true),
         ] {
-            items.push(ToolItem {
-                provider: ToolProvider::new("npm"),
+            items.push(Item {
+                provider: Provider::new("npm"),
                 id: id.into(),
                 name: name.into(),
                 icon: None,
@@ -113,8 +112,8 @@ impl Fixture {
             snapshot: ToolsSnapshot {
                 loaded: true,
                 providers,
-                categories: vec![ToolCategory {
-                    provider: ToolProvider::new("npm"),
+                categories: vec![Category {
+                    provider: Provider::new("npm"),
                     items,
                 }],
                 ..Default::default()
@@ -156,8 +155,8 @@ impl Fixture {
         std::fs::write(&path, format!("{{\"dependencies\":{{\"{name}\":\"1\"}}}}")).unwrap();
         self.app.world_mut().trigger(UiEvent {
             page,
-            payload: ToolImportRequest {
-                provider: ToolProvider::new("npm"),
+            payload: ImportRequest {
+                provider: Provider::new("npm"),
                 value: path.to_string_lossy().into_owned(),
             },
         });
@@ -320,7 +319,7 @@ fn replacing_a_store_refuses_queued_io_and_clears_only_the_old_pending_projectio
     fixture.import(page, "refused");
     fixture.app.update();
     assert_eq!(fixture.state(page).pending.len(), 1);
-    let replacement = ToolStore::new(
+    let replacement = Store::new(
         fixture.directory.path().join("replacement"),
         fixture.store.paths.home(),
     );
@@ -356,7 +355,7 @@ fn replacing_an_admitted_store_refuses_the_next_native_dispatch() {
             .next()
             .is_some()
     );
-    let replacement = ToolStore::new(
+    let replacement = Store::new(
         fixture.directory.path().join("replacement"),
         fixture.store.paths.home(),
     );
@@ -378,7 +377,7 @@ fn replacing_an_admitted_store_refuses_the_next_native_dispatch() {
 #[test]
 fn page_ready_starts_the_initial_scan_once_and_publishes_declared_providers() {
     let directory = tempfile::tempdir().unwrap();
-    let store = ToolStore::new(
+    let store = Store::new(
         directory.path().join("config"),
         directory.path().join("home"),
     );

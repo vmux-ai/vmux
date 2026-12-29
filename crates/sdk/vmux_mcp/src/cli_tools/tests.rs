@@ -8,7 +8,7 @@ use vmux_ecs::OperationState;
 #[test]
 fn cli_adoption_uses_the_selected_home_and_commits_after_linking() {
     let directory = tempfile::tempdir().unwrap();
-    let store = ToolStore::new(
+    let store = Store::new(
         directory.path().join("config"),
         directory.path().join("home"),
     );
@@ -65,7 +65,7 @@ fn cli_adoption_uses_the_selected_home_and_commits_after_linking() {
 #[test]
 fn cli_available_import_uses_the_selected_store_and_preserves_other_packages() {
     let directory = tempfile::tempdir().unwrap();
-    let store = ToolStore::new(
+    let store = Store::new(
         directory.path().join("config"),
         directory.path().join("home"),
     );
@@ -108,7 +108,7 @@ fn cli_available_import_uses_the_selected_store_and_preserves_other_packages() {
 #[test]
 fn cli_physical_import_uses_the_selected_store_and_refuses_duplicate_packages() {
     let directory = tempfile::tempdir().unwrap();
-    let store = ToolStore::new(
+    let store = Store::new(
         directory.path().join("config"),
         directory.path().join("home"),
     );
@@ -164,7 +164,7 @@ fn cli_physical_import_uses_the_selected_store_and_refuses_duplicate_packages() 
 #[test]
 fn cli_apply_and_unlink_share_dotfile_operations_for_the_selected_store() {
     let directory = tempfile::tempdir().unwrap();
-    let store = ToolStore::new(
+    let store = Store::new(
         directory.path().join("config"),
         directory.path().join("home"),
     );
@@ -224,7 +224,7 @@ fn cli_apply_and_unlink_share_dotfile_operations_for_the_selected_store() {
 #[test]
 fn cli_status_uses_canonical_dotfile_plans_for_the_selected_store() {
     let directory = tempfile::tempdir().unwrap();
-    let store = ToolStore::new(
+    let store = Store::new(
         directory.path().join("config"),
         directory.path().join("home"),
     );
@@ -275,7 +275,7 @@ fn cli_status_uses_canonical_dotfile_plans_for_the_selected_store() {
 fn cli_status_cancellation_and_store_replacement_drain_owned_plans() {
     for interruption in ["cancel", "store"] {
         let directory = tempfile::tempdir().unwrap();
-        let store = ToolStore::new(
+        let store = Store::new(
             directory.path().join("config"),
             directory.path().join("home"),
         );
@@ -317,7 +317,7 @@ fn cli_status_cancellation_and_store_replacement_drain_owned_plans() {
                 .entity_mut(request)
                 .insert(OperationState::Canceled);
         } else {
-            app.world_mut().entity_mut(request).insert(ToolStore::new(
+            app.world_mut().entity_mut(request).insert(Store::new(
                 directory.path().join("replacement"),
                 directory.path().join("other-home"),
             ));
@@ -341,7 +341,7 @@ fn cli_status_cancellation_and_store_replacement_drain_owned_plans() {
 #[test]
 fn cli_imports_use_the_selected_store_and_preserve_existing_packages_and_brewfile_comments() {
     let directory = tempfile::tempdir().unwrap();
-    let store = ToolStore::new(directory.path(), directory.path());
+    let store = Store::new(directory.path(), directory.path());
     let mut original = ToolsManifest::default();
     original = std::mem::take(&mut original).with_package("npm", "preserved", true);
     store.paths.write_manifest(&original).unwrap();
@@ -397,7 +397,7 @@ fn cli_imports_use_the_selected_store_and_preserve_existing_packages_and_brewfil
 #[test]
 fn status_holds_one_store_read_until_all_link_counts_are_reported() {
     let directory = tempfile::tempdir().unwrap();
-    let store = ToolStore::new(
+    let store = Store::new(
         directory.path().join("config"),
         directory.path().join("home"),
     );
@@ -494,7 +494,7 @@ fn cancelled_cli_dotfile_requests_return_errors_before_and_after_admission() {
     ] {
         for admitted in [false, true] {
             let directory = tempfile::tempdir().unwrap();
-            let store = ToolStore::new(
+            let store = Store::new(
                 directory.path().join("config"),
                 directory.path().join("home"),
             );
@@ -539,7 +539,7 @@ fn cancelled_cli_dotfile_requests_return_errors_before_and_after_admission() {
                 let deadline = Instant::now() + Duration::from_secs(5);
                 while app
                     .world()
-                    .get::<vmux_tool::ToolStoreOperation>(request)
+                    .get::<vmux_tool::StoreOperation>(request)
                     .is_none()
                 {
                     app.update();
@@ -580,7 +580,7 @@ fn cancelled_cli_dotfile_requests_return_errors_before_and_after_admission() {
 fn status_read_failures_and_pre_cancel_release_the_store() {
     for cancelled in [false, true] {
         let directory = tempfile::tempdir().unwrap();
-        let store = ToolStore::new(
+        let store = Store::new(
             directory.path().join("config"),
             directory.path().join("home"),
         );
@@ -622,7 +622,7 @@ fn status_read_failures_and_pre_cancel_release_the_store() {
 #[test]
 fn status_reports_package_directories_among_more_than_4096_ordinary_entries() {
     let directory = tempfile::tempdir().unwrap();
-    let store = ToolStore::new(
+    let store = Store::new(
         directory.path().join("config"),
         directory.path().join("home"),
     );
@@ -691,7 +691,7 @@ fn status_reports_package_directories_among_more_than_4096_ordinary_entries() {
 #[test]
 fn missing_cli_import_path_refuses_without_creating_storage() {
     let directory = tempfile::tempdir().unwrap();
-    let store = ToolStore::new(directory.path(), directory.path());
+    let store = Store::new(directory.path(), directory.path());
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
@@ -720,7 +720,7 @@ fn missing_cli_import_path_refuses_without_creating_storage() {
 #[test]
 fn cli_mcp_commands_add_disable_and_remove_servers_in_ron() {
     let directory = tempfile::tempdir().unwrap();
-    let store = ToolStore::new(
+    let store = Store::new(
         directory.path().join("config"),
         directory.path().join("home"),
     );

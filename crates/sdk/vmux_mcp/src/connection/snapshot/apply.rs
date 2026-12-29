@@ -17,7 +17,7 @@ use super::{
     SnapshotServerFacts, Stage,
 };
 use crate::{McpResolveOutcome, PendingMcpResolve};
-use vmux_tool::ToolStore;
+use vmux_tool::Store;
 use vmux_tool::storage::StoreLease;
 
 pub(super) struct ApplyPlugin;
@@ -330,7 +330,7 @@ fn finish(
             CredentialLease,
             StoreLease,
             TaskError<StoreLease>,
-            ToolStore,
+            Store,
             auth::Credentials,
             OperationRetained,
             Ready,

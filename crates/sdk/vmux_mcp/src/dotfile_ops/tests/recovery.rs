@@ -11,7 +11,7 @@ use crate::dotfiles::{
     PlanDotfilePackage,
 };
 use vmux_tool::io::CleanupPath;
-use vmux_tool::{ToolOperationFailed, ToolStore, ToolStoreTarget};
+use vmux_tool::{OperationFailed, Store, ToolStoreTarget};
 
 #[test]
 fn dotfile_changes_preserve_brewfile_bytes() {
@@ -116,7 +116,7 @@ fn relative_store_paths_share_one_absolute_native_context() {
     let cwd = std::env::current_dir().unwrap();
     let directory = tempfile::tempdir_in(&cwd).unwrap();
     let relative = directory.path().strip_prefix(&cwd).unwrap();
-    let store = ToolStore::new(relative.join("config"), relative.join("home"));
+    let store = Store::new(relative.join("config"), relative.join("home"));
     let root = directory.path().join("config/tools/dotfiles/shell");
     let home = directory.path().join("home");
     std::fs::create_dir_all(&root).unwrap();
@@ -144,7 +144,7 @@ fn relative_store_paths_share_one_absolute_native_context() {
     let deadline = Instant::now() + Duration::from_secs(5);
     while app.world().get::<LinkedDotfilePackage>(request).is_none() {
         app.update();
-        assert!(app.world().get::<ToolOperationFailed>(request).is_none());
+        assert!(app.world().get::<OperationFailed>(request).is_none());
         assert!(Instant::now() < deadline, "relative link did not complete");
         std::thread::sleep(Duration::from_millis(1));
     }
@@ -195,13 +195,7 @@ fn linking_revalidates_previously_linked_targets_before_commit() {
             .id();
         fixture.finish(link);
         if foreign {
-            assert!(
-                fixture
-                    .app
-                    .world()
-                    .get::<ToolOperationFailed>(link)
-                    .is_some()
-            );
+            assert!(fixture.app.world().get::<OperationFailed>(link).is_some());
             assert_eq!(std::fs::read(&target).unwrap(), b"foreign replacement");
             assert!(
                 vmux_tool::ToolsManifest::read(&fixture.store.paths.manifest_path())
@@ -274,7 +268,7 @@ fn failed_manifest_publication_restores_links_without_another_configuration_writ
         fixture
             .app
             .world()
-            .get::<ToolOperationFailed>(disable)
+            .get::<OperationFailed>(disable)
             .is_some()
     );
     assert!(manifest_path.is_dir());
@@ -335,7 +329,7 @@ fn failed_rollback_retries_when_the_waiter_was_already_queued() {
     while fixture
         .app
         .world()
-        .get::<ToolOperationFailed>(disable)
+        .get::<OperationFailed>(disable)
         .is_none()
     {
         fixture.app.update();
@@ -559,7 +553,7 @@ fn published_configuration_failure_does_not_block_link_restoration() {
             && fixture
                 .app
                 .world()
-                .get::<ToolOperationFailed>(disable)
+                .get::<OperationFailed>(disable)
                 .is_some()
         {
             break;
@@ -610,7 +604,7 @@ fn discovery_distinguishes_a_missing_catalog_from_a_non_directory() {
                 fixture
                     .app
                     .world()
-                    .get::<ToolOperationFailed>(request)
+                    .get::<OperationFailed>(request)
                     .is_some()
             );
             assert!(
@@ -693,7 +687,7 @@ fn queued_planning_rejects_cancelled_replaced_and_deleted_requesters() {
                     .app
                     .world_mut()
                     .entity_mut(fixture.source)
-                    .insert(ToolStore::new(
+                    .insert(Store::new(
                         fixture.directory.path().join("replacement"),
                         fixture.store.paths.home(),
                     ));

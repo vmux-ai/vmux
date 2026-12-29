@@ -14,7 +14,7 @@ use vmux_profile::McpCredentials;
 use vmux_profile::mcp_credentials::{
     McpCredentialStorage, McpCredentialTransaction, McpOauthCredentials,
 };
-use vmux_tool::ToolStore;
+use vmux_tool::Store;
 use zeroize::Zeroize;
 
 mod apply;
@@ -122,7 +122,7 @@ struct SnapshotServerFacts {
 }
 
 fn refresh_on_inventory_change(
-    mut changes: PopulatedMessageReader<vmux_tool::ToolInventoryChanged>,
+    mut changes: PopulatedMessageReader<vmux_tool::InventoryChanged>,
     pages: Query<(Entity, &McpPageState)>,
     mut commands: Commands,
 ) {
@@ -219,13 +219,13 @@ fn start(
         spawned_any = true;
         let (store, config_dir, profile_dir) = match directories {
             Some(paths) => (
-                ToolStore::new(paths.0.config(), paths.0.home()),
+                Store::new(paths.0.config(), paths.0.home()),
                 paths.0.config(),
                 paths.0.profile(),
             ),
             None => {
                 let paths = vmux_profile::Paths::current();
-                (ToolStore::current(), paths.config(), paths.profile())
+                (Store::current(), paths.config(), paths.profile())
             }
         };
         commands.spawn((

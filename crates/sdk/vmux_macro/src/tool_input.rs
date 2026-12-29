@@ -18,7 +18,7 @@ pub(crate) fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
     Ok(quote! {
         #input
 
-        impl #impl_generics ::vmux_tool::ToolInput for #ident #type_generics #where_clause {
+        impl #impl_generics ::vmux_tool::Input for #ident #type_generics #where_clause {
             const NAME: &'static str = #name;
         }
     })
@@ -39,7 +39,7 @@ mod tests {
         };
         let output = expand(input).unwrap().to_string();
 
-        assert!(output.contains("impl :: vmux_tool :: ToolInput for OpenPageTool"));
+        assert!(output.contains("impl :: vmux_tool :: Input for OpenPageTool"));
         assert!(output.contains("const NAME : & 'static str = \"open_page\""));
         assert!(!output.contains("inventory"));
     }

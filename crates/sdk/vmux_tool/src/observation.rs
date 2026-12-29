@@ -1,7 +1,7 @@
 use bevy_ecs::prelude::*;
 
 pub use crate::catalog::{Detail, Icon, Id, Operations, Status, Version};
-use crate::state::{ToolOperationKind, ToolStatus};
+use crate::state::{OperationKind, Status as StateStatus};
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ObservationSet;
@@ -75,8 +75,8 @@ impl ObservedTool {
         version: Option<String>,
         icon: Option<String>,
         detail: String,
-        status: ToolStatus,
-        operations: Vec<ToolOperationKind>,
+        status: StateStatus,
+        operations: Vec<OperationKind>,
     ) -> Self {
         Self {
             id: Id(id),
@@ -108,20 +108,20 @@ impl ObservedPackage {
     }
 }
 
-impl From<(ToolStatus, bool, bool)> for Operations {
-    fn from((status, managed, removable): (ToolStatus, bool, bool)) -> Self {
+impl From<(StateStatus, bool, bool)> for Operations {
+    fn from((status, managed, removable): (StateStatus, bool, bool)) -> Self {
         let mut operations = Vec::new();
-        if !managed && matches!(status, ToolStatus::Installed | ToolStatus::Outdated) {
-            operations.push(ToolOperationKind::Adopt);
+        if !managed && matches!(status, StateStatus::Installed | StateStatus::Outdated) {
+            operations.push(OperationKind::Adopt);
         }
-        if status == ToolStatus::Outdated {
-            operations.push(ToolOperationKind::Update);
+        if status == StateStatus::Outdated {
+            operations.push(OperationKind::Update);
         }
-        if matches!(status, ToolStatus::Available | ToolStatus::Missing) {
-            operations.push(ToolOperationKind::Install);
+        if matches!(status, StateStatus::Available | StateStatus::Missing) {
+            operations.push(OperationKind::Install);
         }
         if removable {
-            operations.push(ToolOperationKind::Uninstall);
+            operations.push(OperationKind::Uninstall);
         }
         Self(operations)
     }

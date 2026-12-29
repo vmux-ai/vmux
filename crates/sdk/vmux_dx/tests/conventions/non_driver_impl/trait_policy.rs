@@ -45,7 +45,7 @@ const ALLOWLISTED_TRAITS: &[(&str, &str)] = &[
     ("crates/sdk/vmux_sdk/src/prelude.rs", "EcsResource"),
     ("crates/sdk/vmux_sdk/src/prelude.rs", "EcsValue"),
     ("crates/sdk/vmux_store/src/schema.rs", "Schema"),
-    ("crates/sdk/vmux_tool/src/registry.rs", "ToolInput"),
+    ("crates/sdk/vmux_tool/src/registry.rs", "Input"),
 ];
 
 #[test]

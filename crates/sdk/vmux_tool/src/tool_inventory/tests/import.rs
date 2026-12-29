@@ -7,7 +7,7 @@ use vmux_ecs::{EntityTarget, OperationRetained, OperationState};
 
 use super::super::*;
 use crate::catalog::Catalog;
-use crate::state::ToolProvider;
+use crate::state::Provider;
 use crate::storage::WriteSpec;
 
 #[derive(Resource, Clone)]
@@ -90,7 +90,7 @@ fn attach_diagnostic(
 struct ImportFixture {
     app: App,
     directory: tempfile::TempDir,
-    store: ToolStore,
+    store: Store,
     registry: Entity,
     provider: Entity,
     requester: Entity,
@@ -99,7 +99,7 @@ struct ImportFixture {
 impl ImportFixture {
     fn new(source: &str) -> Self {
         let directory = tempfile::tempdir().unwrap();
-        let store = ToolStore::new(directory.path(), directory.path());
+        let store = Store::new(directory.path(), directory.path());
         std::fs::create_dir_all(store.paths.root()).unwrap();
         std::fs::write(store.paths.manifest_path(), source).unwrap();
         std::fs::write(directory.path().join("hold"), "").unwrap();
@@ -133,7 +133,7 @@ impl ImportFixture {
             .world_mut()
             .spawn((
                 crate::npm::NpmProvider,
-                ToolProviderId(ToolProvider::new("npm")),
+                ProviderId(Provider::new("npm")),
                 crate::observation::Handler,
                 crate::observation::PackageProvider,
             ))
@@ -141,12 +141,12 @@ impl ImportFixture {
         let requester = app
             .world_mut()
             .spawn((
-                crate::ToolOperationSpec(crate::state::ToolImportRequest {
-                    provider: ToolProvider::new("npm"),
+                crate::OperationSpec(crate::state::ImportRequest {
+                    provider: Provider::new("npm"),
                     value: String::new(),
                 }),
-                EntityTarget::<ToolStore>::new(registry),
-                EntityTarget::<ToolProviderId>::new(provider),
+                EntityTarget::<Store>::new(registry),
+                EntityTarget::<ProviderId>::new(provider),
             ))
             .id();
         Self {
@@ -201,7 +201,7 @@ fn installed_import_saves_observed_packages_and_preserves_other_declarations() {
         fixture
             .app
             .world()
-            .get::<crate::ToolOperationSucceeded>(fixture.requester)
+            .get::<crate::OperationSucceeded>(fixture.requester)
             .unwrap()
             .0,
         "imported 2 npm item(s)"
@@ -247,7 +247,7 @@ fn installed_import_rejects_late_results_after_owner_replacement_or_cancellation
                     .app
                     .world_mut()
                     .spawn((
-                        ToolProviderId(ToolProvider::new("npm")),
+                        ProviderId(Provider::new("npm")),
                         crate::observation::Handler,
                         crate::observation::PackageProvider,
                     ))
@@ -256,7 +256,7 @@ fn installed_import_rejects_late_results_after_owner_replacement_or_cancellation
                     .app
                     .world_mut()
                     .entity_mut(fixture.requester)
-                    .insert(EntityTarget::<ToolProviderId>::new(replacement));
+                    .insert(EntityTarget::<ProviderId>::new(replacement));
             }
             "store-target" => {
                 let replacement = fixture.app.world_mut().spawn(fixture.store.clone()).id();
@@ -264,14 +264,14 @@ fn installed_import_rejects_late_results_after_owner_replacement_or_cancellation
                     .app
                     .world_mut()
                     .entity_mut(fixture.requester)
-                    .insert(EntityTarget::<ToolStore>::new(replacement));
+                    .insert(EntityTarget::<Store>::new(replacement));
             }
             "store" => {
                 fixture
                     .app
                     .world_mut()
                     .entity_mut(fixture.registry)
-                    .insert(ToolStore::new(
+                    .insert(Store::new(
                         fixture.directory.path().join("replacement"),
                         fixture.directory.path(),
                     ));
@@ -311,7 +311,7 @@ fn installed_import_rejects_late_results_after_owner_replacement_or_cancellation
             fixture
                 .app
                 .world()
-                .get::<crate::ToolOperationSucceeded>(fixture.requester)
+                .get::<crate::OperationSucceeded>(fixture.requester)
                 .is_none(),
             "{interruption}"
         );
@@ -389,7 +389,7 @@ fn queued_import_writes_refuse_replaced_owners_and_preserve_committed_configurat
                     .app
                     .world_mut()
                     .entity_mut(fixture.registry)
-                    .insert(ToolStore::new(
+                    .insert(Store::new(
                         fixture.directory.path().join("replacement"),
                         fixture.directory.path(),
                     ));
@@ -416,7 +416,7 @@ fn queued_import_writes_refuse_replaced_owners_and_preserve_committed_configurat
             fixture
                 .app
                 .world()
-                .get::<crate::ToolOperationSucceeded>(fixture.requester)
+                .get::<crate::OperationSucceeded>(fixture.requester)
                 .is_none(),
             "{interruption}"
         );
@@ -462,7 +462,7 @@ fn installed_import_reports_provider_errors_and_diagnostics_without_partial_save
             fixture
                 .app
                 .world()
-                .get::<crate::ToolOperationFailed>(fixture.requester)
+                .get::<crate::OperationFailed>(fixture.requester)
                 .unwrap()
                 .0
                 .contains("fixture")
@@ -471,7 +471,7 @@ fn installed_import_reports_provider_errors_and_diagnostics_without_partial_save
             fixture
                 .app
                 .world()
-                .get::<crate::ToolOperationSucceeded>(fixture.requester)
+                .get::<crate::OperationSucceeded>(fixture.requester)
                 .is_none()
         );
         assert!(fixture.store.execution.lease().is_some());
@@ -489,14 +489,14 @@ fn installed_import_reports_failed_persistence_and_preserves_committed_state() {
         fixture
             .app
             .world()
-            .get::<crate::ToolOperationFailed>(fixture.requester)
+            .get::<crate::OperationFailed>(fixture.requester)
             .is_some()
     );
     assert!(
         fixture
             .app
             .world()
-            .get::<crate::ToolOperationSucceeded>(fixture.requester)
+            .get::<crate::OperationSucceeded>(fixture.requester)
             .is_none()
     );
     assert!(

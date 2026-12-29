@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use vmux_api::JsonSchema;
 use vmux_feature::manifest::ToolDisclosure;
-use vmux_tool::{ToolCatalog, ToolCatalogQuery, ToolDefinition, ToolExecutor};
+use vmux_tool::{Catalog, CatalogQuery, Definition, Executor};
 
 use crate::bridge::AgentBridge;
 use crate::mcp_proxy::{McpEnvConfig, ProcessMcpEnv};
@@ -74,10 +74,10 @@ impl ToolDisclosureMode {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct DisclosureCatalog<'a>(pub(crate) &'a [ToolDefinition]);
+pub(crate) struct DisclosureCatalog<'a>(pub(crate) &'a [Definition]);
 
 impl DisclosureCatalog<'_> {
-    pub(crate) fn compact_tools(self) -> Vec<ToolDefinition> {
+    pub(crate) fn compact_tools(self) -> Vec<Definition> {
         let mut tools = Vec::new();
         for definition in self.0 {
             if definition.disclosure == ToolDisclosure::Eager && definition.group != "meta" {
@@ -88,7 +88,7 @@ impl DisclosureCatalog<'_> {
         tools
     }
 
-    pub(crate) fn meta_tools(self) -> Vec<ToolDefinition> {
+    pub(crate) fn meta_tools(self) -> Vec<Definition> {
         let groups: BTreeSet<&str> = self
             .0
             .iter()
@@ -105,7 +105,7 @@ impl DisclosureCatalog<'_> {
             .iter()
             .filter(|tool| tool.group.as_deref() == Some("meta"))
             .map(|tool| {
-                let mut definition = ToolDefinition::from(tool);
+                let mut definition = Definition::from(tool);
                 if definition.name == ToolDisclosureMode::LIST_TOOLS
                     && let Some(description) = &group_description
                 {
@@ -140,7 +140,7 @@ impl ListToolsQuery {
 
 struct ListToolsRenderer<'a> {
     query: &'a ListToolsQuery,
-    definitions: &'a [ToolDefinition],
+    definitions: &'a [Definition],
 }
 
 impl From<ListToolsRenderer<'_>> for Value {
@@ -261,7 +261,7 @@ impl DescribeToolsQuery {
 
 struct DescribeToolsRenderer {
     query: DescribeToolsQuery,
-    definitions: Vec<ToolDefinition>,
+    definitions: Vec<Definition>,
     external: ExternalListOutcome,
 }
 
@@ -338,13 +338,13 @@ impl DescribeToolsRenderer {
 #[derive(Clone, Copy)]
 pub(crate) struct ExternalCatalog<'a>(pub(crate) &'a ExternalListOutcome);
 
-impl From<ExternalCatalog<'_>> for Vec<ToolDefinition> {
+impl From<ExternalCatalog<'_>> for Vec<Definition> {
     fn from(catalog: ExternalCatalog<'_>) -> Self {
         let mut definitions = Vec::with_capacity(catalog.0.tools.len());
         for tool in &catalog.0.tools {
             let schema = JsonSchema::try_from(tool.input_schema.clone())
                 .unwrap_or_else(|_| JsonSchema::object());
-            definitions.push(ToolDefinition {
+            definitions.push(Definition {
                 name: tool.name.clone(),
                 description: tool.description.clone(),
                 input_schema: schema,
@@ -403,12 +403,9 @@ impl ExternalCatalog<'_> {
 
 fn start_discovery_list(
     mut commands: Commands,
-    executor: ToolExecutor,
+    executor: Executor,
     configs: Query<&McpConfig>,
-    requests: Query<
-        (Entity, &ToolCatalog, &ListToolsQuery),
-        (Added<ToolCatalog>, With<McpRequestId>),
-    >,
+    requests: Query<(Entity, &Catalog, &ListToolsQuery), (Added<Catalog>, With<McpRequestId>)>,
 ) {
     let config = configs.single().ok().cloned();
     for (entity, catalog, query) in &requests {
@@ -420,8 +417,8 @@ fn start_discovery_list(
         let group_filter = query.group.clone();
         commands
             .entity(entity)
-            .remove::<ToolCatalogQuery>()
-            .remove::<ToolCatalog>()
+            .remove::<CatalogQuery>()
+            .remove::<Catalog>()
             .remove::<ListToolsQuery>()
             .insert(executor.spawn(async move {
                 let mut definitions = if external_only {
@@ -440,7 +437,7 @@ fn start_discovery_list(
                     ExternalListOutcome::default()
                 };
                 let catalog = ExternalCatalog(&external);
-                definitions.extend(Vec::<ToolDefinition>::from(catalog));
+                definitions.extend(Vec::<Definition>::from(catalog));
                 let rendered = Value::from(ListToolsRenderer {
                     query: &query,
                     definitions: &definitions,
@@ -452,12 +449,9 @@ fn start_discovery_list(
 
 fn start_discovery_describe(
     mut commands: Commands,
-    executor: ToolExecutor,
+    executor: Executor,
     configs: Query<&McpConfig>,
-    requests: Query<
-        (Entity, &ToolCatalog, &DescribeToolsQuery),
-        (Added<ToolCatalog>, With<McpRequestId>),
-    >,
+    requests: Query<(Entity, &Catalog, &DescribeToolsQuery), (Added<Catalog>, With<McpRequestId>)>,
 ) {
     let config = configs.single().ok().cloned();
     for (entity, catalog, query) in &requests {
@@ -478,8 +472,8 @@ fn start_discovery_describe(
         let external_servers: Vec<String> = external_servers.into_iter().collect();
         commands
             .entity(entity)
-            .remove::<ToolCatalogQuery>()
-            .remove::<ToolCatalog>()
+            .remove::<CatalogQuery>()
+            .remove::<Catalog>()
             .remove::<DescribeToolsQuery>()
             .insert(executor.spawn(async move {
                 let definitions = if external_only || !needs_builtin {

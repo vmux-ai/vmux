@@ -17,7 +17,7 @@ use vmux_tool::io::{
     LinkPath, LinkPathOutcome, PathReceipt, PathReceiptOps, UnlinkPath, UnlinkPathOutcome,
 };
 use vmux_tool::storage::{ManifestOnly, ManifestReceipt, WriteOutcome, WriteSpec};
-use vmux_tool::{ToolOperationFailed, ToolOperationFinished};
+use vmux_tool::{OperationFailed, OperationFinished};
 
 pub(super) struct ApplyPlugin;
 
@@ -97,8 +97,8 @@ fn cleanup_failed(
         return;
     };
     requester.insert((
-        ToolOperationFailed(format!("dotfile rollback failed: {}", failure.0)),
-        ToolOperationFinished,
+        OperationFailed(format!("dotfile rollback failed: {}", failure.0)),
+        OperationFinished,
         OperationState::Failed,
     ));
 }
@@ -115,11 +115,11 @@ fn config_failed(
         return;
     };
     requester.insert((
-        ToolOperationFailed(format!(
+        OperationFailed(format!(
             "dotfile configuration restoration failed: {}",
             failure.0
         )),
-        ToolOperationFinished,
+        OperationFinished,
         OperationState::Failed,
     ));
 }

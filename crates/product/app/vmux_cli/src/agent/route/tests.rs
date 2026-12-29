@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use vmux_ecs::JsonArguments;
 use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_feature::CliCommandPlugin;
-use vmux_tool::ToolCommandFallback;
+use vmux_tool::CommandFallback;
 
 use super::*;
 
@@ -101,7 +101,7 @@ fn dispatch_with_manifest(command: &str, pairs: &[(&str, &[&str])]) -> (App, Ent
 fn routed_tool(app: &mut App) -> (String, Value, bool) {
     let mut query = app
         .world_mut()
-        .query::<(&Name, &JsonArguments, Has<ToolCommandFallback>)>();
+        .query::<(&Name, &JsonArguments, Has<CommandFallback>)>();
     let (name, args, fallback) = query.single(app.world()).unwrap();
     (name.as_str().to_string(), args.0.clone(), fallback)
 }

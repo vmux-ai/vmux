@@ -6,8 +6,8 @@ use super::{
     ImportSink, Manifest, Observed, ProjectedCategory, Reconciled, Registry, Scan, ScanProvider,
     ScanSnapshot, Stage,
 };
-use crate::state::{ToolOperationKind, ToolStatus};
-use crate::{ToolProviderId, ToolStore};
+use crate::state::{OperationKind, Status};
+use crate::{ProviderId, Store};
 
 pub(super) struct ObservePlugin;
 
@@ -53,7 +53,7 @@ fn retire(
         (
             Entity,
             &ChildOf,
-            Option<&EntityTarget<ToolProviderId>>,
+            Option<&EntityTarget<ProviderId>>,
             &ScanProvider,
             &mut OperationState,
         ),
@@ -63,15 +63,15 @@ fn retire(
         (
             &Scan,
             Option<&OperationTarget>,
-            &ToolStore,
+            &Store,
             &OperationState,
             Has<ImportSink>,
         ),
         With<Scan>,
     >,
-    registry: Query<(&Registry, &ToolStore)>,
-    stores: Query<&ToolStore>,
-    providers: Query<&ToolProviderId>,
+    registry: Query<(&Registry, &Store)>,
+    stores: Query<&Store>,
+    providers: Query<&ProviderId>,
 ) {
     for (_, parent, provider, accepted, mut state) in &mut observations {
         let valid = match scans.get(parent.parent()) {
@@ -189,7 +189,7 @@ fn reconcile(
             if owner.parent() != entity {
                 continue;
             }
-            if package && matches!(status.0, ToolStatus::Installed | ToolStatus::Outdated) {
+            if package && matches!(status.0, Status::Installed | Status::Outdated) {
                 manifest.desired = std::mem::take(&mut manifest.desired).with_package(
                     provider.id.id(),
                     &id.0,
@@ -277,7 +277,7 @@ fn project(
             } else {
                 operations.0.clone()
             };
-            items.push(crate::state::ToolItem {
+            items.push(crate::state::Item {
                 provider: provider.id.clone(),
                 id: id.0.clone(),
                 name: name.as_str().to_string(),
@@ -291,7 +291,7 @@ fn project(
         }
         commands
             .entity(entity)
-            .insert(ProjectedCategory(crate::state::ToolCategory {
+            .insert(ProjectedCategory(crate::state::Category {
                 provider: provider.id.clone(),
                 items,
             }));
@@ -306,7 +306,7 @@ fn publish(
             &OperationState,
             &mut ProjectedCategory,
             Option<&crate::observation::Diagnostics>,
-            Option<&EntityTarget<ToolProviderId>>,
+            Option<&EntityTarget<ProviderId>>,
         ),
         Without<Observed>,
     >,
@@ -342,16 +342,16 @@ fn publish(
                     continue;
                 }
                 let provider = category.0.provider.clone();
-                category.0.items.push(crate::state::ToolItem {
+                category.0.items.push(crate::state::Item {
                     provider,
                     id: id.clone(),
                     name: id,
                     icon: None,
                     version: None,
                     detail: "Declared in tools.ron".into(),
-                    status: ToolStatus::Missing,
+                    status: Status::Missing,
                     managed: true,
-                    operations: vec![ToolOperationKind::Install, ToolOperationKind::Forget],
+                    operations: vec![OperationKind::Install, OperationKind::Forget],
                 });
             }
         }

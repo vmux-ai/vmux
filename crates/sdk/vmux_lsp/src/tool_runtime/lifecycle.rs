@@ -3,12 +3,11 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::OperationRetained;
 use vmux_ecs::OperationState;
 use vmux_tool::state::{
-    ToolAdoptRequest, ToolForgetRequest, ToolInstallRequest, ToolOperationKey,
-    ToolUninstallRequest, ToolUpdateRequest,
+    AdoptRequest, ForgetRequest, InstallRequest, OperationKey, UninstallRequest, UpdateRequest,
 };
 use vmux_tool::{
-    ToolOperationFailed, ToolOperationFinished, ToolOperationSpec, ToolOperationSucceeded,
-    ToolProviderTarget, ToolStoreTarget,
+    OperationFailed, OperationFinished, OperationSpec, OperationSucceeded, ToolProviderTarget,
+    ToolStoreTarget,
 };
 
 use super::{
@@ -25,9 +24,9 @@ impl Plugin for LifecyclePlugin {
             Update,
             (
                 (
-                    cancel::<ToolInstallRequest>,
-                    cancel::<ToolUpdateRequest>,
-                    cancel::<ToolUninstallRequest>,
+                    cancel::<InstallRequest>,
+                    cancel::<UpdateRequest>,
+                    cancel::<UninstallRequest>,
                 )
                     .in_set(vmux_ecs::ToolOperationSet::Cancel),
                 cancel_configuration.in_set(vmux_ecs::ToolOperationSet::Cancel),
@@ -46,7 +45,7 @@ fn cancel<R: Clone + Send + Sync + 'static>(
     mut operations: Query<
         (
             &Selection,
-            Option<&ToolOperationSpec<R>>,
+            Option<&OperationSpec<R>>,
             Option<&ToolStoreTarget>,
             Option<&ToolProviderTarget>,
             &mut OperationState,
@@ -58,11 +57,11 @@ fn cancel<R: Clone + Send + Sync + 'static>(
     context: Context,
     mut commands: Commands,
 ) where
-    ToolOperationKey: From<R>,
+    OperationKey: From<R>,
 {
     for (selection, request, store, provider, mut state, preparation, removal) in &mut operations {
         let valid_request = request.is_some_and(|request| {
-            let key = ToolOperationKey::from(request.0.clone());
+            let key = OperationKey::from(request.0.clone());
             key.item_id.trim() == selection.id && key.provider.id() == "lsp"
         });
         if !context.accepts(selection, store, provider) || !valid_request {
@@ -81,7 +80,7 @@ fn cancel<R: Clone + Send + Sync + 'static>(
 
 fn cancel_configuration(
     configurations: Query<(Entity, &ConfigurationFor, &OperationState)>,
-    owners: Query<(&Configuration, &OperationState, Has<ToolOperationFinished>), With<Selection>>,
+    owners: Query<(&Configuration, &OperationState, Has<OperationFinished>), With<Selection>>,
     mut commands: Commands,
 ) {
     for (entity, owner, state) in &configurations {
@@ -129,8 +128,8 @@ fn prepared(
         if !released {
             if let Err(error) = &result.0 {
                 commands.entity(entity).insert((
-                    ToolOperationFailed(error.clone()),
-                    ToolOperationFinished,
+                    OperationFailed(error.clone()),
+                    OperationFinished,
                     OperationState::Failed,
                 ));
             }
@@ -152,8 +151,8 @@ fn prepared(
             commands.entity(entity).insert((
                 Done,
                 OperationState::Failed,
-                ToolOperationFailed(error.clone()),
-                ToolOperationFinished,
+                OperationFailed(error.clone()),
+                OperationFinished,
             ));
             continue;
         }
@@ -171,7 +170,7 @@ fn prepared(
                 ConfigurationFor(entity),
                 ToolStoreTarget::new(selection.store_entity),
                 ToolProviderTarget::new(selection.provider),
-                ToolOperationSpec(ToolAdoptRequest {
+                OperationSpec(AdoptRequest {
                     provider,
                     id: selection.id.clone(),
                     value: String::new(),
@@ -218,8 +217,8 @@ fn removed(
             commands.entity(entity).insert((
                 Done,
                 OperationState::Failed,
-                ToolOperationFailed(error.clone()),
-                ToolOperationFinished,
+                OperationFailed(error.clone()),
+                OperationFinished,
             ));
             continue;
         }
@@ -237,7 +236,7 @@ fn removed(
                 ConfigurationFor(entity),
                 ToolStoreTarget::new(selection.store_entity),
                 ToolProviderTarget::new(selection.provider),
-                ToolOperationSpec(ToolForgetRequest {
+                OperationSpec(ForgetRequest {
                     provider,
                     id: selection.id.clone(),
                 }),
@@ -264,14 +263,11 @@ fn configured(
         ),
     >,
     configured: Query<
-        (
-            Option<&ToolOperationSucceeded>,
-            Option<&ToolOperationFailed>,
-        ),
-        With<ToolOperationFinished>,
+        (Option<&OperationSucceeded>, Option<&OperationFailed>),
+        With<OperationFinished>,
     >,
     context: Context,
-    package_changes: Query<&vmux_tool::ToolPackageRequester>,
+    package_changes: Query<&vmux_tool::PackageRequester>,
     mut commands: Commands,
 ) {
     for (entity, selection, configuration, state, store, provider) in &operations {
@@ -297,18 +293,18 @@ fn configured(
         if success.is_some() {
             operation.insert((
                 OperationState::Succeeded,
-                ToolOperationSucceeded(selection.message.clone()),
+                OperationSucceeded(selection.message.clone()),
             ));
         } else {
             operation.insert((
                 OperationState::Failed,
-                ToolOperationFailed(
+                OperationFailed(
                     failure
                         .map(|failure| failure.0.clone())
                         .unwrap_or_else(|| "LSP package configuration canceled".into()),
                 ),
             ));
         }
-        operation.insert(ToolOperationFinished);
+        operation.insert(OperationFinished);
     }
 }

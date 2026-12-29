@@ -5,8 +5,8 @@ use vmux_ecs::{PageMetadata, UiEvent, UiPageReady, UiState, UiStateWrite};
 use crate::route::ToolRoute;
 use vmux_tool::catalog::{Catalog, Item, ItemData, ProjectionSet};
 use vmux_tool::state::{
-    McpDraftState, McpDraftUpdateRequest, ToolItem, ToolOperationKey, ToolOperationNotice,
-    ToolSelectionKey, ToolsConfirmExtensionRequest, ToolsFilterRequest, ToolsNavigateRequest,
+    Item as StateItem, McpDraftState, McpDraftUpdateRequest, OperationKey, OperationNotice,
+    SelectionKey, ToolsConfirmExtensionRequest, ToolsFilterRequest, ToolsNavigateRequest,
     ToolsRefreshRequest, ToolsSelectRequest, ToolsSnapshot, ToolsUiState, ToolsView,
     ToolsViewModeRequest,
 };
@@ -36,13 +36,13 @@ impl Plugin for ToolPagePlugin {
 #[require(UiState<ToolsUiState>)]
 pub(crate) struct State {
     pub(crate) generation: u64,
-    pub(crate) source: Option<(Entity, vmux_tool::ToolStore)>,
+    pub(crate) source: Option<(Entity, vmux_tool::Store)>,
     pub(crate) route: String,
     query: String,
-    pub(crate) notice: Option<ToolOperationNotice>,
+    pub(crate) notice: Option<OperationNotice>,
     pub(crate) mcp_draft: McpDraftState,
     grid_view: bool,
-    pub(crate) selected: Option<ToolSelectionKey>,
+    pub(crate) selected: Option<SelectionKey>,
     pub(crate) confirm_extension: Option<String>,
     pub(crate) revision: u64,
     emitted: u64,
@@ -76,16 +76,16 @@ pub(crate) struct Context {
     pub(crate) operation_id: u64,
     pub(crate) target: Entity,
     pub(crate) generation: u64,
-    pub(crate) operation: ToolOperationKey,
+    pub(crate) operation: OperationKey,
     pub(crate) registry: Entity,
-    pub(crate) store: vmux_tool::ToolStore,
+    pub(crate) store: vmux_tool::Store,
 }
 
 fn ready(
     trigger: On<UiPageReady>,
     pages: Query<&PageMetadata>,
     mut states: Query<&mut State>,
-    mut registries: Query<(Entity, &vmux_tool::ToolStore, &mut Sequence), With<Registry>>,
+    mut registries: Query<(Entity, &vmux_tool::Store, &mut Sequence), With<Registry>>,
     mut commands: Commands,
 ) {
     let entity = trigger.event().page;
@@ -248,7 +248,7 @@ fn navigate(
 
 fn refresh(
     trigger: On<UiEvent<ToolsRefreshRequest>>,
-    mut registry: Query<(Entity, &vmux_tool::ToolStore, &mut Sequence), With<Registry>>,
+    mut registry: Query<(Entity, &vmux_tool::Store, &mut Sequence), With<Registry>>,
     pages: Query<&PageMetadata>,
     states: Query<(), With<State>>,
     mut commands: Commands,
@@ -288,7 +288,7 @@ fn retire(pages: Query<(Entity, &PageMetadata), With<State>>, mut commands: Comm
 }
 
 fn publish(
-    mut registry: Query<(Entity, &Catalog, &vmux_tool::ToolStore, &mut Sequence), With<Registry>>,
+    mut registry: Query<(Entity, &Catalog, &vmux_tool::Store, &mut Sequence), With<Registry>>,
     items: Query<ItemData, With<Item>>,
     mut states: Query<(Entity, &mut State)>,
     contexts: Query<&Context>,
@@ -297,7 +297,7 @@ fn publish(
     let Ok((registry, catalog, store, mut sequence)) = registry.single_mut() else {
         return;
     };
-    let mut collected: Option<Vec<(u32, ToolItem)>> = None;
+    let mut collected: Option<Vec<(u32, StateItem)>> = None;
     let mut snapshot: Option<ToolsSnapshot> = None;
     for (entity, mut state) in &mut states {
         if !state
@@ -323,7 +323,7 @@ fn publish(
                     |(_, p, id, name, order, version, icon, detail, status, ops, managed, _)| {
                         (
                             order.0,
-                            ToolItem::from((
+                            StateItem::from((
                                 p, id, name, version, icon, detail, status, ops, managed,
                             )),
                         )

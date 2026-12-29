@@ -11,7 +11,7 @@ use crate::dotfiles::{
     DiscoverDotfilePackages, DiscoveredDotfilePackages, DotfilePlan, PlanDotfilePackage,
 };
 use vmux_tool::storage::{ReadOutcome, StoreLease};
-use vmux_tool::{ToolOperationFailed, ToolStore};
+use vmux_tool::{OperationFailed, Store};
 
 pub(super) struct StatusCliPlugin;
 
@@ -30,7 +30,7 @@ fn execute(
     requests: Query<
         (
             Entity,
-            Option<&ToolStore>,
+            Option<&Store>,
             &StatusSource,
             &ReadOutcome,
             Option<&StoreLease>,
@@ -126,8 +126,8 @@ fn discovered(
             Entity,
             &ChildOf,
             Option<&DiscoveredDotfilePackages>,
-            Option<&ToolOperationFailed>,
-            Has<vmux_tool::ToolOperationFinished>,
+            Option<&OperationFailed>,
+            Has<vmux_tool::OperationFinished>,
         ),
         With<StatusDiscovery>,
     >,
@@ -154,7 +154,7 @@ fn discovered(
                 .remove::<(
                     StatusSource,
                     StatusSnapshot,
-                    ToolStore,
+                    Store,
                     StatusCancelled,
                     StoreLease,
                 )>();
@@ -165,7 +165,7 @@ fn discovered(
             commands
                 .entity(parent.parent())
                 .insert(CliOutcome(Err(error.0.clone())))
-                .remove::<(StatusSource, StatusSnapshot, ToolStore, StoreLease)>();
+                .remove::<(StatusSource, StatusSnapshot, Store, StoreLease)>();
             commands.entity(entity).despawn();
             continue;
         }
@@ -183,7 +183,7 @@ fn discovered(
             commands
                 .entity(parent.parent())
                 .insert(CliOutcome::default())
-                .remove::<(StatusSource, StatusSnapshot, ToolStore, StoreLease)>();
+                .remove::<(StatusSource, StatusSnapshot, Store, StoreLease)>();
         } else {
             println!("dotfiles ({})", names.len());
             for (order, name) in names.into_iter().enumerate() {
@@ -218,9 +218,9 @@ fn reported(
             &Name,
             &vmux_ecs::Order,
             Option<&DotfilePlan>,
-            Option<&ToolOperationFailed>,
+            Option<&OperationFailed>,
             Has<Reported>,
-            Has<vmux_tool::ToolOperationFinished>,
+            Has<vmux_tool::OperationFinished>,
         ),
         With<StatusPlan>,
     >,
@@ -300,7 +300,7 @@ fn reported(
         commands.entity(entity).insert(result).remove::<(
             StatusSource,
             StatusSnapshot,
-            ToolStore,
+            Store,
             StatusCancelled,
             StoreLease,
         )>();
@@ -312,7 +312,7 @@ fn cancelled(
         (
             Entity,
             &StatusSource,
-            Option<&ToolStore>,
+            Option<&Store>,
             Option<&OperationState>,
         ),
         Without<CliOutcome>,

@@ -6,7 +6,7 @@ use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_feature::manifest::FeaturePlugin;
 
 use vmux_tool::storage::ReadSpec;
-use vmux_tool::{ToolRuntimePlugin, ToolStore, ToolsManifest};
+use vmux_tool::{Store, ToolRuntimePlugin, ToolsManifest};
 
 mod commands;
 mod mcp_dispatch;
@@ -62,7 +62,7 @@ enum Stage {
 struct PendingToolStatus;
 
 #[derive(Component)]
-struct StatusSource(ToolStore);
+struct StatusSource(Store);
 
 #[derive(Component)]
 struct StatusSnapshot(ToolsManifest);
@@ -157,11 +157,11 @@ struct WaitingMcpSync {
 struct McpCliTarget;
 
 fn route(
-    invocations: Query<(Entity, &CliInvocation, Option<&ToolStore>), Added<CliInvocation>>,
+    invocations: Query<(Entity, &CliInvocation, Option<&Store>), Added<CliInvocation>>,
     mut commands: Commands,
 ) {
     for (entity, invocation, store) in &invocations {
-        let store = store.cloned().unwrap_or_else(ToolStore::current);
+        let store = store.cloned().unwrap_or_else(Store::current);
         let mut entity = commands.entity(entity);
         match invocation.command.as_str() {
             "tool.status" => {

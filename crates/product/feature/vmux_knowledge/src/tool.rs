@@ -5,7 +5,7 @@ use serde::Deserialize;
 use vmux_api::protocol::{AgentPayload, AgentRequest};
 use vmux_ecs::{ProcessAnchor, ToolCallSet};
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_tool::{ToolCommand, ToolInputPlugin};
+use vmux_tool::{CommandCall, ToolInputPlugin};
 
 use crate::host::{
     AgentListKnowledge, AgentOutlineKnowledge, AgentPatchKnowledge, AgentReadKnowledge,
@@ -293,6 +293,6 @@ fn apply_invocations(
     mut commands: Commands,
 ) {
     for (entity, command) in outcomes {
-        commands.entity(entity).insert(ToolCommand(command));
+        commands.entity(entity).insert(CommandCall(command));
     }
 }

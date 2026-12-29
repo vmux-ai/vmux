@@ -10,7 +10,7 @@ use super::{
     Observing, OutputRoot, Package, Preflight, Receipt, Relative, Source, Stage, TargetChecked,
     Walked, Work,
 };
-use vmux_tool::ToolStore;
+use vmux_tool::Store;
 use vmux_tool::io::{
     FileIdentity, ObservePath, ObservePathOutcome, ReadDirectory, ReadDirectoryOutcome,
 };
@@ -36,7 +36,7 @@ impl Plugin for InspectPlugin {
 
 fn observe_roots(
     work: Query<
-        (Entity, &Work, &ToolStore, &OperationState),
+        (Entity, &Work, &Store, &OperationState),
         (With<Before>, Without<Observing>, Without<Failure>),
     >,
     mut commands: Commands,

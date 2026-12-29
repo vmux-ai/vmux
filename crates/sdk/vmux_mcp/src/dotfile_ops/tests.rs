@@ -5,7 +5,7 @@ use vmux_ecs::OperationBundle;
 
 use super::*;
 use crate::dotfiles::PlanDotfilePackage;
-use vmux_tool::{ToolOperationFinished, ToolStore, ToolStoreTarget};
+use vmux_tool::{OperationFinished, Store, ToolStoreTarget};
 
 mod adoption;
 mod recovery;
@@ -13,7 +13,7 @@ mod recovery;
 pub(super) struct Fixture {
     pub(super) app: App,
     pub(super) directory: tempfile::TempDir,
-    pub(super) store: ToolStore,
+    pub(super) store: Store,
     pub(super) source: Entity,
 }
 
@@ -23,7 +23,7 @@ impl Fixture {
         let config = directory.path().join("config");
         let home = directory.path().join("home");
         std::fs::create_dir_all(&home).unwrap();
-        let store = ToolStore::new(config, home);
+        let store = Store::new(config, home);
         store
             .paths
             .write_manifest(&vmux_tool::ToolsManifest::default())
@@ -75,11 +75,7 @@ impl Fixture {
                 .any(|work| work.requester == request);
             if !pending
                 && (self.app.world().get_entity(request).is_err()
-                    || self
-                        .app
-                        .world()
-                        .get::<ToolOperationFinished>(request)
-                        .is_some())
+                    || self.app.world().get::<OperationFinished>(request).is_some())
             {
                 return;
             }

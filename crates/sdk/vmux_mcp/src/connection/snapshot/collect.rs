@@ -12,7 +12,7 @@ use super::{
     Stage,
 };
 use crate::{McpResolveOutcome, PendingMcpResolve, ResolvedServers};
-use vmux_tool::ToolStore;
+use vmux_tool::Store;
 use vmux_tool::storage::StoreLease;
 
 pub(super) struct CollectPlugin;
@@ -38,7 +38,7 @@ impl Plugin for CollectPlugin {
 
 fn store_lease(
     snapshots: Query<
-        (Entity, &ToolStore, Option<&TaskError<StoreLease>>),
+        (Entity, &Store, Option<&TaskError<StoreLease>>),
         (
             With<SnapshotContext>,
             With<SnapshotPaths>,

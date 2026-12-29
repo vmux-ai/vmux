@@ -3,18 +3,16 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationRetained, OperationState, OperationTarget};
 
 use super::{
-    Accepted, Change, Manifest, Outcome, PackageCompletion, Published, Stage, Started,
-    ToolPackageRequester, Waiting,
+    Accepted, Change, Manifest, Outcome, PackageCompletion, PackageRequester, Published, Stage,
+    Started, Waiting,
 };
 use crate::state::{
-    ToolAdoptRequest, ToolForgetRequest, ToolInstallRequest, ToolOperationKey,
-    ToolUninstallRequest, ToolUpdateRequest,
+    AdoptRequest, ForgetRequest, InstallRequest, OperationKey, UninstallRequest, UpdateRequest,
 };
 use crate::storage::{ReadSpec, WriteSpec};
 use crate::{
-    ToolInventoryChanged, ToolOperationFailed, ToolOperationFinished, ToolOperationSpec,
-    ToolOperationSucceeded, ToolProviderId, ToolProviderTarget, ToolStore, ToolStoreTarget,
-    ToolsManifest,
+    InventoryChanged, OperationFailed, OperationFinished, OperationSpec, OperationSucceeded,
+    ProviderId, Store, ToolProviderTarget, ToolStoreTarget, ToolsManifest,
 };
 
 pub(super) struct LifecyclePlugin;
@@ -24,11 +22,11 @@ impl Plugin for LifecyclePlugin {
         app.add_systems(
             Update,
             (
-                retire::<ToolInstallRequest>,
-                retire::<ToolUpdateRequest>,
-                retire::<ToolUninstallRequest>,
-                retire::<ToolAdoptRequest>,
-                retire::<ToolForgetRequest>,
+                retire::<InstallRequest>,
+                retire::<UpdateRequest>,
+                retire::<UninstallRequest>,
+                retire::<AdoptRequest>,
+                retire::<ForgetRequest>,
             )
                 .chain()
                 .in_set(Stage::Retire),
@@ -36,11 +34,11 @@ impl Plugin for LifecyclePlugin {
         .add_systems(
             Update,
             (
-                finish::<ToolInstallRequest>,
-                finish::<ToolUpdateRequest>,
-                finish::<ToolUninstallRequest>,
-                finish::<ToolAdoptRequest>,
-                finish::<ToolForgetRequest>,
+                finish::<InstallRequest>,
+                finish::<UpdateRequest>,
+                finish::<UninstallRequest>,
+                finish::<AdoptRequest>,
+                finish::<ForgetRequest>,
             )
                 .chain()
                 .in_set(Stage::Finish),
@@ -53,8 +51,8 @@ fn retire<R: Clone + Send + Sync + 'static>(
         (
             Entity,
             &Change,
-            &ToolPackageRequester,
-            &ToolStore,
+            &PackageRequester,
+            &Store,
             Option<&OperationTarget>,
             &mut OperationState,
         ),
@@ -64,17 +62,17 @@ fn retire<R: Clone + Send + Sync + 'static>(
         (
             &Waiting,
             &OperationState,
-            Option<&ToolOperationSpec<R>>,
+            Option<&OperationSpec<R>>,
             Option<&ToolStoreTarget>,
             Option<&ToolProviderTarget>,
-            Has<ToolOperationFinished>,
+            Has<OperationFinished>,
         ),
         With<Waiting>,
     >,
-    stores: Query<&ToolStore>,
-    providers: Query<&ToolProviderId, With<crate::observation::ManifestProvider>>,
+    stores: Query<&Store>,
+    providers: Query<&ProviderId, With<crate::observation::ManifestProvider>>,
 ) where
-    ToolOperationKey: From<R>,
+    OperationKey: From<R>,
 {
     for (work, change, requester, captured, target, mut state) in &mut operations {
         if !matches!(*state, OperationState::Pending | OperationState::Running) {
@@ -94,7 +92,7 @@ fn retire<R: Clone + Send + Sync + 'static>(
                         .get(change.provider)
                         .is_ok_and(|p| p.0 == change.id)
                     && request.is_some_and(|request| {
-                        let key = ToolOperationKey::from(request.0.clone());
+                        let key = OperationKey::from(request.0.clone());
                         key.item_id.trim() == change.item && key.provider == change.id
                     })
             }
@@ -111,8 +109,8 @@ fn finish<R: Clone + Send + Sync + 'static>(
         (
             Entity,
             &Change,
-            &ToolPackageRequester,
-            &ToolStore,
+            &PackageRequester,
+            &Store,
             &OperationState,
             Option<&Manifest>,
             Option<&Outcome>,
@@ -126,23 +124,23 @@ fn finish<R: Clone + Send + Sync + 'static>(
         (
             &Waiting,
             &OperationState,
-            Option<&ToolOperationSpec<R>>,
+            Option<&OperationSpec<R>>,
             Option<&ToolStoreTarget>,
             Option<&ToolProviderTarget>,
         ),
         With<Waiting>,
     >,
-    stores: Query<&ToolStore>,
-    providers: Query<&ToolProviderId, With<crate::observation::ManifestProvider>>,
+    stores: Query<&Store>,
+    providers: Query<&ProviderId, With<crate::observation::ManifestProvider>>,
     native: Query<&OperationTarget>,
     mut registry: Query<(
         &mut crate::tool_inventory::Registry,
-        &ToolStore,
+        &Store,
         &mut ToolsManifest,
     )>,
     mut completion: PackageCompletion,
 ) where
-    ToolOperationKey: From<R>,
+    OperationKey: From<R>,
 {
     for (
         work,
@@ -179,7 +177,7 @@ fn finish<R: Clone + Send + Sync + 'static>(
                         .get(change.provider)
                         .is_ok_and(|p| p.0 == change.id)
                     && request.is_some_and(|request| {
-                        let key = ToolOperationKey::from(request.0.clone());
+                        let key = OperationKey::from(request.0.clone());
                         key.item_id.trim() == change.item && key.provider == change.id
                     })
             });
@@ -211,15 +209,14 @@ fn finish<R: Clone + Send + Sync + 'static>(
                     Ok(()) => {
                         completion
                             .changed
-                            .write(ToolInventoryChanged(change.id.clone()));
-                        requester
-                            .insert((Published, ToolOperationSucceeded(change.message.clone())));
+                            .write(InventoryChanged(change.id.clone()));
+                        requester.insert((Published, OperationSucceeded(change.message.clone())));
                     }
                     Err(error) => {
-                        requester.insert(ToolOperationFailed(error));
+                        requester.insert(OperationFailed(error));
                     }
                 }
-                requester.insert(ToolOperationFinished);
+                requester.insert(OperationFinished);
             }
         }
         completion.commands.entity(work).despawn();

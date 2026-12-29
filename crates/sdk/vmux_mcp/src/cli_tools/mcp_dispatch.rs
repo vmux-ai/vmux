@@ -8,7 +8,7 @@ use super::{
     McpCliTarget, Stage, WaitingMcpAuth, WaitingMcpDoctor, WaitingMcpList, WaitingMcpMutation,
     WaitingMcpSync, WaitingMcpTrust,
 };
-use vmux_tool::ToolStore;
+use vmux_tool::Store;
 
 pub(super) struct McpDispatchPlugin;
 
@@ -22,11 +22,11 @@ impl Plugin for McpDispatchPlugin {
 }
 
 fn route_read(
-    invocations: Query<(Entity, &CliInvocation, Option<&ToolStore>), Added<CliInvocation>>,
+    invocations: Query<(Entity, &CliInvocation, Option<&Store>), Added<CliInvocation>>,
     mut commands: Commands,
 ) {
     for (entity, invocation, store) in &invocations {
-        let store = store.cloned().unwrap_or_else(ToolStore::current);
+        let store = store.cloned().unwrap_or_else(Store::current);
         let profile_dir = vmux_profile::Paths::current().profile();
         let mut target = commands.entity(entity);
         match invocation.command.as_str() {
@@ -135,11 +135,11 @@ impl TryFrom<&CliInvocation> for crate::ServerSpec {
 }
 
 fn route_write(
-    invocations: Query<(Entity, &CliInvocation, Option<&ToolStore>), Added<CliInvocation>>,
+    invocations: Query<(Entity, &CliInvocation, Option<&Store>), Added<CliInvocation>>,
     mut commands: Commands,
 ) {
     for (entity, invocation, store) in &invocations {
-        let store = store.cloned().unwrap_or_else(ToolStore::current);
+        let store = store.cloned().unwrap_or_else(Store::current);
         let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
         let value_os = |id: &str| vmux_ecs::cli::CliArgOsValue::from((invocation, id)).0;
         let target_path = if let Some(dir) = value_os("local") {
@@ -227,11 +227,11 @@ fn route_write(
 }
 
 fn route_auth(
-    invocations: Query<(Entity, &CliInvocation, Option<&ToolStore>), Added<CliInvocation>>,
+    invocations: Query<(Entity, &CliInvocation, Option<&Store>), Added<CliInvocation>>,
     mut commands: Commands,
 ) {
     for (entity, invocation, store) in &invocations {
-        let store = store.cloned().unwrap_or_else(ToolStore::current);
+        let store = store.cloned().unwrap_or_else(Store::current);
         let paths = vmux_profile::Paths::current();
         let profile = vmux_profile::Profile::current();
         let profile_dir = paths.profile();
@@ -281,11 +281,11 @@ fn route_auth(
 }
 
 fn route_ops(
-    invocations: Query<(Entity, &CliInvocation, Option<&ToolStore>), Added<CliInvocation>>,
+    invocations: Query<(Entity, &CliInvocation, Option<&Store>), Added<CliInvocation>>,
     mut commands: Commands,
 ) {
     for (entity, invocation, store) in &invocations {
-        let store = store.cloned().unwrap_or_else(ToolStore::current);
+        let store = store.cloned().unwrap_or_else(Store::current);
         let paths = vmux_profile::Paths::current();
         let profile = vmux_profile::Profile::current();
         let profile_dir = paths.profile();

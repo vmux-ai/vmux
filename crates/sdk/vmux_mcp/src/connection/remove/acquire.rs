@@ -7,7 +7,7 @@ use super::super::McpCatalogServer;
 use super::super::auth::{Credentials, Source};
 use super::{ActiveIdle, Credential, CredentialLease, Failure, Manifest, Phase, PhaseState, Stage};
 use crate::mcp_config::{McpConfigLoaded, McpConfigStore};
-use vmux_tool::ToolStore;
+use vmux_tool::Store;
 use vmux_tool::storage::StoreLease;
 
 pub(super) struct AcquirePlugin;
@@ -34,7 +34,7 @@ fn store_lock(
         (
             Entity,
             &PhaseState,
-            &ToolStore,
+            &Store,
             Option<&StoreLease>,
             Option<&TaskError<StoreLease>>,
         ),
@@ -106,7 +106,7 @@ fn read_manifest(
         (
             Entity,
             &PhaseState,
-            &ToolStore,
+            &Store,
             Option<&McpConfigLoaded>,
             Option<&TaskError<McpConfigLoaded>>,
         ),

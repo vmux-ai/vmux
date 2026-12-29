@@ -3,7 +3,7 @@ use bevy_ecs::prelude::{Added, Commands, Component, Entity, IntoScheduleConfigs,
 use serde::Deserialize;
 use vmux_api::protocol::{AgentPayload, AgentRequest};
 use vmux_ecs::{ProcessAnchor, ToolCallSet};
-use vmux_tool::{ToolInputPlugin, ToolQuery};
+use vmux_tool::{QueryCall, ToolInputPlugin};
 
 pub(super) struct InteractToolPlugin;
 
@@ -173,7 +173,7 @@ fn scroll(
                 anchor: anchor.map(|anchor| anchor.0),
             }))
         };
-        commands.entity(entity).insert(ToolQuery(query));
+        commands.entity(entity).insert(QueryCall(query));
     }
 }
 
@@ -195,7 +195,7 @@ fn click(
             reference: args.reference,
             anchor: anchor.map(|anchor| anchor.0),
         }));
-        commands.entity(entity).insert(ToolQuery(query));
+        commands.entity(entity).insert(QueryCall(query));
     }
 }
 
@@ -216,7 +216,7 @@ fn fill(
             submit: args.submit,
             anchor: anchor.map(|anchor| anchor.0),
         }));
-        commands.entity(entity).insert(ToolQuery(query));
+        commands.entity(entity).insert(QueryCall(query));
     }
 }
 
@@ -244,7 +244,7 @@ fn press_key(
                 anchor: anchor.map(|anchor| anchor.0),
             }))
         };
-        commands.entity(entity).insert(ToolQuery(query));
+        commands.entity(entity).insert(QueryCall(query));
     }
 }
 
@@ -266,7 +266,7 @@ fn hover(
             reference: args.reference,
             anchor: anchor.map(|anchor| anchor.0),
         }));
-        commands.entity(entity).insert(ToolQuery(query));
+        commands.entity(entity).insert(QueryCall(query));
     }
 }
 
@@ -289,7 +289,7 @@ fn select(
             value: args.value.clone(),
             anchor: anchor.map(|anchor| anchor.0),
         }));
-        commands.entity(entity).insert(ToolQuery(query));
+        commands.entity(entity).insert(QueryCall(query));
     }
 }
 
@@ -350,7 +350,7 @@ mod tests {
             hover_entity,
             select_entity,
         ] {
-            let query = app.world().get::<ToolQuery>(entity).unwrap();
+            let query = app.world().get::<QueryCall>(entity).unwrap();
             assert!(query.0.is_ok());
         }
     }

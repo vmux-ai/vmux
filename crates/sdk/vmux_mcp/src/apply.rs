@@ -5,12 +5,12 @@ use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarg
 use crate::dotfiles::{AppliedEnabledDotfiles, ApplyEnabledDotfiles};
 use vmux_tool::catalog::{Catalog, Item, ItemData};
 use vmux_tool::observation::PackageProvider;
-use vmux_tool::state::{ToolApplyRequest, ToolInstallRequest, ToolItem, ToolStatus, ToolsSnapshot};
+use vmux_tool::state::{ApplyRequest, InstallRequest, Item as StateItem, Status, ToolsSnapshot};
 use vmux_tool::tool_inventory::Registry;
 use vmux_tool::{
-    ExternalToolOperation, ToolOperationFailed, ToolOperationFinished, ToolOperationRouteSet,
-    ToolOperationSpec, ToolOperationSucceeded, ToolProviderId, ToolProviderTarget, ToolStore,
-    ToolStoreOperation, ToolStoreTarget, ToolTaskSet,
+    ExternalToolOperation, OperationFailed, OperationFinished, OperationSpec, OperationSucceeded,
+    ProviderId, Store, StoreOperation, ToolOperationRouteSet, ToolProviderTarget, ToolStoreTarget,
+    ToolTaskSet,
 };
 
 pub(crate) struct ApplyPlugin;
@@ -31,7 +31,7 @@ impl Plugin for ApplyPlugin {
 #[derive(Component)]
 struct Apply {
     store: Entity,
-    captured: ToolStore,
+    captured: Store,
     release: bool,
     installed: usize,
     linked: usize,
@@ -64,14 +64,14 @@ fn route(
             Has<OperationRetained>,
         ),
         (
-            With<ToolOperationSpec<ToolApplyRequest>>,
+            With<OperationSpec<ApplyRequest>>,
             Without<Apply>,
-            Without<ToolOperationFinished>,
+            Without<OperationFinished>,
         ),
     >,
     registry: Single<(Entity, &Catalog), With<Registry>>,
-    stores: Query<&ToolStore>,
-    providers: Query<(Entity, &ToolProviderId), With<PackageProvider>>,
+    stores: Query<&Store>,
+    providers: Query<(Entity, &ProviderId), With<PackageProvider>>,
     items: Query<ItemData, With<Item>>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
@@ -80,14 +80,14 @@ fn route(
     if !catalog.loaded {
         return;
     }
-    let collected: Vec<(u32, ToolItem)> = items
+    let collected: Vec<(u32, StateItem)> = items
         .iter()
         .filter(|row| row.11.parent() == registry)
         .map(
             |(_, p, id, name, order, version, icon, detail, status, ops, managed, _)| {
                 (
                     order.0,
-                    ToolItem::from((p, id, name, version, icon, detail, status, ops, managed)),
+                    StateItem::from((p, id, name, version, icon, detail, status, ops, managed)),
                 )
             },
         )
@@ -103,7 +103,7 @@ fn route(
         let mut order = 0;
         for category in &snapshot.categories {
             for item in &category.items {
-                if !item.managed || item.status != ToolStatus::Missing {
+                if !item.managed || item.status != Status::Missing {
                     continue;
                 }
                 if !providers
@@ -119,7 +119,7 @@ fn route(
                     Order(order),
                     ChildOf(entity),
                     OperationRetained,
-                    ToolOperationSpec(ToolInstallRequest {
+                    OperationSpec(InstallRequest {
                         provider: item.provider.clone(),
                         id: item.id.clone(),
                     }),
@@ -131,7 +131,7 @@ fn route(
             .entity(entity)
             .remove::<ExternalToolOperation>()
             .insert((
-                ToolStoreOperation,
+                StoreOperation,
                 OperationRetained,
                 OperationState::Running,
                 Apply {
@@ -150,7 +150,7 @@ fn route(
 
 fn cancel(
     parents: Query<(&Apply, &OperationState)>,
-    stores: Query<&ToolStore>,
+    stores: Query<&Store>,
     mut children: Query<
         (&ChildOf, &mut OperationState),
         (
@@ -180,13 +180,13 @@ fn next(
             Entity,
             &ChildOf,
             &Order,
-            &ToolOperationSpec<ToolInstallRequest>,
+            &OperationSpec<InstallRequest>,
             Has<Started>,
             Has<Counted>,
         ),
         With<Install>,
     >,
-    providers: Query<(Entity, &ToolProviderId)>,
+    providers: Query<(Entity, &ProviderId)>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
@@ -224,8 +224,8 @@ fn next(
         let Some(provider) = provider else {
             commands.entity(entity).insert((
                 Started,
-                ToolOperationFailed("tool provider is unavailable".into()),
-                ToolOperationFinished,
+                OperationFailed("tool provider is unavailable".into()),
+                OperationFinished,
             ));
             continue;
         };
@@ -246,11 +246,11 @@ fn collect(
             Entity,
             &ChildOf,
             &OperationState,
-            Option<&ToolOperationSucceeded>,
-            Option<&ToolOperationFailed>,
+            Option<&OperationSucceeded>,
+            Option<&OperationFailed>,
             Option<&AppliedEnabledDotfiles>,
             Has<Install>,
-            Has<ToolOperationFinished>,
+            Has<OperationFinished>,
         ),
         (Or<(With<Install>, With<Link>)>, Without<Counted>),
     >,
@@ -269,7 +269,7 @@ fn collect(
             apply.linked += linked.files;
             commands
                 .entity(entity)
-                .insert((ToolOperationFinished, OperationState::Succeeded));
+                .insert((OperationFinished, OperationState::Succeeded));
         } else if success.is_some() && install {
             apply.installed += 1;
         }
@@ -283,8 +283,8 @@ fn collect(
             commands.entity(owner).insert((
                 OperationState::Failed,
                 Finished,
-                ToolOperationFailed(error),
-                ToolOperationFinished,
+                OperationFailed(error),
+                OperationFinished,
             ));
         }
     }
@@ -337,11 +337,11 @@ fn finish(
         commands.entity(entity).insert((
             OperationState::Succeeded,
             Finished,
-            ToolOperationSucceeded(format!(
+            OperationSucceeded(format!(
                 "installed {} package(s), linked {} file(s)",
                 apply.installed, apply.linked
             )),
-            ToolOperationFinished,
+            OperationFinished,
         ));
     }
 }
@@ -351,7 +351,7 @@ fn release(
     native: Query<&OperationTarget, With<vmux_job::Capture>>,
     hierarchy: Query<(&ChildOf, Option<&OperationTarget>)>,
     targets: Query<&OperationTarget>,
-    stores: Query<&ToolStore>,
+    stores: Query<&Store>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
@@ -408,7 +408,7 @@ mod tests {
     use bevy_ecs::prelude::{Add, Commands, Entity, On, Query, ResMut, Resource, With, Without};
     use vmux_ecs::time::TimePlugin;
     use vmux_tool::catalog::{Catalog, CatalogPlugin, Received};
-    use vmux_tool::state::{ToolCategory, ToolItem, ToolProvider, ToolsSnapshot};
+    use vmux_tool::state::{Category, Item, Provider, ToolsSnapshot};
 
     #[derive(Resource, Default)]
     struct Effects {
@@ -427,7 +427,7 @@ mod tests {
 
     fn observe(
         trigger: On<Add<ToolStoreTarget>>,
-        requests: Query<&ToolOperationSpec<ToolInstallRequest>>,
+        requests: Query<&OperationSpec<InstallRequest>>,
         mut effects: ResMut<Effects>,
     ) {
         if let Ok(request) = requests.get(trigger.event_target()) {
@@ -439,12 +439,8 @@ mod tests {
 
     fn fulfill(
         installs: Query<
-            (
-                Entity,
-                &ToolOperationSpec<ToolInstallRequest>,
-                &OperationState,
-            ),
-            (With<ToolStoreTarget>, Without<ToolOperationFinished>),
+            (Entity, &OperationSpec<InstallRequest>, &OperationState),
+            (With<ToolStoreTarget>, Without<OperationFinished>),
         >,
         links: Query<Entity, (With<ApplyEnabledDotfiles>, Without<AppliedEnabledDotfiles>)>,
         mut effects: ResMut<Effects>,
@@ -463,8 +459,8 @@ mod tests {
             if permitted {
                 commands.entity(entity).insert((
                     OperationState::Succeeded,
-                    ToolOperationSucceeded("installed".into()),
-                    ToolOperationFinished,
+                    OperationSucceeded("installed".into()),
+                    OperationFinished,
                 ));
             }
         }
@@ -498,60 +494,60 @@ mod tests {
                 .spawn((
                     Registry::default(),
                     Catalog::default(),
-                    ToolStore::new(
+                    Store::new(
                         directory.path().join("config"),
                         directory.path().join("home"),
                     ),
                 ))
                 .id();
-            let npm = ToolProvider::new("npm");
-            let acp = ToolProvider::new("acp");
+            let npm = Provider::new("npm");
+            let acp = Provider::new("acp");
             app.world_mut()
-                .spawn((ToolProviderId(npm.clone()), PackageProvider));
+                .spawn((ProviderId(npm.clone()), PackageProvider));
             app.world_mut()
-                .spawn((ToolProviderId(acp.clone()), PackageProvider));
+                .spawn((ProviderId(acp.clone()), PackageProvider));
             app.world_mut().trigger(Received {
                 entity: store,
                 snapshot: ToolsSnapshot {
                     loaded: true,
                     categories: vec![
-                        ToolCategory {
+                        Category {
                             provider: npm.clone(),
                             items: vec![
-                                ToolItem {
+                                Item {
                                     provider: npm.clone(),
                                     id: "first".into(),
                                     name: "first".into(),
                                     icon: None,
                                     version: None,
                                     detail: String::new(),
-                                    status: ToolStatus::Missing,
+                                    status: Status::Missing,
                                     managed: true,
                                     operations: Vec::new(),
                                 },
-                                ToolItem {
+                                Item {
                                     provider: npm.clone(),
                                     id: "unmanaged".into(),
                                     name: "unmanaged".into(),
                                     icon: None,
                                     version: None,
                                     detail: String::new(),
-                                    status: ToolStatus::Missing,
+                                    status: Status::Missing,
                                     managed: false,
                                     operations: Vec::new(),
                                 },
                             ],
                         },
-                        ToolCategory {
+                        Category {
                             provider: acp.clone(),
-                            items: vec![ToolItem {
+                            items: vec![Item {
                                 provider: acp.clone(),
                                 id: "second".into(),
                                 name: "second".into(),
                                 icon: None,
                                 version: None,
                                 detail: String::new(),
-                                status: ToolStatus::Missing,
+                                status: Status::Missing,
                                 managed: true,
                                 operations: Vec::new(),
                             }],
@@ -566,7 +562,7 @@ mod tests {
                 .spawn((
                     OperationBundle::named("test.tools.apply"),
                     ToolStoreTarget::new(store),
-                    ToolOperationSpec(ToolApplyRequest { provider: npm }),
+                    OperationSpec(ApplyRequest { provider: npm }),
                 ))
                 .id();
             Self {
@@ -609,17 +605,13 @@ mod tests {
         assert_eq!(fixture.app.world().resource::<Effects>().links, 0);
         fixture.app.world_mut().resource_mut::<Effects>().permitted = 2;
         let operation = fixture.operation;
-        fixture.until(|app| {
-            app.world()
-                .get::<ToolOperationFinished>(operation)
-                .is_some()
-        });
+        fixture.until(|app| app.world().get::<OperationFinished>(operation).is_some());
         assert_eq!(fixture.app.world().resource::<Effects>().links, 1);
         assert!(
             fixture
                 .app
                 .world()
-                .get::<ToolOperationSucceeded>(fixture.operation)
+                .get::<OperationSucceeded>(fixture.operation)
                 .is_some()
         );
     }
@@ -647,7 +639,7 @@ mod tests {
             fixture
                 .app
                 .world()
-                .get::<ToolOperationSucceeded>(fixture.operation)
+                .get::<OperationSucceeded>(fixture.operation)
                 .is_none()
         );
     }

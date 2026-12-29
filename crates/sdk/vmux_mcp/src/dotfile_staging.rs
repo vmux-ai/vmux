@@ -10,8 +10,7 @@ use vmux_os::installer::temporary::{TemporaryDirectory, TemporaryIoPlugin};
 use vmux_tool::io::PathReceipt;
 use vmux_tool::storage::{ReadOutcome, ReadSpec, StoreLease};
 use vmux_tool::{
-    ToolOperationFailed, ToolOperationFinished, ToolStore, ToolStoreOperation, ToolStoreTarget,
-    ToolsManifest,
+    OperationFailed, OperationFinished, Store, StoreOperation, ToolStoreTarget, ToolsManifest,
 };
 
 mod inspect;
@@ -170,13 +169,13 @@ fn accept(
             Entity,
             &ImportDotfiles,
             Option<&ToolStoreTarget>,
-            Option<&ToolStore>,
+            Option<&Store>,
             Option<&OperationState>,
             Has<OperationRetained>,
         ),
-        (Without<Accepted>, Without<ToolOperationFinished>),
+        (Without<Accepted>, Without<OperationFinished>),
     >,
-    stores: Query<&ToolStore>,
+    stores: Query<&Store>,
     mut commands: Commands,
 ) {
     for (entity, request, target, direct, state, retained) in &requests {
@@ -191,8 +190,8 @@ fn accept(
         };
         let Some(store) = store else {
             commands.entity(entity).insert((
-                ToolOperationFailed("tool store is unavailable".into()),
-                ToolOperationFinished,
+                OperationFailed("tool store is unavailable".into()),
+                OperationFinished,
             ));
             continue;
         };
@@ -212,22 +211,22 @@ fn accept(
         ));
         commands
             .entity(entity)
-            .insert((Accepted, ToolStoreOperation, OperationRetained));
+            .insert((Accepted, StoreOperation, OperationRetained));
     }
 }
 
 fn cancel(
     work: Query<
-        (Entity, &Work, &ToolStore, Has<Saving>, Has<Committed>),
+        (Entity, &Work, &Store, Has<Saving>, Has<Committed>),
         (Without<Failure>, Without<Rollback>),
     >,
     requests: Query<(
         Option<&ImportDotfiles>,
         Option<&ToolStoreTarget>,
-        Option<&ToolStore>,
+        Option<&Store>,
         Option<&OperationState>,
     )>,
-    stores: Query<&ToolStore>,
+    stores: Query<&Store>,
     mut commands: Commands,
 ) {
     for (entity, work, store, saving, committed) in &work {
@@ -280,7 +279,7 @@ fn cancel_children(
 
 fn begin(
     work: Query<
-        (Entity, &Work, &ToolStore, &OperationState),
+        (Entity, &Work, &Store, &OperationState),
         (Without<Before>, Without<Loading>, Without<Failure>),
     >,
     wake: Option<Res<vmux_ecs::JobWake>>,

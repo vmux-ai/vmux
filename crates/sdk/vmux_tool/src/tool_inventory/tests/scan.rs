@@ -5,7 +5,7 @@ use vmux_ecs::OperationState;
 
 use super::super::*;
 use crate::catalog::{Catalog, Item, ItemData};
-use crate::state::{ToolOperationKind, ToolProvider, ToolStatus, ToolsSnapshot};
+use crate::state::{OperationKind, Provider, Status, ToolsSnapshot};
 use crate::storage::WriteSpec;
 
 #[derive(Component)]
@@ -28,7 +28,7 @@ fn observe_fixture(
     trigger: On<crate::observation::ObserveProviderRequest>,
     providers: Query<(), With<FixtureProvider>>,
     observations: Query<&ChildOf, With<crate::observation::Observation>>,
-    scans: Query<&ToolStore, With<Scan>>,
+    scans: Query<&Store, With<Scan>>,
     mut submit: vmux_job::BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -90,9 +90,9 @@ fn receive_fixture(
             continue;
         }
         let operations = match provider.id.id() {
-            "dotfiles" => vec![ToolOperationKind::Link, ToolOperationKind::Unlink],
-            "mcp" => vec![ToolOperationKind::Forget],
-            _ => vec![ToolOperationKind::Uninstall],
+            "dotfiles" => vec![OperationKind::Link, OperationKind::Unlink],
+            "mcp" => vec![OperationKind::Forget],
+            _ => vec![OperationKind::Uninstall],
         };
         let item = commands
             .spawn((
@@ -103,7 +103,7 @@ fn receive_fixture(
                     Some("1".into()),
                     Some("fixture.svg".into()),
                     String::new(),
-                    ToolStatus::Installed,
+                    Status::Installed,
                     operations,
                 ),
             ))
@@ -131,7 +131,7 @@ impl InventoryFixture {
     fn new(source: &str, hold: bool, provider: &str) -> Self {
         IoTaskPool::get_or_init(|| bevy_tasks::TaskPoolBuilder::new().num_threads(2).build());
         let directory = tempfile::tempdir().unwrap();
-        let store = ToolStore::new(directory.path(), directory.path());
+        let store = Store::new(directory.path(), directory.path());
         std::fs::create_dir_all(store.paths.root()).unwrap();
         std::fs::write(store.paths.manifest_path(), source).unwrap();
         if hold {
@@ -157,7 +157,7 @@ impl InventoryFixture {
         let provider = app
             .world_mut()
             .spawn((
-                ToolProviderId(ToolProvider::new(provider)),
+                ProviderId(Provider::new(provider)),
                 FixtureProvider,
                 crate::observation::Handler,
             ))
@@ -212,14 +212,14 @@ impl InventoryFixture {
             .app
             .world_mut()
             .query_filtered::<ItemData, With<Item>>();
-        let items: Vec<(u32, crate::state::ToolItem)> = query
+        let items: Vec<(u32, crate::state::Item)> = query
             .iter(self.app.world())
             .filter(|row| row.11.parent() == self.registry)
             .map(
                 |(_, p, id, name, order, version, icon, detail, status, ops, managed, _)| {
                     (
                         order.0,
-                        crate::state::ToolItem::from((
+                        crate::state::Item::from((
                             p, id, name, version, icon, detail, status, ops, managed,
                         )),
                     )
@@ -252,7 +252,7 @@ impl std::task::Wake for ScanWake {
 fn completed_provider_observation_wakes_the_next_inventory_step() {
     IoTaskPool::get_or_init(|| bevy_tasks::TaskPoolBuilder::new().num_threads(2).build());
     let directory = tempfile::tempdir().unwrap();
-    let store = ToolStore::new(directory.path(), directory.path());
+    let store = Store::new(directory.path(), directory.path());
     std::fs::create_dir_all(store.paths.root()).unwrap();
     std::fs::write(store.paths.manifest_path(), "(version: 1)\n").unwrap();
     std::fs::write(store.paths.root().join("hold"), "").unwrap();
@@ -286,7 +286,7 @@ fn completed_provider_observation_wakes_the_next_inventory_step() {
         .id();
     for provider in ["alpha", "beta"] {
         app.world_mut().spawn((
-            ToolProviderId(ToolProvider::new(provider)),
+            ProviderId(Provider::new(provider)),
             FixtureProvider,
             crate::observation::Handler,
         ));
@@ -312,7 +312,7 @@ fn completed_provider_observation_wakes_the_next_inventory_step() {
     }
     assert!(
         !app.world()
-            .get::<ToolStore>(registry)
+            .get::<Store>(registry)
             .unwrap()
             .execution
             .is_busy()
@@ -326,13 +326,13 @@ fn inventory_management_uses_dotfile_and_mcp_declarations_without_package_adopti
             "dotfiles",
             "(version: 1, dotfiles: (packages: [\"observed\"]))\n",
             true,
-            vec![ToolOperationKind::Link, ToolOperationKind::Unlink],
+            vec![OperationKind::Link, OperationKind::Unlink],
         ),
         (
             "dotfiles",
             "(version: 1)\n",
             false,
-            vec![ToolOperationKind::Link],
+            vec![OperationKind::Link],
         ),
         ("mcp", "(version: 1)\n", false, Vec::new()),
     ] {
@@ -356,11 +356,7 @@ fn inventory_commits_observed_packages_after_read_and_preserves_existing_declara
     );
     let scan = fixture.scan();
     fixture.drain(scan);
-    let store = fixture
-        .app
-        .world()
-        .get::<ToolStore>(fixture.registry)
-        .unwrap();
+    let store = fixture.app.world().get::<Store>(fixture.registry).unwrap();
     let saved = ToolsManifest::read(&store.paths.manifest_path()).unwrap();
     assert!(
         saved
@@ -401,7 +397,7 @@ fn obsolete_inventory_results_cannot_save_or_transfer_to_replacement_owners() {
         let store = fixture
             .app
             .world()
-            .get::<ToolStore>(fixture.registry)
+            .get::<Store>(fixture.registry)
             .unwrap()
             .clone();
         assert!(store.execution.lease().is_none());
@@ -419,7 +415,7 @@ fn obsolete_inventory_results_cannot_save_or_transfer_to_replacement_owners() {
                     .app
                     .world_mut()
                     .entity_mut(fixture.registry)
-                    .insert(ToolStore::new(
+                    .insert(Store::new(
                         fixture.directory.path().join("replacement"),
                         fixture.directory.path(),
                     ));
@@ -467,11 +463,7 @@ fn unreadable_inventory_never_overwrites_configuration_or_claims_managed_package
     let mut fixture = InventoryFixture::new(source, false, "fixture");
     let scan = fixture.scan();
     fixture.drain(scan);
-    let store = fixture
-        .app
-        .world()
-        .get::<ToolStore>(fixture.registry)
-        .unwrap();
+    let store = fixture.app.world().get::<Store>(fixture.registry).unwrap();
     assert_eq!(
         std::fs::read_to_string(store.paths.manifest_path()).unwrap(),
         source
@@ -480,7 +472,7 @@ fn unreadable_inventory_never_overwrites_configuration_or_claims_managed_package
     assert!(!snapshot.error.is_empty());
     let item = &snapshot.categories[0].items[0];
     assert!(!item.managed);
-    assert!(item.operations.contains(&ToolOperationKind::Adopt));
+    assert!(item.operations.contains(&OperationKind::Adopt));
 }
 
 #[test]
@@ -492,7 +484,7 @@ fn failed_inventory_providers_cannot_commit_partial_manifest_changes() {
     let store = fixture
         .app
         .world()
-        .get::<ToolStore>(fixture.registry)
+        .get::<Store>(fixture.registry)
         .unwrap()
         .clone();
     std::fs::write(store.paths.root().join("fail"), "").unwrap();
@@ -534,7 +526,7 @@ fn queued_inventory_writes_refuse_cancellation_and_drain_before_releasing_the_st
         let store = fixture
             .app
             .world()
-            .get::<ToolStore>(fixture.registry)
+            .get::<Store>(fixture.registry)
             .unwrap()
             .clone();
         assert!(store.execution.lease().is_none(), "{interruption}");
@@ -558,7 +550,7 @@ fn queued_inventory_writes_refuse_cancellation_and_drain_before_releasing_the_st
                     .app
                     .world_mut()
                     .entity_mut(fixture.registry)
-                    .insert(ToolStore::new(
+                    .insert(Store::new(
                         fixture.directory.path().join("replacement"),
                         fixture.directory.path(),
                     ));

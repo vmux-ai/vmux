@@ -7,7 +7,7 @@ use serde::Deserialize;
 use vmux_api::protocol::{AgentPayload, AgentRequest};
 use vmux_ecs::ToolCallSet;
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_tool::{AddedTool, ToolCommand, ToolInputPlugin};
+use vmux_tool::{AddedTool, CommandCall, ToolInputPlugin};
 
 use crate::AgentRenameProfile;
 
@@ -59,7 +59,7 @@ fn apply_invocations(
     mut commands: Commands,
 ) {
     for (entity, command) in outcomes {
-        commands.entity(entity).insert(ToolCommand(command));
+        commands.entity(entity).insert(CommandCall(command));
     }
 }
 
@@ -67,9 +67,7 @@ fn apply_invocations(
 mod tests {
     use super::*;
     use vmux_ecs::JsonArguments;
-    use vmux_tool::{
-        ToolCatalog, ToolCatalogQuery, ToolDispatchError, ToolInvocation, ToolRegistryPlugin,
-    };
+    use vmux_tool::{Catalog, CatalogQuery, Invocation, ToolDispatchError, ToolRegistryPlugin};
 
     struct TeamToolFixture;
 
@@ -83,11 +81,11 @@ mod tests {
 
         fn definitions() -> Vec<String> {
             let mut app = Self::app();
-            let request = app.world_mut().spawn(ToolCatalogQuery).id();
+            let request = app.world_mut().spawn(CatalogQuery).id();
             app.update();
             app.world_mut()
                 .entity_mut(request)
-                .take::<ToolCatalog>()
+                .take::<Catalog>()
                 .unwrap()
                 .0
                 .into_iter()
@@ -102,11 +100,11 @@ mod tests {
                 .spawn((
                     Name::new("rename_profile"),
                     JsonArguments(arguments),
-                    ToolInvocation,
+                    Invocation,
                 ))
                 .id();
             app.update();
-            if let Some(command) = app.world_mut().entity_mut(request).take::<ToolCommand>() {
+            if let Some(command) = app.world_mut().entity_mut(request).take::<CommandCall>() {
                 return command.0;
             }
             let error = app

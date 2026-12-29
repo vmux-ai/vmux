@@ -4,8 +4,8 @@ use vmux_ecs::{EntityTarget, OperationState, OperationTarget};
 use vmux_feature::manifest::{FeatureId, FeatureManifest};
 
 use crate::catalog::Catalog;
-use crate::state::{ToolProvider, ToolsSnapshot};
-use crate::{ToolProviderBinding, ToolProviderId, ToolStore, ToolTaskSet, ToolsManifest};
+use crate::state::{Provider, ToolsSnapshot};
+use crate::{ProviderBinding, ProviderId, Store, ToolTaskSet, ToolsManifest};
 
 mod import;
 mod observe;
@@ -102,7 +102,7 @@ fn refresh(
 }
 
 fn bind(
-    providers: Query<(Entity, &ToolProviderBinding), Without<ToolProviderId>>,
+    providers: Query<(Entity, &ProviderBinding), Without<ProviderId>>,
     manifests: Query<(&FeatureId, &FeatureManifest)>,
     mut commands: Commands,
 ) {
@@ -118,7 +118,7 @@ fn bind(
         };
         commands.entity(entity).insert((
             Name::new(format!("{} tool provider", provider.title)),
-            ToolProviderId(ToolProvider::new(provider.id.clone())),
+            ProviderId(Provider::new(provider.id.clone())),
         ));
     }
 }
@@ -131,7 +131,7 @@ fn spawn_registry(registry: Query<Entity, With<Registry>>, mut commands: Command
         Name::new("Tool registry"),
         Registry::default(),
         Catalog::default(),
-        ToolStore::current(),
+        Store::current(),
         ToolsManifest::default(),
         Sequence::default(),
     ));
@@ -171,7 +171,7 @@ struct ScanSnapshot(ToolsSnapshot);
 
 #[derive(Component)]
 struct ScanProvider {
-    id: ToolProvider,
+    id: Provider,
 }
 
 #[derive(Component)]
@@ -201,7 +201,7 @@ fn observation_wake(
 struct Reconciled;
 
 #[derive(Component)]
-struct ProjectedCategory(crate::state::ToolCategory);
+struct ProjectedCategory(crate::state::Category);
 
 #[derive(Component)]
 struct PendingImport;
@@ -216,7 +216,7 @@ struct ImportSink {
     requester: Entity,
     store: Entity,
     provider: Entity,
-    id: ToolProvider,
+    id: Provider,
 }
 
 #[derive(Component)]
@@ -232,18 +232,18 @@ struct ImportWitness<'w, 's> {
         's,
         (
             &'static OperationState,
-            Option<&'static EntityTarget<ToolStore>>,
-            Option<&'static EntityTarget<ToolProviderId>>,
+            Option<&'static EntityTarget<Store>>,
+            Option<&'static EntityTarget<ProviderId>>,
             &'static ImportWaiting,
-            Has<crate::ToolOperationFinished>,
+            Has<crate::OperationFinished>,
         ),
         Without<Scan>,
     >,
-    stores: Query<'w, 's, &'static ToolStore>,
+    stores: Query<'w, 's, &'static Store>,
     providers: Query<
         'w,
         's,
-        &'static ToolProviderId,
+        &'static ProviderId,
         (
             With<crate::observation::Handler>,
             With<crate::observation::PackageProvider>,
@@ -256,7 +256,7 @@ impl ImportWitness<'_, '_> {
         &self,
         scan: Entity,
         sink: &ImportSink,
-        captured: &ToolStore,
+        captured: &Store,
         target: Option<&OperationTarget>,
     ) -> bool {
         let Ok((state, store, provider, waiting, finished)) = self.requests.get(sink.requester)
@@ -279,8 +279,8 @@ impl ImportWitness<'_, '_> {
     }
 }
 
-impl From<(&Manifest, &ToolProvider)> for ImportOutcome {
-    fn from((manifest, provider): (&Manifest, &ToolProvider)) -> Self {
+impl From<(&Manifest, &Provider)> for ImportOutcome {
+    fn from((manifest, provider): (&Manifest, &Provider)) -> Self {
         let Some(original) = &manifest.original else {
             return Self(Err("tool configuration could not be read".into()));
         };

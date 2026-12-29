@@ -1,16 +1,15 @@
 pub use crate::requests::{
-    McpDraftUpdateRequest, McpRegisterRequest, ToolAdoptRequest, ToolApplyRequest,
-    ToolForgetRequest, ToolImportRequest, ToolInstallRequest, ToolLinkRequest, ToolOpenRequest,
-    ToolUninstallRequest, ToolUnlinkRequest, ToolUpdateRequest, ToolsConfirmExtensionRequest,
+    AdoptRequest, ApplyRequest, ForgetRequest, ImportRequest, InstallRequest, LinkRequest,
+    McpDraftUpdateRequest, McpRegisterRequest, OpenRequest, ToolsConfirmExtensionRequest,
     ToolsFilterRequest, ToolsNavigateRequest, ToolsRefreshRequest, ToolsSelectRequest,
-    ToolsViewModeRequest,
+    ToolsViewModeRequest, UninstallRequest, UnlinkRequest, UpdateRequest,
 };
 
 #[derive(Default)]
 #[vmux_api::string_id]
-pub struct ToolProvider(pub String);
+pub struct Provider(pub String);
 
-impl ToolProvider {
+impl Provider {
     pub fn id(&self) -> &str {
         &self.0
     }
@@ -21,8 +20,8 @@ impl ToolProvider {
 }
 
 #[vmux_api::contract(Eq)]
-pub struct ToolProviderMetadata {
-    pub provider: ToolProvider,
+pub struct ProviderMetadata {
+    pub provider: Provider,
     pub title: String,
     pub title_message_id: String,
     pub route_title: String,
@@ -36,7 +35,7 @@ pub struct ToolProviderMetadata {
 }
 
 #[vmux_api::contract(Copy, Eq)]
-pub enum ToolStatus {
+pub enum Status {
     Available,
     Installed,
     Outdated,
@@ -46,7 +45,7 @@ pub enum ToolStatus {
 }
 
 #[cfg(feature = "host")]
-impl ToolStatus {
+impl Status {
     pub(crate) fn display_order(self) -> u8 {
         match self {
             Self::Outdated => 0,
@@ -60,7 +59,7 @@ impl ToolStatus {
 }
 
 #[vmux_api::contract(Copy, Eq, PartialOrd, Ord, Hash)]
-pub enum ToolOperationKind {
+pub enum OperationKind {
     Install,
     Update,
     Uninstall,
@@ -72,7 +71,7 @@ pub enum ToolOperationKind {
     Import,
 }
 
-impl ToolOperationKind {
+impl OperationKind {
     pub fn operation_kind(self) -> &'static str {
         match self {
             Self::Install => "tool.install",
@@ -89,30 +88,30 @@ impl ToolOperationKind {
 }
 
 #[vmux_api::contract(Eq)]
-pub struct ToolItem {
-    pub provider: ToolProvider,
+pub struct Item {
+    pub provider: Provider,
     pub id: String,
     pub name: String,
     pub icon: Option<String>,
     pub version: Option<String>,
     pub detail: String,
-    pub status: ToolStatus,
+    pub status: Status,
     pub managed: bool,
-    pub operations: Vec<ToolOperationKind>,
+    pub operations: Vec<OperationKind>,
 }
 
 #[vmux_api::contract(Eq)]
-pub struct ToolCategory {
-    pub provider: ToolProvider,
-    pub items: Vec<ToolItem>,
+pub struct Category {
+    pub provider: Provider,
+    pub items: Vec<Item>,
 }
 
 #[vmux_api::contract(Default, Eq)]
 pub struct ToolsSnapshot {
     pub loaded: bool,
     pub root: String,
-    pub categories: Vec<ToolCategory>,
-    pub providers: Vec<ToolProviderMetadata>,
+    pub categories: Vec<Category>,
+    pub providers: Vec<ProviderMetadata>,
     pub installed: u32,
     pub updates: u32,
     pub conflicts: u32,
@@ -135,12 +134,12 @@ impl ToolsSnapshot {
         for category in &self.categories {
             for item in &category.items {
                 match item.status {
-                    ToolStatus::Installed => installed += 1,
-                    ToolStatus::Outdated => {
+                    Status::Installed => installed += 1,
+                    Status::Outdated => {
                         installed += 1;
                         updates += 1;
                     }
-                    ToolStatus::Conflict => conflicts += 1,
+                    Status::Conflict => conflicts += 1,
                     _ => {}
                 }
             }
@@ -158,13 +157,13 @@ impl ToolsSnapshot {
                         item.managed = committed.dotfiles.packages.contains(&item.id);
                         if !item.managed {
                             item.operations
-                                .retain(|operation| *operation != ToolOperationKind::Unlink);
+                                .retain(|operation| *operation != OperationKind::Unlink);
                         }
                     }
                     "mcp" => {
                         if !item.managed {
                             item.operations
-                                .retain(|operation| *operation != ToolOperationKind::Forget);
+                                .retain(|operation| *operation != OperationKind::Forget);
                         }
                     }
                     _ => {
@@ -177,13 +176,11 @@ impl ToolsSnapshot {
                                 });
                         if item.managed {
                             item.operations
-                                .retain(|operation| *operation != ToolOperationKind::Adopt);
-                        } else if matches!(
-                            item.status,
-                            ToolStatus::Installed | ToolStatus::Outdated
-                        ) && !item.operations.contains(&ToolOperationKind::Adopt)
+                                .retain(|operation| *operation != OperationKind::Adopt);
+                        } else if matches!(item.status, Status::Installed | Status::Outdated)
+                            && !item.operations.contains(&OperationKind::Adopt)
                         {
-                            item.operations.insert(0, ToolOperationKind::Adopt);
+                            item.operations.insert(0, OperationKind::Adopt);
                         }
                     }
                 }
@@ -198,15 +195,15 @@ pub struct ToolsView {
     pub query: String,
     pub route_title: String,
     pub route_title_message_id: String,
-    pub categories: Vec<ToolCategory>,
+    pub categories: Vec<Category>,
     pub visible_count: u32,
-    pub apply_provider: Option<ToolProvider>,
+    pub apply_provider: Option<Provider>,
     pub show_brewfile: bool,
     pub mcp_config: String,
 }
 
 impl ToolsSnapshot {
-    pub fn provider(&self, provider: &ToolProvider) -> Option<&ToolProviderMetadata> {
+    pub fn provider(&self, provider: &Provider) -> Option<&ProviderMetadata> {
         self.providers
             .iter()
             .find(|metadata| &metadata.provider == provider)
@@ -214,18 +211,14 @@ impl ToolsSnapshot {
 }
 
 #[vmux_api::contract(Eq, PartialOrd, Ord, Hash)]
-pub struct ToolOperationKey {
-    pub provider: ToolProvider,
-    pub kind: ToolOperationKind,
+pub struct OperationKey {
+    pub provider: Provider,
+    pub kind: OperationKind,
     pub item_id: String,
 }
 
-impl ToolOperationKey {
-    pub fn new(
-        provider: ToolProvider,
-        kind: ToolOperationKind,
-        item_id: impl Into<String>,
-    ) -> Self {
+impl OperationKey {
+    pub fn new(provider: Provider, kind: OperationKind, item_id: impl Into<String>) -> Self {
         Self {
             provider,
             kind,
@@ -235,8 +228,8 @@ impl ToolOperationKey {
 }
 
 #[vmux_api::contract(Eq)]
-pub struct ToolOperationNotice {
-    pub operation: ToolOperationKey,
+pub struct OperationNotice {
+    pub operation: OperationKey,
     pub success: bool,
     pub message: String,
 }
@@ -252,8 +245,8 @@ pub struct McpDraftState {
 }
 
 #[vmux_api::contract(Default, Eq)]
-pub struct ToolSelectionKey {
-    pub provider: ToolProvider,
+pub struct SelectionKey {
+    pub provider: Provider,
     pub id: String,
 }
 
@@ -261,10 +254,10 @@ pub struct ToolSelectionKey {
 pub struct ToolsUiState {
     pub snapshot: ToolsSnapshot,
     pub view: ToolsView,
-    pub pending: Vec<ToolOperationKey>,
-    pub notice: Option<ToolOperationNotice>,
+    pub pending: Vec<OperationKey>,
+    pub notice: Option<OperationNotice>,
     pub mcp_draft: McpDraftState,
     pub grid_view: bool,
-    pub selected: Option<ToolSelectionKey>,
+    pub selected: Option<SelectionKey>,
     pub confirm_extension: Option<String>,
 }

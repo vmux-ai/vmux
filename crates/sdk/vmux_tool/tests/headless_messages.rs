@@ -12,11 +12,10 @@ use rkyv::util::AlignedVec;
 use serde::{Serialize, de::DeserializeOwned};
 use vmux_api::UiEvent;
 use vmux_tool::state::{
-    McpDraftUpdateRequest, McpRegisterRequest, ToolAdoptRequest, ToolApplyRequest,
-    ToolForgetRequest, ToolImportRequest, ToolInstallRequest, ToolLinkRequest, ToolOpenRequest,
-    ToolProvider, ToolSelectionKey, ToolUninstallRequest, ToolUnlinkRequest, ToolUpdateRequest,
+    AdoptRequest, ApplyRequest, ForgetRequest, ImportRequest, InstallRequest, LinkRequest,
+    McpDraftUpdateRequest, McpRegisterRequest, OpenRequest, Provider, SelectionKey,
     ToolsConfirmExtensionRequest, ToolsFilterRequest, ToolsNavigateRequest, ToolsRefreshRequest,
-    ToolsSelectRequest, ToolsViewModeRequest,
+    ToolsSelectRequest, ToolsViewModeRequest, UninstallRequest, UnlinkRequest, UpdateRequest,
 };
 
 #[derive(Resource)]
@@ -98,7 +97,7 @@ fn assert_wire_contract<M>(
 #[test]
 fn tool_requests_deliver_headlessly_via_message_writer_without_ui_runtime() {
     assert_headless_message_round_trip(ToolsRefreshRequest { refresh: true });
-    assert_headless_message_round_trip(ToolOpenRequest {
+    assert_headless_message_round_trip(OpenRequest {
         path: "/tmp/Brewfile".into(),
     });
     assert_headless_message_round_trip(ToolsNavigateRequest {
@@ -109,48 +108,48 @@ fn tool_requests_deliver_headlessly_via_message_writer_without_ui_runtime() {
     });
     assert_headless_message_round_trip(ToolsViewModeRequest { grid: true });
     assert_headless_message_round_trip(ToolsSelectRequest {
-        selection: Some(ToolSelectionKey {
-            provider: ToolProvider::new("npm"),
+        selection: Some(SelectionKey {
+            provider: Provider::new("npm"),
             id: "typescript".into(),
         }),
     });
     assert_headless_message_round_trip(ToolsConfirmExtensionRequest {
         id: Some("ext-1".into()),
     });
-    assert_headless_message_round_trip(ToolInstallRequest {
-        provider: ToolProvider::new("npm"),
+    assert_headless_message_round_trip(InstallRequest {
+        provider: Provider::new("npm"),
         id: "typescript".into(),
     });
-    assert_headless_message_round_trip(ToolUpdateRequest {
-        provider: ToolProvider::new("npm"),
+    assert_headless_message_round_trip(UpdateRequest {
+        provider: Provider::new("npm"),
         id: "typescript".into(),
     });
-    assert_headless_message_round_trip(ToolUninstallRequest {
-        provider: ToolProvider::new("npm"),
+    assert_headless_message_round_trip(UninstallRequest {
+        provider: Provider::new("npm"),
         id: "typescript".into(),
     });
-    assert_headless_message_round_trip(ToolForgetRequest {
-        provider: ToolProvider::new("mcp"),
+    assert_headless_message_round_trip(ForgetRequest {
+        provider: Provider::new("mcp"),
         id: "linear".into(),
     });
-    assert_headless_message_round_trip(ToolAdoptRequest {
-        provider: ToolProvider::new("dotfiles"),
+    assert_headless_message_round_trip(AdoptRequest {
+        provider: Provider::new("dotfiles"),
         id: "zsh".into(),
         value: "/Users/test/.zshrc".into(),
     });
-    assert_headless_message_round_trip(ToolLinkRequest {
-        provider: ToolProvider::new("dotfiles"),
+    assert_headless_message_round_trip(LinkRequest {
+        provider: Provider::new("dotfiles"),
         id: "zsh".into(),
     });
-    assert_headless_message_round_trip(ToolUnlinkRequest {
-        provider: ToolProvider::new("dotfiles"),
+    assert_headless_message_round_trip(UnlinkRequest {
+        provider: Provider::new("dotfiles"),
         id: "zsh".into(),
     });
-    assert_headless_message_round_trip(ToolApplyRequest {
-        provider: ToolProvider::new("homebrew-formula"),
+    assert_headless_message_round_trip(ApplyRequest {
+        provider: Provider::new("homebrew-formula"),
     });
-    assert_headless_message_round_trip(ToolImportRequest {
-        provider: ToolProvider::new("npm"),
+    assert_headless_message_round_trip(ImportRequest {
+        provider: Provider::new("npm"),
         value: "/tmp/package.json".into(),
     });
     assert_headless_message_round_trip(McpDraftUpdateRequest {
@@ -181,7 +180,7 @@ fn tool_requests_preserve_ui_event_wire_ids_versions_permissions_and_codecs() {
         1,
     );
     assert_wire_contract(
-        &ToolOpenRequest {
+        &OpenRequest {
             path: "/tmp/Brewfile".into(),
         },
         "tool_open@1",
@@ -216,8 +215,8 @@ fn tool_requests_preserve_ui_event_wire_ids_versions_permissions_and_codecs() {
     );
     assert_wire_contract(
         &ToolsSelectRequest {
-            selection: Some(ToolSelectionKey {
-                provider: ToolProvider::new("npm"),
+            selection: Some(SelectionKey {
+                provider: Provider::new("npm"),
                 id: "typescript".into(),
             }),
         },
@@ -236,8 +235,8 @@ fn tool_requests_preserve_ui_event_wire_ids_versions_permissions_and_codecs() {
         1,
     );
     assert_wire_contract(
-        &ToolInstallRequest {
-            provider: ToolProvider::new("npm"),
+        &InstallRequest {
+            provider: Provider::new("npm"),
             id: "typescript".into(),
         },
         "tool_install@1",
@@ -246,8 +245,8 @@ fn tool_requests_preserve_ui_event_wire_ids_versions_permissions_and_codecs() {
         1,
     );
     assert_wire_contract(
-        &ToolUpdateRequest {
-            provider: ToolProvider::new("npm"),
+        &UpdateRequest {
+            provider: Provider::new("npm"),
             id: "typescript".into(),
         },
         "tool_update@1",
@@ -256,8 +255,8 @@ fn tool_requests_preserve_ui_event_wire_ids_versions_permissions_and_codecs() {
         1,
     );
     assert_wire_contract(
-        &ToolUninstallRequest {
-            provider: ToolProvider::new("npm"),
+        &UninstallRequest {
+            provider: Provider::new("npm"),
             id: "typescript".into(),
         },
         "tool_uninstall@1",
@@ -266,8 +265,8 @@ fn tool_requests_preserve_ui_event_wire_ids_versions_permissions_and_codecs() {
         1,
     );
     assert_wire_contract(
-        &ToolForgetRequest {
-            provider: ToolProvider::new("mcp"),
+        &ForgetRequest {
+            provider: Provider::new("mcp"),
             id: "linear".into(),
         },
         "tool_forget@1",
@@ -276,8 +275,8 @@ fn tool_requests_preserve_ui_event_wire_ids_versions_permissions_and_codecs() {
         1,
     );
     assert_wire_contract(
-        &ToolAdoptRequest {
-            provider: ToolProvider::new("dotfiles"),
+        &AdoptRequest {
+            provider: Provider::new("dotfiles"),
             id: "zsh".into(),
             value: "/Users/test/.zshrc".into(),
         },
@@ -287,8 +286,8 @@ fn tool_requests_preserve_ui_event_wire_ids_versions_permissions_and_codecs() {
         1,
     );
     assert_wire_contract(
-        &ToolLinkRequest {
-            provider: ToolProvider::new("dotfiles"),
+        &LinkRequest {
+            provider: Provider::new("dotfiles"),
             id: "zsh".into(),
         },
         "tool_link@1",
@@ -297,8 +296,8 @@ fn tool_requests_preserve_ui_event_wire_ids_versions_permissions_and_codecs() {
         1,
     );
     assert_wire_contract(
-        &ToolUnlinkRequest {
-            provider: ToolProvider::new("dotfiles"),
+        &UnlinkRequest {
+            provider: Provider::new("dotfiles"),
             id: "zsh".into(),
         },
         "tool_unlink@1",
@@ -307,8 +306,8 @@ fn tool_requests_preserve_ui_event_wire_ids_versions_permissions_and_codecs() {
         1,
     );
     assert_wire_contract(
-        &ToolApplyRequest {
-            provider: ToolProvider::new("homebrew-formula"),
+        &ApplyRequest {
+            provider: Provider::new("homebrew-formula"),
         },
         "tool_apply@2",
         "tool_apply",
@@ -316,8 +315,8 @@ fn tool_requests_preserve_ui_event_wire_ids_versions_permissions_and_codecs() {
         2,
     );
     assert_wire_contract(
-        &ToolImportRequest {
-            provider: ToolProvider::new("npm"),
+        &ImportRequest {
+            provider: Provider::new("npm"),
             value: "/tmp/package.json".into(),
         },
         "tool_import@1",

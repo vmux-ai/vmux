@@ -5,7 +5,7 @@ use std::fmt;
 use bevy_app::{App, Plugin, Startup};
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
-use vmux_tool::ToolProviderBinding;
+use vmux_tool::ProviderBinding;
 
 pub struct McpToolPlugin;
 
@@ -19,7 +19,7 @@ impl Plugin for McpToolPlugin {
 
 fn spawn(mut commands: Commands) {
     let provider = commands
-        .spawn(ToolProviderBinding::new::<crate::Feature>(0))
+        .spawn(ProviderBinding::new::<crate::Feature>(0))
         .id();
     #[cfg(feature = "host")]
     commands

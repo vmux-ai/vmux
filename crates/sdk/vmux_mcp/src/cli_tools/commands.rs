@@ -15,8 +15,8 @@ use crate::dotfiles::{
 };
 use vmux_tool::storage::ReadSpec;
 use vmux_tool::{
-    ImportBrewfile, ImportNpmManifest, ImportedBrewfile, ImportedNpmManifest, ToolOperationFailed,
-    ToolStore, ToolStoreTarget,
+    ImportBrewfile, ImportNpmManifest, ImportedBrewfile, ImportedNpmManifest, OperationFailed,
+    Store, ToolStoreTarget,
 };
 
 pub(super) struct CommandCliPlugin;
@@ -53,7 +53,7 @@ fn execute_apply(trigger: On<Add<PendingToolApply>>, mut commands: Commands) {
 
 fn execute_homebrew_import(
     trigger: On<Add<PendingHomebrewImport>>,
-    requests: Query<(&PendingHomebrewImport, &ToolStore)>,
+    requests: Query<(&PendingHomebrewImport, &Store)>,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
@@ -73,7 +73,7 @@ fn execute_homebrew_import(
 
 fn execute_npm_import(
     trigger: On<Add<PendingNpmImport>>,
-    requests: Query<(&PendingNpmImport, &ToolStore)>,
+    requests: Query<(&PendingNpmImport, &Store)>,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
@@ -97,7 +97,7 @@ fn complete_imports(
             Entity,
             Option<&ImportedNpmManifest>,
             Option<&ImportedBrewfile>,
-            Option<&ToolOperationFailed>,
+            Option<&OperationFailed>,
             Option<&OperationState>,
         ),
         (
@@ -162,9 +162,9 @@ fn complete_physical(
         (
             Entity,
             Option<&ImportedDotfiles>,
-            Option<&ToolOperationFailed>,
+            Option<&OperationFailed>,
             Option<&OperationState>,
-            Has<vmux_tool::ToolOperationFinished>,
+            Has<vmux_tool::OperationFinished>,
         ),
         With<WaitingPhysical>,
     >,
@@ -190,7 +190,7 @@ fn complete_physical(
         commands
             .entity(entity)
             .insert(result)
-            .remove::<(WaitingPhysical, ImportDotfiles, ToolStore)>();
+            .remove::<(WaitingPhysical, ImportDotfiles, Store)>();
     }
 }
 
@@ -217,9 +217,9 @@ fn complete_adoption(
         (
             Entity,
             Option<&AdoptedDotfile>,
-            Option<&ToolOperationFailed>,
+            Option<&OperationFailed>,
             Option<&OperationState>,
-            Has<vmux_tool::ToolOperationFinished>,
+            Has<vmux_tool::OperationFinished>,
         ),
         With<WaitingAdoption>,
     >,
@@ -245,7 +245,7 @@ fn complete_adoption(
         commands
             .entity(entity)
             .insert(result)
-            .remove::<(WaitingAdoption, AdoptDotfile, ToolStore)>();
+            .remove::<(WaitingAdoption, AdoptDotfile, Store)>();
     }
 }
 
@@ -273,9 +273,9 @@ fn complete_dotfiles(
             Entity,
             Option<&AppliedEnabledDotfiles>,
             Option<&DisabledDotfilePackage>,
-            Option<&ToolOperationFailed>,
+            Option<&OperationFailed>,
             Option<&OperationState>,
-            Has<vmux_tool::ToolOperationFinished>,
+            Has<vmux_tool::OperationFinished>,
         ),
         With<WaitingDotfiles>,
     >,
@@ -305,7 +305,7 @@ fn complete_dotfiles(
             WaitingDotfiles,
             ApplyEnabledDotfiles,
             DisableDotfilePackage,
-            ToolStore,
+            Store,
         )>();
     }
 }
@@ -315,9 +315,9 @@ fn complete_available(
         (
             Entity,
             Option<&ImportedAvailableDotfiles>,
-            Option<&ToolOperationFailed>,
+            Option<&OperationFailed>,
             Option<&OperationState>,
-            Has<vmux_tool::ToolOperationFinished>,
+            Has<vmux_tool::OperationFinished>,
         ),
         With<WaitingAvailable>,
     >,
@@ -340,10 +340,9 @@ fn complete_available(
         } else {
             continue;
         };
-        commands.entity(entity).insert(result).remove::<(
-            WaitingAvailable,
-            ImportAvailableDotfiles,
-            ToolStore,
-        )>();
+        commands
+            .entity(entity)
+            .insert(result)
+            .remove::<(WaitingAvailable, ImportAvailableDotfiles, Store)>();
     }
 }

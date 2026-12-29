@@ -6,9 +6,7 @@ use vmux_api::target::TargetSpec;
 use vmux_ecs::{HostShell, ProcessAnchor, ToolCallSet};
 use vmux_feature::manifest::FeaturePlugin;
 
-use vmux_tool::{
-    AddedTool, ToolCommand, ToolExecutionContext, ToolExecutor, ToolInputPlugin, ToolQuery,
-};
+use vmux_tool::{AddedTool, CommandCall, ExecutionContext, Executor, QueryCall, ToolInputPlugin};
 
 use super::blocking_run::BlockingRun;
 use super::cli::TerminalCliPlugin;
@@ -139,7 +137,7 @@ struct TerminalSend {
 
 fn run(
     mut commands: Commands,
-    executor: ToolExecutor,
+    executor: Executor,
     requests: Query<
         (
             Entity,
@@ -150,7 +148,7 @@ fn run(
         ),
         Added<Run>,
     >,
-    protocol_requests: Query<&ToolExecutionContext>,
+    protocol_requests: Query<&ExecutionContext>,
 ) {
     for (entity, name, anchor, host_shell, args) in &requests {
         let command = (|| -> Result<(AgentRun, bool), String> {
@@ -231,11 +229,11 @@ fn run(
                     } else {
                         AgentRequest::try_from(AgentPayload(&run))
                     };
-                    commands.entity(entity).insert(ToolCommand(request));
+                    commands.entity(entity).insert(CommandCall(request));
                 }
             }
             Err(message) => {
-                commands.entity(entity).insert(ToolCommand(Err(message)));
+                commands.entity(entity).insert(CommandCall(Err(message)));
             }
         }
     }
@@ -292,7 +290,7 @@ fn read(
         } else {
             Err("read_terminal requires terminal or target".to_string())
         };
-        commands.entity(entity).insert(ToolQuery(query));
+        commands.entity(entity).insert(QueryCall(query));
     }
 }
 
@@ -314,7 +312,7 @@ fn dispatch(
             .filter(|value| !value.is_empty())
             .map(str::to_string);
         if terminal.is_some() && target.is_some() {
-            commands.entity(entity).insert(ToolCommand(Err(
+            commands.entity(entity).insert(CommandCall(Err(
                 "terminal_send accepts either terminal or target, not both".to_string(),
             )));
             continue;
@@ -322,7 +320,7 @@ fn dispatch(
         if let Some(Err(error)) = target.as_deref().map(TargetSpec::parse) {
             commands
                 .entity(entity)
-                .insert(ToolCommand(Err(error.to_string())));
+                .insert(CommandCall(Err(error.to_string())));
             continue;
         }
         let bytes = if let Some(raw) = &args.raw_bytes {
@@ -362,6 +360,6 @@ fn dispatch(
                 raw_bytes: Some(raw),
             }))
         });
-        commands.entity(entity).insert(ToolCommand(command));
+        commands.entity(entity).insert(CommandCall(command));
     }
 }

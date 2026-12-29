@@ -10,7 +10,7 @@ use vmux_ecs::HostShell;
 use vmux_ecs::cli::{CliInvocation, CliToolSet};
 use vmux_tool::{
     CliRenderedOutput, CliResponder, CliToolCall, CliToolCompleted, CompletedCliTool,
-    ToolExecutionContext, ToolExecutor,
+    ExecutionContext, Executor,
 };
 
 use super::daemon_send::DaemonTerminalSend;
@@ -217,7 +217,7 @@ fn route_run(
             .unwrap_or_default()
             .to_string();
         responder.commands.entity(request).insert((
-            ToolExecutionContext {
+            ExecutionContext {
                 run_block_timeout: Duration::from_secs(timeout),
                 profile,
             },
@@ -287,7 +287,7 @@ fn route_read(
 
 fn route_send(
     invocations: Populated<(Entity, &CliInvocation, &CliSend), Added<CliSend>>,
-    executor: ToolExecutor,
+    executor: Executor,
     mut responder: CliResponder,
 ) {
     for (entity, invocation, command) in &invocations {

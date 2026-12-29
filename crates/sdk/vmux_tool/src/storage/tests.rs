@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 struct Fixture {
     app: App,
-    store: ToolStore,
+    store: Store,
     directory: tempfile::TempDir,
 }
 
@@ -12,7 +12,7 @@ impl Fixture {
     fn new() -> Self {
         IoTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(2).build());
         let directory = tempfile::tempdir().unwrap();
-        let store = ToolStore::new(directory.path(), directory.path());
+        let store = Store::new(directory.path(), directory.path());
         let mut app = App::new();
         app.add_plugins(StoragePlugin);
         Self {

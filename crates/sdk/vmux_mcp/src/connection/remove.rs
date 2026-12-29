@@ -8,7 +8,7 @@ use bevy_ecs::query::QueryFilter;
 use vmux_ecs::{EntityTarget, IoTask, IoTaskPlugin, IoTaskSet, OperationCompleted};
 use vmux_profile::McpCredentials;
 use vmux_profile::mcp_credentials::{McpCredentialTransaction, McpOauthCredentials};
-use vmux_tool::ToolStore;
+use vmux_tool::Store;
 use vmux_tool::storage::StoreLease;
 
 mod acquire;
@@ -142,8 +142,8 @@ fn begin(
             }
         };
         let store = match directories {
-            Some(paths) => ToolStore::new(paths.0.config(), paths.0.home()),
-            None => ToolStore::current(),
+            Some(paths) => Store::new(paths.0.config(), paths.0.home()),
+            None => Store::current(),
         };
         commands
             .entity(entity)
@@ -176,7 +176,7 @@ mod tests {
     fn credential_removal_failure_restores_configuration_and_reports_rollback_failure() {
         IoTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(2).build());
         let directory = tempfile::tempdir().unwrap();
-        let store = ToolStore::new(
+        let store = Store::new(
             directory.path().join("config"),
             directory.path().join("home"),
         );
@@ -286,7 +286,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let profile = vmux_profile::Profile::named("isolated-mcp-profile");
         let paths = vmux_profile::Paths::at(profile.clone(), directory.path().to_path_buf());
-        let expected_store = ToolStore::new(paths.config(), paths.home());
+        let expected_store = Store::new(paths.config(), paths.home());
         let credentials = McpCredentials {
             access: McpCredentialAccess::default(),
             storage: vmux_profile::mcp_credentials::McpCredentialStorage::at(
@@ -347,10 +347,7 @@ mod tests {
 
         app.update();
 
-        assert_eq!(app.world().get::<ToolStore>(connect), Some(&expected_store));
-        assert_eq!(
-            app.world().get::<ToolStore>(disconnect),
-            Some(&expected_store)
-        );
+        assert_eq!(app.world().get::<Store>(connect), Some(&expected_store));
+        assert_eq!(app.world().get::<Store>(disconnect), Some(&expected_store));
     }
 }

@@ -13,8 +13,8 @@ use vmux_ecs::cli::{CliInvocation, CliToolSet};
 use vmux_ecs::{ProcessAnchor, ToolCallSet, ToolQuerySet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
-    AddedTool, CliResponder, ToolCommand, ToolCommandFallback, ToolInputPlugin, ToolQuery,
-    ToolQueryHandled, ToolQueryRequest,
+    AddedTool, CliResponder, CommandCall, CommandFallback, QueryCall, QueryHandled, QueryRequest,
+    ToolInputPlugin,
 };
 use vmux_transport::{ServiceMessageSet, ServiceRequest};
 
@@ -34,8 +34,8 @@ impl Plugin for LayoutToolPlugin {
             ToolInputPlugin::<SelectTabTool>::default(),
             ToolInputPlugin::<UpdateLayoutTool>::default(),
         ))
-        .add_message::<ToolQueryRequest>()
-        .add_message::<ToolQueryHandled>()
+        .add_message::<QueryRequest>()
+        .add_message::<QueryHandled>()
         .add_message::<ServiceRequest>()
         .add_message::<LayoutSnapshotRequest>()
         .add_message::<LayoutSnapshotResponse>()
@@ -134,20 +134,20 @@ fn open_page(
                 focus: args.focus,
             }))
         })();
-        commands.entity(entity).insert(ToolCommand(command));
+        commands.entity(entity).insert(CommandCall(command));
     }
 }
 
 fn route_queries(
-    mut queries: PopulatedMessageReader<ToolQueryRequest>,
+    mut queries: PopulatedMessageReader<QueryRequest>,
     targets: LayoutTargets,
     mut snapshots: MessageWriter<LayoutSnapshotRequest>,
-    mut handled: MessageWriter<ToolQueryHandled>,
+    mut handled: MessageWriter<QueryHandled>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for request in queries.read() {
         if request.query.id == AgentReadLayout::ID {
-            handled.write(ToolQueryHandled(request.request_id));
+            handled.write(QueryHandled(request.request_id));
             match serde_json::from_slice::<AgentReadLayout>(&request.query.body) {
                 Ok(query) => {
                     snapshots.write(LayoutSnapshotRequest {
@@ -164,7 +164,7 @@ fn route_queries(
                 }
             }
         } else if request.query.id == AgentResolveTarget::ID {
-            handled.write(ToolQueryHandled(request.request_id));
+            handled.write(QueryHandled(request.request_id));
             let result = serde_json::from_slice::<AgentResolveTarget>(&request.query.body)
                 .map_err(|error| error.to_string())
                 .and_then(|query| {
@@ -269,7 +269,7 @@ fn read(
                 target,
             })),
         };
-        commands.entity(request).insert(ToolQuery(query));
+        commands.entity(request).insert(QueryCall(query));
     }
 }
 
@@ -280,7 +280,7 @@ fn update(
     for (entity, args) in &requests {
         commands
             .entity(entity)
-            .insert(ToolCommand(AgentRequest::try_from(AgentPayload(
+            .insert(CommandCall(AgentRequest::try_from(AgentPayload(
                 &AgentUpdateLayout {
                     layout: args.0.clone(),
                 },
@@ -324,7 +324,7 @@ fn select_tab(
         } else {
             Err("select_tab requires index or target".to_string())
         };
-        commands.entity(entity).insert(ToolCommand(command));
+        commands.entity(entity).insert(CommandCall(command));
     }
 }
 
@@ -499,9 +499,6 @@ fn route_open_page(
             command_id,
             Value::Object(args),
         );
-        responder
-            .commands
-            .entity(request)
-            .insert(ToolCommandFallback);
+        responder.commands.entity(request).insert(CommandFallback);
     }
 }

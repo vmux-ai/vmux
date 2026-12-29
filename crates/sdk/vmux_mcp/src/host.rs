@@ -4,14 +4,13 @@ use vmux_ecs::{TaskWaker, UiEventPlugin, UiStatePlugin};
 
 use vmux_tool::catalog::ProjectionSet;
 use vmux_tool::state::{
-    McpDraftUpdateRequest, McpRegisterRequest, ToolAdoptRequest, ToolApplyRequest,
-    ToolForgetRequest, ToolImportRequest, ToolInstallRequest, ToolLinkRequest, ToolOpenRequest,
-    ToolUninstallRequest, ToolUnlinkRequest, ToolUpdateRequest, ToolsConfirmExtensionRequest,
+    AdoptRequest, ApplyRequest, ForgetRequest, ImportRequest, InstallRequest, LinkRequest,
+    McpDraftUpdateRequest, McpRegisterRequest, OpenRequest, ToolsConfirmExtensionRequest,
     ToolsFilterRequest, ToolsNavigateRequest, ToolsRefreshRequest, ToolsSelectRequest,
-    ToolsUiState, ToolsViewModeRequest,
+    ToolsUiState, ToolsViewModeRequest, UninstallRequest, UnlinkRequest, UpdateRequest,
 };
 use vmux_tool::tool_inventory::InventorySet;
-use vmux_tool::{ToolStore, ToolTaskSet};
+use vmux_tool::{Store, ToolTaskSet};
 
 mod mcp;
 mod operation;
@@ -31,18 +30,18 @@ impl Plugin for ToolHostPlugin {
         ))
         .add_plugins((
             UiEventPlugin::<ToolsRefreshRequest>::default(),
-            UiEventPlugin::<ToolInstallRequest>::default(),
-            UiEventPlugin::<ToolUpdateRequest>::default(),
-            UiEventPlugin::<ToolUninstallRequest>::default(),
-            UiEventPlugin::<ToolForgetRequest>::default(),
-            UiEventPlugin::<ToolAdoptRequest>::default(),
-            UiEventPlugin::<ToolLinkRequest>::default(),
-            UiEventPlugin::<ToolUnlinkRequest>::default(),
-            UiEventPlugin::<ToolApplyRequest>::default(),
+            UiEventPlugin::<InstallRequest>::default(),
+            UiEventPlugin::<UpdateRequest>::default(),
+            UiEventPlugin::<UninstallRequest>::default(),
+            UiEventPlugin::<ForgetRequest>::default(),
+            UiEventPlugin::<AdoptRequest>::default(),
+            UiEventPlugin::<LinkRequest>::default(),
+            UiEventPlugin::<UnlinkRequest>::default(),
+            UiEventPlugin::<ApplyRequest>::default(),
         ))
         .add_plugins((
-            UiEventPlugin::<ToolImportRequest>::default(),
-            UiEventPlugin::<ToolOpenRequest>::default(),
+            UiEventPlugin::<ImportRequest>::default(),
+            UiEventPlugin::<OpenRequest>::default(),
             UiEventPlugin::<ToolsFilterRequest>::default(),
             UiEventPlugin::<ToolsViewModeRequest>::default(),
             UiEventPlugin::<ToolsSelectRequest>::default(),
@@ -74,7 +73,7 @@ enum DrainSet {
 fn wake(
     If(notification): If<Res<vmux_ecs::JobWake>>,
     mut tasks: Query<&mut TaskWaker>,
-    stores: Query<&ToolStore>,
+    stores: Query<&Store>,
 ) {
     for store in &stores {
         store.execution.bind_waker(notification.0.clone());
@@ -92,15 +91,13 @@ fn wake(
 mod tests {
     use super::*;
     use vmux_ecs::{OperationState, PageOpenRequest};
-    use vmux_tool::state::ToolProvider;
-    use vmux_tool::{
-        ExternalToolOperation, ToolOperationFailed, ToolOperationSpec, ToolStoreTarget,
-    };
+    use vmux_tool::state::Provider;
+    use vmux_tool::{ExternalToolOperation, OperationFailed, OperationSpec, ToolStoreTarget};
 
     #[test]
     fn unclaimed_external_operation_is_refused_without_a_worker() {
         let directory = tempfile::tempdir().unwrap();
-        let store = ToolStore::new(directory.path(), directory.path());
+        let store = Store::new(directory.path(), directory.path());
         let mut app = App::new();
         app.add_plugins((
             vmux_ecs::time::TimePlugin,
@@ -115,8 +112,8 @@ mod tests {
             .world_mut()
             .spawn((
                 ToolStoreTarget::new(store_entity),
-                ToolOperationSpec(ToolInstallRequest {
-                    provider: ToolProvider::new("custom"),
+                OperationSpec(InstallRequest {
+                    provider: Provider::new("custom"),
                     id: "pkg".into(),
                 }),
             ))
@@ -131,7 +128,7 @@ mod tests {
         );
         assert_eq!(
             app.world()
-                .get::<ToolOperationFailed>(operation)
+                .get::<OperationFailed>(operation)
                 .map(|failure| failure.0.as_str()),
             Some("custom does not support this operation")
         );

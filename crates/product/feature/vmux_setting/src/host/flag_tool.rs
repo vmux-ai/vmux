@@ -11,7 +11,7 @@ use vmux_flag::{
     FlagState, FlagType, FlagValue, SetLocalFlagOverrideRequest,
 };
 use vmux_tool::{
-    AddedTool, ToolInputPlugin, ToolQuery, ToolQueryMessage, ToolQueryPlugin, ToolQueryRouteSet,
+    AddedTool, QueryCall, QueryMessage, ToolInputPlugin, ToolQueryPlugin, ToolQueryRouteSet,
 };
 use vmux_transport::ServiceRequest;
 
@@ -142,12 +142,12 @@ fn apply_queries(
     mut commands: Commands,
 ) {
     for (entity, query) in outcomes {
-        commands.entity(entity).insert(ToolQuery(query));
+        commands.entity(entity).insert(QueryCall(query));
     }
 }
 
 fn handle_set(
-    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentFlagsSet>>,
+    mut queries: PopulatedMessageReader<QueryMessage<AgentFlagsSet>>,
     index: Option<Res<FlagIndex>>,
     env: Query<&FlagEnvOverrides>,
     definitions: Query<&FlagDefinition>,
@@ -227,7 +227,7 @@ fn handle_set(
 }
 
 fn handle_reset(
-    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentFlagsReset>>,
+    mut queries: PopulatedMessageReader<QueryMessage<AgentFlagsReset>>,
     index: Option<Res<FlagIndex>>,
     env: Query<&FlagEnvOverrides>,
     mut clear_requests: Option<ResMut<Messages<ClearLocalFlagOverrideRequest>>>,
@@ -298,7 +298,7 @@ fn handle_reset(
 }
 
 fn answer_list(
-    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentFlagsList>>,
+    mut queries: PopulatedMessageReader<QueryMessage<AgentFlagsList>>,
     index: Option<Res<FlagIndex>>,
     env: Query<&FlagEnvOverrides>,
     flags: Query<(&FlagDefinition, &FlagState)>,

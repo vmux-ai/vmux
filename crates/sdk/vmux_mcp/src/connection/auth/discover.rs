@@ -9,7 +9,7 @@ use crate::oauth::{
     AuthorizationServer, ClientRegistration, OauthCallback as CallbackListener,
     OauthCallbackPoller, OauthClient, OauthDiscovery, OauthTransport as Http, ProtectedResource,
 };
-use vmux_tool::ToolStore;
+use vmux_tool::Store;
 
 pub(super) struct DiscoverPlugin;
 
@@ -29,7 +29,7 @@ fn inspect(
         (
             Entity,
             &PhaseState,
-            &ToolStore,
+            &Store,
             &McpCatalogServer,
             Option<&McpConfigLoaded>,
             Option<&TaskError<McpConfigLoaded>>,

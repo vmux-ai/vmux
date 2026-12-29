@@ -12,7 +12,7 @@ use vmux_feature::cli::{
 };
 use vmux_feature::manifest::{FeatureManifest, FeaturePlugin};
 use vmux_mcp::protocol::McpRequest;
-use vmux_tool::{CliResponder, CliToolCall, CliToolSet, ToolCommandFallback};
+use vmux_tool::{CliResponder, CliToolCall, CliToolSet, CommandFallback};
 
 use crate::platform::{AbsoluteCliPath, CliEnvConfig, ProcessCliEnv, ReadStdinText, ReadTextFile};
 
@@ -417,7 +417,7 @@ fn configure_request(
             responder
                 .commands
                 .entity(request_entity)
-                .insert(ToolCommandFallback);
+                .insert(CommandFallback);
         }
     }
 }

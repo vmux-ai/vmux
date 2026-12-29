@@ -14,7 +14,7 @@ use super::{
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentImage, AgentQueryResult, AgentRequestId, ClientMessage};
-use vmux_tool::ToolQueryMessage;
+use vmux_tool::QueryMessage;
 use vmux_transport::ServiceRequest;
 
 pub(super) struct SimulatorQueryBridgePlugin;
@@ -49,7 +49,7 @@ impl Plugin for SimulatorQueryBridgePlugin {
 }
 
 fn route_screenshot_queries(
-    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentSimulatorScreenshot>>,
+    mut queries: PopulatedMessageReader<QueryMessage<AgentSimulatorScreenshot>>,
     mut screenshots: MessageWriter<SimulatorScreenshotRequest>,
 ) {
     for request in queries.read() {
@@ -60,7 +60,7 @@ fn route_screenshot_queries(
 }
 
 fn route_tap_queries(
-    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentSimulatorTap>>,
+    mut queries: PopulatedMessageReader<QueryMessage<AgentSimulatorTap>>,
     mut taps: MessageWriter<SimulatorTapRequest>,
 ) {
     for request in queries.read() {
@@ -73,7 +73,7 @@ fn route_tap_queries(
 }
 
 fn route_swipe_queries(
-    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentSimulatorSwipe>>,
+    mut queries: PopulatedMessageReader<QueryMessage<AgentSimulatorSwipe>>,
     mut swipes: MessageWriter<SimulatorSwipeRequest>,
 ) {
     for request in queries.read() {
@@ -89,7 +89,7 @@ fn route_swipe_queries(
 }
 
 fn route_text_queries(
-    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentSimulatorTypeText>>,
+    mut queries: PopulatedMessageReader<QueryMessage<AgentSimulatorTypeText>>,
     mut text: MessageWriter<SimulatorTypeTextRequest>,
 ) {
     for request in queries.read() {
@@ -101,7 +101,7 @@ fn route_text_queries(
 }
 
 fn route_key_queries(
-    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentSimulatorKeyPress>>,
+    mut queries: PopulatedMessageReader<QueryMessage<AgentSimulatorKeyPress>>,
     mut keys: MessageWriter<SimulatorKeyPressRequest>,
 ) {
     for request in queries.read() {
@@ -113,7 +113,7 @@ fn route_key_queries(
 }
 
 fn route_button_queries(
-    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentSimulatorButtonPress>>,
+    mut queries: PopulatedMessageReader<QueryMessage<AgentSimulatorButtonPress>>,
     mut buttons: MessageWriter<SimulatorButtonPressRequest>,
 ) {
     for request in queries.read() {
@@ -125,7 +125,7 @@ fn route_button_queries(
 }
 
 fn route_record_queries(
-    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentSimulatorRecordVideo>>,
+    mut queries: PopulatedMessageReader<QueryMessage<AgentSimulatorRecordVideo>>,
     mut records: MessageWriter<SimulatorRecordVideoRequest>,
 ) {
     for request in queries.read() {
@@ -138,7 +138,7 @@ fn route_record_queries(
 }
 
 fn route_visual_diff_queries(
-    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentSimulatorVisualDiff>>,
+    mut queries: PopulatedMessageReader<QueryMessage<AgentSimulatorVisualDiff>>,
     mut diffs: MessageWriter<VisualDiffToolRequest>,
 ) {
     for request in queries.read() {
@@ -152,7 +152,7 @@ fn route_visual_diff_queries(
 }
 
 fn route_console_logs_queries(
-    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentSimulatorConsoleLogs>>,
+    mut queries: PopulatedMessageReader<QueryMessage<AgentSimulatorConsoleLogs>>,
     mut logs: MessageWriter<ConsoleLogsToolRequest>,
 ) {
     for request in queries.read() {
@@ -166,7 +166,7 @@ fn route_console_logs_queries(
 }
 
 fn route_ui_config_queries(
-    mut queries: PopulatedMessageReader<ToolQueryMessage<AgentSimulatorUiConfig>>,
+    mut queries: PopulatedMessageReader<QueryMessage<AgentSimulatorUiConfig>>,
     mut configs: MessageWriter<SimulatorUiConfigToolRequest>,
 ) {
     for request in queries.read() {

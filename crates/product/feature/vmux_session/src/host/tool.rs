@@ -10,9 +10,7 @@ use vmux_api::session::{AssistantBlock, Message};
 use vmux_ecs::{ProcessAnchor, ToolCallSet, ToolQuerySet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_session::{AgentId, RunApproval, RunError, RunState, Session, SessionId, Transcripts};
-use vmux_tool::{
-    AddedTool, ToolCommand, ToolInputPlugin, ToolQuery, ToolQueryHandled, ToolQueryRequest,
-};
+use vmux_tool::{AddedTool, CommandCall, QueryCall, QueryHandled, QueryRequest, ToolInputPlugin};
 use vmux_transport::{ServiceMessageSet, ServiceRequest};
 
 use super::compare::{AgentCompareSessions, ComparePlan};
@@ -34,8 +32,8 @@ impl Plugin for ChatToolPlugin {
             ToolInputPlugin::<SessionApproveTool>::default(),
             ToolInputPlugin::<CompareSessionsTool>::default(),
         ))
-        .add_message::<ToolQueryRequest>()
-        .add_message::<ToolQueryHandled>()
+        .add_message::<QueryRequest>()
+        .add_message::<QueryHandled>()
         .add_message::<ServiceRequest>()
         .add_systems(
             Update,
@@ -151,7 +149,7 @@ fn request_user_choice(
                     options,
                 }))
             });
-        commands.entity(entity).insert(ToolCommand(command));
+        commands.entity(entity).insert(CommandCall(command));
     }
 }
 
@@ -171,7 +169,7 @@ fn set_title(
                     .ok_or("set_session_title.title is empty")?;
                 AgentRequest::try_from(AgentPayload(&AgentSetSessionTitle { anchor, title }))
             });
-        commands.entity(entity).insert(ToolCommand(command));
+        commands.entity(entity).insert(CommandCall(command));
     }
 }
 
@@ -199,7 +197,7 @@ fn start(
                 cwd,
             }))
         };
-        commands.entity(entity).insert(ToolCommand(command));
+        commands.entity(entity).insert(CommandCall(command));
     }
 }
 
@@ -216,7 +214,7 @@ fn compare(
                     cwd: args.cwd.clone(),
                 }))
             });
-        commands.entity(entity).insert(ToolCommand(command));
+        commands.entity(entity).insert(CommandCall(command));
     }
 }
 
@@ -233,7 +231,7 @@ fn status(
                 sid: sid.to_string(),
             }))
         };
-        commands.entity(entity).insert(ToolQuery(query));
+        commands.entity(entity).insert(QueryCall(query));
     }
 }
 
@@ -265,12 +263,12 @@ fn approve(
                 }))
             })
         };
-        commands.entity(entity).insert(ToolCommand(command));
+        commands.entity(entity).insert(CommandCall(command));
     }
 }
 
 fn route_queries(
-    mut queries: PopulatedMessageReader<ToolQueryRequest>,
+    mut queries: PopulatedMessageReader<QueryRequest>,
     sessions: Query<
         (
             Entity,
@@ -283,14 +281,14 @@ fn route_queries(
         With<Session>,
     >,
     transcripts: Transcripts,
-    mut handled: MessageWriter<ToolQueryHandled>,
+    mut handled: MessageWriter<QueryHandled>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     for request in queries.read() {
         if request.query.id != AgentSessionStatus::ID {
             continue;
         }
-        handled.write(ToolQueryHandled(request.request_id));
+        handled.write(QueryHandled(request.request_id));
         let result = match serde_json::from_slice::<AgentSessionStatus>(&request.query.body) {
             Ok(query) => {
                 let found = sessions.iter().find(|(_, id, ..)| id.0 == query.sid);
@@ -349,7 +347,7 @@ mod tests {
     use vmux_session::{
         AgentId, RunApproval, RunError, RunState, Session, SessionId, SnapshotReceived,
     };
-    use vmux_tool::{ToolQueryHandled, ToolQueryRequest};
+    use vmux_tool::{QueryHandled, QueryRequest};
     use vmux_transport::ServiceRequest;
 
     use super::*;
@@ -397,7 +395,7 @@ mod tests {
         });
         app.update();
         let request_id = AgentRequestId([42; 16]);
-        app.world_mut().write_message(ToolQueryRequest {
+        app.world_mut().write_message(QueryRequest {
             request_id,
             query: AgentRequest::try_from(AgentPayload(&AgentSessionStatus {
                 sid: "sess-1".into(),
@@ -408,7 +406,7 @@ mod tests {
 
         let handled: Vec<_> = app
             .world_mut()
-            .resource_mut::<Messages<ToolQueryHandled>>()
+            .resource_mut::<Messages<QueryHandled>>()
             .drain()
             .collect();
         assert_eq!(handled.len(), 1);
@@ -438,7 +436,7 @@ mod tests {
         app.world_mut()
             .entity_mut(session)
             .insert((RunState::Errored, RunError("boom".into())));
-        app.world_mut().write_message(ToolQueryRequest {
+        app.world_mut().write_message(QueryRequest {
             request_id: AgentRequestId([43; 16]),
             query: AgentRequest::try_from(AgentPayload(&AgentSessionStatus {
                 sid: "sess-1".into(),

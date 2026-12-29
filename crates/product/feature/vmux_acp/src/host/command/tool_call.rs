@@ -3,8 +3,7 @@ use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentRequestId, ClientMessage};
 use vmux_ecs::{JsonArguments, ToolCallSet};
 use vmux_tool::{
-    ToolCommand, ToolCommandFallback, ToolDispatchError, ToolInvocation, ToolQuery,
-    ToolQueryRequest,
+    CommandCall, CommandFallback, Invocation, QueryCall, QueryRequest, ToolDispatchError,
 };
 use vmux_transport::ServiceRequest;
 
@@ -57,8 +56,8 @@ fn handle_tool_calls(
         commands.spawn((
             Name::new(request.name.clone()),
             arguments,
-            ToolInvocation,
-            ToolCommandFallback,
+            Invocation,
+            CommandFallback,
             PendingAgentToolCall {
                 request_id: request.request_id,
                 sid: request.sid.clone(),
@@ -68,9 +67,9 @@ fn handle_tool_calls(
 }
 
 fn forward_commands(
-    trigger: On<Add<ToolCommand>>,
+    trigger: On<Add<CommandCall>>,
     mut commands: Commands,
-    calls: Query<(&PendingAgentToolCall, &ToolCommand)>,
+    calls: Query<(&PendingAgentToolCall, &CommandCall)>,
     mut request_writer: MessageWriter<AgentRequestInput>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
@@ -101,10 +100,10 @@ fn forward_commands(
 }
 
 fn forward_queries(
-    trigger: On<Add<ToolQuery>>,
+    trigger: On<Add<QueryCall>>,
     mut commands: Commands,
-    calls: Query<(&PendingAgentToolCall, &ToolQuery)>,
-    mut query_writer: MessageWriter<ToolQueryRequest>,
+    calls: Query<(&PendingAgentToolCall, &QueryCall)>,
+    mut query_writer: MessageWriter<QueryRequest>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     let entity = trigger.event_target();
@@ -113,7 +112,7 @@ fn forward_queries(
     };
     match &result.0 {
         Ok(query) => {
-            query_writer.write(ToolQueryRequest {
+            query_writer.write(QueryRequest {
                 request_id: pending.request_id,
                 query: query.clone(),
             });
@@ -153,7 +152,7 @@ mod tests {
     use serde::Deserialize;
     use vmux_api::protocol::AgentRequest;
     use vmux_feature::manifest::FeaturePlugin;
-    use vmux_tool::{AddedTool, ToolInputPlugin, ToolQuery, ToolRegistryPlugin};
+    use vmux_tool::{AddedTool, QueryCall, ToolInputPlugin, ToolRegistryPlugin};
 
     #[vmux_tool::input]
     #[derive(Component, Deserialize)]
@@ -170,7 +169,7 @@ mod tests {
     struct CapturedAgentQueries(Vec<AgentRequest>);
 
     fn capture(
-        mut requests: MessageReader<ToolQueryRequest>,
+        mut requests: MessageReader<QueryRequest>,
         mut captured: ResMut<CapturedAgentQueries>,
     ) {
         for request in requests.read() {
@@ -183,7 +182,7 @@ mod tests {
         requests: Query<Entity, AddedTool<TestQueryInput>>,
     ) {
         for request in &requests {
-            commands.entity(request).insert(ToolQuery(Ok(AgentRequest {
+            commands.entity(request).insert(QueryCall(Ok(AgentRequest {
                 id: "test_query@1".to_string(),
                 body: Vec::new(),
             })));
@@ -201,7 +200,7 @@ mod tests {
         ))
         .add_message::<AgentToolCallRequest>()
         .add_message::<AgentRequestInput>()
-        .add_message::<ToolQueryRequest>()
+        .add_message::<QueryRequest>()
         .init_resource::<CapturedAgentQueries>()
         .add_systems(
             Update,
