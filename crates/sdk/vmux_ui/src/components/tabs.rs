@@ -3,6 +3,7 @@ use std::rc::Rc;
 
 use crate::cn::cn;
 use crate::i18n::translate;
+use dioxus::core::current_scope_id;
 use dioxus::prelude::*;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,7 +61,7 @@ pub fn Tabs(
         });
     }));
 
-    let scope_id = use_hook(|| dioxus::core::current_scope_id().0);
+    let scope_id = use_hook(|| current_scope_id().0);
     let tab_ids: Vec<String> = tabs.iter().map(|tab| tab.id.clone()).collect();
     let measured = indicator();
     let indicator_class = if animate_indicator() {

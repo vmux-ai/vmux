@@ -1,3 +1,5 @@
+use std::collections::VecDeque;
+
 use dioxus::core::{Task, current_scope_id};
 use dioxus::prelude::*;
 
@@ -39,7 +41,7 @@ pub fn ManagerSearch(
     #[props(default = rsx! {})] suffix: Element,
 ) -> Element {
     let mut draft = use_signal(|| value.clone());
-    let mut inflight = use_signal(std::collections::VecDeque::<String>::new);
+    let mut inflight = use_signal(VecDeque::<String>::new);
     let mut pending = use_signal(|| None::<Task>);
     let generated_id = use_hook(|| format!("vmux-manager-search-input-{}", current_scope_id().0));
     let ime = crate::ime::use_ime_guard();

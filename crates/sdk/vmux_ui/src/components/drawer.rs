@@ -1,8 +1,10 @@
 use crate::cn::cn;
 use crate::components::motion::use_presence;
+use crate::components::popup::Dismissal;
 use crate::focus::FocusTrap;
 use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
+use dioxus::core::current_scope_id;
 use dioxus::prelude::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -45,11 +47,11 @@ pub fn Drawer(
     children: Element,
 ) -> Element {
     let presence = use_presence(open, 190);
-    let panel_id = use_hook(|| format!("vmux-drawer-{}", dioxus::core::current_scope_id().0));
+    let panel_id = use_hook(|| format!("vmux-drawer-{}", current_scope_id().0));
     let title_id = format!("{panel_id}-title");
     let desc_id = format!("{panel_id}-desc");
 
-    crate::components::popup::Dismissal::use_listener(
+    Dismissal::use_listener(
         open,
         EventHandler::new(move |()| on_open_change.call(false)),
     );

@@ -455,7 +455,9 @@ pub fn ManagerDetailField(
 mod tests {
     use super::*;
     use dioxus::core::{AttributeValue, ElementId, Mutation, VirtualDom};
-    use dioxus::html::{EventData, SerializedMouseData};
+    use dioxus::html::{
+        EventData, SerializedHtmlEventConverter, SerializedMouseData, set_event_converter,
+    };
 
     #[component]
     fn SidebarSearch() -> Element {
@@ -536,7 +538,7 @@ mod tests {
 
     #[test]
     fn sidebar_search_is_interactive_while_open_and_inert_only_while_closed() {
-        dioxus::html::set_event_converter(Box::new(dioxus::html::SerializedHtmlEventConverter));
+        set_event_converter(Box::new(SerializedHtmlEventConverter));
         let mut dom = VirtualDom::new(SidebarSearch);
         let mut sidebar = SidebarInert::default();
         sidebar.apply(dom.rebuild_to_vec().edits);
@@ -549,7 +551,7 @@ mod tests {
 
     #[test]
     fn collapsed_sidebar_navigation_remains_interactive() {
-        dioxus::html::set_event_converter(Box::new(dioxus::html::SerializedHtmlEventConverter));
+        set_event_converter(Box::new(SerializedHtmlEventConverter));
         let mut dom = VirtualDom::new(SidebarNavigation);
         let mut sidebar = SidebarInert::default();
         sidebar.apply(dom.rebuild_to_vec().edits);

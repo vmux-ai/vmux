@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
@@ -74,7 +76,7 @@ fn open(
     mut existing: Query<(Entity, &mut TabEntry, &Order, Has<Active>)>,
     mut commands: Commands,
 ) {
-    let mut existing_by_id = std::collections::HashMap::<String, Entity>::new();
+    let mut existing_by_id = HashMap::<String, Entity>::new();
     let mut next_order = 0u32;
     let mut active_existing = Vec::new();
     for (entity, entry, order, is_active) in &existing {
@@ -84,7 +86,7 @@ fn open(
             active_existing.push(entity);
         }
     }
-    let mut spawned_by_id = std::collections::HashMap::<String, (Entity, TabEntry, u32)>::new();
+    let mut spawned_by_id = HashMap::<String, (Entity, TabEntry, u32)>::new();
     let mut active_target: Option<Entity> = None;
 
     for request in requests.read() {

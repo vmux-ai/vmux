@@ -1,6 +1,7 @@
 use crate::cn::cn;
 use crate::focus::FocusTrap as DomFocusTrap;
 use crate::transport::HostBinding;
+use dioxus::core::current_scope_id;
 use dioxus::prelude::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -152,7 +153,7 @@ pub fn FocusTrap(
     #[props(default)] class: String,
     children: Element,
 ) -> Element {
-    let scope_id = use_hook(|| dioxus::core::current_scope_id().0);
+    let scope_id = use_hook(|| current_scope_id().0);
     let trap_id = if id.is_empty() {
         format!("vmux-focus-trap-{scope_id}")
     } else {

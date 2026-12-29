@@ -315,6 +315,7 @@ mod tests {
     use dioxus_html::{EventData, SerializedHtmlEventConverter, SerializedMouseData};
     use std::cell::RefCell;
     use std::future::Future;
+    use std::pin::pin;
     use std::rc::Rc;
     use std::task::{Context, Waker};
     use vmux_api::address::AddressEffect;
@@ -350,7 +351,7 @@ mod tests {
         fn render(&mut self) -> String {
             for _ in 0..4 {
                 let mut context = Context::from_waker(Waker::noop());
-                let _ = std::pin::pin!(self.dom.wait_for_work()).poll(&mut context);
+                let _ = pin!(self.dom.wait_for_work()).poll(&mut context);
                 self.dom.render_immediate_to_vec();
             }
             dioxus_ssr::render(&self.dom)

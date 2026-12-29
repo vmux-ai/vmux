@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::mem;
 use std::rc::Rc;
 
 use crate::transport::{BytesListener, HostBinding, HostEffect, PageHost};
@@ -82,7 +83,7 @@ impl TuiPageHost {
             let Some(entries) = state.listeners.get_mut(id) else {
                 return false;
             };
-            std::mem::take(entries)
+            mem::take(entries)
         };
         let mut delivered = false;
         let mut retained = Vec::with_capacity(listeners.len());
@@ -102,7 +103,7 @@ impl TuiPageHost {
     }
 
     pub fn drain_outbound(&self) -> Vec<(String, Vec<u8>)> {
-        std::mem::take(&mut self.state.borrow_mut().outbound)
+        mem::take(&mut self.state.borrow_mut().outbound)
     }
 
     pub fn has_outbound(&self) -> bool {
@@ -110,7 +111,7 @@ impl TuiPageHost {
     }
 
     pub fn drain_effects(&self) -> Vec<TuiEffect> {
-        std::mem::take(&mut self.state.borrow_mut().effects)
+        mem::take(&mut self.state.borrow_mut().effects)
     }
 }
 

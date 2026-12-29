@@ -414,7 +414,9 @@ mod tests {
     use crate::components::dropdown::Dropdown;
     use crate::components::sheet::SheetSelectorRow;
     use dioxus::core::{AttributeValue, ElementId, Mutation, VirtualDom};
-    use dioxus_html::{EventData, SerializedHtmlEventConverter, SerializedMouseData};
+    use dioxus_html::{
+        EventData, SerializedHtmlEventConverter, SerializedMouseData, set_event_converter,
+    };
     use std::{
         cell::{Cell, RefCell},
         collections::HashMap,
@@ -462,7 +464,7 @@ mod tests {
 
     impl ProjectMenu {
         fn mount() -> Self {
-            dioxus::html::set_event_converter(Box::new(SerializedHtmlEventConverter));
+            set_event_converter(Box::new(SerializedHtmlEventConverter));
             let requests = Rc::new(MenuRequests::default());
             let mut dom = VirtualDom::new(Menu);
             dom.provide_root_context(requests.clone());

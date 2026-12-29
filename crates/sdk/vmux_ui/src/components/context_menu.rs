@@ -1,6 +1,9 @@
+use std::rc::Rc;
+
 use crate::cn::cn;
 use crate::components::popup::{Dismissal, Surface};
 use crate::navigation::{ListKeyNav, ListNavIntent};
+use dioxus::core::{Task, current_scope_id};
 use dioxus::prelude::*;
 
 #[derive(Props, Clone, PartialEq)]
@@ -89,10 +92,7 @@ struct ContextMenuOverlay(String);
 
 impl ContextMenuOverlay {
     fn next() -> Self {
-        Self(format!(
-            "vmux-context-menu-{}",
-            dioxus::core::current_scope_id().0
-        ))
+        Self(format!("vmux-context-menu-{}", current_scope_id().0))
     }
 
     fn id(&self) -> String {
@@ -187,7 +187,7 @@ pub fn ContextMenuContent(props: ContextMenuContentProps) -> Element {
     let motion_style = Surface::style();
     let open = (state.open)();
     Dismissal::use_listener(open, EventHandler::new(move |()| state.set_open(false)));
-    let mut outside_watch = use_signal(|| None::<dioxus::core::Task>);
+    let mut outside_watch = use_signal(|| None::<Task>);
     let watch_id = overlay_id.clone();
     use_effect(use_reactive!(|open| {
         if let Some(task) = outside_watch.write().take() {
@@ -281,7 +281,7 @@ pub fn ContextMenuItem(props: ContextMenuItemProps) -> Element {
     });
     let index = props.index.unwrap_or(auto_index);
     let disabled = (props.disabled)() || (state.disabled)();
-    let mut item_ref: Signal<Option<std::rc::Rc<MountedData>>> = use_signal(|| None);
+    let mut item_ref: Signal<Option<Rc<MountedData>>> = use_signal(|| None);
 
     use_effect(move || {
         if index > (state.max_index)() {
@@ -421,7 +421,6 @@ mod tests {
         SerializedMouseData,
     };
     use std::cell::RefCell;
-    use std::rc::Rc;
 
     use super::*;
 

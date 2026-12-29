@@ -8,7 +8,7 @@ use vmux_api::address::{
 
 use crate::components::avatar::IdentityOrb;
 use crate::components::breadcrumb::{BreadcrumbDropdown, BreadcrumbItem, BreadcrumbSeparator};
-use crate::components::dropdown::DropdownOption;
+use crate::components::dropdown::{DropdownOpenMode, DropdownOption};
 use crate::components::manager::{ManagerAddButton, ManagerIconButton};
 use crate::file_icon::TypeIcon;
 use crate::hooks::send;
@@ -215,7 +215,7 @@ fn AddressMenu(
         } };
     }
     let active = open.read().as_ref() == Some(&id);
-    let open_mode = crate::components::dropdown::DropdownOpenMode::Hover;
+    let open_mode = DropdownOpenMode::Hover;
     let open_id = id.clone();
     let on_open = crumb.on_open.clone();
     let open_requests = requests.clone();

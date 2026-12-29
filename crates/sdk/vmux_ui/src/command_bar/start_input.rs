@@ -2,7 +2,7 @@ use crate::agent_accent::AgentAccent;
 use crate::command_bar::composer::CommandComposerMenus;
 use crate::command_bar::composer_controls::ComposerChips;
 use crate::components::composer::PromptComposer;
-use crate::components::composer_bar::ComposerBar;
+use crate::components::composer_bar::{ComposerBar, ComposerMenuKind};
 use crate::hooks::send;
 use crate::i18n::translate;
 use dioxus::prelude::*;
@@ -38,15 +38,15 @@ pub(super) fn PaletteStartBox(
         && workspace_selection_error.is_empty();
     let chips = ComposerChips::build(&composer, open_id);
     let opened_menu = if projection.menus.agent {
-        Some(crate::components::composer_bar::ComposerMenuKind::Agent)
+        Some(ComposerMenuKind::Agent)
     } else if projection.menus.model {
-        Some(crate::components::composer_bar::ComposerMenuKind::Model)
+        Some(ComposerMenuKind::Model)
     } else if projection.menus.permission {
-        Some(crate::components::composer_bar::ComposerMenuKind::Permission)
+        Some(ComposerMenuKind::Permission)
     } else if projection.menus.project {
-        Some(crate::components::composer_bar::ComposerMenuKind::Project)
+        Some(ComposerMenuKind::Project)
     } else if projection.menus.branch {
-        Some(crate::components::composer_bar::ComposerMenuKind::Branch)
+        Some(ComposerMenuKind::Branch)
     } else {
         None
     };

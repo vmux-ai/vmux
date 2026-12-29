@@ -1,3 +1,5 @@
+use std::mem;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct FenwickSize(pub(super) f64);
 
@@ -125,7 +127,7 @@ impl FenwickTree {
     }
 
     pub fn resize(&mut self, new_len: usize, fill: f64) {
-        let mut values = std::mem::take(&mut self.values);
+        let mut values = mem::take(&mut self.values);
         values.resize(new_len, FenwickSize::from(fill).0);
         *self = Self::from(values);
     }

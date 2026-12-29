@@ -1,3 +1,5 @@
+use std::future::ready;
+
 pub struct TextRun {
     element_id: String,
 }
@@ -17,7 +19,7 @@ impl TextRun {
                 y,
             })
         })
-        .unwrap_or_else(|_| Box::pin(std::future::ready(None)));
+        .unwrap_or_else(|_| Box::pin(ready(None)));
         answer.await
     }
 }

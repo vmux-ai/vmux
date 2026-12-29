@@ -3,7 +3,7 @@ use crate::transport::{HostBinding, HostEffect, HostPayload, PageHost};
 use dioxus::core::{AttributeValue, ElementId, Mutation, VirtualDom};
 use dioxus_html::{
     EventData, SerializedHtmlEventConverter, SerializedMouseData, SerializedResizeData,
-    geometry::PixelsSize,
+    geometry::PixelsSize, set_event_converter,
 };
 use std::{cell::RefCell, rc::Rc};
 use vmux_api::BinEvent;
@@ -109,7 +109,7 @@ fn ParentTrail() -> Element {
 
 #[test]
 fn parent_breadcrumb_click_navigates_even_when_its_hover_menu_is_open() {
-    dioxus::html::set_event_converter(Box::new(SerializedHtmlEventConverter));
+    set_event_converter(Box::new(SerializedHtmlEventConverter));
     let probe = Rc::new(TrailProbe::default());
     let mut dom = VirtualDom::new(ParentTrail);
     dom.provide_root_context(probe.binding());
@@ -151,7 +151,7 @@ fn parent_breadcrumb_click_navigates_even_when_its_hover_menu_is_open() {
 
 #[test]
 fn single_destination_breadcrumb_navigates_without_an_empty_popup() {
-    dioxus::html::set_event_converter(Box::new(SerializedHtmlEventConverter));
+    set_event_converter(Box::new(SerializedHtmlEventConverter));
     let probe = Rc::new(TrailProbe::default());
     let mut dom = VirtualDom::new(RoutedTrail);
     dom.provide_root_context(probe.binding());
@@ -193,7 +193,7 @@ fn single_destination_breadcrumb_navigates_without_an_empty_popup() {
 
 #[test]
 fn declared_routes_render_navigation_and_popup_capture_without_page_operations() {
-    dioxus::html::set_event_converter(Box::new(SerializedHtmlEventConverter));
+    set_event_converter(Box::new(SerializedHtmlEventConverter));
     let probe = Rc::new(TrailProbe::default());
     let mut dom = VirtualDom::new(RoutedTrail);
     dom.provide_root_context(probe.binding());
@@ -317,7 +317,7 @@ struct AddressSizing {
 
 impl AddressSizing {
     fn mount() -> Self {
-        dioxus::html::set_event_converter(Box::new(SerializedHtmlEventConverter));
+        set_event_converter(Box::new(SerializedHtmlEventConverter));
         let mut dom = VirtualDom::new(SizingAddress);
         let initial = dom.rebuild_to_vec();
         let mut measurements = HashMap::new();

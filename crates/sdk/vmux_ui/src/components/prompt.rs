@@ -246,7 +246,7 @@ pub fn PromptConfirmation(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dioxus::core::{AttributeValue, Mutation, VirtualDom};
+    use dioxus::core::{AttributeValue, Mutation, Mutations, VirtualDom};
     use dioxus_html::{
         Code, EventData, Location, Modifiers, SerializedFormData, SerializedHtmlEventConverter,
         SerializedKeyboardData, SerializedMouseData,
@@ -293,7 +293,7 @@ mod tests {
 
     struct Harness {
         dom: VirtualDom,
-        initial: dioxus::core::Mutations,
+        initial: Mutations,
         records: Records,
     }
 

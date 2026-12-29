@@ -1,4 +1,5 @@
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use serde::Deserialize;
 use std::sync::LazyLock;
 
@@ -62,10 +63,7 @@ impl Logo {
         {
             svg.insert_str(root + end + 1, "<style>svg{color:#52525b}@media(prefers-color-scheme:dark){svg{color:#d4d4d8}}</style>");
         }
-        format!(
-            "data:image/svg+xml;base64,{}",
-            base64::engine::general_purpose::STANDARD.encode(svg)
-        )
+        format!("data:image/svg+xml;base64,{}", STANDARD.encode(svg))
     }
 }
 
@@ -83,12 +81,7 @@ mod tests {
         ] {
             let source = Logo::of(id).unwrap().source();
             let data = source.strip_prefix("data:image/svg+xml;base64,").unwrap();
-            let svg = String::from_utf8(
-                base64::engine::general_purpose::STANDARD
-                    .decode(data)
-                    .unwrap(),
-            )
-            .unwrap();
+            let svg = String::from_utf8(STANDARD.decode(data).unwrap()).unwrap();
             assert!(
                 svg.contains(color),
                 "upstream brand color is missing for {id}"
@@ -152,9 +145,7 @@ mod tests {
             let logo = Logo::of(id).unwrap();
             assert!(logo.svg.contains("currentColor"));
             let encoded = logo.source();
-            let svg = base64::engine::general_purpose::STANDARD
-                .decode(encoded.split(',').nth(1).unwrap())
-                .unwrap();
+            let svg = STANDARD.decode(encoded.split(',').nth(1).unwrap()).unwrap();
             assert!(
                 String::from_utf8(svg)
                     .unwrap()

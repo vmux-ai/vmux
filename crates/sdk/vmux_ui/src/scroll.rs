@@ -1,5 +1,9 @@
+use std::collections::VecDeque;
+use std::future::ready;
+
 use dioxus::html::ScrollBehavior;
 use dioxus::prelude::{ReadableExt, ScrollData, Signal, WritableExt, use_signal};
+use vmux_api::page_location::PageLocationRequest;
 
 #[derive(Clone, PartialEq)]
 pub struct Target {
@@ -78,7 +82,7 @@ impl SectionNavigation {
         if !self.cursor.write().publish(&fragment) {
             return;
         }
-        let _ = crate::hooks::send(&vmux_api::page_location::PageLocationRequest { fragment });
+        let _ = crate::hooks::send(&PageLocationRequest { fragment });
     }
 }
 
@@ -86,7 +90,7 @@ impl SectionNavigation {
 struct LocationCursor {
     current: String,
     received: Option<String>,
-    pending: std::collections::VecDeque<String>,
+    pending: VecDeque<String>,
 }
 
 impl LocationCursor {
@@ -226,7 +230,7 @@ impl<'a> ScrollIntoView<'a> {
                 container: target.0.to_string(),
             })
         })
-        .unwrap_or_else(|_| Box::pin(std::future::ready(None)));
+        .unwrap_or_else(|_| Box::pin(ready(None)));
         answer.await
     }
 

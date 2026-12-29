@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use crate::cn::cn;
 use dioxus::prelude::*;
 
@@ -103,11 +105,8 @@ pub fn VirtualGrid(
     #[props(default)] class: String,
 ) -> Element {
     let fallback_id = use_hook(|| {
-        static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-        format!(
-            "vmux-vgrid-{}",
-            NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        )
+        static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+        format!("vmux-vgrid-{}", NEXT_ID.fetch_add(1, Ordering::Relaxed))
     });
     let effective_id = if id.is_empty() { fallback_id } else { id };
     let mut scroll_top = use_signal(|| 0.0_f64);

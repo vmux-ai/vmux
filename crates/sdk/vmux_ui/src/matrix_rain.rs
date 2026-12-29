@@ -1,3 +1,5 @@
+use std::fmt;
+
 use dioxus::prelude::*;
 
 use crate::cn::cn;
@@ -162,8 +164,8 @@ impl From<&str> for Accent {
     }
 }
 
-impl std::fmt::Display for Accent {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for Accent {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.0)
     }
 }

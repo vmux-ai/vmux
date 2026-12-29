@@ -4,6 +4,7 @@ use crate::components::motion::use_presence;
 use crate::components::popup::Dismissal;
 use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
+use dioxus::core::current_scope_id;
 use dioxus::prelude::*;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,7 +51,7 @@ pub fn Combobox(
     let mut query = use_signal(String::new);
     let mut active_idx = use_signal(|| 0usize);
     let ime = crate::ime::use_ime_guard();
-    let scope_id = use_hook(|| dioxus::core::current_scope_id().0);
+    let scope_id = use_hook(|| current_scope_id().0);
     let root_id = format!("vmux-combobox-{scope_id}");
     let listbox_id = format!("vmux-combobox-list-{scope_id}");
     let presence = use_presence(open(), 140);

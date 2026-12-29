@@ -3,6 +3,7 @@ use crate::components::a11y::{RovingOrientation, RovingTabindex};
 use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
 use crate::transport::HostBinding;
+use dioxus::core::current_scope_id;
 use dioxus::prelude::*;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -53,7 +54,7 @@ pub fn TabStrip(
     #[props(default)] trailing: Option<Element>,
     #[props(default)] class: String,
 ) -> Element {
-    let scope_id = use_hook(|| dioxus::core::current_scope_id().0);
+    let scope_id = use_hook(|| current_scope_id().0);
     let dragged_index = use_signal(|| None::<usize>);
     let resolved_label = if aria_label.is_empty() {
         translate("tabs-list-label")

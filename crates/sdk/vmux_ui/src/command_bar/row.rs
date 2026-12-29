@@ -6,6 +6,7 @@ use crate::favicon::Favicon;
 use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView, PageIconView};
 use dioxus::prelude::*;
+use url::form_urlencoded;
 use vmux_api::command_bar::{CommandBarResultItem, CommandBarSection};
 
 #[component]
@@ -89,7 +90,7 @@ fn RowIcon(item: CommandBarResultItem) -> Element {
         .filter(|route| route.is_agent())
         .and_then(|route| {
             route.query().map(|query| {
-                url::form_urlencoded::parse(query.as_bytes())
+                form_urlencoded::parse(query.as_bytes())
                     .any(|(key, value)| key == "agent" && !value.is_empty())
             })
         })

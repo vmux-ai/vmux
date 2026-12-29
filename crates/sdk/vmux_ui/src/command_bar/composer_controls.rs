@@ -5,11 +5,14 @@ use crate::hooks::send;
 use crate::i18n::translate;
 use dioxus::prelude::*;
 use vmux_api::command_bar::{
-    CommandPaletteAgentMenuToggleRequest, CommandPaletteBranchMenuToggleRequest,
-    CommandPaletteComposer, CommandPaletteMenuActivateRequest,
-    CommandPaletteModelMenuToggleRequest, CommandPalettePermissionMenuToggleRequest,
-    CommandPaletteProjectMenuToggleRequest, OpenId,
+    CommandPaletteAgent, CommandPaletteAgentMenuToggleRequest,
+    CommandPaletteBranchMenuToggleRequest, CommandPaletteComposer,
+    CommandPaletteMenuActivateRequest, CommandPaletteModelMenuToggleRequest,
+    CommandPalettePermissionMenuToggleRequest, CommandPaletteProjectMenuToggleRequest, OpenId,
 };
+use vmux_api::protocol::AcpModeOption;
+use vmux_api::session::ModelOptionEntry;
+use vmux_api::space::{ProjectBranch, ProjectRow};
 
 pub(super) struct ComposerChips {
     pub(super) agent: ComposerChip,
@@ -76,12 +79,10 @@ impl ComposerChips {
             )
         };
 
-        let project_seed =
-            match vmux_api::space::ProjectRow::for_directory(&composer.projects, &composer.project)
-            {
-                Some(project) => project.identity_seed(),
-                None => composer.project.as_str(),
-            };
+        let project_seed = match ProjectRow::for_directory(&composer.projects, &composer.project) {
+            Some(project) => project.identity_seed(),
+            None => composer.project.as_str(),
+        };
         let project = ComposerChip::ready(
             composer.workspace_label.clone(),
             composer.workspace_title.clone(),
@@ -124,28 +125,28 @@ impl MenuSelection {
         PromptFocus::end(PROMPT_INPUT_ID);
     }
 
-    pub(super) fn agent(self, options: &[vmux_api::command_bar::CommandPaletteAgent], url: &str) {
+    pub(super) fn agent(self, options: &[CommandPaletteAgent], url: &str) {
         let Some(index) = options.iter().position(|option| option.url == url) else {
             return;
         };
         self.activate(index);
     }
 
-    pub(super) fn model(self, models: &[vmux_api::session::ModelOptionEntry], id: &str) {
+    pub(super) fn model(self, models: &[ModelOptionEntry], id: &str) {
         let Some(index) = models.iter().position(|model| model.id == id) else {
             return;
         };
         self.activate(index);
     }
 
-    pub(super) fn permission(self, modes: &[vmux_api::protocol::AcpModeOption], id: &str) {
+    pub(super) fn permission(self, modes: &[AcpModeOption], id: &str) {
         let Some(index) = modes.iter().position(|mode| mode.id == id) else {
             return;
         };
         self.activate(index);
     }
 
-    pub(super) fn project(self, projects: &[vmux_api::space::ProjectRow], pick: &ProjectPick) {
+    pub(super) fn project(self, projects: &[ProjectRow], pick: &ProjectPick) {
         let mut index = 0;
         for project in projects {
             if project.depth != 0 {
@@ -159,7 +160,7 @@ impl MenuSelection {
         }
     }
 
-    pub(super) fn branch(self, branches: &[vmux_api::space::ProjectBranch], pick: &ProjectPick) {
+    pub(super) fn branch(self, branches: &[ProjectBranch], pick: &ProjectPick) {
         let Some(index) = branches
             .iter()
             .position(|branch| branch.branch == pick.branch && branch.checkout == pick.checkout)

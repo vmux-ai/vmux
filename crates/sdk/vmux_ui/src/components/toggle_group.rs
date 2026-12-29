@@ -1,5 +1,6 @@
 use crate::cn::cn;
 use crate::icon::{LineIcon, LineIconView};
+use dioxus::core::current_scope_id;
 use dioxus::prelude::*;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -83,7 +84,7 @@ pub fn ToggleGroup(
         .map(|item| item.value.clone())
         .collect();
 
-    let scope_id = use_hook(|| dioxus::core::current_scope_id().0);
+    let scope_id = use_hook(|| current_scope_id().0);
     let active_tab_stop = enabled_values
         .iter()
         .find(|val| pressed_values.iter().any(|p| p == *val))

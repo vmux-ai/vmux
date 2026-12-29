@@ -1,3 +1,5 @@
+use serde::de::value;
+
 pub use crate::agent_icon::{AgentIcon, AgentIconVariant, ProviderIconView};
 pub use views::{BuiltinIconView, GitIconView, GitSymbolView, LineIconView, PageIconView};
 
@@ -128,10 +130,7 @@ impl LineIcon {
     }
 
     pub fn parse(name: &str) -> Option<Self> {
-        serde::Deserialize::deserialize(
-            serde::de::value::StrDeserializer::<serde::de::value::Error>::new(name),
-        )
-        .ok()
+        serde::Deserialize::deserialize(value::StrDeserializer::<value::Error>::new(name)).ok()
     }
 
     pub fn paths(self) -> &'static [&'static str] {
