@@ -21,9 +21,13 @@ use vmux_ui::prompt_ghost::PromptGhost;
 use vmux_ui::transport::HostBinding;
 
 use super::row::{TerminalExcerpt, TerminalRow};
-use super::{ContainerLocator, MouseInput, TerminalTitle, ThemeStyle, Viewport, ViewportScroll};
+use super::{
+    ContainerLocation, ContainerLocator, MouseButtonInput, MouseEventDispatch, MouseMotionInput,
+    TerminalTitle, ThemeStyle, Viewport, ViewportAnnounced, ViewportResizeApplied,
+    ViewportScrollApplied, ViewportScrollInput, ViewportWheelInput,
+};
 use crate::event::{TermCursor, TermSelectionRange, TermThemeEvent};
-use crate::ui::state::{TerminalRowState, TerminalState};
+use crate::ui::state::{TerminalRowState, use_terminal_state};
 
 #[component]
 pub(super) fn ViewportSizing(viewport: Signal<Viewport>, padding: f64) -> Element {
@@ -32,7 +36,7 @@ pub(super) fn ViewportSizing(viewport: Signal<Viewport>, padding: f64) -> Elemen
     use_effect(use_reactive!(|revision, padding| {
         let view = viewport();
         let current = (revision, view.cell, view.client, padding);
-        if reported.get() != Some(current) && view.announce(padding) {
+        if reported.get() != Some(current) && ViewportAnnounced::from((view, padding)).0 {
             reported.set(Some(current));
         }
     }));
@@ -42,7 +46,7 @@ pub(super) fn ViewportSizing(viewport: Signal<Viewport>, padding: f64) -> Elemen
 #[component]
 pub fn Page() -> Element {
     use_theme();
-    let terminal = TerminalState::use_state();
+    let terminal = use_terminal_state();
     let mut following = use_signal(|| true);
     let mut last_scroll_req = use_signal(|| u32::MAX);
     let mut viewport = use_signal(Viewport::default);
@@ -56,27 +60,34 @@ pub fn Page() -> Element {
     let key_highlight_open = highlight_open;
     let key_highlight_query = highlight_query.clone();
     let keys = use_key_claim(Unclaimed::Forwards, move || {
-        Viewport::key_context((terminal.alt)(), (terminal.copy_mode)())
+        let mut context = vec!["terminal".to_string()];
+        if (terminal.alt)() {
+            context.push("terminal.alt".to_string());
+        }
+        if (terminal.copy_mode)() {
+            context.push("terminal.copy-mode".to_string());
+        }
+        context
     });
 
     let theme: Option<TermThemeEvent> = (terminal.theme)();
     let theme_style = theme
         .clone()
-        .map(|theme| ThemeStyle(theme).css())
+        .map(|theme| String::from(ThemeStyle(theme)))
         .unwrap_or_default();
     let cursor_style = theme
         .as_ref()
         .map(|t| t.cursor_style)
         .unwrap_or(CursorStyle::Block);
     let padding = theme.map(|t| t.padding).unwrap_or(4.0) as f64;
-    let cell_style = viewport().cell_style();
+    let cell_style = String::from(viewport());
     let passthrough = (terminal.alt)() || (terminal.copy_mode)() || (terminal.mouse)();
     let overflow_class = if passthrough {
         "overflow-hidden"
     } else {
         "overflow-auto"
     };
-    let _ = TerminalTitle((terminal.raw_title)()).localized();
+    let _ = String::from(TerminalTitle((terminal.raw_title)()));
     let locator = ContainerLocator {
         container,
         theme: terminal.theme,
@@ -95,19 +106,28 @@ pub fn Page() -> Element {
             style: "{theme_style}{cell_style}",
             onmounted: move |e: Event<MountedData>| async move {
                 container.set(Some(e.data()));
-                locator.locate();
+                let _ = ContainerLocation::from(locator);
                 if let Err(error) = e.data().set_focus(true).await {
                     tracing::warn!("focusing the terminal failed: {error:?}");
                 }
             },
             onresize: move |event: Event<ResizeData>| {
                 if let Ok(size) = event.get_border_box_size() {
-                    viewport.write().container_resized((size.width, size.height), padding);
+                    let _ = ViewportResizeApplied::from((
+                        &mut *viewport.write(),
+                        (size.width, size.height),
+                        padding,
+                    ));
                 }
-                locator.locate();
+                let _ = ContainerLocation::from(locator);
             },
             onmousedown: move |e: Event<MouseData>| {
-                MouseInput { viewport: viewport(), padding }.button(&e, true);
+                let _ = MouseEventDispatch::from(MouseButtonInput {
+                    viewport: viewport(),
+                    padding,
+                    event: &e,
+                    pressed: true,
+                });
             },
             onkeydown: move |e: Event<KeyboardData>| {
                 if keys.command(&e).is_some() {
@@ -147,28 +167,45 @@ pub fn Page() -> Element {
                 keys.on_keydown(&e, |_| false);
             },
             onmouseup: move |e: Event<MouseData>| {
-                MouseInput { viewport: viewport(), padding }.button(&e, false);
+                let _ = MouseEventDispatch::from(MouseButtonInput {
+                    viewport: viewport(),
+                    padding,
+                    event: &e,
+                    pressed: false,
+                });
             },
             onmousemove: move |e: Event<MouseData>| {
-                MouseInput { viewport: viewport(), padding }.motion(&e, &mut last_mouse_cell);
+                let _ = MouseEventDispatch::from(MouseMotionInput {
+                    viewport: viewport(),
+                    padding,
+                    event: &e,
+                    last_mouse_cell: &mut last_mouse_cell,
+                });
             },
             oncontextmenu: move |e: Event<MouseData>| e.prevent_default(),
             onwheel: move |e: Event<WheelData>| {
                 if (terminal.alt)() || (terminal.copy_mode)() || (terminal.mouse)() {
                     e.prevent_default();
-                    ViewportScroll { viewport: viewport(), padding }.wheel(&e, &mut wheel_accum);
+                    let _ = ViewportScrollApplied::from(ViewportWheelInput {
+                        viewport: viewport(),
+                        padding,
+                        event: &e,
+                        wheel_accum: &mut wheel_accum,
+                    });
                 }
             },
             onscroll: move |e: Event<ScrollData>| {
                 if !((terminal.alt)() || (terminal.copy_mode)() || (terminal.mouse)()) {
-                    ViewportScroll { viewport: viewport(), padding }.scroll(
-                        &e,
-                        (terminal.total_rows)(),
-                        (terminal.first_row)(),
-                        terminal.rows.read().len() as u32,
-                        &mut following,
-                        &mut last_scroll_req,
-                    );
+                    let _ = ViewportScrollApplied::from(ViewportScrollInput {
+                        viewport: viewport(),
+                        padding,
+                        event: &e,
+                        total_rows: (terminal.total_rows)(),
+                        loaded_first: (terminal.first_row)(),
+                        loaded_len: terminal.rows.read().len() as u32,
+                        following: &mut following,
+                        last_scroll_req: &mut last_scroll_req,
+                    });
                 }
             },
             TerminalSurfaceBody {
@@ -351,10 +388,13 @@ fn TerminalSurfaceBody(
             class: "invisible absolute left-0 top-0 whitespace-pre [font:inherit]",
             onresize: move |e: Event<ResizeData>| {
                 if let Ok(size) = e.get_border_box_size() {
-                    viewport.write().cell_measured((
+                    let cell = (
                         size.width / Viewport::MEASURE_COLS as f64,
                         size.height / Viewport::MEASURE_ROWS as f64,
-                    ));
+                    );
+                    if cell.0.is_finite() && cell.1.is_finite() && cell.0 > 0.0 && cell.1 > 0.0 {
+                        viewport.write().cell = cell;
+                    }
                 }
             },
             {measure_text}

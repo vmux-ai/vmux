@@ -53,12 +53,12 @@ struct PipePaneSink {
 #[derive(Component)]
 struct PipePaneDone;
 
-struct PipePathSpec<'a>(Option<&'a str>);
+struct PipePathSpec<'a>(Option<&'a str>, ProcessId);
 
-impl PipePathSpec<'_> {
-    fn resolve(self, process_id: ProcessId) -> PathBuf {
-        let Some(raw) = self.0.map(str::trim).filter(|s| !s.is_empty()) else {
-            let id = process_id.to_string();
+impl From<PipePathSpec<'_>> for PathBuf {
+    fn from(spec: PipePathSpec<'_>) -> Self {
+        let Some(raw) = spec.0.map(str::trim).filter(|s| !s.is_empty()) else {
+            let id = spec.1.to_string();
             let short = id.get(..8).unwrap_or(&id);
             return std::env::temp_dir().join(format!("vmux-pipe-{short}.log"));
         };
@@ -67,7 +67,7 @@ impl PipePathSpec<'_> {
         {
             return home.as_path().join(rest);
         }
-        PathBuf::from(raw)
+        Self::from(raw)
     }
 }
 
@@ -95,12 +95,14 @@ fn toggle(
                 .as_deref()
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-                .is_none_or(|raw| PipePathSpec(Some(raw)).resolve(*process_id) == *current_path);
+                .is_none_or(|raw| {
+                    PathBuf::from(PipePathSpec(Some(raw), *process_id)) == *current_path
+                });
             if same_or_toggle_off {
                 continue;
             }
         }
-        let path = PipePathSpec(request.path.as_deref()).resolve(*process_id);
+        let path = PathBuf::from(PipePathSpec(request.path.as_deref(), *process_id));
         let (sender, mut receiver) = unbounded_channel::<Vec<u8>>();
         let sink_path = path.clone();
         let task = IoTask::<PipePaneDone>::spawn(async move {

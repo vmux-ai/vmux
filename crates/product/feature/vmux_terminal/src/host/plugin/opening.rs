@@ -23,7 +23,9 @@ use vmux_transport::ServicePersistent;
 use crate::settings::TerminalSettings;
 
 use super::TerminalPlugin;
-use super::bundles::{ReattachedTerminalBundle, SavedTerminalProcess, TerminalBundle};
+use super::bundles::{
+    DefaultTerminalShell, ReattachedTerminalBundle, SavedTerminalProcess, TerminalBundle,
+};
 use crate::launch::TerminalLaunch;
 use crate::pid;
 
@@ -76,7 +78,7 @@ fn spawn_layout_requested_content(
         };
         let terminal = commands
             .spawn((
-                TerminalBundle::with_cwd(settings, cwd.as_deref()),
+                TerminalBundle::from((settings, cwd.as_deref())),
                 ChildOf(request.stack),
             ))
             .id();
@@ -265,7 +267,7 @@ fn spawn_page_open(
                 .saved_launch
                 .clone()
                 .unwrap_or_else(|| TerminalLaunch {
-                    command: TerminalBundle::default_shell(settings),
+                    command: DefaultTerminalShell::from(settings).0,
                     args: Vec::new(),
                     cwd: resolved
                         .cwd
@@ -283,7 +285,7 @@ fn spawn_page_open(
             ));
         } else {
             commands.entity(terminal).insert((
-                TerminalBundle::with_cwd(settings, resolved.cwd.as_deref()),
+                TerminalBundle::from((settings, resolved.cwd.as_deref())),
                 handoff,
                 ChildOf(task.stack),
             ));

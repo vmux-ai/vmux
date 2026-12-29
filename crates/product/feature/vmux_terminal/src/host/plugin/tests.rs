@@ -52,7 +52,7 @@ fn web_terminal_key_events_delegate_text_to_pty_bytes() {
         ..Default::default()
     };
 
-    assert_eq!(KeyStrokeCodec(&event).bytes(), b"a".to_vec());
+    assert_eq!(Vec::<u8>::from(KeyStrokeCodec(&event)), b"a".to_vec());
 }
 
 #[test]
@@ -67,7 +67,7 @@ fn web_terminal_key_events_delegate_control_sequences() {
         ..Default::default()
     };
 
-    assert_eq!(KeyStrokeCodec(&event).bytes(), vec![3]);
+    assert_eq!(Vec::<u8>::from(KeyStrokeCodec(&event)), vec![3]);
 }
 
 #[test]
@@ -82,7 +82,7 @@ fn web_terminal_key_events_ignore_modifier_keys() {
         ..Default::default()
     };
 
-    assert!(KeyStrokeCodec(&event).bytes().is_empty());
+    assert!(Vec::<u8>::from(KeyStrokeCodec(&event)).is_empty());
 }
 
 #[test]

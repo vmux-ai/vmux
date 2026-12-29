@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -25,7 +25,7 @@ fn term_open(
     wake: Option<Res<JobWake>>,
 ) {
     let url = trigger.payload.url.clone();
-    if url.is_empty() || !LinkResolver::is_allowed_url(&url) {
+    if url.is_empty() || !AllowedUrl::from(url.as_str()).0 {
         return;
     }
     stack_requests.write(OpenRequest {
@@ -37,40 +37,65 @@ fn term_open(
     }
 }
 
-pub(super) struct LinkDetector {
-    cwd: Option<PathBuf>,
-}
+pub(super) struct LinkAnnotations;
 
-impl LinkDetector {
+impl LinkAnnotations {
     const TRAILING_TRIM: &[char] = &['.', ',', ';', ':', '!', '?', ')', ']', '}', '"', '\'', '>'];
     const LEADING_TRIM: &[char] = &['(', '[', '{', '<', '"', '\''];
     const MAX_LINKS_PER_LINE: usize = 16;
+}
 
-    pub(super) fn new(cwd: Option<&Path>) -> Self {
-        Self {
-            cwd: cwd.map(Path::to_path_buf),
-        }
-    }
-
-    pub(super) fn annotate(&self, line: &mut TermLine) {
+impl From<(Option<&Path>, &mut TermLine)> for LinkAnnotations {
+    fn from((cwd, line): (Option<&Path>, &mut TermLine)) -> Self {
         line.links
-            .retain(|link| LinkResolver::is_allowed_url(&link.url));
+            .retain(|link| AllowedUrl::from(link.url.as_str()).0);
         let osc8_links = line.links.clone();
 
         let mut text = String::with_capacity(line.spans.iter().map(|span| span.text.len()).sum());
         for span in &line.spans {
             text.push_str(&span.text);
         }
-        if text.is_empty() {
-            return;
+        let may_hold = text.contains('/')
+            || text
+                .as_bytes()
+                .windows(5)
+                .any(|window| window.eq_ignore_ascii_case(b"data:"));
+        if text.is_empty() || !may_hold {
+            return Self;
         }
 
-        let detected = self.detect(&text);
+        let chars: Vec<char> = text.chars().collect();
+        let mut detected = Vec::new();
+        let mut i = 0;
+        while i < chars.len() {
+            if chars[i].is_whitespace() {
+                i += 1;
+                continue;
+            }
+            let mut start = i;
+            while i < chars.len() && !chars[i].is_whitespace() {
+                i += 1;
+            }
+            let mut end = i;
+            while start < end && Self::LEADING_TRIM.contains(&chars[start]) {
+                start += 1;
+            }
+            while end > start && Self::TRAILING_TRIM.contains(&chars[end - 1]) {
+                end -= 1;
+            }
+            if end <= start {
+                continue;
+            }
+            let token: String = chars[start..end].iter().collect();
+            if let Some(url) = ResolvedLink::from((cwd, token.as_str())).0 {
+                detected.push((start, end, url));
+            }
+        }
         if detected.is_empty() {
-            return;
+            return Self;
         }
 
-        let mut cols: Vec<(u16, u16)> = Vec::with_capacity(text.chars().count());
+        let mut cols: Vec<(u16, u16)> = Vec::with_capacity(chars.len());
         for span in &line.spans {
             let (mut col, mut prev) = (span.col, (span.col, 1u16));
             for ch in span.text.chars() {
@@ -101,110 +126,75 @@ impl LinkDetector {
                 }
             }
         }
-    }
-
-    fn detect(&self, text: &str) -> Vec<(usize, usize, String)> {
-        let mut out = Vec::new();
-        if !Self::may_hold(text) {
-            return out;
-        }
-        let chars: Vec<char> = text.chars().collect();
-        let mut i = 0;
-        while i < chars.len() {
-            if chars[i].is_whitespace() {
-                i += 1;
-                continue;
-            }
-            let mut start = i;
-            while i < chars.len() && !chars[i].is_whitespace() {
-                i += 1;
-            }
-            let mut end = i;
-            while start < end && Self::LEADING_TRIM.contains(&chars[start]) {
-                start += 1;
-            }
-            while end > start && Self::TRAILING_TRIM.contains(&chars[end - 1]) {
-                end -= 1;
-            }
-            if end <= start {
-                continue;
-            }
-            let token: String = chars[start..end].iter().collect();
-            if let Some(url) = LinkResolver(self.cwd.as_deref()).resolve(&token) {
-                out.push((start, end, url));
-            }
-        }
-        out
-    }
-
-    fn may_hold(text: &str) -> bool {
-        text.contains('/')
-            || text
-                .as_bytes()
-                .windows(5)
-                .any(|window| window.eq_ignore_ascii_case(b"data:"))
+        Self
     }
 }
 
-struct LinkResolver<'a>(Option<&'a Path>);
+struct AllowedUrl(bool);
 
-impl LinkResolver<'_> {
-    fn is_allowed_url(token: &str) -> bool {
+impl From<&str> for AllowedUrl {
+    fn from(token: &str) -> Self {
         if NavigationText::new(token).is_data_uri() {
-            return true;
+            return Self(true);
         }
         if token
             .get(..7)
             .is_some_and(|prefix| prefix.eq_ignore_ascii_case("mailto:"))
         {
-            return true;
+            return Self(true);
         }
         let Some((scheme, _)) = token.split_once("://") else {
-            return false;
+            return Self(false);
         };
-        scheme.eq_ignore_ascii_case("http")
-            || scheme.eq_ignore_ascii_case("https")
-            || scheme.eq_ignore_ascii_case("file")
-            || scheme.eq_ignore_ascii_case("vmux")
+        Self(
+            scheme.eq_ignore_ascii_case("http")
+                || scheme.eq_ignore_ascii_case("https")
+                || scheme.eq_ignore_ascii_case("file")
+                || scheme.eq_ignore_ascii_case("vmux"),
+        )
     }
+}
 
-    fn resolve(&self, token: &str) -> Option<String> {
+struct ResolvedLink(Option<String>);
+
+impl From<(Option<&Path>, &str)> for ResolvedLink {
+    fn from((cwd, token): (Option<&Path>, &str)) -> Self {
         let query = NavigationText::new(token);
-        if Self::is_allowed_url(token) {
-            return Some(token.to_string());
+        if AllowedUrl::from(token).0 {
+            return Self(Some(token.to_string()));
         }
         if token.contains("://") {
-            return None;
+            return Self(None);
         }
-        if query.looks_like_path() && Self::path_has_name(token) {
-            return self.resolve_path(token);
-        }
-        None
-    }
-
-    fn path_has_name(token: &str) -> bool {
-        !token.contains('\\')
+        let has_name = !token.contains('\\')
             && token
                 .chars()
-                .any(|ch| ch.is_alphanumeric() || matches!(ch, '_' | '-'))
-    }
-
-    fn resolve_path(&self, token: &str) -> Option<String> {
+                .any(|ch| ch.is_alphanumeric() || matches!(ch, '_' | '-'));
+        if !query.looks_like_path() || !has_name {
+            return Self(None);
+        }
         let expanded = if let Some(rest) = token.strip_prefix("~/") {
-            let home = vmux_path::UserHome::current()?;
+            let Some(home) = vmux_path::UserHome::current() else {
+                return Self(None);
+            };
             home.as_path().join(rest)
         } else {
             let path = Path::new(token);
             if path.is_absolute() {
                 path.to_path_buf()
             } else {
-                self.0?.join(path)
+                let Some(cwd) = cwd else {
+                    return Self(None);
+                };
+                cwd.join(path)
             }
         };
-        url::Url::from_file_path(&expanded)
-            .ok()
-            .map(String::from)
-            .or_else(|| Some(format!("file://{}", expanded.to_string_lossy())))
+        Self(
+            url::Url::from_file_path(&expanded)
+                .ok()
+                .map(String::from)
+                .or_else(|| Some(format!("file://{}", expanded.to_string_lossy()))),
+        )
     }
 }
 
@@ -266,7 +256,7 @@ mod tests {
     #[test]
     fn detects_https_url() {
         let mut l = line_of("see https://vmux.ai/docs now");
-        LinkDetector::new(None).annotate(&mut l);
+        let _ = LinkAnnotations::from((None, &mut l));
         assert_eq!(l.links.len(), 1);
         assert_eq!(l.links[0].url, "https://vmux.ai/docs");
         assert_eq!(l.links[0].start_col, 4);
@@ -276,7 +266,7 @@ mod tests {
     #[test]
     fn detects_a_slashless_data_uri_whatever_its_case() {
         let mut l = line_of("payload Data:,hello here");
-        LinkDetector::new(None).annotate(&mut l);
+        let _ = LinkAnnotations::from((None, &mut l));
         assert_eq!(l.links.len(), 1);
         assert_eq!(l.links[0].url, "Data:,hello");
     }
@@ -284,14 +274,14 @@ mod tests {
     #[test]
     fn trims_trailing_punctuation() {
         let mut l = line_of("docs at https://vmux.ai/docs.");
-        LinkDetector::new(None).annotate(&mut l);
+        let _ = LinkAnnotations::from((None, &mut l));
         assert_eq!(l.links[0].url, "https://vmux.ai/docs");
     }
 
     #[test]
     fn trims_wrapping_parens() {
         let mut l = line_of("(https://vmux.ai/x)");
-        LinkDetector::new(None).annotate(&mut l);
+        let _ = LinkAnnotations::from((None, &mut l));
         assert_eq!(l.links.len(), 1);
         assert_eq!(l.links[0].url, "https://vmux.ai/x");
     }
@@ -299,7 +289,7 @@ mod tests {
     #[test]
     fn detects_absolute_path() {
         let mut l = line_of("edit /Users/me/main.rs please");
-        LinkDetector::new(None).annotate(&mut l);
+        let _ = LinkAnnotations::from((None, &mut l));
         assert_eq!(l.links.len(), 1);
         assert_eq!(l.links[0].url, "file:///Users/me/main.rs");
     }
@@ -308,7 +298,7 @@ mod tests {
     fn ignores_ascii_art_path_punctuation() {
         let mut line = line_of(r"/ \/ /\\ \\// |/\\| ////");
 
-        LinkDetector::new(None).annotate(&mut line);
+        let _ = LinkAnnotations::from((None, &mut line));
 
         assert!(line.links.is_empty());
     }
@@ -316,35 +306,35 @@ mod tests {
     #[test]
     fn resolves_relative_path_against_cwd() {
         let mut l = line_of("see crates/foo.rs");
-        LinkDetector::new(Some(Path::new("/work"))).annotate(&mut l);
+        let _ = LinkAnnotations::from((Some(Path::new("/work")), &mut l));
         assert_eq!(l.links[0].url, "file:///work/crates/foo.rs");
     }
 
     #[test]
     fn skips_relative_path_without_cwd() {
         let mut l = line_of("see crates/foo.rs");
-        LinkDetector::new(None).annotate(&mut l);
+        let _ = LinkAnnotations::from((None, &mut l));
         assert!(l.links.is_empty());
     }
 
     #[test]
     fn does_not_treat_bare_filename_as_url() {
         let mut l = line_of("opened foo.txt and Cargo.toml");
-        LinkDetector::new(None).annotate(&mut l);
+        let _ = LinkAnnotations::from((None, &mut l));
         assert!(l.links.is_empty());
     }
 
     #[test]
     fn ignores_bare_words() {
         let mut l = line_of("hello world this is prose");
-        LinkDetector::new(None).annotate(&mut l);
+        let _ = LinkAnnotations::from((None, &mut l));
         assert!(l.links.is_empty());
     }
 
     #[test]
     fn multiple_links_one_line() {
         let mut l = line_of("https://a.com and https://b.com");
-        LinkDetector::new(None).annotate(&mut l);
+        let _ = LinkAnnotations::from((None, &mut l));
         assert_eq!(l.links.len(), 2);
         assert_eq!(l.links[0].url, "https://a.com");
         assert_eq!(l.links[1].url, "https://b.com");
@@ -353,7 +343,7 @@ mod tests {
     #[test]
     fn wide_chars_shift_columns() {
         let mut l = line_of("あ https://x.io");
-        LinkDetector::new(None).annotate(&mut l);
+        let _ = LinkAnnotations::from((None, &mut l));
         assert_eq!(l.links.len(), 1);
         assert_eq!(l.links[0].start_col, 3);
     }
@@ -361,7 +351,7 @@ mod tests {
     #[test]
     fn ignores_disallowed_schemes_in_terminal_output_and_open_requests() {
         let mut line = line_of("bad javascript://%0aalert(1) and vbscript://evil");
-        LinkDetector::new(None).annotate(&mut line);
+        let _ = LinkAnnotations::from((None, &mut line));
         assert!(line.links.is_empty());
 
         #[derive(Resource, Default)]
@@ -399,7 +389,7 @@ mod tests {
             end_col: 9,
             url: "https://osc8.example".into(),
         });
-        LinkDetector::new(None).annotate(&mut line);
+        let _ = LinkAnnotations::from((None, &mut line));
         assert_eq!(line.links.len(), 2);
         assert_eq!(line.links[0].url, "https://osc8.example");
         assert_eq!(line.links[1].url, "https://b.com");

@@ -27,77 +27,88 @@ impl From<BracketedPaste<'_>> for Vec<u8> {
 }
 
 impl BracketedPaste<'_> {
-    const CTRL_V: u8 = 0x16;
     const FORBIDDEN: [&'static [u8]; 4] = [b"\x1b[200~", b"\x1b[201~", b"\x9b200~", b"\x9b201~"];
+}
 
-    pub(super) fn from_clipboard() -> Option<Vec<u8>> {
+pub(super) struct ClipboardPaste(pub(super) Option<Vec<u8>>);
+
+impl ClipboardPaste {
+    const CTRL_V: u8 = 0x16;
+}
+
+impl From<()> for ClipboardPaste {
+    fn from((): ()) -> Self {
         if let Some(p) = Clipboard::image_file_path() {
-            return Some(Vec::from(BracketedPaste(p.as_bytes())));
+            return Self(Some(Vec::from(BracketedPaste(p.as_bytes()))));
         }
         let img = || vec![Self::CTRL_V];
-        Clipboard::read_image_png().map(|_| img()).or_else(|| {
+        Self(Clipboard::read_image_png().map(|_| img()).or_else(|| {
             Clipboard::read_text()
                 .filter(|t| !t.is_empty())
                 .map(|t| Vec::from(BracketedPaste(t.as_bytes())))
                 .or_else(|| Clipboard::has_image().then(img))
-        })
+        }))
     }
 }
 
 #[derive(Clone, Copy)]
 pub(super) struct KeyStrokeCodec<'a>(pub(super) &'a KeyStroke);
 
-impl KeyStrokeCodec<'_> {
-    pub(super) fn key(self) -> Key {
-        match self.0.key.as_str() {
-            "Enter" => Key::Enter,
-            "Backspace" => Key::Backspace,
-            "Tab" => Key::Tab,
-            "Escape" | "Esc" => Key::Escape,
-            " " | "Space" => Key::Space,
-            "ArrowUp" => Key::ArrowUp,
-            "ArrowDown" => Key::ArrowDown,
-            "ArrowRight" => Key::ArrowRight,
-            "ArrowLeft" => Key::ArrowLeft,
-            "Home" => Key::Home,
-            "End" => Key::End,
-            "PageUp" => Key::PageUp,
-            "PageDown" => Key::PageDown,
-            "Delete" => Key::Delete,
-            "Insert" => Key::Insert,
-            _ => Key::Character(self.0.typed_text().into()),
+impl From<KeyStrokeCodec<'_>> for Key {
+    fn from(codec: KeyStrokeCodec<'_>) -> Self {
+        match codec.0.key.as_str() {
+            "Enter" => Self::Enter,
+            "Backspace" => Self::Backspace,
+            "Tab" => Self::Tab,
+            "Escape" | "Esc" => Self::Escape,
+            " " | "Space" => Self::Space,
+            "ArrowUp" => Self::ArrowUp,
+            "ArrowDown" => Self::ArrowDown,
+            "ArrowRight" => Self::ArrowRight,
+            "ArrowLeft" => Self::ArrowLeft,
+            "Home" => Self::Home,
+            "End" => Self::End,
+            "PageUp" => Self::PageUp,
+            "PageDown" => Self::PageDown,
+            "Delete" => Self::Delete,
+            "Insert" => Self::Insert,
+            _ => Self::Character(codec.0.typed_text().into()),
         }
     }
+}
 
-    pub(super) fn shortcut(self) -> Option<KeyCombo> {
-        if self.0.is_modifier_key() {
+impl From<KeyStrokeCodec<'_>> for Option<KeyCombo> {
+    fn from(codec: KeyStrokeCodec<'_>) -> Self {
+        if codec.0.is_modifier_key() {
             return None;
         }
-        let key = KeyCodeParser(&self.0.code).parse();
+        let key = KeyCode::from(KeyCodeParser(&codec.0.code));
         if matches!(key, KeyCode::Unidentified(NativeKeyCode::Unidentified)) {
             return None;
         }
         Some(KeyCombo {
             key,
             modifiers: Modifiers {
-                ctrl: self.0.mods.ctrl,
-                shift: self.0.mods.shift,
-                alt: self.0.mods.alt,
-                super_key: self.0.mods.super_key,
+                ctrl: codec.0.mods.ctrl,
+                shift: codec.0.mods.shift,
+                alt: codec.0.mods.alt,
+                super_key: codec.0.mods.super_key,
             },
         })
     }
+}
 
-    pub(super) fn bytes(self) -> Vec<u8> {
-        if self.0.is_modifier_key() {
-            return Vec::new();
+impl From<KeyStrokeCodec<'_>> for Vec<u8> {
+    fn from(codec: KeyStrokeCodec<'_>) -> Self {
+        if codec.0.is_modifier_key() {
+            return Self::new();
         }
-        let key = self.key();
-        Vec::from(KeyByteInput {
+        let key = Key::from(codec);
+        Self::from(KeyByteInput {
             key: &key,
-            ctrl: self.0.mods.ctrl,
-            alt: self.0.mods.alt,
-            shift: self.0.mods.shift,
+            ctrl: codec.0.mods.ctrl,
+            alt: codec.0.mods.alt,
+            shift: codec.0.mods.shift,
         })
     }
 }
@@ -175,84 +186,84 @@ impl From<KeyByteInput<'_>> for Vec<u8> {
 
 pub(super) struct KeyCodeParser<'a>(pub(super) &'a str);
 
-impl KeyCodeParser<'_> {
-    pub(super) fn parse(self) -> KeyCode {
-        match self.0 {
-            "KeyA" => KeyCode::KeyA,
-            "KeyB" => KeyCode::KeyB,
-            "KeyC" => KeyCode::KeyC,
-            "KeyD" => KeyCode::KeyD,
-            "KeyE" => KeyCode::KeyE,
-            "KeyF" => KeyCode::KeyF,
-            "KeyG" => KeyCode::KeyG,
-            "KeyH" => KeyCode::KeyH,
-            "KeyI" => KeyCode::KeyI,
-            "KeyJ" => KeyCode::KeyJ,
-            "KeyK" => KeyCode::KeyK,
-            "KeyL" => KeyCode::KeyL,
-            "KeyM" => KeyCode::KeyM,
-            "KeyN" => KeyCode::KeyN,
-            "KeyO" => KeyCode::KeyO,
-            "KeyP" => KeyCode::KeyP,
-            "KeyQ" => KeyCode::KeyQ,
-            "KeyR" => KeyCode::KeyR,
-            "KeyS" => KeyCode::KeyS,
-            "KeyT" => KeyCode::KeyT,
-            "KeyU" => KeyCode::KeyU,
-            "KeyV" => KeyCode::KeyV,
-            "KeyW" => KeyCode::KeyW,
-            "KeyX" => KeyCode::KeyX,
-            "KeyY" => KeyCode::KeyY,
-            "KeyZ" => KeyCode::KeyZ,
-            "Digit0" => KeyCode::Digit0,
-            "Digit1" => KeyCode::Digit1,
-            "Digit2" => KeyCode::Digit2,
-            "Digit3" => KeyCode::Digit3,
-            "Digit4" => KeyCode::Digit4,
-            "Digit5" => KeyCode::Digit5,
-            "Digit6" => KeyCode::Digit6,
-            "Digit7" => KeyCode::Digit7,
-            "Digit8" => KeyCode::Digit8,
-            "Digit9" => KeyCode::Digit9,
-            "Equal" => KeyCode::Equal,
-            "Minus" => KeyCode::Minus,
-            "Period" => KeyCode::Period,
-            "Comma" => KeyCode::Comma,
-            "Quote" => KeyCode::Quote,
-            "Semicolon" => KeyCode::Semicolon,
-            "Slash" => KeyCode::Slash,
-            "Backslash" => KeyCode::Backslash,
-            "Backquote" => KeyCode::Backquote,
-            "BracketLeft" => KeyCode::BracketLeft,
-            "BracketRight" => KeyCode::BracketRight,
-            "Enter" => KeyCode::Enter,
-            "Space" => KeyCode::Space,
-            "Tab" => KeyCode::Tab,
-            "Backspace" => KeyCode::Backspace,
-            "Delete" => KeyCode::Delete,
-            "Insert" => KeyCode::Insert,
-            "Home" => KeyCode::Home,
-            "End" => KeyCode::End,
-            "PageUp" => KeyCode::PageUp,
-            "PageDown" => KeyCode::PageDown,
-            "ArrowUp" => KeyCode::ArrowUp,
-            "ArrowDown" => KeyCode::ArrowDown,
-            "ArrowLeft" => KeyCode::ArrowLeft,
-            "ArrowRight" => KeyCode::ArrowRight,
-            "Escape" => KeyCode::Escape,
-            "F1" => KeyCode::F1,
-            "F2" => KeyCode::F2,
-            "F3" => KeyCode::F3,
-            "F4" => KeyCode::F4,
-            "F5" => KeyCode::F5,
-            "F6" => KeyCode::F6,
-            "F7" => KeyCode::F7,
-            "F8" => KeyCode::F8,
-            "F9" => KeyCode::F9,
-            "F10" => KeyCode::F10,
-            "F11" => KeyCode::F11,
-            "F12" => KeyCode::F12,
-            _ => KeyCode::Unidentified(NativeKeyCode::Unidentified),
+impl From<KeyCodeParser<'_>> for KeyCode {
+    fn from(parser: KeyCodeParser<'_>) -> Self {
+        match parser.0 {
+            "KeyA" => Self::KeyA,
+            "KeyB" => Self::KeyB,
+            "KeyC" => Self::KeyC,
+            "KeyD" => Self::KeyD,
+            "KeyE" => Self::KeyE,
+            "KeyF" => Self::KeyF,
+            "KeyG" => Self::KeyG,
+            "KeyH" => Self::KeyH,
+            "KeyI" => Self::KeyI,
+            "KeyJ" => Self::KeyJ,
+            "KeyK" => Self::KeyK,
+            "KeyL" => Self::KeyL,
+            "KeyM" => Self::KeyM,
+            "KeyN" => Self::KeyN,
+            "KeyO" => Self::KeyO,
+            "KeyP" => Self::KeyP,
+            "KeyQ" => Self::KeyQ,
+            "KeyR" => Self::KeyR,
+            "KeyS" => Self::KeyS,
+            "KeyT" => Self::KeyT,
+            "KeyU" => Self::KeyU,
+            "KeyV" => Self::KeyV,
+            "KeyW" => Self::KeyW,
+            "KeyX" => Self::KeyX,
+            "KeyY" => Self::KeyY,
+            "KeyZ" => Self::KeyZ,
+            "Digit0" => Self::Digit0,
+            "Digit1" => Self::Digit1,
+            "Digit2" => Self::Digit2,
+            "Digit3" => Self::Digit3,
+            "Digit4" => Self::Digit4,
+            "Digit5" => Self::Digit5,
+            "Digit6" => Self::Digit6,
+            "Digit7" => Self::Digit7,
+            "Digit8" => Self::Digit8,
+            "Digit9" => Self::Digit9,
+            "Equal" => Self::Equal,
+            "Minus" => Self::Minus,
+            "Period" => Self::Period,
+            "Comma" => Self::Comma,
+            "Quote" => Self::Quote,
+            "Semicolon" => Self::Semicolon,
+            "Slash" => Self::Slash,
+            "Backslash" => Self::Backslash,
+            "Backquote" => Self::Backquote,
+            "BracketLeft" => Self::BracketLeft,
+            "BracketRight" => Self::BracketRight,
+            "Enter" => Self::Enter,
+            "Space" => Self::Space,
+            "Tab" => Self::Tab,
+            "Backspace" => Self::Backspace,
+            "Delete" => Self::Delete,
+            "Insert" => Self::Insert,
+            "Home" => Self::Home,
+            "End" => Self::End,
+            "PageUp" => Self::PageUp,
+            "PageDown" => Self::PageDown,
+            "ArrowUp" => Self::ArrowUp,
+            "ArrowDown" => Self::ArrowDown,
+            "ArrowLeft" => Self::ArrowLeft,
+            "ArrowRight" => Self::ArrowRight,
+            "Escape" => Self::Escape,
+            "F1" => Self::F1,
+            "F2" => Self::F2,
+            "F3" => Self::F3,
+            "F4" => Self::F4,
+            "F5" => Self::F5,
+            "F6" => Self::F6,
+            "F7" => Self::F7,
+            "F8" => Self::F8,
+            "F9" => Self::F9,
+            "F10" => Self::F10,
+            "F11" => Self::F11,
+            "F12" => Self::F12,
+            _ => Self::Unidentified(NativeKeyCode::Unidentified),
         }
     }
 }

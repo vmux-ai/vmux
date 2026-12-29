@@ -99,7 +99,7 @@ fn open(
     let value = &trigger.event().value;
     let running = pid_indexes.iter().find_map(|index| {
         index.by_pid.iter().find_map(|(&pid, &entity)| {
-            (pid::PidUrl(Pid(pid)).page_url() == *value).then_some(entity)
+            (String::from(pid::PidUrl(Pid(pid))) == *value).then_some(entity)
         })
     });
     if let Some(entity) = running {

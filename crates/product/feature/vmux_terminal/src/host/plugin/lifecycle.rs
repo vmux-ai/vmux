@@ -15,9 +15,9 @@ use vmux_transport::{
 
 use super::TerminalPlugin;
 use super::bundles::{
-    AwaitingProcessCreated, DetachOnRemove, PendingServiceCreate, RestartPty, SavedTerminalProcess,
-    ShellOutputSeen, SpawnPlacedTerminal, TerminalBundle, TerminalRestartRequest,
-    TerminalStackSpawnRequest, TerminalStackSpawnSet,
+    AwaitingProcessCreated, DefaultTerminalShell, DetachOnRemove, PendingServiceCreate, RestartPty,
+    SavedTerminalProcess, ShellOutputSeen, SpawnPlacedTerminal, TerminalBundle,
+    TerminalRestartRequest, TerminalStackSpawnRequest, TerminalStackSpawnSet,
 };
 use super::update::TerminalUpdatePlugin;
 use crate::Terminal;
@@ -55,7 +55,7 @@ fn prewarm(settings: Query<&TerminalSettings, Added<TerminalSettings>>, mut comm
     let Ok(settings) = settings.single() else {
         return;
     };
-    vmux_process::LoginShellEnvironment::prewarm(TerminalBundle::default_shell(settings));
+    vmux_process::LoginShellEnvironment::prewarm(DefaultTerminalShell::from(settings).0);
     commands.spawn(vmux_ecs::page::PrewarmPage::renderer(
         TerminalPlugin::url(),
         "Terminal",
@@ -138,11 +138,11 @@ fn spawn_placed(
     let settings = settings_q.iter().next().unwrap_or(&default_settings);
     let terminal = commands
         .spawn((
-            TerminalBundle::with_shell(
+            TerminalBundle::from((
                 settings,
                 event.request.cwd.as_deref(),
                 event.request.shell.as_deref(),
-            ),
+            )),
             ChildOf(event.stack),
         ))
         .id();
@@ -202,7 +202,7 @@ fn respond_spawn(
             TerminalSpawnTarget::Stack(_) | TerminalSpawnTarget::NewStackInPane(_) => {}
         }
         let term_e = commands
-            .spawn(TerminalBundle::with_cwd(settings, req.cwd.as_deref()))
+            .spawn(TerminalBundle::from((settings, req.cwd.as_deref())))
             .id();
         commands.entity(term_e).insert(KeyboardOwner);
         if settings.remain_on_exit {
@@ -287,11 +287,7 @@ fn respond_stack_spawn(
         });
         let terminal = commands
             .spawn((
-                TerminalBundle::with_shell(
-                    settings,
-                    request.cwd.as_deref(),
-                    request.shell.as_deref(),
-                ),
+                TerminalBundle::from((settings, request.cwd.as_deref(), request.shell.as_deref())),
                 ChildOf(stack),
             ))
             .id();
@@ -380,7 +376,7 @@ fn restart_pty(
     if agent_run {
         vmux_process::LoginShellEnvironment::merge(
             &mut env,
-            &TerminalBundle::default_shell(settings),
+            &DefaultTerminalShell::from(settings).0,
         );
     }
 

@@ -19,8 +19,8 @@ use vmux_transport::{
 use crate::settings::{MAX_HISTORY_LIMIT, TerminalSettings};
 
 use super::bundles::{
-    AwaitingProcessCreated, CommandLifecycleEvent, OscTitleChanged, PendingServiceAttach,
-    PendingServiceCreate, ProcessExitedEvent, ShellOutputCheck, ShellOutputSeen, TerminalBundle,
+    AwaitingProcessCreated, CommandLifecycleEvent, DefaultTerminalShell, OscTitleChanged,
+    PendingServiceAttach, PendingServiceCreate, ProcessExitedEvent, ShellOutputSeen,
     TerminalRestartRequest,
 };
 use super::controls::TerminalControlsPlugin;
@@ -33,7 +33,7 @@ use crate::host::service::{
 };
 use crate::host::state::{TerminalCopyMode, TerminalMode, TerminalShortcutState};
 use crate::host::{
-    directory::DirectoryPlugin, input_queue::TerminalProcessIndex, link::LinkDetector,
+    directory::DirectoryPlugin, input_queue::TerminalProcessIndex, link::LinkAnnotations,
     mouse::TerminalMouseState,
 };
 use crate::launch::TerminalLaunch;
@@ -206,7 +206,7 @@ fn send_create_requests(
         if agent_run {
             vmux_process::LoginShellEnvironment::merge(
                 &mut env,
-                &TerminalBundle::default_shell(settings),
+                &DefaultTerminalShell::from(settings).0,
             );
         }
         env.push(("VMUX_PROCESS_ID".into(), process_id.to_string()));
@@ -353,12 +353,7 @@ fn apply_viewport_updates(
                 .changed_lines
                 .iter()
                 .any(|(_, line)| line.spans.iter().any(|span| !span.text.trim().is_empty()));
-            if (ShellOutputCheck {
-                has_content,
-                cursor_col: update.patch.cursor.col,
-            })
-            .is_ready()
-            {
+            if has_content && update.patch.cursor.col > 0 {
                 commands.entity(entity).insert(ShellOutputSeen);
             }
         }
@@ -373,9 +368,9 @@ fn apply_viewport_updates(
             continue;
         }
         let mut patch = update.patch.clone();
-        let detector = LinkDetector::new(cwd.map(|cwd| cwd.0.as_path()));
+        let cwd = cwd.map(|cwd| cwd.0.as_path());
         for (_, line) in patch.changed_lines.iter_mut() {
-            detector.annotate(line);
+            let _ = LinkAnnotations::from((cwd, line));
         }
         commands.trigger(UiStateWrite::<TerminalUiState>::from_event(entity, &patch));
     }
@@ -474,7 +469,7 @@ fn apply_service_errors(
             && let Ok((agent_run, existing_launch, grid)) = terminals.get(entity)
         {
             let mut launch = existing_launch.cloned().unwrap_or_else(|| TerminalLaunch {
-                command: TerminalBundle::default_shell(settings),
+                command: DefaultTerminalShell::from(settings).0,
                 args: vec![],
                 cwd: String::new(),
                 env: vec![],
@@ -483,7 +478,7 @@ fn apply_service_errors(
             if agent_run {
                 vmux_process::LoginShellEnvironment::merge(
                     &mut launch.env,
-                    &TerminalBundle::default_shell(settings),
+                    &DefaultTerminalShell::from(settings).0,
                 );
             }
             launch.env.retain(|(key, _)| key != "VMUX_PROCESS_ID");

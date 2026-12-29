@@ -64,27 +64,31 @@ pub struct TerminalBundle {
     visibility: Visibility,
 }
 
-impl TerminalBundle {
-    pub(super) fn default_shell(settings: &TerminalSettings) -> String {
-        TerminalTheme::resolve_from(settings, &settings.default_theme).shell
-    }
+pub(super) struct DefaultTerminalShell(pub(super) String);
 
-    pub fn new(settings: &TerminalSettings) -> Self {
-        Self::with_cwd(settings, None)
+impl From<&TerminalSettings> for DefaultTerminalShell {
+    fn from(settings: &TerminalSettings) -> Self {
+        Self(TerminalTheme::resolve_from(settings, &settings.default_theme).shell)
     }
+}
 
-    pub fn with_cwd(settings: &TerminalSettings, cwd: Option<&Path>) -> Self {
-        Self::with_shell(settings, cwd, None)
+impl From<&TerminalSettings> for TerminalBundle {
+    fn from(settings: &TerminalSettings) -> Self {
+        Self::from((settings, None, None))
     }
+}
 
-    pub(super) fn with_shell(
-        settings: &TerminalSettings,
-        cwd: Option<&Path>,
-        shell: Option<&str>,
-    ) -> Self {
+impl From<(&TerminalSettings, Option<&Path>)> for TerminalBundle {
+    fn from((settings, cwd): (&TerminalSettings, Option<&Path>)) -> Self {
+        Self::from((settings, cwd, None))
+    }
+}
+
+impl From<(&TerminalSettings, Option<&Path>, Option<&str>)> for TerminalBundle {
+    fn from((settings, cwd, shell): (&TerminalSettings, Option<&Path>, Option<&str>)) -> Self {
         let shell = shell
             .map(str::to_string)
-            .unwrap_or_else(|| Self::default_shell(settings));
+            .unwrap_or_else(|| DefaultTerminalShell::from(settings).0);
         let cwd = cwd
             .filter(|directory| !directory.to_string_lossy().contains("://"))
             .map(|directory| directory.to_string_lossy().to_string())
@@ -199,17 +203,6 @@ pub(super) struct PendingServiceAttach;
 
 #[derive(Component)]
 pub(crate) struct ShellOutputSeen;
-
-pub(super) struct ShellOutputCheck {
-    pub(super) has_content: bool,
-    pub(super) cursor_col: u16,
-}
-
-impl ShellOutputCheck {
-    pub(super) fn is_ready(&self) -> bool {
-        self.has_content && self.cursor_col > 0
-    }
-}
 
 #[derive(Component)]
 pub struct AwaitingProcessCreated;
@@ -339,34 +332,6 @@ mod tests {
         assert_eq!(
             PendingInputProbe::pending_input(app.world_mut(), terminal),
             [b"hi".to_vec()]
-        );
-    }
-
-    #[test]
-    fn shell_prompt_ready_only_once_cursor_is_past_column_zero() {
-        assert!(
-            !ShellOutputCheck {
-                has_content: false,
-                cursor_col: 0
-            }
-            .is_ready(),
-            "no output yet"
-        );
-        assert!(
-            !ShellOutputCheck {
-                has_content: true,
-                cursor_col: 0
-            }
-            .is_ready(),
-            "banner line ends in a newline (cursor at column 0)"
-        );
-        assert!(
-            ShellOutputCheck {
-                has_content: true,
-                cursor_col: 3
-            }
-            .is_ready(),
-            "drawn prompt leaves the cursor after the prompt string"
         );
     }
 }
