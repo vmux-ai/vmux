@@ -30,25 +30,6 @@ pub(super) struct LocalizedSubmenu {
     fallback: String,
 }
 
-struct MenuLabels<'a>(&'a Locale);
-
-impl MenuLabels<'_> {
-    fn close_product(&self) -> String {
-        self.0.translate_with(
-            "menu-close-product",
-            &[(
-                "product",
-                TranslationValue::String(vmux_profile::Product::name()),
-            )],
-        )
-    }
-
-    fn command_leaf(&self, definition: &CommandDefinition) -> String {
-        let name = LocalizedCommandName::from((definition, self.0.as_str())).0;
-        name.rsplit(" > ").next().unwrap_or(&name).to_string()
-    }
-}
-
 struct CompactAppTitle(String);
 
 impl From<()> for CompactAppTitle {
@@ -121,11 +102,36 @@ impl From<MenuBarPredefined> for PredefinedMenuKind {
     }
 }
 
+#[derive(Clone)]
 struct ResolvedCommandSpec {
     entity: Entity,
     id: String,
     label: String,
     accelerator: Option<String>,
+}
+
+impl From<(Entity, &CommandDefinition, &Locale)> for ResolvedCommandSpec {
+    fn from((entity, definition, locale): (Entity, &CommandDefinition, &Locale)) -> Self {
+        let full_name = LocalizedCommandName::from((definition, locale.as_str())).0;
+        let label = full_name
+            .rsplit(" > ")
+            .next()
+            .unwrap_or(&full_name)
+            .to_string();
+        let accelerator = definition.accelerator.clone().or_else(|| {
+            definition
+                .shortcuts
+                .iter()
+                .find(|shortcut| shortcut.when.is_none() && !shortcut.chord)
+                .map(|shortcut| shortcut.key.clone())
+        });
+        Self {
+            entity,
+            id: definition.id.clone(),
+            label,
+            accelerator,
+        }
+    }
 }
 
 struct SpawnLeafEntry {
@@ -164,9 +170,16 @@ impl Command for SpawnLeafEntry {
                 }
             }
             MenuBarLeaf::CloseApp => {
+                let close_label = self.locale.translate_with(
+                    "menu-close-product",
+                    &[(
+                        "product",
+                        TranslationValue::String(vmux_profile::Product::name()),
+                    )],
+                );
                 world.spawn((
                     Name::new("Close Vmux menu item"),
-                    Entry::new(MenuLabels(&self.locale).close_product(), true)
+                    Entry::new(close_label, true)
                         .with_id("app_quit")
                         .with_accelerator("super+q"),
                     HideWindowsMenuEntry,
@@ -338,38 +351,16 @@ fn setup(
         .map(|resolved| resolved.0.clone())
         .unwrap_or_else(Locale::preferred);
     menu_state.locale = locale.clone();
-    let labels = MenuLabels(&locale);
 
     let mut command_map: HashMap<String, ResolvedCommandSpec> = HashMap::new();
     for (entity, definition) in &definitions {
-        let label = labels.command_leaf(definition);
-        let accelerator = definition.accelerator.clone().or_else(|| {
-            definition.shortcuts.iter().find_map(|shortcut| {
-                if shortcut.when.is_some() || shortcut.chord {
-                    return None;
-                }
-                Some(shortcut.key.clone())
-            })
-        });
-        command_map.insert(
-            definition.id.clone(),
-            ResolvedCommandSpec {
-                entity,
-                id: definition.id.clone(),
-                label: label.clone(),
-                accelerator: accelerator.clone(),
-            },
-        );
+        let spec = ResolvedCommandSpec::from((entity, definition, &locale));
         for alias in &definition.aliases {
             command_map
                 .entry(alias.clone())
-                .or_insert_with(|| ResolvedCommandSpec {
-                    entity,
-                    id: definition.id.clone(),
-                    label: label.clone(),
-                    accelerator: accelerator.clone(),
-                });
+                .or_insert_with(|| spec.clone());
         }
+        command_map.insert(definition.id.clone(), spec);
     }
     let command_map = Arc::new(command_map);
 
@@ -459,7 +450,6 @@ fn sync_locale(
         return;
     }
     menu_state.locale = resolved.0.clone();
-    let labels = MenuLabels(&menu_state.locale);
     for (mut submenu, localized) in &mut submenus {
         submenu.title = SubmenuTitle::from((
             &menu_state.locale,
@@ -468,7 +458,13 @@ fn sync_locale(
         ))
         .0;
     }
-    let close_label = labels.close_product();
+    let close_label = menu_state.locale.translate_with(
+        "menu-close-product",
+        &[(
+            "product",
+            TranslationValue::String(vmux_profile::Product::name()),
+        )],
+    );
     for mut entry in &mut close_entries {
         entry.label.clone_from(&close_label);
     }
@@ -481,7 +477,12 @@ fn sync_locale(
     }
     for (mut entry, command_entry) in &mut command_entries {
         if let Ok(definition) = definitions.get(command_entry.0) {
-            entry.label = labels.command_leaf(definition);
+            let full_name = LocalizedCommandName::from((definition, menu_state.locale.as_str())).0;
+            entry.label = full_name
+                .rsplit(" > ")
+                .next()
+                .unwrap_or(&full_name)
+                .to_string();
         }
     }
 }

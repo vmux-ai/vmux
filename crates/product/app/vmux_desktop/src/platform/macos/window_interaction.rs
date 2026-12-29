@@ -11,15 +11,6 @@ pub(super) struct WindowFrame {
 impl WindowFrame {
     pub(super) const GRIP_PX: f64 = 8.0;
 
-    fn matches(self, other: Self) -> bool {
-        let slop = 1.0_f64;
-
-        (self.x - other.x).abs() <= slop
-            && (self.y - other.y).abs() <= slop
-            && (self.width - other.width).abs() <= slop
-            && (self.height - other.height).abs() <= slop
-    }
-
     pub(super) fn resize_edges(self, cursor_x: f64, cursor_y: f64, grip: f64) -> ResizeEdges {
         let right = self.x + self.width;
         let top = self.y + self.height;
@@ -68,8 +59,13 @@ impl WindowFrame {
     }
 
     pub(super) fn toggle_zoom(current: Self, zoomed: Self, slot: &mut Option<Self>) -> Self {
+        let slop = 1.0_f64;
+        let matches = (current.x - zoomed.x).abs() <= slop
+            && (current.y - zoomed.y).abs() <= slop
+            && (current.width - zoomed.width).abs() <= slop
+            && (current.height - zoomed.height).abs() <= slop;
         if let Some(restore) = *slot
-            && current.matches(zoomed)
+            && matches
         {
             *slot = None;
             return restore;
@@ -151,19 +147,16 @@ pub(super) struct TitlebarClick {
 }
 
 impl TitlebarClick {
-    fn repeats(self, earlier: Self, interval: f64, slop_px: f32) -> bool {
-        self.at >= earlier.at
-            && self.at - earlier.at <= interval
-            && (self.x - earlier.x).abs() <= slop_px
-            && (self.y - earlier.y).abs() <= slop_px
-    }
-
     pub(super) fn count_in(self, slot: &mut Option<Self>, interval: f64, slop_px: f32) -> isize {
         let Some(earlier) = *slot else {
             *slot = Some(self);
             return 1;
         };
-        if !self.repeats(earlier, interval, slop_px) {
+        let repeats = self.at >= earlier.at
+            && self.at - earlier.at <= interval
+            && (self.x - earlier.x).abs() <= slop_px
+            && (self.y - earlier.y).abs() <= slop_px;
+        if !repeats {
             *slot = Some(self);
             return 1;
         }

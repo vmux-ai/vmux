@@ -73,65 +73,6 @@ impl MacWindow {
             window.isVisible() && window.isOnActiveSpace()
         })
     }
-
-    pub(super) fn ensure_key(self) -> bool {
-        if DesktopEnvConfig::from(()).background {
-            return self.order_behind_normal();
-        }
-        let Some(mtm) = MainThreadMarker::new() else {
-            return false;
-        };
-        WINIT_WINDOWS.with_borrow(|winit_windows| {
-            let Some(winit_window) = winit_windows.get_window(self.0) else {
-                return false;
-            };
-            let Ok(handle) = winit_window.window_handle() else {
-                return false;
-            };
-            let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
-                return false;
-            };
-            let view: &NSView = unsafe { &*appkit.ns_view.as_ptr().cast::<NSView>() };
-            let Some(window) = view.window() else {
-                return false;
-            };
-            let app = NSApp(mtm);
-            if app.isActive() && window.isKeyWindow() {
-                return true;
-            }
-            #[allow(deprecated)]
-            app.activateIgnoringOtherApps(true);
-            window.makeKeyAndOrderFront(None);
-            false
-        })
-    }
-}
-
-pub(super) struct MediaPermissionPrompt<'a> {
-    pub(super) title: &'a str,
-    pub(super) description: &'a str,
-    pub(super) allow_label: &'a str,
-    pub(super) block_label: &'a str,
-    pub(super) symbol: &'a str,
-}
-
-impl MediaPermissionPrompt<'_> {
-    pub(super) fn run_modal(self) -> Option<bool> {
-        let mtm = MainThreadMarker::new()?;
-        let alert = NSAlert::new(mtm);
-        alert.setAlertStyle(NSAlertStyle::Informational);
-        alert.setMessageText(&NSString::from_str(self.title));
-        alert.setInformativeText(&NSString::from_str(self.description));
-        if let Some(icon) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
-            &NSString::from_str(self.symbol),
-            None,
-        ) {
-            unsafe { alert.setIcon(Some(&icon)) };
-        }
-        alert.addButtonWithTitle(&NSString::from_str(self.allow_label));
-        alert.addButtonWithTitle(&NSString::from_str(self.block_label));
-        Some(alert.runModal() == NSAlertFirstButtonReturn)
-    }
 }
 
 impl From<NSRect> for WindowFrame {
@@ -156,21 +97,56 @@ impl From<WindowFrame> for NSRect {
 
 impl From<Entity> for WindowFocused {
     fn from(window_entity: Entity) -> Self {
-        Self(MacWindow(window_entity).ensure_key())
+        if DesktopEnvConfig::from(()).background {
+            return Self(MacWindow(window_entity).order_behind_normal());
+        }
+        let Some(mtm) = MainThreadMarker::new() else {
+            return Self(false);
+        };
+        let focused = WINIT_WINDOWS.with_borrow(|winit_windows| {
+            let Some(winit_window) = winit_windows.get_window(window_entity) else {
+                return false;
+            };
+            let Ok(handle) = winit_window.window_handle() else {
+                return false;
+            };
+            let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
+                return false;
+            };
+            let view: &NSView = unsafe { &*appkit.ns_view.as_ptr().cast::<NSView>() };
+            let Some(window) = view.window() else {
+                return false;
+            };
+            let app = NSApp(mtm);
+            if app.isActive() && window.isKeyWindow() {
+                return true;
+            }
+            #[allow(deprecated)]
+            app.activateIgnoringOtherApps(true);
+            window.makeKeyAndOrderFront(None);
+            false
+        });
+        Self(focused)
     }
 }
 
 impl From<MediaPermissionPromptRequest<'_>> for MediaPermissionPromptOutcome {
     fn from(request: MediaPermissionPromptRequest<'_>) -> Self {
-        Self(
-            MediaPermissionPrompt {
-                title: request.title,
-                description: request.description,
-                allow_label: request.allow_label,
-                block_label: request.block_label,
-                symbol: request.symbol,
-            }
-            .run_modal(),
-        )
+        let Some(mtm) = MainThreadMarker::new() else {
+            return Self(None);
+        };
+        let alert = NSAlert::new(mtm);
+        alert.setAlertStyle(NSAlertStyle::Informational);
+        alert.setMessageText(&NSString::from_str(request.title));
+        alert.setInformativeText(&NSString::from_str(request.description));
+        if let Some(icon) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
+            &NSString::from_str(request.symbol),
+            None,
+        ) {
+            unsafe { alert.setIcon(Some(&icon)) };
+        }
+        alert.addButtonWithTitle(&NSString::from_str(request.allow_label));
+        alert.addButtonWithTitle(&NSString::from_str(request.block_label));
+        Self(Some(alert.runModal() == NSAlertFirstButtonReturn))
     }
 }

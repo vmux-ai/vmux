@@ -60,22 +60,6 @@ struct JsonCursor<'a> {
     pos: usize,
 }
 
-impl JsonCursor<'_> {
-    fn skip_ws(&mut self) {
-        while let Some(&byte) = self.bytes.get(self.pos) {
-            if matches!(byte, b' ' | b'\t' | b'\r' | b'\n') {
-                self.pos += 1;
-            } else {
-                break;
-            }
-        }
-    }
-
-    fn peek(&self) -> Option<u8> {
-        self.bytes.get(self.pos).copied()
-    }
-}
-
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct JsonString(String);
 
@@ -83,7 +67,7 @@ impl TryFrom<&mut JsonCursor<'_>> for JsonString {
     type Error = String;
 
     fn try_from(cursor: &mut JsonCursor<'_>) -> Result<Self, Self::Error> {
-        if cursor.peek() != Some(b'"') {
+        if cursor.bytes.get(cursor.pos).copied() != Some(b'"') {
             return Err("expected '\"'".to_string());
         }
         cursor.pos += 1;
@@ -169,8 +153,16 @@ impl TryFrom<&mut JsonCursor<'_>> for JsonValue {
     type Error = String;
 
     fn try_from(cursor: &mut JsonCursor<'_>) -> Result<Self, Self::Error> {
-        cursor.skip_ws();
-        let Some(byte) = cursor.peek() else {
+        let skip_ws = |cursor: &mut JsonCursor<'_>| {
+            while matches!(
+                cursor.bytes.get(cursor.pos),
+                Some(b' ' | b'\t' | b'\r' | b'\n')
+            ) {
+                cursor.pos += 1;
+            }
+        };
+        skip_ws(cursor);
+        let Some(byte) = cursor.bytes.get(cursor.pos).copied() else {
             return Err("unexpected end of json".to_string());
         };
         match byte {
@@ -191,15 +183,15 @@ impl TryFrom<&mut JsonCursor<'_>> for JsonValue {
             b'[' => {
                 cursor.pos += 1;
                 let mut items = Vec::new();
-                cursor.skip_ws();
-                if cursor.peek() == Some(b']') {
+                skip_ws(cursor);
+                if cursor.bytes.get(cursor.pos).copied() == Some(b']') {
                     cursor.pos += 1;
                     return Ok(Self::Array(items));
                 }
                 loop {
                     items.push(Self::try_from(&mut *cursor)?);
-                    cursor.skip_ws();
-                    match cursor.peek() {
+                    skip_ws(cursor);
+                    match cursor.bytes.get(cursor.pos).copied() {
                         Some(b',') => cursor.pos += 1,
                         Some(b']') => {
                             cursor.pos += 1;
@@ -212,23 +204,23 @@ impl TryFrom<&mut JsonCursor<'_>> for JsonValue {
             b'{' => {
                 cursor.pos += 1;
                 let mut entries = Vec::new();
-                cursor.skip_ws();
-                if cursor.peek() == Some(b'}') {
+                skip_ws(cursor);
+                if cursor.bytes.get(cursor.pos).copied() == Some(b'}') {
                     cursor.pos += 1;
                     return Ok(Self::Object(entries));
                 }
                 loop {
-                    cursor.skip_ws();
+                    skip_ws(cursor);
                     let key = JsonString::try_from(&mut *cursor)?.0;
-                    cursor.skip_ws();
-                    if cursor.peek() != Some(b':') {
+                    skip_ws(cursor);
+                    if cursor.bytes.get(cursor.pos).copied() != Some(b':') {
                         return Err("expected ':' in json object".to_string());
                     }
                     cursor.pos += 1;
                     let value = Self::try_from(&mut *cursor)?;
                     entries.push((key, value));
-                    cursor.skip_ws();
-                    match cursor.peek() {
+                    skip_ws(cursor);
+                    match cursor.bytes.get(cursor.pos).copied() {
                         Some(b',') => cursor.pos += 1,
                         Some(b'}') => {
                             cursor.pos += 1;
@@ -252,7 +244,12 @@ impl TryFrom<&str> for JsonValue {
             pos: 0,
         };
         let value = Self::try_from(&mut cursor)?;
-        cursor.skip_ws();
+        while matches!(
+            cursor.bytes.get(cursor.pos),
+            Some(b' ' | b'\t' | b'\r' | b'\n')
+        ) {
+            cursor.pos += 1;
+        }
         if cursor.pos != cursor.bytes.len() {
             return Err("trailing tokens after json value".to_string());
         }

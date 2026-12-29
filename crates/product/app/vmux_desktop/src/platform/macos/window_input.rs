@@ -104,46 +104,24 @@ impl QueuedWindowInput {
     }
 }
 
+impl Extend<(Entity, bool)> for WindowInputMailbox {
+    fn extend<T: IntoIterator<Item = (Entity, bool)>>(&mut self, iter: T) {
+        for (window, active) in iter {
+            if self.pending.len() == 256 {
+                self.pending.clear();
+                self.reset = true;
+            }
+            self.pending.push_back(QueuedWindowInput {
+                window,
+                token: 0,
+                event: None,
+                live_resize: Some(active),
+            });
+        }
+    }
+}
+
 impl WindowInputMailbox {
-    fn queue(&mut self, window: Entity, event: &NSEvent) -> u64 {
-        if !matches!(
-            event.r#type(),
-            NSEventType::LeftMouseDown | NSEventType::LeftMouseDragged | NSEventType::LeftMouseUp
-        ) {
-            return 0;
-        }
-        let Some(event) = (unsafe { Retained::retain(event as *const NSEvent as *mut NSEvent) })
-        else {
-            return 0;
-        };
-        self.next = self.next.wrapping_add(1).max(1);
-        let token = self.next;
-        if self.pending.len() == 256 {
-            self.pending.clear();
-            self.reset = true;
-        }
-        self.pending.push_back(QueuedWindowInput {
-            window,
-            token,
-            event: Some(event),
-            live_resize: None,
-        });
-        token
-    }
-
-    fn queue_resize(&mut self, window: Entity, active: bool) {
-        if self.pending.len() == 256 {
-            self.pending.clear();
-            self.reset = true;
-        }
-        self.pending.push_back(QueuedWindowInput {
-            window,
-            token: 0,
-            event: None,
-            live_resize: Some(active),
-        });
-    }
-
     fn suppress(&mut self, window: Entity, event: &NSEvent, position: Option<Vec2>) -> bool {
         match event.r#type() {
             NSEventType::LeftMouseDown => {
@@ -255,11 +233,34 @@ impl WindowInputInbox {
     }
 
     pub(crate) fn queue(&self, window: Entity, event: &NSEvent) -> u64 {
-        self.0.borrow_mut().queue(window, event)
+        if !matches!(
+            event.r#type(),
+            NSEventType::LeftMouseDown | NSEventType::LeftMouseDragged | NSEventType::LeftMouseUp
+        ) {
+            return 0;
+        }
+        let Some(event) = (unsafe { Retained::retain(event as *const NSEvent as *mut NSEvent) })
+        else {
+            return 0;
+        };
+        let mut mailbox = self.0.borrow_mut();
+        mailbox.next = mailbox.next.wrapping_add(1).max(1);
+        let token = mailbox.next;
+        if mailbox.pending.len() == 256 {
+            mailbox.pending.clear();
+            mailbox.reset = true;
+        }
+        mailbox.pending.push_back(QueuedWindowInput {
+            window,
+            token,
+            event: Some(event),
+            live_resize: None,
+        });
+        token
     }
 
     pub(crate) fn queue_resize(&self, window: Entity, active: bool) {
-        self.0.borrow_mut().queue_resize(window, active);
+        self.0.borrow_mut().extend([(window, active)]);
     }
 
     pub(crate) fn suppress(&self, window: Entity, event: &NSEvent, position: Option<Vec2>) -> bool {
