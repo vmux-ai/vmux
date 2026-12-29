@@ -121,8 +121,10 @@ fn all_dependency_replicas_must_start_and_become_ready_before_the_service() {
             replies.push(Daemon::reply(204, ""));
         }
         let daemon = Daemon::new(replies);
-        let result = Client::new(&crate::SettingsPaths::from(&daemon.settings).socket)
-            .start_many(&["aaaaaaaaaaaa".into()]);
+        let result = crate::batch::Runtime::new(Client::new(
+            &crate::SettingsPaths::from(&daemon.settings).socket,
+        ))
+        .run(&["aaaaaaaaaaaa".into()], None);
         assert_eq!(result.is_ok(), ready);
         if let Err(error) = result {
             assert!(error.to_string().contains("db-2"));
@@ -167,9 +169,11 @@ fn start_retry_waits_for_current_dependency_readiness_after_a_lost_reply() {
         Daemon::reply(200, healthy),
         Daemon::reply(304, ""),
     ]);
-    Client::new(&crate::SettingsPaths::from(&daemon.settings).socket)
-        .start_many(&["aaaaaaaaaaaa".into()])
-        .unwrap();
+    crate::batch::Runtime::new(Client::new(
+        &crate::SettingsPaths::from(&daemon.settings).socket,
+    ))
+    .run(&["aaaaaaaaaaaa".into()], None)
+    .unwrap();
     let requests = daemon.response.join().unwrap();
     assert_eq!(
         requests[5].lines().next(),
@@ -206,12 +210,17 @@ fn group_start_orders_dependencies_and_waits_for_their_health() {
         }
         replies.push(Daemon::reply(204, ""));
         let daemon = Daemon::new(replies);
-        let result =
-            Client::new(&crate::SettingsPaths::from(&daemon.settings).socket).start_many(&[
+        let result = crate::batch::Runtime::new(Client::new(
+            &crate::SettingsPaths::from(&daemon.settings).socket,
+        ))
+        .run(
+            &[
                 "aaaaaaaaaaaa".into(),
                 "bbbbbbbbbbbb".into(),
                 "cccccccccccc".into(),
-            ]);
+            ],
+            None,
+        );
         assert_eq!(result.is_ok(), healthy);
         if !healthy {
             assert!(
@@ -253,9 +262,11 @@ fn start_retries_a_lost_reply_and_accepts_already_running() {
         Reply::Stalled,
         Daemon::reply(304, ""),
     ]);
-    Client::new(&crate::SettingsPaths::from(&daemon.settings).socket)
-        .start_many(&["aaaaaaaaaaaa".into()])
-        .unwrap();
+    crate::batch::Runtime::new(Client::new(
+        &crate::SettingsPaths::from(&daemon.settings).socket,
+    ))
+    .run(&["aaaaaaaaaaaa".into()], None)
+    .unwrap();
     let requests = daemon.response.join().unwrap();
     let paths: Vec<_> = requests
         .iter()
@@ -289,8 +300,10 @@ fn single_start_includes_only_its_compose_dependencies_and_waits_for_health() {
             replies.push(Daemon::reply(204, ""));
         }
         let daemon = Daemon::new(replies);
-        let result = Client::new(&crate::SettingsPaths::from(&daemon.settings).socket)
-            .start_many(&["aaaaaaaaaaaa".into()]);
+        let result = crate::batch::Runtime::new(Client::new(
+            &crate::SettingsPaths::from(&daemon.settings).socket,
+        ))
+        .run(&["aaaaaaaaaaaa".into()], None);
         assert_eq!(result.is_ok(), healthy);
         let requests = daemon.response.join().unwrap();
         let mut expected = vec![
@@ -350,11 +363,6 @@ fn inventory_retries_interrupted_reads_with_a_bounded_budget() {
 #[test]
 fn container_commands_are_idempotent_and_delete_without_removing_volumes() {
     for (operation, status, expected) in [
-        (
-            Client::start as fn(&Client, &str) -> io::Result<()>,
-            304,
-            "POST /containers/eeeeeeeeeeee/start HTTP/1.0",
-        ),
         (
             Client::stop as fn(&Client, &str) -> io::Result<()>,
             304,

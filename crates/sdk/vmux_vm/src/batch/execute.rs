@@ -4,6 +4,9 @@ use std::time::{Duration, Instant};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
+use crate::docker::{Id, RunState};
+use crate::http::UnixHttp;
+
 use super::{
     BatchSet, Cancellation, Completion, Effect, Entry, EntryView, Failure, Finished, Identifier,
     NextCandidate, Observation, ObservationReady, ObservationRow, Poll, ReadError, RetryAt,
@@ -64,7 +67,7 @@ fn inspect(
             continue;
         };
         let entity = &mut commands.entity(*target);
-        match endpoint.0.inspect(&target_row.id.0) {
+        match RunState::try_from((&endpoint.0, target_row.id.0.as_str())) {
             Ok(state) => {
                 entity.insert(Observation(state)).remove::<ReadError>();
             }
@@ -183,7 +186,19 @@ fn apply(
         if retry.is_some_and(|retry| Instant::now() < retry.0) {
             continue;
         }
-        if let Err(error) = endpoint.0.start(&id.0) {
+        let start_result = Id::try_from(id.0.as_str()).and_then(|valid_id| {
+            let http = UnixHttp {
+                socket: endpoint.0.0.socket.clone(),
+                timeout: Duration::from_secs(30),
+            };
+            let response = http.post(&format!("/containers/{}/start", valid_id.0), &[])?;
+            if response.status == 304 {
+                return Ok(());
+            }
+            response.require_success()?;
+            Ok(())
+        });
+        if let Err(error) = start_result {
             let error = ReadError::from(error);
             if RetryableReadError::from(&error).0 {
                 commands

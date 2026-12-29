@@ -1,7 +1,7 @@
 use std::io;
 use std::path::Path;
 
-use crate::local_endpoint::PeerCredentials;
+use crate::local_endpoint::{HostName, PeerCredentials};
 use crate::platform::{
     CodeRequirementText, LocalHostName, LocalPeerCredentials, LocalStream, PeerCodeVerification,
     PlatformQuery,
@@ -44,24 +44,8 @@ impl LocalPeer {
         })
     }
 
-    pub fn host_name() -> Option<String> {
-        LocalHostName::from(PlatformQuery(())).0
-    }
-
-    pub fn credentials(&self) -> PeerCredentials {
-        PeerCredentials {
-            uid: self.uid,
-            gid: self.gid,
-            pid: self.pid,
-        }
-    }
-
     pub fn uid(&self) -> u32 {
         self.uid
-    }
-
-    pub fn gid(&self) -> Option<u32> {
-        self.gid
     }
 
     pub fn pid(&self) -> Option<u32> {
@@ -70,6 +54,33 @@ impl LocalPeer {
 
     pub fn verified_code(&self) -> bool {
         self.verified_code
+    }
+}
+
+impl From<&LocalPeer> for PeerCredentials {
+    fn from(peer: &LocalPeer) -> Self {
+        Self {
+            uid: peer.uid,
+            gid: peer.gid,
+            pid: peer.pid,
+        }
+    }
+}
+
+impl From<LocalPeer> for PeerCredentials {
+    fn from(peer: LocalPeer) -> Self {
+        Self::from(&peer)
+    }
+}
+
+impl TryFrom<()> for HostName {
+    type Error = io::Error;
+
+    fn try_from((): ()) -> io::Result<Self> {
+        let name = LocalHostName::from(PlatformQuery(())).0.ok_or_else(|| {
+            io::Error::new(io::ErrorKind::NotFound, "local host name is unavailable")
+        })?;
+        Self::try_from(name.as_str())
     }
 }
 
@@ -84,8 +95,8 @@ mod host_name_tests {
             target_os = "linux",
             target_os = "windows"
         )) {
-            let name = LocalPeer::host_name().expect("desktop host name");
-            assert!(!name.trim().is_empty());
+            let name = HostName::try_from(()).expect("desktop host name");
+            assert!(!name.as_ref().trim().is_empty());
         }
     }
 }
@@ -107,7 +118,10 @@ mod tests {
         let expected = CodeRequirement::for_binary(&env::current_exe().unwrap()).unwrap();
         let peer = LocalPeer::inspect(&server, Some(&expected)).unwrap();
         assert_eq!(peer.uid(), unsafe { libc::geteuid() });
-        assert_eq!(peer.gid(), Some(unsafe { libc::getegid() }));
+        assert_eq!(
+            PeerCredentials::from(&peer).gid,
+            Some(unsafe { libc::getegid() })
+        );
         assert_eq!(peer.pid(), Some(process::id()));
         assert!(peer.verified_code());
         let foreign_path = if cfg!(target_os = "macos") {

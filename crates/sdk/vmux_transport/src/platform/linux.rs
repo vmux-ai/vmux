@@ -34,7 +34,7 @@ impl TryFrom<&Path> for CodeRequirementText {
             )
         })?;
         let requirement =
-            LinuxExeRequirement::new(metadata.dev(), metadata.ino(), path_text.to_string())?;
+            LinuxExeRequirement::try_from((metadata.dev(), metadata.ino(), path_text.to_string()))?;
         Ok(Self(requirement.to_string()))
     }
 }
@@ -61,12 +61,19 @@ impl TryFrom<(&UnixStream, &str)> for PeerCodeVerification {
         let Some(target_text) = target.to_str() else {
             return Ok(Self(false));
         };
-        let Ok(candidate) =
-            LinuxExeRequirement::new(metadata.dev(), metadata.ino(), target_text.to_string())
-        else {
+        let Ok(candidate) = LinuxExeRequirement::try_from((
+            metadata.dev(),
+            metadata.ino(),
+            target_text.to_string(),
+        )) else {
             return Ok(Self(false));
         };
-        Ok(Self(expected.matches(&candidate)))
+        Ok(Self(
+            !candidate
+                .path
+                .ends_with(LinuxExeRequirement::DELETED_SUFFIX)
+                && expected == candidate,
+        ))
     }
 }
 

@@ -50,11 +50,24 @@ impl TryFrom<&PairingLink> for PairingWebUrl {
     type Error = PairingLinkError;
 
     fn try_from(link: &PairingLink) -> Result<Self, Self::Error> {
-        let mut url = PairingLink::parse_base(&link.base_url)?;
-        let mut serializer = form_urlencoded::Serializer::new(String::new());
-        for (key, value) in link.query_fields() {
-            serializer.append_pair(key, value);
+        let mut url = Url::parse(&link.base_url).map_err(|_| PairingLinkError::InvalidAddress)?;
+        if !matches!(url.scheme(), "http" | "https") {
+            return Err(PairingLinkError::UnsupportedScheme);
         }
+        if !url.username().is_empty() || url.password().is_some() {
+            return Err(PairingLinkError::InvalidAddress);
+        }
+        url.set_fragment(None);
+        url.set_query(None);
+        let mut serializer = form_urlencoded::Serializer::new(String::new());
+        if !link.relay_token.is_empty() {
+            serializer.append_pair("relay_token", &link.relay_token);
+        }
+        serializer.append_pair("pairing_token", &link.pairing_token);
+        if !link.fingerprint.is_empty() {
+            serializer.append_pair("fp", &link.fingerprint);
+        }
+        serializer.append_pair("device", &link.device);
         let fragment = serializer.finish();
         url.set_fragment(Some(&fragment));
         Ok(Self(url.to_string()))
@@ -89,53 +102,7 @@ impl TryFrom<(&PairingLink, &str)> for PairingDeepLink {
         if !valid_scheme {
             return Err(PairingLinkError::UnsupportedScheme);
         }
-        let normalized_base =
-            PairingLink::normalize_base(PairingLink::parse_base(&link.base_url)?)?;
-        let mut deep_link =
-            Url::parse(&format!("{scheme}://pair")).map_err(|_| PairingLinkError::InvalidUrl)?;
-        {
-            let mut pairs = deep_link.query_pairs_mut();
-            pairs.append_pair("base", &normalized_base);
-            for (key, value) in link.query_fields() {
-                pairs.append_pair(key, value);
-            }
-        }
-        Ok(Self(deep_link.to_string()))
-    }
-}
-
-impl PairingLink {
-    pub fn parse(input: &str) -> Result<Self, PairingLinkError> {
-        input.parse()
-    }
-
-    fn query_fields(&self) -> Vec<(&'static str, &str)> {
-        let mut fields = Vec::with_capacity(4);
-        if !self.relay_token.is_empty() {
-            fields.push(("relay_token", self.relay_token.as_str()));
-        }
-        fields.push(("pairing_token", self.pairing_token.as_str()));
-        if !self.fingerprint.is_empty() {
-            fields.push(("fp", self.fingerprint.as_str()));
-        }
-        fields.push(("device", self.device.as_str()));
-        fields
-    }
-
-    fn parse_base(raw: &str) -> Result<Url, PairingLinkError> {
-        let mut parsed = Url::parse(raw).map_err(|_| PairingLinkError::InvalidAddress)?;
-        if !matches!(parsed.scheme(), "http" | "https") {
-            return Err(PairingLinkError::UnsupportedScheme);
-        }
-        if !parsed.username().is_empty() || parsed.password().is_some() {
-            return Err(PairingLinkError::InvalidAddress);
-        }
-        parsed.set_fragment(None);
-        parsed.set_query(None);
-        Ok(parsed)
-    }
-
-    fn normalize_base(mut base: Url) -> Result<String, PairingLinkError> {
+        let mut base = Url::parse(&link.base_url).map_err(|_| PairingLinkError::InvalidAddress)?;
         if !matches!(base.scheme(), "http" | "https") {
             return Err(PairingLinkError::UnsupportedScheme);
         }
@@ -147,11 +114,31 @@ impl PairingLink {
         if base.origin().ascii_serialization() == "null" {
             return Err(PairingLinkError::MissingAddress);
         }
-        let normalized = base.to_string().trim_end_matches('/').to_string();
-        if normalized.is_empty() {
+        let normalized_base = base.to_string().trim_end_matches('/').to_string();
+        if normalized_base.is_empty() {
             return Err(PairingLinkError::MissingAddress);
         }
-        Ok(normalized)
+        let mut deep_link =
+            Url::parse(&format!("{scheme}://pair")).map_err(|_| PairingLinkError::InvalidUrl)?;
+        {
+            let mut pairs = deep_link.query_pairs_mut();
+            pairs.append_pair("base", &normalized_base);
+            if !link.relay_token.is_empty() {
+                pairs.append_pair("relay_token", &link.relay_token);
+            }
+            pairs.append_pair("pairing_token", &link.pairing_token);
+            if !link.fingerprint.is_empty() {
+                pairs.append_pair("fp", &link.fingerprint);
+            }
+            pairs.append_pair("device", &link.device);
+        }
+        Ok(Self(deep_link.to_string()))
+    }
+}
+
+impl PairingLink {
+    pub fn parse(input: &str) -> Result<Self, PairingLinkError> {
+        input.parse()
     }
 }
 
@@ -187,7 +174,7 @@ impl FromStr for PairingLink {
             .next()
             .unwrap_or_default();
         let parsed = Url::parse(candidate).map_err(|_| PairingLinkError::InvalidUrl)?;
-        let (base, params) = if matches!(parsed.scheme(), "http" | "https") {
+        let (mut base, params) = if matches!(parsed.scheme(), "http" | "https") {
             let mut params = HashMap::new();
             if let Some(fragment) = parsed.fragment() {
                 for (name, value) in form_urlencoded::parse(fragment.as_bytes()) {
@@ -215,7 +202,21 @@ impl FromStr for PairingLink {
             let base = Url::parse(raw).map_err(|_| PairingLinkError::InvalidAddress)?;
             (base, params)
         };
-        let base_url = Self::normalize_base(base)?;
+        if !matches!(base.scheme(), "http" | "https") {
+            return Err(PairingLinkError::UnsupportedScheme);
+        }
+        if !base.username().is_empty() || base.password().is_some() {
+            return Err(PairingLinkError::InvalidAddress);
+        }
+        base.set_fragment(None);
+        base.set_query(None);
+        if base.origin().ascii_serialization() == "null" {
+            return Err(PairingLinkError::MissingAddress);
+        }
+        let base_url = base.to_string().trim_end_matches('/').to_string();
+        if base_url.is_empty() {
+            return Err(PairingLinkError::MissingAddress);
+        }
         let required = |key: &str| match params.get(key).or_else(|| params.get("token")) {
             Some(value) if !value.is_empty() => Ok(value.clone()),
             _ => Err(PairingLinkError::MissingToken),

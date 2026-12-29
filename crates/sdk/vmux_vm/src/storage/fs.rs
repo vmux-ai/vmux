@@ -13,13 +13,17 @@ use vmux_path::{AtomicFile, BoundedFile, FileLock};
 #[derive(Clone, Copy)]
 pub(crate) struct Timeout(Instant);
 
-impl Timeout {
-    pub(crate) fn after(duration: Duration) -> Self {
+impl From<Duration> for Timeout {
+    fn from(duration: Duration) -> Self {
         Self(Instant::now() + duration)
     }
+}
 
-    pub(crate) fn expired(self) -> bool {
-        Instant::now() >= self.0
+impl Iterator for Timeout {
+    type Item = ();
+
+    fn next(&mut self) -> Option<Self::Item> {
+        (Instant::now() < self.0).then_some(())
     }
 }
 

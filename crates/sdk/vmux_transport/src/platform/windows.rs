@@ -77,10 +77,14 @@ impl TryFrom<(&NamedPipeClient, &str)> for PeerCodeVerification {
         let Some(image_path) = image_path else {
             return Ok(Self(false));
         };
-        let Ok(candidate) = WindowsImageRequirement::from_image_path(&image_path) else {
+        let Ok(candidate) = WindowsImageRequirement::try_from(Path::new(&image_path)) else {
             return Ok(Self(false));
         };
-        Ok(Self(expected.matches(&candidate)))
+        Ok(Self(
+            expected
+                .image_path
+                .eq_ignore_ascii_case(&candidate.image_path),
+        ))
     }
 }
 
@@ -122,7 +126,7 @@ impl From<&Path> for SocketConnectFuture {
             let pipe = address?;
             let mut attempts = 0;
             loop {
-                match ClientOptions::new().open(pipe.as_str()) {
+                match ClientOptions::new().open(pipe.as_ref()) {
                     Ok(client) => return Ok(client),
                     Err(error)
                         if error.raw_os_error() == Some(ERROR_PIPE_BUSY)
