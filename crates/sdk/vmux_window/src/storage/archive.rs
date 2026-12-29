@@ -4,12 +4,15 @@ use std::path::{Component, Path, PathBuf};
 use flate2::read::GzDecoder;
 use tar::Archive;
 
-pub(super) struct UpdateArchiveUnpacker<'a>(pub(super) &'a [u8]);
+pub(super) struct UpdateArchiveUnpacker<'a>(pub(super) &'a [u8], pub(super) &'a Path);
 
-impl UpdateArchiveUnpacker<'_> {
-    pub(super) fn unpack_bundle(&self, stage_dir: &Path) -> Result<PathBuf, String> {
+impl TryFrom<UpdateArchiveUnpacker<'_>> for PathBuf {
+    type Error = String;
+
+    fn try_from(unpacker: UpdateArchiveUnpacker<'_>) -> Result<Self, Self::Error> {
+        let stage_dir = unpacker.1;
         fs::create_dir_all(stage_dir).map_err(|error| format!("install failed: {error}"))?;
-        let mut tar_archive = Archive::new(GzDecoder::new(self.0));
+        let mut tar_archive = Archive::new(GzDecoder::new(unpacker.0));
         let entries = tar_archive.entries().map_err(|error| {
             let _ = fs::remove_dir_all(stage_dir);
             format!("install failed: {error}")

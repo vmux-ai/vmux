@@ -56,48 +56,19 @@ mod splash;
 struct NotificationCenter(Retained<UNUserNotificationCenter>);
 
 #[cfg(feature = "notify")]
-impl NotificationCenter {
-    fn current() -> Option<Self> {
-        NSBundle::mainBundle().bundleIdentifier()?;
-        Some(Self(UNUserNotificationCenter::currentNotificationCenter()))
-    }
-}
+impl TryFrom<()> for NotificationCenter {
+    type Error = ();
 
-#[cfg(feature = "notify")]
-struct OsascriptNotification<'a> {
-    title: &'a str,
-    body: &'a str,
-}
-
-#[cfg(feature = "notify")]
-impl OsascriptNotification<'_> {
-    fn send(self) {
-        let script = format!(
-            "display notification \"{}\" with title \"{}\" sound name \"default\"",
-            Self::escape(self.body),
-            Self::escape(self.title)
-        );
-        if let Ok(mut child) = Command::new("osascript").arg("-e").arg(script).spawn() {
-            bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new)
-                .spawn(async move {
-                    let _ = child.wait();
-                })
-                .detach();
-        }
-    }
-
-    fn escape(value: &str) -> String {
-        value
-            .replace('\\', "\\\\")
-            .replace('"', "\\\"")
-            .replace(['\r', '\n'], " ")
+    fn try_from((): ()) -> Result<Self, Self::Error> {
+        NSBundle::mainBundle().bundleIdentifier().ok_or(())?;
+        Ok(Self(UNUserNotificationCenter::currentNotificationCenter()))
     }
 }
 
 #[cfg(feature = "notify")]
 impl From<PlatformQuery> for NotificationAuthRequested {
     fn from(_: PlatformQuery) -> Self {
-        let Some(center) = NotificationCenter::current() else {
+        let Ok(center) = NotificationCenter::try_from(()) else {
             return Self(());
         };
         let handler = RcBlock::new(|_granted: Bool, _error: *mut NSError| {});
@@ -115,8 +86,8 @@ where
     F: FnMut() -> String,
 {
     fn from(mut batch: NotificationBatch<'_, F>) -> Self {
-        match NotificationCenter::current() {
-            Some(center) => {
+        match NotificationCenter::try_from(()) {
+            Ok(center) => {
                 for ev in batch.events {
                     let content = UNMutableNotificationContent::new();
                     content.setTitle(&NSString::from_str(&ev.title));
@@ -133,14 +104,29 @@ where
                         .addNotificationRequest_withCompletionHandler(&request, None);
                 }
             }
-            None => {
+            Err(()) => {
                 for ev in batch.events {
                     let _ = (batch.next_id)();
-                    OsascriptNotification {
-                        title: &ev.title,
-                        body: &ev.body,
+                    let body = ev
+                        .body
+                        .replace('\\', "\\\\")
+                        .replace('"', "\\\"")
+                        .replace(['\r', '\n'], " ");
+                    let title = ev
+                        .title
+                        .replace('\\', "\\\\")
+                        .replace('"', "\\\"")
+                        .replace(['\r', '\n'], " ");
+                    let script = format!(
+                        "display notification \"{body}\" with title \"{title}\" sound name \"default\""
+                    );
+                    if let Ok(mut child) = Command::new("osascript").arg("-e").arg(script).spawn() {
+                        bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new)
+                            .spawn(async move {
+                                let _ = child.wait();
+                            })
+                            .detach();
                     }
-                    .send();
                 }
             }
         }

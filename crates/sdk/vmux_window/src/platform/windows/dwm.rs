@@ -148,28 +148,6 @@ impl Win32Window {
         self.0
     }
 
-    pub(super) fn set_u32_attribute(self, call: DwmAttributeCall) -> bool {
-        let value = call.value;
-        let hr = unsafe {
-            DwmSetWindowAttribute(
-                self.0,
-                call.attribute,
-                (&raw const value).cast::<c_void>(),
-                mem::size_of::<u32>() as u32,
-            )
-        };
-        hr >= 0
-    }
-
-    pub(super) fn extend_frame(self, margins: DwmMargins) -> bool {
-        let hr = unsafe { DwmExtendFrameIntoClientArea(self.0, &raw const margins) };
-        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED;
-        unsafe {
-            SetWindowPos(self.0, 0, 0, 0, 0, 0, flags);
-        }
-        hr >= 0
-    }
-
     pub(super) fn apply_backdrop(
         self,
         plan: DwmBackdropPlan,
@@ -178,27 +156,44 @@ impl Win32Window {
         if self.0 == 0 {
             return BackdropOutcome::Unsupported;
         }
+        let set_u32 = |call: DwmAttributeCall| -> bool {
+            let value = call.value;
+            let hr = unsafe {
+                DwmSetWindowAttribute(
+                    self.0,
+                    call.attribute,
+                    (&raw const value).cast::<c_void>(),
+                    mem::size_of::<u32>() as u32,
+                )
+            };
+            hr >= 0
+        };
         if let Some(call) = plan.dark_mode {
-            let _ = self.set_u32_attribute(call);
+            let _ = set_u32(call);
         }
         if let Some(call) = plan.corner_preference {
-            let _ = self.set_u32_attribute(call);
+            let _ = set_u32(call);
         }
         if let Some(call) = plan.caption_color {
-            let _ = self.set_u32_attribute(call);
+            let _ = set_u32(call);
         }
         let mut outcome = plan.outcome;
         if let Some(call) = plan.system_backdrop
-            && !self.set_u32_attribute(call)
+            && !set_u32(call)
             && outcome == BackdropOutcome::Applied
         {
             outcome = BackdropOutcome::SolidFallback;
-            let _ = self.set_u32_attribute(DwmAttributeCall {
+            let _ = set_u32(DwmAttributeCall {
                 attribute: DWMWA_CAPTION_COLOR,
                 value: fallback.0,
             });
         }
-        let _ = self.extend_frame(plan.frame_margins);
+        let margins = plan.frame_margins;
+        let _ = unsafe { DwmExtendFrameIntoClientArea(self.0, &raw const margins) };
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED;
+        unsafe {
+            SetWindowPos(self.0, 0, 0, 0, 0, 0, flags);
+        }
         outcome
     }
 }

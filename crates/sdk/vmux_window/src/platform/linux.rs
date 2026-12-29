@@ -65,12 +65,12 @@ const LINUX_O_NOFOLLOW: i32 = 0o040_0000;
 struct LinuxConfigFile<'a>(&'a Path);
 
 #[cfg(all(target_os = "linux", feature = "native"))]
-impl LinuxConfigFile<'_> {
-    fn read_bounded(self) -> Option<String> {
+impl From<LinuxConfigFile<'_>> for Option<String> {
+    fn from(config_file: LinuxConfigFile<'_>) -> Self {
         let file = OpenOptions::new()
             .read(true)
             .custom_flags(LINUX_O_NOFOLLOW | LINUX_O_NONBLOCK)
-            .open(self.0)
+            .open(config_file.0)
             .ok()?;
         let metadata = file.metadata().ok()?;
         if !metadata.is_file() {
@@ -201,8 +201,7 @@ impl From<PlatformQuery> for BackdropEnvConfig {
             .or_else(|| UserHome::current().map(|home| PathBuf::from(home).join(".config")));
         config.config_appearance = config_dir.map_or(SystemAppearance::Unknown, |dir| {
             let gtk_path = dir.join("gtk-3.0").join("settings.ini");
-            let gtk_appearance = LinuxConfigFile(&gtk_path)
-                .read_bounded()
+            let gtk_appearance = Option::<String>::from(LinuxConfigFile(&gtk_path))
                 .map_or(SystemAppearance::Unknown, |contents| {
                     SystemAppearance::from(GtkSettingsIni(&contents))
                 });
@@ -210,8 +209,7 @@ impl From<PlatformQuery> for BackdropEnvConfig {
                 return gtk_appearance;
             }
             let kde_path = dir.join("kdeglobals");
-            LinuxConfigFile(&kde_path)
-                .read_bounded()
+            Option::<String>::from(LinuxConfigFile(&kde_path))
                 .map_or(SystemAppearance::Unknown, |contents| {
                     SystemAppearance::from(KdeGlobalsIni(&contents))
                 })

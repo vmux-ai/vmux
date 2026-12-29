@@ -39,24 +39,68 @@ impl CefRuntimeLayout {
         }
         Some(parts.join(":"))
     }
+}
 
-    fn push_dir(dirs: &mut Vec<PathBuf>, candidate: PathBuf) {
-        if !dirs.iter().any(|existing| existing == &candidate) {
-            dirs.push(candidate);
+impl Extend<PathBuf> for CefRuntimeLayout {
+    fn extend<T: IntoIterator<Item = PathBuf>>(&mut self, iter: T) {
+        for candidate in iter {
+            if !self
+                .library_search_paths
+                .iter()
+                .any(|existing| existing == &candidate)
+            {
+                self.library_search_paths.push(candidate);
+            }
         }
     }
+}
 
-    fn add_dir(dirs: &mut Vec<PathBuf>, base: Option<&str>, suffix: &str) -> bool {
-        let Some(raw) = base.map(str::trim).filter(|v| !v.is_empty()) else {
-            return false;
-        };
-        let path = if suffix.is_empty() {
-            PathBuf::from(raw)
-        } else {
-            PathBuf::from(raw).join(suffix)
-        };
-        Self::push_dir(dirs, path);
-        true
+impl<'a> Extend<(Option<&'a str>, &'a str)> for CefRuntimeLayout {
+    fn extend<T: IntoIterator<Item = (Option<&'a str>, &'a str)>>(&mut self, iter: T) {
+        for (base, suffix) in iter {
+            let Some(raw) = base.map(str::trim).filter(|v| !v.is_empty()) else {
+                continue;
+            };
+            let path = if suffix.is_empty() {
+                PathBuf::from(raw)
+            } else {
+                PathBuf::from(raw).join(suffix)
+            };
+            self.extend([path]);
+        }
+    }
+}
+
+impl<F: Fn(&Path) -> bool> From<(CefRuntimeLayout, Option<&Path>, &str, &[&str], F)>
+    for CefRuntimeLayout
+{
+    fn from(
+        (mut layout, exe_path, lib, helpers, is_file): (
+            CefRuntimeLayout,
+            Option<&Path>,
+            &str,
+            &[&str],
+            F,
+        ),
+    ) -> Self {
+        let runtime_dir = layout
+            .library_search_paths
+            .iter()
+            .find(|d| is_file(&d.join(lib)))
+            .cloned();
+        if let Some(resolved) = &runtime_dir {
+            layout.library_search_paths.retain(|item| item != resolved);
+            layout.library_search_paths.insert(0, resolved.clone());
+        }
+        let exe_dir = exe_path.and_then(Path::parent);
+        let subprocess_exe = exe_dir
+            .and_then(|d| helpers.iter().map(|n| d.join(n)).find(|p| is_file(p)))
+            .or_else(|| exe_path.map(Path::to_path_buf));
+        Self {
+            runtime_dir,
+            subprocess_exe,
+            library_search_paths: layout.library_search_paths,
+        }
     }
 }
 
@@ -68,8 +112,31 @@ pub struct AppIdentityConfig {
 
 impl AppIdentityConfig {
     pub fn windows_aumid(&self) -> String {
+        let sanitize = |raw: &str, max_len: usize| -> String {
+            let mut out = String::new();
+            let mut prev_dot = false;
+            for ch in raw.trim().chars() {
+                if ch.is_control() || ch.is_whitespace() {
+                    continue;
+                }
+                if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+                    out.push(ch);
+                    prev_dot = false;
+                } else if ch == '.' && !out.is_empty() && !prev_dot {
+                    out.push('.');
+                    prev_dot = true;
+                }
+                if out.len() >= max_len {
+                    break;
+                }
+            }
+            while out.ends_with('.') {
+                out.pop();
+            }
+            out
+        };
         if let Some(raw) = self.override_id.as_deref() {
-            let clean = Self::sanitize_identifier(raw, WINDOWS_MAX_AUMID_LEN);
+            let clean = sanitize(raw, WINDOWS_MAX_AUMID_LEN);
             if !clean.is_empty() {
                 return clean;
             }
@@ -79,13 +146,13 @@ impl AppIdentityConfig {
             && !profile.is_empty()
             && !profile.eq_ignore_ascii_case("personal")
         {
-            let suffix = Self::sanitize_identifier(profile, 48);
+            let suffix = sanitize(profile, 48);
             if !suffix.is_empty() {
                 base.push('.');
                 base.push_str(&suffix);
             }
         }
-        Self::sanitize_identifier(&base, WINDOWS_MAX_AUMID_LEN)
+        sanitize(&base, WINDOWS_MAX_AUMID_LEN)
     }
 
     pub fn windows_aumid_wide(&self) -> Vec<u16> {
@@ -96,36 +163,31 @@ impl AppIdentityConfig {
 
     pub fn linux_app_id(&self) -> String {
         if let Some(raw) = self.override_id.as_deref() {
-            let clean = Self::sanitize_identifier(raw, WINDOWS_MAX_AUMID_LEN);
+            let mut clean = String::new();
+            let mut prev_dot = false;
+            for ch in raw.trim().chars() {
+                if ch.is_control() || ch.is_whitespace() {
+                    continue;
+                }
+                if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+                    clean.push(ch);
+                    prev_dot = false;
+                } else if ch == '.' && !clean.is_empty() && !prev_dot {
+                    clean.push('.');
+                    prev_dot = true;
+                }
+                if clean.len() >= WINDOWS_MAX_AUMID_LEN {
+                    break;
+                }
+            }
+            while clean.ends_with('.') {
+                clean.pop();
+            }
             if !clean.is_empty() {
                 return clean;
             }
         }
         DEFAULT_APP_ID.to_string()
-    }
-
-    fn sanitize_identifier(raw: &str, max_len: usize) -> String {
-        let mut out = String::new();
-        let mut prev_dot = false;
-        for ch in raw.trim().chars() {
-            if ch.is_control() || ch.is_whitespace() {
-                continue;
-            }
-            if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
-                out.push(ch);
-                prev_dot = false;
-            } else if ch == '.' && !out.is_empty() && !prev_dot {
-                out.push('.');
-                prev_dot = true;
-            }
-            if out.len() >= max_len {
-                break;
-            }
-        }
-        while out.ends_with('.') {
-            out.pop();
-        }
-        out
     }
 }
 
@@ -147,12 +209,35 @@ impl LaunchArgv {
             return Vec::new();
         }
         let mut urls = Vec::new();
+        let mut push_candidate = |raw: &str| {
+            let trimmed = raw.trim();
+            let unquoted = trimmed
+                .strip_prefix('"')
+                .and_then(|value| value.strip_suffix('"'))
+                .or_else(|| {
+                    trimmed
+                        .strip_prefix('\'')
+                        .and_then(|value| value.strip_suffix('\''))
+                })
+                .unwrap_or(trimmed)
+                .trim();
+            if unquoted.chars().any(char::is_control) {
+                return;
+            }
+            if unquoted
+                .get(..7)
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case("vmux://"))
+                && !urls.iter().any(|existing| existing == unquoted)
+            {
+                urls.push(unquoted.to_string());
+            }
+        };
         let mut after_separator = false;
         let mut expect_value = false;
         for raw in self.args.iter().skip(1) {
             if expect_value {
                 expect_value = false;
-                Self::push_candidate(&mut urls, raw);
+                push_candidate(raw);
                 continue;
             }
             if !after_separator {
@@ -169,37 +254,13 @@ impl LaunchArgv {
                     .or_else(|| raw.strip_prefix("--open-url="))
                     .or_else(|| raw.strip_prefix("--deep-link="))
                 {
-                    Self::push_candidate(&mut urls, value);
+                    push_candidate(value);
                     continue;
                 }
             }
-            Self::push_candidate(&mut urls, raw);
+            push_candidate(raw);
         }
         urls
-    }
-
-    fn push_candidate(urls: &mut Vec<String>, raw: &str) {
-        let trimmed = raw.trim();
-        let unquoted = trimmed
-            .strip_prefix('"')
-            .and_then(|value| value.strip_suffix('"'))
-            .or_else(|| {
-                trimmed
-                    .strip_prefix('\'')
-                    .and_then(|value| value.strip_suffix('\''))
-            })
-            .unwrap_or(trimmed)
-            .trim();
-        if unquoted.chars().any(char::is_control) {
-            return;
-        }
-        if unquoted
-            .get(..7)
-            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("vmux://"))
-            && !urls.iter().any(|existing| existing == unquoted)
-        {
-            urls.push(unquoted.to_string());
-        }
     }
 }
 
@@ -216,103 +277,95 @@ pub struct CefLayoutQuery {
 
 impl CefLayoutQuery {
     pub fn resolve_windows(&self, is_file: impl Fn(&Path) -> bool) -> CefRuntimeLayout {
-        let mut dirs = Vec::new();
-        CefRuntimeLayout::add_dir(&mut dirs, self.cef_path_env.as_deref(), "");
+        let mut layout = CefRuntimeLayout::default();
+        layout.extend([(self.cef_path_env.as_deref(), "")]);
         if let Some(dir) = self.exe_path.as_deref().and_then(Path::parent) {
-            CefRuntimeLayout::push_dir(&mut dirs, dir.to_path_buf());
+            layout.extend([dir.to_path_buf()]);
             let arch = if self.arch == "aarch64" {
                 "arm64"
             } else {
                 &self.arch
             };
             if !arch.is_empty() {
-                CefRuntimeLayout::push_dir(&mut dirs, dir.join(format!("cef_windows_{arch}")));
+                layout.extend([dir.join(format!("cef_windows_{arch}"))]);
             }
-            CefRuntimeLayout::push_dir(&mut dirs, dir.join("cef"));
+            layout.extend([dir.join("cef")]);
         }
-        if !CefRuntimeLayout::add_dir(&mut dirs, self.local_app_data.as_deref(), "Vmux/cef") {
-            CefRuntimeLayout::add_dir(&mut dirs, self.home.as_deref(), "AppData/Local/Vmux/cef");
+        if self
+            .local_app_data
+            .as_deref()
+            .is_some_and(|v| !v.trim().is_empty())
+        {
+            layout.extend([(self.local_app_data.as_deref(), "Vmux/cef")]);
+        } else {
+            layout.extend([(self.home.as_deref(), "AppData/Local/Vmux/cef")]);
         }
         let helpers = [
             WINDOWS_HELPER_EXE,
             WINDOWS_CEF_RENDER_EXE,
             WINDOWS_DESKTOP_EXE,
         ];
-        self.finish(dirs, "libcef.dll", &helpers, &is_file)
+        CefRuntimeLayout::from((
+            layout,
+            self.exe_path.as_deref(),
+            "libcef.dll",
+            helpers.as_slice(),
+            is_file,
+        ))
     }
 
     pub fn resolve_linux(&self, is_file: impl Fn(&Path) -> bool) -> CefRuntimeLayout {
-        let mut dirs = Vec::new();
-        CefRuntimeLayout::add_dir(&mut dirs, self.cef_path_env.as_deref(), "");
+        let mut layout = CefRuntimeLayout::default();
+        layout.extend([(self.cef_path_env.as_deref(), "")]);
         if let Some(ld) = self.ld_library_path.as_deref() {
-            for seg in ld.split(':') {
-                CefRuntimeLayout::add_dir(&mut dirs, Some(seg), "");
-            }
+            layout.extend(ld.split(':').map(|seg| (Some(seg), "")));
         }
         if let Some(dir) = self.exe_path.as_deref().and_then(Path::parent) {
-            CefRuntimeLayout::push_dir(&mut dirs, dir.to_path_buf());
+            layout.extend([dir.to_path_buf()]);
             if !self.arch.is_empty() {
-                CefRuntimeLayout::push_dir(&mut dirs, dir.join(format!("cef_linux_{}", self.arch)));
+                layout.extend([dir.join(format!("cef_linux_{}", self.arch))]);
                 if self.arch == "aarch64" {
-                    CefRuntimeLayout::push_dir(&mut dirs, dir.join("cef_linux_arm64"));
+                    layout.extend([dir.join("cef_linux_arm64")]);
                 }
             }
-            CefRuntimeLayout::push_dir(&mut dirs, dir.join("cef"));
+            layout.extend([dir.join("cef")]);
         }
         let xdg = self
             .xdg_data_home
             .as_deref()
             .filter(|v| v.trim().starts_with('/'));
-        if !CefRuntimeLayout::add_dir(&mut dirs, xdg, "vmux/cef") {
-            CefRuntimeLayout::add_dir(&mut dirs, self.home.as_deref(), ".local/share/vmux/cef");
+        if xdg.is_some_and(|v| !v.trim().is_empty()) {
+            layout.extend([(xdg, "vmux/cef")]);
+        } else {
+            layout.extend([(self.home.as_deref(), ".local/share/vmux/cef")]);
         }
         let helpers = [
             LINUX_HELPER_BIN,
             LINUX_HELPER_DISPLAY_BIN,
             LINUX_CEF_RENDER_BIN,
         ];
-        self.finish(dirs, "libcef.so", &helpers, &is_file)
+        CefRuntimeLayout::from((
+            layout,
+            self.exe_path.as_deref(),
+            "libcef.so",
+            helpers.as_slice(),
+            is_file,
+        ))
     }
 
     pub fn resolve_macos(&self) -> CefRuntimeLayout {
-        let mut dirs = Vec::new();
-        CefRuntimeLayout::add_dir(&mut dirs, self.cef_path_env.as_deref(), "");
+        let mut layout = CefRuntimeLayout::default();
+        layout.extend([(self.cef_path_env.as_deref(), "")]);
         if let Some(base) = self
             .exe_path
             .as_deref()
             .and_then(Path::parent)
             .and_then(Path::parent)
         {
-            CefRuntimeLayout::push_dir(&mut dirs, base.join("Frameworks"));
+            layout.extend([base.join("Frameworks")]);
         }
-        CefRuntimeLayout {
-            runtime_dir: dirs.first().cloned(),
-            subprocess_exe: None,
-            library_search_paths: dirs,
-        }
-    }
-
-    fn finish(
-        &self,
-        mut dirs: Vec<PathBuf>,
-        lib: &str,
-        helpers: &[&str],
-        is_file: &impl Fn(&Path) -> bool,
-    ) -> CefRuntimeLayout {
-        let runtime_dir = dirs.iter().find(|d| is_file(&d.join(lib))).cloned();
-        if let Some(resolved) = &runtime_dir {
-            dirs.retain(|item| item != resolved);
-            dirs.insert(0, resolved.clone());
-        }
-        let exe_dir = self.exe_path.as_deref().and_then(Path::parent);
-        let subprocess_exe = exe_dir
-            .and_then(|d| helpers.iter().map(|n| d.join(n)).find(|p| is_file(p)))
-            .or_else(|| self.exe_path.clone());
-        CefRuntimeLayout {
-            runtime_dir,
-            subprocess_exe,
-            library_search_paths: dirs,
-        }
+        layout.runtime_dir = layout.library_search_paths.first().cloned();
+        layout
     }
 }
 

@@ -67,24 +67,6 @@ impl DwmMargins {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct WindowsBuild(pub u32);
 
-impl WindowsBuild {
-    pub(crate) const fn supports_dark_mode_legacy(self) -> bool {
-        self.0 >= WIN10_DARK_MODE_PRE_20H1_BUILD
-    }
-
-    pub(crate) const fn supports_dark_mode(self) -> bool {
-        self.0 >= WIN10_DARK_MODE_BUILD
-    }
-
-    pub(crate) const fn supports_win11_frame(self) -> bool {
-        self.0 >= WIN11_INITIAL_BUILD
-    }
-
-    pub(crate) const fn supports_system_backdrop_type(self) -> bool {
-        self.0 >= WIN11_22H2_BUILD
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct AppsUseLightTheme(pub u32);
 
@@ -123,48 +105,13 @@ pub(crate) struct DwmBackdropPlan {
     pub outcome: BackdropOutcome,
 }
 
-impl WindowsBackdropInput {
-    fn dark_mode_call(self) -> Option<DwmAttributeCall> {
-        let dark = match self.config.appearance {
-            Appearance::Dark => true,
-            Appearance::Light => false,
-            Appearance::System => !matches!(self.system_appearance, SystemAppearance::Light),
-        };
-        let attribute = if self.build.supports_dark_mode() {
-            DWMWA_USE_IMMERSIVE_DARK_MODE
-        } else if self.build.supports_dark_mode_legacy() {
-            DWMWA_USE_IMMERSIVE_DARK_MODE_PRE_20H1
-        } else {
-            return None;
-        };
-        Some(DwmAttributeCall {
-            attribute,
-            value: u32::from(dark),
-        })
-    }
-
-    fn corner_call(self) -> Option<DwmAttributeCall> {
-        if !self.build.supports_win11_frame() {
-            return None;
-        }
-        let value = match self.config.corners {
-            CornerStyle::Default => DWMWCP_DEFAULT,
-            CornerStyle::Square => DWMWCP_DONOTROUND,
-            CornerStyle::Round => DWMWCP_ROUND,
-            CornerStyle::RoundSmall => DWMWCP_ROUNDSMALL,
-        };
-        Some(DwmAttributeCall {
-            attribute: DWMWA_WINDOW_CORNER_PREFERENCE,
-            value,
-        })
-    }
-
-    fn backdrop_choice(
-        self,
-        solid: ColorRef,
-    ) -> (Option<DwmAttributeCall>, Option<ColorRef>, BackdropOutcome) {
-        if self.build.supports_system_backdrop_type() {
-            let value = match self.config.style {
+impl From<WindowsBackdropInput> for DwmBackdropPlan {
+    fn from(input: WindowsBackdropInput) -> Self {
+        let solid = ColorRef::from(input.config.fallback_background);
+        let build = input.build.0;
+        let supports_win11_frame = build >= WIN11_INITIAL_BUILD;
+        let (system_backdrop, fallback_color, outcome) = if build >= WIN11_22H2_BUILD {
+            let value = match input.config.style {
                 GlassStyle::None => DWMSBT_NONE,
                 GlassStyle::Mica => DWMSBT_MAINWINDOW,
                 GlassStyle::Acrylic => DWMSBT_TRANSIENTWINDOW,
@@ -174,60 +121,81 @@ impl WindowsBackdropInput {
                 attribute: DWMWA_SYSTEMBACKDROP_TYPE,
                 value,
             });
-            return if self.config.style == GlassStyle::None {
+            if input.config.style == GlassStyle::None {
                 (call, Some(solid), BackdropOutcome::SolidFallback)
             } else {
                 (call, None, BackdropOutcome::Applied)
-            };
-        }
-        if !self.build.supports_win11_frame() {
-            return (None, Some(solid), BackdropOutcome::SolidFallback);
-        }
-        let legacy_mica = matches!(self.config.style, GlassStyle::Mica | GlassStyle::Tabbed);
-        let call = Some(DwmAttributeCall {
-            attribute: DWMWA_MICA_EFFECT_LEGACY,
-            value: u32::from(legacy_mica),
-        });
-        if legacy_mica {
-            (call, None, BackdropOutcome::Applied)
+            }
+        } else if !supports_win11_frame {
+            (None, Some(solid), BackdropOutcome::SolidFallback)
         } else {
-            (call, Some(solid), BackdropOutcome::SolidFallback)
-        }
-    }
-
-    fn caption_call(self, solid: ColorRef, outcome: BackdropOutcome) -> Option<DwmAttributeCall> {
-        if !self.build.supports_win11_frame() {
-            return None;
-        }
-        let color = if let Some(rgb) = self.config.caption_color {
-            ColorRef::from(rgb)
-        } else if outcome == BackdropOutcome::SolidFallback {
-            solid
-        } else {
-            return None;
+            let legacy_mica = matches!(input.config.style, GlassStyle::Mica | GlassStyle::Tabbed);
+            let call = Some(DwmAttributeCall {
+                attribute: DWMWA_MICA_EFFECT_LEGACY,
+                value: u32::from(legacy_mica),
+            });
+            if legacy_mica {
+                (call, None, BackdropOutcome::Applied)
+            } else {
+                (call, Some(solid), BackdropOutcome::SolidFallback)
+            }
         };
-        Some(DwmAttributeCall {
-            attribute: DWMWA_CAPTION_COLOR,
-            value: color.0,
-        })
-    }
-}
-
-impl From<WindowsBackdropInput> for DwmBackdropPlan {
-    fn from(input: WindowsBackdropInput) -> Self {
-        let solid = ColorRef::from(input.config.fallback_background);
-        let (system_backdrop, fallback_color, outcome) = input.backdrop_choice(solid);
         #[cfg(not(test))]
         let _ = fallback_color;
+        let dark = match input.config.appearance {
+            Appearance::Dark => true,
+            Appearance::Light => false,
+            Appearance::System => !matches!(input.system_appearance, SystemAppearance::Light),
+        };
+        let dark_mode = if build >= WIN10_DARK_MODE_BUILD {
+            Some(DwmAttributeCall {
+                attribute: DWMWA_USE_IMMERSIVE_DARK_MODE,
+                value: u32::from(dark),
+            })
+        } else if build >= WIN10_DARK_MODE_PRE_20H1_BUILD {
+            Some(DwmAttributeCall {
+                attribute: DWMWA_USE_IMMERSIVE_DARK_MODE_PRE_20H1,
+                value: u32::from(dark),
+            })
+        } else {
+            None
+        };
+        let corner_preference = supports_win11_frame.then(|| {
+            let value = match input.config.corners {
+                CornerStyle::Default => DWMWCP_DEFAULT,
+                CornerStyle::Square => DWMWCP_DONOTROUND,
+                CornerStyle::Round => DWMWCP_ROUND,
+                CornerStyle::RoundSmall => DWMWCP_ROUNDSMALL,
+            };
+            DwmAttributeCall {
+                attribute: DWMWA_WINDOW_CORNER_PREFERENCE,
+                value,
+            }
+        });
+        let caption_color = if supports_win11_frame {
+            let color = if let Some(rgb) = input.config.caption_color {
+                Some(ColorRef::from(rgb))
+            } else if outcome == BackdropOutcome::SolidFallback {
+                Some(solid)
+            } else {
+                None
+            };
+            color.map(|color| DwmAttributeCall {
+                attribute: DWMWA_CAPTION_COLOR,
+                value: color.0,
+            })
+        } else {
+            None
+        };
         let frame_margins = if input.config.frameless || outcome == BackdropOutcome::Applied {
             DwmMargins::SHEET_OF_GLASS
         } else {
             DwmMargins::STANDARD
         };
         Self {
-            dark_mode: input.dark_mode_call(),
-            corner_preference: input.corner_call(),
-            caption_color: input.caption_call(solid, outcome),
+            dark_mode,
+            corner_preference,
+            caption_color,
             system_backdrop,
             frame_margins,
             #[cfg(test)]

@@ -62,94 +62,41 @@ pub struct MediaPermissionStore {
     origins: HashMap<String, OriginPermissions>,
 }
 
+#[derive(Clone, Copy)]
 struct OriginPolicy<'a> {
     origin: &'a str,
     categories: RequestCategories,
+    locale: &'a Locale,
 }
 
-impl OriginPolicy<'_> {
-    fn decision(&self, origins: &HashMap<String, OriginPermissions>) -> Resolution {
-        let entry = origins.get(self.origin);
-        let checks = [
-            (self.categories.camera, entry.and_then(|e| e.camera)),
-            (self.categories.microphone, entry.and_then(|e| e.microphone)),
-            (self.categories.screen, entry.and_then(|e| e.screen)),
-        ];
-        if checks
-            .iter()
-            .any(|(requested, stored)| *requested && *stored == Some(PermissionDecision::Block))
-        {
-            Resolution::Deny
-        } else if checks
-            .iter()
-            .any(|(requested, stored)| *requested && stored.is_none())
-        {
-            Resolution::Prompt
-        } else {
-            Resolution::Grant
-        }
-    }
-
-    fn record(&self, origins: &mut HashMap<String, OriginPermissions>, allow: bool) {
-        let decision = if allow {
-            PermissionDecision::Allow
-        } else {
-            PermissionDecision::Block
-        };
-        let entry = origins.entry(self.origin.to_string()).or_default();
-        if self.categories.camera {
-            entry.camera = Some(decision);
-        }
-        if self.categories.microphone {
-            entry.microphone = Some(decision);
-        }
-        if self.categories.screen {
-            entry.screen = Some(decision);
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-struct RequestCategories {
-    camera: bool,
-    microphone: bool,
-    screen: bool,
-}
-
-impl RequestCategories {
-    fn host_allowed(&self) -> bool {
-        (!self.camera || vmux_profile::Product::camera())
-            && (!self.microphone || vmux_profile::Product::microphone())
-            && (!self.screen || vmux_profile::Product::screen())
-    }
-
-    fn host(origin: &str) -> &str {
-        let without_scheme = origin
+impl<'a> From<OriginPolicy<'a>> for &'a str {
+    fn from(policy: OriginPolicy<'a>) -> Self {
+        let without_scheme = policy
+            .origin
             .split_once("://")
             .map(|(_, rest)| rest)
-            .unwrap_or(origin);
+            .unwrap_or(policy.origin);
         without_scheme.split('/').next().unwrap_or(without_scheme)
     }
+}
 
-    fn phrase(&self, locale: &Locale) -> String {
-        let kind =
-            i64::from(self.camera) + 2 * i64::from(self.microphone) + 4 * i64::from(self.screen);
-        locale.translate_with(
+impl From<OriginPolicy<'_>> for (String, String) {
+    fn from(policy: OriginPolicy<'_>) -> Self {
+        let kind = i64::from(policy.categories.camera)
+            + 2 * i64::from(policy.categories.microphone)
+            + 4 * i64::from(policy.categories.screen);
+        let devices = policy.locale.translate_with(
             "media-permission-devices",
             &[("kind", TranslationValue::Number(kind))],
-        )
-    }
-
-    fn prompt_copy(&self, origin: &str, locale: &Locale) -> (String, String) {
-        let devices = self.phrase(locale);
-        let title = locale.translate_with(
+        );
+        let title = policy.locale.translate_with(
             "media-permission-title",
             &[
-                ("host", TranslationValue::String(Self::host(origin))),
+                ("host", TranslationValue::String(<&str>::from(policy))),
                 ("devices", TranslationValue::String(&devices)),
             ],
         );
-        let description = locale.translate_with(
+        let description = policy.locale.translate_with(
             "media-permission-remember",
             &[(
                 "product",
@@ -158,30 +105,63 @@ impl RequestCategories {
         );
         (title, description)
     }
+}
 
-    fn symbol(&self) -> &'static str {
-        if self.camera {
-            "video.fill"
-        } else if self.microphone {
-            "mic.fill"
+impl From<(OriginPolicy<'_>, &HashMap<String, OriginPermissions>)> for Resolution {
+    fn from((policy, origins): (OriginPolicy<'_>, &HashMap<String, OriginPermissions>)) -> Self {
+        let entry = origins.get(policy.origin);
+        let checks = [
+            (policy.categories.camera, entry.and_then(|e| e.camera)),
+            (
+                policy.categories.microphone,
+                entry.and_then(|e| e.microphone),
+            ),
+            (policy.categories.screen, entry.and_then(|e| e.screen)),
+        ];
+        if checks
+            .iter()
+            .any(|(requested, stored)| *requested && *stored == Some(PermissionDecision::Block))
+        {
+            Self::Deny
+        } else if checks
+            .iter()
+            .any(|(requested, stored)| *requested && stored.is_none())
+        {
+            Self::Prompt
         } else {
-            "rectangle.on.rectangle"
+            Self::Grant
         }
     }
+}
 
-    fn prompt_native(self, origin: &str, locale: &Locale) -> Option<bool> {
-        let (title, description) = self.prompt_copy(origin, locale);
-        let allow_label = locale.translate("media-permission-allow");
-        let block_label = locale.translate("media-permission-block");
-        MediaPermissionPromptOutcome::from(MediaPermissionPromptRequest {
-            title: &title,
-            description: &description,
-            allow_label: &allow_label,
-            block_label: &block_label,
-            symbol: self.symbol(),
-        })
-        .0
+impl From<(Option<&OriginPermissions>, RequestCategories, bool)> for OriginPermissions {
+    fn from(
+        (existing, categories, allow): (Option<&OriginPermissions>, RequestCategories, bool),
+    ) -> Self {
+        let decision = if allow {
+            PermissionDecision::Allow
+        } else {
+            PermissionDecision::Block
+        };
+        let mut entry = existing.cloned().unwrap_or_default();
+        if categories.camera {
+            entry.camera = Some(decision);
+        }
+        if categories.microphone {
+            entry.microphone = Some(decision);
+        }
+        if categories.screen {
+            entry.screen = Some(decision);
+        }
+        entry
     }
+}
+
+#[derive(Clone, Copy)]
+struct RequestCategories {
+    camera: bool,
+    microphone: bool,
+    screen: bool,
 }
 
 enum Resolution {
@@ -214,22 +194,51 @@ fn drain_media_requests(
         let policy = OriginPolicy {
             origin: &request.origin,
             categories,
+            locale: &locale.0,
         };
-        let resolution = if categories.host_allowed() {
-            policy.decision(&store.origins)
+        let host_allowed = (!categories.camera || vmux_profile::Product::camera())
+            && (!categories.microphone || vmux_profile::Product::microphone())
+            && (!categories.screen || vmux_profile::Product::screen());
+        let resolution = if host_allowed {
+            Resolution::from((policy, &store.origins))
         } else {
             Resolution::Deny
         };
         let allow = match resolution {
             Resolution::Grant => true,
             Resolution::Deny => false,
-            Resolution::Prompt => match categories.prompt_native(&request.origin, &locale.0) {
-                Some(decision) => {
-                    policy.record(&mut store.origins, decision);
-                    decision
+            Resolution::Prompt => {
+                let (title, description) = <(String, String)>::from(policy);
+                let allow_label = locale.0.translate("media-permission-allow");
+                let block_label = locale.0.translate("media-permission-block");
+                let symbol = if categories.camera {
+                    "video.fill"
+                } else if categories.microphone {
+                    "mic.fill"
+                } else {
+                    "rectangle.on.rectangle"
+                };
+                match MediaPermissionPromptOutcome::from(MediaPermissionPromptRequest {
+                    title: &title,
+                    description: &description,
+                    allow_label: &allow_label,
+                    block_label: &block_label,
+                    symbol,
+                })
+                .0
+                {
+                    Some(decision) => {
+                        let updated = OriginPermissions::from((
+                            store.origins.get(&request.origin),
+                            categories,
+                            decision,
+                        ));
+                        store.origins.insert(request.origin.clone(), updated);
+                        decision
+                    }
+                    None => false,
                 }
-                None => false,
-            },
+            }
         };
         resolve_media_permission_in(&permissions, request.request_id, allow);
     }
@@ -269,7 +278,15 @@ mod tests {
                 .query::<&MediaPermissionStore>()
                 .single(world)
                 .unwrap();
-            OriginPolicy { origin, categories }.decision(&store.origins)
+            let locale = Locale::from("en-US");
+            Resolution::from((
+                OriginPolicy {
+                    origin,
+                    categories,
+                    locale: &locale,
+                },
+                &store.origins,
+            ))
         }
     }
 
@@ -374,11 +391,14 @@ mod tests {
                 .query::<&mut MediaPermissionStore>()
                 .single_mut(&mut world)
                 .unwrap();
-            OriginPolicy {
-                origin: "https://meet.google.com",
-                categories: RequestCategories::new(true, true, false),
-            }
-            .record(&mut store.origins, true);
+            let updated = OriginPermissions::from((
+                store.origins.get("https://meet.google.com"),
+                RequestCategories::new(true, true, false),
+                true,
+            ));
+            store
+                .origins
+                .insert("https://meet.google.com".to_string(), updated);
         }
         let store = world
             .query::<&MediaPermissionStore>()
@@ -392,12 +412,21 @@ mod tests {
 
     #[test]
     fn permission_host_strips_scheme_and_path() {
+        let locale = Locale::from("en-US");
         assert_eq!(
-            RequestCategories::host("https://meet.google.com/abc"),
+            <&str>::from(OriginPolicy {
+                origin: "https://meet.google.com/abc",
+                categories: RequestCategories::new(false, false, false),
+                locale: &locale,
+            }),
             "meet.google.com"
         );
         assert_eq!(
-            RequestCategories::host("meet.google.com"),
+            <&str>::from(OriginPolicy {
+                origin: "meet.google.com",
+                categories: RequestCategories::new(false, false, false),
+                locale: &locale,
+            }),
             "meet.google.com"
         );
     }
@@ -405,8 +434,11 @@ mod tests {
     #[test]
     fn prompt_copy_formats_localized_title_and_description() {
         let locale = Locale::from("en-US");
-        let (title, description) = RequestCategories::new(true, true, false)
-            .prompt_copy("https://meet.google.com/abc", &locale);
+        let (title, description) = <(String, String)>::from(OriginPolicy {
+            origin: "https://meet.google.com/abc",
+            categories: RequestCategories::new(true, true, false),
+            locale: &locale,
+        });
         assert!(title.contains("meet.google.com"), "{title}");
         assert!(!description.is_empty());
     }

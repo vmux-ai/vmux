@@ -1,6 +1,6 @@
 use std::env;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process;
 
 use super::archive::UpdateArchiveUnpacker;
@@ -25,7 +25,8 @@ impl UpdateBundleInstaller {
         let backup_dir = parent.join(format!(".vmux-update-backup-{stamp}"));
         let _ = fs::remove_dir_all(&stage_dir);
         let _ = fs::remove_dir_all(&backup_dir);
-        let staged_bundle = UpdateArchiveUnpacker(self.0.as_slice()).unpack_bundle(&stage_dir)?;
+        let staged_bundle =
+            PathBuf::try_from(UpdateArchiveUnpacker(self.0.as_slice(), &stage_dir))?;
         fs::rename(&target_bundle, &backup_dir).map_err(|error| {
             let _ = fs::remove_dir_all(&stage_dir);
             format!("install failed: {error}")

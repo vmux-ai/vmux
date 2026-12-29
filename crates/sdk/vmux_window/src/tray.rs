@@ -116,10 +116,6 @@ impl TrayIconData {
             height,
         }
     }
-
-    pub fn is_empty(&self) -> bool {
-        self.png.is_empty() && self.rgba.is_empty()
-    }
 }
 
 #[cfg(feature = "menu")]
@@ -138,11 +134,6 @@ impl TrayConfig {
             tooltip: tooltip.into(),
             ..Self::default()
         }
-    }
-
-    pub fn with_title(mut self, title: impl Into<String>) -> Self {
-        self.title = Some(title.into());
-        self
     }
 
     pub fn with_icon(mut self, icon: TrayIconData, as_template: bool) -> Self {
@@ -252,7 +243,7 @@ fn setup(
         });
     }
     let tray_id = TrayId(WINDOW_TRAY_ID.to_string());
-    let validated_icon = if config.icon.is_empty() {
+    let validated_icon = if config.icon.png.is_empty() && config.icon.rgba.is_empty() {
         None
     } else {
         let candidate = IconImage {
@@ -279,9 +270,12 @@ fn setup(
         image_requests.write(SetIconImageRequest { id: tray_id, image });
     }
     for (entity, item) in ordered {
-        commands
-            .entity(entity)
-            .insert(Entry::identified(format!("vmux_tray_{}", item.id)));
+        commands.entity(entity).insert(Entry {
+            id: Some(format!("vmux_tray_{}", item.id)),
+            label: String::new(),
+            enabled: true,
+            accelerator: None,
+        });
     }
     Ok(())
 }

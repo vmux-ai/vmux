@@ -73,10 +73,6 @@ impl EventQueue {
     pub fn send(&self, id: impl Into<String>) {
         let _ = self.sender.send(id.into());
     }
-
-    fn bind_waker(&self, waker: &Waker) {
-        self.sender.bind_waker(waker.clone());
-    }
 }
 
 #[derive(Resource, Clone)]
@@ -127,11 +123,6 @@ impl Submenu {
             ],
         )
     }
-
-    pub fn with_enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
@@ -148,15 +139,6 @@ impl Entry {
             id: None,
             label: label.into(),
             enabled,
-            accelerator: None,
-        }
-    }
-
-    pub fn identified(id: impl Into<String>) -> Self {
-        Self {
-            id: Some(id.into()),
-            label: String::new(),
-            enabled: true,
             accelerator: None,
         }
     }
@@ -255,7 +237,7 @@ fn sync_wake(wake: Option<Res<MenuWake>>, sender: Res<EventSender>) {
         return;
     };
     if wake.is_changed() || sender.is_changed() {
-        sender.bind_waker(&wake.0);
+        sender.0.sender.bind_waker(wake.0.clone());
     }
 }
 
