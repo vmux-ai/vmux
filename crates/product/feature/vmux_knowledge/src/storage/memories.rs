@@ -1,8 +1,8 @@
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use super::agent_config::{KnowledgeEnvConfig, ProcessKnowledgeEnv};
+use super::agent_config::KnowledgeEnvConfig;
 use super::vault::MarkdownPath;
 
 pub struct MemoriesDir(pub(super) PathBuf);
@@ -15,16 +15,8 @@ impl MemoriesDir {
         self.0
     }
 
-    pub fn import_external(&self) -> io::Result<usize> {
-        self.import_external_with(&KnowledgeEnvConfig::from(ProcessKnowledgeEnv))
-    }
-
-    pub(super) fn import_external_with(&self, env: &KnowledgeEnvConfig) -> io::Result<usize> {
-        ExternalMemories::from_env(self.0.clone(), env).import()
-    }
-
     pub fn prompt(&self) -> String {
-        let files = MarkdownTree(&self.0).files();
+        let files = Vec::<PathBuf>::from(MarkdownTree(&self.0));
         if files.is_empty() {
             return String::new();
         }
@@ -63,43 +55,40 @@ impl MemoriesDir {
 #[derive(Clone, Copy)]
 struct MarkdownTree<'a>(&'a Path);
 
-impl MarkdownTree<'_> {
-    fn files(self) -> Vec<PathBuf> {
+impl From<MarkdownTree<'_>> for Vec<PathBuf> {
+    fn from(tree: MarkdownTree<'_>) -> Self {
         let mut files = Vec::new();
-        self.walk(&mut files);
-        files.sort();
-        files
-    }
-
-    fn walk(self, files: &mut Vec<PathBuf>) {
-        let Ok(metadata) = fs::symlink_metadata(self.0) else {
-            return;
-        };
-        if metadata.file_type().is_symlink() || !metadata.is_dir() {
-            return;
-        }
-        let Ok(entries) = fs::read_dir(self.0) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            if entry.file_name().to_string_lossy().starts_with('.') {
-                continue;
-            }
-            let Ok(file_type) = entry.file_type() else {
+        let mut stack = vec![tree.0.to_path_buf()];
+        while let Some(dir) = stack.pop() {
+            let Ok(metadata) = fs::symlink_metadata(&dir) else {
                 continue;
             };
-            if file_type.is_symlink() {
+            if metadata.file_type().is_symlink() || !metadata.is_dir() {
                 continue;
             }
-            let path = entry.path();
-            if file_type.is_dir() {
-                MarkdownTree(&path).walk(files);
+            let Ok(entries) = fs::read_dir(&dir) else {
                 continue;
-            }
-            if file_type.is_file() && MarkdownPath(&path).is_note() {
-                files.push(path);
+            };
+            for entry in entries.flatten() {
+                if entry.file_name().to_string_lossy().starts_with('.') {
+                    continue;
+                }
+                let Ok(file_type) = entry.file_type() else {
+                    continue;
+                };
+                if file_type.is_symlink() {
+                    continue;
+                }
+                let path = entry.path();
+                if file_type.is_dir() {
+                    stack.push(path);
+                } else if file_type.is_file() && MarkdownPath(&path).is_note() {
+                    files.push(path);
+                }
             }
         }
+        files.sort();
+        files
     }
 }
 
@@ -110,8 +99,8 @@ pub(super) struct ExternalMemories {
     pub(super) codex_extensions: PathBuf,
 }
 
-impl ExternalMemories {
-    fn from_env(destination: PathBuf, env: &KnowledgeEnvConfig) -> Self {
+impl From<(PathBuf, &KnowledgeEnvConfig)> for ExternalMemories {
+    fn from((destination, env): (PathBuf, &KnowledgeEnvConfig)) -> Self {
         let paths = vmux_profile::Paths::current();
         let claude = paths.agent_config_directory(env.claude_config_dir.clone(), ".claude");
         let codex = paths.agent_config_directory(env.codex_home.clone(), ".codex");
@@ -122,43 +111,36 @@ impl ExternalMemories {
             codex_extensions: codex.join("memories_extensions"),
         }
     }
+}
 
+impl ExternalMemories {
     pub(super) fn import(&self) -> io::Result<usize> {
         vmux_path::SecurePath::ensure_private_dir(&self.destination)?;
 
-        let mut imported = self.import_claude()?;
-        imported += MemoryTree {
+        let mut imported = 0;
+        let claude_destination = self.destination.join("claude").join("projects");
+        if let Ok(entries) = fs::read_dir(&self.claude_projects) {
+            for entry in entries.flatten() {
+                let Ok(file_type) = entry.file_type() else {
+                    continue;
+                };
+                if file_type.is_symlink() || !file_type.is_dir() {
+                    continue;
+                }
+                imported += usize::try_from(MemoryTree {
+                    source: entry.path().join("memory"),
+                    destination: claude_destination.join(entry.file_name()),
+                })?;
+            }
+        }
+        imported += usize::try_from(MemoryTree {
             source: self.codex_memories.clone(),
             destination: self.destination.join("codex").join("local"),
-        }
-        .import()?;
-        imported += MemoryTree {
+        })?;
+        imported += usize::try_from(MemoryTree {
             source: self.codex_extensions.clone(),
             destination: self.destination.join("codex").join("extensions"),
-        }
-        .import()?;
-        Ok(imported)
-    }
-
-    fn import_claude(&self) -> io::Result<usize> {
-        let destination = self.destination.join("claude").join("projects");
-        let Ok(entries) = fs::read_dir(&self.claude_projects) else {
-            return Ok(0);
-        };
-        let mut imported = 0;
-        for entry in entries.flatten() {
-            let Ok(file_type) = entry.file_type() else {
-                continue;
-            };
-            if file_type.is_symlink() || !file_type.is_dir() {
-                continue;
-            }
-            imported += MemoryTree {
-                source: entry.path().join("memory"),
-                destination: destination.join(entry.file_name()),
-            }
-            .import()?;
-        }
+        })?;
         Ok(imported)
     }
 }
@@ -168,47 +150,44 @@ struct MemoryTree {
     destination: PathBuf,
 }
 
-impl MemoryTree {
-    fn import(&self) -> io::Result<usize> {
+impl TryFrom<MemoryTree> for usize {
+    type Error = io::Error;
+
+    fn try_from(tree: MemoryTree) -> Result<Self, Self::Error> {
+        const MAX_IMPORT_MEMORY_BYTES: u64 = 16 * 1024 * 1024;
         let mut imported = 0;
-        for file in MarkdownTree(&self.source).files() {
-            let Ok(relative) = file.strip_prefix(&self.source) else {
+        for file in Vec::<PathBuf>::from(MarkdownTree(&tree.source)) {
+            let Ok(relative) = file.strip_prefix(&tree.source) else {
                 continue;
             };
-            imported += usize::from(self.copy_new(relative)?);
-        }
-        Ok(imported)
-    }
-
-    fn copy_new(&self, relative: &Path) -> io::Result<bool> {
-        let destination = self.destination.join(relative);
-        let Some(parent) = destination.parent() else {
-            return Ok(false);
-        };
-        fs::create_dir_all(parent)?;
-        let mut output = match OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&destination)
-        {
-            Ok(output) => output,
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Ok(false),
-            Err(error) => return Err(error),
-        };
-        match self.fill(relative, &mut output) {
-            Ok(()) => Ok(true),
-            Err(error) => {
-                let _ = fs::remove_file(&destination);
-                Err(error)
+            let destination = tree.destination.join(relative);
+            let Some(parent) = destination.parent() else {
+                continue;
+            };
+            fs::create_dir_all(parent)?;
+            let mut output = match OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&destination)
+            {
+                Ok(output) => output,
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error),
+            };
+            let write_result = vmux_path::BoundedFile::read_regular(
+                tree.source.join(relative),
+                MAX_IMPORT_MEMORY_BYTES,
+            )
+            .and_then(|bytes| output.write_all(&bytes))
+            .and_then(|()| output.flush());
+            match write_result {
+                Ok(()) => imported += 1,
+                Err(error) => {
+                    let _ = fs::remove_file(&destination);
+                    return Err(error);
+                }
             }
         }
-    }
-
-    fn fill(&self, relative: &Path, output: &mut File) -> io::Result<()> {
-        const MAX_IMPORT_MEMORY_BYTES: u64 = 16 * 1024 * 1024;
-        let path = self.source.join(relative);
-        let bytes = vmux_path::BoundedFile::read_regular(&path, MAX_IMPORT_MEMORY_BYTES)?;
-        output.write_all(&bytes)?;
-        output.flush()
+        Ok(imported)
     }
 }

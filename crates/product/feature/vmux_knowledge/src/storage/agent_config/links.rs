@@ -6,6 +6,51 @@ use std::path::{Path, PathBuf};
 use super::AgentConfigPaths;
 use crate::platform::{CreatedSymlink, SUPPORTS_SYMLINKS};
 
+pub(super) type SyncClaudeSkills<'a> = Box<dyn FnOnce(&Path, &[PathBuf]) -> io::Result<()> + 'a>;
+
+impl<'a> From<&'a AgentConfigPaths> for SyncClaudeSkills<'a> {
+    fn from(paths: &'a AgentConfigPaths) -> Self {
+        Box::new(move |skills_root, skills| {
+            if !SUPPORTS_SYMLINKS {
+                return Ok(());
+            }
+            let destination = paths.claude_skills.as_path();
+            fs::create_dir_all(destination)?;
+            let desired = skills.iter().cloned().collect::<HashSet<_>>();
+            for entry in fs::read_dir(destination)?.flatten() {
+                if !entry.file_type().is_ok_and(|kind| kind.is_symlink()) {
+                    continue;
+                }
+                let Ok(target) = fs::read_link(entry.path()) else {
+                    continue;
+                };
+                let target = if target.is_absolute() {
+                    target
+                } else {
+                    destination.join(target)
+                };
+                if target.starts_with(skills_root) && !desired.contains(&target) {
+                    fs::remove_file(entry.path())?;
+                }
+            }
+            for skill in skills {
+                let Some(name) = skill.file_name() else {
+                    continue;
+                };
+                let link = destination.join(name);
+                match fs::symlink_metadata(&link) {
+                    Ok(_) => {}
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                        let _ = CreatedSymlink::try_from((skill.as_path(), link.as_path()))?;
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+            Ok(())
+        })
+    }
+}
+
 impl AgentConfigPaths {
     pub(super) fn link_instructions(path: &Path, canonical: &Path) -> io::Result<()> {
         if !SUPPORTS_SYMLINKS {
@@ -14,7 +59,13 @@ impl AgentConfigPaths {
         match fs::symlink_metadata(path) {
             Ok(metadata) => {
                 if metadata.file_type().is_symlink() {
-                    if Self::symlink_points_to(path, canonical)? {
+                    let target = fs::read_link(path)?;
+                    let target = if target.is_absolute() {
+                        target
+                    } else {
+                        path.parent().unwrap_or_else(|| Path::new("/")).join(target)
+                    };
+                    if target == canonical {
                         return Ok(());
                     }
                     tracing::warn!(
@@ -32,9 +83,30 @@ impl AgentConfigPaths {
                     );
                     return Ok(());
                 }
-                Self::ensure_canonical(canonical)?;
-                Self::seed_canonical(canonical, &existing)?;
-                Self::back_up(path)?;
+                if !canonical.exists() {
+                    if let Some(parent) = canonical.parent() {
+                        fs::create_dir_all(parent)?;
+                    }
+                    vmux_path::AtomicFile::write(canonical, b"")?;
+                }
+                if Self::read_optional(canonical)?.is_empty() {
+                    let leftover = Self::merge_managed_section(
+                        &existing,
+                        "",
+                        Self::KNOWLEDGE_START,
+                        Self::KNOWLEDGE_END,
+                    )?;
+                    let leftover = leftover.trim();
+                    if !leftover.is_empty() {
+                        vmux_path::AtomicFile::write(
+                            canonical,
+                            format!("{leftover}\n").as_bytes(),
+                        )?;
+                    }
+                }
+                let mut backup = path.as_os_str().to_owned();
+                backup.push(".bak");
+                fs::rename(path, backup)?;
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 if Self::read_optional(canonical)?.is_empty() {
@@ -47,45 +119,6 @@ impl AgentConfigPaths {
             Err(error) => return Err(error),
         }
         CreatedSymlink::try_from((canonical, path)).map(|_| ())
-    }
-
-    fn ensure_canonical(canonical: &Path) -> io::Result<()> {
-        if canonical.exists() {
-            return Ok(());
-        }
-        if let Some(parent) = canonical.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        vmux_path::AtomicFile::write(canonical, b"")
-    }
-
-    fn symlink_points_to(path: &Path, canonical: &Path) -> io::Result<bool> {
-        let target = fs::read_link(path)?;
-        let target = if target.is_absolute() {
-            target
-        } else {
-            path.parent().unwrap_or_else(|| Path::new("/")).join(target)
-        };
-        Ok(target == canonical)
-    }
-
-    fn seed_canonical(canonical: &Path, existing: &str) -> io::Result<()> {
-        if !Self::read_optional(canonical)?.is_empty() {
-            return Ok(());
-        }
-        let leftover =
-            Self::merge_managed_section(existing, "", Self::KNOWLEDGE_START, Self::KNOWLEDGE_END)?;
-        let leftover = leftover.trim();
-        if leftover.is_empty() {
-            return Ok(());
-        }
-        vmux_path::AtomicFile::write(canonical, format!("{leftover}\n").as_bytes())
-    }
-
-    fn back_up(path: &Path) -> io::Result<()> {
-        let mut backup = path.as_os_str().to_owned();
-        backup.push(".bak");
-        fs::rename(path, backup)
     }
 
     pub(super) fn merge_managed_section(
@@ -130,48 +163,6 @@ impl AgentConfigPaths {
             "{without_managed}{separator}{start_marker}\n{}\n{end_marker}\n",
             body.trim_end()
         ))
-    }
-
-    pub(super) fn sync_claude_skills(
-        destination: &Path,
-        skills_root: &Path,
-        skills: &[PathBuf],
-    ) -> io::Result<()> {
-        if !SUPPORTS_SYMLINKS {
-            return Ok(());
-        }
-        fs::create_dir_all(destination)?;
-        let desired = skills.iter().cloned().collect::<HashSet<_>>();
-        for entry in fs::read_dir(destination)?.flatten() {
-            if !entry.file_type().is_ok_and(|kind| kind.is_symlink()) {
-                continue;
-            }
-            let Ok(target) = fs::read_link(entry.path()) else {
-                continue;
-            };
-            let target = if target.is_absolute() {
-                target
-            } else {
-                destination.join(target)
-            };
-            if target.starts_with(skills_root) && !desired.contains(&target) {
-                fs::remove_file(entry.path())?;
-            }
-        }
-        for skill in skills {
-            let Some(name) = skill.file_name() else {
-                continue;
-            };
-            let link = destination.join(name);
-            match fs::symlink_metadata(&link) {
-                Ok(_) => {}
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                    let _ = CreatedSymlink::try_from((skill.as_path(), link.as_path()))?;
-                }
-                Err(error) => return Err(error),
-            }
-        }
-        Ok(())
     }
 
     pub(super) fn redirect_empty_directory(path: &Path, target: &Path) -> io::Result<()> {

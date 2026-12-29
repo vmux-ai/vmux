@@ -12,7 +12,7 @@ use vmux_api::protocol::{
 use vmux_api::session::SessionId;
 use vmux_ecs::{JobWake, OperationRetained, OperationState, TokioRuntime};
 
-use super::rpc::ApiError;
+use super::rpc::{ApiError, RpcApplyFn};
 use super::{ConnectionHandle, StreamHandle};
 use crate::client::{CollectSet, SubmitSet};
 
@@ -127,7 +127,7 @@ fn submit_send_prompt(
             preferred_mode: None,
         };
         let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
-            handle.require_rpc()?.apply(message).await
+            RpcApplyFn::from(handle.require_rpc()?)(message).await
         });
         commands
             .entity(entity)
@@ -172,7 +172,7 @@ fn submit_cancel_chat(
             sid: job.sid.0.clone(),
         };
         let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
-            handle.require_rpc()?.apply(message).await
+            RpcApplyFn::from(handle.require_rpc()?)(message).await
         });
         commands
             .entity(entity)
@@ -219,7 +219,7 @@ fn submit_approve_call(
             decision: job.decision,
         };
         let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
-            handle.require_rpc()?.apply(message).await
+            RpcApplyFn::from(handle.require_rpc()?)(message).await
         });
         commands
             .entity(entity)
@@ -267,7 +267,7 @@ fn submit_select_model(
             },
         };
         let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
-            handle.require_rpc()?.apply(message).await
+            RpcApplyFn::from(handle.require_rpc()?)(message).await
         });
         commands
             .entity(entity)
@@ -315,7 +315,7 @@ fn submit_set_effort(
             },
         };
         let task = StreamHandle::spawn_io(&runtime, wake.as_deref(), async move {
-            handle.require_rpc()?.apply(message).await
+            RpcApplyFn::from(handle.require_rpc()?)(message).await
         });
         commands
             .entity(entity)

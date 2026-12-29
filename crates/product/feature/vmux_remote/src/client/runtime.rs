@@ -15,6 +15,7 @@ use bevy_window::AppLifecycle;
 use vmux_api::page::UiStateEmit;
 use vmux_ui::hooks::transport::BytesListener;
 
+#[cfg(test)]
 use crate::client::actions::MountRetired;
 
 pub struct RuntimePlugin;
@@ -40,27 +41,37 @@ impl BevyPlugin for RuntimePlugin {
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct MountId(pub u64);
 
-#[derive(Clone)]
-pub struct RuntimeHandle(Rc<RuntimeInner>);
+impl From<&RuntimeHandle> for MountId {
+    fn from(runtime: &RuntimeHandle) -> Self {
+        let next = runtime.0.next_mount.get().wrapping_add(1).max(1);
+        runtime.0.next_mount.set(next);
+        let mount = Self(next);
+        runtime.0.listeners.borrow_mut().live_mounts.insert(mount);
+        mount
+    }
+}
 
-struct RuntimeInner {
+#[derive(Clone)]
+pub struct RuntimeHandle(pub(super) Rc<RuntimeInner>);
+
+pub(super) struct RuntimeInner {
     state: RefCell<MobileRuntime>,
-    listeners: RefCell<ListenerRegistry>,
+    pub(super) listeners: RefCell<ListenerRegistry>,
     deferred: RefCell<Vec<Box<dyn FnOnce(&mut MobileRuntime)>>>,
     next_mount: Cell<u64>,
 }
 
-impl RuntimeInner {
-    fn update(&self) {
+impl From<&RuntimeInner> for () {
+    fn from(inner: &RuntimeInner) {
         let emits = {
-            let Ok(mut runtime) = self.state.try_borrow_mut() else {
+            let Ok(mut runtime) = inner.state.try_borrow_mut() else {
                 tracing::error!("runtime: re-entered while ECS was running; turn dropped");
                 return;
             };
             if runtime.finished {
                 return;
             }
-            for action in mem::take(&mut *self.deferred.borrow_mut()) {
+            for action in mem::take(&mut *inner.deferred.borrow_mut()) {
                 action(&mut runtime);
             }
             if !matches!(
@@ -72,7 +83,7 @@ impl RuntimeInner {
             let turn_lifecycle = runtime.lifecycle;
             let turn_generation = runtime.lifecycle_generation;
             runtime.app.update();
-            for action in mem::take(&mut *self.deferred.borrow_mut()) {
+            for action in mem::take(&mut *inner.deferred.borrow_mut()) {
                 action(&mut runtime);
             }
             runtime.app.world_mut().run_schedule(CollectUiStateEmits);
@@ -96,27 +107,39 @@ impl RuntimeInner {
             drained
         };
         for emit in emits {
-            self.deliver_emit(emit);
-        }
-    }
-
-    fn deliver_emit(&self, emit: UiStateEmit) {
-        let listeners = self.listeners.borrow_mut().take_for(&emit.id);
-        if listeners.is_empty() {
-            tracing::debug!(id = emit.id, "UI state emit had no listener");
-            return;
-        }
-        let mut surviving = Vec::with_capacity(listeners.len());
-        for (mount, mut listener) in listeners {
-            let live = self.listeners.borrow().live_mounts.contains(&mount);
-            if !live {
+            let listeners = inner
+                .listeners
+                .borrow_mut()
+                .slots
+                .remove(&emit.id)
+                .unwrap_or_default();
+            if listeners.is_empty() {
+                tracing::debug!(id = emit.id, "UI state emit had no listener");
                 continue;
             }
-            if listener(&emit.bytes) {
-                surviving.push((mount, listener));
+            let mut surviving = Vec::with_capacity(listeners.len());
+            for (mount, mut listener) in listeners {
+                if !inner.listeners.borrow().live_mounts.contains(&mount) {
+                    continue;
+                }
+                if listener(&emit.bytes) {
+                    surviving.push((mount, listener));
+                }
+            }
+            if surviving.is_empty() {
+                continue;
+            }
+            let registry = &mut *inner.listeners.borrow_mut();
+            let entries = registry.slots.entry(emit.id).or_default();
+            for (mount, listener) in surviving {
+                if !registry.live_mounts.contains(&mount)
+                    || entries.iter().any(|(existing, _)| *existing == mount)
+                {
+                    continue;
+                }
+                entries.push((mount, listener));
             }
         }
-        self.listeners.borrow_mut().restore(emit.id, surviving);
     }
 }
 
@@ -128,56 +151,9 @@ struct MobileRuntime {
 }
 
 #[derive(Default)]
-struct ListenerRegistry {
-    live_mounts: HashSet<MountId>,
-    slots: HashMap<String, Vec<(MountId, BytesListener)>>,
-}
-
-impl ListenerRegistry {
-    fn register(&mut self, mount: MountId, id: String, listener: BytesListener) {
-        self.live_mounts.insert(mount);
-        let entries = self.slots.entry(id).or_default();
-        for (existing_mount, existing_listener) in entries.iter_mut() {
-            if *existing_mount == mount {
-                *existing_listener = listener;
-                return;
-            }
-        }
-        entries.push((mount, listener));
-    }
-
-    fn unmount(&mut self, mount: MountId) {
-        self.live_mounts.remove(&mount);
-        self.slots.retain(|_, entries| {
-            entries.retain(|(entry_mount, _)| *entry_mount != mount);
-            !entries.is_empty()
-        });
-    }
-
-    fn take_for(&mut self, id: &str) -> Vec<(MountId, BytesListener)> {
-        self.slots.remove(id).unwrap_or_default()
-    }
-
-    fn restore(&mut self, id: String, surviving: Vec<(MountId, BytesListener)>) {
-        if surviving.is_empty() {
-            return;
-        }
-        let entries = self.slots.entry(id).or_default();
-        for (mount, listener) in surviving {
-            if !self.live_mounts.contains(&mount) {
-                continue;
-            }
-            if entries.iter().any(|(existing, _)| *existing == mount) {
-                continue;
-            }
-            entries.push((mount, listener));
-        }
-    }
-
-    #[cfg(test)]
-    fn count(&self, id: &str) -> usize {
-        self.slots.get(id).map_or(0, Vec::len)
-    }
+pub(super) struct ListenerRegistry {
+    pub(super) live_mounts: HashSet<MountId>,
+    pub(super) slots: HashMap<String, Vec<(MountId, BytesListener)>>,
 }
 
 #[derive(Component, Default)]
@@ -218,14 +194,6 @@ impl RuntimeHandle {
         }))
     }
 
-    pub fn allocate_mount(&self) -> MountId {
-        let next = self.0.next_mount.get().wrapping_add(1).max(1);
-        self.0.next_mount.set(next);
-        let mount = MountId(next);
-        self.0.listeners.borrow_mut().live_mounts.insert(mount);
-        mount
-    }
-
     pub fn send<M: Message>(&self, message: M) {
         if let Ok(mut runtime) = self.0.state.try_borrow_mut() {
             runtime.app.world_mut().write_message(message);
@@ -234,25 +202,6 @@ impl RuntimeHandle {
         self.0.deferred.borrow_mut().push(Box::new(move |runtime| {
             runtime.app.world_mut().write_message(message);
         }));
-    }
-
-    pub fn listen<M: Message>(
-        &self,
-        mount: MountId,
-        id: &str,
-        listener: BytesListener,
-        refresh: M,
-    ) {
-        self.0
-            .listeners
-            .borrow_mut()
-            .register(mount, id.to_string(), listener);
-        self.send(refresh);
-    }
-
-    pub fn unmount(&self, mount: MountId) {
-        self.0.listeners.borrow_mut().unmount(mount);
-        self.send(MountRetired(mount));
     }
 
     pub fn report_lifecycle(&self, lifecycle: AppLifecycle) {
@@ -270,7 +219,43 @@ impl RuntimeHandle {
     }
 
     pub fn update(&self) {
-        self.0.update();
+        let () = (&*self.0).into();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn allocate_mount(&self) -> MountId {
+        MountId::from(self)
+    }
+
+    #[cfg(test)]
+    fn listen<M: Message>(&self, mount: MountId, id: &str, listener: BytesListener, refresh: M) {
+        {
+            let mut registry = self.0.listeners.borrow_mut();
+            registry.live_mounts.insert(mount);
+            let entries = registry.slots.entry(id.to_string()).or_default();
+            if let Some((_, existing_listener)) = entries
+                .iter_mut()
+                .find(|(existing_mount, _)| *existing_mount == mount)
+            {
+                *existing_listener = listener;
+            } else {
+                entries.push((mount, listener));
+            }
+        }
+        self.send(refresh);
+    }
+
+    #[cfg(test)]
+    fn unmount(&self, mount: MountId) {
+        {
+            let mut registry = self.0.listeners.borrow_mut();
+            registry.live_mounts.remove(&mount);
+            registry.slots.retain(|_, entries| {
+                entries.retain(|(entry_mount, _)| *entry_mount != mount);
+                !entries.is_empty()
+            });
+        }
+        self.send(MountRetired(mount));
     }
 
     #[cfg(test)]
@@ -287,7 +272,7 @@ impl RuntimeHandle {
 
     #[cfg(test)]
     pub(crate) fn listener_count(&self, id: &str) -> usize {
-        self.0.listeners.borrow().count(id)
+        self.0.listeners.borrow().slots.get(id).map_or(0, Vec::len)
     }
 }
 
@@ -409,8 +394,8 @@ mod tests {
         let runtime = CountingFixture::build();
         runtime.report_lifecycle(AppLifecycle::Running);
 
-        let mount_a = runtime.allocate_mount();
-        let mount_b = runtime.allocate_mount();
+        let mount_a = MountId::from(&runtime);
+        let mount_b = MountId::from(&runtime);
         let hits_a = Rc::new(Cell::new(0usize));
         let hits_b = Rc::new(Cell::new(0usize));
 

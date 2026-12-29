@@ -23,7 +23,45 @@ impl RawSnapshot {
         fs::create_dir_all(root)?;
         let root = root.canonicalize()?;
         let mut paths = Vec::new();
-        Self::collect_files(&root, 0, &mut paths)?;
+        let mut stack = vec![(root.clone(), 0usize)];
+        while let Some((directory, depth)) = stack.pop() {
+            if depth > Self::MAX_DEPTH || paths.len() >= Self::MAX_NOTES {
+                continue;
+            }
+            let mut entries = fs::read_dir(&directory)?.flatten().collect::<Vec<_>>();
+            entries.sort_by_key(|entry| entry.file_name().to_string_lossy().to_lowercase());
+            let mut pending = Vec::new();
+            for entry in entries {
+                if paths.len() >= Self::MAX_NOTES {
+                    break;
+                }
+                if entry.file_name().to_string_lossy().starts_with('.') {
+                    continue;
+                }
+                let Ok(kind) = entry.file_type() else {
+                    continue;
+                };
+                if kind.is_symlink() {
+                    continue;
+                }
+                let path = entry.path();
+                if kind.is_dir() {
+                    pending.push((path, depth + 1));
+                } else if kind.is_file()
+                    && path
+                        .extension()
+                        .and_then(|extension| extension.to_str())
+                        .is_some_and(|extension| {
+                            extension.eq_ignore_ascii_case("md")
+                                || extension.eq_ignore_ascii_case("markdown")
+                                || extension.eq_ignore_ascii_case("mdx")
+                        })
+                {
+                    paths.push(path);
+                }
+            }
+            stack.extend(pending.into_iter().rev());
+        }
         let mut files = Vec::with_capacity(paths.len());
         for path in paths {
             let Ok(text) =
@@ -34,44 +72,5 @@ impl RawSnapshot {
             files.push(RawNote { path, text });
         }
         Ok(Self { root, files })
-    }
-
-    fn collect_files(directory: &Path, depth: usize, paths: &mut Vec<PathBuf>) -> io::Result<()> {
-        if depth > Self::MAX_DEPTH || paths.len() >= Self::MAX_NOTES {
-            return Ok(());
-        }
-        let mut entries = fs::read_dir(directory)?.flatten().collect::<Vec<_>>();
-        entries.sort_by_key(|entry| entry.file_name().to_string_lossy().to_lowercase());
-        for entry in entries {
-            if paths.len() >= Self::MAX_NOTES {
-                break;
-            }
-            if entry.file_name().to_string_lossy().starts_with('.') {
-                continue;
-            }
-            let Ok(kind) = entry.file_type() else {
-                continue;
-            };
-            if kind.is_symlink() {
-                continue;
-            }
-            let path = entry.path();
-            if kind.is_dir() {
-                Self::collect_files(&path, depth + 1, paths)?;
-            } else if kind.is_file() && Self::is_markdown(&path) {
-                paths.push(path);
-            }
-        }
-        Ok(())
-    }
-
-    fn is_markdown(path: &Path) -> bool {
-        path.extension()
-            .and_then(|extension| extension.to_str())
-            .is_some_and(|extension| {
-                extension.eq_ignore_ascii_case("md")
-                    || extension.eq_ignore_ascii_case("markdown")
-                    || extension.eq_ignore_ascii_case("mdx")
-            })
     }
 }

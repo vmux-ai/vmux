@@ -1,9 +1,8 @@
 use super::super::device::{Axe, SimulatorDevice};
 use crate::event::{HardwareButton, SimulatorKeyModifiers};
-use crate::storage::axe::AxeProcess;
+use crate::storage::axe::{AxeProcess, AxeRunBatchFn};
 use bevy_ecs::prelude::*;
 use std::io;
-use std::path::PathBuf;
 use std::sync::mpsc;
 use std::thread;
 
@@ -56,37 +55,29 @@ pub(crate) struct SimulatorKeyboard {
 
 impl SimulatorKeyboard {
     pub fn start(axe: &Axe, device: &SimulatorDevice) -> io::Result<Self> {
-        let runner = SimulatorKeyboardRunner {
-            axe: axe.path.clone(),
-            udid: device.udid.clone(),
-        };
+        const MAX_BATCH_KEYS: usize = 256;
+        let axe = axe.path.clone();
+        let udid = device.udid.clone();
         let (sender, receiver) = mpsc::channel();
         thread::Builder::new()
             .name("vmux-simulator-keyboard".into())
-            .spawn(move || runner.run(receiver))?;
+            .spawn(move || {
+                let run_batch = AxeRunBatchFn::from(AxeProcess(&axe));
+                while let Ok(first) = receiver.recv() {
+                    let mut inputs = vec![first];
+                    while inputs.len() < MAX_BATCH_KEYS {
+                        let Ok(input) = receiver.try_recv() else {
+                            break;
+                        };
+                        inputs.push(input);
+                    }
+                    let steps = Vec::<String>::from(SimulatorKeyboardBatch { inputs });
+                    if let Err(error) = run_batch(&udid, &steps) {
+                        tracing::error!("simulator keyboard failed: {error}");
+                    }
+                }
+            })?;
         Ok(Self { sender })
-    }
-}
-
-struct SimulatorKeyboardRunner {
-    axe: PathBuf,
-    udid: String,
-}
-
-impl SimulatorKeyboardRunner {
-    const MAX_BATCH_KEYS: usize = 256;
-
-    fn run(&self, receiver: mpsc::Receiver<AxeKeyboardStep>) {
-        while let Ok(first) = receiver.recv() {
-            let batch = SimulatorKeyboardBatch::from_receiver(first, &receiver);
-            if let Err(error) = self.execute(batch) {
-                tracing::error!("simulator keyboard failed: {error}");
-            }
-        }
-    }
-
-    fn execute(&self, batch: SimulatorKeyboardBatch) -> Result<(), String> {
-        AxeProcess(&self.axe).run_batch(&self.udid, &batch.steps())
     }
 }
 
@@ -94,75 +85,62 @@ struct SimulatorKeyboardBatch {
     inputs: Vec<AxeKeyboardStep>,
 }
 
-impl SimulatorKeyboardBatch {
-    fn from_receiver(first: AxeKeyboardStep, receiver: &mpsc::Receiver<AxeKeyboardStep>) -> Self {
-        let mut inputs = vec![first];
-        while inputs.len() < SimulatorKeyboardRunner::MAX_BATCH_KEYS {
-            let Ok(input) = receiver.try_recv() else {
-                break;
-            };
-            inputs.push(input);
-        }
-        Self { inputs }
-    }
-
-    fn steps(self) -> Vec<String> {
+impl From<SimulatorKeyboardBatch> for Vec<String> {
+    fn from(batch: SimulatorKeyboardBatch) -> Self {
+        let quote = |text: &str| {
+            let mut quoted = String::with_capacity(text.len() + 2);
+            quoted.push('"');
+            for character in text.chars() {
+                if matches!(character, '\\' | '"') {
+                    quoted.push('\\');
+                }
+                quoted.push(character);
+            }
+            quoted.push('"');
+            quoted
+        };
+        let push_text = |steps: &mut Vec<String>, text: &mut String| {
+            if text.is_empty() {
+                return;
+            }
+            let mut segment = String::new();
+            let mut chars = text.chars().peekable();
+            while let Some(character) = chars.next() {
+                if character == '\0' {
+                    continue;
+                }
+                if character == '\r' || character == '\n' {
+                    if character == '\r' && chars.peek() == Some(&'\n') {
+                        chars.next();
+                    }
+                    if !segment.is_empty() {
+                        steps.push(format!("type {}", quote(&segment)));
+                        segment.clear();
+                    }
+                    steps.push("key 40".to_string());
+                    continue;
+                }
+                segment.push(character);
+            }
+            if !segment.is_empty() {
+                steps.push(format!("type {}", quote(&segment)));
+            }
+            text.clear();
+        };
         let mut steps = Vec::new();
         let mut text = String::new();
-        for input in self.inputs {
+        for input in batch.inputs {
             if let Some(value) = input.text {
                 text.push_str(&value);
                 continue;
             }
             if let Some(command) = input.command {
-                Self::push_text(&mut steps, &mut text);
+                push_text(&mut steps, &mut text);
                 steps.push(command);
             }
         }
-        Self::push_text(&mut steps, &mut text);
+        push_text(&mut steps, &mut text);
         steps
-    }
-
-    fn push_text(steps: &mut Vec<String>, text: &mut String) {
-        if text.is_empty() {
-            return;
-        }
-        let mut segment = String::new();
-        let mut chars = text.chars().peekable();
-        while let Some(character) = chars.next() {
-            if character == '\0' {
-                continue;
-            }
-            if character == '\r' || character == '\n' {
-                if character == '\r' && chars.peek() == Some(&'\n') {
-                    chars.next();
-                }
-                if !segment.is_empty() {
-                    steps.push(format!("type {}", Self::quote(&segment)));
-                    segment.clear();
-                }
-                steps.push("key 40".to_string());
-                continue;
-            }
-            segment.push(character);
-        }
-        if !segment.is_empty() {
-            steps.push(format!("type {}", Self::quote(&segment)));
-        }
-        text.clear();
-    }
-
-    fn quote(text: &str) -> String {
-        let mut quoted = String::with_capacity(text.len() + 2);
-        quoted.push('"');
-        for character in text.chars() {
-            if matches!(character, '\\' | '"') {
-                quoted.push('\\');
-            }
-            quoted.push(character);
-        }
-        quoted.push('"');
-        quoted
     }
 }
 
@@ -182,7 +160,7 @@ mod tests {
         };
 
         assert_eq!(
-            batch.steps(),
+            Vec::<String>::from(batch),
             vec![
                 "type \"a\\\"\"".to_string(),
                 "key 42".to_string(),
@@ -197,7 +175,7 @@ mod tests {
             inputs: vec![AxeKeyboardStep::text("line1\nline2\r\nli\0ne3".into())],
         };
         assert_eq!(
-            batch.steps(),
+            Vec::<String>::from(batch),
             vec![
                 "type \"line1\"".to_string(),
                 "key 40".to_string(),

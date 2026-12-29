@@ -22,66 +22,88 @@ impl AxeProcess<'_> {
             .ok()?;
         output.status.success().then_some(output.stdout)
     }
+}
 
-    pub(crate) fn key_combo(&self, udid: &str, key: u8) -> Result<(), String> {
-        let output = Command::new(self.0)
-            .args([
-                "key-combo",
-                "--modifiers",
-                "227",
-                "--key",
-                &key.to_string(),
-                "--udid",
-                udid,
-            ])
-            .env("AXE_HID_STABILIZATION_MS", "200")
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|error| format!("could not send simulator clipboard shortcut: {error}"))?;
-        if output.status.success() {
-            return Ok(());
-        }
-        Err(format!(
-            "could not send simulator clipboard shortcut: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ))
+pub(crate) type AxeKeyComboFn<'a> = Box<dyn Fn(&str, u8) -> Result<(), String> + 'a>;
+
+impl<'a> From<AxeProcess<'a>> for AxeKeyComboFn<'a> {
+    fn from(process: AxeProcess<'a>) -> Self {
+        let path = process.0;
+        Box::new(move |udid, key| {
+            let output = Command::new(path)
+                .args([
+                    "key-combo",
+                    "--modifiers",
+                    "227",
+                    "--key",
+                    &key.to_string(),
+                    "--udid",
+                    udid,
+                ])
+                .env("AXE_HID_STABILIZATION_MS", "200")
+                .stdin(Stdio::null())
+                .output()
+                .map_err(|error| format!("could not send simulator clipboard shortcut: {error}"))?;
+            if output.status.success() {
+                return Ok(());
+            }
+            Err(format!(
+                "could not send simulator clipboard shortcut: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ))
+        })
     }
+}
 
-    pub(crate) fn run_batch(&self, udid: &str, steps: &[String]) -> Result<(), String> {
-        let mut command = Command::new(self.0);
-        command
-            .arg("batch")
-            .args(["--udid", udid])
-            .env("AXE_HID_STABILIZATION_MS", "200")
-            .stdin(Stdio::null());
-        for step in steps {
-            command.arg("--step").arg(step);
-        }
-        let output = command
-            .output()
-            .map_err(|error| format!("could not start AXe: {error}"))?;
-        if output.status.success() {
-            return Ok(());
-        }
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        if stderr.is_empty() {
-            return Err(format!("AXe exited with {}", output.status));
-        }
-        Err(stderr)
+pub(crate) type AxeRunBatchFn<'a> = Box<dyn Fn(&str, &[String]) -> Result<(), String> + 'a>;
+
+impl<'a> From<AxeProcess<'a>> for AxeRunBatchFn<'a> {
+    fn from(process: AxeProcess<'a>) -> Self {
+        let path = process.0;
+        Box::new(move |udid, steps| {
+            let mut command = Command::new(path);
+            command
+                .arg("batch")
+                .args(["--udid", udid])
+                .env("AXE_HID_STABILIZATION_MS", "200")
+                .stdin(Stdio::null());
+            for step in steps {
+                command.arg("--step").arg(step);
+            }
+            let output = command
+                .output()
+                .map_err(|error| format!("could not start AXe: {error}"))?;
+            if output.status.success() {
+                return Ok(());
+            }
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            if stderr.is_empty() {
+                return Err(format!("AXe exited with {}", output.status));
+            }
+            Err(stderr)
+        })
     }
+}
 
-    pub(crate) fn spawn_stream(&self, udid: &str, scale: &str) -> io::Result<(Child, ChildStdout)> {
-        let mut child = Command::new(self.0)
-            .args(["stream-video", "--udid", udid])
-            .args(["--format", "bgra"])
-            .args(["--scale", scale])
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()?;
-        let stdout = child.stdout.take().ok_or_else(|| {
-            io::Error::other("simulator capture process did not provide a stdout pipe")
-        })?;
-        Ok((child, stdout))
+pub(crate) type AxeSpawnStreamFn<'a> =
+    Box<dyn Fn(&str, &str) -> io::Result<(Child, ChildStdout)> + 'a>;
+
+impl<'a> From<AxeProcess<'a>> for AxeSpawnStreamFn<'a> {
+    fn from(process: AxeProcess<'a>) -> Self {
+        let path = process.0;
+        Box::new(move |udid, scale| {
+            let mut child = Command::new(path)
+                .args(["stream-video", "--udid", udid])
+                .args(["--format", "bgra"])
+                .args(["--scale", scale])
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()?;
+            let stdout = child.stdout.take().ok_or_else(|| {
+                io::Error::other("simulator capture process did not provide a stdout pipe")
+            })?;
+            Ok((child, stdout))
+        })
     }
 }
 

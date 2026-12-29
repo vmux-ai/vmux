@@ -3,14 +3,14 @@ use crate::platform::{
     AcceptedSocket, LoopbackListener, SocketBlocking, SocketNodelay, SocketReadTimeout,
     SocketWriteTimeout,
 };
-use crate::storage::axe::AxeProcess;
+use crate::storage::axe::{AxeProcess, AxeSpawnStreamFn};
 use bevy_ecs::prelude::*;
 use image::codecs::jpeg::JpegEncoder;
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::panic::{self, AssertUnwindSafe};
 use std::path::Path;
-use std::process::{Child, ChildStdout};
+use std::process::Child;
 use std::str;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -39,7 +39,7 @@ impl StreamServer {
         })?)?;
         let (listener, port) = LoopbackListener::try_from(())?.0;
         let capability = uuid::Uuid::new_v4().simple().to_string();
-        let (stream, capture) = CaptureProcess::start(&axe, &device, layout)?;
+        let (stream, capture) = StartCapture::from(layout)(&axe, &device)?;
         let frames = Some(stream.frames.clone());
         let capture = Some(capture);
         let stop = Arc::new(AtomicBool::new(false));
@@ -47,16 +47,17 @@ impl StreamServer {
         let listener_capability = capability.clone();
         let listener_thread = thread::Builder::new()
             .name("vmux-simulator-stream".into())
-            .spawn(move || {
-                SharedStream::accept_loop(listener, stream, listener_capability, listener_stop)
-            });
+            .spawn(move || AcceptLoop::from(stream)(listener, listener_capability, listener_stop));
         if let Err(error) = listener_thread {
             stop.store(true, Ordering::Release);
-            if let Some(frames) = &frames {
-                frames.close();
+            if let Some(frames) = &frames
+                && let Ok(mut state) = frames.state.lock()
+            {
+                state.closed = true;
+                frames.ready.notify_all();
             }
             if let Some(capture) = &capture {
-                CaptureProcess(capture).stop();
+                let () = CaptureProcess(capture).into();
             }
             return Err(error);
         }
@@ -74,67 +75,9 @@ impl StreamServer {
 
 struct CaptureProcess<'a>(&'a Mutex<Option<Child>>);
 
-impl CaptureProcess<'_> {
-    const FRAME_INTERVAL: Duration = Duration::from_millis(67);
-    const JPEG_QUALITY: u8 = 90;
-    const SCALE: &'static str = "0.5";
-
-    fn start(
-        axe: &Path,
-        device: &SimulatorDevice,
-        layout: BgraFrameLayout,
-    ) -> io::Result<(SharedStream, Arc<Mutex<Option<Child>>>)> {
-        let (child, stdout) = Self::spawn_bgra(axe, device)?;
-        let capture = Arc::new(Mutex::new(Some(child)));
-        let frames = Arc::new(EncodedFrameExchange::default());
-        let published = frames.clone();
-        let reader_capture = capture.clone();
-        let reader = thread::Builder::new()
-            .name("vmux-simulator-capture".into())
-            .spawn(move || {
-                Self::read_bgra(stdout, published, layout, Self::FRAME_INTERVAL);
-                CaptureProcess(&reader_capture).stop();
-            });
-        if let Err(error) = reader {
-            frames.close();
-            CaptureProcess(&capture).stop();
-            return Err(error);
-        }
-        Ok((SharedStream { frames }, capture))
-    }
-
-    fn spawn_bgra(axe: &Path, device: &SimulatorDevice) -> io::Result<(Child, ChildStdout)> {
-        AxeProcess(axe).spawn_stream(&device.udid, Self::SCALE)
-    }
-
-    fn read_bgra(
-        mut stdout: ChildStdout,
-        frames: Arc<EncodedFrameExchange>,
-        layout: BgraFrameLayout,
-        interval: Duration,
-    ) {
-        let mut frame = vec![0; layout.frame_bytes];
-        let mut published_at = Instant::now() - interval;
-        loop {
-            if stdout.read_exact(&mut frame).is_err() {
-                frames.close();
-                return;
-            }
-            let now = Instant::now();
-            if now.duration_since(published_at) < interval {
-                continue;
-            }
-            let Ok(encoded) = layout.jpeg(&frame, Self::JPEG_QUALITY) else {
-                frames.close();
-                return;
-            };
-            frames.replace(encoded);
-            published_at = now;
-        }
-    }
-
-    fn stop(&self) {
-        let Ok(mut slot) = self.0.lock() else {
+impl From<CaptureProcess<'_>> for () {
+    fn from(capture: CaptureProcess<'_>) {
+        let Ok(mut slot) = capture.0.lock() else {
             return;
         };
         let Some(mut child) = slot.take() else {
@@ -145,14 +88,125 @@ impl CaptureProcess<'_> {
     }
 }
 
+type StartCapture = Box<
+    dyn FnOnce(&Path, &SimulatorDevice) -> io::Result<(SharedStream, Arc<Mutex<Option<Child>>>)>,
+>;
+
+impl From<BgraFrameLayout> for StartCapture {
+    fn from(layout: BgraFrameLayout) -> Self {
+        Box::new(move |axe, device| {
+            const FRAME_INTERVAL: Duration = Duration::from_millis(67);
+            const JPEG_QUALITY: u8 = 90;
+            const SCALE: &str = "0.5";
+            let (child, mut stdout) = AxeSpawnStreamFn::from(AxeProcess(axe))(&device.udid, SCALE)?;
+            let capture = Arc::new(Mutex::new(Some(child)));
+            let frames = Arc::new(EncodedFrameExchange::default());
+            let published = frames.clone();
+            let reader_capture = capture.clone();
+            let reader = thread::Builder::new()
+                .name("vmux-simulator-capture".into())
+                .spawn(move || {
+                    let encode = JpegEncode::from(layout);
+                    let mut frame = vec![0; layout.frame_bytes];
+                    let mut published_at = Instant::now() - FRAME_INTERVAL;
+                    loop {
+                        if stdout.read_exact(&mut frame).is_err() {
+                            break;
+                        }
+                        let now = Instant::now();
+                        if now.duration_since(published_at) < FRAME_INTERVAL {
+                            continue;
+                        }
+                        let Ok(encoded) = encode(&frame, JPEG_QUALITY) else {
+                            break;
+                        };
+                        ReplaceFrame::from(&*published)(encoded);
+                        published_at = now;
+                    }
+                    if let Ok(mut state) = published.state.lock() {
+                        state.closed = true;
+                        published.ready.notify_all();
+                    }
+                    let () = CaptureProcess(&reader_capture).into();
+                });
+            if let Err(error) = reader {
+                if let Ok(mut state) = frames.state.lock() {
+                    state.closed = true;
+                    frames.ready.notify_all();
+                }
+                let () = CaptureProcess(&capture).into();
+                return Err(error);
+            }
+            Ok((SharedStream { frames }, capture))
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct StreamRequest {
     preflight: bool,
     after: u64,
 }
 
-impl StreamRequest {
-    fn read(socket: &mut TcpStream, capability: &str) -> io::Result<Self> {
+impl TryFrom<(&[u8], &str)> for StreamRequest {
+    type Error = io::Error;
+
+    fn try_from((request, capability): (&[u8], &str)) -> Result<Self, Self::Error> {
+        let denied = || {
+            io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "simulator stream capability is missing or invalid",
+            )
+        };
+        let mut lines = str::from_utf8(request).map_err(|_| denied())?.lines();
+        let mut parts = lines
+            .next()
+            .ok_or_else(denied)?
+            .trim_end_matches('\r')
+            .split_whitespace();
+        let (method, target) = (
+            parts.next().ok_or_else(denied)?,
+            parts.next().ok_or_else(denied)?,
+        );
+        let (path, query) = target.split_once('?').unwrap_or((target, ""));
+        if path.strip_prefix('/') != Some(capability) {
+            return Err(denied());
+        }
+        for header in lines.take_while(|line| !line.trim().is_empty()) {
+            if let Some((name, value)) = header.split_once(':')
+                && name.trim().eq_ignore_ascii_case("host")
+            {
+                let value = value.trim();
+                let host = value
+                    .strip_prefix('[')
+                    .and_then(|rest| rest.split_once(']').map(|(ip, _)| ip))
+                    .unwrap_or_else(|| value.split_once(':').map(|(h, _)| h).unwrap_or(value));
+                if !host.eq_ignore_ascii_case("localhost") && host != "127.0.0.1" && host != "::1" {
+                    return Err(denied());
+                }
+            }
+        }
+        match method {
+            "GET" => Ok(Self {
+                preflight: false,
+                after: query
+                    .split('&')
+                    .find_map(|field| field.strip_prefix("after=")?.parse().ok())
+                    .unwrap_or(0),
+            }),
+            "OPTIONS" => Ok(Self {
+                preflight: true,
+                after: 0,
+            }),
+            _ => Err(denied()),
+        }
+    }
+}
+
+impl TryFrom<(&mut TcpStream, &str)> for StreamRequest {
+    type Error = io::Error;
+
+    fn try_from((socket, capability): (&mut TcpStream, &str)) -> Result<Self, Self::Error> {
         let deadline = Instant::now() + Duration::from_secs(2);
         let mut request = Vec::with_capacity(1024);
         let mut chunk = [0; 1024];
@@ -181,78 +235,34 @@ impl StreamRequest {
             }
         }
         let _ = SocketReadTimeout::try_from((&*socket, None))?;
-        Self::parse(&request, capability).ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "simulator stream capability is missing or invalid",
+        Self::try_from((request.as_slice(), capability))
+    }
+}
+
+type WriteFrameHeader = Box<dyn Fn(&mut dyn Write, usize, u64) -> io::Result<()>>;
+
+impl From<StreamRequest> for WriteFrameHeader {
+    fn from(_: StreamRequest) -> Self {
+        Box::new(|socket, frame_bytes, generation| {
+            write!(
+                socket,
+                "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nAccess-Control-Allow-Origin: vmux://simulator\r\nAccess-Control-Expose-Headers: X-Vmux-Generation\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nContent-Length: {frame_bytes}\r\nX-Vmux-Generation: {generation}\r\nConnection: close\r\n\r\n"
             )
         })
-    }
-
-    fn parse(request: &[u8], capability: &str) -> Option<Self> {
-        let mut lines = str::from_utf8(request).ok()?.lines();
-        let mut parts = lines.next()?.trim_end_matches('\r').split_whitespace();
-        let (method, target) = (parts.next()?, parts.next()?);
-        let (path, query) = target.split_once('?').unwrap_or((target, ""));
-        if path.strip_prefix('/') != Some(capability) {
-            return None;
-        }
-        for header in lines.take_while(|line| !line.trim().is_empty()) {
-            if let Some((name, value)) = header.split_once(':')
-                && name.trim().eq_ignore_ascii_case("host")
-            {
-                let value = value.trim();
-                let host = value
-                    .strip_prefix('[')
-                    .and_then(|rest| rest.split_once(']').map(|(ip, _)| ip))
-                    .unwrap_or_else(|| value.split_once(':').map(|(h, _)| h).unwrap_or(value));
-                if !host.eq_ignore_ascii_case("localhost") && host != "127.0.0.1" && host != "::1" {
-                    return None;
-                }
-            }
-        }
-        match method {
-            "GET" => Some(Self {
-                preflight: false,
-                after: query
-                    .split('&')
-                    .find_map(|field| field.strip_prefix("after=")?.parse().ok())
-                    .unwrap_or(0),
-            }),
-            "OPTIONS" => Some(Self {
-                preflight: true,
-                after: 0,
-            }),
-            _ => None,
-        }
-    }
-
-    fn write_preflight(socket: &mut TcpStream) -> io::Result<()> {
-        socket.write_all(
-            b"HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: vmux://simulator\r\nAccess-Control-Allow-Methods: GET, OPTIONS\r\nAccess-Control-Max-Age: 86400\r\nX-Content-Type-Options: nosniff\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-        )
-    }
-
-    fn write_header(
-        socket: &mut impl Write,
-        frame_bytes: usize,
-        generation: u64,
-    ) -> io::Result<()> {
-        write!(
-            socket,
-            "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nAccess-Control-Allow-Origin: vmux://simulator\r\nAccess-Control-Expose-Headers: X-Vmux-Generation\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nContent-Length: {frame_bytes}\r\nX-Vmux-Generation: {generation}\r\nConnection: close\r\n\r\n"
-        )
     }
 }
 
 impl Drop for StreamServer {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
-        if let Some(frames) = &self.frames {
-            frames.close();
+        if let Some(frames) = &self.frames
+            && let Ok(mut state) = frames.state.lock()
+        {
+            state.closed = true;
+            frames.ready.notify_all();
         }
         if let Some(capture) = &self.capture {
-            CaptureProcess(capture).stop();
+            let () = CaptureProcess(capture).into();
         }
     }
 }
@@ -310,43 +320,47 @@ impl TryFrom<(u32, u32)> for BgraFrameLayout {
     }
 }
 
-impl BgraFrameLayout {
-    fn jpeg(self, bgra: &[u8], quality: u8) -> io::Result<Vec<u8>> {
-        if bgra.len() != self.frame_bytes {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "simulator BGRA frame size is invalid",
-            ));
-        }
-        let pixel_count = self
-            .width
-            .checked_mul(self.height)
-            .and_then(|value| value.checked_mul(3))
-            .and_then(|value| usize::try_from(value).ok())
-            .ok_or_else(|| {
-                io::Error::new(
+type JpegEncode = Box<dyn Fn(&[u8], u8) -> io::Result<Vec<u8>>>;
+
+impl From<BgraFrameLayout> for JpegEncode {
+    fn from(layout: BgraFrameLayout) -> Self {
+        Box::new(move |bgra, quality| {
+            if bgra.len() != layout.frame_bytes {
+                return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
-                    "simulator RGB frame size is invalid",
-                )
-            })?;
-        let mut rgb = Vec::with_capacity(pixel_count);
-        let row_pixels = usize::try_from(self.width).unwrap_or_default();
-        let stride = usize::try_from(self.stride).unwrap_or_default();
-        for row in bgra.chunks_exact(stride) {
-            for pixel in row[..row_pixels * 4].chunks_exact(4) {
-                rgb.extend_from_slice(&[pixel[2], pixel[1], pixel[0]]);
+                    "simulator BGRA frame size is invalid",
+                ));
             }
-        }
-        let mut jpeg = Vec::new();
-        JpegEncoder::new_with_quality(&mut jpeg, quality)
-            .encode(
-                &rgb,
-                self.width,
-                self.height,
-                image::ExtendedColorType::Rgb8,
-            )
-            .map_err(io::Error::other)?;
-        Ok(jpeg)
+            let pixel_count = layout
+                .width
+                .checked_mul(layout.height)
+                .and_then(|value| value.checked_mul(3))
+                .and_then(|value| usize::try_from(value).ok())
+                .ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "simulator RGB frame size is invalid",
+                    )
+                })?;
+            let mut rgb = Vec::with_capacity(pixel_count);
+            let row_pixels = usize::try_from(layout.width).unwrap_or_default();
+            let stride = usize::try_from(layout.stride).unwrap_or_default();
+            for row in bgra.chunks_exact(stride) {
+                for pixel in row[..row_pixels * 4].chunks_exact(4) {
+                    rgb.extend_from_slice(&[pixel[2], pixel[1], pixel[0]]);
+                }
+            }
+            let mut jpeg = Vec::new();
+            JpegEncoder::new_with_quality(&mut jpeg, quality)
+                .encode(
+                    &rgb,
+                    layout.width,
+                    layout.height,
+                    image::ExtendedColorType::Rgb8,
+                )
+                .map_err(io::Error::other)?;
+            Ok(jpeg)
+        })
     }
 }
 
@@ -355,86 +369,88 @@ struct SharedStream {
     frames: Arc<EncodedFrameExchange>,
 }
 
-impl SharedStream {
-    const MAX_PIPE_THREADS: usize = 16;
+type AcceptLoop = Box<dyn FnOnce(TcpListener, String, Arc<AtomicBool>) + Send>;
 
-    fn claim_pipe(active: &AtomicUsize, max: usize) -> bool {
-        active
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
-                (count < max).then_some(count + 1)
-            })
-            .is_ok()
-    }
-
-    fn accept_loop(
-        listener: TcpListener,
-        stream: SharedStream,
-        capability: String,
-        stop: Arc<AtomicBool>,
-    ) {
-        let active_pipes = Arc::new(AtomicUsize::new(0));
-        while !stop.load(Ordering::Acquire) {
-            let socket = match AcceptedSocket::try_from(&listener) {
-                Ok(AcceptedSocket(Some(socket))) => socket,
-                Ok(AcceptedSocket(None)) => {
-                    thread::sleep(Duration::from_millis(25));
+impl From<SharedStream> for AcceptLoop {
+    fn from(stream: SharedStream) -> Self {
+        Box::new(move |listener, capability, stop| {
+            const MAX_PIPE_THREADS: usize = 16;
+            const WAIT_TIMEOUT: Duration = Duration::from_secs(15);
+            let active_pipes = Arc::new(AtomicUsize::new(0));
+            while !stop.load(Ordering::Acquire) {
+                let socket = match AcceptedSocket::try_from(&listener) {
+                    Ok(AcceptedSocket(Some(socket))) => socket,
+                    Ok(AcceptedSocket(None)) => {
+                        thread::sleep(Duration::from_millis(25));
+                        continue;
+                    }
+                    Err(error) => {
+                        tracing::warn!("simulator stream listener stopped: {error}");
+                        return;
+                    }
+                };
+                if let Err(error) = SocketBlocking::try_from(&socket) {
+                    tracing::warn!("simulator stream socket could not become blocking: {error}");
                     continue;
                 }
-                Err(error) => {
-                    tracing::warn!("simulator stream listener stopped: {error}");
-                    return;
+                if active_pipes
+                    .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+                        (count < MAX_PIPE_THREADS).then_some(count + 1)
+                    })
+                    .is_err()
+                {
+                    tracing::warn!("simulator stream pipe limit reached");
+                    continue;
                 }
-            };
-            if let Err(error) = SocketBlocking::try_from(&socket) {
-                tracing::warn!("simulator stream socket could not become blocking: {error}");
-                continue;
+                let (stream, capability, pipes) =
+                    (stream.clone(), capability.clone(), active_pipes.clone());
+                if thread::Builder::new()
+                    .name("vmux-simulator-pipe".into())
+                    .spawn(move || {
+                        let _ = panic::catch_unwind(AssertUnwindSafe(|| {
+                            let mut socket = socket;
+                            let Ok(request) = StreamRequest::try_from((&mut socket, capability.as_str()))
+                            else {
+                                return;
+                            };
+                            if request.preflight {
+                                let _ = SocketWriteTimeout::try_from((
+                                    &socket,
+                                    Some(Duration::from_secs(2)),
+                                ));
+                                let _ = socket.write_all(
+                                    b"HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: vmux://simulator\r\nAccess-Control-Allow-Methods: GET, OPTIONS\r\nAccess-Control-Max-Age: 86400\r\nX-Content-Type-Options: nosniff\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                                );
+                                return;
+                            }
+                            let _ = SocketNodelay::from(&socket);
+                            let _ = SocketWriteTimeout::try_from((
+                                &socket,
+                                Some(Duration::from_secs(2)),
+                            ));
+                            let Some((generation, frame)) =
+                                WaitFrame::from(&*stream.frames)(request.after, WAIT_TIMEOUT)
+                            else {
+                                return;
+                            };
+                            if WriteFrameHeader::from(request)(&mut socket, frame.len(), generation)
+                                .is_err()
+                            {
+                                return;
+                            }
+                            if let Err(error) = socket.write_all(&frame) {
+                                tracing::warn!("simulator frame write failed: {error}");
+                            }
+                        }));
+                        pipes.fetch_sub(1, Ordering::AcqRel);
+                    })
+                    .is_err()
+                {
+                    active_pipes.fetch_sub(1, Ordering::AcqRel);
+                    tracing::warn!("could not spawn a stream thread");
+                }
             }
-            if !Self::claim_pipe(&active_pipes, Self::MAX_PIPE_THREADS) {
-                tracing::warn!("simulator stream pipe limit reached");
-                continue;
-            }
-            let (stream, capability, pipes) =
-                (stream.clone(), capability.clone(), active_pipes.clone());
-            if thread::Builder::new()
-                .name("vmux-simulator-pipe".into())
-                .spawn(move || {
-                    let _ = panic::catch_unwind(AssertUnwindSafe(|| {
-                        Self::pipe(socket, stream, &capability);
-                    }));
-                    pipes.fetch_sub(1, Ordering::AcqRel);
-                })
-                .is_err()
-            {
-                active_pipes.fetch_sub(1, Ordering::AcqRel);
-                tracing::warn!("could not spawn a stream thread");
-            }
-        }
-    }
-
-    fn pipe(mut socket: TcpStream, stream: SharedStream, capability: &str) {
-        let Ok(request) = StreamRequest::read(&mut socket, capability) else {
-            return;
-        };
-        if request.preflight {
-            let _ = SocketWriteTimeout::try_from((&socket, Some(Duration::from_secs(2))));
-            let _ = StreamRequest::write_preflight(&mut socket);
-            return;
-        }
-        Self::write_bgra(socket, stream, request.after);
-    }
-
-    fn write_bgra(mut socket: TcpStream, stream: SharedStream, after: u64) {
-        let _ = SocketNodelay::from(&socket);
-        let _ = SocketWriteTimeout::try_from((&socket, Some(Duration::from_secs(2))));
-        let Some((generation, frame)) = stream.frames.after(after) else {
-            return;
-        };
-        if StreamRequest::write_header(&mut socket, frame.len(), generation).is_err() {
-            return;
-        }
-        if let Err(error) = socket.write_all(&frame) {
-            tracing::warn!("simulator frame write failed: {error}");
-        }
+        })
     }
 }
 
@@ -444,47 +460,44 @@ struct EncodedFrameExchange {
     ready: Condvar,
 }
 
-impl EncodedFrameExchange {
-    const WAIT_TIMEOUT: Duration = Duration::from_secs(15);
+type ReplaceFrame<'a> = Box<dyn FnOnce(Vec<u8>) + 'a>;
 
-    fn replace(&self, frame: Vec<u8>) {
-        let Ok(mut state) = self.state.lock() else {
-            return;
-        };
-        if state.closed {
-            return;
-        }
-        state.latest = Some(Arc::from(frame));
-        state.generation = state.generation.wrapping_add(1).max(1);
-        self.ready.notify_all();
-    }
-
-    fn after(&self, generation: u64) -> Option<(u64, Arc<[u8]>)> {
-        self.after_timeout(generation, Self::WAIT_TIMEOUT)
-    }
-
-    fn after_timeout(&self, generation: u64, timeout: Duration) -> Option<(u64, Arc<[u8]>)> {
-        let mut state = self.state.lock().ok()?;
-        let deadline = Instant::now() + timeout;
-        while state.generation == generation && !state.closed {
-            let remaining = deadline.checked_duration_since(Instant::now())?;
-            let (next, result) = self.ready.wait_timeout(state, remaining).ok()?;
-            state = next;
-            if result.timed_out() {
-                break;
+impl<'a> From<&'a EncodedFrameExchange> for ReplaceFrame<'a> {
+    fn from(exchange: &'a EncodedFrameExchange) -> Self {
+        Box::new(move |frame| {
+            let Ok(mut state) = exchange.state.lock() else {
+                return;
+            };
+            if state.closed {
+                return;
             }
-        }
-        if state.closed || state.generation == generation {
-            return None;
-        }
-        Some((state.generation, state.latest.as_ref()?.clone()))
+            state.latest = Some(Arc::from(frame));
+            state.generation = state.generation.wrapping_add(1).max(1);
+            exchange.ready.notify_all();
+        })
     }
+}
 
-    fn close(&self) {
-        if let Ok(mut state) = self.state.lock() {
-            state.closed = true;
-            self.ready.notify_all();
-        }
+type WaitFrame<'a> = Box<dyn FnOnce(u64, Duration) -> Option<(u64, Arc<[u8]>)> + 'a>;
+
+impl<'a> From<&'a EncodedFrameExchange> for WaitFrame<'a> {
+    fn from(exchange: &'a EncodedFrameExchange) -> Self {
+        Box::new(move |generation, timeout| {
+            let mut state = exchange.state.lock().ok()?;
+            let deadline = Instant::now() + timeout;
+            while state.generation == generation && !state.closed {
+                let remaining = deadline.checked_duration_since(Instant::now())?;
+                let (next, result) = exchange.ready.wait_timeout(state, remaining).ok()?;
+                state = next;
+                if result.timed_out() {
+                    break;
+                }
+            }
+            if state.closed || state.generation == generation {
+                return None;
+            }
+            Some((state.generation, state.latest.as_ref()?.clone()))
+        })
     }
 }
 
@@ -520,7 +533,7 @@ mod tests {
             pixel.copy_from_slice(&[30, 20, 10, 255]);
         }
 
-        let jpeg = layout.jpeg(&bgra, 75).unwrap();
+        let jpeg = JpegEncode::from(layout)(&bgra, 75).unwrap();
         let decoded = image::load_from_memory_with_format(&jpeg, image::ImageFormat::Jpeg).unwrap();
 
         assert_eq!(decoded.width(), layout.width);
@@ -531,31 +544,39 @@ mod tests {
     #[test]
     fn stream_requests_require_the_capability() {
         assert!(
-            StreamRequest::parse(b"GET /secret HTTP/1.1\r\nHost: localhost\r\n\r\n", "secret")
-                .is_some()
-        );
-        assert!(
-            StreamRequest::parse(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n", "secret").is_none()
-        );
-        assert!(
-            StreamRequest::parse(
-                b"GET /secret-extra HTTP/1.1\r\nHost: localhost\r\n\r\n",
+            StreamRequest::try_from((
+                b"GET /secret HTTP/1.1\r\nHost: localhost\r\n\r\n".as_slice(),
                 "secret"
-            )
-            .is_none()
+            ))
+            .is_ok()
         );
         assert!(
-            StreamRequest::parse(
-                b"GET /secret HTTP/1.1\r\nHost: evil.example:8080\r\n\r\n",
+            StreamRequest::try_from((
+                b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n".as_slice(),
                 "secret"
-            )
-            .is_none()
+            ))
+            .is_err()
+        );
+        assert!(
+            StreamRequest::try_from((
+                b"GET /secret-extra HTTP/1.1\r\nHost: localhost\r\n\r\n".as_slice(),
+                "secret"
+            ))
+            .is_err()
+        );
+        assert!(
+            StreamRequest::try_from((
+                b"GET /secret HTTP/1.1\r\nHost: evil.example:8080\r\n\r\n".as_slice(),
+                "secret"
+            ))
+            .is_err()
         );
         assert_eq!(
-            StreamRequest::parse(
-                b"OPTIONS /secret HTTP/1.1\r\nHost: 127.0.0.1:8080\r\n\r\n",
+            StreamRequest::try_from((
+                b"OPTIONS /secret HTTP/1.1\r\nHost: 127.0.0.1:8080\r\n\r\n".as_slice(),
                 "secret"
-            ),
+            ))
+            .ok(),
             Some(StreamRequest {
                 preflight: true,
                 after: 0,
@@ -566,10 +587,12 @@ mod tests {
     #[test]
     fn encoded_frames_are_shared_between_stream_clients() {
         let frames = EncodedFrameExchange::default();
-        frames.replace(vec![1, 2, 3]);
+        ReplaceFrame::from(&frames)(vec![1, 2, 3]);
 
-        let (_, first) = frames.after(0).expect("first client");
-        let (_, second) = frames.after(0).expect("second client");
+        let (_, first) =
+            WaitFrame::from(&frames)(0, Duration::from_secs(15)).expect("first client");
+        let (_, second) =
+            WaitFrame::from(&frames)(0, Duration::from_secs(15)).expect("second client");
 
         assert!(Arc::ptr_eq(&first, &second));
     }
@@ -577,7 +600,11 @@ mod tests {
     #[test]
     fn a_frame_response_is_bounded_so_webviews_do_not_buffer_forever() {
         let mut response = Vec::new();
-        StreamRequest::write_header(&mut response, 3, 7).unwrap();
+        WriteFrameHeader::from(StreamRequest {
+            preflight: false,
+            after: 0,
+        })(&mut response, 3, 7)
+        .unwrap();
 
         let response = String::from_utf8(response).unwrap();
         assert!(response.contains("Content-Length: 3\r\n"));
@@ -592,7 +619,11 @@ mod tests {
     #[test]
     fn a_frame_request_carries_the_generation_it_has_already_drawn() {
         assert_eq!(
-            StreamRequest::parse(b"GET /secret?after=42 HTTP/1.1\r\n\r\n", "secret"),
+            StreamRequest::try_from((
+                b"GET /secret?after=42 HTTP/1.1\r\n\r\n".as_slice(),
+                "secret"
+            ))
+            .ok(),
             Some(StreamRequest {
                 preflight: false,
                 after: 42,
@@ -603,15 +634,11 @@ mod tests {
     #[test]
     fn waiting_for_a_next_frame_times_out_when_stream_is_idle() {
         let frames = EncodedFrameExchange::default();
-        frames.replace(vec![1, 2, 3]);
-        let (generation, _) = frames.after_timeout(0, Duration::from_millis(50)).unwrap();
+        ReplaceFrame::from(&frames)(vec![1, 2, 3]);
+        let (generation, _) = WaitFrame::from(&frames)(0, Duration::from_millis(50)).unwrap();
 
         let started = Instant::now();
-        assert!(
-            frames
-                .after_timeout(generation, Duration::from_millis(25))
-                .is_none()
-        );
+        assert!(WaitFrame::from(&frames)(generation, Duration::from_millis(25)).is_none());
         assert!(started.elapsed() < Duration::from_secs(1));
     }
 
@@ -622,7 +649,7 @@ mod tests {
             .spawn()
             .unwrap();
         let capture = Arc::new(Mutex::new(Some(child)));
-        CaptureProcess(&capture).stop();
+        let () = CaptureProcess(&capture).into();
         assert!(capture.lock().unwrap().is_none());
 
         let mut world = World::new();
