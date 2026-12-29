@@ -25,11 +25,8 @@ impl PromptMenuRow {
     const CURSOR: &'static str = "bg-foreground/[0.09] text-foreground";
 
     pub fn class(at_cursor: bool) -> String {
-        Self { at_cursor }.classes()
-    }
-
-    fn classes(self) -> String {
-        match self.at_cursor {
+        let row = Self { at_cursor };
+        match row.at_cursor {
             true => cn([PROMPT_MENU_ROW, Self::CURSOR]),
             false => cn([PROMPT_MENU_ROW, PROMPT_MENU_ROW_IDLE]),
         }

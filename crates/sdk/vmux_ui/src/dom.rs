@@ -15,12 +15,6 @@ impl DomCaret {
         });
     }
 
-    pub fn select_all_in(element_id: &str) {
-        crate::transport::HostBinding::emit_effect(crate::transport::HostEffect::SelectText {
-            element: element_id.to_string(),
-        });
-    }
-
     pub fn select_all_in_next_frame(element_id: &str) {
         crate::transport::HostBinding::emit_effect(crate::transport::HostEffect::OfferText {
             element: element_id.to_string(),
@@ -28,7 +22,9 @@ impl DomCaret {
     }
 
     pub fn select_all(self) {
-        Self::select_all_in(self.element_id);
+        crate::transport::HostBinding::emit_effect(crate::transport::HostEffect::SelectText {
+            element: self.element_id.to_string(),
+        });
     }
 
     pub fn select_all_from_start_next_frame(self) {
@@ -48,22 +44,24 @@ pub struct DomSelection {
     pub end: usize,
 }
 
-impl DomSelection {
-    pub fn caret_in(element_id: &str) -> usize {
-        Self::of_field(element_id).start
-    }
-
-    pub fn in_field(element_id: &str) -> (usize, usize) {
-        let selection = Self::of_field(element_id);
-        (selection.start, selection.end)
-    }
-
-    pub fn of_field(element_id: &str) -> Self {
+impl From<&str> for DomSelection {
+    fn from(element_id: &str) -> Self {
         let (start, end) = crate::transport::HostBinding::with_current(|host| {
             host.event_field_selection(element_id)
         })
         .unwrap_or((0, 0));
         Self { start, end }
+    }
+}
+
+impl DomSelection {
+    pub fn caret_in(element_id: &str) -> usize {
+        Self::from(element_id).start
+    }
+
+    pub fn in_field(element_id: &str) -> (usize, usize) {
+        let selection = Self::from(element_id);
+        (selection.start, selection.end)
     }
 
     pub fn in_document() -> bool {

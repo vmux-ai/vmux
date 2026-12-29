@@ -62,23 +62,20 @@ impl KeyClaim {
         if stroke.is_modifier_key() {
             return;
         }
-        if !self.should_send(&stroke, wanted_locally(&stroke)) {
+        let should_send = if wanted_locally(&stroke) {
+            false
+        } else if self.claims.read().contains(&stroke) {
+            true
+        } else {
+            match self.unclaimed {
+                Unclaimed::Types => false,
+                Unclaimed::Forwards => true,
+            }
+        };
+        if !should_send {
             return;
         }
         event.prevent_default();
         let _ = send(&stroke);
-    }
-
-    fn should_send(&self, stroke: &KeyStroke, wanted_locally: bool) -> bool {
-        if wanted_locally {
-            return false;
-        }
-        if self.claims.read().contains(stroke) {
-            return true;
-        }
-        match self.unclaimed {
-            Unclaimed::Types => false,
-            Unclaimed::Forwards => true,
-        }
     }
 }

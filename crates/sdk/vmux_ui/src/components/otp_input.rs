@@ -1,28 +1,6 @@
 use crate::cn::cn;
 use dioxus::prelude::*;
 
-#[derive(Clone, Copy)]
-struct OtpSanitizer {
-    length: usize,
-    numeric_only: bool,
-}
-
-impl OtpSanitizer {
-    fn clean(self, raw: &str) -> String {
-        raw.chars()
-            .filter(|ch| {
-                if self.numeric_only {
-                    ch.is_ascii_digit()
-                } else {
-                    ch.is_ascii_alphanumeric()
-                }
-            })
-            .map(|ch| ch.to_ascii_uppercase())
-            .take(self.length)
-            .collect()
-    }
-}
-
 #[component]
 pub fn OtpInput(
     value: String,
@@ -35,11 +13,20 @@ pub fn OtpInput(
     #[props(default)] class: String,
 ) -> Element {
     let slot_count = length.clamp(1, 12);
-    let sanitizer = OtpSanitizer {
-        length: slot_count,
-        numeric_only,
+    let clean = move |raw: &str| -> String {
+        raw.chars()
+            .filter(|ch| {
+                if numeric_only {
+                    ch.is_ascii_digit()
+                } else {
+                    ch.is_ascii_alphanumeric()
+                }
+            })
+            .map(|ch| ch.to_ascii_uppercase())
+            .take(slot_count)
+            .collect()
     };
-    let normalized = sanitizer.clean(&value);
+    let normalized = clean(&value);
     let chars: Vec<char> = normalized.chars().collect();
     let active_slot = chars.len().min(slot_count - 1);
     let border_tone = if invalid {
@@ -89,7 +76,7 @@ pub fn OtpInput(
                 },
                 oninput: move |event: FormEvent| {
                     if !disabled {
-                        on_change.call(sanitizer.clean(&event.value()));
+                        on_change.call(clean(&event.value()));
                     }
                 },
             }

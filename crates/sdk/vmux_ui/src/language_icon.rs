@@ -1,21 +1,15 @@
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LanguageIconPath(String);
 
-impl LanguageIconPath {
-    pub fn from_hint(hint: &str) -> Option<String> {
-        Self::resolve_hint(hint).map(|path| path.0)
-    }
+impl TryFrom<&str> for LanguageIconPath {
+    type Error = ();
 
-    pub fn from_text(text: &str) -> Option<String> {
-        text.split_whitespace().find_map(Self::from_hint)
-    }
-
-    fn resolve_hint(hint: &str) -> Option<Self> {
+    fn try_from(hint: &str) -> Result<Self, Self::Error> {
         let hint = hint
             .trim()
             .trim_matches(['"', '\'', '`', ',', ':', ';', '(', ')', '[', ']', '{', '}']);
         if hint.is_empty() || hint.contains("://") {
-            return None;
+            return Err(());
         }
         let name = hint.rsplit(['/', '\\']).next().unwrap_or(hint);
         let normalized = name.to_ascii_lowercase();
@@ -83,9 +77,19 @@ impl LanguageIconPath {
             "powershell" | "ps1" | "psm1" | "psd1" => "ps1",
             "groovy" => "groovy",
             "sql" | "sqlite" | "sqlite3" | "db" => "sqlite",
-            _ => return None,
+            _ => return Err(()),
         };
-        Some(Self(format!("language.{extension}")))
+        Ok(Self(format!("language.{extension}")))
+    }
+}
+
+impl LanguageIconPath {
+    pub fn from_hint(hint: &str) -> Option<String> {
+        Self::try_from(hint).ok().map(|path| path.0)
+    }
+
+    pub fn from_text(text: &str) -> Option<String> {
+        text.split_whitespace().find_map(Self::from_hint)
     }
 }
 

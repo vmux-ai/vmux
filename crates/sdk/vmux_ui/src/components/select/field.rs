@@ -29,15 +29,6 @@ pub enum SelectSize {
     Md,
 }
 
-impl SelectSize {
-    fn class(self) -> &'static str {
-        match self {
-            Self::Sm => "h-7 px-2.5 text-xs",
-            Self::Md => "h-8 px-2.5 text-ui",
-        }
-    }
-}
-
 #[component]
 pub fn SelectField(
     items: Vec<SelectOptionItem>,
@@ -70,9 +61,13 @@ pub fn SelectField(
     } else {
         "border-control-border hover:border-control-border-hover focus-visible:border-control-border-focus focus-visible:ring-2 focus-visible:ring-ring/25"
     };
+    let size_class = match size {
+        SelectSize::Sm => "h-7 px-2.5 text-xs",
+        SelectSize::Md => "h-8 px-2.5 text-ui",
+    };
     let trigger_class = cn([
         "w-full min-w-28 justify-between border bg-control-bg text-foreground shadow-xs hover:bg-control-bg-hover",
-        size.class(),
+        size_class,
         border,
         class.as_str(),
     ]);

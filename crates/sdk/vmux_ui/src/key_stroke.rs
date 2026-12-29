@@ -17,24 +17,19 @@ impl<'a> PressedKey<'a> {
 
         let key = self.0.key().to_string();
         let text = (key.chars().count() == 1).then(|| key.clone());
+        let modifiers = self.0.modifiers();
 
         Some(KeyStroke {
             key,
             code: self.0.code().to_string(),
-            mods: self.mods(),
+            mods: KeyModifiers {
+                ctrl: modifiers.contains(Modifiers::CONTROL),
+                shift: modifiers.contains(Modifiers::SHIFT),
+                alt: modifiers.contains(Modifiers::ALT),
+                super_key: modifiers.contains(Modifiers::META),
+            },
             text,
             repeat: self.0.is_auto_repeating(),
         })
-    }
-
-    fn mods(&self) -> KeyModifiers {
-        let modifiers = self.0.modifiers();
-
-        KeyModifiers {
-            ctrl: modifiers.contains(Modifiers::CONTROL),
-            shift: modifiers.contains(Modifiers::SHIFT),
-            alt: modifiers.contains(Modifiers::ALT),
-            super_key: modifiers.contains(Modifiers::META),
-        }
     }
 }

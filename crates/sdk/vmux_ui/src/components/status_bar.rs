@@ -25,52 +25,12 @@ impl From<ToastTone> for StatusDotTone {
     }
 }
 
-impl StatusDotTone {
-    pub const fn dot_class(self) -> &'static str {
-        match self {
-            Self::Neutral => "bg-muted-foreground/70",
-            Self::Info => "bg-info",
-            Self::Success => "bg-success",
-            Self::Warning => "bg-warning",
-            Self::Error => "bg-destructive",
-        }
-    }
-
-    pub const fn attr(self) -> &'static str {
-        match self {
-            Self::Neutral => "neutral",
-            Self::Info => "info",
-            Self::Success => "success",
-            Self::Warning => "warning",
-            Self::Error => "error",
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum StatusBarAlign {
     #[default]
     Leading,
     Center,
     Trailing,
-}
-
-impl StatusBarAlign {
-    pub const fn class(self) -> &'static str {
-        match self {
-            Self::Leading => "justify-start",
-            Self::Center => "flex-1 justify-center",
-            Self::Trailing => "ms-auto justify-end",
-        }
-    }
-
-    pub const fn attr(self) -> &'static str {
-        match self {
-            Self::Leading => "leading",
-            Self::Center => "center",
-            Self::Trailing => "trailing",
-        }
-    }
 }
 
 #[component]
@@ -123,18 +83,35 @@ pub fn StatusBar(
     }
 }
 
+impl From<StatusDotTone> for &'static str {
+    fn from(tone: StatusDotTone) -> Self {
+        match tone {
+            StatusDotTone::Neutral => "neutral",
+            StatusDotTone::Info => "info",
+            StatusDotTone::Success => "success",
+            StatusDotTone::Warning => "warning",
+            StatusDotTone::Error => "error",
+        }
+    }
+}
+
 #[component]
 pub fn StatusBarSection(
     #[props(default)] align: StatusBarAlign,
     #[props(default)] class: String,
     children: Element,
 ) -> Element {
+    let (align_attr, align_class) = match align {
+        StatusBarAlign::Leading => ("leading", "justify-start"),
+        StatusBarAlign::Center => ("center", "flex-1 justify-center"),
+        StatusBarAlign::Trailing => ("trailing", "ms-auto justify-end"),
+    };
     rsx! {
         div {
-            "data-vmux-status-section": align.attr(),
+            "data-vmux-status-section": align_attr,
             class: cn([
                 "flex min-w-0 items-center gap-1.5",
-                align.class(),
+                align_class,
                 class.as_str(),
             ]),
             {children}
@@ -158,7 +135,7 @@ pub fn StatusBarItem(
     } else {
         "text-muted-foreground"
     };
-    let tone_attr = tone.map(StatusDotTone::attr);
+    let tone_attr = tone.map(<&'static str>::from);
 
     if let Some(handler) = on_click {
         return rsx! {
@@ -210,8 +187,17 @@ fn StatusBarItemContent(
         if let Some(dot) = tone {
             span {
                 aria_hidden: "true",
-                "data-vmux-status-dot": dot.attr(),
-                class: cn(["size-1.5 shrink-0 rounded-full", dot.dot_class()]),
+                "data-vmux-status-dot": <&'static str>::from(dot),
+                class: cn([
+                    "size-1.5 shrink-0 rounded-full",
+                    match dot {
+                        StatusDotTone::Neutral => "bg-muted-foreground/70",
+                        StatusDotTone::Info => "bg-info",
+                        StatusDotTone::Success => "bg-success",
+                        StatusDotTone::Warning => "bg-warning",
+                        StatusDotTone::Error => "bg-destructive",
+                    },
+                ]),
             }
         }
         if let Some(line_icon) = icon {

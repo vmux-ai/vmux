@@ -29,56 +29,6 @@ pub struct ShortcutFilter {
     pub scope: Option<String>,
 }
 
-impl ShortcutFilter {
-    pub fn filter_groups(&self, groups: &[ShortcutGroup]) -> Vec<ShortcutGroup> {
-        let needle = self.query.trim().to_lowercase();
-        let scope_filter = self.scope.as_deref().map(str::to_lowercase);
-        groups
-            .iter()
-            .filter(|group| {
-                scope_filter
-                    .as_ref()
-                    .is_none_or(|wanted| group.scope.to_lowercase() == *wanted)
-            })
-            .filter_map(|group| {
-                let scope_matches =
-                    !needle.is_empty() && group.scope.to_lowercase().contains(&needle);
-                let entries: Vec<ShortcutEntry> = group
-                    .entries
-                    .iter()
-                    .filter(|entry| {
-                        needle.is_empty()
-                            || scope_matches
-                            || entry.label.to_lowercase().contains(&needle)
-                            || entry.description.to_lowercase().contains(&needle)
-                            || entry
-                                .keys
-                                .iter()
-                                .any(|key| key.to_lowercase().contains(&needle))
-                            || entry
-                                .keywords
-                                .iter()
-                                .any(|kw| kw.to_lowercase().contains(&needle))
-                    })
-                    .cloned()
-                    .collect();
-                if entries.is_empty() {
-                    None
-                } else {
-                    Some(ShortcutGroup {
-                        scope: group.scope.clone(),
-                        entries,
-                    })
-                }
-            })
-            .collect()
-    }
-
-    pub fn total_entries(groups: &[ShortcutGroup]) -> usize {
-        groups.iter().map(|group| group.entries.len()).sum()
-    }
-}
-
 #[component]
 pub fn ShortcutOverlay(
     open: bool,
@@ -110,12 +60,47 @@ pub fn ShortcutOverlay(
         local_scope()
     };
     let scope_names: Vec<String> = groups.iter().map(|group| group.scope.clone()).collect();
-    let filtered = ShortcutFilter {
-        query: effective_query.clone(),
-        scope: effective_scope.clone(),
-    }
-    .filter_groups(&groups);
-    let visible_total = ShortcutFilter::total_entries(&filtered);
+    let needle = effective_query.trim().to_lowercase();
+    let scope_filter = effective_scope.as_deref().map(str::to_lowercase);
+    let filtered: Vec<ShortcutGroup> = groups
+        .iter()
+        .filter(|group| {
+            scope_filter
+                .as_ref()
+                .is_none_or(|wanted| group.scope.to_lowercase() == *wanted)
+        })
+        .filter_map(|group| {
+            let scope_matches = !needle.is_empty() && group.scope.to_lowercase().contains(&needle);
+            let entries: Vec<ShortcutEntry> = group
+                .entries
+                .iter()
+                .filter(|entry| {
+                    needle.is_empty()
+                        || scope_matches
+                        || entry.label.to_lowercase().contains(&needle)
+                        || entry.description.to_lowercase().contains(&needle)
+                        || entry
+                            .keys
+                            .iter()
+                            .any(|key| key.to_lowercase().contains(&needle))
+                        || entry
+                            .keywords
+                            .iter()
+                            .any(|kw| kw.to_lowercase().contains(&needle))
+                })
+                .cloned()
+                .collect();
+            if entries.is_empty() {
+                None
+            } else {
+                Some(ShortcutGroup {
+                    scope: group.scope.clone(),
+                    entries,
+                })
+            }
+        })
+        .collect();
+    let visible_total: usize = filtered.iter().map(|group| group.entries.len()).sum();
     let resolved_title = if title.is_empty() {
         translate("shortcuts-title")
     } else {
@@ -333,25 +318,55 @@ mod tests {
         ]
     }
 
+    #[component]
+    fn FilteredOverlayFixture(query: String, active_scope: Option<String>) -> Element {
+        rsx! {
+            ShortcutOverlay {
+                open: true,
+                groups: sample_groups(),
+                query,
+                active_scope,
+                on_query_change: Some(EventHandler::new(|_| {})),
+                on_scope_change: Some(EventHandler::new(|_| {})),
+                on_close: EventHandler::new(|_| {}),
+            }
+        }
+    }
+
     #[test]
     fn shortcut_filter_matches_label_keywords_and_scope() {
-        let groups = sample_groups();
-        let by_keyword = ShortcutFilter {
-            query: "diff".into(),
-            scope: None,
-        }
-        .filter_groups(&groups);
-        assert_eq!(by_keyword.len(), 1);
-        assert_eq!(by_keyword[0].scope, "Git");
-        assert_eq!(ShortcutFilter::total_entries(&by_keyword), 1);
+        let mut by_keyword = VirtualDom::new_with_props(
+            FilteredOverlayFixture,
+            FilteredOverlayFixtureProps {
+                query: "diff".into(),
+                active_scope: None,
+            },
+        );
+        by_keyword.rebuild_in_place();
+        let html = dioxus_ssr::render(&by_keyword);
+        assert!(html.contains("data-vmux-shortcut-group=\"Git\""), "{html}");
+        assert!(
+            !html.contains("data-vmux-shortcut-group=\"Global\""),
+            "{html}"
+        );
+        assert!(html.contains("Stage Hunk"), "{html}");
 
-        let by_scope = ShortcutFilter {
-            query: String::new(),
-            scope: Some("global".into()),
-        }
-        .filter_groups(&groups);
-        assert_eq!(by_scope.len(), 1);
-        assert_eq!(by_scope[0].entries.len(), 2);
+        let mut by_scope = VirtualDom::new_with_props(
+            FilteredOverlayFixture,
+            FilteredOverlayFixtureProps {
+                query: String::new(),
+                active_scope: Some("global".into()),
+            },
+        );
+        by_scope.rebuild_in_place();
+        let html = dioxus_ssr::render(&by_scope);
+        assert!(
+            html.contains("data-vmux-shortcut-group=\"Global\""),
+            "{html}"
+        );
+        assert!(!html.contains("data-vmux-shortcut-group=\"Git\""), "{html}");
+        assert!(html.contains("Command Palette"), "{html}");
+        assert!(html.contains("Keyboard Shortcuts"), "{html}");
     }
 
     #[component]

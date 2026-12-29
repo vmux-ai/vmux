@@ -15,28 +15,6 @@ pub enum ToastPosition {
     BottomLeft,
 }
 
-impl ToastPosition {
-    pub const fn container_class(self) -> &'static str {
-        match self {
-            Self::TopRight => "top-4 right-4 items-end",
-            Self::TopCenter => "top-4 left-1/2 -translate-x-1/2 items-center",
-            Self::BottomRight => "right-4 bottom-4 items-end",
-            Self::BottomCenter => "bottom-4 left-1/2 -translate-x-1/2 items-center",
-            Self::BottomLeft => "bottom-4 left-4 items-start",
-        }
-    }
-
-    pub const fn attr(self) -> &'static str {
-        match self {
-            Self::TopRight => "top-right",
-            Self::TopCenter => "top-center",
-            Self::BottomRight => "bottom-right",
-            Self::BottomCenter => "bottom-center",
-            Self::BottomLeft => "bottom-left",
-        }
-    }
-}
-
 #[component]
 pub fn ToastHost(
     items: Vec<ToastItem>,
@@ -53,17 +31,27 @@ pub fn ToastHost(
     let hidden_count = items.len().saturating_sub(limit);
     let visible: Vec<ToastItem> = items.iter().skip(hidden_count).cloned().collect();
     let escape_dismiss_id = visible.last().map(|item| item.id.clone());
+    let (position_attr, position_class) = match position {
+        ToastPosition::TopRight => ("top-right", "top-4 right-4 items-end"),
+        ToastPosition::TopCenter => ("top-center", "top-4 left-1/2 -translate-x-1/2 items-center"),
+        ToastPosition::BottomRight => ("bottom-right", "right-4 bottom-4 items-end"),
+        ToastPosition::BottomCenter => (
+            "bottom-center",
+            "bottom-4 left-1/2 -translate-x-1/2 items-center",
+        ),
+        ToastPosition::BottomLeft => ("bottom-left", "bottom-4 left-4 items-start"),
+    };
 
     rsx! {
         div {
             role: "region",
             aria_label: translate("toast-stack-label"),
             "data-vmux-toast-host": "",
-            "data-vmux-toast-position": position.attr(),
+            "data-vmux-toast-position": position_attr,
             "data-vmux-toast-overflow": (hidden_count > 0).then(|| hidden_count.to_string()),
             class: cn([
                 "pointer-events-none fixed z-[1100] flex w-full max-w-sm flex-col gap-2",
-                position.container_class(),
+                position_class,
                 class.as_str(),
             ]),
             onkeydown: move |event: KeyboardEvent| {

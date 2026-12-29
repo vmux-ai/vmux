@@ -50,14 +50,6 @@ impl<F: Clone + 'static> CollectionController<F> {
         update(&mut self.filters.write());
     }
 
-    pub fn replace_filters(mut self, filters: Vec<F>) {
-        self.filters.set(filters);
-    }
-
-    pub fn add_filter(mut self, filter: F) {
-        self.filters.write().push(filter);
-    }
-
     pub fn remove_filter(mut self, index: usize) {
         let mut filters = self.filters.write();
         if index < filters.len() {

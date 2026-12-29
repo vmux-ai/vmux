@@ -36,12 +36,21 @@ pub fn DirectoryNavigator(
         on_parent,
         on_toggle_hidden,
     };
-    let clicks = DirectoryClick {
-        pending: use_signal(|| Option::<PendingOpen>::None),
-        on_select,
-        on_ascend,
-        on_descend,
-        on_open,
+    let mut pending = use_signal(|| Option::<PendingOpen>::None);
+    let mut take_open = move |at: ClientPoint| -> bool {
+        let current = (*pending.peek()).clone();
+        let Some(current) = current else {
+            return false;
+        };
+        let claimed = (0..DOUBLE_CLICK_MS).contains(&Platform::now().saturating_sub(current.at))
+            && (at.x - current.origin.0).abs() <= DOUBLE_CLICK_SLOP_PX
+            && (at.y - current.origin.1).abs() <= DOUBLE_CLICK_SLOP_PX;
+        if !claimed {
+            return false;
+        }
+        pending.set(None);
+        on_open.call(current.entry);
+        true
     };
     let current_name = path
         .trim_end_matches('/')
@@ -77,7 +86,9 @@ pub fn DirectoryNavigator(
             autofocus: true,
             class: "grid min-h-0 flex-1 grid-cols-1 gap-3 px-2.5 py-2.5 font-sans outline-none sm:grid-cols-[minmax(10rem,16rem)_minmax(0,1fr)] sm:gap-4 sm:px-3 sm:py-3 md:grid-cols-[minmax(8rem,13rem)_minmax(10rem,16rem)_minmax(0,1fr)] lg:grid-cols-[minmax(8rem,14rem)_minmax(10rem,18rem)_minmax(12rem,1fr)]",
             onmousedown: move |_| DirectoryKeys::focus(),
-            onclick: move |event: Event<MouseData>| clicks.pane(event.client_coordinates()),
+            onclick: move |event: Event<MouseData>| {
+                take_open(event.client_coordinates());
+            },
             onkeydown: move |event: KeyboardEvent| {
                 keys.offer(&event);
             },
@@ -90,15 +101,22 @@ pub fn DirectoryNavigator(
                         rsx! {
                             div {
                                 key: "{entry.path}",
-                                class: DirectoryRowStyle {
+                                class: String::from(DirectoryRowStyle {
                                     selected: entry.name == current_name,
                                     parent: true,
-                                }
-                                .class(),
+                                }),
                                 title: "{entry.path}",
                                 onclick: move |event: Event<MouseData>| {
                                     event.stop_propagation();
-                                    clicks.ascend(target.clone(), row.clone(), event.client_coordinates());
+                                    let at = event.client_coordinates();
+                                    if !take_open(at) {
+                                        on_ascend.call(target.clone());
+                                        pending.set(Some(PendingOpen {
+                                            entry: row.clone(),
+                                            at: Platform::now(),
+                                            origin: (at.x, at.y),
+                                        }));
+                                    }
                                 },
                                 DirectoryEntryVisual { entry: entry.clone(), thumb: None }
                                 span { class: "truncate text-[13px]", "{entry.name}" }
@@ -117,15 +135,16 @@ pub fn DirectoryNavigator(
                             div {
                                 key: "{entry.path}",
                                 id: "dir-row-{index}",
-                                class: DirectoryRowStyle {
+                                class: String::from(DirectoryRowStyle {
                                     selected: index == selected,
                                     parent: false,
-                                }
-                                .class(),
+                                }),
                                 title: "{entry.path}",
                                 onclick: move |event: Event<MouseData>| {
                                     event.stop_propagation();
-                                    clicks.select(index, row.clone(), event.client_coordinates());
+                                    if !take_open(event.client_coordinates()) {
+                                        on_select.call((index, row.clone()));
+                                    }
                                 },
                                 ondoubleclick: move |_| on_open.call(opened.clone()),
                                 DirectoryEntryVisual { entry: entry.clone(), thumb: thumbs.get(&entry.path).cloned() }
@@ -145,15 +164,22 @@ pub fn DirectoryNavigator(
                             rsx! {
                                 div {
                                     key: "{entry.path}",
-                                    class: DirectoryRowStyle {
+                                    class: String::from(DirectoryRowStyle {
                                         selected: false,
                                         parent: false,
-                                    }
-                                    .class(),
+                                    }),
                                     title: "{entry.path}",
                                     onclick: move |event: Event<MouseData>| {
                                         event.stop_propagation();
-                                        clicks.descend(target.clone(), row.clone(), event.client_coordinates());
+                                        let at = event.client_coordinates();
+                                        if !take_open(at) {
+                                            on_descend.call(target.clone());
+                                            pending.set(Some(PendingOpen {
+                                                entry: row.clone(),
+                                                at: Platform::now(),
+                                                origin: (at.x, at.y),
+                                            }));
+                                        }
                                     },
                                     DirectoryEntryVisual { entry: entry.clone(), thumb: None }
                                     span { class: "truncate text-[13px]", "{entry.name}" }
@@ -231,16 +257,18 @@ impl DirectoryKeys {
     }
 }
 
+const DIRECTORY_ROW_CLASS: &str = "relative flex h-8 min-w-0 cursor-default items-center gap-2 rounded-lg px-2.5 outline-none transition-colors duration-150";
+const DOUBLE_CLICK_MS: i64 = 500;
+const DOUBLE_CLICK_SLOP_PX: f64 = 6.0;
+
 struct DirectoryRowStyle {
     selected: bool,
     parent: bool,
 }
 
-impl DirectoryRowStyle {
-    const ROW: &'static str = "relative flex h-8 min-w-0 cursor-default items-center gap-2 rounded-lg px-2.5 outline-none transition-colors duration-150";
-
-    fn class(self) -> String {
-        let tone = match (self.parent, self.selected) {
+impl From<DirectoryRowStyle> for String {
+    fn from(style: DirectoryRowStyle) -> Self {
+        let tone = match (style.parent, style.selected) {
             (false, true) => {
                 "[--directory-tint:18%] bg-[linear-gradient(110deg,color-mix(in_oklab,var(--primary-action-start)_var(--directory-tint),transparent),color-mix(in_oklab,var(--primary-action-middle)_var(--directory-tint),transparent),color-mix(in_oklab,var(--primary-action-end)_var(--directory-tint),transparent))] text-foreground"
             }
@@ -254,7 +282,7 @@ impl DirectoryRowStyle {
                 "text-foreground/45 hover:bg-foreground/[0.035] hover:text-foreground/80"
             }
         };
-        cn([Self::ROW, tone])
+        cn([DIRECTORY_ROW_CLASS, tone])
     }
 }
 
@@ -275,74 +303,4 @@ struct PendingOpen {
     entry: FileDirEntry,
     at: i64,
     origin: (f64, f64),
-}
-
-impl PendingOpen {
-    const DOUBLE_CLICK_MS: i64 = 500;
-    const DOUBLE_CLICK_SLOP_PX: f64 = 6.0;
-
-    fn claims(&self, at: ClientPoint) -> bool {
-        (0..Self::DOUBLE_CLICK_MS).contains(&Platform::now().saturating_sub(self.at))
-            && (at.x - self.origin.0).abs() <= Self::DOUBLE_CLICK_SLOP_PX
-            && (at.y - self.origin.1).abs() <= Self::DOUBLE_CLICK_SLOP_PX
-    }
-}
-
-#[derive(Clone, Copy)]
-struct DirectoryClick {
-    pending: Signal<Option<PendingOpen>>,
-    on_select: EventHandler<(usize, FileDirEntry)>,
-    on_ascend: EventHandler<String>,
-    on_descend: EventHandler<String>,
-    on_open: EventHandler<FileDirEntry>,
-}
-
-impl DirectoryClick {
-    fn select(mut self, index: usize, entry: FileDirEntry, at: ClientPoint) {
-        if self.take_open(at) {
-            return;
-        }
-        self.on_select.call((index, entry));
-    }
-
-    fn ascend(mut self, target: String, entry: FileDirEntry, at: ClientPoint) {
-        if self.take_open(at) {
-            return;
-        }
-        self.on_ascend.call(target);
-        self.remember(entry, at);
-    }
-
-    fn descend(mut self, target: String, entry: FileDirEntry, at: ClientPoint) {
-        if self.take_open(at) {
-            return;
-        }
-        self.on_descend.call(target);
-        self.remember(entry, at);
-    }
-
-    fn remember(&mut self, entry: FileDirEntry, at: ClientPoint) {
-        self.pending.set(Some(PendingOpen {
-            entry,
-            at: Platform::now(),
-            origin: (at.x, at.y),
-        }));
-    }
-
-    fn pane(mut self, at: ClientPoint) {
-        self.take_open(at);
-    }
-
-    fn take_open(&mut self, at: ClientPoint) -> bool {
-        let pending = (*self.pending.peek()).clone();
-        let Some(pending) = pending else {
-            return false;
-        };
-        if !pending.claims(at) {
-            return false;
-        }
-        self.pending.set(None);
-        self.on_open.call(pending.entry);
-        true
-    }
 }

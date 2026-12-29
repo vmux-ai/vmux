@@ -16,29 +16,29 @@ pub struct DropHit {
     pub allow_inside: bool,
 }
 
-impl DropHit {
-    pub fn placement(self) -> DropPlacement {
-        if !self.item_size.is_finite() || self.item_size <= 0.0 {
-            return DropPlacement::After;
+impl From<DropHit> for DropPlacement {
+    fn from(hit: DropHit) -> Self {
+        if !hit.item_size.is_finite() || hit.item_size <= 0.0 {
+            return Self::After;
         }
-        let offset = if self.pointer_offset.is_finite() {
-            self.pointer_offset
+        let offset = if hit.pointer_offset.is_finite() {
+            hit.pointer_offset
         } else {
             0.0
         };
-        let ratio = (offset / self.item_size).clamp(0.0, 1.0);
-        if self.allow_inside {
+        let ratio = (offset / hit.item_size).clamp(0.0, 1.0);
+        if hit.allow_inside {
             if ratio < 0.25 {
-                DropPlacement::Before
+                Self::Before
             } else if ratio > 0.75 {
-                DropPlacement::After
+                Self::After
             } else {
-                DropPlacement::Inside
+                Self::Inside
             }
         } else if ratio < 0.5 {
-            DropPlacement::Before
+            Self::Before
         } else {
-            DropPlacement::After
+            Self::After
         }
     }
 }
@@ -75,30 +75,27 @@ mod tests {
     #[test]
     fn drop_hit_computes_before_inside_and_after_zones() {
         assert_eq!(
-            DropHit {
+            DropPlacement::from(DropHit {
                 pointer_offset: 5.0,
                 item_size: 40.0,
                 allow_inside: false,
-            }
-            .placement(),
+            }),
             DropPlacement::Before
         );
         assert_eq!(
-            DropHit {
+            DropPlacement::from(DropHit {
                 pointer_offset: 25.0,
                 item_size: 40.0,
                 allow_inside: false,
-            }
-            .placement(),
+            }),
             DropPlacement::After
         );
         assert_eq!(
-            DropHit {
+            DropPlacement::from(DropHit {
                 pointer_offset: 20.0,
                 item_size: 40.0,
                 allow_inside: true,
-            }
-            .placement(),
+            }),
             DropPlacement::Inside
         );
     }

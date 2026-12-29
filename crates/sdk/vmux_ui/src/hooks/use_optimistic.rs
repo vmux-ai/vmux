@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::hash::Hash;
 
 use dioxus::core::{Runtime, ScopeId, current_scope_id};
@@ -41,34 +41,23 @@ where
             .unwrap_or_else(|| observed.clone())
     }
 
-    pub fn set(self, key: K, baseline: V, expected: V) {
-        self.set_many([(key, baseline, expected)]);
-    }
-
-    pub fn set_many(mut self, values: impl IntoIterator<Item = (K, V, V)>) {
-        let values = values.into_iter().collect::<Vec<_>>();
-        if values.is_empty() {
-            return;
-        }
+    pub fn set(mut self, key: K, baseline: V, expected: V) {
         let generation = (self.generation)().wrapping_add(1).max(1);
         self.generation.set(generation);
-        let mut keys = HashSet::with_capacity(values.len());
-        {
+        let inserted = {
             let mut pending = self.pending.write();
-            for (key, baseline, expected) in values {
-                let mut superseded = Vec::new();
-                if let Some(previous) = pending.remove(&key) {
-                    superseded = previous.superseded;
-                    if !superseded.contains(&previous.expected) {
-                        superseded.push(previous.expected);
-                    }
+            let mut superseded = Vec::new();
+            if let Some(previous) = pending.remove(&key) {
+                superseded = previous.superseded;
+                if !superseded.contains(&previous.expected) {
+                    superseded.push(previous.expected);
                 }
-                if baseline == expected && superseded.is_empty() {
-                    continue;
-                }
-                keys.insert(key.clone());
+            }
+            if baseline == expected && superseded.is_empty() {
+                false
+            } else {
                 pending.insert(
-                    key,
+                    key.clone(),
                     Pending {
                         baseline,
                         expected,
@@ -76,17 +65,17 @@ where
                         generation,
                     },
                 );
+                true
             }
-        }
-        if keys.is_empty() {
+        };
+        if !inserted {
             return;
         }
         let owner = self.owner;
         Runtime::current().spawn(owner, async move {
             Platform::sleep(10_000).await;
             if let Ok(mut pending) = self.pending.try_write() {
-                pending
-                    .retain(|key, pending| !keys.contains(key) || pending.generation != generation);
+                pending.retain(|k, pending| k != &key || pending.generation != generation);
             }
         });
     }

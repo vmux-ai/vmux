@@ -16,20 +16,20 @@ pub struct SplitClamp {
     pub max_ratio: f32,
 }
 
-impl SplitClamp {
-    pub fn clamped(self) -> f32 {
-        let min = if self.min_ratio.is_finite() {
-            self.min_ratio.clamp(0.05, 0.95)
+impl From<SplitClamp> for f32 {
+    fn from(clamp: SplitClamp) -> Self {
+        let min = if clamp.min_ratio.is_finite() {
+            clamp.min_ratio.clamp(0.05, 0.95)
         } else {
             0.15
         };
-        let max = if self.max_ratio.is_finite() {
-            self.max_ratio.clamp(min, 0.95)
+        let max = if clamp.max_ratio.is_finite() {
+            clamp.max_ratio.clamp(min, 0.95)
         } else {
             0.85_f32.max(min)
         };
-        if self.ratio.is_finite() {
-            self.ratio.clamp(min, max)
+        if clamp.ratio.is_finite() {
+            clamp.ratio.clamp(min, max)
         } else {
             0.5_f32.clamp(min, max)
         }
@@ -49,12 +49,11 @@ pub fn SplitPane(
     #[props(default)] on_reset: Option<EventHandler<()>>,
     #[props(default)] class: String,
 ) -> Element {
-    let clamped = SplitClamp {
+    let clamped = f32::from(SplitClamp {
         ratio,
         min_ratio,
         max_ratio,
-    }
-    .clamped();
+    });
     let first_pct = clamped * 100.0;
     let second_pct = (1.0 - clamped) * 100.0;
     let is_horizontal = direction == SplitDirection::Horizontal;
@@ -105,12 +104,11 @@ pub fn SplitPane(
                         _ => return,
                     };
                     event.prevent_default();
-                    let next = SplitClamp {
+                    let next = f32::from(SplitClamp {
                         ratio: clamped + delta,
                         min_ratio,
                         max_ratio,
-                    }
-                    .clamped();
+                    });
                     handler.call(next);
                 },
             }
@@ -130,21 +128,19 @@ mod tests {
     #[test]
     fn split_clamp_enforces_bounds_and_handles_non_finite_values() {
         assert_eq!(
-            SplitClamp {
+            f32::from(SplitClamp {
                 ratio: 0.99,
                 min_ratio: 0.2,
                 max_ratio: 0.8,
-            }
-            .clamped(),
+            }),
             0.8
         );
         assert_eq!(
-            SplitClamp {
+            f32::from(SplitClamp {
                 ratio: f32::NAN,
                 min_ratio: 0.2,
                 max_ratio: 0.8,
-            }
-            .clamped(),
+            }),
             0.5
         );
     }

@@ -7,6 +7,7 @@ use crate::components::virtual_list::{VirtualList, VirtualListRow, VirtualScroll
 use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
 use dioxus::prelude::*;
+use std::fmt;
 
 pub use crate::components::log_viewer::{LogLevel, TextHighlight};
 
@@ -28,18 +29,16 @@ pub struct StreamLogLine {
     pub message: String,
 }
 
-impl StreamLogLine {
-    pub fn format_copy_line(&self) -> String {
-        let mut parts = Vec::with_capacity(4);
+impl fmt::Display for StreamLogLine {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if !self.timestamp.is_empty() {
-            parts.push(self.timestamp.clone());
+            write!(f, "{} ", self.timestamp)?;
         }
-        parts.push(format!("[{}]", self.level.badge_label()));
+        write!(f, "[{}]", self.level.badge_label())?;
         if !self.source.is_empty() {
-            parts.push(format!("[{}]", self.source));
+            write!(f, " [{}]", self.source)?;
         }
-        parts.push(self.message.clone());
-        parts.join(" ")
+        write!(f, " {}", self.message)
     }
 }
 
@@ -48,43 +47,6 @@ pub struct StreamLogFilter {
     pub query: String,
     pub min_level: Option<LogLevel>,
     pub enabled_levels: Vec<LogLevel>,
-}
-
-impl StreamLogFilter {
-    pub fn is_level_enabled(&self, level: LogLevel) -> bool {
-        if !self.enabled_levels.is_empty() {
-            return self.enabled_levels.contains(&level);
-        }
-        if let Some(min) = self.min_level {
-            return level >= min;
-        }
-        true
-    }
-
-    pub fn matches(&self, line: &StreamLogLine) -> bool {
-        if !self.is_level_enabled(line.level) {
-            return false;
-        }
-        let needle = self.query.trim().to_lowercase();
-        if needle.is_empty() {
-            return true;
-        }
-        line.message.to_lowercase().contains(&needle)
-            || line.source.to_lowercase().contains(&needle)
-    }
-
-    pub fn visible_indices(&self, lines: &[StreamLogLine]) -> Vec<usize> {
-        lines
-            .iter()
-            .enumerate()
-            .filter(|(_, line)| self.matches(line))
-            .map(|(idx, _)| idx)
-            .collect()
-    }
-
-    pub fn highlight_segments(text: &str, query: &str) -> Vec<TextHighlight> {
-        LogQuery::highlight_segments(text, query)
-    }
 }
 
 #[component]
@@ -110,19 +72,34 @@ pub fn StreamLogViewer(
     #[props(default)] jump_to_bottom_label: String,
     #[props(default)] class: String,
 ) -> Element {
-    let filter = StreamLogFilter {
-        query: search_query.clone(),
-        min_level,
-        enabled_levels,
+    let level_enabled = |level: LogLevel| -> bool {
+        if !enabled_levels.is_empty() {
+            return enabled_levels.contains(&level);
+        }
+        if let Some(min) = min_level {
+            return level >= min;
+        }
+        true
     };
-    let visible = filter.visible_indices(&lines);
+    let needle = search_query.trim().to_lowercase();
+    let visible: Vec<usize> = lines
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| {
+            level_enabled(line.level)
+                && (needle.is_empty()
+                    || line.message.to_lowercase().contains(&needle)
+                    || line.source.to_lowercase().contains(&needle))
+        })
+        .map(|(idx, _)| idx)
+        .collect();
     let visible_len = visible.len();
     let total_len = lines.len();
     let scroll_to_index = (follow_tail && visible_len > 0).then(|| visible_len - 1);
     let copy_all: String = visible
         .iter()
         .filter_map(|&idx| lines.get(idx))
-        .map(StreamLogLine::format_copy_line)
+        .map(ToString::to_string)
         .collect::<Vec<_>>()
         .join("\n");
     let resolved_placeholder = if search_placeholder.is_empty() {
@@ -153,7 +130,7 @@ pub fn StreamLogViewer(
             div { class: "flex flex-wrap items-center gap-1.5",
                 for level in ALL_LOG_LEVELS {
                     {
-                        let active = filter.is_level_enabled(level);
+                        let active = level_enabled(level);
                         let pill_class = if active {
                             cn([
                                 "cursor-pointer rounded px-1.5 py-0.5 text-[10px] font-semibold transition-opacity",
@@ -269,7 +246,7 @@ pub fn StreamLogViewer(
                     let Some(line) = lines.get(line_idx) else {
                         return rsx! {};
                     };
-                    let segments = StreamLogFilter::highlight_segments(&line.message, &search_query);
+                    let segments = LogQuery::highlight_segments(&line.message, &search_query);
                     let copy_line = line.clone();
                     let copy_label = translate("common-copy");
                     rsx! {
@@ -305,7 +282,7 @@ pub fn StreamLogViewer(
                                 class: "flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-surface-hover hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100",
                                 onclick: move |event: MouseEvent| {
                                     event.stop_propagation();
-                                    Clipboard::write(&copy_line.format_copy_line());
+                                    Clipboard::write(&copy_line.to_string());
                                     if let Some(handler) = on_copy_line {
                                         handler.call(copy_line.clone());
                                     }
@@ -336,6 +313,24 @@ mod tests {
         }
     }
 
+    #[component]
+    fn FilteredLogFixture(
+        lines: Vec<StreamLogLine>,
+        search_query: String,
+        min_level: Option<LogLevel>,
+        enabled_levels: Vec<LogLevel>,
+    ) -> Element {
+        rsx! {
+            StreamLogViewer {
+                lines,
+                search_query,
+                min_level,
+                enabled_levels,
+                follow_tail: false,
+            }
+        }
+    }
+
     #[test]
     fn stream_log_filter_handles_explicit_levels_min_level_and_search() {
         let lines = vec![
@@ -344,19 +339,36 @@ mod tests {
             sample_line(2, LogLevel::Warn, "cache pressure"),
             sample_line(3, LogLevel::Error, "cache failure"),
         ];
-        let by_pills = StreamLogFilter {
-            query: "cache".into(),
-            min_level: None,
-            enabled_levels: vec![LogLevel::Warn, LogLevel::Error],
-        };
-        assert_eq!(by_pills.visible_indices(&lines), vec![2, 3]);
+        let mut by_pills = VirtualDom::new_with_props(
+            FilteredLogFixture,
+            FilteredLogFixtureProps {
+                lines: lines.clone(),
+                search_query: "cache".into(),
+                min_level: None,
+                enabled_levels: vec![LogLevel::Warn, LogLevel::Error],
+            },
+        );
+        by_pills.rebuild_in_place();
+        let html = dioxus_ssr::render(&by_pills);
+        assert!(html.contains("data-vmux-log-visible=\"2\""), "{html}");
+        assert!(html.contains("data-vmux-log-line-id=\"2\""), "{html}");
+        assert!(html.contains("data-vmux-log-line-id=\"3\""), "{html}");
+        assert!(!html.contains("data-vmux-log-line-id=\"0\""), "{html}");
 
-        let by_min = StreamLogFilter {
-            query: String::new(),
-            min_level: Some(LogLevel::Warn),
-            enabled_levels: Vec::new(),
-        };
-        assert_eq!(by_min.visible_indices(&lines), vec![2, 3]);
+        let mut by_min = VirtualDom::new_with_props(
+            FilteredLogFixture,
+            FilteredLogFixtureProps {
+                lines,
+                search_query: String::new(),
+                min_level: Some(LogLevel::Warn),
+                enabled_levels: Vec::new(),
+            },
+        );
+        by_min.rebuild_in_place();
+        let html = dioxus_ssr::render(&by_min);
+        assert!(html.contains("data-vmux-log-visible=\"2\""), "{html}");
+        assert!(html.contains("data-vmux-log-line-id=\"2\""), "{html}");
+        assert!(html.contains("data-vmux-log-line-id=\"3\""), "{html}");
     }
 
     #[component]

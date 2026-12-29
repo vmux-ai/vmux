@@ -9,26 +9,6 @@ pub enum SwitchSize {
     Md,
 }
 
-impl SwitchSize {
-    fn track(self) -> &'static str {
-        match self {
-            Self::Sm => "h-5 w-9 p-0.5",
-            Self::Md => "h-6 w-11 p-0.5",
-        }
-    }
-
-    fn thumb(self) -> &'static str {
-        match self {
-            Self::Sm => {
-                "size-4 group-data-[state=checked]:translate-x-4 rtl:group-data-[state=checked]:-translate-x-4"
-            }
-            Self::Md => {
-                "size-5 group-data-[state=checked]:translate-x-5 rtl:group-data-[state=checked]:-translate-x-5"
-            }
-        }
-    }
-}
-
 const SWITCH: &str = "group relative inline-flex shrink-0 cursor-pointer items-center rounded-full border-0 bg-surface-active ring-1 ring-inset ring-border transition-[background-color,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-surface-selected data-[state=checked]:bg-primary data-[state=checked]:ring-transparent data-[state=checked]:hover:bg-primary/90 data-[disabled=true]:cursor-not-allowed data-[disabled=true]:opacity-45 motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
 const SWITCH_THUMB: &str = "pointer-events-none block translate-x-0 rounded-full bg-popover shadow-[0_1px_3px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.06)] transition-[transform,background-color,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform group-active:scale-95 group-data-[state=checked]:bg-primary-foreground motion-reduce:transition-none motion-reduce:group-active:scale-100";
@@ -80,8 +60,12 @@ pub fn Switch(props: SwitchProps) -> Element {
     let name = (props.name)();
     let value = (props.value)();
     let input_value = value.clone();
+    let track_class = match props.size {
+        SwitchSize::Sm => "h-5 w-9 p-0.5",
+        SwitchSize::Md => "h-6 w-11 p-0.5",
+    };
     let merged = Attributes::new()
-        .class(cn([SWITCH, props.size.track()]))
+        .class(cn([SWITCH, track_class]))
         .merge(props.attributes);
     rsx! {
         button {
@@ -122,8 +106,16 @@ pub fn Switch(props: SwitchProps) -> Element {
 
 #[component]
 pub fn SwitchThumb(props: SwitchThumbProps) -> Element {
+    let thumb_class = match props.size {
+        SwitchSize::Sm => {
+            "size-4 group-data-[state=checked]:translate-x-4 rtl:group-data-[state=checked]:-translate-x-4"
+        }
+        SwitchSize::Md => {
+            "size-5 group-data-[state=checked]:translate-x-5 rtl:group-data-[state=checked]:-translate-x-5"
+        }
+    };
     let merged = Attributes::new()
-        .class(cn([SWITCH_THUMB, props.size.thumb()]))
+        .class(cn([SWITCH_THUMB, thumb_class]))
         .merge(props.attributes);
     rsx! {
         span { "data-slot": "switch-thumb", ..merged, {props.children} }

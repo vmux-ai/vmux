@@ -20,23 +20,6 @@ impl TextareaVariant {
             TextareaVariant::Ghost => "ghost",
         }
     }
-
-    fn tw_classes(self) -> &'static str {
-        match self {
-            TextareaVariant::Default => {
-                "w-full min-h-16 box-border resize-none appearance-none rounded-lg border border-control-border bg-control-bg px-3 py-2 font-inherit text-ui leading-relaxed text-foreground shadow-xs outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out placeholder:text-muted-foreground/60 hover:border-control-border-hover hover:bg-control-bg-hover focus:border-control-border-focus focus:bg-control-bg-focus focus:ring-1 focus:ring-border-strong aria-invalid:border-destructive-border aria-invalid:bg-destructive-subtle aria-invalid:focus:border-destructive aria-invalid:focus:ring-1 aria-invalid:focus:ring-destructive-border disabled:cursor-not-allowed disabled:opacity-45"
-            }
-            TextareaVariant::Fade => {
-                "w-full min-h-16 box-border resize-none appearance-none rounded-lg border-0 bg-control-bg px-3 py-2 font-inherit text-ui leading-relaxed text-foreground outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out placeholder:text-muted-foreground/60 hover:bg-control-bg-hover focus:bg-control-bg-focus focus:ring-1 focus:ring-border-strong disabled:cursor-not-allowed disabled:opacity-45"
-            }
-            TextareaVariant::Outline => {
-                "w-full min-h-16 box-border resize-none appearance-none rounded-lg border border-control-border bg-control-bg px-3 py-2 font-inherit text-ui leading-relaxed text-foreground outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out placeholder:text-muted-foreground/60 hover:border-control-border-hover focus:border-control-border-focus focus:ring-1 focus:ring-border-strong aria-invalid:border-destructive-border aria-invalid:bg-destructive-subtle aria-invalid:focus:border-destructive aria-invalid:focus:ring-1 aria-invalid:focus:ring-destructive-border disabled:cursor-not-allowed disabled:opacity-45"
-            }
-            TextareaVariant::Ghost => {
-                "w-full min-h-16 box-border resize-none appearance-none rounded-lg border border-transparent bg-transparent px-3 py-2 font-inherit text-ui leading-relaxed text-foreground outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out placeholder:text-muted-foreground/60 hover:bg-surface-hover focus:border-control-border-focus focus:ring-1 focus:ring-border-strong disabled:cursor-not-allowed disabled:opacity-45"
-            }
-        }
-    }
 }
 
 #[component]
@@ -66,8 +49,22 @@ pub fn Textarea(
     attributes: Vec<Attribute>,
     #[props(default = rsx! {})] children: Element,
 ) -> Element {
+    let tw_classes = match variant {
+        TextareaVariant::Default => {
+            "w-full min-h-16 box-border resize-none appearance-none rounded-lg border border-control-border bg-control-bg px-3 py-2 font-inherit text-ui leading-relaxed text-foreground shadow-xs outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out placeholder:text-muted-foreground/60 hover:border-control-border-hover hover:bg-control-bg-hover focus:border-control-border-focus focus:bg-control-bg-focus focus:ring-1 focus:ring-border-strong aria-invalid:border-destructive-border aria-invalid:bg-destructive-subtle aria-invalid:focus:border-destructive aria-invalid:focus:ring-1 aria-invalid:focus:ring-destructive-border disabled:cursor-not-allowed disabled:opacity-45"
+        }
+        TextareaVariant::Fade => {
+            "w-full min-h-16 box-border resize-none appearance-none rounded-lg border-0 bg-control-bg px-3 py-2 font-inherit text-ui leading-relaxed text-foreground outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out placeholder:text-muted-foreground/60 hover:bg-control-bg-hover focus:bg-control-bg-focus focus:ring-1 focus:ring-border-strong disabled:cursor-not-allowed disabled:opacity-45"
+        }
+        TextareaVariant::Outline => {
+            "w-full min-h-16 box-border resize-none appearance-none rounded-lg border border-control-border bg-control-bg px-3 py-2 font-inherit text-ui leading-relaxed text-foreground outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out placeholder:text-muted-foreground/60 hover:border-control-border-hover focus:border-control-border-focus focus:ring-1 focus:ring-border-strong aria-invalid:border-destructive-border aria-invalid:bg-destructive-subtle aria-invalid:focus:border-destructive aria-invalid:focus:ring-1 aria-invalid:focus:ring-destructive-border disabled:cursor-not-allowed disabled:opacity-45"
+        }
+        TextareaVariant::Ghost => {
+            "w-full min-h-16 box-border resize-none appearance-none rounded-lg border border-transparent bg-transparent px-3 py-2 font-inherit text-ui leading-relaxed text-foreground outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out placeholder:text-muted-foreground/60 hover:bg-surface-hover focus:border-control-border-focus focus:ring-1 focus:ring-border-strong disabled:cursor-not-allowed disabled:opacity-45"
+        }
+    };
     let merged = Attributes::new()
-        .class(variant.tw_classes())
+        .class(tw_classes)
         .attr("data-slot", "textarea")
         .attr("data-style", variant.class())
         .merge(attributes);
