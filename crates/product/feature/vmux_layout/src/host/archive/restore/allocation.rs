@@ -1,62 +1,19 @@
+use std::collections::BTreeSet;
 use std::marker::PhantomData;
 use vmux_cef::prelude::HostWindow;
 
-use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 
-use super::super::topology::{Id, Leaf, Origin, Slot, Split, TabDirectory, TabGroup, Weight};
+use super::super::topology::{Id, InvalidTopology, Leaf, Origin, Slot, Split, Weight};
 use super::{
-    AllocatePages, AllocateSet, Allocated, ApplyWeight, FirstLeaf, InSpace, InsertChildAt,
-    OrderedChildren, Prepared, Promotion, RefuseRestore, RestoreBinding, RestoreIntent,
-    ScaffoldOwner, ValidateRestore, ValidateTopology,
+    AllocatePages, ApplyWeight, FirstLeaf, InSpace, InsertChildAt, OrderedChildren, Promotion,
+    RestoreBinding, RestoreIntent, ScaffoldOwner,
 };
 
-pub(super) struct AllocationPlugin;
-
-impl Plugin for AllocationPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_systems(Update, allocate.in_set(AllocateSet));
-    }
-}
-
-fn allocate(world: &mut World, prepared: &mut QueryState<Entity, With<Prepared>>) {
-    let prepared = prepared.iter(world).collect::<Vec<_>>();
-    for operation in prepared {
-        let Some(intent) = world.get::<RestoreIntent>(operation).copied() else {
-            continue;
-        };
-        if let Err(error) = (ValidateRestore { intent, operation })
-            .apply(world)
-            .and_then(|()| ValidateTopology(intent.root).apply(world))
-        {
-            RefuseRestore { operation, error }.apply(world);
-            continue;
-        }
-        if world.get::<TabGroup>(intent.root).is_some() {
-            let directory = world
-                .get::<TabDirectory>(intent.root)
-                .and_then(|directory| directory.0.clone());
-            GroupAllocation {
-                intent,
-                operation,
-                directory,
-            }
-            .apply(world);
-        } else {
-            SingleAllocation { intent, operation }.apply(world);
-        }
-        world
-            .entity_mut(operation)
-            .remove::<Prepared>()
-            .insert(Allocated);
-        world.flush();
-    }
-}
-
-struct GroupAllocation {
-    intent: RestoreIntent,
-    operation: Entity,
-    directory: Option<String>,
+pub(super) struct GroupAllocation {
+    pub(super) intent: RestoreIntent,
+    pub(super) operation: Entity,
+    pub(super) directory: Option<String>,
 }
 
 impl Command for GroupAllocation {
@@ -153,9 +110,9 @@ impl Command for GroupAllocation {
     }
 }
 
-struct SingleAllocation {
-    intent: RestoreIntent,
-    operation: Entity,
+pub(super) struct SingleAllocation {
+    pub(super) intent: RestoreIntent,
+    pub(super) operation: Entity,
 }
 
 impl Command for SingleAllocation {
@@ -386,5 +343,78 @@ impl Command for PromotionCheck {
             })
             .unwrap_or(0);
         Ok(existing_panes >= 2)
+    }
+}
+
+pub(super) struct ValidateTopology(pub(super) Entity);
+
+impl Command for ValidateTopology {
+    type Out = Result<(), String>;
+
+    fn apply(self, world: &mut World) -> Result<(), String> {
+        let root = self.0;
+        let mut topology = world.query::<(
+            Option<&Id>,
+            Option<&Weight>,
+            Has<Split>,
+            Has<Leaf>,
+            Has<Slot>,
+        )>();
+        let mut nodes = vec![root];
+        let mut visited = BTreeSet::new();
+        let mut ids = BTreeSet::new();
+        let mut pages = 0;
+        while let Some(node) = nodes.pop() {
+            let Ok((id, weight, split, leaf, slot)) = topology.get(world, node) else {
+                return Err("archive node is missing".into());
+            };
+            if !visited.insert(node) || world.get::<InvalidTopology>(node).is_some() {
+                return Err("archive topology is invalid or cyclic".into());
+            }
+            if let Some(weight) = weight
+                && (!weight.0.is_finite() || weight.0 <= 0.0)
+            {
+                return Err("archive node weight is invalid".into());
+            }
+            if node != root && !slot && world.get::<vmux_contract::ArchivedPage>(node).is_none() {
+                let Some(id) = id else {
+                    return Err("archive node identity is missing".into());
+                };
+                if id.0.is_empty() || !ids.insert(id.0.as_str()) {
+                    return Err("archive node identity conflicts".into());
+                }
+                if split == leaf {
+                    return Err("archive node kind is invalid".into());
+                }
+            }
+            if world.get::<vmux_contract::ArchivedPage>(node).is_some() {
+                pages += 1;
+                if world
+                    .get::<ChildOf>(node)
+                    .is_none_or(|parent| world.get::<Leaf>(parent.parent()).is_none())
+                {
+                    return Err("archive page has no leaf owner".into());
+                }
+            }
+            let mut orders = BTreeSet::new();
+            if let Some(children) = world.get::<Children>(node) {
+                for child in children.iter() {
+                    if world.get::<vmux_contract::ArchivedPage>(node).is_some() {
+                        continue;
+                    }
+                    let Some(order) = world.get::<vmux_ecs::Order>(child) else {
+                        return Err("archive node order is missing".into());
+                    };
+                    if !orders.insert(order.0) {
+                        return Err("archive sibling order conflicts".into());
+                    }
+                    nodes.push(child);
+                }
+            }
+        }
+        if pages == 0 {
+            return Err("archive has no pages".into());
+        }
+        Ok(())
     }
 }

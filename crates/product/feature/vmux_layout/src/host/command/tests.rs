@@ -3,6 +3,7 @@ use bevy_ecs::system::RunSystemOnce;
 use vmux_api::command_bar::SwitchTabRequest;
 use vmux_cef::prelude::HostWindow;
 use vmux_contract::launcher::{HostsLauncher, StackInPaneChosen};
+use vmux_contract::layout::LayoutContractPlugin;
 use vmux_ecs::{Active, LastActivatedAt, PageOpenRequest, UiEvent};
 use vmux_feature::command::CommandInvocation;
 use vmux_feature::settings::{SettingsSaveRequest, SettingsSection};
@@ -177,7 +178,7 @@ fn the_side_sheet_close_button_names_the_stack_it_sits_on() {
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        crate::LayoutContractPlugin,
+        LayoutContractPlugin,
         SideSheetCommandPlugin,
     ))
     .add_message::<OpenRequest>()
@@ -296,7 +297,7 @@ impl SideSheetSpaces {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            crate::LayoutContractPlugin,
+            LayoutContractPlugin,
             SideSheetCommandPlugin,
         ))
         .add_message::<OpenRequest>()

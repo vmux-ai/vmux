@@ -1,27 +1,30 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use ron::ser;
 use vmux_api::bookmark::BookmarkStateEvent;
 use vmux_cef::prelude::Browsers;
 pub use vmux_contract::layout::{LayoutGeometryRevision, ProjectionReceipt, StateRevision};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::ui::UiIpcReady;
-use vmux_ecs::{CascadeRemovePlugin, PageIdentity, PageMetadata};
+use vmux_ecs::{CascadeRemovePlugin, PageIdentity, PageMetadata, UiStateWrite};
 
 use crate::cef::LayoutCef;
 use crate::event::{LayoutGeometry, PaneTreeState, StackNavigationState, TabListState};
 use crate::presentation::PresentationFlushSet;
-use crate::projection::LayoutUiProjectionSet;
+use crate::projection::{
+    BookmarkProjection, LayoutUiProjectionSet, PaneTreeProjection, StackProjection,
+};
+use crate::state::LayoutUiState;
 use crate::window::{FocusedWindow, WindowHierarchy};
 
-use bookmarks::BookmarksPlugin;
+use bookmarks::BookmarkRows;
 use dirty::DirtyPlugin;
 use geometry::GeometryPlugin;
 pub use geometry::{LayoutFixedOffsets, LayoutWindowPadding};
-use panes::PanesPlugin;
-use stacks::StacksPlugin;
+use panes::PaneRows;
+use stacks::NavigationRows;
 pub use tabs::TabProjectionData;
-use tabs::TabsPlugin;
 use update_notice::UpdateNoticePlugin;
 pub use update_notice::UpdateNoticeReceipt;
 
@@ -63,12 +66,13 @@ impl Plugin for LayoutStateSourcePlugin {
                 >::default(),
                 DirtyPlugin,
                 GeometryPlugin,
-                StacksPlugin,
-                PanesPlugin,
-                TabsPlugin,
-                BookmarksPlugin,
                 UpdateNoticePlugin,
-            ));
+            ))
+            .add_systems(
+                PostUpdate,
+                (push_stacks, push_panes, push_tabs, push_bookmarks)
+                    .in_set(LayoutUiProjectionSet::Source),
+            );
     }
 }
 
@@ -136,6 +140,86 @@ fn spawn_revision(mut commands: Commands) {
         StateRevision::default(),
         LayoutGeometryRevision::default(),
     ));
+}
+
+fn push_bookmarks(mut projection: LayoutProjection<BookmarkStateEvent>, rows: BookmarkRows) {
+    let Some(target) = projection.target() else {
+        return;
+    };
+    let payload = rows.snapshot();
+    let body = ser::to_string(&payload).unwrap_or_default();
+    if !projection.should_emit(target, body) {
+        return;
+    }
+    projection
+        .commands
+        .entity(target.entity)
+        .insert(BookmarkProjection(payload.clone()));
+    projection
+        .commands
+        .trigger(UiStateWrite::<LayoutUiState>::from_event(
+            target.entity,
+            &payload,
+        ));
+}
+
+fn push_panes(mut projection: LayoutProjection<PaneTreeState>, rows: PaneRows) {
+    let Some(target) = projection.target() else {
+        return;
+    };
+    let Some(payload) = rows.snapshot() else {
+        return;
+    };
+    let body = ser::to_string(&payload).unwrap_or_default();
+    if !projection.should_emit(target, body) {
+        return;
+    }
+    projection
+        .commands
+        .entity(target.entity)
+        .insert(PaneTreeProjection(payload.clone()));
+    projection
+        .commands
+        .trigger(UiStateWrite::<LayoutUiState>::from_event(
+            target.entity,
+            &payload,
+        ));
+}
+
+fn push_stacks(mut projection: LayoutProjection<StackNavigationState>, mut rows: NavigationRows) {
+    let Some(target) = projection.target() else {
+        return;
+    };
+    let payload = rows.snapshot();
+    let body = ser::to_string(&payload).unwrap_or_default();
+    if !projection.should_emit(target, body) {
+        return;
+    }
+    projection
+        .commands
+        .entity(target.entity)
+        .insert(StackProjection(payload.clone()));
+    projection
+        .commands
+        .trigger(UiStateWrite::<LayoutUiState>::from_event(
+            target.entity,
+            &payload,
+        ));
+}
+
+fn push_tabs(mut projection: LayoutProjection<TabListState>, tabs: TabProjectionData) {
+    let Some(target) = projection.target() else {
+        return;
+    };
+    let cef_e = target.entity;
+    let payload = TabListState { tabs: tabs.rows() };
+    let body = ser::to_string(&payload).unwrap_or_default();
+    if !projection.should_emit(target, body) {
+        return;
+    }
+    projection
+        .commands
+        .trigger(UiStateWrite::<LayoutUiState>::from_event(cef_e, &payload));
 }
 
 #[derive(SystemParam)]
@@ -220,13 +304,12 @@ mod tests {
     use super::*;
     use bevy_window::prelude::*;
     use vmux_cef::prelude::HostWindow;
+    use vmux_ecs::Active;
     use vmux_ecs::LastActivatedAt;
-    use vmux_ecs::{Active, UiStateWrite};
 
     use crate::active_pane::LocalActiveStackBundle;
     use crate::pane::Pane;
     use crate::stack::Stack;
-    use crate::state::LayoutUiState;
     use crate::tab::Tab;
 
     #[test]

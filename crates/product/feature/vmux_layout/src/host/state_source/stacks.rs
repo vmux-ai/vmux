@@ -1,12 +1,11 @@
 use std::path::PathBuf;
 
-use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
 use bevy_ecs::system::SystemParam;
 use vmux_api::VmuxRoute;
 use vmux_ecs::page::HostHistory;
-use vmux_ecs::{PageIdentity, PageMetadata, UiStateWrite};
+use vmux_ecs::{PageIdentity, PageMetadata};
 use vmux_git::RepoInfoCache;
 
 use crate::NavigationState;
@@ -15,22 +14,12 @@ use crate::event::{AddressParts, StackNavigationState, StackRow};
 use crate::hosted_page::StackSurface;
 use crate::pane::Zoomed;
 use crate::presentation::Retiring;
-use crate::projection::{LayoutUiProjectionSet, StackProjection};
 use crate::stack::{FocusedStack, LiveStack};
-use crate::state::LayoutUiState;
 
-use super::{LayoutProjection, PagePresentation};
-
-pub(super) struct StacksPlugin;
-
-impl Plugin for StacksPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_systems(PostUpdate, push.in_set(LayoutUiProjectionSet::Source));
-    }
-}
+use super::PagePresentation;
 
 #[derive(SystemParam)]
-struct NavigationRows<'w, 's> {
+pub(super) struct NavigationRows<'w, 's> {
     browsers: Query<
         'w,
         's,
@@ -99,7 +88,7 @@ impl NavigationRows<'_, '_> {
         }
     }
 
-    fn snapshot(&mut self) -> StackNavigationState {
+    pub(super) fn snapshot(&mut self) -> StackNavigationState {
         let (mut rows, mut can_go_back, mut can_go_forward, mut found) =
             (Vec::new(), false, false, false);
         if let Some(active_stack) = self.focus.live_stack() {
@@ -150,25 +139,4 @@ impl NavigationRows<'_, '_> {
             is_zoomed: self.focus.tab.is_some_and(|tab| self.zoomed.contains(tab)),
         }
     }
-}
-
-fn push(mut projection: LayoutProjection<StackNavigationState>, mut rows: NavigationRows) {
-    let Some(target) = projection.target() else {
-        return;
-    };
-    let payload = rows.snapshot();
-    let body = ron::ser::to_string(&payload).unwrap_or_default();
-    if !projection.should_emit(target, body) {
-        return;
-    }
-    projection
-        .commands
-        .entity(target.entity)
-        .insert(StackProjection(payload.clone()));
-    projection
-        .commands
-        .trigger(UiStateWrite::<LayoutUiState>::from_event(
-            target.entity,
-            &payload,
-        ));
 }

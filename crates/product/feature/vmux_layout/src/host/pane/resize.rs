@@ -1,17 +1,21 @@
 pub use crate::{PaneSize, PaneSplitGaps};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
 use bevy_math::prelude::*;
 use bevy_window::{CursorIcon, Window};
-use command::CommandResizePlugin;
+use command::PaneSizer;
 use pointer::PointerResizePlugin;
+use vmux_api::open_target::PaneDirection;
 use vmux_cef::prelude::HostWindow;
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_flex::prelude::*;
 use vmux_store::Save;
 
 use super::{Pane, PaneSplit, PaneSplitDirection, ResizeRequest};
+use crate::host::command::LayoutRequestSet;
 use crate::settings::LayoutSettings;
+use crate::stack::{ActiveTabParam, LayoutFocus};
 
 mod command;
 mod pointer;
@@ -32,9 +36,9 @@ impl Plugin for ResizePlugin {
             .register_required_components::<PaneSize, Save>()
             .add_plugins((
                 WorkspaceStoredPlugin::<PaneSize>::default(),
-                CommandResizePlugin,
                 PointerResizePlugin,
             ))
+            .add_systems(Update, apply.in_set(LayoutRequestSet::Handle))
             .add_systems(Last, publish_masks.in_set(vmux_ecs::PointerSet::Publish))
             .add_systems(PostUpdate, sync_split_gaps);
     }
@@ -194,6 +198,76 @@ fn sync_split_gaps(
     for (split, mut node) in &mut splits {
         if settings_changed || split.is_changed() || node.is_added() {
             let _ = crate::pane::PaneSplitGapsApplied::from((split.direction, &mut *node, gap));
+        }
+    }
+}
+
+fn apply(
+    mut reader: PopulatedMessageReader<ResizeRequest>,
+    active_tab: ActiveTabParam,
+    focus: LayoutFocus,
+    parents: Query<&ChildOf>,
+    splits: Query<&PaneSplit>,
+    all_children: Query<&Children>,
+    mut sizer: PaneSizer,
+) {
+    for request in reader.read() {
+        let (_, Some(active), _) = focus.resolve(active_tab.get()) else {
+            continue;
+        };
+
+        match request.direction {
+            None => {
+                if let Ok(parent) = parents.get(active).map(Relationship::get)
+                    && splits.contains(parent)
+                    && let Ok(children) = all_children.get(parent)
+                {
+                    let list: Vec<Entity> = children.iter().collect();
+                    sizer.equalize(&list);
+                }
+            }
+            Some(direction) => {
+                let axis = match direction {
+                    PaneDirection::Left | PaneDirection::Right => PaneSplitDirection::Row,
+                    PaneDirection::Top | PaneDirection::Bottom => PaneSplitDirection::Column,
+                };
+                let after = matches!(direction, PaneDirection::Right | PaneDirection::Bottom);
+                let mut child = active;
+                let mut parent = None;
+                for _ in 0..10 {
+                    let Ok(candidate) = parents.get(child).map(Relationship::get) else {
+                        break;
+                    };
+                    if splits
+                        .get(candidate)
+                        .is_ok_and(|split| split.direction == axis)
+                    {
+                        parent = Some(candidate);
+                        break;
+                    }
+                    child = candidate;
+                }
+                let Some(parent) = parent else {
+                    continue;
+                };
+                let Ok(siblings) = all_children.get(parent) else {
+                    continue;
+                };
+                let siblings: Vec<Entity> = siblings.iter().collect();
+                let Some(index) = siblings.iter().position(|entity| *entity == child) else {
+                    continue;
+                };
+                let sibling = if after {
+                    siblings.get(index + 1).copied()
+                } else {
+                    index
+                        .checked_sub(1)
+                        .and_then(|idx| siblings.get(idx).copied())
+                };
+                if let Some(sibling) = sibling {
+                    sizer.resize_pair(parent, child, sibling, axis);
+                }
+            }
         }
     }
 }
