@@ -3,7 +3,7 @@ use crate::components::dropdown::{DropdownOption, DropdownSelector};
 use crate::i18n::translate;
 use dioxus::prelude::*;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SelectOptionItem {
     pub value: String,
     pub label: String,
@@ -11,8 +11,8 @@ pub struct SelectOptionItem {
     pub disabled: bool,
 }
 
-impl SelectOptionItem {
-    pub fn new(value: impl Into<String>, label: impl Into<String>) -> Self {
+impl<V: Into<String>, L: Into<String>> From<(V, L)> for SelectOptionItem {
+    fn from((value, label): (V, L)) -> Self {
         Self {
             value: value.into(),
             label: label.into(),
@@ -123,8 +123,8 @@ mod tests {
                 id: "theme-select".to_string(),
                 value: None,
                 items: vec![
-                    SelectOptionItem::new("light", "Light"),
-                    SelectOptionItem::new("dark", "Dark"),
+                    SelectOptionItem::from(("light", "Light")),
+                    SelectOptionItem::from(("dark", "Dark")),
                 ],
                 onselect: move |_| {},
             }

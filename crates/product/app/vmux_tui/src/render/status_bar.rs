@@ -75,7 +75,25 @@ impl StatusBarCanvas<'_> {
             .unwrap_or(1);
         let badge =
             super::tree_picker::TabBarBadges::status_badge(pane_idx, pane_count, synchronized);
-        let line = theme.status_bar_row(mode_bg, &mode_label, &mid_text, &badge, width);
+        let seg1 = format!(
+            "{}{}",
+            theme.fg_bg_bold(p.bg, mode_bg, &mode_label),
+            theme.fg_bg(mode_bg, p.surface, "\u{e0b0}")
+        );
+        let seg2 = format!(
+            "{}{}",
+            theme.fg_bg(p.fg, p.surface, &mid_text),
+            theme.fg_bg(p.surface, p.header, "\u{e0b0}")
+        );
+        let right = format!(
+            "{}{}",
+            theme.fg_bg(p.surface, p.header, "\u{e0b2}"),
+            theme.fg_bg(p.fg, p.surface, &badge)
+        );
+        let left_budget = width.saturating_sub(Theme::display_width(&right));
+        let left = Theme::truncate_ellipsis(&format!("{seg1}{seg2}"), left_budget);
+        let pad = left_budget.saturating_sub(Theme::display_width(&left));
+        let line = theme.header_row(&format!("{left}{}{right}", " ".repeat(pad)), width);
         let _ = write!(out, "\x1b[{};{}H{line}", rect.y, rect.x);
     }
 }

@@ -152,10 +152,10 @@ fn FormSectionShowcase(state: GalleryUiState) -> Element {
     let revision = state.revision;
     let name_invalid = state.text.trim().is_empty();
     let issues = if name_invalid {
-        vec![FormValidationIssue::new(
-            "workspace-slug",
-            "Workspace slug is required",
-        )]
+        vec![FormValidationIssue {
+            field: "workspace-slug".into(),
+            message: "Workspace slug is required".into(),
+        }]
     } else {
         Vec::new()
     };
@@ -234,37 +234,37 @@ fn FormSectionShowcase(state: GalleryUiState) -> Element {
 fn CodeViewShowcase(state: GalleryUiState) -> Element {
     let revision = state.revision;
     let lines = vec![
-        CodeLine::from_spans(
+        CodeLine::from((
             1,
             vec![
-                CodeSpan::toned("pub fn ", CodeTokenTone::Keyword),
-                CodeSpan::toned("register_plugins", CodeTokenTone::Function),
-                CodeSpan::toned("(app: &mut ", CodeTokenTone::Punctuation),
-                CodeSpan::toned("App", CodeTokenTone::Type),
-                CodeSpan::toned(") {", CodeTokenTone::Punctuation),
+                CodeSpan::from(("pub fn ", CodeTokenTone::Keyword)),
+                CodeSpan::from(("register_plugins", CodeTokenTone::Function)),
+                CodeSpan::from(("(app: &mut ", CodeTokenTone::Punctuation)),
+                CodeSpan::from(("App", CodeTokenTone::Type)),
+                CodeSpan::from((") {", CodeTokenTone::Punctuation)),
             ],
-        ),
-        CodeLine::from_spans(
+        )),
+        CodeLine::from((
             2,
             vec![
-                CodeSpan::plain("    app."),
-                CodeSpan::toned("add_plugins", CodeTokenTone::Function),
-                CodeSpan::toned("((", CodeTokenTone::Punctuation),
-                CodeSpan::toned("ToastPlugin", CodeTokenTone::Type),
-                CodeSpan::toned(", ", CodeTokenTone::Punctuation),
-                CodeSpan::toned("ShortcutPlugin", CodeTokenTone::Type),
-                CodeSpan::toned("));", CodeTokenTone::Punctuation),
+                CodeSpan::from("    app."),
+                CodeSpan::from(("add_plugins", CodeTokenTone::Function)),
+                CodeSpan::from(("((", CodeTokenTone::Punctuation)),
+                CodeSpan::from(("ToastPlugin", CodeTokenTone::Type)),
+                CodeSpan::from((", ", CodeTokenTone::Punctuation)),
+                CodeSpan::from(("ShortcutPlugin", CodeTokenTone::Type)),
+                CodeSpan::from(("));", CodeTokenTone::Punctuation)),
             ],
-        ),
-        CodeLine::from_spans(
+        )),
+        CodeLine::from((
             3,
             vec![
-                CodeSpan::plain("    let limit = "),
-                CodeSpan::toned("64", CodeTokenTone::Number),
-                CodeSpan::toned(";", CodeTokenTone::Punctuation),
+                CodeSpan::from("    let limit = "),
+                CodeSpan::from(("64", CodeTokenTone::Number)),
+                CodeSpan::from((";", CodeTokenTone::Punctuation)),
             ],
-        ),
-        CodeLine::from_spans(4, vec![CodeSpan::toned("}", CodeTokenTone::Punctuation)]),
+        )),
+        CodeLine::from((4, vec![CodeSpan::from(("}", CodeTokenTone::Punctuation))])),
     ];
 
     rsx! {

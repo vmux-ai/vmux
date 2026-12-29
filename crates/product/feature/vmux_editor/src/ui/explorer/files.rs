@@ -292,7 +292,10 @@ pub(super) fn ExplorerTreeItemRow(
     let name_menu = row.name.clone();
     let is_dir = row.is_dir;
     let is_selected = row.path == current_path || row.path == focused_path;
-    let accent = TreeRowAccent::resolve(row.path == current_path, row.path == focused_path);
+    let accent = <&str>::from(TreeRowAccent::from((
+        row.path == current_path,
+        row.path == focused_path,
+    )));
     let pad = (row.depth as u32) * 12 + 8;
     let level = usize::from(row.depth).saturating_add(1);
     let motion_class = if motion.visible {
@@ -312,7 +315,7 @@ pub(super) fn ExplorerTreeItemRow(
                     aria_expanded: is_dir.then_some(row.expanded),
                     aria_selected: is_selected,
                     tabindex: "-1",
-                    class: "{FILE_TREE_ROW_BASE} {accent.classes()}",
+                    class: "{FILE_TREE_ROW_BASE} {accent}",
                     style: "padding-left:{pad}px;",
                     title: "{row.path}",
                     onmouseenter: move |_| {

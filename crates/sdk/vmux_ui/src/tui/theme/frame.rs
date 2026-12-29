@@ -1,4 +1,4 @@
-use super::{Rgb, Theme};
+use super::Theme;
 
 impl Theme {
     pub fn space_header_row(self, title: &str, dropdown: bool, width: usize) -> String {
@@ -23,36 +23,5 @@ impl Theme {
             p.bg.lift(p.fg, 20)
         };
         self.fg_bg(edge_color, p.header, "│")
-    }
-
-    pub fn status_bar_row(
-        self,
-        mode_bg: Rgb,
-        mode_label: &str,
-        mid_text: &str,
-        right_badge: &str,
-        width: usize,
-    ) -> String {
-        let p = self.palette();
-        let seg1 = format!(
-            "{}{}",
-            self.fg_bg_bold(p.bg, mode_bg, mode_label),
-            self.fg_bg(mode_bg, p.surface, "\u{e0b0}")
-        );
-        let seg2 = format!(
-            "{}{}",
-            self.fg_bg(p.fg, p.surface, mid_text),
-            self.fg_bg(p.surface, p.header, "\u{e0b0}")
-        );
-        let right = format!(
-            "{}{}",
-            self.fg_bg(p.surface, p.header, "\u{e0b2}"),
-            self.fg_bg(p.fg, p.surface, right_badge)
-        );
-        let right_w = Self::display_width(&right);
-        let left_budget = width.saturating_sub(right_w);
-        let left = Self::truncate_ellipsis(&format!("{seg1}{seg2}"), left_budget);
-        let pad = left_budget.saturating_sub(Self::display_width(&left));
-        self.header_row(&format!("{left}{}{right}", " ".repeat(pad)), width)
     }
 }

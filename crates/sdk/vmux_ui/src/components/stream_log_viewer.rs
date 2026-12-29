@@ -2,7 +2,7 @@ use crate::clipboard::Clipboard;
 use crate::cn::cn;
 use crate::components::copy::CopyButton;
 use crate::components::input::{Input, InputGroup, InputSize};
-use crate::components::log_viewer::LogQuery;
+use crate::components::log_viewer::HighlightedText;
 use crate::components::virtual_list::{VirtualList, VirtualListRow, VirtualScrollAlign};
 use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
@@ -34,7 +34,7 @@ impl fmt::Display for StreamLogLine {
         if !self.timestamp.is_empty() {
             write!(f, "{} ", self.timestamp)?;
         }
-        write!(f, "[{}]", self.level.badge_label())?;
+        write!(f, "[{}]", self.level)?;
         if !self.source.is_empty() {
             write!(f, " [{}]", self.source)?;
         }
@@ -134,24 +134,24 @@ pub fn StreamLogViewer(
                         let pill_class = if active {
                             cn([
                                 "cursor-pointer rounded px-1.5 py-0.5 text-[10px] font-semibold transition-opacity",
-                                level.badge_class(),
+                                <&str>::from(level),
                             ])
                         } else {
                             "cursor-pointer rounded bg-surface-subtle px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground/50 opacity-60 transition-opacity hover:opacity-100".to_string()
                         };
                         rsx! {
                             button {
-                                key: "{level.badge_label()}",
+                                key: "{level}",
                                 r#type: "button",
                                 aria_pressed: active,
-                                "data-vmux-log-level-pill": "{level.badge_label()}",
+                                "data-vmux-log-level-pill": "{level}",
                                 class: pill_class,
                                 onclick: move |_| {
                                     if let Some(handler) = on_toggle_level {
                                         handler.call(level);
                                     }
                                 },
-                                "{level.badge_label()}"
+                                "{level}"
                             }
                         }
                     }
@@ -246,7 +246,6 @@ pub fn StreamLogViewer(
                     let Some(line) = lines.get(line_idx) else {
                         return rsx! {};
                     };
-                    let segments = LogQuery::highlight_segments(&line.message, &search_query);
                     let copy_line = line.clone();
                     let copy_label = translate("common-copy");
                     rsx! {
@@ -259,19 +258,17 @@ pub fn StreamLogViewer(
                                 span { class: "shrink-0 tabular-nums text-muted-foreground/75", "{line.timestamp}" }
                             }
                             span {
-                                class: cn(["shrink-0 rounded px-1 py-0.5 text-[10px] font-semibold", line.level.badge_class()]),
-                                "{line.level.badge_label()}"
+                                class: cn(["shrink-0 rounded px-1 py-0.5 text-[10px] font-semibold", <&str>::from(line.level)]),
+                                "{line.level}"
                             }
                             if !line.source.is_empty() {
                                 span { class: "shrink-0 rounded bg-surface-subtle px-1 py-0.5 text-[10px] text-muted-foreground", "{line.source}" }
                             }
                             span { class: "min-w-0 flex-1 truncate text-foreground",
-                                for (seg_idx, segment) in segments.into_iter().enumerate() {
-                                    if segment.matched {
-                                        mark { key: "seg-{seg_idx}", class: "rounded-xs bg-warning-subtle px-0.5 text-warning", "{segment.text}" }
-                                    } else {
-                                        span { key: "seg-{seg_idx}", "{segment.text}" }
-                                    }
+                                HighlightedText {
+                                    text: line.message.clone(),
+                                    query: search_query.clone(),
+                                    mark_class: "rounded-xs bg-warning-subtle px-0.5 text-warning",
                                 }
                             }
                             button {

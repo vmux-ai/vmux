@@ -71,8 +71,11 @@ impl From<(FrameLayout, bool, bool, BarPosition, Option<u16>)> for FrameRects {
     ) -> Self {
         let width = layout.cols.max(1);
         let height = layout.rows.max(1);
-        let (default_side, _) =
-            Theme::desktop_split_widths(usize::from(width), sidebar_open, 20, 20, 28);
+        let default_side = if !sidebar_open || usize::from(width) < 78 {
+            0
+        } else {
+            ((usize::from(width) * 20) / 100).clamp(20, 28)
+        };
         let show_sidebar = default_side > 0;
         let side_w = if show_sidebar {
             match sidebar_width {

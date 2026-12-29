@@ -11,9 +11,9 @@ pub enum TextareaVariant {
     Ghost,
 }
 
-impl TextareaVariant {
-    pub fn class(&self) -> &'static str {
-        match self {
+impl From<TextareaVariant> for &'static str {
+    fn from(variant: TextareaVariant) -> Self {
+        match variant {
             TextareaVariant::Default => "default",
             TextareaVariant::Fade => "fade",
             TextareaVariant::Outline => "outline",
@@ -66,7 +66,7 @@ pub fn Textarea(
     let merged = Attributes::new()
         .class(tw_classes)
         .attr("data-slot", "textarea")
-        .attr("data-style", variant.class())
+        .attr("data-style", <&str>::from(variant))
         .merge(attributes);
     rsx! {
         textarea {

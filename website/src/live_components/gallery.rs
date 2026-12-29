@@ -146,7 +146,7 @@ fn preset_options(locale: &VmuxLocale) -> Vec<SelectOptionItem> {
         .map(|preset| {
             let id = preset.as_str();
             let label = locale.translate(&format!("schema-preset-{id}"));
-            SelectOptionItem::new(id, label)
+            SelectOptionItem::from((id, label))
         })
         .collect()
 }
@@ -157,8 +157,8 @@ pub(super) fn ThemesPreview() -> Element {
     let mut preset = use_signal(|| "studio-dusk".to_string());
     let locale = VmuxLocale::from(crate::i18n::current_locale().code());
     let mode_options = vec![
-        SelectOptionItem::new("light", locale.translate("schema-light")),
-        SelectOptionItem::new("dark", locale.translate("schema-dark")),
+        SelectOptionItem::from(("light", locale.translate("schema-light"))),
+        SelectOptionItem::from(("dark", locale.translate("schema-dark"))),
     ];
     let preset_items = preset_options(&locale);
 
@@ -229,7 +229,7 @@ pub(super) fn LocalizationPreview() -> Element {
     let locales: Vec<VmuxLocale> = VmuxLocale::available().collect();
     let select_items: Vec<SelectOptionItem> = locales
         .iter()
-        .map(|item| SelectOptionItem::new(item.as_str(), item.name()))
+        .map(|item| SelectOptionItem::from((item.as_str(), item.name())))
         .collect();
     let surface_labels = [
         locale.translate("start-title"),

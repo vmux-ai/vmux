@@ -76,10 +76,14 @@ pub(crate) fn ParityPreview(state: GalleryUiState) -> Element {
                 .ok()
                 .zip(m.parse::<u8>().ok())
                 .zip(d.parse::<u8>().ok())
-                .map(|((year, month), day)| DateValue::new(year, month, day)),
+                .map(|((year, month), day)| DateValue { year, month, day }),
             _ => None,
         }
-        .or(Some(DateValue::new(2026, 12, 12)))
+        .or(Some(DateValue {
+            year: 2026,
+            month: 12,
+            day: 12,
+        }))
     };
 
     rsx! {
@@ -153,7 +157,7 @@ pub(crate) fn ParityPreview(state: GalleryUiState) -> Element {
                         disabled: state.disabled,
                         value: parsed_date,
                         on_change: move |date: Option<DateValue>| {
-                            let text = date.map(DateValue::format_iso).unwrap_or_default();
+                            let text = date.map(|value| value.to_string()).unwrap_or_default();
                             let _ = send(&GalleryTextRequest { revision, text });
                         },
                     }

@@ -199,7 +199,7 @@ pub(super) fn SelectInput(
 ) -> Element {
     let items = options
         .into_iter()
-        .map(|option| SelectOptionItem::new(option.value, option.label))
+        .map(|option| SelectOptionItem::from((option.value, option.label)))
         .collect();
     rsx! {
         SelectField {
@@ -227,7 +227,7 @@ pub(super) fn ThemePresetPicker(
 ) -> Element {
     let items = options
         .into_iter()
-        .map(|option| SelectOptionItem::new(option.value, option.label))
+        .map(|option| SelectOptionItem::from((option.value, option.label)))
         .collect();
     rsx! {
         SharedThemePresetPicker {

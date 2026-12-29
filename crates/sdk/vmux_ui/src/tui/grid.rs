@@ -144,8 +144,8 @@ pub struct CellGrid {
     pub full_redraw: bool,
 }
 
-impl CellGrid {
-    pub fn new(cols: u16, rows: u16) -> Self {
+impl From<(u16, u16)> for CellGrid {
+    fn from((cols, rows): (u16, u16)) -> Self {
         let len = usize::from(cols) * usize::from(rows);
         Self {
             cols,

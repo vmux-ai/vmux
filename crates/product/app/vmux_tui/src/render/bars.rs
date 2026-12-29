@@ -120,9 +120,14 @@ pub(super) struct LeaderOverlay {
 impl From<LeaderOverlay> for String {
     fn from(overlay: LeaderOverlay) -> Self {
         let theme = overlay.theme;
+        let leader = if theme.color {
+            let rgb = theme.palette().gold;
+            format!("\x1b[1;38;2;{};{};{}mleader\x1b[0m", rgb.0, rgb.1, rgb.2)
+        } else {
+            "leader".to_owned()
+        };
         let text = format!(
-            " {}  {}",
-            theme.fg_bold(theme.palette().gold, "leader"),
+            " {leader}  {}",
             theme.text(", settings · e files · %/\" split · ! break · Space layout · q panes · w tree · f find · s spaces · z zoom · d detach")
         );
         let line = theme.header_row(&text, usize::from(overlay.cols));

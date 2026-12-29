@@ -175,13 +175,16 @@ fn ExplorerOutlineItemRow(
     let line = row.line;
     let key = TreeFocus::outline_key(&row);
     let key_step = key.clone();
-    let accent = TreeRowAccent::resolve(key == caret_symbol, key == focused_symbol);
+    let accent = <&str>::from(TreeRowAccent::from((
+        key == caret_symbol,
+        key == focused_symbol,
+    )));
     let pad = (row.depth as u32) * 12 + 20;
     rsx! {
         div {
             id: "{TreeFocus::row_id(&key)}",
             tabindex: "-1",
-            class: "{FILE_TREE_ROW_BASE} {accent.classes()}",
+            class: "{FILE_TREE_ROW_BASE} {accent}",
             style: "padding-left:{pad}px;",
             onkeydown: move |e: Event<KeyboardData>| {
                 let forward = match e.key() {

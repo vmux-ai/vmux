@@ -164,7 +164,7 @@ impl FrameCanvas {
         let (cols, rows) = (self.cols, self.rows);
         let theme = palette.map_or_else(
             || Theme::new(theme_preset, color),
-            |p| Theme::with_palette(theme_preset, p, color),
+            |p| Theme::from((theme_preset, p, color)),
         );
         let layout = FrameLayout { cols, rows };
         if layout.cols < MIN_COLS || layout.rows < MIN_ROWS {

@@ -1,16 +1,13 @@
 use super::{Rgb, Theme};
 
 impl Theme {
-    pub fn fg_bold(self, rgb: Rgb, text: &str) -> String {
+    pub fn bold(self, text: &str) -> String {
         if self.color {
+            let rgb = self.palette().fg;
             format!("\x1b[1;38;2;{};{};{}m{text}\x1b[0m", rgb.0, rgb.1, rgb.2)
         } else {
             text.to_owned()
         }
-    }
-
-    pub fn bold(self, text: &str) -> String {
-        self.fg_bold(self.palette().fg, text)
     }
 
     pub fn text(self, text: &str) -> String {

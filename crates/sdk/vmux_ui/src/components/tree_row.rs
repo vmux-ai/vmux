@@ -43,8 +43,8 @@ pub enum TreeRowAccent {
     ActiveFocus,
 }
 
-impl TreeRowAccent {
-    pub fn resolve(active: bool, focus: bool) -> Self {
+impl From<(bool, bool)> for TreeRowAccent {
+    fn from((active, focus): (bool, bool)) -> Self {
         match (active, focus) {
             (false, false) => Self::Plain,
             (true, false) => Self::Active,
@@ -52,17 +52,19 @@ impl TreeRowAccent {
             (true, true) => Self::ActiveFocus,
         }
     }
+}
 
-    pub fn classes(self) -> &'static str {
-        match self {
-            Self::Plain => "text-foreground-secondary hover:bg-surface-hover",
-            Self::Active => {
+impl From<TreeRowAccent> for &'static str {
+    fn from(accent: TreeRowAccent) -> Self {
+        match accent {
+            TreeRowAccent::Plain => "text-foreground-secondary hover:bg-surface-hover",
+            TreeRowAccent::Active => {
                 "[--directory-tint:18%] bg-[linear-gradient(110deg,color-mix(in_oklab,var(--primary-action-start)_var(--directory-tint),transparent),color-mix(in_oklab,var(--primary-action-middle)_var(--directory-tint),transparent),color-mix(in_oklab,var(--primary-action-end)_var(--directory-tint),transparent))] text-foreground"
             }
-            Self::Focus => {
+            TreeRowAccent::Focus => {
                 "text-foreground-secondary ring-1 ring-inset ring-border-strong group-focus-within/list:bg-surface-selected group-focus-within/list:text-foreground group-focus-within/list:ring-0"
             }
-            Self::ActiveFocus => {
+            TreeRowAccent::ActiveFocus => {
                 "[--directory-tint:18%] bg-[linear-gradient(110deg,color-mix(in_oklab,var(--primary-action-start)_var(--directory-tint),transparent),color-mix(in_oklab,var(--primary-action-middle)_var(--directory-tint),transparent),color-mix(in_oklab,var(--primary-action-end)_var(--directory-tint),transparent))] text-foreground ring-1 ring-inset ring-border-strong group-focus-within/list:ring-0"
             }
         }

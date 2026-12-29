@@ -293,19 +293,20 @@ impl From<TermSpanStyle<'_>> for String {
         if let Some(mut fg_rgb) = resolved_fg {
             if style.paint_bg && !preserve_exact {
                 if is_dim {
-                    fg_rgb = fg_rgb.lerp(effective_bg, 22, 100).ensure_contrast(
+                    fg_rgb = Rgb::from((
+                        Rgb::from((fg_rgb, effective_bg, 22, 100)),
                         effective_bg,
                         style.palette.fg,
                         3.2,
-                    );
+                    ));
                 } else {
-                    fg_rgb = fg_rgb.ensure_contrast(effective_bg, style.palette.fg, 4.5);
+                    fg_rgb = Rgb::from((fg_rgb, effective_bg, style.palette.fg, 4.5));
                 }
             } else if style.paint_bg && is_dim {
-                fg_rgb = fg_rgb.lerp(effective_bg, 22, 100);
+                fg_rgb = Rgb::from((fg_rgb, effective_bg, 22, 100));
             }
             if style.dimmed {
-                fg_rgb = fg_rgb.lerp(effective_bg, 18, 100);
+                fg_rgb = Rgb::from((fg_rgb, effective_bg, 18, 100));
             }
             let Rgb(r, g, b) = fg_rgb;
             let _ = write!(out, ";38;2;{r};{g};{b}");
@@ -322,6 +323,24 @@ impl From<TermSpanStyle<'_>> for String {
 mod tests {
     use super::*;
     use crate::theme::ThemePreset;
+
+    fn contrast_ratio(a: Rgb, b: Rgb) -> f64 {
+        let luminance = |rgb: Rgb| {
+            let linear = |channel: u8| {
+                let s = f64::from(channel) / 255.0;
+                if s <= 0.03928 {
+                    s / 12.92
+                } else {
+                    ((s + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * linear(rgb.0) + 0.7152 * linear(rgb.1) + 0.0722 * linear(rgb.2)
+        };
+        let la = luminance(a);
+        let lb = luminance(b);
+        let (hi, lo) = if la >= lb { (la, lb) } else { (lb, la) };
+        (hi + 0.05) / (lo + 0.05)
+    }
 
     #[test]
     fn lifts_low_contrast_fg_colors_against_theme_bg_while_preserving_hidden_cells() {
@@ -345,9 +364,9 @@ mod tests {
             .collect();
         let lifted = Rgb(nums[0], nums[1], nums[2]);
         assert!(
-            lifted.contrast_ratio(palette.bg) >= 4.5,
+            contrast_ratio(lifted, palette.bg) >= 4.5,
             "expected >= 4.5 contrast, got {:.2} for {lifted:?}",
-            lifted.contrast_ratio(palette.bg)
+            contrast_ratio(lifted, palette.bg)
         );
 
         let dim_out = String::from(TermSpanStyle {
@@ -373,7 +392,7 @@ mod tests {
             .map(|n| n.parse().unwrap())
             .collect();
         let dim_fg = Rgb(dim_nums[0], dim_nums[1], dim_nums[2]);
-        assert!(dim_fg.contrast_ratio(palette.bg) >= 3.2);
+        assert!(contrast_ratio(dim_fg, palette.bg) >= 3.2);
     }
 
     #[test]

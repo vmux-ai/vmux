@@ -193,8 +193,8 @@ pub(crate) fn BasicPreview(state: GalleryUiState) -> Element {
                         disabled: state.disabled,
                         value: state.choice.clone(),
                         items: vec![
-                            SelectOptionItem::new("one", translate("gallery-option-one")),
-                            SelectOptionItem::new("two", translate("gallery-option-two")),
+                            SelectOptionItem::from(("one", translate("gallery-option-one"))),
+                            SelectOptionItem::from(("two", translate("gallery-option-two"))),
                         ],
                         onselect: move |choice| { let _ = send(&GalleryChoiceRequest { revision, choice }); },
                     }
@@ -405,7 +405,7 @@ fn Textareas(state: GalleryUiState) -> Element {
         div { class: "flex w-full max-w-md flex-col gap-4",
             for variant in [TextareaVariant::Default, TextareaVariant::Fade, TextareaVariant::Outline, TextareaVariant::Ghost] {
                 label { class: "flex flex-col gap-2",
-                    span { class: "font-mono text-xs text-muted-foreground", "{variant.class()}" }
+                    span { class: "font-mono text-xs text-muted-foreground", "{<&str>::from(variant)}" }
                     Textarea {
                         variant,
                         value: state.text.clone(),

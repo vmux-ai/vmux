@@ -63,9 +63,9 @@ pub(super) fn McpRegistryCard(config_path: String, draft: McpDraftState) -> Elem
                         size: SelectSize::Sm,
                         value: Some(transport),
                         items: vec![
-                            SelectOptionItem::new("http", "http"),
-                            SelectOptionItem::new("stdio", "stdio"),
-                            SelectOptionItem::new("sse", "sse"),
+                            SelectOptionItem::from(("http", "http")),
+                            SelectOptionItem::from(("stdio", "stdio")),
+                            SelectOptionItem::from(("sse", "sse")),
                         ],
                         onselect: move |value| {
                             let _ = send(&McpDraftUpdateRequest {
