@@ -1,7 +1,6 @@
 use super::{RemotePairingInfo, RemotePairingRegistration, RemoteState, RemoteUpdateSet};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_api::remote::{Live, RemotePhase};
 use vmux_contract::service::{
     AccountRelayAssertion, RelayCredentialSynced, SyncAccountRelayCredential,
@@ -16,6 +15,10 @@ impl Plugin for RemoteObservePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
+            sync_live_account_status.in_set(RemoteUpdateSet::Observe),
+        )
+        .add_systems(
+            Update,
             (
                 subscribe,
                 observe,
@@ -29,17 +32,20 @@ impl Plugin for RemoteObservePlugin {
 }
 
 #[derive(Component, Default)]
+pub(super) struct LiveAccountStatus {
+    pub(super) flag_enabled: bool,
+    pub(super) signed_in: bool,
+}
+
+#[derive(Component, Default)]
 struct PublishedAssertion {
     synced: Option<AccountRelayAssertion>,
     in_flight: bool,
 }
 
-#[derive(SystemParam)]
-pub(super) struct LiveAccountAccess<'w, 's> {
-    decision: Query<'w, 's, &'static Decision<bool>, With<Live>>,
+fn sync_live_account_status(
+    decision: Query<&Decision<bool>, With<Live>>,
     roots: Query<
-        'w,
-        's,
         Entity,
         (
             With<vmux_contract::account::Root>,
@@ -48,36 +54,24 @@ pub(super) struct LiveAccountAccess<'w, 's> {
         ),
     >,
     accounts: Query<
-        'w,
-        's,
-        (
-            &'static ChildOf,
-            Option<&'static vmux_contract::account::Binding>,
-        ),
+        (&ChildOf, Option<&vmux_contract::account::Binding>),
         With<vmux_contract::account::Account>,
     >,
-}
-
-impl LiveAccountAccess<'_, '_> {
-    pub(super) fn flag_enabled(&self) -> bool {
-        self.decision.single().is_ok_and(|decision| decision.value)
-    }
-
-    pub(super) fn signed_in(&self) -> bool {
-        let Ok(root) = self.roots.single() else {
-            return false;
-        };
-        self.accounts.iter().any(|(owner, binding)| {
+    mut statuses: Query<&mut LiveAccountStatus>,
+) {
+    let flag_enabled = decision.single().is_ok_and(|decision| decision.value);
+    let signed_in = roots.single().is_ok_and(|root| {
+        accounts.iter().any(|(owner, binding)| {
             owner.parent() == root
                 && binding.is_some_and(|binding| {
                     let state = vmux_contract::account::BindingState::from(binding);
                     state.linked && state.valid
                 })
         })
-    }
-
-    pub(super) fn available(&self) -> bool {
-        self.flag_enabled() && self.signed_in()
+    });
+    for mut status in &mut statuses {
+        status.flag_enabled = flag_enabled;
+        status.signed_in = signed_in;
     }
 }
 

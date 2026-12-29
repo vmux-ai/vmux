@@ -1,7 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
-use bevy_ecs::system::SystemParam;
 use bevy_window::prelude::*;
 use bevy_window::{PrimaryWindow, WindowPosition};
 use std::collections::HashMap;
@@ -11,13 +10,12 @@ use vmux_contract::layout::space::Space;
 use vmux_contract::layout::stack::{FocusedStack, Stack};
 use vmux_contract::layout::surface::Loading;
 use vmux_contract::layout::tab::Tab;
-use vmux_ecs::{LastActivatedAt, Order, PageMetadata, PipelinePlugin, PresentSet};
-use vmux_flex::prelude::Visibility;
+use vmux_ecs::{LastActivatedAt, Order, PageIdentity, PageMetadata, PipelinePlugin, PresentSet};
 
 use super::bridge_page::ExtensionBridgeWebview;
 use super::model::{
     ExtensionIdSequence, ExtensionModel, ExtensionModelEvent, ExtensionPopup, ExtensionTabId,
-    ExtensionTabSnapshot, ExtensionWindowId,
+    ExtensionWindowId,
 };
 use candidate::{PageCandidate, ProjectedTab, WindowCandidate};
 
@@ -25,96 +23,60 @@ mod candidate;
 mod popups;
 
 #[derive(Message)]
-struct ProjectedModel(ExtensionModel);
+struct CollectedPage {
+    entity: Entity,
+    id: i32,
+    host_window: Option<Entity>,
+    activated_at: i64,
+    url: String,
+    title: String,
+    loading: bool,
+}
+
+#[derive(Message)]
+pub(super) struct DraftExtensionModel(pub(super) ExtensionModel);
+
+#[derive(Message)]
+pub(super) struct ProjectedModel(pub(super) ExtensionModel);
 
 pub(crate) struct ExtensionProjectPlugin;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct ExtensionProjectionSet;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum ProjectPhase {
+    Draft,
+    Popups,
+    Commit,
+}
+
 impl Plugin for ExtensionProjectPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(PipelinePlugin)
+        app.add_plugins((PipelinePlugin, popups::PopupProjectPlugin))
             .add_message::<ExtensionModelEvent>()
+            .add_message::<CollectedPage>()
+            .add_message::<DraftExtensionModel>()
             .add_message::<ProjectedModel>()
-            .add_systems(Startup, spawn_model)
-            .add_systems(
+            .configure_sets(
                 PostUpdate,
                 (
-                    assign_ids,
-                    bevy_ecs::schedule::ApplyDeferred,
-                    rebuild_model,
-                    commit_model,
+                    ProjectPhase::Draft,
+                    ProjectPhase::Popups,
+                    ProjectPhase::Commit,
                 )
                     .chain()
                     .in_set(ExtensionProjectionSet)
                     .in_set(PresentSet::ProjectUi),
+            )
+            .add_systems(Startup, spawn_model)
+            .add_systems(
+                PostUpdate,
+                (assign_ids, ApplyDeferred, collect_pages, rebuild_model)
+                    .chain()
+                    .in_set(ProjectPhase::Draft),
             );
     }
-}
-
-#[derive(SystemParam)]
-pub(super) struct ProjectionData<'w, 's> {
-    pub(super) focused_window: vmux_contract::layout::window::FocusedWindow<'w, 's>,
-    pub(super) windows: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static Window,
-            &'static ExtensionWindowId,
-            Has<PrimaryWindow>,
-        ),
-    >,
-    spaces: Query<'w, 's, (Entity, Option<&'static Order>), With<Space>>,
-    hierarchy: Query<
-        'w,
-        's,
-        (
-            Option<&'static Children>,
-            Option<&'static ChildOf>,
-            Option<&'static Order>,
-            Has<Tab>,
-            Has<Stack>,
-            Option<&'static HostWindow>,
-            Has<Loading>,
-        ),
-    >,
-    pages: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static PageMetadata,
-            &'static ExtensionTabId,
-            Option<&'static LastActivatedAt>,
-            Option<&'static vmux_ecs::PageIdentity>,
-            Has<ExtensionBridgeWebview>,
-            Has<Loading>,
-        ),
-    >,
-    popups: Query<
-        'w,
-        's,
-        (
-            &'static PageMetadata,
-            &'static ExtensionTabId,
-            &'static ExtensionWindowId,
-        ),
-        With<ExtensionPopup>,
-    >,
-    pub(super) browser_popups: Query<
-        'w,
-        's,
-        (
-            &'static PageMetadata,
-            &'static ExtensionTabId,
-            &'static HostWindow,
-            &'static Visibility,
-            Has<Loading>,
-        ),
-        (With<PopupWebview>, Without<ExtensionPopup>),
-    >,
 }
 
 fn spawn_model(mut commands: Commands) {
@@ -146,294 +108,183 @@ fn assign_ids(
     }
 }
 
+fn collect_pages(
+    spaces_query: Query<(Entity, Option<&Order>), With<Space>>,
+    hierarchy: Query<(
+        Option<&Children>,
+        Option<&ChildOf>,
+        Option<&Order>,
+        Has<Tab>,
+        Has<Stack>,
+        Option<&HostWindow>,
+        Has<Loading>,
+    )>,
+    pages_query: Query<(
+        Entity,
+        &PageMetadata,
+        &ExtensionTabId,
+        Option<&LastActivatedAt>,
+        Option<&PageIdentity>,
+        Has<ExtensionBridgeWebview>,
+        Has<Loading>,
+    )>,
+    mut collected: MessageWriter<CollectedPage>,
+) {
+    let mut spaces = spaces_query
+        .iter()
+        .map(|(entity, order)| (order.map_or(u32::MAX, |order| order.0), entity))
+        .collect::<Vec<_>>();
+    spaces.sort_by_key(|(order, entity)| (*order, entity.to_bits()));
+    for (_, space) in spaces {
+        let Ok((Some(children), ..)) = hierarchy.get(space) else {
+            continue;
+        };
+        let mut space_tabs = children
+            .iter()
+            .filter_map(|entity| {
+                let (_, _, order, is_tab, ..) = hierarchy.get(entity).ok()?;
+                is_tab.then_some((order.map_or(u32::MAX, |order| order.0), entity))
+            })
+            .collect::<Vec<_>>();
+        space_tabs.sort_by_key(|(order, entity)| (*order, entity.to_bits()));
+        for (_, tab) in space_tabs {
+            let mut dfs = vec![tab];
+            while let Some(node) = dfs.pop() {
+                let Ok((node_children, _, _, _, is_stack, host, _)) = hierarchy.get(node) else {
+                    continue;
+                };
+                if !is_stack {
+                    if let Some(children) = node_children {
+                        dfs.extend(children.iter().rev());
+                    }
+                    continue;
+                }
+                let Ok((_, meta, id, act, ident, is_bridge, loading)) = pages_query.get(node)
+                else {
+                    continue;
+                };
+                if is_bridge || !PageCandidate::visible_url(&meta.url) {
+                    continue;
+                }
+                let child_loading = node_children.is_some_and(|cs| {
+                    cs.iter()
+                        .any(|c| hierarchy.get(c).is_ok_and(|(_, _, _, _, _, _, l)| l))
+                });
+                let mut host_window = host.map(|h| h.0).or_else(|| {
+                    node_children.into_iter().flatten().find_map(|c| {
+                        hierarchy
+                            .get(*c)
+                            .ok()
+                            .and_then(|(_, _, _, _, _, h, _)| h.map(|h| h.0))
+                    })
+                });
+                let mut walk = node;
+                while host_window.is_none()
+                    && let Some(parent) = hierarchy
+                        .get(walk)
+                        .ok()
+                        .and_then(|(_, p, ..)| p)
+                        .map(Relationship::get)
+                {
+                    host_window = hierarchy
+                        .get(parent)
+                        .ok()
+                        .and_then(|(_, _, _, _, _, h, _)| h.map(|h| h.0));
+                    walk = parent;
+                }
+                collected.write(CollectedPage {
+                    entity: node,
+                    id: id.0,
+                    host_window,
+                    activated_at: act.map_or(0, |a| a.0),
+                    url: meta.url.clone(),
+                    title: PageCandidate::title(meta, ident).to_string(),
+                    loading: loading || child_loading,
+                });
+            }
+        }
+    }
+}
+
 fn rebuild_model(
-    projection: ProjectionData,
+    windows_query: Query<(Entity, &Window, &ExtensionWindowId, Has<PrimaryWindow>)>,
     focused_stack: FocusedStack,
     current: Single<&ExtensionModel>,
-    mut projected: MessageWriter<ProjectedModel>,
+    mut collected: MessageReader<CollectedPage>,
+    mut draft: MessageWriter<DraftExtensionModel>,
 ) {
     let previous = (*current).clone();
     let focused_stack = focused_stack.as_ref().and_then(|focused| focused.stack);
-    let windows = projection.windows();
+    let mut windows = windows_query
+        .iter()
+        .map(|(entity, window, id, primary)| {
+            let scale = window.resolution.scale_factor().max(f32::EPSILON);
+            let (left, top) = match window.position {
+                WindowPosition::At(pos) => (
+                    (pos.x as f32 / scale).round() as i32,
+                    (pos.y as f32 / scale).round() as i32,
+                ),
+                _ => (0, 0),
+            };
+            WindowCandidate {
+                entity,
+                id: id.0,
+                primary,
+                focused: window.focused,
+                left,
+                top,
+                width: window.resolution.width().round() as i32,
+                height: window.resolution.height().round() as i32,
+            }
+        })
+        .collect::<Vec<_>>();
+    windows.sort_by_key(|window| (!window.primary, window.entity.to_bits()));
     let primary_window = windows
         .iter()
         .find(|window| window.primary)
         .or_else(|| windows.first())
         .map(|window| window.entity);
-    let pages = projection.pages();
-
-    let (projected_windows, projected_tabs, mut tabs) = {
-        let window_ids = windows
-            .iter()
-            .map(|window| (window.entity, window.id))
-            .collect::<HashMap<_, _>>();
-        let projected_windows = windows
-            .iter()
-            .map(|window| window.snapshot(window_ids[&window.entity]))
-            .collect::<Vec<_>>();
-        let mut indices = HashMap::<i32, u32>::new();
-        let mut projected_tabs = Vec::with_capacity(pages.len());
-        let mut tabs = Vec::with_capacity(pages.len());
-        for page in pages {
-            let Some(window_entity) = page
-                .host_window
-                .filter(|entity| window_ids.contains_key(entity))
-                .or(primary_window)
-            else {
-                continue;
-            };
-            let window_id = window_ids[&window_entity];
-            let index = indices.entry(window_id).or_default();
-            projected_tabs.push(ProjectedTab {
-                entity: page.entity,
-                window_id,
-                tab_id: page.id,
-                activated_at: page.activated_at,
-            });
-            tabs.push(page.snapshot(window_id, *index));
-            *index += 1;
-        }
-        (projected_windows, projected_tabs, tabs)
-    };
-
-    ProjectedTab::select_active(&previous, focused_stack, &projected_tabs, &mut tabs);
-    for (metadata, id, window_id) in &projection.popups {
-        tabs.push(ExtensionTabSnapshot {
-            id: id.0,
-            window_id: window_id.0,
-            index: 0,
-            active: false,
-            highlighted: false,
-            pinned: false,
-            url: metadata.url.clone(),
-            title: metadata.title.clone(),
-            status: "complete".into(),
-        });
-    }
-    let mut windows = projected_windows;
-    projection.append_browser_popups(&mut windows, &mut tabs);
-    projected.write(ProjectedModel(ExtensionModel { windows, tabs }));
-}
-
-fn commit_model(
-    mut incoming: PopulatedMessageReader<ProjectedModel>,
-    mut current: Single<&mut ExtensionModel>,
-    mut events: MessageWriter<ExtensionModelEvent>,
-) {
-    for ProjectedModel(next) in incoming.read() {
-        let old_windows: HashMap<_, _> = current.windows.iter().map(|w| (w.id, w)).collect();
-        let new_windows: HashMap<_, _> = next.windows.iter().map(|w| (w.id, w)).collect();
-        let old_tabs: HashMap<_, _> = current.tabs.iter().map(|t| (t.id, t)).collect();
-        let new_tabs: HashMap<_, _> = next.tabs.iter().map(|t| (t.id, t)).collect();
-        for old in &current.windows {
-            if !new_windows.contains_key(&old.id) {
-                events.write(ExtensionModelEvent::WindowRemoved { window_id: old.id });
-            }
-        }
-        for new in &next.windows {
-            match old_windows.get(&new.id) {
-                None => {
-                    events.write(ExtensionModelEvent::WindowCreated(new.clone()));
-                }
-                Some(old)
-                    if (old.left, old.top, old.width, old.height)
-                        != (new.left, new.top, new.width, new.height) =>
-                {
-                    events.write(ExtensionModelEvent::WindowBoundsChanged(new.clone()));
-                }
-                Some(_) => {}
-            }
-        }
-        let old_focused = current
-            .windows
-            .iter()
-            .find(|w| w.focused)
-            .map_or(-1, |w| w.id);
-        let new_focused = next.windows.iter().find(|w| w.focused).map_or(-1, |w| w.id);
-        if old_focused != new_focused {
-            events.write(ExtensionModelEvent::WindowFocusChanged {
-                window_id: new_focused,
-            });
-        }
-        for old in &current.tabs {
-            if !new_tabs.contains_key(&old.id) {
-                events.write(ExtensionModelEvent::TabRemoved {
-                    tab_id: old.id,
-                    window_id: old.window_id,
-                });
-            }
-        }
-        for new in &next.tabs {
-            match old_tabs.get(&new.id) {
-                None => {
-                    events.write(ExtensionModelEvent::TabCreated(new.clone()));
-                }
-                Some(old) if *old != new => {
-                    events.write(ExtensionModelEvent::TabUpdated {
-                        old: (*old).clone(),
-                        new: new.clone(),
-                    });
-                }
-                Some(_) => {}
-            }
-            if new.active && !old_tabs.get(&new.id).is_some_and(|old| old.active) {
-                events.write(ExtensionModelEvent::TabActivated {
-                    tab_id: new.id,
-                    window_id: new.window_id,
-                });
-            }
-        }
-        if **current != *next {
-            **current = next.clone();
-        }
-    }
-}
-
-impl ProjectionData<'_, '_> {
-    fn windows(&self) -> Vec<WindowCandidate> {
-        let mut windows = self
-            .windows
-            .iter()
-            .map(|(entity, window, id, primary)| {
-                let scale = window.resolution.scale_factor().max(f32::EPSILON);
-                let (left, top) = match window.position {
-                    WindowPosition::At(position) => (
-                        (position.x as f32 / scale).round() as i32,
-                        (position.y as f32 / scale).round() as i32,
-                    ),
-                    _ => (0, 0),
-                };
-                WindowCandidate {
-                    entity,
-                    id: id.0,
-                    primary,
-                    focused: window.focused,
-                    left,
-                    top,
-                    width: window.resolution.width().round() as i32,
-                    height: window.resolution.height().round() as i32,
-                }
-            })
-            .collect::<Vec<_>>();
-        windows.sort_by_key(|window| (!window.primary, window.entity.to_bits()));
-        windows
-    }
-
-    fn pages(&self) -> Vec<PageCandidate<'_>> {
-        let mut spaces = self
-            .spaces
-            .iter()
-            .map(|(entity, order)| (order.map_or(u32::MAX, |order| order.0), entity))
-            .collect::<Vec<_>>();
-        spaces.sort_by_key(|(order, entity)| (*order, entity.to_bits()));
-        let mut pages = Vec::new();
-        for (_, space) in spaces {
-            let Ok((Some(children), _, _, _, _, _, _)) = self.hierarchy.get(space) else {
-                continue;
-            };
-            let mut tabs = children
-                .iter()
-                .filter_map(|entity| {
-                    let Ok((_, _, order, is_tab, _, _, _)) = self.hierarchy.get(entity) else {
-                        return None;
-                    };
-                    is_tab.then_some((order.map_or(u32::MAX, |order| order.0), entity))
-                })
-                .collect::<Vec<_>>();
-            tabs.sort_by_key(|(order, entity)| (*order, entity.to_bits()));
-            for (_, tab) in tabs {
-                let mut stacks = Vec::new();
-                self.collect_stacks(tab, &mut stacks);
-                for stack in stacks {
-                    if let Some(page) = self.page(stack) {
-                        pages.push(page);
-                    }
-                }
-            }
-        }
-        pages
-    }
-
-    fn collect_stacks(&self, entity: Entity, stacks: &mut Vec<Entity>) {
-        let Ok((children, _, _, _, is_stack, _, _)) = self.hierarchy.get(entity) else {
-            return;
+    let window_ids = windows
+        .iter()
+        .map(|window| (window.entity, window.id))
+        .collect::<HashMap<_, _>>();
+    let projected_windows = windows
+        .iter()
+        .map(|window| window.snapshot(window_ids[&window.entity]))
+        .collect::<Vec<_>>();
+    let mut indices = HashMap::<i32, u32>::new();
+    let mut projected_tabs = Vec::new();
+    let mut tabs = Vec::new();
+    for page in collected.read() {
+        let Some(window_entity) = page
+            .host_window
+            .filter(|entity| window_ids.contains_key(entity))
+            .or(primary_window)
+        else {
+            continue;
         };
-        if is_stack {
-            stacks.push(entity);
-            return;
-        }
-        if let Some(children) = children {
-            for child in children.iter() {
-                self.collect_stacks(child, stacks);
-            }
-        }
+        let window_id = window_ids[&window_entity];
+        let index = indices.entry(window_id).or_default();
+        let candidate = PageCandidate {
+            id: page.id,
+            url: page.url.as_str(),
+            title: page.title.as_str(),
+            status: if page.loading { "loading" } else { "complete" },
+        };
+        projected_tabs.push(ProjectedTab {
+            entity: page.entity,
+            window_id,
+            tab_id: page.id,
+            activated_at: page.activated_at,
+        });
+        tabs.push(candidate.snapshot(window_id, *index));
+        *index += 1;
     }
-
-    fn page(&self, entity: Entity) -> Option<PageCandidate<'_>> {
-        let (_, metadata, id, activated, identity, is_bridge, loading) =
-            self.pages.get(entity).ok()?;
-        if is_bridge || !PageCandidate::visible_url(&metadata.url) {
-            return None;
-        }
-        let child_loading = self
-            .hierarchy
-            .get(entity)
-            .ok()
-            .and_then(|(children, _, _, _, _, _, _)| children)
-            .is_some_and(|children| {
-                children.iter().any(|child| {
-                    self.hierarchy
-                        .get(child)
-                        .is_ok_and(|(_, _, _, _, _, _, loading)| loading)
-                })
-            });
-        Some(PageCandidate {
-            entity,
-            id: id.0,
-            host_window: self.host_window(entity),
-            activated_at: activated.map_or(0, |activated| activated.0),
-            url: metadata.url.as_str(),
-            title: PageCandidate::title(metadata, identity),
-            status: if loading || child_loading {
-                "loading"
-            } else {
-                "complete"
-            },
-        })
-    }
-
-    fn host_window(&self, entity: Entity) -> Option<Entity> {
-        let (children, _, _, _, _, host, _) = self.hierarchy.get(entity).ok()?;
-        if let Some(host) = host {
-            return Some(host.0);
-        }
-        if let Some(host) = children
-            .into_iter()
-            .flat_map(|children| children.iter())
-            .find_map(|child| {
-                self.hierarchy
-                    .get(child)
-                    .ok()
-                    .and_then(|(_, _, _, _, _, host, _)| host)
-            })
-        {
-            return Some(host.0);
-        }
-        let mut current = entity;
-        while let Some(parent) = self
-            .hierarchy
-            .get(current)
-            .ok()
-            .and_then(|(_, parent, _, _, _, _, _)| parent)
-            .map(Relationship::get)
-        {
-            if let Ok((_, _, _, _, _, Some(host), _)) = self.hierarchy.get(parent) {
-                return Some(host.0);
-            }
-            current = parent;
-        }
-        None
-    }
+    ProjectedTab::select_active(&previous, focused_stack, &projected_tabs, &mut tabs);
+    draft.write(DraftExtensionModel(ExtensionModel {
+        windows: projected_windows,
+        tabs,
+    }));
 }
 
 #[cfg(test)]
@@ -447,6 +298,7 @@ mod tests {
     use crate::protocol::{ApiRequest, ExtensionCallerContext};
     use serde_json::json;
     use vmux_contract::layout::stack::{ActiveStack, CloseStackRequest, LocalActiveStackBundle};
+    use vmux_flex::prelude::Visibility;
 
     #[test]
     fn a_visible_browser_popup_is_the_autofill_target_and_hiding_it_restores_the_content_tab() {

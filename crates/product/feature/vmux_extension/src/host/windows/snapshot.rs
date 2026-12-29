@@ -3,14 +3,14 @@ use bevy_ecs::prelude::*;
 use super::super::model::ExtensionWindowSnapshot;
 
 #[derive(Component, Clone, Debug)]
-pub(super) struct VirtualWindowSnapshot {
-    pub(super) focused: bool,
-    pub(super) left: i32,
-    pub(super) top: i32,
-    pub(super) width: i32,
-    pub(super) height: i32,
-    pub(super) window_type: String,
-    pub(super) state: String,
+pub(crate) struct VirtualWindowSnapshot {
+    pub(crate) focused: bool,
+    pub(crate) left: i32,
+    pub(crate) top: i32,
+    pub(crate) width: i32,
+    pub(crate) height: i32,
+    pub(crate) window_type: String,
+    pub(crate) state: String,
 }
 
 impl From<&ExtensionWindowSnapshot> for VirtualWindowSnapshot {

@@ -1,15 +1,14 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::Changed;
 use bevy_ecs::prelude::*;
-use bevy_ecs::relationship::Relationship;
-use bevy_ecs::system::{Commands, SystemParam};
+use bevy_ecs::system::Commands;
 use vmux_api::PageIcon;
 use vmux_contract::bookmark::BookmarkRequestSet;
-use vmux_contract::{Bookmark, BookmarkOrder, NewTabRequest, OpenRequest, Pin};
+use vmux_contract::{Bookmark, NewTabRequest, OpenRequest, Pin};
+use vmux_ecs::PageMetadata;
 use vmux_ecs::page::PageManifest;
-use vmux_ecs::{PageMetadata, Uuid};
 
 use super::editor::EditorPlugin;
 use super::entry::EntryPlugin;
@@ -63,65 +62,6 @@ impl Plugin for BookmarkRuntimePlugin {
                 },
             ))
             .add_systems(Update, sync_metadata.in_set(SyncPhase));
-    }
-}
-
-#[derive(SystemParam)]
-pub(super) struct BookmarkEntities<'w, 's> {
-    ids: Query<'w, 's, (Entity, &'static Uuid)>,
-    parents: Query<'w, 's, &'static ChildOf>,
-    orders: Query<'w, 's, &'static BookmarkOrder>,
-}
-
-impl BookmarkEntities<'_, '_> {
-    pub(super) fn new_uuid(&self) -> Uuid {
-        Uuid(uuid::Uuid::new_v4().to_string())
-    }
-
-    pub(super) fn next_order(&self) -> BookmarkOrder {
-        BookmarkOrder(
-            self.orders
-                .iter()
-                .map(|order| order.0)
-                .max()
-                .map(|order| order + 1)
-                .unwrap_or(0),
-        )
-    }
-
-    pub(super) fn find(&self, target: &str) -> Option<Entity> {
-        self.ids
-            .iter()
-            .find(|(_, id)| id.0 == target)
-            .map(|(entity, _)| entity)
-    }
-
-    pub(super) fn uuid(&self, entity: Entity) -> Option<String> {
-        self.ids.get(entity).ok().map(|(_, id)| id.0.clone())
-    }
-
-    pub(super) fn parent(&self, entity: Entity) -> Option<Entity> {
-        self.parents.get(entity).ok().map(Relationship::get)
-    }
-
-    pub(super) fn can_parent(
-        &self,
-        folder: Entity,
-        parent: Entity,
-        pending: &HashMap<Entity, Option<Entity>>,
-    ) -> bool {
-        let mut current = Some(parent);
-        let mut seen = HashSet::new();
-        while let Some(entity) = current {
-            if entity == folder || !seen.insert(entity) {
-                return false;
-            }
-            current = pending
-                .get(&entity)
-                .copied()
-                .unwrap_or_else(|| self.parent(entity));
-        }
-        true
     }
 }
 

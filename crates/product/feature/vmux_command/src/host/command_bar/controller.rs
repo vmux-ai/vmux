@@ -1,30 +1,29 @@
 use crate::CommandBar;
 use crate::host::command_bar::panel::CommandBarPanelActive;
 use crate::host::snapshot::CommandBarWorkspaceSnapshot;
-use crate::{
-    CommandBarDismiss, CommandBarOpenProjection, CommandBarOpenRequest, ReadCommandRequests,
-};
+use crate::{CommandBarDismiss, CommandBarOpenRequest, ReadCommandRequests};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_window::Window;
 use std::time::{Duration, Instant};
 use vmux_api::command_bar::{
     CommandBarOpenEvent, CommandBarReadyEvent, CommandBarRenderedEvent, CommandBarSizeEvent,
-    DeactivateRequest, DismissRequest, OpenId,
+    CommandBarUiState, DeactivateRequest, DismissRequest, OpenId,
 };
-use vmux_api::open_target::OpenTarget;
 use vmux_cef::prelude::*;
 pub use vmux_contract::command_bar::{CommandBarNativeSize, PendingCommandBarReveal};
 use vmux_contract::launcher::{
     LauncherDismissRequest, RendersLauncherPanel, RestoreKeyboardToStack,
 };
+use vmux_ecs::page::HostsPage;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
-use vmux_ecs::{CommandSet, DomainSet, KeyboardOwner, PipelinePlugin};
+use vmux_ecs::{CommandSet, DomainSet, KeyboardOwner, PageMetadata, PipelinePlugin, UiStateWrite};
 use vmux_flex::prelude::*;
 
 use requests::{
-    CommandBarCommandsRequest, CommandBarEditPageRequest, CommandBarPathRequest,
-    CommandBarToggleRequest, DismissOnCloseRequest, DismissOnNavigateRequest, OpenRequests,
-    OpenSources,
+    CommandBarCommandsRequest, CommandBarEditPageRequest, CommandBarOpenIntent,
+    CommandBarPathRequest, CommandBarToggleRequest, DismissOnCloseRequest,
+    DismissOnNavigateRequest, ProjectCommandBarOpen, RequestsPlugin,
 };
 
 mod requests;
@@ -58,6 +57,7 @@ impl bevy_app::Plugin for ControllerPlugin {
             .add_message::<DismissOnCloseRequest>()
             .add_message::<DismissOnNavigateRequest>()
             .add_message::<CommandBarOpenRequest>()
+            .add_message::<CommandBarOpenIntent>()
             .configure_sets(
                 Update,
                 (
@@ -86,9 +86,18 @@ impl bevy_app::Plugin for ControllerPlugin {
                 CommandBarRenderedEvent,
                 CommandBarSizeEvent,
             )>::default())
-            .add_plugins(surface::SurfacePlugin)
+            .add_plugins((surface::SurfacePlugin, RequestsPlugin))
             .add_observer(dismiss)
             .add_observer(close_panel)
+            .configure_sets(
+                Update,
+                (ControllerSet::ReadIntents, ControllerSet::Open)
+                    .chain()
+                    .in_set(ApplyCommandBarRequests)
+                    .after(ControllerSet::Prewarm)
+                    .after(vmux_contract::workspace::TabCommandSet)
+                    .after(vmux_contract::workspace::StackCommandSet),
+            )
             .add_systems(
                 Update,
                 prewarm
@@ -97,9 +106,7 @@ impl bevy_app::Plugin for ControllerPlugin {
             )
             .add_systems(
                 Update,
-                open.in_set(ApplyCommandBarRequests)
-                    .in_set(ControllerSet::Open)
-                    .after(ControllerSet::Prewarm)
+                open.in_set(ControllerSet::Open)
                     .after(vmux_contract::workspace::TabCommandSet)
                     .after(vmux_contract::workspace::StackCommandSet),
             )
@@ -118,6 +125,7 @@ impl bevy_app::Plugin for ControllerPlugin {
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum ControllerSet {
     Prewarm,
+    ReadIntents,
     Open,
 }
 
@@ -220,35 +228,68 @@ fn prewarm(
 }
 
 fn open(
-    mut open_requests: OpenRequests,
-    sources: OpenSources,
+    mut intents: PopulatedMessageReader<CommandBarOpenIntent>,
+    layouts: Query<
+        (Entity, Has<CommandBarPanelActive>, Option<&HostWindow>),
+        With<RendersLauncherPanel>,
+    >,
+    windows: Query<&Window>,
+    children: Query<&Children>,
+    metadata: Query<&PageMetadata, Or<(With<WebviewSource>, With<HostsPage>)>>,
+    workspace: Query<&CommandBarWorkspaceSnapshot>,
     mut restore_keyboard: MessageWriter<RestoreKeyboardToStack>,
     mut commands: Commands,
 ) {
-    let (should_toggle, should_dismiss, should_dismiss_nav, request) = open_requests.read();
+    let mut should_toggle = false;
+    let mut should_dismiss = false;
+    let mut should_dismiss_nav = false;
+    let mut request = CommandBarOpenRequest::default();
+    for intent in intents.read() {
+        should_toggle |= intent.toggle;
+        should_dismiss |= intent.dismiss;
+        should_dismiss_nav |= intent.dismiss_nav;
+        request.replace_active_stack |= intent.request.replace_active_stack;
+        if intent.from_open {
+            request.keep_open |= intent.request.keep_open
+                || intent.request.query.is_some()
+                || intent.request.picker.is_some();
+        }
+        if intent.request.query.is_some() {
+            request.query.clone_from(&intent.request.query);
+        }
+        if intent.request.picker.is_some() {
+            request.picker.clone_from(&intent.request.picker);
+            request.picks.clone_from(&intent.request.picks);
+            request
+                .picker_label
+                .clone_from(&intent.request.picker_label);
+            request
+                .picker_placeholder
+                .clone_from(&intent.request.picker_placeholder);
+            request.picker_typed = intent.request.picker_typed;
+            request.picker_numbered = intent.request.picker_numbered;
+        }
+    }
     if !should_toggle && !should_dismiss && !should_dismiss_nav {
         return;
     }
 
-    let Some((layout_e, is_open)) = sources.layout() else {
+    let Some((layout_e, is_open)) = layouts
+        .iter()
+        .find(|(_, _, host)| {
+            host.is_some_and(|host| windows.get(host.0).is_ok_and(|window| window.focused))
+        })
+        .or_else(|| layouts.iter().next())
+        .map(|(entity, open, _)| (entity, open))
+    else {
         return;
     };
-    let focus: &CommandBarWorkspaceSnapshot = &sources.workspace;
-    let context = (*sources.context).clone();
-    let locale = sources.locale();
+    let workspace = workspace.iter().next();
     let toggle_closes = should_toggle && is_open && !request.keep_open && request.picker.is_none();
-    let replace_active_stack = request.replace_active_stack;
-    let url_override = request.query;
-    let picker = request.picker;
-    let picks = request.picks;
-    let picker_label = request.picker_label;
-    let picker_placeholder = request.picker_placeholder;
-    let picker_typed = request.picker_typed;
-    let picker_numbered = request.picker_numbered;
 
     if (should_dismiss || toggle_closes) && is_open {
         commands.trigger(CommandBarPanelClose { layout: layout_e });
-        if let Some(stack) = focus.stack {
+        if let Some(stack) = workspace.and_then(|snapshot| snapshot.stack) {
             restore_keyboard.write(RestoreKeyboardToStack { stack });
         }
         return;
@@ -263,43 +304,40 @@ fn open(
         return;
     }
 
-    let current_url = sources.current_url(url_override);
-    let bar_tabs = focus.tabs.clone();
-    let target = replace_active_stack.then_some(OpenTarget::InPlace);
-    static NEXT_OPEN_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-    let next_id = NEXT_OPEN_ID
-        .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        .max(1);
-    let mut payload = sources.projector.project(CommandBarOpenProjection {
-        open_id: OpenId(next_id),
-        native_windowed: false,
-        context,
-        url: current_url,
-        pages: (*sources.pages).clone(),
-        projects: (*sources.projects).clone(),
-        work: (*sources.work).clone(),
-        locale: locale.clone(),
-        tabs: bar_tabs,
-        target,
+    let url = request.query.unwrap_or_else(|| {
+        workspace
+            .and_then(|snapshot| snapshot.stack)
+            .and_then(|stack| {
+                let Ok(stack_children) = children.get(stack) else {
+                    return None;
+                };
+                stack_children
+                    .iter()
+                    .find_map(|entity| metadata.get(entity).ok())
+            })
+            .map(|page| page.url.clone())
+            .unwrap_or_default()
     });
-    payload.picker = picker;
-    payload.picker_label = picker_label;
-    payload.picker_placeholder = picker_placeholder;
-    payload.picker_typed = picker_typed;
-    payload.picker_numbered = picker_numbered;
-    payload.caret_at_end =
-        super::palette::PaletteQuery(&payload.url).opens_at_end(payload.picker.as_ref());
-    payload.picks = picks;
-    commands.trigger(vmux_ecs::UiStateWrite::<
-        vmux_api::command_bar::CommandBarUiState,
-    >::from_event(layout_e, &payload));
+    commands.trigger(ProjectCommandBarOpen {
+        layout: layout_e,
+        url,
+        tabs: workspace
+            .map(|snapshot| snapshot.tabs.clone())
+            .unwrap_or_default(),
+        replace_active_stack: request.replace_active_stack,
+        picker: request.picker,
+        picks: request.picks,
+        picker_label: request.picker_label,
+        picker_placeholder: request.picker_placeholder,
+        picker_typed: request.picker_typed,
+        picker_numbered: request.picker_numbered,
+    });
 }
 
 fn close_panel(trigger: On<CommandBarPanelClose>, mut commands: Commands) {
-    commands.trigger(vmux_ecs::UiStateWrite::<
-        vmux_api::command_bar::CommandBarUiState,
-    >::from_event(
-        trigger.event().layout, &CommandBarOpenEvent::default()
+    commands.trigger(UiStateWrite::<CommandBarUiState>::from_event(
+        trigger.event().layout,
+        &CommandBarOpenEvent::default(),
     ));
 }
 

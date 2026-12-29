@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use crate::overrides::ShortcutOverridesDocument;
 use crate::{
     ShortcutProbeClearRequest, ShortcutProbePress, ShortcutProbePressRequest, ShortcutStroke,
 };
@@ -7,9 +8,11 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 use vmux_ecs::{UiEvent, UnixMillis};
-use vmux_feature::command::KeyContext;
+use vmux_feature::command::{CommandDefinition, KeyContext, Keymap, ResolvedLocale};
+use vmux_i18n::Locale;
 
-use super::{CanonicalBindings, Shortcuts};
+use super::projection::ProjectedCatalog;
+use super::{GroupResolver, Shortcuts};
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct ProbeExpireSet;
@@ -168,7 +171,10 @@ fn probe_press(
         ),
         With<Shortcuts>,
     >,
-    bindings: CanonicalBindings,
+    keymaps: Query<Ref<Keymap>>,
+    definitions: Query<Ref<CommandDefinition>>,
+    locales: Query<Ref<ResolvedLocale>>,
+    overrides: Query<Ref<ShortcutOverridesDocument>>,
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
@@ -187,7 +193,10 @@ fn probe_press(
             .remove::<Deadline<ProbeExpireDeadline>>();
         return;
     }
-    let timeout_ms = bindings.chord_timeout_ms();
+    let timeout_ms = keymaps
+        .single()
+        .map(|keymap| keymap.chord_timeout_ms)
+        .unwrap_or_default();
     if ProbeEval::is_pending(*phase) && ProbeEval::exceeded(*pending_at, pressed_at_ms, timeout_ms)
     {
         sequence.0.clear();
@@ -196,8 +205,27 @@ fn probe_press(
     }
     let context = context.unwrap_or(KeyContext::NONE);
     let was_pending = ProbeEval::is_pending(*phase);
-    let groups = bindings.groups(context);
-    let resolver = super::GroupResolver(&groups);
+    let groups = match keymaps.single() {
+        Ok(keymap) => {
+            let locale = locales
+                .iter()
+                .next()
+                .map(|locale| locale.0.clone())
+                .unwrap_or_else(Locale::preferred);
+            let definition_refs = definitions.iter().collect::<Vec<_>>();
+            let override_doc = overrides.single().ok();
+            ProjectedCatalog::from((
+                &*keymap,
+                definition_refs.as_slice(),
+                &locale,
+                override_doc.as_deref(),
+                context,
+            ))
+            .groups
+        }
+        Err(_) => Vec::new(),
+    };
+    let resolver = GroupResolver(&groups);
     let resolved_outcome = if was_pending {
         let exact = vec![sequence.0[0].clone(), stroke.clone()];
         let stripped = vec![
@@ -265,11 +293,14 @@ fn expire_probe(
         ),
         With<Shortcuts>,
     >,
-    bindings: CanonicalBindings,
+    keymaps: Query<&Keymap>,
     mut commands: Commands,
 ) {
     let now = UnixMillis::now().0;
-    let timeout_ms = bindings.chord_timeout_ms();
+    let timeout_ms = keymaps
+        .single()
+        .map(|keymap| keymap.chord_timeout_ms)
+        .unwrap_or_default();
     for (entity, mut sequence, mut phase, mut pending_at) in &mut views {
         if !ProbeEval::is_pending(*phase) || !ProbeEval::expired(*pending_at, now, timeout_ms) {
             continue;

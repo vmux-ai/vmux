@@ -3,8 +3,10 @@ use vmux_markdown::{FrontmatterMetadata, PropertyKind};
 
 #[cfg(feature = "host")]
 pub use frontmatter::Frontmatter;
+#[cfg(all(test, feature = "host"))]
+pub(crate) use links::NoteBlocks;
 #[cfg(feature = "host")]
-pub(crate) use links::{LinkText, NoteBlocks, VaultLinkPath};
+pub(crate) use links::{LinkText, VaultLinkPath};
 
 #[cfg(feature = "host")]
 mod frontmatter;

@@ -1,21 +1,22 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::{Operation, OperationCompleted, OperationState, Revision};
 use vmux_store::{State, StoreWriteResult};
 
 use crate::snapshot::ExtensionGrants;
 
 use super::model::{
-    Association, CatalogStore, Changed, CleanupRequest, Enabled, ExtensionSchedule, ExtensionSet,
-    Grants, HostPermissions, Id, InstallOwner, Installing, LoadCompleted, LoadRequest, Loaded,
+    Association, CatalogStore, Changed, CleanupRequest, Enabled, ExtensionSchedule, Grants,
+    HostPermissions, Id, InstallOwner, Installing, LoadCompleted, LoadRequest, Loaded,
     OptionalHostPermissions, OptionalPermissions, Package, PendingInstall, Permissions,
     PreparedEvidence, ProfileId, Root, RootScope, Scope, Seed, SourceHash, Ticket, WriteCompleted,
     WriteError,
 };
 use super::pipeline::ReleasedInstall;
-use super::reconcile::Reconciler;
-use super::{Clock, Pending, Queued, Reconcile, RepairRequired, RepairSuspended, Writing};
+use super::{
+    CatalogSnapshot, Clock, Pending, Queued, Reconcile, RepairRequired, RepairSuspended,
+    ResolvePhase, Writing,
+};
 
 pub(super) struct ResolvePlugin;
 
@@ -31,11 +32,15 @@ impl Plugin for ResolvePlugin {
                 ),
                 restore,
                 finish.run_if(any_with_component::<Writing>),
-                reconcile,
-                evidence.run_if(any_with_component::<PreparedEvidence>),
             )
                 .chain()
-                .in_set(ExtensionSet::Resolve),
+                .in_set(ResolvePhase::Prepare),
+        )
+        .add_systems(
+            ExtensionSchedule,
+            evidence
+                .run_if(any_with_component::<PreparedEvidence>)
+                .in_set(ResolvePhase::Evidence),
         )
         .add_observer(start);
     }
@@ -90,6 +95,7 @@ fn reset(
             .entity(owner)
             .remove::<(
                 Loaded,
+                CatalogSnapshot,
                 Writing,
                 WriteError,
                 Seed,
@@ -285,42 +291,14 @@ fn restore(
     }
 }
 
-#[derive(SystemParam)]
-struct WriteEffects<'w, 's> {
-    installs: Query<'w, 's, &'static PendingInstall>,
-    updates: MessageWriter<'w, Reconcile>,
-    changed: MessageWriter<'w, Changed>,
-    cleanup: MessageWriter<'w, CleanupRequest>,
-}
-
-impl WriteEffects<'_, '_> {
-    fn publish_success(&mut self, ticket: &Ticket, writing: &Writing, revision: Revision) {
-        self.updates.write(Reconcile {
-            ticket: ticket.clone(),
-            snapshot: writing.snapshot.clone(),
-            revision,
-        });
-        self.changed.write(Changed(ticket.owner));
-        if let Some((id, profile)) = &writing.cleanup {
-            self.cleanup.write(CleanupRequest {
-                ticket: ticket.clone(),
-                id: id.clone(),
-                profile: profile.clone(),
-                package: !self
-                    .installs
-                    .iter()
-                    .any(|install| install.ticket == *ticket && install.id == *id)
-                    && !writing.snapshot.entries.iter().any(|entry| entry.id == *id),
-            });
-        }
-    }
-}
-
 fn finish(
     mut completed: PopulatedMessageReader<WriteCompleted>,
     mut roots: Query<(RootScope, &Writing, &mut State, &mut Revision)>,
     states: Query<&OperationState>,
-    mut effects: WriteEffects,
+    installs: Query<&PendingInstall>,
+    mut updates: MessageWriter<Reconcile>,
+    mut changed: MessageWriter<Changed>,
+    mut cleanup: MessageWriter<CleanupRequest>,
     mut commands: Commands,
 ) {
     for completion in completed.read() {
@@ -362,7 +340,23 @@ fn finish(
                 commands
                     .entity(ticket.owner)
                     .remove::<(WriteError, RepairRequired, RepairSuspended)>();
-                effects.publish_success(ticket, writing, *revision);
+                updates.write(Reconcile {
+                    ticket: ticket.clone(),
+                    snapshot: writing.snapshot.clone(),
+                    revision: *revision,
+                });
+                changed.write(Changed(ticket.owner));
+                if let Some((id, profile)) = &writing.cleanup {
+                    cleanup.write(CleanupRequest {
+                        ticket: ticket.clone(),
+                        id: id.clone(),
+                        profile: profile.clone(),
+                        package: !installs
+                            .iter()
+                            .any(|install| install.ticket == *ticket && install.id == *id)
+                            && !writing.snapshot.entries.iter().any(|entry| entry.id == *id),
+                    });
+                }
             }
             Err(error) => {
                 if writing.managed {
@@ -400,12 +394,6 @@ fn finish(
             .entity(completion.operation)
             .try_remove::<(Pending, Queued)>();
         commands.entity(ticket.owner).remove::<Writing>();
-    }
-}
-
-fn reconcile(mut updates: PopulatedMessageReader<Reconcile>, mut reconciler: Reconciler) {
-    for update in updates.read() {
-        reconciler.apply(update);
     }
 }
 

@@ -7,11 +7,12 @@ use vmux_ecs::{
 };
 use vmux_job::{BlockingTaskFailed, JobSet};
 
+use crate::core::Scope;
 use crate::filesystem::{MaterializeCompleted, MaterializeRequest};
 use crate::host::Binding;
 use crate::webstore::ChromeWebStore;
 use crate::{
-    Catalog, ExtensionSet, InstallOwner, PendingInstall, catalog::ExtensionCatalog, store,
+    ExtensionSet, InstallOwner, Loaded, PendingInstall, Root, catalog::ExtensionCatalog, store,
 };
 
 use jobs::{
@@ -121,8 +122,7 @@ fn apply_progress(
 
 fn start(
     mut requests: PopulatedMessageReader<ExtensionInstallRequest>,
-    root: Single<Entity, With<Binding>>,
-    source: Catalog,
+    root: Single<(Entity, &Root, &Scope, Has<Loaded>), With<Binding>>,
     profiles: Query<vmux_profile::ActiveProfileQuery>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -131,16 +131,18 @@ fn start(
         return;
     };
     let profile = &current.profile.0;
-    let Some(ticket) = source.ticket(*root).filter(|ticket| source.ready(ticket)) else {
+    let (root_entity, root_dir, scope, loaded) = *root;
+    if root_dir.0 != scope.0.directory || !loaded {
         return;
-    };
+    }
+    let ticket = &scope.0;
     for request in requests.read() {
         let operation = commands
             .spawn((
                 OperationBundle::try_new("extension.install")
                     .unwrap()
                     .running(),
-                OperationTarget::new(*root),
+                OperationTarget::new(root_entity),
                 Name::new("Extension install"),
                 ExtensionInstallOperation,
                 PendingExtensionInstall::from(request),

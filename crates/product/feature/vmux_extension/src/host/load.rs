@@ -4,7 +4,7 @@ use bevy_ecs::prelude::Component;
 use vmux_path::BoundedFile;
 
 use crate::filesystem::FileStore;
-use crate::{Catalog, Evidence, ExtensionManifest, PreparedEvidence, snapshot};
+use crate::{Evidence, ExtensionManifest, PreparedEvidence, ProjectedExtensionsUiState, snapshot};
 
 use super::bridge::{BridgeAuthorization, BridgeRegistration};
 use super::runtime::{self, PreparedRuntime};
@@ -47,7 +47,8 @@ pub(crate) struct PreparedRuntimeSnapshot<'a> {
 
 impl From<PreparedRuntimeSnapshot<'_>> for vmux_api::extension::ExtensionsUiState {
     fn from(input: PreparedRuntimeSnapshot<'_>) -> Self {
-        let mut state = Catalog::project_ui_state(input.index, input.profile, input.loaded);
+        let mut state =
+            ProjectedExtensionsUiState::from((input.index, input.profile, input.loaded)).0;
         let Some(runtimes) = input.runtimes else {
             return state;
         };
@@ -187,10 +188,9 @@ impl CatalogPermissionsMigration<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Catalog, CorePlugin, ExtensionSchedule, Root, Seed};
+    use crate::{CatalogSnapshot, CorePlugin, ExtensionSchedule, Root, Seed};
     use bevy_app::prelude::App;
     use bevy_ecs::prelude::World;
-    use bevy_ecs::system::SystemState;
     use vmux_ecs::time::TimePlugin;
 
     #[test]
@@ -401,14 +401,25 @@ mod tests {
             .spawn((Root(root.path().to_path_buf()), Seed(Ok(index))))
             .id();
         app.world_mut().run_schedule(ExtensionSchedule);
-        let mut catalog = SystemState::<Catalog>::new(app.world_mut());
-        let initial = catalog.get(app.world()).unwrap().snapshot(owner).unwrap();
+        let initial = app
+            .world()
+            .get::<CatalogSnapshot>(owner)
+            .unwrap()
+            .index
+            .clone()
+            .unwrap();
         let evidence = CatalogPermissionsMigration(root.path())
             .migrate(&initial)
             .unwrap();
         app.world_mut().entity_mut(owner).insert(evidence);
         app.world_mut().run_schedule(ExtensionSchedule);
-        let migrated = catalog.get(app.world()).unwrap().snapshot(owner).unwrap();
+        let migrated = app
+            .world()
+            .get::<CatalogSnapshot>(owner)
+            .unwrap()
+            .index
+            .clone()
+            .unwrap();
 
         assert_eq!(migrated.entries[0].permissions, ["storage"]);
         assert_eq!(

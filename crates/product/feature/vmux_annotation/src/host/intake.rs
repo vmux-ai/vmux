@@ -10,10 +10,10 @@ use vmux_api::annotation::{
     AnnotationDeleteRequest, AnnotationDraft, AnnotationDraftBodyRequest,
     AnnotationDraftCancelRequest, AnnotationDraftCommitRequest, AnnotationDraftOpenRequest,
     AnnotationDragEndRequest, AnnotationDragOrigin, AnnotationDragPreview,
-    AnnotationDragStartRequest, AnnotationHoverClearRequest, AnnotationModeToggleRequest,
-    AnnotationPointerMoveRequest, AnnotationQuickNoteBodyRequest, AnnotationStatus,
-    AnnotationStatusRequest, AnnotationTool, AnnotationTrayToggleRequest, AnnotationUpdateRequest,
-    VisualRegion,
+    AnnotationDragStartRequest, AnnotationHoverClearRequest, AnnotationItem,
+    AnnotationModeToggleRequest, AnnotationPointerMoveRequest, AnnotationQuickNoteBodyRequest,
+    AnnotationStatus, AnnotationStatusRequest, AnnotationTool, AnnotationTrayToggleRequest,
+    AnnotationUpdateRequest, VisualRegion,
 };
 use vmux_ecs::{DomainSet, PipelinePlugin, UiEvent};
 
@@ -21,7 +21,7 @@ use super::enrich::{
     CachedDomNode, HOVER_CACHE_TTL_SECS, HoverHitQuery, HoverSnapshotCache, HoverSnapshotRequest,
     NormalizedUrl,
 };
-use super::store::{AnnotationRecord, AnnotationRecords, AnnotationState, WallTimestamp};
+use super::store::{AnnotationCreated, AnnotationRecord, AnnotationState, WallTimestamp};
 
 const DRAG_MIN_BP: u16 = 120;
 
@@ -327,19 +327,35 @@ fn on_draft_body(
 
 fn on_draft_commit(
     _trigger: On<UiEvent<AnnotationDraftCommitRequest>>,
-    mut records: AnnotationRecords,
+    mut state: Single<&mut AnnotationState>,
+    mut commands: Commands,
 ) {
-    let Some(draft) = records.state.draft.take() else {
+    let Some(draft) = state.draft.take() else {
         return;
     };
-    if records
-        .create(draft.anchor.clone(), draft.body.clone())
-        .is_none()
-    {
-        records.state.draft = Some(draft);
+    let trimmed = draft.body.trim().to_string();
+    if trimmed.is_empty() {
+        state.draft = Some(draft);
         return;
     }
-    records.state.dirty_ui = true;
+    let number = state.next_number.max(1);
+    state.next_number = number.saturating_add(1);
+    let now = WallTimestamp(SystemTime::now()).secs();
+    let item = AnnotationItem {
+        id: format!("ann-{}-{number}", state.active_space_id),
+        number,
+        space_id: state.active_space_id.clone(),
+        anchor: draft.anchor,
+        body: trimmed,
+        status: AnnotationStatus::Open,
+        created_at_secs: now,
+        updated_at_secs: now,
+    };
+    commands.spawn(AnnotationRecord { item: item.clone() });
+    commands.trigger(AnnotationCreated(item));
+    state.dirty_store = true;
+    state.dirty_ui = true;
+    state.last_error = None;
 }
 
 fn on_draft_cancel(
@@ -361,14 +377,35 @@ fn on_quick_note_body(
     state.dirty_ui = true;
 }
 
-fn on_create(trigger: On<UiEvent<AnnotationCreateRequest>>, mut records: AnnotationRecords) {
+fn on_create(
+    trigger: On<UiEvent<AnnotationCreateRequest>>,
+    mut state: Single<&mut AnnotationState>,
+    mut commands: Commands,
+) {
     let req = &trigger.event().payload;
-    if records
-        .create(req.anchor.clone(), req.body.clone())
-        .is_some()
-    {
-        records.state.quick_note_draft.clear();
+    let trimmed = req.body.trim().to_string();
+    if trimmed.is_empty() {
+        return;
     }
+    let number = state.next_number.max(1);
+    state.next_number = number.saturating_add(1);
+    let now = WallTimestamp(SystemTime::now()).secs();
+    let item = AnnotationItem {
+        id: format!("ann-{}-{number}", state.active_space_id),
+        number,
+        space_id: state.active_space_id.clone(),
+        anchor: req.anchor.clone(),
+        body: trimmed,
+        status: AnnotationStatus::Open,
+        created_at_secs: now,
+        updated_at_secs: now,
+    };
+    commands.spawn(AnnotationRecord { item: item.clone() });
+    commands.trigger(AnnotationCreated(item));
+    state.dirty_store = true;
+    state.dirty_ui = true;
+    state.last_error = None;
+    state.quick_note_draft.clear();
 }
 
 fn on_update(

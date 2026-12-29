@@ -1,18 +1,41 @@
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use bevy_app::prelude::*;
+use bevy_ecs::message::MessageReader;
 use bevy_ecs::prelude::*;
-use bevy_ecs::{message::MessageReader, system::SystemParam};
-use bevy_window::Window;
-use vmux_cef::prelude::*;
-use vmux_contract::launcher::RendersLauncherPanel;
-use vmux_ecs::PageMetadata;
-use vmux_ecs::page::HostsPage;
+use vmux_api::command_bar::{
+    CommandBarPickRow, CommandBarPicker, CommandBarTab, CommandBarUiState, OpenId,
+};
+use vmux_api::open_target::OpenTarget;
+use vmux_ecs::UiStateWrite;
 use vmux_ui::i18n::Locale;
 
-use crate::host::command_bar::panel::CommandBarPanelActive;
+use super::ControllerSet;
 use crate::host::snapshot::{
     CommandBarContextSnapshot, CommandBarPagesSnapshot, CommandBarProjectRoots,
-    CommandBarWorkSnapshot, CommandBarWorkspaceSnapshot,
+    CommandBarWorkSnapshot,
 };
-use crate::{CommandBarOpenRequest, CommandBarProjector, CommandInvocation, ResolvedLocale};
+use crate::{
+    CommandBarOpenProjection, CommandBarOpenRequest, CommandBarProjector, CommandInvocation,
+    ResolvedLocale,
+};
+
+pub(super) struct RequestsPlugin;
+
+impl Plugin for RequestsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_observer(project_open).add_systems(
+            Update,
+            (
+                read_toggle_and_edit,
+                read_path_and_commands,
+                read_open_and_dismiss,
+            )
+                .chain()
+                .in_set(ControllerSet::ReadIntents),
+        );
+    }
+}
 
 #[crate::command("command_bar_open")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,127 +69,170 @@ pub(super) struct DismissOnCloseRequest;
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct DismissOnNavigateRequest;
 
-type BrowserPageFilter = Or<(With<WebviewSource>, With<HostsPage>)>;
-
-#[derive(SystemParam)]
-pub(super) struct OpenRequests<'w, 's> {
-    invocations: MessageReader<'w, 's, CommandInvocation>,
-    toggle: MessageReader<'w, 's, CommandBarToggleRequest>,
-    edit_page: MessageReader<'w, 's, CommandBarEditPageRequest>,
-    path: MessageReader<'w, 's, CommandBarPathRequest>,
-    commands: MessageReader<'w, 's, CommandBarCommandsRequest>,
-    open: MessageReader<'w, 's, CommandBarOpenRequest>,
+#[derive(Message, Clone)]
+pub(super) struct CommandBarOpenIntent {
+    pub(super) toggle: bool,
+    pub(super) dismiss: bool,
+    pub(super) dismiss_nav: bool,
+    pub(super) from_open: bool,
+    pub(super) request: CommandBarOpenRequest,
 }
 
-impl OpenRequests<'_, '_> {
-    pub(super) fn read(&mut self) -> (bool, bool, bool, CommandBarOpenRequest) {
-        let mut should_toggle = false;
-        let mut should_dismiss = false;
-        let mut should_dismiss_nav = false;
-        let mut request = CommandBarOpenRequest::default();
-        if self.toggle.read().count() > 0 {
-            should_toggle = true;
-            request.query = Some(String::new());
-        }
-        if self.edit_page.read().count() > 0 {
-            should_toggle = true;
-            request.replace_active_stack = true;
-        }
-        if self.path.read().count() > 0 {
-            should_toggle = true;
-            request.query = Some("/".to_string());
-        }
-        if self.commands.read().count() > 0 {
-            should_toggle = true;
-            request.query = Some(">".to_string());
-        }
-        for open in self.open.read() {
-            should_toggle = true;
-            request.replace_active_stack |= open.replace_active_stack;
-            request.keep_open |= open.keep_open || open.query.is_some() || open.picker.is_some();
-            if open.query.is_some() {
-                request.query.clone_from(&open.query);
-            }
-            if open.picker.is_some() {
-                request.picker.clone_from(&open.picker);
-                request.picks.clone_from(&open.picks);
-                request.picker_label.clone_from(&open.picker_label);
-                request
-                    .picker_placeholder
-                    .clone_from(&open.picker_placeholder);
-                request.picker_typed = open.picker_typed;
-                request.picker_numbered = open.picker_numbered;
-            }
-        }
-        for invocation in self.invocations.read() {
-            if DismissOnCloseRequest::try_from(invocation).is_ok() {
-                should_dismiss = true;
-            } else if DismissOnNavigateRequest::try_from(invocation).is_ok() {
-                should_dismiss_nav = true;
-            }
-        }
-        (should_toggle, should_dismiss, should_dismiss_nav, request)
+#[derive(EntityEvent)]
+pub(super) struct ProjectCommandBarOpen {
+    #[event_target]
+    pub(super) layout: Entity,
+    pub(super) url: String,
+    pub(super) tabs: Vec<CommandBarTab>,
+    pub(super) replace_active_stack: bool,
+    pub(super) picker: Option<CommandBarPicker>,
+    pub(super) picks: Vec<CommandBarPickRow>,
+    pub(super) picker_label: String,
+    pub(super) picker_placeholder: String,
+    pub(super) picker_typed: bool,
+    pub(super) picker_numbered: bool,
+}
+
+fn read_toggle_and_edit(
+    mut toggle: MessageReader<CommandBarToggleRequest>,
+    mut edit_page: MessageReader<CommandBarEditPageRequest>,
+    mut intents: MessageWriter<CommandBarOpenIntent>,
+) {
+    if toggle.read().count() > 0 {
+        intents.write(CommandBarOpenIntent {
+            toggle: true,
+            dismiss: false,
+            dismiss_nav: false,
+            from_open: false,
+            request: CommandBarOpenRequest {
+                query: Some(String::new()),
+                ..Default::default()
+            },
+        });
+    }
+    if edit_page.read().count() > 0 {
+        intents.write(CommandBarOpenIntent {
+            toggle: true,
+            dismiss: false,
+            dismiss_nav: false,
+            from_open: false,
+            request: CommandBarOpenRequest {
+                replace_active_stack: true,
+                ..Default::default()
+            },
+        });
     }
 }
 
-#[derive(SystemParam)]
-pub(super) struct OpenSources<'w, 's> {
-    layouts: Query<
-        'w,
-        's,
-        (
-            Entity,
-            Has<CommandBarPanelActive>,
-            Option<&'static HostWindow>,
-        ),
-        With<RendersLauncherPanel>,
-    >,
-    windows: Query<'w, 's, &'static Window>,
-    children: Query<'w, 's, &'static Children>,
-    metadata: Query<'w, 's, &'static PageMetadata, BrowserPageFilter>,
-    pub(super) workspace: Single<'w, 's, &'static CommandBarWorkspaceSnapshot>,
-    pub(super) projects: Single<'w, 's, &'static CommandBarProjectRoots>,
-    pub(super) context: Single<'w, 's, &'static CommandBarContextSnapshot>,
-    pub(super) pages: Single<'w, 's, &'static CommandBarPagesSnapshot>,
-    pub(super) work: Single<'w, 's, &'static CommandBarWorkSnapshot>,
-    pub(super) projector: CommandBarProjector<'w, 's>,
-    locales: Query<'w, 's, &'static ResolvedLocale>,
+fn read_path_and_commands(
+    mut path: MessageReader<CommandBarPathRequest>,
+    mut commands: MessageReader<CommandBarCommandsRequest>,
+    mut intents: MessageWriter<CommandBarOpenIntent>,
+) {
+    if path.read().count() > 0 {
+        intents.write(CommandBarOpenIntent {
+            toggle: true,
+            dismiss: false,
+            dismiss_nav: false,
+            from_open: false,
+            request: CommandBarOpenRequest {
+                query: Some("/".to_string()),
+                ..Default::default()
+            },
+        });
+    }
+    if commands.read().count() > 0 {
+        intents.write(CommandBarOpenIntent {
+            toggle: true,
+            dismiss: false,
+            dismiss_nav: false,
+            from_open: false,
+            request: CommandBarOpenRequest {
+                query: Some(">".to_string()),
+                ..Default::default()
+            },
+        });
+    }
 }
 
-impl OpenSources<'_, '_> {
-    pub(super) fn layout(&self) -> Option<(Entity, bool)> {
-        self.layouts
-            .iter()
-            .find(|(_, _, host)| {
-                host.is_some_and(|host| self.windows.get(host.0).is_ok_and(|window| window.focused))
-            })
-            .or_else(|| self.layouts.iter().next())
-            .map(|(entity, open, _)| (entity, open))
+fn read_open_and_dismiss(
+    mut open_requests: MessageReader<CommandBarOpenRequest>,
+    mut invocations: MessageReader<CommandInvocation>,
+    mut intents: MessageWriter<CommandBarOpenIntent>,
+) {
+    for open in open_requests.read() {
+        intents.write(CommandBarOpenIntent {
+            toggle: true,
+            dismiss: false,
+            dismiss_nav: false,
+            from_open: true,
+            request: open.clone(),
+        });
     }
-
-    pub(super) fn current_url(&self, override_url: Option<String>) -> String {
-        if let Some(url) = override_url {
-            return url;
+    for invocation in invocations.read() {
+        if DismissOnCloseRequest::try_from(invocation).is_ok() {
+            intents.write(CommandBarOpenIntent {
+                toggle: false,
+                dismiss: true,
+                dismiss_nav: false,
+                from_open: false,
+                request: CommandBarOpenRequest::default(),
+            });
+        } else if DismissOnNavigateRequest::try_from(invocation).is_ok() {
+            intents.write(CommandBarOpenIntent {
+                toggle: false,
+                dismiss: false,
+                dismiss_nav: true,
+                from_open: false,
+                request: CommandBarOpenRequest::default(),
+            });
         }
-        self.workspace
-            .stack
-            .and_then(|stack| {
-                let Ok(children) = self.children.get(stack) else {
-                    return None;
-                };
-                children
-                    .iter()
-                    .find_map(|entity| self.metadata.get(entity).ok())
-            })
-            .map(|metadata| metadata.url.clone())
-            .unwrap_or_default()
     }
+}
 
-    pub(super) fn locale(&self) -> Locale {
-        self.locales
-            .iter()
-            .next()
-            .map(|locale| locale.0.clone())
-            .unwrap_or_else(Locale::preferred)
-    }
+fn project_open(
+    trigger: On<ProjectCommandBarOpen>,
+    projects: Query<&CommandBarProjectRoots>,
+    context: Query<&CommandBarContextSnapshot>,
+    pages: Query<&CommandBarPagesSnapshot>,
+    work: Query<&CommandBarWorkSnapshot>,
+    projector: CommandBarProjector,
+    locales: Query<&ResolvedLocale>,
+    mut commands: Commands,
+) {
+    let event = trigger.event();
+    let locale = locales
+        .iter()
+        .next()
+        .map(|locale| locale.0.clone())
+        .unwrap_or_else(Locale::preferred);
+    let target = event.replace_active_stack.then_some(OpenTarget::InPlace);
+    static NEXT_OPEN_ID: AtomicU64 = AtomicU64::new(1);
+    let next_id = NEXT_OPEN_ID.fetch_add(1, Ordering::Relaxed).max(1);
+    let mut payload = projector.project(CommandBarOpenProjection {
+        open_id: OpenId(next_id),
+        native_windowed: false,
+        context: context.iter().next().cloned().unwrap_or_default(),
+        url: event.url.clone(),
+        pages: pages.iter().next().cloned().unwrap_or_default(),
+        projects: projects.iter().next().cloned().unwrap_or_default(),
+        work: work.iter().next().cloned().unwrap_or_default(),
+        locale,
+        tabs: event.tabs.clone(),
+        target,
+    });
+    payload.picker.clone_from(&event.picker);
+    payload.picker_label.clone_from(&event.picker_label);
+    payload
+        .picker_placeholder
+        .clone_from(&event.picker_placeholder);
+    payload.picker_typed = event.picker_typed;
+    payload.picker_numbered = event.picker_numbered;
+    payload.caret_at_end =
+        super::super::palette::PaletteQuery(&payload.url).opens_at_end(payload.picker.as_ref());
+    payload.picks.clone_from(&event.picks);
+    commands.trigger(UiStateWrite::<CommandBarUiState>::from_event(
+        event.layout,
+        &payload,
+    ));
 }

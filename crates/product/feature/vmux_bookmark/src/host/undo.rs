@@ -2,6 +2,7 @@ use std::marker::PhantomData;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
 use serde::{Deserialize, Serialize};
 use vmux_contract::{Bookmark, BookmarkOrder, Folder, Pin};
 use vmux_ecs::{
@@ -9,7 +10,7 @@ use vmux_ecs::{
     UndoApplied, UndoPlugin, UndoSet, Uuid,
 };
 
-use super::{BookmarkEntities, BookmarkRequestSet, SyncPhase};
+use super::{BookmarkRequestSet, SyncPhase};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeletedBookmark {
@@ -70,7 +71,7 @@ impl Plugin for BookmarkUndoPlugin {
 
 fn restore_entry(
     mut applied: PopulatedMessageReader<UndoApplied<DeletedBookmark>>,
-    entities: BookmarkEntities,
+    ids: Query<(Entity, &Uuid)>,
     folders: Query<(), With<Folder>>,
     mut recents: MessageWriter<RecordRecent<String, PageMetadata>>,
     mut commands: Commands,
@@ -78,10 +79,17 @@ fn restore_entry(
     for event in applied.read() {
         let deleted = &event.entry.payload;
         let folder_entity = deleted.folder_uuid.as_ref().and_then(|uuid| {
-            let entity = entities.find(uuid)?;
+            let entity = ids
+                .iter()
+                .find(|(_, id)| id.0 == *uuid)
+                .map(|(entity, _)| entity)?;
             folders.get(entity).ok().map(|_| entity)
         });
-        if let Some(existing) = entities.find(&deleted.uuid) {
+        if let Some(existing) = ids
+            .iter()
+            .find(|(_, id)| id.0 == deleted.uuid)
+            .map(|(entity, _)| entity)
+        {
             let mut entity = commands.entity(existing);
             if deleted.was_bookmarked {
                 entity.insert(Bookmark);
@@ -117,7 +125,7 @@ fn restore_entry(
 
 fn reapply_entry(
     mut applied: PopulatedMessageReader<RedoApplied<DeletedBookmark>>,
-    entities: BookmarkEntities,
+    ids: Query<(Entity, &Uuid)>,
     bookmarks: Query<(), With<Bookmark>>,
     pinned: Query<(), With<Pin>>,
     mut recents: MessageWriter<RemoveRecent<String, PageMetadata>>,
@@ -125,7 +133,11 @@ fn reapply_entry(
 ) {
     for event in applied.read() {
         let deleted = &event.entry.payload;
-        if let Some(entity) = entities.find(&deleted.uuid) {
+        if let Some(entity) = ids
+            .iter()
+            .find(|(_, id)| id.0 == deleted.uuid)
+            .map(|(entity, _)| entity)
+        {
             if bookmarks.get(entity).is_ok() && pinned.get(entity).is_ok() {
                 commands
                     .entity(entity)
@@ -144,17 +156,20 @@ fn reapply_entry(
 
 fn restore_folder(
     mut applied: PopulatedMessageReader<UndoApplied<DeletedFolder>>,
-    entities: BookmarkEntities,
+    ids: Query<(Entity, &Uuid)>,
     folders: Query<(), With<Folder>>,
     mut commands: Commands,
 ) {
     for event in applied.read() {
         let deleted = &event.entry.payload;
-        if entities.find(&deleted.uuid).is_some() {
+        if ids.iter().any(|(_, id)| id.0 == deleted.uuid) {
             continue;
         }
         let parent_entity = deleted.parent_uuid.as_ref().and_then(|uuid| {
-            let entity = entities.find(uuid)?;
+            let entity = ids
+                .iter()
+                .find(|(_, id)| id.0 == *uuid)
+                .map(|(entity, _)| entity)?;
             folders.get(entity).ok().map(|_| entity)
         });
         let mut spawned = commands.spawn((
@@ -171,7 +186,11 @@ fn restore_folder(
         }
         let folder_entity = spawned.id();
         for child_uuid in &deleted.child_uuids {
-            if let Some(child_entity) = entities.find(child_uuid) {
+            if let Some(child_entity) = ids
+                .iter()
+                .find(|(_, id)| id.0 == *child_uuid)
+                .map(|(entity, _)| entity)
+            {
                 commands.entity(child_entity).insert(ChildOf(folder_entity));
             }
         }
@@ -180,20 +199,25 @@ fn restore_folder(
 
 fn reapply_folder(
     mut applied: PopulatedMessageReader<RedoApplied<DeletedFolder>>,
-    entities: BookmarkEntities,
+    ids: Query<(Entity, &Uuid)>,
+    parents: Query<&ChildOf>,
     folders: Query<(), With<Folder>>,
     children: Query<&Children>,
     mut commands: Commands,
 ) {
     for event in applied.read() {
         let deleted = &event.entry.payload;
-        let Some(folder_entity) = entities.find(&deleted.uuid) else {
+        let Some(folder_entity) = ids
+            .iter()
+            .find(|(_, id)| id.0 == deleted.uuid)
+            .map(|(entity, _)| entity)
+        else {
             continue;
         };
         if folders.get(folder_entity).is_err() {
             continue;
         }
-        let parent = entities.parent(folder_entity);
+        let parent = parents.get(folder_entity).ok().map(Relationship::get);
         if let Ok(folder_children) = children.get(folder_entity) {
             for child in folder_children.iter() {
                 if let Some(parent) = parent {

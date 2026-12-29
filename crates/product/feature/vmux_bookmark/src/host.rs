@@ -12,7 +12,7 @@ pub use request::{
     RemoveFolderRequest, RenameFolderRequest, RenameRequest, ReorderPinRequest,
     ShowBookmarkMenuRequest, ToggleFolderRequest, ToggleForUrlRequest, UnpinRequest,
 };
-use runtime::{BookmarkEntities, BookmarkRuntimePlugin};
+use runtime::BookmarkRuntimePlugin;
 pub use tool::BookmarkToolPlugin;
 pub use undo::{DeletedBookmark, DeletedFolder};
 

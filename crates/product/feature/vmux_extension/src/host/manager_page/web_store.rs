@@ -1,5 +1,10 @@
+use std::collections::HashMap;
+
+use crate::host::Binding;
 use crate::webstore::ChromeWebStore;
-use crate::{ExtensionInstallCompleted, ExtensionInstallRequest, OpenManagerRequest};
+use crate::{
+    CatalogSnapshot, ExtensionInstallCompleted, ExtensionInstallRequest, OpenManagerRequest,
+};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::extension::ExtBrowseStoreRequest;
@@ -7,9 +12,15 @@ use vmux_cef::prelude::{
     Browsers, JsEmitEventPlugin, Receive, TransitionCore, WebviewCommittedNavigationEvent,
 };
 use vmux_contract::browser::WebviewLoadCompleted;
-use vmux_ecs::{PipelinePlugin, PresentSet, UiEvent, UiIpcEventPlugin};
+use vmux_contract::layout::surface::Browser;
+use vmux_ecs::{PageMetadata, PipelinePlugin, PresentSet, UiEvent, UiIpcEventPlugin};
+use vmux_profile::ActiveProfileQuery;
 
 use super::super::template::Template;
+
+const ADD_CHANNEL: &str = "vmux-add-extension";
+const MANAGE_CHANNEL: &str = "vmux-manage-extension";
+const INJECTOR_JS: &str = include_str!("../add_to_vmux.js");
 
 pub(super) struct WebStorePlugin;
 
@@ -64,84 +75,6 @@ struct AddExtensionRequest {
     nonce: String,
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct WebStoreInjection<'w, 's> {
-    browsers: NonSend<'w, Browsers>,
-    entities: Query<'w, 's, ()>,
-    injectors: Query<'w, 's, &'static WebStoreInjector>,
-    profiles: Query<'w, 's, vmux_profile::ActiveProfileQuery>,
-    roots: Query<'w, 's, Entity, With<crate::host::Binding>>,
-    catalog: crate::Catalog<'w, 's>,
-    commands: Commands<'w, 's>,
-}
-
-impl WebStoreInjection<'_, '_> {
-    const ADD_CHANNEL: &'static str = "vmux-add-extension";
-    const MANAGE_CHANNEL: &'static str = "vmux-manage-extension";
-    const INJECTOR_JS: &'static str = include_str!("../add_to_vmux.js");
-
-    fn inject(
-        &mut self,
-        webview: Entity,
-        url: &str,
-        rotate: bool,
-        frame_injectors: &mut std::collections::HashMap<Entity, Option<WebStoreInjector>>,
-    ) {
-        if !self.entities.contains(webview) {
-            return;
-        }
-        if !WebStoreUrl(url).matches() {
-            frame_injectors.insert(webview, None);
-            self.commands
-                .entity(webview)
-                .try_remove::<WebStoreInjector>();
-            return;
-        }
-        let extension_id = ChromeWebStore::try_from(url).ok().map(|store| store.0);
-        let existing = match frame_injectors.get(&webview) {
-            Some(cached) => cached.as_ref(),
-            None => self.injectors.get(webview).ok(),
-        };
-        let injector = WebStoreInjector::resolve(existing, extension_id, rotate);
-        let nonce = injector.nonce.clone();
-        let has_extension = injector.extension_id.is_some();
-        frame_injectors.insert(webview, Some(injector.clone()));
-        self.commands.entity(webview).try_insert(injector);
-        if !has_extension {
-            return;
-        }
-        let Ok(current) = self.profiles.single() else {
-            return;
-        };
-        let profile = current.profile.0.id();
-        let Ok(root) = self.roots.single() else {
-            return;
-        };
-        let Ok(index) = self.catalog.snapshot(root) else {
-            return;
-        };
-        let installed = index
-            .entries
-            .iter()
-            .filter(|entry| entry.installed_for(profile))
-            .map(|entry| entry.id.as_str())
-            .collect::<Vec<_>>();
-        let replacements = [
-            (
-                "__VMUX_WEBSTORE_INSTALLED__",
-                serde_json::to_string(&installed).expect("serializable extension list"),
-            ),
-            (
-                "__VMUX_WEBSTORE_NONCE__",
-                serde_json::to_string(&nonce).expect("serializable web store nonce"),
-            ),
-        ];
-        if let Ok(script) = Template::new(Self::INJECTOR_JS).render(&replacements) {
-            self.browsers.execute_js(&webview, &script);
-        }
-    }
-}
-
 fn browse_request(
     trigger: On<UiEvent<ExtBrowseStoreRequest>>,
     mut requests: MessageWriter<vmux_contract::OpenRequest>,
@@ -183,33 +116,141 @@ impl WebStoreUrl<'_> {
 
 fn inject_on_navigation(
     mut events: PopulatedMessageReader<WebviewCommittedNavigationEvent>,
-    mut injection: WebStoreInjection,
+    browsers: NonSend<Browsers>,
+    entities: Query<()>,
+    injectors: Query<&WebStoreInjector>,
+    profiles: Query<ActiveProfileQuery>,
+    roots: Query<&CatalogSnapshot, With<Binding>>,
+    mut commands: Commands,
 ) {
-    let mut frame_injectors = std::collections::HashMap::new();
+    let mut frame_injectors: HashMap<Entity, Option<WebStoreInjector>> = HashMap::new();
     for event in events.read() {
         if !event.is_main_frame {
             continue;
         }
-        injection.inject(
-            event.webview,
-            &event.url,
-            event.transition == TransitionCore::Reload,
-            &mut frame_injectors,
-        );
+        let webview = event.webview;
+        let url = event.url.as_str();
+        let rotate = event.transition == TransitionCore::Reload;
+        if !entities.contains(webview) {
+            continue;
+        }
+        if !WebStoreUrl(url).matches() {
+            frame_injectors.insert(webview, None);
+            commands.entity(webview).try_remove::<WebStoreInjector>();
+            continue;
+        }
+        let extension_id = ChromeWebStore::try_from(url).ok().map(|store| store.0);
+        let existing = match frame_injectors.get(&webview) {
+            Some(cached) => cached.as_ref(),
+            None => injectors.get(webview).ok(),
+        };
+        let injector = WebStoreInjector::resolve(existing, extension_id, rotate);
+        let nonce = injector.nonce.clone();
+        let has_extension = injector.extension_id.is_some();
+        frame_injectors.insert(webview, Some(injector.clone()));
+        commands.entity(webview).try_insert(injector);
+        if !has_extension {
+            continue;
+        }
+        let Ok(current) = profiles.single() else {
+            continue;
+        };
+        let profile = current.profile.0.id();
+        let Ok(catalog) = roots.single() else {
+            continue;
+        };
+        let Ok(index) = &catalog.index else {
+            continue;
+        };
+        let installed = index
+            .entries
+            .iter()
+            .filter(|entry| entry.installed_for(profile))
+            .map(|entry| entry.id.as_str())
+            .collect::<Vec<_>>();
+        let (Ok(installed_json), Ok(nonce_json)) = (
+            serde_json::to_string(&installed),
+            serde_json::to_string(&nonce),
+        ) else {
+            continue;
+        };
+        let replacements = [
+            ("__VMUX_WEBSTORE_INSTALLED__", installed_json),
+            ("__VMUX_WEBSTORE_NONCE__", nonce_json),
+        ];
+        if let Ok(script) = Template::new(INJECTOR_JS).render(&replacements) {
+            browsers.execute_js(&webview, &script);
+        }
     }
 }
 
 fn inject_on_load(
     mut events: PopulatedMessageReader<WebviewLoadCompleted>,
-    browser_meta: Query<&vmux_ecs::PageMetadata, With<vmux_contract::layout::surface::Browser>>,
-    mut injection: WebStoreInjection,
+    browser_meta: Query<&PageMetadata, With<Browser>>,
+    browsers: NonSend<Browsers>,
+    entities: Query<()>,
+    injectors: Query<&WebStoreInjector>,
+    profiles: Query<ActiveProfileQuery>,
+    roots: Query<&CatalogSnapshot, With<Binding>>,
+    mut commands: Commands,
 ) {
-    let mut frame_injectors = std::collections::HashMap::new();
+    let mut frame_injectors: HashMap<Entity, Option<WebStoreInjector>> = HashMap::new();
     for event in events.read() {
         let Ok(meta) = browser_meta.get(event.webview) else {
             continue;
         };
-        injection.inject(event.webview, &meta.url, false, &mut frame_injectors);
+        let webview = event.webview;
+        let url = meta.url.as_str();
+        if !entities.contains(webview) {
+            continue;
+        }
+        if !WebStoreUrl(url).matches() {
+            frame_injectors.insert(webview, None);
+            commands.entity(webview).try_remove::<WebStoreInjector>();
+            continue;
+        }
+        let extension_id = ChromeWebStore::try_from(url).ok().map(|store| store.0);
+        let existing = match frame_injectors.get(&webview) {
+            Some(cached) => cached.as_ref(),
+            None => injectors.get(webview).ok(),
+        };
+        let injector = WebStoreInjector::resolve(existing, extension_id, false);
+        let nonce = injector.nonce.clone();
+        let has_extension = injector.extension_id.is_some();
+        frame_injectors.insert(webview, Some(injector.clone()));
+        commands.entity(webview).try_insert(injector);
+        if !has_extension {
+            continue;
+        }
+        let Ok(current) = profiles.single() else {
+            continue;
+        };
+        let profile = current.profile.0.id();
+        let Ok(catalog) = roots.single() else {
+            continue;
+        };
+        let Ok(index) = &catalog.index else {
+            continue;
+        };
+        let installed = index
+            .entries
+            .iter()
+            .filter(|entry| entry.installed_for(profile))
+            .map(|entry| entry.id.as_str())
+            .collect::<Vec<_>>();
+        let (Ok(installed_json), Ok(nonce_json)) = (
+            serde_json::to_string(&installed),
+            serde_json::to_string(&nonce),
+        ) else {
+            continue;
+        };
+        let replacements = [
+            ("__VMUX_WEBSTORE_INSTALLED__", installed_json),
+            ("__VMUX_WEBSTORE_NONCE__", nonce_json),
+        ];
+        if let Ok(script) = Template::new(INJECTOR_JS).render(&replacements) {
+            browsers.execute_js(&webview, &script);
+        }
     }
 }
 
@@ -230,13 +271,13 @@ fn add(
         return;
     }
     match request.channel.as_str() {
-        WebStoreInjection::ADD_CHANNEL => {
+        ADD_CHANNEL => {
             installs.write(ExtensionInstallRequest {
                 source: id,
                 requester: Some(trigger.event().webview),
             });
         }
-        WebStoreInjection::MANAGE_CHANNEL => {
+        MANAGE_CHANNEL => {
             manager.write(OpenManagerRequest);
         }
         _ => {}
@@ -266,7 +307,7 @@ mod tests {
 
     #[test]
     fn web_store_injector_renders_without_page_globals() {
-        let source = Template::new(WebStoreInjection::INJECTOR_JS)
+        let source = Template::new(INJECTOR_JS)
             .render(&[
                 ("__VMUX_WEBSTORE_INSTALLED__", "[]".into()),
                 ("__VMUX_WEBSTORE_NONCE__", "\"nonce\"".into()),
@@ -315,7 +356,7 @@ mod tests {
         app.world_mut().trigger(Receive {
             webview,
             payload: AddExtensionRequest {
-                channel: WebStoreInjection::ADD_CHANNEL.into(),
+                channel: ADD_CHANNEL.into(),
                 id: id_a.clone(),
                 nonce: "live-nonce".into(),
             },
@@ -335,7 +376,7 @@ mod tests {
         app.world_mut().trigger(Receive {
             webview,
             payload: AddExtensionRequest {
-                channel: WebStoreInjection::ADD_CHANNEL.into(),
+                channel: ADD_CHANNEL.into(),
                 id: id_a.clone(),
                 nonce: "live-nonce".into(),
             },
@@ -349,7 +390,7 @@ mod tests {
         app.world_mut().trigger(Receive {
             webview,
             payload: AddExtensionRequest {
-                channel: WebStoreInjection::ADD_CHANNEL.into(),
+                channel: ADD_CHANNEL.into(),
                 id: id_b.clone(),
                 nonce: "wrong-nonce".into(),
             },
@@ -363,7 +404,7 @@ mod tests {
         app.world_mut().trigger(Receive {
             webview,
             payload: AddExtensionRequest {
-                channel: WebStoreInjection::ADD_CHANNEL.into(),
+                channel: ADD_CHANNEL.into(),
                 id: id_b.clone(),
                 nonce: "live-nonce".into(),
             },

@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_api::inspect::{InspectorEffectKind, MutationActor};
+use vmux_api::inspect::{InspectorEffect, InspectorEffectKind, MutationActor};
 use vmux_ecs::{OperationTarget, UiEvent};
 use vmux_inspect::{
     InspectProbeUpdateSet, MUTATION_BUILD_ENABLED, MutateComponentReply, MutateComponentRequest,
@@ -8,7 +8,6 @@ use vmux_inspect::{
 };
 
 use super::InspectorSession;
-use super::session::InspectorSessions;
 use super::socket_bridge::RuntimeTarget;
 use crate::{
     InspectorMutateComponentRequest, InspectorMutationUnlockRequest,
@@ -213,19 +212,21 @@ fn consume_mutate_responses(
                 session.status_error = None;
                 session.mutations.insert(0, record.clone());
                 session.mutations.truncate(16);
-                InspectorSessions::set_effect(
-                    &mut session,
-                    InspectorEffectKind::MutatedComponent,
-                    record.mutation_id.clone(),
-                );
+                session.effect = InspectorEffect {
+                    revision: session.effect.revision.wrapping_add(1),
+                    kind: InspectorEffectKind::MutatedComponent,
+                    message: record.mutation_id.clone(),
+                };
+                session.dirty = true;
             }
             Err(error) => {
                 session.status_error = Some(error.clone());
-                InspectorSessions::set_effect(
-                    &mut session,
-                    InspectorEffectKind::Error,
-                    error.clone(),
-                );
+                session.effect = InspectorEffect {
+                    revision: session.effect.revision.wrapping_add(1),
+                    kind: InspectorEffectKind::Error,
+                    message: error.clone(),
+                };
+                session.dirty = true;
             }
         }
     }
@@ -259,19 +260,21 @@ fn consume_rollback_responses(
                 {
                     entry.rolled_back = true;
                 }
-                InspectorSessions::set_effect(
-                    &mut session,
-                    InspectorEffectKind::RolledBackMutation,
-                    resp.mutation_id.clone(),
-                );
+                session.effect = InspectorEffect {
+                    revision: session.effect.revision.wrapping_add(1),
+                    kind: InspectorEffectKind::RolledBackMutation,
+                    message: resp.mutation_id.clone(),
+                };
+                session.dirty = true;
             }
             Err(error) => {
                 session.status_error = Some(error.clone());
-                InspectorSessions::set_effect(
-                    &mut session,
-                    InspectorEffectKind::Error,
-                    error.clone(),
-                );
+                session.effect = InspectorEffect {
+                    revision: session.effect.revision.wrapping_add(1),
+                    kind: InspectorEffectKind::Error,
+                    message: error.clone(),
+                };
+                session.dirty = true;
             }
         }
     }

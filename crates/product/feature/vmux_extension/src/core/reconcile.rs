@@ -1,65 +1,54 @@
 use std::collections::{HashMap, HashSet};
 
+use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::Revision;
 
 use super::model::{
-    Association, HostPermissions, Icon, Id, Installed, Installing, OptionalHostPermissions,
-    OptionalPermissions, Package, Permissions, Popup, ProfileId, PublicKey, Root, Scope,
-    SourceHash, Version,
+    ExtensionSchedule, HostPermissions, Icon, Id, Installing, OptionalHostPermissions,
+    OptionalPermissions, Package, Permissions, Popup, PublicKey, Root, Scope, SourceHash, Version,
 };
-use super::{Catalog, Reconcile};
+use super::reconcile_prune::{PrunePackages, ReconcileAssociations, ReconcilePrunePlugin};
+use super::{CatalogSnapshot, Reconcile, ResolvePhase};
 
-#[derive(SystemParam)]
-pub(super) struct Reconciler<'w, 's> {
-    pub(super) roots: Query<'w, 's, (&'static Root, &'static Scope)>,
-    pub(super) catalog: Catalog<'w, 's>,
-    pub(super) packages: Query<
-        'w,
-        's,
+pub(super) struct ReconcilePlugin;
+
+impl Plugin for ReconcilePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(ReconcilePrunePlugin)
+            .add_systems(ExtensionSchedule, reconcile.in_set(ResolvePhase::Reconcile));
+    }
+}
+
+fn reconcile(
+    mut updates: PopulatedMessageReader<Reconcile>,
+    roots: Query<(&Root, &Scope, Option<&CatalogSnapshot>)>,
+    packages: Query<
         (
             Entity,
-            &'static Id,
-            &'static ChildOf,
-            &'static Revision,
+            &Id,
+            &ChildOf,
+            &Revision,
             Has<Version>,
-            Option<&'static Installing>,
+            Option<&Installing>,
         ),
         With<Package>,
     >,
-    pub(super) associations: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static ProfileId,
-            &'static ChildOf,
-            Option<&'static Revision>,
-            Has<Installed>,
-        ),
-        With<Association>,
-    >,
-    pub(super) commands: Commands<'w, 's>,
-}
-
-impl Reconciler<'_, '_> {
-    pub(super) fn apply(&mut self, update: &Reconcile) {
-        if !self
-            .roots
-            .get(update.ticket.owner)
-            .is_ok_and(|(root, scope)| {
-                root.0 == update.ticket.directory && scope.0 == update.ticket
-            })
-        {
-            return;
+    mut commands: Commands,
+) {
+    for update in updates.read() {
+        let Ok((root, scope, snapshot)) = roots.get(update.ticket.owner) else {
+            continue;
+        };
+        if root.0 != update.ticket.directory || scope.0 != update.ticket {
+            continue;
         }
-        let before = self
-            .catalog
-            .snapshot(update.ticket.owner)
+        let before = snapshot
+            .and_then(|snap| snap.index.as_ref().ok())
+            .cloned()
             .unwrap_or_default();
         let mut existing = HashMap::new();
-        for (entity, id, parent, revision, committed, installing) in &self.packages {
+        for (entity, id, parent, revision, committed, installing) in &packages {
             if parent.parent() == update.ticket.owner {
                 existing.insert(
                     id.0.clone(),
@@ -72,25 +61,26 @@ impl Reconciler<'_, '_> {
             let previous = before
                 .entries
                 .iter()
-                .find(|previous| previous.id == entry.id);
+                .find(|previous| previous.id == entry.id)
+                .cloned();
             let (entity, revision) = match existing.get(&entry.id) {
                 Some((entity, revision, _, _)) => (
                     *entity,
-                    if previous == Some(entry) {
+                    if previous.as_ref() == Some(entry) {
                         *revision
                     } else {
                         update.revision
                     },
                 ),
                 None => (
-                    self.commands
+                    commands
                         .spawn((Package, Id(entry.id.clone()), ChildOf(update.ticket.owner)))
                         .id(),
                     update.revision,
                 ),
             };
             retained.insert(entity);
-            self.commands.entity(entity).insert((
+            commands.entity(entity).insert((
                 Name::new(if entry.name.is_empty() {
                     entry.id.clone()
                 } else {
@@ -107,8 +97,13 @@ impl Reconciler<'_, '_> {
                 PublicKey(entry.public_key_b64.clone()),
                 revision,
             ));
-            self.reconcile_associations(entity, entry, previous, update.revision);
+            commands.trigger(ReconcileAssociations {
+                entity,
+                entry: entry.clone(),
+                previous,
+                revision: update.revision,
+            });
         }
-        self.prune_packages(&existing, &retained);
+        commands.trigger(PrunePackages { existing, retained });
     }
 }

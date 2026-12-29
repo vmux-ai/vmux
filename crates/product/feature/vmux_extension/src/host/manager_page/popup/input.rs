@@ -4,14 +4,18 @@ use vmux_api::extension::{
     ExtensionPopupBoundsRequest, ExtensionPopupCloseRequest, ExtensionPopupOpenRequest,
     ExtensionPopupSizeEvent,
 };
-use vmux_cef::prelude::Receive;
+use vmux_cef::prelude::{HostWindow, Receive};
 use vmux_contract::layout::projection::ExtensionPopupSizeProjection;
+use vmux_contract::layout::surface::LayoutCef;
 use vmux_ecs::{KeyboardOwner, UiEvent};
 use vmux_flex::prelude::Visibility;
 
-use super::super::super::model::ExtensionPopup;
-use super::lifecycle::{PopupCloser, PopupLifecycle};
-use super::{DismissRequest, ExtensionPopupBounds, ExtensionPopupSizeRequest, PopupLookup};
+use crate::{CatalogSnapshot, ProfileId, ProjectedExtensionsUiState};
+
+use super::super::super::Binding;
+use super::super::super::model::{ExtensionPopup, ExtensionWindowId};
+use super::lifecycle::{CloseOwnerPopups, ShowPopup};
+use super::{DismissRequest, ExtensionPopupBounds, ExtensionPopupSizeRequest};
 
 pub(super) struct InputPlugin;
 
@@ -25,34 +29,68 @@ impl Plugin for InputPlugin {
     }
 }
 
-fn dismiss(trigger: On<Receive<DismissRequest>>, mut closer: PopupCloser) {
+fn dismiss(
+    trigger: On<Receive<DismissRequest>>,
+    popups: Query<(&ExtensionPopup, Option<&ExtensionWindowId>)>,
+    mut commands: Commands,
+) {
     if trigger.payload.channel != "vmux-extension-popup-close" {
         return;
     }
-    let Ok((_, popup, _, id)) = closer.popups.get(trigger.webview) else {
+    let Ok((popup, id)) = popups.get(trigger.webview) else {
         return;
     };
     if id.is_none_or(|id| id.0 != trigger.payload.window_id) {
         return;
     }
-    let owner = popup.owner;
-    closer.close(owner);
+    commands.trigger(CloseOwnerPopups { owner: popup.owner });
 }
 
 fn open_request(
     trigger: On<UiEvent<ExtensionPopupOpenRequest>>,
-    lookup: PopupLookup,
-    mut lifecycle: PopupLifecycle,
+    layouts: Query<(Entity, Option<&HostWindow>), With<LayoutCef>>,
+    host_windows: Query<&HostWindow>,
+    roots: Query<(&ProfileId, &CatalogSnapshot), With<Binding>>,
+    mut commands: Commands,
 ) {
-    let Some(entry) = lookup.entry(&trigger.event().payload.id) else {
+    let Ok((profile, catalog)) = roots.single() else {
         return;
     };
-    let Some(owner) = lookup.owner_for_surface(trigger.event_target()) else {
+    let Ok(index) = &catalog.index else {
+        return;
+    };
+    let Some(entry) = ProjectedExtensionsUiState::from((index, profile.0.as_str(), &[][..]))
+        .0
+        .extensions
+        .into_iter()
+        .find(|entry| {
+            entry.id == trigger.event().payload.id && entry.enabled && !entry.needs_approval
+        })
+    else {
+        return;
+    };
+    let source = trigger.event_target();
+    let owner = if layouts.contains(source) {
+        Some(source)
+    } else {
+        host_windows.get(source).ok().and_then(|source_window| {
+            layouts.iter().find_map(|(layout, host)| {
+                (host.map(|h| h.0) == Some(source_window.0)).then_some(layout)
+            })
+        })
+    };
+    let Some(owner) = owner else {
         return;
     };
     let Some(popup) = &entry.popup else { return };
     let url = format!("chrome-extension://{}/{popup}", entry.id);
-    lifecycle.show(owner, entry, url, trigger.event().payload.anchor, None);
+    commands.trigger(ShowPopup {
+        owner,
+        entry,
+        url,
+        anchor: trigger.event().payload.anchor,
+        window_id: None,
+    });
 }
 
 fn bounds_request(
@@ -75,8 +113,10 @@ fn bounds_request(
     }
 }
 
-fn close_request(trigger: On<UiEvent<ExtensionPopupCloseRequest>>, mut closer: PopupCloser) {
-    closer.close(trigger.event_target());
+fn close_request(trigger: On<UiEvent<ExtensionPopupCloseRequest>>, mut commands: Commands) {
+    commands.trigger(CloseOwnerPopups {
+        owner: trigger.event_target(),
+    });
 }
 
 fn size(

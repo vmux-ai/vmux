@@ -1,17 +1,22 @@
+use crate::host::snapshot::{
+    CommandBarProjectRoots, CommandBarWorkSnapshot, CommandBarWorkspaceSnapshot,
+};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, Task};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use vmux_api::command_bar::{
     CommandBarUiState, PathCompleteRequest, PathCompleteResponse, PathEntry,
 };
 use vmux_cef::prelude::Browsers;
-use vmux_ecs::{JobWake, TaskPoll, UiStateWrite};
+use vmux_ecs::{JobWake, TaskPoll, UiEvent, UiStateWrite};
 use vmux_path::DirectoryEntries;
 
 use super::{
-    CompletionIndex, CompletionPhase, CompletionRanker, CompletionRoot, PendingPathCompletion,
-    PendingProjectCompletion, RootWalkBuiltAt, RootWalkOutcome, RootWalkTask, Sources,
+    ActiveCompletionRoot, CompletionIndex, CompletionPhase, CompletionRanker, CompletionRoot,
+    CompletionRoots, PendingPathCompletion, PendingProjectCompletion, RecentFilePaths,
+    RootWalkBuiltAt, RootWalkOutcome, RootWalkTask,
 };
 
 pub(super) struct QueriesPlugin;
@@ -35,13 +40,13 @@ struct PathCompletionOperation {
 }
 
 fn request(
-    trigger: On<vmux_ecs::UiEvent<PathCompleteRequest>>,
-    sources: Sources,
+    trigger: On<UiEvent<PathCompleteRequest>>,
+    workspace: Single<&CommandBarWorkspaceSnapshot>,
+    projects: Single<&CommandBarProjectRoots>,
+    work: Single<&CommandBarWorkSnapshot>,
     If(browsers): If<NonSend<Browsers>>,
     index: Single<&CompletionIndex>,
-    pending: Query<&PendingProjectCompletion>,
     roots: Query<(&CompletionRoot, Option<&RootWalkOutcome>, Has<RootWalkTask>)>,
-    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let asking = trigger.event().page;
@@ -50,7 +55,17 @@ fn request(
     }
     let query = &trigger.event().payload.query;
     let request_id = trigger.event().payload.request_id;
-    let roots_for_query = sources.roots(query);
+    let wake_job = |world: &mut World| {
+        if let Some(wake) = world.get_resource::<JobWake>() {
+            wake.0.wake_by_ref();
+        }
+    };
+    let all_roots = Vec::<PathBuf>::from(CompletionRoots(*workspace, *projects));
+    let roots_for_query = if query.trim().starts_with(['/', '~', '.']) {
+        Vec::new()
+    } else {
+        all_roots.clone()
+    };
     if roots_for_query.is_empty() {
         commands
             .entity(asking)
@@ -59,20 +74,13 @@ fn request(
                 request_id,
                 query: query.to_string(),
             });
-        if let Some(wake) = wake.as_deref() {
-            wake.0.wake_by_ref();
-        }
+        commands.queue(wake_job);
         return;
     }
-    let mut wanted = sources.all();
-    for waiting in &pending {
-        Sources::include(&mut wanted, &waiting.roots);
-    }
-    Sources::include(&mut wanted, &roots_for_query);
 
     let mut walking_any = false;
     let mut ready: Vec<(&Path, &RootWalkOutcome)> = Vec::new();
-    for root in &wanted {
+    for root in &all_roots {
         if let Some((existing, result, walking)) =
             roots.iter().find(|(candidate, _, _)| &candidate.0 == root)
         {
@@ -84,22 +92,20 @@ fn request(
             }
         } else {
             let root_owned = root.clone();
-            let wake_owned = wake.as_deref().cloned();
             commands.queue(move |world: &mut World| {
-                let exists = world
+                if !world
                     .query::<&CompletionRoot>()
                     .iter(world)
-                    .any(|existing| existing.0 == root_owned);
-                if !exists {
+                    .any(|e| e.0 == root_owned)
+                {
+                    let wake_owned = world.get_resource::<JobWake>().cloned();
                     world.spawn((
                         CompletionRoot(root_owned.clone()),
                         RootWalkTask::from((root_owned.as_path(), wake_owned.as_ref())),
                     ));
                 }
             });
-            if roots_for_query.contains(root) {
-                walking_any = true;
-            }
+            walking_any |= roots_for_query.contains(root);
         }
     }
 
@@ -107,21 +113,20 @@ fn request(
         commands.entity(asking).insert(PendingProjectCompletion {
             request_id,
             query: query.to_string(),
-            roots: roots_for_query.clone(),
+            roots: roots_for_query,
             answered_with: index.generation,
         });
         if ready.is_empty() {
             commands
                 .entity(asking)
-                .remove::<PendingPathCompletion>()
-                .remove::<PathCompletionOperation>();
+                .remove::<(PendingPathCompletion, PathCompletionOperation)>();
             return;
         }
     } else {
         commands.entity(asking).remove::<PendingProjectCompletion>();
     }
-    let active = sources.active_root();
-    let recent = sources.recent_paths();
+    let active = Option::<PathBuf>::from(ActiveCompletionRoot(*workspace, *projects));
+    let recent = Vec::<String>::from(RecentFilePaths(work.recent_files.as_slice()));
     let Some(response) =
         CompletionRanker(&ready).rank(active.as_deref(), &recent, query, request_id)
     else {
@@ -129,22 +134,21 @@ fn request(
             request_id,
             query: query.to_string(),
         });
-        if let Some(wake) = wake.as_deref() {
-            wake.0.wake_by_ref();
-        }
+        commands.queue(wake_job);
         return;
     };
     commands
         .entity(asking)
-        .remove::<PendingPathCompletion>()
-        .remove::<PathCompletionOperation>();
+        .remove::<(PendingPathCompletion, PathCompletionOperation)>();
     commands.trigger(UiStateWrite::<CommandBarUiState>::from_event(
         asking, &response,
     ));
 }
 
 fn answer_index(
-    sources: Sources,
+    workspace: Single<&CommandBarWorkspaceSnapshot>,
+    projects: Single<&CommandBarProjectRoots>,
+    work: Single<&CommandBarWorkSnapshot>,
     browsers: Option<NonSend<Browsers>>,
     index: Single<&CompletionIndex>,
     existing_roots: Query<(
@@ -155,11 +159,11 @@ fn answer_index(
         Has<RootWalkTask>,
     )>,
     mut pending: Populated<(Entity, &mut PendingProjectCompletion)>,
-    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let active = sources.active_root();
-    let recent = sources.recent_paths();
+    let all_roots = Vec::<PathBuf>::from(CompletionRoots(*workspace, *projects));
+    let active = Option::<PathBuf>::from(ActiveCompletionRoot(*workspace, *projects));
+    let recent = Vec::<String>::from(RecentFilePaths(work.recent_files.as_slice()));
     let generation = index.generation;
     for (webview, mut waiting) in &mut pending {
         if !browsers
@@ -173,7 +177,13 @@ fn answer_index(
                 .remove::<PathCompletionOperation>();
             continue;
         }
-        let roots = sources.roots(&waiting.query);
+        let trimmed = waiting.query.trim();
+        let roots =
+            if trimmed.starts_with('/') || trimmed.starts_with('~') || trimmed.starts_with('.') {
+                Vec::new()
+            } else {
+                all_roots.clone()
+            };
         if roots.is_empty() {
             commands
                 .entity(webview)
@@ -182,7 +192,7 @@ fn answer_index(
         }
         waiting.roots.clone_from(&roots);
         let mut walking_any = false;
-        let mut seen_roots = std::collections::HashSet::new();
+        let mut seen_roots = HashSet::new();
         let mut ready: Vec<(&Path, &RootWalkOutcome)> = Vec::new();
         for (_, root, result, _, walking) in &existing_roots {
             if !roots.contains(&root.0) {
@@ -217,9 +227,11 @@ fn answer_index(
                     request_id: waiting.request_id,
                     query: waiting.query.clone(),
                 });
-                if let Some(wake) = wake.as_deref() {
-                    wake.0.wake_by_ref();
-                }
+                commands.queue(|world: &mut World| {
+                    if let Some(wake) = world.get_resource::<JobWake>() {
+                        wake.0.wake_by_ref();
+                    }
+                });
             }
             continue;
         };

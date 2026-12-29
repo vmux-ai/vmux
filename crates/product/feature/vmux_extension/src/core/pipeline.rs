@@ -1,6 +1,5 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::{
     Operation, OperationBundle, OperationCompleted, OperationState, OperationTarget,
     OperationTargetRevision, Revision,
@@ -12,12 +11,12 @@ use crate::snapshot::Index;
 use super::model::{
     CatalogStore, ExtensionSchedule, ExtensionSet, HostPermissions, Icon, Id, InstallOwner,
     Installed, Installing, Loaded, OptionalHostPermissions, OptionalPermissions, PendingInstall,
-    Permissions, Popup, ProfileId, PublicKey, Scope, SourceHash, Ticket, Version, WriteError,
+    Permissions, Popup, ProfileId, PublicKey, Root, Scope, SourceHash, Version, WriteError,
     WriteTaskRequest,
 };
 use super::{
-    Catalog, Clock, Grant, Install, Pending, Pin, Queued, RepairRequired, RepairSuspended, Save,
-    Toggle, Uninstall, Writing,
+    CatalogSnapshot, Clock, Grant, Install, Pending, Pin, Queued, RepairRequired, RepairSuspended,
+    Save, Toggle, Uninstall, Writing,
 };
 
 pub(super) struct PipelinePlugin;
@@ -135,63 +134,60 @@ fn repair(
 
 fn write_autosave(
     request: On<StoreWriteRequest<CatalogStore>>,
-    mut store: ParamSet<(
-        Catalog,
-        Query<
-            (
-                &Scope,
-                &Revision,
-                &State,
-                Has<Writing>,
-                Has<RepairRequired>,
-                Has<RepairSuspended>,
-            ),
-            With<Loaded>,
-        >,
+    roots: Query<(
+        &Root,
+        &Scope,
+        &Revision,
+        &State,
+        Option<&Loaded>,
+        Option<&CatalogSnapshot>,
+        Has<Writing>,
+        Has<RepairRequired>,
+        Has<RepairSuspended>,
     )>,
     mut writes: MessageWriter<WriteTaskRequest>,
     mut commands: Commands,
 ) {
     let owner = request.entity;
-    let snapshot = {
-        let catalog = store.p0();
-        let Some(ticket) = catalog.ticket(owner).cloned() else {
-            commands.trigger(StoreWriteResult::<CatalogStore>::err(
-                owner,
-                request.revision,
-                "extension root not found",
-            ));
-            return;
-        };
-        if !catalog.ready(&ticket) {
-            commands.trigger(StoreWriteResult::<CatalogStore>::err(
-                owner,
-                request.revision,
-                "extension store is unavailable",
-            ));
-            return;
-        }
-        match catalog.snapshot(owner) {
-            Ok(snapshot) => snapshot,
-            Err(error) => {
-                commands.trigger(StoreWriteResult::<CatalogStore>::err(
-                    owner,
-                    request.revision,
-                    error,
-                ));
-                return;
-            }
-        }
-    };
-    let roots = store.p1();
-    let Ok((scope, base, state, writing, repair_required, repair_suspended)) = roots.get(owner)
+    let Ok((root, scope, base, state, loaded, catalog, writing, repair_required, repair_suspended)) =
+        roots.get(owner)
     else {
         commands.trigger(StoreWriteResult::<CatalogStore>::err(
             owner,
             request.revision,
-            "extension root is not loaded",
+            "extension root not found",
         ));
         return;
+    };
+    if root.0 != scope.0.directory {
+        commands.trigger(StoreWriteResult::<CatalogStore>::err(
+            owner,
+            request.revision,
+            "extension root not found",
+        ));
+        return;
+    }
+    if loaded.is_none() {
+        commands.trigger(StoreWriteResult::<CatalogStore>::err(
+            owner,
+            request.revision,
+            "extension store is unavailable",
+        ));
+        return;
+    }
+    let snapshot = match catalog
+        .map(|snap| snap.index.clone())
+        .unwrap_or_else(|| Err("extension store is not loaded".into()))
+    {
+        Ok(snapshot) => snapshot,
+        Err(error) => {
+            commands.trigger(StoreWriteResult::<CatalogStore>::err(
+                owner,
+                request.revision,
+                error,
+            ));
+            return;
+        }
     };
     if writing || repair_required || repair_suspended {
         commands.trigger(StoreWriteResult::<CatalogStore>::err(
@@ -271,43 +267,6 @@ fn accept(
     }
 }
 
-#[derive(SystemParam)]
-pub(super) struct Proposals<'w, 's> {
-    requests: Query<
-        'w,
-        's,
-        (&'static Scope, &'static ProfileId, &'static OperationState),
-        (With<Pending>, With<Queued>),
-    >,
-    writing: Query<'w, 's, (), With<Writing>>,
-    catalog: Catalog<'w, 's>,
-}
-
-impl Proposals<'_, '_> {
-    pub(super) fn read(
-        &self,
-        operation: Entity,
-    ) -> Option<(Ticket, String, Revision, Result<Index, String>)> {
-        let (scope, profile, state) = self.requests.get(operation).ok()?;
-        if !matches!(state, OperationState::Pending | OperationState::Running)
-            || self.writing.contains(scope.0.owner)
-        {
-            return None;
-        }
-        let result = if self.catalog.ready(&scope.0) {
-            self.catalog.snapshot(scope.0.owner)
-        } else {
-            Err("extension store is unavailable".into())
-        };
-        Some((
-            scope.0.clone(),
-            profile.0.clone(),
-            self.catalog.revision(scope.0.owner).unwrap_or_default(),
-            result,
-        ))
-    }
-}
-
 #[derive(EntityEvent)]
 pub(super) struct Prepared {
     pub(super) entity: Entity,
@@ -339,15 +298,15 @@ fn admit(
         ),
         (With<Pending>, With<Queued>),
     >,
-    writing: Query<(), With<Writing>>,
-    mut store: ParamSet<(
-        Catalog,
-        Query<(
-            &Revision,
-            &mut State,
-            Has<RepairRequired>,
-            Has<RepairSuspended>,
-        )>,
+    mut roots: Query<(
+        &Root,
+        &Scope,
+        &Revision,
+        &mut State,
+        Has<Loaded>,
+        Has<Writing>,
+        Has<RepairRequired>,
+        Has<RepairSuspended>,
     )>,
     mut writes: MessageWriter<WriteTaskRequest>,
     mut commands: Commands,
@@ -358,9 +317,15 @@ fn admit(
         return;
     };
     let owner = scope.0.owner;
-    if !matches!(status, OperationState::Pending | OperationState::Running)
-        || writing.contains(owner)
-    {
+    if !matches!(status, OperationState::Pending | OperationState::Running) {
+        return;
+    }
+    let Ok((root, root_scope, base, mut state, loaded, writing, repair_required, repair_suspended)) =
+        roots.get_mut(owner)
+    else {
+        return;
+    };
+    if writing {
         return;
     }
     let proposed =
@@ -375,8 +340,8 @@ fn admit(
                 return;
             }
         };
-    let catalog = store.p0();
-    if !catalog.ready(&scope.0) || catalog.revision(owner) != Some(event.base) {
+    let ready = root.0 == scope.0.directory && root_scope.0 == scope.0 && loaded;
+    if !ready || *base != event.base {
         commands.trigger(OperationCompleted {
             entity: operation,
             result: Err("extension revision conflict".into()),
@@ -384,8 +349,6 @@ fn admit(
         commands.entity(operation).remove::<(Pending, Queued)>();
         return;
     }
-    let mut states = store.p1();
-    let (base, mut state, repair_required, repair_suspended) = states.get_mut(owner).unwrap();
     if state.dirty.is_none() && event.before == proposed {
         commands.trigger(OperationCompleted {
             entity: operation,

@@ -16,13 +16,14 @@ pub use tool::ExtensionToolPlugin;
 pub use vmux_macro::extension_method as method;
 
 pub use core::{
-    Association, Catalog, CatalogStore, Changed, CleanupCompleted, CleanupRequest, CorePlugin,
-    Enabled, Evidence, ExtensionSchedule, ExtensionSet, Grant, GrantBundle, Grants,
+    Association, CatalogSnapshot, CatalogStore, Changed, CleanupCompleted, CleanupRequest,
+    CorePlugin, Enabled, Evidence, ExtensionSchedule, ExtensionSet, Grant, GrantBundle, Grants,
     HostPermissions, Icon, Id, Install, InstallBundle, InstallOwner, Installed, LoadCompleted,
     LoadRequest, Loaded, OptionalHostPermissions, OptionalPermissions, Package, PendingInstall,
-    Permissions, Pin, Popup, PreparedEvidence, PreparedInstallBundle, ProfileId, PublicKey, Root,
-    Save, SaveBundle, Seed, SourceHash, State, Ticket, Toggle, Uninstall, UninstallBundle, Version,
-    WriteCompleted, WriteError, WriteTaskRequest,
+    Permissions, Pin, Popup, PreparedEvidence, PreparedInstallBundle, ProfileId,
+    ProjectedExtensionsUiState, PublicKey, Root, Save, SaveBundle, Scope, Seed, SourceHash, State,
+    Ticket, Toggle, Uninstall, UninstallBundle, Version, WriteCompleted, WriteError,
+    WriteTaskRequest,
 };
 
 #[derive(Clone, Copy, Debug)]

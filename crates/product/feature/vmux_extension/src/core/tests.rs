@@ -1,5 +1,4 @@
 use super::*;
-use bevy_ecs::system::SystemState;
 use vmux_ecs::OperationState;
 use vmux_ecs::time::TimePlugin;
 
@@ -31,13 +30,7 @@ impl Fixture {
             .spawn((Root("/extensions".into()), Seed(Ok(index))))
             .id();
         app.update();
-        let mut state = SystemState::<Catalog>::new(app.world_mut());
-        let ticket = state
-            .get(app.world())
-            .unwrap()
-            .ticket(root)
-            .unwrap()
-            .clone();
+        let ticket = app.world().get::<Scope>(root).unwrap().0.clone();
         Self { app, root, ticket }
     }
 
@@ -67,11 +60,12 @@ impl Fixture {
     }
 
     fn snapshot(&mut self) -> Index {
-        let mut state = SystemState::<Catalog>::new(self.app.world_mut());
-        state
-            .get(self.app.world())
+        self.app
+            .world()
+            .get::<CatalogSnapshot>(self.root)
             .unwrap()
-            .snapshot(self.root)
+            .index
+            .clone()
             .unwrap()
     }
 }
@@ -337,13 +331,7 @@ fn queued_mutations_wait_for_commit_without_blocking_other_roots() {
         .spawn((Root("/other-extensions".into()), Seed(Ok(index))))
         .id();
     fixture.app.update();
-    let mut catalog = SystemState::<Catalog>::new(fixture.app.world_mut());
-    let other_ticket = catalog
-        .get(fixture.app.world())
-        .unwrap()
-        .ticket(other)
-        .unwrap()
-        .clone();
+    let other_ticket = fixture.app.world().get::<Scope>(other).unwrap().0.clone();
     let first = fixture
         .app
         .world_mut()

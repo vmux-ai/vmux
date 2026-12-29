@@ -1,9 +1,10 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
-use vmux_api::extension::{ExtPinRequest, ExtToggleRequest, ExtUninstallRequest};
+use vmux_api::extension::{
+    ExtPinRequest, ExtRow, ExtStatus, ExtToggleRequest, ExtUninstallRequest, ExtensionsUiState,
+};
 use vmux_ecs::{OperationBundle, OperationTarget, Revision};
 use vmux_store::AutoSavePlugin;
 
@@ -14,6 +15,7 @@ pub use model::{Changed, State};
 
 mod model;
 mod mutate;
+mod mutate_install;
 mod pipeline;
 mod reconcile;
 mod reconcile_prune;
@@ -39,13 +41,39 @@ impl Plugin for CorePlugin {
                 ExtensionSchedule,
                 (ExtensionSet::Resolve, ExtensionSet::Accept).chain(),
             )
+            .configure_sets(
+                ExtensionSchedule,
+                (
+                    ResolvePhase::Prepare,
+                    ResolvePhase::Reconcile,
+                    ResolvePhase::Evidence,
+                    ResolvePhase::Snapshot,
+                )
+                    .chain()
+                    .in_set(ExtensionSet::Resolve),
+            )
             .add_plugins((
                 resolve::ResolvePlugin,
+                reconcile::ReconcilePlugin,
                 pipeline::PipelinePlugin,
                 mutate::MutatePlugin,
             ))
+            .add_systems(
+                ExtensionSchedule,
+                (ApplyDeferred, sync_catalog_snapshot)
+                    .chain()
+                    .in_set(ResolvePhase::Snapshot),
+            )
             .add_systems(Update, step.in_set(ExtensionSet::Step));
     }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ResolvePhase {
+    Prepare,
+    Reconcile,
+    Evidence,
+    Snapshot,
 }
 
 #[derive(Component)]
@@ -236,111 +264,112 @@ impl From<(Ticket, String, ExtEntry)> for InstallBundle {
     }
 }
 
-#[derive(SystemParam)]
-pub struct Catalog<'w, 's> {
-    roots: Query<
-        'w,
-        's,
-        (
-            &'static Root,
-            &'static Scope,
-            &'static Revision,
-            Option<&'static Loaded>,
-        ),
-    >,
+#[derive(Component, Clone, Debug)]
+pub struct CatalogSnapshot {
+    pub index: Result<Index, String>,
+    pub associations: HashMap<(String, String), Entity>,
+}
+
+impl Default for CatalogSnapshot {
+    fn default() -> Self {
+        Self {
+            index: Err("extension store is not loaded".into()),
+            associations: HashMap::new(),
+        }
+    }
+}
+
+pub struct ProjectedExtensionsUiState(pub ExtensionsUiState);
+
+impl From<(&Index, &str, &[String])> for ProjectedExtensionsUiState {
+    fn from((index, profile, loaded): (&Index, &str, &[String])) -> Self {
+        let mut extensions = Vec::new();
+        let mut enabled_ids = Vec::new();
+        for entry in &index.entries {
+            if entry.enabled_for(profile) {
+                enabled_ids.push(entry.id.clone());
+            }
+            if !entry.installed_for(profile) {
+                continue;
+            }
+            let enabled = entry.enabled_for(profile);
+            extensions.push(ExtRow {
+                id: entry.id.clone(),
+                name: entry.name.clone(),
+                version: entry.version.clone(),
+                icon: entry.icon.clone(),
+                popup: entry.popup.clone(),
+                enabled,
+                pinned: entry.pinned_for(profile),
+                needs_approval: !entry
+                    .grants_for(profile)
+                    .covers(&entry.permissions, &entry.host_permissions),
+                required_permissions: entry.permissions.clone(),
+                required_host_permissions: entry.host_permissions.clone(),
+                status: if enabled {
+                    ExtStatus::Installed
+                } else {
+                    ExtStatus::Disabled
+                },
+            });
+        }
+        enabled_ids.sort();
+        let mut loaded_ids = loaded.to_vec();
+        loaded_ids.sort();
+        let visible = extensions.clone();
+        Self(ExtensionsUiState {
+            loaded: true,
+            extensions,
+            visible,
+            query: String::new(),
+            installing: Vec::new(),
+            pending: enabled_ids != loaded_ids,
+        })
+    }
+}
+
+fn sync_catalog_snapshot(
+    roots: Query<(Entity, &Root, &Scope, Has<Loaded>)>,
     packages: Query<
-        'w,
-        's,
         (
             Entity,
-            &'static Id,
-            &'static Name,
-            &'static Version,
-            &'static Popup,
-            &'static Icon,
-            &'static Permissions,
-            &'static OptionalPermissions,
-            &'static HostPermissions,
-            &'static OptionalHostPermissions,
-            &'static SourceHash,
-            &'static PublicKey,
-            &'static ChildOf,
+            &Id,
+            &Name,
+            &Version,
+            &Popup,
+            &Icon,
+            &Permissions,
+            &OptionalPermissions,
+            &HostPermissions,
+            &OptionalHostPermissions,
+            &SourceHash,
+            &PublicKey,
+            &ChildOf,
         ),
         With<Package>,
     >,
     associations: Query<
-        'w,
-        's,
         (
             Entity,
-            &'static ProfileId,
+            &ProfileId,
             Has<Enabled>,
             Has<vmux_ecs::Pin>,
-            &'static Grants,
-            &'static ChildOf,
+            &Grants,
+            &ChildOf,
         ),
         (With<Association>, With<Installed>),
     >,
-}
-
-impl Catalog<'_, '_> {
-    pub fn association(&self, owner: Entity, id: &str, profile: &str) -> Option<Entity> {
-        let ticket = self.ticket(owner)?;
-        if !self.ready(ticket) {
-            return None;
-        }
-        let mut package = None;
-        for (entity, package_id, .., parent) in &self.packages {
-            if parent.parent() == owner && package_id.0 == id {
-                if package.is_some() {
-                    return None;
-                }
-                package = Some(entity);
-            }
-        }
-        let package = package?;
-        let mut association = None;
-        for (entity, profile_id, .., parent) in &self.associations {
-            if parent.parent() == package && profile_id.0 == profile {
-                if association.is_some() {
-                    return None;
-                }
-                association = Some(entity);
-            }
-        }
-        association
-    }
-
-    pub fn ticket(&self, owner: Entity) -> Option<&Ticket> {
-        let (root, scope, _, _) = self.roots.get(owner).ok()?;
-        if root.0 != scope.0.directory {
-            return None;
-        }
-        Some(&scope.0)
-    }
-
-    pub fn ready(&self, ticket: &Ticket) -> bool {
-        self.roots
-            .get(ticket.owner)
-            .is_ok_and(|(root, scope, _, loaded)| {
-                root.0 == ticket.directory && scope.0 == *ticket && loaded.is_some()
-            })
-    }
-
-    pub fn revision(&self, owner: Entity) -> Option<Revision> {
-        self.roots
-            .get(owner)
-            .ok()
-            .map(|(_, _, revision, _)| *revision)
-    }
-
-    pub fn snapshot(&self, owner: Entity) -> Result<Index, String> {
-        let ticket = self.ticket(owner).ok_or("extension root not found")?;
-        if !self.ready(ticket) {
-            return Err("extension store is not loaded".into());
+    mut commands: Commands,
+) {
+    for (owner, root, scope, loaded) in &roots {
+        if root.0 != scope.0.directory || !loaded {
+            commands.entity(owner).insert(CatalogSnapshot::default());
+            continue;
         }
         let mut snapshot = Index::default();
         let mut ids = HashSet::new();
+        let mut duplicate_error = None;
+        let mut assoc_map: HashMap<(String, String), Option<Entity>> = HashMap::new();
         for (
             entity,
             id,
@@ -355,13 +384,14 @@ impl Catalog<'_, '_> {
             hash,
             public_key,
             parent,
-        ) in &self.packages
+        ) in &packages
         {
             if parent.parent() != owner {
                 continue;
             }
             if !ids.insert(id.0.clone()) {
-                return Err("duplicate extension package identity".into());
+                duplicate_error = Some("duplicate extension package identity".to_string());
+                break;
             }
             let mut entry = ExtEntry {
                 id: id.0.clone(),
@@ -380,7 +410,7 @@ impl Catalog<'_, '_> {
                 source_hash: hash.0.clone(),
                 public_key_b64: public_key.0.clone(),
             };
-            for (_, profile, enabled, pinned, grants, parent) in &self.associations {
+            for (assoc_entity, profile, enabled, pinned, grants, parent) in &associations {
                 if parent.parent() != entity {
                     continue;
                 }
@@ -389,66 +419,38 @@ impl Catalog<'_, '_> {
                     .insert(profile.0.clone(), enabled)
                     .is_some()
                 {
-                    return Err("duplicate extension profile association".into());
+                    duplicate_error = Some("duplicate extension profile association".to_string());
+                    break;
                 }
+                assoc_map
+                    .entry((id.0.clone(), profile.0.clone()))
+                    .and_modify(|slot| *slot = None)
+                    .or_insert(Some(assoc_entity));
                 entry.profile_pinned.insert(profile.0.clone(), pinned);
                 entry
                     .approved_grants
                     .insert(profile.0.clone(), grants.0.clone());
             }
+            if duplicate_error.is_some() {
+                break;
+            }
             snapshot.entries.push(entry);
         }
         snapshot.entries.sort_by(|a, b| a.id.cmp(&b.id));
-        Ok(snapshot)
-    }
-
-    pub fn project_ui_state(
-        index: &Index,
-        profile: &str,
-        loaded: &[String],
-    ) -> vmux_api::extension::ExtensionsUiState {
-        let mut extensions = Vec::new();
-        let mut enabled_ids = Vec::new();
-        for entry in &index.entries {
-            if entry.enabled_for(profile) {
-                enabled_ids.push(entry.id.clone());
-            }
-            if !entry.installed_for(profile) {
-                continue;
-            }
-            let enabled = entry.enabled_for(profile);
-            extensions.push(vmux_api::extension::ExtRow {
-                id: entry.id.clone(),
-                name: entry.name.clone(),
-                version: entry.version.clone(),
-                icon: entry.icon.clone(),
-                popup: entry.popup.clone(),
-                enabled,
-                pinned: entry.pinned_for(profile),
-                needs_approval: !entry
-                    .grants_for(profile)
-                    .covers(&entry.permissions, &entry.host_permissions),
-                required_permissions: entry.permissions.clone(),
-                required_host_permissions: entry.host_permissions.clone(),
-                status: if enabled {
-                    vmux_api::extension::ExtStatus::Installed
-                } else {
-                    vmux_api::extension::ExtStatus::Disabled
-                },
-            });
-        }
-        enabled_ids.sort();
-        let mut loaded_ids = loaded.to_vec();
-        loaded_ids.sort();
-        let visible = extensions.clone();
-        vmux_api::extension::ExtensionsUiState {
-            loaded: true,
-            extensions,
-            visible,
-            query: String::new(),
-            installing: Vec::new(),
-            pending: enabled_ids != loaded_ids,
-        }
+        let catalog_snapshot = match duplicate_error {
+            Some(error) => CatalogSnapshot {
+                index: Err(error),
+                associations: HashMap::new(),
+            },
+            None => CatalogSnapshot {
+                index: Ok(snapshot),
+                associations: assoc_map
+                    .into_iter()
+                    .filter_map(|(key, val)| val.map(|entity| (key, entity)))
+                    .collect(),
+            },
+        };
+        commands.entity(owner).insert(catalog_snapshot);
     }
 }
 

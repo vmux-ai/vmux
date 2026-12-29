@@ -3,12 +3,11 @@ use std::path::PathBuf;
 
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::{EntityEvent, MessageWriter, On, Query};
-use vmux_api::inspect::{AgentPromptKind, InspectorEffectKind};
+use vmux_api::inspect::{AgentPromptKind, InspectorEffect, InspectorEffectKind};
 use vmux_contract::NewTabRequest;
 use vmux_ecs::{PageOpenRequest, PageOpenTarget, UiEvent};
 
 use super::InspectorSession;
-use super::session::InspectorSessions;
 use crate::{InspectorAgentActionRequest, InspectorOpenSourceRequest};
 
 pub(super) struct ActionsPlugin;
@@ -60,7 +59,12 @@ fn open_source(
         request_id: None,
     });
     if let Ok(mut session) = sessions.get_mut(event.event_target()) {
-        InspectorSessions::set_effect(&mut session, InspectorEffectKind::OpenedSource, url);
+        session.effect = InspectorEffect {
+            revision: session.effect.revision.wrapping_add(1),
+            kind: InspectorEffectKind::OpenedSource,
+            message: url,
+        };
+        session.dirty = true;
     }
 }
 
@@ -82,11 +86,12 @@ fn launch_agent(
         url: "vmux://sessions/".to_string(),
         pending_prompt: Some(prompt),
     });
-    InspectorSessions::set_effect(
-        &mut session,
-        InspectorEffectKind::StartedAgent,
-        event.payload.target_label.clone(),
-    );
+    session.effect = InspectorEffect {
+        revision: session.effect.revision.wrapping_add(1),
+        kind: InspectorEffectKind::StartedAgent,
+        message: event.payload.target_label.clone(),
+    };
+    session.dirty = true;
 }
 
 struct ContextPromptBuilder<'a> {

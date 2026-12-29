@@ -7,7 +7,7 @@ use bevy_ecs::prelude::{
     Populated, PopulatedMessageReader, Query, ResMut, With, Without,
 };
 use bevy_ecs::world::DeferredWorld;
-use vmux_api::inspect::{InspectorEffectKind, SnapshotData, SnapshotDiff};
+use vmux_api::inspect::{InspectorEffect, InspectorEffectKind, SnapshotData, SnapshotDiff};
 use vmux_ecs::{JobWake, Operation, OperationBundle, OperationState, OperationTarget, UiEvent};
 use vmux_inspect::{
     DiffPrepareRequest, DiffPrepared, InspectProbeUpdateSet, SnapshotCaptureRequest,
@@ -18,7 +18,6 @@ use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
 };
 
-use super::session::InspectorSessions;
 use super::socket_bridge::RuntimeTarget;
 use super::{InspectCorrelationSeq, InspectorSession};
 use crate::{
@@ -153,7 +152,12 @@ fn on_capture(
     {
         let message = "Snapshots are only supported for the local runtime";
         session.status_error = Some(message.to_string());
-        InspectorSessions::set_effect(&mut session, InspectorEffectKind::Error, message);
+        session.effect = InspectorEffect {
+            revision: session.effect.revision.wrapping_add(1),
+            kind: InspectorEffectKind::Error,
+            message: message.to_string(),
+        };
+        session.dirty = true;
         return;
     }
     seq.0 = seq.0.wrapping_add(1);
@@ -188,7 +192,12 @@ fn on_delete(
     {
         let message = "Snapshots are only supported for the local runtime";
         session.status_error = Some(message.to_string());
-        InspectorSessions::set_effect(&mut session, InspectorEffectKind::Error, message);
+        session.effect = InspectorEffect {
+            revision: session.effect.revision.wrapping_add(1),
+            kind: InspectorEffectKind::Error,
+            message: message.to_string(),
+        };
+        session.dirty = true;
         return;
     }
     seq.0 = seq.0.wrapping_add(1);
@@ -223,7 +232,12 @@ fn on_pin(
     {
         let message = "Snapshots are only supported for the local runtime";
         session.status_error = Some(message.to_string());
-        InspectorSessions::set_effect(&mut session, InspectorEffectKind::Error, message);
+        session.effect = InspectorEffect {
+            revision: session.effect.revision.wrapping_add(1),
+            kind: InspectorEffectKind::Error,
+            message: message.to_string(),
+        };
+        session.dirty = true;
         return;
     }
     seq.0 = seq.0.wrapping_add(1);
@@ -261,7 +275,12 @@ fn on_diff(
         {
             let message = "Snapshots are only supported for the local runtime";
             session.status_error = Some(message.to_string());
-            InspectorSessions::set_effect(&mut session, InspectorEffectKind::Error, message);
+            session.effect = InspectorEffect {
+                revision: session.effect.revision.wrapping_add(1),
+                kind: InspectorEffectKind::Error,
+                message: message.to_string(),
+            };
+            session.dirty = true;
             return;
         }
         runtime_generation = session.runtime_generation;
@@ -314,19 +333,21 @@ fn collect_captures(
                     session.compare_live = false;
                 }
                 session.status_error = None;
-                InspectorSessions::set_effect(
-                    &mut session,
-                    InspectorEffectKind::CapturedSnapshot,
-                    summary.id.clone(),
-                );
+                session.effect = InspectorEffect {
+                    revision: session.effect.revision.wrapping_add(1),
+                    kind: InspectorEffectKind::CapturedSnapshot,
+                    message: summary.id.clone(),
+                };
+                session.dirty = true;
             }
             Err(error) => {
                 session.status_error = Some(error.clone());
-                InspectorSessions::set_effect(
-                    &mut session,
-                    InspectorEffectKind::Error,
-                    error.clone(),
-                );
+                session.effect = InspectorEffect {
+                    revision: session.effect.revision.wrapping_add(1),
+                    kind: InspectorEffectKind::Error,
+                    message: error.clone(),
+                };
+                session.dirty = true;
             }
         }
     }
@@ -380,7 +401,12 @@ fn collect_pins(
         };
         if let Err(error) = &event.result {
             session.status_error = Some(error.clone());
-            InspectorSessions::set_effect(&mut session, InspectorEffectKind::Error, error.clone());
+            session.effect = InspectorEffect {
+                revision: session.effect.revision.wrapping_add(1),
+                kind: InspectorEffectKind::Error,
+                message: error.clone(),
+            };
+            session.dirty = true;
         } else {
             session.status_error = None;
             session.dirty = true;

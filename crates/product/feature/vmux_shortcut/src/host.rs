@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use inspector::{ProbeExpireSet, ProbeMatch, ProbePendingAt, ProbeSequence, ShortcutProbePlugin};
 use intercept::{CloseArm, ShortcutCapture, ShortcutInterceptPlugin};
-use projection::CanonicalBindings;
+use projection::ProjectedCatalog;
 use vmux_contract::PageOpenTask;
 use vmux_contract::layout::space::{Space, SpaceHierarchy};
 use vmux_contract::layout::stack::CloseStackRequest;
@@ -13,9 +13,13 @@ use vmux_ecs::{
     CollectionView, PageOpenSet, UiEvent, UiIpcEventPlugin, UiPageReady, UiState, UiStatePlugin,
     UiStateWrite,
 };
-use vmux_feature::command::{CommandBindingPlugin, CommandDispatch, KeyContext};
+use vmux_feature::command::{
+    CommandBindingPlugin, CommandDefinition, CommandDispatch, KeyContext, Keymap, ResolvedLocale,
+};
 use vmux_feature::manifest::FeaturePlugin;
+use vmux_i18n::Locale;
 
+use crate::overrides::ShortcutOverridesDocument;
 use crate::{
     RebindShortcutRequest, ResetAllShortcutsRequest, ShortcutCollectionViewRequest,
     ShortcutProbeClearRequest, ShortcutProbePressRequest, ShortcutRebindTarget,
@@ -194,10 +198,32 @@ fn publish_state(
         Ref<RebindCapture>,
         Option<Ref<KeyContext>>,
     )>,
-    bindings: CanonicalBindings,
+    keymaps: Query<Ref<Keymap>>,
+    definitions: Query<Ref<CommandDefinition>>,
+    locales: Query<Ref<ResolvedLocale>>,
+    overrides: Query<Ref<ShortcutOverridesDocument>>,
     mut commands: Commands,
 ) {
-    let canonical_changed = bindings.changed();
+    let canonical_changed = keymaps
+        .single()
+        .is_ok_and(|keymap| keymap.is_added() || keymap.is_changed())
+        || definitions
+            .iter()
+            .any(|definition| definition.is_added() || definition.is_changed())
+        || locales
+            .iter()
+            .next()
+            .is_some_and(|locale| locale.is_added() || locale.is_changed())
+        || overrides
+            .single()
+            .is_ok_and(|doc| doc.is_added() || doc.is_changed());
+    let locale = locales
+        .iter()
+        .next()
+        .map(|locale| locale.0.clone())
+        .unwrap_or_else(Locale::preferred);
+    let definition_refs = definitions.iter().collect::<Vec<_>>();
+    let override_doc = overrides.single().ok();
     for (entity, marker, sequence, phase, collection_view, recording, context) in &views {
         let context_changed = context.as_ref().is_some_and(Ref::is_changed);
         if !canonical_changed
@@ -211,7 +237,20 @@ fn publish_state(
             continue;
         }
         let context = context.as_deref().unwrap_or(KeyContext::NONE);
-        let catalog = bindings.catalog(context);
+        let catalog = match keymaps.single() {
+            Ok(keymap) => ProjectedCatalog::from((
+                &*keymap,
+                definition_refs.as_slice(),
+                &locale,
+                override_doc.as_deref(),
+                context,
+            )),
+            Err(_) => ProjectedCatalog {
+                groups: Vec::new(),
+                conflicts: Vec::new(),
+                customized_count: 0,
+            },
+        };
         let state =
             ShortcutUiState::from((&catalog, &*sequence, *phase, *collection_view, &*recording));
         commands.trigger(UiStateWrite::<ShortcutUiState>::from_event(entity, &state));

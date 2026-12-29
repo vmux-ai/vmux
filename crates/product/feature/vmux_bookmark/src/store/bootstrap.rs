@@ -4,10 +4,9 @@ use super::{
 };
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use std::collections::{HashMap, HashSet};
-use vmux_api::PageIcon;
 use vmux_api::bookmark::{BookmarkFolderSettings, SmartBookmarkFolder};
+use vmux_api::{BuiltinIcon, PageIcon, VmuxRoute};
 use vmux_contract::{BookmarkOrder, Folder, Pin};
 use vmux_ecs::{PageMetadata, Uuid};
 use vmux_store::{AutoSave, State};
@@ -27,29 +26,20 @@ impl Plugin for BookmarkBootstrapPlugin {
     }
 }
 
-impl BookmarkSeed<'_, '_> {
-    const RETIRED_DEFAULT_BOOKMARKS: [&'static str; 2] = ["vmux://spaces/", "vmux://team/"];
-    pub(super) const PIN_ORDER_REVISION: u32 = 5;
-    pub(super) const LEGACY_PIN_ORDER_REVISION: u32 = 4;
+const RETIRED_DEFAULT_BOOKMARKS: [&str; 2] = ["vmux://spaces/", "vmux://team/"];
+pub(super) const PIN_ORDER_REVISION: u32 = 5;
+pub(super) const LEGACY_PIN_ORDER_REVISION: u32 = 4;
 
-    pub(super) fn key(url: &str) -> String {
-        if let Some(canonical) = vmux_api::VmuxRoute::canonical(url) {
+#[derive(Clone, Copy)]
+pub(super) struct BookmarkUrlKey<'a>(pub(super) &'a str);
+
+impl From<BookmarkUrlKey<'_>> for String {
+    fn from(BookmarkUrlKey(url): BookmarkUrlKey<'_>) -> Self {
+        if let Some(canonical) = VmuxRoute::canonical(url) {
             return canonical.trim_end_matches('/').to_ascii_lowercase();
         }
         url.trim().trim_end_matches('/').to_ascii_lowercase()
     }
-}
-
-#[derive(SystemParam)]
-pub(super) struct BookmarkSeed<'w, 's> {
-    pub(super) pins:
-        Query<'w, 's, (Entity, &'static PageMetadata, &'static BookmarkOrder), With<Pin>>,
-    pub(super) folders:
-        Query<'w, 's, (Entity, &'static Name, Option<&'static SmartBookmarkFolder>), With<Folder>>,
-    pub(super) orders: Query<'w, 's, &'static BookmarkOrder, BookmarkFilter>,
-    pub(super) offered: Single<'w, 's, &'static mut OfferedBookmarkDefaults>,
-    pub(super) auto: Single<'w, 's, (Entity, &'static mut State), With<AutoSave<BookmarkStore>>>,
-    pub(super) commands: Commands<'w, 's>,
 }
 
 #[derive(Component)]
@@ -106,129 +96,143 @@ fn insert_defaults(
     _trigger: On<SeedBookmarkDefaults>,
     If(settings): If<Single<&BookmarkDefaults>>,
     running: Query<(), With<Seeding>>,
-    mut seed: BookmarkSeed,
+    orders: Query<&BookmarkOrder, BookmarkFilter>,
+    offered: Single<&OfferedBookmarkDefaults>,
+    auto: Single<Entity, With<AutoSave<BookmarkStore>>>,
+    mut commands: Commands,
 ) {
-    let entity = seed.auto.0;
+    let entity = *auto;
     if running.contains(entity) {
         return;
     }
-    let next = seed
-        .orders
+    let next = orders
         .iter()
         .map(|order| order.0)
         .max()
         .map_or(0, |order| order.saturating_add(1));
-    seed.commands.entity(entity).insert((
+    commands.entity(entity).insert((
         Seeding {
             urls: settings.urls.clone(),
             folders: settings.folders.clone(),
-            pin_revision: seed.offered.pin_order_revision,
+            pin_revision: offered.pin_order_revision,
             changed: false,
         },
         NextOrder(next),
     ));
-    seed.commands.trigger(MigrateVm { entity });
+    commands.trigger(MigrateVm { entity });
 }
 
-fn migrate_vm(trigger: On<MigrateVm>, mut roots: Query<&mut Seeding>, mut seed: BookmarkSeed) {
+fn migrate_vm(
+    trigger: On<MigrateVm>,
+    mut roots: Query<&mut Seeding>,
+    pins: Query<(Entity, &PageMetadata), With<Pin>>,
+    mut offered: Single<&mut OfferedBookmarkDefaults>,
+    mut commands: Commands,
+) {
     let entity = trigger.event().entity;
     let Ok(mut state) = roots.get_mut(entity) else {
         return;
     };
-    let vm = BookmarkSeed::key("vmux://vm/");
-    if seed.offered.vm_root_revision == 0
-        && state.urls.iter().any(|url| BookmarkSeed::key(url) == vm)
-    {
-        let existing = seed
-            .pins
+    let vm = String::from(BookmarkUrlKey("vmux://vm/"));
+    if offered.vm_root_revision == 0
+        && state
+            .urls
             .iter()
-            .any(|(_, metadata, _)| BookmarkSeed::key(&metadata.url) == vm);
+            .any(|url| String::from(BookmarkUrlKey(url.as_str())) == vm)
+    {
+        let existing = pins
+            .iter()
+            .any(|(_, metadata)| String::from(BookmarkUrlKey(metadata.url.as_str())) == vm);
         if !existing {
-            let containers = BookmarkSeed::key("vmux://vm/docker/containers");
-            for url in &mut seed.offered.urls {
-                if BookmarkSeed::key(url) == containers {
+            let containers = String::from(BookmarkUrlKey("vmux://vm/docker/containers"));
+            for url in &mut offered.urls {
+                if String::from(BookmarkUrlKey(url.as_str())) == containers {
                     *url = "vmux://vm/".into();
                 }
             }
-            for (entity, metadata, _) in &seed.pins {
-                if BookmarkSeed::key(&metadata.url) != containers {
+            for (entity, metadata) in &pins {
+                if String::from(BookmarkUrlKey(metadata.url.as_str())) != containers {
                     continue;
                 }
                 let mut metadata = metadata.clone();
                 metadata.url = "vmux://vm/".into();
                 metadata.title = "VM".into();
-                metadata.icon = PageIcon::Builtin(vmux_api::BuiltinIcon::Computer);
-                seed.commands.entity(entity).insert(metadata);
+                metadata.icon = PageIcon::Builtin(BuiltinIcon::Computer);
+                commands.entity(entity).insert(metadata);
             }
         }
-        seed.offered.vm_root_revision = 1;
+        offered.vm_root_revision = 1;
         state.changed = true;
     }
-    seed.commands.trigger(RetireDefaults { entity });
+    commands.trigger(RetireDefaults { entity });
 }
 
 fn retire_defaults(
     trigger: On<RetireDefaults>,
     mut roots: Query<&mut Seeding>,
-    mut seed: BookmarkSeed,
+    pins: Query<(Entity, &PageMetadata), With<Pin>>,
+    mut offered: Single<&mut OfferedBookmarkDefaults>,
+    mut commands: Commands,
 ) {
     let entity = trigger.event().entity;
     let Ok(mut state) = roots.get_mut(entity) else {
         return;
     };
-    if state.pin_revision < BookmarkSeed::LEGACY_PIN_ORDER_REVISION {
+    if state.pin_revision < LEGACY_PIN_ORDER_REVISION {
         let mut retired = HashSet::new();
-        for url in BookmarkSeed::RETIRED_DEFAULT_BOOKMARKS {
-            retired.insert(BookmarkSeed::key(url));
+        for url in RETIRED_DEFAULT_BOOKMARKS {
+            retired.insert(String::from(BookmarkUrlKey(url)));
         }
-        let mut offered = HashSet::new();
-        for url in &seed.offered.urls {
-            offered.insert(BookmarkSeed::key(url));
+        let mut offered_keys = HashSet::new();
+        for url in &offered.urls {
+            offered_keys.insert(String::from(BookmarkUrlKey(url.as_str())));
         }
-        for (pin, metadata, _) in &seed.pins {
-            let key = BookmarkSeed::key(&metadata.url);
-            if retired.contains(&key) && offered.contains(&key) {
-                seed.commands.entity(pin).despawn();
+        for (pin, metadata) in &pins {
+            let key = String::from(BookmarkUrlKey(metadata.url.as_str()));
+            if retired.contains(&key) && offered_keys.contains(&key) {
+                commands.entity(pin).despawn();
                 state.changed = true;
             }
         }
-        seed.offered
+        offered
             .urls
-            .retain(|url| !retired.contains(&BookmarkSeed::key(url)));
+            .retain(|url| !retired.contains(&String::from(BookmarkUrlKey(url.as_str()))));
     }
-    seed.commands.trigger(ClaimPins { entity });
+    commands.trigger(ClaimPins { entity });
 }
 
 fn claim_pins(
     trigger: On<ClaimPins>,
     mut roots: Query<(&mut Seeding, &NextOrder)>,
-    mut seed: BookmarkSeed,
+    pins: Query<&PageMetadata, With<Pin>>,
+    mut offered: Single<&mut OfferedBookmarkDefaults>,
+    mut commands: Commands,
 ) {
     let entity = trigger.event().entity;
     let Ok((mut state, next)) = roots.get_mut(entity) else {
         return;
     };
-    let mut offered = HashSet::new();
-    for url in &seed.offered.urls {
-        offered.insert(BookmarkSeed::key(url));
+    let mut offered_keys = HashSet::new();
+    for url in &offered.urls {
+        offered_keys.insert(String::from(BookmarkUrlKey(url.as_str())));
     }
     let mut pinned = HashSet::new();
-    for (_, metadata, _) in &seed.pins {
-        pinned.insert(BookmarkSeed::key(&metadata.url));
+    for metadata in &pins {
+        pinned.insert(String::from(BookmarkUrlKey(metadata.url.as_str())));
     }
     let mut order = next.0;
     let mut changed = false;
     for url in &state.urls {
-        let key = BookmarkSeed::key(url);
-        if key.is_empty() || !offered.insert(key.clone()) {
+        let key = String::from(BookmarkUrlKey(url.as_str()));
+        if key.is_empty() || !offered_keys.insert(key.clone()) {
             continue;
         }
-        seed.offered.urls.push(url.clone());
+        offered.urls.push(url.clone());
         changed = true;
         if !pinned.insert(key) {
             continue;
         }
-        seed.commands.spawn((
+        commands.spawn((
             ClaimedPin(entity),
             Uuid(uuid::Uuid::new_v4().to_string()),
             PageMetadata {
@@ -242,14 +246,14 @@ fn claim_pins(
         order = order.saturating_add(1);
     }
     state.changed |= changed;
-    seed.commands.trigger(OrderLegacy { entity });
+    commands.trigger(OrderLegacy { entity });
 }
 
 fn publish_pins(
     trigger: On<PublishPins>,
     mut roots: Query<(&Seeding, &mut NextOrder)>,
     claims: Query<(Entity, &PageMetadata, &BookmarkOrder, &ClaimedPin)>,
-    mut seed: BookmarkSeed,
+    mut commands: Commands,
 ) {
     let entity = trigger.event().entity;
     let Ok((state, mut next)) = roots.get_mut(entity) else {
@@ -258,62 +262,68 @@ fn publish_pins(
     let mut claimed = HashMap::new();
     for (pin, metadata, order, claim) in &claims {
         if claim.0 == entity {
-            claimed.insert(BookmarkSeed::key(&metadata.url), (pin, order.0));
+            claimed.insert(
+                String::from(BookmarkUrlKey(metadata.url.as_str())),
+                (pin, order.0),
+            );
         }
     }
     let mut seen = HashSet::new();
     for url in &state.urls {
-        let key = BookmarkSeed::key(url);
+        let key = String::from(BookmarkUrlKey(url.as_str()));
         if !seen.insert(key.clone()) {
             continue;
         }
         let Some((pin, order)) = claimed.get(&key) else {
             continue;
         };
-        seed.commands
-            .entity(*pin)
-            .remove::<ClaimedPin>()
-            .insert(Pin);
+        commands.entity(*pin).remove::<ClaimedPin>().insert(Pin);
         if *order == next.0 {
             next.0 = next.0.saturating_add(1);
         }
     }
-    seed.commands.trigger(SeedFolders { entity });
+    commands.trigger(SeedFolders { entity });
 }
 
 fn seed_folders(
     trigger: On<SeedFolders>,
     mut roots: Query<(&mut Seeding, &mut NextOrder)>,
-    mut seed: BookmarkSeed,
+    folders: Query<(Entity, &Name, Option<&SmartBookmarkFolder>), With<Folder>>,
+    orders: Query<&BookmarkOrder, BookmarkFilter>,
+    mut offered: Single<&mut OfferedBookmarkDefaults>,
+    mut commands: Commands,
 ) {
     let entity = trigger.event().entity;
     let Ok((mut state, mut next)) = roots.get_mut(entity) else {
         return;
     };
-    let mut offered = HashSet::new();
-    for name in &seed.offered.folders {
-        offered.insert(BookmarkSeed::key(name));
+    let mut offered_keys = HashSet::new();
+    for name in &offered.folders {
+        offered_keys.insert(String::from(BookmarkUrlKey(name.as_str())));
     }
     let mut existing = HashMap::new();
-    for (folder, name, smart) in &seed.folders {
-        existing.insert(BookmarkSeed::key(name.as_str()), (folder, smart.copied()));
+    for (folder, name, smart) in &folders {
+        existing.insert(
+            String::from(BookmarkUrlKey(name.as_str())),
+            (folder, smart.copied()),
+        );
     }
-    let mut changed = !seed.offered.folder_bookmarks.is_empty();
-    for order in &seed.orders {
+    let mut changed = !offered.folder_bookmarks.is_empty();
+    for order in &orders {
         next.0 = next.0.max(order.0.saturating_add(1));
     }
-    seed.offered.folder_bookmarks.clear();
+    offered.folder_bookmarks.clear();
     for setting in &state.folders {
-        let key = BookmarkSeed::key(&setting.name);
-        if key.is_empty() || !offered.insert(key.clone()) {
+        let key = String::from(BookmarkUrlKey(setting.name.as_str()));
+        if key.is_empty() || !offered_keys.insert(key.clone()) {
             continue;
         }
-        seed.offered.folders.push(setting.name.clone());
+        offered.folders.push(setting.name.clone());
         changed = true;
         if existing.contains_key(&key) {
             continue;
         }
-        let mut folder = seed.commands.spawn((
+        let mut folder = commands.spawn((
             Folder,
             Uuid(uuid::Uuid::new_v4().to_string()),
             Name::new(setting.name.clone()),
@@ -329,33 +339,37 @@ fn seed_folders(
         let Some(smart) = setting.smart else {
             continue;
         };
-        let Some((folder, current)) = existing.get(&BookmarkSeed::key(&setting.name)) else {
+        let Some((folder, current)) =
+            existing.get(&String::from(BookmarkUrlKey(setting.name.as_str())))
+        else {
             continue;
         };
         if *current != Some(smart) {
-            seed.commands.entity(*folder).insert(smart);
+            commands.entity(*folder).insert(smart);
             changed = true;
         }
     }
     state.changed |= changed;
-    seed.commands.trigger(FinishDefaults { entity });
+    commands.trigger(FinishDefaults { entity });
 }
 
-fn finish_defaults(trigger: On<FinishDefaults>, roots: Query<&Seeding>, mut seed: BookmarkSeed) {
+fn finish_defaults(
+    trigger: On<FinishDefaults>,
+    roots: Query<&Seeding>,
+    mut auto: Single<&mut State, With<AutoSave<BookmarkStore>>>,
+    mut commands: Commands,
+) {
     let entity = trigger.event().entity;
     let Ok(state) = roots.get(entity) else {
         return;
     };
     if state.changed {
-        let store_state = &mut seed.auto.1;
-        let revision = store_state
+        let revision = auto
             .loaded
             .unwrap_or_default()
-            .max(store_state.dirty.unwrap_or_default())
-            .max(store_state.saving.unwrap_or_default());
-        store_state.dirty = Some(revision.saturating_add(1));
+            .max(auto.dirty.unwrap_or_default())
+            .max(auto.saving.unwrap_or_default());
+        auto.dirty = Some(revision.saturating_add(1));
     }
-    seed.commands
-        .entity(entity)
-        .remove::<(Seeding, NextOrder)>();
+    commands.entity(entity).remove::<(Seeding, NextOrder)>();
 }

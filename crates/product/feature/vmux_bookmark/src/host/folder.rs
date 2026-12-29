@@ -1,16 +1,19 @@
+use std::collections::{HashMap, HashSet};
+
 use bevy_app::prelude::*;
 use bevy_ecs::entity::EntityHashSet;
 use bevy_ecs::prelude::*;
+use bevy_ecs::relationship::Relationship;
 use bevy_ecs::system::Commands;
 use vmux_contract::{BookmarkOrder, Folder};
 use vmux_ecs::{Collapsed, RecordUndo, Uuid};
 
+use super::FolderPhase;
 use super::request::{
     CreateFolderRequest, MoveFolderRequest, RemoveFolderRequest, RenameFolderRequest,
     ToggleFolderRequest,
 };
 use super::undo::DeletedFolder;
-use super::{BookmarkEntities, FolderPhase};
 
 pub(super) struct FolderPlugin;
 
@@ -36,17 +39,27 @@ impl Plugin for FolderPlugin {
 
 fn add(
     mut reader: PopulatedMessageReader<CreateFolderRequest>,
-    entities: BookmarkEntities,
+    ids: Query<(Entity, &Uuid)>,
+    orders: Query<&BookmarkOrder>,
     folders: Query<(), With<Folder>>,
     mut commands: Commands,
 ) {
+    let mut next_order = orders
+        .iter()
+        .map(|order| order.0)
+        .max()
+        .map_or(0, |order| order + 1);
     for request in reader.read() {
         let name = request.name.trim();
         if name.is_empty() {
             continue;
         }
         let parent_entity = if let Some(parent) = &request.parent {
-            let Some(parent_entity) = entities.find(parent) else {
+            let Some(parent_entity) = ids
+                .iter()
+                .find(|(_, id)| id.0 == *parent)
+                .map(|(entity, _)| entity)
+            else {
                 continue;
             };
             if folders.get(parent_entity).is_err() {
@@ -58,10 +71,11 @@ fn add(
         };
         let mut entity = commands.spawn((
             Folder,
-            entities.new_uuid(),
+            Uuid(uuid::Uuid::new_v4().to_string()),
             Name::new(name.to_string()),
-            entities.next_order(),
+            BookmarkOrder(next_order),
         ));
+        next_order += 1;
         if let Some(parent_entity) = parent_entity {
             entity.insert(ChildOf(parent_entity));
         }
@@ -70,29 +84,51 @@ fn add(
 
 fn reparent(
     mut reader: PopulatedMessageReader<MoveFolderRequest>,
-    entities: BookmarkEntities,
+    ids: Query<(Entity, &Uuid)>,
+    parents: Query<&ChildOf>,
     folders: Query<(), With<Folder>>,
     mut commands: Commands,
 ) {
-    let mut pending_parents = std::collections::HashMap::<Entity, Option<Entity>>::new();
+    let mut pending_parents = HashMap::<Entity, Option<Entity>>::new();
     for request in reader.read() {
-        let Some(folder_entity) = entities.find(&request.uuid) else {
+        let Some(folder_entity) = ids
+            .iter()
+            .find(|(_, id)| id.0 == request.uuid)
+            .map(|(entity, _)| entity)
+        else {
             continue;
         };
         if folders.get(folder_entity).is_err() {
             continue;
         }
         if let Some(parent_uuid) = &request.parent {
-            let Some(parent_entity) = entities.find(parent_uuid) else {
+            let Some(parent_entity) = ids
+                .iter()
+                .find(|(_, id)| id.0 == *parent_uuid)
+                .map(|(entity, _)| entity)
+            else {
                 continue;
             };
-            if folders.get(parent_entity).is_ok()
-                && entities.can_parent(folder_entity, parent_entity, &pending_parents)
-            {
-                pending_parents.insert(folder_entity, Some(parent_entity));
-                commands
-                    .entity(folder_entity)
-                    .insert(ChildOf(parent_entity));
+            if folders.get(parent_entity).is_ok() {
+                let mut current = Some(parent_entity);
+                let mut seen = HashSet::new();
+                let mut can_parent = true;
+                while let Some(entity) = current {
+                    if entity == folder_entity || !seen.insert(entity) {
+                        can_parent = false;
+                        break;
+                    }
+                    current = pending_parents
+                        .get(&entity)
+                        .copied()
+                        .unwrap_or_else(|| parents.get(entity).ok().map(Relationship::get));
+                }
+                if can_parent {
+                    pending_parents.insert(folder_entity, Some(parent_entity));
+                    commands
+                        .entity(folder_entity)
+                        .insert(ChildOf(parent_entity));
+                }
             }
         } else {
             pending_parents.insert(folder_entity, None);
@@ -103,7 +139,8 @@ fn reparent(
 
 fn remove(
     mut reader: PopulatedMessageReader<RemoveFolderRequest>,
-    entities: BookmarkEntities,
+    ids: Query<(Entity, &Uuid)>,
+    parents: Query<&ChildOf>,
     folders: Query<(&Uuid, &Name, Option<&BookmarkOrder>, Has<Collapsed>), With<Folder>>,
     children: Query<&Children>,
     mut undo: MessageWriter<RecordUndo<DeletedFolder>>,
@@ -112,7 +149,10 @@ fn remove(
     let mut removed = EntityHashSet::new();
     let mut to_remove = Vec::new();
     for request in reader.read() {
-        if let Some(folder_entity) = entities.find(&request.uuid)
+        if let Some(folder_entity) = ids
+            .iter()
+            .find(|(_, id)| id.0 == request.uuid)
+            .map(|(entity, _)| entity)
             && folders.get(folder_entity).is_ok()
             && removed.insert(folder_entity)
         {
@@ -120,11 +160,11 @@ fn remove(
         }
     }
     for folder_entity in to_remove {
-        let mut parent = entities.parent(folder_entity);
+        let mut parent = parents.get(folder_entity).ok().map(Relationship::get);
         while let Some(ancestor) = parent
             && removed.contains(&ancestor)
         {
-            parent = entities.parent(ancestor);
+            parent = parents.get(ancestor).ok().map(Relationship::get);
         }
         let mut child_uuids = Vec::new();
         if let Ok(folder_children) = children.get(folder_entity) {
@@ -132,8 +172,8 @@ fn remove(
                 if removed.contains(&child) {
                     continue;
                 }
-                if let Some(child_uuid) = entities.uuid(child) {
-                    child_uuids.push(child_uuid);
+                if let Ok((_, child_uuid)) = ids.get(child) {
+                    child_uuids.push(child_uuid.0.clone());
                 }
                 if let Some(parent) = parent {
                     commands.entity(child).insert(ChildOf(parent));
@@ -143,7 +183,9 @@ fn remove(
             }
         }
         if let Ok((uuid, name, order, collapsed)) = folders.get(folder_entity) {
-            let parent_uuid = parent.and_then(|ancestor| entities.uuid(ancestor));
+            let parent_uuid = parent
+                .and_then(|ancestor| ids.get(ancestor).ok())
+                .map(|(_, id)| id.0.clone());
             undo.write(RecordUndo {
                 label: name.as_str().to_string(),
                 payload: DeletedFolder {
@@ -162,7 +204,7 @@ fn remove(
 
 fn rename(
     mut reader: PopulatedMessageReader<RenameFolderRequest>,
-    entities: BookmarkEntities,
+    ids: Query<(Entity, &Uuid)>,
     folders: Query<(), With<Folder>>,
     mut commands: Commands,
 ) {
@@ -171,7 +213,10 @@ fn rename(
         if name.is_empty() {
             continue;
         }
-        if let Some(folder_entity) = entities.find(&request.uuid)
+        if let Some(folder_entity) = ids
+            .iter()
+            .find(|(_, id)| id.0 == request.uuid)
+            .map(|(entity, _)| entity)
             && folders.get(folder_entity).is_ok()
         {
             commands
@@ -183,13 +228,16 @@ fn rename(
 
 fn toggle(
     mut reader: PopulatedMessageReader<ToggleFolderRequest>,
-    entities: BookmarkEntities,
+    ids: Query<(Entity, &Uuid)>,
     folders: Query<(), With<Folder>>,
     collapsed: Query<(), With<Collapsed>>,
     mut commands: Commands,
 ) {
     for request in reader.read() {
-        if let Some(folder_entity) = entities.find(&request.uuid)
+        if let Some(folder_entity) = ids
+            .iter()
+            .find(|(_, id)| id.0 == request.uuid)
+            .map(|(entity, _)| entity)
             && folders.get(folder_entity).is_ok()
         {
             if collapsed.get(folder_entity).is_ok() {

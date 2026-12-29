@@ -1,9 +1,13 @@
 use std::path::{Component as PathComponent, Path, PathBuf};
 
+#[cfg(test)]
 use vmux_contract::event::{NoteBlock, NoteBlockKind, NoteInline, NoteLinkTarget};
-use vmux_markdown::{DocumentLink, LinkSyntax};
+#[cfg(test)]
+use vmux_markdown::DocumentLink;
+use vmux_markdown::LinkSyntax;
 use vmux_path::{PathIdentity, ScopedPath};
 
+#[cfg(test)]
 use crate::KnowledgeResolvedLink;
 
 #[derive(Clone, Copy)]
@@ -146,8 +150,10 @@ impl From<LinkText<'_>> for String {
     }
 }
 
+#[cfg(test)]
 pub(crate) struct NoteBlocks<'a>(pub(crate) &'a mut [NoteBlock]);
 
+#[cfg(test)]
 impl NoteBlocks<'_> {
     pub(crate) fn resolve<F>(self, resolve: &mut F)
     where

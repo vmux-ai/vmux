@@ -1,11 +1,10 @@
-use bevy_app::prelude::{App, AppExit, Plugin, Update};
+use bevy_app::prelude::{App, AppExit, Plugin, Startup, Update};
 use bevy_ecs::prelude::{
-    Added, Commands, Component, DetectChanges, Entity, If, IntoScheduleConfigs, Query, Ref,
-    RemovedComponents, Res, Single, With,
+    Commands, Component, DetectChanges, Entity, If, IntoScheduleConfigs, Message, MessageWriter,
+    Name, PopulatedMessageReader, Query, Ref, RemovedComponents, Res, Single, With,
 };
 use bevy_ecs::schedule::ApplyDeferred;
-use bevy_ecs::schedule::common_conditions::on_message;
-use bevy_ecs::system::SystemParam;
+use bevy_ecs::schedule::common_conditions::{any_with_component, not, on_message};
 use bevy_math::prelude::Vec2;
 use bevy_window::PrimaryWindow;
 use std::collections::HashSet;
@@ -16,25 +15,34 @@ use vmux_cef::prelude::{
 use vmux_contract::browser::{InfrastructureWebview, RetiredInfrastructureWebview};
 use vmux_flex::prelude::*;
 
+use super::ExtensionEnvConfig;
 use super::bridge::ExtensionBridgeServer;
 use super::load::PreparedExtensions;
+use super::runtime::BridgeConfig;
 
 pub(crate) struct ExtensionBridgePagePlugin;
 
 impl Plugin for ExtensionBridgePagePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            (
-                stop_bridge_pages.run_if(on_message::<AppExit>),
-                ApplyDeferred,
-                spawn_bridge_pages,
-            )
-                .chain()
-                .before(WebviewSet::CreateAndResize),
-        );
+        app.add_message::<ReconcileBridgePages>()
+            .add_systems(Startup, spawn_reconcile_state)
+            .add_systems(
+                Update,
+                (
+                    stop_bridge_pages.run_if(on_message::<AppExit>),
+                    ApplyDeferred,
+                    check_bridge_reconcile
+                        .run_if(not(any_with_component::<ExtensionBridgeStopping>)),
+                    spawn_bridge_pages.run_if(not(any_with_component::<ExtensionBridgeStopping>)),
+                )
+                    .chain()
+                    .before(WebviewSet::CreateAndResize),
+            );
     }
 }
+
+#[derive(Message, Clone, Copy)]
+struct ReconcileBridgePages;
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct ExtensionBridgeWebview {
@@ -51,17 +59,16 @@ pub enum ExtensionBridgeRole {
 #[derive(Component)]
 struct ExtensionBridgeStopping;
 
-#[derive(Component)]
-struct ExtensionBridgeInitialized;
+#[derive(Component, Default)]
+struct BridgeReconcileState {
+    initialized: bool,
+}
 
-#[derive(SystemParam)]
-struct BridgePages<'w, 's> {
-    primary_window: Query<'w, 's, (), With<PrimaryWindow>>,
-    added_primary_window: Query<'w, 's, (), Added<PrimaryWindow>>,
-    pages: Query<'w, 's, (Entity, &'static ExtensionBridgeWebview)>,
-    removed_pages: RemovedComponents<'w, 's, ExtensionBridgeWebview>,
-    stopping: Query<'w, 's, (), With<ExtensionBridgeStopping>>,
-    initialized: Query<'w, 's, (), With<ExtensionBridgeInitialized>>,
+fn spawn_reconcile_state(mut commands: Commands) {
+    commands.spawn((
+        Name::new("Extension bridge reconcile state"),
+        BridgeReconcileState::default(),
+    ));
 }
 
 fn stop_bridge_pages(
@@ -78,34 +85,43 @@ fn stop_bridge_pages(
     }
 }
 
-fn spawn_bridge_pages(
-    mut commands: Commands,
+fn check_bridge_reconcile(
     prepared: Single<Ref<PreparedExtensions>>,
-    If(bridge): If<Single<&ExtensionBridgeServer>>,
-    env_config: Option<Res<super::ExtensionEnvConfig>>,
-    mut world: BridgePages,
+    If(_bridge): If<Single<&ExtensionBridgeServer>>,
+    primary_windows: Query<Ref<PrimaryWindow>>,
+    mut removed_pages: RemovedComponents<ExtensionBridgeWebview>,
     shutdown: Option<Res<ShutdownCefState>>,
+    mut state: Single<&mut BridgeReconcileState>,
+    mut trigger: MessageWriter<ReconcileBridgePages>,
 ) {
-    let endpoint = bridge.endpoint.as_str();
-    let page_removed = world.removed_pages.read().count() > 0;
-    let first_run = world.initialized.is_empty();
+    let page_removed = removed_pages.read().count() > 0;
+    let first_run = !state.initialized;
+    state.initialized = true;
+    let added_primary_window = primary_windows.iter().any(|window| window.is_added());
     let should_reconcile = first_run
         || prepared.is_changed()
-        || !world.added_primary_window.is_empty()
+        || added_primary_window
         || page_removed
         || shutdown.as_ref().is_some_and(|state| state.is_changed());
-    if first_run {
-        commands.spawn(ExtensionBridgeInitialized);
-    }
-    if !should_reconcile {
-        return;
-    }
-    if !world.stopping.is_empty()
+    if !should_reconcile
         || shutdown.is_some_and(|state| state.started)
-        || world.primary_window.is_empty()
+        || primary_windows.is_empty()
     {
         return;
     }
+    trigger.write(ReconcileBridgePages);
+}
+
+fn spawn_bridge_pages(
+    mut triggers: PopulatedMessageReader<ReconcileBridgePages>,
+    mut commands: Commands,
+    prepared: Single<&PreparedExtensions>,
+    If(bridge): If<Single<&ExtensionBridgeServer>>,
+    env_config: Option<Res<ExtensionEnvConfig>>,
+    pages: Query<(Entity, &ExtensionBridgeWebview)>,
+) {
+    let _ = triggers.read().count();
+    let endpoint = bridge.endpoint.as_str();
     let conformance = env_config.is_some_and(|env| env.conformance);
     let roles: &[ExtensionBridgeRole] = if conformance {
         &[
@@ -124,7 +140,7 @@ fn spawn_bridge_pages(
                 .map(move |&role| (r.extension_id.clone(), role))
         })
         .collect();
-    for (entity, page) in &world.pages {
+    for (entity, page) in &pages {
         if !desired.remove(&(page.extension_id.clone(), page.role)) {
             commands.spawn(RetiredInfrastructureWebview(entity));
             commands.entity(entity).despawn();
@@ -159,7 +175,7 @@ fn spawn_bridge_pages(
                             "chrome-extension://{}/vmux_bridge.html",
                             runtime.extension_id
                         )),
-                        PrivatePreloadScripts::from([super::runtime::BridgeConfig {
+                        PrivatePreloadScripts::from([BridgeConfig {
                             endpoint: endpoint.to_string(),
                             extension: identity.extension_id.clone(),
                             profile: identity.profile_id.clone(),

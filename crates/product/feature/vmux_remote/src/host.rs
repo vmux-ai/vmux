@@ -72,6 +72,7 @@ pub(super) enum RemoteUpdateSet {
 }
 
 #[derive(Component)]
+#[require(observe::LiveAccountStatus)]
 pub(super) struct RemoteState {
     pub(super) enabled: bool,
     pub(super) phase: RemotePhase,

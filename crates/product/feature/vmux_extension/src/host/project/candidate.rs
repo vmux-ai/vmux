@@ -36,10 +36,7 @@ impl WindowCandidate {
 
 #[derive(Clone, Copy)]
 pub(super) struct PageCandidate<'a> {
-    pub(super) entity: Entity,
     pub(super) id: i32,
-    pub(super) host_window: Option<Entity>,
-    pub(super) activated_at: i64,
     pub(super) url: &'a str,
     pub(super) title: &'a str,
     pub(super) status: &'static str,

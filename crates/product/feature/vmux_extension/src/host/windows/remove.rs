@@ -10,9 +10,15 @@ use crate::protocol::ExtensionApiError;
 use super::super::method::{
     ExtensionApiSet, ExtensionCall, ExtensionMethodPlugin, ExtensionResponse,
 };
-use super::super::model::{ExtensionModel, ExtensionModelEvent, VirtualWindowModelEvent};
-use super::read::WindowRead;
-use super::{CloseExtensionWindowRequest, LastFocusedExtensionWindow, WINDOW_ID_NONE};
+use super::super::model::{
+    ExtensionModel, ExtensionModelEvent, ExtensionWindowId, VirtualWindowModelEvent,
+};
+use super::read::{RefreshedVirtualTabs, ResolvedWindowId};
+use super::{
+    CloseExtensionWindowRequest, LastFocusedExtensionWindow, VirtualExtensionWindow,
+    VirtualPopupUrl, VirtualWindowHost, VirtualWindowOwner, VirtualWindowSnapshot,
+    VirtualWindowTabs, VirtualWindowUrls, WINDOW_ID_NONE,
+};
 
 pub(super) struct RemovePlugin;
 
@@ -38,16 +44,39 @@ fn remove(
     requests: Query<(Entity, &ExtensionCall, &RemoveMethod), Added<RemoveMethod>>,
     model: Single<&ExtensionModel>,
     mut last_focused: Single<&mut LastFocusedExtensionWindow>,
-    mut windows: WindowRead,
+    mut windows: Query<
+        (
+            Entity,
+            &ExtensionWindowId,
+            &VirtualWindowSnapshot,
+            &VirtualWindowUrls,
+            Option<&VirtualWindowOwner>,
+            Option<&VirtualWindowHost>,
+            Option<&VirtualPopupUrl>,
+            &mut VirtualWindowTabs,
+        ),
+        With<VirtualExtensionWindow>,
+    >,
     mut close_window: MessageWriter<CloseExtensionWindowRequest>,
     mut virtual_events: MessageWriter<VirtualWindowModelEvent>,
     mut commands: Commands,
 ) {
     let mut removed = HashSet::new();
     for (entity, pending, method) in &requests {
-        let id = match windows.resolve_id(method.window_id, &pending.request.caller_context, &model)
-        {
-            Ok(id) => id,
+        let entries: Vec<_> = windows
+            .iter()
+            .map(|(_, wid, s, u, o, ..)| {
+                (wid.0, s.focused, u.0.as_slice(), o.map(|o| o.0.as_str()))
+            })
+            .collect();
+        let resolved = ResolvedWindowId::try_from((
+            method.window_id,
+            entries.as_slice(),
+            &pending.request.caller_context,
+            *model,
+        ));
+        let id = match resolved {
+            Ok(resolved) => resolved.0,
             Err(error) => {
                 commands
                     .entity(entity)
@@ -55,47 +84,41 @@ fn remove(
                 continue;
             }
         };
-        let mut claimed: HashSet<i32> = windows
-            .tabs
+        let claimed: HashSet<i32> = windows
             .iter()
-            .filter(|(window_entity, wid, _)| wid.0 != id && !removed.contains(window_entity))
-            .flat_map(|(_, _, tabs)| tabs.0.iter().copied())
+            .filter(|(we, wid, ..)| wid.0 != id && !removed.contains(we))
+            .flat_map(|(.., tabs)| tabs.0.iter().copied())
             .collect();
         let caller_id = pending.request.caller_context.extension_id();
-        let Some((target, _, snapshot, urls, _, host, popup_url)) =
-            windows
-                .windows
-                .iter()
-                .find(|(window_entity, wid, _, _, owner, ..)| {
-                    wid.0 == id
-                        && !removed.contains(window_entity)
-                        && owner.is_some_and(|owner| owner.0 == caller_id)
-                })
-        else {
-            commands
-                .entity(entity)
-                .insert(ExtensionResponse(Err(ExtensionApiError::new(
-                    "window_not_found",
-                    "extension window is unavailable",
-                ))));
+        let target = windows.iter().find_map(|(we, wid, _, _, owner, ..)| {
+            (wid.0 == id && !removed.contains(&we) && owner.is_some_and(|o| o.0 == caller_id))
+                .then_some(we)
+        });
+        let Some(target) = target else {
+            let err = ExtensionApiError::new("window_not_found", "extension window is unavailable");
+            commands.entity(entity).insert(ExtensionResponse(Err(err)));
             continue;
         };
-        let has_popup = popup_url.is_some();
-        let urls = urls.0.clone();
-        let focused = snapshot.focused;
-        let host_window_id = host.map(|host| host.0);
-        if !windows.refresh_tabs(target, id, &urls, has_popup, &model, &mut claimed) {
+        let Ok((_, _, snap, urls, _, host, popup_url, mut tabs)) = windows.get_mut(target) else {
             continue;
-        }
-        let tab_ids = windows
-            .tabs
-            .get(target)
-            .map_or_else(|_| Vec::new(), |(_, _, tabs)| tabs.0.clone());
-        let caller_prefix = format!("chrome-extension://{caller_id}/");
+        };
+        let (has_popup, focused, host_id) = (popup_url.is_some(), snap.focused, host.map(|h| h.0));
+        tabs.0 = RefreshedVirtualTabs::from((
+            &*tabs,
+            id,
+            urls.0.as_slice(),
+            has_popup,
+            *model,
+            &claimed,
+        ))
+        .0;
+        let tab_ids = tabs.0.clone();
+        let prefix = format!("chrome-extension://{caller_id}/");
         let remaining_urls = urls
+            .0
             .iter()
             .skip(usize::from(has_popup))
-            .filter(|url| url.starts_with(&caller_prefix))
+            .filter(|url| url.starts_with(&prefix))
             .cloned()
             .collect();
         removed.insert(target);
@@ -105,7 +128,7 @@ fn remove(
             event: ExtensionModelEvent::WindowRemoved { window_id: id },
         });
         if focused {
-            let fallback = host_window_id
+            let fallback = host_id
                 .filter(|id| model.windows.iter().any(|w| w.id == *id))
                 .or_else(|| model.windows.iter().find(|w| w.focused).map(|w| w.id))
                 .or_else(|| model.windows.first().map(|w| w.id))

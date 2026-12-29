@@ -1,12 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::CollectionView;
 use vmux_ecs::input::NativeKeyInput;
 use vmux_feature::command::{
-    Binding, CommandDefinition, KeyCombo, KeyContext, Keymap, Modifiers, ResolvedKey,
-    ResolvedLocale, Shortcut,
+    Binding, CommandDefinition, KeyCombo, KeyContext, Keymap, Modifiers, ResolvedKey, Shortcut,
 };
 use vmux_i18n::Locale;
 
@@ -22,80 +20,6 @@ pub(super) struct ProjectedCatalog {
     pub(super) groups: Vec<ShortcutGroup>,
     pub(super) conflicts: Vec<ShortcutConflict>,
     pub(super) customized_count: u32,
-}
-
-#[derive(SystemParam)]
-pub(super) struct CanonicalBindings<'w, 's> {
-    keymaps: Query<'w, 's, Ref<'static, Keymap>>,
-    definitions: Query<'w, 's, Ref<'static, CommandDefinition>>,
-    locales: Query<'w, 's, Ref<'static, ResolvedLocale>>,
-    overrides: Query<'w, 's, Ref<'static, ShortcutOverridesDocument>>,
-}
-
-impl CanonicalBindings<'_, '_> {
-    pub(super) fn chord_timeout_ms(&self) -> u64 {
-        self.keymaps
-            .single()
-            .map(|keymap| keymap.chord_timeout_ms)
-            .unwrap_or_default()
-    }
-
-    pub(super) fn changed(&self) -> bool {
-        if self
-            .keymaps
-            .single()
-            .is_ok_and(|keymap| keymap.is_added() || keymap.is_changed())
-        {
-            return true;
-        }
-        if self
-            .definitions
-            .iter()
-            .any(|definition| definition.is_added() || definition.is_changed())
-        {
-            return true;
-        }
-        if self
-            .locales
-            .iter()
-            .next()
-            .is_some_and(|locale| locale.is_added() || locale.is_changed())
-        {
-            return true;
-        }
-        self.overrides
-            .single()
-            .is_ok_and(|overrides| overrides.is_added() || overrides.is_changed())
-    }
-
-    pub(super) fn groups(&self, context: &KeyContext) -> Vec<ShortcutGroup> {
-        self.catalog(context).groups
-    }
-
-    pub(super) fn catalog(&self, context: &KeyContext) -> ProjectedCatalog {
-        let Ok(keymap) = self.keymaps.single() else {
-            return ProjectedCatalog {
-                groups: Vec::new(),
-                conflicts: Vec::new(),
-                customized_count: 0,
-            };
-        };
-        let locale = self
-            .locales
-            .iter()
-            .next()
-            .map(|locale| locale.0.clone())
-            .unwrap_or_else(Locale::preferred);
-        let definitions = self.definitions.iter().collect::<Vec<_>>();
-        let overrides = self.overrides.single().ok();
-        ProjectedCatalog::from((
-            &*keymap,
-            definitions.as_slice(),
-            &locale,
-            overrides.as_deref(),
-            context,
-        ))
-    }
 }
 
 struct CatalogConflicts {

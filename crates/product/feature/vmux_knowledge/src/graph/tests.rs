@@ -1,7 +1,10 @@
 use super::*;
+use crate::markdown::NoteBlocks;
 use crate::{RawNote, RawSnapshot};
-use bevy_ecs::system::RunSystemOnce;
-use vmux_contract::event::{NoteBlockKind, NoteInline};
+use vmux_contract::event::{NoteBlock, NoteBlockKind, NoteInline};
+use vmux_ecs::Order;
+use vmux_markdown::LinkSyntax;
+use vmux_path::PathIdentity;
 use vmux_test::TempDir;
 
 struct GraphFixture {
@@ -58,7 +61,7 @@ impl GraphFixture {
 
     fn note(&mut self, path: &str) -> Entity {
         let path = self.directory.path().join(path);
-        let path = std::path::PathBuf::from(PathIdentity::resolve(path));
+        let path = PathBuf::from(PathIdentity::resolve(path));
         self.app
             .world_mut()
             .query::<(Entity, &KnowledgeNote, &ChildOf)>()
@@ -67,27 +70,276 @@ impl GraphFixture {
             .map(|(entity, _, _)| entity)
             .unwrap()
     }
+
+    fn resolve_link(
+        &self,
+        owner: Entity,
+        source: &Path,
+        syntax: LinkSyntax,
+        note: &str,
+        anchor: Option<&str>,
+    ) -> KnowledgeResolvedLink {
+        let world = self.app.world();
+        let index = world.get::<KnowledgeIndex>(owner);
+        let lookup = world.get::<Lookup>(owner);
+        let entity = index.zip(lookup).and_then(|(index, lookup)| {
+            ResolvedNoteEntity::from((index, lookup, source, syntax, note)).0
+        });
+        let Some(entity) = entity else {
+            return KnowledgeResolvedLink::from(MissingLinkResolution(index, source, syntax, note));
+        };
+        let target = world.get::<KnowledgeNote>(entity).unwrap();
+        let name = world.get::<Name>(entity).unwrap();
+        let target_anchors = world
+            .get::<Children>(entity)
+            .map(|children| {
+                children
+                    .iter()
+                    .filter_map(|child| world.get::<Anchor>(child))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let line = MatchedAnchorLine::from((anchor, target_anchors)).0;
+        KnowledgeResolvedLink {
+            path: target.path.clone(),
+            title: name.as_str().to_string(),
+            line,
+            exists: true,
+        }
+    }
+
+    fn resolve(
+        &self,
+        owner: Entity,
+        source: &Path,
+        note: &str,
+        anchor: Option<&str>,
+    ) -> KnowledgeResolvedLink {
+        self.resolve_link(owner, source, LinkSyntax::Wiki, note, anchor)
+    }
+
+    fn backlinks(&self, owner: Entity, path: &Path) -> Vec<KnowledgeBacklink> {
+        let world = self.app.world();
+        let canonical = PathBuf::from(PathIdentity::resolve(path));
+        let Some(target) = world
+            .get::<KnowledgeIndex>(owner)
+            .zip(world.get::<Lookup>(owner))
+            .and_then(|(index, lookup)| {
+                ResolvedNoteEntity::from((index, lookup, canonical.as_path(), LinkSyntax::Wiki, ""))
+                    .0
+            })
+        else {
+            return Vec::new();
+        };
+        let Some(incoming) = world.get::<IncomingLinks>(target) else {
+            return Vec::new();
+        };
+        let mut results = Vec::new();
+        for link_entity in incoming.iter() {
+            let Some(link) = world.get::<NoteLink>(link_entity) else {
+                continue;
+            };
+            let Some(parent) = world.get::<ChildOf>(link_entity) else {
+                continue;
+            };
+            let Some(order) = world.get::<Order>(link_entity) else {
+                continue;
+            };
+            let source_entity = parent.parent();
+            let (Some(note), Some(name), Some(source_order), Some(note_owner)) = (
+                world.get::<KnowledgeNote>(source_entity),
+                world.get::<Name>(source_entity),
+                world.get::<Order>(source_entity),
+                world.get::<ChildOf>(source_entity),
+            ) else {
+                continue;
+            };
+            if note_owner.parent() != owner {
+                continue;
+            }
+            results.push((
+                source_order.0,
+                order.0,
+                KnowledgeBacklink {
+                    path: note.path.clone(),
+                    title: name.as_str().to_string(),
+                    line: link.line,
+                    preview: link.preview.clone(),
+                    unlinked: false,
+                },
+            ));
+        }
+        results.sort_by(|left, right| {
+            left.2
+                .title
+                .to_lowercase()
+                .cmp(&right.2.title.to_lowercase())
+                .then(left.2.line.cmp(&right.2.line))
+                .then(left.0.cmp(&right.0))
+                .then(left.1.cmp(&right.1))
+        });
+        results.into_iter().map(|(_, _, result)| result).collect()
+    }
+
+    fn broken_links(&self, owner: Entity, path: &Path) -> Vec<KnowledgeBrokenLink> {
+        let world = self.app.world();
+        let canonical = PathBuf::from(PathIdentity::resolve(path));
+        let Some(source) = world
+            .get::<KnowledgeIndex>(owner)
+            .zip(world.get::<Lookup>(owner))
+            .and_then(|(index, lookup)| {
+                ResolvedNoteEntity::from((index, lookup, canonical.as_path(), LinkSyntax::Wiki, ""))
+                    .0
+            })
+        else {
+            return Vec::new();
+        };
+        let Some(children) = world.get::<Children>(source) else {
+            return Vec::new();
+        };
+        let mut results = Vec::new();
+        for entity in children.iter() {
+            if world.get::<LinkTarget>(entity).is_none()
+                && let (Some(link), Some(order)) =
+                    (world.get::<NoteLink>(entity), world.get::<Order>(entity))
+            {
+                results.push((
+                    order.0,
+                    KnowledgeBrokenLink {
+                        target: link.link.note.clone(),
+                        line: link.line,
+                    },
+                ));
+            }
+        }
+        results.sort_by_key(|(order, _)| *order);
+        results.into_iter().map(|(_, result)| result).collect()
+    }
+
+    fn unlinked_mentions(
+        &mut self,
+        owner: Entity,
+        path: &Path,
+        limit: usize,
+    ) -> Vec<KnowledgeBacklink> {
+        let linked: HashSet<PathBuf> = self
+            .backlinks(owner, path)
+            .into_iter()
+            .map(|r| r.path)
+            .collect();
+        let canonical = PathBuf::from(PathIdentity::resolve(path));
+        let world = self.app.world();
+        let Some(target) = world
+            .get::<KnowledgeIndex>(owner)
+            .zip(world.get::<Lookup>(owner))
+            .and_then(|(index, lookup)| {
+                ResolvedNoteEntity::from((index, lookup, canonical.as_path(), LinkSyntax::Wiki, ""))
+                    .0
+            })
+        else {
+            return Vec::new();
+        };
+        let mut q = self
+            .app
+            .world_mut()
+            .query::<(&KnowledgeNote, &Name, &Order, &ChildOf)>();
+        let world = self.app.world();
+        let target_note = world.get::<KnowledgeNote>(target).unwrap();
+        let target_name = world.get::<Name>(target).unwrap();
+        let ordered: Vec<_> = q
+            .iter(world)
+            .filter(|(_, _, _, parent)| parent.parent() == owner)
+            .map(|(note, name, order, _)| (order.0, note, name))
+            .collect();
+        Vec::<KnowledgeBacklink>::from(UnlinkedMentions {
+            canonical_path: canonical.as_path(),
+            limit,
+            linked: &linked,
+            target_note,
+            target_name,
+            ordered: &ordered,
+        })
+    }
+
+    fn search(&mut self, owner: Entity, query: &str, limit: usize) -> Vec<KnowledgeSearchHit> {
+        let query = query.trim().to_lowercase();
+        let terms = query.split_whitespace().collect::<Vec<_>>();
+        let matcher = SearchMatcher {
+            query: &query,
+            terms: &terms,
+        };
+        let mut q = self
+            .app
+            .world_mut()
+            .query::<(&KnowledgeNote, &Name, &ChildOf)>();
+        let mut hits: Vec<_> = q
+            .iter(self.app.world())
+            .filter(|(_, _, parent)| parent.parent() == owner)
+            .filter_map(|(note, name, _)| matcher.score(note, name))
+            .collect();
+        hits.sort_by(|l, r| {
+            r.score
+                .cmp(&l.score)
+                .then_with(|| l.title.to_lowercase().cmp(&r.title.to_lowercase()))
+                .then_with(|| l.path.cmp(&r.path))
+        });
+        hits.truncate(limit);
+        hits
+    }
+
+    fn completions(&mut self, owner: Entity, prefix: &str, limit: usize) -> Vec<(String, String)> {
+        let prefix = NoteText(prefix).normalized();
+        let mut q = self
+            .app
+            .world_mut()
+            .query::<(&KnowledgeNote, &Name, &Order, &ChildOf)>();
+        let mut values = Vec::new();
+        for (note, name, order, parent) in q.iter(self.app.world()) {
+            if parent.parent() != owner {
+                continue;
+            }
+            let title = NoteText(name.as_str()).normalized();
+            let relative = NoteText(&note.relative).normalized();
+            if prefix.is_empty()
+                || title.contains(&prefix)
+                || relative.contains(&prefix)
+                || note
+                    .aliases
+                    .iter()
+                    .any(|alias| NoteText(alias).normalized().contains(&prefix))
+            {
+                values.push((
+                    !title.starts_with(&prefix),
+                    name.as_str().to_string(),
+                    note.relative.clone(),
+                    order.0,
+                ));
+            }
+        }
+        values.sort_by(|l, r| {
+            l.0.cmp(&r.0)
+                .then_with(|| l.1.to_lowercase().cmp(&r.1.to_lowercase()))
+                .then(l.3.cmp(&r.3))
+        });
+        values
+            .into_iter()
+            .take(limit)
+            .map(|(_, title, relative, _)| (title, relative))
+            .collect()
+    }
 }
 
 #[test]
 fn resolves_titles_aliases_headings_and_safe_candidates_through_canonical_entities() {
-    let mut fixture = GraphFixture::new();
+    let fixture = GraphFixture::new();
     let owner = fixture.owner;
     let source = fixture.directory.path().join("projects/source.md");
-    let expected = std::path::PathBuf::from(PathIdentity::resolve(
+    let expected = PathBuf::from(PathIdentity::resolve(
         fixture.directory.path().join("projects/Missing Note.md"),
     ));
-    let (resolved, missing, block) = fixture
-        .app
-        .world_mut()
-        .run_system_once(move |graph: KnowledgeGraph| {
-            (
-                graph.resolve(owner, &source, "Alpha", Some("Overview")),
-                graph.resolve(owner, &source, "Missing Note", None),
-                graph.resolve(owner, &source, "A Project", Some("^alpha-block")),
-            )
-        })
-        .unwrap();
+    let resolved = fixture.resolve(owner, &source, "Alpha", Some("Overview"));
+    let missing = fixture.resolve(owner, &source, "Missing Note", None);
+    let block = fixture.resolve(owner, &source, "A Project", Some("^alpha-block"));
     assert!(resolved.exists);
     assert_eq!(resolved.title, "Alpha Project");
     assert_eq!(resolved.line, Some(5));
@@ -102,19 +354,11 @@ fn backlinks_broken_links_mentions_search_and_completions_use_the_same_note_grap
     let owner = fixture.owner;
     let alpha = fixture.directory.path().join("projects/alpha.md");
     let source = fixture.directory.path().join("projects/source.md");
-    let (backlinks, broken, mentions, search, completions) = fixture
-        .app
-        .world_mut()
-        .run_system_once(move |graph: KnowledgeGraph| {
-            (
-                graph.backlinks(owner, &alpha),
-                graph.broken_links(owner, &source),
-                graph.unlinked_mentions(owner, &alpha, 10),
-                graph.search(owner, "overview", 10),
-                graph.completions(owner, "alpha", 10),
-            )
-        })
-        .unwrap();
+    let backlinks = fixture.backlinks(owner, &alpha);
+    let broken = fixture.broken_links(owner, &source);
+    let mentions = fixture.unlinked_mentions(owner, &alpha, 10);
+    let search = fixture.search(owner, "overview", 10);
+    let completions = fixture.completions(owner, "alpha", 10);
     assert_eq!(backlinks.len(), 1);
     assert_eq!(backlinks[0].title, "Source");
     assert_eq!(broken[0].target, "Missing Note");
@@ -143,16 +387,8 @@ fn refresh_preserves_note_identity_and_retires_removed_references() {
     assert!(fixture.app.world().get_entity(source).is_err());
     let owner = fixture.owner;
     let path = fixture.directory.path().join("projects/alpha.md");
-    let (resolved, backlinks) = fixture
-        .app
-        .world_mut()
-        .run_system_once(move |graph: KnowledgeGraph| {
-            (
-                graph.resolve(owner, &path, "Replaced", None),
-                graph.backlinks(owner, &path),
-            )
-        })
-        .unwrap();
+    let resolved = fixture.resolve(owner, &path, "Replaced", None);
+    let backlinks = fixture.backlinks(owner, &path);
     assert_eq!(resolved.title, "Replaced");
     assert!(backlinks.is_empty());
 }
@@ -168,18 +404,10 @@ fn anchor_parsing_ignores_fences_and_requires_terminal_whitespace_delimited_bloc
     fixture.refresh();
     let owner = fixture.owner;
     let source = fixture.directory.path().join("projects/source.md");
-    let (valid, invalid, fenced, visible) = fixture
-        .app
-        .world_mut()
-        .run_system_once(move |graph: KnowledgeGraph| {
-            (
-                graph.resolve(owner, &source, "Alpha", Some("^block-id")),
-                graph.resolve(owner, &source, "Alpha", Some("^bad")),
-                graph.resolve(owner, &source, "Alpha", Some("Hidden")),
-                graph.resolve(owner, &source, "Alpha", Some("Visible")),
-            )
-        })
-        .unwrap();
+    let valid = fixture.resolve(owner, &source, "Alpha", Some("^block-id"));
+    let invalid = fixture.resolve(owner, &source, "Alpha", Some("^bad"));
+    let fenced = fixture.resolve(owner, &source, "Alpha", Some("Hidden"));
+    let visible = fixture.resolve(owner, &source, "Alpha", Some("Visible"));
     assert_eq!(valid.line, Some(1));
     assert!(invalid.line.is_none());
     assert!(fenced.line.is_none());
@@ -210,16 +438,8 @@ fn scoped_rename_catalog_does_not_replace_the_live_catalog_and_retirement_is_sco
     fixture.app.world_mut().flush();
     let live = fixture.owner;
     let source = root.join("projects/source.md");
-    let (public, scoped) = fixture
-        .app
-        .world_mut()
-        .run_system_once(move |graph: KnowledgeGraph| {
-            (
-                graph.resolve(live, &source, "Alpha", None),
-                graph.resolve(scope, &source, "Scoped title", None),
-            )
-        })
-        .unwrap();
+    let public = fixture.resolve(live, &source, "Alpha", None);
+    let scoped = fixture.resolve(scope, &source, "Scoped title", None);
     assert_eq!(public.title, "Alpha Project");
     assert_eq!(scoped.title, "Scoped title");
     fixture
@@ -256,64 +476,55 @@ fn relative_markdown_links_share_resolution_backlinks_broken_state_and_block_pro
     let owner = fixture.owner;
     let alpha = fixture.directory.path().join("projects/alpha.md");
     let source = fixture.directory.path().join("projects/source.md");
-    let expected_missing = std::path::PathBuf::from(PathIdentity::resolve(
+    let expected_missing = PathBuf::from(PathIdentity::resolve(
         fixture.directory.path().join("projects/missing.md"),
     ));
-    let (backlinks, broken, heading, block, missing, escaped, blocks) = fixture
-        .app
-        .world_mut()
-        .run_system_once(move |graph: KnowledgeGraph| {
-            let mut blocks = vec![NoteBlock {
-                start_line: 2,
-                end_line: 3,
-                source: String::new(),
-                block: NoteBlockKind::Paragraph {
-                    inlines: vec![
-                        NoteInline::Link {
-                            href: "alpha.md#getting-started".into(),
-                            inlines: vec![NoteInline::Strong(vec![NoteInline::Text(
-                                "Guide".into(),
-                            )])],
-                            knowledge: None,
-                        },
-                        NoteInline::Link {
-                            href: "https://vmux.ai".into(),
-                            inlines: vec![NoteInline::Text("Web".into())],
-                            knowledge: None,
-                        },
-                    ],
+    let mut blocks = vec![NoteBlock {
+        start_line: 2,
+        end_line: 3,
+        source: String::new(),
+        block: NoteBlockKind::Paragraph {
+            inlines: vec![
+                NoteInline::Link {
+                    href: "alpha.md#getting-started".into(),
+                    inlines: vec![NoteInline::Strong(vec![NoteInline::Text("Guide".into())])],
+                    knowledge: None,
                 },
-            }];
-            graph.resolve_blocks(owner, &source, &mut blocks);
-            (
-                graph.backlinks(owner, &alpha),
-                graph.broken_links(owner, &source),
-                graph.resolve_link(
-                    owner,
-                    &source,
-                    LinkSyntax::Markdown,
-                    "alpha.md",
-                    Some("getting-started"),
-                ),
-                graph.resolve_link(
-                    owner,
-                    &source,
-                    LinkSyntax::Markdown,
-                    "./alpha.md",
-                    Some("^alpha-block"),
-                ),
-                graph.resolve_link(owner, &source, LinkSyntax::Markdown, "missing.md", None),
-                graph.resolve_link(
-                    owner,
-                    &source,
-                    LinkSyntax::Markdown,
-                    "../../../etc/passwd",
-                    None,
-                ),
-                blocks,
-            )
-        })
-        .unwrap();
+                NoteInline::Link {
+                    href: "https://vmux.ai".into(),
+                    inlines: vec![NoteInline::Text("Web".into())],
+                    knowledge: None,
+                },
+            ],
+        },
+    }];
+    NoteBlocks(&mut blocks).resolve(&mut |syntax, note, anchor| {
+        fixture.resolve_link(owner, &source, syntax, note, anchor)
+    });
+    let backlinks = fixture.backlinks(owner, &alpha);
+    let broken = fixture.broken_links(owner, &source);
+    let heading = fixture.resolve_link(
+        owner,
+        &source,
+        LinkSyntax::Markdown,
+        "alpha.md",
+        Some("getting-started"),
+    );
+    let block = fixture.resolve_link(
+        owner,
+        &source,
+        LinkSyntax::Markdown,
+        "./alpha.md",
+        Some("^alpha-block"),
+    );
+    let missing = fixture.resolve_link(owner, &source, LinkSyntax::Markdown, "missing.md", None);
+    let escaped = fixture.resolve_link(
+        owner,
+        &source,
+        LinkSyntax::Markdown,
+        "../../../etc/passwd",
+        None,
+    );
     assert_eq!(backlinks.len(), 2);
     assert_eq!(broken.len(), 2);
     assert_eq!(broken[0].target, "missing.md");
