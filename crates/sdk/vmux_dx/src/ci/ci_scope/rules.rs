@@ -1,4 +1,5 @@
-use std::path::Path;
+use std::path::{Component, Path};
+use std::str;
 
 use super::Scope;
 
@@ -8,7 +9,7 @@ pub(super) struct PathRule<'a>(pub(super) &'a Path);
 impl PathRule<'_> {
     pub(super) fn macos_path(self) -> bool {
         for component in self.0.components() {
-            let std::path::Component::Normal(part) = component else {
+            let Component::Normal(part) = component else {
                 continue;
             };
             let Some(name) = part.to_str() else {
@@ -100,7 +101,7 @@ pub(super) struct SourceBytes<'a>(pub(super) &'a [u8]);
 
 impl SourceBytes<'_> {
     pub(super) fn mentions_macos_cfg(self) -> bool {
-        let Ok(text) = std::str::from_utf8(self.0) else {
+        let Ok(text) = str::from_utf8(self.0) else {
             return false;
         };
         for needle in [

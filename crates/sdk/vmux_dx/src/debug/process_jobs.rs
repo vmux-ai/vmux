@@ -1,6 +1,6 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::Output;
+use std::process::{Child, Output};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
@@ -261,7 +261,7 @@ impl TryFrom<(SpawnProcess, CancelToken, Arc<Guard>)> for Payload<Arc<Process>> 
 }
 
 pub struct Process {
-    child: Option<std::process::Child>,
+    child: Option<Child>,
     retained: Option<Retained>,
 }
 

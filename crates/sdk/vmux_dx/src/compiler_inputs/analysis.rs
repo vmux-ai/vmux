@@ -1,5 +1,6 @@
 use quote::ToTokens;
 use syn::parse::Parser;
+use syn::punctuated::Punctuated;
 use syn::{Expr, Stmt};
 
 use super::CompilerInputs;
@@ -323,9 +324,8 @@ pub(super) fn enabled(attributes: &[syn::Attribute], unknown: bool, testing: Opt
         if attribute.path().is_ident("cfg_attr")
             && let syn::Meta::List(list) = &attribute.meta
         {
-            let Ok(values) =
-                syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated
-                    .parse2(list.tokens.clone())
+            let Ok(values) = Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated
+                .parse2(list.tokens.clone())
             else {
                 return false;
             };

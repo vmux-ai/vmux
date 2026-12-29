@@ -1,6 +1,7 @@
-use std::fs::{FileTimes, OpenOptions};
-use std::io::{Read, Write};
+use std::fs::{self, FileTimes, OpenOptions};
+use std::io::{ErrorKind, Read, Write};
 use std::path::{Component as PathComponent, PathBuf};
+use std::process;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::platform::NofollowNonblock;
@@ -50,7 +51,7 @@ impl Location {
                     return Err("CI paths must not contain symbolic links".into());
                 }
                 Ok(_) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) if error.kind() == ErrorKind::NotFound => {}
                 Err(error) => return Err(error.to_string()),
             }
         }
@@ -125,14 +126,13 @@ impl TryFrom<(Publish, CancelToken)> for Payload<()> {
     fn try_from((job, _cancel): (Publish, CancelToken)) -> Result<Self, String> {
         let path = job.location.resolve()?;
         let parent = path.parent().ok_or("Missing CI publication directory")?;
-        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         let digest = format!("{:x}", Sha256::digest(&job.bytes));
         let fragment = digest.get(..16).unwrap_or(&digest).to_owned();
         let mut opened = None;
         for _ in 0..16 {
             let seq = vmux_path::AtomicFile::next_temp_sequence();
-            let candidate =
-                parent.join(format!(".vmux-ci-{}-{seq}-{fragment}", std::process::id()));
+            let candidate = parent.join(format!(".vmux-ci-{}-{seq}-{fragment}", process::id()));
             let mut options = OpenOptions::new();
             options.write(true).create_new(true);
             let _ = NofollowNonblock::from(&mut options);
@@ -141,7 +141,7 @@ impl TryFrom<(Publish, CancelToken)> for Payload<()> {
                     opened = Some((candidate, file));
                     break;
                 }
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
                 Err(error) => return Err(error.to_string()),
             }
         }
@@ -157,7 +157,7 @@ impl TryFrom<(Publish, CancelToken)> for Payload<()> {
         file.sync_all().map_err(|error| error.to_string())?;
         drop(file);
         job.location.resolve()?;
-        std::fs::rename(&staging, &path).map_err(|error| error.to_string())?;
+        fs::rename(&staging, &path).map_err(|error| error.to_string())?;
         owned.0 = PathBuf::new();
         Ok(Self(()))
     }
@@ -168,7 +168,7 @@ struct Staging(PathBuf);
 impl Drop for Staging {
     fn drop(&mut self) {
         if !self.0.as_os_str().is_empty() {
-            let _ = std::fs::remove_file(&self.0);
+            let _ = fs::remove_file(&self.0);
         }
     }
 }
@@ -314,9 +314,9 @@ impl TryFrom<(RemoveFile, CancelToken)> for Payload<()> {
 
     fn try_from((job, _cancel): (RemoveFile, CancelToken)) -> Result<Self, String> {
         let path = job.0.resolve()?;
-        match std::fs::remove_file(path) {
+        match fs::remove_file(path) {
             Ok(()) => Ok(Self(())),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self(())),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(Self(())),
             Err(error) => Err(error.to_string()),
         }
     }
@@ -343,10 +343,10 @@ impl TryFrom<(RemoveLink, CancelToken)> for Payload<()> {
         let path = parent.join(name);
         match path.symlink_metadata() {
             Ok(metadata) if metadata.file_type().is_symlink() => {
-                std::fs::remove_file(path).map_err(|error| error.to_string())?;
+                fs::remove_file(path).map_err(|error| error.to_string())?;
             }
             Ok(_) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
             Err(error) => return Err(error.to_string()),
         }
         Ok(Self(()))

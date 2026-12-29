@@ -1,7 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::mem;
+use std::path::{Component, Path, PathBuf};
+use std::ptr;
 
 use syn::parse::Parser;
+use syn::punctuated::Punctuated;
 use syn::visit::Visit;
 use syn::{Expr, Pat, Stmt, Type};
 
@@ -21,7 +24,7 @@ pub(super) fn project(
     inputs: &mut CompilerInputs,
     function: &syn::ImplItemFn,
 ) -> Result<(), String> {
-    let previous = std::mem::take(&mut inputs.projects);
+    let previous = mem::take(&mut inputs.projects);
     let mutexes = inputs.mutexes.clone();
     inputs.constructor = true;
     inputs.uncertain = false;
@@ -148,8 +151,8 @@ pub(super) fn relative(value: &str) -> Option<Vec<String>> {
     let mut parts = Vec::new();
     for part in Path::new(value).components() {
         match part {
-            std::path::Component::Normal(value) => parts.push(value.to_str()?.to_owned()),
-            std::path::Component::CurDir => {}
+            Component::Normal(value) => parts.push(value.to_str()?.to_owned()),
+            Component::CurDir => {}
             _ => return None,
         }
     }
@@ -179,7 +182,7 @@ pub(super) fn string(inputs: &CompilerInputs, expression: &Expr) -> Option<Strin
 }
 
 pub(super) fn formatted(inputs: &CompilerInputs, value: &syn::Macro) -> Option<String> {
-    let arguments = syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated
+    let arguments = Punctuated::<Expr, syn::Token![,]>::parse_terminated
         .parse2(value.tokens.clone())
         .ok()?;
     let Expr::Lit(first) = arguments.first()? else {
@@ -336,7 +339,7 @@ pub(super) fn local_origin(inputs: &mut CompilerInputs, name: &str, expression: 
         && let Expr::Path(function) = call.func.as_ref()
     {
         match super::interfaces::external(inputs, &function.path).as_str() {
-            "tempfile::tempdir" if !std::ptr::eq(origin, expression) => {
+            "tempfile::tempdir" if !ptr::eq(origin, expression) => {
                 let identity = format!("temporary:{}", inputs.next_temporary);
                 inputs.next_temporary += 1;
                 inputs.local_temporaries.insert(name.to_owned(), identity);

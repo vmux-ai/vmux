@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::env;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -53,7 +54,7 @@ pub(super) struct CompilerInputs {
 impl CompilerInputs {
     pub(super) fn current() -> &'static Self {
         CURRENT.get_or_init(|| {
-            let directory = std::env::current_dir().expect("source-audit directory");
+            let directory = env::current_dir().expect("source-audit directory");
             let root = directory
                 .ancestors()
                 .find(|path| path.join("Cargo.toml").is_file() && path.join("crates").is_dir())

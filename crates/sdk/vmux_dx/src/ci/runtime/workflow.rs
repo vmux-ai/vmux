@@ -96,9 +96,13 @@ impl MarkedEventReceiver for Syntax {
 
 #[cfg(test)]
 mod tests {
-    use crate::ci::runtime::tests::Fixture;
+    use std::fs::{self, Permissions};
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
     use sha2::{Digest, Sha256};
-    use std::os::unix::fs::PermissionsExt;
+
+    use crate::ci::runtime::plan::EquivalentWorkflow;
+    use crate::ci::runtime::tests::Fixture;
 
     #[test]
     fn shared_runtime_corruption_is_refused_and_missing_or_stale_caches_rebuild() {
@@ -137,8 +141,7 @@ mod tests {
                 "{binary:?} {expected} {cached:?}"
             );
             if success {
-                let output =
-                    std::fs::read_to_string(fixture.root().join("bootstrap-output")).unwrap();
+                let output = fs::read_to_string(fixture.root().join("bootstrap-output")).unwrap();
                 assert_eq!(Fixture::outputs(&output)["reused"], reused);
             }
             assert!(!fixture.root().join("bootstrap-path").exists());
@@ -150,7 +153,7 @@ mod tests {
         let fixture = Fixture::new();
         let binary = fixture.root().join(".vmux/bootstrap/vmux-ci");
         fixture.write(".vmux/bootstrap/vmux-ci", "current runtime");
-        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o600)).unwrap();
+        fs::set_permissions(&binary, Permissions::from_mode(0o600)).unwrap();
         let output = fixture.bootstrap("Activate CI runtime", "");
         assert!(
             output.status.success(),
@@ -158,12 +161,12 @@ mod tests {
             String::from_utf8_lossy(&output.stderr)
         );
         assert_eq!(
-            std::fs::metadata(&binary).unwrap().permissions().mode() & 0o111,
+            fs::metadata(&binary).unwrap().permissions().mode() & 0o111,
             0o111
         );
         let output = fixture.bootstrap("Verify CI runtime checksum", "");
         assert!(output.status.success());
-        let output = std::fs::read_to_string(fixture.root().join("bootstrap-output")).unwrap();
+        let output = fs::read_to_string(fixture.root().join("bootstrap-output")).unwrap();
         assert_eq!(Fixture::outputs(&output)["reused"], "true");
     }
 
@@ -174,23 +177,19 @@ mod tests {
             fixture.write("foreign/vmux-ci", "foreign runtime");
             fixture.write("foreign/vmux-ci.sha256", "foreign checksum");
             fixture.write("bin/cargo", "#!/bin/sh\nmkdir -p .vmux/ci-cargo/debug\nprintf 'fresh runtime' > .vmux/ci-cargo/debug/vmux-ci\n");
-            std::fs::set_permissions(
+            fs::set_permissions(
                 fixture.root().join("bin/cargo"),
-                std::fs::Permissions::from_mode(0o755),
+                Permissions::from_mode(0o755),
             )
             .unwrap();
-            std::fs::create_dir_all(fixture.root().join(".vmux")).unwrap();
+            fs::create_dir_all(fixture.root().join(".vmux")).unwrap();
             let cache = fixture.root().join(".vmux/bootstrap");
             if directory_link {
-                std::os::unix::fs::symlink(fixture.root().join("foreign"), &cache).unwrap();
+                symlink(fixture.root().join("foreign"), &cache).unwrap();
             } else {
-                std::fs::create_dir(&cache).unwrap();
+                fs::create_dir(&cache).unwrap();
                 for name in ["vmux-ci", "vmux-ci.sha256"] {
-                    std::os::unix::fs::symlink(
-                        fixture.root().join("foreign").join(name),
-                        cache.join(name),
-                    )
-                    .unwrap();
+                    symlink(fixture.root().join("foreign").join(name), cache.join(name)).unwrap();
                 }
             }
             let output = fixture.bootstrap("Build CI runtime", "");
@@ -199,16 +198,13 @@ mod tests {
                 "{}",
                 String::from_utf8_lossy(&output.stderr)
             );
+            assert_eq!(fs::read(cache.join("vmux-ci")).unwrap(), b"fresh runtime");
             assert_eq!(
-                std::fs::read(cache.join("vmux-ci")).unwrap(),
-                b"fresh runtime"
-            );
-            assert_eq!(
-                std::fs::read(fixture.root().join("foreign/vmux-ci")).unwrap(),
+                fs::read(fixture.root().join("foreign/vmux-ci")).unwrap(),
                 b"foreign runtime"
             );
             assert_eq!(
-                std::fs::read(fixture.root().join("foreign/vmux-ci.sha256")).unwrap(),
+                fs::read(fixture.root().join("foreign/vmux-ci.sha256")).unwrap(),
                 b"foreign checksum"
             );
         }
@@ -218,7 +214,7 @@ mod tests {
     fn orchestration_names_preserve_execution_and_all_other_inputs_are_checked() {
         let source = "name: CI\non: pull_request\njobs:\n  ci:\n    name: CI\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n";
         assert!(
-            crate::ci::runtime::plan::EquivalentWorkflow::from((
+            EquivalentWorkflow::from((
                 source,
                 source.replace("    name: CI", "    name: Results").as_str()
             ))
@@ -229,9 +225,7 @@ mod tests {
             source.replace("ubuntu-latest", "macos-latest"),
             source.replace("name: CI\non:", "name: Other\non:"),
         ] {
-            assert!(
-                !crate::ci::runtime::plan::EquivalentWorkflow::from((source, changed.as_str())).0
-            );
+            assert!(!EquivalentWorkflow::from((source, changed.as_str())).0);
         }
     }
 
@@ -245,14 +239,11 @@ mod tests {
             "---\n---\n",
             "jobs: !!map {ci: {name: Results}}",
         ] {
-            assert!(!crate::ci::runtime::plan::EquivalentWorkflow::from((source, changed)).0);
+            assert!(!EquivalentWorkflow::from((source, changed)).0);
         }
         assert!(
-            !crate::ci::runtime::plan::EquivalentWorkflow::from((
-                source,
-                source.replace("run: yes", "run: 'yes'").as_str()
-            ))
-            .0
+            !EquivalentWorkflow::from((source, source.replace("run: yes", "run: 'yes'").as_str()))
+                .0
         );
     }
 }

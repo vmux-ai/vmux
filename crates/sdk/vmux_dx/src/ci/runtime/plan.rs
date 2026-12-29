@@ -401,8 +401,11 @@ fn emit(
 
 #[cfg(test)]
 mod tests {
-    use crate::ci::runtime::tests::Fixture;
+    use std::fs;
+
     use serde_json::json;
+
+    use crate::ci::runtime::tests::Fixture;
     #[test]
     fn merge_parents_and_tree_are_verified_and_checkout_is_deterministic() {
         let mut fixture = Fixture::new();
@@ -468,7 +471,7 @@ mod tests {
             base
         );
         assert_eq!(
-            std::fs::read_to_string(fixture.root().join("api-url"))
+            fs::read_to_string(fixture.root().join("api-url"))
                 .unwrap()
                 .trim(),
             "repos/fixture/repository/branches/release%2Fstaging"
@@ -550,7 +553,7 @@ mod tests {
             let base = fixture.git(&["rev-parse", "HEAD"]);
             fixture.git(&["checkout", "-qb", "feature"]);
             let path = fixture.root().join(".github/workflows/ci.yml");
-            let source = std::fs::read_to_string(&path).unwrap();
+            let source = fs::read_to_string(&path).unwrap();
             fixture.write(
                 ".github/workflows/ci.yml",
                 source.replace(

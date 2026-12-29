@@ -47,6 +47,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
 use bevy_ecs::system::SystemParam;
 use std::path::PathBuf;
+use std::str;
 use vmux_ecs::OperationState;
 use vmux_ecs::Order;
 
@@ -177,10 +178,10 @@ impl Facts<'_, '_> {
 
     pub(super) fn text<R: Component>(&self, owner: Entity) -> Option<String> {
         if let Some(FileBytes(bytes)) = self.get::<FileBytes, R>(owner) {
-            return std::str::from_utf8(bytes).ok().map(String::from);
+            return str::from_utf8(bytes).ok().map(String::from);
         }
         if let Some(ToolOutput(output)) = self.get::<ToolOutput, R>(owner) {
-            return std::str::from_utf8(&output.stdout).ok().map(String::from);
+            return str::from_utf8(&output.stdout).ok().map(String::from);
         }
         self.get::<FileDigest, R>(owner)
             .map(|digest| digest.0.clone())

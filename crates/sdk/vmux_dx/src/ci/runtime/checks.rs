@@ -1,5 +1,8 @@
 use std::collections::BTreeMap;
+use std::env;
 use std::ffi::OsStr;
+use std::num::ParseIntError;
+use std::path::PathBuf;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
@@ -133,7 +136,7 @@ impl Checks {
         let run_id = EnvText::try_from((&settings.0, "GITHUB_RUN_ID"))?
             .0
             .parse()
-            .map_err(|error: std::num::ParseIntError| error.to_string())?;
+            .map_err(|error: ParseIntError| error.to_string())?;
         let source_repository = settings
             .0
             .get("VMUX_CHECK_HEAD_REPOSITORY")
@@ -389,8 +392,8 @@ impl From<(&Settings, &BTreeMap<String, Vec<String>>, &str)> for ResolvedProfile
             let root = settings
                 .0
                 .get("GITHUB_WORKSPACE")
-                .map(std::path::PathBuf::from)
-                .or_else(|| std::env::current_dir().ok());
+                .map(PathBuf::from)
+                .or_else(|| env::current_dir().ok());
             let bootstrap = root
                 .and_then(|dir| crate::project_config::DxProjectConfig::load(&dir).ok())
                 .map(|config| config.workspace.bootstrap_crates)
@@ -414,9 +417,14 @@ impl From<(&Settings, &BTreeMap<String, Vec<String>>, &str)> for ResolvedProfile
 
 #[cfg(test)]
 mod tests {
-    use crate::ci::runtime::tests::Fixture;
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::fs;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
     use serde_json::{Value, json};
-    use std::collections::BTreeSet;
+
+    use crate::ci::runtime::tests::Fixture;
     #[cfg(test)]
     struct Runs {
         fixture: Fixture,
@@ -449,7 +457,7 @@ mod tests {
             fixture.json("api-runs.json", &json ! ({ "workflow_runs" : [] }));
             Self { fixture, base }
         }
-        fn plan(&self) -> std::collections::BTreeMap<String, String> {
+        fn plan(&self) -> BTreeMap<String, String> {
             Fixture::outputs(&self.fixture.run("checks-plan", &[]).unwrap())
         }
         fn run_record(id: u64) -> Value {
@@ -538,14 +546,14 @@ mod tests {
         runs.fixture
             .mock_gh("#!/bin/sh\necho $$ > owned-pid.pending && mv owned-pid.pending owned-pid\nsleep 30 &\nwait\n");
         let (mut app, entity) = runs.fixture.app("checks-plan", &[]);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(5);
         let path = runs.fixture.root().join("owned-pid");
         while !path.exists() {
             app.update();
-            assert!(std::time::Instant::now() < deadline);
-            std::thread::sleep(std::time::Duration::from_millis(2));
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(2));
         }
-        let pid = std::fs::read_to_string(path)
+        let pid = fs::read_to_string(path)
             .unwrap()
             .trim()
             .parse::<u32>()

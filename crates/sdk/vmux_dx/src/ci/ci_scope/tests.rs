@@ -1,3 +1,4 @@
+use std::fs;
 use std::process::Command;
 
 use super::comparison::Comparison;
@@ -265,7 +266,7 @@ impl Scope {
             .unwrap();
         repository.write(
             "vmux.toml",
-            &std::fs::read_to_string(repo_root.join("vmux.toml")).unwrap(),
+            &fs::read_to_string(repo_root.join("vmux.toml")).unwrap(),
         );
         repository.write("Cargo.toml", "[workspace]\nmembers = ['crates/product/app/*', 'crates/product/feature/*', 'crates/product/vmux_*', 'crates/sdk/*']\nresolver = '3'");
         for (name, directory) in [
@@ -397,8 +398,8 @@ impl Scope {
 
     fn write(&self, path: &str, source: &str) {
         let path = self.root.join(path);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, source).unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, source).unwrap();
     }
 
     fn git(&self, args: &[&str]) -> String {

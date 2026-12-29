@@ -1,4 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::thread;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -56,25 +58,25 @@ pub(crate) enum SamplePhase {
 }
 
 impl SamplePhase {
-    pub(crate) fn hold_duration(hold_sec: f64) -> std::time::Duration {
+    pub(crate) fn hold_duration(hold_sec: f64) -> Duration {
         let sec = if hold_sec.is_finite() && hold_sec > 0.0 {
             hold_sec.min(3600.0)
         } else {
             2.8
         };
-        std::time::Duration::from_secs_f64(sec)
+        Duration::from_secs_f64(sec)
     }
 
-    pub(crate) fn sleep_sampled(self, total: std::time::Duration, sampler: &mut dyn FnMut(Self)) {
+    pub(crate) fn sleep_sampled(self, total: Duration, sampler: &mut dyn FnMut(Self)) {
         let mut remaining = total;
-        let tick = std::time::Duration::from_millis(500);
+        let tick = Duration::from_millis(500);
         loop {
             sampler(self);
             if remaining.is_zero() {
                 break;
             }
             let step = remaining.min(tick);
-            std::thread::sleep(step);
+            thread::sleep(step);
             remaining = remaining.saturating_sub(step);
         }
     }

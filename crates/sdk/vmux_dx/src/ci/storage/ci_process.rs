@@ -1,9 +1,11 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::Output;
+use std::str;
 
 use bevy_ecs::prelude::Component;
 use vmux_job::CancelToken;
+use vmux_job::process::GIT_ISOLATED_ENV_VARS;
 
 use super::Payload;
 use crate::environment::Environment;
@@ -25,7 +27,7 @@ impl Capture {
         arguments: &[&str],
     ) -> Self {
         let mut environment = environment.clone();
-        for key in vmux_job::process::GIT_ISOLATED_ENV_VARS {
+        for key in GIT_ISOLATED_ENV_VARS {
             environment.remove(key);
         }
         environment.set("GIT_TERMINAL_PROMPT", "0");
@@ -87,7 +89,7 @@ impl<'a> TryFrom<&'a Captured> for CapturedText<'a> {
                 String::from_utf8_lossy(&captured.0.stderr)
             ));
         }
-        std::str::from_utf8(&captured.0.stdout)
+        str::from_utf8(&captured.0.stdout)
             .map(Self)
             .map_err(|error| error.to_string())
     }
@@ -159,7 +161,7 @@ impl<'a> TryFrom<&'a ProbedCapture> for ProbedText<'a> {
                         String::from_utf8_lossy(&output.stderr)
                     ));
                 }
-                std::str::from_utf8(&output.stdout)
+                str::from_utf8(&output.stdout)
                     .map(Self)
                     .map_err(|error| error.to_string())
             }

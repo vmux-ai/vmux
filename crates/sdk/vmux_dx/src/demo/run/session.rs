@@ -1,9 +1,11 @@
 use std::io::{BufRead, Write};
+use std::mem;
 use std::path::Path;
 use std::thread;
 use std::time::{Duration, SystemTime};
 
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 
 use crate::Result;
@@ -37,7 +39,7 @@ impl DemoSession {
     }
 
     pub(crate) fn take_settle_samples(&mut self) -> Vec<u64> {
-        std::mem::take(&mut self.settle_ms)
+        mem::take(&mut self.settle_ms)
     }
 
     pub(crate) fn rpc(&mut self, method: &str, params: Value) -> Result<Value> {
@@ -151,7 +153,7 @@ impl DemoPageActions<'_> {
             if item.get("type").and_then(Value::as_str) == Some("image")
                 && let Some(data) = item.get("data").and_then(Value::as_str)
             {
-                return Ok(base64::engine::general_purpose::STANDARD.decode(data)?);
+                return Ok(STANDARD.decode(data)?);
             }
         }
         Err("screenshot returned no image content".into())

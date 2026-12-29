@@ -510,16 +510,22 @@ fn collect_finalize(
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::path::PathBuf;
+    use std::thread;
+    use std::time::Duration;
+
+    use bevy_ecs::template::EntityTemplate;
+    use ron::extensions::Extensions;
+    use vmux_ecs::time::TimePlugin;
 
     use super::super::spec::ScenarioCatalog;
     use super::super::{DemoOptions, DemoRunBoundTemplate};
     use super::*;
-    use bevy_ecs::template::EntityTemplate;
 
     fn test_catalog() -> ScenarioCatalog {
         ron::Options::default()
-            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .with_default_extension(Extensions::IMPLICIT_SOME)
             .from_str(
                 r#"(
                 defaults: (
@@ -643,7 +649,7 @@ mod tests {
     fn demo_load_job_executes_through_job_plugin_with_operation_bundle() {
         let dir = tempfile::tempdir().expect("tempdir");
         let spec_path = dir.path().join("scenarios.ron");
-        std::fs::write(
+        fs::write(
             &spec_path,
             r#"(
                 defaults: (
@@ -665,7 +671,7 @@ mod tests {
         .expect("write spec");
         let mut app = App::new();
         app.add_plugins((
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_job::JobsPlugin,
             DemoSchedulerPlugin,
@@ -700,7 +706,7 @@ mod tests {
             if *app.world().get::<DemoRunPhase>(run).unwrap() == DemoRunPhase::Done {
                 break;
             }
-            std::thread::sleep(std::time::Duration::from_millis(25));
+            thread::sleep(Duration::from_millis(25));
         }
         assert_eq!(
             *app.world().get::<DemoRunPhase>(run).unwrap(),

@@ -3,6 +3,7 @@ use std::fs;
 use std::path::Path;
 use std::str::FromStr;
 
+use ron::ser::{PrettyConfig, to_string_pretty};
 use tempfile::TempDir;
 
 use super::{
@@ -126,8 +127,7 @@ fn architecture_spec_round_trips_typed_ron() {
             }),
         ],
     };
-    let encoded = ron::ser::to_string_pretty(&spec, ron::ser::PrettyConfig::default())
-        .expect("serialize spec");
+    let encoded = to_string_pretty(&spec, PrettyConfig::default()).expect("serialize spec");
     let decoded = ArchitectureSpec::from_str(&encoded).expect("parse round-trip spec");
     assert_eq!(decoded, spec);
 }

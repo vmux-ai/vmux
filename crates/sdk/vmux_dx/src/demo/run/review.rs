@@ -1,8 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::error::Error;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::*;
+use ron::error::SpannedError;
+use ron::extensions::Extensions;
 use serde::{Deserialize, Serialize};
 use vmux_path::{AtomicFile, BoundedFile};
 
@@ -58,7 +61,7 @@ impl fmt::Display for DemoReviewError {
     }
 }
 
-impl std::error::Error for DemoReviewError {}
+impl Error for DemoReviewError {}
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct DemoReviewSpec {
@@ -122,12 +125,12 @@ pub struct DemoReviewPack {
 }
 
 #[derive(Component, Clone, Debug, PartialEq)]
-pub struct DemoReviewOutcome(pub std::result::Result<DemoReviewPack, DemoReviewError>);
+pub struct DemoReviewOutcome(pub Result<DemoReviewPack, DemoReviewError>);
 
 #[derive(Message, Clone, Debug, PartialEq)]
 pub struct DemoReviewCompleted {
     pub entity: Entity,
-    pub result: std::result::Result<DemoReviewPack, DemoReviewError>,
+    pub result: Result<DemoReviewPack, DemoReviewError>,
 }
 
 #[derive(Default, Deserialize)]
@@ -178,11 +181,11 @@ impl TryFrom<(&Path, &Path, &ReviewCtx<'_>)> for LoadedInputs {
 
     fn try_from(
         (demos_ron, spec, ctx): (&Path, &Path, &ReviewCtx<'_>),
-    ) -> std::result::Result<Self, Self::Error> {
+    ) -> Result<Self, Self::Error> {
         let raw = BoundedFile::read_following_symlinks_to_string(demos_ron, MAX_MANIFEST_BYTES)
             .map_err(|e| DemoReviewError::Io(demos_ron.to_path_buf(), e.to_string()))?;
         let parsed: ReviewCatalogFile = ron::Options::default()
-            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .with_default_extension(Extensions::IMPLICIT_SOME)
             .from_str(&raw)
             .map_err(|e| DemoReviewError::ParseManifest(demos_ron.to_path_buf(), e.to_string()))?;
         let demos = parsed
@@ -197,7 +200,7 @@ impl TryFrom<(&Path, &Path, &ReviewCtx<'_>)> for LoadedInputs {
         let catalog = if spec.is_file() {
             let src = BoundedFile::read_following_symlinks_to_string(spec, MAX_MANIFEST_BYTES)
                 .map_err(|e| DemoReviewError::Io(spec.to_path_buf(), e.to_string()))?;
-            Some(src.parse().map_err(|e: ron::error::SpannedError| {
+            Some(src.parse().map_err(|e: SpannedError| {
                 DemoReviewError::ParseManifest(spec.to_path_buf(), e.to_string())
             })?)
         } else {
@@ -273,7 +276,7 @@ impl
             Option<&Path>,
             &ReviewCtx<'_>,
         ),
-    ) -> std::result::Result<Self, Self::Error> {
+    ) -> Result<Self, Self::Error> {
         let poster_str = poster.map(|p| p.display().to_string());
         let dir = ctx.out.join("keyframes").join(&demo.slug);
         if video.is_some() {
@@ -320,7 +323,7 @@ impl TryFrom<(&ReviewDemoMeta, Option<&RecordedDemo>, &ReviewCtx<'_>)> for Singl
 
     fn try_from(
         (demo, rec, ctx): (&ReviewDemoMeta, Option<&RecordedDemo>, &ReviewCtx<'_>),
-    ) -> std::result::Result<Self, Self::Error> {
+    ) -> Result<Self, Self::Error> {
         let ResolvedMedia(video, v_exp) =
             ResolvedMedia::from((ctx, rec.map(|r| r.mp4_path.as_str()), demo.video.as_str()));
         if !demo.video.trim().is_empty() && video.is_none() {
@@ -390,7 +393,7 @@ impl TryFrom<(&ReviewDemoMeta, Option<&RecordedDemo>, &ReviewCtx<'_>)> for Singl
 impl TryFrom<&DemoReviewSpec> for DemoReviewPack {
     type Error = DemoReviewError;
 
-    fn try_from(req: &DemoReviewSpec) -> std::result::Result<Self, Self::Error> {
+    fn try_from(req: &DemoReviewSpec) -> Result<Self, Self::Error> {
         let res = |p: &Path| {
             if p.is_absolute() {
                 p.to_path_buf()

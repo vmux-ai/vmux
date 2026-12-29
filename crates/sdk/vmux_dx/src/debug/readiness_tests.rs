@@ -3,6 +3,7 @@ use std::ffi::CString;
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::*;
@@ -344,7 +345,7 @@ fn ownership_and_attempt_changes_refuse_launch_admission() {
                 Instant::now() < deadline,
                 "{mutation}: operation did not settle"
             );
-            std::thread::park_timeout(Duration::from_millis(10));
+            thread::park_timeout(Duration::from_millis(10));
         }
         assert!(
             !fixture.root.join("opened").exists(),

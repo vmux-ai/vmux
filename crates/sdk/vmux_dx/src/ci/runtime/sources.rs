@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::str;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use bevy_app::{App, Update};
@@ -11,7 +12,7 @@ use sha2::{Digest, Sha256};
 
 use super::{Context, EnvText, Stage};
 use crate::Settings;
-use crate::ci::runtime::io::fs::CapturedSources;
+use crate::ci::runtime::io::fs::{CapturedSources, Location};
 
 mod hydrate;
 mod plan;
@@ -187,7 +188,7 @@ impl Snapshot {
                     mtime: file.modified.to_string(),
                 },
             );
-            let mut parent = std::path::Path::new(&file.name).parent();
+            let mut parent = Path::new(&file.name).parent();
             while let Some(path) = parent {
                 let Some(name) = path.to_str().filter(|name| !name.is_empty()) else {
                     break;
@@ -281,7 +282,7 @@ impl InputsManifests<'_> {
             let relative = path
                 .strip_prefix(&context.root)
                 .map_err(|_| "Cargo manifest escapes source cache workspace")?;
-            crate::ci::runtime::io::fs::Location::new(&context.root, relative).resolve()?;
+            Location::new(&context.root, relative).resolve()?;
             paths.push(relative.into());
         }
         let workspace = PathBuf::from(
@@ -309,7 +310,7 @@ struct ProfileManifest<'a>(&'a [u8]);
 
 impl ProfileManifest<'_> {
     fn profiles(self) -> Result<BTreeSet<String>, String> {
-        let source = std::str::from_utf8(self.0).map_err(|error| error.to_string())?;
+        let source = str::from_utf8(self.0).map_err(|error| error.to_string())?;
         let manifest: toml::Value = toml::from_str(source).map_err(|error| error.to_string())?;
         let mut profiles = BTreeSet::from(["debug".into(), "release".into()]);
         if let Some(table) = manifest.get("profile").and_then(toml::Value::as_table) {
@@ -458,7 +459,7 @@ impl TryFrom<(&Context, &str)> for Context {
         if workspace == "." {
             return Ok(context.clone());
         }
-        let path = crate::ci::runtime::io::fs::Location::new(&context.root, workspace).resolve()?;
+        let path = Location::new(&context.root, workspace).resolve()?;
         if !path.is_dir() {
             return Err("CI workspace must be a directory".into());
         }
@@ -482,10 +483,11 @@ impl From<&str> for NullSeparatedPaths {
 
 #[cfg(test)]
 mod tests {
-    use crate::ci::runtime::tests::Fixture;
-    use std::fs::File;
+    use std::fs::{self, File};
     use std::os::unix::fs::MetadataExt;
     use std::time::{Duration, UNIX_EPOCH};
+
+    use crate::ci::runtime::tests::Fixture;
     #[test]
     fn restored_sources_reuse_only_matching_bytes_and_modes_and_keep_receipts_on_failure() {
         let mut fixture = Fixture::new();
@@ -500,7 +502,7 @@ mod tests {
         }
         fixture.run("cache-restore", &[]).unwrap();
         fixture.run("cache-checkpoint", &[]).unwrap();
-        let saved = std::fs::metadata(fixture.root().join("src/input.rs"))
+        let saved = fs::metadata(fixture.root().join("src/input.rs"))
             .unwrap()
             .mtime_nsec();
         let old = UNIX_EPOCH + Duration::from_secs(1);
@@ -512,7 +514,7 @@ mod tests {
             .unwrap();
         fixture.run("cache-restore", &[]).unwrap();
         assert_eq!(
-            std::fs::metadata(fixture.root().join("src/input.rs"))
+            fs::metadata(fixture.root().join("src/input.rs"))
                 .unwrap()
                 .mtime_nsec(),
             saved
@@ -527,7 +529,7 @@ mod tests {
             .unwrap();
         fixture.run("cache-restore", &[]).unwrap();
         assert!(
-            std::fs::metadata(fixture.root().join("src/input.rs"))
+            fs::metadata(fixture.root().join("src/input.rs"))
                 .unwrap()
                 .mtime()
                 > 1
@@ -558,7 +560,7 @@ mod tests {
             .environment
             .set("GITHUB_SHA", fixture.git(&["rev-parse", "HEAD"]));
         let first = Fixture::outputs(&fixture.run("cache-inputs", &[]).unwrap());
-        let manifest = std::fs::read_to_string(fixture.root().join("Cargo.toml")).unwrap();
+        let manifest = fs::read_to_string(fixture.root().join("Cargo.toml")).unwrap();
         fixture.write(
             "Cargo.toml",
             format!("{manifest}\n[profile.custom]\ninherits = \"dev\"\n"),
@@ -572,7 +574,7 @@ mod tests {
         assert_eq!(first["paths"], Fixture::outputs(&output)["paths"]);
         fixture.git(&["rm", "--cached", "Cargo.lock"]);
         let before = Fixture::outputs(&fixture.run("cache-inputs", &[]).unwrap());
-        let lock = std::fs::read_to_string(fixture.root().join("Cargo.lock")).unwrap();
+        let lock = fs::read_to_string(fixture.root().join("Cargo.lock")).unwrap();
         fixture.write("Cargo.lock", format!("{lock}\n"));
         let after = Fixture::outputs(&fixture.run("cache-inputs", &[]).unwrap());
         assert_ne!(before["prefix"], after["prefix"]);
@@ -598,7 +600,7 @@ mod tests {
             "crates/util/added/src/lib.rs",
             "pub fn value() -> u32 { 1 }\n",
         );
-        let manifest = std::fs::read_to_string(fixture.root().join("Cargo.toml")).unwrap();
+        let manifest = fs::read_to_string(fixture.root().join("Cargo.toml")).unwrap();
         fixture.write(
             "Cargo.toml",
             manifest.replace(
@@ -612,7 +614,7 @@ mod tests {
         assert_ne!(first["key"], added["key"]);
         assert_eq!(first["restore-prefix"], added["restore-prefix"]);
         assert_eq!(first["paths"], added["paths"]);
-        let manifest = std::fs::read_to_string(
+        let manifest = fs::read_to_string(
             fixture
                 .root()
                 .join("crates/product/app/vmux_cli/Cargo.toml"),
@@ -679,7 +681,7 @@ mod tests {
             "crates/util/cache_dependency/src/lib.rs",
             "pub fn value() -> u32 { 7 }\n",
         );
-        let manifest = std::fs::read_to_string(
+        let manifest = fs::read_to_string(
             fixture
                 .root()
                 .join("crates/product/app/vmux_cli/Cargo.toml"),
@@ -715,7 +717,7 @@ mod tests {
         fixture.execute("cargo", &["build", "--offline", "--quiet"]);
         fixture.run("cache-checkpoint", &[]).unwrap();
         let mut dependency = None;
-        for entry in std::fs::read_dir(fixture.root().join("target/debug/deps")).unwrap() {
+        for entry in fs::read_dir(fixture.root().join("target/debug/deps")).unwrap() {
             let path = entry.unwrap().path();
             if path
                 .file_name()
@@ -731,9 +733,9 @@ mod tests {
             }
         }
         let dependency = dependency.unwrap();
-        let compiled = std::fs::metadata(&dependency).unwrap().modified().unwrap();
+        let compiled = fs::metadata(&dependency).unwrap().modified().unwrap();
         fixture.write("crates/product/app/vmux_cli/Cargo.toml", format!("{manifest}\n[dependencies]\ncache_dependency = {{ path = \"../../../util/cache_dependency\" }}\n[package.metadata.fixture]\nrevision = 2\n"));
-        let lock = std::fs::read_to_string(fixture.root().join("Cargo.lock")).unwrap();
+        let lock = fs::read_to_string(fixture.root().join("Cargo.lock")).unwrap();
         fixture.write("Cargo.lock", format!("{lock}\n"));
         fixture.write(
             "crates/product/app/vmux_cli/src/main.rs",
@@ -753,7 +755,7 @@ mod tests {
         fixture.execute("cargo", &["build", "--offline", "--quiet"]);
         assert_eq!(
             compiled,
-            std::fs::metadata(dependency).unwrap().modified().unwrap()
+            fs::metadata(dependency).unwrap().modified().unwrap()
         );
         let output = fixture.execute("target/debug/vmux_cli", &[]);
         assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), "8");

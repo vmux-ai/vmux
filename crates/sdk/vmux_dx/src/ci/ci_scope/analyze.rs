@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::error::Error;
 use std::path::{Path, PathBuf};
 
 use super::git::GitProbe;
@@ -10,7 +11,7 @@ use crate::Result;
 pub(super) struct VariantsApplied;
 
 impl TryFrom<(&Workspace, &Path, &mut Selection)> for VariantsApplied {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((workspace, root, selection): (&Workspace, &Path, &mut Selection)) -> Result<Self> {
         if selection.workspace {
@@ -96,7 +97,7 @@ impl TryFrom<(&Workspace, &Path, &mut Selection)> for VariantsApplied {
 pub(super) struct DependencySet(pub(super) BTreeSet<String>);
 
 impl TryFrom<(&Workspace, &Path, &[&str])> for DependencySet {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((workspace, root, args): (&Workspace, &Path, &[&str])) -> Result<Self> {
         let output = GitProbe::new(root).cargo_tree(args)?;
@@ -159,7 +160,7 @@ impl From<(&Workspace, BTreeSet<String>)> for DependencySet {
 pub(super) struct SelectedScope(pub(super) Selection);
 
 impl TryFrom<(&Workspace, &[PathBuf])> for SelectedScope {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((workspace, files): (&Workspace, &[PathBuf])) -> Result<Self> {
         let mut selected = BTreeSet::new();
@@ -239,7 +240,7 @@ impl TryFrom<(&Workspace, &[PathBuf])> for SelectedScope {
 pub(super) struct MacosLintCheck;
 
 impl TryFrom<(&Path, &str, &[PathBuf], &mut Selection)> for MacosLintCheck {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(
         (root, base, files, selection): (&Path, &str, &[PathBuf], &mut Selection),

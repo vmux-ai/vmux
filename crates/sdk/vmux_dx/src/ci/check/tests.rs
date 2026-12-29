@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use bevy_app::App;
@@ -12,7 +13,7 @@ use super::{
     CheckScope, CheckWorkspace, GateDiagnostics, GateKind, GateStatus,
 };
 
-fn git(root: &std::path::Path, args: &[&str]) {
+fn git(root: &Path, args: &[&str]) {
     let output = Command::new("git")
         .args(args)
         .current_dir(root)
@@ -35,29 +36,29 @@ fn check_scopes_changed_crates_and_reports_gates() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
 
-    std::fs::create_dir_all(root.join("crates/alpha/src")).unwrap();
-    std::fs::create_dir_all(root.join("crates/beta/src")).unwrap();
-    std::fs::write(
+    fs::create_dir_all(root.join("crates/alpha/src")).unwrap();
+    fs::create_dir_all(root.join("crates/beta/src")).unwrap();
+    fs::write(
         root.join("Cargo.toml"),
         "[workspace]\nmembers = [\"crates/alpha\", \"crates/beta\"]\nresolver = \"2\"\n",
     )
     .unwrap();
-    std::fs::write(
+    fs::write(
         root.join("crates/alpha/Cargo.toml"),
         "[package]\nname = \"alpha\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
     )
     .unwrap();
-    std::fs::write(
+    fs::write(
         root.join("crates/alpha/src/lib.rs"),
         "pub fn a() -> u32 { 1 }\n",
     )
     .unwrap();
-    std::fs::write(
+    fs::write(
         root.join("crates/beta/Cargo.toml"),
         "[package]\nname = \"beta\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
     )
     .unwrap();
-    std::fs::write(
+    fs::write(
         root.join("crates/beta/src/lib.rs"),
         "pub fn b() -> u32 { 2 }\n",
     )
@@ -74,7 +75,7 @@ fn check_scopes_changed_crates_and_reports_gates() {
     git(&root, &["add", "."]);
     git(&root, &["commit", "-m", "init"]);
     git(&root, &["checkout", "-b", "feature/alpha-edit"]);
-    std::fs::write(
+    fs::write(
         root.join("crates/alpha/src/lib.rs"),
         "pub fn a() -> u32 { 42 }\n",
     )
@@ -197,9 +198,9 @@ fn check_scopes_changed_crates_and_reports_gates() {
 fn check_i18n_flags_missing_keys_and_variable_mismatches() {
     let dir = tempfile::tempdir().unwrap();
     let locales = dir.path().join("locales");
-    std::fs::create_dir_all(&locales).unwrap();
+    fs::create_dir_all(&locales).unwrap();
 
-    std::fs::write(
+    fs::write(
         locales.join("en-US.ftl"),
         "app-title = Vmux\n\
          item-count = { $count } items for { $user }\n\
@@ -210,7 +211,7 @@ fn check_i18n_flags_missing_keys_and_variable_mismatches() {
          }\n",
     )
     .unwrap();
-    std::fs::write(
+    fs::write(
         locales.join("fr.ftl"),
         "app-title = Vmux\n\
          item-count = { $count } éléments pour { $user }\n\
@@ -227,7 +228,7 @@ fn check_i18n_flags_missing_keys_and_variable_mismatches() {
     assert_eq!(clean.catalogs.len(), 1);
     assert_eq!(clean.catalogs[0].locales_checked, 2);
 
-    std::fs::write(
+    fs::write(
         locales.join("ja.ftl"),
         "app-title = Vmux\n\
          item-count = { $total } 件\n\
@@ -308,7 +309,7 @@ fn check_spec_and_i18n_flag_violations() {
     let root = dir.path();
 
     let valid_spec = root.join("valid-spec.md");
-    std::fs::write(
+    fs::write(
         &valid_spec,
         "## 0. User Impact\n\
          | Capability | Before | After | Entry Point | Proof |\n\
@@ -358,7 +359,7 @@ fn check_spec_and_i18n_flag_violations() {
     assert!(clean.crate_names_checked.contains(&"vmux_beta".to_owned()));
 
     let broken_spec = root.join("broken-spec.md");
-    std::fs::write(
+    fs::write(
         &broken_spec,
         "## 0. User Impact\n\
          Adds a `SystemParam` with `Query<&Foo>`, `ResMut<Bar>`, `#[derive(Component)]`, and `impl Plugin`.\n\
@@ -413,9 +414,9 @@ fn check_spec_and_i18n_flag_violations() {
     }
 
     let locales = root.join("locales");
-    std::fs::create_dir_all(&locales).expect("locales dir");
-    std::fs::write(locales.join("en-US.ftl"), "hello = Hello { $name }\n").expect("en-US");
-    std::fs::write(locales.join("de.ftl"), "hello = Hallo { $user }\n").expect("de");
+    fs::create_dir_all(&locales).expect("locales dir");
+    fs::write(locales.join("en-US.ftl"), "hello = Hello { $name }\n").expect("en-US");
+    fs::write(locales.join("de.ftl"), "hello = Hallo { $user }\n").expect("de");
 
     let mut app = App::new();
     app.add_plugins(CheckPlugin);

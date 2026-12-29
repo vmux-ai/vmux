@@ -1,3 +1,5 @@
+use ron::error::SpannedError;
+use ron::extensions::Extensions;
 use vmux_path::BoundedFile;
 
 use super::{CheckDemo, GateStatus};
@@ -29,10 +31,9 @@ impl From<&CheckDemo> for DemoValidation {
             }
             match BoundedFile::read_following_symlinks_to_string(&path, MAX_RON_BYTES) {
                 Ok(source) => {
-                    let parsed: std::result::Result<ron::Value, ron::error::SpannedError> =
-                        ron::Options::default()
-                            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
-                            .from_str(&source);
+                    let parsed: Result<ron::Value, SpannedError> = ron::Options::default()
+                        .with_default_extension(Extensions::IMPLICIT_SOME)
+                        .from_str(&source);
                     match parsed {
                         Ok(_) => checked += 1,
                         Err(error) => {
