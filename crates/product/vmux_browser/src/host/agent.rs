@@ -55,6 +55,12 @@ pub(crate) struct AgentOpenInNewStack {
 
 pub(crate) struct AgentBrowserPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum AgentBrowserStep {
+    Navigate,
+    Open,
+}
+
 impl Plugin for AgentBrowserPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
@@ -106,20 +112,25 @@ impl Plugin for AgentBrowserPlugin {
         .add_message::<BrowserEvaluateResponse>()
         .add_message::<NavigationSnapshotReply>()
         .add_message::<ActivatePane>()
+        .configure_sets(
+            Update,
+            (AgentBrowserStep::Navigate, AgentBrowserStep::Open)
+                .chain()
+                .after(AgentPaneSyncSet)
+                .after(AgentRequestRouteSet)
+                .before(crate::BrowserSystemSet::Navigate),
+        )
         .add_systems(Update, open_history)
         .add_systems(
             Update,
-            ((
-                navigate,
-                go_back,
-                go_forward,
-                search_history,
-                open_in_new_stack,
-            )
-                .after(AgentPaneSyncSet)
-                .after(AgentRequestRouteSet)
-                .before(crate::BrowserSystemSet::Navigate),)
-                .chain(),
+            (
+                (navigate, go_back, go_forward)
+                    .chain()
+                    .in_set(AgentBrowserStep::Navigate),
+                (search_history, open_in_new_stack)
+                    .chain()
+                    .in_set(AgentBrowserStep::Open),
+            ),
         );
     }
 }

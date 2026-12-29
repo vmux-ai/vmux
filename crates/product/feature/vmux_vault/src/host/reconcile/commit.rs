@@ -19,22 +19,40 @@ use vmux_ecs::{JobWake, OperationTarget, TaskPoll};
 
 pub(super) struct CommitPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Step {
+    Verify,
+    Apply,
+}
+
 impl Plugin for CommitPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                advance_to_validate,
-                validate_tree,
-                submit_verify_fingerprints,
-                drain_verify_fingerprints,
-                submit_apply_mutation,
-                drain_apply_mutation,
-                drain_canceled_session,
-                retire_completed,
-            )
+            (Step::Verify, Step::Apply)
                 .chain()
                 .in_set(ReconcilePhase::Commit),
+        )
+        .add_systems(
+            Update,
+            (
+                (
+                    advance_to_validate,
+                    validate_tree,
+                    submit_verify_fingerprints,
+                    drain_verify_fingerprints,
+                )
+                    .chain()
+                    .in_set(Step::Verify),
+                (
+                    submit_apply_mutation,
+                    drain_apply_mutation,
+                    drain_canceled_session,
+                    retire_completed,
+                )
+                    .chain()
+                    .in_set(Step::Apply),
+            ),
         );
     }
 }

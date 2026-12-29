@@ -18,23 +18,36 @@ use crate::storage::{DirectoryRemoved, DirectoryTreeCreated, FileMetadata, FileR
 
 pub(super) struct RecordingDeliveryPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum DeliveryStage {
+    Publish,
+    Finalize,
+    Retire,
+}
+
 impl Plugin for RecordingDeliveryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
             (
-                select_output,
-                prepare_parent,
-                publish_mp4,
-                publish_gif,
-                measure,
-                cleanup,
-                ApplyDeferred,
-                respond,
-                retire,
+                DeliveryStage::Publish,
+                DeliveryStage::Finalize,
+                DeliveryStage::Retire,
             )
                 .chain()
                 .in_set(RecordingPhase::Delivery),
+        )
+        .add_systems(
+            Update,
+            (
+                (select_output, prepare_parent, publish_mp4, publish_gif)
+                    .chain()
+                    .in_set(DeliveryStage::Publish),
+                (measure, cleanup, ApplyDeferred)
+                    .chain()
+                    .in_set(DeliveryStage::Finalize),
+                (respond, retire).chain().in_set(DeliveryStage::Retire),
+            ),
         );
     }
 }

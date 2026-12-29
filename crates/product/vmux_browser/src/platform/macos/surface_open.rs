@@ -304,13 +304,9 @@ fn reuse_or_queue_wanted(
         let fragment_only =
             same_page && route_changed && current.url.split('#').next() == url.split('#').next();
         if fragment_only && !item.reactivating && !item.instance_changed {
-            state
-                .p1()
-                .0
-                .active
-                .get(&entity)
-                .expect("the page was just found")
-                .set_url(url);
+            if let Some(surface) = state.p1().0.active.get(&entity) {
+                surface.set_url(url);
+            }
         } else if same_document || route_changed || item.reactivating || item.instance_changed {
             let instance = {
                 let entities = state.p0();
@@ -325,7 +321,9 @@ fn reuse_or_queue_wanted(
             };
             let remounted = {
                 let (views, mut webview_states) = state.p1();
-                let surface = views.active.get(&entity).expect("the page was just found");
+                let Some(surface) = views.active.get(&entity) else {
+                    continue;
+                };
                 let Ok((mut route, mut interactive)) = webview_states.get_mut(entity) else {
                     continue;
                 };

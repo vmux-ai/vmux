@@ -13,19 +13,30 @@ use crate::rules::CloudSnapshot;
 
 pub(crate) struct FlagLifecyclePlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum RegisterStep {
+    Define,
+    Apply,
+}
+
 impl Plugin for FlagLifecyclePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                register,
-                ApplyDeferred,
-                apply_local_overrides,
-                clear_local_overrides,
-                apply_snapshot,
-            )
+            (RegisterStep::Define, RegisterStep::Apply)
                 .chain()
                 .in_set(FlagSet::Register),
+        )
+        .add_systems(
+            Update,
+            (
+                (register, ApplyDeferred)
+                    .chain()
+                    .in_set(RegisterStep::Define),
+                (apply_local_overrides, clear_local_overrides, apply_snapshot)
+                    .chain()
+                    .in_set(RegisterStep::Apply),
+            ),
         );
     }
 }

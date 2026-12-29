@@ -33,8 +33,8 @@ impl Plugin for CommandBarInputPlugin {
         .add_observer(invoke)
         .add_observer(open_terminal_path)
         .add_observer(wake_inline_transition)
-        .add_observer(dispatch_invocation)
-        .add_systems(Update, dispatch_open_target.in_set(DomainSet::Command));
+        .add_observer(emit_invocation)
+        .add_systems(Update, route_open_target.in_set(DomainSet::Command));
     }
 }
 
@@ -104,7 +104,7 @@ fn wake_inline_transition(
     }
 }
 
-fn dispatch_invocation(
+fn emit_invocation(
     trigger: On<InvokeCommand>,
     users: Query<Entity, With<vmux_contract::team::User>>,
     mut invocations: MessageWriter<CommandInvocation>,
@@ -113,7 +113,7 @@ fn dispatch_invocation(
     invocations.write(CommandInvocation::new(caller, &trigger.event().id));
 }
 
-fn dispatch_open_target(
+fn route_open_target(
     mut requests: PopulatedMessageReader<OpenPageTarget>,
     mut command_invocations: MessageWriter<CommandInvocation>,
 ) {

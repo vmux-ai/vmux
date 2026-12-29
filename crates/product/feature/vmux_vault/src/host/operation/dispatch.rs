@@ -31,9 +31,21 @@ use super::OperationPhase;
 
 pub(super) struct DispatchPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Step {
+    Start,
+    Finish,
+}
+
 impl Plugin for DispatchPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
+            Update,
+            (Step::Start, Step::Finish)
+                .chain()
+                .in_set(OperationPhase::Dispatch),
+        )
+        .add_systems(
             Update,
             (
                 (
@@ -43,11 +55,12 @@ impl Plugin for DispatchPlugin {
                     connect_cloud,
                 )
                     .chain()
-                    .run_if(any_with_component::<ReadyVaultOperation>),
-                finish_cloud_folder_pick.run_if(any_with_component::<CloudFolderPick>),
-            )
-                .chain()
-                .in_set(OperationPhase::Dispatch),
+                    .run_if(any_with_component::<ReadyVaultOperation>)
+                    .in_set(Step::Start),
+                finish_cloud_folder_pick
+                    .run_if(any_with_component::<CloudFolderPick>)
+                    .in_set(Step::Finish),
+            ),
         );
     }
 }

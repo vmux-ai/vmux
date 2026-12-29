@@ -22,7 +22,7 @@ impl Plugin for ToolCallPlugin {
             .configure_sets(Update, ToolCallSet::Flush.before(CommandSet::Commands))
             .add_systems(
                 Update,
-                (handle_tool_calls, ApplyDeferred)
+                (intake_tool_calls, ApplyDeferred)
                     .chain()
                     .in_set(CommandSet::ToolCalls)
                     .before(ToolCallSet::Resolve),
@@ -36,7 +36,7 @@ struct PendingAgentToolCall {
     sid: String,
 }
 
-fn handle_tool_calls(
+fn intake_tool_calls(
     mut commands: Commands,
     mut reader: PopulatedMessageReader<AgentToolCallRequest>,
     mut service_requests: MessageWriter<ServiceRequest>,

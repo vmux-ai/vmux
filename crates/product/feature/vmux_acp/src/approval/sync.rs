@@ -72,7 +72,7 @@ fn read(mut files: Populated<(Entity, &mut File)>, mut commands: Commands) {
         };
         let operation = commands
             .spawn((
-                OperationBundle::try_new("approval.read").unwrap(),
+                OperationBundle::named("approval.read"),
                 PendingFileIo(FileJob::read(path)),
                 ExpectedOwner(None),
                 EntityTarget::<File>::new(file),
@@ -157,7 +157,7 @@ fn write(
         };
         let operation = commands
             .spawn((
-                OperationBundle::try_new("approval.write").unwrap(),
+                OperationBundle::named("approval.write"),
                 PendingFileIo(FileJob::write(path, bytes, state.fingerprint)),
                 ExpectedOwner(None),
                 EntityTarget::<File>::new(file),
@@ -300,7 +300,7 @@ fn finish_scope(
             Err(error) => {
                 warn!("approval scope IO failed: {error}");
                 let op_error = vmux_ecs::OperationError::new(error).unwrap_or_else(|_| {
-                    vmux_ecs::OperationError::new("approval scope IO failed").unwrap()
+                    vmux_ecs::OperationError("approval scope IO failed".to_string())
                 });
                 commands
                     .entity(operation)
@@ -384,23 +384,21 @@ impl Command for FlushFile {
         {
             return;
         }
-        let pending = [
-            world.get::<File>(file).and_then(|state| state.read),
-            world.get::<File>(file).and_then(|state| state.write),
-        ];
+        let Some(mut state) = world.get_mut::<File>(file) else {
+            return;
+        };
+        let pending = [state.read.take(), state.write.take()];
         for operation in pending.into_iter().flatten() {
             world.despawn(operation);
         }
-        let state = world.get_mut::<File>(file).unwrap().into_inner();
-        state.read = None;
-        state.write = None;
-        let read = FlushRead {
+        if (FlushRead {
             file,
             path: path.clone(),
             deadline,
-        }
-        .apply(world);
-        if read.is_err() {
+        })
+        .apply(world)
+        .is_err()
+        {
             return;
         }
         let bytes = match world.run_system_once(
@@ -435,18 +433,22 @@ impl Command for FlushFile {
                 return;
             }
         };
-        let fingerprint = world.get::<File>(file).unwrap().fingerprint;
-        let revision = world.get::<Revision>(file).unwrap().0;
+        let (Some(fingerprint), Some(revision)) = (
+            world.get::<File>(file).map(|state| state.fingerprint),
+            world.get::<Revision>(file).map(|revision| revision.0),
+        ) else {
+            return;
+        };
         let operation = world
             .spawn((
-                OperationBundle::try_new("approval.exit-write")
-                    .unwrap()
-                    .running(),
+                OperationBundle::named("approval.exit-write").running(),
                 EntityTarget::<File>::new(file),
                 BaseRevision(revision),
             ))
             .id();
-        world.get_mut::<File>(file).unwrap().write = Some(operation);
+        if let Some(mut state) = world.get_mut::<File>(file) {
+            state.write = Some(operation);
+        }
         let (fingerprint, result, state) = match Content::try_from((
             &FileJob::write(path, bytes, fingerprint),
             deadline,

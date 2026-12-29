@@ -115,7 +115,7 @@ impl Plugin for FlagOverrideSyncPlugin {
         )
         .add_systems(
             Update,
-            (apply_loaded, apply_saved, dispatch_reload)
+            (apply_loaded, apply_saved, request_reload)
                 .chain()
                 .in_set(FlagOverrideSyncSet::Reload),
         )
@@ -254,7 +254,7 @@ fn reconcile_watch(
     Ok(())
 }
 
-fn dispatch_reload(
+fn request_reload(
     stores: Query<&OverrideStore>,
     mut states: Query<&mut FlagOverrideSyncState>,
     mut reload: MessageWriter<DocumentReloadRequest<FlagOverrideDocument>>,

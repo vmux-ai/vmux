@@ -13,21 +13,30 @@ use crate::{ProviderArchive, ProviderKind, ProviderSessionId, Session, SessionId
 
 pub(super) struct FinishPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum FinishStep {
+    Signals,
+    Operations,
+}
+
 impl Plugin for FinishPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                bind_native,
-                native,
-                journal,
-                stage,
-                archive,
-                cleanup,
-                restore,
-            )
+            (FinishStep::Signals, FinishStep::Operations)
                 .chain()
                 .in_set(FinishSet),
+        )
+        .add_systems(
+            Update,
+            (
+                (bind_native, native, journal)
+                    .chain()
+                    .in_set(FinishStep::Signals),
+                (stage, archive, cleanup, restore)
+                    .chain()
+                    .in_set(FinishStep::Operations),
+            ),
         );
     }
 }

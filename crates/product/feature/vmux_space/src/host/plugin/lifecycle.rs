@@ -44,7 +44,7 @@ impl Plugin for SpaceLifecyclePlugin {
             .add_observer(set_offline_mode)
             .add_systems(
                 Update,
-                (handle_open_in_new, handle_toggle_offline).in_set(DomainSet::Domain),
+                (open_in_new, toggle_offline).in_set(DomainSet::Domain),
             );
     }
 }
@@ -145,7 +145,7 @@ fn set_offline_mode(
     }
 }
 
-fn handle_toggle_offline(
+fn toggle_offline(
     mut reader: PopulatedMessageReader<ToggleOfflineRequest>,
     focused: FocusedSpace,
     mut requests: MessageWriter<SpaceOfflineModeRequest>,
@@ -478,7 +478,7 @@ fn create(
     });
 }
 
-fn handle_open_in_new(
+fn open_in_new(
     mut reader: PopulatedMessageReader<OpenRequest>,
     mains: Query<Entity, With<Main>>,
     focused: FocusedWindow,

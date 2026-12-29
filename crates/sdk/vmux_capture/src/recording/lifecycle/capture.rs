@@ -25,6 +25,12 @@ use crate::storage::{DirectoryCreated, DirectoryTreeCreated};
 
 pub(super) struct RecordingCapturePlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum FinishStage {
+    Expire,
+    Encode,
+}
+
 impl Plugin for RecordingCapturePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
@@ -75,17 +81,21 @@ impl Plugin for RecordingCapturePlugin {
                 .in_set(OpenStage::Receive),
         )
         .add_systems(Update, stop.in_set(OpenStage::Stop))
-        .add_systems(
+        .configure_sets(
             Update,
-            (
-                expire,
-                ApplyDeferred,
-                finish,
-                receive_encoded,
-                ApplyDeferred,
-            )
+            (FinishStage::Expire, FinishStage::Encode)
                 .chain()
                 .in_set(CaptureStage::Finish),
+        )
+        .add_systems(
+            Update,
+            (expire, ApplyDeferred).chain().in_set(FinishStage::Expire),
+        )
+        .add_systems(
+            Update,
+            (finish, receive_encoded, ApplyDeferred)
+                .chain()
+                .in_set(FinishStage::Encode),
         );
         #[cfg(test)]
         app.add_systems(Update, submit_open_test.in_set(OpenStage::Submit));
