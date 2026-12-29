@@ -2,6 +2,7 @@ use super::*;
 use crate::{ShortcutProbePress, ShortcutProbeStatus, ShortcutStroke};
 use bevy_input::keyboard::KeyCode;
 use bevy_window::Window;
+use rkyv::rancor;
 use vmux_api::input::KeyModifiers;
 use vmux_api::{BinEvent, UiEventPermissions, UiState as UiStateContract, UiStateFrame};
 use vmux_cef::prelude::Browsers;
@@ -10,10 +11,12 @@ use vmux_contract::layout::stack::{ActiveStack, LocalActiveStackBundle};
 use vmux_contract::layout::window::WindowHost;
 use vmux_ecs::UnixMillis;
 use vmux_ecs::input::NativeKeyCapture;
-use vmux_ecs::page::HostedPage;
+use vmux_ecs::page::{HostedPage, HostsPage, PagePlugin};
+use vmux_ecs::time::TimePlugin;
 use vmux_ecs::{PageMetadata, PageOpenId};
 use vmux_feature::command::{
-    Binding, CommandDefinition, KeyCombo, Keymap, Modifiers, ResolvedLocale, Shortcut, Source, When,
+    Binding, CommandDefinition, CommandInvocation, KeyCombo, Keymap, Modifiers, ResolvedLocale,
+    Shortcut, Source, When,
 };
 use vmux_feature::manifest::FeatureManifest;
 use vmux_i18n::Locale;
@@ -28,7 +31,7 @@ impl PublishedStates {
         }
         let Ok(frame) = rkyv::from_bytes::<
             UiStateFrame<ShortcutUiState, <ShortcutUiState as UiStateContract>::Update>,
-            rkyv::rancor::Error,
+            rancor::Error,
         >(trigger.event().payload.as_ref()) else {
             return;
         };
@@ -77,11 +80,11 @@ impl LayoutCommandFixture {
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
             bevy_time::TimePlugin,
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_ecs::UiIpcPlugin,
             vmux_feature::RegistryPlugin,
         ))
-        .add_message::<vmux_feature::command::CommandInvocation>()
+        .add_message::<CommandInvocation>()
         .init_resource::<PublishedStates>()
         .add_plugins(ShortcutPlugin)
         .add_observer(PublishedStates::record);
@@ -529,9 +532,9 @@ fn page_open_spawns_shortcuts_view() {
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
         bevy_time::TimePlugin,
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_ecs::page::PagePlugin,
+        PagePlugin,
         vmux_feature::RegistryPlugin,
     ))
     .add_plugins(ShortcutPlugin);
@@ -546,7 +549,7 @@ fn page_open_spawns_shortcuts_view() {
 
     let stack = app.world_mut().spawn_empty().id();
     app.world_mut().spawn((
-        vmux_ecs::page::HostsPage,
+        HostsPage,
         PageMetadata {
             url: ShortcutPlugin::url().to_string(),
             title: "Keyboard Shortcuts".to_string(),
@@ -572,9 +575,9 @@ fn old_cheatsheet_urls_open_the_shortcuts_page() {
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
         bevy_time::TimePlugin,
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::UiIpcPlugin,
-        vmux_ecs::page::PagePlugin,
+        PagePlugin,
         vmux_feature::RegistryPlugin,
     ))
     .add_plugins(ShortcutPlugin);
@@ -613,7 +616,7 @@ fn focused_live_shortcuts_view_automatically_owns_capture() {
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
         bevy_time::TimePlugin,
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::UiIpcPlugin,
         vmux_feature::RegistryPlugin,
     ))
@@ -706,7 +709,7 @@ fn tab_capture_release_persists_until_focus_leaves_and_returns() {
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
         bevy_time::TimePlugin,
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::UiIpcPlugin,
         vmux_feature::RegistryPlugin,
     ))

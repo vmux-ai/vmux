@@ -15,6 +15,7 @@ pub use vmux_contract::command_bar::{CommandBarNativeSize, PendingCommandBarReve
 use vmux_contract::launcher::{
     LauncherDismissRequest, RendersLauncherPanel, RestoreKeyboardToStack,
 };
+use vmux_contract::workspace::{ComputeFocusSet, StackCommandSet, TabCommandSet};
 use vmux_ecs::page::HostsPage;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{CommandSet, DomainSet, KeyboardOwner, PageMetadata, PipelinePlugin, UiStateWrite};
@@ -95,8 +96,8 @@ impl bevy_app::Plugin for ControllerPlugin {
                     .chain()
                     .in_set(ApplyCommandBarRequests)
                     .after(ControllerSet::Prewarm)
-                    .after(vmux_contract::workspace::TabCommandSet)
-                    .after(vmux_contract::workspace::StackCommandSet),
+                    .after(TabCommandSet)
+                    .after(StackCommandSet),
             )
             .add_systems(
                 Update,
@@ -107,14 +108,14 @@ impl bevy_app::Plugin for ControllerPlugin {
             .add_systems(
                 Update,
                 open.in_set(ControllerSet::Open)
-                    .after(vmux_contract::workspace::TabCommandSet)
-                    .after(vmux_contract::workspace::StackCommandSet),
+                    .after(TabCommandSet)
+                    .after(StackCommandSet),
             )
             .add_systems(
                 Update,
                 dismiss_requested
                     .after(CommandSet::ReadRequests)
-                    .before(vmux_contract::workspace::ComputeFocusSet)
+                    .before(ComputeFocusSet)
                     .run_if(on_message::<LauncherDismissRequest>),
             )
             .add_systems(PostUpdate, reveal.chain().after(LayoutSystems::Layout))

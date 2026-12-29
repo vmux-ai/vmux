@@ -1,4 +1,5 @@
 use std::future::Future;
+use std::panic;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -193,9 +194,7 @@ impl StreamHandle {
         let mut context = Context::from_waker(Waker::noop());
         match Pin::new(task).poll(&mut context) {
             Poll::Ready(Ok(value)) => Poll::Ready(Some(value)),
-            Poll::Ready(Err(error)) if error.is_panic() => {
-                std::panic::resume_unwind(error.into_panic())
-            }
+            Poll::Ready(Err(error)) if error.is_panic() => panic::resume_unwind(error.into_panic()),
             Poll::Ready(Err(_)) => Poll::Ready(None),
             Poll::Pending => Poll::Pending,
         }
@@ -223,8 +222,10 @@ mod tests {
 
     use bevy_app::{App, PreUpdate};
     use bevy_ecs::schedule::IntoScheduleConfigs;
+    use tokio::runtime::Handle;
     use vmux_test::{Driver, JobWake as TestJobWake};
     use vmux_transport::{ClientCredential, DeviceId};
+    use vmux_ui::i18n::Locale;
 
     use super::*;
     use crate::client::credentials::Credentials;
@@ -232,8 +233,8 @@ mod tests {
 
     #[test]
     fn remote_client_io_runs_quic_sessions_outside_any_tokio_runtime() {
-        assert!(tokio::runtime::Handle::try_current().is_err());
-        vmux_ui::i18n::Locale::from("en-US").make_current();
+        assert!(Handle::try_current().is_err());
+        Locale::from("en-US").make_current();
 
         let (wake, wakes) = TestJobWake::channel(16);
         let mut app = App::new();

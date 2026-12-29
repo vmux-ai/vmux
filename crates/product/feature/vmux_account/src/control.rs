@@ -1,5 +1,6 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use std::path::PathBuf;
 use std::time::Instant;
 use uuid::Uuid;
 use vmux_ecs::Revision;
@@ -49,7 +50,7 @@ pub(super) struct Context {
     pub(super) local: Uuid,
     pub(super) remote: Uuid,
     pub(super) generation: u64,
-    pub(super) data: std::path::PathBuf,
+    pub(super) data: PathBuf,
     pub(super) environment: String,
 }
 
@@ -76,7 +77,7 @@ pub struct Unavailable(pub crate::Failure);
 #[derive(Message)]
 pub(crate) struct StoredKeyRequest {
     pub entity: Entity,
-    pub data: std::path::PathBuf,
+    pub data: PathBuf,
     pub scope: String,
 }
 

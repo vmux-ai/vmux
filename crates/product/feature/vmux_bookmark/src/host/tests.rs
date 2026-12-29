@@ -1,3 +1,5 @@
+use std::env;
+use std::fs;
 use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
 
@@ -13,6 +15,7 @@ use vmux_feature::command::CommandRuntimePlugin;
 use vmux_profile::{Paths, Product};
 use vmux_store::{AutoSave, StorePath};
 use vmux_test::{App, ScheduleAmbiguityPlugin};
+use vmux_window::menu::Selection;
 
 use crate::store::BookmarkStore;
 
@@ -50,7 +53,7 @@ impl BookmarkFixture {
             CommandRuntimePlugin,
             BookmarkPlugin,
         ));
-        app.add_message::<vmux_window::menu::Selection>();
+        app.add_message::<Selection>();
         app.update();
         Self { app }
     }
@@ -126,11 +129,11 @@ impl DerefMut for BookmarkFixture {
 }
 
 fn native_personal_bookmarks_path() -> Option<PathBuf> {
-    let home = PathBuf::from(std::env::var_os("HOME")?);
+    let home = PathBuf::from(env::var_os("HOME")?);
     #[cfg(target_os = "macos")]
     let base = home.join("Library/Application Support");
     #[cfg(not(target_os = "macos"))]
-    let base = std::env::var_os("XDG_DATA_HOME")
+    let base = env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .unwrap_or_else(|| home.join(".local/share"));
@@ -145,10 +148,10 @@ fn bookmark_plugin_without_current_profile_writes_nothing_to_disk() {
     let personal_bookmarks = native_personal_bookmarks_path();
     let before_personal = personal_bookmarks
         .as_ref()
-        .and_then(|path| std::fs::metadata(path).ok())
+        .and_then(|path| fs::metadata(path).ok())
         .map(|meta| (meta.len(), meta.modified().ok()));
     let isolated_bookmarks = Paths::current().profile().join("bookmarks.ron");
-    let _ = std::fs::remove_file(&isolated_bookmarks);
+    let _ = fs::remove_file(&isolated_bookmarks);
 
     let mut fixture = BookmarkFixture::full();
     fixture.send(CreateFolderRequest::root("Work"));
@@ -166,7 +169,7 @@ fn bookmark_plugin_without_current_profile_writes_nothing_to_disk() {
 
     let after_personal = personal_bookmarks
         .as_ref()
-        .and_then(|path| std::fs::metadata(path).ok())
+        .and_then(|path| fs::metadata(path).ok())
         .map(|meta| (meta.len(), meta.modified().ok()));
     assert_eq!(before_personal, after_personal);
 }

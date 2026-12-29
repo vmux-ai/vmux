@@ -5,6 +5,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, Task};
 use std::collections::HashSet;
+use std::env;
 use std::path::{Path, PathBuf};
 use vmux_api::command_bar::{
     CommandBarUiState, PathCompleteRequest, PathCompleteResponse, PathEntry,
@@ -269,7 +270,7 @@ fn start_paths(
             } else if parent.starts_with('/') {
                 PathBuf::from(parent)
             } else if parent.is_empty() || parent.starts_with("./") || parent.starts_with("../") {
-                let base = std::env::current_dir().unwrap_or_else(|_| home.clone());
+                let base = env::current_dir().unwrap_or_else(|_| home.clone());
                 if parent.is_empty() {
                     base
                 } else {

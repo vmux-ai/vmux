@@ -96,7 +96,7 @@ fn cancel(
 mod tests {
     use std::collections::BTreeMap;
 
-    use vmux_flag::flag::{Configuration, Context, Source};
+    use vmux_flag::flag::{self, Configuration, Context, Source};
     use vmux_flag::snapshot::Document;
     use vmux_flag::{Receive, RefreshFailed, RuntimePlugin, Tick};
 
@@ -304,9 +304,7 @@ mod tests {
             .app
             .world_mut()
             .entity_mut(flag_entity)
-            .insert(vmux_flag::DevelopmentOverride(
-                vmux_flag::flag::Value::Boolean(true),
-            ));
+            .insert(vmux_flag::DevelopmentOverride(flag::Value::Boolean(true)));
         fixture.app.update();
         assert!(fixture.available());
         assert_eq!(

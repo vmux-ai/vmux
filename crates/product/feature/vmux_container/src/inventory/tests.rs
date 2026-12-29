@@ -1,8 +1,11 @@
+use std::fs;
+use std::future;
 use std::sync::{Arc, Mutex};
 use std::task::{Poll, Waker};
 
 use super::*;
 use bevy_ecs::system::RunSystemOnce;
+use vmux_ecs::time::TimePlugin;
 use vmux_store::{DocumentStoreError, DocumentStorePhase, DocumentStoreState};
 use vmux_test::{Driver, JobWake, TempDir};
 use vmux_vm::{Phase, Status};
@@ -20,9 +23,9 @@ fn offline_host_restores_saved_containers_and_fresh_inventory_replaces_the_cache
     let directory = TempDir::new("vmux-container-inv-offline").unwrap();
     let settings = Settings::new(directory.path(), "/fixtures/shared");
     let cache_path = PathBuf::from(InventoryCachePath(&settings));
-    std::fs::write(&cache_path, r#"{"version":1,"containers":[{"id":"aaaaaaaaaaaa","name":"account","image":"account:dev","state":"exited","status":"","project":"vmux-cloud","service":"account","dependencies":[],"ports":[]}]}"#).unwrap();
+    fs::write(&cache_path, r#"{"version":1,"containers":[{"id":"aaaaaaaaaaaa","name":"account","image":"account:dev","state":"exited","status":"","project":"vmux-cloud","service":"account","dependencies":[],"ports":[]}]}"#).unwrap();
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::time::TimePlugin, InventoryPlugin));
+    app.add_plugins((TimePlugin, InventoryPlugin));
     let engine = app
         .world_mut()
         .spawn((
@@ -81,7 +84,7 @@ fn offline_host_restores_saved_containers_and_fresh_inventory_replaces_the_cache
         })
         .unwrap();
     let persisted: CachedInventoryDocument =
-        serde_json::from_str(&std::fs::read_to_string(&cache_path).unwrap()).unwrap();
+        serde_json::from_str(&fs::read_to_string(&cache_path).unwrap()).unwrap();
     assert_eq!(persisted.version, 1);
     assert!(persisted.containers.is_empty());
     assert_eq!(
@@ -109,7 +112,7 @@ fn cache_save_ignores_only_relative_uptime_and_refuses_unknown_versions() {
     };
 
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::time::TimePlugin, InventoryPlugin));
+    app.add_plugins((TimePlugin, InventoryPlugin));
     let engine = app
         .world_mut()
         .spawn((
@@ -147,7 +150,7 @@ fn cache_save_ignores_only_relative_uptime_and_refuses_unknown_versions() {
         })
         .unwrap();
     let rev1 = doc_state(app.world()).saved_revision;
-    let before = std::fs::metadata(&cache_path).unwrap().modified().unwrap();
+    let before = fs::metadata(&cache_path).unwrap().modified().unwrap();
 
     container.status = "Up 2 hours".into();
     let second = container.clone();
@@ -163,7 +166,7 @@ fn cache_save_ignores_only_relative_uptime_and_refuses_unknown_versions() {
     app.update();
     assert_eq!(doc_state(app.world()).saved_revision, rev1);
     assert_eq!(
-        std::fs::metadata(&cache_path).unwrap().modified().unwrap(),
+        fs::metadata(&cache_path).unwrap().modified().unwrap(),
         before
     );
 
@@ -183,12 +186,12 @@ fn cache_save_ignores_only_relative_uptime_and_refuses_unknown_versions() {
         })
         .unwrap();
     let persisted: CachedInventoryDocument =
-        serde_json::from_str(&std::fs::read_to_string(&cache_path).unwrap()).unwrap();
+        serde_json::from_str(&fs::read_to_string(&cache_path).unwrap()).unwrap();
     assert_eq!(persisted.containers[0].image, "account:new");
 
-    std::fs::write(&cache_path, r#"{"version":99,"containers":[]}"#).unwrap();
+    fs::write(&cache_path, r#"{"version":99,"containers":[]}"#).unwrap();
     let mut bad_app = App::new();
-    bad_app.add_plugins((vmux_ecs::time::TimePlugin, InventoryPlugin));
+    bad_app.add_plugins((TimePlugin, InventoryPlugin));
     bad_app.world_mut().spawn((
         EngineView,
         settings.clone(),
@@ -219,7 +222,7 @@ fn cache_save_ignores_only_relative_uptime_and_refuses_unknown_versions() {
 #[test]
 fn stopping_an_engine_retains_known_container_configuration() {
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::time::TimePlugin, InventoryPlugin));
+    app.add_plugins((TimePlugin, InventoryPlugin));
     let settings = Settings::new("/fixtures/data", "/fixtures/shared");
     let engine = app
         .world_mut()
@@ -279,7 +282,7 @@ fn stopping_an_engine_retains_known_container_configuration() {
 fn a_snapshot_started_before_completion_cannot_replace_current_entries() {
     IoTaskPool::get_or_init(|| bevy_tasks::TaskPoolBuilder::new().num_threads(1).build());
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::time::TimePlugin, InventoryPlugin));
+    app.add_plugins((TimePlugin, InventoryPlugin));
     let settings = Settings::new("/fixtures/data", "/fixtures/shared");
     let engine = app
         .world_mut()
@@ -356,7 +359,7 @@ fn poll_registers_job_wake_on_pending_snapshot_task() {
     IoTaskPool::get_or_init(|| bevy_tasks::TaskPoolBuilder::new().num_threads(2).build());
     let (wake, wakes) = JobWake::channel(8);
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::time::TimePlugin, InventoryPlugin))
+    app.add_plugins((TimePlugin, InventoryPlugin))
         .insert_resource(wake);
     let gate = Arc::new(Mutex::new((false, None::<Waker>)));
     let gate_task = Arc::clone(&gate);
@@ -370,7 +373,7 @@ fn poll_registers_job_wake_on_pending_snapshot_task() {
             SnapshotTask {
                 revision: Revision(1),
                 task: IoTaskPool::get().spawn(async move {
-                    std::future::poll_fn(|cx| {
+                    future::poll_fn(|cx| {
                         let mut s = gate_task.lock().unwrap();
                         if s.0 {
                             Poll::Ready(())

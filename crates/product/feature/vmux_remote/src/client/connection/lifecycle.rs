@@ -8,6 +8,7 @@ use bevy_ecs::system::{Commands, If, Query, Res, Single};
 use vmux_ecs::time::Clock;
 use vmux_ecs::{OperationBundle, OperationRetained, TextDraft};
 use vmux_ui::i18n::translate;
+use vmux_ui::nav::NavigationSnapshot;
 
 use super::{
     ActiveConnectionHandle, ActiveScan, AuthStage, CancelScan, CatalogRefresh,
@@ -23,7 +24,9 @@ use crate::client::actions::{
 };
 use crate::client::credentials::{Credentials, CredentialsPath};
 use crate::client::io::LoadCredentialsJob;
-use crate::client::presentation::{PublishedConnectionState, PublishedSessionState};
+use crate::client::presentation::{
+    MobileScreenRoute, PublishedConnectionState, PublishedSessionState,
+};
 use crate::client::session::{LeaveSession, MobileRoute, SessionGeneration, StreamConnected};
 use crate::client::{AdmitSet, InvalidateSet};
 
@@ -59,29 +62,26 @@ fn spawn_root(
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
-    let root =
-        match roots.single() {
-            Ok(entity) => entity,
-            Err(_) => commands
-                .spawn((
-                    MobileRoot,
-                    ClientOperationSequence::default(),
-                    MobileRoute::default(),
-                    vmux_ui::nav::NavigationSnapshot::<
-                        crate::client::presentation::MobileScreenRoute,
-                    >::default(),
-                    SessionGeneration::default(),
-                    StreamConnected::default(),
-                    PublishedConnectionState::default(),
-                    PublishedSessionState::default(),
-                    TextDraft::default(),
-                    ComposerEffectRevision::default(),
-                    MediaQueryState::default(),
-                    ModelPollState::default(),
-                    TeamPollState::default(),
-                ))
-                .id(),
-        };
+    let root = match roots.single() {
+        Ok(entity) => entity,
+        Err(_) => commands
+            .spawn((
+                MobileRoot,
+                ClientOperationSequence::default(),
+                MobileRoute::default(),
+                NavigationSnapshot::<MobileScreenRoute>::default(),
+                SessionGeneration::default(),
+                StreamConnected::default(),
+                PublishedConnectionState::default(),
+                PublishedSessionState::default(),
+                TextDraft::default(),
+                ComposerEffectRevision::default(),
+                MediaQueryState::default(),
+                ModelPollState::default(),
+                TeamPollState::default(),
+            ))
+            .id(),
+    };
     let (source, epoch, path) = match sources.single() {
         Ok((entity, epoch, path)) => (entity, epoch.0, path.clone()),
         Err(_) => {

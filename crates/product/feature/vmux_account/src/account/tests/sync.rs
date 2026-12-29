@@ -1,3 +1,9 @@
+#[cfg(feature = "profile-sync")]
+use std::fs;
+
+#[cfg(feature = "profile-sync")]
+use vmux_ecs::record::Receipt;
+
 use super::*;
 
 #[cfg(feature = "profile-sync")]
@@ -40,7 +46,7 @@ fn two_native_clients_sync_through_the_local_account_without_application_launch(
         .join("profiles")
         .join(&directory)
         .join("native-fixture.txt");
-    std::fs::write(&note, "local data stays on this device").unwrap();
+    fs::write(&note, "local data stays on this device").unwrap();
     second
         .rename(Uuid::new_v4(), profile, "Native second device name")
         .result
@@ -48,7 +54,7 @@ fn two_native_clients_sync_through_the_local_account_without_application_launch(
     second.synced(profile, 2);
     first.imported(profile, "Native second device name");
     assert_eq!(
-        std::fs::read_to_string(&note).unwrap(),
+        fs::read_to_string(&note).unwrap(),
         "local data stays on this device"
     );
     drop(second);
@@ -66,7 +72,7 @@ fn two_native_clients_sync_through_the_local_account_without_application_launch(
     reopened.synced(profile, 3);
     first.imported(profile, "Native offline edit");
     assert_eq!(
-        std::fs::read_to_string(&note).unwrap(),
+        fs::read_to_string(&note).unwrap(),
         "local data stays on this device"
     );
 }
@@ -264,9 +270,9 @@ fn restart_reaches_a_later_profile_without_reseeding_a_truncated_outbox() {
         .app
         .world_mut()
         .entity_mut(first.entity)
-        .insert(crate::cloud::transport::Reply(Some(Ok(
-            crate::wire::Response::Conflict { current: None },
-        ))));
+        .insert(Reply(Some(Ok(crate::wire::Response::Conflict {
+            current: None,
+        }))));
     fixture.conflict(blocked);
     let upload = fixture.upload();
     assert_eq!(upload.change.id, later);
@@ -306,12 +312,10 @@ fn enabling_admission_again_restarts_remote_listing_on_the_same_connection() {
         .app
         .world_mut()
         .entity_mut(request.entity)
-        .insert(crate::cloud::transport::Reply(Some(Ok(
-            crate::wire::Response::Entities {
-                entities: Vec::new(),
-                next: None,
-            },
-        ))));
+        .insert(Reply(Some(Ok(crate::wire::Response::Entities {
+            entities: Vec::new(),
+            next: None,
+        }))));
     fixture.app.update();
     fixture.flag(3, true);
     let remote = Uuid::new_v4();
@@ -356,7 +360,7 @@ fn development_approval_accepts_ipv6_loopback_and_refuses_remote_plaintext() {
             },
             Grant {
                 code: "bounded-development-grant".into(),
-                expires: std::time::Instant::now() + std::time::Duration::from_secs(60),
+                expires: Instant::now() + Duration::from_secs(60),
                 interval: 1,
             },
         ));
@@ -403,11 +407,9 @@ fn conflict_resolution_waits_for_failed_conflict_writes_to_recover() {
         .app
         .world_mut()
         .entity_mut(upload.entity)
-        .insert(crate::cloud::transport::Reply(Some(Ok(
-            crate::wire::Response::Conflict {
-                current: Some(record),
-            },
-        ))));
+        .insert(Reply(Some(Ok(crate::wire::Response::Conflict {
+            current: Some(record),
+        }))));
     fixture.app.update();
     fixture
         .create(Uuid::new_v4(), "Independent local save")
@@ -463,11 +465,9 @@ fn remote_conflict_resolution_rejects_stale_intent_and_rolls_back_a_failed_check
         .app
         .world_mut()
         .entity_mut(upload.entity)
-        .insert(crate::cloud::transport::Reply(Some(Ok(
-            crate::wire::Response::Conflict {
-                current: Some(remote),
-            },
-        ))));
+        .insert(Reply(Some(Ok(crate::wire::Response::Conflict {
+            current: Some(remote),
+        }))));
     let conflict = fixture.conflict(profile);
     let local = fixture.profile("personal");
     let binding_revision = fixture.account().2;
@@ -584,13 +584,11 @@ fn edits_during_a_send_use_the_acknowledged_base_and_keep_the_committed_local_na
         .app
         .world_mut()
         .entity_mut(first.entity)
-        .insert(crate::cloud::transport::Reply(Some(Ok(
-            crate::wire::Response::Committed(vmux_ecs::record::Receipt {
-                operation_id: first.change.operation_id,
-                entity_id: profile,
-                revision: 1,
-            }),
-        ))));
+        .insert(Reply(Some(Ok(crate::wire::Response::Committed(Receipt {
+            operation_id: first.change.operation_id,
+            entity_id: profile,
+            revision: 1,
+        })))));
     let later = fixture.upload();
     assert_eq!(later.change.base_revision, 1);
     assert_ne!(later.change.operation_id, first.change.operation_id);
@@ -695,7 +693,7 @@ fn remote_import_updates_and_tombstones_preserve_local_account_identity_and_file
         .join("profiles")
         .join(&directory)
         .join("private-fixture");
-    std::fs::write(&file, b"retained local contents").unwrap();
+    fs::write(&file, b"retained local contents").unwrap();
     fixture.listed(vec![fixture.received(profile, 2, Some("Changed remotely"))]);
     assert_eq!(fixture.imported(profile, "Changed remotely").1, directory);
     fixture.listed(vec![fixture.received(profile, 3, None)]);
@@ -707,7 +705,7 @@ fn remote_import_updates_and_tombstones_preserve_local_account_identity_and_file
         })
         .expect("remote deletion did not close transfer");
     assert_eq!(fixture.account().1, local_account);
-    assert_eq!(std::fs::read(file).unwrap(), b"retained local contents");
+    assert_eq!(fs::read(file).unwrap(), b"retained local contents");
     drop(fixture);
     let mut restored = Fixture::at(data.path());
     assert_eq!(restored.account().1, local_account);

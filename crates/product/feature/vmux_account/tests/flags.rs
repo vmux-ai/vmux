@@ -3,7 +3,13 @@ use std::collections::BTreeMap;
 #[cfg(feature = "release-flags")]
 use bevy_ecs::prelude::{Entity, Name, With};
 use bevy_ecs::system::RunSystemOnce;
+#[cfg(feature = "release-flags")]
+use vmux_account::flags::WriterRole;
 use vmux_account::{ACCOUNT_CLOUD_FLAG, AccountPlugin, PROFILE_SYNC_FLAG};
+#[cfg(feature = "release-flags")]
+use vmux_flag::flag;
+#[cfg(feature = "release-flags")]
+use vmux_flag::http::{Credential, CredentialSource, Endpoint};
 use vmux_flag::{
     ApplyFlagSnapshotRequest, AttributeCondition, CONTEXT_ACCOUNT_ID, CONTEXT_APP_VERSION,
     CONTEXT_BUILD_PROFILE, CONTEXT_INSTALLATION_ID, CONTEXT_PLAN, ClearLocalFlagOverrideRequest,
@@ -348,10 +354,8 @@ fn account_cloud_targeting_and_identity_bucketing_recompute_reactively() {
 #[test]
 fn release_flags_plugin_syncs_installation_and_account_identity_into_vmux_flag_context() {
     let mut app = App::default().with_plugin(ScheduleAmbiguityPlugin::IGNORE);
-    app.world_mut().spawn((
-        Name::new("Flag writer role"),
-        vmux_account::flags::WriterRole::Daemon,
-    ));
+    app.world_mut()
+        .spawn((Name::new("Flag writer role"), WriterRole::Daemon));
     app.add_plugins((
         vmux_job::JobsPlugin,
         AccountPlugin {
@@ -371,10 +375,10 @@ fn release_flags_plugin_syncs_installation_and_account_identity_into_vmux_flag_c
         .query_filtered::<Entity, With<vmux_flag::ReleaseProvider>>()
         .single(world)
         .expect("release provider");
-    let endpoint = vmux_flag::http::Endpoint::new("http://127.0.0.1:9/v1/flags/snapshot").unwrap();
+    let endpoint = Endpoint::new("http://127.0.0.1:9/v1/flags/snapshot").unwrap();
     world
         .entity_mut(provider)
-        .remove::<vmux_flag::http::Endpoint>()
+        .remove::<Endpoint>()
         .insert(endpoint);
 
     let account = uuid::Uuid::new_v4();
@@ -382,7 +386,7 @@ fn release_flags_plugin_syncs_installation_and_account_identity_into_vmux_flag_c
     let source = world
         .spawn((
             Name::new("Daemon credential"),
-            vmux_flag::http::Credential::new(
+            Credential::new(
                 "fixture-token".into(),
                 account,
                 uuid::Uuid::new_v4(),
@@ -394,14 +398,10 @@ fn release_flags_plugin_syncs_installation_and_account_identity_into_vmux_flag_c
             vmux_ecs::Revision(1),
         ))
         .id();
-    world
-        .entity_mut(provider)
-        .insert(vmux_flag::http::CredentialSource(source));
-    world
-        .entity_mut(scope)
-        .insert(vmux_flag::flag::Context::installation(
-            "10000000-0000-0000-0000-000000000001",
-        ));
+    world.entity_mut(provider).insert(CredentialSource(source));
+    world.entity_mut(scope).insert(flag::Context::installation(
+        "10000000-0000-0000-0000-000000000001",
+    ));
 
     fixture.apply_snapshot(
         1,
@@ -453,7 +453,7 @@ fn release_flags_plugin_syncs_installation_and_account_identity_into_vmux_flag_c
         .app
         .world_mut()
         .entity_mut(source)
-        .remove::<vmux_flag::http::Credential>();
+        .remove::<Credential>();
     fixture.app.update();
 
     let ctx = fixture.context();

@@ -1,7 +1,11 @@
 use std::collections::HashSet;
 use std::fs;
+use std::mem;
 use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::{Duration, Instant};
 
+use rkyv::rancor;
 use vmux_api::{BinEvent, UiEventPermissions};
 use vmux_cef::prelude::*;
 use vmux_contract::event::{ExplorerDocument, ExplorerReveal, FileUiState};
@@ -87,8 +91,8 @@ impl ExplorerApp {
     }
 
     fn wait_for_children(app: &mut App, root: &Path, path: &Path) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while std::time::Instant::now() < deadline {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
             app.update();
             let loaded = app.world().iter_entities().any(|entity| {
                 entity
@@ -99,7 +103,7 @@ impl ExplorerApp {
             if loaded {
                 return;
             }
-            std::thread::sleep(std::time::Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
         panic!("directory load did not finish: {}", path.display());
     }
@@ -169,7 +173,7 @@ impl SentReveals {
         emit.receipt.mark_delivered();
         let frame = rkyv::from_bytes::<
             vmux_api::UiStateFrame<FileUiState, <FileUiState as vmux_api::UiState>::Update>,
-            rkyv::rancor::Error,
+            rancor::Error,
         >(emit.payload.as_ref())
         .unwrap();
         let event = match frame {
@@ -190,6 +194,6 @@ impl SentReveals {
     }
 
     fn drain(app: &mut App) -> Vec<ExplorerReveal> {
-        std::mem::take(&mut app.world_mut().resource_mut::<Self>().reveals)
+        mem::take(&mut app.world_mut().resource_mut::<Self>().reveals)
     }
 }

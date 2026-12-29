@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::Path;
 
 use bevy_app::prelude::*;
@@ -155,7 +156,7 @@ fn start_snapshots(
     active: Query<&VaultRenameRoot, With<VaultRenameActive>>,
     mut commands: Commands,
 ) {
-    let mut held = std::collections::HashSet::new();
+    let mut held = HashSet::new();
     for root in &active {
         held.insert(root.0.clone());
     }

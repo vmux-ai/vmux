@@ -1,5 +1,6 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use std::mem;
 use std::time::Duration;
 use uuid::Uuid;
 use vmux_api::control::{CredentialOffer, CredentialOutcome, CredentialWithdraw};
@@ -51,7 +52,7 @@ fn offered(
     for (entity, parent, owner, captured, outcome, failed) in &mut results {
         let value = match (outcome, failed) {
             (Some(mut outcome), _) => {
-                std::mem::replace(&mut outcome.0, Err("Control offer result consumed".into()))
+                mem::replace(&mut outcome.0, Err("Control offer result consumed".into()))
             }
             (None, Some(failed)) => Err(failed.error.to_string()),
             (None, None) => continue,
@@ -127,7 +128,7 @@ fn withdrawn(
         .and_then(|ctx| Uuid::parse_str(&ctx.subject.key).ok());
     for (entity, parent, owner, captured, outcome, failed) in &mut results {
         let value = match (outcome, failed) {
-            (Some(mut outcome), _) => std::mem::replace(
+            (Some(mut outcome), _) => mem::replace(
                 &mut outcome.0,
                 Err("Control withdraw result consumed".into()),
             ),

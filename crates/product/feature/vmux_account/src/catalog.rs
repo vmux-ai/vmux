@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use bevy_app::App;
 use bevy_ecs::prelude::*;
 pub use vmux_contract::account::{Error, Location, RetryRequest, Root, Selection};
@@ -30,7 +32,7 @@ pub struct RootBundle {
 }
 
 impl RootBundle {
-    pub fn at(data: impl Into<std::path::PathBuf>, active: &str) -> Self {
+    pub fn at(data: impl Into<PathBuf>, active: &str) -> Self {
         Self {
             root: Root,
             name: Name::new("Account store"),

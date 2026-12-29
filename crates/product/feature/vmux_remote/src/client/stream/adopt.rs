@@ -1,3 +1,5 @@
+use std::mem;
+
 use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
 use bevy_ecs::prelude::*;
 use vmux_api::session::{RemoteEvent, SessionId};
@@ -72,7 +74,7 @@ fn open(
         commands
             .entity(entity)
             .remove::<(OpenStreamReceipt, StreamOpenOp, OperationRetained)>();
-        let outcome = std::mem::replace(
+        let outcome = mem::replace(
             &mut receipt.0,
             Err(ApiError::Message("consumed".to_string())),
         );
@@ -159,7 +161,7 @@ fn read(
             OperationRetained,
         )>();
         let mut returned_stream = receipt.stream.take();
-        let outcome = std::mem::replace(&mut receipt.outcome, StreamReadOutcome::Canceled);
+        let outcome = mem::replace(&mut receipt.outcome, StreamReadOutcome::Canceled);
         let (
             Ok((stream, stream_source, mut active_handle)),
             Ok((generation, selected, mut connected)),

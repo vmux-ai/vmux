@@ -1,10 +1,13 @@
 use super::{RemotePairingInfo, RemotePairingRegistration, RemoteState, RemoteUpdateSet};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_api::remote::{Live, RemotePhase};
+use vmux_contract::account::{Account, Binding, BindingState, RelayAssertion, Root};
 use vmux_contract::service::{
     AccountRelayAssertion, RelayCredentialSynced, SyncAccountRelayCredential,
 };
+use vmux_ecs::time::Deadline;
 use vmux_ecs::{Active, JobWake, Ready};
 use vmux_flag::flag::Decision;
 use vmux_transport::{DeviceId, ServiceConnected, ServiceInbound, ServiceRequest};
@@ -45,18 +48,8 @@ struct PublishedAssertion {
 
 fn sync_live_account_status(
     decision: Query<&Decision<bool>, With<Live>>,
-    roots: Query<
-        Entity,
-        (
-            With<vmux_contract::account::Root>,
-            With<Active>,
-            With<Ready>,
-        ),
-    >,
-    accounts: Query<
-        (&ChildOf, Option<&vmux_contract::account::Binding>),
-        With<vmux_contract::account::Account>,
-    >,
+    roots: Query<Entity, (With<Root>, With<Active>, With<Ready>)>,
+    accounts: Query<(&ChildOf, Option<&Binding>), With<Account>>,
     mut statuses: Query<&mut LiveAccountStatus>,
 ) {
     let flag_enabled = decision.single().is_ok_and(|decision| decision.value);
@@ -64,7 +57,7 @@ fn sync_live_account_status(
         accounts.iter().any(|(owner, binding)| {
             owner.parent() == root
                 && binding.is_some_and(|binding| {
-                    let state = vmux_contract::account::BindingState::from(binding);
+                    let state = BindingState::from(binding);
                     state.linked && state.valid
                 })
         })
@@ -97,18 +90,8 @@ fn apply_credential_sync(
 }
 
 fn sync_account_credential(
-    roots: Query<
-        (Entity, Option<&vmux_contract::account::RelayAssertion>),
-        (
-            With<vmux_contract::account::Root>,
-            With<Active>,
-            With<Ready>,
-        ),
-    >,
-    accounts: Query<
-        (&ChildOf, Option<&vmux_contract::account::Binding>),
-        With<vmux_contract::account::Account>,
-    >,
+    roots: Query<(Entity, Option<&RelayAssertion>), (With<Root>, With<Active>, With<Ready>)>,
+    accounts: Query<(&ChildOf, Option<&Binding>), With<Account>>,
     mut runtimes: Populated<(Entity, Option<&mut PublishedAssertion>), With<RemoteState>>,
     mut requests: MessageWriter<SyncAccountRelayCredential>,
     wake: Option<Res<JobWake>>,
@@ -120,7 +103,7 @@ fn sync_account_credential(
         accounts.iter().any(|(owner, binding)| {
             owner.parent() == root
                 && binding.is_some_and(|binding| {
-                    let state = vmux_contract::account::BindingState::from(binding);
+                    let state = BindingState::from(binding);
                     state.linked && state.valid
                 })
         })
@@ -172,9 +155,7 @@ fn subscribe(
             .entity(runtime)
             .insert(ServiceObservation::default());
     }
-    requests.write(ServiceRequest(
-        vmux_api::protocol::ClientMessage::SubscribeRemoteObservations,
-    ));
+    requests.write(ServiceRequest(ClientMessage::SubscribeRemoteObservations));
 }
 
 fn observe(
@@ -184,7 +165,7 @@ fn observe(
 ) {
     let mut deferred_history: Option<(uuid::Uuid, u64)> = None;
     for incoming in incoming.read() {
-        let vmux_api::protocol::ServiceMessage::RemoteObserved(observed) = &incoming.0 else {
+        let ServiceMessage::RemoteObserved(observed) = &incoming.0 else {
             continue;
         };
         if observed.epoch.is_nil() {
@@ -219,7 +200,7 @@ fn observe(
             commands.entity(entity).remove::<(
                 RemotePairingRegistration,
                 RemotePairingInfo,
-                vmux_ecs::time::Deadline<super::lifecycle::RegistrationPollDeadline>,
+                Deadline<super::lifecycle::RegistrationPollDeadline>,
             )>();
         }
     }

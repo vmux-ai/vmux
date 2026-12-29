@@ -2,6 +2,7 @@ use super::*;
 use bevy_tasks::TaskPoolBuilder;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
+use std::thread;
 use std::time::{Duration, Instant};
 use vmux_test::{Driver, TempDir};
 
@@ -233,7 +234,7 @@ done
                 ready = true;
                 break;
             }
-            std::thread::sleep(Duration::from_millis(5));
+            thread::sleep(Duration::from_millis(5));
         }
         self.directory.write_file("release-pixels", "").unwrap();
         Driver(&mut app)

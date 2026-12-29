@@ -1,9 +1,11 @@
+use std::future::Future;
 use std::sync::mpsc as std_mpsc;
-use std::thread::JoinHandle;
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use bevy_app::App;
 use bevy_ecs::prelude::Name;
+use tokio::runtime;
 use tokio::sync::{broadcast, mpsc};
 use vmux_api::protocol::{CopyModeKey, ProcessId};
 use vmux_contract::event::{TermCursor, TermSelectionRange};
@@ -12,21 +14,21 @@ use vmux_process::{Launch, ProcessPlugin, Runtime, Update};
 struct ProcessHarness {
     id: ProcessId,
     runtime: Runtime,
-    rt: tokio::runtime::Runtime,
+    rt: runtime::Runtime,
     stop: Option<std_mpsc::Sender<()>>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl ProcessHarness {
     fn start(cols: u16, rows: u16) -> (Self, broadcast::Receiver<Update>) {
-        let rt = tokio::runtime::Builder::new_current_thread()
+        let rt = runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .expect("tokio test runtime");
         let (wake_tx, wake_rx) = mpsc::unbounded_channel();
         let (runtime, inboxes) = Runtime::new(wake_tx);
         let (stop_tx, stop_rx) = std_mpsc::channel();
-        let thread = std::thread::spawn(move || {
+        let thread = thread::spawn(move || {
             let mut wake_rx = wake_rx;
             let mut app = App::new();
             app.add_plugins((
@@ -76,7 +78,7 @@ impl ProcessHarness {
         Self::start(80, 24)
     }
 
-    fn block_on<T>(&self, future: impl std::future::Future<Output = T>) -> T {
+    fn block_on<T>(&self, future: impl Future<Output = T>) -> T {
         self.rt.block_on(future)
     }
 
@@ -85,7 +87,7 @@ impl ProcessHarness {
             .expect("write input");
         let deadline = Instant::now() + Duration::from_secs(1);
         while Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(20));
+            thread::sleep(Duration::from_millis(20));
         }
     }
 

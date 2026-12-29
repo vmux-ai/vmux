@@ -1,7 +1,12 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::fs;
+use std::os::unix::fs as unix_fs;
 use std::path::Path;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use bevy_tasks::IoTaskPool;
+use vmux_contract::event::ExplorerDocument;
 use vmux_ecs::UiPageReady;
 
 use super::*;
@@ -9,7 +14,7 @@ use super::*;
 #[test]
 fn a_late_catalog_result_cannot_revert_committed_archive_state() {
     let root = vmux_test::TempDir::new("vmux-exp-project-tests-catalog").unwrap();
-    std::fs::create_dir_all(root.path().join("repo/.git")).unwrap();
+    fs::create_dir_all(root.path().join("repo/.git")).unwrap();
     let mut page = ProjectPage::registered_at(
         root.path(),
         crate::PROJECTS_ROOT,
@@ -53,7 +58,7 @@ fn a_late_catalog_result_cannot_revert_committed_archive_state() {
 fn a_saved_project_cannot_retarget_a_page_that_moved_to_the_collection() {
     let root = vmux_test::TempDir::new("vmux-exp-project-tests-catalog").unwrap();
     let directory = root.path().join("repo");
-    std::fs::create_dir_all(directory.join(".git")).unwrap();
+    fs::create_dir_all(directory.join(".git")).unwrap();
     let mut page = ProjectPage::registered_at(
         root.path(),
         "vmux://projects/repo",
@@ -86,7 +91,7 @@ fn a_saved_project_cannot_retarget_a_page_that_moved_to_the_collection() {
 #[test]
 fn the_project_catalog_runs_without_session_contributions() {
     let root = vmux_test::TempDir::new("vmux-exp-project-tests-catalog").unwrap();
-    std::fs::create_dir_all(root.path().join("repo/.git")).unwrap();
+    fs::create_dir_all(root.path().join("repo/.git")).unwrap();
     let mut page = ProjectPage::registered_at(
         root.path(),
         crate::PROJECTS_ROOT,
@@ -110,8 +115,8 @@ fn the_project_catalog_runs_without_session_contributions() {
 #[test]
 fn project_detail_loads_switch_choices_without_replacing_its_target() {
     let root = vmux_test::TempDir::new("vmux-exp-project-tests-catalog").unwrap();
-    std::fs::create_dir_all(root.path().join("one/.git")).unwrap();
-    std::fs::create_dir_all(root.path().join("two/.git")).unwrap();
+    fs::create_dir_all(root.path().join("one/.git")).unwrap();
+    fs::create_dir_all(root.path().join("two/.git")).unwrap();
     let mut page = ProjectPage::registered_at(
         root.path(),
         "vmux://projects/one",
@@ -144,8 +149,8 @@ fn project_detail_loads_switch_choices_without_replacing_its_target() {
 #[test]
 fn catalog_completion_before_the_initial_detail_state_is_retained() {
     let root = vmux_test::TempDir::new("vmux-exp-project-tests-catalog").unwrap();
-    std::fs::create_dir_all(root.path().join("one/.git")).unwrap();
-    std::fs::create_dir_all(root.path().join("two/.git")).unwrap();
+    fs::create_dir_all(root.path().join("one/.git")).unwrap();
+    fs::create_dir_all(root.path().join("two/.git")).unwrap();
     let mut page = ProjectPage::registered_at(
         root.path(),
         "vmux://projects/one",
@@ -160,7 +165,7 @@ fn catalog_completion_before_the_initial_detail_state_is_retained() {
         .unwrap()
         .0 = 0;
     page.app.update();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let deadline = Instant::now() + Duration::from_secs(3);
     loop {
         let task = page
             .app
@@ -170,8 +175,8 @@ fn catalog_completion_before_the_initial_detail_state_is_retained() {
         if task.task.is_finished() {
             break;
         }
-        assert!(std::time::Instant::now() < deadline);
-        std::thread::sleep(std::time::Duration::from_millis(1));
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(1));
     }
     page.app
         .world_mut()
@@ -207,7 +212,7 @@ fn catalog_completion_before_the_initial_detail_state_is_retained() {
 fn project_detail_resolves_identity_without_opening_an_editor() {
     let root = vmux_test::TempDir::new("vmux-exp-project-tests-catalog").unwrap();
     let project = root.path().join("empty");
-    std::fs::create_dir(&project).unwrap();
+    fs::create_dir(&project).unwrap();
     let mut page = ProjectPage::at(root.path(), "vmux://projects/empty");
     page.app.update();
     let state = page
@@ -228,7 +233,7 @@ fn project_detail_resolves_identity_without_opening_an_editor() {
     assert!(
         page.app
             .world()
-            .get::<vmux_contract::event::ExplorerDocument>(page.view)
+            .get::<ExplorerDocument>(page.view)
             .is_none()
     );
 }
@@ -238,13 +243,13 @@ fn catalog_uses_registered_projects_instead_of_directory_names() {
     let root = vmux_test::TempDir::new("vmux-exp-project-tests-catalog").unwrap();
     let vmux = root.path().join("github.com/vmux-ai/vmux-cloud");
     let dashboard = root.path().join("github.com/mistralai/dashboard");
-    std::fs::create_dir_all(vmux.join(".git")).unwrap();
-    std::fs::create_dir_all(vmux.join("client/.git")).unwrap();
-    std::fs::create_dir_all(dashboard.join(".git")).unwrap();
-    std::fs::create_dir_all(root.path().join("unregistered/.git")).unwrap();
+    fs::create_dir_all(vmux.join(".git")).unwrap();
+    fs::create_dir_all(vmux.join("client/.git")).unwrap();
+    fs::create_dir_all(dashboard.join(".git")).unwrap();
+    fs::create_dir_all(root.path().join("unregistered/.git")).unwrap();
     ProjectPage::seed(
         Snapshot {
-            projects: std::collections::BTreeMap::from([
+            projects: BTreeMap::from([
                 (
                     "vmux://projects/cloud".to_string(),
                     vmux_project::Record {
@@ -299,10 +304,10 @@ fn catalog_uses_registered_projects_instead_of_directory_names() {
 fn catalog_marks_archived_projects_without_removing_their_files() {
     let root = vmux_test::TempDir::new("vmux-exp-project-tests-catalog").unwrap();
     let project = root.path().join("github.com/vmux-ai/vmux");
-    std::fs::create_dir_all(project.join(".git")).unwrap();
+    fs::create_dir_all(project.join(".git")).unwrap();
     let url = "vmux://projects/github.com/vmux-ai/vmux";
     let mut snapshot = Snapshot {
-        projects: std::collections::BTreeMap::from([(
+        projects: BTreeMap::from([(
             url.to_string(),
             vmux_project::Record {
                 name: "Project".to_string(),
@@ -329,10 +334,10 @@ fn catalog_marks_archived_projects_without_removing_their_files() {
 fn project_identity_survives_directory_changes() {
     let root = vmux_test::TempDir::new("vmux-exp-project-tests-catalog").unwrap();
     let local = root.path().join("local/vmux");
-    std::fs::create_dir_all(local.join(".git")).unwrap();
+    fs::create_dir_all(local.join(".git")).unwrap();
 
     let mut snapshot = Snapshot {
-        projects: std::collections::BTreeMap::from([(
+        projects: BTreeMap::from([(
             "vmux://projects/stable".to_string(),
             vmux_project::Record {
                 name: "Project".to_string(),
@@ -350,8 +355,8 @@ fn project_identity_survives_directory_changes() {
     assert_eq!(initial.entries[0].id.0, initial.entries[0].url);
 
     let linked = root.path().join("github.com/vmux-ai/vmux");
-    std::fs::create_dir_all(linked.parent().unwrap()).unwrap();
-    std::fs::rename(local, &linked).unwrap();
+    fs::create_dir_all(linked.parent().unwrap()).unwrap();
+    fs::rename(local, &linked).unwrap();
 
     let id = initial.entries[0].id.0.clone();
     snapshot.projects.get_mut(&id).unwrap().directory = linked.canonicalize().unwrap();
@@ -371,7 +376,7 @@ fn project_identity_survives_directory_changes() {
 fn catalog_counts_current_and_stale_sessions_separately() {
     let root = vmux_test::TempDir::new("vmux-exp-project-tests-catalog").unwrap();
     let project = root.path().join("github.com/vmux-ai/vmux");
-    std::fs::create_dir_all(&project).unwrap();
+    fs::create_dir_all(&project).unwrap();
     let catalog = ProjectPageCatalog {
         entries: vec![ProjectEntry {
             path: project.display().to_string(),
@@ -413,15 +418,15 @@ fn catalog_counts_current_and_stale_sessions_separately() {
 fn catalog_opens_an_imported_repository_without_moving_it() {
     let root = vmux_test::TempDir::new("vmux-exp-project-tests-catalog").unwrap();
     let external = vmux_test::TempDir::new("vmux-exp-project-tests-catalog").unwrap();
-    std::fs::create_dir(external.path().join(".git")).unwrap();
+    fs::create_dir(external.path().join(".git")).unwrap();
     let imports = root.path().join("imported");
-    std::fs::create_dir(&imports).unwrap();
-    std::os::unix::fs::symlink(external.path(), imports.join("external")).unwrap();
+    fs::create_dir(&imports).unwrap();
+    unix_fs::symlink(external.path(), imports.join("external")).unwrap();
 
     let id = "vmux://projects/imported-identity";
     ProjectPage::seed(
         Snapshot {
-            projects: std::collections::BTreeMap::from([(
+            projects: BTreeMap::from([(
                 id.to_string(),
                 vmux_project::Record {
                     name: "External project".to_string(),
@@ -468,7 +473,7 @@ fn project_metadata_opens_even_when_its_local_directory_is_missing() {
     let id = "vmux://projects/planning";
     ProjectPage::seed(
         Snapshot {
-            projects: std::collections::BTreeMap::from([(
+            projects: BTreeMap::from([(
                 id.to_string(),
                 vmux_project::Record {
                     name: "Planning project".to_string(),
@@ -508,8 +513,8 @@ fn project_metadata_opens_even_when_its_local_directory_is_missing() {
 fn catalog_excludes_unmanaged_external_symlinks() {
     let root = vmux_test::TempDir::new("vmux-exp-project-tests-catalog").unwrap();
     let external = vmux_test::TempDir::new("vmux-exp-project-tests-catalog").unwrap();
-    std::fs::create_dir(external.path().join(".git")).unwrap();
-    std::os::unix::fs::symlink(external.path(), root.path().join("external")).unwrap();
+    fs::create_dir(external.path().join(".git")).unwrap();
+    unix_fs::symlink(external.path(), root.path().join("external")).unwrap();
 
     let state = ProjectUiState::from(ProjectPageCatalog::from((
         &FileStore(root.path()).read().unwrap(),
@@ -526,18 +531,18 @@ fn catalog_excludes_unmanaged_external_symlinks() {
 fn deleting_imported_project_removes_only_the_managed_link() {
     let root = vmux_test::TempDir::new("vmux-exp-project-tests-catalog").unwrap();
     let external = vmux_test::TempDir::new("vmux-exp-project-tests-catalog").unwrap();
-    std::fs::create_dir(external.path().join(".git")).unwrap();
+    fs::create_dir(external.path().join(".git")).unwrap();
     let imports = root.path().join("imported");
-    std::fs::create_dir(&imports).unwrap();
+    fs::create_dir(&imports).unwrap();
     let link = imports.join("external");
-    std::os::unix::fs::symlink(external.path(), &link).unwrap();
+    unix_fs::symlink(external.path(), &link).unwrap();
 
     ProjectDeletion::resolve(root.path(), "vmux://projects/imported/external")
         .unwrap()
         .remove()
         .unwrap();
 
-    assert!(std::fs::symlink_metadata(link).is_err());
+    assert!(fs::symlink_metadata(link).is_err());
     assert!(external.path().is_dir());
 }
 
@@ -545,7 +550,7 @@ fn deleting_imported_project_removes_only_the_managed_link() {
 fn deleting_managed_project_removes_its_directory() {
     let root = vmux_test::TempDir::new("vmux-exp-project-tests-catalog").unwrap();
     let project = root.path().join("github.com/vmux-ai/vmux");
-    std::fs::create_dir_all(project.join(".git")).unwrap();
+    fs::create_dir_all(project.join(".git")).unwrap();
 
     ProjectDeletion::resolve(root.path(), "vmux://projects/github.com/vmux-ai/vmux")
         .unwrap()

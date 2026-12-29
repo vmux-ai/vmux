@@ -1,5 +1,9 @@
+#[cfg(test)]
+use std::path::PathBuf;
+
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{IntoScheduleConfigs, SystemSet};
+use bevy_ecs::schedule::ApplyDeferred;
 use vmux_api::annotation::{
     AnnotationClearResolvedRequest, AnnotationCreateRequest, AnnotationDeleteRequest,
     AnnotationDispatchSessionRequest, AnnotationDraftBodyRequest, AnnotationDraftCancelRequest,
@@ -51,7 +55,7 @@ impl Plugin for AnnotationPlugin {
         ))
         .add_systems(
             Update,
-            bevy_ecs::schedule::ApplyDeferred
+            ApplyDeferred
                 .after(AnnotationSet::Sync)
                 .before(AnnotationSet::Persist),
         )
@@ -93,7 +97,7 @@ impl Plugin for AnnotationPlugin {
 }
 
 #[cfg(test)]
-pub(super) fn test_app_at(root: std::path::PathBuf, space: &str) -> App {
+pub(super) fn test_app_at(root: PathBuf, space: &str) -> App {
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),

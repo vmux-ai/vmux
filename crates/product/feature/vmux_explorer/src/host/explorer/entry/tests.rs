@@ -1,7 +1,10 @@
+use std::fs;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::{Duration, Instant};
 
+use bevy_ecs::component::StorageType;
 use vmux_cef::prelude::Browsers;
 use vmux_contract::event::{ExplorerDocument, ExplorerFileRenamed};
 use vmux_contract::knowledge::{
@@ -71,10 +74,10 @@ impl RenameFixture {
         let directory = vmux_test::TempDir::new("vmux-exp-explorer-entry-tests").unwrap();
         let root = directory.path().canonicalize().unwrap();
         let old = root.join("alpha.md");
-        std::fs::write(&old, "# Alpha\n").unwrap();
-        std::fs::write(root.join("source.md"), "See [[Alpha|the note]].\n").unwrap();
+        fs::write(&old, "# Alpha\n").unwrap();
+        fs::write(root.join("source.md"), "See [[Alpha|the note]].\n").unwrap();
         if destination_exists {
-            std::fs::write(root.join("renamed.md"), "# Existing\n").unwrap();
+            fs::write(root.join("renamed.md"), "# Existing\n").unwrap();
         }
         let mut app = App::new();
         app.add_plugins((
@@ -135,7 +138,7 @@ impl RenameFixture {
                 Instant::now() < deadline,
                 "accepted rename must drain and finish"
             );
-            std::thread::yield_now();
+            thread::yield_now();
         }
     }
 }
@@ -183,7 +186,7 @@ fn failed_filesystem_rename_does_not_start_planned_knowledge_rewrites() {
     assert_eq!(fixture.finish(), OperationState::Failed);
     assert!(fixture.directory.path().join("alpha.md").exists());
     assert_eq!(
-        std::fs::read_to_string(fixture.directory.path().join("renamed.md")).unwrap(),
+        fs::read_to_string(fixture.directory.path().join("renamed.md")).unwrap(),
         "# Existing\n"
     );
     assert!(
@@ -233,9 +236,9 @@ impl QueuedRenames {
 
     fn vault(&self, name: &str) -> PathBuf {
         let root = self.directory.path().join(name);
-        std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(root.join("a.md"), "# A\n").unwrap();
-        std::fs::write(root.join("b.md"), "# B\n").unwrap();
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("a.md"), "# A\n").unwrap();
+        fs::write(root.join("b.md"), "# B\n").unwrap();
         root.canonicalize().unwrap()
     }
 
@@ -266,7 +269,7 @@ impl QueuedRenames {
         ) {
             assert!(Instant::now() < deadline, "queued rename must finish");
             self.app.update();
-            std::thread::yield_now();
+            thread::yield_now();
         }
         assert_eq!(
             self.app.world().get::<OperationState>(operation),
@@ -417,7 +420,7 @@ fn entry_transient_markers_use_sparse_set_storage() {
     ] {
         assert_eq!(
             world.components().get_info(id).unwrap().storage_type(),
-            bevy_ecs::component::StorageType::SparseSet
+            StorageType::SparseSet
         );
     }
 }
