@@ -208,10 +208,22 @@ impl TryFrom<(&Workspace, &[PathBuf])> for SelectedScope {
                 sdk |= consumer;
                 continue;
             }
-            if rules::PathRule(file).documentation() || rules::PathRule(file).auxiliary_workflow() {
+            let (documentation, auxiliary_workflow, _) =
+                <(bool, bool, bool)>::from(rules::PathRule(file));
+            if documentation || auxiliary_workflow {
                 continue;
             }
-            sdk |= rules::PathRule(file).framework(&workspace.config.ci.framework_dirs);
+            if file != Path::new("crates/sdk/vmux_ecs/src/cli.rs")
+                && !file.starts_with("crates/sdk/vmux_ecs/src/cli")
+                && workspace
+                    .config
+                    .ci
+                    .framework_dirs
+                    .iter()
+                    .any(|directory| file.starts_with(directory))
+            {
+                sdk = true;
+            }
             if rules::PathRule(file).global() {
                 return Ok(Self(workspace.full()));
             }
@@ -250,13 +262,12 @@ impl TryFrom<(&Path, &str, &[PathBuf], &mut Selection)> for MacosLintCheck {
             return Ok(Self);
         }
         for file in files {
-            if rules::PathRule(file).documentation()
-                || Scope::policy(file)
-                || rules::PathRule(file).auxiliary_workflow()
-            {
+            let (documentation, auxiliary_workflow, macos_path) =
+                <(bool, bool, bool)>::from(rules::PathRule(file));
+            if documentation || Scope::policy(file) || auxiliary_workflow {
                 continue;
             }
-            if rules::PathRule(file).macos_path() {
+            if macos_path {
                 selection.macos_lint = true;
                 return Ok(Self);
             }
@@ -264,13 +275,13 @@ impl TryFrom<(&Path, &str, &[PathBuf], &mut Selection)> for MacosLintCheck {
             if current.is_file() {
                 let bytes =
                     vmux_path::BoundedFile::read_following_symlinks(&current, 64 * 1024 * 1024)?;
-                if rules::SourceBytes(&bytes).mentions_macos_cfg() {
+                if bool::from(rules::SourceBytes(&bytes)) {
                     selection.macos_lint = true;
                     return Ok(Self);
                 }
             }
             if let Some(previous) = GitProbe::new(root).historical_blob(base, file, false)?
-                && rules::SourceBytes(&previous).mentions_macos_cfg()
+                && bool::from(rules::SourceBytes(&previous))
             {
                 selection.macos_lint = true;
                 return Ok(Self);
@@ -343,7 +354,9 @@ impl From<(&Workspace, BTreeSet<String>, &[PathBuf], bool, bool, bool)> for Buil
                 .native_package
                 .as_deref()
                 .is_some_and(|name| selected.contains(name))
-            || files.iter().any(|file| rules::PathRule(file).macos_path());
+            || files
+                .iter()
+                .any(|file| <(bool, bool, bool)>::from(rules::PathRule(file)).2);
         Self(Selection {
             desktop_package: ci.desktop_package.clone(),
             dx_package: ws.dx_package.clone(),

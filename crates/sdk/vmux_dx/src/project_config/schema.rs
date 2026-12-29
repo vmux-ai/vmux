@@ -36,9 +36,12 @@ pub struct TargetsConfig {
 
 impl TargetsConfig {
     pub fn uses_macos_app_bundle(&self) -> bool {
-        self.uses_macos_app_bundle_for_host(Host::IS_MACOS)
+        self.desktop
+            .as_ref()
+            .is_some_and(|desktop| Host::IS_MACOS && desktop.bundle_mode == BundleMode::MacosApp)
     }
 
+    #[cfg(test)]
     pub(crate) fn uses_macos_app_bundle_for_host(&self, is_macos: bool) -> bool {
         self.desktop
             .as_ref()

@@ -5,9 +5,7 @@ use std::time::Instant;
 
 use bevy_ecs::prelude::{Entity, Message};
 use cef::rc::{Rc, RcImpl};
-use cef::{
-    Browser, Frame, ImplFrame, ImplLoadHandler, LoadHandler, TransitionType, WrapLoadHandler, sys,
-};
+use cef::{Browser, Frame, ImplFrame, ImplLoadHandler, TransitionType, WrapLoadHandler, sys};
 use vmux_channel::ChannelSender;
 use vmux_time::ClockHandle;
 
@@ -53,22 +51,32 @@ pub struct WebviewLoadHandlerBuilder {
     wake: Option<TextureWake>,
 }
 
-impl WebviewLoadHandlerBuilder {
-    pub fn build(
-        webview: Entity,
-        tx: WebviewLoadingStateSenderInner,
-        nav_tx: WebviewCommittedNavigationSenderInner,
-        bin_ipc_context: BinIpcContext,
-        wake: Option<TextureWake>,
-    ) -> LoadHandler {
-        LoadHandler::new(Self {
+impl
+    From<(
+        Entity,
+        WebviewLoadingStateSenderInner,
+        WebviewCommittedNavigationSenderInner,
+        BinIpcContext,
+        Option<TextureWake>,
+    )> for WebviewLoadHandlerBuilder
+{
+    fn from(
+        (webview, tx, nav_tx, bin_ipc_context, wake): (
+            Entity,
+            WebviewLoadingStateSenderInner,
+            WebviewCommittedNavigationSenderInner,
+            BinIpcContext,
+            Option<TextureWake>,
+        ),
+    ) -> Self {
+        Self {
             object: ptr::null_mut(),
             webview,
             tx,
             nav_tx,
             bin_ipc_context,
             wake,
-        })
+        }
     }
 }
 

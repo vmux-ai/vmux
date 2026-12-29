@@ -36,10 +36,12 @@ fn executable_copy_enforces_the_limit_while_reading_instead_of_trusting_metadata
         let mut source = io::repeat(0).take(size);
         let mut destination = io::sink();
         assert_eq!(
-            BoundedCopy {
-                limit: 64 * 1024 * 1024,
-            }
-            .copy(&mut source, &mut destination, &CancelToken::none())
+            BoundedCopy::try_from((
+                &mut source,
+                &mut destination,
+                &CancelToken::none(),
+                64 * 1024 * 1024,
+            ))
             .is_ok(),
             allowed
         );

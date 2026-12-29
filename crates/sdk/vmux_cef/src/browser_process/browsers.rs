@@ -136,10 +136,6 @@ impl Browsers {
         can_emit_to(self, webview)
     }
 
-    pub fn host_emit_ready(&self, webview: &Entity) -> bool {
-        host_emit_ready(self, webview)
-    }
-
     pub fn page_url(&self, webview: &Entity) -> Option<String> {
         page_url(self, webview)
     }

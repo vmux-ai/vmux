@@ -64,22 +64,32 @@ pub struct DisplayHandlerBuilder {
     wake: Option<crate::browser_process::TextureWake>,
 }
 
-impl DisplayHandlerBuilder {
-    pub fn build(
-        webview: Entity,
-        cursor_icon: SystemCursorIconSenderInner,
-        cef_tx: WebviewCefStateSenderInner,
-        console_tx: ConsoleSenderInner,
-        wake: Option<crate::browser_process::TextureWake>,
-    ) -> cef::DisplayHandler {
-        cef::DisplayHandler::new(Self {
+impl
+    From<(
+        Entity,
+        SystemCursorIconSenderInner,
+        WebviewCefStateSenderInner,
+        ConsoleSenderInner,
+        Option<crate::browser_process::TextureWake>,
+    )> for DisplayHandlerBuilder
+{
+    fn from(
+        (webview, cursor_icon, cef_tx, console_tx, wake): (
+            Entity,
+            SystemCursorIconSenderInner,
+            WebviewCefStateSenderInner,
+            ConsoleSenderInner,
+            Option<crate::browser_process::TextureWake>,
+        ),
+    ) -> Self {
+        Self {
             object: ptr::null_mut(),
             webview,
             cursor_icon,
             cef_tx,
             console_tx,
             wake,
-        })
+        }
     }
 }
 
