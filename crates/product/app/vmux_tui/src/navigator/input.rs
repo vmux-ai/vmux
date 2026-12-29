@@ -6,10 +6,11 @@ use crate::render::HitMap;
 
 use super::actions::NavigatorNavigation;
 use super::browse::{DirCheck, NavigatorSnapshot};
+use super::keys::NavigatorKeyInput;
 use super::{FileNavigator, NavigatorAction, NavigatorMode};
 
-impl FileNavigator {
-    pub fn open(start_dir: PathBuf, mode: NavigatorMode) -> Self {
+impl From<(PathBuf, NavigatorMode)> for FileNavigator {
+    fn from((start_dir, mode): (PathBuf, NavigatorMode)) -> Self {
         let dir = if DirCheck::from(start_dir.as_path()).0 {
             start_dir
         } else if let Some(parent) = start_dir.parent().filter(|p| DirCheck::from(*p).0) {
@@ -34,54 +35,53 @@ impl FileNavigator {
     }
 }
 
-pub struct NavigatorPointerInput {
-    pub col: u16,
-    pub row: u16,
-}
+pub struct NavigatorPointerInput(pub u16, pub u16);
 
-impl NavigatorPointerInput {
-    pub fn handle_scroll(nav: &mut FileNavigator, delta: i32) {
-        NavigatorNavigation {
-            delta: if delta < 0 { -3 } else { 3 },
-        }
-        .move_selection(nav);
-    }
+impl TryFrom<(NavigatorPointerInput, &mut FileNavigator, &HitMap)> for NavigatorAction {
+    type Error = ();
 
-    pub fn handle_click(self, nav: &mut FileNavigator, hits: &HitMap) -> Option<NavigatorAction> {
+    fn try_from(
+        (NavigatorPointerInput(col, row), nav, hits): (
+            NavigatorPointerInput,
+            &mut FileNavigator,
+            &HitMap,
+        ),
+    ) -> Result<Self, Self::Error> {
         if let Some(modal) = hits.nav_modal_rect
-            && !modal.contains(self.col, self.row)
+            && !modal.contains(col, row)
         {
-            return Some(NavigatorAction::Close);
+            return Ok(NavigatorAction::Close);
         }
         for &(y, parent_idx) in &hits.nav_parent_rows {
-            if y == self.row && self.col < hits.nav_center_x {
+            if y == row && col < hits.nav_center_x {
                 if let Some((_, path, is_dir)) = nav.parent_entries.get(parent_idx)
                     && *is_dir
                 {
                     nav.current_dir = path.clone();
                     nav.filter.clear();
-                    NavigatorNavigation::reload(nav, None);
+                    let _ = NavigatorAction::try_from(NavigatorNavigation(nav, 0, None));
                 }
-                return None;
+                return Err(());
             }
         }
         for &(y, vis_idx) in &hits.nav_center_rows {
-            if y == self.row && self.col >= hits.nav_center_x && self.col < hits.nav_preview_x {
+            if y == row && col >= hits.nav_center_x && col < hits.nav_preview_x {
                 if vis_idx == nav.selected {
-                    return NavigatorNavigation::enter(nav);
+                    return NavigatorAction::try_from(nav);
                 }
                 nav.selected = vis_idx;
-                NavigatorNavigation::refresh_preview(nav);
-                return None;
+                let _ = NavigatorAction::try_from((nav, ()));
+                return Err(());
             }
         }
-        None
+        Err(())
     }
+}
 
-    pub(super) fn apply_filter_key(
-        nav: &mut FileNavigator,
-        bytes: &[u8],
-    ) -> (usize, Option<NavigatorAction>) {
+impl From<&mut NavigatorKeyInput<'_>> for (usize, Option<NavigatorAction>) {
+    fn from(input: &mut NavigatorKeyInput<'_>) -> Self {
+        let bytes = input.0;
+        let nav = &mut *input.1;
         let (byte, consumed) = if let Some(decoded) = CsiInput(bytes).modal_byte() {
             decoded
         } else if let Some(len) = CsiInput(bytes).csi_len() {
@@ -120,7 +120,7 @@ impl NavigatorPointerInput {
         if changed {
             nav.selected = 0;
             nav.scroll = 0;
-            NavigatorNavigation::refresh_preview(nav);
+            let _ = NavigatorAction::try_from((nav, ()));
         }
         (consumed, None)
     }

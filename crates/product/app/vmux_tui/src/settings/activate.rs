@@ -6,78 +6,73 @@ use super::{FocusColumn, SettingsModal, SettingsMutation, SettingsRow};
 
 pub(super) struct SettingsRowActivator<'a>(pub(super) &'a [SettingsRow]);
 
-impl SettingsRowActivator<'_> {
-    pub(super) fn handle_horizontal(
-        self,
-        modal: &mut SettingsModal,
-        delta: isize,
-    ) -> Option<SettingsMutation> {
+impl TryFrom<&SettingsRow> for () {
+    type Error = ();
+
+    fn try_from(row: &SettingsRow) -> Result<Self, Self::Error> {
+        let SettingsRow::Text { path, value, .. } = row else {
+            return Err(());
+        };
+        let last = path.rsplit('.').next().unwrap_or(path);
+        if matches!(
+            last,
+            "path" | "directory" | "dir" | "startup_dir" | "cwd" | "root" | "folder"
+        ) || value.starts_with('/')
+            || value.starts_with("~/")
+        {
+            Ok(())
+        } else {
+            Err(())
+        }
+    }
+}
+
+impl TryFrom<(SettingsRowActivator<'_>, &mut SettingsModal, isize)> for SettingsMutation {
+    type Error = ();
+
+    fn try_from(
+        (SettingsRowActivator(rows), modal, delta): (
+            SettingsRowActivator<'_>,
+            &mut SettingsModal,
+            isize,
+        ),
+    ) -> Result<Self, Self::Error> {
         if modal.focus == FocusColumn::Sections {
             if delta > 0 {
                 modal.focus = FocusColumn::Fields;
-                SettingsNavigation::select_first_interactive(modal, self.0);
+                () = <()>::from(SettingsNavigation(modal, None, rows, 0));
             }
-            return None;
+            return Err(());
         }
         if !modal.adjusting {
             if delta < 0 {
                 modal.focus = FocusColumn::Sections;
             }
-            return None;
+            return Err(());
         }
-        let row = self.0.get(modal.row_index)?;
-        Self::step_row(row, delta)
+        let row = rows.get(modal.row_index).ok_or(())?;
+        SettingsMutation::try_from((SettingsValueStep { delta }, row))
     }
+}
 
-    fn step_row(row: &SettingsRow, delta: isize) -> Option<SettingsMutation> {
-        let step_val = SettingsValueStep { delta };
-        match row {
-            SettingsRow::Toggle { path, value, .. } => Some(SettingsMutation::Update {
-                path: path.clone(),
-                value: json!(!*value),
-            }),
-            SettingsRow::Select {
-                path,
-                value,
-                options,
-                ..
-            } => step_val.step_select(path, value, options),
-            SettingsRow::ColorScheme { path, value, .. } => step_val.step_color_scheme(path, value),
-            SettingsRow::Number {
-                path,
-                value,
-                step,
-                integer,
-                min,
-                max,
-                ..
-            } => step_val.step_number(path, value, *step, *integer, (*min, *max)),
-            _ => None,
-        }
-    }
+impl TryFrom<(SettingsRowActivator<'_>, &mut SettingsModal)> for SettingsMutation {
+    type Error = ();
 
-    pub(super) fn is_path_field(path: &str, value: &str) -> bool {
-        let last = path.rsplit('.').next().unwrap_or(path);
-        matches!(
-            last,
-            "path" | "directory" | "dir" | "startup_dir" | "cwd" | "root" | "folder"
-        ) || value.starts_with('/')
-            || value.starts_with("~/")
-    }
-
-    pub(super) fn activate_current(self, modal: &mut SettingsModal) -> Option<SettingsMutation> {
+    fn try_from(
+        (SettingsRowActivator(rows), modal): (SettingsRowActivator<'_>, &mut SettingsModal),
+    ) -> Result<Self, Self::Error> {
         if modal.focus == FocusColumn::Sections {
             modal.focus = FocusColumn::Fields;
-            SettingsNavigation::select_first_interactive(modal, self.0);
-            return None;
+            () = <()>::from(SettingsNavigation(modal, None, rows, 0));
+            return Err(());
         }
         if modal.adjusting {
             modal.adjusting = false;
-            return None;
+            return Err(());
         }
-        let row = self.0.get(modal.row_index)?;
+        let row = rows.get(modal.row_index).ok_or(())?;
         match row {
-            SettingsRow::Toggle { path, value, .. } => Some(SettingsMutation::Update {
+            SettingsRow::Toggle { path, value, .. } => Ok(Self::Update {
                 path: path.clone(),
                 value: json!(!*value),
             }),
@@ -85,21 +80,21 @@ impl SettingsRowActivator<'_> {
             | SettingsRow::ColorScheme { .. }
             | SettingsRow::Number { .. } => {
                 modal.adjusting = true;
-                None
+                Err(())
             }
-            SettingsRow::Text { path, value, .. } if Self::is_path_field(path, value) => {
-                Some(SettingsMutation::OpenPathPicker {
+            SettingsRow::Text { path, value, .. } if <()>::try_from(row).is_ok() => {
+                Ok(Self::OpenPathPicker {
                     path: path.clone(),
                     current: value.clone(),
                 })
             }
             SettingsRow::Text { path, value, .. } => {
                 modal.editing = Some((path.clone(), value.clone()));
-                None
+                Err(())
             }
             SettingsRow::Heading { .. }
             | SettingsRow::ReadOnly { .. }
-            | SettingsRow::Binding { .. } => None,
+            | SettingsRow::Binding { .. } => Err(()),
         }
     }
 }

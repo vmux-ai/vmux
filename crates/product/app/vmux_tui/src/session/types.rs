@@ -241,7 +241,7 @@ impl TuiModals<'_, '_> {
     pub(crate) fn open_settings(&mut self, display: &mut TuiDisplay) {
         self.close_modals(false);
         self.ensure_settings_entity();
-        self.commands.spawn(SettingsModal::open());
+        self.commands.spawn(SettingsModal::default());
         display.full_clear = true;
     }
 
@@ -252,7 +252,7 @@ impl TuiModals<'_, '_> {
         display: &mut TuiDisplay,
     ) {
         self.close_modals(matches!(mode, NavigatorMode::PickSettingPath { .. }));
-        self.commands.spawn(FileNavigator::open(start_dir, mode));
+        self.commands.spawn(FileNavigator::from((start_dir, mode)));
         display.full_clear = true;
     }
 

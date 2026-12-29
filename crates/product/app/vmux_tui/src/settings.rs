@@ -97,21 +97,9 @@ pub(crate) enum SettingsRow {
     },
 }
 
-impl SettingsRow {
-    pub(crate) fn is_selectable(&self) -> bool {
-        !matches!(self, Self::Heading { .. })
-    }
-
-    pub(crate) fn hint(&self) -> Option<&str> {
-        match self {
-            Self::Toggle { hint, .. }
-            | Self::Select { hint, .. }
-            | Self::ColorScheme { hint, .. }
-            | Self::Number { hint, .. }
-            | Self::Text { hint, .. }
-            | Self::ReadOnly { hint, .. } => hint.as_deref(),
-            Self::Heading { .. } | Self::Binding { .. } => None,
-        }
+impl From<&SettingsRow> for bool {
+    fn from(row: &SettingsRow) -> Self {
+        !matches!(row, SettingsRow::Heading { .. })
     }
 }
 
@@ -127,8 +115,8 @@ pub struct SettingsModal {
     pub(crate) editing: Option<(String, String)>,
 }
 
-impl SettingsModal {
-    pub fn open() -> Self {
+impl Default for SettingsModal {
+    fn default() -> Self {
         Self {
             section_index: 0,
             row_index: 0,

@@ -2,14 +2,15 @@ use crate::input::CsiInput;
 
 use super::{SettingsModal, SettingsMutation};
 
-pub(super) struct SettingsSearchKey<'a>(pub(super) &'a [u8]);
+pub(super) struct SettingsSearchKey<'a> {
+    pub(super) bytes: &'a [u8],
+    pub(super) modal: &'a mut SettingsModal,
+}
 
-impl SettingsSearchKey<'_> {
-    pub(super) fn apply(
-        self,
-        modal: &mut SettingsModal,
-    ) -> (usize, bool, Option<SettingsMutation>) {
-        let bytes = self.0;
+impl From<SettingsSearchKey<'_>> for (usize, bool, Option<SettingsMutation>) {
+    fn from(input: SettingsSearchKey<'_>) -> Self {
+        let bytes = input.bytes;
+        let modal = input.modal;
         let (byte, consumed) = if let Some(decoded) = CsiInput(bytes).modal_byte() {
             decoded
         } else if let Some(len) = CsiInput(bytes).csi_len() {

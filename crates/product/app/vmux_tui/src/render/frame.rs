@@ -96,10 +96,23 @@ impl FrameOverlays<'_> {
         }
         self.power.draw(out, ws, panes, theme);
         if let Some((modal, settings_ui)) = &self.settings_modal {
-            SettingsCanvas { out, theme }.draw(modal, ws, settings_ui, hits);
+            () = <()>::from(SettingsCanvas {
+                out,
+                theme,
+                modal,
+                ws,
+                state: settings_ui,
+                hits,
+            });
         }
         if let Some(nav) = self.navigator {
-            NavigatorCanvas { out, ws, theme }.draw(nav, hits);
+            () = <()>::from(NavigatorCanvas {
+                out,
+                ws,
+                theme,
+                nav,
+                hits,
+            });
         }
         if let Some((picker, buffers)) = &self.buffer_picker {
             out.push_str(&String::from(BufferPickerRenderer {

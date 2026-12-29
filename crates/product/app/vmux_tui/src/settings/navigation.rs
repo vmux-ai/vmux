@@ -3,57 +3,52 @@ use vmux_setting::state::SettingsUiState;
 use super::rows::SettingsRowList;
 use super::{FocusColumn, SettingsModal, SettingsRow};
 
-pub(super) struct SettingsNavigation {
-    pub(super) delta: isize,
-}
+pub(super) struct SettingsNavigation<'a>(
+    pub(super) &'a mut SettingsModal,
+    pub(super) Option<&'a SettingsUiState>,
+    pub(super) &'a [SettingsRow],
+    pub(super) isize,
+);
 
-impl SettingsNavigation {
-    pub(super) fn move_vertical(
-        self,
-        modal: &mut SettingsModal,
-        state: &SettingsUiState,
-        rows: &[SettingsRow],
-    ) {
-        modal.adjusting = false;
-        let section_count = state.sections.len();
-        match modal.focus {
-            FocusColumn::Sections => {
-                if section_count == 0 {
-                    return;
-                }
-                let next = (modal.section_index as isize + self.delta)
-                    .rem_euclid(section_count as isize) as usize;
-                modal.section_index = next;
-                modal.row_index = 0;
-                modal.row_scroll = 0;
+impl From<SettingsNavigation<'_>> for () {
+    fn from(SettingsNavigation(modal, state, rows, delta): SettingsNavigation<'_>) -> Self {
+        let Some(state) = state else {
+            if rows.get(modal.row_index).is_some_and(bool::from) {
+                return;
             }
-            FocusColumn::Fields => self.move_row(modal, state, rows),
-        }
-    }
-
-    pub(super) fn select_first_interactive(modal: &mut SettingsModal, rows: &[SettingsRow]) {
-        if rows
-            .get(modal.row_index)
-            .is_some_and(SettingsRow::is_selectable)
-        {
+            modal.row_index = rows.iter().position(bool::from).unwrap_or(0);
+            return;
+        };
+        let section_count = state.sections.len();
+        if delta == 0 {
+            if section_count == 0 {
+                modal.section_index = 0;
+            } else if modal.section_index >= section_count {
+                modal.section_index = section_count - 1;
+            }
+            if rows.is_empty() {
+                modal.row_index = 0;
+                modal.adjusting = false;
+            } else if modal.row_index >= rows.len() {
+                modal.row_index = rows.len() - 1;
+                modal.adjusting = false;
+            }
             return;
         }
-        if let Some(pos) = rows.iter().position(SettingsRow::is_selectable) {
-            modal.row_index = pos;
-        } else {
-            modal.row_index = 0;
-        }
-    }
-
-    pub(super) fn move_row(
-        self,
-        modal: &mut SettingsModal,
-        state: &SettingsUiState,
-        rows: &[SettingsRow],
-    ) {
         modal.adjusting = false;
-        let step = if self.delta < 0 { -1isize } else { 1isize };
-        let steps_count = self.delta.unsigned_abs();
+        if modal.focus == FocusColumn::Sections {
+            if section_count == 0 {
+                return;
+            }
+            let next =
+                (modal.section_index as isize + delta).rem_euclid(section_count as isize) as usize;
+            modal.section_index = next;
+            modal.row_index = 0;
+            modal.row_scroll = 0;
+            return;
+        }
+        let step = if delta < 0 { -1isize } else { 1isize };
+        let steps_count = delta.unsigned_abs();
         let mut idx = if rows.is_empty() {
             -1isize
         } else {
@@ -64,7 +59,7 @@ impl SettingsNavigation {
             let mut candidate = idx + step;
             while candidate >= 0
                 && (candidate as usize) < rows.len()
-                && !rows[candidate as usize].is_selectable()
+                && !bool::from(&rows[candidate as usize])
             {
                 candidate += step;
             }
@@ -79,7 +74,6 @@ impl SettingsNavigation {
             modal.row_index = idx as usize;
             return;
         }
-        let section_count = state.sections.len();
         if section_count <= 1 {
             if idx >= 0 {
                 modal.row_index = idx as usize;
@@ -88,15 +82,14 @@ impl SettingsNavigation {
         }
         let mut next_section = modal.section_index as isize + step;
         while next_section >= 0 && (next_section as usize) < section_count {
-            let candidate_rows = SettingsRowList {
+            let candidate_rows = Vec::<SettingsRow>::from(SettingsRowList {
                 state,
                 section_index: next_section as usize,
-            }
-            .collect();
+            });
             let target = if step > 0 {
-                candidate_rows.iter().position(SettingsRow::is_selectable)
+                candidate_rows.iter().position(bool::from)
             } else {
-                candidate_rows.iter().rposition(SettingsRow::is_selectable)
+                candidate_rows.iter().rposition(bool::from)
             };
             if let Some(pos) = target {
                 modal.section_index = next_section as usize;

@@ -306,7 +306,29 @@ pub fn PickerModal(
                 }
                 TuiKeyCode::Enter => {
                     if let Some((value, _)) = items_key.get(selected) {
-                        kind.apply_selection(value);
+                        match kind {
+                            PickerKind::Agent => {
+                                let _ = send(&StartSelectAgentRequest {
+                                    agent_id: value.to_string(),
+                                });
+                            }
+                            PickerKind::Model => {
+                                let _ = send(&StartSelectModelRequest {
+                                    value: value.to_string(),
+                                });
+                            }
+                            PickerKind::Mode => {
+                                let _ = send(&StartSelectModeRequest {
+                                    value: value.to_string(),
+                                });
+                            }
+                            PickerKind::Resume => {
+                                let _ = send(&StartResumeSessionRequest {
+                                    acp_session_id: value.to_string(),
+                                });
+                            }
+                            PickerKind::Help => {}
+                        }
                     }
                     on_close.call(());
                 }
@@ -341,34 +363,6 @@ pub fn PickerModal(
                 }
                 KeyHint { shortcut: "Esc".to_string(), label: translate("common-close"), key_fg: c.fg_accent, label_fg: c.fg_muted }
             }
-        }
-    }
-}
-
-impl PickerKind {
-    fn apply_selection(self, value: &str) {
-        match self {
-            PickerKind::Agent => {
-                let _ = send(&StartSelectAgentRequest {
-                    agent_id: value.to_string(),
-                });
-            }
-            PickerKind::Model => {
-                let _ = send(&StartSelectModelRequest {
-                    value: value.to_string(),
-                });
-            }
-            PickerKind::Mode => {
-                let _ = send(&StartSelectModeRequest {
-                    value: value.to_string(),
-                });
-            }
-            PickerKind::Resume => {
-                let _ = send(&StartResumeSessionRequest {
-                    acp_session_id: value.to_string(),
-                });
-            }
-            PickerKind::Help => {}
         }
     }
 }

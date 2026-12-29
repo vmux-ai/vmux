@@ -61,10 +61,10 @@ impl TuiModals<'_, '_> {
             SettingsMutation::OpenPathPicker { path, current } => {
                 let start =
                     SettingPickerStart::from((current.as_str(), boot.cwd.as_path(), projection)).0;
-                self.commands.spawn(FileNavigator::open(
+                self.commands.spawn(FileNavigator::from((
                     start,
                     NavigatorMode::PickSettingPath { setting_path: path },
-                ));
+                )));
             }
         }
     }

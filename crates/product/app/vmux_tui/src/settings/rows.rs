@@ -1,6 +1,4 @@
-use vmux_setting::state::{
-    SettingsRenderFieldId, SettingsRenderItem, SettingsRenderItemId, SettingsUiState,
-};
+use vmux_setting::state::{SettingsRenderFieldKind, SettingsRenderItem, SettingsUiState};
 
 use super::SettingsRow;
 use super::fields::SettingsFieldPush;
@@ -31,64 +29,67 @@ pub(super) struct SettingsRowList<'a> {
     pub(super) section_index: usize,
 }
 
-impl SettingsRowList<'_> {
-    pub(super) fn push_field_rows(
-        state: &SettingsUiState,
-        field_id: SettingsRenderFieldId,
-        rows: &mut Vec<SettingsRow>,
-    ) {
-        SettingsFieldPush { state, field_id }.push(rows);
-    }
-
-    pub(super) fn push_array_items(
-        state: &SettingsUiState,
-        items: &[SettingsRenderItemId],
-        rows: &mut Vec<SettingsRow>,
-    ) {
+impl From<&mut SettingsFieldPush<'_>> for () {
+    fn from(push: &mut SettingsFieldPush<'_>) -> Self {
+        let Some(field) = push.state.fields.get(push.field_id.0 as usize) else {
+            return;
+        };
+        let SettingsRenderFieldKind::Array { items } = &field.kind else {
+            return;
+        };
         for &item_id in items {
-            let Some(item) = state.items.get(item_id.0 as usize) else {
+            let Some(item) = push.state.items.get(item_id.0 as usize) else {
                 continue;
             };
             match item {
-                SettingsRenderItem::Value { text } => rows.push(SettingsRow::ReadOnly {
+                SettingsRenderItem::Value { text } => push.rows.push(SettingsRow::ReadOnly {
                     label: String::new(),
                     value: text.clone(),
                     hint: None,
                 }),
                 SettingsRenderItem::Object { title, fields } => {
-                    rows.push(SettingsRow::Heading {
+                    push.rows.push(SettingsRow::Heading {
                         label: format!("  {title}"),
                     });
                     for &child in fields {
-                        Self::push_field_rows(state, child, rows);
+                        () = <()>::from(SettingsFieldPush {
+                            state: push.state,
+                            field_id: child,
+                            rows: push.rows,
+                        });
                     }
                 }
             }
         }
     }
+}
 
-    pub(super) fn push_tui_shortcuts(rows: &mut Vec<SettingsRow>) {
-        rows.push(SettingsRow::Heading {
-            label: "TUI Controls".to_owned(),
-        });
-        for &(command, chord) in TUI_SHORTCUT_ENTRIES {
-            rows.push(SettingsRow::Binding {
-                command: command.to_owned(),
-                chord: chord.to_owned(),
-            });
-        }
-    }
-
-    pub(super) fn collect(self) -> Vec<SettingsRow> {
-        let Some(section) = self.state.sections.get(self.section_index) else {
+impl From<SettingsRowList<'_>> for Vec<SettingsRow> {
+    fn from(list: SettingsRowList<'_>) -> Self {
+        let index = list
+            .section_index
+            .min(list.state.sections.len().saturating_sub(1));
+        let Some(section) = list.state.sections.get(index) else {
             return Vec::new();
         };
         let mut rows = Vec::new();
         for &field_id in &section.fields {
-            Self::push_field_rows(self.state, field_id, &mut rows);
+            () = <()>::from(SettingsFieldPush {
+                state: list.state,
+                field_id,
+                rows: &mut rows,
+            });
         }
         if section.id == "shortcuts" {
-            Self::push_tui_shortcuts(&mut rows);
+            rows.push(SettingsRow::Heading {
+                label: "TUI Controls".to_owned(),
+            });
+            for &(command, chord) in TUI_SHORTCUT_ENTRIES {
+                rows.push(SettingsRow::Binding {
+                    command: command.to_owned(),
+                    chord: chord.to_owned(),
+                });
+            }
         }
         rows
     }
