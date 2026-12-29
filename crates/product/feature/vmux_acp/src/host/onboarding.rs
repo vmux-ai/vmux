@@ -184,7 +184,12 @@ fn publish(
             name: agent.name.clone(),
             icon: agent.icon.clone().unwrap_or_default(),
             installed,
-            environment_key: AgentKey(&agent.id).available(keys),
+            environment_key: match AgentKey(&agent.id).variable() {
+                Some("ANTHROPIC_API_KEY") => keys.anthropic,
+                Some("OPENAI_API_KEY") => keys.openai,
+                Some("MISTRAL_API_KEY") => keys.mistral,
+                _ => false,
+            },
             key_variable: AgentKey(&agent.id).input_variable(),
         });
     }
@@ -196,7 +201,12 @@ fn publish(
             id: config.id.clone(),
             name: config.name.clone(),
             installed: true,
-            environment_key: AgentKey(&config.id).available(keys),
+            environment_key: match AgentKey(&config.id).variable() {
+                Some("ANTHROPIC_API_KEY") => keys.anthropic,
+                Some("OPENAI_API_KEY") => keys.openai,
+                Some("MISTRAL_API_KEY") => keys.mistral,
+                _ => false,
+            },
             key_variable: AgentKey(&config.id).input_variable(),
             ..Default::default()
         });
@@ -234,7 +244,27 @@ fn capture(
         .as_deref()
         .map(|wake: &vmux_ecs::JobWake| wake.0.clone());
     let task = bevy_tasks::IoTaskPool::get().spawn(async move {
-        let result = AgentKey(&shell).capture_shell();
+        let environment = vmux_process::LoginShellEnvironment::get(&shell);
+        let mut result = AgentCredential::default();
+        for (name, value) in environment {
+            if value.trim().is_empty() {
+                continue;
+            }
+            match name.as_str() {
+                "ANTHROPIC_API_KEY" => result.anthropic = true,
+                "OPENAI_API_KEY" => result.openai = true,
+                "MISTRAL_API_KEY" => result.mistral = true,
+                _ => {}
+            }
+        }
+        if CredentialStorageSupport::from(()).0 {
+            for agent in ["claude-acp", "codex-acp", "mistral-vibe"] {
+                let key_lookup = AgentKey(agent);
+                if CredentialPresence::from(key_lookup.variable().unwrap_or_default()).0 {
+                    key_lookup.mark_saved(&mut result);
+                }
+            }
+        }
         if let Some(wake) = wake {
             wake.wake();
         }
@@ -304,40 +334,6 @@ impl AgentKey<'_> {
             Some("OPENAI_API_KEY") => keys.openai = true,
             Some("MISTRAL_API_KEY") => keys.mistral = true,
             _ => {}
-        }
-    }
-
-    fn capture_shell(&self) -> AgentCredential {
-        let environment = vmux_process::LoginShellEnvironment::get(self.0);
-        let mut keys = AgentCredential::default();
-        for (name, value) in environment {
-            if value.trim().is_empty() {
-                continue;
-            }
-            match name.as_str() {
-                "ANTHROPIC_API_KEY" => keys.anthropic = true,
-                "OPENAI_API_KEY" => keys.openai = true,
-                "MISTRAL_API_KEY" => keys.mistral = true,
-                _ => {}
-            }
-        }
-        if CredentialStorageSupport::from(()).0 {
-            for agent in ["claude-acp", "codex-acp", "mistral-vibe"] {
-                let key_lookup = AgentKey(agent);
-                if CredentialPresence::from(key_lookup.variable().unwrap_or_default()).0 {
-                    key_lookup.mark_saved(&mut keys);
-                }
-            }
-        }
-        keys
-    }
-
-    fn available(&self, keys: AgentCredential) -> bool {
-        match self.0 {
-            "claude" | "claude-acp" => keys.anthropic,
-            "codex" | "codex-acp" => keys.openai,
-            "vibe" | "vibe-acp" | "mistral-vibe" => keys.mistral,
-            _ => false,
         }
     }
 }

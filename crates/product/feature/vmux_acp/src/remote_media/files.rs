@@ -41,14 +41,6 @@ impl FileFacts {
     pub(crate) fn mime(path: &Path) -> String {
         MediaKind::attachment_mime(&path.to_string_lossy()).to_string()
     }
-
-    pub(crate) fn batch(paths: Vec<(usize, PathBuf)>) -> Vec<(usize, Self)> {
-        let mut facts = Vec::new();
-        for (index, path) in paths {
-            facts.push((index, Self::read(path)));
-        }
-        facts
-    }
 }
 
 pub(crate) struct Directory {
@@ -74,7 +66,7 @@ impl Directory {
                 break;
             };
             if let Ok(entry) = entry {
-                entries.push(EntryFacts::read(entry));
+                entries.push(EntryFacts::from(entry));
             }
         }
         Ok(DirectoryBatch { entries, ended })
@@ -92,8 +84,8 @@ pub(crate) struct EntryFacts {
     pub file_type: Option<FileType>,
 }
 
-impl EntryFacts {
-    fn read(entry: DirEntry) -> Self {
+impl From<DirEntry> for EntryFacts {
+    fn from(entry: DirEntry) -> Self {
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().into_owned();
         let file_type = entry.file_type().ok();

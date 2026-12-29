@@ -61,7 +61,13 @@ fn submit_details(
                         owner: EntityTargetOps(*owner).entity(),
                         uuid: uuid.clone(),
                     },
-                    move || FileFacts::batch(paths),
+                    move || {
+                        let mut facts = Vec::new();
+                        for (index, path) in paths {
+                            facts.push((index, FileFacts::read(path)));
+                        }
+                        facts
+                    },
                 ),
                 OperationTarget::new(entity),
             ))
@@ -167,12 +173,7 @@ fn submit_thumbnails(
                             owner: EntityTargetOps(*owner).entity(),
                             uuid: uuid.clone(),
                         },
-                        move || {
-                            MediaThumbnailReader(&path).read(
-                                Media::MEDIA_THUMBNAIL_SOURCE_LIMIT,
-                                Media::MEDIA_THUMBNAIL_MAX_EDGE,
-                            )
-                        },
+                        move || String::from(MediaThumbnailReader(&path)),
                     ),
                     OperationTarget::new(entity),
                 ))
@@ -225,21 +226,26 @@ fn collect_thumbnails(
 
 struct MediaThumbnailReader<'a>(&'a Path);
 
-impl MediaThumbnailReader<'_> {
-    fn read(self, limit: u64, edge: u32) -> String {
-        let Some(mime) = MediaKind::image_mime(&self.0.to_string_lossy()) else {
+impl From<MediaThumbnailReader<'_>> for String {
+    fn from(reader: MediaThumbnailReader<'_>) -> Self {
+        let Some(mime) = MediaKind::image_mime(&reader.0.to_string_lossy()) else {
             return String::new();
         };
         if mime == "image/svg+xml" || mime == "image/avif" {
             return String::new();
         }
-        let Ok(bytes) = vmux_path::BoundedFile::read_regular(self.0, limit) else {
+        let Ok(bytes) =
+            vmux_path::BoundedFile::read_regular(reader.0, Media::MEDIA_THUMBNAIL_SOURCE_LIMIT)
+        else {
             return String::new();
         };
         let Ok(image) = image::load_from_memory(&bytes) else {
             return String::new();
         };
-        let thumbnail = image.thumbnail(edge, edge);
+        let thumbnail = image.thumbnail(
+            Media::MEDIA_THUMBNAIL_MAX_EDGE,
+            Media::MEDIA_THUMBNAIL_MAX_EDGE,
+        );
         let mut output = Cursor::new(Vec::new());
         if thumbnail
             .write_to(&mut output, image::ImageFormat::Png)

@@ -70,7 +70,7 @@ impl From<&serde_json::Value> for ContentBlocks {
                         .into(),
                     content: block
                         .get("content")
-                        .map(|value| JsonText::new(value).text())
+                        .map(|value| String::from(JsonText(value)))
                         .unwrap_or_default(),
                     is_error: block
                         .get("is_error")
@@ -192,7 +192,7 @@ impl From<ChatJson<'_>> for Vec<Message> {
                     .unwrap_or_default()
                     .into(),
                 content: content
-                    .map(|value| JsonText::new(value).text())
+                    .map(|value| String::from(JsonText(value)))
                     .unwrap_or_default(),
                 is_error: message
                     .get("is_error")
@@ -231,7 +231,7 @@ impl From<ChatJson<'_>> for Received {
                     let text = entry
                         .get("text")
                         .or_else(|| entry.get("summary"))
-                        .map(|value| JsonText::new(value).text())
+                        .map(|value| String::from(JsonText(value)))
                         .unwrap_or_default();
                     if !text.is_empty() {
                         history.entries.push((
@@ -288,7 +288,7 @@ impl From<ChatJson<'_>> for Received {
                             Message::ToolResult {
                                 call_id: id.into(),
                                 content: output
-                                    .map(|value| JsonText::new(value).text())
+                                    .map(|value| String::from(JsonText(value)))
                                     .unwrap_or_default(),
                                 is_error: matches!(status, "failed" | "cancelled"),
                             },
@@ -311,31 +311,25 @@ impl From<ChatLine<'_>> for Vec<Message> {
     }
 }
 
-pub(super) struct JsonText<'a>(&'a serde_json::Value);
+pub(super) struct JsonText<'a>(pub(super) &'a serde_json::Value);
 
-impl<'a> JsonText<'a> {
-    pub(super) fn new(value: &'a serde_json::Value) -> Self {
-        Self(value)
-    }
-
-    pub(super) fn text(&self) -> String {
-        match self.0 {
+impl From<JsonText<'_>> for String {
+    fn from(value: JsonText<'_>) -> Self {
+        match value.0 {
             serde_json::Value::String(text) => text.clone(),
             serde_json::Value::Array(items) => items
                 .iter()
-                .map(Self::new)
-                .map(|value| value.text())
+                .map(|item| String::from(JsonText(item)))
                 .filter(|text| !text.is_empty())
                 .collect::<Vec<_>>()
                 .join("\n"),
             serde_json::Value::Object(values) => values
                 .get("text")
                 .or_else(|| values.get("content"))
-                .map(Self::new)
-                .map(|value| value.text())
+                .map(|item| String::from(JsonText(item)))
                 .filter(|text| !text.is_empty())
-                .unwrap_or_else(|| serde_json::to_string(self.0).unwrap_or_default()),
-            serde_json::Value::Number(_) | serde_json::Value::Bool(_) => self.0.to_string(),
+                .unwrap_or_else(|| serde_json::to_string(value.0).unwrap_or_default()),
+            serde_json::Value::Number(_) | serde_json::Value::Bool(_) => value.0.to_string(),
             serde_json::Value::Null => String::new(),
         }
     }
