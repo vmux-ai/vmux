@@ -15,10 +15,9 @@ use http::{HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use tokio::sync::oneshot::Receiver;
 use vmux_ecs::time::Clock;
 use vmux_http::{
-    CacheControlPolicy, CookieSameSite, CorsPolicy, CsrfPolicy, HttpCall, HttpReplyChannel,
-    HttpRequest, HttpResponder, HttpResponse, HttpServerSet, MiddlewarePlugin, OutboundResponse,
-    RateLimitBucket, RateLimitPolicy, RouteScope, SessionCookieHeader, SessionCookiePolicy,
-    SessionCookieValue,
+    CacheControlPolicy, Call, CookieSameSite, CorsPolicy, CsrfPolicy, HttpServerSet,
+    MiddlewarePlugin, OutboundResponse, RateLimitBucket, RateLimitPolicy, ReplyChannel, Request,
+    Responder, Response, RouteScope, SessionCookieHeader, SessionCookiePolicy, SessionCookieValue,
 };
 
 fn spawn_request(
@@ -28,9 +27,9 @@ fn spawn_request(
     uri: &str,
     headers: HeaderMap,
     remote_addr: Option<SocketAddr>,
-) -> Receiver<HttpResponse> {
-    let channel = HttpReplyChannel::default();
-    let request = HttpRequest {
+) -> Receiver<Response> {
+    let channel = ReplyChannel::default();
+    let request = Request {
         method,
         uri: uri.parse::<Uri>().expect("valid uri"),
         headers,
@@ -38,12 +37,12 @@ fn spawn_request(
         remote_addr,
     };
     app.world_mut()
-        .spawn((ChildOf(server), HttpCall(request), channel.responder));
+        .spawn((ChildOf(server), Call(request), channel.responder));
     channel.receiver
 }
 
 fn echo_outbound_handler(
-    requests: Query<(Entity, &HttpCall, &HttpResponder), Without<OutboundResponse>>,
+    requests: Query<(Entity, &Call, &Responder), Without<OutboundResponse>>,
     mut commands: Commands,
 ) {
     for (entity, call, responder) in &requests {
@@ -51,7 +50,7 @@ fn echo_outbound_handler(
             continue;
         }
         let body = format!("ok:{}:{}", call.method.as_str(), call.uri.path());
-        let response = HttpResponse::text(StatusCode::OK, body);
+        let response = Response::text(StatusCode::OK, body);
         commands.entity(entity).insert(OutboundResponse(response));
     }
 }
@@ -357,7 +356,7 @@ fn rate_limit_tracks_canonical_buckets_returns_429_and_prunes_on_window_expiry()
 }
 
 fn login_handler(
-    requests: Query<(Entity, &HttpCall, &HttpResponder), Without<OutboundResponse>>,
+    requests: Query<(Entity, &Call, &Responder), Without<OutboundResponse>>,
     mut commands: Commands,
 ) {
     for (entity, call, responder) in &requests {
@@ -366,7 +365,7 @@ fn login_handler(
         }
         if call.uri.path() == "/login" {
             commands.entity(entity).insert((
-                OutboundResponse(HttpResponse::text(StatusCode::OK, "logged-in")),
+                OutboundResponse(Response::text(StatusCode::OK, "logged-in")),
                 SessionCookieValue {
                     value: String::from("tok_abc123"),
                     max_age_override: None,

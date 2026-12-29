@@ -38,7 +38,7 @@ impl Default for RedirectPolicy {
 }
 
 #[derive(Clone)]
-pub struct HttpClientConfig {
+pub struct ClientConfig {
     pub connect_timeout: Duration,
     pub timeout: Duration,
     pub user_agent: Option<String>,
@@ -47,7 +47,7 @@ pub struct HttpClientConfig {
     pub extra_root_certs_der: Vec<Vec<u8>>,
 }
 
-impl Default for HttpClientConfig {
+impl Default for ClientConfig {
     fn default() -> Self {
         Self {
             connect_timeout: Duration::from_secs(10),
@@ -61,18 +61,18 @@ impl Default for HttpClientConfig {
 }
 
 #[derive(Clone)]
-pub struct HttpClient {
-    config: HttpClientConfig,
+pub struct Client {
+    config: ClientConfig,
     tls: Arc<rustls::ClientConfig>,
 }
 
-impl HttpClient {
-    pub fn new(config: HttpClientConfig) -> Result<Self, HttpClientError> {
+impl Client {
+    pub fn new(config: ClientConfig) -> Result<Self, HttpClientError> {
         let tls = TlsStore(&config.extra_root_certs_der).build()?;
         Ok(Self { config, tls })
     }
 
-    pub fn send(&self, request: HttpClientRequest) -> Result<HttpClientResponse, HttpClientError> {
+    pub fn send(&self, request: ClientRequest) -> Result<ClientResponse, HttpClientError> {
         let mut current_method = request.method;
         let mut current_url = request.url;
         let mut current_headers = request.headers;
@@ -149,14 +149,14 @@ impl HttpClient {
 }
 
 #[derive(Clone, Debug)]
-pub struct HttpClientRequest {
+pub struct ClientRequest {
     pub method: Method,
     pub url: Url,
     pub headers: HeaderMap,
     pub body: Vec<u8>,
 }
 
-impl HttpClientRequest {
+impl ClientRequest {
     pub fn new(method: Method, url: Url) -> Self {
         Self {
             method,
@@ -226,7 +226,7 @@ impl HttpClientRequest {
     }
 }
 
-pub struct HttpClientResponse {
+pub struct ClientResponse {
     pub(in crate::client) status: StatusCode,
     pub(in crate::client) headers: HeaderMap,
     pub(in crate::client) url: Url,
@@ -234,7 +234,7 @@ pub struct HttpClientResponse {
     pub(in crate::client) body: HttpBodyReader,
 }
 
-impl HttpClientResponse {
+impl ClientResponse {
     pub fn status(&self) -> StatusCode {
         self.status
     }
@@ -285,7 +285,7 @@ impl HttpClientResponse {
     }
 }
 
-impl Read for HttpClientResponse {
+impl Read for ClientResponse {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         self.body.read(buf)
     }

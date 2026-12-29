@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::connection::{ConnectionIssue, ConnectionPlugin};
 use crate::control::ControlPlugin;
 use crate::platform::MachineCommand;
-use crate::process::{Lease, Process, ProcessVmEnv, VmEnvConfig};
+use crate::process::{EnvConfig, Lease, Process, ProcessVmEnv};
 use crate::storage::fs::{LocalCommand, ProcessFs};
 use crate::{Settings, SettingsIo, SettingsPaths};
 
@@ -20,7 +20,7 @@ pub struct EnginePlugin;
 impl Plugin for EnginePlugin {
     fn build(&self, app: &mut App) {
         app.world_mut()
-            .get_resource_or_insert_with(|| VmEnvConfig::from(ProcessVmEnv));
+            .get_resource_or_insert_with(|| EnvConfig::from(ProcessVmEnv));
         app.add_plugins((ConnectionPlugin, ControlPlugin))
             .configure_sets(
                 Update,
@@ -148,7 +148,7 @@ impl Runtime {
             ScheduleRunnerPlugin::run_loop(Duration::from_millis(50)),
             EnginePlugin,
         ));
-        let owner = app.world().resource::<VmEnvConfig>().engine_owner.clone();
+        let owner = app.world().resource::<EnvConfig>().engine_owner.clone();
         let mut engine = app.world_mut().spawn((self.bundle(), ResultSink(sender)));
         if let Some(owner) = owner {
             engine.insert(ApplicationOwner(owner));

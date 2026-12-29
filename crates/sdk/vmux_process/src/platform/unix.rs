@@ -26,9 +26,7 @@ use super::{
     SpawnedPtyReader,
 };
 use crate::login_shell::{CurrentProcessEnv, ProcessEnvConfig};
-use crate::signal::{
-    ProcessLiveness, ProcessSignal, ProcessSignalError, SignalDelivery, SignalKind,
-};
+use crate::signal::{Liveness, ProcessSignalError, Signal, SignalDelivery, SignalKind};
 
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(10);
 const CAPTURE_MAX_BYTES: usize = 1024 * 1024;
@@ -160,17 +158,17 @@ impl ExecutableLookup<'_> {
 impl From<u32> for PidLivenessProbe {
     fn from(pid: u32) -> Self {
         let Ok(raw_pid) = libc::pid_t::try_from(pid) else {
-            return Self(ProcessLiveness::InvalidPid);
+            return Self(Liveness::InvalidPid);
         };
         if raw_pid <= 1 {
-            return Self(ProcessLiveness::InvalidPid);
+            return Self(Liveness::InvalidPid);
         }
         if unsafe { libc::kill(raw_pid, 0) } == 0 {
-            return Self(ProcessLiveness::Alive);
+            return Self(Liveness::Alive);
         }
         let liveness = match io::Error::last_os_error().raw_os_error() {
-            Some(libc::EPERM) => ProcessLiveness::Alive,
-            _ => ProcessLiveness::NotFound,
+            Some(libc::EPERM) => Liveness::Alive,
+            _ => Liveness::NotFound,
         };
         Self(liveness)
     }
@@ -208,7 +206,7 @@ impl TryFrom<(u32, bool, SignalKind)> for SentProcessSignal {
 
 impl From<u32> for ProcessGroupKilled {
     fn from(pid: u32) -> Self {
-        let _ = ProcessSignal::kill_group(pid);
+        let _ = Signal::kill_group(pid);
         Self(())
     }
 }
@@ -432,7 +430,7 @@ impl From<(&str, &[String], &CancelToken)> for CapturedPtyOutput {
             drop(reader);
             drop(pair.master);
             if let Some(id) = child.process_id() {
-                let _ = ProcessSignal::kill_group(id);
+                let _ = Signal::kill_group(id);
             }
             let _ = child.kill();
             let _ = child.wait();

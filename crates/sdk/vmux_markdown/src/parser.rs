@@ -2,12 +2,12 @@ use std::path::Path;
 
 use pulldown_cmark::Options;
 
-use crate::MarkdownDocument;
+use crate::Document;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MarkdownParser(Options);
+pub struct Parser(Options);
 
-impl MarkdownParser {
+impl Parser {
     pub const fn base_options() -> Options {
         Options::ENABLE_TABLES
             .union(Options::ENABLE_TASKLISTS)
@@ -20,11 +20,11 @@ impl MarkdownParser {
         Self::base_options().union(Options::ENABLE_WIKILINKS)
     }
 
-    pub fn parse_document(source: &str) -> MarkdownDocument {
+    pub fn parse_document(source: &str) -> Document {
         Self(Self::document_options()).parse(source)
     }
 
-    pub fn parse_prose(source: &str) -> MarkdownDocument {
+    pub fn parse_prose(source: &str) -> Document {
         Self(Self::base_options()).parse(source)
     }
 
@@ -38,7 +38,7 @@ impl MarkdownParser {
         )
     }
 
-    fn parse(self, source: &str) -> MarkdownDocument {
-        MarkdownDocument::parse_with_options(source, self.0)
+    fn parse(self, source: &str) -> Document {
+        Document::parse_with_options(source, self.0)
     }
 }

@@ -7,12 +7,12 @@ use vmux_ecs::{Operation, OperationState};
 use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
 };
-use vmux_lsp::{LaunchServer, LspEnvConfig, ServerCompleted, lsp_types};
+use vmux_lsp::{EnvConfig, LaunchServer, ServerCompleted, lsp_types};
 
 use crate::lsp::client::ServerClient;
 use crate::lsp::registry::ServerSpec;
 use crate::lsp::server_request::ServerInputSender;
-use crate::lsp::uri::LspFileUri;
+use crate::lsp::uri::FileUri as LspFileUri;
 use crate::lsp::{LintDiagnosticsSender, LspDiagnosticsSender, ServerKey};
 use crate::platform::PlatformEditorPlugin;
 
@@ -308,7 +308,7 @@ fn submit_server_starts(
             Without<BlockingTaskRunning<ServerStartOutcome>>,
         ),
     >,
-    env_config: Res<LspEnvConfig>,
+    env_config: Res<EnvConfig>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {

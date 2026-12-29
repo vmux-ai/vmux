@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::*;
-use vmux_markdown::{DocumentLink, Heading, MarkdownDocument, MarkdownParser};
+use vmux_markdown::{Document as MarkdownDocument, DocumentLink, Heading, Parser};
 
 use crate::markdown::LinkText;
 use crate::{RawNote, RawSnapshot};
@@ -88,7 +88,7 @@ impl NoteRoot<'_> {
         &self,
         file: RawNote,
     ) -> (KnowledgeNote, Name, Vec<Anchor>, Vec<NoteLink>) {
-        let document = MarkdownParser::parse_document(&file.text);
+        let document = Parser::parse_document(&file.text);
         let title = if !document.frontmatter.title.is_empty() {
             document.frontmatter.title.clone()
         } else if let Some(heading) = document.first_h1() {

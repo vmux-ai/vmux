@@ -15,7 +15,7 @@ use crate::grid::{
 use crate::pty::PtyInputWriter;
 use crate::run_marker::{RunMarker, RunMarkerScanner};
 use crate::shell_events::{ShellEvent, ShellEvents};
-use crate::viewport::ProcessUpdate;
+use crate::viewport::Update;
 
 mod render;
 mod selection_text;
@@ -66,19 +66,17 @@ impl From<&mut TerminalEmulator> for DrainGridEvents {
             emulator.pty_writer.write_raw(&reply);
         }
         for title in emulator.grid.pending_titles.drain(..) {
-            let _ = emulator.update_tx.send(ProcessUpdate::Title(title));
+            let _ = emulator.update_tx.send(Update::Title(title));
         }
         let bells = emulator.grid.pending_bells;
         emulator.grid.pending_bells = 0;
         for _ in 0..bells {
-            let _ = emulator.update_tx.send(ProcessUpdate::Bell);
+            let _ = emulator.update_tx.send(Update::Bell);
         }
         for text in emulator.grid.pending_clipboard_writes.drain(..) {
             let sanitized = Osc52Payload(&text).sanitize(TerminalEmulator::MAX_OSC52_BYTES);
             if !sanitized.is_empty() {
-                let _ = emulator
-                    .update_tx
-                    .send(ProcessUpdate::ClipboardWrite(sanitized));
+                let _ = emulator.update_tx.send(Update::ClipboardWrite(sanitized));
             }
         }
         emulator.grid.pending_osc133.clear();
@@ -113,27 +111,19 @@ pub(crate) struct TerminalEmulator {
     pub(crate) modes: TerminalModes,
     clock: Clock,
     pty_writer: PtyInputWriter,
-    update_tx: broadcast::Sender<ProcessUpdate>,
+    update_tx: broadcast::Sender<Update>,
     shell_events: ShellEvents,
     run_marker: RunMarkerScanner,
 }
 
-impl
-    From<(
-        u16,
-        u16,
-        usize,
-        PtyInputWriter,
-        broadcast::Sender<ProcessUpdate>,
-    )> for TerminalEmulator
-{
+impl From<(u16, u16, usize, PtyInputWriter, broadcast::Sender<Update>)> for TerminalEmulator {
     fn from(
         (cols, rows, history_limit, pty_writer, update_tx): (
             u16,
             u16,
             usize,
             PtyInputWriter,
-            broadcast::Sender<ProcessUpdate>,
+            broadcast::Sender<Update>,
         ),
     ) -> Self {
         let grid = TerminalGrid::from((
@@ -166,7 +156,7 @@ impl TerminalEmulator {
         cols: u16,
         rows: u16,
         pty_writer: PtyInputWriter,
-        update_tx: broadcast::Sender<ProcessUpdate>,
+        update_tx: broadcast::Sender<Update>,
     ) -> Self {
         Self::with_history_limit(
             cols,
@@ -182,7 +172,7 @@ impl TerminalEmulator {
         rows: u16,
         history_limit: usize,
         pty_writer: PtyInputWriter,
-        update_tx: broadcast::Sender<ProcessUpdate>,
+        update_tx: broadcast::Sender<Update>,
     ) -> Self {
         Self::from((cols, rows, history_limit, pty_writer, update_tx))
     }
@@ -299,7 +289,7 @@ mod tests {
         let mut emu = TerminalEmulator::new(40, 4, writer, tx);
         emu.advance_term_only(b"\x1b]52;c;aGVsbG8=\x07");
         let update = rx.try_recv().expect("expected ClipboardWrite");
-        assert!(matches!(update, ProcessUpdate::ClipboardWrite(text) if text == "hello"));
+        assert!(matches!(update, Update::ClipboardWrite(text) if text == "hello"));
 
         emu.advance_term_only(b"\x1b]52;c;?\x07");
         assert!(rx.try_recv().is_err());

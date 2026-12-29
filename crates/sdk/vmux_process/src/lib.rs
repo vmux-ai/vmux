@@ -4,12 +4,12 @@ pub use login_shell::LoginShellEnvironment;
 pub use plugin::ProcessPlugin;
 pub use pty::PtyInputWriter;
 pub use runtime::{
-    ProcessCreated, ProcessLaunch, ProcessRuntime, ProcessRuntimeControl, ProcessRuntimeError,
-    ProcessRuntimeHandle, ProcessRuntimeQueries, ProcessRuntimeSelection,
+    Created, Launch, ProcessRuntimeError, Runtime, RuntimeControl, RuntimeHandle, RuntimeQueries,
+    RuntimeSelection,
 };
-pub use service::ProcessService;
-pub use signal::{ProcessLiveness, ProcessSignal, ProcessSignalError, SignalDelivery};
-pub use viewport::{ProcessCommandLifecycle, ProcessMode, ProcessSnapshot, ProcessUpdate};
+pub use service::Service;
+pub use signal::{Liveness, ProcessSignalError, Signal, SignalDelivery};
+pub use viewport::{CommandLifecycle, Mode, Snapshot, Update};
 
 pub mod grid;
 

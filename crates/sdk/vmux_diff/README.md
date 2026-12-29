@@ -38,8 +38,8 @@ When consuming through [`vmux_sdk`](https://crates.io/crates/vmux_sdk), enable t
 
 ## Core API Surface
 
-- **Line diffs & stats**: `LineDiff`, `LineChange`, `ChangeKind::{Equal, Delete, Insert}`, `DiffStats`.
-- **Hunks**: `DiffHunk`, `HunkRange` (`@@` header parsing and formatting).
+- **Line diffs & stats**: `LineDiff`, `LineChange`, `ChangeKind::{Equal, Delete, Insert}`, `Stats`.
+- **Hunks**: `Hunk`, `HunkRange` (`@@` header parsing and formatting).
 - **Intra-line spans**: `WordDiff`, `WordSpan`, `InlineDiff`, `InlineSpan`.
 - **Side-by-side alignment**: `SideBySideDiff`, `SideBySideRow`, `SideBySideKind`.
 - **Unified patches & git paths**: `UnifiedDiff`, `UnifiedDiffLine`, `UnifiedLineKind`, `PatchSplit`, `GitDiffPath`.

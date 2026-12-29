@@ -3,13 +3,13 @@ use std::sync::Arc;
 
 use http::{HeaderMap, Method, StatusCode};
 use rustls::pki_types::CertificateDer;
-use rustls::{ClientConfig, RootCertStore};
+use rustls::{ClientConfig as TlsClientConfig, RootCertStore};
 use url::Url;
 
 use super::codec::{HeaderReader, RequestWriter};
 use super::error::HttpClientError;
 use super::stream::{ClientDial, ClientStream};
-use super::{HttpClientConfig, HttpClientResponse};
+use super::{ClientConfig, ClientResponse};
 
 enum BodyFraming {
     Empty,
@@ -84,7 +84,7 @@ impl Read for HttpBodyReader {
 pub(super) struct TlsStore<'a>(pub(super) &'a [Vec<u8>]);
 
 impl TlsStore<'_> {
-    pub(super) fn build(&self) -> Result<Arc<ClientConfig>, HttpClientError> {
+    pub(super) fn build(&self) -> Result<Arc<TlsClientConfig>, HttpClientError> {
         let mut roots = RootCertStore::empty();
         roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
         for der in self.0 {
@@ -93,7 +93,7 @@ impl TlsStore<'_> {
                 .map_err(|error| HttpClientError::InvalidRootCertificate(error.to_string()))?;
         }
         let provider = Arc::new(rustls::crypto::ring::default_provider());
-        let config = ClientConfig::builder_with_provider(provider)
+        let config = TlsClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .map_err(|error| HttpClientError::TlsConfig(error.to_string()))?
             .with_root_certificates(roots)
@@ -102,17 +102,17 @@ impl TlsStore<'_> {
     }
 }
 
-pub(super) struct ClientWire<'a>(pub(super) &'a HttpClientConfig);
+pub(super) struct ClientWire<'a>(pub(super) &'a ClientConfig);
 
 impl ClientWire<'_> {
     pub(super) fn execute(
         &self,
-        tls: &Arc<ClientConfig>,
+        tls: &Arc<TlsClientConfig>,
         method: &Method,
         url: &Url,
         headers: &HeaderMap,
         body: &[u8],
-    ) -> Result<HttpClientResponse, HttpClientError> {
+    ) -> Result<ClientResponse, HttpClientError> {
         let host = url.host_str().ok_or(HttpClientError::MissingHost)?;
         let port = url
             .port_or_known_default()
@@ -159,7 +159,7 @@ impl ClientWire<'_> {
         } else {
             BodyFraming::UntilEof
         };
-        Ok(HttpClientResponse {
+        Ok(ClientResponse {
             status,
             headers: response_headers,
             url: url.clone(),

@@ -5,7 +5,7 @@ use vmux_contract::event::{
     NoteBlock, NoteBlockKind, NoteInline, NoteLinkTarget, NoteListItem, NoteTableAlign,
 };
 use vmux_markdown::{
-    Block, FrontmatterMetadata, FrontmatterProperty, Inline, ListItem, MarkdownParser,
+    Block, FrontmatterMetadata, FrontmatterProperty, Inline, ListItem, Parser as MarkdownParser,
     PropertyKind, TableAlign,
 };
 

@@ -7,8 +7,7 @@ use tokio::net::TcpStream;
 use vmux_sdk::ecs::channel::{AsyncChannelPlugin, MessageSender};
 use vmux_sdk::ecs::{Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownSet};
 use vmux_sdk::http::{
-    HttpCall, HttpResponder, HttpResponse, HttpServer, HttpServerBound, HttpServerSet, Method,
-    StatusCode,
+    Call, HttpServerSet, Method, Responder, Response, Server, ServerBound, StatusCode,
 };
 use vmux_sdk::prelude::*;
 
@@ -51,7 +50,7 @@ impl Plugin for DaemonServicePlugin {
             .init_resource::<ServiceMetrics>()
             .add_plugins(AsyncChannelPlugin::message::<SmokeFinished>())
             .add_systems(Startup, move |mut commands: Commands| {
-                commands.spawn(HttpServer::bind(bind_addr));
+                commands.spawn(Server::bind(bind_addr));
             })
             .add_systems(
                 Update,
@@ -69,7 +68,7 @@ impl Plugin for DaemonServicePlugin {
 }
 
 fn on_server_bound(
-    servers: Query<(Entity, &HttpServerBound), Added<HttpServerBound>>,
+    servers: Query<(Entity, &ServerBound), Added<ServerBound>>,
     headless: Res<HeadlessSmokeMode>,
     runtime: Res<TokioRuntime>,
     sender: Res<MessageSender<SmokeFinished>>,
@@ -102,10 +101,7 @@ fn finish_smoke(
     }
 }
 
-fn serve_health(
-    mut metrics: ResMut<ServiceMetrics>,
-    mut requests: Query<(&HttpCall, &mut HttpResponder)>,
-) {
+fn serve_health(mut metrics: ResMut<ServiceMetrics>, mut requests: Query<(&Call, &mut Responder)>) {
     for (request, mut responder) in &mut requests {
         let Some(tx) = responder.tx.take() else {
             continue;
@@ -113,16 +109,16 @@ fn serve_health(
         let response = match (&request.method, request.uri.path()) {
             (&Method::GET, "/healthz") => {
                 metrics.health_checks += 1;
-                HttpResponse::json(
+                Response::json(
                     StatusCode::OK,
                     &HealthPayload {
                         status: "ok",
                         health_checks: metrics.health_checks,
                     },
                 )
-                .unwrap_or_else(|error| HttpResponse::internal_error(error.to_string()))
+                .unwrap_or_else(|error| Response::internal_error(error.to_string()))
             }
-            _ => HttpResponse::not_found(),
+            _ => Response::not_found(),
         };
         let _ = tx.send(response);
     }

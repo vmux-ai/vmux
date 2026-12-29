@@ -175,7 +175,7 @@ impl HoverMarkdown<'_> {
 
 impl From<HoverMarkdown<'_>> for Vec<HoverBlock> {
     fn from(hover: HoverMarkdown<'_>) -> Self {
-        let document = vmux_markdown::MarkdownParser::parse_prose(hover.text);
+        let document = vmux_markdown::Parser::parse_prose(hover.text);
         let mut blocks = Vec::new();
         let mut prose = String::new();
         for positioned in document.blocks {

@@ -1,6 +1,6 @@
 use similar::{DiffOp, TextDiff};
 
-use crate::line::DiffStats;
+use crate::line::Stats;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SideBySideKind {
@@ -22,7 +22,7 @@ pub struct SideBySideRow {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SideBySideDiff {
     pub rows: Vec<SideBySideRow>,
-    pub stats: DiffStats,
+    pub stats: Stats,
 }
 
 impl SideBySideDiff {
@@ -35,7 +35,7 @@ impl SideBySideDiff {
     pub fn from_slices(old: &[&str], new: &[&str], base_line: u32) -> Self {
         let diff = TextDiff::from_slices(old, new);
         let mut rows = Vec::new();
-        let mut stats = DiffStats::default();
+        let mut stats = Stats::default();
         for op in diff.ops() {
             let (old_range, new_range) = (op.old_range(), op.new_range());
             if matches!(op, DiffOp::Equal { .. }) {

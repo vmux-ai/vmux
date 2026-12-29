@@ -2,7 +2,7 @@ use dioxus::prelude::*;
 use vmux_api::command_bar::OpenRequest;
 use vmux_api::deep_link::DeepLinkIntent;
 use vmux_contract::event::FileLine;
-use vmux_markdown::{MAP_VIEWPORT_HEIGHT, MAP_VIEWPORT_WIDTH, MapStop, MapViewport, MarkdownUrl};
+use vmux_markdown::{MAP_VIEWPORT_HEIGHT, MAP_VIEWPORT_WIDTH, MapStop, MapViewport, Url};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
@@ -38,10 +38,7 @@ impl CalendarEntry {
             );
         }
         if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
-            return (
-                None,
-                MarkdownUrl(trimmed).sanitize_link().map(str::to_string),
-            );
+            return (None, Url(trimmed).sanitize_link().map(str::to_string));
         }
         (Some(trimmed.to_string()), None)
     }

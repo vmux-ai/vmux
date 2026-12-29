@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use pulldown_cmark::{Event, MetadataBlockKind, Parser, Tag};
 
-use crate::MarkdownParser;
+use crate::Parser as MarkdownParser;
 
 pub(super) struct FrontmatterBounds {
     pub(super) yaml_start: usize,

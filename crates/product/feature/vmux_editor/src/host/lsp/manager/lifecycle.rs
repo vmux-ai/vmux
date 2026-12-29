@@ -26,7 +26,7 @@ use vmux_path::PathIdentity;
 use crate::host::editor::{EditReadOnly, FileView};
 use crate::host::language::LspChangeElapsed;
 use crate::lsp::ServerKey;
-use crate::lsp::registry::{LspRegistry, ResolvedServer};
+use crate::lsp::registry::{Registry, ResolvedServer};
 use crate::lsp::store;
 
 pub(super) struct ServersPlugin;
@@ -138,7 +138,7 @@ fn refresh_bindings(
 fn prepare_servers(
     q: Populated<(Entity, &FileView, EditReadOnly), Without<LspOpened>>,
     unavailable: Query<(&ServerKey, Has<Stopped>), Or<(With<ServerFailure>, With<Stopped>)>>,
-    registry: Single<&LspRegistry>,
+    registry: Single<&Registry>,
     If(settings): If<Single<&EditorSettings>>,
     lookup: Lookup,
     roots: Query<(Entity, &Cwd), With<WorkspaceRoot>>,

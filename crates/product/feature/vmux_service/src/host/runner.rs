@@ -53,7 +53,7 @@ mod tests {
         let (wake_tx, wake_rx) = mpsc::unbounded_channel();
         let (signal_tx, signal_rx) = mpsc::channel(1);
         signal_tx.try_send(()).unwrap();
-        let (processes, inboxes) = vmux_process::ProcessRuntime::new(wake_tx);
+        let (processes, inboxes) = vmux_process::Runtime::new(wake_tx);
         let finalized = Arc::new(AtomicBool::new(false));
         let done = finalized.clone();
         let (begin, started) = tokio::sync::oneshot::channel();

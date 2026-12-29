@@ -6,9 +6,9 @@ use std::task::Waker;
 use serde_json::Value;
 
 use crate::client::ServerClient;
-use crate::framing::LspFrame;
+use crate::framing::Frame;
 use crate::server_request::{ApplyEditInput, ReplyHandle, ServerInputSender, ServerLogInput};
-use crate::uri::LspFileUri;
+use crate::uri::FileUri;
 use crate::wire::{ErrorCode, Incoming, RequestId};
 use crate::{DiagnosticsSender, PendingReplies, ReceivedDiagnostics};
 
@@ -31,7 +31,7 @@ impl Reader {
         inputs: ServerInputSender,
         root: &std::path::Path,
     ) -> Self {
-        let root_uri = LspFileUri::try_from(root).map_or_else(|_| String::new(), |u| u.0);
+        let root_uri = FileUri::try_from(root).map_or_else(|_| String::new(), |u| u.0);
         let root_name = root
             .file_name()
             .and_then(|n| n.to_str())
@@ -56,7 +56,7 @@ impl Reader {
 
     pub fn run(self, stdout: ChildStdout) {
         let mut r = BufReader::new(stdout);
-        while let Ok(Some(frame)) = LspFrame::read(&mut r) {
+        while let Ok(Some(frame)) = Frame::read(&mut r) {
             self.dispatch(Value::from(frame));
         }
         self.pending

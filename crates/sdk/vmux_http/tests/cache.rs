@@ -10,8 +10,8 @@ use tokio::sync::oneshot::Receiver;
 use vmux_ecs::time::Clock;
 use vmux_http::{
     CacheEntryState, CacheInvalidationMode, CacheRevalidationRequested, CacheStoreResponse,
-    CacheTags, HttpCall, HttpReplyChannel, HttpRequest, HttpResponder, HttpResponse, HttpServerSet,
-    InvalidateCacheTag, ResponseCacheKey, ResponseCachePlugin, ResponseEtag,
+    CacheTags, Call, HttpServerSet, InvalidateCacheTag, ReplyChannel, Request, Responder, Response,
+    ResponseCacheKey, ResponseCachePlugin, ResponseEtag,
 };
 
 #[derive(Resource, Default)]
@@ -20,15 +20,12 @@ struct OriginHits(u32);
 #[derive(Resource, Default)]
 struct CapturedRevalidations(Vec<CacheRevalidationRequested>);
 
-fn origin_handler(
-    mut hits: ResMut<OriginHits>,
-    mut requests: Query<(&HttpCall, &mut HttpResponder)>,
-) {
+fn origin_handler(mut hits: ResMut<OriginHits>, mut requests: Query<(&Call, &mut Responder)>) {
     for (call, mut responder) in &mut requests {
         if let Some(tx) = responder.tx.take() {
             hits.0 += 1;
             let body = format!("origin:{}:{}", hits.0, call.uri.path());
-            let _ = tx.send(HttpResponse::text(StatusCode::OK, body));
+            let _ = tx.send(Response::text(StatusCode::OK, body));
         }
     }
 }
@@ -48,9 +45,9 @@ fn spawn_get(
     method: Method,
     uri: &str,
     headers: HeaderMap,
-) -> Receiver<HttpResponse> {
-    let channel = HttpReplyChannel::default();
-    let request = HttpRequest {
+) -> Receiver<Response> {
+    let channel = ReplyChannel::default();
+    let request = Request {
         method,
         uri: uri.parse::<Uri>().expect("valid uri"),
         headers,
@@ -58,7 +55,7 @@ fn spawn_get(
         remote_addr: None,
     };
     app.world_mut()
-        .spawn((ChildOf(server), HttpCall(request), channel.responder));
+        .spawn((ChildOf(server), Call(request), channel.responder));
     channel.receiver
 }
 
@@ -95,7 +92,7 @@ fn isr_tag_invalidation_stale_while_revalidate_and_repopulation() {
     app.world_mut().write_message(CacheStoreResponse {
         key: blog_key.clone(),
         tags: vec![String::from("blog"), String::from("post:ecs")],
-        response: HttpResponse::text(StatusCode::OK, "v1-blog"),
+        response: Response::text(StatusCode::OK, "v1-blog"),
         etag: None,
         max_age: Duration::from_secs(30),
         stale_while_revalidate: Duration::from_secs(120),
@@ -103,7 +100,7 @@ fn isr_tag_invalidation_stale_while_revalidate_and_repopulation() {
     app.world_mut().write_message(CacheStoreResponse {
         key: docs_key,
         tags: vec![String::from("docs")],
-        response: HttpResponse::text(StatusCode::OK, "v1-docs"),
+        response: Response::text(StatusCode::OK, "v1-docs"),
         etag: None,
         max_age: Duration::from_secs(30),
         stale_while_revalidate: Duration::from_secs(120),
@@ -200,7 +197,7 @@ fn isr_tag_invalidation_stale_while_revalidate_and_repopulation() {
     app.world_mut().write_message(CacheStoreResponse {
         key: blog_key,
         tags: vec![String::from("blog"), String::from("post:ecs")],
-        response: HttpResponse::text(StatusCode::OK, "v2-blog"),
+        response: Response::text(StatusCode::OK, "v2-blog"),
         etag: None,
         max_age: Duration::from_secs(30),
         stale_while_revalidate: Duration::from_secs(120),
@@ -241,7 +238,7 @@ fn ttl_expiration_and_hard_tag_purge_fall_through_to_origin() {
             vary: None,
         },
         tags: vec![String::from("timed")],
-        response: HttpResponse::text(StatusCode::OK, "cached-ttl"),
+        response: Response::text(StatusCode::OK, "cached-ttl"),
         etag: Some(ResponseEtag(String::from("\"custom-v1\""))),
         max_age: Duration::from_secs(10),
         stale_while_revalidate: Duration::from_secs(20),
@@ -254,7 +251,7 @@ fn ttl_expiration_and_hard_tag_purge_fall_through_to_origin() {
             vary: None,
         },
         tags: vec![String::from("ephemeral")],
-        response: HttpResponse::text(StatusCode::OK, "cached-purged"),
+        response: Response::text(StatusCode::OK, "cached-purged"),
         etag: None,
         max_age: Duration::from_secs(60),
         stale_while_revalidate: Duration::from_secs(60),

@@ -1,6 +1,6 @@
 pub use document::{
-    Block, BlockAnchor, CodeBlock, DocumentLink, Heading, Inline, LinkSyntax, ListItem,
-    MarkdownDocument, PositionedBlock, TableAlign,
+    Block, BlockAnchor, CodeBlock, Document, DocumentLink, Heading, Inline, LinkSyntax, ListItem,
+    PositionedBlock, TableAlign,
 };
 pub use frontmatter::{
     FrontmatterEdit, FrontmatterEditError, FrontmatterEditor, FrontmatterMetadata,
@@ -13,10 +13,10 @@ pub use map::{
     MAP_VIEWPORT_HEIGHT, MAP_VIEWPORT_WIDTH, MapStop, MapTile, MapViewport, MapViewportSpec,
     ProjectedPin,
 };
-pub use parser::MarkdownParser;
+pub use parser::Parser;
 #[cfg(feature = "html")]
 pub use rich::RichHtml;
-pub use url::{MarkdownUrl, RichLinkLabel, TextUrlParts};
+pub use url::{RichLinkLabel, TextUrlParts, Url};
 
 mod document;
 mod frontmatter;

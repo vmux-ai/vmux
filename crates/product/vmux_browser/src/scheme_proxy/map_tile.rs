@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use vmux_cef::core::prelude::{Responser, SchemeResponse};
 use vmux_channel::{ChannelReceiver, ChannelSender};
 use vmux_ecs::JobWake;
-use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest};
+use vmux_http::client::{Client, ClientConfig, ClientRequest};
 use vmux_job::blocking::{BlockingPool, BlockingTask};
 use vmux_path::{AtomicFile, BoundedFile};
 use vmux_profile::{Paths, SessionEnvironment};
@@ -29,7 +29,7 @@ pub(crate) struct MapTileProxyPlugin;
 impl Plugin for MapTileProxyPlugin {
     fn build(&self, app: &mut App) {
         let (sender, receiver) = ChannelSender::unbounded();
-        let client = HttpClient::new(HttpClientConfig {
+        let client = Client::new(ClientConfig {
             connect_timeout: Duration::from_secs(3),
             timeout: Duration::from_secs(6),
             user_agent: Some(
@@ -62,7 +62,7 @@ struct MapTileProxyReceiver(ChannelReceiver<MapTileProxyEnvelope>);
 #[derive(Resource)]
 struct MapTileProxyRuntime {
     pool: BlockingPool,
-    client: Option<HttpClient>,
+    client: Option<Client>,
 }
 
 #[derive(Component)]
@@ -117,7 +117,7 @@ impl MapTileRequest {
         SessionEnvironment::is_test() && Paths::current().isolates_agent_home()
     }
 
-    fn load_or_fetch(self, client: Option<&HttpClient>) -> Vec<u8> {
+    fn load_or_fetch(self, client: Option<&Client>) -> Vec<u8> {
         let cache = self.cache_path();
         if let Ok(cached) = BoundedFile::read_regular(&cache, MAX_TILE_BYTES as u64)
             && cached.starts_with(PNG_MAGIC)
@@ -133,7 +133,7 @@ impl MapTileRequest {
         let Ok(url) = url::Url::parse(&self.upstream_url()) else {
             return TRANSPARENT_PNG.to_vec();
         };
-        let Ok(response) = client.send(HttpClientRequest::get(url)) else {
+        let Ok(response) = client.send(ClientRequest::get(url)) else {
             return TRANSPARENT_PNG.to_vec();
         };
         if !response.status().is_success() {

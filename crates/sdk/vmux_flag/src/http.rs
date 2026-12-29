@@ -11,7 +11,7 @@ use uuid::Uuid;
 use vmux_api::control::{ControlLease, ControlToken};
 use vmux_ecs::{JobWake, Operation, OperationState, Revision};
 use vmux_http::HeaderValue;
-use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest, RedirectPolicy};
+use vmux_http::client::{Client, ClientConfig, ClientRequest, RedirectPolicy};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
 use zeroize::Zeroizing;
 
@@ -299,14 +299,14 @@ fn submit_fetch(
                 let mut url = job.url;
                 url.query_pairs_mut()
                     .append_pair("environment", &job.environment);
-                let client = HttpClient::new(HttpClientConfig {
+                let client = Client::new(ClientConfig {
                     redirect: RedirectPolicy::None,
                     connect_timeout: Duration::from_secs(3),
                     timeout: Duration::from_secs(5),
                     ..Default::default()
                 })
                 .map_err(|error| error.to_string())?;
-                let mut request = HttpClientRequest::get(url);
+                let mut request = ClientRequest::get(url);
                 if let Some(credential) = job.credential {
                     let mut header = HeaderValue::from_str(credential.as_str())
                         .map_err(|_| "invalid Control credential header")?;

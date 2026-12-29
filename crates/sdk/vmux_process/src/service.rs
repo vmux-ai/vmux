@@ -1,4 +1,4 @@
-pub use connection::ProcessService;
+pub use connection::Service;
 
 mod connection;
 mod dispatch;

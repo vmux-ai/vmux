@@ -10,8 +10,8 @@ use tokio::sync::oneshot;
 use vmux_app::VmuxEcsPlugin;
 use vmux_app::ecs::{ShutdownPlugin, ShutdownRequest};
 use vmux_app::http::{
-    HttpCall, HttpResponder, HttpResponse, HttpRuntime, HttpServer, HttpServerBound,
-    HttpServerPlugin, HttpServerSet, Method, StatusCode,
+    Call, HttpServerPlugin, HttpServerSet, Method, Responder, Response, Runtime, Server,
+    ServerBound, StatusCode,
 };
 use vmux_app::job::JobsPlugin;
 use vmux_app::runner::{AppRunner, HeadlessTokioRunner};
@@ -24,10 +24,7 @@ struct HealthBody {
 #[derive(Resource)]
 struct BoundChannel(Option<oneshot::Sender<SocketAddr>>);
 
-fn notify_bound(
-    bound: Query<&HttpServerBound, Added<HttpServerBound>>,
-    mut channel: ResMut<BoundChannel>,
-) {
+fn notify_bound(bound: Query<&ServerBound, Added<ServerBound>>, mut channel: ResMut<BoundChannel>) {
     for bound in &bound {
         if let Some(tx) = channel.0.take() {
             let _ = tx.send(bound.0);
@@ -36,7 +33,7 @@ fn notify_bound(
 }
 
 fn serve_routes(
-    mut requests: Query<(&HttpCall, &mut HttpResponder)>,
+    mut requests: Query<(&Call, &mut Responder)>,
     mut shutdown: MessageWriter<ShutdownRequest>,
 ) {
     for (request, mut responder) in &mut requests {
@@ -45,7 +42,7 @@ fn serve_routes(
         };
         match (&request.method, request.uri.path()) {
             (&Method::GET, "/health") => {
-                let response = HttpResponse::json(
+                let response = Response::json(
                     StatusCode::OK,
                     &HealthBody {
                         status: "ok".into(),
@@ -56,13 +53,13 @@ fn serve_routes(
             }
             (&Method::POST, "/stop") => {
                 let body = std::str::from_utf8(&request.body).unwrap_or("").to_string();
-                let response = HttpResponse::text(StatusCode::OK, format!("bye:{body}"))
+                let response = Response::text(StatusCode::OK, format!("bye:{body}"))
                     .with_header("x-consumer", "vmux");
                 let _ = tx.send(response);
                 shutdown.write(ShutdownRequest::success());
             }
             _ => {
-                let _ = tx.send(HttpResponse::not_found());
+                let _ = tx.send(Response::not_found());
             }
         }
     }
@@ -88,7 +85,7 @@ fn http_server_plugin_composes_with_headless_runner_and_shutdown() {
 
     let mut app = App::new();
     app.add_plugins((VmuxEcsPlugin, JobsPlugin, ShutdownPlugin, HttpServerPlugin))
-        .insert_resource(HttpRuntime::new(runtime.handle().clone()))
+        .insert_resource(Runtime::new(runtime.handle().clone()))
         .insert_resource(BoundChannel(Some(addr_tx)))
         .add_systems(
             Update,
@@ -99,7 +96,7 @@ fn http_server_plugin_composes_with_headless_runner_and_shutdown() {
                 .with_housekeeping_floor(Duration::from_secs(30)),
         ));
     app.world_mut()
-        .spawn(HttpServer::bind("127.0.0.1:0".parse().unwrap()));
+        .spawn(Server::bind("127.0.0.1:0".parse().unwrap()));
 
     let client = runtime.spawn(async move {
         let addr = addr_rx.await.unwrap();
@@ -160,14 +157,14 @@ fn run_async_and_hardened_http_server_work_inside_tokio_runtime() {
             ShutdownPlugin,
             HttpServerPlugin,
         ))
-        .insert_resource(HttpRuntime::new(handle))
+        .insert_resource(Runtime::new(handle))
         .insert_resource(BoundChannel(Some(addr_tx)))
         .add_systems(
             Update,
             (notify_bound, serve_routes).in_set(HttpServerSet::Serve),
         );
         app.world_mut().spawn(
-            HttpServer::bind("127.0.0.1:0".parse().unwrap())
+            Server::bind("127.0.0.1:0".parse().unwrap())
                 .with_max_connections(4)
                 .with_request_timeout(Duration::from_millis(150))
                 .with_header_read_timeout(Duration::from_millis(150)),

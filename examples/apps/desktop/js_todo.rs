@@ -4,8 +4,8 @@ use bevy_ecs::prelude::*;
 use vmux_sdk::WebSet;
 use vmux_sdk::ecs::{UiEvent, UiIpcReady, UiIpcSet, UiPlugin, UiStateWriter};
 use vmux_sdk::http::{
-    AllowedWebHost, HeaderName, HeaderValue, HttpCall, HttpResponder, HttpResponse,
-    HttpServerBound, Method, StatusCode, WebSession,
+    AllowedWebHost, Call, HeaderName, HeaderValue, Method, Responder, Response, ServerBound,
+    StatusCode, WebSession,
 };
 use vmux_sdk::prelude::*;
 
@@ -239,7 +239,7 @@ fn publish_state(
     writer.sync_all(pages, &snapshot);
 }
 
-fn serve_assets(bridges: Query<&WebSession>, mut requests: Query<(&HttpCall, &mut HttpResponder)>) {
+fn serve_assets(bridges: Query<&WebSession>, mut requests: Query<(&Call, &mut Responder)>) {
     let bridge = bridges.iter().next();
     let token = bridge
         .map(|bridge| bridge.token.as_str())
@@ -253,7 +253,7 @@ fn serve_assets(bridges: Query<&WebSession>, mut requests: Query<(&HttpCall, &mu
         };
         if bridge.is_some_and(|bridge| AllowedWebHost::try_from((bridge, &request.0)).is_err()) {
             let _ = tx.send(
-                HttpResponse::text(StatusCode::FORBIDDEN, "forbidden host").with_header(
+                Response::text(StatusCode::FORBIDDEN, "forbidden host").with_header(
                     HeaderName::from_static("x-content-type-options"),
                     HeaderValue::from_static("nosniff"),
                 ),
@@ -268,7 +268,7 @@ fn serve_assets(bridges: Query<&WebSession>, mut requests: Query<(&HttpCall, &mu
                         "<meta charset=\"utf-8\" />\n    <meta name=\"vmux-token\" content=\"{token}\" />"
                     ),
                 );
-                HttpResponse::html(StatusCode::OK, html)
+                Response::html(StatusCode::OK, html)
                     .with_header(
                         HeaderName::from_static("content-security-policy"),
                         HeaderValue::from_static(
@@ -284,19 +284,19 @@ fn serve_assets(bridges: Query<&WebSession>, mut requests: Query<(&HttpCall, &mu
                         HeaderValue::from_static("no-store"),
                     )
             }
-            (Method::GET, "/app.js") => HttpResponse::new(StatusCode::OK)
+            (Method::GET, "/app.js") => Response::new(StatusCode::OK)
                 .with_header(
                     HeaderName::from_static("content-type"),
                     HeaderValue::from_static("text/javascript; charset=utf-8"),
                 )
                 .with_body(APP_JS),
-            (Method::GET, "/sdk/index.js") => HttpResponse::new(StatusCode::OK)
+            (Method::GET, "/sdk/index.js") => Response::new(StatusCode::OK)
                 .with_header(
                     HeaderName::from_static("content-type"),
                     HeaderValue::from_static("text/javascript; charset=utf-8"),
                 )
                 .with_body(SDK_JS),
-            _ => HttpResponse::not_found(),
+            _ => Response::not_found(),
         }
         .with_header(
             HeaderName::from_static("x-content-type-options"),
@@ -307,7 +307,7 @@ fn serve_assets(bridges: Query<&WebSession>, mut requests: Query<(&HttpCall, &mu
 }
 
 fn log_or_exit_on_bind(
-    servers: Query<&HttpServerBound, Added<HttpServerBound>>,
+    servers: Query<&ServerBound, Added<ServerBound>>,
     headless: Res<HeadlessMode>,
     mut shutdown: MessageWriter<ShutdownRequest>,
 ) {

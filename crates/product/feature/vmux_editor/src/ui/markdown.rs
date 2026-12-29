@@ -493,7 +493,7 @@ fn NoteInlineView(inline: NoteInline, inline_key: usize) -> Element {
             }
         },
         NoteInline::Image { src, alt } => {
-            if let Some(safe_src) = vmux_markdown::MarkdownUrl(src).sanitize_image() {
+            if let Some(safe_src) = vmux_markdown::Url(src).sanitize_image() {
                 rsx! {
                     img { key: "{key}", src: "{safe_src}", alt: "{alt}", class: "inline max-h-6 align-middle" }
                 }

@@ -29,11 +29,11 @@ impl<F: Send + Sync + 'static> Plugin for RegistryPlugin<F> {
 #[cfg(feature = "runtime")]
 #[derive(Deserialize)]
 struct FeaturePolicies {
-    lsp: LspRegistry,
+    lsp: Registry,
 }
 
 #[derive(Component, Debug, Clone, Deserialize)]
-pub struct LspRegistry {
+pub struct Registry {
     servers: Vec<ServerSpec>,
     linters: Vec<LinterSpec>,
 }
@@ -61,14 +61,14 @@ pub struct ResolvedServer(pub Option<ServerSpec>);
 
 impl
     From<(
-        &LspRegistry,
+        &Registry,
         &str,
         &std::collections::BTreeMap<String, ServerSpec>,
     )> for ResolvedServer
 {
     fn from(
         (registry, extension, overrides): (
-            &LspRegistry,
+            &Registry,
             &str,
             &std::collections::BTreeMap<String, ServerSpec>,
         ),
@@ -85,8 +85,8 @@ impl
 
 pub struct ResolvedPackage<'a>(pub Option<&'a str>);
 
-impl<'a> From<(&'a LspRegistry, &str)> for ResolvedPackage<'a> {
-    fn from((registry, extension): (&'a LspRegistry, &str)) -> Self {
+impl<'a> From<(&'a Registry, &str)> for ResolvedPackage<'a> {
+    fn from((registry, extension): (&'a Registry, &str)) -> Self {
         Self(
             registry
                 .servers
@@ -99,8 +99,8 @@ impl<'a> From<(&'a LspRegistry, &str)> for ResolvedPackage<'a> {
 
 pub struct ResolvedLinter(pub Option<LinterSpec>);
 
-impl From<(&LspRegistry, &str)> for ResolvedLinter {
-    fn from((registry, extension): (&LspRegistry, &str)) -> Self {
+impl From<(&Registry, &str)> for ResolvedLinter {
+    fn from((registry, extension): (&Registry, &str)) -> Self {
         Self(
             registry
                 .linters
@@ -187,7 +187,7 @@ pub struct LinterSpec {
 mod tests {
     use super::*;
 
-    impl LspRegistry {
+    impl Registry {
         fn sample() -> Self {
             serde_json::from_value(serde_json::json!({
                 "servers": [
@@ -287,7 +287,7 @@ mod tests {
 
         let registries = app
             .world_mut()
-            .query::<&LspRegistry>()
+            .query::<&Registry>()
             .iter(app.world())
             .count();
         assert_eq!(registries, 1);
@@ -295,7 +295,7 @@ mod tests {
 
     #[test]
     fn known_extensions_map_to_servers() {
-        let registry = LspRegistry::sample();
+        let registry = Registry::sample();
         let overrides = Default::default();
         assert_eq!(
             ResolvedServer::from((&registry, "rs", &overrides))
@@ -327,7 +327,7 @@ mod tests {
 
     #[test]
     fn known_extensions_map_to_preferred_packages() {
-        let registry = LspRegistry::sample();
+        let registry = Registry::sample();
         assert_eq!(
             ResolvedPackage::from((&registry, "rs")).0,
             Some("rust-analyzer")
@@ -386,7 +386,7 @@ mod tests {
 
     #[test]
     fn linters_map_by_extension() {
-        let registry = LspRegistry::sample();
+        let registry = Registry::sample();
         assert_eq!(
             ResolvedLinter::from((&registry, "py")).0.unwrap().command,
             "ruff"
@@ -404,7 +404,7 @@ mod tests {
 
     #[test]
     fn override_takes_precedence_over_builtin() {
-        let registry = LspRegistry::sample();
+        let registry = Registry::sample();
         let mut ov = std::collections::BTreeMap::new();
         ov.insert(
             "rs".to_string(),

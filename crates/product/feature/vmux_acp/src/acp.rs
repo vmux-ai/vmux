@@ -16,7 +16,7 @@ use vmux_api::session::RemoteSession;
 use vmux_contract::session::SessionId;
 use vmux_ecs::channel::SpawnSender;
 use vmux_ecs::{CreatedAt, ProcessId, TokioTask};
-use vmux_process::ProcessRuntime;
+use vmux_process::Runtime;
 
 use self::projection::{AcpProjectionOrder, AcpProjectionPlugin};
 pub(crate) use self::state::{
@@ -116,7 +116,7 @@ struct SpawnAcpSession {
     env: Vec<(String, String)>,
     cwd: PathBuf,
     anchor: ProcessId,
-    processes: ProcessRuntime,
+    processes: Runtime,
     mcp_servers: AcpMcpServers,
     resume: Option<String>,
     response: Option<oneshot::Sender<()>>,

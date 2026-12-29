@@ -13,7 +13,7 @@ use vmux_api::session::ClientOpId;
 use vmux_contract::service::{Operations, Protocols, Remote};
 use vmux_ecs::TokioRuntime;
 use vmux_ecs::channel::ChannelSender;
-use vmux_process::{ProcessPlugin, ProcessRuntime, ProcessRuntimeHandle, ProcessService};
+use vmux_process::{ProcessPlugin, Runtime, RuntimeHandle, Service};
 use vmux_transport::service::{
     RemoteOperationHandle, ServiceProtocolConnection, ServiceProtocolHandle,
 };
@@ -81,7 +81,7 @@ impl EmbeddedService {
     pub(super) fn start(self) -> Result<ServiceDriver, String> {
         let runtime = self.0;
         let (wake_tx, wake_rx) = tokio_mpsc::unbounded_channel::<()>();
-        let (process_runtime, bundle) = ProcessRuntime::new(wake_tx.clone());
+        let (process_runtime, bundle) = Runtime::new(wake_tx.clone());
         let (cmd_tx, cmd_rx) = tokio_mpsc::unbounded_channel::<ClientMessage>();
         let (raw_tx, mut raw_rx) = tokio_mpsc::unbounded_channel::<ServiceMessage>();
         let (msg_tx, msg_rx) = ChannelSender::<Option<ServiceMessage>>::unbounded();
@@ -127,14 +127,14 @@ impl EmbeddedService {
     fn spawn_bridge(
         runtime: TokioRuntime,
         stop: Arc<AtomicBool>,
-        process_runtime: ProcessRuntime,
+        process_runtime: Runtime,
         registered_protocols: ProtocolList,
         mut cmd_rx: tokio_mpsc::UnboundedReceiver<ClientMessage>,
         raw_tx: tokio_mpsc::UnboundedSender<ServiceMessage>,
     ) -> JoinHandle<()> {
         runtime.handle.spawn(async move {
             let process_service =
-                ServiceProtocolHandle::from(ProcessService::new(process_runtime.clone()));
+                ServiceProtocolHandle::from(Service::new(process_runtime.clone()));
             let mut connections: Vec<ServiceProtocolConnection> = registered_protocols
                 .iter()
                 .map(|driver| driver.connect(raw_tx.clone()))
@@ -168,7 +168,7 @@ impl EmbeddedWorker {
         stop: Arc<AtomicBool>,
         wake_tx: tokio_mpsc::UnboundedSender<()>,
         mut wake_rx: tokio_mpsc::UnboundedReceiver<()>,
-        process_runtime: ProcessRuntime,
+        process_runtime: Runtime,
         bundle: impl Bundle,
     ) -> Result<(JoinHandle<()>, ProtocolList), String> {
         let runtime = self.0;
@@ -188,7 +188,7 @@ impl EmbeddedWorker {
                 .spawn((
                     Executor(handle.clone()),
                     Wake(wake_tx),
-                    ProcessRuntimeHandle(process_runtime),
+                    RuntimeHandle(process_runtime),
                     Operations(RemoteOperationHandle::from(EmbeddedOperations::spawn(
                         &handle,
                     ))),

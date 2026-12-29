@@ -13,7 +13,7 @@ use vmux_ecs::{
     UiIpcGeneration, UiIpcNavigationRevision, UiIpcReady, UiIpcSet, UiReceiveRaw, UiWireFormat,
 };
 
-use crate::{HttpCall, HttpResponder, HttpResponse, HttpServerSet, Method, StatusCode};
+use crate::{Call, HttpServerSet, Method, Responder, Response, StatusCode};
 
 pub use ops::{AllowedWebHost, WebSession, WebSessionConfig};
 use ops::{AuthorizedOrigin, BridgeResponse, DecodedEventBody};
@@ -157,16 +157,10 @@ fn attach_session_on_add(
 #[derive(Clone, Copy)]
 struct SentReply;
 
-impl
-    From<(
-        &mut Query<'_, '_, &mut HttpResponder>,
-        Entity,
-        BridgeResponse,
-    )> for SentReply
-{
+impl From<(&mut Query<'_, '_, &mut Responder>, Entity, BridgeResponse)> for SentReply {
     fn from(
         (responders, entity, response): (
-            &mut Query<'_, '_, &mut HttpResponder>,
+            &mut Query<'_, '_, &mut Responder>,
             Entity,
             BridgeResponse,
         ),
@@ -184,7 +178,7 @@ fn capture_emit(
     trigger: On<UiEmitJsonEvent>,
     mut bridges: Query<(Entity, &WebSession, &mut WebSessionOutbox)>,
     polls: Query<(Entity, &PendingUiPoll)>,
-    mut responders: Query<&mut HttpResponder>,
+    mut responders: Query<&mut Responder>,
     mut commands: Commands,
 ) {
     let event = trigger.event();
@@ -230,12 +224,12 @@ struct PollHandled;
 
 impl
     From<(
-        &mut Query<'_, '_, &mut HttpResponder>,
+        &mut Query<'_, '_, &mut Responder>,
         &mut Commands<'_, '_>,
         Entity,
         (Entity, &WebSessionOutbox),
         Option<String>,
-        &HttpCall,
+        &Call,
         &Clock,
         &mut HashMap<Entity, usize>,
     )> for PollHandled
@@ -251,12 +245,12 @@ impl
             clock,
             active_polls,
         ): (
-            &mut Query<'_, '_, &mut HttpResponder>,
+            &mut Query<'_, '_, &mut Responder>,
             &mut Commands<'_, '_>,
             Entity,
             (Entity, &WebSessionOutbox),
             Option<String>,
-            &HttpCall,
+            &Call,
             &Clock,
             &mut HashMap<Entity, usize>,
         ),
@@ -270,7 +264,7 @@ impl
                     entity,
                     BridgeResponse::from((
                         origin.as_deref(),
-                        HttpResponse::text(StatusCode::TOO_MANY_REQUESTS, "too many pending polls"),
+                        Response::text(StatusCode::TOO_MANY_REQUESTS, "too many pending polls"),
                     )),
                 ));
             } else {
@@ -297,19 +291,15 @@ impl
 
 fn serve(
     requests: Query<
-        (Entity, Option<&ChildOf>, &HttpCall),
-        (
-            With<HttpResponder>,
-            Without<WebSession>,
-            Without<PendingUiPoll>,
-        ),
+        (Entity, Option<&ChildOf>, &Call),
+        (With<Responder>, Without<WebSession>, Without<PendingUiPoll>),
     >,
     pending_polls: Query<&PendingUiPoll>,
     bridges: Query<(Entity, &WebSession, &WebSessionOutbox)>,
     authorities: Query<(&UiIpcGeneration, &UiIpcNavigationRevision, &UiIpcEpoch)>,
     clock: Res<Clock>,
     mut incoming: MessageWriter<UiReceiveRaw>,
-    mut responders: Query<&mut HttpResponder>,
+    mut responders: Query<&mut Responder>,
     mut commands: Commands,
 ) {
     let mut active_polls: HashMap<Entity, usize> = HashMap::new();
@@ -392,7 +382,7 @@ fn serve(
                 ));
             }
             _ => {
-                let reply = BridgeResponse::from((origin.as_deref(), HttpResponse::not_found()));
+                let reply = BridgeResponse::from((origin.as_deref(), Response::not_found()));
                 let _ = SentReply::from((&mut responders, entity, reply));
             }
         }
@@ -402,7 +392,7 @@ fn serve(
 fn flush_pending_polls(
     polls: Query<(Entity, &PendingUiPoll)>,
     bridges: Query<&WebSessionOutbox, With<WebSession>>,
-    mut responders: Query<&mut HttpResponder>,
+    mut responders: Query<&mut Responder>,
     mut commands: Commands,
 ) {
     for (entity, poll) in &polls {
@@ -419,7 +409,7 @@ fn flush_pending_polls(
             let _ = SentReply::from((
                 &mut responders,
                 entity,
-                BridgeResponse::from((poll.origin.as_deref(), HttpResponse::not_found())),
+                BridgeResponse::from((poll.origin.as_deref(), Response::not_found())),
             ));
             commands
                 .entity(entity)
@@ -442,7 +432,7 @@ fn flush_pending_polls(
 fn drain_pending_polls(
     polls: Query<(Entity, &PendingUiPoll)>,
     bridges: Query<&WebSessionOutbox, With<WebSession>>,
-    mut responders: Query<&mut HttpResponder>,
+    mut responders: Query<&mut Responder>,
     mut commands: Commands,
 ) {
     for (entity, poll) in &polls {
@@ -454,7 +444,7 @@ fn drain_pending_polls(
                 Ok(outbox) => BridgeResponse::from((poll.origin.as_deref(), poll.since, outbox)),
                 Err(_) => BridgeResponse::from((
                     poll.origin.as_deref(),
-                    HttpResponse::text(StatusCode::SERVICE_UNAVAILABLE, "shutting down"),
+                    Response::text(StatusCode::SERVICE_UNAVAILABLE, "shutting down"),
                 )),
             };
             let _ = SentReply::from((&mut responders, entity, response));
@@ -469,7 +459,7 @@ fn on_poll_timeout(
     trigger: On<DeadlineReached<PollTimeout>>,
     polls: Query<&PendingUiPoll>,
     bridges: Query<&WebSessionOutbox, With<WebSession>>,
-    mut responders: Query<&mut HttpResponder>,
+    mut responders: Query<&mut Responder>,
     mut commands: Commands,
 ) {
     let entity = trigger.event().entity;
@@ -478,7 +468,7 @@ fn on_poll_timeout(
     };
     let response = match bridges.get(poll.bridge) {
         Ok(outbox) => BridgeResponse::from((poll.origin.as_deref(), poll.since, outbox)),
-        Err(_) => BridgeResponse::from((poll.origin.as_deref(), HttpResponse::not_found())),
+        Err(_) => BridgeResponse::from((poll.origin.as_deref(), Response::not_found())),
     };
     let _ = SentReply::from((&mut responders, entity, response));
     commands

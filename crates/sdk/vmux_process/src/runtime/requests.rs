@@ -3,9 +3,9 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use vmux_api::protocol::{AgentCommandExit, AgentRunCompletion, CopyModeKey, ProcessInfo};
 use vmux_api::{ProcessId, TermSelectionRange};
 
-use super::{ProcessCreated, ProcessLaunch, ProcessRuntimeError};
+use super::{Created, Launch, ProcessRuntimeError};
 use crate::capture::CaptureOptions;
-use crate::{ProcessSnapshot, ProcessUpdate};
+use crate::{Snapshot, Update};
 
 #[derive(Component)]
 pub(crate) struct ProcessWake(pub(crate) mpsc::UnboundedSender<()>);
@@ -14,14 +14,13 @@ pub(crate) struct ProcessWake(pub(crate) mpsc::UnboundedSender<()>);
 pub(crate) struct RuntimeInbox<T: Send + Sync + 'static>(pub(crate) mpsc::UnboundedReceiver<T>);
 
 pub(crate) struct CreateRequest {
-    pub(crate) launch: ProcessLaunch,
-    pub(crate) reply: oneshot::Sender<Result<ProcessCreated, ProcessRuntimeError>>,
+    pub(crate) launch: Launch,
+    pub(crate) reply: oneshot::Sender<Result<Created, ProcessRuntimeError>>,
 }
 
 pub(crate) struct SubscribeRequest {
     pub(crate) process_id: ProcessId,
-    pub(crate) reply:
-        oneshot::Sender<Result<broadcast::Receiver<ProcessUpdate>, ProcessRuntimeError>>,
+    pub(crate) reply: oneshot::Sender<Result<broadcast::Receiver<Update>, ProcessRuntimeError>>,
 }
 
 pub(crate) struct SubscribeOutputRequest {
@@ -74,7 +73,7 @@ pub(crate) struct KillRequest {
 
 pub(crate) struct SnapshotRequest {
     pub(crate) process_id: ProcessId,
-    pub(crate) reply: oneshot::Sender<Result<ProcessSnapshot, ProcessRuntimeError>>,
+    pub(crate) reply: oneshot::Sender<Result<Snapshot, ProcessRuntimeError>>,
 }
 
 pub(crate) struct SetSelectionRequest {

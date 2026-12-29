@@ -7,7 +7,7 @@ use tokio::net::UnixListener;
 use tokio::sync::mpsc;
 use vmux_contract::service::{Operations, Protocols, Remote};
 use vmux_ecs::TokioTask;
-use vmux_process::{ProcessRuntime, ProcessRuntimeHandle, ProcessService};
+use vmux_process::{Runtime, RuntimeHandle, Service};
 use vmux_transport::{Executor, Register, Wake};
 
 pub use super::peer::TrustedDesktop;
@@ -55,7 +55,7 @@ type ReadyDaemon = (
     With<Daemon>,
     With<Executor>,
     With<Wake>,
-    With<ProcessRuntimeHandle>,
+    With<RuntimeHandle>,
     With<Protocols>,
     With<Shutdown>,
     With<StartedAt>,
@@ -98,16 +98,14 @@ fn prepare(
         if !configured {
             commands.entity(entity).insert(TrustedDesktop::current());
         }
-        let (processes, process_runtime) = ProcessRuntime::new(wake.0.clone());
+        let (processes, process_runtime) = Runtime::new(wake.0.clone());
         let (client_operations, client_operation_runtime) = ClientOperations::new(wake.0.clone());
         let (authorizations, authorization_runtime) = AuthorizationChannels::open(wake.0.clone());
         commands.entity(entity).insert((
             Name::new("vmux service"),
-            ProcessRuntimeHandle(processes.clone()),
+            RuntimeHandle(processes.clone()),
             Operations(RemoteOperationHandle::from(client_operations)),
-            Protocols(vec![ServiceProtocolHandle::from(ProcessService::new(
-                processes,
-            ))]),
+            Protocols(vec![ServiceProtocolHandle::from(Service::new(processes))]),
             Remote::default(),
             authorizations,
             process_runtime,
@@ -205,7 +203,7 @@ fn dispatch_clients(
             Entity,
             &Executor,
             &Wake,
-            &ProcessRuntimeHandle,
+            &RuntimeHandle,
             &Protocols,
             &Shutdown,
             &StartedAt,

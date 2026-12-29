@@ -3,11 +3,11 @@ use std::path::Path;
 use tokio::sync::mpsc;
 use vmux_api::protocol::{ClientMessage, ProcessId, ServiceMessage};
 
-use crate::ProcessRuntime;
+use crate::Runtime;
 use crate::platform::ChildDirectoriesFuture;
 
 pub(super) struct InputDispatch {
-    pub(super) processes: ProcessRuntime,
+    pub(super) processes: Runtime,
     pub(super) outbound: mpsc::UnboundedSender<ServiceMessage>,
 }
 
@@ -83,7 +83,7 @@ impl InputDispatch {
 }
 
 struct SelectionDispatch {
-    processes: ProcessRuntime,
+    processes: Runtime,
     outbound: mpsc::UnboundedSender<ServiceMessage>,
 }
 
@@ -140,7 +140,7 @@ impl SelectionDispatch {
 }
 
 pub(super) struct DirectoryListing {
-    pub(super) processes: ProcessRuntime,
+    pub(super) processes: Runtime,
     pub(super) outbound: mpsc::UnboundedSender<ServiceMessage>,
 }
 

@@ -10,14 +10,14 @@ use tokio::sync::{broadcast, oneshot, watch};
 use vmux_api::protocol::{AgentRunStatus, ApprovalDecision, ServiceMessage, SharedEvent};
 use vmux_api::session::{Message, PlanEntryUpdate, PlanItemPriority, PlanItemStatus};
 use vmux_ecs::ProcessId;
-use vmux_process::ProcessRuntime;
+use vmux_process::Runtime;
 
 use super::protocol::{AcpProjectionSenders, AcpStderrTail, PromptCompletion};
 use super::terminal::AcpTerminals;
 use crate::acp::workspace::WorkspaceLocation;
 use crate::platform::PathSeparator;
 
-pub(crate) type AcpProcesses = ProcessRuntime;
+pub(crate) type AcpProcesses = Runtime;
 
 static NEXT_RUNTIME_GENERATION: AtomicU64 = AtomicU64::new(1);
 

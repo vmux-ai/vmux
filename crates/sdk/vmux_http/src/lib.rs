@@ -30,9 +30,7 @@ pub use cache::{
 #[cfg(any(feature = "server", feature = "client"))]
 pub use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri};
 #[cfg(feature = "server")]
-pub use message::{
-    HttpCall, HttpReplyChannel, HttpRequest, HttpResponder, HttpResponse, OutboundResponse,
-};
+pub use message::{Call, OutboundResponse, ReplyChannel, Request, Responder, Response};
 #[cfg(feature = "server")]
 pub use middleware::{
     CacheControlPolicy, CookieSameSite, CorsPolicy, CsrfPolicy, MiddlewarePlugin, MiddlewareSet,
@@ -88,7 +86,7 @@ mod tests;
 mod ui_bridge;
 
 #[cfg(feature = "server")]
-pub(crate) type IncomingRequest = (ChildOf, HttpCall, HttpResponder);
+pub(crate) type IncomingRequest = (ChildOf, Call, Responder);
 
 #[cfg(feature = "server")]
 pub struct HttpServerPlugin;
@@ -149,10 +147,10 @@ pub enum HttpServerSet {
 
 #[cfg(feature = "server")]
 #[derive(Resource, Clone, Debug)]
-pub struct HttpRuntime(pub Handle);
+pub struct Runtime(pub Handle);
 
 #[cfg(feature = "server")]
-impl HttpRuntime {
+impl Runtime {
     pub fn new(handle: Handle) -> Self {
         Self(handle)
     }
@@ -161,7 +159,7 @@ impl HttpRuntime {
 #[cfg(feature = "server")]
 #[derive(Component)]
 #[component(on_remove = clear_server_state)]
-pub struct HttpServer {
+pub struct Server {
     pub addr: Option<SocketAddr>,
     pub(crate) listener: Option<TcpListener>,
     pub(crate) runtime: Option<Handle>,
@@ -172,7 +170,7 @@ pub struct HttpServer {
 }
 
 #[cfg(feature = "server")]
-impl From<TcpListener> for HttpServer {
+impl From<TcpListener> for Server {
     fn from(listener: TcpListener) -> Self {
         let addr = listener.local_addr().ok();
         Self {
@@ -188,7 +186,7 @@ impl From<TcpListener> for HttpServer {
 }
 
 #[cfg(feature = "server")]
-impl HttpServer {
+impl Server {
     pub const DEFAULT_MAX_BODY_BYTES: usize = 1024 * 1024;
     pub const DEFAULT_MAX_CONNECTIONS: usize = 128;
     pub const DEFAULT_REQUEST_QUEUE_CAPACITY: usize = 256;
@@ -239,7 +237,7 @@ impl HttpServer {
 
 #[cfg(feature = "server")]
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct HttpServerBound(pub SocketAddr);
+pub struct ServerBound(pub SocketAddr);
 
 #[cfg(feature = "server")]
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
@@ -283,7 +281,7 @@ fn clear_server_state(mut world: DeferredWorld, context: HookContext) {
     world.commands().entity(context.entity).try_remove::<(
         ServerRuntime,
         SpawnReceiver<IncomingRequest>,
-        HttpServerBound,
+        ServerBound,
         HttpServerError,
         ShutdownBarrier,
     )>();
@@ -292,7 +290,7 @@ fn clear_server_state(mut world: DeferredWorld, context: HookContext) {
 #[cfg(feature = "server")]
 fn start_servers(
     mut pending: Populated<
-        (Entity, &mut HttpServer),
+        (Entity, &mut Server),
         (Without<ServerRuntime>, Without<HttpServerError>),
     >,
     mut launcher: ServerLauncher,
@@ -307,12 +305,12 @@ fn start_servers(
 
 #[cfg(feature = "server")]
 fn flush_outbound(
-    mut responses: Populated<(Entity, &mut OutboundResponse, &mut HttpResponder)>,
+    mut responses: Populated<(Entity, &mut OutboundResponse, &mut Responder)>,
     mut commands: Commands,
 ) {
     for (entity, mut outbound, mut responder) in &mut responses {
         if let Some(tx) = responder.tx.take() {
-            let response = mem::replace(&mut outbound.0, HttpResponse::new(StatusCode::OK));
+            let response = mem::replace(&mut outbound.0, Response::new(StatusCode::OK));
             let _ = tx.send(response);
         }
         commands.entity(entity).remove::<OutboundResponse>();
@@ -320,7 +318,7 @@ fn flush_outbound(
 }
 
 #[cfg(feature = "server")]
-fn reap_responded(requests: Populated<(Entity, &HttpResponder)>, mut commands: Commands) {
+fn reap_responded(requests: Populated<(Entity, &Responder)>, mut commands: Commands) {
     for (entity, responder) in &requests {
         if responder
             .tx
@@ -339,7 +337,7 @@ fn begin_shutdown(
         &mut ServerRuntime,
         Option<&SpawnReceiver<IncomingRequest>>,
     )>,
-    requests: Query<(&ChildOf, &HttpResponder), With<HttpCall>>,
+    requests: Query<(&ChildOf, &Responder), With<Call>>,
     wake: Option<Res<ChannelWake>>,
     mut commands: Commands,
 ) {
@@ -356,7 +354,7 @@ fn begin_shutdown(
         if let Some(receiver) = receiver {
             receiver.close();
         }
-        commands.entity(entity).remove::<HttpServerBound>();
+        commands.entity(entity).remove::<ServerBound>();
         let has_pending_requests = requests.iter().any(|(parent, responder)| {
             parent.parent() == entity
                 && !responder
@@ -373,7 +371,7 @@ fn begin_shutdown(
 #[cfg(feature = "server")]
 fn sync_shutdown_barriers(
     servers: Populated<(Entity, &ServerRuntime), With<ShutdownBarrier>>,
-    requests: Query<(&ChildOf, &HttpResponder), With<HttpCall>>,
+    requests: Query<(&ChildOf, &Responder), With<Call>>,
     mut commands: Commands,
 ) {
     for (entity, runtime) in &servers {
@@ -392,7 +390,7 @@ fn sync_shutdown_barriers(
 
 #[cfg(feature = "server")]
 fn finish_shutdown(
-    requests: Query<Entity, With<HttpCall>>,
+    requests: Query<Entity, With<Call>>,
     servers: Query<Entity, With<ServerRuntime>>,
     mut commands: Commands,
 ) {
@@ -403,7 +401,7 @@ fn finish_shutdown(
         commands.entity(entity).try_remove::<(
             ServerRuntime,
             SpawnReceiver<IncomingRequest>,
-            HttpServerBound,
+            ServerBound,
             ShutdownBarrier,
         )>();
     }

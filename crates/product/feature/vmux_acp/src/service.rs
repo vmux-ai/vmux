@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, ServiceMessage};
 use vmux_contract::service::{Operations, Protocols, Remote};
-use vmux_process::ProcessRuntimeHandle;
+use vmux_process::RuntimeHandle;
 use vmux_transport::service::{RemoteDriverHandle, ServiceProtocolHandle};
 use vmux_transport::{Executor, Register, Wake};
 
@@ -73,7 +73,7 @@ fn register(
             Entity,
             &Executor,
             &Wake,
-            &ProcessRuntimeHandle,
+            &RuntimeHandle,
             &Operations,
             &mut Protocols,
             &mut Remote,

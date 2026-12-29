@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use vmux_job::process::Reaper;
 #[cfg(test)]
-use vmux_process::ProcessSignal;
+use vmux_process::Signal;
 use vmux_profile::{ServicePaths, SessionEnvironment};
 use vmux_transport::DeviceId;
 
@@ -383,7 +383,7 @@ impl From<u32> for TestProcessIdentity {
 #[cfg(test)]
 impl From<(u32, &Option<String>)> for TestProcessAlive {
     fn from((pid, _identity): (u32, &Option<String>)) -> Self {
-        Self(ProcessSignal::is_alive(pid))
+        Self(Signal::is_alive(pid))
     }
 }
 

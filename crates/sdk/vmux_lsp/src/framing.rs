@@ -3,9 +3,9 @@ use std::io::{self, BufRead, Read, Write};
 use serde_json::Value;
 
 #[derive(Debug)]
-pub struct LspFrame(Value);
+pub struct Frame(Value);
 
-impl LspFrame {
+impl Frame {
     const MAX_HEADER_BYTES: usize = 16 * 1024;
     const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -81,8 +81,8 @@ impl LspFrame {
     }
 }
 
-impl From<LspFrame> for Value {
-    fn from(frame: LspFrame) -> Self {
+impl From<Frame> for Value {
+    fn from(frame: Frame) -> Self {
         frame.0
     }
 }
@@ -97,75 +97,71 @@ mod tests {
     fn write_then_read_roundtrip() {
         let msg = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize"});
         let mut buf = Vec::new();
-        LspFrame::new(msg.clone()).write(&mut buf).unwrap();
+        Frame::new(msg.clone()).write(&mut buf).unwrap();
         let header = String::from_utf8(buf[..20].to_vec()).unwrap();
         assert!(header.starts_with("Content-Length: "), "got: {header}");
         let mut cur = Cursor::new(buf);
-        let back = Value::from(LspFrame::read(&mut cur).unwrap().unwrap());
+        let back = Value::from(Frame::read(&mut cur).unwrap().unwrap());
         assert_eq!(back, msg);
     }
 
     #[test]
     fn reads_two_messages_from_one_stream() {
         let mut buf = Vec::new();
-        LspFrame::new(json!({"id": 1})).write(&mut buf).unwrap();
-        LspFrame::new(json!({"id": 2})).write(&mut buf).unwrap();
+        Frame::new(json!({"id": 1})).write(&mut buf).unwrap();
+        Frame::new(json!({"id": 2})).write(&mut buf).unwrap();
         let mut cur = Cursor::new(buf);
         assert_eq!(
-            Value::from(LspFrame::read(&mut cur).unwrap().unwrap()),
+            Value::from(Frame::read(&mut cur).unwrap().unwrap()),
             json!({"id": 1})
         );
         assert_eq!(
-            Value::from(LspFrame::read(&mut cur).unwrap().unwrap()),
+            Value::from(Frame::read(&mut cur).unwrap().unwrap()),
             json!({"id": 2})
         );
-        assert!(LspFrame::read(&mut cur).unwrap().is_none());
+        assert!(Frame::read(&mut cur).unwrap().is_none());
     }
 
     #[test]
     fn body_split_across_reads_is_reassembled() {
         let mut raw = Vec::new();
-        LspFrame::new(json!({"hello": "world", "n": 42}))
+        Frame::new(json!({"hello": "world", "n": 42}))
             .write(&mut raw)
             .unwrap();
         let mut cur = std::io::BufReader::with_capacity(4, Cursor::new(raw));
-        let back = Value::from(LspFrame::read(&mut cur).unwrap().unwrap());
+        let back = Value::from(Frame::read(&mut cur).unwrap().unwrap());
         assert_eq!(back, json!({"hello": "world", "n": 42}));
     }
 
     #[test]
     fn missing_content_length_errors() {
         let mut cur = Cursor::new(b"\r\n{}".to_vec());
-        assert!(LspFrame::read(&mut cur).is_err());
+        assert!(Frame::read(&mut cur).is_err());
     }
 
     #[test]
     fn oversized_message_is_rejected_before_allocation() {
         let mut cur = Cursor::new(
-            format!(
-                "Content-Length: {}\r\n\r\n",
-                LspFrame::MAX_MESSAGE_BYTES + 1
-            )
-            .into_bytes(),
+            format!("Content-Length: {}\r\n\r\n", Frame::MAX_MESSAGE_BYTES + 1).into_bytes(),
         );
         assert_eq!(
-            LspFrame::read(&mut cur).unwrap_err().to_string(),
+            Frame::read(&mut cur).unwrap_err().to_string(),
             "LSP message is too large"
         );
     }
 
     #[test]
     fn oversized_or_ambiguous_headers_are_rejected() {
-        let mut oversized = Cursor::new(vec![b'x'; LspFrame::MAX_HEADER_BYTES + 1]);
+        let mut oversized = Cursor::new(vec![b'x'; Frame::MAX_HEADER_BYTES + 1]);
         assert_eq!(
-            LspFrame::read(&mut oversized).unwrap_err().to_string(),
+            Frame::read(&mut oversized).unwrap_err().to_string(),
             "LSP header is too large"
         );
 
         let mut duplicate =
             Cursor::new(b"Content-Length: 2\r\ncontent-length: 2\r\n\r\n{}".to_vec());
         assert_eq!(
-            LspFrame::read(&mut duplicate).unwrap_err().to_string(),
+            Frame::read(&mut duplicate).unwrap_err().to_string(),
             "duplicate Content-Length"
         );
     }

@@ -11,9 +11,7 @@ use std::time::Duration;
 use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
 use url::{ParseError, Url};
-use vmux_http::client::{
-    HttpClient, HttpClientConfig, HttpClientError, HttpClientRequest, RedirectPolicy,
-};
+use vmux_http::client::{Client, ClientConfig, ClientRequest, HttpClientError, RedirectPolicy};
 
 use crate::installer::package_path::{PackagePathError, Sha256Digest};
 
@@ -119,7 +117,7 @@ impl TryFrom<ManifestChecksumRequest<'_>> for Sha256Digest {
     type Error = DownloadError;
 
     fn try_from(request: ManifestChecksumRequest<'_>) -> Result<Self, Self::Error> {
-        let req = HttpClientRequest::get(CheckedDownloadUrl::try_from(request.url)?.0);
+        let req = ClientRequest::get(CheckedDownloadUrl::try_from(request.url)?.0);
         let response = DownloadHttpClient::try_from(())?.0.send(req)?;
         if !response.status().is_success() {
             return Err(DownloadError::HttpStatus(response.status().as_u16()));
@@ -220,7 +218,7 @@ where
         let url = CheckedDownloadUrl::try_from(request.url)?.0;
         let mut response = DownloadHttpClient::try_from(())?
             .0
-            .send(HttpClientRequest::get(url))?;
+            .send(ClientRequest::get(url))?;
         if !response.status().is_success() {
             return Err(DownloadError::HttpStatus(response.status().as_u16()));
         }
@@ -286,13 +284,13 @@ where
     }
 }
 
-struct DownloadHttpClient(HttpClient);
+struct DownloadHttpClient(Client);
 
 impl TryFrom<()> for DownloadHttpClient {
     type Error = DownloadError;
 
     fn try_from((): ()) -> Result<Self, Self::Error> {
-        let cfg = HttpClientConfig {
+        let cfg = ClientConfig {
             connect_timeout: Duration::from_secs(15),
             timeout: Duration::from_secs(600),
             user_agent: Some(concat!("vmux/", env!("CARGO_PKG_VERSION")).into()),
@@ -310,7 +308,7 @@ impl TryFrom<()> for DownloadHttpClient {
             })),
             ..Default::default()
         };
-        Ok(Self(HttpClient::new(cfg)?))
+        Ok(Self(Client::new(cfg)?))
     }
 }
 
@@ -446,7 +444,7 @@ mod tests {
         let declared = DownloadHttpClient::try_from(())
             .unwrap()
             .0
-            .send(HttpClientRequest::get(url))
+            .send(ClientRequest::get(url))
             .unwrap();
         assert!(declared.read_bounded(3, "response").is_err());
     }

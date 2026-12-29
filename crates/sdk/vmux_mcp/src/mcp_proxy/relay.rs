@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use serde_json::Value;
 use url::Url;
 use vmux_http::StatusCode;
-use vmux_http::client::{HttpClient as Client, HttpClientRequest, HttpClientResponse as Response};
+use vmux_http::client::{Client, ClientRequest, ClientResponse as Response};
 
 use crate::mcp_config::AuthSpec;
 use crate::mcp_oauth::OauthFlow;
@@ -197,7 +197,7 @@ impl HttpRelay {
         force_refresh: bool,
     ) -> Result<Response, String> {
         let parsed = Url::parse(post.post_url).map_err(|e| e.to_string())?;
-        let mut request = HttpClientRequest::post(parsed)
+        let mut request = ClientRequest::post(parsed)
             .header_str("Content-Type", "application/json")
             .and_then(|req| req.header_str("Accept", "application/json, text/event-stream"))
             .map_err(|e| e.to_string())?;

@@ -15,7 +15,7 @@ pub use diagnostics::{
 };
 pub use document::{ChangeDocument, CloseDocument, DocumentApplied, DocumentFailure, OpenDocument};
 #[cfg(feature = "runtime")]
-pub use platform::LspEnvConfig;
+pub use platform::EnvConfig;
 pub use request::{PendingCall, RequestPolicy, Response};
 #[cfg(feature = "runtime")]
 pub use runtime::LspRuntimePlugin;

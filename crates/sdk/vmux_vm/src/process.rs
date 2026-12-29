@@ -12,14 +12,14 @@ use crate::storage::fs::{LocalCommand, ProcessFs};
 use crate::{Settings, SettingsPaths};
 
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
-pub struct VmEnvConfig {
+pub struct EnvConfig {
     pub engine_owner: Option<PathBuf>,
     pub engine_parent: Option<String>,
 }
 
 pub(crate) struct ProcessVmEnv;
 
-impl From<ProcessVmEnv> for VmEnvConfig {
+impl From<ProcessVmEnv> for EnvConfig {
     fn from(_: ProcessVmEnv) -> Self {
         let mut config = Self::default();
         for (key, value) in std::env::vars_os() {
@@ -161,7 +161,7 @@ pub struct ParentWatch(pub Settings);
 
 impl ParentWatch {
     pub fn monitor(self) -> io::Result<()> {
-        let Some(parent) = VmEnvConfig::from(ProcessVmEnv).engine_parent else {
+        let Some(parent) = EnvConfig::from(ProcessVmEnv).engine_parent else {
             return Ok(());
         };
         let parent = parent.parse::<u32>().map_err(io::Error::other)?;

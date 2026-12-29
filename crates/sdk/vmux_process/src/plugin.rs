@@ -15,11 +15,11 @@ use crate::login_shell::{CurrentProcessEnv, ProcessEnvConfig};
 use crate::platform::{DrainedPtyReader, KilledPty, PtyReaderDrainRequest, ScheduledWake};
 use crate::pty::{ProcessPty, PtyInputWriter, SpawnedPty};
 use crate::run_marker::RunMarker;
-use crate::runtime::{self, ProcessCreated, ProcessRuntimeError, ProcessWake, RuntimeInbox};
+use crate::runtime::{self, Created, ProcessRuntimeError, ProcessWake, RuntimeInbox};
 use crate::selection::{ProcessCopyMode, ProcessSelection};
 #[cfg(test)]
-use crate::viewport::ProcessCommandLifecycle;
-use crate::viewport::{ProcessTerminalMode, ProcessUpdate, ProcessViewport};
+use crate::viewport::CommandLifecycle;
+use crate::viewport::{ProcessTerminalMode, ProcessViewport, Update as ProcessUpdate};
 
 mod inspect;
 mod interact;
@@ -175,7 +175,7 @@ fn create(
                     spawned.writer.clone(),
                     update_tx.clone(),
                 );
-                let created = ProcessCreated {
+                let created = Created {
                     id: launch.id,
                     pid: spawned.pid,
                     updates: update_tx.subscribe(),

@@ -204,7 +204,7 @@ struct HomeEvent {}
 const SERVICE_MAIN: &str = r#"use std::net::SocketAddr;
 
 use bevy_ecs::prelude::*;
-use vmux_sdk::http::HttpServer;
+use vmux_sdk::http::Server;
 use vmux_sdk::prelude::*;
 
 fn main() {
@@ -222,7 +222,7 @@ impl Plugin for ServiceAppPlugin {
     fn build(&self, app: &mut App) {
         let addr = self.addr;
         app.add_systems(Startup, move |mut commands: Commands| {
-            commands.spawn(HttpServer::bind(addr));
+            commands.spawn(Server::bind(addr));
             println!("__NAME__ service bound on http://{addr}");
         });
     }

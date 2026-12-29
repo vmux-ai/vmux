@@ -13,7 +13,7 @@ mod unix;
 mod windows;
 
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
-pub struct LspEnvConfig {
+pub struct EnvConfig {
     pub pathext: Option<String>,
 }
 
@@ -29,7 +29,7 @@ pub(crate) struct LspServerCommandSpec<'a> {
     pub(crate) program: &'a str,
     pub(crate) args: &'a [String],
     pub(crate) path_env: &'a OsStr,
-    pub(crate) env: &'a LspEnvConfig,
+    pub(crate) env: &'a EnvConfig,
 }
 
 pub(crate) struct LspServerCommand(pub(crate) Command);

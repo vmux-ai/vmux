@@ -8,14 +8,14 @@ use std::time::Duration;
 
 use vmux_profile::Paths;
 
-use crate::framing::LspFrame;
-use crate::platform::{LspEnvConfig, LspServerCommand, LspServerCommandSpec};
+use crate::framing::Frame;
+use crate::platform::{EnvConfig, LspServerCommand, LspServerCommandSpec};
 use crate::reader::Reader;
 use crate::registry::ServerSpec;
 use crate::semantic::SemanticLegend;
 use crate::server_request::ServerInputSender;
 use crate::store::{PackageStore, ServerPathEnv};
-use crate::uri::{LspFilePath, LspFileUri};
+use crate::uri::{FilePath, FileUri};
 use crate::{DiagnosticsSender, PendingReplies};
 
 struct StderrDrain(std::process::ChildStderr);
@@ -134,7 +134,7 @@ pub struct ServerClient {
 
 impl ServerClient {
     pub fn path_from_uri(uri: &str) -> Option<PathBuf> {
-        LspFilePath::try_from(uri).ok().map(|path| path.0)
+        FilePath::try_from(uri).ok().map(|path| path.0)
     }
 }
 
@@ -176,7 +176,7 @@ impl ServerCommand<'_> {
         diagnostics: DiagnosticsSender,
         inputs: ServerInputSender,
         wake: Option<std::task::Waker>,
-        env: &LspEnvConfig,
+        env: &EnvConfig,
     ) -> std::io::Result<ServerClient> {
         let path = ServerPathEnv::from(&PackageStore::from(Paths::current().lsp())).0;
         let mut command = LspServerCommand::from(LspServerCommandSpec {
@@ -212,7 +212,7 @@ impl ServerCommand<'_> {
         };
         let writer = std::thread::spawn(move || {
             while let Ok(msg) = out_rx.recv() {
-                if LspFrame::new(msg).write(&mut stdin).is_err() {
+                if Frame::new(msg).write(&mut stdin).is_err() {
                     break;
                 }
             }
@@ -391,9 +391,7 @@ impl RpcChannel<'_> {
     }
 
     fn initialize(&self, root: &std::path::Path) -> std::io::Result<Capabilities> {
-        let root_uri = LspFileUri::try_from(root)
-            .map(|uri| uri.0)
-            .unwrap_or_default();
+        let root_uri = FileUri::try_from(root).map(|uri| uri.0).unwrap_or_default();
         let params = serde_json::json!({
             "processId": std::process::id(),
             "rootUri": root_uri,
@@ -418,7 +416,7 @@ impl ServerClient {
         diagnostics: DiagnosticsSender,
         inputs: ServerInputSender,
     ) -> std::io::Result<Self> {
-        let env = LspEnvConfig::default();
+        let env = EnvConfig::default();
         ServerCommand(spec).launch(root, diagnostics, inputs, None, &env)
     }
 
@@ -428,7 +426,7 @@ impl ServerClient {
         diagnostics: DiagnosticsSender,
         inputs: ServerInputSender,
         wake: Option<std::task::Waker>,
-        env: &LspEnvConfig,
+        env: &EnvConfig,
     ) -> std::io::Result<Self> {
         ServerCommand(spec).launch(root, diagnostics, inputs, wake, env)
     }

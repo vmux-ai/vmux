@@ -258,7 +258,7 @@ impl DocumentLink {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct MarkdownDocument {
+pub struct Document {
     pub frontmatter: FrontmatterMetadata,
     pub blocks: Vec<PositionedBlock>,
     pub headings: Vec<Heading>,
@@ -266,7 +266,7 @@ pub struct MarkdownDocument {
     pub links: Vec<DocumentLink>,
 }
 
-impl MarkdownDocument {
+impl Document {
     pub fn parse_with_options(source: &str, options: Options) -> Self {
         let frontmatter = FrontmatterMetadata::parse(source);
         let body = source.get(frontmatter.body_offset..).unwrap_or_default();
@@ -332,7 +332,7 @@ impl MarkdownDocument {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::MarkdownParser;
+    use crate::Parser as MarkdownParser;
 
     #[test]
     fn wiki_links_are_excluded_from_code_html_frontmatter_and_escapes() {

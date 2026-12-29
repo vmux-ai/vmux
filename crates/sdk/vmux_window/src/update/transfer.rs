@@ -10,7 +10,7 @@ use bevy_ecs::prelude::*;
 use semver::Version;
 use serde::Deserialize;
 use vmux_ecs::{IoTask, JobWake, TaskError};
-use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest, RedirectPolicy};
+use vmux_http::client::{Client, ClientConfig, ClientRequest, RedirectPolicy};
 
 use super::minisign::VerifiedSignature;
 use super::storage::UpdateBundleInstaller;
@@ -68,7 +68,7 @@ struct PlatformEntry {
 
 struct UpdateHttpConfig;
 
-impl From<UpdateHttpConfig> for HttpClientConfig {
+impl From<UpdateHttpConfig> for ClientConfig {
     fn from(_: UpdateHttpConfig) -> Self {
         Self {
             connect_timeout: Duration::from_secs(10),
@@ -113,10 +113,10 @@ fn start_manifest(
             if pubkey.trim().is_empty() {
                 return Err("update public key is not configured".to_string());
             }
-            let client = HttpClient::new(HttpClientConfig::from(UpdateHttpConfig))
+            let client = Client::new(ClientConfig::from(UpdateHttpConfig))
                 .map_err(|error| error.to_string())?;
             let response = client
-                .send(HttpClientRequest::get(url))
+                .send(ClientRequest::get(url))
                 .map_err(|error| error.to_string())?
                 .error_for_status()
                 .map_err(|error| error.to_string())?;
@@ -221,10 +221,10 @@ fn start_download(
         let sender = checker.sender.clone();
         let waker = waker.clone();
         commands.entity(entity).insert(IoTask::spawn(async move {
-            let client = HttpClient::new(HttpClientConfig::from(UpdateHttpConfig))
+            let client = Client::new(ClientConfig::from(UpdateHttpConfig))
                 .map_err(|error| error.to_string())?;
             let mut response = client
-                .send(HttpClientRequest::get(url))
+                .send(ClientRequest::get(url))
                 .map_err(|error| error.to_string())?
                 .error_for_status()
                 .map_err(|error| error.to_string())?;

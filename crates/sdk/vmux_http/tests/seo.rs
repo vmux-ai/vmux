@@ -10,20 +10,15 @@ use http::{HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use tokio::sync::oneshot::Receiver;
 #[cfg(feature = "server")]
 use vmux_http::{
-    HttpCall, HttpReplyChannel, HttpRequest, HttpResponder, HttpResponse, HttpServerSet,
-    MiddlewarePlugin, OutboundResponse, RouteScope, SeoPlugin,
+    Call, HttpServerSet, MiddlewarePlugin, OutboundResponse, ReplyChannel, Request, Responder,
+    Response, RouteScope, SeoPlugin,
 };
 use vmux_http::{PageSeoMetadata, RobotsPolicy, RobotsTxt, SitemapEntry, SitemapXml};
 
 #[cfg(feature = "server")]
-fn spawn_request(
-    app: &mut App,
-    server: Entity,
-    method: Method,
-    uri: &str,
-) -> Receiver<HttpResponse> {
-    let channel = HttpReplyChannel::default();
-    let request = HttpRequest {
+fn spawn_request(app: &mut App, server: Entity, method: Method, uri: &str) -> Receiver<Response> {
+    let channel = ReplyChannel::default();
+    let request = Request {
         method,
         uri: uri.parse::<Uri>().expect("valid uri"),
         headers: HeaderMap::new(),
@@ -31,13 +26,13 @@ fn spawn_request(
         remote_addr: None,
     };
     app.world_mut()
-        .spawn((ChildOf(server), HttpCall(request), channel.responder));
+        .spawn((ChildOf(server), Call(request), channel.responder));
     channel.receiver
 }
 
 #[cfg(feature = "server")]
 fn page_handler(
-    requests: Query<(Entity, &HttpCall, &HttpResponder), Without<OutboundResponse>>,
+    requests: Query<(Entity, &Call, &Responder), Without<OutboundResponse>>,
     mut commands: Commands,
 ) {
     for (entity, call, responder) in &requests {
@@ -48,9 +43,9 @@ fn page_handler(
             let html = "<!doctype html><html><head><meta charset=\"utf-8\"></head><body><h1>About</h1></body></html>";
             commands
                 .entity(entity)
-                .insert(OutboundResponse(HttpResponse::html(StatusCode::OK, html)));
+                .insert(OutboundResponse(Response::html(StatusCode::OK, html)));
         } else if call.uri.path() == "/api/data" {
-            let resp = HttpResponse::text(StatusCode::OK, "{\"ok\":true}")
+            let resp = Response::text(StatusCode::OK, "{\"ok\":true}")
                 .with_header(CONTENT_TYPE, HeaderValue::from_static("application/json"));
             commands.entity(entity).insert(OutboundResponse(resp));
         }

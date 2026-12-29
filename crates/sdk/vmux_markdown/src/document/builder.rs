@@ -9,8 +9,8 @@ use super::frames::{Frame, FrameStack};
 use super::lines::{AnchorCandidate, SourceLines};
 use super::links::{LinkRecorder, LinkSpan};
 use super::{
-    Block, BlockAnchor, CodeBlock, DocumentLink, Heading, Inline, LinkSyntax, ListItem,
-    MarkdownDocument, PositionedBlock,
+    Block, BlockAnchor, CodeBlock, Document, DocumentLink, Heading, Inline, LinkSyntax, ListItem,
+    PositionedBlock,
 };
 
 pub(super) struct DocumentBuilder<'a> {
@@ -86,12 +86,12 @@ impl<'a> DocumentBuilder<'a> {
         self.ranges.record_completed(&self.frames, start, end);
     }
 
-    pub(super) fn finish(self, frontmatter: FrontmatterMetadata) -> MarkdownDocument {
+    pub(super) fn finish(self, frontmatter: FrontmatterMetadata) -> Document {
         let blocks = match self.frames.frames.into_iter().next() {
             Some(Frame::Doc(blocks)) => blocks,
             _ => Vec::new(),
         };
-        MarkdownDocument {
+        Document {
             frontmatter,
             blocks: self.ranges.position_blocks(&self.lines, blocks),
             headings: self.headings.headings,

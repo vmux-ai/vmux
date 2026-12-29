@@ -1,6 +1,6 @@
 pub use git_path::GitDiffPath;
-pub use hunk::{DiffHunk, HunkRange};
-pub use line::{ChangeKind, DiffStats, LineChange, LineDiff};
+pub use hunk::{Hunk, HunkRange};
+pub use line::{ChangeKind, LineChange, LineDiff, Stats};
 pub use side_by_side::{SideBySideDiff, SideBySideKind, SideBySideRow};
 pub use unified::{PatchSplit, UnifiedDiff, UnifiedDiffLine, UnifiedLineKind};
 pub use word::{InlineDiff, InlineSpan, WordDiff, WordSpan};

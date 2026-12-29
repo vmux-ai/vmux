@@ -9,7 +9,7 @@ use rustls::crypto::ring;
 use rustls::pki_types::PrivateKeyDer;
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use url::Url;
-use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest};
+use vmux_http::client::{Client, ClientConfig, ClientRequest};
 use zeroize::Zeroizing;
 
 use super::{Authorization, AuthorizedRequest, Get, LoopbackGet};
@@ -138,13 +138,13 @@ impl Drop for TlsFixture {
 fn credential_redirects_preserve_the_accepted_https_origin() {
     let fixture = TlsFixture::new(None);
     let request = fixture.request();
-    let mut config = HttpClientConfig::try_from(&request).unwrap();
+    let mut config = ClientConfig::try_from(&request).unwrap();
     config
         .extra_root_certs_der
         .push(fixture.certificate_der.clone());
-    let client = HttpClient::new(config).unwrap();
+    let client = Client::new(config).unwrap();
     let response = client
-        .send(HttpClientRequest::try_from(&request).unwrap())
+        .send(ClientRequest::try_from(&request).unwrap())
         .unwrap();
     let text = String::from_utf8(response.read_bounded(1024, "fixture").unwrap()).unwrap();
     assert_eq!(text, "fixture complete");
@@ -168,14 +168,14 @@ fn credential_redirects_refuse_a_different_origin_before_connecting() {
         rejected.local_addr().unwrap()
     )));
     let request = fixture.request();
-    let mut config = HttpClientConfig::try_from(&request).unwrap();
+    let mut config = ClientConfig::try_from(&request).unwrap();
     config
         .extra_root_certs_der
         .push(fixture.certificate_der.clone());
-    let client = HttpClient::new(config).unwrap();
+    let client = Client::new(config).unwrap();
     assert!(
         client
-            .send(HttpClientRequest::try_from(&request).unwrap())
+            .send(ClientRequest::try_from(&request).unwrap())
             .is_err()
     );
     assert_eq!(fixture.requests.lock().unwrap().len(), 1);
@@ -186,14 +186,14 @@ fn credential_redirects_refuse_a_different_origin_before_connecting() {
 fn credential_redirects_refuse_plain_http_before_connecting() {
     let fixture = TlsFixture::new(Some("http://127.0.0.1:0/next".into()));
     let request = fixture.request();
-    let mut config = HttpClientConfig::try_from(&request).unwrap();
+    let mut config = ClientConfig::try_from(&request).unwrap();
     config
         .extra_root_certs_der
         .push(fixture.certificate_der.clone());
-    let client = HttpClient::new(config).unwrap();
+    let client = Client::new(config).unwrap();
     assert!(
         client
-            .send(HttpClientRequest::try_from(&request).unwrap())
+            .send(ClientRequest::try_from(&request).unwrap())
             .is_err()
     );
     assert_eq!(fixture.connections.load(Ordering::Acquire), 1);
@@ -206,7 +206,7 @@ fn authorization_is_origin_bound_and_sensitive_at_the_http_boundary() {
     let authorization =
         Authorization::try_from((Zeroizing::new("test-secret".into()), origin)).unwrap();
     let url = Url::parse("https://API.GITHUB.COM:443/repos/example/releases").unwrap();
-    let request = HttpClientRequest::try_from(&Get {
+    let request = ClientRequest::try_from(&Get {
         url: url.to_string(),
         limit: 1024,
         authorization: Some(authorization.clone()),
@@ -221,7 +221,7 @@ fn authorization_is_origin_bound_and_sensitive_at_the_http_boundary() {
         "https://api.github.com:8443/releases",
     ] {
         assert!(
-            HttpClientRequest::try_from(&Get {
+            ClientRequest::try_from(&Get {
                 url: rejected.into(),
                 limit: 1024,
                 authorization: Some(authorization.clone())
@@ -240,12 +240,8 @@ fn invalid_credentials_do_not_enter_native_http_requests() {
     ))
     .unwrap();
     assert!(
-        AuthorizedRequest::try_from((
-            &authorization,
-            HttpClientRequest::get(origin.clone()),
-            &origin
-        ))
-        .is_err()
+        AuthorizedRequest::try_from((&authorization, ClientRequest::get(origin.clone()), &origin))
+            .is_err()
     );
     assert!(
         Authorization::try_from((
@@ -255,7 +251,7 @@ fn invalid_credentials_do_not_enter_native_http_requests() {
         .is_err()
     );
     assert!(
-        !HttpClientRequest::try_from(&Get {
+        !ClientRequest::try_from(&Get {
             url: "https://example.com/archive.zip".into(),
             limit: 1024,
             authorization: None

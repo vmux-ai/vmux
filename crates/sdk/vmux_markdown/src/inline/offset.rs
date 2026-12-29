@@ -1,6 +1,6 @@
 use pulldown_cmark::{Event, LinkType, Parser, Tag, TagEnd};
 
-use crate::MarkdownParser;
+use crate::Parser as MarkdownParser;
 
 pub(super) struct RenderedOffset<'a>(pub(super) &'a str);
 

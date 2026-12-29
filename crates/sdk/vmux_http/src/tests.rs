@@ -5,14 +5,14 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream as TokioTcpStream;
-use tokio::runtime::Runtime;
+use tokio::runtime::Runtime as AsyncRuntime;
 use tokio::sync::oneshot;
 use vmux_ecs::ShutdownRequest;
 use vmux_runner::HeadlessTokioRunner;
 
 use super::*;
 
-fn test_runtime() -> Runtime {
+fn test_runtime() -> AsyncRuntime {
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -60,11 +60,11 @@ struct EchoPayload {
     message: String,
 }
 
-fn handle_echo_requests(mut requests: Query<(&HttpCall, &mut HttpResponder)>) {
+fn handle_echo_requests(mut requests: Query<(&Call, &mut Responder)>) {
     for (request, mut responder) in &mut requests {
         if request.method == Method::GET && request.uri.path() == "/hello" {
             let query = request.uri.query().unwrap_or("");
-            let response = HttpResponse::text(StatusCode::OK, format!("hello:{query}"))
+            let response = Response::text(StatusCode::OK, format!("hello:{query}"))
                 .with_header("x-vmux-test", "ok");
             assert!(
                 responder
@@ -74,7 +74,7 @@ fn handle_echo_requests(mut requests: Query<(&HttpCall, &mut HttpResponder)>) {
             );
         } else if request.method == Method::POST && request.uri.path() == "/echo" {
             let payload: EchoPayload = serde_json::from_slice(&request.body).unwrap();
-            let response = HttpResponse::json(StatusCode::CREATED, &payload).unwrap();
+            let response = Response::json(StatusCode::CREATED, &payload).unwrap();
             assert!(
                 responder
                     .tx
@@ -86,7 +86,7 @@ fn handle_echo_requests(mut requests: Query<(&HttpCall, &mut HttpResponder)>) {
                 responder
                     .tx
                     .take()
-                    .is_some_and(|tx| tx.send(HttpResponse::not_found()).is_ok())
+                    .is_some_and(|tx| tx.send(Response::not_found()).is_ok())
             );
         }
     }
@@ -97,17 +97,17 @@ fn get_and_post_requests_roundtrip_through_ecs_systems() {
     let runtime = test_runtime();
     let mut app = App::new();
     app.add_plugins((HttpServerPlugin, HttpServerPlugin))
-        .insert_resource(HttpRuntime::new(runtime.handle().clone()))
+        .insert_resource(Runtime::new(runtime.handle().clone()))
         .add_systems(Update, handle_echo_requests.in_set(HttpServerSet::Serve));
 
     let server = app
         .world_mut()
-        .spawn(HttpServer::bind("127.0.0.1:0".parse().unwrap()))
+        .spawn(Server::bind("127.0.0.1:0".parse().unwrap()))
         .id();
     app.update();
     let addr = app
         .world()
-        .get::<HttpServerBound>(server)
+        .get::<ServerBound>(server)
         .expect("server bound")
         .0;
 
@@ -164,7 +164,7 @@ fn get_and_post_requests_roundtrip_through_ecs_systems() {
     app.update();
     let remaining = app
         .world_mut()
-        .query_filtered::<Entity, With<HttpCall>>()
+        .query_filtered::<Entity, With<Call>>()
         .iter(app.world())
         .count();
     assert_eq!(remaining, 0);
@@ -173,7 +173,7 @@ fn get_and_post_requests_roundtrip_through_ecs_systems() {
     wait_port_closed(addr);
 }
 
-fn despawn_unhandled_requests(requests: Query<Entity, With<HttpCall>>, mut commands: Commands) {
+fn despawn_unhandled_requests(requests: Query<Entity, With<Call>>, mut commands: Commands) {
     for entity in &requests {
         commands.entity(entity).despawn();
     }
@@ -193,10 +193,10 @@ fn despawning_unhandled_request_sends_500_instead_of_hanging() {
 
     let server = app
         .world_mut()
-        .spawn(HttpServer::from_listener(listener).with_runtime(runtime.handle().clone()))
+        .spawn(Server::from_listener(listener).with_runtime(runtime.handle().clone()))
         .id();
     app.update();
-    assert_eq!(app.world().get::<HttpServerBound>(server).unwrap().0, addr);
+    assert_eq!(app.world().get::<ServerBound>(server).unwrap().0, addr);
 
     let client = std::thread::spawn(move || {
         send_raw_http(
@@ -228,7 +228,7 @@ struct DelayedReply {
 }
 
 fn publish_bound_addr(
-    bound: Query<&HttpServerBound, Added<HttpServerBound>>,
+    bound: Query<&ServerBound, Added<ServerBound>>,
     mut state: ResMut<DelayedReply>,
 ) {
     for bound in &bound {
@@ -239,7 +239,7 @@ fn publish_bound_addr(
 }
 
 fn hold_then_reply_during_shutdown(
-    mut requests: Query<(&HttpCall, &mut HttpResponder)>,
+    mut requests: Query<(&Call, &mut Responder)>,
     mut state: ResMut<DelayedReply>,
     mut shutdown: MessageWriter<ShutdownRequest>,
 ) {
@@ -253,7 +253,7 @@ fn hold_then_reply_during_shutdown(
         {
             state.release_rx = None;
             if let Some(tx) = responder.tx.take() {
-                let _ = tx.send(HttpResponse::text(StatusCode::OK, "drained-ok"));
+                let _ = tx.send(Response::text(StatusCode::OK, "drained-ok"));
             }
         }
     }
@@ -269,7 +269,7 @@ fn graceful_shutdown_drains_in_flight_request_and_closes_port() {
 
     let mut app = App::new();
     app.add_plugins((ShutdownPlugin, HttpServerPlugin))
-        .insert_resource(HttpRuntime::new(runtime.handle().clone()))
+        .insert_resource(Runtime::new(runtime.handle().clone()))
         .insert_resource(DelayedReply {
             addr_tx: Some(addr_tx),
             release_rx: Some(release_rx),
@@ -280,7 +280,7 @@ fn graceful_shutdown_drains_in_flight_request_and_closes_port() {
             (publish_bound_addr, hold_then_reply_during_shutdown).in_set(HttpServerSet::Serve),
         );
     app.world_mut()
-        .spawn(HttpServer::bind("127.0.0.1:0".parse().unwrap()));
+        .spawn(Server::bind("127.0.0.1:0".parse().unwrap()));
 
     let client_handle = runtime.spawn(async move {
         let addr = addr_rx.await.unwrap();
@@ -317,10 +317,10 @@ fn missing_runtime_records_server_error() {
     app.add_plugins(HttpServerPlugin);
     let server = app
         .world_mut()
-        .spawn(HttpServer::bind("127.0.0.1:0".parse().unwrap()))
+        .spawn(Server::bind("127.0.0.1:0".parse().unwrap()))
         .id();
     app.update();
-    assert!(app.world().get::<HttpServerBound>(server).is_none());
+    assert!(app.world().get::<ServerBound>(server).is_none());
     let error = app.world().get::<HttpServerError>(server).unwrap();
     assert!(error.0.contains("tokio runtime"));
 }
@@ -330,16 +330,16 @@ fn oversized_request_body_returns_413_without_spawning_entity() {
     let runtime = test_runtime();
     let mut app = App::new();
     app.add_plugins(HttpServerPlugin)
-        .insert_resource(HttpRuntime::new(runtime.handle().clone()));
+        .insert_resource(Runtime::new(runtime.handle().clone()));
 
     let server = app
         .world_mut()
-        .spawn(HttpServer::bind("127.0.0.1:0".parse().unwrap()).with_max_body_bytes(4))
+        .spawn(Server::bind("127.0.0.1:0".parse().unwrap()).with_max_body_bytes(4))
         .id();
     app.update();
     let addr = app
         .world()
-        .get::<HttpServerBound>(server)
+        .get::<ServerBound>(server)
         .expect("server bound")
         .0;
 
@@ -354,7 +354,7 @@ fn oversized_request_body_returns_413_without_spawning_entity() {
     app.update();
     assert_eq!(
         app.world_mut()
-            .query_filtered::<Entity, With<HttpCall>>()
+            .query_filtered::<Entity, With<Call>>()
             .iter(app.world())
             .count(),
         0
@@ -370,10 +370,7 @@ struct HoldGate {
     release_rx: Option<oneshot::Receiver<()>>,
 }
 
-fn handle_gated_requests(
-    mut requests: Query<(&HttpCall, &mut HttpResponder)>,
-    mut gate: ResMut<HoldGate>,
-) {
+fn handle_gated_requests(mut requests: Query<(&Call, &mut Responder)>, mut gate: ResMut<HoldGate>) {
     for (request, mut responder) in &mut requests {
         if request.uri.path() == "/hold" {
             if let Some(tx) = gate.arrived_tx.take() {
@@ -384,18 +381,18 @@ fn handle_gated_requests(
             {
                 gate.release_rx = None;
                 if let Some(tx) = responder.tx.take() {
-                    let _ = tx.send(HttpResponse::text(StatusCode::OK, "released"));
+                    let _ = tx.send(Response::text(StatusCode::OK, "released"));
                 }
             }
         } else if let Some(tx) = responder.tx.take() {
-            let _ = tx.send(HttpResponse::text(StatusCode::OK, "pong"));
+            let _ = tx.send(Response::text(StatusCode::OK, "pong"));
         }
     }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn max_connections_rejects_excess_and_recovers_after_close() {
-    let clamped = HttpServer::bind("127.0.0.1:0".parse().unwrap()).with_max_connections(0);
+    let clamped = Server::bind("127.0.0.1:0".parse().unwrap()).with_max_connections(0);
     assert_eq!(clamped.max_connections, Some(1));
 
     let (arrived_tx, arrived_rx) = oneshot::channel();
@@ -406,7 +403,7 @@ async fn max_connections_rejects_excess_and_recovers_after_close() {
     let (addr_tx, addr_rx) = oneshot::channel();
     let mut app = App::new();
     app.add_plugins((ShutdownPlugin, HttpServerPlugin))
-        .insert_resource(HttpRuntime::new(Handle::current()))
+        .insert_resource(Runtime::new(Handle::current()))
         .insert_resource(DelayedReply {
             addr_tx: Some(addr_tx),
             release_rx: None,
@@ -421,7 +418,7 @@ async fn max_connections_rejects_excess_and_recovers_after_close() {
             (publish_bound_addr, handle_gated_requests).in_set(HttpServerSet::Serve),
         );
     app.world_mut()
-        .spawn(HttpServer::bind("127.0.0.1:0".parse().unwrap()).with_max_connections(1));
+        .spawn(Server::bind("127.0.0.1:0".parse().unwrap()).with_max_connections(1));
 
     let driver_handle = handle.clone();
     let client_task = tokio::spawn(async move {
@@ -491,7 +488,7 @@ async fn max_connections_rejects_excess_and_recovers_after_close() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn request_timeout_returns_504_on_stalled_handler_and_408_on_stalled_body() {
-    let server_spec = HttpServer::bind("127.0.0.1:0".parse().unwrap())
+    let server_spec = Server::bind("127.0.0.1:0".parse().unwrap())
         .with_request_timeout(Duration::from_millis(80))
         .with_header_read_timeout(Duration::from_millis(80));
     assert_eq!(server_spec.request_timeout, Some(Duration::from_millis(80)));
@@ -506,7 +503,7 @@ async fn request_timeout_returns_504_on_stalled_handler_and_408_on_stalled_body(
 
     let mut app = App::new();
     app.add_plugins((ShutdownPlugin, HttpServerPlugin))
-        .insert_resource(HttpRuntime::new(Handle::current()))
+        .insert_resource(Runtime::new(Handle::current()))
         .insert_resource(DelayedReply {
             addr_tx: Some(addr_tx),
             release_rx: None,
@@ -570,7 +567,7 @@ async fn request_timeout_returns_504_on_stalled_handler_and_408_on_stalled_body(
     let addr = client_task.await.unwrap();
     assert_eq!(
         app.world_mut()
-            .query_filtered::<Entity, With<HttpCall>>()
+            .query_filtered::<Entity, With<Call>>()
             .iter(app.world())
             .count(),
         0
@@ -579,17 +576,17 @@ async fn request_timeout_returns_504_on_stalled_handler_and_408_on_stalled_body(
 }
 
 fn serve_async_roundtrip(
-    mut requests: Query<(&HttpCall, &mut HttpResponder)>,
+    mut requests: Query<(&Call, &mut Responder)>,
     mut shutdown: MessageWriter<ShutdownRequest>,
 ) {
     for (request, mut responder) in &mut requests {
         if request.uri.path() == "/ping" {
             if let Some(tx) = responder.tx.take() {
-                let _ = tx.send(HttpResponse::text(StatusCode::OK, "async-pong"));
+                let _ = tx.send(Response::text(StatusCode::OK, "async-pong"));
             }
             shutdown.write(ShutdownRequest::success());
         } else if let Some(tx) = responder.tx.take() {
-            let _ = tx.send(HttpResponse::not_found());
+            let _ = tx.send(Response::not_found());
         }
     }
 }
@@ -602,7 +599,7 @@ async fn run_async_drives_http_server_inside_tokio_test() {
 
     let mut app = App::new();
     app.add_plugins((ShutdownPlugin, HttpServerPlugin))
-        .insert_resource(HttpRuntime::new(Handle::current()))
+        .insert_resource(Runtime::new(Handle::current()))
         .insert_resource(DelayedReply {
             addr_tx: Some(addr_tx),
             release_rx: None,
@@ -613,7 +610,7 @@ async fn run_async_drives_http_server_inside_tokio_test() {
             (publish_bound_addr, serve_async_roundtrip).in_set(HttpServerSet::Serve),
         );
     app.world_mut()
-        .spawn(HttpServer::bind("127.0.0.1:0".parse().unwrap()));
+        .spawn(Server::bind("127.0.0.1:0".parse().unwrap()));
 
     let client_task = tokio::spawn(async move {
         let addr = addr_rx.await.unwrap();
@@ -641,8 +638,8 @@ fn http_server_binds_without_manual_http_runtime() {
     app.add_plugins((TokioRuntimePlugin::default(), HttpServerPlugin));
     let server = app
         .world_mut()
-        .spawn(HttpServer::bind("127.0.0.1:0".parse().unwrap()))
+        .spawn(Server::bind("127.0.0.1:0".parse().unwrap()))
         .id();
     app.update();
-    assert!(app.world().get::<HttpServerBound>(server).is_some());
+    assert!(app.world().get::<ServerBound>(server).is_some());
 }

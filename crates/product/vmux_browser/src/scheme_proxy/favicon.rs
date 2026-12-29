@@ -8,7 +8,7 @@ use bevy_ecs::prelude::*;
 use vmux_cef::core::prelude::{Responser, SchemeResponse};
 use vmux_channel::{ChannelReceiver, ChannelSender};
 use vmux_ecs::JobWake;
-use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest, RedirectPolicy};
+use vmux_http::client::{Client, ClientConfig, ClientRequest, RedirectPolicy};
 use vmux_job::blocking::{BlockingPool, BlockingTask};
 use vmux_path::{AtomicFile, BoundedFile};
 use vmux_profile::{Paths, SessionEnvironment};
@@ -27,7 +27,7 @@ pub(crate) struct FaviconProxyPlugin;
 impl Plugin for FaviconProxyPlugin {
     fn build(&self, app: &mut App) {
         let (sender, receiver) = ChannelSender::unbounded();
-        let client = HttpClient::new(HttpClientConfig {
+        let client = Client::new(ClientConfig {
             connect_timeout: Duration::from_secs(3),
             timeout: Duration::from_secs(5),
             user_agent: Some(concat!("Vmux/", env!("CARGO_PKG_VERSION")).into()),
@@ -74,7 +74,7 @@ struct FaviconProxyReceiver(ChannelReceiver<FaviconProxyEnvelope>);
 #[derive(Resource)]
 struct FaviconProxyRuntime {
     pool: BlockingPool,
-    client: Option<HttpClient>,
+    client: Option<Client>,
 }
 
 #[derive(Component)]
@@ -154,9 +154,9 @@ impl FaviconProxyRequest {
         urls
     }
 
-    fn fetch_candidate(client: &HttpClient, url: &str) -> Option<(Vec<u8>, &'static str)> {
+    fn fetch_candidate(client: &Client, url: &str) -> Option<(Vec<u8>, &'static str)> {
         let parsed = url::Url::parse(url).ok()?;
-        let response = client.send(HttpClientRequest::get(parsed)).ok()?;
+        let response = client.send(ClientRequest::get(parsed)).ok()?;
         if !response.status().is_success() {
             return None;
         }
@@ -165,7 +165,7 @@ impl FaviconProxyRequest {
         Some((bytes, mime))
     }
 
-    fn load_or_fetch(&self, client: Option<&HttpClient>) -> Option<(Vec<u8>, &'static str)> {
+    fn load_or_fetch(&self, client: Option<&Client>) -> Option<(Vec<u8>, &'static str)> {
         let paths = Paths::current();
         let cache = paths
             .shared_data()

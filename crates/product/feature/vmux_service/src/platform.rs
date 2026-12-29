@@ -5,7 +5,7 @@ use std::pin::Pin;
 use std::process::Child;
 
 #[cfg(not(target_os = "windows"))]
-use vmux_process::{ProcessSignal, ProcessSignalError, SignalDelivery};
+use vmux_process::{ProcessSignalError, Signal, SignalDelivery};
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 pub(crate) use fallback::{
@@ -67,7 +67,7 @@ type SignalFn = fn(u32) -> Result<SignalDelivery, ProcessSignalError>;
 #[cfg(not(target_os = "windows"))]
 impl From<i32> for ProcessAlive {
     fn from(pid: i32) -> Self {
-        Self(u32::try_from(pid).is_ok_and(ProcessSignal::is_alive))
+        Self(u32::try_from(pid).is_ok_and(Signal::is_alive))
     }
 }
 
@@ -108,7 +108,7 @@ impl TryFrom<i32> for ProcessTerminated {
     type Error = io::Error;
 
     fn try_from(pid: i32) -> io::Result<Self> {
-        let _ = ProcessSignaled::try_from((pid, ProcessSignal::terminate as SignalFn))?;
+        let _ = ProcessSignaled::try_from((pid, Signal::terminate as SignalFn))?;
         Ok(Self(()))
     }
 }
@@ -118,7 +118,7 @@ impl TryFrom<i32> for ProcessKilled {
     type Error = io::Error;
 
     fn try_from(pid: i32) -> io::Result<Self> {
-        let _ = ProcessSignaled::try_from((pid, ProcessSignal::kill as SignalFn))?;
+        let _ = ProcessSignaled::try_from((pid, Signal::kill as SignalFn))?;
         Ok(Self(()))
     }
 }

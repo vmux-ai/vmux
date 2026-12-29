@@ -1,6 +1,6 @@
 use crate::lsp::client::ServerClient;
 use crate::lsp::semantic::SemanticLegend;
-use crate::lsp::uri::LspFileUri;
+use crate::lsp::uri::FileUri as LspFileUri;
 use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
