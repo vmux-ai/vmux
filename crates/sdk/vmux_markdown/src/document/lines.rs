@@ -1,3 +1,5 @@
+use std::ops::Index;
+
 use super::BlockAnchor;
 
 pub(super) struct SourceLines<'a> {
@@ -26,8 +28,12 @@ impl<'a> SourceLines<'a> {
             Err(index) => index.saturating_sub(1) as u32,
         }
     }
+}
 
-    pub(super) fn line_bounds(&self, line: u32) -> (usize, usize) {
+impl Index<u32> for SourceLines<'_> {
+    type Output = str;
+
+    fn index(&self, line: u32) -> &Self::Output {
         let idx = line as usize;
         let start = self.starts.get(idx).copied().unwrap_or(0);
         let end = self
@@ -35,13 +41,10 @@ impl<'a> SourceLines<'a> {
             .get(idx + 1)
             .copied()
             .unwrap_or(self.source.len());
-        (start, end)
-    }
-
-    pub(super) fn line_text(&self, line: u32) -> &'a str {
-        let (start, end) = self.line_bounds(line);
-        let slice = self.source.get(start..end).unwrap_or("");
-        slice.trim_end_matches(['\r', '\n'])
+        self.source
+            .get(start..end)
+            .unwrap_or("")
+            .trim_end_matches(['\r', '\n'])
     }
 }
 
@@ -57,7 +60,9 @@ impl AnchorCandidate {
             return;
         }
         let line = lines.offset_to_line(self.end.saturating_sub(1));
-        let (line_start, line_end) = lines.line_bounds(line);
+        let idx = line as usize;
+        let line_start = lines.starts.get(idx).copied().unwrap_or(0);
+        let line_end = lines.starts.get(idx + 1).copied().unwrap_or(source.len());
         let line_slice = source
             .get(line_start..line_end)
             .unwrap_or_default()

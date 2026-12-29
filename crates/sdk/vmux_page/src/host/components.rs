@@ -99,7 +99,8 @@ impl Command for AttachHostedPage {
             }
             world
                 .non_send_mut::<crate::PageCatalog>()
-                .register_hosted(self.entity, self.page);
+                .hosted
+                .insert(self.entity, self.page);
         }
     }
 }

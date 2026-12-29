@@ -21,7 +21,7 @@ pub struct PageRegistrationId(pub usize);
 #[derive(Default)]
 pub struct PageCatalog {
     registrations: Vec<(&'static Page, Option<ReadInstance>)>,
-    hosted: HashMap<Entity, &'static Page>,
+    pub(crate) hosted: HashMap<Entity, &'static Page>,
     startup: Option<&'static Page>,
 }
 
@@ -45,10 +45,6 @@ impl PageCatalog {
             Some(read) => read(entity),
             None => Instance::default(),
         }
-    }
-
-    pub fn register_hosted(&mut self, entity: Entity, page: &'static Page) {
-        self.hosted.insert(entity, page);
     }
 
     pub fn hosted(&self, entity: Entity) -> Option<&'static Page> {

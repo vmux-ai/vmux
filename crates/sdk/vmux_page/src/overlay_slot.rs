@@ -40,10 +40,6 @@ impl PartialEq for LayoutOverlayRenderers {
 }
 
 impl LayoutOverlayRenderers {
-    pub fn insert(&self, id: &'static str, render: LayoutOverlayRenderer) {
-        self.0.borrow_mut().insert(id, render);
-    }
-
     pub fn get(&self, id: &str) -> Option<LayoutOverlayRenderer> {
         self.0.borrow().get(id).copied()
     }
@@ -65,6 +61,8 @@ impl Plugin for LayoutOverlayPlugin {
         app.init_non_send::<LayoutOverlayRenderers>();
         app.world()
             .non_send::<LayoutOverlayRenderers>()
+            .0
+            .borrow_mut()
             .insert(self.id, self.render);
         let already_registered = app
             .world_mut()

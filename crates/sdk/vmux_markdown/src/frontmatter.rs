@@ -23,8 +23,8 @@ pub enum PropertyKind {
     Tags,
 }
 
-impl PropertyKind {
-    fn infer(key: &str, plain: Option<&str>, values: &[String], is_list: bool) -> Self {
+impl From<(&str, Option<&str>, &[String], bool)> for PropertyKind {
+    fn from((key, plain, values, is_list): (&str, Option<&str>, &[String], bool)) -> Self {
         if key.eq_ignore_ascii_case("tag") || key.eq_ignore_ascii_case("tags") {
             return Self::Tags;
         }
@@ -40,7 +40,15 @@ impl PropertyKind {
                 return Self::Number;
             }
         }
-        if values.first().is_some_and(|value| Self::is_iso_date(value)) {
+        if values.first().is_some_and(|value| {
+            let bytes = value.as_bytes();
+            bytes.len() >= 10
+                && bytes[4] == b'-'
+                && bytes[7] == b'-'
+                && bytes[..4].iter().all(u8::is_ascii_digit)
+                && bytes[5..7].iter().all(u8::is_ascii_digit)
+                && bytes[8..10].iter().all(u8::is_ascii_digit)
+        }) {
             return Self::Date;
         }
         if values
@@ -50,16 +58,6 @@ impl PropertyKind {
             return Self::Link;
         }
         Self::Text
-    }
-
-    fn is_iso_date(value: &str) -> bool {
-        let bytes = value.as_bytes();
-        bytes.len() >= 10
-            && bytes[4] == b'-'
-            && bytes[7] == b'-'
-            && bytes[..4].iter().all(u8::is_ascii_digit)
-            && bytes[5..7].iter().all(u8::is_ascii_digit)
-            && bytes[8..10].iter().all(u8::is_ascii_digit)
     }
 }
 
@@ -72,17 +70,29 @@ pub struct FrontmatterProperty {
     pub end: usize,
 }
 
-impl FrontmatterProperty {
-    fn from_entry(
-        entry: &ParsedEntry,
-        next_key_line: Option<usize>,
-        bounds: &FrontmatterBounds,
-        line_starts: &[usize],
-        editable: bool,
-    ) -> Option<Self> {
+impl
+    TryFrom<(
+        &ParsedEntry,
+        Option<usize>,
+        &FrontmatterBounds,
+        &[usize],
+        bool,
+    )> for FrontmatterProperty
+{
+    type Error = ();
+
+    fn try_from(
+        (entry, next_key_line, bounds, line_starts, editable): (
+            &ParsedEntry,
+            Option<usize>,
+            &FrontmatterBounds,
+            &[usize],
+            bool,
+        ),
+    ) -> Result<Self, Self::Error> {
         let key = entry.key.trim();
         if key.is_empty() {
-            return None;
+            return Err(());
         }
         let (start, end) = if editable {
             let start = line_starts
@@ -97,12 +107,12 @@ impl FrontmatterProperty {
         } else {
             (bounds.yaml_start, bounds.yaml_start)
         };
-        let kind = PropertyKind::infer(
+        let kind = PropertyKind::from((
             key,
             entry.plain_scalar.as_deref(),
-            &entry.values,
+            entry.values.as_slice(),
             entry.is_list,
-        );
+        ));
         let mut values = entry.values.clone();
         if kind == PropertyKind::Tags {
             values = values
@@ -111,7 +121,7 @@ impl FrontmatterProperty {
                 .filter(|value| !value.is_empty())
                 .collect();
         }
-        Some(Self {
+        Ok(Self {
             key: key.to_string(),
             kind,
             values,
@@ -152,22 +162,29 @@ impl FrontmatterMetadata {
         let yaml = source
             .get(bounds.yaml_start..bounds.yaml_end)
             .unwrap_or_default();
-        let (entries, yaml_valid) = YamlCollector::parse_entries(yaml);
+        let parsed = YamlCollector::from(yaml);
+        let entries = parsed.entries;
         let yaml_line_starts = bounds.line_starts(yaml);
-        let editable = Self::is_block_editable(yaml, &entries, yaml_valid);
+        let trimmed = yaml.trim_start();
+        let editable = parsed.valid
+            && !trimmed.starts_with('{')
+            && !trimmed.starts_with('[')
+            && entries
+                .windows(2)
+                .all(|pair| pair[0].key_line < pair[1].key_line);
         let mut title = String::new();
         let mut aliases = Vec::new();
         let mut properties = Vec::new();
         let mut title_line = None;
         for (index, entry) in entries.iter().enumerate() {
             let next_line = entries.get(index + 1).map(|next| next.key_line);
-            let Some(property) = FrontmatterProperty::from_entry(
+            let Ok(property) = FrontmatterProperty::try_from((
                 entry,
                 next_line,
                 &bounds,
-                &yaml_line_starts,
+                yaml_line_starts.as_slice(),
                 editable,
-            ) else {
+            )) else {
                 continue;
             };
             if title.is_empty() && property.key.eq_ignore_ascii_case("title") {
@@ -217,18 +234,5 @@ impl FrontmatterMetadata {
             end: content_end,
             present: false,
         }
-    }
-
-    fn is_block_editable(yaml: &str, entries: &[ParsedEntry], yaml_valid: bool) -> bool {
-        if !yaml_valid {
-            return false;
-        }
-        let trimmed = yaml.trim_start();
-        if trimmed.starts_with('{') || trimmed.starts_with('[') {
-            return false;
-        }
-        entries
-            .windows(2)
-            .all(|pair| pair[0].key_line < pair[1].key_line)
     }
 }

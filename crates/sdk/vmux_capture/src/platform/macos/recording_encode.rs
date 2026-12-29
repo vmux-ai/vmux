@@ -2,10 +2,11 @@ use std::path::PathBuf;
 use std::sync::mpsc::SyncSender;
 use std::time::Instant;
 
+use objc2_av_foundation::AVAssetWriterStatus;
 use objc2_core_media::{CMSampleBuffer, CMTime};
 use vmux_ecs::time::Clock;
 
-use super::av_writer::{AvWriter, AvWriterConfig, AvWriterFinish};
+use super::av_writer::{AvWriter, AvWriterConfig, AvWriterFinish, SendCell};
 use super::pixel_buffer::BgraPixelBuffer;
 use crate::platform::gif_encode::{GifFrame, GifSampling, GifScaleInput};
 
@@ -62,61 +63,77 @@ impl TryFrom<EncodeConfig> for EncodeState {
     }
 }
 
-impl EncodeState {
-    pub(super) fn append_sample(&mut self, sample: &CMSampleBuffer) {
-        if self.finished {
-            return;
-        }
-        let Some(image_buffer) = (unsafe { sample.image_buffer() }) else {
-            return;
-        };
-        let pts = unsafe { sample.presentation_time_stamp() };
-
-        if self.paused {
-            if self.pause_anchor.is_none() {
-                self.pause_anchor = Some(pts);
+impl<'a> Extend<&'a CMSampleBuffer> for EncodeState {
+    fn extend<T: IntoIterator<Item = &'a CMSampleBuffer>>(&mut self, samples: T) {
+        for sample in samples {
+            if self.finished {
+                return;
             }
-            return;
-        }
-        if let Some(anchor) = self.pause_anchor.take() {
-            let gap = unsafe { pts.subtract(anchor) };
-            self.pts_offset = unsafe { self.pts_offset.add(gap) };
-        }
-        let adj = unsafe { pts.subtract(self.pts_offset) };
+            let Some(image_buffer) = (unsafe { sample.image_buffer() }) else {
+                continue;
+            };
+            let pts = unsafe { sample.presentation_time_stamp() };
 
-        if !self.started_session {
-            self.writer.start_session(adj);
-            self.started_session = true;
-        }
-        if self.writer.append_pixel_buffer(&image_buffer, adj) {
-            self.appended += 1;
-        }
+            if self.paused {
+                if self.pause_anchor.is_none() {
+                    self.pause_anchor = Some(pts);
+                }
+                continue;
+            }
+            if let Some(anchor) = self.pause_anchor.take() {
+                let gap = unsafe { pts.subtract(anchor) };
+                self.pts_offset = unsafe { self.pts_offset.add(gap) };
+            }
+            let adj = unsafe { pts.subtract(self.pts_offset) };
 
-        if let Some(gif_tx) = self.gif_tx.clone() {
-            let elapsed_ms = Clock::real().elapsed_since(self.start).as_millis() as u64;
-            if GifSampling::new(elapsed_ms, self.last_gif_ms, self.gif_fps).should_sample() {
-                self.last_gif_ms = Some(elapsed_ms);
-                if let Ok(bgra) = BgraPixelBuffer::try_from(&*image_buffer)
-                    && let Ok(frame) = GifFrame::try_from(GifScaleInput {
-                        width: bgra.width,
-                        height: bgra.height,
-                        bgra: bgra.bytes,
-                        max_edge: self.gif_max_edge,
-                    })
-                {
-                    let _ = gif_tx.try_send(frame);
+            if !self.started_session {
+                unsafe { self.writer.writer.0.startSessionAtSourceTime(adj) };
+                self.started_session = true;
+            }
+            if unsafe { self.writer.input.0.isReadyForMoreMediaData() }
+                && unsafe {
+                    self.writer
+                        .adaptor
+                        .0
+                        .appendPixelBuffer_withPresentationTime(&image_buffer, adj)
+                }
+            {
+                self.appended += 1;
+            }
+
+            if let Some(gif_tx) = self.gif_tx.clone() {
+                let elapsed_ms = Clock::real().elapsed_since(self.start).as_millis() as u64;
+                if GifSampling::new(elapsed_ms, self.last_gif_ms, self.gif_fps).should_sample() {
+                    self.last_gif_ms = Some(elapsed_ms);
+                    if let Ok(bgra) = BgraPixelBuffer::try_from(&*image_buffer)
+                        && let Ok(frame) = GifFrame::try_from(GifScaleInput {
+                            width: bgra.width,
+                            height: bgra.height,
+                            bgra: bgra.bytes,
+                            max_edge: self.gif_max_edge,
+                        })
+                    {
+                        let _ = gif_tx.try_send(frame);
+                    }
                 }
             }
         }
     }
+}
 
-    pub(super) fn begin_finish(&mut self) -> (u64, AvWriterFinish) {
-        self.finished = true;
-        self.gif_tx = None;
-        if self.appended > 0 {
-            self.writer.mark_finished_if_writing();
+impl From<&mut EncodeState> for AvWriterFinish {
+    fn from(state: &mut EncodeState) -> Self {
+        state.finished = true;
+        state.gif_tx = None;
+        if state.appended > 0
+            && unsafe { state.writer.writer.0.status() } == AVAssetWriterStatus::Writing
+        {
+            unsafe { state.writer.input.0.markAsFinished() };
         }
-        (self.appended, self.writer.finish_handle())
+        Self {
+            appended: state.appended,
+            writer: SendCell(state.writer.writer.0.clone()),
+        }
     }
 }
 
@@ -241,10 +258,10 @@ mod tests {
             gif_max_edge: 64,
         })
         .unwrap();
-        active.append_sample(sample.as_ref());
+        active.extend([sample.as_ref()]);
         assert!(active.started_session);
         assert_eq!(active.appended, 1);
-        active.writer.finish_handle().cancel();
+        unsafe { active.writer.writer.0.cancelWriting() };
 
         let mut finished = EncodeState::try_from(EncodeConfig {
             temp_mp4: dir.path().join("finished.mp4"),
@@ -257,9 +274,9 @@ mod tests {
             gif_max_edge: 64,
         })
         .unwrap();
-        let (_, handle) = finished.begin_finish();
-        handle.cancel();
-        finished.append_sample(sample.as_ref());
+        let handle = AvWriterFinish::from(&mut finished);
+        unsafe { handle.writer.0.cancelWriting() };
+        finished.extend([sample.as_ref()]);
         assert!(!finished.started_session);
         assert_eq!(finished.appended, 0);
     }

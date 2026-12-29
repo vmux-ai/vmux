@@ -1,5 +1,6 @@
 use std::fs::OpenOptions;
 use std::io::BufWriter;
+use std::iter::once;
 use std::sync::mpsc::sync_channel;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
@@ -10,6 +11,7 @@ use dispatch2::{DispatchQueue, DispatchRetained};
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{AllocAnyThread, DefinedClass, define_class, msg_send};
+use objc2_av_foundation::{AVAssetWriter, AVAssetWriterStatus};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_media::{CMSampleBuffer, CMTime};
 use objc2_foundation::NSError;
@@ -19,7 +21,7 @@ use objc2_screen_capture_kit::{
 };
 use vmux_ecs::time::Clock;
 
-use super::av_writer::SendCell;
+use super::av_writer::{AvWriterFinish, SendCell};
 use super::recording_encode::{EncodeConfig, EncodeState};
 use super::{NativeWindow, ScreenCaptureAccess};
 use crate::platform::gif_encode::{GifEncoder, GifFrame};
@@ -56,14 +58,20 @@ impl RecordingHandle {
         let window_id = NativeWindow(request.window)
             .number()
             .ok_or("cannot resolve native window")?;
-        let setup = StreamSetup {
-            window_id,
-            request,
-            completion,
-        };
         let handler = RcBlock::new(
             move |content: *mut SCShareableContent, _error: *mut NSError| {
-                setup.start(content);
+                if let Err((handle, error)) = SendCell::<Retained<SCStream>>::try_from((
+                    window_id,
+                    &request,
+                    &completion,
+                    content,
+                )) {
+                    completion.opened(Opened {
+                        attempt: request.attempt,
+                        handle,
+                        result: Err(error),
+                    });
+                }
             },
         );
         unsafe { SCShareableContent::getShareableContentWithCompletionHandler(&handler) };
@@ -113,11 +121,11 @@ impl RecordingHandle {
                         (*error).localizedDescription()
                     }))
                 };
-                callback_state.clone().finish_writer(error);
+                let _ = AvWriterFinish::from((callback_state.clone(), error));
             });
             unsafe { stream.0.stopCaptureWithCompletionHandler(Some(&completion)) };
         } else {
-            state.finish_writer(None);
+            let _ = AvWriterFinish::from((state, None));
         }
     }
 }
@@ -152,7 +160,7 @@ define_class!(
                 .encode
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .append_sample(sample);
+                .extend(once(sample));
         }
     }
 );
@@ -209,18 +217,78 @@ impl TryFrom<(&OpenRequest, Completion)> for RecordingState {
     }
 }
 
-impl RecordingState {
-    fn attach(self: Arc<Self>, filter: &SCContentFilter, configuration: &SCStreamConfiguration) {
+impl TryFrom<(u32, *mut SCShareableContent)> for SendCell<Retained<SCContentFilter>> {
+    type Error = String;
+
+    fn try_from((window_id, content): (u32, *mut SCShareableContent)) -> Result<Self, Self::Error> {
+        if content.is_null() {
+            return Err("SCShareableContent unavailable".into());
+        }
+        let content = unsafe { &*content };
+        let windows = unsafe { content.windows() };
+        let Some(window) = windows
+            .iter()
+            .find(|window| unsafe { window.windowID() } == window_id)
+        else {
+            return Err("vmux window not shareable".into());
+        };
+        Ok(Self(unsafe {
+            SCContentFilter::initWithDesktopIndependentWindow(SCContentFilter::alloc(), &window)
+        }))
+    }
+}
+
+impl From<&OpenRequest> for SendCell<Retained<SCStreamConfiguration>> {
+    fn from(request: &OpenRequest) -> Self {
+        let config = unsafe { SCStreamConfiguration::new() };
+        unsafe {
+            config.setWidth(request.width as usize);
+            config.setHeight(request.height as usize);
+            config.setPixelFormat(PIXEL_FORMAT_BGRA);
+            config.setMinimumFrameInterval(CMTime::new(1, request.frame_rate as i32));
+            config.setShowsCursor(request.show_cursor);
+            config.setQueueDepth(6);
+            if let Some(crop) = request.crop {
+                config.setSourceRect(CGRect::new(
+                    CGPoint::new(crop.x as f64 / request.scale, crop.y as f64 / request.scale),
+                    CGSize::new(crop.w as f64 / request.scale, crop.h as f64 / request.scale),
+                ));
+            }
+        }
+        Self(config)
+    }
+}
+
+impl TryFrom<(u32, &OpenRequest, &Completion, *mut SCShareableContent)>
+    for SendCell<Retained<SCStream>>
+{
+    type Error = (Option<CaptureHandle>, String);
+
+    fn try_from(
+        (window_id, request, completion, content): (
+            u32,
+            &OpenRequest,
+            &Completion,
+            *mut SCShareableContent,
+        ),
+    ) -> Result<Self, Self::Error> {
+        let filter = SendCell::<Retained<SCContentFilter>>::try_from((window_id, content))
+            .map_err(|error| (None, error))?;
+        let configuration = SendCell::<Retained<SCStreamConfiguration>>::from(request);
+        let state = Arc::new(
+            RecordingState::try_from((request, completion.clone()))
+                .map_err(|error| (None, error))?,
+        );
         let delegate = StreamOutput::alloc().set_ivars((
-            vmux_ecs::EntityTarget::new(self.attempt),
-            Arc::downgrade(&self),
+            vmux_ecs::EntityTarget::new(state.attempt),
+            Arc::downgrade(&state),
         ));
         let delegate: Retained<StreamOutput> = unsafe { msg_send![super(delegate), init] };
         let stream = unsafe {
             SCStream::initWithFilter_configuration_delegate(
                 SCStream::alloc(),
-                filter,
-                configuration,
+                &filter.0,
+                &configuration.0,
                 None,
             )
         };
@@ -228,26 +296,24 @@ impl RecordingState {
             stream.addStreamOutput_type_sampleHandlerQueue_error(
                 ProtocolObject::from_ref(&*delegate),
                 SCStreamOutputType::Screen,
-                Some(&self._queue.0),
+                Some(&state._queue.0),
             )
         } {
-            self.completion.opened(Opened {
-                attempt: self.attempt,
-                handle: Some(CaptureHandle::from(RecordingHandle(self.clone()))),
-                result: Err(format!("addStreamOutput failed: {error:?}")),
-            });
-            return;
+            return Err((
+                Some(CaptureHandle::from(RecordingHandle(state))),
+                format!("addStreamOutput failed: {error:?}"),
+            ));
         }
-        *self.stream.lock().unwrap_or_else(PoisonError::into_inner) =
+        *state.stream.lock().unwrap_or_else(PoisonError::into_inner) =
             Some(SendCell(stream.clone()));
-        *self
+        *state
             ._delegate
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = Some(SendCell(delegate));
-        let state = self.clone();
+        let callback_state = state.clone();
         let start_block = RcBlock::new(move |error: *mut NSError| {
             let result = if error.is_null() {
-                Ok(state
+                Ok(callback_state
                     .encode
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
@@ -256,123 +322,85 @@ impl RecordingState {
                 let description = unsafe { (*error).localizedDescription() };
                 Err(format!("startCapture failed: {description}"))
             };
-            state.completion.opened(Opened {
-                attempt: state.attempt,
-                handle: Some(CaptureHandle::from(RecordingHandle(state.clone()))),
+            callback_state.completion.opened(Opened {
+                attempt: callback_state.attempt,
+                handle: Some(CaptureHandle::from(RecordingHandle(callback_state.clone()))),
                 result,
             });
         });
         unsafe { stream.startCaptureWithCompletionHandler(Some(&start_block)) };
+        Ok(Self(stream))
     }
+}
 
-    fn finish_writer(self: Arc<Self>, stream_error: Option<String>) {
-        let (appended, writer) = self
-            .encode
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .begin_finish();
-        let gif_error = self
+impl From<(Arc<RecordingState>, Option<String>)> for AvWriterFinish {
+    fn from((state, stream_error): (Arc<RecordingState>, Option<String>)) -> Self {
+        let finish =
+            AvWriterFinish::from(&mut *state.encode.lock().unwrap_or_else(PoisonError::into_inner));
+        let gif_error = state
             .gif_join
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take()
             .and_then(|task| future::block_on(task).err());
-        if appended == 0 {
-            writer.cancel();
-            self.deliver(Err(
-                "recording captured no frames (grant Screen Recording permission and retry)".into(),
-            ));
-            return;
-        }
-        let state = self.clone();
-        writer.finish_writing(stream_error.or(gif_error), move |result| {
-            state.deliver(result);
-        });
-    }
-
-    fn deliver(&self, finish_result: Result<(), String>) {
-        let start = self
-            .encode
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .start;
-        let result = finish_result.map(|()| Clock::real().elapsed_since(start).as_millis() as u64);
-        self.completion.encoded(Encoded {
-            attempt: self.attempt,
-            result,
-        });
-    }
-}
-
-struct StreamSetup {
-    window_id: u32,
-    request: OpenRequest,
-    completion: Completion,
-}
-
-impl StreamSetup {
-    fn start(&self, content: *mut SCShareableContent) {
-        if content.is_null() {
-            self.completion.opened(Opened {
-                attempt: self.request.attempt,
-                handle: None,
-                result: Err("SCShareableContent unavailable".into()),
+        if finish.appended == 0 {
+            unsafe { finish.writer.0.cancelWriting() };
+            state.completion.encoded(Encoded {
+                attempt: state.attempt,
+                result: Err(
+                    "recording captured no frames (grant Screen Recording permission and retry)"
+                        .into(),
+                ),
             });
-            return;
+            return finish;
         }
-        let content = unsafe { &*content };
-        let windows = unsafe { content.windows() };
-        let Some(window) = windows
-            .iter()
-            .find(|window| unsafe { window.windowID() } == self.window_id)
-        else {
-            self.completion.opened(Opened {
-                attempt: self.request.attempt,
-                handle: None,
-                result: Err("vmux window not shareable".into()),
-            });
-            return;
-        };
-        let filter = unsafe {
-            SCContentFilter::initWithDesktopIndependentWindow(SCContentFilter::alloc(), &window)
-        };
-        let config = self.configuration();
-        let state = match RecordingState::try_from((&self.request, self.completion.clone())) {
-            Ok(state) => Arc::new(state),
-            Err(error) => {
-                self.completion.opened(Opened {
-                    attempt: self.request.attempt,
-                    handle: None,
-                    result: Err(error),
-                });
-                return;
+        let prior_error = stream_error.or(gif_error);
+        let status_result = |writer: &AVAssetWriter, prior: Option<&str>| -> Result<(), String> {
+            if let Some(error) = prior {
+                return Err(error.to_string());
             }
+            if unsafe { writer.status() } == AVAssetWriterStatus::Completed {
+                return Ok(());
+            }
+            let error = unsafe { writer.error() };
+            Err(match error {
+                Some(error) => format!("recording writer failed: {}", error.localizedDescription()),
+                None => "recording writer did not complete".into(),
+            })
         };
-        state.attach(&filter, &config);
-    }
-
-    fn configuration(&self) -> Retained<SCStreamConfiguration> {
-        let config = unsafe { SCStreamConfiguration::new() };
+        let deliver = |target: &RecordingState, finish_result: Result<(), String>| {
+            let start = target
+                .encode
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .start;
+            let result =
+                finish_result.map(|()| Clock::real().elapsed_since(start).as_millis() as u64);
+            target.completion.encoded(Encoded {
+                attempt: target.attempt,
+                result,
+            });
+        };
+        if unsafe { finish.writer.0.status() } != AVAssetWriterStatus::Writing {
+            deliver(
+                &state,
+                status_result(&finish.writer.0, prior_error.as_deref()),
+            );
+            return finish;
+        }
+        let observed = finish.clone();
+        let completion = RcBlock::new(move || {
+            deliver(
+                &state,
+                status_result(&observed.writer.0, prior_error.as_deref()),
+            );
+        });
         unsafe {
-            config.setWidth(self.request.width as usize);
-            config.setHeight(self.request.height as usize);
-            config.setPixelFormat(PIXEL_FORMAT_BGRA);
-            config.setMinimumFrameInterval(CMTime::new(1, self.request.frame_rate as i32));
-            config.setShowsCursor(self.request.show_cursor);
-            config.setQueueDepth(6);
-            if let Some(crop) = self.request.crop {
-                config.setSourceRect(CGRect::new(
-                    CGPoint::new(
-                        crop.x as f64 / self.request.scale,
-                        crop.y as f64 / self.request.scale,
-                    ),
-                    CGSize::new(
-                        crop.w as f64 / self.request.scale,
-                        crop.h as f64 / self.request.scale,
-                    ),
-                ));
-            }
-        }
-        config
+            finish
+                .writer
+                .0
+                .finishWritingWithCompletionHandler(&completion)
+        };
+        finish
     }
 }
