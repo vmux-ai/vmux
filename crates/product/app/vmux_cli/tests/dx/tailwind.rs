@@ -1,40 +1,44 @@
+use std::fs;
+use std::path::Path;
+use std::process;
+
 use super::*;
 
 #[test]
 fn example_auto_detects_and_compiles_tailwind_and_propagates_env_to_cargo() {
     let directory = vmux_test::TempDir::new("vmux-cli-dx-tailwind").unwrap();
     let root = directory.path().join("workspace");
-    std::fs::create_dir_all(root.join("crates/product/app/vmux_cli")).unwrap();
-    std::fs::create_dir_all(root.join("examples/assets")).unwrap();
-    std::fs::create_dir_all(root.join("bin")).unwrap();
+    fs::create_dir_all(root.join("crates/product/app/vmux_cli")).unwrap();
+    fs::create_dir_all(root.join("examples/assets")).unwrap();
+    fs::create_dir_all(root.join("bin")).unwrap();
     let root = root.canonicalize().unwrap();
-    std::fs::write(
+    fs::write(
         root.join("vmux.toml"),
         "[project]\nname = \"fixture\"\nkind = \"workspace\"\n\n[[assets.tailwind]]\nplatform = \"example\"\ndir = \"examples\"\n",
     )
     .unwrap();
-    std::fs::write(
+    fs::write(
         root.join("crates/product/app/vmux_cli/Cargo.toml"),
         "[package]\nname = \"vmux_cli\"\nversion = \"0.0.35\"\n",
     )
     .unwrap();
-    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
         .nth(4)
         .unwrap();
-    std::fs::copy(
+    fs::copy(
         source.join("examples/Cargo.toml"),
         root.join("examples/Cargo.toml"),
     )
     .unwrap();
-    std::fs::write(
+    fs::write(
         root.join("examples/assets/index.css"),
         "@import \"tailwindcss\";\n",
     )
     .unwrap();
 
     let tw_path = root.join("bin/tailwindcss");
-    std::fs::write(
+    fs::write(
         &tw_path,
         r#"#!/bin/sh
 set -eu
@@ -49,10 +53,10 @@ printf 'TW|%s|%s\n' "$PWD" "$*" >> "$TEST_ORDER_LOG"
 "#,
     )
     .unwrap();
-    std::fs::set_permissions(&tw_path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(&tw_path, fs::Permissions::from_mode(0o755)).unwrap();
 
     let cargo_path = root.join("bin/cargo");
-    std::fs::write(
+    fs::write(
         &cargo_path,
         r#"#!/bin/sh
 set -eu
@@ -61,10 +65,10 @@ printf 'CARGO|%s|%s\n' "${TAILWINDCSS:-}" "${TAILWINDCSS_BIN:-}" >> "$TEST_ORDER
 "#,
     )
     .unwrap();
-    std::fs::set_permissions(&cargo_path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(&cargo_path, fs::Permissions::from_mode(0o755)).unwrap();
 
     let log = root.join("order.log");
-    let output = std::process::Command::new(env!("CARGO_BIN_EXE_vmux"))
+    let output = process::Command::new(env!("CARGO_BIN_EXE_vmux"))
         .current_dir(&root)
         .args(["example", "counter", "--root", root.to_str().unwrap()])
         .env("CARGO_BIN", &cargo_path)
@@ -88,7 +92,7 @@ printf 'CARGO|%s|%s\n' "${TAILWINDCSS:-}" "${TAILWINDCSS_BIN:-}" >> "$TEST_ORDER
         String::from_utf8_lossy(&output.stderr)
     );
 
-    let recorded = std::fs::read_to_string(&log).unwrap();
+    let recorded = fs::read_to_string(&log).unwrap();
     let lines: Vec<&str> = recorded.lines().collect();
     assert_eq!(lines.len(), 2, "{recorded}");
     assert_eq!(
@@ -103,7 +107,7 @@ printf 'CARGO|%s|%s\n' "${TAILWINDCSS:-}" "${TAILWINDCSS_BIN:-}" >> "$TEST_ORDER
         format!("CARGO|{}|{}", tw_path.display(), tw_path.display())
     );
     assert_eq!(
-        std::fs::read_to_string(root.join("examples/assets/tailwind.out.css")).unwrap(),
+        fs::read_to_string(root.join("examples/assets/tailwind.out.css")).unwrap(),
         "compiled-css\n"
     );
 }
@@ -112,44 +116,44 @@ printf 'CARGO|%s|%s\n' "${TAILWINDCSS:-}" "${TAILWINDCSS_BIN:-}" >> "$TEST_ORDER
 fn example_skips_tailwind_when_no_tailwind_directive_or_config_exists() {
     let directory = vmux_test::TempDir::new("vmux-cli-dx-tailwind").unwrap();
     let root = directory.path().join("workspace");
-    std::fs::create_dir_all(root.join("crates/product/app/vmux_cli")).unwrap();
-    std::fs::create_dir_all(root.join("examples/assets")).unwrap();
-    std::fs::create_dir_all(root.join("bin")).unwrap();
+    fs::create_dir_all(root.join("crates/product/app/vmux_cli")).unwrap();
+    fs::create_dir_all(root.join("examples/assets")).unwrap();
+    fs::create_dir_all(root.join("bin")).unwrap();
     let root = root.canonicalize().unwrap();
-    std::fs::write(
+    fs::write(
         root.join("vmux.toml"),
         "[project]\nname = \"fixture\"\nkind = \"workspace\"\n\n[[assets.tailwind]]\nplatform = \"example\"\ndir = \"examples\"\n",
     )
     .unwrap();
-    std::fs::write(
+    fs::write(
         root.join("crates/product/app/vmux_cli/Cargo.toml"),
         "[package]\nname = \"vmux_cli\"\nversion = \"0.0.35\"\n",
     )
     .unwrap();
-    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
         .nth(4)
         .unwrap();
-    std::fs::copy(
+    fs::copy(
         source.join("examples/Cargo.toml"),
         root.join("examples/Cargo.toml"),
     )
     .unwrap();
-    std::fs::write(
+    fs::write(
         root.join("examples/assets/index.css"),
         "body { color: inherit; }\n",
     )
     .unwrap();
 
     let cargo_path = root.join("bin/cargo");
-    std::fs::write(
+    fs::write(
         &cargo_path,
         "#!/bin/sh\nset -eu\nprintf 'TW_ENV:%s|%s\\n' \"${TAILWINDCSS:-}\" \"${TAILWINDCSS_BIN:-}\"\n",
     )
     .unwrap();
-    std::fs::set_permissions(&cargo_path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(&cargo_path, fs::Permissions::from_mode(0o755)).unwrap();
 
-    let output = std::process::Command::new(env!("CARGO_BIN_EXE_vmux"))
+    let output = process::Command::new(env!("CARGO_BIN_EXE_vmux"))
         .current_dir(&root)
         .args(["example", "tui", "--root", root.to_str().unwrap()])
         .env("CARGO_BIN", &cargo_path)
@@ -176,8 +180,8 @@ fn example_skips_tailwind_when_no_tailwind_directive_or_config_exists() {
 fn build_auto_detects_tailwind_compiles_before_cargo_and_propagates_env() {
     let fixture = Fixture::new();
     let ui_assets = fixture.root.join("crates/sdk/vmux_ui/assets");
-    std::fs::create_dir_all(&ui_assets).unwrap();
-    std::fs::write(ui_assets.join("index.css"), "@import \"tailwindcss\";\n").unwrap();
+    fs::create_dir_all(&ui_assets).unwrap();
+    fs::write(ui_assets.join("index.css"), "@import \"tailwindcss\";\n").unwrap();
 
     let tw_log = fixture.root.join("tailwind.log");
     let cargo_env_log = fixture.root.join("cargo-tailwind.log");
@@ -238,7 +242,7 @@ esac
         .assert()
         .success();
 
-    let tw_recorded = std::fs::read_to_string(&tw_log).unwrap();
+    let tw_recorded = fs::read_to_string(&tw_log).unwrap();
     assert_eq!(
         tw_recorded.trim(),
         format!(
@@ -246,23 +250,14 @@ esac
             expected_ui_root.display()
         )
     );
-    assert_eq!(
-        std::fs::read_to_string(&ui_out).unwrap(),
-        "compiled-ui-css\n"
-    );
+    assert_eq!(fs::read_to_string(&ui_out).unwrap(), "compiled-ui-css\n");
 
-    let cargo_recorded = std::fs::read_to_string(&cargo_env_log).unwrap();
+    let cargo_recorded = fs::read_to_string(&cargo_env_log).unwrap();
     assert!(!cargo_recorded.trim().is_empty());
     for line in cargo_recorded.lines() {
         let (tw, tw_bin) = line.split_once('|').unwrap();
-        assert_eq!(
-            std::path::Path::new(tw).canonicalize().unwrap(),
-            expected_tw
-        );
-        assert_eq!(
-            std::path::Path::new(tw_bin).canonicalize().unwrap(),
-            expected_tw
-        );
+        assert_eq!(Path::new(tw).canonicalize().unwrap(), expected_tw);
+        assert_eq!(Path::new(tw_bin).canonicalize().unwrap(), expected_tw);
     }
 }
 
@@ -270,7 +265,7 @@ esac
 #[cfg(target_os = "macos")]
 fn build_skips_tailwind_when_no_tailwind_config_or_css_exists() {
     let fixture = Fixture::new();
-    std::fs::remove_file(fixture.root.join("bin/tailwindcss")).unwrap();
+    fs::remove_file(fixture.root.join("bin/tailwindcss")).unwrap();
     fixture
         .command()
         .args(["build"])
@@ -291,12 +286,12 @@ fn build_skips_tailwind_when_no_tailwind_config_or_css_exists() {
 fn desktop_auto_build_compiles_minified_tailwind_and_propagates_env() {
     let fixture = Fixture::new();
     let ui_assets = fixture.root.join("crates/sdk/vmux_ui/assets");
-    std::fs::create_dir_all(&ui_assets).unwrap();
-    std::fs::write(ui_assets.join("index.css"), "@import \"tailwindcss\";\n").unwrap();
+    fs::create_dir_all(&ui_assets).unwrap();
+    fs::write(ui_assets.join("index.css"), "@import \"tailwindcss\";\n").unwrap();
 
     let tw_log = fixture.root.join("tailwind-local.log");
     let custom_tw = fixture.root.join("bin/custom-tailwind");
-    std::fs::write(
+    fs::write(
         &custom_tw,
         r#"#!/bin/sh
 set -eu
@@ -313,7 +308,7 @@ printf '%s\n' "$*" >> "$TEST_TW_LOG"
 "#,
     )
     .unwrap();
-    std::fs::set_permissions(&custom_tw, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(&custom_tw, fs::Permissions::from_mode(0o755)).unwrap();
 
     fixture
         .command()
@@ -325,13 +320,13 @@ printf '%s\n' "$*" >> "$TEST_TW_LOG"
         .assert()
         .success();
 
-    let tw_recorded = std::fs::read_to_string(&tw_log).unwrap();
+    let tw_recorded = fs::read_to_string(&tw_log).unwrap();
     assert_eq!(
         tw_recorded.trim(),
         "-i assets/index.css -o assets/tailwind.out.css --minify"
     );
     assert_eq!(
-        std::fs::read_to_string(ui_assets.join("tailwind.out.css")).unwrap(),
+        fs::read_to_string(ui_assets.join("tailwind.out.css")).unwrap(),
         "minified-css\n"
     );
     assert!(fixture.root.join("open.log").is_file());

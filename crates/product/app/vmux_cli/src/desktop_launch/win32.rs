@@ -1,6 +1,6 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use super::{DEFAULT_URI_SCHEME, UniquePathVec, ValidatedText};
+use super::{DEFAULT_URI_SCHEME, UniquePathVec, ValidatedSingleLine, ValidatedUriScheme};
 
 pub const WINDOWS_URI_REGISTRY_ROOT: &str = r"HKCU\Software\Classes\vmux";
 
@@ -12,67 +12,61 @@ pub struct WindowsDesktopSearch {
     pub path_entries: Vec<PathBuf>,
 }
 
-impl WindowsDesktopSearch {
-    pub fn explicit_override(&self) -> Option<PathBuf> {
-        let cleaned = self
+impl From<&WindowsDesktopSearch> for Option<PathBuf> {
+    fn from(search: &WindowsDesktopSearch) -> Self {
+        let (cleaned, is_explicit) = search
             .env_override
             .as_deref()
-            .and_then(|raw| WindowsText(raw).unquoted_trimmed())?;
-        WindowsText(cleaned)
-            .is_explicit_path()
-            .then(|| PathBuf::from(cleaned))
+            .and_then(|raw| Option::from(UnquotedWindowsPath(raw)))?;
+        is_explicit.then(|| PathBuf::from(cleaned))
     }
+}
 
-    pub fn candidates(&self) -> Vec<PathBuf> {
+impl From<&WindowsDesktopSearch> for Vec<PathBuf> {
+    fn from(search: &WindowsDesktopSearch) -> Self {
         let mut paths = Vec::new();
         let mut out = UniquePathVec(&mut paths);
-        if let Some(cleaned) = self
+        if let Some((cleaned, is_explicit)) = search
             .env_override
             .as_deref()
-            .and_then(|raw| WindowsText(raw).unquoted_trimmed())
+            .and_then(|raw| Option::from(UnquotedWindowsPath(raw)))
         {
-            if WindowsText(cleaned).is_explicit_path() {
-                out.push(PathBuf::from(cleaned));
+            if is_explicit {
+                out.extend([PathBuf::from(cleaned)]);
             } else {
-                if let Some(dir) = &self.current_exe_dir {
-                    out.push(dir.join(cleaned));
+                if let Some(dir) = &search.current_exe_dir {
+                    out.extend([dir.join(cleaned)]);
                 }
-                for dir in &self.path_entries {
+                for dir in &search.path_entries {
                     if !dir.as_os_str().is_empty() {
-                        out.push(dir.join(cleaned));
+                        out.extend([dir.join(cleaned)]);
                     }
                 }
             }
         }
-        if let Some(dir) = &self.current_exe_dir {
-            out.push(dir.join("vmux_desktop.exe"));
-            out.push(dir.join("Vmux.exe"));
+        if let Some(dir) = &search.current_exe_dir {
+            out.extend([dir.join("vmux_desktop.exe"), dir.join("Vmux.exe")]);
         }
-        if let Some(local) = self
+        if let Some(local) = search
             .local_app_data
             .as_deref()
             .map(str::trim)
             .filter(|value| !value.is_empty())
         {
-            out.push(WindowsText(local).join_segments(&["Programs", "Vmux", "Vmux.exe"]));
-            out.push(WindowsText(local).join_segments(&["Programs", "Vmux", "vmux_desktop.exe"]));
+            out.extend([
+                PathBuf::from(WindowsJoinedPath(local, &["Programs", "Vmux", "Vmux.exe"])),
+                PathBuf::from(WindowsJoinedPath(
+                    local,
+                    &["Programs", "Vmux", "vmux_desktop.exe"],
+                )),
+            ]);
         }
-        for dir in &self.path_entries {
+        for dir in &search.path_entries {
             if !dir.as_os_str().is_empty() {
-                out.push(dir.join("vmux_desktop.exe"));
-                out.push(dir.join("Vmux.exe"));
+                out.extend([dir.join("vmux_desktop.exe"), dir.join("Vmux.exe")]);
             }
         }
         paths
-    }
-
-    pub fn resolve<F>(&self, mut is_file: F) -> Option<PathBuf>
-    where
-        F: FnMut(&Path) -> bool,
-    {
-        self.candidates()
-            .into_iter()
-            .find(|candidate| is_file(candidate))
     }
 }
 
@@ -90,51 +84,40 @@ pub struct WindowsUriHandlerSpec {
     pub executable: String,
 }
 
-impl WindowsUriHandlerSpec {
-    pub fn new(executable: impl Into<String>) -> Result<Self, String> {
-        let raw = executable.into();
-        let executable = ValidatedText(&raw).executable()?;
+impl TryFrom<&str> for WindowsUriHandlerSpec {
+    type Error = String;
+
+    fn try_from(executable: &str) -> Result<Self, Self::Error> {
+        Self::try_from((executable, DEFAULT_URI_SCHEME, "URL:Vmux Protocol"))
+    }
+}
+
+impl TryFrom<(&str, &str, &str)> for WindowsUriHandlerSpec {
+    type Error = String;
+
+    fn try_from(
+        (executable, scheme, display_name): (&str, &str, &str),
+    ) -> Result<Self, Self::Error> {
+        let executable = String::try_from(ValidatedSingleLine(executable, "executable path"))?;
+        let scheme = String::try_from(ValidatedUriScheme(scheme))?;
+        let display_name = String::try_from(ValidatedSingleLine(display_name, "display name"))?;
         Ok(Self {
-            scheme: DEFAULT_URI_SCHEME.to_string(),
-            display_name: "URL:Vmux Protocol".to_string(),
+            scheme,
+            display_name,
             executable,
         })
     }
+}
 
-    pub fn with_scheme(mut self, scheme: impl Into<String>) -> Result<Self, String> {
-        let raw = scheme.into();
-        self.scheme = ValidatedText(&raw).scheme()?;
-        Ok(self)
-    }
-
-    pub fn with_display_name(mut self, name: impl Into<String>) -> Result<Self, String> {
-        let raw = name.into();
-        self.display_name = ValidatedText(&raw).single_line("display name")?;
-        Ok(self)
-    }
-
-    pub fn registry_root(&self) -> String {
-        format!(r"HKCU\Software\Classes\{}", self.scheme)
-    }
-
-    pub fn command_line(&self) -> String {
-        format!(
-            "{} \"%1\"",
-            WindowsText(&self.executable).quote_command_arg()
-        )
-    }
-
-    pub fn default_icon(&self) -> String {
-        format!("{},0", WindowsText(&self.executable).quote_command_arg())
-    }
-
-    pub fn entries(&self) -> Vec<WindowsRegistryEntry> {
-        let root = self.registry_root();
+impl From<&WindowsUriHandlerSpec> for Vec<WindowsRegistryEntry> {
+    fn from(spec: &WindowsUriHandlerSpec) -> Self {
+        let root = format!(r"HKCU\Software\Classes\{}", spec.scheme);
+        let quoted_exec = String::from(QuotedWindowsArg(&spec.executable));
         vec![
             WindowsRegistryEntry {
                 key: root.clone(),
                 value_name: None,
-                value: self.display_name.clone(),
+                value: spec.display_name.clone(),
             },
             WindowsRegistryEntry {
                 key: root.clone(),
@@ -144,21 +127,26 @@ impl WindowsUriHandlerSpec {
             WindowsRegistryEntry {
                 key: format!(r"{root}\DefaultIcon"),
                 value_name: None,
-                value: self.default_icon(),
+                value: format!("{quoted_exec},0"),
             },
             WindowsRegistryEntry {
                 key: format!(r"{root}\shell\open\command"),
                 value_name: None,
-                value: self.command_line(),
+                value: format!("{quoted_exec} \"%1\""),
             },
         ]
     }
+}
 
-    pub fn render_reg(&self) -> String {
-        let root = format!(r"HKEY_CURRENT_USER\Software\Classes\{}", self.scheme);
-        let display = WindowsText(&self.display_name).escape_reg_string();
-        let icon = WindowsText(&self.default_icon()).escape_reg_string();
-        let command = WindowsText(&self.command_line()).escape_reg_string();
+impl From<&WindowsUriHandlerSpec> for String {
+    fn from(spec: &WindowsUriHandlerSpec) -> Self {
+        let root = format!(r"HKEY_CURRENT_USER\Software\Classes\{}", spec.scheme);
+        let quoted_exec = String::from(QuotedWindowsArg(&spec.executable));
+        let default_icon = format!("{quoted_exec},0");
+        let command_line = format!("{quoted_exec} \"%1\"");
+        let display = String::from(EscapedRegString(&spec.display_name));
+        let icon = String::from(EscapedRegString(&default_icon));
+        let command = String::from(EscapedRegString(&command_line));
         [
             "Windows Registry Editor Version 5.00".to_string(),
             String::new(),
@@ -177,51 +165,59 @@ impl WindowsUriHandlerSpec {
     }
 }
 
-struct WindowsText<'a>(&'a str);
+struct UnquotedWindowsPath<'a>(&'a str);
 
-impl<'a> WindowsText<'a> {
-    fn unquoted_trimmed(&self) -> Option<&'a str> {
-        let trimmed = self.0.trim();
+impl<'a> From<UnquotedWindowsPath<'a>> for Option<(&'a str, bool)> {
+    fn from(value: UnquotedWindowsPath<'a>) -> Self {
+        let trimmed = value.0.trim();
         let unquoted = trimmed
             .strip_prefix('"')
             .and_then(|rest| rest.strip_suffix('"'))
             .unwrap_or(trimmed)
             .trim();
-        (!unquoted.is_empty()).then_some(unquoted)
+        if unquoted.is_empty() {
+            return None;
+        }
+        let bytes = unquoted.as_bytes();
+        let is_explicit = unquoted.contains('\\')
+            || unquoted.contains('/')
+            || (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':');
+        Some((unquoted, is_explicit))
     }
+}
 
-    fn is_explicit_path(&self) -> bool {
-        let bytes = self.0.as_bytes();
-        self.0.contains('\\')
-            || self.0.contains('/')
-            || (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
-    }
+struct WindowsJoinedPath<'a>(&'a str, &'a [&'a str]);
 
-    fn join_segments(&self, segments: &[&str]) -> PathBuf {
-        let bytes = self.0.as_bytes();
-        let windows_style = self.0.contains('\\')
+impl From<WindowsJoinedPath<'_>> for PathBuf {
+    fn from(WindowsJoinedPath(base, segments): WindowsJoinedPath<'_>) -> Self {
+        let bytes = base.as_bytes();
+        let windows_style = base.contains('\\')
             || (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':');
         if windows_style {
-            let mut joined = self.0.trim_end_matches(['\\', '/']).to_string();
+            let mut joined = base.trim_end_matches(['\\', '/']).to_string();
             for segment in segments {
                 joined.push('\\');
                 joined.push_str(segment);
             }
             PathBuf::from(joined)
         } else {
-            let mut path = PathBuf::from(self.0);
+            let mut path = PathBuf::from(base);
             for segment in segments {
                 path.push(segment);
             }
             path
         }
     }
+}
 
-    fn quote_command_arg(&self) -> String {
-        let mut out = String::with_capacity(self.0.len() + 2);
+struct QuotedWindowsArg<'a>(&'a str);
+
+impl From<QuotedWindowsArg<'_>> for String {
+    fn from(value: QuotedWindowsArg<'_>) -> Self {
+        let mut out = String::with_capacity(value.0.len() + 2);
         out.push('"');
         let mut backslashes = 0usize;
-        for ch in self.0.chars() {
+        for ch in value.0.chars() {
             if ch == '\\' {
                 backslashes += 1;
             } else if ch == '"' {
@@ -244,10 +240,14 @@ impl<'a> WindowsText<'a> {
         out.push('"');
         out
     }
+}
 
-    fn escape_reg_string(&self) -> String {
-        let mut out = String::with_capacity(self.0.len());
-        for ch in self.0.chars() {
+struct EscapedRegString<'a>(&'a str);
+
+impl From<EscapedRegString<'_>> for String {
+    fn from(value: EscapedRegString<'_>) -> Self {
+        let mut out = String::with_capacity(value.0.len());
+        for ch in value.0.chars() {
             match ch {
                 '\\' => out.push_str(r"\\"),
                 '"' => out.push_str(r#"\""#),

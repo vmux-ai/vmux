@@ -49,8 +49,13 @@ impl CliParser {
     where
         F: FnMut(&CliArgumentManifest) -> Result<String, String>,
     {
-        match self.try_parse(&arguments, false) {
-            Ok((invocation, _)) => Ok(invocation),
+        match ParsedCli::try_from((self, arguments.as_slice(), false)) {
+            Ok(parsed) => Ok(CliInvocation {
+                command: parsed
+                    .leaf
+                    .map_or_else(|| self.default.clone(), |leaf| leaf.id.clone()),
+                arguments: parsed.arguments,
+            }),
             Err(error) => {
                 if error.kind() != ErrorKind::MissingRequiredArgument {
                     return Err(CliParseError::Clap(error));
@@ -58,72 +63,41 @@ impl CliParser {
                 let Some(prompt_fn) = prompter.as_mut() else {
                     return Err(CliParseError::Clap(error));
                 };
-                let Ok((mut invocation, missing)) = self.try_parse(&arguments, true) else {
+                let Ok(mut parsed) = ParsedCli::try_from((self, arguments.as_slice(), true)) else {
                     return Err(CliParseError::Clap(error));
                 };
-                if missing.is_empty() {
+                if parsed.missing.is_empty() {
                     return Err(CliParseError::Clap(error));
                 }
-                for manifest in missing {
+                for manifest in parsed.missing {
                     let chosen = prompt_fn(manifest).map_err(CliParseError::Canceled)?;
-                    invocation
+                    parsed
                         .arguments
                         .insert(manifest.id.clone(), vec![OsString::from(chosen)]);
                 }
-                Ok(invocation)
+                Ok(CliInvocation {
+                    command: parsed
+                        .leaf
+                        .map_or_else(|| self.default.clone(), |leaf| leaf.id.clone()),
+                    arguments: parsed.arguments,
+                })
             }
         }
     }
+}
 
-    fn try_parse<'a>(
-        &'a self,
-        arguments: &[OsString],
-        relaxed: bool,
-    ) -> Result<(CliInvocation, Vec<&'a CliArgumentManifest>), clap::Error> {
-        let mut command = Command::new("vmux")
-            .version(env!("CARGO_PKG_VERSION"))
-            .about("Vmux command-line interface")
-            .styles(Self::help_styles())
-            .arg(
-                Arg::new("inspect-snapshot")
-                    .long("inspect-snapshot")
-                    .value_name("PATH")
-                    .value_parser(OsStringValueParser::new())
-                    .global(true)
-                    .hide(true),
-            );
-        for child in &self.commands {
-            command = command.subcommand(CommandBuilder::new(child, relaxed).build());
-        }
-        let matches = command.try_get_matches_from(arguments.iter().cloned())?;
-        let Some((name, child_matches)) = matches.subcommand() else {
-            return Ok((
-                CliInvocation {
-                    command: self.default.clone(),
-                    arguments: BTreeMap::new(),
-                },
-                Vec::new(),
-            ));
-        };
-        let child = self
-            .commands
-            .iter()
-            .find(|command| command.name == name)
-            .expect("Clap returned an unregistered command");
-        let mut parsed = BTreeMap::new();
-        let mut missing = Vec::new();
-        let leaf =
-            CommandBuilder::new(child, relaxed).resolve(child_matches, &mut parsed, &mut missing);
-        Ok((
-            CliInvocation {
-                command: leaf.id.clone(),
-                arguments: parsed,
-            },
-            missing,
-        ))
-    }
+struct ParsedCli<'a> {
+    leaf: Option<&'a CliCommandManifest>,
+    arguments: BTreeMap<String, Vec<OsString>>,
+    missing: Vec<&'a CliArgumentManifest>,
+}
 
-    fn help_styles() -> Styles {
+impl<'a> TryFrom<(&'a CliParser, &'a [OsString], bool)> for ParsedCli<'a> {
+    type Error = clap::Error;
+
+    fn try_from(
+        (parser, arguments, relaxed): (&'a CliParser, &'a [OsString], bool),
+    ) -> Result<Self, Self::Error> {
         #[cfg(feature = "runtime")]
         let palette = {
             let p = Theme::new(vmux_tui::ThemeStore::load(), false).palette();
@@ -133,14 +107,112 @@ impl CliParser {
         let palette = DEFAULT_HELP_PALETTE;
         let [accent, primary, cyan, green, red] =
             palette.map(|(r, g, b)| Color::Rgb(RgbColor(r, g, b)));
-        Styles::styled()
+        let styles = Styles::styled()
             .header(Style::new().bold().fg_color(Some(accent)))
             .usage(Style::new().bold().fg_color(Some(accent)))
             .literal(Style::new().bold().fg_color(Some(primary)))
             .placeholder(Style::new().fg_color(Some(cyan)))
             .valid(Style::new().fg_color(Some(green)))
             .invalid(Style::new().bold().fg_color(Some(red)))
-            .error(Style::new().bold().fg_color(Some(red)))
+            .error(Style::new().bold().fg_color(Some(red)));
+
+        let mut command = Command::new("vmux")
+            .version(env!("CARGO_PKG_VERSION"))
+            .about("Vmux command-line interface")
+            .styles(styles)
+            .arg(
+                Arg::new("inspect-snapshot")
+                    .long("inspect-snapshot")
+                    .value_name("PATH")
+                    .value_parser(OsStringValueParser::new())
+                    .global(true)
+                    .hide(true),
+            );
+        for child in &parser.commands {
+            command = command.subcommand(Command::from(CommandBuilder {
+                manifest: child,
+                relaxed,
+            }));
+        }
+        let matches = command.try_get_matches_from(arguments.iter().cloned())?;
+        let Some((name, child_matches)) = matches.subcommand() else {
+            return Ok(Self {
+                leaf: None,
+                arguments: BTreeMap::new(),
+                missing: Vec::new(),
+            });
+        };
+        let Some(child) = parser.commands.iter().find(|command| command.name == name) else {
+            return Err(clap::Error::raw(
+                ErrorKind::InvalidSubcommand,
+                format!("unregistered command: {name}"),
+            ));
+        };
+        let resolved = ResolvedCommand::try_from((child, child_matches))?;
+        Ok(Self {
+            leaf: Some(resolved.leaf),
+            arguments: resolved.arguments,
+            missing: resolved.missing,
+        })
+    }
+}
+
+struct ResolvedCommand<'a> {
+    leaf: &'a CliCommandManifest,
+    arguments: BTreeMap<String, Vec<OsString>>,
+    missing: Vec<&'a CliArgumentManifest>,
+}
+
+impl<'a> TryFrom<(&'a CliCommandManifest, &ArgMatches)> for ResolvedCommand<'a> {
+    type Error = clap::Error;
+
+    fn try_from(
+        (root, root_matches): (&'a CliCommandManifest, &ArgMatches),
+    ) -> Result<Self, Self::Error> {
+        let mut current = root;
+        let mut current_matches = root_matches;
+        let mut arguments = BTreeMap::new();
+        let mut missing = Vec::new();
+        loop {
+            let has_subcommand = current_matches.subcommand().is_some();
+            for manifest in &current.arguments {
+                if manifest.flag {
+                    if current_matches.get_flag(&manifest.id) {
+                        arguments.insert(manifest.id.clone(), vec![OsString::from("true")]);
+                    }
+                    continue;
+                }
+                let values: Option<Vec<OsString>> = if manifest.values.is_empty() {
+                    current_matches
+                        .get_many::<OsString>(&manifest.id)
+                        .map(|iter| iter.cloned().collect())
+                } else {
+                    current_matches
+                        .get_many::<String>(&manifest.id)
+                        .map(|iter| iter.map(OsString::from).collect())
+                };
+                if let Some(values) = values {
+                    arguments.insert(manifest.id.clone(), values);
+                } else if !has_subcommand && manifest.required && manifest.default.is_none() {
+                    missing.push(manifest);
+                }
+            }
+            let Some((name, child_matches)) = current_matches.subcommand() else {
+                return Ok(Self {
+                    leaf: current,
+                    arguments,
+                    missing,
+                });
+            };
+            let Some(child) = current.commands.iter().find(|child| child.name == name) else {
+                return Err(clap::Error::raw(
+                    ErrorKind::InvalidSubcommand,
+                    format!("unregistered nested command: {name}"),
+                ));
+            };
+            current = child;
+            current_matches = child_matches;
+        }
     }
 }
 
@@ -149,22 +221,24 @@ struct CommandBuilder<'a> {
     relaxed: bool,
 }
 
-impl<'a> CommandBuilder<'a> {
-    fn new(manifest: &'a CliCommandManifest, relaxed: bool) -> Self {
-        Self { manifest, relaxed }
-    }
-
-    fn build(&self) -> Command {
-        let manifest = self.manifest;
+impl From<CommandBuilder<'_>> for Command {
+    fn from(builder: CommandBuilder<'_>) -> Self {
+        let manifest = builder.manifest;
         let mut command = Command::new(manifest.name.clone()).hide(manifest.hidden);
         if let Some(about) = &manifest.about {
             command = command.about(about.clone());
         }
         for argument in &manifest.arguments {
-            command = command.arg(ArgumentBuilder::new(argument, self.relaxed).build());
+            command = command.arg(Arg::from(ArgumentBuilder {
+                manifest: argument,
+                relaxed: builder.relaxed,
+            }));
         }
         for child in &manifest.commands {
-            command = command.subcommand(Self::new(child, self.relaxed).build());
+            command = command.subcommand(Command::from(CommandBuilder {
+                manifest: child,
+                relaxed: builder.relaxed,
+            }));
         }
         if manifest.subcommand_required {
             command = command.subcommand_required(true);
@@ -173,47 +247,6 @@ impl<'a> CommandBuilder<'a> {
         }
         command
     }
-
-    fn resolve(
-        &self,
-        matches: &ArgMatches,
-        arguments: &mut BTreeMap<String, Vec<OsString>>,
-        missing: &mut Vec<&'a CliArgumentManifest>,
-    ) -> &'a CliCommandManifest {
-        let command = self.manifest;
-        let has_subcommand = matches.subcommand().is_some();
-        for manifest in &command.arguments {
-            if manifest.flag {
-                if matches.get_flag(&manifest.id) {
-                    arguments.insert(manifest.id.clone(), vec![OsString::from("true")]);
-                }
-                continue;
-            }
-            let values: Option<Vec<OsString>> = if manifest.values.is_empty() {
-                matches
-                    .get_many::<OsString>(&manifest.id)
-                    .map(|iter| iter.cloned().collect())
-            } else {
-                matches
-                    .get_many::<String>(&manifest.id)
-                    .map(|iter| iter.map(OsString::from).collect())
-            };
-            if let Some(values) = values {
-                arguments.insert(manifest.id.clone(), values);
-            } else if !has_subcommand && manifest.required && manifest.default.is_none() {
-                missing.push(manifest);
-            }
-        }
-        let Some((name, child_matches)) = matches.subcommand() else {
-            return command;
-        };
-        let child = command
-            .commands
-            .iter()
-            .find(|child| child.name == name)
-            .expect("Clap returned an unregistered nested command");
-        Self::new(child, self.relaxed).resolve(child_matches, arguments, missing)
-    }
 }
 
 struct ArgumentBuilder<'a> {
@@ -221,13 +254,9 @@ struct ArgumentBuilder<'a> {
     relaxed: bool,
 }
 
-impl<'a> ArgumentBuilder<'a> {
-    fn new(manifest: &'a CliArgumentManifest, relaxed: bool) -> Self {
-        Self { manifest, relaxed }
-    }
-
-    fn build(&self) -> Arg {
-        let manifest = self.manifest;
+impl From<ArgumentBuilder<'_>> for Arg {
+    fn from(builder: ArgumentBuilder<'_>) -> Self {
+        let manifest = builder.manifest;
         let mut argument = Arg::new(manifest.id.clone()).hide(manifest.hidden);
         if let Some(long) = &manifest.long {
             argument = argument.long(long.clone());
@@ -256,7 +285,7 @@ impl<'a> ArgumentBuilder<'a> {
         if manifest.global {
             argument = argument.global(true);
         }
-        if manifest.required && !self.relaxed {
+        if manifest.required && !builder.relaxed {
             argument = argument.required(true);
         }
         if let Some(default) = &manifest.default {

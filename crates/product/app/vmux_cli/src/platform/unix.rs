@@ -1,5 +1,5 @@
 use std::fs::OpenOptions;
-use std::io::{self, Write};
+use std::io::{self, StderrLock, Write};
 use std::mem::MaybeUninit;
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::io::AsRawFd;
@@ -10,7 +10,7 @@ use super::{InteractiveSelection, NonblockingReadFlags};
 
 impl From<(&str, &[String])> for InteractiveSelection {
     fn from((label, values): (&str, &[String])) -> Self {
-        Self(RawSelector::new(label, values).run().ok())
+        Self(Result::<String, String>::try_from(RawSelector(label, values)).ok())
     }
 }
 
@@ -26,8 +26,10 @@ struct RawModeGuard {
     original: libc::termios,
 }
 
-impl RawModeGuard {
-    fn new(fd: libc::c_int) -> io::Result<Self> {
+impl TryFrom<libc::c_int> for RawModeGuard {
+    type Error = io::Error;
+
+    fn try_from(fd: libc::c_int) -> io::Result<Self> {
         let mut original = MaybeUninit::<libc::termios>::uninit();
         let rc = unsafe { libc::tcgetattr(fd, original.as_mut_ptr()) };
         if rc != 0 {
@@ -62,8 +64,8 @@ struct SelectorView<'a> {
     muted: String,
 }
 
-impl<'a> SelectorView<'a> {
-    fn new(label: &'a str, values: &'a [String]) -> Self {
+impl<'a> From<(&'a str, &'a [String])> for SelectorView<'a> {
+    fn from((label, values): (&'a str, &'a [String])) -> Self {
         let preset = vmux_tui::ThemeStore::load();
         let palette = Theme::new(preset, false).palette();
         let ansi = |c: Rgb| format!("\x1b[38;2;{};{};{}m", c.0, c.1, c.2);
@@ -75,40 +77,53 @@ impl<'a> SelectorView<'a> {
             muted: ansi(palette.muted),
         }
     }
+}
 
-    fn header(&self, out: &mut impl Write) -> io::Result<()> {
-        writeln!(
-            out,
-            "{}?\x1b[0m {} {}(↑/↓ to move, Enter to select, Esc to cancel)\x1b[0m",
-            self.accent, self.label, self.muted
-        )
-    }
+struct SelectorDraw<'a, 'b>(
+    &'a SelectorView<'a>,
+    &'b mut StderrLock<'static>,
+    usize,
+    bool,
+);
 
-    fn draw(&self, out: &mut impl Write, selected: usize, rewind: bool) -> io::Result<()> {
+impl TryFrom<SelectorDraw<'_, '_>> for () {
+    type Error = io::Error;
+
+    fn try_from(SelectorDraw(view, out, selected, rewind): SelectorDraw<'_, '_>) -> io::Result<()> {
         if rewind {
-            write!(out, "\x1b[{}A", self.values.len())?;
+            write!(out, "\x1b[{}A", view.values.len())?;
         }
-        for (idx, item) in self.values.iter().enumerate() {
+        for (idx, item) in view.values.iter().enumerate() {
             if idx == selected {
-                writeln!(out, "\x1b[2K  {}❯ {item}\x1b[0m", self.primary)?;
+                writeln!(out, "\x1b[2K  {}❯ {item}\x1b[0m", view.primary)?;
             } else {
-                writeln!(out, "\x1b[2K    {}{item}\x1b[0m", self.muted)?;
+                writeln!(out, "\x1b[2K    {}{item}\x1b[0m", view.muted)?;
             }
         }
         out.flush()
     }
+}
 
-    fn finish(&self, out: &mut impl Write, chosen: Option<&str>) -> io::Result<()> {
-        write!(out, "\x1b[{}A", self.values.len())?;
-        for _ in self.values {
+struct SelectorFinish<'a, 'b>(
+    &'a SelectorView<'a>,
+    &'b mut StderrLock<'static>,
+    Option<&'a str>,
+);
+
+impl TryFrom<SelectorFinish<'_, '_>> for () {
+    type Error = io::Error;
+
+    fn try_from(SelectorFinish(view, out, chosen): SelectorFinish<'_, '_>) -> io::Result<()> {
+        write!(out, "\x1b[{}A", view.values.len())?;
+        for _ in view.values {
             writeln!(out, "\x1b[2K")?;
         }
-        write!(out, "\x1b[{}A", self.values.len())?;
+        write!(out, "\x1b[{}A", view.values.len())?;
         if let Some(chosen) = chosen {
             writeln!(
                 out,
                 "\x1b[1A\x1b[2K{}✓\x1b[0m {}: {}{chosen}\x1b[0m",
-                self.primary, self.label, self.primary
+                view.primary, view.label, view.primary
             )?;
         }
         out.flush()
@@ -116,13 +131,15 @@ impl<'a> SelectorView<'a> {
 }
 
 #[derive(Clone, Copy)]
-struct EscapeReader(libc::c_int);
+struct RawByteRead(libc::c_int);
 
-impl EscapeReader {
-    fn read_byte(self) -> io::Result<Option<u8>> {
+impl TryFrom<RawByteRead> for Option<u8> {
+    type Error = io::Error;
+
+    fn try_from(fd: RawByteRead) -> io::Result<Self> {
         let mut byte = 0u8;
         loop {
-            let rc = unsafe { libc::read(self.0, (&raw mut byte).cast::<libc::c_void>(), 1) };
+            let rc = unsafe { libc::read(fd.0, (&raw mut byte).cast::<libc::c_void>(), 1) };
             if rc == 1 {
                 return Ok(Some(byte));
             }
@@ -135,31 +152,41 @@ impl EscapeReader {
             }
         }
     }
+}
 
-    fn poll_readable(self, timeout_ms: libc::c_int) -> bool {
+#[derive(Clone, Copy)]
+struct FdPollReady(libc::c_int, libc::c_int);
+
+impl From<FdPollReady> for bool {
+    fn from(FdPollReady(fd, timeout_ms): FdPollReady) -> Self {
         let mut pfd = libc::pollfd {
-            fd: self.0,
+            fd,
             events: libc::POLLIN,
             revents: 0,
         };
         let rc = unsafe { libc::poll(&mut pfd, 1, timeout_ms) };
         rc > 0 && (pfd.revents & (libc::POLLIN | libc::POLLHUP)) != 0
     }
+}
 
-    fn read_escape(self) -> Option<i8> {
-        if !self.poll_readable(35) {
+#[derive(Clone, Copy)]
+struct EscapeReader(libc::c_int);
+
+impl From<EscapeReader> for Option<i8> {
+    fn from(reader: EscapeReader) -> Self {
+        if !bool::from(FdPollReady(reader.0, 35)) {
             return None;
         }
-        let prefix = self.read_byte().ok()??;
+        let prefix = Option::<u8>::try_from(RawByteRead(reader.0)).ok()??;
         if !matches!(prefix, b'[' | b'O') {
             return Some(0);
         }
         let mut seq = Vec::with_capacity(8);
         for _ in 0..16 {
-            if !self.poll_readable(15) {
+            if !bool::from(FdPollReady(reader.0, 15)) {
                 break;
             }
-            let Some(byte) = self.read_byte().ok()? else {
+            let Some(byte) = Option::<u8>::try_from(RawByteRead(reader.0)).ok()? else {
                 break;
             };
             seq.push(byte);
@@ -175,73 +202,66 @@ impl EscapeReader {
     }
 }
 
-struct RawSelector<'a> {
-    view: SelectorView<'a>,
-}
+struct RawSelector<'a>(&'a str, &'a [String]);
 
-impl<'a> RawSelector<'a> {
-    fn new(label: &'a str, values: &'a [String]) -> Self {
-        Self {
-            view: SelectorView::new(label, values),
-        }
-    }
+impl TryFrom<RawSelector<'_>> for Result<String, String> {
+    type Error = io::Error;
 
-    fn run(&self) -> io::Result<Result<String, String>> {
+    fn try_from(RawSelector(label, values): RawSelector<'_>) -> io::Result<Self> {
+        let view = SelectorView::from((label, values));
         let stdin = io::stdin();
         let fd = stdin.as_raw_fd();
         let mut stderr = io::stderr().lock();
-        let _guard = RawModeGuard::new(fd)?;
-        let len = self.view.values.len();
+        let _guard = RawModeGuard::try_from(fd)?;
+        let len = view.values.len();
         let mut selected = 0usize;
-        self.view.header(&mut stderr)?;
-        self.view.draw(&mut stderr, selected, false)?;
-        let reader = EscapeReader(fd);
+        writeln!(
+            stderr,
+            "{}?\x1b[0m {} {}(↑/↓ to move, Enter to select, Esc to cancel)\x1b[0m",
+            view.accent, view.label, view.muted
+        )?;
+        <()>::try_from(SelectorDraw(&view, &mut stderr, selected, false))?;
         loop {
-            let Some(byte) = reader.read_byte()? else {
+            let Some(byte) = Option::<u8>::try_from(RawByteRead(fd))? else {
                 return Ok(Err("prompt canceled".into()));
             };
-            match byte {
+            let delta = match byte {
                 b'\r' | b'\n' => {
-                    let chosen = self.view.values[selected].clone();
-                    self.view.finish(&mut stderr, Some(&chosen))?;
+                    let chosen = view.values[selected].clone();
+                    <()>::try_from(SelectorFinish(&view, &mut stderr, Some(&chosen)))?;
                     return Ok(Ok(chosen));
                 }
                 3 | 4 | b'q' => {
-                    self.view.finish(&mut stderr, None)?;
+                    <()>::try_from(SelectorFinish(&view, &mut stderr, None))?;
                     return Ok(Err("prompt canceled".into()));
                 }
-                b'k' => {
-                    selected = (selected + len - 1) % len;
-                    self.view.draw(&mut stderr, selected, true)?;
-                }
-                b'j' => {
-                    selected = (selected + 1) % len;
-                    self.view.draw(&mut stderr, selected, true)?;
-                }
+                b'k' => -1,
+                b'j' => 1,
                 b'1'..=b'9' => {
                     let idx = usize::from(byte - b'1');
                     if idx < len {
-                        let chosen = self.view.values[idx].clone();
-                        self.view.finish(&mut stderr, Some(&chosen))?;
+                        let chosen = view.values[idx].clone();
+                        <()>::try_from(SelectorFinish(&view, &mut stderr, Some(&chosen)))?;
                         return Ok(Ok(chosen));
                     }
+                    0
                 }
-                0x1b => match reader.read_escape() {
+                0x1b => match Option::<i8>::from(EscapeReader(fd)) {
                     None => {
-                        self.view.finish(&mut stderr, None)?;
+                        <()>::try_from(SelectorFinish(&view, &mut stderr, None))?;
                         return Ok(Err("prompt canceled".into()));
                     }
-                    Some(-1) => {
-                        selected = (selected + len - 1) % len;
-                        self.view.draw(&mut stderr, selected, true)?;
-                    }
-                    Some(1) => {
-                        selected = (selected + 1) % len;
-                        self.view.draw(&mut stderr, selected, true)?;
-                    }
-                    Some(_) => {}
+                    Some(step) => step,
                 },
-                _ => {}
+                _ => 0,
+            };
+            if delta != 0 {
+                selected = if delta < 0 {
+                    (selected + len - 1) % len
+                } else {
+                    (selected + 1) % len
+                };
+                <()>::try_from(SelectorDraw(&view, &mut stderr, selected, true))?;
             }
         }
     }

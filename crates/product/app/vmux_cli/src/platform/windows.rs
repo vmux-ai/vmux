@@ -10,7 +10,7 @@ use std::os::windows::fs::OpenOptionsExt;
 #[cfg(feature = "runtime")]
 use std::os::windows::process::CommandExt;
 #[cfg(feature = "runtime")]
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 #[cfg(feature = "runtime")]
@@ -123,7 +123,7 @@ fn open_app(
                     .map(|raw| env::split_paths(&raw).collect())
                     .unwrap_or_default(),
             };
-            let executable = if let Some(override_path) = search.explicit_override() {
+            let executable = if let Some(override_path) = Option::<PathBuf>::from(&search) {
                 if !override_path.is_file() {
                     return Err(io::Error::new(
                         io::ErrorKind::NotFound,
@@ -134,7 +134,10 @@ fn open_app(
                     ));
                 }
                 override_path
-            } else if let Some(found) = search.resolve(|path| path.is_file()) {
+            } else if let Some(found) = Vec::<PathBuf>::from(&search)
+                .into_iter()
+                .find(|path| path.is_file())
+            {
                 found
             } else {
                 return Err(io::Error::new(

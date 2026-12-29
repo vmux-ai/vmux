@@ -1,4 +1,5 @@
 use assert_cmd::Command;
+use predicates::str as predicate_str;
 
 #[test]
 fn version_flag_prints_workspace_version() {
@@ -6,5 +7,5 @@ fn version_flag_prints_workspace_version() {
     cmd.arg("--version")
         .assert()
         .success()
-        .stdout(predicates::str::contains(env!("CARGO_PKG_VERSION")));
+        .stdout(predicate_str::contains(env!("CARGO_PKG_VERSION")));
 }

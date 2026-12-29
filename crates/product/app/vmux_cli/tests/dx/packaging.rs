@@ -1,6 +1,15 @@
-use super::*;
+use std::collections::BTreeSet;
+use std::fs;
+#[cfg(unix)]
+use std::os::unix::fs as unix_fs;
+use std::path::Path;
+#[cfg(unix)]
+use std::str::from_utf8;
+
 #[cfg(target_os = "macos")]
-use predicates::prelude::*;
+use predicates::str as predicate_str;
+
+use super::*;
 
 #[test]
 #[cfg(target_os = "macos")]
@@ -17,18 +26,18 @@ esac
 "#,
     );
     let app = fixture.target.join("release/Vmux (9999999).app");
-    std::fs::create_dir_all(&app).unwrap();
-    std::fs::write(app.join("sentinel"), "previous artifact").unwrap();
+    fs::create_dir_all(&app).unwrap();
+    fs::write(app.join("sentinel"), "previous artifact").unwrap();
     fixture
         .command()
         .args(["build", "-p", "local"])
         .assert()
         .failure()
-        .stderr(predicate::str::contains(
+        .stderr(predicate_str::contains(
             "Stylesheet checksum or file coverage mismatch",
         ));
     assert_eq!(
-        std::fs::read_to_string(app.join("sentinel")).unwrap(),
+        fs::read_to_string(app.join("sentinel")).unwrap(),
         "previous artifact"
     );
 }
@@ -49,7 +58,7 @@ fn bundle_verification_refuses_a_missing_vm_helper() {
         .arg(&app)
         .assert()
         .success();
-    std::fs::remove_file(app.join("Contents/MacOS/vmux_vm")).unwrap();
+    fs::remove_file(app.join("Contents/MacOS/vmux_vm")).unwrap();
     fixture
         .command()
         .args(["internal", "verify-bundle", "--"])
@@ -89,7 +98,7 @@ fn fast_ci_packages_publish_verified_signed_apps_with_native_resources() {
             app.join("Contents/Library/LaunchAgents/ai.vmux.service.plist")
                 .is_file()
         );
-        let log = std::fs::read_to_string(fixture.root.join("build.log")).unwrap();
+        let log = fs::read_to_string(fixture.root.join("build.log")).unwrap();
         assert!(
             log.lines()
                 .any(|line| line.starts_with("packager ") && line.ends_with("--formats app"))
@@ -145,7 +154,7 @@ fn nightly_versions_sort_between_the_current_and_next_stable_release() {
         .output()
         .unwrap();
     assert!(output.status.success());
-    let value = std::str::from_utf8(&output.stdout).unwrap().trim();
+    let value = from_utf8(&output.stdout).unwrap().trim();
     let nightly = semver::Version::parse(value).unwrap();
     assert!(nightly > semver::Version::parse("0.0.34").unwrap());
     assert!(nightly < semver::Version::parse("0.0.35").unwrap());
@@ -168,7 +177,7 @@ fn nightly_versions_sort_between_the_current_and_next_stable_release() {
 fn target_seed_identity_is_independent_of_a_symlinked_checkout_path() {
     let fixture = Fixture::new();
     let link = fixture.directory.path().join("linked checkout");
-    std::os::unix::fs::symlink(&fixture.root, &link).unwrap();
+    unix_fs::symlink(&fixture.root, &link).unwrap();
     let first = fixture
         .command()
         .args(["internal", "target-seed-key"])
@@ -198,10 +207,10 @@ fn target_relocation_updates_cef_metadata_without_rewriting_other_build_products
     let dep = staging.join("debug/deps/cef_dll_sys-test.d");
     let other = staging.join("debug/build/other/output");
     for path in [&cache, &fingerprint, &dep, &other] {
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, format!("{}\n", original.display())).unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, format!("{}\n", original.display())).unwrap();
     }
-    std::fs::write(
+    fs::write(
         &cache,
         format!(
             "CMAKE_CACHEFILE_DIR:INTERNAL={}/debug/build/cef-dll-sys-test/out/build\n",
@@ -219,26 +228,25 @@ fn target_relocation_updates_cef_metadata_without_rewriting_other_build_products
         .success();
     for path in [&cache, &fingerprint, &dep] {
         assert!(
-            std::fs::read_to_string(path)
+            fs::read_to_string(path)
                 .unwrap()
                 .contains(&destination.display().to_string())
         );
     }
     assert_eq!(
-        std::fs::read_to_string(other).unwrap(),
+        fs::read_to_string(other).unwrap(),
         format!("{}\n", original.display())
     );
 }
 
 #[test]
 fn package_executables_have_one_main_binary_and_no_case_insensitive_name_collision() {
-    let source =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../vmux_desktop/Cargo.toml");
-    let manifest: toml::Table = std::fs::read_to_string(source).unwrap().parse().unwrap();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vmux_desktop/Cargo.toml");
+    let manifest: toml::Table = fs::read_to_string(source).unwrap().parse().unwrap();
     let binaries = manifest["package"]["metadata"]["packager"]["binaries"]
         .as_array()
         .unwrap();
-    let mut names = std::collections::BTreeSet::new();
+    let mut names = BTreeSet::new();
     let mut main = None;
     for binary in binaries {
         let path = binary["path"].as_str().unwrap();
@@ -317,7 +325,7 @@ with zipfile.ZipFile(sys.argv[-1],'w') as archive:
             archive.write(file,str(file))
 "#,
         );
-        std::fs::write(
+        fs::write(
             project.root.join("custom.entitlements"),
             r#"<?xml version="1.0"?><plist version="1.0"><dict>
 <key>get-task-allow</key><false/>
@@ -405,14 +413,14 @@ fn mobile_resource_projection_uses_selected_identity_and_assets_without_changing
         let project = Fixture::new();
         project.ios_tools();
         let app = project.root.join("input.app");
-        std::fs::create_dir(&app).unwrap();
-        std::fs::write(app.join("vmux_mobile"), "fixture mobile binary").unwrap();
-        std::fs::copy(
+        fs::create_dir(&app).unwrap();
+        fs::write(app.join("vmux_mobile"), "fixture mobile binary").unwrap();
+        fs::copy(
             project.root.join("packaging/ios/Info.plist"),
             app.join("Info.plist"),
         )
         .unwrap();
-        let original_icon = std::fs::read(
+        let original_icon = fs::read(
             project
                 .root
                 .join("packaging/ios/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png"),
@@ -448,8 +456,8 @@ pathlib.Path(sys.argv[1]).write_bytes(png)
         let launch = project.root.join("selected.storyboard");
         let privacy = project.root.join("selected.xcprivacy");
         let template = project.root.join("selected.plist");
-        std::fs::write(&launch, "selected launch screen").unwrap();
-        std::fs::write(&privacy, "selected privacy manifest").unwrap();
+        fs::write(&launch, "selected launch screen").unwrap();
+        fs::write(&privacy, "selected privacy manifest").unwrap();
         let mut selected =
             plist::Value::from_file(project.root.join("packaging/ios/Info.plist")).unwrap();
         selected
@@ -493,11 +501,11 @@ pathlib.Path(sys.argv[1]).write_bytes(png)
             String::from_utf8_lossy(&layout.stderr)
         );
         assert_eq!(
-            std::fs::read(app.join("Assets.car")).unwrap(),
-            std::fs::read(&selected_icon).unwrap()
+            fs::read(app.join("Assets.car")).unwrap(),
+            fs::read(&selected_icon).unwrap()
         );
         assert_eq!(
-            std::fs::read(
+            fs::read(
                 project
                     .root
                     .join("packaging/ios/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png")
@@ -507,12 +515,12 @@ pathlib.Path(sys.argv[1]).write_bytes(png)
         );
         if custom {
             assert_eq!(
-                std::fs::read(app.join("LaunchScreen.storyboardc")).unwrap(),
-                std::fs::read(&launch).unwrap()
+                fs::read(app.join("LaunchScreen.storyboardc")).unwrap(),
+                fs::read(&launch).unwrap()
             );
             assert_eq!(
-                std::fs::read(app.join("PrivacyInfo.xcprivacy")).unwrap(),
-                std::fs::read(&privacy).unwrap()
+                fs::read(app.join("PrivacyInfo.xcprivacy")).unwrap(),
+                fs::read(&privacy).unwrap()
             );
             let info = plist::Value::from_file(app.join("Info.plist")).unwrap();
             assert_eq!(

@@ -4,11 +4,16 @@ use std::time::Duration;
 use bevy_app::{App, Plugin, PreStartup, Update};
 use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::ApplyDeferred;
+use tokio::runtime::Handle;
 use tokio::sync::oneshot;
+use tokio::sync::oneshot::error::TryRecvError;
+use tokio::time::timeout as tokio_timeout;
 use vmux_api::protocol::{AgentCommandResult, AgentImage, AgentQueryResult};
 use vmux_ecs::ProcessAnchor;
 use vmux_ecs::cli::{CliOutcome, CliWake};
 use vmux_mcp::protocol::McpExecution;
+use vmux_profile::ServicePaths;
 use vmux_tool::{
     Call, CliEnvAnchor, CliRenderedOutput, CliResponder, CliToolCall, CliToolCompleted, CliToolSet,
     CommandCall, DispatchFlush, Invocation, QueryCall, ToolDispatchError, ToolResolveSet,
@@ -55,10 +60,7 @@ impl Plugin for AgentCliPlugin {
         )
         .add_plugins((route::RoutePlugin, format::FormatPlugin))
         .add_systems(PreStartup, spawn_runtime)
-        .add_systems(
-            Update,
-            bevy_ecs::schedule::ApplyDeferred.in_set(CliToolSet::RouteFlush),
-        )
+        .add_systems(Update, ApplyDeferred.in_set(CliToolSet::RouteFlush))
         .add_systems(
             Update,
             (finish_errors, start_commands, start_queries).in_set(CliToolSet::Start),
@@ -67,17 +69,11 @@ impl Plugin for AgentCliPlugin {
             Update,
             (poll_tasks, poll_executions).in_set(CliToolSet::Poll),
         )
+        .add_systems(Update, ApplyDeferred.in_set(CliToolSet::PollFlush))
+        .add_systems(Update, ApplyDeferred.in_set(CliToolSet::FormatFlush))
         .add_systems(
             Update,
-            bevy_ecs::schedule::ApplyDeferred.in_set(CliToolSet::PollFlush),
-        )
-        .add_systems(
-            Update,
-            bevy_ecs::schedule::ApplyDeferred.in_set(CliToolSet::FormatFlush),
-        )
-        .add_systems(
-            Update,
-            bevy_ecs::schedule::ApplyDeferred.in_set(CliToolSet::FormatFallbackFlush),
+            ApplyDeferred.in_set(CliToolSet::FormatFallbackFlush),
         )
         .add_systems(Update, emit_output.in_set(CliToolSet::Finish));
     }
@@ -130,7 +126,7 @@ impl TryFrom<(AgentQueryResult, Option<PathBuf>)> for CliToolOutcome {
 }
 
 #[derive(Component, Clone)]
-struct CliToolRuntime(tokio::runtime::Handle);
+struct CliToolRuntime(Handle);
 
 #[derive(Component)]
 struct CliToolTask(oneshot::Receiver<Result<CliToolOutcome, String>>);
@@ -138,7 +134,7 @@ struct CliToolTask(oneshot::Receiver<Result<CliToolOutcome, String>>);
 fn spawn_runtime(world: &mut World) {
     let anchor = world.resource::<CliEnvConfig>().anchor.clone();
     world.insert_resource(CliEnvAnchor(anchor));
-    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+    if let Ok(handle) = Handle::try_current() {
         world.insert_resource(vmux_ecs::TokioRuntime::from_handle(handle.clone()));
         world.spawn((Name::new("CLI tool runtime"), CliToolRuntime(handle)));
     }
@@ -180,12 +176,12 @@ fn start_commands(
             }
         };
         let anchor = anchor.map(|anchor| anchor.0);
-        let socket = vmux_profile::ServicePaths::from(request.profile.as_deref()).socket();
+        let socket = ServicePaths::from(request.profile.as_deref()).socket();
         let (sender, receiver) = oneshot::channel();
         let wake = wake.as_ref().clone();
         drop(runtime.0.spawn(async move {
             let timeout = Duration::from_secs(65);
-            let outcome = tokio::time::timeout(
+            let outcome = tokio_timeout(
                 timeout,
                 ServiceRpc::new(socket, timeout).command(command, anchor),
             )
@@ -229,20 +225,19 @@ fn start_queries(
             }
         };
         let out_path = request.out_path.clone();
-        let socket = vmux_profile::ServicePaths::from(request.profile.as_deref()).socket();
+        let socket = ServicePaths::from(request.profile.as_deref()).socket();
         let (sender, receiver) = oneshot::channel();
         let wake = wake.as_ref().clone();
         drop(runtime.0.spawn(async move {
             let timeout = Duration::from_secs(65);
-            let outcome =
-                tokio::time::timeout(timeout, ServiceRpc::new(socket, timeout).query(query))
-                    .await
-                    .map_err(|_| "vmux_service timed out waiting for query response".to_string())
-                    .and_then(|result| {
-                        result
-                            .map_err(|error| error.to_string())
-                            .and_then(|response| CliToolOutcome::try_from((response, out_path)))
-                    });
+            let outcome = tokio_timeout(timeout, ServiceRpc::new(socket, timeout).query(query))
+                .await
+                .map_err(|_| "vmux_service timed out waiting for query response".to_string())
+                .and_then(|result| {
+                    result
+                        .map_err(|error| error.to_string())
+                        .and_then(|response| CliToolOutcome::try_from((response, out_path)))
+                });
             let _ = sender.send(outcome);
             wake.0.unpark();
         }));
@@ -316,8 +311,8 @@ fn poll_tasks(
     for (entity, request, mut task) in &mut tasks {
         let outcome = match task.0.try_recv() {
             Ok(outcome) => outcome,
-            Err(oneshot::error::TryRecvError::Empty) => continue,
-            Err(oneshot::error::TryRecvError::Closed) => {
+            Err(TryRecvError::Empty) => continue,
+            Err(TryRecvError::Closed) => {
                 Err("CLI tool task stopped before producing a response".to_string())
             }
         };

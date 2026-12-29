@@ -1,7 +1,7 @@
-use std::process::{Command, Output};
-
+use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
 
 struct Project {
     directory: vmux_test::TempDir,
@@ -12,7 +12,7 @@ impl Project {
     fn create() -> Self {
         let directory = vmux_test::TempDir::new("vmux-cli-dx-ci-native").unwrap();
         let root = directory.path().join("checkout with spaces");
-        std::fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&root).unwrap();
         let root = root.canonicalize().unwrap();
         let project = Self { directory, root };
         project.script(
@@ -32,9 +32,9 @@ impl Project {
 
     fn script(&self, name: &str, contents: &str) {
         let path = self.root.join(name);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, contents).unwrap();
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, contents).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
     fn command(&self, program: &str) -> Command {
@@ -157,7 +157,7 @@ fn portable_tests_and_their_policy_updates_skip_native_builds_but_production_edi
     let output = project.native(Some(&base));
     assert!(output.status.success(), "{:?}", output);
     assert_eq!(output.stdout, b"native=true\n");
-    std::fs::remove_file(
+    fs::remove_file(
         project
             .root()
             .join("crates/product/feature/sample/src/ecs-policy.ron"),

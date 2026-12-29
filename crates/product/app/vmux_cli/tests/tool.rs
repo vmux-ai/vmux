@@ -1,5 +1,8 @@
+use std::fs;
+
 use assert_cmd::Command;
-use predicates::prelude::*;
+use predicates::prelude::PredicateBooleanExt;
+use predicates::str as predicate_str;
 
 #[cfg(unix)]
 #[test]
@@ -7,8 +10,8 @@ fn tools_adopt_and_apply_manage_home_links() {
     let temp = vmux_test::TempDir::new("vmux-cli-tool").unwrap();
     let home = temp.path().join("home");
     let config = home.join(".config/nushell/config.nu");
-    std::fs::create_dir_all(config.parent().unwrap()).unwrap();
-    std::fs::write(&config, "echo hi").unwrap();
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    fs::write(&config, "echo hi").unwrap();
 
     let mut adopt = Command::cargo_bin("vmux").unwrap();
     adopt
@@ -22,12 +25,12 @@ fn tools_adopt_and_apply_manage_home_links() {
         ])
         .assert()
         .success()
-        .stdout(predicate::str::contains(
+        .stdout(predicate_str::contains(
             ".vmux/tools/dotfiles/shell/.config/nushell/config.nu",
         ));
 
     assert!(config.symlink_metadata().unwrap().file_type().is_symlink());
-    std::fs::remove_file(&config).unwrap();
+    fs::remove_file(&config).unwrap();
 
     let mut apply = Command::cargo_bin("vmux").unwrap();
     apply
@@ -35,10 +38,10 @@ fn tools_adopt_and_apply_manage_home_links() {
         .args(["tools", "apply"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("linked 1 file(s)"));
+        .stdout(predicate_str::contains("linked 1 file(s)"));
 
     assert!(config.symlink_metadata().unwrap().file_type().is_symlink());
-    assert_eq!(std::fs::read_to_string(config).unwrap(), "echo hi");
+    assert_eq!(fs::read_to_string(config).unwrap(), "echo hi");
 }
 
 #[test]
@@ -46,8 +49,8 @@ fn tools_import_adopts_existing_brewfile() {
     let temp = vmux_test::TempDir::new("vmux-cli-tool").unwrap();
     let home = temp.path().join("home");
     let brewfile = temp.path().join("Brewfile");
-    std::fs::create_dir_all(&home).unwrap();
-    std::fs::write(&brewfile, "brew \"ripgrep\"\ncask \"ghostty\"\n").unwrap();
+    fs::create_dir_all(&home).unwrap();
+    fs::write(&brewfile, "brew \"ripgrep\"\ncask \"ghostty\"\n").unwrap();
 
     Command::cargo_bin("vmux")
         .unwrap()
@@ -55,7 +58,7 @@ fn tools_import_adopts_existing_brewfile() {
         .args(["tools", "import", "homebrew", brewfile.to_str().unwrap()])
         .assert()
         .success()
-        .stdout(predicate::str::contains("1 formulae and 1 casks"));
+        .stdout(predicate_str::contains("1 formulae and 1 casks"));
     Command::cargo_bin("vmux")
         .unwrap()
         .env("HOME", &home)
@@ -63,7 +66,7 @@ fn tools_import_adopts_existing_brewfile() {
         .assert()
         .success()
         .stdout(
-            predicate::str::contains("homebrew-formula (1)")
-                .and(predicate::str::contains("homebrew-cask (1)")),
+            predicate_str::contains("homebrew-formula (1)")
+                .and(predicate_str::contains("homebrew-cask (1)")),
         );
 }

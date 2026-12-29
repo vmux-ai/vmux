@@ -1,11 +1,12 @@
+use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
 fn write_executable(path: &Path, body: &str) {
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, body).unwrap();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, body).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 #[test]
@@ -46,7 +47,7 @@ fn vmux_new_scaffolds_desktop_project_outside_monorepo_and_rejects_non_empty_tar
     );
 
     let app_root = dir.path().join("my_app");
-    let cargo_toml = std::fs::read_to_string(app_root.join("Cargo.toml")).unwrap();
+    let cargo_toml = fs::read_to_string(app_root.join("Cargo.toml")).unwrap();
     assert!(cargo_toml.contains("name = \"my_app\""), "{cargo_toml}");
     assert!(cargo_toml.contains("bevy_ecs = \"0.20\""), "{cargo_toml}");
     assert!(cargo_toml.contains("vmux_sdk"), "{cargo_toml}");
@@ -55,7 +56,7 @@ fn vmux_new_scaffolds_desktop_project_outside_monorepo_and_rejects_non_empty_tar
         "{cargo_toml}"
     );
 
-    let main_rs = std::fs::read_to_string(app_root.join("src/main.rs")).unwrap();
+    let main_rs = fs::read_to_string(app_root.join("src/main.rs")).unwrap();
     assert!(main_rs.contains("fn main()"), "{main_rs}");
     assert!(
         main_rs.find("fn main()").unwrap() < main_rs.find("impl Plugin for").unwrap(),
@@ -68,9 +69,9 @@ fn vmux_new_scaffolds_desktop_project_outside_monorepo_and_rejects_non_empty_tar
         "{main_rs}"
     );
 
-    let tailwind = std::fs::read_to_string(app_root.join("assets/tailwind.css")).unwrap();
+    let tailwind = fs::read_to_string(app_root.join("assets/tailwind.css")).unwrap();
     assert_eq!(tailwind, "@import \"tailwindcss\";\n");
-    let vmux_toml = std::fs::read_to_string(app_root.join("vmux.toml")).unwrap();
+    let vmux_toml = fs::read_to_string(app_root.join("vmux.toml")).unwrap();
     assert!(vmux_toml.contains("name = \"my_app\""), "{vmux_toml}");
     assert!(vmux_toml.contains("[targets.desktop]"), "{vmux_toml}");
     assert!(app_root.join(".gitignore").is_file());
@@ -89,7 +90,7 @@ fn vmux_new_scaffolds_desktop_project_outside_monorepo_and_rejects_non_empty_tar
 fn vmux_serve_runs_external_app_with_tailwind_watch_hot_reload_and_clean_teardown() {
     let dir = vmux_test::TempDir::new("vmux-cli-dx-builder").unwrap();
     let app_parent = dir.path().join("projects");
-    std::fs::create_dir_all(&app_parent).unwrap();
+    fs::create_dir_all(&app_parent).unwrap();
 
     let scaffold = Command::new(env!("CARGO_BIN_EXE_vmux"))
         .current_dir(dir.path())
@@ -175,7 +176,7 @@ printf 'CARGO|%s|%s|%s|%s|%s\n' "$PWD" "${TAILWINDCSS:-}" "${TAILWINDCSS_BIN:-}"
         String::from_utf8_lossy(&output.stderr)
     );
 
-    let recorded = std::fs::read_to_string(&log).unwrap();
+    let recorded = fs::read_to_string(&log).unwrap();
     let lines: Vec<&str> = recorded.lines().collect();
     assert_eq!(lines.len(), 3, "{recorded}");
     assert_eq!(
@@ -202,22 +203,19 @@ printf 'CARGO|%s|%s|%s|%s|%s\n' "$PWD" "${TAILWINDCSS:-}" "${TAILWINDCSS_BIN:-}"
     let cargo_parts: Vec<&str> = cargo_line.split('|').collect();
     assert_eq!(cargo_parts.len(), 6, "{recorded}");
     assert_eq!(cargo_parts[0], "CARGO");
+    assert_eq!(Path::new(cargo_parts[1]).canonicalize().unwrap(), app_root);
     assert_eq!(
-        std::path::Path::new(cargo_parts[1]).canonicalize().unwrap(),
-        app_root
-    );
-    assert_eq!(
-        std::path::Path::new(cargo_parts[2]).canonicalize().unwrap(),
+        Path::new(cargo_parts[2]).canonicalize().unwrap(),
         expected_tw
     );
     assert_eq!(
-        std::path::Path::new(cargo_parts[3]).canonicalize().unwrap(),
+        Path::new(cargo_parts[3]).canonicalize().unwrap(),
         expected_tw
     );
     assert_eq!(cargo_parts[4], "1");
     assert_eq!(cargo_parts[5], "run -- --port 9001");
 
-    let watch_pid: i32 = std::fs::read_to_string(&watch_pid_file)
+    let watch_pid: i32 = fs::read_to_string(&watch_pid_file)
         .unwrap()
         .trim()
         .parse()
@@ -296,7 +294,7 @@ printf 'CARGO|%s|%s\n' "$PWD" "$*" >> "$TEST_LOG"
     );
     assert!(stdout.contains("tailwind.out.css"), "{stdout}");
 
-    let recorded = std::fs::read_to_string(&log).unwrap();
+    let recorded = fs::read_to_string(&log).unwrap();
     let lines: Vec<&str> = recorded.lines().collect();
     assert_eq!(lines.len(), 2, "{recorded}");
     assert_eq!(
@@ -311,16 +309,16 @@ printf 'CARGO|%s|%s\n' "$PWD" "$*" >> "$TEST_LOG"
         format!("CARGO|{}|build --release", app_root.display())
     );
     assert_eq!(
-        std::fs::read_to_string(app_root.join("assets/tailwind.out.css")).unwrap(),
+        fs::read_to_string(app_root.join("assets/tailwind.out.css")).unwrap(),
         "minified-css\n"
     );
 
-    std::fs::write(
+    fs::write(
         app_root.join("Packager.toml"),
         "productName = \"Release\"\n",
     )
     .unwrap();
-    std::fs::remove_file(&log).unwrap();
+    fs::remove_file(&log).unwrap();
     let packaged = Command::new(env!("CARGO_BIN_EXE_vmux"))
         .current_dir(&app_root)
         .args(["bundle", "--platform", "macos"])
@@ -339,7 +337,7 @@ printf 'CARGO|%s|%s\n' "$PWD" "$*" >> "$TEST_LOG"
         "stderr={}",
         String::from_utf8_lossy(&packaged.stderr)
     );
-    let recorded = std::fs::read_to_string(&log).unwrap();
+    let recorded = fs::read_to_string(&log).unwrap();
     let lines: Vec<&str> = recorded.lines().collect();
     assert_eq!(lines.len(), 3, "{recorded}");
     assert_eq!(
@@ -355,7 +353,7 @@ printf 'CARGO|%s|%s\n' "$PWD" "$*" >> "$TEST_LOG"
 fn external_scaffolded_app_runs_build_run_cache_and_lint_without_monorepo_or_cef() {
     let dir = vmux_test::TempDir::new("vmux-cli-dx-builder").unwrap();
     let app_parent = dir.path().join("external");
-    std::fs::create_dir_all(&app_parent).unwrap();
+    fs::create_dir_all(&app_parent).unwrap();
 
     let scaffold = Command::new(env!("CARGO_BIN_EXE_vmux"))
         .current_dir(dir.path())
@@ -459,10 +457,7 @@ esac
         String::from_utf8_lossy(&run.stdout),
         String::from_utf8_lossy(&run.stderr)
     );
-    assert_eq!(
-        std::fs::read_to_string(&ran).unwrap().trim(),
-        "ran-hello-sdk"
-    );
+    assert_eq!(fs::read_to_string(&ran).unwrap().trim(), "ran-hello-sdk");
 
     let cache_status = base_cmd(&["cache", "status"]);
     assert!(
@@ -486,7 +481,7 @@ esac
         String::from_utf8_lossy(&lint.stderr)
     );
 
-    let recorded = std::fs::read_to_string(&log).unwrap();
+    let recorded = fs::read_to_string(&log).unwrap();
     assert!(
         recorded.contains("CARGO|build -p hello_sdk --bin hello_sdk"),
         "{recorded}"
@@ -507,8 +502,8 @@ esac
 fn invalid_vmux_toml_fails_fast_with_actionable_diagnostic() {
     let dir = vmux_test::TempDir::new("vmux-cli-dx-builder").unwrap();
     let root = dir.path().join("broken_app");
-    std::fs::create_dir_all(&root).unwrap();
-    std::fs::write(root.join("vmux.toml"), "[project]\nname = \"\"\n").unwrap();
+    fs::create_dir_all(&root).unwrap();
+    fs::write(root.join("vmux.toml"), "[project]\nname = \"\"\n").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_vmux"))
         .current_dir(&root)
         .args(["build"])

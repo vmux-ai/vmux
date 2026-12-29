@@ -1,19 +1,34 @@
+#[cfg(unix)]
+use std::ffi::CString;
+#[cfg(unix)]
+use std::fs;
+#[cfg(unix)]
+use std::os::unix::fs as unix_fs;
+#[cfg(all(unix, not(feature = "runtime")))]
+use std::process;
+#[cfg(all(unix, not(feature = "runtime")))]
+use std::thread;
+#[cfg(unix)]
+use std::time::Duration;
+#[cfg(all(unix, not(feature = "runtime")))]
+use std::time::Instant;
+
+#[cfg(unix)]
+use predicates::str as predicate_str;
+
 use super::*;
-#[cfg(not(feature = "runtime"))]
-use assert_cmd::assert::OutputAssertExt;
-use predicates::prelude::*;
 
 #[test]
 #[cfg(unix)]
 fn cleanup_preview_reports_the_preserved_cache_usage() {
     let fixture = Fixture::new();
-    std::fs::create_dir_all(fixture.target.join("debug/.fingerprint")).unwrap();
-    std::fs::write(
+    fs::create_dir_all(fixture.target.join("debug/.fingerprint")).unwrap();
+    fs::write(
         fixture.target.join("debug/.fingerprint/current"),
         "warm cache",
     )
     .unwrap();
-    std::fs::write(
+    fs::write(
         fixture.target.join("CACHEDIR.TAG"),
         "Signature: 8a477f597d28d172789f06886806bc55",
     )
@@ -40,9 +55,9 @@ fn cleanup_preview_reports_the_preserved_cache_usage() {
         .args(["cache", "clean"])
         .assert()
         .success()
-        .stdout(predicate::str::contains(usage));
+        .stdout(predicate_str::contains(usage));
     assert_eq!(
-        std::fs::read_to_string(fixture.target.join("debug/.fingerprint/current")).unwrap(),
+        fs::read_to_string(fixture.target.join("debug/.fingerprint/current")).unwrap(),
         "warm cache"
     );
 }
@@ -52,14 +67,14 @@ fn cleanup_preview_reports_the_preserved_cache_usage() {
 fn unsafe_cargo_target_is_refused_before_seed_or_tool_execution() {
     let fixture = Fixture::new();
     let target = fixture.directory.path().join("target-link");
-    std::os::unix::fs::symlink(&fixture.target, &target).unwrap();
+    unix_fs::symlink(&fixture.target, &target).unwrap();
     fixture
         .command()
         .env("CARGO_TARGET_DIR", &target)
         .args(["internal", "cargo", "--", "build"])
         .assert()
         .failure()
-        .stderr(predicate::str::contains(
+        .stderr(predicate_str::contains(
             "dedicated, nonsymlink Cargo target directory",
         ));
     assert!(!fixture.root.join("build.log").exists());
@@ -72,7 +87,7 @@ fn unsafe_cargo_target_is_refused_before_seed_or_tool_execution() {
 fn bootstrap_releases_its_lock_and_preserves_original_environment_and_arguments() {
     let fixture = Fixture::new();
     fixture.bootstrap();
-    std::fs::write(
+    fs::write(
         fixture.root.join(".env"),
         "BOOTSTRAP_ORIGINAL=from-dotenv\n",
     )
@@ -89,7 +104,7 @@ fn bootstrap_releases_its_lock_and_preserves_original_environment_and_arguments(
         .args(["doctor", "--root", fixture.root.to_str().unwrap()])
         .assert()
         .success()
-        .stdout(predicate::str::contains(format!(
+        .stdout(predicate_str::contains(format!(
             "1\nfrom-os\ndoctor\n--root\n{}\n",
             fixture.root.display()
         )));
@@ -102,17 +117,17 @@ fn bootstrap_refuses_fifo_compiler_inputs_without_waiting_for_a_writer() {
     let fixture = Fixture::new();
     fixture.bootstrap();
     let lock = fixture.root.join("Cargo.lock");
-    std::fs::remove_file(&lock).unwrap();
-    let path = std::ffi::CString::new(lock.as_os_str().as_encoded_bytes()).unwrap();
+    fs::remove_file(&lock).unwrap();
+    let path = CString::new(lock.as_os_str().as_encoded_bytes()).unwrap();
     assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
     fixture
         .command()
         .env_remove("VMUX_DX_HANDOFF")
         .args(["doctor", "--root", fixture.root.to_str().unwrap()])
-        .timeout(std::time::Duration::from_secs(10))
+        .timeout(Duration::from_secs(10))
         .assert()
         .failure()
-        .stderr(predicate::str::contains(
+        .stderr(predicate_str::contains(
             "CLI compiler input must be a regular file",
         ));
     assert!(!fixture.root.join("bootstrap-compiled").exists());
@@ -142,7 +157,7 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\nfixture 10000
         .args(["doctor", "--root", fixture.root.to_str().unwrap()])
         .assert()
         .failure()
-        .stderr(predicate::str::contains("Insufficient build space"));
+        .stderr(predicate_str::contains("Insufficient build space"));
     assert!(!fixture.root.join("bootstrap-compiled").exists());
 }
 
@@ -171,32 +186,26 @@ sleep 60
         .args(["doctor", "--root", fixture.root.to_str().unwrap()]);
     let mut child = WorkspaceChild(command.spawn().unwrap());
     let marker = fixture.root.join("bootstrap-started");
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(10);
     while !marker.exists() {
         assert!(
             child.0.try_wait().unwrap().is_none(),
             "bootstrap exited before compile"
         );
-        assert!(
-            std::time::Instant::now() < deadline,
-            "bootstrap compile did not start"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        assert!(Instant::now() < deadline, "bootstrap compile did not start");
+        thread::sleep(Duration::from_millis(10));
     }
-    let pid: i32 = std::fs::read_to_string(marker).unwrap().parse().unwrap();
+    let pid: i32 = fs::read_to_string(marker).unwrap().parse().unwrap();
     unsafe {
         libc::kill(child.0.id() as i32, libc::SIGINT);
     }
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let deadline = Instant::now() + Duration::from_secs(3);
     let status = loop {
         if let Some(status) = child.0.try_wait().unwrap() {
             break status;
         }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "bootstrap did not drain"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        assert!(Instant::now() < deadline, "bootstrap did not drain");
+        thread::sleep(Duration::from_millis(10));
     };
     assert_eq!(status.code(), Some(130));
     assert_eq!(unsafe { libc::kill(pid, 0) }, -1);
@@ -226,8 +235,8 @@ esac
         .args(["cache", "-b", "main", "status"])
         .assert()
         .failure()
-        .stderr(predicate::str::contains("Git repository read failed"))
-        .stderr(predicate::str::contains("73"));
+        .stderr(predicate_str::contains("Git repository read failed"))
+        .stderr(predicate_str::contains("73"));
 }
 
 #[test]
@@ -246,18 +255,18 @@ wait
         let app = fixture
             .target
             .join("release/Vmux (9999999).app/Contents/MacOS");
-        std::fs::create_dir_all(&app).unwrap();
-        std::fs::write(app.join("vmux_desktop"), "fixture").unwrap();
+        fs::create_dir_all(&app).unwrap();
+        fs::write(app.join("vmux_desktop"), "fixture").unwrap();
         fixture.script("codesign", drain_script);
     } else {
         let release = fixture.target.join("release");
-        std::fs::create_dir_all(&release).unwrap();
+        fs::create_dir_all(&release).unwrap();
         let binary = release.join("vmux_desktop");
-        std::fs::write(&binary, drain_script).unwrap();
-        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(&binary, drain_script).unwrap();
+        fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
     }
     let mut child = WorkspaceChild(
-        std::process::Command::new(env!("CARGO_BIN_EXE_vmux"))
+        process::Command::new(env!("CARGO_BIN_EXE_vmux"))
             .current_dir(&fixture.root)
             .args(["run", "-p", "local"])
             .env(
@@ -268,48 +277,42 @@ wait
             .env_remove("CARGO_BUILD_TARGET")
             .env("TEST_ROOT", &fixture.root)
             .env("TEST_OPEN_LOG", fixture.root.join("open.log"))
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
+            .stdout(process::Stdio::null())
+            .stderr(process::Stdio::null())
             .spawn()
             .unwrap(),
     );
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(10);
     while !fixture.root.join("tool-child").exists() {
         assert!(
-            std::time::Instant::now() < deadline,
+            Instant::now() < deadline,
             "signature verification never started"
         );
         assert!(child.0.try_wait().unwrap().is_none());
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
     }
-    let pid: i32 = std::fs::read_to_string(fixture.root.join("tool-started"))
+    let pid: i32 = fs::read_to_string(fixture.root.join("tool-started"))
         .unwrap()
         .parse()
         .unwrap();
     let _cleanup = OwnedGroup(pid);
-    let descendant: i32 = std::fs::read_to_string(fixture.root.join("tool-child"))
+    let descendant: i32 = fs::read_to_string(fixture.root.join("tool-child"))
         .unwrap()
         .parse()
         .unwrap();
     assert_eq!(unsafe { libc::kill(child.0.id() as i32, libc::SIGTERM) }, 0);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let deadline = Instant::now() + Duration::from_secs(3);
     loop {
         if let Some(status) = child.0.try_wait().unwrap() {
             assert_eq!(status.code(), Some(143));
             break;
         }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "CLI did not finish cancellation"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        assert!(Instant::now() < deadline, "CLI did not finish cancellation");
+        thread::sleep(Duration::from_millis(10));
     }
     while unsafe { libc::kill(descendant, 0) } == 0 {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "owned tool survived CLI exit"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        assert!(Instant::now() < deadline, "owned tool survived CLI exit");
+        thread::sleep(Duration::from_millis(10));
     }
     assert!(!fixture.root.join("open.log").exists());
 }
@@ -331,7 +334,7 @@ printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\nfixture 20971
         .env("VMUX_BUILD_STORAGE_WARN_GIB", "1")
         .assert()
         .failure()
-        .stderr(predicate::str::contains("Insufficient build space"));
+        .stderr(predicate_str::contains("Insufficient build space"));
     assert!(!fixture.root.join("compiled").exists());
 }
 
@@ -351,32 +354,26 @@ exec sleep 60
     let mut command = fixture.command();
     command
         .args(["fixtures", "echo"])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
+        .stdout(process::Stdio::null())
+        .stderr(process::Stdio::null());
     let mut child = WorkspaceChild(command.spawn().unwrap());
     let marker = fixture.root.join("probe-started");
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(10);
     while !marker.exists() {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "capacity probe never started"
-        );
+        assert!(Instant::now() < deadline, "capacity probe never started");
         assert!(child.0.try_wait().unwrap().is_none());
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
     }
-    let pid: i32 = std::fs::read_to_string(marker).unwrap().parse().unwrap();
+    let pid: i32 = fs::read_to_string(marker).unwrap().parse().unwrap();
     assert_eq!(unsafe { libc::kill(child.0.id() as i32, libc::SIGINT) }, 0);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let deadline = Instant::now() + Duration::from_secs(3);
     loop {
         if let Some(status) = child.0.try_wait().unwrap() {
             assert_eq!(status.code(), Some(130));
             break;
         }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "capacity probe did not drain"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        assert!(Instant::now() < deadline, "capacity probe did not drain");
+        thread::sleep(Duration::from_millis(10));
     }
     assert_ne!(unsafe { libc::kill(pid, 0) }, 0);
     assert!(!fixture.root.join("compiled").exists());
@@ -389,16 +386,16 @@ fn debug_fifo_inputs_are_refused_before_launching() {
         let fixture = Fixture::new();
         fixture.command().args(["build"]).assert().success();
         let path = fixture.target.join("debug").join(name);
-        std::fs::remove_file(&path).unwrap();
-        let path = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
+        fs::remove_file(&path).unwrap();
+        let path = CString::new(path.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
         fixture
             .command()
             .args(["run"])
-            .timeout(std::time::Duration::from_secs(10))
+            .timeout(Duration::from_secs(10))
             .assert()
             .failure()
-            .stderr(predicate::str::contains(
+            .stderr(predicate_str::contains(
                 "Debug input must be a regular file",
             ));
         assert!(!fixture.root.join("open.log").exists());
@@ -428,7 +425,7 @@ esac
 "#,
     );
     let mut child = WorkspaceChild(
-        std::process::Command::new(env!("CARGO_BIN_EXE_vmux"))
+        process::Command::new(env!("CARGO_BIN_EXE_vmux"))
             .current_dir(&fixture.root)
             .args(["cache", "-b", "main", "status"])
             .env(
@@ -437,50 +434,47 @@ esac
             )
             .env("CARGO_TARGET_DIR", &fixture.target)
             .env("TEST_ROOT", &fixture.root)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
+            .stdout(process::Stdio::null())
+            .stderr(process::Stdio::null())
             .spawn()
             .unwrap(),
     );
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(10);
     while !fixture.root.join("git-descendant").exists() {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "Git read never started"
-        );
+        assert!(Instant::now() < deadline, "Git read never started");
         assert!(
             child.0.try_wait().unwrap().is_none(),
             "CLI exited before its Git read"
         );
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
     }
-    let descendant: i32 = std::fs::read_to_string(fixture.root.join("git-descendant"))
+    let descendant: i32 = fs::read_to_string(fixture.root.join("git-descendant"))
         .unwrap()
         .parse()
         .unwrap();
     assert_eq!(unsafe { libc::kill(child.0.id() as i32, libc::SIGTERM) }, 0);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let deadline = Instant::now() + Duration::from_secs(3);
     loop {
         if let Some(status) = child.0.try_wait().unwrap() {
             assert_eq!(status.code(), Some(143));
             break;
         }
         assert!(
-            std::time::Instant::now() < deadline,
+            Instant::now() < deadline,
             "CLI did not process cancellation"
         );
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
     }
     while unsafe { libc::kill(descendant, 0) } == 0 {
         assert!(
-            std::time::Instant::now() < deadline,
+            Instant::now() < deadline,
             "Git descendant survived cancellation"
         );
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        thread::sleep(Duration::from_millis(10));
     }
     let following = fixture.root.join("git-following");
     if following.exists() {
-        let commands = std::fs::read_to_string(following).unwrap();
+        let commands = fs::read_to_string(following).unwrap();
         assert!(!commands.contains("--git-common-dir"));
         assert!(!commands.contains("core.worktree"));
     }
@@ -526,7 +520,7 @@ esac
             command
                 .assert()
                 .success()
-                .stdout(predicate::str::contains("Fixture Identity"));
+                .stdout(predicate_str::contains("Fixture Identity"));
             assert!(fixture.root.join("created").is_file());
             assert!(fixture.root.join("trusted").is_file());
         }

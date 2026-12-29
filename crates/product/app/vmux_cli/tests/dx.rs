@@ -1,8 +1,32 @@
 #![cfg(feature = "dx")]
 
-use assert_cmd::Command;
+#[cfg(not(feature = "runtime"))]
+use std::env;
+#[cfg(any(unix, not(feature = "runtime")))]
+use std::fs;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
+#[cfg(unix)]
+use std::path::Path;
+#[cfg(any(unix, not(feature = "runtime")))]
+use std::path::PathBuf;
+#[cfg(any(unix, not(feature = "runtime")))]
+use std::process;
+#[cfg(not(feature = "runtime"))]
+use std::process::Child;
+#[cfg(unix)]
+use std::str::from_utf8;
+use std::sync::{Condvar, Mutex};
+#[cfg(not(feature = "runtime"))]
+use std::thread;
+#[cfg(any(unix, not(feature = "runtime")))]
+use std::time::Duration;
+#[cfg(not(feature = "runtime"))]
+use std::time::Instant;
+
+use assert_cmd::Command;
+#[cfg(all(unix, not(feature = "runtime")))]
+use vmux_job::process::ProcessGroup;
 
 #[path = "dx/bootstrap.rs"]
 mod bootstrap;
@@ -30,8 +54,7 @@ mod tailwind;
 #[path = "dx/workspace.rs"]
 mod workspace;
 
-static FIXTURES: (std::sync::Mutex<u8>, std::sync::Condvar) =
-    (std::sync::Mutex::new(0), std::sync::Condvar::new());
+static FIXTURES: (Mutex<u8>, Condvar) = (Mutex::new(0), Condvar::new());
 
 struct Permit;
 
@@ -57,7 +80,7 @@ impl Drop for Permit {
 #[cfg(not(feature = "runtime"))]
 struct WorkspaceFixture {
     _directory: vmux_test::TempDir,
-    root: std::path::PathBuf,
+    root: PathBuf,
     _permit: Permit,
 }
 
@@ -67,26 +90,26 @@ impl WorkspaceFixture {
         let permit = Permit::acquire();
         let directory = vmux_test::TempDir::new("vmux-cli-dx").unwrap();
         let root = directory.path().join("workspace with spaces");
-        std::fs::create_dir_all(root.join("bin")).unwrap();
+        fs::create_dir_all(root.join("bin")).unwrap();
         let fixture = Self {
             _directory: directory,
             root,
             _permit: permit,
         };
-        std::fs::write(fixture.root.join("Cargo.toml"), "[workspace]\nmembers = []\n[workspace.metadata.vmux.dx]\nproviders = [{name = 'fixtures', package = 'fixture-provider', binary = 'provider-bin', manifest = 'provider.ron'}]\n").unwrap();
+        fs::write(fixture.root.join("Cargo.toml"), "[workspace]\nmembers = []\n[workspace.metadata.vmux.dx]\nproviders = [{name = 'fixtures', package = 'fixture-provider', binary = 'provider-bin', manifest = 'provider.ron'}]\n").unwrap();
         fixture.manifest("fixtures", "fixture");
         fixture.tool("cargo", "target=\nhost=\nwhile [ $# -gt 0 ]; do case \"$1\" in --target-dir) shift; target=$1;; --target) shift; host=$1;; esac; shift; done\nmkdir -p \"$target/$host/debug\"\ncp \"$VMUX_WORKSPACE_TEST_ROOT/provider-template\" \"$target/$host/debug/provider-bin\"\nchmod 755 \"$target/$host/debug/provider-bin\"\nprintf 'compiled\\n' >> \"$VMUX_WORKSPACE_TEST_ROOT/compiled\"\n");
-        std::fs::write(fixture.root.join("provider-template"), "#!/bin/sh\nif [ \"$2\" = hold ]; then printf '%s' \"$$\" > \"$VMUX_WORKSPACE_TEST_ROOT/started\"; exec sleep 60; fi\nprintf '%s\\n' \"$@\"\n").unwrap();
-        std::fs::set_permissions(
+        fs::write(fixture.root.join("provider-template"), "#!/bin/sh\nif [ \"$2\" = hold ]; then printf '%s' \"$$\" > \"$VMUX_WORKSPACE_TEST_ROOT/started\"; exec sleep 60; fi\nprintf '%s\\n' \"$@\"\n").unwrap();
+        fs::set_permissions(
             fixture.root.join("provider-template"),
-            std::fs::Permissions::from_mode(0o755),
+            fs::Permissions::from_mode(0o755),
         )
         .unwrap();
         fixture
     }
 
     fn manifest(&self, name: &str, id: &str) {
-        std::fs::write(
+        fs::write(
             self.root.join("provider.ron"),
             format!(
                 r#"(
@@ -106,12 +129,12 @@ impl WorkspaceFixture {
 
     fn tool(&self, name: &str, body: &str) {
         let path = self.root.join("bin").join(name);
-        std::fs::write(&path, format!("#!/bin/sh\nset -eu\n{body}")).unwrap();
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(&path, format!("#!/bin/sh\nset -eu\n{body}")).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
-    fn command(&self) -> std::process::Command {
-        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_vmux"));
+    fn command(&self) -> process::Command {
+        let mut command = process::Command::new(env!("CARGO_BIN_EXE_vmux"));
         command
             .current_dir(&self.root)
             .env(
@@ -119,7 +142,7 @@ impl WorkspaceFixture {
                 format!(
                     "{}:{}",
                     self.root.join("bin").display(),
-                    std::env::var("PATH").unwrap()
+                    env::var("PATH").unwrap()
                 ),
             )
             .env("VMUX_WORKSPACE_TEST_ROOT", &self.root)
@@ -130,15 +153,13 @@ impl WorkspaceFixture {
 
     fn run(&self, arguments: &[&str]) -> Command {
         let mut command = Command::from_std(self.command());
-        command
-            .args(arguments)
-            .timeout(std::time::Duration::from_secs(30));
+        command.args(arguments).timeout(Duration::from_secs(30));
         command
     }
 }
 
 #[cfg(not(feature = "runtime"))]
-struct WorkspaceChild(std::process::Child);
+struct WorkspaceChild(Child);
 
 #[cfg(not(feature = "runtime"))]
 impl Drop for WorkspaceChild {
@@ -149,12 +170,12 @@ impl Drop for WorkspaceChild {
         unsafe {
             libc::kill(self.0.id() as i32, libc::SIGINT);
         }
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-        while std::time::Instant::now() < deadline {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline {
             if self.0.try_wait().ok().flatten().is_some() {
                 return;
             }
-            std::thread::sleep(std::time::Duration::from_millis(20));
+            thread::sleep(Duration::from_millis(20));
         }
         let _ = self.0.kill();
         let _ = self.0.wait();
@@ -164,8 +185,8 @@ impl Drop for WorkspaceChild {
 #[cfg(unix)]
 struct Fixture {
     directory: vmux_test::TempDir,
-    root: std::path::PathBuf,
-    target: std::path::PathBuf,
+    root: PathBuf,
+    target: PathBuf,
     _permit: Permit,
 }
 
@@ -176,9 +197,9 @@ impl Fixture {
         let directory = vmux_test::TempDir::new("vmux-cli-dx").unwrap();
         let root = directory.path().join("checkout with spaces");
         let target = directory.path().join("target with spaces");
-        std::fs::create_dir_all(&root).unwrap();
-        std::fs::create_dir_all(&target).unwrap();
-        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&target).unwrap();
+        let source = Path::new(env!("CARGO_MANIFEST_DIR"))
             .ancestors()
             .nth(4)
             .unwrap();
@@ -207,11 +228,11 @@ impl Fixture {
             "packaging/ios/Vmux.entitlements",
         ] {
             let destination = root.join(name);
-            std::fs::create_dir_all(destination.parent().unwrap()).unwrap();
-            std::fs::copy(source.join(name), destination).unwrap();
+            fs::create_dir_all(destination.parent().unwrap()).unwrap();
+            fs::copy(source.join(name), destination).unwrap();
         }
-        std::fs::create_dir_all(root.join("crates/product/app/vmux_cli")).unwrap();
-        std::fs::write(
+        fs::create_dir_all(root.join("crates/product/app/vmux_cli")).unwrap();
+        fs::write(
             root.join("crates/product/app/vmux_cli/Cargo.toml"),
             "[package]\nname = \"vmux_cli\"\nversion = \"0.0.35\"\n",
         )
@@ -222,7 +243,7 @@ impl Fixture {
             target,
             _permit: permit,
         };
-        let git = std::process::Command::new("git")
+        let git = process::Command::new("git")
             .arg("-C")
             .arg(&fixture.root)
             .args(["init", "-b", "main"])
@@ -270,7 +291,7 @@ esac
         fixture.script("curl", "#!/bin/sh\nexit 99\n");
         fixture.script("tailwindcss", "#!/bin/sh\nprintf 'tailwindcss v4.2.4\\n'\n");
         fixture.script("lipo", "#!/bin/sh\nprintf 'arm64\\n'\n");
-        let cef_manifest: toml::Table = std::fs::read_to_string(source.join("cef/manifest.toml"))
+        let cef_manifest: toml::Table = fs::read_to_string(source.join("cef/manifest.toml"))
             .unwrap()
             .parse()
             .unwrap();
@@ -326,16 +347,16 @@ done
             .directory
             .path()
             .join("Chromium Embedded Framework.framework");
-        std::fs::create_dir_all(framework.join("Resources/en.lproj")).unwrap();
-        std::fs::create_dir_all(framework.join("Libraries")).unwrap();
-        std::fs::write(framework.join("Chromium Embedded Framework"), "fixture").unwrap();
-        std::fs::set_permissions(
+        fs::create_dir_all(framework.join("Resources/en.lproj")).unwrap();
+        fs::create_dir_all(framework.join("Libraries")).unwrap();
+        fs::write(framework.join("Chromium Embedded Framework"), "fixture").unwrap();
+        fs::set_permissions(
             framework.join("Chromium Embedded Framework"),
-            std::fs::Permissions::from_mode(0o755),
+            fs::Permissions::from_mode(0o755),
         )
         .unwrap();
         for dir in ["crates/sdk/vmux_cef", "patches/bevy_window-0.20.1"] {
-            std::fs::create_dir_all(fixture.root.join(dir)).unwrap();
+            fs::create_dir_all(fixture.root.join(dir)).unwrap();
         }
         let dist = fixture.root.join("crates/sdk/vmux_ui/dist");
         let mut stamp = String::new();
@@ -345,36 +366,36 @@ done
             "assets/favicons/tools.svg",
         ] {
             let path = dist.join(name);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(&path, name).unwrap();
-            let output = std::process::Command::new("shasum")
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, name).unwrap();
+            let output = process::Command::new("shasum")
                 .args(["-a", "256"])
                 .arg(path)
                 .output()
                 .unwrap();
             assert!(output.status.success());
-            let hash = std::str::from_utf8(&output.stdout)
+            let hash = from_utf8(&output.stdout)
                 .unwrap()
                 .split_whitespace()
                 .next()
                 .unwrap();
             stamp.push_str(&format!("{hash}  {name}\n"));
         }
-        std::fs::write(dist.join(".bundle-stamp"), stamp).unwrap();
+        fs::write(dist.join(".bundle-stamp"), stamp).unwrap();
         fixture.script("plist-buddy", "#!/bin/sh\nexit 0\n");
         fixture
     }
 
     fn script(&self, name: &str, source: &str) {
         let path = self.root.join("bin").join(name);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, source).unwrap();
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, source).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
     #[cfg(any(target_os = "macos", not(feature = "runtime")))]
-    fn native(&self, program: &str) -> std::process::Command {
-        let mut command = std::process::Command::new(program);
+    fn native(&self, program: &str) -> process::Command {
+        let mut command = process::Command::new(program);
         command.current_dir(&self.root).env(
             "PATH",
             format!("{}:/usr/bin:/bin", self.root.join("bin").display()),
@@ -397,13 +418,13 @@ done
             ("sdk", "vmux_macro"),
         ] {
             let path = self.root.join("crates").join(group).join(name);
-            std::fs::create_dir_all(path.join("src")).unwrap();
-            std::fs::write(
+            fs::create_dir_all(path.join("src")).unwrap();
+            fs::write(
                 path.join("Cargo.toml"),
                 format!("[package]\nname = '{name}'\nversion = '0.0.0'\n"),
             )
             .unwrap();
-            std::fs::write(path.join("src/lib.rs"), "pub struct BootstrapFixture;\n").unwrap();
+            fs::write(path.join("src/lib.rs"), "pub struct BootstrapFixture;\n").unwrap();
         }
         self.script(
             "cargo",
@@ -416,7 +437,7 @@ chmod 755 "$target/debug/vmux"
 printf compiled > "$BOOTSTRAP_ROOT/bootstrap-compiled"
 "#,
         );
-        std::fs::write(
+        fs::write(
             self.root.join("handoff"),
             r#"#!/bin/sh
 set -eu
@@ -462,7 +483,7 @@ else:
 
     fn command(&self) -> Command {
         let mut command = Command::cargo_bin("vmux").unwrap();
-        command.timeout(std::time::Duration::from_secs(30));
+        command.timeout(Duration::from_secs(30));
         command
             .current_dir(&self.root)
             .env(
@@ -515,7 +536,7 @@ struct OwnedGroup(i32);
 impl Drop for OwnedGroup {
     fn drop(&mut self) {
         if let Ok(pid) = u32::try_from(self.0) {
-            vmux_job::process::ProcessGroup::kill_pid(pid);
+            ProcessGroup::kill_pid(pid);
         }
     }
 }
