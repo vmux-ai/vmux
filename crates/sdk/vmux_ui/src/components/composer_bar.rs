@@ -263,13 +263,25 @@ fn ComposerChipSlot(
     open: bool,
     #[props(default = true)] compact: bool,
 ) -> Element {
-    let tight = if compact && kind.hides_label_when_tight() {
+    let tight = if compact
+        && matches!(
+            kind,
+            ComposerMenuKind::LiveView | ComposerMenuKind::Permission
+        ) {
         COMPOSER_CHIP_LABEL_TIGHT
     } else {
         ""
     };
     if chip.loading {
-        let width = kind.skeleton_width();
+        let width = match kind {
+            ComposerMenuKind::Agent
+            | ComposerMenuKind::Effort
+            | ComposerMenuKind::Branch
+            | ComposerMenuKind::LiveView => "w-12",
+            ComposerMenuKind::Model | ComposerMenuKind::Permission | ComposerMenuKind::Project => {
+                "w-16"
+            }
+        };
         let label_class = cn([COMPOSER_CHIP_SKELETON, tight, width]);
         return rsx! {
             span { class: COMPOSER_CHIP,
@@ -286,7 +298,15 @@ fn ComposerChipSlot(
             }
         };
     }
-    let label_class = cn([kind.label_class(), tight]);
+    let base_label_class = match kind {
+        ComposerMenuKind::Agent | ComposerMenuKind::Project => {
+            "max-w-28 truncate @max-[28rem]:max-w-20"
+        }
+        ComposerMenuKind::Branch => "max-w-28 truncate font-mono text-ui-xxs @max-[28rem]:max-w-20",
+        ComposerMenuKind::Effort | ComposerMenuKind::Permission => "truncate capitalize",
+        ComposerMenuKind::Model | ComposerMenuKind::LiveView => "truncate",
+    };
+    let label_class = cn([base_label_class, tight]);
     let icon = match chip.visual.clone() {
         ComposerChipVisual::Kind => rsx! { ComposerChipIcon { kind } },
         ComposerChipVisual::Agent { icon, seed } => {

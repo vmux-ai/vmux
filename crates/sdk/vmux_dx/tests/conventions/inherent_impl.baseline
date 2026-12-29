@@ -1267,7 +1267,6 @@ crates/sdk/vmux_ui/src/components/choice.rs|ChoiceKey|1
 crates/sdk/vmux_ui/src/components/combobox.rs|ComboboxItem|2
 crates/sdk/vmux_ui/src/components/composer.rs|PromptFocus|1
 crates/sdk/vmux_ui/src/components/composer_bar/types.rs|ComposerChip|6
-crates/sdk/vmux_ui/src/components/composer_bar/types.rs|ComposerMenuKind|3
 crates/sdk/vmux_ui/src/components/floating.rs|FloatingCollision|2
 crates/sdk/vmux_ui/src/components/motion.rs|Disclosure|1
 crates/sdk/vmux_ui/src/components/page_address.rs|ToolbarControl|8
@@ -1286,8 +1285,7 @@ crates/sdk/vmux_ui/src/focus.rs|FocusClaim|2
 crates/sdk/vmux_ui/src/hooks/use_key_claim.rs|KeyClaim|3
 crates/sdk/vmux_ui/src/hooks/use_ui_state.rs|UiStateBinding|2
 crates/sdk/vmux_ui/src/hooks/use_ui_state.rs|UiStateSnapshots|2
-crates/sdk/vmux_ui/src/icon.rs|GitSymbol|2
-crates/sdk/vmux_ui/src/icon.rs|LineIcon|3
+crates/sdk/vmux_ui/src/icon.rs|LineIcon|2
 crates/sdk/vmux_ui/src/ime.rs|ImeGuard|4
 crates/sdk/vmux_ui/src/key_stroke.rs|PressedKey|2
 crates/sdk/vmux_ui/src/language_icon.rs|LanguageIconPath|2
@@ -1296,7 +1294,7 @@ crates/sdk/vmux_ui/src/navigation.rs|NavigationGesture|2
 crates/sdk/vmux_ui/src/navigation.rs|PageNavigation|3
 crates/sdk/vmux_ui/src/primitives.rs|Attributes|4
 crates/sdk/vmux_ui/src/prompt_recall.rs|PromptHistoryDirection|2
-crates/sdk/vmux_ui/src/runtime.rs|Platform|6
+crates/sdk/vmux_ui/src/runtime.rs|Platform|4
 crates/sdk/vmux_ui/src/script.rs|PageScript|1
 crates/sdk/vmux_ui/src/scroll.rs|ScrollIntoView|7
 crates/sdk/vmux_ui/src/scroll.rs|ScrollPreload|1
@@ -1311,11 +1309,8 @@ crates/sdk/vmux_ui/src/transport/event_listener.rs|DeferredSend|2
 crates/sdk/vmux_ui/src/tui/dom.rs|TuiDom|7
 crates/sdk/vmux_ui/src/tui/dom.rs|TuiDomMut|3
 crates/sdk/vmux_ui/src/tui/dom/page_host.rs|TuiPageHost|1
-crates/sdk/vmux_ui/src/tui/dom/tree.rs|TuiDomNode|3
-crates/sdk/vmux_ui/src/tui/dom/tree.rs|TuiDomTree|9
-crates/sdk/vmux_ui/src/tui/dom/tree.rs|TuiDomTreeMut|6
-crates/sdk/vmux_ui/src/tui/elements.rs|NodeListeners|5
-crates/sdk/vmux_ui/src/tui/elements.rs|NodeSpec|1
+crates/sdk/vmux_ui/src/tui/dom/tree.rs|TuiDomTree|5
+crates/sdk/vmux_ui/src/tui/dom/tree.rs|TuiDomTreeMut|2
 crates/sdk/vmux_ui/src/tui/grid.rs|CellRect|7
 crates/sdk/vmux_ui/src/tui/grid.rs|GridLayout|4
 crates/sdk/vmux_ui/src/tui/grid.rs|HitTest|1

@@ -1,11 +1,10 @@
 use std::rc::Rc;
 
 use dioxus_core::{
-    Attribute, AttributeValue, DynamicNode, Element, Event, ListenerCallback, Template,
-    TemplateAttribute, TemplateNode, VNode,
+    Attribute, AttributeValue, DynamicNode, Element, ListenerCallback, Template, TemplateAttribute,
+    TemplateNode, VNode,
 };
 
-use crate::tui::input::{TuiKeyEvent, TuiMouseEvent};
 use crate::tui::style::TuiStyle;
 
 pub const NODE_SPEC_ATTR: &str = "tui-spec";
@@ -20,8 +19,9 @@ const WHEEL_ATTR: &str = "onwheel";
 const CHANGE_ATTR: &str = "onchange";
 const SUBMIT_ATTR: &str = "onsubmit";
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub enum NodeKind {
+    #[default]
     Box,
     Text(String),
     ScrollView {
@@ -47,7 +47,7 @@ pub enum NodeKind {
     },
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct NodeSpec {
     pub kind: NodeKind,
     pub id: Option<String>,
@@ -88,41 +88,21 @@ static ELEMENT_TEMPLATE: Template = Template {
 
 #[derive(Default)]
 pub struct NodeListeners {
+    pub spec: NodeSpec,
     pub on_key: Option<ListenerCallback>,
     pub on_mouse: Option<ListenerCallback>,
     pub on_wheel: Option<ListenerCallback>,
     pub on_change: Option<ListenerCallback>,
     pub on_submit: Option<ListenerCallback>,
+    pub children: Option<Element>,
 }
 
-impl NodeListeners {
-    pub fn key(callback: impl FnMut(Event<TuiKeyEvent>) + 'static) -> ListenerCallback {
-        ListenerCallback::new(callback).erase()
-    }
-
-    pub fn mouse(callback: impl FnMut(Event<TuiMouseEvent>) + 'static) -> ListenerCallback {
-        ListenerCallback::new(callback).erase()
-    }
-
-    pub fn wheel(callback: impl FnMut(Event<ScrollWheelEvent>) + 'static) -> ListenerCallback {
-        ListenerCallback::new(callback).erase()
-    }
-
-    pub fn change(callback: impl FnMut(Event<TextChangeEvent>) + 'static) -> ListenerCallback {
-        ListenerCallback::new(callback).erase()
-    }
-
-    pub fn submit(callback: impl FnMut(Event<String>) + 'static) -> ListenerCallback {
-        ListenerCallback::new(callback).erase()
-    }
-}
-
-impl NodeSpec {
-    pub fn build(spec: Self, listeners: NodeListeners, children: Option<Element>) -> VNode {
+impl From<NodeListeners> for VNode {
+    fn from(listeners: NodeListeners) -> Self {
         let attrs: Box<[Box<[Attribute]>]> = Box::new([
             Box::new([Attribute::new(
                 NODE_SPEC_ATTR,
-                AttributeValue::Any(Rc::new(spec)),
+                AttributeValue::Any(Rc::new(listeners.spec)),
                 None,
                 false,
             )]),
@@ -167,10 +147,10 @@ impl NodeSpec {
                 false,
             )]),
         ]);
-        let child = match children {
+        let child = match listeners.children {
             Some(Ok(node)) => DynamicNode::Fragment(vec![node]),
             _ => DynamicNode::Placeholder(Default::default()),
         };
-        VNode::new(None, ELEMENT_TEMPLATE, Box::new([child]), attrs)
+        Self::new(None, ELEMENT_TEMPLATE, Box::new([child]), attrs)
     }
 }

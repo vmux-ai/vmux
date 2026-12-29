@@ -1,6 +1,7 @@
 #![allow(non_snake_case)]
 
 use dioxus::prelude::*;
+use dioxus_core::ListenerCallback;
 use vmux_flex::{AlignItems, Direction, Display, JustifyContent, PositionType, Val};
 
 use crate::tui::elements::{NodeKind, NodeListeners, NodeSpec, ScrollWheelEvent, TextChangeEvent};
@@ -61,24 +62,29 @@ pub fn View(
         z_index,
         ..TuiStyle::default()
     };
-    let listeners = NodeListeners {
-        on_key: on_key.map(|handler| NodeListeners::key(move |event| handler.call(*event.data()))),
-        on_mouse: on_mouse
-            .map(|handler| NodeListeners::mouse(move |event| handler.call(*event.data()))),
-        on_wheel: on_wheel
-            .map(|handler| NodeListeners::wheel(move |event| handler.call(*event.data()))),
-        ..NodeListeners::default()
-    };
-    Ok(NodeSpec::build(
-        NodeSpec {
+    Ok(NodeListeners {
+        spec: NodeSpec {
             kind: NodeKind::Box,
             id,
             focusable,
             style,
         },
-        listeners,
-        Some(children),
-    ))
+        on_key: on_key.map(|handler| {
+            ListenerCallback::new(move |event: Event<TuiKeyEvent>| handler.call(*event.data()))
+                .erase()
+        }),
+        on_mouse: on_mouse.map(|handler| {
+            ListenerCallback::new(move |event: Event<TuiMouseEvent>| handler.call(*event.data()))
+                .erase()
+        }),
+        on_wheel: on_wheel.map(|handler| {
+            ListenerCallback::new(move |event: Event<ScrollWheelEvent>| handler.call(*event.data()))
+                .erase()
+        }),
+        children: Some(children),
+        ..NodeListeners::default()
+    }
+    .into())
 }
 
 #[component]
@@ -118,16 +124,16 @@ pub fn Text(
         },
         ..TuiStyle::default()
     };
-    Ok(NodeSpec::build(
-        NodeSpec {
+    Ok(NodeListeners {
+        spec: NodeSpec {
             kind: NodeKind::Text(text),
             id,
             focusable: false,
             style,
         },
-        NodeListeners::default(),
-        None,
-    ))
+        ..NodeListeners::default()
+    }
+    .into())
 }
 
 #[component]
@@ -161,13 +167,8 @@ pub fn ScrollView(
         overflow: Overflow::Scroll,
         ..TuiStyle::default()
     };
-    let listeners = NodeListeners {
-        on_wheel: on_wheel
-            .map(|handler| NodeListeners::wheel(move |event| handler.call(*event.data()))),
-        ..NodeListeners::default()
-    };
-    Ok(NodeSpec::build(
-        NodeSpec {
+    Ok(NodeListeners {
+        spec: NodeSpec {
             kind: NodeKind::ScrollView {
                 scroll_x,
                 scroll_y,
@@ -177,9 +178,14 @@ pub fn ScrollView(
             focusable: false,
             style,
         },
-        listeners,
-        Some(children),
-    ))
+        on_wheel: on_wheel.map(|handler| {
+            ListenerCallback::new(move |event: Event<ScrollWheelEvent>| handler.call(*event.data()))
+                .erase()
+        }),
+        children: Some(children),
+        ..NodeListeners::default()
+    }
+    .into())
 }
 
 #[component]
@@ -214,18 +220,8 @@ pub fn TextInput(
         },
         ..TuiStyle::default()
     };
-    let listeners = NodeListeners {
-        on_change: on_change.map(|handler| {
-            NodeListeners::change(move |event| handler.call((*event.data()).clone()))
-        }),
-        on_submit: on_submit.map(|handler| {
-            NodeListeners::submit(move |event| handler.call((*event.data()).clone()))
-        }),
-        on_key: on_key.map(|handler| NodeListeners::key(move |event| handler.call(*event.data()))),
-        ..NodeListeners::default()
-    };
-    Ok(NodeSpec::build(
-        NodeSpec {
+    Ok(NodeListeners {
+        spec: NodeSpec {
             kind: NodeKind::TextInput {
                 value,
                 placeholder,
@@ -237,9 +233,23 @@ pub fn TextInput(
             focusable: true,
             style,
         },
-        listeners,
-        None,
-    ))
+        on_change: on_change.map(|handler| {
+            ListenerCallback::new(move |event: Event<TextChangeEvent>| {
+                handler.call((*event.data()).clone())
+            })
+            .erase()
+        }),
+        on_submit: on_submit.map(|handler| {
+            ListenerCallback::new(move |event: Event<String>| handler.call((*event.data()).clone()))
+                .erase()
+        }),
+        on_key: on_key.map(|handler| {
+            ListenerCallback::new(move |event: Event<TuiKeyEvent>| handler.call(*event.data()))
+                .erase()
+        }),
+        ..NodeListeners::default()
+    }
+    .into())
 }
 
 #[component]
@@ -304,20 +314,21 @@ pub fn Modal(
         z_index,
         ..TuiStyle::default()
     };
-    let listeners = NodeListeners {
-        on_key: on_key.map(|handler| NodeListeners::key(move |event| handler.call(*event.data()))),
-        ..NodeListeners::default()
-    };
-    Ok(NodeSpec::build(
-        NodeSpec {
+    Ok(NodeListeners {
+        spec: NodeSpec {
             kind: NodeKind::Modal { backdrop },
             id,
             focusable: true,
             style,
         },
-        listeners,
-        Some(children),
-    ))
+        on_key: on_key.map(|handler| {
+            ListenerCallback::new(move |event: Event<TuiKeyEvent>| handler.call(*event.data()))
+                .erase()
+        }),
+        children: Some(children),
+        ..NodeListeners::default()
+    }
+    .into())
 }
 
 #[component]
@@ -350,16 +361,17 @@ pub fn Popover(
         z_index,
         ..TuiStyle::default()
     };
-    Ok(NodeSpec::build(
-        NodeSpec {
+    Ok(NodeListeners {
+        spec: NodeSpec {
             kind: NodeKind::Box,
             id,
             focusable: false,
             style,
         },
-        NodeListeners::default(),
-        Some(children),
-    ))
+        children: Some(children),
+        ..NodeListeners::default()
+    }
+    .into())
 }
 
 #[component]
@@ -385,21 +397,20 @@ pub fn Rule(
         },
         ..TuiStyle::default()
     };
-    let listeners = NodeListeners {
-        on_mouse: on_mouse
-            .map(|handler| NodeListeners::mouse(move |event| handler.call(*event.data()))),
-        ..NodeListeners::default()
-    };
-    Ok(NodeSpec::build(
-        NodeSpec {
+    Ok(NodeListeners {
+        spec: NodeSpec {
             kind: NodeKind::Rule { vertical },
             id: None,
             focusable: false,
             style,
         },
-        listeners,
-        None,
-    ))
+        on_mouse: on_mouse.map(|handler| {
+            ListenerCallback::new(move |event: Event<TuiMouseEvent>| handler.call(*event.data()))
+                .erase()
+        }),
+        ..NodeListeners::default()
+    }
+    .into())
 }
 
 #[component]
@@ -455,14 +466,14 @@ pub fn MatrixRain(
         },
         ..TuiStyle::default()
     };
-    Ok(NodeSpec::build(
-        NodeSpec {
+    Ok(NodeListeners {
+        spec: NodeSpec {
             kind: NodeKind::MatrixRain { tick },
             id: None,
             focusable: false,
             style,
         },
-        NodeListeners::default(),
-        None,
-    ))
+        ..NodeListeners::default()
+    }
+    .into())
 }
