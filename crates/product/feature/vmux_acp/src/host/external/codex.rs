@@ -1,7 +1,9 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
 use serde::Deserialize;
+use vmux_api::media::MediaKind;
 use vmux_api::session::{AgentAttachment, AssistantBlock, Message};
 use vmux_contract::session::SourceUpdatedAt;
 
@@ -30,7 +32,7 @@ impl RolloutActivity {
         let updated_at = metadata
             .modified()
             .ok()?
-            .duration_since(std::time::UNIX_EPOCH)
+            .duration_since(UNIX_EPOCH)
             .ok()?
             .as_millis()
             .min(i64::MAX as u128) as i64;
@@ -309,8 +311,7 @@ impl CodexImageTag {
             .and_then(|name| name.to_str())
             .unwrap_or("image")
             .to_string();
-        let mime_type =
-            vmux_api::media::MediaKind::attachment_mime(&self.0.to_string_lossy()).to_string();
+        let mime_type = MediaKind::attachment_mime(&self.0.to_string_lossy()).to_string();
         let size = self
             .0
             .metadata()

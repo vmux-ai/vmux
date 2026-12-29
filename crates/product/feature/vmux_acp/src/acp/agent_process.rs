@@ -37,6 +37,8 @@ mod tests {
     use std::time::Duration;
 
     use tokio::io::AsyncReadExt;
+    use tokio::sync::oneshot;
+    use tokio::time::timeout;
 
     use super::*;
 
@@ -52,7 +54,7 @@ mod tests {
         assert!(process.child.id().is_none());
         drop(process);
         let mut bytes = Vec::new();
-        tokio::time::timeout(Duration::from_secs(2), output.read_to_end(&mut bytes))
+        timeout(Duration::from_secs(2), output.read_to_end(&mut bytes))
             .await
             .unwrap()
             .unwrap();
@@ -61,7 +63,7 @@ mod tests {
 
     #[tokio::test]
     async fn aborting_an_agent_task_closes_output_inherited_by_its_descendants() {
-        let (ready, started) = tokio::sync::oneshot::channel();
+        let (ready, started) = oneshot::channel();
         let task = tokio::spawn(async move {
             let mut command = Command::new("/bin/sh");
             command
@@ -73,7 +75,7 @@ mod tests {
         });
         let mut output = started.await.unwrap();
         let mut ready = [0; 6];
-        tokio::time::timeout(Duration::from_secs(2), output.read_exact(&mut ready))
+        timeout(Duration::from_secs(2), output.read_exact(&mut ready))
             .await
             .unwrap()
             .unwrap();
@@ -81,7 +83,7 @@ mod tests {
         task.abort();
         assert!(task.await.unwrap_err().is_cancelled());
         let mut bytes = Vec::new();
-        tokio::time::timeout(Duration::from_secs(2), output.read_to_end(&mut bytes))
+        timeout(Duration::from_secs(2), output.read_to_end(&mut bytes))
             .await
             .unwrap()
             .unwrap();

@@ -1,9 +1,10 @@
-use super::super::native_focus::HostedSurfaceGeneration;
-use super::{PageLifecyclePlugin, PageLifecycleSet};
-use crate::present::PaneFrame;
+use std::time::{Duration, Instant};
+
 use bevy_app::prelude::{App, Update};
+use bevy_ecs::message::MessageCursor;
 use bevy_ecs::prelude::{
-    ChildOf, Commands, Entity, IntoScheduleConfigs, Local, Messages, On, Res, ResMut, Resource,
+    ApplyDeferred, ChildOf, Commands, Entity, IntoScheduleConfigs, Local, Messages, On, Res,
+    ResMut, Resource,
 };
 use bevy_math::prelude::Vec2;
 use vmux_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision};
@@ -19,6 +20,10 @@ use vmux_page::webview::mailbox::{
     DrainedLifecycle, PageLifecycleEnvelope, PageLifecycleReceiver, PageMetadataReceiver,
     PageMetadataUpdate,
 };
+
+use super::super::native_focus::HostedSurfaceGeneration;
+use super::{PageLifecyclePlugin, PageLifecycleSet};
+use crate::present::PaneFrame;
 
 #[derive(Default, Resource)]
 struct ReadyEvents(usize);
@@ -38,7 +43,7 @@ fn a_handoff_waits_for_the_frame_from_its_new_navigation() {
         .world_mut()
         .spawn(vmux_contract::PageNavigation(navigation))
         .id();
-    let mut handoff = SurfaceHandoff::from((Vec::new(), navigation, 1, std::time::Duration::ZERO));
+    let mut handoff = SurfaceHandoff::from((Vec::new(), navigation, 1, Duration::ZERO));
     handoff.navigation_started = true;
     let page = app
         .world_mut()
@@ -108,7 +113,7 @@ fn queue_ready_surface(
         ))
         .id();
     let _ = sender.0.send(PageLifecycleEnvelope {
-        at: std::time::Instant::now(),
+        at: Instant::now(),
         webview: page,
         generation: 4,
         navigation_revision: 1,
@@ -138,7 +143,7 @@ fn first_paint_survives_an_interaction_epoch_change_before_mount_delivery() {
         ))
         .id();
     let _ = lifecycle.send(PageLifecycleEnvelope {
-        at: std::time::Instant::now(),
+        at: Instant::now(),
         webview: page,
         generation: 4,
         navigation_revision: 1,
@@ -146,7 +151,7 @@ fn first_paint_survives_an_interaction_epoch_change_before_mount_delivery() {
         update: LifecycleUpdate::Mounted,
     });
     let _ = lifecycle.send(PageLifecycleEnvelope {
-        at: std::time::Instant::now(),
+        at: Instant::now(),
         webview: page,
         generation: 4,
         navigation_revision: 1,
@@ -168,7 +173,7 @@ fn first_paint_survives_an_interaction_epoch_change_before_mount_delivery() {
         LifecycleUpdate::FramePainted(1),
     ] {
         let _ = lifecycle.send(PageLifecycleEnvelope {
-            at: std::time::Instant::now(),
+            at: Instant::now(),
             webview: page,
             generation: 4,
             navigation_revision: 1,
@@ -206,7 +211,7 @@ fn stale_ready_does_not_activate_a_new_navigation() {
         .id();
 
     let _ = lifecycle.send(PageLifecycleEnvelope {
-        at: std::time::Instant::now(),
+        at: Instant::now(),
         webview: page,
         generation: 4,
         navigation_revision: 1,
@@ -217,7 +222,7 @@ fn stale_ready_does_not_activate_a_new_navigation() {
     assert_eq!(app.world().resource::<ReadyEvents>().0, 0);
 
     let _ = lifecycle.send(PageLifecycleEnvelope {
-        at: std::time::Instant::now(),
+        at: Instant::now(),
         webview: page,
         generation: 4,
         navigation_revision: 2,
@@ -250,7 +255,7 @@ fn document_reload_advances_the_authoritative_navigation_revision() {
         ))
         .id();
     let _ = lifecycle.send(PageLifecycleEnvelope {
-        at: std::time::Instant::now(),
+        at: Instant::now(),
         webview: page,
         generation: 4,
         navigation_revision: 2,
@@ -258,7 +263,7 @@ fn document_reload_advances_the_authoritative_navigation_revision() {
         update: LifecycleUpdate::Navigated(2),
     });
     let _ = lifecycle.send(PageLifecycleEnvelope {
-        at: std::time::Instant::now(),
+        at: Instant::now(),
         webview: page,
         generation: 4,
         navigation_revision: 1,
@@ -270,7 +275,7 @@ fn document_reload_advances_the_authoritative_navigation_revision() {
     assert_eq!(app.world().resource::<ReadyEvents>().0, 0);
 
     let _ = lifecycle.send(PageLifecycleEnvelope {
-        at: std::time::Instant::now(),
+        at: Instant::now(),
         webview: page,
         generation: 4,
         navigation_revision: 2,
@@ -309,7 +314,7 @@ fn newer_navigation_rejects_stale_lifecycle_in_the_same_batch() {
         ))
         .id();
     let _ = lifecycle.send(PageLifecycleEnvelope {
-        at: std::time::Instant::now(),
+        at: Instant::now(),
         webview: page,
         generation: 4,
         navigation_revision: 1,
@@ -317,7 +322,7 @@ fn newer_navigation_rejects_stale_lifecycle_in_the_same_batch() {
         update: LifecycleUpdate::Ready(1),
     });
     let _ = lifecycle.send(PageLifecycleEnvelope {
-        at: std::time::Instant::now(),
+        at: Instant::now(),
         webview: page,
         generation: 4,
         navigation_revision: 2,
@@ -325,7 +330,7 @@ fn newer_navigation_rejects_stale_lifecycle_in_the_same_batch() {
         update: LifecycleUpdate::Navigated(2),
     });
     let _ = lifecycle.send(PageLifecycleEnvelope {
-        at: std::time::Instant::now(),
+        at: Instant::now(),
         webview: page,
         generation: 4,
         navigation_revision: 2,
@@ -362,12 +367,12 @@ fn exhausted_frame_recovery_fails_the_surface_handoff() {
                 Vec::new(),
                 vmux_ecs::PageOpenId::default(),
                 0,
-                std::time::Duration::ZERO,
+                Duration::ZERO,
             )),
         ))
         .id();
     let _ = lifecycle.send(PageLifecycleEnvelope {
-        at: std::time::Instant::now(),
+        at: Instant::now(),
         webview: page,
         generation: 4,
         navigation_revision: 1,
@@ -387,7 +392,7 @@ fn lifecycle_mailbox_preserves_all_interactions_in_order() {
     let second = Entity::from_bits(2);
     for webview in [first, second] {
         let _ = lifecycle.send(PageLifecycleEnvelope {
-            at: std::time::Instant::now(),
+            at: Instant::now(),
             webview,
             generation: 1,
             navigation_revision: 1,
@@ -420,7 +425,7 @@ fn ready_waits_for_the_surface_components_queued_in_the_same_frame() {
         ))
         .add_systems(
             Update,
-            (queue_ready_surface, bevy_ecs::schedule::ApplyDeferred)
+            (queue_ready_surface, ApplyDeferred)
                 .chain()
                 .before(PageLifecycleSet::Apply),
         );
@@ -435,9 +440,9 @@ fn ready_waits_for_the_surface_components_queued_in_the_same_frame() {
 fn native_document_timestamps_preserve_only_a_later_history_gesture() {
     for begin_after_document in [false, true] {
         let mut fixture = HistoryLifecycleFixture::new();
-        let at = std::time::Instant::now();
+        let at = Instant::now();
         let begin = if begin_after_document {
-            at + std::time::Duration::from_millis(32)
+            at + Duration::from_millis(32)
         } else {
             at
         };
@@ -446,14 +451,14 @@ fn native_document_timestamps_preserve_only_a_later_history_gesture() {
             4,
             1,
             7,
-            at + std::time::Duration::from_millis(16),
+            at + Duration::from_millis(16),
             LifecycleUpdate::Mounted,
         );
         fixture.send(
             4,
             1,
             7,
-            at + std::time::Duration::from_millis(33),
+            at + Duration::from_millis(33),
             LifecycleUpdate::HistoryRequested(vmux_page::HistoryDirection::Back),
         );
         let events = fixture.events();
@@ -473,35 +478,35 @@ fn native_document_timestamps_preserve_only_a_later_history_gesture() {
 fn old_native_history_requests_and_stale_document_generations_cannot_consume_new_input() {
     for stale in 0..4 {
         let mut fixture = HistoryLifecycleFixture::new();
-        let at = std::time::Instant::now();
-        fixture.wheel(at + std::time::Duration::from_millis(32));
+        let at = Instant::now();
+        fixture.wheel(at + Duration::from_millis(32));
         match stale {
             0 => fixture.send(
                 5,
                 1,
                 7,
-                at + std::time::Duration::from_millis(40),
+                at + Duration::from_millis(40),
                 LifecycleUpdate::Mounted,
             ),
             1 => fixture.send(
                 4,
                 1,
                 8,
-                at + std::time::Duration::from_millis(40),
+                at + Duration::from_millis(40),
                 LifecycleUpdate::Mounted,
             ),
             2 => fixture.send(
                 4,
                 0,
                 7,
-                at + std::time::Duration::from_millis(40),
+                at + Duration::from_millis(40),
                 LifecycleUpdate::Mounted,
             ),
             3 => fixture.send(
                 4,
                 1,
                 7,
-                at + std::time::Duration::from_millis(16),
+                at + Duration::from_millis(16),
                 LifecycleUpdate::HistoryRequested(vmux_page::HistoryDirection::Back),
             ),
             _ => unreachable!(),
@@ -511,7 +516,7 @@ fn old_native_history_requests_and_stale_document_generations_cannot_consume_new
             4,
             1,
             7,
-            at + std::time::Duration::from_millis(41),
+            at + Duration::from_millis(41),
             LifecycleUpdate::HistoryRequested(vmux_page::HistoryDirection::Back),
         );
         assert_eq!(
@@ -527,34 +532,34 @@ fn old_native_history_requests_and_stale_document_generations_cannot_consume_new
 #[test]
 fn native_navigation_and_document_batches_keep_history_correlated_to_the_new_revision() {
     let mut fixture = HistoryLifecycleFixture::new();
-    let at = std::time::Instant::now();
+    let at = Instant::now();
     fixture.send(
         4,
         2,
         7,
-        at + std::time::Duration::from_millis(16),
+        at + Duration::from_millis(16),
         LifecycleUpdate::Navigated(2),
     );
     fixture.send(
         4,
         2,
         7,
-        at + std::time::Duration::from_millis(24),
+        at + Duration::from_millis(24),
         LifecycleUpdate::Mounted,
     );
     fixture.send(
         4,
         1,
         7,
-        at + std::time::Duration::from_millis(48),
+        at + Duration::from_millis(48),
         LifecycleUpdate::Mounted,
     );
-    fixture.wheel(at + std::time::Duration::from_millis(32));
+    fixture.wheel(at + Duration::from_millis(32));
     fixture.send(
         4,
         2,
         7,
-        at + std::time::Duration::from_millis(33),
+        at + Duration::from_millis(33),
         LifecycleUpdate::HistoryRequested(vmux_page::HistoryDirection::Back),
     );
     assert_eq!(
@@ -659,7 +664,7 @@ struct HistoryLifecycleFixture {
     mailbox: ChannelSender<PageLifecycleEnvelope>,
     window: Entity,
     surface: Entity,
-    requests: bevy_ecs::message::MessageCursor<crate::NavigationRequest>,
+    requests: MessageCursor<crate::NavigationRequest>,
 }
 
 impl HistoryLifecycleFixture {
@@ -708,7 +713,7 @@ impl HistoryLifecycleFixture {
         }
     }
 
-    fn wheel(&mut self, at: std::time::Instant) {
+    fn wheel(&mut self, at: Instant) {
         self.app.world_mut().write_message(NativeWheelInput {
             window: Some(self.window),
             position: Vec2::new(50.0, 50.0),
@@ -726,7 +731,7 @@ impl HistoryLifecycleFixture {
         generation: u64,
         navigation_revision: u64,
         ipc_epoch: u64,
-        at: std::time::Instant,
+        at: Instant,
         update: LifecycleUpdate,
     ) {
         let _ = self.mailbox.send(PageLifecycleEnvelope {

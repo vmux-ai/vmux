@@ -1,7 +1,8 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use bevy_ecs::prelude::*;
 use vmux_contract::session::{ProviderKind, ProviderSessionId, ProviderSessionKey};
@@ -17,8 +18,8 @@ pub(super) struct ConversationTarget {
 
 impl ConversationTarget {
     pub(super) fn change(&self) -> SourceChange {
-        let updated_at = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        let updated_at = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis()
             .min(i64::MAX as u128) as i64;
@@ -36,7 +37,7 @@ impl ConversationWatch {
 
     pub(super) fn start(changes: ChannelSender<SourceChange>) -> Self {
         let (sender, receiver) = mpsc::channel::<HashSet<ConversationTarget>>();
-        let worker = std::thread::Builder::new()
+        let worker = thread::Builder::new()
             .name("vmux-acp-conversation-watch".to_string())
             .spawn(move || {
                 let mut files = HashMap::<ConversationTarget, Option<ConversationStamp>>::new();
@@ -94,7 +95,7 @@ impl ConversationWatch {
 #[derive(PartialEq, Eq)]
 pub(super) struct ConversationStamp {
     pub(super) length: u64,
-    pub(super) modified: std::time::SystemTime,
+    pub(super) modified: SystemTime,
 }
 
 impl ConversationStamp {

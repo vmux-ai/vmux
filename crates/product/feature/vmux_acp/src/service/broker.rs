@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::{Mutex, broadcast, mpsc, oneshot};
+use tokio::time;
 use vmux_api::browser::AgentOpenBrowser;
 use vmux_api::protocol::{
     AGENT_QUERY_TIMEOUT, AGENT_REQUEST_TIMEOUT, AgentCommandResult, AgentPayload, AgentRequest,
@@ -56,7 +57,7 @@ where
             self.entries.lock().await.remove(&id);
             return Err(unavailable.to_string());
         }
-        match tokio::time::timeout(timeout, receiver).await {
+        match time::timeout(timeout, receiver).await {
             Ok(Ok(response)) => Ok(response),
             _ => {
                 self.entries.lock().await.remove(&id);

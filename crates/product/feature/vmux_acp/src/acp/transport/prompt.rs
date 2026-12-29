@@ -10,6 +10,9 @@ use agent_client_protocol::schema::v1::{
 };
 use agent_client_protocol::{Agent, ConnectionTo};
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use tokio::task;
+use tokio::time;
 use vmux_api::protocol::{AgentAttachment, AgentPromptEnvelope, AgentRunStatus, ServiceMessage};
 use vmux_path::BoundedFile;
 
@@ -29,13 +32,10 @@ impl PromptBuilder {
     }
 
     async fn read_media_base64(path: String, limit: u64) -> Option<(String, u64)> {
-        tokio::task::spawn_blocking(move || {
+        task::spawn_blocking(move || {
             let bytes = BoundedFile::read_regular(&path, limit).ok()?;
             let size = u64::try_from(bytes.len()).ok()?;
-            Some((
-                base64::engine::general_purpose::STANDARD.encode(bytes),
-                size,
-            ))
+            Some((STANDARD.encode(bytes), size))
         })
         .await
         .ok()
@@ -220,7 +220,7 @@ impl PreferredModeDispatch {
             return;
         }
         if let Some(config_id) = mode.config_id.as_ref() {
-            match tokio::time::timeout(
+            match time::timeout(
                 Duration::from_secs(15),
                 self.cx
                     .send_request(SetSessionConfigOptionRequest::new(
@@ -249,7 +249,7 @@ impl PreferredModeDispatch {
                 }
             }
         } else {
-            match tokio::time::timeout(
+            match time::timeout(
                 Duration::from_secs(15),
                 self.cx
                     .send_request(SetSessionModeRequest::new(
@@ -307,7 +307,7 @@ impl SessionConfigDispatch {
             return;
         };
         let result = if let Some(config_id) = config_id.as_ref() {
-            tokio::time::timeout(
+            time::timeout(
                 Duration::from_secs(15),
                 self.cx
                     .send_request(SetSessionConfigOptionRequest::new(
@@ -324,7 +324,7 @@ impl SessionConfigDispatch {
                     .map_err(|err| err.to_string())
             })
         } else {
-            tokio::time::timeout(
+            time::timeout(
                 Duration::from_secs(15),
                 self.cx
                     .send_request(SetSessionModeRequest::new(sid, value.clone()))
@@ -365,21 +365,24 @@ impl SessionConfigDispatch {
 
 #[cfg(all(test, unix))]
 mod tests {
+    use std::ffi::CString;
+    use std::fs;
+    use std::os::unix::fs::symlink;
+
+    use tokio::runtime::Builder;
+
     use super::*;
 
     #[test]
     fn read_media_base64_rejects_fifo_and_symlink_without_blocking() {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
+        let runtime = Builder::new_current_thread().enable_all().build().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join("img.png");
-        std::fs::write(&target, b"png").unwrap();
+        fs::write(&target, b"png").unwrap();
         let link = dir.path().join("link.png");
-        std::os::unix::fs::symlink(&target, &link).unwrap();
+        symlink(&target, &link).unwrap();
         let fifo = dir.path().join("pipe.png");
-        let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        let name = CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
 
         assert!(

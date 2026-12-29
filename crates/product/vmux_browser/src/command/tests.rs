@@ -1,5 +1,6 @@
-use super::dispatch::{CommandDispatchPlugin, HistoryGestureCooldown};
-use super::*;
+use std::time::{Duration, Instant};
+
+use vmux_api::protocol::AgentCommandTool;
 use vmux_cef::prelude::*;
 use vmux_contract::layout::pane::Pane;
 use vmux_contract::layout::space::{CurrentSpace, Space};
@@ -7,12 +8,16 @@ use vmux_contract::layout::stack::{ActiveStack, LocalActiveStackBundle, StackBun
 use vmux_contract::layout::surface::{Browser, Current};
 use vmux_contract::layout::tab::Tab;
 use vmux_contract::layout::window::WindowHost;
+use vmux_contract::team::User;
 use vmux_ecs::LastActivatedAt;
-use vmux_ecs::page::{HostHistory, HostHistoryObserve};
+use vmux_ecs::page::{HostHistory, HostHistoryObserve, PagePlugin};
 use vmux_ecs::{Active, PageMetadata, PageOpenRequest, PageOpenTarget};
 use vmux_feature::command::{
     CommandDefinition, CommandInvocation, CommandMessagePlugin, CommandRuntimePlugin,
 };
+
+use super::dispatch::{CommandDispatchPlugin, HistoryGestureCooldown};
+use super::*;
 
 #[derive(Resource, Default)]
 struct CefNavigations(Vec<Entity>);
@@ -49,11 +54,7 @@ fn keyboard_reload_uses_the_selected_page_for_the_user_caller() {
         .init_resource::<ReloadedPages>()
         .add_observer(ReloadedPages::record)
         .add_observer(ReloadedPages::record_ignore_cache);
-    let user = fixture
-        .app
-        .world_mut()
-        .spawn(vmux_contract::team::User)
-        .id();
+    let user = fixture.app.world_mut().spawn(User).id();
     for id in ["browser_reload", "browser_hard_reload"] {
         fixture
             .app
@@ -114,7 +115,7 @@ fn browser_mcp_definitions_are_the_dispatchable_command_set() {
     definitions.retain(|definition| definition.id != "browser_open_history");
     let tools = definitions
         .iter()
-        .filter_map(|definition| vmux_api::protocol::AgentCommandTool::try_from(definition).ok())
+        .filter_map(|definition| AgentCommandTool::try_from(definition).ok())
         .collect::<Vec<_>>();
     assert_eq!(
         tools
@@ -163,7 +164,7 @@ impl NavArrow {
             vmux_ecs::UiIpcPlugin,
             CommandRuntimePlugin,
             vmux_ecs::PrimitivesPlugin,
-            vmux_ecs::page::PagePlugin,
+            PagePlugin,
             CommandPlugin,
         ))
         .add_message::<PageOpenRequest>()
@@ -366,7 +367,7 @@ fn expired_history_gesture_cooldown_allows_the_next_direction() {
         .world_mut()
         .get_mut::<HistoryGestureCooldown>(stack)
         .unwrap()
-        .0 = Some(std::time::Instant::now() - std::time::Duration::from_millis(650));
+        .0 = Some(Instant::now() - Duration::from_millis(650));
     arrow
         .app
         .world_mut()

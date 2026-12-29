@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_profile::ActiveProfileQuery;
@@ -41,7 +43,7 @@ fn profile(
     if preferences.profile_matches(&paths.profile()) {
         return;
     }
-    let directory = std::path::PathBuf::from(vmux_path::PathIdentity::resolve(paths.profile()));
+    let directory = PathBuf::from(vmux_path::PathIdentity::resolve(paths.profile()));
     if !preferences.profile_matches(&directory) {
         requests.write(ProfileRequested(directory));
     }

@@ -1,7 +1,10 @@
 use std::collections::VecDeque;
-use std::fs::File;
+#[cfg(test)]
+use std::fs::OpenOptions;
+use std::fs::{File, Metadata};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::str;
 
 use vmux_api::session::Message;
 use vmux_contract::session::history::{Boundary as HistoryBoundary, FileFacts, Received};
@@ -27,7 +30,7 @@ impl FileConversation {
     pub(crate) fn read_open(
         &self,
         file: File,
-        metadata: std::fs::Metadata,
+        metadata: Metadata,
         cursor: Option<u64>,
         known: Option<&FileFacts>,
         tail_bytes: u64,
@@ -111,7 +114,7 @@ impl FileConversation {
     pub(crate) fn before_open(
         &self,
         file: File,
-        metadata: std::fs::Metadata,
+        metadata: Metadata,
         boundary: HistoryBoundary,
         known: Option<&FileFacts>,
         decoder: impl FnMut(&str) -> Vec<Message>,
@@ -127,7 +130,7 @@ impl FileConversation {
         tail_bytes: u64,
         decoder: impl FnMut(&str) -> Vec<Message>,
     ) -> Result<ReadResult, String> {
-        let file = std::fs::OpenOptions::new()
+        let file = OpenOptions::new()
             .read(true)
             .open(&self.path)
             .map_err(|error| error.to_string())?;
@@ -142,7 +145,7 @@ impl FileConversation {
         known: Option<&FileFacts>,
         decoder: impl FnMut(&str) -> Vec<Message>,
     ) -> Result<ReadResult, String> {
-        let file = std::fs::OpenOptions::new()
+        let file = OpenOptions::new()
             .read(true)
             .open(&self.path)
             .map_err(|error| error.to_string())?;
@@ -157,7 +160,7 @@ impl FilePagination<'_> {
     fn before(
         &self,
         file: File,
-        metadata: std::fs::Metadata,
+        metadata: Metadata,
         boundary: HistoryBoundary,
         known: Option<&FileFacts>,
         decoder: impl FnMut(&str) -> Vec<Message>,
@@ -234,12 +237,12 @@ impl FilePagination<'_> {
 
 struct FileCursor {
     file: File,
-    metadata: std::fs::Metadata,
+    metadata: Metadata,
     length: u64,
 }
 
 impl FileCursor {
-    fn from_open(file: File, metadata: std::fs::Metadata) -> Self {
+    fn from_open(file: File, metadata: Metadata) -> Self {
         let length = metadata.len();
         Self {
             file,
@@ -384,7 +387,7 @@ impl<D: FnMut(&str) -> Vec<Message>> BackwardScanner<'_, D> {
         records: &mut VecDeque<(HistoryBoundary, Message)>,
     ) -> bool {
         line.reverse();
-        if let Ok(text) = std::str::from_utf8(line) {
+        if let Ok(text) = str::from_utf8(line) {
             for (message, content) in (self.decoder)(text).into_iter().enumerate().rev() {
                 let record = HistoryBoundary {
                     byte: byte_offset,

@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use bevy_ecs::prelude::Component;
+use vmux_api::media::MediaKind;
 
 #[derive(Component, Clone)]
 pub(crate) struct Home {
@@ -38,7 +39,7 @@ impl FileFacts {
     }
 
     pub(crate) fn mime(path: &Path) -> String {
-        vmux_api::media::MediaKind::attachment_mime(&path.to_string_lossy()).to_string()
+        MediaKind::attachment_mime(&path.to_string_lossy()).to_string()
     }
 
     pub(crate) fn batch(paths: Vec<(usize, PathBuf)>) -> Vec<(usize, Self)> {

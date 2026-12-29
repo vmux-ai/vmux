@@ -9,6 +9,8 @@ use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::schema::v1::{InitializeRequest, ListSessionsRequest};
 use agent_client_protocol::{Agent, Client, ConnectionTo};
 use tokio::io::{AsyncRead, ReadBuf};
+use tokio::process::Command;
+use tokio::time;
 use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 use vmux_api::protocol::AcpProviderSession;
 
@@ -181,7 +183,7 @@ impl CatalogRequest {
             self.env.as_slice(),
         ))
         .0;
-        let mut command = tokio::process::Command::from(std_cmd);
+        let mut command = Command::from(std_cmd);
         command
             .env_clear()
             .envs(self.env)
@@ -206,7 +208,7 @@ impl CatalogRequest {
         )
         .compat();
         let transport = agent_client_protocol::ByteStreams::new(stdin, stdout);
-        let result = tokio::time::timeout(Self::REQUEST_TIMEOUT, async move {
+        let result = time::timeout(Self::REQUEST_TIMEOUT, async move {
             Client
                 .connect_with(transport, async move |connection| {
                     CatalogBudget { used_bytes: 0 }.collect(connection).await
@@ -216,7 +218,7 @@ impl CatalogRequest {
         })
         .await
         .map_err(|_| "ACP session/list timed out".to_string())?;
-        let _ = tokio::time::timeout(Self::SHUTDOWN_TIMEOUT, async {
+        let _ = time::timeout(Self::SHUTDOWN_TIMEOUT, async {
             let _ = process.group.kill();
             let _ = process.child.kill().await;
         })
@@ -227,13 +229,13 @@ impl CatalogRequest {
 
 #[cfg(test)]
 mod tests {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
 
     use super::*;
 
     #[tokio::test]
     async fn bounded_reader_rejects_an_oversized_frame() {
-        let (mut writer, reader) = tokio::io::duplex(32);
+        let (mut writer, reader) = duplex(32);
         writer.write_all(b"12345\n").await.unwrap();
         drop(writer);
         let mut reader = BoundedLineReader::with_limit(reader, 4);

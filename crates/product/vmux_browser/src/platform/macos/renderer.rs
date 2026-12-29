@@ -1,5 +1,7 @@
+use std::collections::hash_map::Entry;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy_app::prelude::*;
@@ -8,10 +10,12 @@ use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
 use bevy_winit::{EventLoopProxy, EventLoopProxyWrapper, WinitUserEvent};
 use vmux_api::UiEventPermissions;
+use vmux_api::page::UiPermissionQuery;
 use vmux_cef::core::prelude::{BinIpcEpoch, BinIpcNavigationRevision, BinIpcSurfaceGeneration};
 use vmux_cef::prelude::{BinHostEmitEvent, RequestReload, RequestReloadIgnoreCache, ZoomLevel};
 use vmux_channel::ChannelSender;
 use vmux_contract::layout::surface::{Loading, SurfaceBlocked, WarmPageSpare};
+use vmux_contract::overlay::PopupDismissRequest;
 use vmux_contract::{ResolvedColorScheme, ResolvedScheme};
 use vmux_ecs::page::PageReady;
 use vmux_job::blocking::{BlockingPool, BlockingTask};
@@ -146,7 +150,7 @@ impl PageRenderer {
             return;
         };
         current.disable_interaction();
-        if let std::collections::hash_map::Entry::Vacant(e) = views.replacements.entry(entity) {
+        if let Entry::Vacant(e) = views.replacements.entry(entity) {
             e.insert(current);
         } else {
             self.retired.push(RetiredPage::new(current, now));
@@ -194,7 +198,7 @@ impl PageRenderer {
         match self
             .retirement_wake_pool
             .try_spawn_with_cancel(None, move |cancel| {
-                std::thread::sleep(delay);
+                thread::sleep(delay);
                 pending.store(false, Ordering::Release);
                 if !cancel.is_canceled() {
                     let _ = proxy.send_event(WinitUserEvent::WakeUp);
@@ -253,7 +257,7 @@ fn hard_reload(
 }
 
 fn dismiss_popups(
-    mut requests: PopulatedMessageReader<vmux_contract::overlay::PopupDismissRequest>,
+    mut requests: PopulatedMessageReader<PopupDismissRequest>,
     views: NonSend<WryWebViews>,
 ) {
     requests.clear();
@@ -366,8 +370,7 @@ fn forward_host_emit(
     if blocked.contains(host_emit.webview()) {
         return;
     }
-    if !vmux_api::page::UiPermissionQuery::new(page.page.url, host_emit.permission())
-        .allowed_by(permissions.iter())
+    if !UiPermissionQuery::new(page.page.url, host_emit.permission()).allowed_by(permissions.iter())
     {
         warn!(
             "blocked binary host event {} for unexpected page URL {}",

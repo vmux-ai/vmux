@@ -1,4 +1,12 @@
+use std::time::{Duration, Instant};
+use std::{fs, thread};
+
 use bevy_ecs::system::RunSystemOnce;
+use vmux_contract::session::preferences;
+use vmux_contract::session::{PromptQueue, QueuedPromptReads};
+use vmux_os::installer::activation::PackageActivationPlugin;
+use vmux_session::preferences::PreferencesPlugin;
+use vmux_tool::io::ObservationIoPlugin;
 
 use super::tests::TestSession;
 use super::*;
@@ -6,28 +14,27 @@ use super::*;
 #[test]
 fn mode_load_failure_is_visible_and_retry_dispatches_the_retained_prompt_once() {
     let directory = tempfile::tempdir().unwrap();
-    std::fs::write(directory.path().join("agent-modes.json"), "{").unwrap();
+    fs::write(directory.path().join("agent-modes.json"), "{").unwrap();
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
         vmux_feature::RegistryPlugin,
         vmux_job::JobsPlugin,
-        vmux_tool::io::ObservationIoPlugin,
-        vmux_os::installer::activation::PackageActivationPlugin,
+        ObservationIoPlugin,
+        PackageActivationPlugin,
         vmux_session::QueuePlugin,
-        vmux_session::preferences::PreferencesPlugin,
+        PreferencesPlugin,
         super::RuntimePlugin,
     ));
-    app.world_mut()
-        .write_message(vmux_contract::session::preferences::ProfileRequested(
-            directory.path().to_path_buf(),
-        ));
+    app.world_mut().write_message(preferences::ProfileRequested(
+        directory.path().to_path_buf(),
+    ));
     let session = app
         .world_mut()
         .spawn((
             TestSession::bundle("one", "load-error", directory.path()),
             RunState::Idle,
-            vmux_contract::session::PromptQueue::default(),
+            PromptQueue::default(),
             AcpSpawnQueued,
         ))
         .id();
@@ -36,7 +43,7 @@ fn mode_load_failure_is_visible_and_retry_dispatches_the_retained_prompt_once() 
             queues.enqueue(session, "retained".into(), Vec::new(), false);
         })
         .unwrap();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         app.update();
         if matches!(
@@ -46,16 +53,14 @@ fn mode_load_failure_is_visible_and_retry_dispatches_the_retained_prompt_once() 
             break;
         }
         assert!(
-            std::time::Instant::now() < deadline,
+            Instant::now() < deadline,
             "mode loading failure did not reach session state"
         );
-        std::thread::sleep(std::time::Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(
         app.world_mut()
-            .run_system_once(move |queues: vmux_contract::session::QueuedPromptReads| {
-                queues.visible(session).len()
-            })
+            .run_system_once(move |queues: QueuedPromptReads| { queues.visible(session).len() })
             .unwrap(),
         1
     );
@@ -66,16 +71,16 @@ fn mode_load_failure_is_visible_and_retry_dispatches_the_retained_prompt_once() 
             .count(),
         0
     );
-    std::fs::write(
+    fs::write(
         directory.path().join("agent-modes.json"),
         r#"{"one":{"selected":"ask","modes":[]}}"#,
     )
     .unwrap();
     app.world_mut()
-        .write_message(vmux_contract::session::preferences::RetryPreferences {
-            kind: vmux_contract::session::preferences::Kind::Modes,
+        .write_message(preferences::RetryPreferences {
+            kind: preferences::Kind::Modes,
         });
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(5);
     let requests = loop {
         app.update();
         let requests = app
@@ -87,10 +92,10 @@ fn mode_load_failure_is_visible_and_retry_dispatches_the_retained_prompt_once() 
             break requests;
         }
         assert!(
-            std::time::Instant::now() < deadline,
+            Instant::now() < deadline,
             "retained prompt did not recover after preference retry"
         );
-        std::thread::sleep(std::time::Duration::from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     };
     assert!(
         matches!(requests.as_slice(), [ServiceRequest(ClientMessage::Shared(SharedMessage::AgentInput { sid, text, preferred_mode: Some(mode), .. }))] if sid == "load-error" && text == "retained" && mode == "ask")

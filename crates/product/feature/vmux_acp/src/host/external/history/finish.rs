@@ -4,10 +4,10 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_contract::session::SessionId;
 use vmux_contract::session::history::{
-    Committed as HistoryCommitted, Read as HistoryRead, Received as HistoryReceived,
-    Versions as HistoryVersions,
+    Committed as HistoryCommitted, MoreRequest, Page, Read as HistoryRead,
+    Received as HistoryReceived, Versions as HistoryVersions, Window,
 };
-use vmux_ecs::{EntityTarget, Loading, PipelinePlugin, PresentSet};
+use vmux_ecs::{EntityTarget, EntityTargetOps, Loading, PipelinePlugin, PresentSet};
 use vmux_job::BlockingTaskFailed;
 
 use super::HistoryPhase;
@@ -86,18 +86,14 @@ fn finish(
 
 fn commit_pages(
     mut completed: PopulatedMessageReader<HistoryCommitted>,
-    reads: Query<(
-        &ChildOf,
-        Option<&HistoryRead>,
-        &vmux_contract::session::history::Page,
-    )>,
+    reads: Query<(&ChildOf, Option<&HistoryRead>, &Page)>,
     mut sessions: Query<(
         Option<&EntityTarget<HistoryRead>>,
-        Option<&mut vmux_contract::session::history::Window>,
+        Option<&mut Window>,
         Option<&SessionId>,
     )>,
     versions: HistoryVersions,
-    mut more: MessageWriter<vmux_contract::session::history::MoreRequest>,
+    mut more: MessageWriter<MoreRequest>,
     mut commands: Commands,
 ) {
     let mut handled = HashSet::new();
@@ -114,8 +110,8 @@ fn commit_pages(
             commands.entity(operation).despawn();
             continue;
         };
-        let current = pending
-            .is_some_and(|pending| vmux_ecs::EntityTargetOps(*pending).entity() == operation);
+        let current =
+            pending.is_some_and(|pending| EntityTargetOps(*pending).entity() == operation);
         if let Some(mut window) = window {
             let owns = window.generation == page.generation && window.request_id == page.request_id;
             if (current || pending.is_none()) && owns {
@@ -130,7 +126,7 @@ fn commit_pages(
                 })
                 && let Some(id) = session_id
             {
-                more.write(vmux_contract::session::history::MoreRequest {
+                more.write(MoreRequest {
                     session: id.clone(),
                     generation: window.generation,
                 });
@@ -157,7 +153,7 @@ fn commit(
             Option<&ConversationReadReady>,
             Has<FailedConversationRead>,
         ),
-        Without<vmux_contract::session::history::Page>,
+        Without<Page>,
     >,
     sessions: Query<(
         Option<&EntityTarget<HistoryRead>>,
@@ -181,8 +177,8 @@ fn commit(
             commands.entity(operation).despawn();
             continue;
         };
-        let current = pending
-            .is_some_and(|pending| vmux_ecs::EntityTargetOps(*pending).entity() == operation);
+        let current =
+            pending.is_some_and(|pending| EntityTargetOps(*pending).entity() == operation);
         if !current {
             commands.entity(operation).despawn();
             continue;

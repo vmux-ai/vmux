@@ -1,8 +1,11 @@
-use super::*;
+use std::mem;
+
 use bevy_ecs::message::MessageCursor;
-use bevy_ecs::prelude::{Messages, ResMut};
+use bevy_ecs::prelude::{Messages, ResMut, Resource};
 use vmux_cef::prelude::HostWindow;
 use vmux_contract::layout::window::WindowHost;
+
+use super::*;
 
 struct ViewportFixture {
     app: App,
@@ -57,7 +60,7 @@ impl ViewportFixture {
     fn step(&mut self) -> (Vec<(Entity, Vec2, f32)>, bool) {
         self.app.update();
         let calls = match self.app.world_mut().get_resource_mut::<NativeFixture>() {
-            Some(mut native) => std::mem::take(&mut native.calls),
+            Some(mut native) => mem::take(&mut native.calls),
             None => Vec::new(),
         };
         let wake = self
@@ -100,7 +103,7 @@ impl ViewportFixture {
 #[derive(Component)]
 struct NativeReady(bool);
 
-#[derive(bevy_ecs::prelude::Resource)]
+#[derive(Resource)]
 struct NativeFixture {
     calls: Vec<(Entity, Vec2, f32)>,
     withheld: Vec<Entity>,
@@ -526,7 +529,7 @@ fn superseded_resize_work_stays_bounded_without_completions() {
         assert_eq!(fixture.step().0.len(), 1);
         assert_eq!(fixture.live_entities(), count + 1);
     }
-    let withheld = std::mem::take(
+    let withheld = mem::take(
         &mut fixture
             .app
             .world_mut()

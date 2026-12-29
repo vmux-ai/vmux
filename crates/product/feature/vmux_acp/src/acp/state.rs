@@ -1,6 +1,7 @@
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::task::Waker;
+use std::task::{Wake, Waker};
 
 use agent_client_protocol::schema::v1::SessionUpdate;
 use bevy_app::{App, Plugin};
@@ -41,7 +42,7 @@ impl AcpWake {
     }
 }
 
-impl std::task::Wake for AcpWake {
+impl Wake for AcpWake {
     fn wake(self: Arc<Self>) {
         let _ = self.0.send(());
     }
@@ -82,7 +83,7 @@ pub(crate) struct AcpRunState(pub(crate) AgentRunStatus);
 #[derive(Component, Default)]
 pub(crate) struct AcpApprovalState(
     pub(crate) Option<RemoteApproval>,
-    pub(crate) std::collections::VecDeque<RemoteApproval>,
+    pub(crate) VecDeque<RemoteApproval>,
 );
 
 #[derive(Component, Default)]

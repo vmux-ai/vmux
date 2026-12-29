@@ -1,4 +1,6 @@
+use std::collections::HashSet;
 use std::path::PathBuf;
+use std::{env, mem};
 
 use bevy_ecs::prelude::Resource;
 
@@ -23,7 +25,7 @@ pub(in crate::host) struct ProcessAcpEnv;
 impl From<ProcessAcpEnv> for AcpEnvConfig {
     fn from(_: ProcessAcpEnv) -> Self {
         let mut config = Self::default();
-        for (key, value) in std::env::vars_os() {
+        for (key, value) in env::vars_os() {
             let Some(name) = key.to_str() else {
                 continue;
             };
@@ -171,9 +173,9 @@ impl AcpEnvironment {
     }
 
     fn deduplicate(&mut self) {
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = HashSet::new();
         let mut environment = Vec::with_capacity(self.0.len());
-        for (key, value) in std::mem::take(&mut self.0).into_iter().rev() {
+        for (key, value) in mem::take(&mut self.0).into_iter().rev() {
             if seen.insert(key.clone()) {
                 environment.push((key, value));
             }

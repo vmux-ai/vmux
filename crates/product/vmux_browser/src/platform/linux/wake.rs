@@ -6,12 +6,13 @@ use bevy_winit::{EventLoopProxyWrapper, WinitUserEvent};
 use vmux_cef::core::prelude::MessageLoopWake;
 use vmux_cef::prelude::SchemeResponseHandle;
 use vmux_contract::layout::window::FocusedWindow;
+use vmux_ecs::time::Clock;
 
 use super::super::linux_codec::{
     LinuxCefEnvironment, LinuxPresentationPolicy, LinuxWakeInput, LinuxWakeInterval,
 };
 use super::LinuxEnvProbe;
-use crate::input::{RECENT_INTERACTION_WINDOW, RecentBrowserInteraction};
+use crate::input::{PointerSendSet, RECENT_INTERACTION_WINDOW, RecentBrowserInteraction};
 
 pub(super) struct WakePlatformPlugin;
 
@@ -19,7 +20,7 @@ impl Plugin for WakePlatformPlugin {
     fn build(&self, app: &mut App) {
         let env = LinuxCefEnvironment::from(LinuxEnvProbe);
         let policy = LinuxPresentationPolicy::from(&env);
-        app.add_systems(Last, sync_policy.before(crate::input::PointerSendSet));
+        app.add_systems(Last, sync_policy.before(PointerSendSet));
         let world = app.world_mut();
         if world
             .query::<&LinuxPresentationState>()
@@ -48,7 +49,7 @@ fn sync_policy(
     If(presentation): If<Single<(&LinuxPresentationState, &mut LinuxWakeState)>>,
     focused_window: FocusedWindow,
     pending_replies: Query<(), With<SchemeResponseHandle>>,
-    clock: Option<Res<vmux_ecs::time::Clock>>,
+    clock: Option<Res<Clock>>,
     interactions: Query<&RecentBrowserInteraction>,
     wake_policy: Option<Res<MessageLoopWake>>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
@@ -57,7 +58,7 @@ fn sync_policy(
     let pending = !pending_replies.is_empty();
     let now = clock
         .as_deref()
-        .map_or_else(|| vmux_ecs::time::Clock::real().now(), |clock| clock.now());
+        .map_or_else(|| Clock::real().now(), |clock| clock.now());
     let interacting = interactions.iter().any(|interaction| {
         now.saturating_duration_since(interaction.at) < RECENT_INTERACTION_WINDOW
     });

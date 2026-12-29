@@ -1,18 +1,23 @@
+use std::path::Path;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_contract::session::onboarding::AgentOption;
-use vmux_contract::session::surface::ProvidersChanged;
+use vmux_api::protocol::ClientMessage;
+use vmux_contract::session::onboarding::{
+    AgentOption, AuthenticationChosen, ChatAuthenticate, ChatCancelSetup, KeyEntryUiState,
+};
+use vmux_contract::session::surface::{ProvidersChanged, SessionView, SessionViews};
+use vmux_contract::session::{
+    AgentId, Authentication, Preparation, PreparationPhase, RunError, RunState, Session, SessionId,
+};
+use vmux_ecs::{DomainSet, PipelinePlugin, TaskPoll, UiEvent, UiIpcEventPlugin};
 use vmux_feature::settings::DefaultShell;
+use vmux_transport::ServiceRequest;
 
+use super::acp::installed::InstalledAgent;
+use super::acp::registry::RegistryAgent;
 use crate::AgentSettings;
 use crate::platform::{CredentialPresence, CredentialRead, CredentialStorageSupport};
-
-use super::acp::registry::RegistryAgent;
-use vmux_api::protocol::ClientMessage;
-use vmux_contract::session::onboarding::{ChatAuthenticate, ChatCancelSetup};
-use vmux_contract::session::{AgentId, RunState, Session, SessionId};
-use vmux_ecs::{DomainSet, PipelinePlugin, TaskPoll, UiEvent, UiIpcEventPlugin};
-use vmux_transport::ServiceRequest;
 
 pub(super) struct OnboardingPlugin;
 
@@ -49,13 +54,10 @@ pub(super) struct ProjectionSet;
 struct PublishedKeyEntry(SessionId, AgentId);
 
 fn support(
-    views: Populated<
-        (Entity, Option<&PublishedKeyEntry>),
-        With<vmux_contract::session::surface::SessionView>,
-    >,
-    targets: vmux_contract::session::surface::SessionViews,
+    views: Populated<(Entity, Option<&PublishedKeyEntry>), With<SessionView>>,
+    targets: SessionViews,
     sessions: Query<(&SessionId, &AgentId), With<Session>>,
-    mut writer: vmux_ecs::UiStateWriter<vmux_contract::session::onboarding::KeyEntryUiState>,
+    mut writer: vmux_ecs::UiStateWriter<KeyEntryUiState>,
     mut commands: Commands,
 ) {
     for (view, previous) in &views {
@@ -73,7 +75,7 @@ fn support(
             .insert(PublishedKeyEntry(session.clone(), agent.clone()));
         writer.push(
             view,
-            vmux_contract::session::onboarding::KeyEntryUiState {
+            KeyEntryUiState {
                 agent_id: agent.0.clone(),
                 key_variable: AgentKey(&agent.0).input_variable(),
                 ..Default::default()
@@ -84,8 +86,8 @@ fn support(
 
 fn authenticate(
     input: On<UiEvent<ChatAuthenticate>>,
-    views: vmux_contract::session::surface::SessionViews,
-    mut sessions: Query<(&SessionId, &mut vmux_contract::session::Authentication), With<Session>>,
+    views: SessionViews,
+    mut sessions: Query<(&SessionId, &mut Authentication), With<Session>>,
     mut requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
 ) {
@@ -108,7 +110,7 @@ fn authenticate(
         return;
     }
     authentication.pending = true;
-    commands.trigger(vmux_contract::session::onboarding::AuthenticationChosen { entity: session });
+    commands.trigger(AuthenticationChosen { entity: session });
     requests.write(ServiceRequest(ClientMessage::AuthenticateAcpAgent {
         sid: id.0.clone(),
         method_id: method_id.clone(),
@@ -117,15 +119,8 @@ fn authenticate(
 
 fn cancel(
     input: On<UiEvent<ChatCancelSetup>>,
-    views: vmux_contract::session::surface::SessionViews,
-    mut sessions: Query<
-        (
-            &mut RunState,
-            &vmux_contract::session::Preparation,
-            &vmux_contract::session::Authentication,
-        ),
-        With<Session>,
-    >,
+    views: SessionViews,
+    mut sessions: Query<(&mut RunState, &Preparation, &Authentication), With<Session>>,
     mut commands: Commands,
 ) {
     let Some(session) = views.session(input.event().page) else {
@@ -134,16 +129,14 @@ fn cancel(
     let Ok((mut state, preparation, authentication)) = sessions.get_mut(session) else {
         return;
     };
-    if preparation.phase != vmux_contract::session::PreparationPhase::Inactive
-        || authentication.active
-    {
+    if preparation.phase != PreparationPhase::Inactive || authentication.active {
         *state = RunState::Errored;
         commands
             .entity(session)
             .insert((
-                vmux_contract::session::RunError("ACP setup cancelled".into()),
-                vmux_contract::session::Authentication::default(),
-                vmux_contract::session::Preparation::default(),
+                RunError("ACP setup cancelled".into()),
+                Authentication::default(),
+                Preparation::default(),
                 super::page_opener::RetryRequested,
             ))
             .remove::<vmux_ecs::ProcessAnchor>();
@@ -151,17 +144,17 @@ fn cancel(
 }
 
 fn publish(
-    agents: Query<(&RegistryAgent, Has<super::acp::installed::InstalledAgent>)>,
+    agents: Query<(&RegistryAgent, Has<InstalledAgent>)>,
     changed_agents: Query<
         (),
         Or<(
             Added<RegistryAgent>,
             Changed<RegistryAgent>,
-            Added<super::acp::installed::InstalledAgent>,
+            Added<InstalledAgent>,
         )>,
     >,
     mut removed_agents: RemovedComponents<RegistryAgent>,
-    mut removed_installed: RemovedComponents<super::acp::installed::InstalledAgent>,
+    mut removed_installed: RemovedComponents<InstalledAgent>,
     settings: Query<Ref<AgentSettings>>,
     mut updates: MessageWriter<ProvidersChanged>,
     keys: Query<&AgentCredential>,
@@ -274,7 +267,7 @@ impl AgentKey<'_> {
     pub(super) fn environment(
         &self,
         inherited: &[(String, String)],
-        application_data: &std::path::Path,
+        application_data: &Path,
     ) -> Vec<(String, String)> {
         let mut environment = Vec::new();
         environment.extend(inherited.iter().cloned());
@@ -351,6 +344,8 @@ impl AgentKey<'_> {
 
 #[cfg(test)]
 mod tests {
+    use vmux_feature::settings::SettingsLoadSet;
+
     use super::*;
 
     struct DeferredSettings;
@@ -365,13 +360,8 @@ mod tests {
     fn credential_discovery_waits_for_startup_settings() {
         let mut app = App::new();
         app.add_plugins(bevy_app::TaskPoolPlugin::default())
-            .add_plugins(vmux_ecs::UiStatePlugin::<
-                vmux_contract::session::onboarding::KeyEntryUiState,
-            >::default())
-            .add_systems(
-                Startup,
-                DeferredSettings::load.in_set(vmux_feature::settings::SettingsLoadSet),
-            )
+            .add_plugins(vmux_ecs::UiStatePlugin::<KeyEntryUiState>::default())
+            .add_systems(Startup, DeferredSettings::load.in_set(SettingsLoadSet))
             .add_plugins(OnboardingPlugin);
 
         app.update();

@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
-use serde::Deserialize;
-use vmux_api::protocol::{AcpSpawnWithMcp, ClientMessage};
+use serde::{Deserialize, de};
+use vmux_api::protocol::{AcpSpawnWithMcp, ClientMessage, ManagedMcpServer};
 use vmux_contract::event::InstallPhase;
 use vmux_contract::session::{AgentId, SessionId};
 use vmux_ecs::{Cwd, ProcessAnchor};
@@ -96,7 +96,7 @@ impl SpawnMessage {
         cwd: &Cwd,
         anchor: &ProcessAnchor,
         resume: Option<&AcpSessionId>,
-        managed_mcp_servers: Vec<vmux_api::protocol::ManagedMcpServer>,
+        managed_mcp_servers: Vec<ManagedMcpServer>,
     ) -> ClientMessage {
         let spec = if self.env_config.builtin_mcp {
             let shell = self
@@ -189,7 +189,7 @@ impl BinaryTarget {
     {
         let value = Option::<String>::deserialize(deserializer)?;
         value
-            .map(|value| Sha256Digest::try_from(value.as_str()).map_err(serde::de::Error::custom))
+            .map(|value| Sha256Digest::try_from(value.as_str()).map_err(de::Error::custom))
             .transpose()
     }
 

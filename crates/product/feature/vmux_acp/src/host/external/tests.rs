@@ -8,15 +8,15 @@ use crate::{AcpAgentConfig, AgentSettings};
 use bevy_ecs::system::RunSystemOnce;
 use vmux_api::chat::ResumeSession;
 use vmux_api::open_target::OpenTarget;
-use vmux_api::protocol::AcpProviderSession;
+use vmux_api::protocol::{AcpProviderSession, ClientMessage};
 use vmux_contract::layout::TabLayoutSpawnRequest;
 use vmux_contract::session::history::{
     Read as HistoryRead, Received as HistoryReceived, Versions as HistoryVersions,
 };
 use vmux_contract::session::provider::{
-    Capability as CatalogCapability, Entries as ProviderEntries, Generation as CatalogGeneration,
-    Opening, Origin as CatalogOrigin, Read as CatalogRead, Received as CatalogReceived,
-    Source as CatalogSource, Started as CatalogReadStarted,
+    Capability as CatalogCapability, Entries as ProviderEntries, Entry as ProviderEntry,
+    Generation as CatalogGeneration, Opening, Origin as CatalogOrigin, Read as CatalogRead,
+    Received as CatalogReceived, Source as CatalogSource, Started as CatalogReadStarted,
 };
 use vmux_contract::session::surface::{SessionManagerView, SessionView};
 use vmux_contract::session::{
@@ -26,6 +26,7 @@ use vmux_contract::session::{
     SnapshotReceived, SourceUpdatedAt, Transcripts,
 };
 use vmux_ecs::page::PageReady;
+use vmux_ecs::time::TimePlugin as EcsTimePlugin;
 use vmux_ecs::watch::{
     FileWatch, FileWatchEventKind, FileWatchPlugin, FileWatchSet, WatchMode, Watching,
 };
@@ -34,6 +35,8 @@ use vmux_ecs::{
 };
 use vmux_job::{BlockingRuntime, BlockingTask};
 use vmux_profile::{ActiveProfile, Paths, Profile, ProfileDirectories};
+use vmux_session::history::HistoryPlugin;
+use vmux_session::provider::ProviderPlugin;
 use vmux_transport::{ServiceConnected, ServiceRequest};
 
 use super::catalog::{
@@ -93,9 +96,9 @@ impl QueuedCatalogFixture {
             (
                 bevy_app::TaskPoolPlugin::default(),
                 bevy_time::TimePlugin,
-                vmux_ecs::time::TimePlugin,
+                EcsTimePlugin,
             ),
-            vmux_session::provider::ProviderPlugin,
+            ProviderPlugin,
             CatalogPlugin,
         ));
         app.world_mut().spawn(settings);
@@ -193,7 +196,7 @@ impl QueuedCatalogFixture {
             ));
         } else {
             app.world_mut().entity_mut(read).insert(CatalogQueued(
-                vmux_api::protocol::ClientMessage::ListAcpSessions {
+                ClientMessage::ListAcpSessions {
                     request_id: 99,
                     agent_id: "agent".into(),
                     agent_name: "Agent".into(),
@@ -288,7 +291,7 @@ impl ImportFixture {
         app.update();
         let entry = app
             .world_mut()
-            .query_filtered::<Entity, With<vmux_contract::session::provider::Entry>>()
+            .query_filtered::<Entity, With<ProviderEntry>>()
             .single(app.world())
             .unwrap();
         Self {
@@ -334,11 +337,11 @@ impl CatalogFixture {
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
             bevy_time::TimePlugin,
-            vmux_ecs::time::TimePlugin,
+            EcsTimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_job::JobsPlugin,
-            vmux_session::provider::ProviderPlugin,
-            vmux_session::history::HistoryPlugin,
+            ProviderPlugin,
+            HistoryPlugin,
         ))
         .add_message::<ArchiveRequest>()
         .add_plugins(ExternalPlugin);

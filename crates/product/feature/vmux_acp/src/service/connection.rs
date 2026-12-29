@@ -2,8 +2,8 @@ use std::path::PathBuf;
 
 use tokio::sync::mpsc;
 use vmux_api::protocol::{
-    AgentCommandResult, AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage,
-    ServiceMessage, SharedMessage,
+    AcpSpawnWithMcp, AgentCommandResult, AgentQueryResult, AgentRequest, AgentRequestId,
+    ClientMessage, ServiceMessage, SharedMessage,
 };
 
 use super::AgentContent;
@@ -276,7 +276,7 @@ impl AcpServiceConnection {
                 self.launcher
                     .spawn_with_mcp(
                         &mut self.streams,
-                        vmux_api::protocol::AcpSpawnWithMcp {
+                        AcpSpawnWithMcp {
                             sid,
                             agent_id,
                             command,

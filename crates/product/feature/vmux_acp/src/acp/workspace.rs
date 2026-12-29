@@ -64,13 +64,15 @@ impl WorkspaceLocation {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     #[test]
     fn resolves_existing_directories() {
         let project = tempfile::tempdir().unwrap();
         let working = project.path().join("working");
-        std::fs::create_dir(&working).unwrap();
+        fs::create_dir(&working).unwrap();
 
         let location = WorkspaceLocation::new(
             "workspace".to_string(),

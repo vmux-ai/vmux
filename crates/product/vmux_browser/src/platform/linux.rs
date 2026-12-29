@@ -1,3 +1,4 @@
+use std::env;
 use std::fs::{self, OpenOptions};
 use std::io::Read;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
@@ -66,7 +67,7 @@ impl From<LinuxEnvProbe> for LinuxCefEnvironment {
         let mut dbus_session_address_present = false;
         let mut is_test_session = false;
         let mut override_store = None;
-        for (key, value) in std::env::vars_os() {
+        for (key, value) in env::vars_os() {
             let Some(name) = key.to_str() else {
                 continue;
             };
@@ -102,7 +103,7 @@ impl From<LinuxEnvProbe> for LinuxCefEnvironment {
                 .0
                 .and_then(|raw| LinuxSysctlBool::from(raw.as_str()).0)
                 .or(Some(true));
-        let has_setuid_sandbox = std::env::current_exe()
+        let has_setuid_sandbox = env::current_exe()
             .ok()
             .and_then(|exe| exe.parent().map(|dir| dir.join("chrome-sandbox")))
             .and_then(|path| fs::metadata(path).ok())

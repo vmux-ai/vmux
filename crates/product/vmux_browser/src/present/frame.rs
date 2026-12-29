@@ -2,6 +2,7 @@ use crate::HostedPageLifecycle;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
 use bevy_math::prelude::*;
+use vmux_api::avatar::IdenticonSpec;
 use vmux_cef::prelude::{BinIpcSurfaceGeneration, Browsers, set_windowed_interactive};
 use vmux_contract::layout::stack::ActiveStack;
 use vmux_contract::layout::surface::{SurfaceBlocked, SurfacePaintReady, SurfacePresentationReady};
@@ -103,7 +104,7 @@ impl
             if !own_session {
                 return Self {
                     width,
-                    rgb: vmux_api::avatar::IdenticonSpec::accent_rgb(profile),
+                    rgb: IdenticonSpec::accent_rgb(profile),
                 };
             }
         }

@@ -1,6 +1,9 @@
-use super::*;
+use std::mem;
+
 use bevy_ecs::prelude::{MessageReader, ResMut, Resource, resource_exists};
 use bevy_window::WindowResolution;
+
+use super::*;
 
 struct PlacementFixture {
     app: App,
@@ -67,8 +70,8 @@ impl PlacementFixture {
     fn step(&mut self) -> Vec<(Entity, Entity, Vec2, f32, bool)> {
         self.app.update();
         let mut native = self.app.world_mut().resource_mut::<NativeFixture>();
-        let mut calls = std::mem::take(&mut native.calls);
-        let raises = std::mem::take(&mut native.raises);
+        let mut calls = mem::take(&mut native.calls);
+        let raises = mem::take(&mut native.raises);
         for call in &mut calls {
             call.4 = raises.contains(&call.0);
         }

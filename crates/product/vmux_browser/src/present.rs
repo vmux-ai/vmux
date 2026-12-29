@@ -105,7 +105,7 @@ impl Plugin for PresentPlugin {
                 (
                     sync_windowed_frames,
                     cleanup_untracked_windowed_frames,
-                    bevy_ecs::schedule::ApplyDeferred,
+                    ApplyDeferred,
                 )
                     .chain()
                     .in_set(NativeSyncSet::WindowedFrames),

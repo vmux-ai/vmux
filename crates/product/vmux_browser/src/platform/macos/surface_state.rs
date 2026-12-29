@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
 use vmux_page::{PlatformWebView, SiblingOrder, WryWebView};
+use wry::dpi::{LogicalPosition, LogicalSize, Position, Size};
 
 use crate::present::{FocusRing, PaneFrame};
 
@@ -27,10 +28,10 @@ impl SurfacePresentation {
         let Some(bounds) = bounds else {
             return false;
         };
-        let wry::dpi::Position::Logical(position) = bounds.position else {
+        let Position::Logical(position) = bounds.position else {
             return false;
         };
-        let wry::dpi::Size::Logical(size) = bounds.size else {
+        let Size::Logical(size) = bounds.size else {
             return false;
         };
         (position.x - frame.left as f64).abs() <= 1.0
@@ -50,8 +51,8 @@ impl SurfacePresentation {
             }
             Self::Visible { frame, opacity, .. } => {
                 let bounds = wry::Rect {
-                    position: wry::dpi::LogicalPosition::new(frame.left, frame.top).into(),
-                    size: wry::dpi::LogicalSize::new(frame.width, frame.height).into(),
+                    position: LogicalPosition::new(frame.left, frame.top).into(),
+                    size: LogicalSize::new(frame.width, frame.height).into(),
                 };
                 let native = PlatformWebView(&surface.raw);
                 if !Self::frame_matches(frame, native.bounds()) {
