@@ -98,10 +98,6 @@ impl Chat {
             menu: None,
             index: 0,
         });
-        self.set_draft(value);
-    }
-
-    pub(crate) fn set_draft(&self, value: String) {
         if self.root.peek().composer_draft == value {
             return;
         }

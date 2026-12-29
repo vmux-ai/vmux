@@ -7,7 +7,7 @@ use crate::tab::Accent;
 
 impl Chat {
     pub fn agent(&self) -> String {
-        self.identity.id()
+        self.identity.snapshot.value.read().agent_id.clone()
     }
 
     pub fn header_name(&self) -> String {

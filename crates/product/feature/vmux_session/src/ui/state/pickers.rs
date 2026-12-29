@@ -48,10 +48,6 @@ pub struct AgentIdentity {
 }
 
 impl AgentIdentity {
-    pub fn id(self) -> String {
-        self.snapshot.value.read().agent_id.clone()
-    }
-
     pub fn icon(self) -> String {
         self.snapshot.value.read().agent_icon.clone()
     }
