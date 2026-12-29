@@ -4,7 +4,7 @@ pub use vmux_ui::tui::theme::{BarPosition, Palette, Rgb, Theme, ThemePreset};
 #[cfg(feature = "runtime")]
 pub use cli::TuiPlugin;
 #[cfg(feature = "framework")]
-pub use frame::{TuiFrameMut, TuiFrameSnapshot};
+pub use frame::{TuiBarDraw, TuiBoxDraw, TuiFrameSnapshot};
 #[cfg(feature = "framework")]
 pub use framework::{
     TuiFrame, TuiFrameSet, TuiHostConfig, TuiHostPlugin, TuiKeyCode, TuiKeyEvent, TuiKeyOps,
@@ -38,7 +38,7 @@ pub(crate) mod theme {
 
 #[cfg(feature = "framework")]
 pub mod prelude {
-    pub use crate::frame::{TuiFrameMut, TuiFrameSnapshot};
+    pub use crate::frame::{TuiBarDraw, TuiBoxDraw, TuiFrameSnapshot};
     pub use crate::framework::{
         TuiFrame, TuiFrameSet, TuiHostConfig, TuiHostPlugin, TuiKeyCode, TuiKeyEvent, TuiKeyOps,
         TuiMouseEvent, TuiMouseOps, TuiRect, TuiResizeEvent, TuiScreen, TuiScreenOps,

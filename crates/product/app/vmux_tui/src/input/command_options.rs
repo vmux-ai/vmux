@@ -1,56 +1,70 @@
-use bevy_ecs::prelude::{Entity, MessageWriter, Query, Single};
-use bevy_ecs::system::SystemParam;
+use bevy_ecs::prelude::{Entity, Query};
 use serde_json::{Value, json};
 use vmux_command::{CommandDefinition, CommandInvocation, Keymap};
+use vmux_layout::settings::LayoutSettings;
+use vmux_setting::{SettingsDocument, SettingsPatch, SettingsRegistry};
 
 use crate::platform::PipeTargetValidated;
-use crate::session::TuiPasteBuffers;
 use crate::world::{BootConfig, LayoutProjection};
 
 use super::command_parse::PromptPathResolver;
 
-#[derive(SystemParam)]
-pub(crate) struct PromptOptionsExec<'w, 's> {
-    pub(crate) buffers: Single<'w, 's, &'static mut TuiPasteBuffers>,
-    pub(crate) definitions: Query<'w, 's, &'static CommandDefinition>,
-    pub(crate) keymaps: Query<'w, 's, &'static Keymap>,
+pub(crate) struct PipePaneCommand {
+    pub(crate) invocation: CommandInvocation,
+    pub(crate) notice: String,
 }
 
-impl PromptOptionsExec<'_, '_> {
-    pub(crate) fn pipe_pane(
-        &self,
-        projection: &LayoutProjection,
-        boot: &BootConfig,
-        path: Option<String>,
-        invocations: &mut MessageWriter<CommandInvocation>,
-    ) -> Result<Option<String>, String> {
+impl TryFrom<(&LayoutProjection<'_, '_>, &BootConfig, Option<String>)> for PipePaneCommand {
+    type Error = String;
+
+    fn try_from(
+        (projection, boot, path): (&LayoutProjection<'_, '_>, &BootConfig, Option<String>),
+    ) -> Result<Self, Self::Error> {
         let Some(raw) = path else {
-            invocations.write(
-                CommandInvocation::new(Entity::PLACEHOLDER, "pipe_pane")
+            return Ok(Self {
+                invocation: CommandInvocation::new(Entity::PLACEHOLDER, "pipe_pane")
                     .with_arguments(json!({ "path": Value::Null })),
-            );
-            return Ok(Some("pipe-pane: toggled".to_string()));
+                notice: "pipe-pane: toggled".to_string(),
+            });
         };
         let active_dir = projection.active_project_dir(&boot.cwd);
         let resolved = PromptPathResolver(&active_dir).expand(&raw);
         let _ = PipeTargetValidated::try_from(resolved.as_path())?;
         let resolved_str = resolved.to_string_lossy().into_owned();
-        invocations.write(
-            CommandInvocation::new(Entity::PLACEHOLDER, "pipe_pane")
+        Ok(Self {
+            invocation: CommandInvocation::new(Entity::PLACEHOLDER, "pipe_pane")
                 .with_arguments(json!({ "path": resolved_str })),
-        );
-        Ok(Some(format!("pipe-pane: {}", resolved.display())))
+            notice: format!("pipe-pane: {}", resolved.display()),
+        })
     }
+}
 
-    pub(crate) fn list_keys(&mut self) -> String {
+pub(crate) struct KeyBindingsListing {
+    pub(crate) notice: String,
+}
+
+impl
+    From<(
+        &Query<'_, '_, &'static Keymap>,
+        &Query<'_, '_, &'static CommandDefinition>,
+        &mut Vec<String>,
+    )> for KeyBindingsListing
+{
+    fn from(
+        (keymaps, definitions, buffers): (
+            &Query<'_, '_, &'static Keymap>,
+            &Query<'_, '_, &'static CommandDefinition>,
+            &mut Vec<String>,
+        ),
+    ) -> Self {
         let mut rows = Vec::new();
-        for keymap in &self.keymaps {
+        for keymap in keymaps {
             for b in keymap.bindings() {
                 rows.push(format!("{} -> {}", b.shortcut.display(), b.command));
             }
         }
         if rows.is_empty() {
-            for def in &self.definitions {
+            for def in definitions {
                 for s in &def.shortcuts {
                     rows.push(format!("{} -> {}", s.key, def.id));
                 }
@@ -59,19 +73,27 @@ impl PromptOptionsExec<'_, '_> {
         rows.sort();
         rows.dedup();
         if rows.is_empty() {
-            return "No key bindings registered".to_string();
+            return Self {
+                notice: "No key bindings registered".to_string(),
+            };
         }
-        self.buffers.entries.insert(0, rows.join("\n"));
-        self.buffers.entries.truncate(16);
+        buffers.insert(0, rows.join("\n"));
+        buffers.truncate(16);
         let preview = rows.iter().take(4).cloned().collect::<Vec<_>>().join(" · ");
-        format!("keys ({}): {preview}", rows.len())
+        Self {
+            notice: format!("keys ({}): {preview}", rows.len()),
+        }
     }
+}
 
-    pub(crate) fn capture_pane(
-        &mut self,
-        projection: &LayoutProjection,
-        print: bool,
-    ) -> Result<Option<String>, String> {
+pub(crate) struct CapturedPaneOutput(pub(crate) String);
+
+impl TryFrom<(&LayoutProjection<'_, '_>, bool, &mut Vec<String>)> for CapturedPaneOutput {
+    type Error = String;
+
+    fn try_from(
+        (projection, print, buffers): (&LayoutProjection<'_, '_>, bool, &mut Vec<String>),
+    ) -> Result<Self, String> {
         let (terminal, _) = projection
             .focused_terminal()
             .ok_or_else(|| "No active terminal pane".to_string())?;
@@ -95,18 +117,96 @@ impl PromptOptionsExec<'_, '_> {
             .unwrap_or_default();
         lines.sort_by_key(|(idx, _)| *idx);
         let count = lines.len();
-        let captured: String = lines
+        let text: String = lines
             .into_iter()
             .map(|(_, text)| text)
             .collect::<Vec<_>>()
             .join("\n");
-        self.buffers.entries.insert(0, captured.clone());
-        self.buffers.entries.truncate(16);
-        Ok(Some(if print {
-            captured.replace('\n', " | ")
+        buffers.insert(0, text.clone());
+        buffers.truncate(16);
+        let notice = if print {
+            text.replace('\n', " | ")
         } else {
             format!("Captured {count} lines into buffer0")
-        }))
+        };
+        Ok(Self(notice))
+    }
+}
+
+pub(crate) struct AppliedSettingPatch;
+
+impl
+    TryFrom<(
+        &Query<'_, '_, &'static SettingsRegistry>,
+        &mut Query<'_, '_, &'static mut SettingsDocument>,
+        String,
+        String,
+    )> for AppliedSettingPatch
+{
+    type Error = String;
+
+    fn try_from(
+        (registries, documents, path, value): (
+            &Query<'_, '_, &'static SettingsRegistry>,
+            &mut Query<'_, '_, &'static mut SettingsDocument>,
+            String,
+            String,
+        ),
+    ) -> Result<Self, String> {
+        let Some(registry) = registries.iter().next() else {
+            return Err("settings registry unavailable".to_string());
+        };
+        let Some(mut document) = documents.iter_mut().next() else {
+            return Err("settings unavailable".to_string());
+        };
+        let value = serde_json::from_str::<Value>(&value).unwrap_or_else(|_| Value::String(value));
+        SettingsPatch {
+            path,
+            value,
+            from_agent: false,
+        }
+        .apply(registry, &mut document)?;
+        Ok(Self)
+    }
+}
+
+pub(crate) struct FormattedSettingOptions(pub(crate) String);
+
+impl
+    TryFrom<(
+        &Query<'_, '_, &'static LayoutSettings>,
+        &Query<'_, '_, &'static mut SettingsDocument>,
+        Option<&str>,
+    )> for FormattedSettingOptions
+{
+    type Error = String;
+
+    fn try_from(
+        (layout_settings, documents, path): (
+            &Query<'_, '_, &'static LayoutSettings>,
+            &Query<'_, '_, &'static mut SettingsDocument>,
+            Option<&str>,
+        ),
+    ) -> Result<Self, String> {
+        match path {
+            None => {
+                let default_settings = LayoutSettings::default();
+                let layout = layout_settings.iter().next().unwrap_or(&default_settings);
+                Ok(Self(format!(
+                    "layout.pane.gap={} · layout.pane.focus_follows_mouse={}",
+                    layout.pane.gap, layout.pane.focus_follows_mouse
+                )))
+            }
+            Some(path) => {
+                let values = documents
+                    .iter()
+                    .next()
+                    .map(|doc| doc.values.clone())
+                    .unwrap_or_default();
+                let root = Value::Object(values);
+                Ok(Self(SettingsJsonPath(&root).format_lookup(path)?))
+            }
+        }
     }
 }
 

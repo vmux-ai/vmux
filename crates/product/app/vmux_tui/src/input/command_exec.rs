@@ -2,23 +2,25 @@ use std::path::PathBuf;
 
 use bevy_ecs::prelude::{Entity, Has, MessageWriter, Query, Single, With};
 use bevy_ecs::system::SystemParam;
-use serde_json::Value;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_api::space::{ProjectActivateRequest, ProjectForgetRequest};
 use vmux_api::terminal_keys::SendKeysInput;
-use vmux_command::CommandInvocation;
+use vmux_command::{CommandDefinition, CommandInvocation, Keymap};
 use vmux_layout::pane::SynchronizePanes;
 use vmux_layout::settings::LayoutSettings;
-use vmux_setting::{SettingsDocument, SettingsPatch, SettingsRegistry, SettingsSaveRequest};
+use vmux_setting::{SettingsDocument, SettingsRegistry, SettingsSaveRequest};
 use vmux_space::SpaceConfig;
 use vmux_terminal::ProcessExited;
 use vmux_transport::ServiceRequest;
 
-use crate::session::{CommandPromptHistory, TuiDisplay, TuiModals};
+use crate::session::{CommandPromptHistory, TuiDisplay, TuiModals, TuiPasteBuffers};
 use crate::theme::ThemeStore;
 use crate::world::{BootConfig, LayoutProjection};
 
-use super::command_options::{PasteBufferSummary, PromptOptionsExec, SettingsJsonPath};
+use super::command_options::{
+    AppliedSettingPatch, CapturedPaneOutput, FormattedSettingOptions, KeyBindingsListing,
+    PasteBufferSummary, PipePaneCommand,
+};
 use super::command_parse::{PromptPathResolver, TuiPromptCommand};
 
 struct TargetTerminals(Vec<(Entity, ProcessId)>);
@@ -107,72 +109,58 @@ impl
     }
 }
 
-#[derive(SystemParam)]
-struct PromptSettingsExec<'w, 's> {
-    layout_settings: Query<'w, 's, &'static LayoutSettings>,
-    settings_registries: Query<'w, 's, &'static SettingsRegistry>,
-    settings_documents: Query<'w, 's, &'static mut SettingsDocument>,
-}
+struct TerminalInputBatch(Vec<ServiceRequest>);
 
-impl PromptSettingsExec<'_, '_> {
-    fn set_option(
-        &mut self,
-        path: String,
-        value: String,
-        saves: &mut MessageWriter<SettingsSaveRequest>,
-    ) -> Result<Option<String>, String> {
-        let Some(registry) = self.settings_registries.iter().next() else {
-            return Err("settings registry unavailable".to_string());
-        };
-        let Some(mut document) = self.settings_documents.iter_mut().next() else {
-            return Err("settings unavailable".to_string());
-        };
-        let value = serde_json::from_str::<Value>(&value).unwrap_or_else(|_| Value::String(value));
-        SettingsPatch {
-            path,
-            value,
-            from_agent: false,
-        }
-        .apply(registry, &mut document)?;
-        saves.write(SettingsSaveRequest);
-        Ok(None)
-    }
+impl
+    TryFrom<(
+        &LayoutProjection<'_, '_>,
+        &Query<'_, '_, Has<SynchronizePanes>>,
+        Vec<u8>,
+    )> for TerminalInputBatch
+{
+    type Error = String;
 
-    fn show_options(&self, path: Option<&str>) -> Result<Option<String>, String> {
-        match path {
-            None => {
-                let default_settings = LayoutSettings::default();
-                let layout = self
-                    .layout_settings
-                    .iter()
-                    .next()
-                    .unwrap_or(&default_settings);
-                Ok(Some(format!(
-                    "layout.pane.gap={} · layout.pane.focus_follows_mouse={}",
-                    layout.pane.gap, layout.pane.focus_follows_mouse
-                )))
-            }
-            Some(path) => {
-                let values = self
-                    .settings_documents
-                    .iter()
-                    .next()
-                    .map(|doc| doc.values.clone())
-                    .unwrap_or_default();
-                let root = Value::Object(values);
-                Ok(Some(SettingsJsonPath(&root).format_lookup(path)?))
-            }
+    fn try_from(
+        (projection, synced, data): (
+            &LayoutProjection<'_, '_>,
+            &Query<'_, '_, Has<SynchronizePanes>>,
+            Vec<u8>,
+        ),
+    ) -> Result<Self, String> {
+        if data.is_empty() {
+            return Ok(Self(Vec::new()));
         }
+        let is_synced = projection
+            .active_tab()
+            .is_some_and(|t| synced.get(t).unwrap_or(false));
+        let targets = TargetTerminals::from((projection, is_synced)).0;
+        if targets.is_empty() {
+            return Err("No active terminal pane".into());
+        }
+        let requests = targets
+            .into_iter()
+            .map(|(_, process_id)| {
+                ServiceRequest(ClientMessage::ProcessInput {
+                    process_id,
+                    data: data.clone(),
+                })
+            })
+            .collect();
+        Ok(Self(requests))
     }
 }
 
 #[derive(SystemParam)]
 pub(crate) struct PromptExecContext<'w, 's> {
     pub(crate) history: Single<'w, 's, &'static mut CommandPromptHistory>,
-    pub(crate) options: PromptOptionsExec<'w, 's>,
+    buffers: Single<'w, 's, &'static mut TuiPasteBuffers>,
+    definitions: Query<'w, 's, &'static CommandDefinition>,
+    keymaps: Query<'w, 's, &'static Keymap>,
     synced: Query<'w, 's, Has<SynchronizePanes>>,
     exited_terminals: Query<'w, 's, (), With<ProcessExited>>,
-    settings: PromptSettingsExec<'w, 's>,
+    layout_settings: Query<'w, 's, &'static LayoutSettings>,
+    settings_registries: Query<'w, 's, &'static SettingsRegistry>,
+    settings_documents: Query<'w, 's, &'static mut SettingsDocument>,
 }
 
 impl PromptExecContext<'_, '_> {
@@ -198,7 +186,9 @@ impl PromptExecContext<'_, '_> {
                 .run_space(projection, cmd, boot, space_config, saves)
                 .map(|()| None),
             TuiPromptCommand::PipePane { path } => {
-                self.options.pipe_pane(projection, boot, path, cmds)
+                let pipe = PipePaneCommand::try_from((projection, boot, path))?;
+                cmds.write(pipe.invocation);
+                Ok(Some(pipe.notice))
             }
             TuiPromptCommand::RespawnPane { kill } => {
                 RespawnCheck::try_from((projection, &self.exited_terminals, kill))?;
@@ -221,56 +211,56 @@ impl PromptExecContext<'_, '_> {
                     if next { "on" } else { "off" }
                 )))
             }
-            TuiPromptCommand::ListKeys => Ok(Some(self.options.list_keys())),
+            TuiPromptCommand::ListKeys => Ok(Some(
+                KeyBindingsListing::from((
+                    &self.keymaps,
+                    &self.definitions,
+                    &mut self.buffers.entries,
+                ))
+                .notice,
+            )),
             TuiPromptCommand::SetOption { path, value } => {
-                self.settings.set_option(path, value, saves)
+                AppliedSettingPatch::try_from((
+                    &self.settings_registries,
+                    &mut self.settings_documents,
+                    path,
+                    value,
+                ))?;
+                saves.write(SettingsSaveRequest);
+                Ok(None)
             }
-            TuiPromptCommand::ShowOptions { path } => self.settings.show_options(path.as_deref()),
-            TuiPromptCommand::CapturePane { print } => self.options.capture_pane(projection, print),
+            TuiPromptCommand::ShowOptions { path } => Ok(Some(
+                FormattedSettingOptions::try_from((
+                    &self.layout_settings,
+                    &self.settings_documents,
+                    path.as_deref(),
+                ))?
+                .0,
+            )),
+            TuiPromptCommand::CapturePane { print } => Ok(Some(
+                CapturedPaneOutput::try_from((projection, print, &mut self.buffers.entries))?.0,
+            )),
             TuiPromptCommand::SendKeys { keys, literal, hex } => {
-                let input = SendKeysInput {
+                let data = Vec::<u8>::try_from(SendKeysInput {
                     tokens: &keys,
                     literal,
                     hex,
-                };
-                self.send_bytes(projection, Vec::<u8>::try_from(input)?, reqs)
+                })?;
+                reqs.write_batch(TerminalInputBatch::try_from((projection, &self.synced, data))?.0);
+                Ok(None)
             }
-            TuiPromptCommand::ListBuffers => Ok(Some(
-                PasteBufferSummary(&self.options.buffers.entries).format(),
-            )),
+            TuiPromptCommand::ListBuffers => {
+                Ok(Some(PasteBufferSummary(&self.buffers.entries).format()))
+            }
             TuiPromptCommand::PasteBuffer { index } => {
-                let data = PasteBufferSummary(&self.options.buffers.entries).bytes_at(index)?;
-                self.send_bytes(projection, data, reqs)
+                let data = PasteBufferSummary(&self.buffers.entries).bytes_at(index)?;
+                reqs.write_batch(TerminalInputBatch::try_from((projection, &self.synced, data))?.0);
+                Ok(None)
             }
             action => modals
                 .run_action(projection, action, display, boot, cmds, reqs)
                 .map(|()| None),
         }
-    }
-
-    fn send_bytes(
-        &self,
-        projection: &LayoutProjection,
-        data: Vec<u8>,
-        reqs: &mut MessageWriter<ServiceRequest>,
-    ) -> Result<Option<String>, String> {
-        if data.is_empty() {
-            return Ok(None);
-        }
-        let synced = projection
-            .active_tab()
-            .is_some_and(|t| self.synced.get(t).unwrap_or(false));
-        let targets = TargetTerminals::from((projection, synced)).0;
-        if targets.is_empty() {
-            return Err("No active terminal pane".into());
-        }
-        for (_, process_id) in targets {
-            reqs.write(ServiceRequest(ClientMessage::ProcessInput {
-                process_id,
-                data: data.clone(),
-            }));
-        }
-        Ok(None)
     }
 }
 

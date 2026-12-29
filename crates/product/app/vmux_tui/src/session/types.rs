@@ -274,13 +274,3 @@ impl TuiModals<'_, '_> {
         display.full_clear = true;
     }
 }
-
-pub(super) type AnyModalFilter = Or<(
-    With<SpacePickerModal>,
-    With<SettingsModal>,
-    With<FileNavigator>,
-    With<CommandPromptModal>,
-    With<TreePickerModal>,
-    With<FindWindowModal>,
-    With<RenameTabModal>,
-)>;

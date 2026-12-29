@@ -1,6 +1,5 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use bevy_input::ButtonState;
 use bevy_input::keyboard::KeyboardInput;
 use bevy_input::prelude::*;
@@ -14,14 +13,15 @@ use vmux_terminal::BufferPickerOpenRequested;
 use vmux_transport::{ServiceRequest, ServiceUnavailable};
 
 use crate::input::TuiBufferPicker;
-use crate::navigator::NavigatorMode;
+use crate::navigator::{FileNavigator, NavigatorMode};
+use crate::settings::SettingsModal;
 use crate::theme::ThemeStore;
 use crate::world::{BootConfig, CommandTracker, LayoutProjection};
 
 use super::input::TuiInputWriters;
 use super::types::{
-    AnyModalFilter, CommandPromptHistory, FindWindowModal, RenameTabModal, TreePickerModal,
-    TuiDisplay, TuiModals, TuiPendingKey,
+    CommandPromptHistory, CommandPromptModal, FindWindowModal, RenameTabModal, SpacePickerModal,
+    TreePickerModal, TuiDisplay, TuiModals, TuiPendingKey,
 };
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -52,7 +52,12 @@ impl Plugin for TuiSessionSyncPlugin {
             .add_systems(
                 Update,
                 (
-                    (resolve_pending_key, apply_leader_key, release_pending_key)
+                    (
+                        resolve_pending_key,
+                        apply_leader_key_display,
+                        apply_leader_key_modals,
+                        release_pending_key,
+                    )
                         .chain()
                         .in_set(SessionSyncSet::PendingKey),
                     (
@@ -66,15 +71,6 @@ impl Plugin for TuiSessionSyncPlugin {
                 ),
             );
     }
-}
-
-#[derive(SystemParam)]
-struct TuiLeaderWriters<'w, 's> {
-    boot: Query<'w, 's, &'static BootConfig>,
-    layout_settings: Query<'w, 's, &'static mut LayoutSettings>,
-    prompt_history: Query<'w, 's, &'static CommandPromptHistory>,
-    command_invocations: MessageWriter<'w, CommandInvocation>,
-    service_requests: MessageWriter<'w, ServiceRequest>,
 }
 
 fn resolve_pending_key(
@@ -112,13 +108,11 @@ fn resolve_pending_key(
     }
 }
 
-fn apply_leader_key(
+fn apply_leader_key_display(
     mut leader_keys: MessageReader<LeaderKeyFallback>,
     mut windows: Query<&mut TuiDisplay, With<PrimaryWindow>>,
-    projection: LayoutProjection,
-    mut modals: TuiModals,
-    mut buffer_picker: TuiBufferPicker,
-    mut actions: TuiLeaderWriters,
+    mut layout_settings: Query<&mut LayoutSettings>,
+    mut command_invocations: MessageWriter<CommandInvocation>,
 ) {
     let Ok(mut display) = windows.single_mut() else {
         return;
@@ -126,16 +120,8 @@ fn apply_leader_key(
     for LeaderKeyFallback(byte) in leader_keys.read().copied() {
         match byte {
             b'd' => display.exit = Some(Ok(())),
-            b',' => modals.open_settings(&mut display),
-            b'e' => {
-                if let Ok(boot) = actions.boot.single() {
-                    let dir = projection.active_project_dir(&boot.cwd);
-                    modals.open_navigator(dir, NavigatorMode::Explore, &mut display);
-                }
-            }
             b'b' => {
-                actions
-                    .command_invocations
+                command_invocations
                     .write(CommandInvocation::new(Entity::PLACEHOLDER, "toggle_layout"));
                 display.full_clear = true;
             }
@@ -145,12 +131,8 @@ fn apply_leader_key(
                 display.full_clear = true;
             }
             b'g' => {
-                if let Ok(mut layout_settings) = actions.layout_settings.single_mut() {
-                    layout_settings.pane.gap = if layout_settings.pane.gap > 0.0 {
-                        0.0
-                    } else {
-                        8.0
-                    };
+                if let Ok(mut settings) = layout_settings.single_mut() {
+                    settings.pane.gap = if settings.pane.gap > 0.0 { 0.0 } else { 8.0 };
                 }
                 display.full_clear = true;
             }
@@ -160,10 +142,41 @@ fn apply_leader_key(
                 let _ = ThemeStore::save(display.theme);
                 display.full_clear = true;
             }
+            b']' => {
+                command_invocations
+                    .write(CommandInvocation::new(Entity::PLACEHOLDER, "paste_buffer"));
+                display.full_clear = true;
+            }
+            _ => {}
+        }
+    }
+}
+
+fn apply_leader_key_modals(
+    mut leader_keys: MessageReader<LeaderKeyFallback>,
+    mut windows: Query<&mut TuiDisplay, With<PrimaryWindow>>,
+    projection: LayoutProjection,
+    mut modals: TuiModals,
+    mut buffer_picker: TuiBufferPicker,
+    boot: Query<&BootConfig>,
+    prompt_history: Query<&CommandPromptHistory>,
+    mut service_requests: MessageWriter<ServiceRequest>,
+) {
+    let Ok(mut display) = windows.single_mut() else {
+        return;
+    };
+    for LeaderKeyFallback(byte) in leader_keys.read().copied() {
+        match byte {
+            b',' => modals.open_settings(&mut display),
+            b'e' => {
+                if let Ok(boot) = boot.single() {
+                    let dir = projection.active_project_dir(&boot.cwd);
+                    modals.open_navigator(dir, NavigatorMode::Explore, &mut display);
+                }
+            }
             b':' => {
                 buffer_picker.close_all();
-                let history = actions
-                    .prompt_history
+                let history = prompt_history
                     .single()
                     .map(|history| history.entries.as_slice())
                     .unwrap_or(&[]);
@@ -172,18 +185,10 @@ fn apply_leader_key(
             b'[' => {
                 if let Some((terminal, pid)) = projection.focused_terminal() {
                     modals.clear_terminal_scroll(terminal, &projection);
-                    actions
-                        .service_requests
-                        .write(ServiceRequest(ClientMessage::EnterCopyMode {
-                            process_id: pid,
-                        }));
+                    service_requests.write(ServiceRequest(ClientMessage::EnterCopyMode {
+                        process_id: pid,
+                    }));
                 }
-            }
-            b']' => {
-                actions
-                    .command_invocations
-                    .write(CommandInvocation::new(Entity::PLACEHOLDER, "paste_buffer"));
-                display.full_clear = true;
             }
             b'=' | b'#' => buffer_picker.open(&mut modals, &mut display),
             _ => {}
@@ -264,7 +269,18 @@ fn apply_tracker_requests(
     mut windows: Query<&mut TuiDisplay, With<PrimaryWindow>>,
     projection: LayoutProjection,
     mut modals: TuiModals,
-    all_modals: Query<Entity, AnyModalFilter>,
+    all_modals: Query<
+        Entity,
+        Or<(
+            With<SpacePickerModal>,
+            With<SettingsModal>,
+            With<FileNavigator>,
+            With<CommandPromptModal>,
+            With<TreePickerModal>,
+            With<FindWindowModal>,
+            With<RenameTabModal>,
+        )>,
+    >,
 ) {
     let Ok(mut tracker) = trackers.single_mut() else {
         return;

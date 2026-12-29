@@ -1,62 +1,63 @@
+use std::fmt::Write as _;
+use std::mem;
 use std::time::{Duration, Instant};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use bevy_window::PrimaryWindow;
 #[cfg(test)]
 use vmux_api::space::{ProjectRow, ProjectRowKind};
 use vmux_contract::event::TermResizeEvent;
 #[cfg(test)]
 use vmux_contract::event::TerminalViewportState;
-use vmux_ecs::{Order, UiEvent, UiState};
+use vmux_ecs::UiEvent;
+use vmux_layout::pane::SynchronizePanes;
 use vmux_layout::settings::LayoutSettings;
 #[cfg(test)]
 use vmux_layout::state::LayoutUiState;
-use vmux_setting::Settings;
-use vmux_setting::state::SettingsUiState;
 use vmux_shortcut::PendingPrefix;
-use vmux_terminal::{PasteBuffer, PasteBufferContent};
 
-use crate::input::{TuiCopyModePrompt, TuiCopyModeState};
-use crate::navigator::FileNavigator;
+use crate::input::TuiCopyModeState;
 use crate::platform::TerminalFrameWritten;
 #[cfg(test)]
 use crate::session::PaneDragTarget;
 use crate::session::{
-    CommandPromptModal, FindWindowModal, PaneResizeDrag, PasteBufferPickerModal, RenameTabModal,
-    SidebarResizeDrag, SpacePickerModal, TreePickerModal, TuiDisplay,
+    CommandPromptModal, PaneResizeDrag, SidebarResizeDrag, SpacePickerModal, TuiDisplay,
 };
-use crate::settings::SettingsModal;
 use crate::terminal::TerminalDriver;
+use crate::theme::Theme;
 #[cfg(test)]
-use crate::theme::{BarPosition, Theme, ThemePreset};
+use crate::theme::{BarPosition, ThemePreset};
 use crate::tty_session::{DegradedFrame, TtySessionProfile};
 #[cfg(test)]
 use crate::world::SplitAxis;
-use crate::world::{
-    Divider, LayoutProjection, PaneRect, PowerOverlayState, Rect, TerminalPtySize,
-    WorkspaceTreeEntries, WorkspaceWindowEntries,
-};
+use crate::world::{Divider, LayoutProjection, PaneRect, Rect, TerminalPtySize};
 
-use frame::{FrameCanvas, FrameOverlays, FramePowerOverlays};
-
-#[cfg(test)]
+use bars::TabBarCanvas;
+use buffer_picker::CopyModePromptRenderer;
+use command_prompt::PromptLineFormat;
 use dividers::DividersCanvas;
+#[cfg(test)]
+use frame::FrameCanvas;
 pub(crate) use layout::FrameLayout;
 #[cfg(test)]
 use layout::SIDEBAR_MIN_WIDTH;
-#[cfg(test)]
+use overlays::RenderOverlaysPlugin;
 use panes::PanesCanvas;
 pub(crate) use sidebar::SanitizedTerminalText;
+use sidebar::SidebarCanvas;
+use space_switcher::SpaceSwitcherCanvas;
+use status_bar::StatusBarCanvas;
 
 mod bars;
 mod boxed_pane;
 mod buffer_picker;
 mod command_prompt;
 mod dividers;
+#[cfg(test)]
 pub(crate) mod frame;
 mod layout;
+mod overlays;
 mod pane_query;
 mod pane_tree;
 mod panes;
@@ -70,11 +71,42 @@ mod status_bar;
 mod term_line;
 mod tree_picker;
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum TuiRenderSet {
+    Prepare,
+    Compose,
+    Overlays,
+    Finish,
+    Flush,
+}
+
 pub(crate) struct TuiRenderPlugin;
 
 impl Plugin for TuiRenderPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Last, (compose, flush).chain());
+        app.add_plugins(RenderOverlaysPlugin)
+            .configure_sets(
+                Last,
+                (
+                    TuiRenderSet::Prepare,
+                    TuiRenderSet::Compose,
+                    TuiRenderSet::Overlays,
+                    TuiRenderSet::Finish,
+                    TuiRenderSet::Flush,
+                )
+                    .chain(),
+            )
+            .add_systems(
+                Last,
+                (
+                    sync_panes.in_set(TuiRenderSet::Prepare),
+                    (compose_base, compose_space_picker)
+                        .chain()
+                        .in_set(TuiRenderSet::Compose),
+                    finish_frame.in_set(TuiRenderSet::Finish),
+                    flush.in_set(TuiRenderSet::Flush),
+                ),
+            );
     }
 }
 
@@ -109,164 +141,41 @@ pub(crate) struct RenderedFrame {
     pub pending_flush: bool,
 }
 
-#[derive(SystemParam)]
-struct RenderPowerOverlays<'w, 's> {
-    state: PowerOverlayState<'w, 's>,
-    tree_pickers: Query<'w, 's, &'static TreePickerModal>,
-    find_windows: Query<'w, 's, &'static FindWindowModal>,
-    rename_tabs: Query<'w, 's, &'static RenameTabModal>,
+#[derive(Component, Default)]
+pub(crate) struct FramePass {
+    pub active: bool,
+    pub too_small: bool,
+    pub now: Option<Instant>,
+    pub ws: Rect,
+    pub bar_hidden: bool,
+    pub leader: bool,
+    pub has_overlay: bool,
+    pub cursor_pos: Option<(u16, u16)>,
+    pub theme: Option<Theme>,
+    pub content: String,
 }
 
-impl RenderPowerOverlays<'_, '_> {
-    fn snapshot(&self) -> FramePowerOverlays {
-        FramePowerOverlays {
-            synchronized: self.state.is_synchronized(),
-            display_panes: self.state.active_display_panes(),
-            tree_picker: self.tree_pickers.iter().next().map(|modal| {
-                (
-                    modal.selected,
-                    WorkspaceTreeEntries::from((&self.state.nodes, &modal.collapsed)),
-                )
-            }),
-            find_window: self.find_windows.iter().next().map(|modal| {
-                (
-                    modal.query.clone(),
-                    modal.selected,
-                    WorkspaceWindowEntries::from((&self.state.nodes, modal.query.as_str())),
-                )
-            }),
-            rename_tab: self
-                .rename_tabs
-                .iter()
-                .next()
-                .map(|modal| modal.draft.clone()),
-        }
-    }
-}
-
-#[derive(SystemParam)]
-struct TuiPaneSync<'w, 's> {
-    pty_sizes: Query<'w, 's, &'static TerminalPtySize>,
-    existing_rects: Query<'w, 's, Entity, With<PaneRect>>,
-    commands: Commands<'w, 's>,
-}
-
-impl TuiPaneSync<'_, '_> {
-    fn sync(&mut self, panes: &[crate::world::PaneView], pane_gap: bool) {
-        for view in panes {
-            if let Some(terminal) = view.terminal {
-                let size = view.rect.pty_size(pane_gap);
-                if self.pty_sizes.get(terminal).ok().map(|s| (s.0, s.1)) != Some(size) {
-                    self.commands
-                        .entity(terminal)
-                        .insert(TerminalPtySize(size.0, size.1));
-                    self.commands.trigger(UiEvent {
-                        page: terminal,
-                        payload: TermResizeEvent {
-                            char_width: 1.0,
-                            char_height: 1.0,
-                            viewport_width: f32::from(size.0),
-                            viewport_height: f32::from(size.1),
-                        },
-                    });
-                }
-            }
-        }
-        for entity in &self.existing_rects {
-            if !panes.iter().any(|p| p.pane == entity) {
-                self.commands.entity(entity).remove::<PaneRect>();
-            }
-        }
-        for view in panes {
-            self.commands.entity(view.pane).insert(PaneRect {
-                rect: view.rect,
-                terminal: view.terminal,
-                focused: view.focused,
-            });
-        }
-    }
-}
-
-#[derive(SystemParam)]
-struct RenderOverlays<'w, 's> {
-    power: RenderPowerOverlays<'w, 's>,
-    space_pickers: Query<'w, 's, &'static SpacePickerModal>,
-    command_prompts: Query<'w, 's, &'static CommandPromptModal>,
-    buffer_pickers: Query<'w, 's, &'static PasteBufferPickerModal>,
-    paste_buffers: Query<
-        'w,
-        's,
-        (&'static Name, &'static Order, &'static PasteBufferContent),
-        With<PasteBuffer>,
-    >,
-    settings_modals: Query<'w, 's, &'static SettingsModal>,
-    settings_states: Query<'w, 's, &'static UiState<SettingsUiState>, With<Settings>>,
-    navigators: Query<'w, 's, &'static FileNavigator>,
-}
-
-impl RenderOverlays<'_, '_> {
-    fn snapshot<'a>(
-        &'a self,
-        copy_mode_prompt: Option<&'a TuiCopyModePrompt>,
-    ) -> FrameOverlays<'a> {
-        let settings_modal = self.settings_modals.iter().next().and_then(|modal| {
-            let ui = self
-                .settings_states
-                .iter()
-                .find_map(|s| s.retained.as_ref().cloned())?;
-            Some((modal, ui))
-        });
-        let buffer_picker = self.buffer_pickers.iter().next().map(|picker| {
-            let rows = buffer_picker::PasteBufferRow::from_ordered(
-                self.paste_buffers
-                    .iter()
-                    .map(|(name, order, content)| (order.0, name.as_str(), content.0.as_str())),
-            );
-            (picker, rows)
-        });
-        FrameOverlays {
-            space_picker: self.space_pickers.iter().next(),
-            command_prompt: self.command_prompts.iter().next(),
-            copy_mode_prompt,
-            buffer_picker,
-            settings_modal,
-            navigator: self.navigators.iter().next(),
-            power: self.power.snapshot(),
-        }
-    }
-}
-
-fn compose(
-    mut windows: Query<
-        (
-            &mut TuiDisplay,
-            &mut HitMap,
-            &mut RenderedFrame,
-            &SidebarResizeDrag,
-            &PaneResizeDrag,
-            &TuiCopyModeState,
-        ),
-        With<PrimaryWindow>,
-    >,
+fn sync_panes(
+    mut windows: Query<(&TuiDisplay, &mut FramePass), With<PrimaryWindow>>,
     layout_settings: Query<&LayoutSettings>,
     projection: LayoutProjection,
-    overlays: RenderOverlays,
-    mut pane_sync: TuiPaneSync,
-    prefixes: Query<&PendingPrefix>,
+    pty_sizes: Query<&TerminalPtySize>,
+    existing_rects: Query<Entity, With<PaneRect>>,
+    mut commands: Commands,
 ) {
-    let Ok((mut display, mut hit_map, mut rendered, sidebar_drag, pane_drag, copy_state)) =
-        windows.single_mut()
-    else {
+    let Ok((display, mut pass)) = windows.single_mut() else {
         return;
     };
     let now = Instant::now();
     if !display.full_clear
         && now.saturating_duration_since(display.last_render) < Duration::from_millis(16)
     {
+        pass.active = false;
         return;
     }
-    let mut ui = projection.layout_ui().unwrap_or_default();
-    projection.enrich_side_sheet_titles(&mut ui);
+    pass.active = true;
+    pass.now = Some(now);
+    let ui = projection.layout_ui().unwrap_or_default();
     let (sidebar_open, header_open) = ui
         .layout
         .map_or((true, true), |l| (l.side_sheet_open, l.header_open));
@@ -286,38 +195,240 @@ fn compose(
         .iter()
         .next()
         .is_some_and(|settings| settings.pane.gap > 0.0);
-    let (panes, dividers) = if layout.is_too_small() {
-        (Vec::new(), Vec::new())
+    let panes = if layout.is_too_small() {
+        Vec::new()
     } else {
-        let (views, divs, _) = projection.pane_views(workspace, pane_gap);
-        (views, divs)
+        projection.pane_views(workspace, pane_gap).0
     };
-    pane_sync.sync(&panes, pane_gap);
+    for view in &panes {
+        if let Some(terminal) = view.terminal {
+            let size = view.rect.pty_size(pane_gap);
+            if pty_sizes.get(terminal).ok().map(|s| (s.0, s.1)) != Some(size) {
+                commands
+                    .entity(terminal)
+                    .insert(TerminalPtySize(size.0, size.1));
+                commands.trigger(UiEvent {
+                    page: terminal,
+                    payload: TermResizeEvent {
+                        char_width: 1.0,
+                        char_height: 1.0,
+                        viewport_width: f32::from(size.0),
+                        viewport_height: f32::from(size.1),
+                    },
+                });
+            }
+        }
+    }
+    for entity in &existing_rects {
+        if !panes.iter().any(|p| p.pane == entity) {
+            commands.entity(entity).remove::<PaneRect>();
+        }
+    }
+    for view in &panes {
+        commands.entity(view.pane).insert(PaneRect {
+            rect: view.rect,
+            terminal: view.terminal,
+            focused: view.focused,
+        });
+    }
+}
+
+fn compose_base(
+    mut windows: Query<
+        (
+            &TuiDisplay,
+            &mut HitMap,
+            &mut FramePass,
+            &SidebarResizeDrag,
+            &PaneResizeDrag,
+        ),
+        With<PrimaryWindow>,
+    >,
+    layout_settings: Query<&LayoutSettings>,
+    projection: LayoutProjection,
+    prefixes: Query<&PendingPrefix>,
+    sync_panes: Query<(), With<SynchronizePanes>>,
+) {
+    let Ok((display, mut hit_map, mut pass, sidebar_drag, pane_drag)) = windows.single_mut() else {
+        return;
+    };
+    if !pass.active {
+        return;
+    }
     let palette = (!display.explicit_theme)
         .then(|| projection.terminal_palette())
         .flatten();
-    let frame_overlays = overlays.snapshot(copy_state.parser.prompt.as_ref());
-    let (frame, hits) = FrameCanvas {
+    let theme = palette.map_or_else(
+        || Theme::new(display.theme, display.color),
+        |p| Theme::with_palette(display.theme, p, display.color),
+    );
+    let layout = FrameLayout {
         cols: display.cols,
         rows: display.rows,
+    };
+    if layout.is_too_small() {
+        pass.too_small = true;
+        pass.content = layout.render_too_small(theme);
+        *hit_map = HitMap::default();
+        return;
     }
-    .build(
-        (&ui, &panes, &dividers),
-        (
-            display.bar_position,
-            display.sidebar_width,
-            sidebar_drag.active.is_some(),
-            &pane_drag.targets,
-        ),
-        (display.theme, palette, display.color),
-        (
-            pane_gap,
-            projection.is_zoomed(),
-            prefixes.iter().any(|prefix| prefix.accepted.is_some()),
-        ),
-        frame_overlays,
+    let mut ui = projection.layout_ui().unwrap_or_default();
+    projection.enrich_side_sheet_titles(&mut ui);
+    let (side_open, head_open) = ui
+        .layout
+        .map_or((true, true), |l| (l.side_sheet_open, l.header_open));
+    let (side_r, bar_r, ws) = layout.rects(
+        side_open,
+        head_open,
+        display.bar_position,
+        display.sidebar_width,
     );
+    let pane_gap = layout_settings
+        .iter()
+        .next()
+        .is_some_and(|s| s.pane.gap > 0.0);
+    let (panes, dividers, _) = projection.pane_views(ws, pane_gap);
+    let sync = projection
+        .active_tab()
+        .is_some_and(|tab| sync_panes.contains(tab));
+    let leader = prefixes.iter().any(|prefix| prefix.accepted.is_some());
+    let mut out = String::with_capacity(usize::from(display.cols) * usize::from(display.rows) * 3);
+    let mut hits = HitMap {
+        dividers: dividers.clone(),
+        ..HitMap::default()
+    };
+    out.push_str("\x1b[?2026h\x1b[?25l\x1b[0m");
+    if let Some(side) = side_r {
+        SidebarCanvas {
+            out: &mut out,
+            theme,
+        }
+        .draw(side, &ui, sidebar_drag.active.is_some(), &mut hits);
+    }
+    if let Some(bar) = bar_r {
+        TabBarCanvas {
+            out: &mut out,
+            theme,
+        }
+        .draw_tab_bar(bar, &ui, projection.is_zoomed(), sync, &mut hits);
+        let sr = Rect {
+            x: bar.x,
+            y: display.rows.max(1),
+            w: bar.w,
+            h: 1,
+        };
+        StatusBarCanvas {
+            out: &mut out,
+            theme,
+        }
+        .draw(sr, &ui, &panes, leader, sync);
+    }
+    let cursor_pos = PanesCanvas {
+        out: &mut out,
+        theme,
+    }
+    .draw_panes(&panes, pane_gap, true);
+    if !pane_gap {
+        let foc = panes.iter().find(|p| p.focused).map(|p| p.rect);
+        DividersCanvas {
+            out: &mut out,
+            theme,
+        }
+        .draw(ws, &dividers, foc, &pane_drag.targets);
+    }
     *hit_map = hits;
+    pass.too_small = false;
+    pass.ws = ws;
+    pass.bar_hidden = bar_r.is_none();
+    pass.leader = leader;
+    pass.has_overlay = false;
+    pass.cursor_pos = cursor_pos;
+    pass.theme = Some(theme);
+    pass.content = out;
+}
+
+fn compose_space_picker(
+    mut windows: Query<&mut FramePass, With<PrimaryWindow>>,
+    projection: LayoutProjection,
+    space_pickers: Query<&SpacePickerModal>,
+) {
+    let Ok(mut pass) = windows.single_mut() else {
+        return;
+    };
+    if !pass.active || pass.too_small {
+        return;
+    }
+    let Some(theme) = pass.theme else {
+        return;
+    };
+    let Some(picker) = space_pickers.iter().next() else {
+        return;
+    };
+    let mut ui = projection.layout_ui().unwrap_or_default();
+    projection.enrich_side_sheet_titles(&mut ui);
+    let ws = pass.ws;
+    SpaceSwitcherCanvas {
+        out: &mut pass.content,
+        theme,
+    }
+    .draw(ws, &ui, picker);
+    pass.has_overlay = true;
+}
+
+fn finish_frame(
+    mut windows: Query<
+        (
+            &mut TuiDisplay,
+            &mut RenderedFrame,
+            &mut FramePass,
+            &TuiCopyModeState,
+        ),
+        With<PrimaryWindow>,
+    >,
+    command_prompts: Query<&CommandPromptModal>,
+) {
+    let Ok((mut display, mut rendered, mut pass, copy_state)) = windows.single_mut() else {
+        return;
+    };
+    if !pass.active {
+        return;
+    }
+    pass.active = false;
+    let now = pass.now.take().unwrap_or_else(Instant::now);
+    if !pass.too_small
+        && let Some(theme) = pass.theme
+    {
+        if let Some(prompt) = command_prompts.iter().next() {
+            PromptLineFormat::from(prompt).draw(
+                &mut pass.content,
+                display.cols,
+                display.rows,
+                theme,
+            );
+            pass.has_overlay = true;
+        } else if let Some(prompt) = copy_state.parser.prompt.as_ref() {
+            CopyModePromptRenderer(prompt).draw(
+                &mut pass.content,
+                display.cols,
+                display.rows,
+                theme,
+            );
+            pass.has_overlay = true;
+        } else if pass.bar_hidden && pass.leader {
+            TabBarCanvas {
+                out: &mut pass.content,
+                theme,
+            }
+            .draw_leader_overlay(display.cols, display.rows);
+        }
+        if !pass.has_overlay
+            && let Some((cy, cx)) = pass.cursor_pos
+        {
+            let _ = write!(pass.content, "\x1b[{cy};{cx}H\x1b[?25h");
+        }
+        pass.content.push_str("\x1b[?2026l");
+    }
+    let frame = mem::take(&mut pass.content);
     display.last_render = now;
     if !display.full_clear && frame == rendered.content {
         rendered.pending_flush = false;

@@ -1,118 +1,96 @@
-use std::fmt::Write as _;
+use std::fmt;
 
-use bevy_ecs::prelude::{Entity, Query};
-use bevy_ecs::system::SystemParam;
-
-use crate::framework::{TuiFrame, TuiRect, TuiScreen};
+use crate::framework::{TuiFrame, TuiRect};
 use crate::theme::Theme;
 
-#[derive(SystemParam)]
-pub struct TuiFrameMut<'w, 's> {
-    frames: Query<'w, 's, &'static mut TuiFrame>,
-    screens: Query<'w, 's, &'static TuiScreen>,
+pub struct TuiBarDraw<'a> {
+    pub rect: TuiRect,
+    pub left: &'a str,
+    pub right: &'a str,
+    pub theme: Theme,
 }
 
-impl TuiFrameMut<'_, '_> {
-    pub fn screen(&self, entity: Entity) -> Option<&TuiScreen> {
-        self.screens.get(entity).ok()
-    }
-
-    pub fn begin(&mut self, entity: Entity) {
-        if let Ok(mut frame) = self.frames.get_mut(entity) {
-            frame.content.clear();
-            frame.content.push_str("\x1b[?25l\x1b[0m");
-            frame.dirty = false;
+impl fmt::Display for TuiBarDraw<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.rect.w == 0 || self.rect.h == 0 {
+            return Ok(());
         }
-    }
-
-    pub fn finish(&mut self, entity: Entity) {
-        if let Ok(mut frame) = self.frames.get_mut(entity) {
-            frame.dirty = true;
-        }
-    }
-
-    pub fn put(&mut self, entity: Entity, col: u16, row: u16, text: &str) {
-        if let Ok(mut frame) = self.frames.get_mut(entity) {
-            let _ = write!(frame.content, "\x1b[{row};{col}H{text}");
-        }
-    }
-
-    pub fn draw_bar(
-        &mut self,
-        entity: Entity,
-        rect: TuiRect,
-        left: &str,
-        right: &str,
-        theme: Theme,
-    ) {
-        if rect.w == 0 || rect.h == 0 {
-            return;
-        }
-        let width = usize::from(rect.w);
-        let right_w = Theme::display_width(right);
-        let left_fit = Theme::truncate_ellipsis(left, width.saturating_sub(right_w + 1));
+        let width = usize::from(self.rect.w);
+        let right_w = Theme::display_width(self.right);
+        let left_fit = Theme::truncate_ellipsis(self.left, width.saturating_sub(right_w + 1));
         let gap = width.saturating_sub(Theme::display_width(&left_fit) + right_w);
-        let row = theme.header_row(&format!("{left_fit}{}{right}", " ".repeat(gap)), width);
-        self.put(entity, rect.x, rect.y, &row);
+        let row = self.theme.header_row(
+            &format!("{left_fit}{}{}", " ".repeat(gap), self.right),
+            width,
+        );
+        write!(f, "\x1b[{};{}H{row}", self.rect.y, self.rect.x)
     }
+}
 
-    pub fn draw_box(
-        &mut self,
-        entity: Entity,
-        rect: TuiRect,
-        title: &str,
-        badge: &str,
-        focused: bool,
-        lines: &[String],
-        theme: Theme,
-    ) {
-        if rect.w < 4 || rect.h < 3 {
-            return;
+pub struct TuiBoxDraw<'a> {
+    pub rect: TuiRect,
+    pub title: &'a str,
+    pub badge: &'a str,
+    pub focused: bool,
+    pub lines: &'a [String],
+    pub theme: Theme,
+}
+
+impl fmt::Display for TuiBoxDraw<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.rect.w < 4 || self.rect.h < 3 {
+            return Ok(());
         }
-        let Ok(mut frame) = self.frames.get_mut(entity) else {
-            return;
-        };
-        let (p, x, y) = (theme.palette(), rect.x, rect.y);
-        let border = if focused {
+        let (p, x, y) = (self.theme.palette(), self.rect.x, self.rect.y);
+        let border = if self.focused {
             p.primary
         } else {
             p.bg.lift(p.fg, 24)
         };
-        let text_fg = if focused { p.fg } else { p.muted };
-        let inner_w = usize::from(rect.w.saturating_sub(2));
-        let (sep, b) = if badge.is_empty() {
+        let text_fg = if self.focused { p.fg } else { p.muted };
+        let inner_w = usize::from(self.rect.w.saturating_sub(2));
+        let (sep, b) = if self.badge.is_empty() {
             ("", "")
         } else {
-            (" ", badge)
+            (" ", self.badge)
         };
-        let header_fit =
-            Theme::truncate_ellipsis(&format!(" {b}{sep}{title} "), inner_w.saturating_sub(2));
-        let header_styled = if focused {
-            theme.fg_bg_bold(p.fg, p.bg, &header_fit)
+        let header_fit = Theme::truncate_ellipsis(
+            &format!(" {b}{sep}{} ", self.title),
+            inner_w.saturating_sub(2),
+        );
+        let header_styled = if self.focused {
+            self.theme.fg_bg_bold(p.fg, p.bg, &header_fit)
         } else {
-            theme.fg_bg(p.muted, p.bg, &header_fit)
+            self.theme.fg_bg(p.muted, p.bg, &header_fit)
         };
         let fill = inner_w.saturating_sub(1 + Theme::display_width(&header_fit));
-        let lcap = theme.fg_bg(border, p.bg, "╭─");
-        let rcap = theme.fg_bg(border, p.bg, &format!("{}╮", "─".repeat(fill)));
-        let _ = write!(frame.content, "\x1b[{y};{x}H{lcap}{header_styled}{rcap}");
-        let right_x = x + rect.w.saturating_sub(1);
-        let side = theme.fg_bg(border, p.bg, "│");
-        for row_idx in 0..rect.h.saturating_sub(2) {
+        let lcap = self.theme.fg_bg(border, p.bg, "╭─");
+        let rcap = self
+            .theme
+            .fg_bg(border, p.bg, &format!("{}╮", "─".repeat(fill)));
+        write!(f, "\x1b[{y};{x}H{lcap}{header_styled}{rcap}")?;
+        let right_x = x + self.rect.w.saturating_sub(1);
+        let side = self.theme.fg_bg(border, p.bg, "│");
+        for row_idx in 0..self.rect.h.saturating_sub(2) {
             let row_y = y + 1 + row_idx;
-            let raw = lines.get(usize::from(row_idx)).map_or("", String::as_str);
+            let raw = self
+                .lines
+                .get(usize::from(row_idx))
+                .map_or("", String::as_str);
             let trimmed = Theme::truncate_ellipsis(raw, inner_w.saturating_sub(2));
-            let content = theme.fg_bg(text_fg, p.bg, &format!(" {trimmed}"));
+            let content = self.theme.fg_bg(text_fg, p.bg, &format!(" {trimmed}"));
             let pad = inner_w.saturating_sub(Theme::display_width(&trimmed) + 1);
-            let filler = theme.fg_bg(p.fg, p.bg, &" ".repeat(pad));
-            let _ = write!(
-                frame.content,
+            let filler = self.theme.fg_bg(p.fg, p.bg, &" ".repeat(pad));
+            write!(
+                f,
                 "\x1b[{row_y};{x}H{side}{content}{filler}\x1b[{row_y};{right_x}H{side}"
-            );
+            )?;
         }
-        let bottom = theme.fg_bg(border, p.bg, &format!("╰{}╯", "─".repeat(inner_w)));
-        let bot_y = y + rect.h.saturating_sub(1);
-        let _ = write!(frame.content, "\x1b[{bot_y};{x}H{bottom}");
+        let bottom = self
+            .theme
+            .fg_bg(border, p.bg, &format!("╰{}╯", "─".repeat(inner_w)));
+        let bot_y = y + self.rect.h.saturating_sub(1);
+        write!(f, "\x1b[{bot_y};{x}H{bottom}")
     }
 }
 
