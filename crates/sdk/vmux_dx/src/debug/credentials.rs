@@ -1,7 +1,7 @@
 use super::Complete;
 use super::DecideStep;
 use super::Failed;
-use super::IoWriter;
+use super::IoRequest;
 use super::queries::ActiveRequest;
 use super::queries::Facts;
 use super::queries::RequestRow;
@@ -52,7 +52,7 @@ impl bevy_app::Plugin for CredentialsPlugin {
 fn identity_start(
     mut requests: Query<RequestRow<ResolveIdentity, IdentityPhase>, ActiveRequest>,
     facts: Facts,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         if *phase != IdentityPhase::Start {
@@ -64,14 +64,13 @@ fn identity_start(
             continue;
         }
         let environment = &settings.0;
-        let mut previous = None;
 
         if environment.present("APPLE_SIGNING_IDENTITY") || !Host::IS_MACOS {
             let identity = match environment.get("APPLE_SIGNING_IDENTITY") {
                 Some(value) => match value.to_str() {
                     Some(value) => value.to_owned(),
                     None => {
-                        io.commands
+                        commands
                             .entity(entity)
                             .insert(Failed(Failure::message("Invalid signing identity")));
                         continue;
@@ -82,7 +81,7 @@ fn identity_start(
             if *print {
                 println!("{identity}");
             }
-            io.commands
+            commands
                 .entity(entity)
                 .insert((Complete, ResolvedIdentity(identity)));
             continue;
@@ -91,38 +90,38 @@ fn identity_start(
             .get("VMUX_LOCAL_SIGNING_IDENTITY")
             .unwrap_or(OsStr::new("Vmux Dev"));
         let Some(identity) = identity.to_str() else {
-            io.commands
+            commands
                 .entity(entity)
                 .insert(Failed(Failure::message("Invalid signing identity")));
             continue;
         };
         if identity.contains(['\r', '\n']) {
-            io.commands.entity(entity).insert(Failed(Failure::message(
+            commands.entity(entity).insert(Failed(Failure::message(
                 "Signing identity must be a single line",
             )));
             continue;
         }
-        io.commands.entity(entity).insert(Identity(identity.into()));
+        commands.entity(entity).insert(Identity(identity.into()));
         if let Some(keychain) = environment.get("VMUX_LOCAL_CODESIGN_KEYCHAIN") {
-            io.commands
+            commands
                 .entity(entity)
                 .insert(Keychain(keychain.to_owned()));
         } else {
-            io.request(
-                &mut sequence,
-                entity,
-                &mut previous,
-                CaptureOutput::new(
-                    environment,
-                    &checkout.root,
-                    "security".into(),
-                    ["default-keychain", "-d", "user"]
-                        .map(OsString::from)
-                        .into(),
-                ),
-                KeychainSlot,
-                false,
+            let job = CaptureOutput::new(
+                environment,
+                &checkout.root,
+                "security".into(),
+                ["default-keychain", "-d", "user"]
+                    .map(OsString::from)
+                    .into(),
             );
+            commands.spawn(IoRequest::from((
+                &mut *sequence,
+                entity,
+                None,
+                job,
+                KeychainSlot,
+            )));
         }
         *phase = IdentityPhase::Keychain;
     }
@@ -132,7 +131,7 @@ fn identity_keychain(
     mut requests: Query<RequestRow<ResolveIdentity, IdentityPhase>, ActiveRequest>,
     facts: Facts,
     keychains: Query<&Keychain>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, _request, checkout, settings, mut phase, mut sequence) in &mut requests {
         if *phase != IdentityPhase::Keychain {
@@ -143,7 +142,6 @@ fn identity_keychain(
             continue;
         }
         let environment = &settings.0;
-        let mut previous = None;
 
         let keychain = match keychains.get(entity) {
             Ok(keychain) => keychain.0.clone(),
@@ -152,14 +150,12 @@ fn identity_keychain(
                     continue;
                 };
                 let keychain = OsString::from(value.trim().trim_matches('"'));
-                io.commands
-                    .entity(entity)
-                    .insert(Keychain(keychain.clone()));
+                commands.entity(entity).insert(Keychain(keychain.clone()));
                 keychain
             }
         };
         if keychain.is_empty() {
-            io.commands
+            commands
                 .entity(entity)
                 .insert(Failed(Failure::message("Default user keychain not found")));
             continue;
@@ -168,14 +164,14 @@ fn identity_keychain(
             .map(OsString::from)
             .to_vec();
         arguments.push(keychain);
-        io.request(
-            &mut sequence,
+        let job = CaptureOutput::new(environment, &checkout.root, "security".into(), arguments);
+        commands.spawn(IoRequest::from((
+            &mut *sequence,
             entity,
-            &mut previous,
-            CaptureOutput::new(environment, &checkout.root, "security".into(), arguments),
+            None,
+            job,
             IdentitiesSlot,
-            false,
-        );
+        )));
         *phase = IdentityPhase::Lookup;
     }
 }
@@ -184,7 +180,7 @@ fn identity_lookup(
     mut requests: Query<RequestRow<ResolveIdentity, IdentityPhase>, ActiveRequest>,
     facts: Facts,
     identities: Query<&Identity>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         if *phase != IdentityPhase::Lookup {
@@ -196,7 +192,6 @@ fn identity_lookup(
             continue;
         }
         let environment = &settings.0;
-        let mut previous = None;
 
         let Ok(identity) = identities.get(entity) else {
             continue;
@@ -208,27 +203,30 @@ fn identity_lookup(
             if *print {
                 println!("{}", identity.0);
             }
-            io.commands
+            commands
                 .entity(entity)
                 .insert((Complete, ResolvedIdentity(identity.0.clone())));
             continue;
         }
-        io.request(
-            &mut sequence,
-            entity,
-            &mut previous,
-            CreateTemporary,
-            TemporarySlot,
-            false,
+        let previous = Some(
+            commands
+                .spawn(IoRequest::from((
+                    &mut *sequence,
+                    entity,
+                    None,
+                    CreateTemporary,
+                    TemporarySlot,
+                )))
+                .id(),
         );
-        io.request(
-            &mut sequence,
+        let job = CaptureOutput::new(environment, &checkout.root, "uuidgen".into(), Vec::new());
+        commands.spawn(IoRequest::from((
+            &mut *sequence,
             entity,
-            &mut previous,
-            CaptureOutput::new(environment, &checkout.root, "uuidgen".into(), Vec::new()),
+            previous,
+            job,
             PasswordSlot,
-            false,
-        );
+        )));
         *phase = IdentityPhase::Provision;
     }
 }
@@ -237,7 +235,7 @@ fn create_certificate(
     mut requests: Query<RequestRow<ResolveIdentity, IdentityPhase>, ActiveRequest>,
     facts: Facts,
     identities: Query<&Identity>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, _request, checkout, settings, mut phase, mut sequence) in &mut requests {
         if *phase != IdentityPhase::Provision {
@@ -248,7 +246,6 @@ fn create_certificate(
             continue;
         }
         let environment = &settings.0;
-        let mut previous = None;
 
         let Ok(identity) = identities.get(entity) else {
             continue;
@@ -263,13 +260,16 @@ fn create_certificate(
         let text = format!(
             "[req]\ndistinguished_name=req_distinguished_name\nx509_extensions=v3_codesign\nprompt=no\n[req_distinguished_name]\nCN={identity}\n[v3_codesign]\nbasicConstraints=critical,CA:false\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid:always\n"
         );
-        io.request(
-            &mut sequence,
-            entity,
-            &mut previous,
-            WriteFile(config.clone(), text.into_bytes()),
-            (),
-            false,
+        let previous = Some(
+            commands
+                .spawn(IoRequest::from((
+                    &mut *sequence,
+                    entity,
+                    None,
+                    WriteFile(config.clone(), text.into_bytes()),
+                    (),
+                )))
+                .id(),
         );
         let mut arguments = [
             "req", "-new", "-newkey", "rsa:2048", "-nodes", "-x509", "-days", "3650", "-sha256",
@@ -284,14 +284,8 @@ fn create_certificate(
             "-out".into(),
             cert.clone().into_os_string(),
         ]);
-        io.request(
-            &mut sequence,
-            entity,
-            &mut previous,
-            CaptureOutput::new(environment, &checkout.root, "openssl".into(), arguments),
-            (),
-            false,
-        );
+        let job = CaptureOutput::new(environment, &checkout.root, "openssl".into(), arguments);
+        commands.spawn(IoRequest::from((&mut *sequence, entity, previous, job, ())));
         *phase = IdentityPhase::Export;
     }
 }
@@ -300,7 +294,7 @@ fn import_identity(
     mut requests: Query<RequestRow<ResolveIdentity, IdentityPhase>, ActiveRequest>,
     facts: Facts,
     keychains: Query<&Keychain>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, _request, checkout, settings, mut phase, mut sequence) in &mut requests {
         if *phase != IdentityPhase::Export {
@@ -311,7 +305,6 @@ fn import_identity(
             continue;
         }
         let environment = &settings.0;
-        let mut previous = None;
 
         let Ok(keychain) = keychains.get(entity) else {
             continue;
@@ -345,13 +338,11 @@ fn import_identity(
             "-macalg".into(),
             "sha1".into(),
         ];
-        io.request(
-            &mut sequence,
-            entity,
-            &mut previous,
-            CaptureOutput::new(environment, &checkout.root, "openssl".into(), arguments),
-            (),
-            false,
+        let job = CaptureOutput::new(environment, &checkout.root, "openssl".into(), arguments);
+        let previous = Some(
+            commands
+                .spawn(IoRequest::from((&mut *sequence, entity, None, job, ())))
+                .id(),
         );
         let arguments = vec![
             "import".into(),
@@ -365,14 +356,8 @@ fn import_identity(
             "-T".into(),
             "/usr/bin/codesign".into(),
         ];
-        io.request(
-            &mut sequence,
-            entity,
-            &mut previous,
-            CaptureOutput::new(environment, &checkout.root, "security".into(), arguments),
-            (),
-            false,
-        );
+        let job = CaptureOutput::new(environment, &checkout.root, "security".into(), arguments);
+        commands.spawn(IoRequest::from((&mut *sequence, entity, previous, job, ())));
         *phase = IdentityPhase::Trust;
     }
 }
@@ -382,7 +367,7 @@ fn trust_identity(
     facts: Facts,
     identities: Query<&Identity>,
     keychains: Query<&Keychain>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, _request, checkout, settings, mut phase, mut sequence) in &mut requests {
         if *phase != IdentityPhase::Trust {
@@ -393,7 +378,6 @@ fn trust_identity(
             continue;
         }
         let environment = &settings.0;
-        let mut previous = None;
 
         let Ok(identity) = identities.get(entity) else {
             continue;
@@ -417,13 +401,11 @@ fn trust_identity(
             keychain.clone(),
             cert.into_os_string(),
         ];
-        io.request(
-            &mut sequence,
-            entity,
-            &mut previous,
-            CaptureOutput::new(environment, &checkout.root, "security".into(), arguments),
-            (),
-            false,
+        let job = CaptureOutput::new(environment, &checkout.root, "security".into(), arguments);
+        let previous = Some(
+            commands
+                .spawn(IoRequest::from((&mut *sequence, entity, None, job, ())))
+                .id(),
         );
         let arguments = vec![
             "set-key-partition-list".into(),
@@ -434,13 +416,18 @@ fn trust_identity(
             identity.into(),
             keychain.clone(),
         ];
-        io.request(
-            &mut sequence,
-            entity,
-            &mut previous,
-            CaptureOutput::new(environment, &checkout.root, "security".into(), arguments),
-            PartitionSlot,
-            true,
+        let job = CaptureOutput::new(environment, &checkout.root, "security".into(), arguments);
+        let previous = Some(
+            commands
+                .spawn(IoRequest::from((
+                    &mut *sequence,
+                    entity,
+                    previous,
+                    job,
+                    PartitionSlot,
+                    true,
+                )))
+                .id(),
         );
         let arguments = vec![
             "find-identity".into(),
@@ -449,14 +436,14 @@ fn trust_identity(
             "codesigning".into(),
             keychain.clone(),
         ];
-        io.request(
-            &mut sequence,
+        let job = CaptureOutput::new(environment, &checkout.root, "security".into(), arguments);
+        commands.spawn(IoRequest::from((
+            &mut *sequence,
             entity,
-            &mut previous,
-            CaptureOutput::new(environment, &checkout.root, "security".into(), arguments),
+            previous,
+            job,
             IdentitiesSlot,
-            false,
-        );
+        )));
         *phase = IdentityPhase::Confirm;
     }
 }
@@ -465,7 +452,7 @@ fn identity_confirm(
     mut requests: Query<RequestRow<ResolveIdentity, IdentityPhase>, ActiveRequest>,
     facts: Facts,
     identities: Query<&Identity>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, _checkout, settings, phase, _sequence) in &mut requests {
         if *phase != IdentityPhase::Confirm {
@@ -485,7 +472,7 @@ fn identity_confirm(
             continue;
         };
         if !found.contains(&format!("\"{}\"", identity.0)) {
-            io.commands.entity(entity).insert(Failed(Failure::message(
+            commands.entity(entity).insert(Failed(Failure::message(
                 "Created identity is not valid for codesigning",
             )));
             continue;
@@ -498,7 +485,7 @@ fn identity_confirm(
         if *print {
             println!("{}", identity.0);
         }
-        io.commands
+        commands
             .entity(entity)
             .insert((Complete, ResolvedIdentity(identity.0.clone())));
     }

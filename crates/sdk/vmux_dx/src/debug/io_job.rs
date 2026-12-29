@@ -62,7 +62,7 @@ fn collect<J, V, D>(
             Option<&BlockingTaskFailed<Outcome<J, V>>>,
             &SubmittedParent,
             &ChildOf,
-            Has<Optional>,
+            Option<&Optional>,
         ),
         (
             Or<(With<Outcome<J, V>>, With<BlockingTaskFailed<Outcome<J, V>>>)>,
@@ -79,6 +79,7 @@ fn collect<J, V, D>(
     D: Component + TryFrom<(V, bool), Error = Failure>,
 {
     for (entity, outcome, failed_task, submitted_parent, parent, optional) in &receipts {
+        let optional = optional.is_some_and(|value| value.0);
         let Ok((request, root, failed)) = roots.get(parent.parent()) else {
             continue;
         };

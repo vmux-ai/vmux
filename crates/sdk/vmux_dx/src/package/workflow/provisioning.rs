@@ -3,18 +3,20 @@ use super::CleanupPhase;
 use super::DecideStep;
 use super::GuardRef;
 use super::KeychainScope;
-use super::Keys;
 use super::OriginalKeychain;
 use super::Password;
+use super::Scope;
 use super::SigningDirectory;
 use super::Staging;
-use super::queries::Receipts;
-use super::queries::{CaptureRequest, IoRequest};
+use super::queries::{ActiveRequest, CaptureRequest, IoRequest, PendingFilter, ReplyRow};
+use super::state::Owner;
 use super::state::Phase;
 use super::state::Purpose;
 use super::state::PurposeKind;
+use super::state::Received;
 use crate::Lease;
-use crate::package::storage::cli_jobs::CreateTemporary;
+use crate::package::storage::cli_jobs::{CreateTemporary, Directory as TemporaryDirectory};
+use crate::storage_runtime::jobs::ToolOutput;
 use crate::{CheckoutSettings, CheckoutSettingsItem};
 use bevy_app::App;
 use bevy_app::Update;
@@ -35,19 +37,13 @@ impl bevy_app::Plugin for ProvisioningPlugin {
 }
 
 fn create_staging(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    receipts: Receipts,
+    mut requests: Query<(Entity, &Scope, &mut Phase, Option<&Name>), ActiveRequest>,
+    directories: Query<ReplyRow<TemporaryDirectory>, With<Received>>,
+    pending: Query<&Owner, PendingFilter>,
     contexts: Query<CheckoutSettings>,
-    names: Query<&Name>,
     mut commands: Commands,
 ) {
-    let Receipts {
-        temporary: directories,
-        outputs: _outputs,
-        pending,
-        ..
-    } = receipts;
-    for (entity, scope, mut phase) in &mut requests {
+    for (entity, scope, mut phase, name) in &mut requests {
         if !matches!(*phase, Phase::Staging) || pending.iter().any(|owner| owner.0 == entity) {
             continue;
         };
@@ -62,7 +58,7 @@ fn create_staging(
             {
                 continue;
             };
-            let Ok(name) = names.get(entity) else {
+            let Some(name) = name else {
                 continue;
             };
             commands.entity(entity).insert((
@@ -96,23 +92,18 @@ fn create_staging(
 }
 
 fn provision_keychain(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    receipts: Receipts,
-    loans: Query<&Lease>,
-    contexts: Query<CheckoutSettings>,
+    mut requests: Query<super::queries::RequestRow, ActiveRequest>,
+    outputs: Query<ReplyRow<ToolOutput>, With<Received>>,
+    pending: Query<&Owner, PendingFilter>,
+    contexts: Query<(CheckoutSettings, Option<&Lease>)>,
     mut commands: Commands,
 ) {
-    let Receipts {
-        temporary: _directories,
-        outputs,
-        pending,
-        ..
-    } = receipts;
     for (entity, scope, mut phase) in &mut requests {
         if !matches!(*phase, Phase::KeychainList) || pending.iter().any(|owner| owner.0 == entity) {
             continue;
         };
-        let Ok(CheckoutSettingsItem { checkout, settings }) = contexts.get(scope.context) else {
+        let Ok((CheckoutSettingsItem { checkout, settings }, lease)) = contexts.get(scope.context)
+        else {
             continue;
         };
 
@@ -130,7 +121,7 @@ fn provision_keychain(
                         attempt: scope.attempt,
                         directory: checkout.root.clone(),
                         environment: settings.0.clone(),
-                        lease: loans.get(scope.context).ok().map(|lease| lease.0.clone()),
+                        lease: lease.map(|lease| lease.0.clone()),
                     },
                     crate::PendingDrain {
                         context: scope.context,
@@ -175,19 +166,14 @@ fn provision_keychain(
 }
 
 fn prepare_certificate(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    receipts: Receipts,
-    keys: Keys,
+    mut requests: Query<(Entity, &Scope, &mut Phase, Option<&GuardRef>), ActiveRequest>,
+    directories: Query<ReplyRow<TemporaryDirectory>, With<Received>>,
+    outputs: Query<ReplyRow<ToolOutput>, With<Received>>,
+    pending: Query<&Owner, PendingFilter>,
     contexts: Query<CheckoutSettings>,
     mut commands: Commands,
 ) {
-    let Receipts {
-        temporary: directories,
-        outputs,
-        pending,
-        ..
-    } = receipts;
-    for (entity, scope, mut phase) in &mut requests {
+    for (entity, scope, mut phase, guard_ref) in &mut requests {
         if !matches!(*phase, Phase::KeychainTemporary | Phase::KeychainPassword)
             || pending.iter().any(|owner| owner.0 == entity)
         {
@@ -203,7 +189,7 @@ fn prepare_certificate(
                 {
                     continue;
                 };
-                let Some(guard) = keys.entity(entity) else {
+                let Some(guard) = guard_ref.map(|reference| reference.0) else {
                     continue;
                 };
                 commands

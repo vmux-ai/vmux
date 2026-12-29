@@ -1,30 +1,12 @@
-use super::Artifact;
-use super::Cache;
-use super::Candidate;
-use super::Deps;
-use super::Expanded;
-use super::Failed;
-use super::Increment;
-use super::Incremental;
-use super::Metadata;
-use super::Phase;
-use super::Profile;
-use super::Purpose;
-use super::PurposeKind;
-use super::RequestKind;
-use super::Root;
-use super::ScanBatch;
-use super::Search;
-use super::StorageIoJob;
-use super::Tagged;
-use super::Usage;
-use super::queries::Receipts;
-use super::queries::Scan;
+use super::{
+    Artifact, Cache, Candidate, Captured, Deps, Expanded, Failed, Increment, Incremental, Metadata,
+    Missing, Phase, Profile, Purpose, PurposeKind, Received, RequestKind, Root, ScanBatch, Search,
+    Spec, StorageIoJob, Tagged, Usage,
+};
 use crate::execution::Failure;
-use crate::storage_runtime::jobs::FileBytes;
-use crate::storage_runtime::jobs::Inspect;
-use crate::storage_runtime::jobs::PathMetadata;
-use crate::storage_runtime::jobs::ReadFile;
+use crate::storage_runtime::jobs::{
+    DirectoryBatch, FileBytes, Inspect, Io, PathMetadata, ReadFile,
+};
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
@@ -53,7 +35,9 @@ impl bevy_app::Plugin for DiscoveryPlugin {
 fn directory(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     facts: Query<super::queries::FactRow>,
-    receipts: Receipts,
+    metadata_receipts: Query<(Entity, &Root, &Purpose, &PathMetadata)>,
+    bytes_receipts: Query<(Entity, &Root, &Purpose, &FileBytes)>,
+    pending: Query<(&Root, &Purpose), (With<Io>, Without<Received>)>,
     mut commands: Commands,
 ) {
     for (entity, request, captured, mut phase) in &mut requests {
@@ -63,7 +47,7 @@ fn directory(
         match *phase {
             Phase::Tag => {
                 let mut received = false;
-                for (receipt, root, purpose, PathMetadata(metadata)) in &receipts.metadata {
+                for (receipt, root, purpose, PathMetadata(metadata)) in &metadata_receipts {
                     if root.0 != entity
                         || !(purpose.kind == PurposeKind::Tag && purpose.entity.is_none())
                     {
@@ -91,7 +75,7 @@ fn directory(
                     }
                     commands.entity(receipt).despawn();
                 }
-                if !received && !receipts.pending.iter().any(|(root, _)| root.0 == entity) {
+                if !received && !pending.iter().any(|(root, _)| root.0 == entity) {
                     commands.queue(StorageIoJob {
                         job: Inspect(checkout.target.join("CACHEDIR.TAG")),
                         root: entity,
@@ -100,7 +84,7 @@ fn directory(
                 }
             }
             Phase::TagRead => {
-                for (receipt, root, purpose, FileBytes(bytes)) in &receipts.bytes {
+                for (receipt, root, purpose, FileBytes(bytes)) in &bytes_receipts {
                     if root.0 != entity
                         || !(purpose.kind == PurposeKind::Tag && purpose.entity.is_none())
                     {
@@ -139,31 +123,40 @@ fn directory(
 }
 
 fn scan_roots(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<
+        (
+            Entity,
+            &Spec,
+            &Captured,
+            &mut Phase,
+            Has<Missing>,
+            Option<&ScanBatch>,
+        ),
+        super::queries::ActiveRequest,
+    >,
     facts: Query<super::queries::FactRow>,
-    receipts: Receipts,
-    scan: Scan,
-    batches: Query<&ScanBatch>,
+    entries_receipts: Query<(Entity, &Root, &Purpose, &DirectoryBatch)>,
+    pending: Query<(&Root, &Purpose), (With<Io>, Without<Received>)>,
+    searches: Query<(Entity, &Root, &Cwd), (With<Search>, Without<Expanded>)>,
     mut commands: Commands,
 ) {
-    for (entity, _request, captured, mut phase) in &mut requests {
+    for (entity, _request, captured, mut phase, is_missing, batch) in &mut requests {
         let Ok((checkout, _, _, _)) = facts.get(captured.root) else {
             continue;
         };
         if *phase != Phase::Roots {
             continue;
         }
-        if scan.missing.contains(entity) {
+        if is_missing {
             commands.entity(entity).insert(Usage(0));
             *phase = Phase::Usage;
             continue;
         }
-        let batch_size = batches
-            .get(entity)
+        let batch_size = batch
             .map(|batch| batch.0)
             .unwrap_or(super::jobs::DEFAULT_DIRECTORY_BATCH);
         let mut received = false;
-        for (receipt, root, purpose, batch) in &receipts.entries {
+        for (receipt, root, purpose, batch) in &entries_receipts {
             if root.0 != entity || !(purpose.kind == PurposeKind::Roots && purpose.entity.is_none())
             {
                 continue;
@@ -199,8 +192,8 @@ fn scan_roots(
             commands.entity(receipt).despawn();
         }
         if !received
-            && !receipts.pending.iter().any(|(root, _)| root.0 == entity)
-            && !scan.searches.iter().any(|(_, root, _)| root.0 == entity)
+            && !pending.iter().any(|(root, _)| root.0 == entity)
+            && !searches.iter().any(|(_, root, _)| root.0 == entity)
         {
             commands.spawn((
                 Search,
@@ -224,8 +217,9 @@ fn scan_roots(
 fn scan_profiles(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     facts: Query<super::queries::FactRow>,
-    receipts: Receipts,
-    scan: Scan,
+    metadata_receipts: Query<(Entity, &Root, &Purpose, &PathMetadata)>,
+    pending: Query<(&Root, &Purpose), (With<Io>, Without<Received>)>,
+    searches: Query<(Entity, &Root, &Cwd), (With<Search>, Without<Expanded>)>,
     mut commands: Commands,
 ) {
     for (entity, _request, captured, mut phase) in &mut requests {
@@ -234,7 +228,7 @@ fn scan_profiles(
         };
         if *phase == Phase::Profiles {
             let mut planned = false;
-            for (search, root, path) in &scan.searches {
+            for (search, root, path) in &searches {
                 if root.0 != entity {
                     continue;
                 }
@@ -258,7 +252,7 @@ fn scan_profiles(
                 }
                 commands.entity(search).insert(Expanded);
             }
-            for (receipt, root, purpose, PathMetadata(metadata)) in &receipts.metadata {
+            for (receipt, root, purpose, PathMetadata(metadata)) in &metadata_receipts {
                 if root.0 != entity {
                     continue;
                 }
@@ -282,7 +276,7 @@ fn scan_profiles(
                 }
                 commands.entity(receipt).despawn();
             }
-            if !planned && !receipts.pending.iter().any(|(root, _)| root.0 == entity) {
+            if !planned && !pending.iter().any(|(root, _)| root.0 == entity) {
                 *phase = Phase::Caches;
             }
         }
@@ -290,27 +284,29 @@ fn scan_profiles(
 }
 
 fn scan_caches(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<
+        (Entity, &Spec, &Captured, &mut Phase, Option<&ScanBatch>),
+        super::queries::ActiveRequest,
+    >,
     facts: Query<super::queries::FactRow>,
-    receipts: Receipts,
-    scan: Scan,
-    batches: Query<&ScanBatch>,
+    metadata_receipts: Query<(Entity, &Root, &Purpose, &PathMetadata)>,
+    profiles: Query<(Entity, &Root, &Cwd), (With<Profile>, Without<Expanded>)>,
+    paths: Query<&Cwd>,
     mut commands: Commands,
 ) {
-    for (entity, _request, captured, phase) in &mut requests {
+    for (entity, _request, captured, phase, batch) in &mut requests {
         let Ok((_checkout, _, _, _)) = facts.get(captured.root) else {
             continue;
         };
         if *phase != Phase::Caches {
             continue;
         }
-        let batch_size = batches
-            .get(entity)
+        let batch_size = batch
             .map(|batch| batch.0)
             .unwrap_or(super::jobs::DEFAULT_DIRECTORY_BATCH);
 
         let mut _planned = false;
-        for (profile, root, path) in &scan.profiles {
+        for (profile, root, path) in &profiles {
             if root.0 != entity {
                 continue;
             }
@@ -345,7 +341,7 @@ fn scan_caches(
             }
             commands.entity(profile).insert(Expanded);
         }
-        for (receipt, root, purpose, PathMetadata(metadata)) in &receipts.metadata {
+        for (receipt, root, purpose, PathMetadata(metadata)) in &metadata_receipts {
             if root.0 != entity {
                 continue;
             }
@@ -363,7 +359,7 @@ fn scan_caches(
                         .entity(*candidate)
                         .insert((Cache, Metadata(metadata.clone())))
                         .remove::<Candidate>();
-                    if let Ok(path) = scan.paths.get(*candidate) {
+                    if let Ok(path) = paths.get(*candidate) {
                         if path.0.file_name() == Some(OsStr::new("incremental")) {
                             commands.entity(*candidate).insert(Incremental);
                             commands.queue(StorageIoJob {
@@ -390,13 +386,16 @@ fn scan_caches(
 }
 
 fn collect_caches(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<
+        (Entity, &Spec, &Captured, &mut Phase, Option<&ScanBatch>),
+        super::queries::ActiveRequest,
+    >,
     facts: Query<super::queries::FactRow>,
-    receipts: Receipts,
-    batches: Query<&ScanBatch>,
+    entries_receipts: Query<(Entity, &Root, &Purpose, &DirectoryBatch)>,
+    pending: Query<(&Root, &Purpose), (With<Io>, Without<Received>)>,
     mut commands: Commands,
 ) {
-    for (entity, _request, captured, mut phase) in &mut requests {
+    for (entity, _request, captured, mut phase, batch) in &mut requests {
         let Ok((checkout, settings, _, _)) = facts.get(captured.root) else {
             continue;
         };
@@ -409,12 +408,11 @@ fn collect_caches(
         if *phase != Phase::Caches {
             continue;
         }
-        let batch_size = batches
-            .get(entity)
+        let batch_size = batch
             .map(|batch| batch.0)
             .unwrap_or(super::jobs::DEFAULT_DIRECTORY_BATCH);
         let mut continued = false;
-        for (receipt, root, purpose, batch) in &receipts.entries {
+        for (receipt, root, purpose, batch) in &entries_receipts {
             if root.0 != entity {
                 continue;
             }
@@ -487,7 +485,7 @@ fn collect_caches(
             commands.entity(receipt).despawn();
         }
 
-        if !continued && !receipts.pending.iter().any(|(root, _)| root.0 == entity) {
+        if !continued && !pending.iter().any(|(root, _)| root.0 == entity) {
             *phase = Phase::Usage;
         }
     }

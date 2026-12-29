@@ -1,21 +1,16 @@
 use super::Complete;
 use super::DecideStep;
 use super::Failed;
-use super::IoWriter;
+use super::IoRequest;
 use super::queries::Facts;
 use super::requests::Signature;
 use super::requests::SignaturePhase;
 use super::state::BinarySlot;
-use super::state::Binding;
 use super::state::Consumed;
-use super::state::Copied;
-use super::state::CopyFrom;
 use super::state::EntitlementsSlot;
 use super::state::Expected;
 use super::state::ForInput;
 use super::state::Input;
-use super::state::Linking;
-use super::state::Rpath;
 use super::state::SignatureSlot;
 use super::state::StagingPath;
 use super::state::StampSlot;
@@ -31,7 +26,6 @@ use crate::execution::Failure;
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use sha2::Digest;
 use sha2::Sha256;
 use vmux_ecs::JobWake;
@@ -56,42 +50,15 @@ impl bevy_app::Plugin for FingerprintPlugin {
     }
 }
 
-#[derive(SystemParam)]
-pub(super) struct SignatureData<'w, 's> {
-    pub(super) inputs: Query<'w, 's, (Entity, &'static Input, &'static Order, &'static ChildOf)>,
-    pub(super) expected: Query<'w, 's, &'static Expected>,
-    pub(super) consumed: Query<'w, 's, &'static Consumed>,
-    pub(super) preparation: Query<
-        'w,
-        's,
-        (
-            Option<&'static CopyFrom>,
-            Option<&'static Copied>,
-            Option<&'static Linking>,
-        ),
-    >,
-    pub(super) links: Query<
-        'w,
-        's,
-        (
-            Entity,
-            Option<&'static Rpath>,
-            Option<&'static Binding>,
-            &'static Order,
-            &'static ChildOf,
-        ),
-    >,
-}
-
 fn read_signature_inputs(
     mut requests: Query<
         super::queries::RequestRow<Signature, SignaturePhase>,
         super::queries::ActiveRequest,
     >,
     facts: Facts,
-    spec: SignatureData,
+    inputs: Query<(Entity, &Input, &Order, &ChildOf)>,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, SignaturePhase::Start | SignaturePhase::Refresh) {
@@ -106,65 +73,69 @@ fn read_signature_inputs(
         let product = match settings.0.product(&checkout.root) {
             Ok(product) => product,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
             }
         };
-        let mut previous = None;
-
-        io.request(
-            &mut sequence,
-            entity,
-            &mut previous,
-            HashFile(product.value("VMUX_HOST_DEV_ENTITLEMENTS").into()),
-            EntitlementsSlot,
-            false,
+        let mut previous = Some(
+            commands
+                .spawn(IoRequest::from((
+                    &mut *sequence,
+                    entity,
+                    None,
+                    HashFile(product.value("VMUX_HOST_DEV_ENTITLEMENTS").into()),
+                    EntitlementsSlot,
+                )))
+                .id(),
         );
-        let mut sources = spec
-            .inputs
+        let mut sources = inputs
             .iter()
             .filter(|(_, _, _, parent)| parent.parent() == entity)
             .collect::<Vec<_>>();
         sources.sort_by_key(|(_, _, order, _)| order.0);
         for (source, input, _, _) in sources {
-            io.request(
-                &mut sequence,
-                entity,
-                &mut previous,
-                HashFile(input.0.clone()),
-                ForInput(source),
-                false,
+            previous = Some(
+                commands
+                    .spawn(IoRequest::from((
+                        &mut *sequence,
+                        entity,
+                        previous,
+                        HashFile(input.0.clone()),
+                        ForInput(source),
+                    )))
+                    .id(),
             );
         }
         if *phase == SignaturePhase::Start {
-            io.request(
-                &mut sequence,
-                entity,
-                &mut previous,
-                InspectPath(stamp.clone()),
-                StampSlot,
-                false,
+            previous = Some(
+                commands
+                    .spawn(IoRequest::from((
+                        &mut *sequence,
+                        entity,
+                        previous,
+                        InspectPath(stamp.clone()),
+                        StampSlot,
+                    )))
+                    .id(),
             );
-            io.request(
-                &mut sequence,
+            commands.spawn(IoRequest::from((
+                &mut *sequence,
                 entity,
-                &mut previous,
+                previous,
                 InspectPath(binary.clone()),
                 BinarySlot,
-                false,
-            );
+            )));
             *phase = SignaturePhase::Inputs;
         } else {
-            io.request(
-                &mut sequence,
+            commands.spawn(IoRequest::from((
+                &mut *sequence,
                 entity,
-                &mut previous,
+                previous,
                 HashFile(binary.clone()),
                 BinarySlot,
-                false,
-            );
+            )));
             *phase = SignaturePhase::Record;
         }
 
@@ -180,9 +151,10 @@ fn hash_inputs(
         super::queries::ActiveRequest,
     >,
     facts: Facts,
-    spec: SignatureData,
+    inputs: Query<(Entity, &Input, &Order, &ChildOf)>,
+    consumed_query: Query<&Consumed>,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, checkout, settings, mut phase, _sequence) in &mut requests {
         if !matches!(*phase, SignaturePhase::Inputs | SignaturePhase::Record) {
@@ -197,7 +169,7 @@ fn hash_inputs(
         let _product = match settings.0.product(&checkout.root) {
             Ok(product) => product,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
@@ -207,7 +179,7 @@ fn hash_inputs(
         let identity = match settings.0.required("APPLE_SIGNING_IDENTITY") {
             Ok(identity) => identity,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
@@ -220,8 +192,7 @@ fn hash_inputs(
         };
         hash.update(entitlements.as_bytes());
         let mut external = hash.clone();
-        let mut sources = spec
-            .inputs
+        let mut sources = inputs
             .iter()
             .filter(|(_, _, _, parent)| parent.parent() == entity)
             .collect::<Vec<_>>();
@@ -243,20 +214,19 @@ fn hash_inputs(
         let value = format!("{:x}{suffix}", hash.finalize());
         let consumed = format!("{:x}{suffix}", external.finalize());
         if *phase == SignaturePhase::Record {
-            if !spec
-                .consumed
+            if !consumed_query
                 .get(entity)
                 .is_ok_and(|initial| initial.0 == consumed)
             {
-                io.commands.entity(entity).insert(Failed(Failure::message(
+                commands.entity(entity).insert(Failed(Failure::message(
                     "Signing inputs changed while the signature was prepared",
                 )));
                 continue;
             }
         } else {
-            io.commands.entity(entity).insert(Consumed(consumed));
+            commands.entity(entity).insert(Consumed(consumed));
         }
-        io.commands.entity(entity).insert(Expected(value.clone()));
+        commands.entity(entity).insert(Expected(value.clone()));
 
         *phase = if *phase == SignaturePhase::Record {
             SignaturePhase::Save
@@ -277,7 +247,7 @@ fn inspect_cache(
     >,
     facts: Facts,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, SignaturePhase::InspectCache) {
@@ -297,36 +267,41 @@ fn inspect_cache(
         let _product = match settings.0.product(&checkout.root) {
             Ok(product) => product,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
             }
         };
-        let mut previous = None;
         let exists = matches!(facts.get::<_, StampSlot>(entity), Some(PathMetadata(Some(metadata))) if metadata.is_file())
             && matches!(facts.get::<_, BinarySlot>(entity), Some(PathMetadata(Some(metadata))) if metadata.is_file());
         if exists {
-            io.request(
-                &mut sequence,
-                entity,
-                &mut previous,
-                ReadFile(stamp.clone()),
-                StampSlot,
-                false,
+            let previous = Some(
+                commands
+                    .spawn(IoRequest::from((
+                        &mut *sequence,
+                        entity,
+                        None,
+                        ReadFile(stamp.clone()),
+                        StampSlot,
+                    )))
+                    .id(),
             );
-            io.request(
-                &mut sequence,
-                entity,
-                &mut previous,
-                HashFile(binary.clone()),
-                BinarySlot,
-                false,
+            let previous = Some(
+                commands
+                    .spawn(IoRequest::from((
+                        &mut *sequence,
+                        entity,
+                        previous,
+                        HashFile(binary.clone()),
+                        BinarySlot,
+                    )))
+                    .id(),
             );
-            io.request(
-                &mut sequence,
+            commands.spawn(IoRequest::from((
+                &mut *sequence,
                 entity,
-                &mut previous,
+                previous,
                 CaptureOutput::new(
                     &settings.0,
                     &checkout.root,
@@ -339,7 +314,7 @@ fn inspect_cache(
                 ),
                 SignatureSlot,
                 true,
-            );
+            )));
             *phase = SignaturePhase::Cache;
         } else {
             *phase = SignaturePhase::Prepare;
@@ -357,9 +332,9 @@ fn write_stamp(
         super::queries::ActiveRequest,
     >,
     facts: Facts,
-    spec: SignatureData,
+    expected_query: Query<&Expected>,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, SignaturePhase::Save) {
@@ -374,15 +349,14 @@ fn write_stamp(
         let _product = match settings.0.product(&checkout.root) {
             Ok(product) => product,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
             }
         };
-        let mut previous = None;
 
-        let Ok(expected) = spec.expected.get(entity) else {
+        let Ok(expected) = expected_query.get(entity) else {
             continue;
         };
         let value = &expected.0;
@@ -390,25 +364,27 @@ fn write_stamp(
             continue;
         };
         let temporary = StagingPath(stamp).unique();
-        io.request(
-            &mut sequence,
-            entity,
-            &mut previous,
-            WriteFile(
-                temporary.clone(),
-                format!("{value}\n{checksum}\n").into_bytes(),
-            ),
-            (),
-            false,
+        let previous = Some(
+            commands
+                .spawn(IoRequest::from((
+                    &mut *sequence,
+                    entity,
+                    None,
+                    WriteFile(
+                        temporary.clone(),
+                        format!("{value}\n{checksum}\n").into_bytes(),
+                    ),
+                    (),
+                )))
+                .id(),
         );
-        io.request(
-            &mut sequence,
+        commands.spawn(IoRequest::from((
+            &mut *sequence,
             entity,
-            &mut previous,
+            previous,
             RenamePath(temporary, stamp.clone()),
             (),
-            false,
-        );
+        )));
         *phase = SignaturePhase::Done;
 
         if *phase != previous_phase {
@@ -423,9 +399,9 @@ fn signature_cache(
         super::queries::ActiveRequest,
     >,
     facts: Facts,
-    spec: SignatureData,
+    expected_query: Query<&Expected>,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, _request, checkout, settings, mut phase, _sequence) in &mut requests {
         if !matches!(*phase, SignaturePhase::Cache) {
@@ -439,7 +415,7 @@ fn signature_cache(
         let _product = match settings.0.product(&checkout.root) {
             Ok(product) => product,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
@@ -455,11 +431,11 @@ fn signature_cache(
         let Some(ToolOutput(output)) = facts.get::<_, SignatureSlot>(entity) else {
             continue;
         };
-        let Ok(expected) = spec.expected.get(entity) else {
+        let Ok(expected) = expected_query.get(entity) else {
             continue;
         };
         if actual == format!("{}\n{checksum}\n", expected.0) && output.status.success() {
-            io.commands.entity(entity).insert(Complete);
+            commands.entity(entity).insert(Complete);
             continue;
         }
         *phase = SignaturePhase::Prepare;

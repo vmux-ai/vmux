@@ -27,21 +27,6 @@ impl bevy_app::Plugin for ResolvePlugin {
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct Results<'w, 's> {
-    event_slot_bytes: Query<'w, 's, ReadRow<Bytes>, ReadFilter<EventSlot>>,
-    ancestor_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<AncestorSlot>>,
-    descendant_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<DescendantSlot>>,
-    base_tip_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<BaseTipSlot>>,
-    parent_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<ParentSlot>>,
-    tip_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<TipSlot>>,
-    fetch_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<FetchSlot>>,
-    merge_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<MergeSlot>>,
-    tree_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<TreeSlot>>,
-    base_version_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<BaseVersionSlot>>,
-    head_version_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<HeadVersionSlot>>,
-}
-
 #[derive(Component)]
 struct EventSlot;
 #[derive(Component)]
@@ -169,12 +154,16 @@ fn start(
         }
     }
 }
-fn event(mut plans: Query<PlanRow, PlanFilter>, mut commands: Commands, results: Results) {
+fn event(
+    mut plans: Query<PlanRow, PlanFilter>,
+    mut commands: Commands,
+    event_slot_bytes: Query<'_, '_, ReadRow<Bytes>, ReadFilter<EventSlot>>,
+) {
     for (entity, context, settings, mut plan, mut phase, mut sequence) in &mut plans {
         if *phase != Phase::Event {
             continue;
         }
-        let Some(bytes) = LatestRead::from((&results.event_slot_bytes, entity)).0 else {
+        let Some(bytes) = LatestRead::from((&event_slot_bytes, entity)).0 else {
             continue;
         };
         let payload: Value = match serde_json::from_slice(&bytes.0) {
@@ -210,12 +199,16 @@ fn event(mut plans: Query<PlanRow, PlanFilter>, mut commands: Commands, results:
         *phase = Phase::Parents;
     }
 }
-fn parents(mut plans: Query<PlanRow, PlanFilter>, mut commands: Commands, results: Results) {
+fn parents(
+    mut plans: Query<PlanRow, PlanFilter>,
+    mut commands: Commands,
+    parent_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<ParentSlot>>,
+) {
     for (entity, context, settings, mut plan, mut phase, mut sequence) in &mut plans {
         if *phase != Phase::Parents {
             continue;
         }
-        let Some(result) = LatestRead::from((&results.parent_slot_captured, entity))
+        let Some(result) = LatestRead::from((&parent_slot_captured, entity))
             .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
@@ -254,12 +247,16 @@ fn parents(mut plans: Query<PlanRow, PlanFilter>, mut commands: Commands, result
         }
     }
 }
-fn tip(mut plans: Query<PlanRow, PlanFilter>, mut commands: Commands, results: Results) {
+fn tip(
+    mut plans: Query<PlanRow, PlanFilter>,
+    mut commands: Commands,
+    tip_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<TipSlot>>,
+) {
     for (entity, context, settings, mut plan, mut phase, mut sequence) in &mut plans {
         if *phase != Phase::Tip {
             continue;
         }
-        let Some(result) = LatestRead::from((&results.tip_slot_captured, entity))
+        let Some(result) = LatestRead::from((&tip_slot_captured, entity))
             .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
@@ -302,12 +299,16 @@ fn tip(mut plans: Query<PlanRow, PlanFilter>, mut commands: Commands, results: R
         *phase = Phase::Fetch;
     }
 }
-fn fetched(mut plans: Query<PlanRow, PlanFilter>, mut commands: Commands, results: Results) {
+fn fetched(
+    mut plans: Query<PlanRow, PlanFilter>,
+    mut commands: Commands,
+    fetch_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<FetchSlot>>,
+) {
     for (entity, context, settings, plan, mut phase, mut sequence) in &mut plans {
         if *phase != Phase::Fetch {
             continue;
         }
-        let Some(result) = LatestRead::from((&results.fetch_slot_captured, entity))
+        let Some(result) = LatestRead::from((&fetch_slot_captured, entity))
             .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
@@ -350,18 +351,24 @@ fn fetched(mut plans: Query<PlanRow, PlanFilter>, mut commands: Commands, result
         *phase = Phase::Ancestry;
     }
 }
-fn ancestry(mut plans: Query<PlanRow, PlanFilter>, mut commands: Commands, results: Results) {
+fn ancestry(
+    mut plans: Query<PlanRow, PlanFilter>,
+    mut commands: Commands,
+    ancestor_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<AncestorSlot>>,
+    descendant_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<DescendantSlot>>,
+    base_tip_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<BaseTipSlot>>,
+) {
     for (entity, _, _, mut plan, mut phase, _) in &mut plans {
         if *phase != Phase::Ancestry {
             continue;
         }
-        let Some(first) = LatestRead::from((&results.ancestor_slot_captured, entity)).0 else {
+        let Some(first) = LatestRead::from((&ancestor_slot_captured, entity)).0 else {
             continue;
         };
-        let Some(second) = LatestRead::from((&results.descendant_slot_captured, entity)).0 else {
+        let Some(second) = LatestRead::from((&descendant_slot_captured, entity)).0 else {
             continue;
         };
-        let Some(trees) = LatestRead::from((&results.base_tip_slot_captured, entity))
+        let Some(trees) = LatestRead::from((&base_tip_slot_captured, entity))
             .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
@@ -394,13 +401,15 @@ fn ancestry(mut plans: Query<PlanRow, PlanFilter>, mut commands: Commands, resul
         *phase = Phase::Merge;
     }
 }
-fn probe(mut plans: Query<PlanRow, PlanFilter>, mut commands: Commands, results: Results) {
+fn probe(
+    mut plans: Query<PlanRow, PlanFilter>,
+    mut commands: Commands,
+    merge_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<MergeSlot>>,
+) {
     for (entity, context, settings, plan, phase, mut sequence) in &mut plans {
         if *phase != Phase::Merge
-            || PendingRead::from((&results.merge_slot_captured, entity)).0
-            || LatestRead::from((&results.merge_slot_captured, entity))
-                .0
-                .is_some()
+            || PendingRead::from((&merge_slot_captured, entity)).0
+            || LatestRead::from((&merge_slot_captured, entity)).0.is_some()
         {
             continue;
         }
@@ -435,16 +444,23 @@ fn probe(mut plans: Query<PlanRow, PlanFilter>, mut commands: Commands, results:
         )));
     }
 }
-fn merged(mut plans: Query<PlanRow, PlanFilter>, mut commands: Commands, results: Results) {
+fn merged(
+    mut plans: Query<PlanRow, PlanFilter>,
+    mut commands: Commands,
+    merge_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<MergeSlot>>,
+    tree_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<TreeSlot>>,
+    base_version_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<BaseVersionSlot>>,
+    head_version_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<HeadVersionSlot>>,
+) {
     for (entity, _, _, mut plan, mut phase, _) in &mut plans {
         if *phase != Phase::Merge {
             continue;
         }
         let (Some(tree), Some(actual), Some(base), Some(head)) = (
-            LatestRead::from((&results.merge_slot_captured, entity)).0,
-            LatestRead::from((&results.tree_slot_captured, entity)).0,
-            LatestRead::from((&results.base_version_slot_captured, entity)).0,
-            LatestRead::from((&results.head_version_slot_captured, entity)).0,
+            LatestRead::from((&merge_slot_captured, entity)).0,
+            LatestRead::from((&tree_slot_captured, entity)).0,
+            LatestRead::from((&base_version_slot_captured, entity)).0,
+            LatestRead::from((&head_version_slot_captured, entity)).0,
         ) else {
             continue;
         };

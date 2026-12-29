@@ -2,7 +2,7 @@ use super::Captured;
 use super::Complete;
 use super::DecideStage;
 use super::Failed;
-use super::IoWriter;
+use super::IoRequest;
 use super::queries::Facts;
 use super::requests::Run;
 use super::requests::RunPhase;
@@ -48,7 +48,7 @@ fn inspect_missing_branch(
     mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
     facts: Facts,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, RunPhase::MissingBranch) || request.platform != "desktop" {
@@ -62,11 +62,10 @@ fn inspect_missing_branch(
         };
         let branch = facts.text::<BranchSlot>(entity).unwrap_or_default();
         if !output.status.success() || branch.trim().is_empty() {
-            let mut previous = None;
-            io.request(
-                &mut sequence,
+            commands.spawn(IoRequest::from((
+                &mut *sequence,
                 entity,
-                &mut previous,
+                None,
                 CaptureOutput::new(
                     &settings.0,
                     &checkout.root,
@@ -77,7 +76,7 @@ fn inspect_missing_branch(
                 ),
                 CommitSlot,
                 true,
-            );
+            )));
         }
         *phase = RunPhase::MissingReport;
         wake.0.wake_by_ref();
@@ -87,7 +86,7 @@ fn inspect_missing_branch(
 fn report_missing(
     mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
     facts: Facts,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, checkout, _, phase, _) in &mut requests {
         if !matches!(*phase, RunPhase::MissingReport) || request.platform != "desktop" {
@@ -110,7 +109,7 @@ fn report_missing(
                 .unwrap_or("unknown")
                 .to_owned()
         };
-        io.commands.entity(entity).insert(Failed(Failure::message(
+        commands.entity(entity).insert(Failed(Failure::message(
             super::requests::MissingRunMessage::from((
                 request,
                 resolved.as_str(),
@@ -126,7 +125,7 @@ fn run_verify(
     facts: Facts,
     targets: Query<&Target>,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, RunPhase::Verify) {
@@ -148,11 +147,10 @@ fn run_verify(
             }
             continue;
         }
-        let mut previous = None;
         let _product = match settings.0.product(&checkout.root) {
             Ok(product) => product,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
@@ -162,27 +160,30 @@ fn run_verify(
         let Ok(target) = targets.get(entity) else {
             continue;
         };
-        io.request(
-            &mut sequence,
-            entity,
-            &mut previous,
-            CaptureOutput::new(
-                &settings.0,
-                &checkout.root,
-                "codesign".into(),
-                vec![
-                    "--verify".into(),
-                    "--strict".into(),
-                    target.0.as_os_str().into(),
-                ],
-            ),
-            (),
-            false,
+        let previous = Some(
+            commands
+                .spawn(IoRequest::from((
+                    &mut *sequence,
+                    entity,
+                    None,
+                    CaptureOutput::new(
+                        &settings.0,
+                        &checkout.root,
+                        "codesign".into(),
+                        vec![
+                            "--verify".into(),
+                            "--strict".into(),
+                            target.0.as_os_str().into(),
+                        ],
+                    ),
+                    (),
+                )))
+                .id(),
         );
-        io.request(
-            &mut sequence,
+        commands.spawn(IoRequest::from((
+            &mut *sequence,
             entity,
-            &mut previous,
+            previous,
             CaptureOutput::new(
                 &settings.0,
                 &checkout.root,
@@ -191,7 +192,7 @@ fn run_verify(
             ),
             ProcessSlot,
             true,
-        );
+        )));
         *phase = RunPhase::Execute;
 
         if *phase != previous_phase {
@@ -205,7 +206,7 @@ fn run_execute(
     facts: Facts,
     targets: Query<&Target>,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, RunPhase::Execute) {
@@ -222,11 +223,10 @@ fn run_execute(
             continue;
         }
         let previous_phase = *phase;
-        let mut previous = None;
         let config = match crate::project_config::DxProjectConfig::load(&checkout.root) {
             Ok(config) => config,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
@@ -241,7 +241,7 @@ fn run_execute(
             (target.0.as_os_str().to_owned(), Vec::new())
         } else {
             let Ok(product) = settings.0.product(&checkout.root).map_err(|error| {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
             }) else {
@@ -264,21 +264,20 @@ fn run_execute(
                     running.display(),
                     target.0.display()
                 );
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(msg)));
                 continue;
             }
             LaunchCommand(&target.0).build(&mut environment)
         };
-        io.request(
-            &mut sequence,
+        commands.spawn(IoRequest::from((
+            &mut *sequence,
             entity,
-            &mut previous,
+            None,
             RunProcess::new(&environment, &checkout.root, program, arguments),
             (),
-            false,
-        );
+        )));
         *phase = RunPhase::Done;
 
         if *phase != previous_phase {
@@ -290,13 +289,13 @@ fn run_execute(
 fn finish_run(
     mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
     facts: Facts,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, _, _, _, phase, _) in &mut requests {
         if *phase != RunPhase::Done || facts.pending(entity) {
             continue;
         }
-        io.commands.entity(entity).insert(Complete);
+        commands.entity(entity).insert(Complete);
     }
 }
 
@@ -306,7 +305,7 @@ fn run_select(
     entries: Query<(&crate::local::Entry, &ChildOf)>,
     captured: Query<&Captured>,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, checkout, settings, mut phase, _sequence) in &mut requests {
         if !matches!(*phase, RunPhase::Select)
@@ -316,7 +315,7 @@ fn run_select(
             continue;
         }
         let Ok(product) = settings.0.product(&checkout.root).map_err(|error| {
-            io.commands
+            commands
                 .entity(entity)
                 .insert(Failed(Failure::message(error.to_string())));
         }) else {
@@ -347,15 +346,13 @@ fn run_select(
             continue;
         };
         if let Ok(captured) = captured.get(entity) {
-            io.commands.write_message(crate::tui::ArtifactObserved::new(
+            commands.write_message(crate::tui::ArtifactObserved::new(
                 captured.root,
                 latest.path.clone(),
                 commit,
             ));
         }
-        io.commands
-            .entity(entity)
-            .insert(Target(latest.path.clone()));
+        commands.entity(entity).insert(Target(latest.path.clone()));
         *phase = RunPhase::Verify;
         wake.0.wake_by_ref();
     }
@@ -365,7 +362,7 @@ fn resolve_missing(
     mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
     facts: Facts,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, RunPhase::Missing) || request.platform != "desktop" {
@@ -375,16 +372,13 @@ fn resolve_missing(
             continue;
         }
         if request.allow_build {
-            io.commands
-                .entity(entity)
-                .insert((Complete, MissingArtifact));
+            commands.entity(entity).insert((Complete, MissingArtifact));
             continue;
         }
-        let mut previous = None;
-        io.request(
-            &mut sequence,
+        commands.spawn(IoRequest::from((
+            &mut *sequence,
             entity,
-            &mut previous,
+            None,
             CaptureOutput::new(
                 &settings.0,
                 &checkout.root,
@@ -395,7 +389,7 @@ fn resolve_missing(
             ),
             BranchSlot,
             true,
-        );
+        )));
         *phase = RunPhase::MissingBranch;
         wake.0.wake_by_ref();
     }

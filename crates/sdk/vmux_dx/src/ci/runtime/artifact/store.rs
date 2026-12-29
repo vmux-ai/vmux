@@ -35,20 +35,6 @@ impl bevy_app::Plugin for StorePlugin {
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct Results<'w, 's> {
-    binary_slot_bytes: Query<'w, 's, ReadRow<Bytes>, ReadFilter<BinarySlot>>,
-    binary_write_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<BinaryWriteSlot>>,
-    manifest_write_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<ManifestWriteSlot>>,
-    expected_slot_bytes: Query<'w, 's, ReadRow<Bytes>, ReadFilter<ExpectedSlot>>,
-    manifest_slot_probed_bytes: Query<'w, 's, ReadRow<ProbedBytes>, ReadFilter<ManifestSlot>>,
-    binary_slot_probed_bytes: Query<'w, 's, ReadRow<ProbedBytes>, ReadFilter<BinarySlot>>,
-    reuse_print_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<ReusePrintSlot>>,
-    repair_directory_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<RepairDirectorySlot>>,
-    repair_binary_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<RepairBinarySlot>>,
-    repair_manifest_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<RepairManifestSlot>>,
-}
-
 #[derive(Component)]
 #[require(ReusePhase)]
 struct Reuse;
@@ -141,20 +127,21 @@ fn reuse_validate(
         ActiveRoot,
     >,
     mut commands: Commands,
-    results: Results,
+    expected_slot_bytes: Query<'_, '_, ReadRow<Bytes>, ReadFilter<ExpectedSlot>>,
+    manifest_slot_probed_bytes: Query<'_, '_, ReadRow<ProbedBytes>, ReadFilter<ManifestSlot>>,
+    binary_slot_probed_bytes: Query<'_, '_, ReadRow<ProbedBytes>, ReadFilter<BinarySlot>>,
 ) {
     for (entity, context, mut phase, mut sequence) in &mut requests {
         if *phase != ReusePhase::Read {
             continue;
         }
-        let Some(expected) = LatestRead::from((&results.expected_slot_bytes, entity)).0 else {
+        let Some(expected) = LatestRead::from((&expected_slot_bytes, entity)).0 else {
             continue;
         };
-        let Some(manifest) = LatestRead::from((&results.manifest_slot_probed_bytes, entity)).0
-        else {
+        let Some(manifest) = LatestRead::from((&manifest_slot_probed_bytes, entity)).0 else {
             continue;
         };
-        let Some(binary) = LatestRead::from((&results.binary_slot_probed_bytes, entity)).0 else {
+        let Some(binary) = LatestRead::from((&binary_slot_probed_bytes, entity)).0 else {
             continue;
         };
         let expected: CacheIdentity = match serde_json::from_slice(&expected.0) {
@@ -215,11 +202,12 @@ fn reuse_finish(
         (ActiveRoot, With<Reuse>),
     >,
     mut commands: Commands,
-    results: Results,
+    binary_write_slot_written: Query<'_, '_, ReadRow<Written>, ReadFilter<BinaryWriteSlot>>,
+    reuse_print_slot_written: Query<'_, '_, ReadRow<Written>, ReadFilter<ReusePrintSlot>>,
 ) {
     for (entity, mut phase, mut sequence) in &mut requests {
         if *phase == ReusePhase::Install
-            && LatestRead::from((&results.binary_write_slot_written, entity))
+            && LatestRead::from((&binary_write_slot_written, entity))
                 .0
                 .is_some()
         {
@@ -231,7 +219,7 @@ fn reuse_finish(
             )));
             *phase = ReusePhase::Print;
         } else if *phase == ReusePhase::Print
-            && LatestRead::from((&results.reuse_print_slot_written, entity))
+            && LatestRead::from((&reuse_print_slot_written, entity))
                 .0
                 .is_some()
         {
@@ -334,11 +322,13 @@ fn cache_publish_repair(
         ActiveRoot,
     >,
     mut commands: Commands,
-    results: Results,
+    repair_directory_slot_written: Query<'_, '_, ReadRow<Written>, ReadFilter<RepairDirectorySlot>>,
+    repair_binary_slot_written: Query<'_, '_, ReadRow<Written>, ReadFilter<RepairBinarySlot>>,
+    repair_manifest_slot_written: Query<'_, '_, ReadRow<Written>, ReadFilter<RepairManifestSlot>>,
 ) {
     for (entity, context, mut phase, mut sequence) in &mut requests {
         if *phase == CachePublishPhase::Directory
-            && LatestRead::from((&results.repair_directory_slot_written, entity))
+            && LatestRead::from((&repair_directory_slot_written, entity))
                 .0
                 .is_some()
         {
@@ -362,10 +352,10 @@ fn cache_publish_repair(
             )));
             *phase = CachePublishPhase::Leaves;
         } else if *phase == CachePublishPhase::Leaves
-            && LatestRead::from((&results.repair_binary_slot_written, entity))
+            && LatestRead::from((&repair_binary_slot_written, entity))
                 .0
                 .is_some()
-            && LatestRead::from((&results.repair_manifest_slot_written, entity))
+            && LatestRead::from((&repair_manifest_slot_written, entity))
                 .0
                 .is_some()
         {
@@ -386,16 +376,17 @@ fn cache_publish_write(
         (ActiveRoot, With<CachePublisher>, Without<CachePublished>),
     >,
     mut commands: Commands,
-    results: Results,
+    expected_slot_bytes: Query<'_, '_, ReadRow<Bytes>, ReadFilter<ExpectedSlot>>,
+    binary_slot_bytes: Query<'_, '_, ReadRow<Bytes>, ReadFilter<BinarySlot>>,
 ) {
     for (entity, context, phase, mut sequence) in &mut requests {
         if *phase != CachePublishPhase::Read {
             continue;
         }
-        let Some(expected) = LatestRead::from((&results.expected_slot_bytes, entity)).0 else {
+        let Some(expected) = LatestRead::from((&expected_slot_bytes, entity)).0 else {
             continue;
         };
-        let Some(binary) = LatestRead::from((&results.binary_slot_bytes, entity)).0 else {
+        let Some(binary) = LatestRead::from((&binary_slot_bytes, entity)).0 else {
             continue;
         };
         let identity: CacheIdentity = match serde_json::from_slice(&expected.0) {
@@ -457,13 +448,14 @@ fn cache_publish_write(
 fn cache_publish_finish(
     requests: Query<'_, '_, Entity, (ActiveRoot, With<CachePublished>)>,
     mut commands: Commands,
-    results: Results,
+    binary_write_slot_written: Query<'_, '_, ReadRow<Written>, ReadFilter<BinaryWriteSlot>>,
+    manifest_write_slot_written: Query<'_, '_, ReadRow<Written>, ReadFilter<ManifestWriteSlot>>,
 ) {
     for entity in &requests {
-        if LatestRead::from((&results.binary_write_slot_written, entity))
+        if LatestRead::from((&binary_write_slot_written, entity))
             .0
             .is_some()
-            && LatestRead::from((&results.manifest_write_slot_written, entity))
+            && LatestRead::from((&manifest_write_slot_written, entity))
                 .0
                 .is_some()
         {

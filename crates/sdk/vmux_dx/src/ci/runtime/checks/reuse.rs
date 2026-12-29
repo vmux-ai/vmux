@@ -25,13 +25,6 @@ impl bevy_app::Plugin for ReusePlugin {
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct Results<'w, 's> {
-    print_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<PrintSlot>>,
-    jobs_slot_probed_capture: Query<'w, 's, ReadRow<ProbedCapture>, ReadFilter<JobsSlot>>,
-    artifacts_slot_probed_capture: Query<'w, 's, ReadRow<ProbedCapture>, ReadFilter<ArtifactsSlot>>,
-}
-
 #[derive(Component)]
 pub(super) struct JobsSlot;
 
@@ -71,13 +64,13 @@ fn jobs(
         Without<crate::ci::runtime::io::Owner>,
     >,
     mut commands: Commands,
-    results: Results,
+    jobs_slot_probed_capture: Query<'_, '_, ReadRow<ProbedCapture>, ReadFilter<JobsSlot>>,
 ) {
     for (entity, mut checks, context, settings, mut phase, mut sequence) in &mut roots {
         if *phase != Phase::Jobs {
             continue;
         }
-        let Some(result) = LatestRead::from((&results.jobs_slot_probed_capture, entity))
+        let Some(result) = LatestRead::from((&jobs_slot_probed_capture, entity))
             .0
             .map(|c| ProbedText::try_from(c).map(|text| text.0))
         else {
@@ -173,13 +166,13 @@ fn artifacts(
         Without<crate::ci::runtime::io::Owner>,
     >,
     mut commands: Commands,
-    results: Results,
+    artifacts_slot_probed_capture: Query<'_, '_, ReadRow<ProbedCapture>, ReadFilter<ArtifactsSlot>>,
 ) {
     for (entity, mut checks, mut phase) in &mut roots {
         if *phase != Phase::Artifacts {
             continue;
         }
-        let Some(result) = LatestRead::from((&results.artifacts_slot_probed_capture, entity))
+        let Some(result) = LatestRead::from((&artifacts_slot_probed_capture, entity))
             .0
             .map(|c| ProbedText::try_from(c).map(|text| text.0))
         else {
@@ -302,14 +295,10 @@ fn emit(
 fn printed(
     roots: Query<'_, '_, (Entity, &'static Phase), ActiveRoot>,
     mut commands: Commands,
-    results: Results,
+    print_slot_written: Query<'_, '_, ReadRow<Written>, ReadFilter<PrintSlot>>,
 ) {
     for (entity, phase) in &roots {
-        if *phase == Phase::Printed
-            && LatestRead::from((&results.print_slot_written, entity))
-                .0
-                .is_some()
-        {
+        if *phase == Phase::Printed && LatestRead::from((&print_slot_written, entity)).0.is_some() {
             commands.entity(entity).insert(Completed(Ok(0)));
         }
     }

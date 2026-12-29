@@ -41,17 +41,6 @@ impl bevy_app::Plugin for TransferPlugin {
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct Results<'w, 's> {
-    toolchain_slot_bytes: Query<'w, 's, ReadRow<Bytes>, ReadFilter<ToolchainSlot>>,
-    binary_slot_bytes: Query<'w, 's, ReadRow<Bytes>, ReadFilter<BinarySlot>>,
-    manifest_slot_bytes: Query<'w, 's, ReadRow<Bytes>, ReadFilter<ManifestSlot>>,
-    binary_write_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<BinaryWriteSlot>>,
-    manifest_write_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<ManifestWriteSlot>>,
-    print_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<PrintSlot>>,
-    tree_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<TreeSlot>>,
-}
-
 #[derive(Component)]
 struct Current(Identity);
 #[derive(Component)]
@@ -203,16 +192,17 @@ fn identity(
         ),
     >,
     mut commands: Commands,
-    results: Results,
+    tree_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<TreeSlot>>,
+    toolchain_slot_bytes: Query<'_, '_, ReadRow<Bytes>, ReadFilter<ToolchainSlot>>,
 ) {
     for (entity, settings) in &requests {
-        let Some(tree) = LatestRead::from((&results.tree_slot_captured, entity))
+        let Some(tree) = LatestRead::from((&tree_slot_captured, entity))
             .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
-        let Some(toolchain) = LatestRead::from((&results.toolchain_slot_bytes, entity)).0 else {
+        let Some(toolchain) = LatestRead::from((&toolchain_slot_bytes, entity)).0 else {
             continue;
         };
         let identity =
@@ -241,13 +231,13 @@ fn publish(
         ActiveRoot,
     >,
     mut commands: Commands,
-    results: Results,
+    binary_slot_bytes: Query<'_, '_, ReadRow<Bytes>, ReadFilter<BinarySlot>>,
 ) {
     for (entity, context, publisher, current, mut phase, mut sequence) in &mut requests {
         if *phase != PublishPhase::Identity {
             continue;
         }
-        let Some(binary) = LatestRead::from((&results.binary_slot_bytes, entity)).0 else {
+        let Some(binary) = LatestRead::from((&binary_slot_bytes, entity)).0 else {
             continue;
         };
         let checksum = match Identity::checksum(&binary.0) {
@@ -308,16 +298,17 @@ fn install(
         (ActiveRoot, With<Installer>),
     >,
     mut commands: Commands,
-    results: Results,
+    manifest_slot_bytes: Query<'_, '_, ReadRow<Bytes>, ReadFilter<ManifestSlot>>,
+    binary_slot_bytes: Query<'_, '_, ReadRow<Bytes>, ReadFilter<BinarySlot>>,
 ) {
     for (entity, context, current, mut phase, mut sequence) in &mut requests {
         if *phase != InstallPhase::Identity {
             continue;
         }
-        let Some(encoded) = LatestRead::from((&results.manifest_slot_bytes, entity)).0 else {
+        let Some(encoded) = LatestRead::from((&manifest_slot_bytes, entity)).0 else {
             continue;
         };
-        let Some(binary) = LatestRead::from((&results.binary_slot_bytes, entity)).0 else {
+        let Some(binary) = LatestRead::from((&binary_slot_bytes, entity)).0 else {
             continue;
         };
         let manifest: Manifest = match serde_json::from_slice(&encoded.0) {
@@ -376,14 +367,15 @@ fn finish(
         (ActiveRoot, With<Installer>),
     >,
     mut commands: Commands,
-    results: Results,
+    binary_write_slot_written: Query<'_, '_, ReadRow<Written>, ReadFilter<BinaryWriteSlot>>,
+    manifest_write_slot_written: Query<'_, '_, ReadRow<Written>, ReadFilter<ManifestWriteSlot>>,
 ) {
     for (entity, mut phase) in &mut publishers {
         if *phase == PublishPhase::Write
-            && LatestRead::from((&results.binary_write_slot_written, entity))
+            && LatestRead::from((&binary_write_slot_written, entity))
                 .0
                 .is_some()
-            && LatestRead::from((&results.manifest_write_slot_written, entity))
+            && LatestRead::from((&manifest_write_slot_written, entity))
                 .0
                 .is_some()
         {
@@ -393,7 +385,7 @@ fn finish(
     }
     for (entity, mut phase) in &mut installers {
         if *phase == InstallPhase::Write
-            && LatestRead::from((&results.binary_write_slot_written, entity))
+            && LatestRead::from((&binary_write_slot_written, entity))
                 .0
                 .is_some()
         {
@@ -416,16 +408,13 @@ fn flags(
     >,
     captures: Query<(&ChildOf, Has<PrintSlot>), (With<Owner>, Without<Root>)>,
     mut commands: Commands,
-    results: Results,
+    print_slot_written: Query<'_, '_, ReadRow<Written>, ReadFilter<PrintSlot>>,
 ) {
     for (entity, invocation, settings, mut sequence) in &mut requests {
         if !(invocation.command == "dx.ci.fast-rust") {
             continue;
         }
-        if LatestRead::from((&results.print_slot_written, entity))
-            .0
-            .is_some()
-        {
+        if LatestRead::from((&print_slot_written, entity)).0.is_some() {
             commands.entity(entity).insert(Completed(Ok(0)));
             continue;
         }

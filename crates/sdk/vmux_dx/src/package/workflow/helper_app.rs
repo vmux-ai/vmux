@@ -1,11 +1,16 @@
 use super::Bundle;
 use super::DecideStep;
-use super::queries::Receipts;
-use super::queries::{CaptureRequest, CopyRequest, IoRequest, WriteRequest};
+use super::Scope;
+use super::queries::{
+    ActiveRequest, CaptureRequest, CopyRequest, IoRequest, PendingFilter, ReplyRow, WriteRequest,
+};
+use super::state::Owner;
 use super::state::Phase;
 use super::state::Purpose;
 use super::state::PurposeKind;
+use super::state::Received;
 use crate::execution::Failure;
+use crate::storage_runtime::jobs::FileBytes;
 use crate::storage_runtime::jobs::Inspect;
 use crate::storage_runtime::jobs::PathMetadata;
 use crate::storage_runtime::jobs::ReadFile;
@@ -30,10 +35,10 @@ impl bevy_app::Plugin for HelperAppPlugin {
 }
 
 fn resources(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<super::queries::RequestRow, ActiveRequest>,
     contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
-    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
+    pending: Query<&Owner, PendingFilter>,
     mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
@@ -76,10 +81,10 @@ fn resources(
 }
 
 fn embed_service(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<super::queries::RequestRow, ActiveRequest>,
     contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
-    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
+    pending: Query<&Owner, PendingFilter>,
     mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
@@ -119,11 +124,11 @@ fn embed_service(
 }
 
 fn remove_service(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<super::queries::RequestRow, ActiveRequest>,
     contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
-    metadata: Query<super::queries::ReplyRow<PathMetadata>, With<super::state::Received>>,
-    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
+    metadata: Query<ReplyRow<PathMetadata>, With<Received>>,
+    pending: Query<&Owner, PendingFilter>,
     mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
@@ -192,26 +197,18 @@ fn remove_service(
 struct RemoveService;
 
 fn configure_service(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    receipts: Receipts,
+    mut requests: Query<(Entity, &Scope, &mut Phase, &Bundle, Has<RemoveService>), ActiveRequest>,
+    files: Query<ReplyRow<FileBytes>, With<Received>>,
+    metadata: Query<ReplyRow<PathMetadata>, With<Received>>,
+    pending: Query<&Owner, PendingFilter>,
     contexts: Query<CheckoutSettings>,
-    bundles: Query<&Bundle>,
-    removal: Query<(), With<RemoveService>>,
     mut commands: Commands,
 ) {
-    let Receipts {
-        files,
-        paths: metadata,
-        pending,
-        ..
-    } = receipts;
-    for (entity, scope, mut phase) in &mut requests {
+    for (entity, scope, mut phase, bundle, remove_service) in &mut requests {
         if *phase != Phase::ServiceConfig || pending.iter().any(|owner| owner.0 == entity) {
             continue;
         }
-        let (Ok(CheckoutSettingsItem { checkout, settings }), Ok(bundle)) =
-            (contexts.get(scope.context), bundles.get(entity))
-        else {
+        let Ok(CheckoutSettingsItem { checkout, settings }) = contexts.get(scope.context) else {
             continue;
         };
         let result = (|| -> crate::Result<()> {
@@ -222,7 +219,7 @@ fn configure_service(
                 .join("Contents/Library/LoginItems")
                 .join(product.value("VMUX_HOST_SERVICE_BUNDLE"))
                 .join("Contents");
-            if removal.contains(entity) {
+            if remove_service {
                 commands.spawn(CaptureRequest::from((
                     entity,
                     checkout,

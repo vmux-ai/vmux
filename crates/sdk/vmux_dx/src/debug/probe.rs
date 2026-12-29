@@ -1,6 +1,6 @@
 use super::DecideStep;
 use super::Failed;
-use super::IoWriter;
+use super::IoRequest;
 use super::queries::Facts;
 use super::requests::Run;
 use super::requests::RunPhase;
@@ -45,14 +45,13 @@ impl bevy_app::Plugin for ProbePlugin {
 fn prepare_frontend(
     mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
     facts: Facts,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         let Run { platform, .. } = request;
         if platform == "desktop" || *phase != RunPhase::Start || facts.pending(entity) {
             continue;
         }
-        let mut previous = None;
         if platform == "web" {
             let arguments = [
                 "-i",
@@ -63,10 +62,10 @@ fn prepare_frontend(
             ]
             .map(OsString::from)
             .to_vec();
-            io.request(
-                &mut sequence,
+            commands.spawn(IoRequest::from((
+                &mut *sequence,
                 entity,
-                &mut previous,
+                None,
                 SpawnProcess::new(
                     &settings.0,
                     &checkout.root.join("website"),
@@ -85,8 +84,7 @@ fn prepare_frontend(
                     arguments,
                 ),
                 (),
-                false,
-            );
+            )));
         }
         *phase = RunPhase::Execute;
     }
@@ -95,14 +93,13 @@ fn prepare_frontend(
 fn serve(
     mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
     facts: Facts,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         let Run { platform, .. } = request;
         if platform == "desktop" || *phase != RunPhase::Execute || facts.pending(entity) {
             continue;
         }
-        let mut previous = None;
         let config =
             crate::project_config::DxProjectConfig::load(&checkout.root).unwrap_or_default();
         let mobile_pkg = config
@@ -132,10 +129,10 @@ fn serve(
                 format!("--{platform}").into(),
             ]
         };
-        io.request(
-            &mut sequence,
+        commands.spawn(IoRequest::from((
+            &mut *sequence,
             entity,
-            &mut previous,
+            None,
             RunProcess::new(
                 &settings.0,
                 &cwd,
@@ -147,8 +144,7 @@ fn serve(
                 arguments,
             ),
             (),
-            false,
-        );
+        )));
         *phase = RunPhase::Done;
     }
 }
@@ -157,7 +153,7 @@ fn run_start_binary(
     mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
     facts: Facts,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, RunPhase::Start)
@@ -172,24 +168,26 @@ fn run_start_binary(
         if config.targets.uses_macos_app_bundle() {
             continue;
         }
-        let mut previous = None;
         if request.profile == "dev" {
-            io.request(
-                &mut sequence,
-                entity,
-                &mut previous,
-                InspectPath(
-                    crate::repository::CheckoutDirectory::from((checkout, "debug"))
-                        .0
-                        .join(".vmux-dev-ready"),
-                ),
-                PathSlot,
-                false,
+            let previous = Some(
+                commands
+                    .spawn(IoRequest::from((
+                        &mut *sequence,
+                        entity,
+                        None,
+                        InspectPath(
+                            crate::repository::CheckoutDirectory::from((checkout, "debug"))
+                                .0
+                                .join(".vmux-dev-ready"),
+                        ),
+                        PathSlot,
+                    )))
+                    .id(),
             );
-            io.request(
-                &mut sequence,
+            commands.spawn(IoRequest::from((
+                &mut *sequence,
                 entity,
-                &mut previous,
+                previous,
                 CaptureOutput::new(
                     &settings.0,
                     &checkout.root,
@@ -200,20 +198,19 @@ fn run_start_binary(
                 ),
                 CommitSlot,
                 true,
-            );
+            )));
         } else {
             let target = crate::repository::CheckoutDirectory::from((checkout, "release"))
                 .0
                 .join(config.targets.desktop_bin(&config.project.name));
-            io.request(
-                &mut sequence,
+            commands.spawn(IoRequest::from((
+                &mut *sequence,
                 entity,
-                &mut previous,
+                None,
                 InspectPath(target.clone()),
                 PathSlot,
-                false,
-            );
-            io.commands.entity(entity).insert(Target(target));
+            )));
+            commands.entity(entity).insert(Target(target));
         }
         *phase = RunPhase::Inspect;
         wake.0.wake_by_ref();
@@ -224,7 +221,7 @@ fn run_start(
     mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
     facts: Facts,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, RunPhase::Start) {
@@ -241,11 +238,10 @@ fn run_start(
             continue;
         }
         let previous_phase = *phase;
-        let mut previous = None;
         let product = match settings.0.product(&checkout.root) {
             Ok(product) => product,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
@@ -258,59 +254,64 @@ fn run_start(
             .collect();
         match profile.as_str() {
             "local" => {
-                io.request(
-                    &mut sequence,
-                    entity,
-                    &mut previous,
-                    InspectPath(
-                        crate::repository::CheckoutDirectory::from((checkout, "release")).0,
-                    ),
-                    DirectorySlot,
-                    false,
+                let previous = Some(
+                    commands
+                        .spawn(IoRequest::from((
+                            &mut *sequence,
+                            entity,
+                            None,
+                            InspectPath(
+                                crate::repository::CheckoutDirectory::from((checkout, "release")).0,
+                            ),
+                            DirectorySlot,
+                        )))
+                        .id(),
                 );
-                io.request(
-                    &mut sequence,
+                commands.spawn(IoRequest::from((
+                    &mut *sequence,
                     entity,
-                    &mut previous,
+                    previous,
                     CaptureOutput::new(&settings.0, &checkout.root, "git".into(), git_rev),
                     CommitSlot,
                     true,
-                );
+                )));
             }
             "dev" => {
                 let ready = crate::repository::CheckoutDirectory::from((checkout, "debug"))
                     .0
                     .join(".vmux-dev-ready");
-                io.request(
-                    &mut sequence,
-                    entity,
-                    &mut previous,
-                    InspectPath(ready),
-                    PathSlot,
-                    false,
+                let previous = Some(
+                    commands
+                        .spawn(IoRequest::from((
+                            &mut *sequence,
+                            entity,
+                            None,
+                            InspectPath(ready),
+                            PathSlot,
+                        )))
+                        .id(),
                 );
-                io.request(
-                    &mut sequence,
+                commands.spawn(IoRequest::from((
+                    &mut *sequence,
                     entity,
-                    &mut previous,
+                    previous,
                     CaptureOutput::new(&settings.0, &checkout.root, "git".into(), git_rev),
                     CommitSlot,
                     true,
-                );
+                )));
             }
             _ => {
                 let target = crate::repository::CheckoutDirectory::from((checkout, "release"))
                     .0
                     .join(format!("{}.app", product.value("VMUX_HOST_NAME")));
-                io.request(
-                    &mut sequence,
+                commands.spawn(IoRequest::from((
+                    &mut *sequence,
                     entity,
-                    &mut previous,
+                    None,
                     InspectPath(target.clone()),
                     PathSlot,
-                    false,
-                );
-                io.commands.entity(entity).insert(Target(target));
+                )));
+                commands.entity(entity).insert(Target(target));
             }
         }
         *phase = RunPhase::Inspect;
@@ -325,7 +326,7 @@ fn inspect_local(
     mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
     facts: Facts,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, RunPhase::Inspect) {
@@ -342,11 +343,10 @@ fn inspect_local(
             continue;
         }
         let previous_phase = *phase;
-        let mut previous = None;
         let config = match crate::project_config::DxProjectConfig::load(&checkout.root) {
             Ok(config) => config,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
@@ -368,7 +368,7 @@ fn inspect_local(
             continue;
         }
         if let Err(error) = settings.0.product(&checkout.root) {
-            io.commands
+            commands
                 .entity(entity)
                 .insert(Failed(Failure::message(error.to_string())));
             continue;
@@ -382,21 +382,20 @@ fn inspect_local(
             }
             Some(PathMetadata(Some(metadata))) if metadata.is_dir() => {}
             Some(PathMetadata(Some(_))) => {
-                io.commands.entity(entity).insert(Failed(Failure::message(
+                commands.entity(entity).insert(Failed(Failure::message(
                     "Local release target is not a directory",
                 )));
                 continue;
             }
             None => continue,
         }
-        io.request(
-            &mut sequence,
+        commands.spawn(IoRequest::from((
+            &mut *sequence,
             entity,
-            &mut previous,
+            None,
             ReadDirectory(crate::repository::CheckoutDirectory::from((checkout, "release")).0),
             EntriesSlot,
-            false,
-        );
+        )));
         *phase = RunPhase::Inputs;
 
         if *phase != previous_phase {

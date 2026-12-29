@@ -4,13 +4,13 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 
 use super::{
-    Compile, Complete, DecideStep, Failed, Io, IoBundle, Owner, Package, Phase, Purpose, Receipts,
-    Received, Scope, Version,
+    Compile, Complete, DecideStep, Failed, Io, IoBundle, Owner, Package, Phase, Purpose, Received,
+    Scope, Version,
 };
 use crate::execution::Failure;
-use crate::package::storage::cli_jobs::CreateTemporary;
+use crate::package::storage::cli_jobs::{CreateTemporary, Directory};
 use crate::platform::Host;
-use crate::storage_runtime::jobs::{Capture, ReadFile, ToolOutput};
+use crate::storage_runtime::jobs::{Capture, Done, FileBytes, ReadFile, ToolOutput};
 use crate::tooling::jobs::CreateDirectory;
 use crate::{CheckoutSettings, CheckoutSettingsItem};
 
@@ -128,7 +128,7 @@ fn prepare(
         (Without<Failed>, Without<Complete>),
     >,
     contexts: Query<CheckoutSettings>,
-    receipts: Receipts,
+    bytes_receipts: Query<(Entity, &Owner, &Io, &FileBytes), With<Received>>,
     mut commands: Commands,
 ) {
     for (entity, scope, package, mut phase) in &mut requests {
@@ -149,7 +149,7 @@ fn prepare(
                 ReadFile(checkout.root.join("Cargo.toml")),
             )));
         }
-        for (receipt, owner, purpose, bytes) in &receipts.bytes {
+        for (receipt, owner, purpose, bytes) in &bytes_receipts {
             if owner.0 != entity
                 || !matches!(purpose.purpose, Purpose::Version)
                 || *phase != Phase::Version
@@ -205,26 +205,27 @@ fn prepare(
 
 fn create_staging(
     mut requests: Query<
-        (Entity, &Scope, &Package, &mut Phase),
+        (Entity, &Scope, &Package, &mut Phase, Option<&Version>),
         (Without<Failed>, Without<Complete>),
     >,
     contexts: Query<CheckoutSettings>,
-    receipts: Receipts,
-    versions: Query<&Version>,
+    outputs: Query<(Entity, &Owner, &Io, &ToolOutput), With<Received>>,
+    done: Query<(Entity, &Owner, &Io, &Done), With<Received>>,
+    temporary: Query<(Entity, &Owner, &Io, &Directory), With<Received>>,
     mut commands: Commands,
 ) {
-    for (entity, scope, _package, mut phase) in &mut requests {
+    for (entity, scope, _package, mut phase, version) in &mut requests {
         let Ok(CheckoutSettingsItem { checkout, .. }) = contexts.get(scope.context) else {
             continue;
         };
-        for (receipt, owner, purpose, output) in &receipts.outputs {
+        for (receipt, owner, purpose, output) in &outputs {
             if owner.0 != entity
                 || !matches!(purpose.purpose, Purpose::Probe)
                 || *phase != Phase::Probe
             {
                 continue;
             }
-            let Ok(version) = versions.get(entity) else {
+            let Some(version) = version else {
                 continue;
             };
             if !output.0.status.success()
@@ -246,7 +247,7 @@ fn create_staging(
             }
             commands.entity(receipt).despawn();
         }
-        for (receipt, owner, purpose, _) in &receipts.done {
+        for (receipt, owner, purpose, _) in &done {
             if owner.0 != entity
                 || !matches!(purpose.purpose, Purpose::Directory)
                 || *phase != Phase::Directory
@@ -264,7 +265,7 @@ fn create_staging(
             )));
             commands.entity(receipt).despawn();
         }
-        for (receipt, owner, _, directory) in &receipts.temporary {
+        for (receipt, owner, _, directory) in &temporary {
             if owner.0 == entity && *phase == Phase::Temporary {
                 commands.entity(entity).insert(directory.clone());
                 *phase = Phase::SignBinary;

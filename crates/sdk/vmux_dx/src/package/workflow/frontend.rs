@@ -2,10 +2,10 @@ use super::Before;
 use super::Binaries;
 use super::Bundle;
 use super::DecideStep;
+use super::Scope;
 use super::Verify;
 use super::Web;
-use super::queries::Receipts;
-use super::queries::{CopyRequest, IoRequest};
+use super::queries::{ActiveRequest, CopyRequest, IoRequest, PendingFilter, ReplyRow};
 use super::state::Complete;
 use super::state::Directory;
 use super::state::Expected;
@@ -15,12 +15,16 @@ use super::state::Owner;
 use super::state::Phase;
 use super::state::Purpose;
 use super::state::PurposeKind;
+use super::state::Received;
 use super::state::Scanned;
 use super::state::Source;
 use crate::execution::Failure;
-use crate::package::storage::package_jobs::Hash;
+use crate::package::storage::package_jobs::{Fingerprint, Hash};
 use crate::repository::Checkout;
+use crate::storage_runtime::jobs::DirectoryEntries;
+use crate::storage_runtime::jobs::FileBytes;
 use crate::storage_runtime::jobs::Inspect;
+use crate::storage_runtime::jobs::PathMetadata;
 use crate::storage_runtime::jobs::ReadDirectory;
 use crate::storage_runtime::jobs::ReadFile;
 use crate::{CheckoutSettings, CheckoutSettingsItem};
@@ -52,7 +56,7 @@ impl bevy_app::Plugin for FrontendPlugin {
 }
 
 fn prepare_web(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<super::queries::RequestRow, ActiveRequest>,
     verifications: Query<&Verify>,
     webs: Query<&Web>,
     before: Query<&Before>,
@@ -142,23 +146,14 @@ fn prepare_web(
 }
 
 fn scan_web(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    receipts: Receipts,
-    sources: Query<&Source>,
+    mut requests: Query<(Entity, &Scope, &mut Phase, &Source), ActiveRequest>,
+    required: Query<ReplyRow<PathMetadata>, With<Received>>,
+    stamps: Query<ReplyRow<FileBytes>, With<Received>>,
+    pending: Query<&Owner, PendingFilter>,
     mut commands: Commands,
 ) {
-    let Receipts {
-        paths: required,
-        files: stamps,
-        entries: _entries,
-        pending,
-        ..
-    } = receipts;
-    for (entity, _, mut phase) in &mut requests {
+    for (entity, _, mut phase, source) in &mut requests {
         if pending.iter().any(|owner| owner.0 == entity) {
-            continue;
-        };
-        let Ok(source) = sources.get(entity) else {
             continue;
         };
         if *phase == Phase::Stamp {
@@ -227,24 +222,14 @@ fn scan_web(
 }
 
 fn scan_directories(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    receipts: Receipts,
-    sources: Query<&Source>,
+    mut requests: Query<(Entity, &Scope, &mut Phase), (ActiveRequest, With<Source>)>,
+    entries: Query<ReplyRow<DirectoryEntries>, With<Received>>,
+    pending: Query<&Owner, PendingFilter>,
     directories: Query<(Entity, &Cwd, &ChildOf), (With<Directory>, Without<Scanned>)>,
     mut commands: Commands,
 ) {
-    let Receipts {
-        paths: _required,
-        files: _stamps,
-        entries,
-        pending,
-        ..
-    } = receipts;
     for (entity, _, mut phase) in &mut requests {
         if pending.iter().any(|owner| owner.0 == entity) {
-            continue;
-        };
-        let Ok(_source) = sources.get(entity) else {
             continue;
         };
         if *phase != Phase::Scan {
@@ -299,7 +284,7 @@ fn scan_directories(
 struct Actual;
 
 fn hash_web(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<super::queries::RequestRow, ActiveRequest>,
     files: Query<(Entity, &Cwd, &Owner), With<File>>,
     mut commands: Commands,
 ) {
@@ -321,18 +306,14 @@ fn hash_web(
 }
 
 fn verify_web(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    receipts: Receipts,
+    mut requests: Query<(Entity, &Scope, &mut Phase, Has<Binaries>, Has<Before>), ActiveRequest>,
+    hashes: Query<ReplyRow<Fingerprint>, With<Received>>,
+    pending: Query<&Owner, PendingFilter>,
     files: Query<(Entity, &Cwd, &Owner, &Expected), With<File>>,
     actual: Query<(&Cwd, &Owner), With<Actual>>,
-    binaries: Query<(), With<Binaries>>,
-    before: Query<(), With<Before>>,
     mut commands: Commands,
 ) {
-    let Receipts {
-        hashes, pending, ..
-    } = receipts;
-    for (entity, _, mut phase) in &mut requests {
+    for (entity, _, mut phase, is_binaries, is_before) in &mut requests {
         if *phase != Phase::Verify || pending.iter().any(|owner| owner.0 == entity) {
             continue;
         };
@@ -365,9 +346,9 @@ fn verify_web(
             commands.entity(entity).insert(Failed(Failure::message(
                 "Stylesheet checksum or file coverage mismatch",
             )));
-        } else if binaries.contains(entity) {
+        } else if is_binaries {
             *phase = Phase::Copy;
-        } else if before.contains(entity) {
+        } else if is_before {
             *phase = Phase::Cef;
         } else {
             *phase = Phase::Done;
@@ -377,10 +358,10 @@ fn verify_web(
 }
 
 fn copy_binaries(
-    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    mut requests: Query<super::queries::RequestRow, ActiveRequest>,
     binaries: Query<(), With<Binaries>>,
     contexts: Query<CheckoutSettings>,
-    pending: Query<&Owner, super::queries::PendingFilter>,
+    pending: Query<&Owner, PendingFilter>,
     mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {

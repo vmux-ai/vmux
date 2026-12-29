@@ -3,16 +3,16 @@ use std::str;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use semver::Version;
 use toml::Value;
-use vmux_ecs::{JobWake, OperationState, Order};
+use vmux_ecs::JobWake;
 
 use crate::Settings;
 use crate::ci::storage::compiler_lint_jobs::{CompilerPayload, Prepare, Read};
-use crate::debug::jobs::{AcquiredLock, Done, FileBytes, RunProcess, ToolOutput};
+use crate::debug::jobs::{Done, FileBytes, RunProcess};
 use crate::debug::{
-    Complete, DebugIoJobPlugin, Facts, Failed, Io, IoWriter, Requested, Root, Sequence, Stage, Work,
+    Complete, DebugIoJobPlugin, Facts, Failed, Io, IoRequest, Requested, Root, Sequence, Stage,
+    Work,
 };
 use crate::execution::Failure;
 use crate::project_config::DxProjectConfig;
@@ -130,114 +130,10 @@ type RequestRow = (
 
 type RequestFilter = (With<Root>, Without<Io>, Without<Complete>, Without<Failed>);
 
-type FileRow = (
-    &'static FileBytes,
-    &'static Read,
-    &'static ChildOf,
-    &'static Order,
-    &'static OperationState,
-);
-
-#[derive(SystemParam)]
-struct Outputs<'w, 's> {
-    toolchain: Query<'w, 's, FileRow, (With<Io>, With<ToolchainFile>)>,
-    versions: Query<'w, 's, FileRow, (With<Io>, With<VersionFile>)>,
-    locks: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static AcquiredLock,
-            &'static ChildOf,
-            &'static Order,
-            &'static OperationState,
-        ),
-        (With<Io>, With<Lock>),
-    >,
-    capacities: Query<
-        'w,
-        's,
-        (
-            &'static ToolOutput,
-            &'static ChildOf,
-            &'static Order,
-            &'static OperationState,
-        ),
-        (With<Io>, With<CapacitySlot>),
-    >,
-    directories: Query<
-        'w,
-        's,
-        (&'static Prepare, &'static ChildOf, &'static OperationState),
-        (With<Io>, With<Directories>, With<Done>),
-    >,
-}
-
-impl Outputs<'_, '_> {
-    fn bytes<'a, R: Component>(
-        &self,
-        files: &'a Query<'_, '_, FileRow, (With<Io>, With<R>)>,
-        owner: Entity,
-    ) -> Option<&'a FileBytes> {
-        let mut latest = None;
-        for (value, _, parent, order, state) in files {
-            if parent.parent() != owner || *state != OperationState::Succeeded {
-                continue;
-            }
-            if latest
-                .as_ref()
-                .is_none_or(|(_, previous)| order.0 > *previous)
-            {
-                latest = Some((value, order.0));
-            }
-        }
-        Some(latest?.0)
-    }
-
-    fn lock(&self, owner: Entity) -> Option<(Entity, &AcquiredLock)> {
-        let mut latest = None;
-        for (entity, value, parent, order, state) in &self.locks {
-            if parent.parent() != owner || *state != OperationState::Succeeded {
-                continue;
-            }
-            if latest
-                .as_ref()
-                .is_none_or(|(_, _, previous)| order.0 > *previous)
-            {
-                latest = Some((entity, value, order.0));
-            }
-        }
-        let (entity, value, _) = latest?;
-        Some((entity, value))
-    }
-
-    fn capacity(&self, owner: Entity) -> Option<&ToolOutput> {
-        let mut latest = None;
-        for (value, parent, order, state) in &self.capacities {
-            if parent.parent() != owner || *state != OperationState::Succeeded {
-                continue;
-            }
-            if latest
-                .as_ref()
-                .is_none_or(|(_, previous)| order.0 > *previous)
-            {
-                latest = Some((value, order.0));
-            }
-        }
-        Some(latest?.0)
-    }
-
-    fn prepared(&self, owner: Entity) -> bool {
-        self.directories.iter().any(|(_, parent, state)| {
-            parent.parent() == owner && *state == OperationState::Succeeded
-        })
-    }
-}
-
 fn toolchain(
     mut requests: Query<RequestRow, RequestFilter>,
     configs: Query<&Configuration>,
-    mut io: IoWriter,
+    mut commands: Commands,
     wake: Res<JobWake>,
 ) {
     for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
@@ -259,10 +155,10 @@ fn toolchain(
         ]
         .map(OsString::from)
         .to_vec();
-        io.request(
-            &mut sequence,
+        commands.spawn(IoRequest::from((
+            &mut *sequence,
             entity,
-            &mut None,
+            None,
             RunProcess::new(
                 &settings.0,
                 &checkout.root,
@@ -274,8 +170,7 @@ fn toolchain(
                 args,
             ),
             (),
-            false,
-        );
+        )));
         *phase = Phase::Install;
         wake.0.wake_by_ref();
     }
@@ -285,7 +180,7 @@ fn install(
     mut requests: Query<RequestRow, RequestFilter>,
     facts: Facts,
     configs: Query<&Configuration>,
-    mut io: IoWriter,
+    mut commands: Commands,
     wake: Res<JobWake>,
 ) {
     for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
@@ -309,10 +204,10 @@ fn install(
             "--target-dir".into(),
             tools.join(".vmux/dylint-cargo").into_os_string(),
         ];
-        io.request(
-            &mut sequence,
+        commands.spawn(IoRequest::from((
+            &mut *sequence,
             entity,
-            &mut None,
+            None,
             RunProcess::new(
                 &settings.0,
                 &checkout.root,
@@ -324,8 +219,7 @@ fn install(
                 args,
             ),
             (),
-            false,
-        );
+        )));
         *phase = Phase::Fixtures;
         wake.0.wake_by_ref();
     }
@@ -335,7 +229,7 @@ fn fixtures(
     mut requests: Query<RequestRow, RequestFilter>,
     facts: Facts,
     configs: Query<&Configuration>,
-    mut io: IoWriter,
+    mut commands: Commands,
     wake: Res<JobWake>,
 ) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
@@ -360,10 +254,10 @@ fn fixtures(
                 "--locked".into(),
                 "--lib".into(),
             ];
-            io.request(
-                &mut sequence,
+            commands.spawn(IoRequest::from((
+                &mut *sequence,
                 entity,
-                &mut None,
+                None,
                 RunProcess::new(
                     &settings.0,
                     &checkout.root.join(&relative),
@@ -375,8 +269,7 @@ fn fixtures(
                     args,
                 ),
                 (),
-                false,
-            );
+            )));
         }
         *phase = Phase::Check;
         wake.0.wake_by_ref();
@@ -387,7 +280,7 @@ fn check(
     mut requests: Query<RequestRow, RequestFilter>,
     facts: Facts,
     configs: Query<&Configuration>,
-    mut io: IoWriter,
+    mut commands: Commands,
     wake: Res<JobWake>,
 ) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
@@ -418,10 +311,10 @@ fn check(
             } else {
                 args.extend(arguments.iter().cloned());
             }
-            io.request(
-                &mut sequence,
+            commands.spawn(IoRequest::from((
+                &mut *sequence,
                 entity,
-                &mut None,
+                None,
                 RunProcess::new(
                     &settings.0,
                     &checkout.root,
@@ -433,18 +326,17 @@ fn check(
                     args,
                 ),
                 (),
-                false,
-            );
+            )));
         }
         *phase = Phase::Done;
         wake.0.wake_by_ref();
     }
 }
 
-fn finish(mut requests: Query<RequestRow, RequestFilter>, facts: Facts, mut io: IoWriter) {
+fn finish(mut requests: Query<RequestRow, RequestFilter>, facts: Facts, mut commands: Commands) {
     for (entity, _, _, _, phase, _) in &mut requests {
         if *phase == Phase::Done && !facts.pending(entity) {
-            io.commands.entity(entity).insert(Complete);
+            commands.entity(entity).insert(Complete);
         }
     }
 }

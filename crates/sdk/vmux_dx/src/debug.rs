@@ -4,9 +4,8 @@ use std::process::Output;
 use std::sync::Arc;
 
 use bevy_app::{App, Update};
-use bevy_ecs::bundle::Bundle as EcsBundle;
+use bevy_ecs::bundle::{Bundle as EcsBundle, BundleFromComponents};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::{JobWake, OperationBundle, Order};
 use vmux_job::JobSet;
 
@@ -69,6 +68,7 @@ impl bevy_app::Plugin for DebugPlugin {
         app.init_resource::<ProcessEnvironment>()
             .add_message::<Notice>()
             .add_message::<ArtifactObserved>()
+            .add_observer(wake_on_io)
             .add_plugins((
                 (
                     CargoPlugin,
@@ -243,41 +243,59 @@ pub(super) struct Owner(pub(super) Entity);
 #[derive(Component)]
 pub struct Sequence(pub(super) u32);
 
-#[derive(SystemParam)]
-pub struct IoWriter<'w, 's> {
-    pub commands: Commands<'w, 's>,
-    pub wake: Option<Res<'w, JobWake>>,
+#[derive(Bundle)]
+pub struct IoRequest<J: Component, R: EcsBundle + BundleFromComponents> {
+    operation: OperationBundle,
+    io: Io,
+    job: J,
+    role: R,
+    order: Order,
+    parent: ChildOf,
+    after: After,
+    optional: Optional,
 }
 
-impl IoWriter<'_, '_> {
-    pub fn request<J: Component, R: EcsBundle>(
-        &mut self,
-        sequence: &mut Sequence,
-        owner: Entity,
-        previous: &mut Option<Entity>,
-        job: J,
-        role: R,
-        optional: bool,
-    ) {
-        let mut child = self.commands.spawn((
-            OperationBundle::named("dx.debug.io"),
-            Io,
+impl<J: Component, R: EcsBundle + BundleFromComponents>
+    From<(&mut Sequence, Entity, Option<Entity>, J, R)> for IoRequest<J, R>
+{
+    fn from(
+        (sequence, owner, previous, job, role): (&mut Sequence, Entity, Option<Entity>, J, R),
+    ) -> Self {
+        Self::from((sequence, owner, previous, job, role, false))
+    }
+}
+
+impl<J: Component, R: EcsBundle + BundleFromComponents>
+    From<(&mut Sequence, Entity, Option<Entity>, J, R, bool)> for IoRequest<J, R>
+{
+    fn from(
+        (sequence, owner, previous, job, role, optional): (
+            &mut Sequence,
+            Entity,
+            Option<Entity>,
+            J,
+            R,
+            bool,
+        ),
+    ) -> Self {
+        let order = Order(sequence.0);
+        sequence.0 += 1;
+        Self {
+            operation: OperationBundle::named("dx.debug.io"),
+            io: Io,
             job,
             role,
-            Order(sequence.0),
-            ChildOf(owner),
-        ));
-        sequence.0 += 1;
-        if let Some(previous) = *previous {
-            child.insert(After(previous));
+            order,
+            parent: ChildOf(owner),
+            after: After(previous),
+            optional: Optional(optional),
         }
-        if optional {
-            child.insert(Optional);
-        }
-        *previous = Some(child.id());
-        if let Some(wake) = &self.wake {
-            wake.0.wake_by_ref();
-        }
+    }
+}
+
+fn wake_on_io(_: On<Add<Io>>, wake: Option<Res<JobWake>>) {
+    if let Some(wake) = wake {
+        wake.0.wake_by_ref();
     }
 }
 
@@ -291,7 +309,7 @@ fn inspect_package(
     mut requests: Query<RequestRow<Run, RunPhase>, ActiveRequest>,
     facts: Facts,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, checkout, settings, mut phase, _sequence) in &mut requests {
         if !matches!(*phase, RunPhase::Inspect) {
@@ -310,7 +328,7 @@ fn inspect_package(
         let config = match DxProjectConfig::load(&checkout.root) {
             Ok(config) => config,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
@@ -323,7 +341,7 @@ fn inspect_package(
                     *phase = RunPhase::Execute;
                 }
                 Some(PathMetadata(Some(_))) => {
-                    io.commands.entity(entity).insert(Failed(Failure::message(
+                    commands.entity(entity).insert(Failed(Failure::message(
                         "Release binary target is not a regular file",
                     )));
                     continue;
@@ -336,7 +354,7 @@ fn inspect_package(
             continue;
         }
         if let Err(error) = settings.0.product(&checkout.root) {
-            io.commands
+            commands
                 .entity(entity)
                 .insert(Failed(Failure::message(error.to_string())));
             continue;
@@ -349,7 +367,7 @@ fn inspect_package(
             }
             Some(PathMetadata(Some(metadata))) if metadata.is_dir() => {}
             Some(PathMetadata(Some(_))) => {
-                io.commands.entity(entity).insert(Failed(Failure::message(
+                commands.entity(entity).insert(Failed(Failure::message(
                     "App bundle target is not a directory",
                 )));
                 continue;
@@ -367,7 +385,7 @@ fn collect_local_entries(
     mut requests: Query<RequestRow<Run, RunPhase>, ActiveRequest>,
     facts: Facts,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, request, checkout, settings, mut phase, _sequence) in &mut requests {
         if !matches!(*phase, RunPhase::Inputs) {
@@ -384,7 +402,7 @@ fn collect_local_entries(
         }
         let previous_phase = *phase;
         if let Err(error) = settings.0.product(&checkout.root) {
-            io.commands
+            commands
                 .entity(entity)
                 .insert(Failed(Failure::message(error.to_string())));
             continue;
@@ -397,14 +415,14 @@ fn collect_local_entries(
             let modified = match metadata.modified() {
                 Ok(modified) => modified,
                 Err(error) => {
-                    io.commands
+                    commands
                         .entity(entity)
                         .insert(Failed(Failure::message(error.to_string())));
                     failed = true;
                     break;
                 }
             };
-            io.commands.spawn((
+            commands.spawn((
                 LocalEntry {
                     path: path.clone(),
                     modified,

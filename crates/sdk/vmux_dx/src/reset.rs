@@ -9,7 +9,6 @@ use std::sync::atomic::AtomicBool;
 
 use bevy_app::{App, PreUpdate, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::{Cwd, JobWake, OperationState};
 use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, CancelToken,
@@ -140,54 +139,6 @@ struct Outcome<J, V> {
     result: Result<V, Failure>,
     _guard: Arc<Guard>,
     _job: PhantomData<fn() -> J>,
-}
-
-#[derive(SystemParam)]
-struct Receipts<'w, 's> {
-    metadata: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static Owner,
-            &'static Purpose,
-            &'static PathMetadata,
-        ),
-    >,
-    done: Query<'w, 's, (Entity, &'static Owner, &'static Purpose, &'static Done)>,
-    entries: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static Owner,
-            &'static Purpose,
-            &'static DirectoryEntries,
-        ),
-    >,
-    pending: Query<'w, 's, &'static Owner, (With<Io>, Without<Received>)>,
-}
-
-#[derive(SystemParam)]
-struct Layout<'w, 's> {
-    paths: Query<'w, 's, &'static Cwd>,
-    files: Query<
-        'w,
-        's,
-        (Entity, &'static Owner, &'static Cwd),
-        (With<Candidate>, Without<Submitted>),
-    >,
-    sessions: Query<'w, 's, &'static Owner, With<Session>>,
-    suffixes: Query<'w, 's, &'static Suffix>,
-    development: Query<'w, 's, (), With<Development>>,
-    enumerated: Query<'w, 's, (), With<Enumerated>>,
-}
-
-#[derive(SystemParam)]
-struct Lifetimes<'w, 's> {
-    rows: Query<'w, 's, (Entity, &'static Owner)>,
-    flights: Query<'w, 's, (&'static Owner, &'static Flight)>,
-    observations: Query<'w, 's, &'static Observation>,
 }
 
 fn collect<J, V, D>(
@@ -370,22 +321,21 @@ fn cancel(
 }
 
 fn wake(
-    mut requests: Query<(Entity, &PendingReset, &mut Phase), (Without<Failed>, Without<Complete>)>,
+    mut requests: Query<
+        (Entity, &PendingReset, &mut Phase, Option<&Observation>),
+        (Without<Failed>, Without<Complete>),
+    >,
     pending: Query<(&Owner, &OperationState), With<Io>>,
-    observations: Query<&Observation>,
-    facts: process_observation::Facts,
+    drained: Query<(), With<process_observation::Drained>>,
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    for (entity, _, phase) in &mut requests {
+    for (entity, _, phase, observation) in &mut requests {
         if *phase == Phase::Done {
             commands.entity(entity).insert(Complete);
             continue;
         }
-        if observations
-            .get(entity)
-            .is_ok_and(|observation| !facts.drained(observation.0))
-        {
+        if observation.is_some_and(|observation| !drained.contains(observation.0)) {
             continue;
         }
         if !pending
@@ -399,33 +349,34 @@ fn wake(
 
 fn finish(
     requests: Query<
-        (Entity, &PendingReset, Option<&ChildOf>, Option<&Failed>),
+        (
+            Entity,
+            &PendingReset,
+            Option<&Failed>,
+            Option<&Observation>,
+            Option<&Cwd>,
+        ),
         Or<(With<Failed>, With<Complete>)>,
     >,
-    lifetimes: Lifetimes,
-    facts: process_observation::Facts,
-    paths: Query<&Cwd>,
+    rows: Query<(Entity, &Owner)>,
+    flights: Query<(&Owner, &Flight)>,
+    drained: Query<(), With<process_observation::Drained>>,
     wake: Res<JobWake>,
     mut completions: MessageWriter<Completion>,
     mut commands: Commands,
 ) {
-    for (entity, request, _parent, failed) in &requests {
-        if lifetimes
-            .flights
+    for (entity, request, failed, observation, path) in &requests {
+        if flights
             .iter()
             .any(|(owner, flight)| owner.0 == entity && FlightPending::from(flight).0)
         {
             continue;
         }
-        if lifetimes
-            .observations
-            .get(entity)
-            .is_ok_and(|observation| !facts.drained(observation.0))
-        {
+        if observation.is_some_and(|observation| !drained.contains(observation.0)) {
             continue;
         }
         let mut remaining = false;
-        for (child, owner) in &lifetimes.rows {
+        for (child, owner) in &rows {
             if owner.0 == entity {
                 commands.entity(child).despawn();
                 remaining = true;
@@ -439,7 +390,7 @@ fn finish(
         let result = if let Some(error) = failed {
             Err(error.0.clone())
         } else {
-            if let Ok(path) = paths.get(entity) {
+            if let Some(path) = path {
                 println!("Layout reset: {}", path.0.display());
             }
             Ok(())

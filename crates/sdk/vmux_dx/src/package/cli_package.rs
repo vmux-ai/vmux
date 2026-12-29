@@ -5,7 +5,6 @@ use std::sync::atomic::AtomicBool;
 
 use bevy_app::{App, PreUpdate, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::{CreatedAt, JobWake, OperationState, Ready};
 use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, CancelToken,
@@ -124,30 +123,6 @@ struct Outcome<J, V> {
     result: Result<V, Failure>,
     _guard: Arc<Guard>,
     _job: PhantomData<fn() -> J>,
-}
-
-#[derive(SystemParam)]
-struct Receipts<'w, 's> {
-    bytes: Query<'w, 's, (Entity, &'static Owner, &'static Io, &'static FileBytes), With<Received>>,
-    outputs:
-        Query<'w, 's, (Entity, &'static Owner, &'static Io, &'static ToolOutput), With<Received>>,
-    done: Query<'w, 's, (Entity, &'static Owner, &'static Io, &'static Done), With<Received>>,
-    temporary:
-        Query<'w, 's, (Entity, &'static Owner, &'static Io, &'static Directory), With<Received>>,
-    pending: Query<'w, 's, &'static Owner, (With<Io>, Without<Received>)>,
-}
-
-#[derive(SystemParam)]
-struct Artifacts<'w, 's> {
-    staging: Query<'w, 's, &'static Directory>,
-    names: Query<'w, 's, &'static Name>,
-    published: Query<'w, 's, &'static Published>,
-    results: Query<
-        'w,
-        's,
-        (Has<Ready>, Option<&'static publication::Failed>),
-        With<publication::Drained>,
-    >,
 }
 
 fn collect<J, V, D>(

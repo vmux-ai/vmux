@@ -4,6 +4,7 @@ use super::CertificateDirectory;
 use super::CleanupPhase;
 use super::DecideStep;
 use super::Desktop;
+use super::GuardRef;
 use super::Keychain;
 use super::KeychainScope;
 use super::Observation;
@@ -18,25 +19,26 @@ use super::Staging;
 use super::Verify;
 use super::Web;
 use super::Witness;
-use super::queries::Lifetimes;
-use super::queries::Outcomes;
 use super::state::Arguments;
 use super::state::Failed;
 use super::state::Io;
 use super::state::Optional;
 use super::state::Owner;
 use super::state::Phase;
+use super::state::RecoveryFailure;
 use crate::Attempt;
 use crate::Completion;
 use crate::debug::jobs::{Flight, FlightPending};
 use crate::execution::Failure;
 use crate::package::publication;
+use crate::process_observation;
 use crate::steps::ProducedArtifacts;
 use crate::storage_runtime::jobs::ToolOutput;
 use bevy_app::App;
 use bevy_app::PreUpdate;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
+use std::sync::atomic::Ordering;
 use vmux_ecs::JobWake;
 use vmux_ecs::OperationState;
 
@@ -148,66 +150,32 @@ fn cancel(
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct Waiting<'w, 's> {
-    observations: Query<'w, 's, &'static Observation>,
-    processes: crate::process_observation::Facts<'w, 's>,
-    publications: Query<'w, 's, &'static Published>,
-    published: Query<'w, 's, (), With<publication::Drained>>,
-    guards: Query<
-        'w,
-        's,
-        (
-            &'static KeychainScope,
-            &'static CleanupPhase,
-            Has<ReleaseKeychain>,
-        ),
-    >,
-    flights: Query<'w, 's, (&'static Witness, &'static Flight)>,
-}
-
-impl Waiting<'_, '_> {
-    fn pending(&self, entity: Entity) -> bool {
-        if self
-            .observations
-            .get(entity)
-            .is_ok_and(|observation| !self.processes.drained(observation.0))
-        {
-            return true;
-        }
-        if self
-            .publications
-            .get(entity)
-            .is_ok_and(|publication| !self.published.contains(publication.0))
-        {
-            return true;
-        }
-        if self.guards.iter().any(|(scope, phase, released)| {
-            scope.owner == entity && released && *phase != CleanupPhase::Done
-        }) {
-            return true;
-        }
-        self.flights
-            .iter()
-            .any(|(witness, flight)| witness.owner == entity && FlightPending::from(flight).0)
-    }
-}
-
 fn wake(
     requests: Query<
-        Entity,
+        (Entity, Option<&Observation>, Option<&Published>),
         (
             With<Scope>,
             Without<Failed>,
             Without<super::state::Complete>,
         ),
     >,
-    waiting: Waiting,
+    processes: Query<(), With<process_observation::Drained>>,
+    published: Query<(), With<publication::Drained>>,
+    guards: Query<(&KeychainScope, &CleanupPhase, Has<ReleaseKeychain>)>,
+    flights: Query<(&Witness, &Flight)>,
     io: Query<(&Owner, &OperationState), With<Io>>,
     wake: Res<JobWake>,
 ) {
-    for entity in &requests {
-        if waiting.pending(entity) {
+    for (entity, observation, publication) in &requests {
+        if observation.is_some_and(|observation| !processes.contains(observation.0))
+            || publication.is_some_and(|publication| !published.contains(publication.0))
+            || guards.iter().any(|(scope, phase, released)| {
+                scope.owner == entity && released && *phase != CleanupPhase::Done
+            })
+            || flights
+                .iter()
+                .any(|(witness, flight)| witness.owner == entity && FlightPending::from(flight).0)
+        {
             continue;
         }
         if !io
@@ -221,22 +189,54 @@ fn wake(
 
 fn finish(
     requests: Query<
-        (Entity, &Scope, Option<&Failed>, Option<&Published>),
+        (
+            Entity,
+            &Scope,
+            Option<&Failed>,
+            Option<&Published>,
+            Has<Desktop>,
+            Option<&Observation>,
+            Option<&CleanupPhase>,
+            Option<&RecoveryFailure>,
+            Option<&GuardRef>,
+        ),
         Or<(With<Failed>, With<super::state::Complete>)>,
     >,
-    outcomes: Outcomes,
-    publications: Query<(), With<publication::Drained>>,
+    related: Query<(
+        Has<publication::Drained>,
+        Has<process_observation::Drained>,
+        Option<&SigningDirectory>,
+    )>,
     destinations: Query<(&ChildOf, &publication::Destination), With<vmux_ecs::Ready>>,
-    lifetimes: Lifetimes,
+    children: Query<(Entity, Option<&ChildOf>, Option<&Owner>, Option<&Flight>)>,
     wake: Res<JobWake>,
     mut completions: MessageWriter<Completion>,
     mut commands: Commands,
 ) {
-    for (entity, scope, error, published) in &requests {
-        if !lifetimes.drained(entity, outcomes.desktops.contains(entity)) {
+    for (entity, scope, error, published, desktop, observation, cleanup, recovery, guard_ref) in
+        &requests
+    {
+        if children.iter().any(|(_, _, owner, flight)| {
+            owner.is_some_and(|owner| owner.0 == entity)
+                && flight.is_some_and(|flight| FlightPending::from(flight).0)
+        }) {
             continue;
         }
-        if published.is_some_and(|published| !publications.contains(published.0)) {
+        if observation.is_some_and(|observation| {
+            !related
+                .get(observation.0)
+                .is_ok_and(|(_, drained, _)| drained)
+        }) {
+            continue;
+        }
+        if desktop && !cleanup.is_some_and(|phase| *phase == CleanupPhase::Done) {
+            continue;
+        }
+        if published.is_some_and(|published| {
+            !related
+                .get(published.0)
+                .is_ok_and(|(drained, _, _)| drained)
+        }) {
             continue;
         };
         let mut artifacts = Vec::new();
@@ -248,8 +248,8 @@ fn finish(
             }
         }
         let mut remaining = false;
-        for (child, parent) in &lifetimes.rows {
-            if parent.parent() == entity
+        for (child, parent, _, _) in &children {
+            if parent.is_some_and(|parent| parent.parent() == entity)
                 && !published.is_some_and(|publication| publication.0 == child)
             {
                 commands.entity(child).despawn();
@@ -264,8 +264,29 @@ fn finish(
         if let Some(publication) = published {
             commands.entity(publication.0).despawn();
         }
-        let result = outcomes.result(entity, error);
-        if result.is_ok() && outcomes.desktops.contains(entity) {
+        let result = if let Some(error) = error {
+            if let Some(recovery) = recovery {
+                let path = match guard_ref
+                    .and_then(|reference| related.get(reference.0).ok())
+                    .and_then(|(_, _, directory)| directory)
+                {
+                    Some(directory) => {
+                        directory.0.retention().store(true, Ordering::Release);
+                        directory.0.path().display().to_string()
+                    }
+                    None => String::new(),
+                };
+                Err(error.0.clone().context(&format!(
+                    "Keychain cleanup failed: {}; retained {}",
+                    recovery.0, path
+                )))
+            } else {
+                Err(error.0.clone())
+            }
+        } else {
+            Ok(())
+        };
+        if result.is_ok() && desktop {
             commands.entity(entity).insert(ProducedArtifacts(artifacts));
         }
         completions.write(Completion {
@@ -274,8 +295,8 @@ fn finish(
             attempt: scope.attempt,
             result,
         });
-        if let Some(guard) = outcomes.keys.entity(entity) {
-            commands.entity(guard).despawn();
+        if let Some(guard) = guard_ref {
+            commands.entity(guard.0).despawn();
         }
         commands.entity(entity).remove::<(
             Scope,

@@ -1,7 +1,7 @@
 use super::Complete;
 use super::DecideStep;
 use super::Failed;
-use super::IoWriter;
+use super::IoRequest;
 use super::Owner;
 use super::Root;
 use super::Sequence;
@@ -57,7 +57,7 @@ fn copy_resources(
     destinations: Query<&Destination>,
     drafts: Query<&Layout, With<Draft>>,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, BundlePhase::Resources) {
@@ -71,7 +71,7 @@ fn copy_resources(
         let product = match settings.0.product(&checkout.root) {
             Ok(product) => product,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
@@ -80,14 +80,13 @@ fn copy_resources(
         let config = match crate::project_config::DxProjectConfig::load(&checkout.root) {
             Ok(config) => config,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
             }
         };
         let debug = crate::repository::CheckoutDirectory::from((checkout, "debug")).0;
-        let mut previous = None;
         let app_icon = config
             .packaging
             .as_ref()
@@ -103,40 +102,49 @@ fn copy_resources(
             continue;
         };
         let contents = layout.app.join("Contents");
-        io.request(
-            &mut sequence,
-            entity,
-            &mut previous,
-            CopyFile(
-                product.value("VMUX_HOST_ICON").into(),
-                contents.join("Resources").join(app_icon),
-            ),
-            (),
-            false,
+        let mut previous = Some(
+            commands
+                .spawn(IoRequest::from((
+                    &mut *sequence,
+                    entity,
+                    None,
+                    CopyFile(
+                        product.value("VMUX_HOST_ICON").into(),
+                        contents.join("Resources").join(app_icon),
+                    ),
+                    (),
+                )))
+                .id(),
         );
-        io.request(
-            &mut sequence,
-            entity,
-            &mut previous,
-            CopyFile(
-                product.value("VMUX_HOST_TRAY_ICON").into(),
-                contents.join("Resources").join(tray_icon),
-            ),
-            (),
-            false,
+        previous = Some(
+            commands
+                .spawn(IoRequest::from((
+                    &mut *sequence,
+                    entity,
+                    previous,
+                    CopyFile(
+                        product.value("VMUX_HOST_TRAY_ICON").into(),
+                        contents.join("Resources").join(tray_icon),
+                    ),
+                    (),
+                )))
+                .id(),
         );
         if let Some(desktop) = config.targets.desktop.as_ref() {
             for helper in &desktop.helpers {
-                io.request(
-                    &mut sequence,
-                    entity,
-                    &mut previous,
-                    CopyFile(
-                        debug.join(&helper.bin),
-                        contents.join("MacOS").join(&helper.bin),
-                    ),
-                    (),
-                    false,
+                previous = Some(
+                    commands
+                        .spawn(IoRequest::from((
+                            &mut *sequence,
+                            entity,
+                            previous,
+                            CopyFile(
+                                debug.join(&helper.bin),
+                                contents.join("MacOS").join(&helper.bin),
+                            ),
+                            (),
+                        )))
+                        .id(),
                 );
             }
         }
@@ -154,7 +162,7 @@ fn configure_service(
     destinations: Query<&Destination>,
     drafts: Query<&Layout, With<Draft>>,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, BundlePhase::ServicePlist) {
@@ -168,14 +176,13 @@ fn configure_service(
         let product = match settings.0.product(&checkout.root) {
             Ok(product) => product,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
             }
         };
         let _debug = crate::repository::CheckoutDirectory::from((checkout, "debug")).0;
-        let mut previous = None;
 
         let Ok(layout) = destinations.get(entity).and_then(|d| drafts.get(d.0)) else {
             continue;
@@ -184,38 +191,36 @@ fn configure_service(
         let service_name = match serde_json::to_string(product.value("VMUX_HOST_SERVICE_NAME")) {
             Ok(name) => name,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
             }
         };
-        io.request(
-            &mut sequence,
-            entity,
-            &mut previous,
-            CopyFile(plist.clone(), service_plist.clone()),
-            (),
-            false,
+        let mut previous = Some(
+            commands
+                .spawn(IoRequest::from((
+                    &mut *sequence,
+                    entity,
+                    None,
+                    CopyFile(plist.clone(), service_plist.clone()),
+                    (),
+                )))
+                .id(),
         );
         for key in ["CFBundleExecutable", "CFBundleName", "CFBundleDisplayName"] {
             let update = format!("Set :{key} {service_name}");
-            io.request(
-                &mut sequence,
-                entity,
-                &mut previous,
-                CaptureOutput::new(
-                    &settings.0,
-                    &checkout.root,
-                    settings
-                        .0
-                        .get("PLIST_BUDDY")
-                        .unwrap_or(OsStr::new("/usr/libexec/PlistBuddy"))
-                        .to_owned(),
-                    vec!["-c".into(), update.into(), service_plist.as_os_str().into()],
-                ),
-                (),
-                false,
+            let program = settings
+                .0
+                .get("PLIST_BUDDY")
+                .unwrap_or(OsStr::new("/usr/libexec/PlistBuddy"))
+                .to_owned();
+            let args = vec!["-c".into(), update.into(), service_plist.as_os_str().into()];
+            let job = CaptureOutput::new(&settings.0, &checkout.root, program, args);
+            previous = Some(
+                commands
+                    .spawn(IoRequest::from((&mut *sequence, entity, previous, job, ())))
+                    .id(),
             );
         }
         for update in [
@@ -225,22 +230,17 @@ fn configure_service(
             ),
             "Set :LSUIElement true".into(),
         ] {
-            io.request(
-                &mut sequence,
-                entity,
-                &mut previous,
-                CaptureOutput::new(
-                    &settings.0,
-                    &checkout.root,
-                    settings
-                        .0
-                        .get("PLIST_BUDDY")
-                        .unwrap_or(OsStr::new("/usr/libexec/PlistBuddy"))
-                        .to_owned(),
-                    vec!["-c".into(), update.into(), service_plist.as_os_str().into()],
-                ),
-                (),
-                false,
+            let program = settings
+                .0
+                .get("PLIST_BUDDY")
+                .unwrap_or(OsStr::new("/usr/libexec/PlistBuddy"))
+                .to_owned();
+            let args = vec!["-c".into(), update.into(), service_plist.as_os_str().into()];
+            let job = CaptureOutput::new(&settings.0, &checkout.root, program, args);
+            previous = Some(
+                commands
+                    .spawn(IoRequest::from((&mut *sequence, entity, previous, job, ())))
+                    .id(),
             );
         }
         *phase = BundlePhase::Service;
@@ -258,7 +258,7 @@ fn bundle_service(
     destinations: Query<&Destination>,
     drafts: Query<&Layout, With<Draft>>,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, _, checkout, settings, mut phase, _sequence) in &mut requests {
         if !matches!(*phase, BundlePhase::Service) {
@@ -272,7 +272,7 @@ fn bundle_service(
         let _product = match settings.0.product(&checkout.root) {
             Ok(product) => product,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
@@ -281,7 +281,7 @@ fn bundle_service(
         let config = match crate::project_config::DxProjectConfig::load(&checkout.root) {
             Ok(config) => config,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
@@ -302,8 +302,7 @@ fn bundle_service(
         let Ok(root) = roots.get(entity) else {
             continue;
         };
-        let signature = io
-            .commands
+        let signature = commands
             .spawn((
                 Signature {
                     path: layout.service.clone(),
@@ -330,8 +329,7 @@ fn bundle_service(
         .into_iter()
         .enumerate()
         {
-            io.commands
-                .spawn((Input(path), Order(order as u32), ChildOf(signature)));
+            commands.spawn((Input(path), Order(order as u32), ChildOf(signature)));
         }
         *phase = BundlePhase::ServiceWait;
 
@@ -346,7 +344,7 @@ fn bundle_wait(
     facts: Facts,
     signatures: Query<(&ChildOf, Option<&Complete>, Option<&Failed>), With<Sources>>,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, BundlePhase::ServiceWait | BundlePhase::Wait) {
@@ -358,12 +356,11 @@ fn bundle_wait(
         }
         let previous_phase = *phase;
         if let Err(error) = settings.0.product(&checkout.root) {
-            io.commands
+            commands
                 .entity(entity)
                 .insert(Failed(Failure::message(error.to_string())));
             continue;
         }
-        let mut previous = None;
 
         let mut pending = false;
         for (parent, complete, failed) in &signatures {
@@ -371,7 +368,7 @@ fn bundle_wait(
                 continue;
             }
             if let Some(failed) = failed {
-                io.commands.entity(entity).insert(failed.clone());
+                commands.entity(entity).insert(failed.clone());
                 pending = true;
                 break;
             }
@@ -381,13 +378,13 @@ fn bundle_wait(
             continue;
         }
         if *phase == BundlePhase::Wait {
-            io.commands.entity(entity).insert(Complete);
+            commands.entity(entity).insert(Complete);
             continue;
         }
-        io.request(
-            &mut sequence,
+        commands.spawn(IoRequest::from((
+            &mut *sequence,
             entity,
-            &mut previous,
+            None,
             CaptureOutput::new(
                 &settings.0,
                 &checkout.root,
@@ -399,8 +396,7 @@ fn bundle_wait(
                 ["--print", "target-libdir"].map(OsString::from).into(),
             ),
             StdlibSlot,
-            false,
-        );
+        )));
         *phase = BundlePhase::Desktop;
 
         if *phase != previous_phase {
@@ -416,7 +412,7 @@ fn bundle_desktop(
     destinations: Query<&Destination>,
     drafts: Query<&Layout, With<Draft>>,
     wake: Res<JobWake>,
-    mut io: IoWriter,
+    mut commands: Commands,
 ) {
     for (entity, _, checkout, settings, mut phase, _sequence) in &mut requests {
         if !matches!(*phase, BundlePhase::Desktop) {
@@ -430,7 +426,7 @@ fn bundle_desktop(
         let _product = match settings.0.product(&checkout.root) {
             Ok(product) => product,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
@@ -439,7 +435,7 @@ fn bundle_desktop(
         let config = match crate::project_config::DxProjectConfig::load(&checkout.root) {
             Ok(config) => config,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
@@ -464,8 +460,7 @@ fn bundle_desktop(
             continue;
         };
         let binary = layout.app.join("Contents/MacOS").join(&desktop_bin);
-        let signature = io
-            .commands
+        let signature = commands
             .spawn((
                 Signature {
                     path: layout.app.clone(),
@@ -487,8 +482,7 @@ fn bundle_desktop(
             ))
             .id();
         for path in [debug.join("deps"), stdlib.trim().into()] {
-            io.commands
-                .spawn((Rpath(path), Order(0), ChildOf(signature)));
+            commands.spawn((Rpath(path), Order(0), ChildOf(signature)));
         }
         let mut inputs = vec![debug.join(&desktop_bin)];
         if let Some(desktop) = config.targets.desktop.as_ref() {
@@ -502,8 +496,7 @@ fn bundle_desktop(
             debug.join(".vmux-dev-service-signed"),
         ]);
         for (order, path) in inputs.into_iter().enumerate() {
-            io.commands
-                .spawn((Input(path), Order(order as u32), ChildOf(signature)));
+            commands.spawn((Input(path), Order(order as u32), ChildOf(signature)));
         }
         *phase = BundlePhase::Wait;
 

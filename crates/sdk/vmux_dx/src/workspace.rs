@@ -4,9 +4,8 @@ use std::path::PathBuf;
 
 use bevy_app::{App, PreStartup};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::{Active, Order};
-use vmux_feature::cli::{CliArgumentManifest, CliCommandManifest};
+use vmux_feature::cli::CliArgumentManifest;
 use vmux_feature::manifest::{FeatureManifest, ManifestLocation};
 
 pub use metadata::Executable;
@@ -178,65 +177,6 @@ pub(super) struct Validated;
 pub struct Dispatch {
     pub provider: Entity,
     pub arguments: Vec<OsString>,
-}
-
-#[derive(SystemParam)]
-pub(super) struct Catalog<'w, 's> {
-    pub(super) children: Query<'w, 's, &'static Children>,
-    pub(super) commands: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static Command,
-            &'static Name,
-            &'static Order,
-            &'static ChildOf,
-        ),
-    >,
-    pub(super) arguments: Query<'w, 's, (&'static Argument, &'static Order, &'static ChildOf)>,
-}
-
-impl Catalog<'_, '_> {
-    pub(super) fn command(&self, entity: Entity) -> Option<CliCommandManifest> {
-        let (_, command, name, _, _) = self.commands.get(entity).ok()?;
-        let mut children = Vec::new();
-        let mut declarations = Vec::new();
-        if let Ok(owned) = self.children.get(entity) {
-            for child in owned.iter() {
-                if let Ok(command) = self.commands.get(child) {
-                    children.push(command);
-                }
-                if let Ok(argument) = self.arguments.get(child) {
-                    declarations.push(argument);
-                }
-            }
-        }
-        children.sort_by_key(|(_, _, _, order, _)| order.0);
-        declarations.sort_by_key(|(_, order, _)| order.0);
-        let mut arguments = Vec::new();
-        for (argument, _, _) in declarations {
-            arguments.push(argument.0.clone());
-        }
-        let mut commands = Vec::new();
-        for (child, _, _, _, _) in children {
-            if let Some(child_manifest) = self.command(child) {
-                commands.push(child_manifest);
-            }
-        }
-        Some(CliCommandManifest {
-            id: command.id.clone(),
-            name: name.as_str().into(),
-            about: command.about.clone(),
-            hidden: command.hidden,
-            subcommand_required: command.required,
-            tool: None,
-            default_timeout_secs: None,
-            command_fallback: false,
-            arguments,
-            commands,
-        })
-    }
 }
 
 fn seed(input: Single<&Input>, mut failure: Single<&mut Failure>, mut commands: Commands) {

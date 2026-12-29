@@ -47,10 +47,10 @@ pub(super) struct CleanupWitness;
 pub(super) struct Reaping(pub(super) vmux_job::blocking::BlockingTask<()>);
 
 #[derive(Component, Clone)]
-pub(super) struct After(pub(super) Entity);
+pub(super) struct After(pub(super) Option<Entity>);
 
 #[derive(Component)]
-pub(super) struct Optional;
+pub(super) struct Optional(pub(super) bool);
 
 #[derive(Component)]
 pub(super) struct CapacitySlot;

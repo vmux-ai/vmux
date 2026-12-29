@@ -9,7 +9,7 @@ use vmux_ecs::{Cwd, JobWake, OperationState, Order};
 
 use crate::Settings;
 use crate::debug::jobs::{CreateDirectory, ProbeOutput, ProbeProcess, RunProcess, ToolOutput};
-use crate::debug::{Complete, Facts, Failed, Io, IoWriter, Root, Sequence, Stage, Work};
+use crate::debug::{Complete, Facts, Failed, Io, IoRequest, Root, Sequence, Stage, Work};
 use crate::execution::Failure;
 use crate::platform::CefSdkCacheDir;
 use crate::repository::Checkout;
@@ -110,12 +110,16 @@ type OutputFilter = (
     )>,
 );
 
-fn prepare(mut requests: Query<RequestRow, RequestFilter>, mut io: IoWriter, wake: Res<JobWake>) {
+fn prepare(
+    mut requests: Query<RequestRow, RequestFilter>,
+    mut commands: Commands,
+    wake: Res<JobWake>,
+) {
     for (entity, request, checkout, mut settings, mut phase, _) in &mut requests {
         if *phase != Phase::Start {
             continue;
         }
-        io.commands.entity(entity).insert(Original(
+        commands.entity(entity).insert(Original(
             settings.0.get("CARGO_INCREMENTAL").map(OsStr::to_owned),
         ));
         let incremental = settings
@@ -138,7 +142,7 @@ fn prepare(mut requests: Query<RequestRow, RequestFilter>, mut io: IoWriter, wak
         let executable = match env::current_exe() {
             Ok(executable) => executable,
             Err(error) => {
-                io.commands
+                commands
                     .entity(entity)
                     .insert(Failed(Failure::message(error.to_string())));
                 continue;
@@ -165,7 +169,11 @@ fn prepare(mut requests: Query<RequestRow, RequestFilter>, mut io: IoWriter, wak
     }
 }
 
-fn cache(mut requests: Query<RequestRow, RequestFilter>, mut io: IoWriter, wake: Res<JobWake>) {
+fn cache(
+    mut requests: Query<RequestRow, RequestFilter>,
+    mut commands: Commands,
+    wake: Res<JobWake>,
+) {
     for (entity, _, checkout, mut settings, mut phase, mut sequence) in &mut requests {
         if *phase != Phase::Cache {
             continue;
@@ -176,7 +184,7 @@ fn cache(mut requests: Query<RequestRow, RequestFilter>, mut io: IoWriter, wake:
                 let home = match settings.0.required("HOME") {
                     Ok(home) => PathBuf::from(home),
                     Err(error) => {
-                        io.commands
+                        commands
                             .entity(entity)
                             .insert(Failed(Failure::from_error(error)));
                         continue;
@@ -195,23 +203,26 @@ fn cache(mut requests: Query<RequestRow, RequestFilter>, mut io: IoWriter, wake:
         settings.0.remove("CEF_PATH");
         let mut previous = None;
         if let Some(cache) = cache {
-            io.request(
-                &mut sequence,
-                entity,
-                &mut previous,
-                CreateDirectory(cache.clone()),
-                (),
-                false,
+            previous = Some(
+                commands
+                    .spawn(IoRequest::from((
+                        &mut *sequence,
+                        entity,
+                        previous,
+                        CreateDirectory(cache.clone()),
+                        (),
+                    )))
+                    .id(),
             );
             settings.0.set("CEF_PATH", cache.as_os_str());
         }
         if settings.0.get("VMUX_DISABLE_SCCACHE") == Some(OsStr::new("1")) {
             *phase = Phase::Execute;
         } else {
-            io.request(
-                &mut sequence,
+            commands.spawn(IoRequest::from((
+                &mut *sequence,
                 entity,
-                &mut previous,
+                previous,
                 ProbeProcess {
                     environment: settings.0.clone(),
                     cwd: checkout.root.clone(),
@@ -219,8 +230,7 @@ fn cache(mut requests: Query<RequestRow, RequestFilter>, mut io: IoWriter, wake:
                     arguments: vec!["--version".into()],
                 },
                 (Slot, ProbeSlot),
-                false,
-            );
+            )));
             *phase = Phase::VersionProbe;
         }
         wake.0.wake_by_ref();
@@ -234,7 +244,7 @@ fn probe_version(
         (&ProbeOutput, &Order, &ChildOf, &OperationState),
         (With<Io>, With<Slot>, With<ProbeSlot>),
     >,
-    mut io: IoWriter,
+    mut commands: Commands,
     wake: Res<JobWake>,
 ) {
     for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
@@ -257,10 +267,10 @@ fn probe_version(
                 .get("RUSTC")
                 .unwrap_or(OsStr::new("rustc"))
                 .to_owned();
-            io.request(
-                &mut sequence,
+            commands.spawn(IoRequest::from((
+                &mut *sequence,
                 entity,
-                &mut None,
+                None,
                 ProbeProcess {
                     environment: settings.0.clone(),
                     cwd: checkout.root.clone(),
@@ -268,8 +278,7 @@ fn probe_version(
                     arguments: vec![compiler, "-vV".into()],
                 },
                 (Slot, ProbeSlot),
-                false,
-            );
+            )));
             *phase = Phase::CompilerProbe;
         } else {
             *phase = Phase::Execute;
@@ -322,7 +331,7 @@ fn probe_compiler(
 fn execute(
     mut requests: Query<RequestRow, RequestFilter>,
     facts: Facts,
-    mut io: IoWriter,
+    mut commands: Commands,
     wake: Res<JobWake>,
 ) {
     for (entity, request, checkout, mut settings, mut phase, mut sequence) in &mut requests {
@@ -356,14 +365,13 @@ fn execute(
                 .unwrap_or(arguments.len());
             arguments.insert(insert_at, OsString::from("--message-format=json"));
         }
-        io.request(
-            &mut sequence,
+        commands.spawn(IoRequest::from((
+            &mut *sequence,
             entity,
-            &mut None,
+            None,
             RunProcess::new(&settings.0, &checkout.root, program, arguments),
             (),
-            false,
-        );
+        )));
         if matches!(
             request
                 .arguments
@@ -372,7 +380,7 @@ fn execute(
             Some("bench" | "build" | "check" | "clippy" | "doc" | "rustc" | "test")
         ) && settings.0.get("CI") != Some(OsStr::new("true"))
         {
-            io.commands.spawn((
+            commands.spawn((
                 Name::new(checkout.root.display().to_string()),
                 Cwd(checkout.root.clone()),
                 Directory,

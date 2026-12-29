@@ -31,15 +31,6 @@ impl bevy_app::Plugin for MaterializePlugin {
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct Results<'w, 's> {
-    checkout_print_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<CheckoutPrintSlot>>,
-    checkout_tree_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<CheckoutTreeSlot>>,
-    date_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<DateSlot>>,
-    commit_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<CommitSlot>>,
-    checkout_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<CheckoutSlot>>,
-}
-
 #[derive(Component)]
 #[require(CheckoutPhase)]
 struct Checkout {
@@ -159,13 +150,13 @@ fn checkout_tree(
         ActiveRoot,
     >,
     mut commands: Commands,
-    results: Results,
+    checkout_tree_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<CheckoutTreeSlot>>,
 ) {
     for (entity, context, settings, request, mut phase, mut sequence) in &mut requests {
         if *phase != CheckoutPhase::Tree {
             continue;
         }
-        let Some(result) = LatestRead::from((&results.checkout_tree_slot_captured, entity))
+        let Some(result) = LatestRead::from((&checkout_tree_slot_captured, entity))
             .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
@@ -210,13 +201,13 @@ fn checkout_date(
         ActiveRoot,
     >,
     mut commands: Commands,
-    results: Results,
+    date_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<DateSlot>>,
 ) {
     for (entity, context, settings, request, mut phase, mut sequence) in &mut requests {
         if *phase != CheckoutPhase::Date {
             continue;
         }
-        let Some(result) = LatestRead::from((&results.date_slot_captured, entity))
+        let Some(result) = LatestRead::from((&date_slot_captured, entity))
             .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
@@ -274,13 +265,13 @@ fn checkout_commit(
         ActiveRoot,
     >,
     mut commands: Commands,
-    results: Results,
+    commit_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<CommitSlot>>,
 ) {
     for (entity, context, settings, mut request, mut phase, mut sequence) in &mut requests {
         if *phase != CheckoutPhase::Commit {
             continue;
         }
-        let Some(result) = LatestRead::from((&results.commit_slot_captured, entity))
+        let Some(result) = LatestRead::from((&commit_slot_captured, entity))
             .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
@@ -334,11 +325,12 @@ fn checkout_finish(
         ActiveRoot,
     >,
     mut commands: Commands,
-    results: Results,
+    checkout_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<CheckoutSlot>>,
+    checkout_print_slot_written: Query<'_, '_, ReadRow<Written>, ReadFilter<CheckoutPrintSlot>>,
 ) {
     for (entity, _, _, request, mut phase, mut sequence) in &mut requests {
         if *phase == CheckoutPhase::Checkout {
-            let Some(result) = LatestRead::from((&results.checkout_slot_captured, entity))
+            let Some(result) = LatestRead::from((&checkout_slot_captured, entity))
                 .0
                 .map(|c| CapturedText::try_from(c).map(|text| text.0))
             else {
@@ -356,7 +348,7 @@ fn checkout_finish(
             )));
             *phase = CheckoutPhase::Printed;
         } else if *phase == CheckoutPhase::Printed
-            && LatestRead::from((&results.checkout_print_slot_written, entity))
+            && LatestRead::from((&checkout_print_slot_written, entity))
                 .0
                 .is_some()
         {
