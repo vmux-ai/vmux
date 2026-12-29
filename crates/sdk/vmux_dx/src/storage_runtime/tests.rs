@@ -1,7 +1,10 @@
 use std::fs::{self, File, FileTimes};
 use std::os::unix::fs::PermissionsExt;
+#[cfg(unix)]
+use std::os::unix::fs::symlink;
 use std::path::PathBuf;
-use std::time::{Duration, SystemTime};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime};
 use vmux_ecs::time::TimePlugin;
 
 use bevy_app::App;
@@ -162,7 +165,7 @@ impl Fixture {
                     Loan(None),
                 ));
         }
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             app.update();
             if let Some(CliOutcome(Ok(code))) = app.world().get::<CliOutcome>(operation) {
@@ -174,11 +177,8 @@ impl Fixture {
                 }
                 return *code;
             }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "storage request did not settle"
-            );
-            std::thread::park_timeout(Duration::from_millis(1));
+            assert!(Instant::now() < deadline, "storage request did not settle");
+            thread::park_timeout(Duration::from_millis(1));
         }
     }
 
@@ -365,18 +365,18 @@ fn symlinks_do_not_expose_external_directories_to_cleanup() {
     let outside = fixture.checkout.root.join("user-data");
     fs::create_dir(&outside).unwrap();
     fs::write(outside.join("important"), "user data").unwrap();
-    std::os::unix::fs::symlink(&outside, fixture.checkout.target.join("debug/examples")).unwrap();
+    symlink(&outside, fixture.checkout.target.join("debug/examples")).unwrap();
     assert_eq!(fixture.run(Spec::clean(true)), 0);
     assert_eq!(
         fs::read_to_string(outside.join("important")).unwrap(),
         "user data"
     );
     let link = fixture.checkout.root.join("target-link");
-    std::os::unix::fs::symlink(&fixture.checkout.target, &link).unwrap();
+    symlink(&fixture.checkout.target, &link).unwrap();
     fixture.checkout.target = link;
     assert_ne!(fixture.run(Spec::clean(true)), 0);
     let dangling = fixture.checkout.root.join("dangling-target");
-    std::os::unix::fs::symlink(fixture.checkout.root.join("missing"), &dangling).unwrap();
+    symlink(fixture.checkout.root.join("missing"), &dangling).unwrap();
     fixture.checkout.target = dangling;
     assert_ne!(fixture.run(Spec::clean(true)), 0);
 }

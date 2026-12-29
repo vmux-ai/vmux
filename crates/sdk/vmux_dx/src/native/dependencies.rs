@@ -1,6 +1,8 @@
+use std::env;
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::process;
 
 pub(crate) use doctor::Doctor;
 pub(crate) use toolchains::{DioxusBinary, DioxusInstaller, TailwindInstaller};
@@ -238,7 +240,7 @@ impl NativeDependencies {
             return Ok(());
         }
         let architecture = Host::BINARYEN_ARCHITECTURE;
-        let temporary = Temporary::create(&std::env::temp_dir(), "vmux-binaryen")?;
+        let temporary = Temporary::create(&env::temp_dir(), "vmux-binaryen")?;
         let archive = temporary.path().join("binaryen.tar.gz");
         probe.download(
             &format!("https://github.com/WebAssembly/binaryen/releases/download/version_{version}/binaryen-version_{version}-{architecture}.tar.gz"),
@@ -269,7 +271,7 @@ impl CargoEnvironment {
             self.0.checkout.target.as_os_str(),
         );
         self.0
-            .env_set("VMUX_TARGET_LOCK_OWNER_PID", std::process::id().to_string());
+            .env_set("VMUX_TARGET_LOCK_OWNER_PID", process::id().to_string());
         self.0.env_set(
             "VMUX_BUILD_STORAGE_TARGET",
             self.0.checkout.target.as_os_str(),
@@ -277,7 +279,7 @@ impl CargoEnvironment {
         self.0
             .env_set("VMUX_BUILD_STORAGE_ROOT", self.0.checkout.root.as_os_str());
         self.0
-            .env_set("VMUX_DX_BIN", std::env::current_exe()?.as_os_str());
+            .env_set("VMUX_DX_BIN", env::current_exe()?.as_os_str());
         if let Some(binary) = self
             .0
             .env_get("TAILWINDCSS_BIN")

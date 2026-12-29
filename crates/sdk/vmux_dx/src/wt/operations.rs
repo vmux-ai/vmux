@@ -1,5 +1,7 @@
+use std::error::Error;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
+use std::result;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
@@ -27,7 +29,7 @@ impl Plugin for OperationsPlugin {
 struct SafeWorktreeName(String);
 
 impl TryFrom<&str> for SafeWorktreeName {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(input: &str) -> Result<Self> {
         let trimmed = input.trim();
@@ -48,7 +50,7 @@ impl TryFrom<&str> for SafeWorktreeName {
 struct ValidBranchName(String);
 
 impl TryFrom<&str> for ValidBranchName {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(input: &str) -> Result<Self> {
         let trimmed = input.trim();
@@ -111,7 +113,7 @@ struct ParsedRemoteSlug {
 impl TryFrom<&str> for ParsedRemoteSlug {
     type Error = ();
 
-    fn try_from(url: &str) -> std::result::Result<Self, ()> {
+    fn try_from(url: &str) -> result::Result<Self, ()> {
         let trimmed = url.trim().trim_end_matches('/');
         let trimmed = trimmed.strip_suffix(".git").unwrap_or(trimmed);
         let path = if let Some((_, rest)) = trimmed.split_once("://") {
@@ -144,7 +146,7 @@ impl TryFrom<&str> for ParsedRemoteSlug {
 struct InstalledPrePushHook;
 
 impl TryFrom<(&Path, &Environment)> for InstalledPrePushHook {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((worktree, env): (&Path, &Environment)) -> Result<Self> {
         let mut command = env.command("git", worktree);
@@ -178,7 +180,7 @@ struct CreatedWorktreeResult {
 }
 
 impl TryFrom<CreatedWorktreeSpec<'_>> for CreatedWorktreeResult {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(spec: CreatedWorktreeSpec<'_>) -> Result<Self> {
         let safe_name = SafeWorktreeName::try_from(spec.request.name.as_str())?.0;

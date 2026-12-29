@@ -1,3 +1,4 @@
+use std::mem;
 use std::path::Path;
 
 use crate::tui_theme::{TextMeasure, TextTitle};
@@ -15,14 +16,14 @@ impl TextWrap<'_> {
                 let word_w = TextMeasure(word).display_width();
                 if word_w > limit {
                     if !current.is_empty() {
-                        lines.push(std::mem::take(&mut current));
+                        lines.push(mem::take(&mut current));
                     }
                     let mut chunk = String::new();
                     let mut chunk_w = 0usize;
                     for ch in word.chars() {
                         let cw = TextTitle::char_width(ch).max(1);
                         if chunk_w + cw > limit && !chunk.is_empty() {
-                            lines.push(std::mem::take(&mut chunk));
+                            lines.push(mem::take(&mut chunk));
                             chunk_w = 0;
                         }
                         chunk.push(ch);

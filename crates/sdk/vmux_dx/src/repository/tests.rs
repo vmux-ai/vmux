@@ -1,5 +1,12 @@
 use std::fs;
 use std::process::Command;
+use std::result;
+use std::str;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use vmux_ecs::cli::CliOutcome;
+use vmux_ecs::time::TimePlugin;
 
 use crate::repository::Read;
 
@@ -12,14 +19,10 @@ struct Fixture {
 
 #[cfg(test)]
 impl Fixture {
-    fn resolve(
-        &self,
-        path: &Path,
-        branch: Option<&OsStr>,
-    ) -> std::result::Result<Checkout, String> {
+    fn resolve(&self, path: &Path, branch: Option<&OsStr>) -> result::Result<Checkout, String> {
         let mut app = bevy_app::App::new();
         app.add_plugins((
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_job::JobsPlugin,
             crate::repository_selection::RepositorySelectionPlugin,
         ));
@@ -31,28 +34,24 @@ impl Fixture {
                 allow_external: false,
             })
             .id();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             app.update();
             if let Some(checkout) = app.world().get::<Checkout>(entity) {
                 return Ok(checkout.clone());
             }
-            if app
-                .world()
-                .get::<vmux_ecs::cli::CliOutcome>(entity)
-                .is_some()
-            {
+            if app.world().get::<CliOutcome>(entity).is_some() {
                 break;
             }
             assert!(
-                std::time::Instant::now() < deadline,
+                Instant::now() < deadline,
                 "repository selection did not complete"
             );
-            std::thread::park_timeout(std::time::Duration::from_millis(10));
+            thread::park_timeout(Duration::from_millis(10));
         }
         Err(app
             .world()
-            .get::<vmux_ecs::cli::CliOutcome>(entity)
+            .get::<CliOutcome>(entity)
             .unwrap()
             .0
             .as_ref()
@@ -184,7 +183,7 @@ fn removing_the_request_cancels_its_git_process_without_blocking_the_schedule() 
     let fixture = Fixture::new();
     let mut app = bevy_app::App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_job::JobsPlugin,
         crate::repository_selection::RepositorySelectionPlugin,
     ));
@@ -213,30 +212,27 @@ fn removing_the_request_cancels_its_git_process_without_blocking_the_schedule() 
     app.world_mut().entity_mut(job).insert(read);
     app.update();
     let started = fixture.root.join("read-started");
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    let deadline = Instant::now() + Duration::from_secs(3);
     while !started.exists() {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "Git read never started"
-        );
-        std::thread::park_timeout(std::time::Duration::from_millis(10));
+        assert!(Instant::now() < deadline, "Git read never started");
+        thread::park_timeout(Duration::from_millis(10));
     }
     let process: i32 = fs::read_to_string(started).unwrap().trim().parse().unwrap();
-    let update = std::time::Instant::now();
+    let update = Instant::now();
     app.update();
     assert!(
-        update.elapsed() < std::time::Duration::from_millis(250),
+        update.elapsed() < Duration::from_millis(250),
         "Git read blocked the ECS schedule"
     );
     app.world_mut().despawn(request);
     app.update();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+    let deadline = Instant::now() + Duration::from_secs(1);
     while unsafe { libc::kill(process, 0) } == 0 {
         assert!(
-            std::time::Instant::now() < deadline,
+            Instant::now() < deadline,
             "Git process survived its owner removal"
         );
-        std::thread::park_timeout(std::time::Duration::from_millis(10));
+        thread::park_timeout(Duration::from_millis(10));
     }
     assert!(app.world().get_entity(job).is_err());
 }
@@ -474,7 +470,7 @@ fn build_titles_follow_the_selected_branch_and_detached_revision() {
             .unwrap(),
         format!(
             "Vmux ({})",
-            std::str::from_utf8(&revision.stdout).unwrap().trim()
+            str::from_utf8(&revision.stdout).unwrap().trim()
         )
     );
 }
@@ -506,7 +502,7 @@ fn branch_name_resolves_a_differently_named_worktree_and_directory_alias_remains
         .args(["branch", "--show-current"])
         .output()
         .unwrap();
-    assert_eq!(std::str::from_utf8(&head.stdout).unwrap().trim(), "main");
+    assert_eq!(str::from_utf8(&head.stdout).unwrap().trim(), "main");
 }
 
 #[test]

@@ -1,6 +1,8 @@
-use std::fs::{File, Metadata, OpenOptions, Permissions};
+use std::error::Error;
+use std::fs::{self, File, Metadata, OpenOptions, Permissions};
 use std::io;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::mem;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, symlink};
 use std::os::unix::process::CommandExt;
 #[cfg(any(feature = "development", test))]
 use std::os::unix::process::ExitStatusExt;
@@ -93,7 +95,7 @@ impl TryFrom<(&Path, u32)> for PermissionsModeSet {
     type Error = io::Error;
 
     fn try_from((path, mode): (&Path, u32)) -> io::Result<Self> {
-        std::fs::set_permissions(path, Permissions::from_mode(mode))?;
+        fs::set_permissions(path, Permissions::from_mode(mode))?;
         Ok(Self(()))
     }
 }
@@ -135,7 +137,7 @@ impl TryFrom<(&Path, &Path)> for SymlinkCreated {
     type Error = io::Error;
 
     fn try_from((original, link): (&Path, &Path)) -> io::Result<Self> {
-        std::os::unix::fs::symlink(original, link)?;
+        symlink(original, link)?;
         Ok(Self(()))
     }
 }
@@ -165,7 +167,7 @@ impl TryFrom<u32> for ChildExited {
     type Error = io::Error;
 
     fn try_from(pid: u32) -> io::Result<Self> {
-        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        let mut info: libc::siginfo_t = unsafe { mem::zeroed() };
         let result = unsafe {
             libc::waitid(
                 libc::P_PID,
@@ -218,7 +220,7 @@ impl From<&mut Command> for ExecReplaced {
 }
 
 impl TryFrom<()> for SignalHandlersInstalled {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((): ()) -> Result<Self> {
         for slot in &CHILD_GROUPS {
@@ -351,7 +353,7 @@ impl TryFrom<()> for EnteredRawTerminal {
     type Error = io::Error;
 
     fn try_from((): ()) -> io::Result<Self> {
-        let mut original = unsafe { std::mem::zeroed::<libc::termios>() };
+        let mut original = unsafe { mem::zeroed::<libc::termios>() };
         if unsafe { libc::tcgetattr(libc::STDIN_FILENO, &mut original) } != 0 {
             return Err(io::Error::last_os_error());
         }

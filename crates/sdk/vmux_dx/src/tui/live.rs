@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::OperationState;
+use vmux_ecs::cli::CliOutcome;
 
 use crate::tui_render::live_expanded::ExpandedLiveView;
 use crate::tui_render::progress::{LiveBoxRenderer, LiveStepRow, LiveStepState};
@@ -45,7 +46,7 @@ fn poll_input(
         (With<Step>, Without<PassthroughStep>),
     >,
     modals: Query<(), Or<(With<Cockpit>, With<CleanPrompt>)>>,
-    sessions: Query<(Entity, &HudSession), Without<vmux_ecs::cli::CliOutcome>>,
+    sessions: Query<(Entity, &HudSession), Without<CliOutcome>>,
     mode: Single<&TerminalMode>,
     mut hud: Single<&mut Hud>,
     mut io: TerminalIo,

@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use semver::Version;
-use vmux_ecs::cli::CliInvocation;
+use vmux_ecs::cli::{CliArgValue, CliFlag, CliInvocation};
 
 use crate::Result;
 use crate::fs_jobs::{ReadDir, ReadSymlinkMetadata};
@@ -92,10 +92,10 @@ impl VersionBumpPlan {
     }
 
     pub fn execute_invocation(invocation: &CliInvocation, root: &Path) -> Result<()> {
-        let version = vmux_ecs::cli::CliArgValue::from((invocation, "version"))
+        let version = CliArgValue::from((invocation, "version"))
             .0
             .ok_or("Missing version; usage: vmux dx bump-version <semver> [--dry-run]")?;
-        let dry_run = vmux_ecs::cli::CliFlag::from((invocation, "dry-run")).0;
+        let dry_run = CliFlag::from((invocation, "dry-run")).0;
         let plan = Self::build(root, version)?;
         if plan.edits.is_empty() {
             println!("Workspace already at version {}.", plan.to);
@@ -185,25 +185,27 @@ impl VersionRewriter<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     #[test]
     fn version_bump_plan_rewrites_workspace_pins_and_js_package_json() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        std::fs::create_dir_all(root.join("crates/sdk/vmux_sdk")).unwrap();
-        std::fs::create_dir_all(root.join("packages/vmux-js")).unwrap();
-        std::fs::write(
+        fs::create_dir_all(root.join("crates/sdk/vmux_sdk")).unwrap();
+        fs::create_dir_all(root.join("packages/vmux-js")).unwrap();
+        fs::write(
             root.join("Cargo.toml"),
             "[workspace.package]\nversion = \"0.0.35\"\n[workspace.dependencies]\nbevy_cef = { version = \"=0.0.35\" }\n",
         )
         .unwrap();
-        std::fs::write(
+        fs::write(
             root.join("crates/sdk/vmux_sdk/Cargo.toml"),
             "[dependencies]\nvmux_ecs = { version = \"=0.0.35\", path = \"../vmux_ecs\" }\n",
         )
         .unwrap();
-        std::fs::write(
+        fs::write(
             root.join("packages/vmux-js/package.json"),
             "{\n  \"name\": \"@vmux/sdk\",\n  \"version\": \"0.0.35\"\n}\n",
         )
@@ -216,17 +218,17 @@ mod tests {
         plan.apply(root).unwrap();
 
         assert!(
-            std::fs::read_to_string(root.join("Cargo.toml"))
+            fs::read_to_string(root.join("Cargo.toml"))
                 .unwrap()
                 .contains("version = \"0.1.0\"")
         );
         assert!(
-            std::fs::read_to_string(root.join("crates/sdk/vmux_sdk/Cargo.toml"))
+            fs::read_to_string(root.join("crates/sdk/vmux_sdk/Cargo.toml"))
                 .unwrap()
                 .contains("version = \"=0.1.0\"")
         );
         assert!(
-            std::fs::read_to_string(root.join("packages/vmux-js/package.json"))
+            fs::read_to_string(root.join("packages/vmux-js/package.json"))
                 .unwrap()
                 .contains("\"version\": \"0.1.0\"")
         );

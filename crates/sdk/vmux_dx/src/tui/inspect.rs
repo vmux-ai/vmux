@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::str;
 use std::sync::Arc;
 
 use bevy_ecs::prelude::{Component, Entity};
@@ -43,7 +44,7 @@ impl TryFrom<(InspectCockpit, CancelToken)> for CockpitFacts {
             .args(["worktree", "list", "--porcelain", "-z"])
             .output()
             && output.status.success()
-            && let Ok(text) = std::str::from_utf8(&output.stdout)
+            && let Ok(text) = str::from_utf8(&output.stdout)
         {
             let mut path = None::<PathBuf>;
             let mut branch = None::<String>;
@@ -86,7 +87,7 @@ impl TryFrom<(InspectCockpit, CancelToken)> for CockpitFacts {
             .ok()
             .filter(|output| output.status.success())
             .and_then(|output| {
-                let text = std::str::from_utf8(&output.stdout).ok()?;
+                let text = str::from_utf8(&output.stdout).ok()?;
                 let line = text.lines().nth(1)?;
                 let blocks = line.split_whitespace().nth(3)?.parse::<u64>().ok()?;
                 blocks.checked_mul(1024)

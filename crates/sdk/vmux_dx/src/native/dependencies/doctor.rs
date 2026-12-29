@@ -1,3 +1,5 @@
+use std::result;
+
 use super::super::Native;
 use super::super::cef::CefManifest;
 use crate::Result;
@@ -8,7 +10,7 @@ use crate::project_config::DxProjectConfig;
 pub(crate) struct Doctor(pub(crate) Native);
 
 impl Doctor {
-    pub(crate) fn checks(&self) -> Result<Vec<(String, std::result::Result<String, String>)>> {
+    pub(crate) fn checks(&self) -> Result<Vec<(String, result::Result<String, String>)>> {
         let config = DxProjectConfig::load(&self.0.checkout.root).ok();
         let mut tools: Vec<(String, String)> = vec![
             ("CARGO_BIN".into(), "cargo".into()),

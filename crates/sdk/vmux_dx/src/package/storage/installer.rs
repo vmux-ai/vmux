@@ -1,7 +1,10 @@
+use std::env;
+use std::error::Error;
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions, TryLockError};
-use std::io::{Read, Write};
+use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
+use std::str;
 use std::sync::{Arc, atomic::Ordering};
 use std::thread;
 use std::time::Duration;
@@ -26,7 +29,7 @@ const PREFERENCES_FILE: &str = "update.json";
 pub(crate) struct InspectedInstall(pub(crate) Option<(Preferences, Arc<Guard>)>);
 
 impl TryFrom<(PathBuf, bool)> for InspectedInstall {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((root, nonblocking): (PathBuf, bool)) -> Result<Self> {
         crate::platform::SignalChecked::try_from(()).map(|value| value.0)?;
@@ -41,7 +44,7 @@ impl TryFrom<(PathBuf, bool)> for InspectedInstall {
 pub(crate) struct AcquiredUpdateLock(pub(crate) Option<Guard>);
 
 impl TryFrom<(PathBuf, bool)> for AcquiredUpdateLock {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((root, nonblocking): (PathBuf, bool)) -> Result<Self> {
         if !root.is_absolute() {
@@ -65,9 +68,7 @@ impl TryFrom<(PathBuf, bool)> for AcquiredUpdateLock {
                 Ok(()) => return Ok(Self(Some(Guard(file)))),
                 Err(TryLockError::WouldBlock) if nonblocking => return Ok(Self(None)),
                 Err(TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(20)),
-                Err(TryLockError::Error(error))
-                    if error.kind() == std::io::ErrorKind::Interrupted =>
-                {
+                Err(TryLockError::Error(error)) if error.kind() == ErrorKind::Interrupted => {
                     continue;
                 }
                 Err(TryLockError::Error(error)) => return Err(error.into()),
@@ -79,7 +80,7 @@ impl TryFrom<(PathBuf, bool)> for AcquiredUpdateLock {
 pub(crate) struct LoadedPreferences(pub(crate) Preferences);
 
 impl TryFrom<PathBuf> for LoadedPreferences {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(root: PathBuf) -> Result<Self> {
         let path = root.join(PREFERENCES_FILE);
@@ -100,9 +101,7 @@ impl TryFrom<PathBuf> for LoadedPreferences {
                 }
                 Ok(Self(serde_json::from_slice(&bytes)?))
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                Ok(Self(Preferences::default()))
-            }
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(Self(Preferences::default())),
             Err(error) => Err(error.into()),
         }
     }
@@ -111,7 +110,7 @@ impl TryFrom<PathBuf> for LoadedPreferences {
 pub(crate) struct SavedPreferences(pub(crate) ());
 
 impl TryFrom<(PathBuf, Preferences)> for SavedPreferences {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((root, preferences): (PathBuf, Preferences)) -> Result<Self> {
         crate::platform::SignalChecked::try_from(()).map(|value| value.0)?;
@@ -140,7 +139,7 @@ impl TryFrom<(PathBuf, Preferences)> for SavedPreferences {
 pub(crate) struct CheckedReleaseManifest(pub(crate) Manifest);
 
 impl TryFrom<(Installation, Channel)> for CheckedReleaseManifest {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((installation, channel): (Installation, Channel)) -> Result<Self> {
         crate::platform::SignalChecked::try_from(()).map(|value| value.0)?;
@@ -188,7 +187,7 @@ impl TryFrom<(Installation, Channel)> for CheckedReleaseManifest {
 pub(crate) struct DownloadedRelease(pub(crate) Verified);
 
 impl TryFrom<(Installation, String, Download)> for DownloadedRelease {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(
         (installation, version, download): (Installation, String, Download),
@@ -263,7 +262,7 @@ impl TryFrom<(Installation, String, Download)> for DownloadedRelease {
         probe.arg("--version").env("VMUX_CLI_UPDATE_HANDOFF", "1");
         let output = Execution::new(probe).output(None)?;
         let expected = format!("vmux {}", version.trim_start_matches('v'));
-        if std::str::from_utf8(&output.stdout)?.trim() != expected {
+        if str::from_utf8(&output.stdout)?.trim() != expected {
             return Err("CLI archive executable does not match its release version".into());
         }
         Ok(Self(Verified {
@@ -277,7 +276,7 @@ impl TryFrom<(Installation, String, Download)> for DownloadedRelease {
 struct ExtractedArchive(());
 
 impl TryFrom<(Vec<u8>, PathBuf)> for ExtractedArchive {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((bytes, destination): (Vec<u8>, PathBuf)) -> Result<Self> {
         let reader = GzDecoder::new(bytes.as_slice()).take(65 * 1024 * 1024);
@@ -298,7 +297,7 @@ impl TryFrom<(Vec<u8>, PathBuf)> for ExtractedArchive {
                 .create_new(true)
                 .write(true)
                 .open(&destination)?;
-            std::io::copy(&mut entry, &mut file)?;
+            io::copy(&mut entry, &mut file)?;
             file.sync_all()?;
             found = true;
         }
@@ -312,7 +311,7 @@ impl TryFrom<(Vec<u8>, PathBuf)> for ExtractedArchive {
 pub(crate) struct PublishedRelease(pub(crate) Published);
 
 impl TryFrom<(Installation, Verified)> for PublishedRelease {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((installation, verified): (Installation, Verified)) -> Result<Self> {
         crate::platform::SignalChecked::try_from(()).map(|value| value.0)?;
@@ -336,15 +335,15 @@ impl TryFrom<(Installation, Verified)> for PublishedRelease {
 pub(crate) struct HandedOffRelease(pub(crate) u8);
 
 impl TryFrom<(Installation, Published)> for HandedOffRelease {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from((installation, published): (Installation, Published)) -> Result<Self> {
         crate::platform::SignalChecked::try_from(()).map(|value| value.0)?;
         let mut command = installation
             .environment
-            .command(&installation.executable, &std::env::current_dir()?);
+            .command(&installation.executable, &env::current_dir()?);
         command
-            .args(std::env::args_os().skip(1))
+            .args(env::args_os().skip(1))
             .env("VMUX_CLI_UPDATE_HANDOFF", "1");
         let result = Execution::new(command).run();
         let code = match result {
@@ -419,6 +418,8 @@ impl Published {
 
 #[cfg(test)]
 mod tests {
+    use flate2::write::GzEncoder;
+
     use super::*;
     use crate::environment::Environment;
 
@@ -446,8 +447,7 @@ mod tests {
                 bytes.extend_from_slice(&[42; 512]);
             }
             bytes.extend_from_slice(&[0; 1024]);
-            let mut encoder =
-                flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+            let mut encoder = GzEncoder::new(Vec::new(), flate2::Compression::default());
             encoder.write_all(&bytes).unwrap();
             let archive = encoder.finish().unwrap();
             let destination = directory.path().join(format!("vmux-{length}-{duplicate}"));

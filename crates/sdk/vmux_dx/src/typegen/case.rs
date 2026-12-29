@@ -1,3 +1,5 @@
+use std::mem;
+
 use crate::typegen::TypegenError;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,7 +65,7 @@ impl CaseConvention {
         for (index, &ch) in chars.iter().enumerate() {
             if ch == '_' || ch == '-' {
                 if !current.is_empty() {
-                    words.push(std::mem::take(&mut current));
+                    words.push(mem::take(&mut current));
                 }
                 continue;
             }
@@ -82,7 +84,7 @@ impl CaseConvention {
                 _ => false,
             };
             if boundary && !current.is_empty() {
-                words.push(std::mem::take(&mut current));
+                words.push(mem::take(&mut current));
             }
             current.push(ch);
         }

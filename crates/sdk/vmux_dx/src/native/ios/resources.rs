@@ -1,3 +1,4 @@
+use std::env;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
@@ -27,7 +28,7 @@ impl IosResources {
 
     fn compile_assets(&self, app: &Path, product: &ProductMetadata) -> Result<()> {
         let packaging = self.0.checkout.root.join("packaging/ios");
-        let stage = Temporary::create(&std::env::temp_dir(), "vmux-ios-assets")?;
+        let stage = Temporary::create(&env::temp_dir(), "vmux-ios-assets")?;
         let catalog = stage.path().join("Assets.xcassets");
         let command = NativeCommand(self.0.clone());
         command.run(

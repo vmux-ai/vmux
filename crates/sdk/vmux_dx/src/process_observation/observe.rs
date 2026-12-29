@@ -1,4 +1,7 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::process;
+use std::str;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
@@ -50,7 +53,7 @@ fn parse(
                 commands.entity(receipt).despawn();
                 continue;
             }
-            let text = match std::str::from_utf8(&output.0.stdout) {
+            let text = match str::from_utf8(&output.0.stdout) {
                 Ok(text) => text,
                 Err(error) => {
                     commands
@@ -76,7 +79,7 @@ fn parse(
                                 break;
                             }
                         };
-                        if pid != std::process::id() {
+                        if pid != process::id() {
                             commands.spawn((
                                 Pid(pid),
                                 Name::new(command.trim().to_owned()),
@@ -137,7 +140,7 @@ fn parse_opened(
                 commands.entity(receipt).despawn();
                 continue;
             }
-            let text = match std::str::from_utf8(&output.0.stdout) {
+            let text = match str::from_utf8(&output.0.stdout) {
                 Ok(text) => text,
                 Err(error) => {
                     commands
@@ -149,7 +152,7 @@ fn parse_opened(
             };
             match *phase {
                 Phase::Opened => {
-                    let mut by_pid = std::collections::HashMap::new();
+                    let mut by_pid = HashMap::new();
                     for (candidate, owner, value) in &existing {
                         if owner.0 == entity {
                             by_pid.insert(value.0, candidate);
@@ -169,7 +172,7 @@ fn parse_opened(
                                     break;
                                 }
                             };
-                            if pid == std::process::id() {
+                            if pid == process::id() {
                                 continue;
                             }
                             let spawned = *by_pid.entry(pid).or_insert_with(|| {

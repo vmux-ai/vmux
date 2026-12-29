@@ -1,3 +1,4 @@
+use std::env;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -104,7 +105,7 @@ fn start(
         let root = match CliArgOsValue::from((invocation, "root"))
             .0
             .map(PathBuf::from)
-            .map_or_else(std::env::current_dir, Ok)
+            .map_or_else(env::current_dir, Ok)
         {
             Ok(path) => path,
             Err(error) => {

@@ -1,3 +1,4 @@
+use std::env;
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 
@@ -78,7 +79,7 @@ impl DioxusBinary {
             return Ok(());
         }
         let asset = Host::DIOXUS_RELEASE_ASSET;
-        let temporary = Temporary::create(&std::env::temp_dir(), "vmux-dioxus")?;
+        let temporary = Temporary::create(&env::temp_dir(), "vmux-dioxus")?;
         let archive = temporary.path().join(asset);
         let checksums = temporary.path().join("checksums");
         let base = format!("https://github.com/DioxusLabs/dioxus/releases/download/v{version}");
@@ -159,7 +160,7 @@ impl TailwindInstaller {
             return Ok(());
         }
         let platform = Host::TAILWIND_PLATFORM;
-        let temporary = Temporary::create(&std::env::temp_dir(), "vmux-tailwind")?;
+        let temporary = Temporary::create(&env::temp_dir(), "vmux-tailwind")?;
         let downloaded = temporary.path().join("tailwindcss");
         probe.download(
             &format!("https://github.com/tailwindlabs/tailwindcss/releases/download/v{version}/tailwindcss-{platform}"),

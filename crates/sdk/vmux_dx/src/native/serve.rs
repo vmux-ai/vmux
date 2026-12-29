@@ -1,3 +1,4 @@
+use std::env;
 use std::process::{Child, Stdio};
 
 use super::Native;
@@ -60,7 +61,7 @@ impl NativeServe {
                     out: &codegen.out,
                 }
                 .write_if_changed();
-                if let Ok(exe) = std::env::current_exe() {
+                if let Ok(exe) = env::current_exe() {
                     let mut watch = self.0.env_command(&exe, &plan.work_dir);
                     watch
                         .args(["dx", "codegen", "--from-rust"])

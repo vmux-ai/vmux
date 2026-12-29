@@ -1,3 +1,4 @@
+use std::env;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
@@ -75,7 +76,7 @@ impl CefSourcePreflight {
         command.text("git-lfs", &[OsStr::new("--version")])?;
         let build = PathBuf::from(self.0.get(
             "CEF_BUILD_DIR",
-            PathBuf::from(self.0.get("RUNNER_TEMP", std::env::temp_dir())).join("vmux-cef-build"),
+            PathBuf::from(self.0.get("RUNNER_TEMP", env::temp_dir())).join("vmux-cef-build"),
         ));
         let dist = PathBuf::from(
             self.0

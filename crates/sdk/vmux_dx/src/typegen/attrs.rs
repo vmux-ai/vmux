@@ -1,5 +1,6 @@
 use syn::parse::{Parse, ParseStream, Parser};
 use syn::punctuated::Punctuated;
+use syn::token::Paren;
 use syn::{Attribute, Expr, Field, LitInt, LitStr, Meta, Path, Token, parenthesized};
 
 use crate::typegen::case::CaseConvention;
@@ -188,7 +189,7 @@ impl Parse for VariantsMeta {
         let mut meta = Self::default();
         while !input.is_empty() {
             let path: Path = input.parse()?;
-            if path.is_ident("shared") && input.peek(syn::token::Paren) {
+            if path.is_ident("shared") && input.peek(Paren) {
                 let content;
                 parenthesized!(content in input);
                 let fields = content.parse_terminated(Field::parse_named, Token![,])?;

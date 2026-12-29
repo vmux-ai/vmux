@@ -76,13 +76,15 @@ impl Executable {
 
 #[cfg(all(test, unix))]
 mod tests {
+    use std::ffi::CString;
+
     use super::*;
 
     #[test]
     fn metadata_file_rejects_fifo_without_blocking() {
         let temp = tempfile::tempdir().unwrap();
         let fifo = temp.path().join("Cargo.toml");
-        let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        let c_fifo = CString::new(fifo.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
         assert!(MetadataFile(fifo).cargo().is_err());
     }

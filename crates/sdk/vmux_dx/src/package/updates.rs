@@ -1,13 +1,17 @@
 use std::collections::BTreeMap;
+use std::env::{self, consts};
+use std::ffi::OsString;
+use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, mpsc};
+use std::result;
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::thread;
 use std::time::Duration;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
-use vmux_ecs::cli::{CliInvocation, CliOutcome};
+use vmux_ecs::cli::{CliArgValue, CliFlag, CliInvocation, CliOutcome};
 use vmux_ecs::{Active, Busy, CreatedAt, OperationBundle, OperationState};
 
 use crate::Result;
@@ -56,11 +60,11 @@ pub(super) enum Step {
     Start,
 }
 
-pub struct AutoUpdateSession(Vec<std::ffi::OsString>);
+pub struct AutoUpdateSession(Vec<OsString>);
 
 impl AutoUpdateSession {
     pub fn from_env() -> Self {
-        Self(std::env::args_os().skip(1).collect())
+        Self(env::args_os().skip(1).collect())
     }
 
     pub fn run(self) -> Option<u8> {
@@ -124,14 +128,14 @@ impl UpdateSpec {
     fn invocation(invocation: &CliInvocation) -> Self {
         Self {
             automatic: false,
-            check: vmux_ecs::cli::CliFlag::from((invocation, "check")).0,
-            channel: vmux_ecs::cli::CliArgValue::from((invocation, "channel"))
+            check: CliFlag::from((invocation, "check")).0,
+            channel: CliArgValue::from((invocation, "channel"))
                 .0
                 .map(|value| match value {
                     "preview" => Channel::Preview,
                     _ => Channel::Stable,
                 }),
-            enabled: vmux_ecs::cli::CliArgValue::from((invocation, "auto"))
+            enabled: CliArgValue::from((invocation, "auto"))
                 .0
                 .map(|value| value == "on"),
         }
@@ -308,7 +312,7 @@ pub(super) struct HandoffStep(pub(super) Published);
 #[derive(Component)]
 pub(super) struct Running<T: Send + 'static> {
     pub(super) attempt: u64,
-    receiver: Mutex<mpsc::Receiver<std::result::Result<T, Failure>>>,
+    receiver: Mutex<mpsc::Receiver<result::Result<T, Failure>>>,
 }
 
 impl<T: Send + 'static> Running<T> {
@@ -321,7 +325,7 @@ impl<T: Send + 'static> Running<T> {
         let (sender, receiver) = mpsc::sync_channel(1);
         thread::spawn(move || {
             let _lease = lease;
-            let result = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)) {
+            let result = match panic::catch_unwind(AssertUnwindSafe(work)) {
                 Ok(result) => result.map_err(Failure::from_error),
                 Err(_) => Err(Failure::message("CLI update worker panicked")),
             };
@@ -338,14 +342,14 @@ impl<T: Send + 'static> Running<T> {
     }
 }
 
-pub(super) struct RunningOutcome<T>(pub(super) Option<std::result::Result<T, Failure>>);
+pub(super) struct RunningOutcome<T>(pub(super) Option<result::Result<T, Failure>>);
 
 impl<T: Send + 'static> From<&Running<T>> for RunningOutcome<T> {
     fn from(running: &Running<T>) -> Self {
         let receiver = running
             .receiver
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+            .unwrap_or_else(PoisonError::into_inner);
         let outcome = match receiver.try_recv() {
             Ok(result) => Some(result),
             Err(mpsc::TryRecvError::Disconnected) => {
@@ -443,7 +447,7 @@ fn accept(
                 } else {
                     default_key.to_string()
                 };
-                let platform = match (std::env::consts::OS, std::env::consts::ARCH) {
+                let platform = match (consts::OS, consts::ARCH) {
                     ("macos", "aarch64") => "macos-aarch64",
                     ("macos", "x86_64") => "macos-x86_64",
                     ("linux", "x86_64") => "linux-x86_64",
@@ -452,7 +456,7 @@ fn accept(
                 };
                 let resolved = root.and_then(|root| {
                     Ok(Installation {
-                        executable: std::env::current_exe()?.canonicalize()?,
+                        executable: env::current_exe()?.canonicalize()?,
                         root,
                         version: env!("CARGO_PKG_VERSION").into(),
                         platform: platform.into(),
@@ -509,11 +513,15 @@ fn accept(
 
 #[cfg(test)]
 mod tests {
+    use std::fs::{self, Permissions};
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+    use std::time::Instant;
+
+    use base64::{Engine, engine::general_purpose::STANDARD};
+
     use super::*;
     use crate::package::storage::installer;
-    use base64::{Engine, engine::general_purpose::STANDARD};
-    use std::os::unix::fs::PermissionsExt;
-    use std::time::Instant;
 
     struct Fixture {
         directory: tempfile::TempDir,
@@ -524,18 +532,18 @@ mod tests {
         fn new() -> Self {
             let directory = tempfile::tempdir().unwrap();
             let executable = directory.path().join("bin/vmux");
-            std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
-            std::fs::write(&executable, "#!/bin/sh\nprintf 'old CLI\\n'\n").unwrap();
-            std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
+            fs::create_dir_all(executable.parent().unwrap()).unwrap();
+            fs::write(&executable, "#!/bin/sh\nprintf 'old CLI\\n'\n").unwrap();
+            fs::set_permissions(&executable, Permissions::from_mode(0o755)).unwrap();
             let archive = directory.path().join("cli.tar.gz");
-            std::fs::write(&archive, STANDARD.decode("H4sIAAAAAAAA/+3Suw5AQBCFYbWnWFHomIIV76KhEAobcYvHt7YS0boU/9ecyTRniln7ZfMeJlaeZS6ta4qkp9nttdapp+Tpww7LNFejrXyj64fCIKk7k0ytP4ydmRsVrfYjVBFLLKWJ/K/vAwAAAAAAAAAAAAAAAADc2wGosz4BACgAAA==").unwrap()).unwrap();
+            fs::write(&archive, STANDARD.decode("H4sIAAAAAAAA/+3Suw5AQBCFYbWnWFHomIIV76KhEAobcYvHt7YS0boU/9ecyTRniln7ZfMeJlaeZS6ta4qkp9nttdapp+Tpww7LNFejrXyj64fCIKk7k0ytP4ydmRsVrfYjVBFLLKWJ/K/vAwAAAAAAAAAAAAAAAADc2wGosz4BACgAAA==").unwrap()).unwrap();
             let manifest = directory.path().join("manifest.json");
-            std::fs::write(&manifest, serde_json::to_vec(&serde_json::json!({
+            fs::write(&manifest, serde_json::to_vec(&serde_json::json!({
                 "version": "v9.0.0",
                 "cli": { "macos-aarch64": { "url": "https://fixture/cli.tar.gz", "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IGZpeHR1cmUgc2lnbmF0dXJlClJVUURBd01EQXdNREE4cmpXd2x2VzZZM0ZPcytqVUtCR2x1M3lRT1liYytsTUZHWkdOTitBdStreFBrK0pmNVpiNko2Y2IvemVMT1EzbThnbTZ1Um1OaWYxdHJrS2FydmR3VT0KdHJ1c3RlZCBjb21tZW50OiB0aW1lc3RhbXA6MQlmaWxlOmNsaS50YXIuZ3oKanhaN3hvbG0vOXBLbjFvbkoxZG9ZdFZpUXRaeHBHd3l4Nmdaa043VU9NWEtoTHhuVDdXY3E5NFNXVmRZK2wwbHNya0lZSVA5Tjd3aUlpN0hTSlk3Q1E9PQo=" } }
             })).unwrap()).unwrap();
             let curl = directory.path().join("curl");
-            std::fs::write(
+            fs::write(
                 &curl,
                 r#"#!/bin/sh
 printf '%s\n' "$*" >> "$TEST_CURL_LOG"
@@ -551,8 +559,8 @@ esac
 "#,
             )
             .unwrap();
-            std::fs::set_permissions(&curl, std::fs::Permissions::from_mode(0o755)).unwrap();
-            let mut environment = crate::environment::Environment::current();
+            fs::set_permissions(&curl, Permissions::from_mode(0o755)).unwrap();
+            let mut environment = Environment::current();
             environment.set("CURL_BIN", curl.as_os_str());
             environment.set("TEST_ARCHIVE", archive.as_os_str());
             environment.set("TEST_MANIFEST", manifest.as_os_str());
@@ -611,7 +619,7 @@ esac
         }
 
         fn requests(&self) -> String {
-            std::fs::read_to_string(self.directory.path().join("curl.log")).unwrap()
+            fs::read_to_string(self.directory.path().join("curl.log")).unwrap()
         }
     }
 
@@ -623,10 +631,10 @@ esac
                 .unwrap()
                 .0
                 .unwrap();
-        let original = std::fs::read(&fixture.installation.executable).unwrap();
+        let original = fs::read(&fixture.installation.executable).unwrap();
         assert!(fixture.run(UpdateSpec::automatic()));
         assert_eq!(
-            std::fs::read(&fixture.installation.executable).unwrap(),
+            fs::read(&fixture.installation.executable).unwrap(),
             original
         );
         assert!(!fixture.directory.path().join("curl.log").exists());
@@ -641,7 +649,7 @@ esac
             .installation
             .environment
             .set("TEST_OVERFLOW", overflow.as_os_str());
-        std::fs::write(
+        fs::write(
             curl,
             r#"#!/bin/sh
 case "$*" in
@@ -660,19 +668,19 @@ esac
 "#,
         )
         .unwrap();
-        let original = std::fs::read(&fixture.installation.executable).unwrap();
+        let original = fs::read(&fixture.installation.executable).unwrap();
         assert!(!fixture.run(fixture.manual(Channel::Preview)));
         assert!(!overflow.exists());
         assert_eq!(
-            std::fs::read(&fixture.installation.executable).unwrap(),
+            fs::read(&fixture.installation.executable).unwrap(),
             original
         );
     }
 
     #[test]
     fn production_update_lifecycle_verifies_publishes_and_preserves_channel_preferences() {
-        if std::env::var_os("VMUX_UPDATE_TEST_ISOLATED").is_none() {
-            let output = std::process::Command::new(std::env::current_exe().unwrap())
+        if env::var_os("VMUX_UPDATE_TEST_ISOLATED").is_none() {
+            let output = Command::new(env::current_exe().unwrap())
                 .arg("--exact")
                 .arg("updates::tests::production_update_lifecycle_verifies_publishes_and_preserves_channel_preferences")
                 .arg("--test-threads=1")
@@ -689,18 +697,18 @@ esac
         }
         let mut managed = Fixture::new();
         managed.installation.release_compatible = false;
-        let original = std::fs::read(&managed.installation.executable).unwrap();
+        let original = fs::read(&managed.installation.executable).unwrap();
         assert!(!managed.run(managed.manual(Channel::Preview)));
         assert_eq!(
-            std::fs::read(&managed.installation.executable).unwrap(),
+            fs::read(&managed.installation.executable).unwrap(),
             original
         );
         assert!(!managed.requests().contains("--output"));
         let mut fixture = Fixture::new();
-        let signed_archive = std::fs::read(fixture.directory.path().join("cli.tar.gz")).unwrap();
+        let signed_archive = fs::read(fixture.directory.path().join("cli.tar.gz")).unwrap();
         assert!(fixture.run(fixture.manual(Channel::Preview)));
-        let binary = std::fs::read(&fixture.installation.executable).unwrap();
-        let output = std::process::Command::new(&fixture.installation.executable)
+        let binary = fs::read(&fixture.installation.executable).unwrap();
+        let output = Command::new(&fixture.installation.executable)
             .arg("--version")
             .output()
             .unwrap();
@@ -718,16 +726,13 @@ esac
         assert!(preferences.last_check.is_some());
 
         fixture.installation.version = "8.0.0".into();
-        std::fs::write(
+        fs::write(
             fixture.directory.path().join("cli.tar.gz"),
             b"corrupt archive",
         )
         .unwrap();
         assert!(!fixture.run(fixture.manual(Channel::Stable)));
-        assert_eq!(
-            std::fs::read(&fixture.installation.executable).unwrap(),
-            binary
-        );
+        assert_eq!(fs::read(&fixture.installation.executable).unwrap(), binary);
         assert!(
             installer::LoadedPreferences::try_from(fixture.installation.root.clone())
                 .unwrap()
@@ -737,14 +742,14 @@ esac
         );
         assert!(fixture.requests().contains("https://vmux.ai/updates.json"));
         fixture.installation.version = "10.0.0".into();
-        std::fs::write(
+        fs::write(
             &fixture.installation.executable,
             "#!/bin/sh\nprintf 'vmux 10.0.0\\n'\n",
         )
         .unwrap();
-        std::fs::write(fixture.directory.path().join("cli.tar.gz"), signed_archive).unwrap();
+        fs::write(fixture.directory.path().join("cli.tar.gz"), signed_archive).unwrap();
         assert!(fixture.run(fixture.manual(Channel::Stable)));
-        let output = std::process::Command::new(&fixture.installation.executable)
+        let output = Command::new(&fixture.installation.executable)
             .arg("--version")
             .output()
             .unwrap();

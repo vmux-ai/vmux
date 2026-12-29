@@ -1,5 +1,6 @@
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
+use std::str;
 
 use vmux_path::AtomicFile;
 
@@ -80,7 +81,7 @@ impl IosSigning {
             "-",
         ]);
         let identifier = Execution::new(inspect).output(Some(&profile_xml))?.stdout;
-        if std::str::from_utf8(&identifier)?.trim() != format!("{team}.{mobile_id}") {
+        if str::from_utf8(&identifier)?.trim() != format!("{team}.{mobile_id}") {
             return Err("Provisioning profile does not match the selected application".into());
         }
         Ok(profile)

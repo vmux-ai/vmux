@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 
 use bevy_ecs::prelude::*;
-use vmux_ecs::cli::CliInvocation;
+use vmux_ecs::cli::{CliArgOsValue, CliInvocation};
 
 use super::{PushRequest, PushStep};
 use crate::cargo;
@@ -57,8 +57,7 @@ impl Command for PushDesktopDevPlan {
         if desktop.is_some_and(|d| d.no_default_features_in_dev) {
             app_args.push("--no-default-features".into());
         }
-        if let Some(features) = vmux_ecs::cli::CliArgOsValue::from((&self.invocation, "features")).0
-        {
+        if let Some(features) = CliArgOsValue::from((&self.invocation, "features")).0 {
             app_args.extend(["--features".into(), features.to_owned()]);
         } else if let Some(default_features) = desktop.and_then(|d| d.dev_features.as_deref()) {
             app_args.extend(["--features".into(), OsString::from(default_features)]);

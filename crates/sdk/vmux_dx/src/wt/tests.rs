@@ -1,4 +1,6 @@
 use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -33,15 +35,15 @@ fn git(dir: &Path, args: &[&str]) {
 fn init_repo_with_remote(base: &Path) -> (PathBuf, PathBuf) {
     let remote = base.join("origin.git");
     let primary = base.join("primary");
-    std::fs::create_dir_all(&remote).unwrap();
-    std::fs::create_dir_all(&primary).unwrap();
+    fs::create_dir_all(&remote).unwrap();
+    fs::create_dir_all(&primary).unwrap();
     git(&remote, &["init", "--bare", "-b", "main"]);
     git(&primary, &["init", "-b", "main"]);
     git(
         &primary,
         &["remote", "add", "origin", remote.to_str().unwrap()],
     );
-    std::fs::write(primary.join("README.md"), "hello\n").unwrap();
+    fs::write(primary.join("README.md"), "hello\n").unwrap();
     git(&primary, &["add", "README.md"]);
     git(&primary, &["commit", "-m", "initial"]);
     git(&primary, &["push", "-u", "origin", "main"]);
@@ -54,7 +56,7 @@ fn init_repo_with_remote(base: &Path) -> (PathBuf, PathBuf) {
 fn run_wt_command(
     home: &Path,
     command: &str,
-    arguments: BTreeMap<String, Vec<std::ffi::OsString>>,
+    arguments: BTreeMap<String, Vec<OsString>>,
 ) -> (Result<u8, String>, Option<String>) {
     let mut app = App::new();
     app.world_mut()
@@ -86,7 +88,7 @@ fn wt_clean_preserves_dirty_and_unmerged_worktrees() {
     let dir = tempfile::tempdir().unwrap();
     let base = dir.path().canonicalize().unwrap();
     let fake_home = base.join("home");
-    std::fs::create_dir_all(&fake_home).unwrap();
+    fs::create_dir_all(&fake_home).unwrap();
     let (_remote, primary) = init_repo_with_remote(&base);
 
     let (res, out) = run_wt_command(
@@ -128,7 +130,7 @@ fn wt_clean_preserves_dirty_and_unmerged_worktrees() {
     assert_eq!(res, Ok(0));
     let dirty_entry: WorktreeJsonEntry = serde_json::from_str(&out.unwrap()).unwrap();
     let dirty_path = PathBuf::from(&dirty_entry.path);
-    std::fs::write(dirty_path.join("untracked.txt"), "wip\n").unwrap();
+    fs::write(dirty_path.join("untracked.txt"), "wip\n").unwrap();
 
     let (res, out) = run_wt_command(
         &fake_home,
@@ -143,7 +145,7 @@ fn wt_clean_preserves_dirty_and_unmerged_worktrees() {
     assert_eq!(res, Ok(0));
     let unmerged_entry: WorktreeJsonEntry = serde_json::from_str(&out.unwrap()).unwrap();
     let unmerged_path = PathBuf::from(&unmerged_entry.path);
-    std::fs::write(unmerged_path.join("feature.txt"), "unmerged work\n").unwrap();
+    fs::write(unmerged_path.join("feature.txt"), "unmerged work\n").unwrap();
     git(&unmerged_path, &["add", "feature.txt"]);
     git(&unmerged_path, &["commit", "-m", "unmerged commit"]);
 

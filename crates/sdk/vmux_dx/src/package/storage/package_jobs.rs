@@ -1,7 +1,9 @@
+use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write as _};
 use std::path::PathBuf;
 use std::process::{Output, Stdio};
+use std::thread;
 use std::time::Duration;
 
 use bevy_ecs::prelude::Component;
@@ -172,7 +174,7 @@ impl TryFrom<(Write, CancelToken)> for Payload<()> {
 pub(crate) struct CleanupCapture {
     pub environment: Environment,
     pub directory: PathBuf,
-    pub arguments: Vec<std::ffi::OsString>,
+    pub arguments: Vec<OsString>,
 }
 
 impl TryFrom<(CleanupCapture, CancelToken)> for Payload<Output> {
@@ -202,7 +204,7 @@ impl TryFrom<(CleanupCapture, CancelToken)> for Payload<Output> {
                     }));
                 }
                 Ok(None) if clock.now() < deadline => {
-                    std::thread::sleep(Duration::from_millis(10));
+                    thread::sleep(Duration::from_millis(10));
                 }
                 result => {
                     let _ = crate::platform::SignalGroupTerminated::from(child.id());
@@ -219,8 +221,11 @@ impl TryFrom<(CleanupCapture, CancelToken)> for Payload<Output> {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::CString;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::sync::mpsc;
+
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn copying_a_fifo_or_symlink_refuses_without_replacing_the_destination() {
@@ -231,13 +236,13 @@ mod tests {
         let link = directory.path().join("link");
         fs::write(&source, b"source").unwrap();
         fs::write(&destination, b"previous").unwrap();
-        std::os::unix::fs::symlink(&source, &link).unwrap();
-        let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        symlink(&source, &link).unwrap();
+        let name = CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
         for source in [fifo, link] {
-            let (sender, receiver) = std::sync::mpsc::channel();
+            let (sender, receiver) = mpsc::channel();
             let destination = destination.clone();
-            let worker = std::thread::spawn(move || {
+            let worker = thread::spawn(move || {
                 sender
                     .send(
                         Payload::<()>::try_from((

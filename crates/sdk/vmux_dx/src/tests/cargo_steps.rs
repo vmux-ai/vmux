@@ -1,4 +1,10 @@
-use std::ffi::OsString;
+use std::env;
+use std::ffi::{OsStr, OsString};
+use std::fs;
+use std::path::Path;
+use std::process::{self, Command};
+use std::str;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use super::Fixture;
@@ -29,11 +35,10 @@ fn typed_cargo_preserves_arguments_environment_overrides_and_probe_fallbacks() {
         settings.0.set("TAILWINDCSS_BIN", "selected-tailwind");
         assert_eq!(fixture.result(), 0);
         assert_eq!(
-            std::fs::read_to_string(fixture.directory.path().join("arguments")).unwrap(),
+            fs::read_to_string(fixture.directory.path().join("arguments")).unwrap(),
             "fmt\n--\nspace in argument\n"
         );
-        let environment =
-            std::fs::read_to_string(fixture.directory.path().join("environment")).unwrap();
+        let environment = fs::read_to_string(fixture.directory.path().join("environment")).unwrap();
         let values: Vec<_> = environment.split('|').collect();
         assert_eq!(values[0], "custom");
         assert!(values[1].ends_with("/cef-sdk"));
@@ -56,7 +61,7 @@ fn typed_cargo_preserves_arguments_environment_overrides_and_probe_fallbacks() {
         );
         assert_eq!(values[5], "selected-tailwind");
         assert_eq!(
-            std::path::Path::new(values[6]),
+            Path::new(values[6]),
             fixture
                 .directory
                 .path()
@@ -65,14 +70,11 @@ fn typed_cargo_preserves_arguments_environment_overrides_and_probe_fallbacks() {
                 .join("target")
         );
         assert_eq!(
-            std::path::Path::new(values[7]),
+            Path::new(values[7]),
             fixture.directory.path().canonicalize().unwrap()
         );
-        assert_eq!(values[8], std::process::id().to_string());
-        assert_eq!(
-            std::path::Path::new(values[9]),
-            std::env::current_exe().unwrap()
-        );
+        assert_eq!(values[8], process::id().to_string());
+        assert_eq!(Path::new(values[9]), env::current_exe().unwrap());
         assert_eq!(
             fixture
                 .app
@@ -81,7 +83,7 @@ fn typed_cargo_preserves_arguments_environment_overrides_and_probe_fallbacks() {
                 .unwrap()
                 .0
                 .get("CARGO_INCREMENTAL"),
-            Some(std::ffi::OsStr::new("custom"))
+            Some(OsStr::new("custom"))
         );
     }
 }
@@ -92,10 +94,10 @@ fn typed_cargo_records_the_existing_git_seed_contract_and_replaces_old_markers()
         let mut fixture = Fixture::new();
         let step = fixture.cargo(&["build", "--package", "fixture"]);
         let root = fixture.directory.path().canonicalize().unwrap();
-        std::fs::create_dir_all(root.join(".cargo")).unwrap();
-        std::fs::create_dir_all(root.join("nested")).unwrap();
-        std::fs::create_dir_all(root.join("target/.vmux-seed")).unwrap();
-        std::fs::write(root.join("target/.vmux-seed/obsolete"), "").unwrap();
+        fs::create_dir_all(root.join(".cargo")).unwrap();
+        fs::create_dir_all(root.join("nested")).unwrap();
+        fs::create_dir_all(root.join("target/.vmux-seed")).unwrap();
+        fs::write(root.join("target/.vmux-seed/obsolete"), "").unwrap();
         let files = [
             ".cargo/config.toml",
             "Cargo.lock",
@@ -103,7 +105,7 @@ fn typed_cargo_records_the_existing_git_seed_contract_and_replaces_old_markers()
             "nested/Cargo.toml",
         ];
         for file in files {
-            std::fs::write(root.join(file), format!("fixture: {file}\n")).unwrap();
+            fs::write(root.join(file), format!("fixture: {file}\n")).unwrap();
         }
         let mut settings = fixture
             .app
@@ -122,16 +124,16 @@ fn typed_cargo_records_the_existing_git_seed_contract_and_replaces_old_markers()
         for file in files {
             input.push_str(&format!("file={file}\n"));
         }
-        let output = std::process::Command::new("/usr/bin/git")
+        let output = Command::new("/usr/bin/git")
             .current_dir(&root)
             .arg("hash-object")
             .args(files)
             .output()
             .unwrap();
         assert!(output.status.success());
-        input.push_str(std::str::from_utf8(&output.stdout).unwrap());
-        std::fs::write(root.join("seed-input"), input).unwrap();
-        let output = std::process::Command::new("/usr/bin/git")
+        input.push_str(str::from_utf8(&output.stdout).unwrap());
+        fs::write(root.join("seed-input"), input).unwrap();
+        let output = Command::new("/usr/bin/git")
             .current_dir(&root)
             .args(["hash-object", "seed-input"])
             .output()
@@ -139,7 +141,7 @@ fn typed_cargo_records_the_existing_git_seed_contract_and_replaces_old_markers()
         assert!(output.status.success());
         let expected = String::from_utf8(output.stdout).unwrap();
         assert_eq!(fixture.result(), 0);
-        let markers: Vec<_> = std::fs::read_dir(root.join("target/.vmux-seed"))
+        let markers: Vec<_> = fs::read_dir(root.join("target/.vmux-seed"))
             .unwrap()
             .map(|entry| entry.unwrap().file_name())
             .collect();
@@ -152,7 +154,7 @@ fn typed_cargo_records_the_existing_git_seed_contract_and_replaces_old_markers()
                 .unwrap()
                 .0
                 .get("CARGO_INCREMENTAL"),
-            original.map(std::ffi::OsStr::new)
+            original.map(OsStr::new)
         );
         assert_eq!(
             fixture
@@ -162,7 +164,7 @@ fn typed_cargo_records_the_existing_git_seed_contract_and_replaces_old_markers()
                 .unwrap()
                 .0
                 .get("CARGO_INCREMENTAL"),
-            original.map(std::ffi::OsStr::new)
+            original.map(OsStr::new)
         );
     }
 }
@@ -204,15 +206,15 @@ fn typed_cargo_seed_failure_preserves_the_marker_and_reports_failure_after_the_t
         .0
         .set("CI", "false");
     let target = fixture.directory.path().join("target");
-    std::fs::create_dir_all(&target).unwrap();
-    std::fs::write(target.join(".vmux-seed"), "protected marker").unwrap();
+    fs::create_dir_all(&target).unwrap();
+    fs::write(target.join(".vmux-seed"), "protected marker").unwrap();
     assert_eq!(fixture.result(), 1);
     assert_eq!(
-        std::fs::read_to_string(fixture.directory.path().join("arguments")).unwrap(),
+        fs::read_to_string(fixture.directory.path().join("arguments")).unwrap(),
         "build\n"
     );
     assert_eq!(
-        std::fs::read_to_string(target.join(".vmux-seed")).unwrap(),
+        fs::read_to_string(target.join(".vmux-seed")).unwrap(),
         "protected marker"
     );
 }
@@ -232,8 +234,7 @@ fn typed_cargo_in_ci_clears_inherited_cef_and_preserves_the_selected_wrapper() {
     settings.0.set("CEF_PATH", "inherited-sdk");
     settings.0.set("RUSTC_WRAPPER", "selected-wrapper");
     assert_eq!(fixture.result(), 0);
-    let environment =
-        std::fs::read_to_string(fixture.directory.path().join("environment")).unwrap();
+    let environment = fs::read_to_string(fixture.directory.path().join("environment")).unwrap();
     let values: Vec<_> = environment.split('|').collect();
     assert_eq!(values[0], "0");
     assert_eq!(values[1], "");
@@ -274,13 +275,13 @@ fn canceled_cargo_probe_drains_its_process_and_retains_the_target_until_completi
     let deadline = Instant::now() + Duration::from_secs(5);
     let pid = loop {
         fixture.app.update();
-        if let Ok(text) = std::fs::read_to_string(fixture.directory.path().join("probe-pid"))
+        if let Ok(text) = fs::read_to_string(fixture.directory.path().join("probe-pid"))
             && let Ok(pid) = text.parse::<u32>()
         {
             break pid;
         }
         assert!(Instant::now() < deadline, "Cargo probe did not start");
-        std::thread::park_timeout(Duration::from_millis(5));
+        thread::park_timeout(Duration::from_millis(5));
     };
     assert!(crate::platform::SignalAlive::from(pid).0);
     assert!(
@@ -302,7 +303,7 @@ fn canceled_cargo_probe_drains_its_process_and_retains_the_target_until_completi
             Instant::now() < deadline,
             "Canceled Cargo probe did not drain"
         );
-        std::thread::park_timeout(Duration::from_millis(5));
+        thread::park_timeout(Duration::from_millis(5));
     }
     assert!(!crate::platform::SignalAlive::from(pid).0);
     assert!(!fixture.directory.path().join("arguments").exists());
@@ -345,7 +346,7 @@ fn successful_steps_follow_their_dependencies_before_reporting_completion() {
     fixture.step("test \"$(cat order)\" = first && printf second >> order");
     assert_eq!(fixture.result(), 0);
     assert_eq!(
-        std::fs::read_to_string(fixture.directory.path().join("order")).unwrap(),
+        fs::read_to_string(fixture.directory.path().join("order")).unwrap(),
         "firstsecond"
     );
 }
