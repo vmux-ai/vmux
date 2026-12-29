@@ -1,18 +1,16 @@
-use std::collections::HashMap;
-
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::Commands;
 use bevy_ecs::system::SystemState;
 use vmux_api::protocol::ResolvedTarget;
-use vmux_api::target::TargetSpec;
 use vmux_ecs::{OperationTarget, OperationTargetRevision};
 use vmux_ecs::{Order, PageOpenRequest};
 
 use crate::TerminalLayoutSpawnRequest;
-use crate::protocol::{LayoutSnapshot, NodeKind};
-use crate::snapshot::LayoutSnapshotQuery;
-use crate::target::LayoutTargets;
+use crate::protocol::LayoutSnapshot;
+#[cfg(test)]
+use crate::protocol::NodeKind;
+use crate::snapshot::{BuiltLayoutSnapshot, LayoutSnapshotTask, SnapshotPlugin};
 
 use super::archive::TabArchiveLayout;
 use current::CurrentLayout;
@@ -26,7 +24,8 @@ pub(super) struct LayoutApplyPlugin;
 
 impl Plugin for LayoutApplyPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<LayoutApplyRequest>()
+        app.add_plugins(SnapshotPlugin)
+            .add_message::<LayoutApplyRequest>()
             .add_message::<LayoutApplyResponse>()
             .add_message::<LayoutApplyCancelRequest>()
             .add_message::<LayoutSnapshotRequest>()
@@ -36,14 +35,25 @@ impl Plugin for LayoutApplyPlugin {
             .add_systems(Update, accept.in_set(Accept))
             .add_systems(Update, cancel.after(Accept).before(Commit))
             .add_systems(Update, commit.in_set(Commit).after(Accept))
-            .add_systems(
+            .configure_sets(
                 Update,
-                respond
+                (
+                    ApplyResponseSet::Prepare,
+                    ApplyResponseSet::Build,
+                    ApplyResponseSet::Finish,
+                )
+                    .chain()
                     .in_set(Respond)
                     .after(Commit)
                     .after(crate::stack::ComputeFocusSet),
             )
-            .add_systems(Update, serve_snapshot_requests);
+            .add_systems(
+                Update,
+                (prepare_responses, ApplyDeferred)
+                    .chain()
+                    .in_set(ApplyResponseSet::Prepare),
+            )
+            .add_systems(Update, finish_responses.in_set(ApplyResponseSet::Finish));
         app.configure_sets(
             Update,
             Commit.before(crate::active::ActiveSystemSet::Descendants),
@@ -59,6 +69,13 @@ struct Commit;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct Respond;
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum ApplyResponseSet {
+    Prepare,
+    Build,
+    Finish,
+}
 
 #[derive(Message, Clone)]
 pub struct LayoutApplyRequest {
@@ -292,117 +309,40 @@ impl Command for ApplyActivation {
     }
 }
 
-fn respond(
-    operations: Populated<(Entity, &Reconcile, &Completed)>,
-    snapshot_query: LayoutSnapshotQuery,
-    focused: crate::stack::FocusedStack,
+fn prepare_responses(
+    operations: Populated<(Entity, &Reconcile, &Completed), Without<LayoutSnapshotTask>>,
     mut writer: MessageWriter<LayoutApplyResponse>,
     mut commands: Commands,
 ) {
     for (entity, intent, completed) in &operations {
-        let result = match &completed.0 {
-            Ok(()) => Ok(snapshot_query.build(&focused, None)),
-            Err(error) => Err(error.clone()),
-        };
-        writer.write(LayoutApplyResponse {
-            request_id: intent.request_id,
-            result,
-        });
-        commands.entity(entity).despawn();
+        match &completed.0 {
+            Ok(()) => {
+                commands
+                    .entity(entity)
+                    .insert(LayoutSnapshotTask { self_stack: None });
+            }
+            Err(error) => {
+                writer.write(LayoutApplyResponse {
+                    request_id: intent.request_id,
+                    result: Err(error.clone()),
+                });
+                commands.entity(entity).despawn();
+            }
+        }
     }
 }
 
-fn serve_snapshot_requests(
-    mut reader: PopulatedMessageReader<LayoutSnapshotRequest>,
-    snapshot_query: LayoutSnapshotQuery,
-    focused: crate::stack::FocusedStack,
-    targets: LayoutTargets,
-    process_ids: Query<(&vmux_ecs::ProcessId, &ChildOf)>,
-    space_hierarchy: crate::space::SpaceHierarchy,
-    spaces: Query<
-        (Entity, &crate::space::SpaceId, Has<vmux_ecs::Active>),
-        With<crate::space::Space>,
-    >,
-    mut writer: MessageWriter<LayoutSnapshotResponse>,
+fn finish_responses(
+    ready: Populated<(Entity, &Reconcile, &BuiltLayoutSnapshot)>,
+    mut writer: MessageWriter<LayoutApplyResponse>,
+    mut commands: Commands,
 ) {
-    let pid_by_stack: HashMap<u64, String> = process_ids
-        .iter()
-        .map(|(pid, co)| (co.parent().to_bits(), pid.to_string()))
-        .collect();
-    for request in reader.read() {
-        let self_stack = request.anchor.and_then(|anchor| {
-            process_ids
-                .iter()
-                .find(|(pid, _)| **pid == anchor)
-                .map(|(_, co)| co.parent())
+    for (entity, intent, snapshot) in &ready {
+        writer.write(LayoutApplyResponse {
+            request_id: intent.request_id,
+            result: Ok(snapshot.0.clone()),
         });
-        let (target_space, resolved_target) = if let Some(raw_target) = request
-            .target
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-        {
-            match TargetSpec::parse(raw_target)
-                .map_err(|error| error.to_string())
-                .and_then(|spec| targets.resolve(&spec, request.anchor).map_err(String::from))
-            {
-                Ok(resolved) => (resolved.space, Some(ResolvedTarget::from(&resolved))),
-                Err(error) => {
-                    writer.write(LayoutSnapshotResponse {
-                        request_id: request.request_id,
-                        result: Err(error),
-                        resolved: None,
-                    });
-                    continue;
-                }
-            }
-        } else if let Some(requested) = request.space_id.as_deref() {
-            let found = spaces
-                .iter()
-                .find(|(_, id, _)| id.0 == requested)
-                .or_else(|| {
-                    spaces
-                        .iter()
-                        .find(|(_, id, _)| id.0.eq_ignore_ascii_case(requested))
-                });
-            let Some((entity, _, _)) = found else {
-                writer.write(LayoutSnapshotResponse {
-                    request_id: request.request_id,
-                    result: Err(format!("target space not found: {requested}")),
-                    resolved: None,
-                });
-                continue;
-            };
-            (Some(entity), None)
-        } else {
-            let space = self_stack
-                .and_then(|stack| space_hierarchy.get(stack))
-                .or_else(|| {
-                    spaces
-                        .iter()
-                        .find_map(|(entity, _, active)| active.then_some(entity))
-                });
-            (space, None)
-        };
-        let mut snapshot = snapshot_query.build(&focused, self_stack);
-        if let Some(target) = target_space {
-            snapshot.space_id = spaces.get(target).ok().map(|(_, id, _)| id.0.clone());
-            snapshot.tabs.retain(|tab| {
-                tab.id
-                    .as_deref()
-                    .and_then(|id| NodeKind::parse_id(id).ok())
-                    .map(|(_, bits)| space_hierarchy.get(Entity::from_bits(bits)) == Some(target))
-                    .unwrap_or(true)
-            });
-        }
-        for tab in &mut snapshot.tabs {
-            snapshot_query.fill_process_ids(&mut tab.root, &pid_by_stack);
-        }
-        writer.write(LayoutSnapshotResponse {
-            request_id: request.request_id,
-            result: Ok(snapshot),
-            resolved: resolved_target,
-        });
+        commands.entity(entity).despawn();
     }
 }
 

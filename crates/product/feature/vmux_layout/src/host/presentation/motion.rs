@@ -4,7 +4,6 @@ use std::time::Duration;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
-use bevy_ecs::system::SystemParam;
 use bevy_time::prelude::*;
 use bevy_window::WindowResized;
 pub use vmux_contract::layout::StackRect;
@@ -19,6 +18,9 @@ use crate::tab::TabHierarchy;
 use crate::toggle::LayoutTransition;
 use crate::window::WindowHierarchy;
 
+const ENTRANCE_SEED_PX: f32 = 4.0;
+const MOTION_DURATION_SECS: f32 = Motion::LAYOUT_MS as f32 / 1000.0;
+
 pub(super) struct MotionPlugin;
 
 struct StackAnimation;
@@ -27,22 +29,40 @@ impl Plugin for MotionPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(DeadlinePlugin::<StackAnimation>::default())
             .add_message::<WindowResized>()
+            .add_message::<MotionSuppression>()
             .configure_sets(
                 PostUpdate,
-                StackMotionSet.in_set(vmux_ecs::LayoutSet::StackMotion),
+                StackMotionSet
+                    .in_set(vmux_ecs::LayoutSet::StackMotion)
+                    .after(LayoutSystems::Layout),
+            )
+            .configure_sets(
+                PostUpdate,
+                (MotionPhase::Start, MotionPhase::Step)
+                    .chain()
+                    .in_set(StackMotionSet),
             )
             .add_systems(
                 PostUpdate,
-                (animate_frames, ApplyDeferred)
+                (collect_suppressions, start, ApplyDeferred)
                     .chain()
-                    .in_set(StackMotionSet)
-                    .after(LayoutSystems::Layout),
+                    .in_set(MotionPhase::Start),
+            )
+            .add_systems(
+                PostUpdate,
+                (step, ApplyDeferred).chain().in_set(MotionPhase::Step),
             );
     }
 }
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct StackMotionSet;
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum MotionPhase {
+    Start,
+    Step,
+}
 
 #[derive(Component, Clone, Copy)]
 pub(super) struct RectMotion {
@@ -52,90 +72,38 @@ pub(super) struct RectMotion {
     pub(super) window: Option<Entity>,
 }
 
-#[derive(SystemParam)]
-pub(super) struct MotionContext<'w, 's> {
-    hierarchy: WindowHierarchy<'w, 's>,
-    tabs: TabHierarchy<'w, 's>,
-    toggling: Query<'w, 's, (), With<LayoutTransition>>,
-    zooming: Query<'w, 's, (), With<PaneZoomTransition>>,
-    dragging: Query<'w, 's, (), With<PaneDrag>>,
-    finished_toggles: RemovedComponents<'w, 's, LayoutTransition>,
-    finished_zooms: RemovedComponents<'w, 's, PaneZoomTransition>,
-    resized: MessageReader<'w, 's, WindowResized>,
+#[derive(Message, Default)]
+struct MotionSuppression {
+    dragging: bool,
+    windows: HashSet<Entity>,
+    tabs: HashSet<Entity>,
 }
 
-impl MotionContext<'_, '_> {
-    const ENTRANCE_SEED_PX: f32 = 4.0;
-
-    pub(super) fn sample(motion: &RectMotion, now: Duration) -> (ComputedNode, bool) {
-        const DURATION: f32 = Motion::LAYOUT_MS as f32 / 1000.0;
-        let linear = (now.saturating_sub(motion.started).as_secs_f32() / DURATION).clamp(0.0, 1.0);
-        let progress = linear * linear * (3.0 - 2.0 * linear);
-        let mut node = motion.target;
-        node.center = motion.from.center.lerp(motion.target.center, progress);
-        node.size = motion.from.size.lerp(motion.target.size, progress);
-        (node, linear >= 1.0)
-    }
-
-    fn entrance_rect(target: ComputedNode, entrance: SplitEntrance) -> ComputedNode {
-        let mut from = target;
-        match entrance.direction {
-            PaneSplitDirection::Row => {
-                let width = target.size.x.min(Self::ENTRANCE_SEED_PX);
-                let shift = (target.size.x - width) * 0.5;
-                from.size.x = width;
-                from.center.x = if entrance.before {
-                    target.center.x - shift
-                } else {
-                    target.center.x + shift
-                };
-            }
-            PaneSplitDirection::Column => {
-                let height = target.size.y.min(Self::ENTRANCE_SEED_PX);
-                let shift = (target.size.y - height) * 0.5;
-                from.size.y = height;
-                from.center.y = if entrance.before {
-                    target.center.y - shift
-                } else {
-                    target.center.y + shift
-                };
-            }
-        }
-        from
-    }
-
-    fn is_suppressed(
-        &self,
-        stack: Entity,
-        window: Option<Entity>,
-        changed_windows: &HashSet<Entity>,
-        finished_windows: &HashSet<Entity>,
-        finished_tabs: &HashSet<Entity>,
-    ) -> bool {
-        !self.dragging.is_empty()
-            || window.is_some_and(|window| {
-                self.toggling.contains(window)
-                    || finished_windows.contains(&window)
-                    || changed_windows.contains(&window)
-            })
-            || self
-                .tabs
-                .entity(stack)
-                .is_some_and(|tab| self.zooming.contains(tab) || finished_tabs.contains(&tab))
-    }
-
-    fn drain_suppressions(&mut self) -> (HashSet<Entity>, HashSet<Entity>, HashSet<Entity>) {
-        (
-            self.resized.read().map(|event| event.window).collect(),
-            self.finished_toggles.read().collect(),
-            self.finished_zooms.read().collect(),
-        )
-    }
+fn collect_suppressions(
+    toggling: Query<Entity, With<LayoutTransition>>,
+    zooming: Query<Entity, With<PaneZoomTransition>>,
+    dragging: Query<(), With<PaneDrag>>,
+    mut finished_toggles: RemovedComponents<LayoutTransition>,
+    mut finished_zooms: RemovedComponents<PaneZoomTransition>,
+    mut resized: MessageReader<WindowResized>,
+    mut suppressions: MessageWriter<MotionSuppression>,
+) {
+    let mut windows = HashSet::new();
+    windows.extend(toggling.iter());
+    windows.extend(finished_toggles.read());
+    windows.extend(resized.read().map(|event| event.window));
+    let mut tabs = HashSet::new();
+    tabs.extend(zooming.iter());
+    tabs.extend(finished_zooms.read());
+    suppressions.write(MotionSuppression {
+        dragging: !dragging.is_empty(),
+        windows,
+        tabs,
+    });
 }
 
-fn animate_frames(
+fn start(
     time: Res<Time>,
-    clock: Res<Clock>,
     stacks: Query<
         (
             Entity,
@@ -147,10 +115,13 @@ fn animate_frames(
         With<Stack>,
     >,
     panes: Query<(&ComputedNode, Option<&SplitEntrance>), With<Pane>>,
-    mut context: MotionContext,
+    hierarchy: WindowHierarchy,
+    tabs: TabHierarchy,
+    mut suppressions: MessageReader<MotionSuppression>,
     mut commands: Commands,
 ) {
-    let (changed_windows, finished_windows, finished_tabs) = context.drain_suppressions();
+    let suppression = suppressions.read().last();
+    let now = time.elapsed();
     for (stack, computed, parent, previous, running) in &stacks {
         let pane_entity = parent.parent();
         let (target, entrance) = panes
@@ -169,25 +140,39 @@ fn animate_frames(
                 .remove::<(RectMotion, Deadline<StackAnimation>)>();
             continue;
         }
-        let window = context.hierarchy.get(stack);
-        let suppressed = context.is_suppressed(
-            stack,
-            window,
-            &changed_windows,
-            &finished_windows,
-            &finished_tabs,
-        );
+        let window = hierarchy.get(stack);
+        let suppressed = suppression.is_some_and(|sup| {
+            sup.dragging
+                || window.is_some_and(|window| sup.windows.contains(&window))
+                || tabs
+                    .entity(stack)
+                    .is_some_and(|tab| sup.tabs.contains(&tab))
+        });
         if entrance.is_some() {
             commands.entity(pane_entity).remove::<SplitEntrance>();
         }
         let start_rect = if suppressed {
             None
-        } else if let Some(previous) =
-            previous.filter(|previous| !NodeRect::from(previous.0).is_empty())
-        {
-            Some(previous.0)
+        } else if let Some(prev) = previous.filter(|p| !NodeRect::from(p.0).is_empty()) {
+            Some(prev.0)
         } else {
-            entrance.map(|entrance| MotionContext::entrance_rect(target, entrance))
+            entrance.map(|e| {
+                let mut from = target;
+                let sign = if e.before { -1.0 } else { 1.0 };
+                match e.direction {
+                    PaneSplitDirection::Row => {
+                        let w = target.size.x.min(ENTRANCE_SEED_PX);
+                        from.size.x = w;
+                        from.center.x = target.center.x + sign * (target.size.x - w) * 0.5;
+                    }
+                    PaneSplitDirection::Column => {
+                        let h = target.size.y.min(ENTRANCE_SEED_PX);
+                        from.size.y = h;
+                        from.center.y = target.center.y + sign * (target.size.y - h) * 0.5;
+                    }
+                }
+                from
+            })
         };
         let Some(from) = start_rect else {
             commands
@@ -198,42 +183,66 @@ fn animate_frames(
         };
         let changed =
             from.center.distance(target.center) >= 0.01 || from.size.distance(target.size) >= 0.01;
-        let motion = match running {
-            Some(running)
-                if running.window == window
-                    && running.target.center.distance(target.center) < 0.01
-                    && running.target.size.distance(target.size) < 0.01 =>
-            {
-                *running
+        match running {
+            Some(r)
+                if r.window == window
+                    && r.target.center.distance(target.center) < 0.01
+                    && r.target.size.distance(target.size) < 0.01 => {}
+            Some(r) => {
+                let t = (now.saturating_sub(r.started).as_secs_f32() / MOTION_DURATION_SECS)
+                    .clamp(0.0, 1.0);
+                let p = t * t * (3.0 - 2.0 * t);
+                let mut sampled = r.target;
+                sampled.center = r.from.center.lerp(r.target.center, p);
+                sampled.size = r.from.size.lerp(r.target.size, p);
+                commands.entity(stack).insert(RectMotion {
+                    from: sampled,
+                    target,
+                    started: now,
+                    window,
+                });
             }
-            Some(running) => RectMotion {
-                from: MotionContext::sample(running, time.elapsed()).0,
-                target,
-                started: time.elapsed(),
-                window,
-            },
-            None if changed => RectMotion {
-                from,
-                target,
-                started: time.elapsed(),
-                window,
-            },
+            None if changed => {
+                commands.entity(stack).insert(RectMotion {
+                    from,
+                    target,
+                    started: now,
+                    window,
+                });
+            }
             None => {
                 commands.entity(stack).remove::<Deadline<StackAnimation>>();
-                continue;
             }
-        };
-        let (node, complete) = MotionContext::sample(&motion, time.elapsed());
+        }
+    }
+}
+
+fn step(
+    time: Res<Time>,
+    clock: Res<Clock>,
+    motions: Populated<(Entity, &RectMotion)>,
+    mut commands: Commands,
+) {
+    let now = time.elapsed();
+    for (stack, motion) in &motions {
+        let linear = (now.saturating_sub(motion.started).as_secs_f32() / MOTION_DURATION_SECS)
+            .clamp(0.0, 1.0);
+        let progress = linear * linear * (3.0 - 2.0 * linear);
+        let mut node = motion.target;
+        node.center = motion.from.center.lerp(motion.target.center, progress);
+        node.size = motion.from.size.lerp(motion.target.size, progress);
         commands.entity(stack).insert(StackRect(node));
-        if complete {
+        if linear >= 1.0 {
             commands
                 .entity(stack)
                 .remove::<(RectMotion, Deadline<StackAnimation>)>();
         } else {
-            commands.entity(stack).insert((
-                motion,
-                Deadline::<StackAnimation>::after(&clock, Duration::from_millis(8)),
-            ));
+            commands
+                .entity(stack)
+                .insert(Deadline::<StackAnimation>::after(
+                    &clock,
+                    Duration::from_millis(8),
+                ));
         }
     }
 }

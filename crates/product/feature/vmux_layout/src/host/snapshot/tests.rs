@@ -1,11 +1,24 @@
 use super::*;
-use crate::active_pane::LocalActiveStackBundle;
+use crate::active_pane::{ActiveStack, LocalActiveStackBundle};
 use crate::pane::{Pane, PaneBundle};
 use crate::stack::StackBundle;
-use bevy_app::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::{PageManifest, PagePlacement};
+
+fn take_snapshot(app: &mut App, self_stack: Option<Entity>) -> LayoutSnapshot {
+    let task = app
+        .world_mut()
+        .spawn(LayoutSnapshotTask { self_stack })
+        .id();
+    app.world_mut().run_system_once(build_leaf_panes).unwrap();
+    app.world_mut().run_system_once(build).unwrap();
+    app.world()
+        .get::<BuiltLayoutSnapshot>(task)
+        .unwrap()
+        .0
+        .clone()
+}
 
 fn make_app() -> App {
     let mut app = App::new();
@@ -80,15 +93,7 @@ fn self_stack_is_marked_is_self() {
         bg_color: None,
     });
 
-    let snap = app
-        .world_mut()
-        .run_system_once(
-            move |snapshot: LayoutSnapshotQuery,
-                  focused: Single<&ActiveStack, With<crate::active_pane::ProfileId>>| {
-                snapshot.build(&focused, Some(stack))
-            },
-        )
-        .unwrap();
+    let snap = take_snapshot(&mut app, Some(stack));
 
     let LayoutNode::Pane { stacks, .. } = &snap.tabs[0].root else {
         panic!("expected pane");
@@ -125,15 +130,7 @@ fn terminal_url_classifies_tab_as_terminal() {
         bg_color: None,
     });
 
-    let snap = app
-        .world_mut()
-        .run_system_once(
-            |snapshot: LayoutSnapshotQuery,
-             focused: Single<&ActiveStack, With<crate::active_pane::ProfileId>>| {
-                snapshot.build(&focused, None)
-            },
-        )
-        .unwrap();
+    let snap = take_snapshot(&mut app, None);
 
     let LayoutNode::Pane { stacks, .. } = &snap.tabs[0].root else {
         panic!("expected pane root");
@@ -171,15 +168,7 @@ fn browser_url_classifies_tab_as_browser() {
         bg_color: None,
     });
 
-    let snap = app
-        .world_mut()
-        .run_system_once(
-            |snapshot: LayoutSnapshotQuery,
-             focused: Single<&ActiveStack, With<crate::active_pane::ProfileId>>| {
-                snapshot.build(&focused, None)
-            },
-        )
-        .unwrap();
+    let snap = take_snapshot(&mut app, None);
 
     let LayoutNode::Pane { stacks, .. } = &snap.tabs[0].root else {
         panic!("expected pane root");
@@ -191,15 +180,7 @@ fn browser_url_classifies_tab_as_browser() {
 #[test]
 fn empty_world_produces_empty_snapshot() {
     let mut app = make_app();
-    let snapshot = app
-        .world_mut()
-        .run_system_once(
-            |snapshot: LayoutSnapshotQuery,
-             focused: Single<&ActiveStack, With<crate::active_pane::ProfileId>>| {
-                snapshot.build(&focused, None)
-            },
-        )
-        .unwrap();
+    let snapshot = take_snapshot(&mut app, None);
     assert!(snapshot.tabs.is_empty());
     assert_eq!(snapshot.focused, Focus::default());
 }
@@ -240,15 +221,7 @@ fn split_with_two_panes_produces_recursive_node() {
         query.single_mut(world).unwrap().tab = Some(tab);
     }
 
-    let snapshot = app
-        .world_mut()
-        .run_system_once(
-            |snapshot: LayoutSnapshotQuery,
-             focused: Single<&ActiveStack, With<crate::active_pane::ProfileId>>| {
-                snapshot.build(&focused, None)
-            },
-        )
-        .unwrap();
+    let snapshot = take_snapshot(&mut app, None);
 
     let root = &snapshot.tabs[0].root;
     match root {
@@ -301,15 +274,7 @@ fn zoomed_pane_reports_is_zoomed_true() {
         query.single_mut(world).unwrap().tab = Some(tab);
     }
 
-    let snapshot = app
-        .world_mut()
-        .run_system_once(
-            |snapshot: LayoutSnapshotQuery,
-             focused: Single<&ActiveStack, With<crate::active_pane::ProfileId>>| {
-                snapshot.build(&focused, None)
-            },
-        )
-        .unwrap();
+    let snapshot = take_snapshot(&mut app, None);
 
     let root = &snapshot.tabs[0].root;
     let LayoutNode::Split { children, .. } = root else {
@@ -371,15 +336,7 @@ fn favicon_url_propagated_from_page_metadata() {
         bg_color: None,
     });
 
-    let snap = app
-        .world_mut()
-        .run_system_once(
-            |snapshot: LayoutSnapshotQuery,
-             focused: Single<&ActiveStack, With<crate::active_pane::ProfileId>>| {
-                snapshot.build(&focused, None)
-            },
-        )
-        .unwrap();
+    let snap = take_snapshot(&mut app, None);
 
     let LayoutNode::Pane { stacks, .. } = &snap.tabs[0].root else {
         panic!("expected pane root");

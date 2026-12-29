@@ -3,7 +3,6 @@ use std::time::Duration;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use bevy_time::Real;
 use bevy_time::prelude::*;
 use vmux_cef::prelude::{HostWindow, WebviewSet};
@@ -23,20 +22,56 @@ pub(super) struct PoolPlugin;
 
 struct PrewarmDelay;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum PoolPhase {
+    Detect,
+    Reconcile,
+}
+
 impl Plugin for PoolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             DeadlinePlugin::<PrewarmDelay>::default(),
             CascadeRemovePlugin::<WarmPagePoolNode, Deadline<PrewarmDelay>>::default(),
         ))
-        .add_systems(
+        .add_message::<PoolDirty>()
+        .add_message::<PoolTime>()
+        .add_message::<ReconcileWindow>()
+        .configure_sets(
             Update,
-            reconcile
+            (PoolPhase::Detect, PoolPhase::Reconcile)
+                .chain()
                 .after(PageOpenSet::HandleKnownPages)
                 .after(PrewarmPageOpenSet)
                 .before(WebviewSet::CreateAndResize),
+        )
+        .add_systems(
+            Update,
+            (detect_changes, detect_removals, detect_retry)
+                .in_set(PoolPhase::Detect)
+                .run_if(is_ready),
+        )
+        .add_systems(
+            Update,
+            (prune, reconcile)
+                .chain()
+                .in_set(PoolPhase::Reconcile)
+                .run_if(is_ready)
+                .run_if(on_message::<PoolDirty>),
         );
     }
+}
+
+#[derive(Message, Clone, Copy)]
+struct PoolDirty;
+
+#[derive(Message, Clone, Copy)]
+struct PoolTime(Duration);
+
+#[derive(Message, Clone, Copy)]
+struct ReconcileWindow {
+    window: Entity,
+    now: Duration,
 }
 
 #[derive(Component)]
@@ -51,88 +86,141 @@ struct PoolRetry {
     after: Option<Duration>,
 }
 
-#[derive(SystemParam)]
-struct WarmPagePoolChanges<'w, 's> {
-    changed_pages: Query<'w, 's, (), Or<(Added<PrewarmPage>, Changed<PrewarmPage>)>>,
-    removed_pages: RemovedComponents<'w, 's, PrewarmPage>,
-    changed_pool_nodes: Query<'w, 's, (), Added<WarmPagePoolNode>>,
-    changed_windows: Query<'w, 's, (), Added<VmuxWindow>>,
-    changed_layout_ready: Query<'w, 's, (), (With<LayoutCef>, Added<PageReady>)>,
-    changed_spares: Query<'w, 's, (), Added<WarmPageSpare>>,
-    changed_ready: Query<'w, 's, (), (With<WarmPageSpare>, Added<PageReady>)>,
-    changed_failures: Query<'w, 's, (), (With<WarmPageSpare>, Added<SurfaceHandoffFailed>)>,
-    removed_spares: RemovedComponents<'w, 's, WarmPageSpare>,
-    removed_pools: RemovedComponents<'w, 's, WarmPagePoolNode>,
-    expired_delays: RemovedComponents<'w, 's, Deadline<PrewarmDelay>>,
+fn is_ready(layout_ready: Query<(), (With<LayoutCef>, With<PageReady>)>) -> bool {
+    !layout_ready.is_empty()
 }
 
-impl WarmPagePoolChanges<'_, '_> {
-    fn dirty(&mut self, retry_due: bool) -> bool {
-        let page_removed = self.removed_pages.read().count() > 0;
-        let spare_removed = self.removed_spares.read().count() > 0;
-        let pool_removed = self.removed_pools.read().count() > 0;
-        let delay_expired = self.expired_delays.read().count() > 0;
-        !self.changed_pages.is_empty()
-            || !self.changed_pool_nodes.is_empty()
-            || !self.changed_windows.is_empty()
-            || !self.changed_layout_ready.is_empty()
-            || !self.changed_spares.is_empty()
-            || !self.changed_ready.is_empty()
-            || !self.changed_failures.is_empty()
-            || retry_due
-            || page_removed
-            || spare_removed
-            || pool_removed
-            || delay_expired
+fn detect_retry(
+    pool_nodes: Query<&PoolRetry, With<WarmPagePoolNode>>,
+    time: Res<Time<Real>>,
+    mut times: MessageWriter<PoolTime>,
+    mut dirty: MessageWriter<PoolDirty>,
+) {
+    let now = time.elapsed();
+    times.write(PoolTime(now));
+    if pool_nodes
+        .iter()
+        .any(|retry| retry.after.is_some_and(|after| now >= after))
+    {
+        dirty.write(PoolDirty);
     }
 }
 
-#[derive(SystemParam)]
-struct PagePoolReconciler<'w, 's> {
-    manifests: Query<'w, 's, &'static PageManifest>,
-    pool_nodes: Query<'w, 's, (Entity, &'static WarmPagePoolNode, &'static mut PoolRetry)>,
-    spares: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static WarmPageSpare,
-            Has<SurfaceHandoffFailed>,
-            Has<PageReady>,
-        ),
-    >,
-    time: Res<'w, Time<Real>>,
-    clock: Res<'w, Clock>,
-    commands: Commands<'w, 's>,
+fn detect_changes(
+    changed_pages: Query<(), Or<(Added<PrewarmPage>, Changed<PrewarmPage>)>>,
+    changed_pool_nodes: Query<(), Added<WarmPagePoolNode>>,
+    changed_windows: Query<(), Added<VmuxWindow>>,
+    changed_layout_ready: Query<(), (With<LayoutCef>, Added<PageReady>)>,
+    changed_spares: Query<(), Added<WarmPageSpare>>,
+    changed_ready: Query<(), (With<WarmPageSpare>, Added<PageReady>)>,
+    changed_failures: Query<(), (With<WarmPageSpare>, Added<SurfaceHandoffFailed>)>,
+    mut dirty: MessageWriter<PoolDirty>,
+) {
+    if !changed_pages.is_empty()
+        || !changed_pool_nodes.is_empty()
+        || !changed_windows.is_empty()
+        || !changed_layout_ready.is_empty()
+        || !changed_spares.is_empty()
+        || !changed_ready.is_empty()
+        || !changed_failures.is_empty()
+    {
+        dirty.write(PoolDirty);
+    }
 }
 
-impl PagePoolReconciler<'_, '_> {
-    fn schedule_delay(&mut self, pool: Entity, after: Duration, now: Duration) {
-        self.commands
-            .entity(pool)
-            .try_insert(Deadline::<PrewarmDelay>::after(
-                &self.clock,
-                after.saturating_sub(now),
-            ));
+fn detect_removals(
+    mut removed_pages: RemovedComponents<PrewarmPage>,
+    mut removed_spares: RemovedComponents<WarmPageSpare>,
+    mut removed_pools: RemovedComponents<WarmPagePoolNode>,
+    mut expired_delays: RemovedComponents<Deadline<PrewarmDelay>>,
+    mut dirty: MessageWriter<PoolDirty>,
+) {
+    let page_removed = removed_pages.read().count() > 0;
+    let spare_removed = removed_spares.read().count() > 0;
+    let pool_removed = removed_pools.read().count() > 0;
+    let delay_expired = expired_delays.read().count() > 0;
+    if page_removed || spare_removed || pool_removed || delay_expired {
+        dirty.write(PoolDirty);
     }
+}
 
-    fn reconcile_page(
-        &mut self,
-        page: &PrewarmPage,
-        limit: usize,
-        window: Entity,
-        now: Duration,
-        remaining: &mut usize,
-    ) {
-        let mut existing = self
-            .pool_nodes
+fn prune(
+    pages: Query<&PrewarmPage>,
+    vmux_windows: Query<(Entity, &HostWindow), With<VmuxWindow>>,
+    focused_window: FocusedWindow,
+    pool_nodes: Query<(Entity, &WarmPagePoolNode)>,
+    spares: Query<(Entity, &WarmPageSpare)>,
+    mut times: MessageReader<PoolTime>,
+    mut target_window: MessageWriter<ReconcileWindow>,
+    mut commands: Commands,
+) {
+    let Some(now) = times.read().last().map(|sample| sample.0) else {
+        return;
+    };
+    let Some(window) = focused_window
+        .entity()
+        .and_then(|focused| {
+            vmux_windows
+                .iter()
+                .find_map(|(root, host)| (host.0 == focused).then_some(root))
+        })
+        .or_else(|| vmux_windows.iter().next().map(|(root, _)| root))
+    else {
+        return;
+    };
+    let mut desired = HashMap::new();
+    for page in &pages {
+        if page.pool_size > 0 && !page.url.is_empty() {
+            desired.insert(page.url, page.pool_size);
+        }
+    }
+    for (entity, node) in &pool_nodes {
+        if !desired.contains_key(node.url) {
+            commands
+                .entity(entity)
+                .try_remove::<Deadline<PrewarmDelay>>();
+            commands.entity(entity).try_despawn();
+        }
+    }
+    for (entity, spare) in &spares {
+        if !desired.contains_key(spare.url) {
+            commands.entity(entity).try_despawn();
+        }
+    }
+    target_window.write(ReconcileWindow { window, now });
+}
+
+fn reconcile(
+    mut target_window: PopulatedMessageReader<ReconcileWindow>,
+    pages: Query<&PrewarmPage>,
+    manifests: Query<&PageManifest>,
+    mut pool_nodes: Query<(Entity, &WarmPagePoolNode, &mut PoolRetry)>,
+    spares: Query<(
+        Entity,
+        &WarmPageSpare,
+        Has<SurfaceHandoffFailed>,
+        Has<PageReady>,
+    )>,
+    clock: Res<Clock>,
+    mut commands: Commands,
+) {
+    let Some(ReconcileWindow { window, now }) = target_window.read().last().copied() else {
+        return;
+    };
+    let mut processed = HashSet::new();
+    let mut remaining = 1usize;
+    for page in &pages {
+        if page.pool_size == 0 || page.url.is_empty() || !processed.insert(page.url) {
+            continue;
+        }
+        let limit = page.pool_size;
+        let mut existing = pool_nodes
             .iter_mut()
             .find(|(_, node, _)| node.url == page.url);
         let fresh = existing.is_none();
         let node = match existing.as_ref() {
             Some((entity, _, _)) => *entity,
-            None => self
-                .commands
+            None => commands
                 .spawn((
                     WarmPagePoolNode { url: page.url },
                     Node {
@@ -151,12 +239,11 @@ impl PagePoolReconciler<'_, '_> {
             Some((_, _, retry)) => &mut **retry,
             None => &mut initial,
         };
-        let failed = self
-            .spares
+        let failed = spares
             .iter()
             .any(|(_, spare, failed, _)| spare.url == page.url && failed);
         let mut retained = 0;
-        for (entity, spare, failure, ready) in &self.spares {
+        for (entity, spare, failure, ready) in &spares {
             if spare.url != page.url {
                 continue;
             }
@@ -164,107 +251,52 @@ impl PagePoolReconciler<'_, '_> {
                 retry.failures = retry.failures.saturating_add(1);
                 let shift = retry.failures.saturating_sub(1).min(4);
                 retry.after = Some(now + Duration::from_millis(100 * (1_u64 << shift)));
-                self.commands.entity(entity).try_despawn();
+                commands.entity(entity).try_despawn();
                 continue;
             }
             if ready && !failed {
                 *retry = PoolRetry::default();
-                self.commands
-                    .entity(node)
-                    .try_remove::<Deadline<PrewarmDelay>>();
+                commands.entity(node).try_remove::<Deadline<PrewarmDelay>>();
             }
             if retained >= limit {
-                self.commands.entity(entity).try_despawn();
+                commands.entity(entity).try_despawn();
             } else {
                 retained += 1;
             }
         }
         if let Some(after) = retry.after.filter(|after| now < *after) {
-            self.schedule_delay(node, after, now);
-        } else if retained < limit && *remaining > 0 {
-            *remaining -= 1;
-            retry.after = None;
-            self.commands
+            commands
                 .entity(node)
-                .try_remove::<Deadline<PrewarmDelay>>();
+                .try_insert(Deadline::<PrewarmDelay>::after(
+                    &clock,
+                    after.saturating_sub(now),
+                ));
+        } else if retained < limit && remaining > 0 {
+            remaining -= 1;
+            retry.after = None;
+            commands.entity(node).try_remove::<Deadline<PrewarmDelay>>();
             let page_metadata =
-                PageManifestMetadata::from((self.manifests.iter(), page.url, page.title.as_str()))
-                    .0;
-            let webview = self
-                .commands
+                PageManifestMetadata::from((manifests.iter(), page.url, page.title.as_str())).0;
+            let webview = commands
                 .spawn(HostedPageBundle::from((
                     page.url,
                     &page_metadata.title,
                     page_metadata.icon,
                 )))
                 .id();
-            self.commands
+            commands
                 .entity(webview)
                 .insert((WarmPageSpare { url: page.url }, ChildOf(node)));
         } else if retained < limit {
-            self.schedule_delay(node, now + Duration::from_millis(16), now);
+            commands
+                .entity(node)
+                .try_insert(Deadline::<PrewarmDelay>::after(
+                    &clock,
+                    Duration::from_millis(16),
+                ));
         }
         if fresh {
-            self.commands.entity(node).insert(initial);
+            commands.entity(node).insert(initial);
         }
-    }
-}
-
-fn reconcile(
-    pages: Query<&PrewarmPage>,
-    vmux_windows: Query<(Entity, &HostWindow), With<VmuxWindow>>,
-    focused_window: FocusedWindow,
-    layout_ready: Query<(), (With<LayoutCef>, With<PageReady>)>,
-    mut pool: PagePoolReconciler,
-    mut changes: WarmPagePoolChanges,
-) {
-    let now = pool.time.elapsed();
-    let retry_due = pool
-        .pool_nodes
-        .iter()
-        .any(|(_, _, retry)| retry.after.is_some_and(|after| now >= after));
-    if !changes.dirty(retry_due) || layout_ready.is_empty() {
-        return;
-    }
-    let Some(window) = focused_window
-        .entity()
-        .and_then(|focused| {
-            vmux_windows
-                .iter()
-                .find_map(|(root, host)| (host.0 == focused).then_some(root))
-        })
-        .or_else(|| vmux_windows.iter().next().map(|(root, _)| root))
-    else {
-        return;
-    };
-    let mut desired = HashMap::new();
-    for page in &pages {
-        if page.pool_size > 0 && !page.url.is_empty() {
-            desired.insert(page.url, page.pool_size);
-        }
-    }
-    for (entity, node, _) in &pool.pool_nodes {
-        if !desired.contains_key(node.url) {
-            pool.commands
-                .entity(entity)
-                .try_remove::<Deadline<PrewarmDelay>>();
-            pool.commands.entity(entity).try_despawn();
-        }
-    }
-    for (entity, spare, _, _) in &pool.spares {
-        if !desired.contains_key(spare.url) {
-            pool.commands.entity(entity).try_despawn();
-        }
-    }
-    let mut processed = HashSet::new();
-    let mut remaining = 1;
-    for page in &pages {
-        let Some(&limit) = desired.get(page.url) else {
-            continue;
-        };
-        if !processed.insert(page.url) {
-            continue;
-        }
-        pool.reconcile_page(page, limit, window, now, &mut remaining);
     }
 }

@@ -1,7 +1,9 @@
 use std::collections::HashSet;
 
+use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
+use bevy_ecs::query::QueryData;
+use vmux_contract::layout::NativeSurfaceReused;
 use vmux_ecs::page::{HostsPage, PageReady};
 use vmux_ecs::{Active, PagePresented, PageTransition};
 
@@ -11,146 +13,212 @@ use crate::hosted_page::{SurfaceBlocked, SurfaceHandoff, SurfacePresentationRead
 use crate::page_slot::{Current as SlotCurrent, Transition as SlotTransition};
 use crate::stack::Stack;
 
-#[derive(SystemParam)]
-pub(super) struct PresentationReadiness<'w, 's> {
-    children: Query<'w, 's, &'static Children>,
-    parents: Query<'w, 's, &'static ChildOf>,
-    stacks: Query<'w, 's, (), With<Stack>>,
-    active_stacks: Query<'w, 's, (), (With<Stack>, With<Active>)>,
-    surfaces: Query<'w, 's, (), With<Browser>>,
-    slots: Query<'w, 's, (&'static SlotCurrent, Option<&'static SlotTransition>), With<Stack>>,
-    hosted_ready: Query<
-        'w,
-        's,
-        (),
-        (
-            With<Browser>,
-            With<HostsPage>,
-            With<PageReady>,
-            With<PagePresented>,
-            With<SurfacePresentationReady>,
-            Without<PendingWebviewReveal>,
-            Without<SurfaceHandoff>,
-            Without<SurfaceBlocked>,
-            Without<PageTransition>,
-        ),
-    >,
-    direct_ready: Query<
-        'w,
-        's,
-        (),
-        (
-            With<Browser>,
-            Without<HostsPage>,
-            With<PageReady>,
-            With<PagePresented>,
-            With<SurfacePresentationReady>,
-            Without<PendingWebviewReveal>,
-            Without<SurfaceHandoff>,
-            Without<SurfaceBlocked>,
-            Without<PageTransition>,
-        ),
-    >,
+use super::commit::{NativeSettlePhase, PresentationDirty, PresentationSettlePhase};
+use super::transition::Transition;
+
+pub(super) struct ReadinessPlugin;
+
+impl Plugin for ReadinessPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<DescendantReadiness>()
+            .add_message::<NativeReuseReadiness>()
+            .add_systems(
+                PostUpdate,
+                check_transitions
+                    .in_set(PresentationSettlePhase::Readiness)
+                    .run_if(on_message::<PresentationDirty>),
+            )
+            .add_systems(
+                PostUpdate,
+                (check_transitions, check_native_reuse)
+                    .chain()
+                    .in_set(NativeSettlePhase::Check),
+            );
+    }
 }
 
-impl PresentationReadiness<'_, '_> {
-    pub(super) fn reused_branch(&self, entity: Entity, reused: &HashSet<Entity>) -> Option<bool> {
-        if self.stacks.contains(entity) {
-            if !self.active_stacks.contains(entity) {
-                return None;
-            }
-            let Ok((current, _)) = self.slots.get(entity) else {
-                return Some(false);
-            };
-            let Some(surface) = current.surface else {
-                return Some(false);
-            };
-            return Some(self.hosted_ready.contains(surface) && reused.contains(&surface));
-        }
-        if self.surfaces.contains(entity) {
-            return Some(self.hosted_ready.contains(entity) && reused.contains(&entity));
-        }
-        let children = self.children.get(entity).ok()?;
-        let mut found = false;
-        for child in children.iter() {
-            let Some(ready) = self.reused_branch(child, reused) else {
-                continue;
-            };
-            found = true;
-            if !ready {
-                return Some(false);
-            }
-        }
-        found.then_some(true)
-    }
+#[derive(Message, Default)]
+pub(super) struct DescendantReadiness(pub(super) HashSet<Entity>);
 
-    pub(super) fn descendant(&self, entity: Entity) -> bool {
-        if self.stacks.contains(entity) {
-            return self.stack(entity);
-        }
-        self.branch(entity).unwrap_or(false)
-    }
+#[derive(Message, Default)]
+pub(super) struct NativeReuseReadiness(pub(super) HashSet<Entity>);
 
-    fn branch(&self, entity: Entity) -> Option<bool> {
-        if self.stacks.contains(entity) {
-            if !self.active_stacks.contains(entity) {
-                return None;
-            }
-            return Some(self.stack(entity));
-        }
-        if self.surfaces.contains(entity) {
-            return Some(self.hosted_ready.contains(entity) || self.direct_ready.contains(entity));
-        }
-        let descendants = self.children.get(entity).ok()?;
-        let mut found = false;
-        for child in descendants.iter() {
-            let Some(ready) = self.branch(child) else {
-                continue;
-            };
-            found = true;
-            if !ready {
-                return Some(false);
-            }
-        }
-        found.then_some(true)
-    }
+#[derive(QueryData)]
+struct ReadinessNode {
+    children: Option<&'static Children>,
+    parent: Option<&'static ChildOf>,
+    is_stack: Has<Stack>,
+    is_active: Has<Active>,
+    is_browser: Has<Browser>,
+    hosts_page: Has<HostsPage>,
+    slot_current: Option<&'static SlotCurrent>,
+    slot_transition: Option<&'static SlotTransition>,
+    page_ready: Has<PageReady>,
+    page_presented: Has<PagePresented>,
+    surface_presentation_ready: Has<SurfacePresentationReady>,
+    pending_reveal: Has<PendingWebviewReveal>,
+    handoff: Has<SurfaceHandoff>,
+    blocked: Has<SurfaceBlocked>,
+    page_transition: Has<PageTransition>,
+}
 
-    fn stack(&self, stack: Entity) -> bool {
-        let hosted_fallback = match self.slots.get(stack) {
-            Ok((current, transition)) => {
-                if transition.is_some() {
+fn check_transitions(
+    pending: Populated<Entity, With<Transition>>,
+    nodes: Query<ReadinessNode>,
+    mut out: MessageWriter<DescendantReadiness>,
+) {
+    let is_ready = |node: &ReadinessNodeItem<'_, '_>| {
+        node.is_browser
+            && node.page_ready
+            && node.page_presented
+            && node.surface_presentation_ready
+            && !node.pending_reveal
+            && !node.handoff
+            && !node.blocked
+            && !node.page_transition
+    };
+    let stack_ready = |stack: Entity| {
+        let Ok(node) = nodes.get(stack) else {
+            return false;
+        };
+        let hosted_fallback = match node.slot_current {
+            Some(current) => {
+                if node.slot_transition.is_some() {
                     return false;
                 }
                 if let Some(surface) = current.surface {
-                    if !self
-                        .parents
-                        .get(surface)
-                        .is_ok_and(|parent| parent.parent() == stack)
-                    {
+                    let Ok(sn) = nodes.get(surface) else {
+                        return false;
+                    };
+                    if !sn.parent.is_some_and(|p| p.parent() == stack) {
                         return false;
                     }
-                    return self.hosted_ready.contains(surface)
-                        || self.direct_ready.contains(surface);
+                    return is_ready(&sn);
                 }
                 false
             }
-            Err(_) => true,
+            None => true,
         };
-        let Ok(descendants) = self.children.get(stack) else {
+        let Some(descendants) = node.children else {
             return false;
         };
         let mut found = false;
-        for surface in descendants
-            .iter()
-            .filter(|surface| self.surfaces.contains(*surface))
-        {
+        for surface in descendants.iter() {
+            let Ok(sn) = nodes.get(surface) else {
+                continue;
+            };
+            if !sn.is_browser {
+                continue;
+            }
             found = true;
-            let ready = self.direct_ready.contains(surface)
-                || hosted_fallback && self.hosted_ready.contains(surface);
-            if !ready {
+            if !is_ready(&sn) || (sn.hosts_page && !hosted_fallback) {
                 return false;
             }
         }
         found
+    };
+    let mut ready = HashSet::new();
+    for root in &pending {
+        if nodes.get(root).is_ok_and(|node| node.is_stack) {
+            if stack_ready(root) {
+                ready.insert(root);
+            }
+            continue;
+        }
+        let mut walk = vec![root];
+        let mut found = false;
+        let mut ok = true;
+        while let Some(entity) = walk.pop() {
+            let Ok(node) = nodes.get(entity) else {
+                continue;
+            };
+            if node.is_stack {
+                if !node.is_active {
+                    continue;
+                }
+                found = true;
+                if !stack_ready(entity) {
+                    ok = false;
+                    break;
+                }
+            } else if node.is_browser {
+                found = true;
+                if !is_ready(&node) {
+                    ok = false;
+                    break;
+                }
+            } else if let Some(descendants) = node.children {
+                walk.extend(descendants.iter());
+            }
+        }
+        if found && ok {
+            ready.insert(root);
+        }
     }
+    out.write(DescendantReadiness(ready));
+}
+
+fn check_native_reuse(
+    mut reused: PopulatedMessageReader<NativeSurfaceReused>,
+    pending: Query<Entity, With<Transition>>,
+    nodes: Query<ReadinessNode>,
+    mut out: MessageWriter<NativeReuseReadiness>,
+) {
+    let mut surfaces = HashSet::new();
+    for event in reused.read() {
+        surfaces.insert(event.surface);
+    }
+    let is_hosted_ready = |node: &ReadinessNodeItem<'_, '_>| {
+        node.is_browser
+            && node.hosts_page
+            && node.page_ready
+            && node.page_presented
+            && node.surface_presentation_ready
+            && !node.pending_reveal
+            && !node.handoff
+            && !node.blocked
+            && !node.page_transition
+    };
+    let mut ready = HashSet::new();
+    for root in &pending {
+        let mut walk = vec![root];
+        let mut found = false;
+        let mut ok = true;
+        while let Some(entity) = walk.pop() {
+            let Ok(node) = nodes.get(entity) else {
+                continue;
+            };
+            if node.is_stack {
+                if !node.is_active {
+                    continue;
+                }
+                found = true;
+                let surface_ok = node
+                    .slot_current
+                    .and_then(|current| current.surface)
+                    .is_some_and(|surface| {
+                        surfaces.contains(&surface)
+                            && nodes
+                                .get(surface)
+                                .is_ok_and(|surface_node| is_hosted_ready(&surface_node))
+                    });
+                if !surface_ok {
+                    ok = false;
+                    break;
+                }
+            } else if node.is_browser {
+                found = true;
+                if !(is_hosted_ready(&node) && surfaces.contains(&entity)) {
+                    ok = false;
+                    break;
+                }
+            } else if let Some(children) = node.children {
+                walk.extend(children.iter());
+            }
+        }
+        if found && ok {
+            ready.insert(root);
+        }
+    }
+    out.write(NativeReuseReadiness(ready));
 }

@@ -1,10 +1,8 @@
 use std::collections::HashSet;
-use std::time::Duration;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
-use bevy_ecs::system::SystemParam;
 use bevy_math::prelude::*;
 use bevy_time::prelude::*;
 use bevy_transform::prelude::*;
@@ -17,7 +15,9 @@ use vmux_ecs::page::{
     HostHistory, HostHistoryObserve, HostHistorySet, HostHistoryTraversed, HostedPage, HostsPage,
     PageManifest, PageManifestMetadata, PagePlacement, PagePlugin,
 };
-use vmux_ecs::{PageIdentity, PageMetadata, PageOpenRequest, PageOpenSet, PageOpenTarget};
+use vmux_ecs::{
+    PageIdentity, PageMetadata, PageOpenId, PageOpenRequest, PageOpenSet, PageOpenTarget,
+};
 use vmux_flex::prelude::Visibility;
 
 use crate::PendingWebviewReveal;
@@ -45,11 +45,12 @@ impl Plugin for HostedPagePlugin {
             })
             .add_plugins((PageSlotPlugin, HandoffPlugin))
             .add_message::<PageOpenRequest>()
+            .add_message::<ReuseHostedSurface>()
             .add_observer(cancel)
             .add_systems(First, retire_surfaces)
             .add_systems(
                 Update,
-                (ApplyDeferred, open)
+                (ApplyDeferred, open, reuse)
                     .chain()
                     .in_set(PageOpenSet::HandleKnownPages)
                     .after(PageOpenSet::ResolveTarget)
@@ -67,7 +68,14 @@ impl Plugin for HostedPagePlugin {
     }
 }
 
-type PendingPageOpen = (Without<PageOpenHandled>, Without<PageOpenError>);
+#[derive(Message)]
+struct ReuseHostedSurface {
+    browser: Entity,
+    pending: bool,
+    previous: Vec<Entity>,
+    navigation: PageOpenId,
+    metadata: PageMetadata,
+}
 
 fn cancel(
     request: On<SurfaceCancelRequest>,
@@ -93,35 +101,30 @@ fn cancel(
     commands.entity(surface).insert(SurfaceHandoffFailed);
 }
 
-#[derive(SystemParam)]
-struct HostedPageWriter<'w, 's> {
-    pages: Query<'w, 's, &'static HostedPage>,
-    children: Query<'w, 's, &'static Children>,
-    manifests: Query<'w, 's, &'static PageManifest>,
-    hosted_pages: ParamSet<
-        'w,
-        's,
-        (
-            Query<
-                'w,
-                's,
-                (&'static Surface, Has<SurfaceHandoff>),
-                (With<Browser>, With<HostsPage>),
-            >,
-            Query<'w, 's, &'static mut PageMetadata>,
-            Query<'w, 's, &'static mut SurfaceHandoff>,
-        ),
-    >,
-    commands: Commands<'w, 's>,
-}
+fn open(
+    tasks: Populated<(Entity, &PageOpenTask), (Without<PageOpenHandled>, Without<PageOpenError>)>,
+    stacks: Query<(&PageNavigation, Has<HostHistory>, Option<&Children>)>,
+    pages: Query<&HostedPage>,
+    manifests: Query<&PageManifest>,
+    hosted_browsers: Query<(&Surface, Has<SurfaceHandoff>), (With<Browser>, With<HostsPage>)>,
+    mut reuse_requests: MessageWriter<ReuseHostedSurface>,
+    time: Res<Time>,
+    mut commands: Commands,
+) {
+    let mut opened = HashSet::new();
 
-impl HostedPageWriter<'_, '_> {
-    fn page(&self, url: &str) -> Option<&HostedPage> {
+    for (task_entity, task) in &tasks {
+        let Ok((navigation, has_history, stack_children)) = stacks.get(task.stack) else {
+            continue;
+        };
+        if navigation.0 != task.id {
+            continue;
+        }
         let mut selected = None;
         let mut score = (false, 0);
-        for page in &self.pages {
+        for page in &pages {
             let Some(specificity) =
-                vmux_api::RoutePattern::new(page.url, page.owns_subtree).specificity(url)
+                vmux_api::RoutePattern::new(page.url, page.owns_subtree).specificity(&task.url)
             else {
                 continue;
             };
@@ -130,64 +133,100 @@ impl HostedPageWriter<'_, '_> {
                 score = specificity;
             }
         }
-        selected
-    }
-
-    fn previous(&self, stack: Entity, except: Option<Entity>) -> Vec<Entity> {
-        let Ok(children) = self.children.get(stack) else {
-            return Vec::new();
+        let Some((page_url, owns_subtree, page_title)) =
+            selected.map(|page| (page.url, page.owns_subtree, page.title))
+        else {
+            continue;
         };
-        children
-            .iter()
-            .filter(|&child| Some(child) != except)
-            .collect()
-    }
-
-    fn reuse(
-        &mut self,
-        browser: Entity,
-        pending: bool,
-        task: &PageOpenTask,
-        next: PageMetadata,
-        now: Duration,
-    ) {
-        let previous = self.previous(task.stack, Some(browser));
-        for surface in &previous {
-            self.commands.entity(*surface).try_insert(SurfaceBlocked);
+        if !opened.insert(task.stack) {
+            continue;
         }
-        let fallback = if pending {
+        let next = PageManifestMetadata::from((manifests.iter(), task.url.as_str(), page_title)).0;
+        if !has_history {
+            commands.entity(task.stack).insert(HostHistory::default());
+        }
+        let existing = stack_children.and_then(|children| {
+            children
+                .iter()
+                .filter_map(|child| {
+                    let (surface, pending) = hosted_browsers.get(child).ok()?;
+                    (vmux_api::RoutePattern::new(page_url, owns_subtree).matches(&surface.0)
+                        || PagePlacement::reuses_urls(manifests.iter(), &task.url, &surface.0))
+                    .then_some((child, pending))
+                })
+                .max_by_key(|(_, pending)| *pending)
+        });
+        let except = existing.map(|(browser, _)| browser);
+        let previous: Vec<Entity> = stack_children
+            .map(|children| children.iter().filter(|&c| Some(c) != except).collect())
+            .unwrap_or_default();
+        for surface in &previous {
+            commands.entity(*surface).try_insert(SurfaceBlocked);
+        }
+        if let Some((browser, pending)) = existing {
+            reuse_requests.write(ReuseHostedSurface {
+                browser,
+                pending,
+                previous,
+                navigation: task.id,
+                metadata: next,
+            });
+        } else {
+            commands
+                .spawn((
+                    HostedPageBundle::from((&task.url, &next.title, next.icon.clone())),
+                    SurfaceHandoff::from((previous, task.id, 0, time.elapsed())),
+                    ChildOf(task.stack),
+                ))
+                .insert(Visibility::Hidden);
+        }
+        commands.entity(task_entity).insert(PageOpenHandled);
+    }
+}
+
+fn reuse(
+    mut requests: PopulatedMessageReader<ReuseHostedSurface>,
+    mut metadata_q: Query<&mut PageMetadata>,
+    mut handoffs: Query<&mut SurfaceHandoff>,
+    time: Res<Time>,
+    mut commands: Commands,
+) {
+    let now = time.elapsed();
+    for request in requests.read() {
+        let fallback = if request.pending {
             None
         } else {
-            self.hosted_pages
-                .p1()
-                .get_mut(browser)
+            metadata_q
+                .get_mut(request.browser)
                 .ok()
                 .map(|current| current.clone())
         };
-        if let Ok(mut current) = self.hosted_pages.p1().get_mut(browser) {
-            *current = next.clone();
+        if let Ok(mut current) = metadata_q.get_mut(request.browser) {
+            *current = request.metadata.clone();
         } else {
-            self.commands.entity(browser).insert(next);
+            commands
+                .entity(request.browser)
+                .insert(request.metadata.clone());
         }
-        if pending {
-            if let Ok(mut handoff) = self.hosted_pages.p2().get_mut(browser) {
-                for surface in previous {
-                    if !handoff.previous.contains(&surface) {
-                        handoff.previous.push(surface);
+        if request.pending {
+            if let Ok(mut handoff) = handoffs.get_mut(request.browser) {
+                for surface in &request.previous {
+                    if !handoff.previous.contains(surface) {
+                        handoff.previous.push(*surface);
                     }
                 }
-                handoff.navigation = task.id;
+                handoff.navigation = request.navigation;
                 handoff.navigation_started = false;
                 handoff.started_at = now;
             }
         } else {
-            self.commands.entity(browser).insert(SurfaceHandoff {
+            commands.entity(request.browser).insert(SurfaceHandoff {
                 retain_visible: true,
                 fallback,
-                ..SurfaceHandoff::from((previous, task.id, 0, now))
+                ..SurfaceHandoff::from((request.previous.clone(), request.navigation, 0, now))
             });
         }
-        self.commands.entity(browser).remove::<(
+        commands.entity(request.browser).remove::<(
             SurfacePaintReady,
             SurfacePresentationReady,
             SurfaceTransitionReady,
@@ -197,79 +236,9 @@ impl HostedPageWriter<'_, '_> {
             SurfaceBlocked,
             BinIpcBlocked,
         )>();
-        self.commands
-            .trigger(vmux_ecs::UiPageReady { page: browser });
-    }
-}
-
-fn open(
-    tasks: Populated<(Entity, &PageOpenTask), PendingPageOpen>,
-    navigations: Query<&PageNavigation>,
-    histories: Query<(), With<HostHistory>>,
-    mut writer: HostedPageWriter,
-    time: Res<Time>,
-) {
-    let mut opened = HashSet::new();
-
-    for (task_entity, task) in &tasks {
-        if !navigations
-            .get(task.stack)
-            .is_ok_and(|navigation| navigation.0 == task.id)
-        {
-            continue;
-        }
-        let Some((page_url, owns_subtree, page_title)) = writer
-            .page(&task.url)
-            .map(|page| (page.url, page.owns_subtree, page.title))
-        else {
-            continue;
-        };
-        if !opened.insert(task.stack) {
-            continue;
-        }
-        let next =
-            PageManifestMetadata::from((writer.manifests.iter(), task.url.as_str(), page_title)).0;
-        if !histories.contains(task.stack) {
-            writer
-                .commands
-                .entity(task.stack)
-                .insert(HostHistory::default());
-        }
-        let existing = {
-            let hosted_browsers = writer.hosted_pages.p0();
-            writer.children.get(task.stack).ok().and_then(|children| {
-                children
-                    .iter()
-                    .filter_map(|child| {
-                        let (surface, pending) = hosted_browsers.get(child).ok()?;
-                        (vmux_api::RoutePattern::new(page_url, owns_subtree).matches(&surface.0)
-                            || PagePlacement::reuses_urls(
-                                writer.manifests.iter(),
-                                &task.url,
-                                &surface.0,
-                            ))
-                        .then_some((child, pending))
-                    })
-                    .max_by_key(|(_, pending)| *pending)
-            })
-        };
-        if let Some((browser, pending)) = existing {
-            writer.reuse(browser, pending, task, next, time.elapsed());
-        } else {
-            let previous = writer.previous(task.stack, None);
-            for surface in &previous {
-                writer.commands.entity(*surface).try_insert(SurfaceBlocked);
-            }
-            writer
-                .commands
-                .spawn((
-                    HostedPageBundle::from((&task.url, &next.title, next.icon.clone())),
-                    SurfaceHandoff::from((previous, task.id, 0, time.elapsed())),
-                    ChildOf(task.stack),
-                ))
-                .insert(Visibility::Hidden);
-        }
-        writer.commands.entity(task_entity).insert(PageOpenHandled);
+        commands.trigger(vmux_ecs::UiPageReady {
+            page: request.browser,
+        });
     }
 }
 

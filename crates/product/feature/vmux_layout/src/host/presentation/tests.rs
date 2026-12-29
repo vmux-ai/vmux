@@ -18,7 +18,7 @@ use crate::stack::StackBundle;
 use crate::tab::{TabBundle, TabWorkspace};
 use crate::toggle::LayoutTransition;
 
-use super::motion::{MotionContext, RectMotion};
+use super::motion::RectMotion;
 use super::*;
 
 fn retiring_transition(
@@ -297,6 +297,8 @@ fn finishing_a_layout_transition_commits_its_final_rectangle_without_another_ani
 
 #[test]
 fn stack_rectangles_move_and_resize_from_the_presented_position() {
+    let mut app = App::new();
+    app.add_plugins((core_plugins(), PresentationPlugin));
     let from = ComputedNode {
         center: Vec2::new(50.0, 40.0),
         size: Vec2::new(100.0, 80.0),
@@ -307,22 +309,34 @@ fn stack_rectangles_move_and_resize_from_the_presented_position() {
         size: Vec2::new(200.0, 100.0),
         ..Default::default()
     };
-    let started = Duration::from_secs(5);
-    let motion = RectMotion {
-        from,
-        target,
-        started,
-        window: None,
-    };
-    let (first_node, first_complete) = MotionContext::sample(&motion, started);
+    let pane = app.world_mut().spawn((Pane, target)).id();
+    let stack = app
+        .world_mut()
+        .spawn((Stack::default(), target, StackRect(from), ChildOf(pane)))
+        .id();
+
+    app.insert_resource(bevy_time::TimeUpdateStrategy::ManualDuration(
+        Duration::from_secs(5),
+    ));
+    app.update();
+    let first_node = app.world().get::<StackRect>(stack).unwrap().0;
     assert_eq!(NodeRect::from(first_node).min(), Vec2::ZERO);
-    assert!(!first_complete);
-    let (middle_node, middle_complete) =
-        MotionContext::sample(&motion, started + Duration::from_millis(60));
+    assert!(app.world().get::<RectMotion>(stack).is_some());
+
+    app.insert_resource(bevy_time::TimeUpdateStrategy::ManualDuration(
+        Duration::from_millis(60),
+    ));
+    app.update();
+    let middle_node = app.world().get::<StackRect>(stack).unwrap().0;
     assert!(middle_node.center.distance(Vec2::new(150.0, 65.0)) < 0.001);
     assert!(middle_node.size.distance(Vec2::new(150.0, 90.0)) < 0.001);
-    assert!(!middle_complete);
-    assert!(MotionContext::sample(&motion, started + Duration::from_millis(120)).1);
+    assert!(app.world().get::<RectMotion>(stack).is_some());
+
+    app.update();
+    let final_node = app.world().get::<StackRect>(stack).unwrap().0;
+    assert!(final_node.center.distance(target.center) < 0.001);
+    assert!(final_node.size.distance(target.size) < 0.001);
+    assert!(app.world().get::<RectMotion>(stack).is_none());
 }
 
 #[test]

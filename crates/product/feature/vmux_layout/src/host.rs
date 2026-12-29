@@ -46,7 +46,6 @@ pub mod tool;
 pub mod warm_page;
 pub mod window;
 pub(crate) mod window_buttons;
-pub mod workspace_snapshot;
 pub mod workspace_snapshot_publish;
 pub mod worktree;
 pub mod zen_peek;
