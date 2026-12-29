@@ -1,5 +1,5 @@
 #[cfg(feature = "runtime")]
-pub(crate) use fs::LocalFs;
+pub(crate) use fs::{DockerCommand, PreviewFile};
 
 #[cfg(feature = "runtime")]
 mod fs;

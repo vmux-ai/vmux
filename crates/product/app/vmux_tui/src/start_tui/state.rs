@@ -3,12 +3,12 @@ use std::path::{Path, PathBuf};
 use bevy_ecs::prelude::*;
 use vmux_acp::{AcpAgentConfig, AgentSettings};
 use vmux_feature::settings::SettingsSection;
+use vmux_path::LinkMetadata;
 
 use super::contract::{
     ConfigOption, PendingApproval, RecentSessionEntry, RunStatusKind, StartInitRequest, StartPhase,
     TranscriptEntry, TranscriptKind,
 };
-use crate::storage::LocalFs;
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct ConfiguredAgent {
@@ -165,7 +165,7 @@ impl From<GitBranchLookup> for Option<String> {
         let mut head_path = None;
         while let Some(dir) = current {
             let git_entry = dir.join(".git");
-            if let Ok(meta) = LocalFs::symlink_metadata(&git_entry) {
+            if let Ok(LinkMetadata(meta)) = LinkMetadata::try_from(git_entry.as_path()) {
                 if meta.is_dir() {
                     head_path = Some(git_entry.join("HEAD"));
                     break;

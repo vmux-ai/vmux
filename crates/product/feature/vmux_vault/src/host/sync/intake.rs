@@ -3,7 +3,7 @@ use super::super::key::{
     KeyPermissions, KeyPort, KeyPortIo, KeyRequester, StoreKey, StoreKeyPending, VaultId, VaultKey,
     VaultNamespace,
 };
-use super::super::process::{ActiveVaultOperation, RepoClaim, VaultOperationOutcome, VaultWake};
+use super::super::process::{RepoClaim, VaultOperationOutcome, VaultWake};
 use super::super::{
     KeyNamespaceRegistry, ReadyVaultOperation, VaultKeyNamespace, VaultOperationSpec,
     VaultStatusProjection,
@@ -22,7 +22,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::Waker;
 use vmux_ecs::{
-    Generation, JobWake, OperationBundle, OperationRetained, OperationTarget,
+    Active, Generation, JobWake, OperationBundle, OperationRetained, OperationTarget,
     OperationTargetRevision, TaskPoll,
 };
 use zeroize::Zeroizing;
@@ -91,7 +91,7 @@ fn admit(
                 OperationRetained,
                 OperationTarget::new(namespace),
                 OperationTargetRevision(generation.value),
-                ActiveVaultOperation,
+                Active,
                 SyncActive,
                 AcceptedStorage(storage),
                 keys,
@@ -151,7 +151,7 @@ fn admit_recovery_unlock(
                 OperationRetained,
                 OperationTarget::new(namespace),
                 OperationTargetRevision(generation.value),
-                ActiveVaultOperation,
+                Active,
                 SyncActive,
                 AcceptedStorage(storage),
                 keys,

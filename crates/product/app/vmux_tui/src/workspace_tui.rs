@@ -1,8 +1,7 @@
 use std::path::PathBuf;
 
 use bevy_app::prelude::{App, Plugin};
-
-use crate::storage::LocalFs;
+use vmux_path::DirectoryEntries;
 
 pub use contract::{
     CONTAINERS_PAGE_URL, ContainersTuiInitRequest, ContainersTuiUiState, EDITOR_PAGE_URL,
@@ -50,7 +49,7 @@ impl From<ListWorkspaceFiles> for Vec<String> {
             if depth > 4 || results.len() >= 200 {
                 continue;
             }
-            let Ok(entries) = LocalFs::read_dir(&dir) else {
+            let Ok(DirectoryEntries(entries)) = DirectoryEntries::try_from(dir.as_path()) else {
                 continue;
             };
             for entry in entries.flatten() {

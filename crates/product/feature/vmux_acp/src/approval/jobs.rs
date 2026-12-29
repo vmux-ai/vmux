@@ -10,10 +10,9 @@ use vmux_ecs::{Operation, OperationState};
 use vmux_job::{
     BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, CancelToken, JobSet, Lane,
 };
-use vmux_path::{AtomicFile, BoundedFile, FileLock};
+use vmux_path::{AtomicFile, BoundedFile, CanonicalPath, EntryRenamed, FileLock};
 
 use crate::approval::codec::{Codec, Content};
-use crate::storage::LocalFs;
 
 pub(super) struct ApprovalJobsPlugin;
 
@@ -185,7 +184,8 @@ impl TryFrom<(&FileJob, Instant, &CancelToken)> for Content {
                                     .map_err(|e| e.to_string())?;
                                 let mut backup = legacy.as_os_str().to_os_string();
                                 backup.push(".migrated");
-                                let _ = LocalFs::rename(&legacy, Path::new(&backup));
+                                let _ =
+                                    EntryRenamed::try_from((legacy.as_path(), Path::new(&backup)));
                                 (records, Some(Codec::fingerprint(&encoded)))
                             }
                             Err(_) => {
@@ -223,7 +223,9 @@ impl TryFrom<(&ScopeJob, &CancelToken)> for ResolvedScope {
         let repository = vmux_git::worktree::CheckoutInfo::try_from(job.0.as_path())
             .ok()
             .map(|checkout| checkout.common_dir);
-        let directory = LocalFs::canonicalize(&job.0).ok();
+        let directory = CanonicalPath::try_from(job.0.as_path())
+            .ok()
+            .map(|canonical| canonical.0);
         Ok(Self {
             repository,
             directory,

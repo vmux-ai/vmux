@@ -7,6 +7,7 @@ use vmux_api::command_bar::{
 };
 use vmux_cef::prelude::Browsers;
 use vmux_ecs::{JobWake, TaskPoll, UiStateWrite};
+use vmux_path::DirectoryEntries;
 
 use super::{
     CompletionIndex, CompletionPhase, CompletionRanker, CompletionRoot, PendingPathCompletion,
@@ -266,7 +267,9 @@ fn start_paths(
                 home.join(parent)
             };
             let mut results = Vec::new();
-            if let Ok(entries) = crate::storage::LocalFs::read_dir(&resolved_parent) {
+            if let Ok(DirectoryEntries(entries)) =
+                DirectoryEntries::try_from(resolved_parent.as_path())
+            {
                 let prefix_lower = prefix.to_lowercase();
                 for entry in entries.flatten() {
                     let name = entry.file_name().to_string_lossy().to_string();

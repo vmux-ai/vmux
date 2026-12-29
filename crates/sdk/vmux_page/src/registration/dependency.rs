@@ -1,8 +1,8 @@
 use bevy_app::{App, First, Plugin};
 use bevy_ecs::prelude::*;
+use vmux_ecs::Dirty;
 
-#[derive(Component)]
-pub struct PageClaimDirty;
+use super::PageRegistration;
 
 pub(super) struct PageDependencyPlugin<C>(pub(super) std::marker::PhantomData<fn() -> C>);
 
@@ -21,11 +21,15 @@ impl<C: Component> Plugin for PageDependencyPlugin<C> {
 }
 
 fn mark_added<C: Component>(event: On<Add<C>>, mut commands: Commands) {
-    commands.entity(event.entity).try_insert(PageClaimDirty);
+    commands
+        .entity(event.entity)
+        .try_insert(Dirty::<PageRegistration>::new());
 }
 
 fn mark_removed<C: Component>(event: On<Remove<C>>, mut commands: Commands) {
-    commands.entity(event.entity).try_insert(PageClaimDirty);
+    commands
+        .entity(event.entity)
+        .try_insert(Dirty::<PageRegistration>::new());
 }
 
 fn mark_changed<C: Component>(
@@ -34,6 +38,8 @@ fn mark_changed<C: Component>(
     mut commands: Commands,
 ) {
     for entity in &changed {
-        commands.entity(entity).try_insert(PageClaimDirty);
+        commands
+            .entity(entity)
+            .try_insert(Dirty::<PageRegistration>::new());
     }
 }

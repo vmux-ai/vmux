@@ -18,7 +18,6 @@ crates/product/app/vmux_cli/src/platform/unix.rs|EscapeReader|3
 crates/product/app/vmux_cli/src/platform/unix.rs|RawModeGuard|1
 crates/product/app/vmux_cli/src/platform/unix.rs|RawSelector|2
 crates/product/app/vmux_cli/src/platform/unix.rs|SelectorView|4
-crates/product/app/vmux_cli/src/storage.rs|LocalFs|1
 crates/product/app/vmux_desktop/src/launch.rs|AppIdentityConfig|4
 crates/product/app/vmux_desktop/src/launch.rs|CefLayoutQuery|4
 crates/product/app/vmux_desktop/src/launch.rs|CefRuntimeLayout|3
@@ -161,7 +160,6 @@ crates/product/app/vmux_tui/src/start_tui/root.rs|StartPageKeys|2
 crates/product/app/vmux_tui/src/start_tui/root.rs|StartPopoverKeys|1
 crates/product/app/vmux_tui/src/start_tui/state.rs|StartSession|1
 crates/product/app/vmux_tui/src/start_tui/transcript.rs|WorkspacePathLabel|1
-crates/product/app/vmux_tui/src/storage/fs.rs|LocalFs|7
 crates/product/app/vmux_tui/src/storage/theme.rs|BoundedConfigFile|2
 crates/product/app/vmux_tui/src/storage/theme.rs|SharedSettings|7
 crates/product/app/vmux_tui/src/storage/theme.rs|ThemeStorageFile|9
@@ -359,7 +357,6 @@ crates/product/feature/vmux_acp/src/service/runtime.rs|ProcessQuery|2
 crates/product/feature/vmux_acp/src/service/runtime.rs|TargetResolver|1
 crates/product/feature/vmux_acp/src/service/task.rs|Output|2
 crates/product/feature/vmux_acp/src/settings.rs|AcpAgentConfig|1
-crates/product/feature/vmux_acp/src/storage.rs|LocalFs|9
 crates/product/feature/vmux_annotation/src/host/capture.rs|ContextMarkerPainter|2
 crates/product/feature/vmux_annotation/src/host/capture.rs|PixelRasterizer|3
 crates/product/feature/vmux_annotation/src/host/capture.rs|RegionCrop|2
@@ -399,7 +396,6 @@ crates/product/feature/vmux_command/src/host/command_bar/palette/rows/mode.rs|Pa
 crates/product/feature/vmux_command/src/host/command_bar/palette/rows/mode.rs|PaletteQuery|8
 crates/product/feature/vmux_command/src/host/command_bar/palette/rows/prompts.rs|PalettePromptInput|2
 crates/product/feature/vmux_command/src/host/command_bar/palette/search.rs|HistoryQuery|1
-crates/product/feature/vmux_command/src/storage.rs|LocalFs|1
 crates/product/feature/vmux_container/src/event.rs|ContainerEntry|2
 crates/product/feature/vmux_container/src/explorer.rs|LogHighlightPattern|2
 crates/product/feature/vmux_container/src/host/explorer/http.rs|RawHttpResponse|1
@@ -1219,7 +1215,6 @@ crates/product/feature/vmux_terminal/src/platform/windows/win32.rs|Win32ProcessQ
 crates/product/feature/vmux_terminal/src/platform/windows/win32.rs|Win32ProcessSnapshot|2
 crates/product/feature/vmux_terminal/src/render_model.rs|TermSpanPresentation|3
 crates/product/feature/vmux_terminal/src/settings.rs|TerminalTheme|10
-crates/product/feature/vmux_terminal/src/storage.rs|LocalFs|1
 crates/product/feature/vmux_terminal/src/ui/state.rs|TerminalState|1
 crates/product/feature/vmux_terminal/src/ui/surface.rs|ContainerLocator|1
 crates/product/feature/vmux_terminal/src/ui/surface.rs|MouseInput|3
@@ -1335,7 +1330,6 @@ crates/product/vmux_browser/src/scheme_proxy/favicon.rs|FaviconProxyRequest|5
 crates/product/vmux_browser/src/scheme_proxy/map_tile.rs|MapTileProxyEnvelope|3
 crates/product/vmux_browser/src/scheme_proxy/map_tile.rs|MapTileRequest|5
 crates/product/vmux_browser/src/scheme_proxy/map_tile.rs|MapTileTheme|1
-crates/product/vmux_browser/src/storage.rs|LocalFs|1
 crates/product/vmux_browser/src/tool.rs|NavigationUrlPolicy|1
 crates/product/vmux_browser/src/tool/interact.rs|ScrollTarget|1
 crates/product/vmux_contract/src/account.rs|Failure|14
@@ -2646,7 +2640,6 @@ crates/sdk/vmux_page/src/platform/unix.rs|UnixRegularReadFlags|1
 crates/sdk/vmux_page/src/platform/windows.rs|WindowsWebView|3
 crates/sdk/vmux_page/src/registration/entry.rs|PageCatalog|8
 crates/sdk/vmux_page/src/shell.rs|InterpreterShell|7
-crates/sdk/vmux_page/src/storage.rs|LocalFs|2
 crates/sdk/vmux_page/src/webview.rs|Appearance|1
 crates/sdk/vmux_page/src/webview.rs|PageInteractiveState|2
 crates/sdk/vmux_page/src/webview.rs|WryWebView|7

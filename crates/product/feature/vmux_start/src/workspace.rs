@@ -9,7 +9,7 @@ use vmux_api::command_bar::{
 };
 use vmux_contract::launcher::{HostsLauncher, WorkspaceSelectionError, WorkspaceSelectionState};
 use vmux_contract::layout::tab::{Tab, TabWorkspace};
-use vmux_ecs::{Cwd, PageMetadata, UiIpcEventPlugin, UiStateWrite};
+use vmux_ecs::{Cwd, PageMetadata, Pin, UiIpcEventPlugin, UiStateWrite};
 use vmux_feature::command::CommandBarWorkDirectory;
 #[cfg(test)]
 use vmux_git::worktree::CheckoutPlugin;
@@ -62,9 +62,6 @@ impl bevy_app::Plugin for WorkspacePlugin {
 
 #[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Binding;
-
-#[derive(Component)]
-struct Pinned;
 
 #[derive(Component, Default)]
 struct PickerRevision(u64);
@@ -120,7 +117,7 @@ fn clear_selection(event: On<Remove<WorkspaceSelectionState>>, mut commands: Com
 }
 
 fn pin(
-    pages: Query<(Entity, &PageMetadata), (With<HostsLauncher>, Without<Pinned>)>,
+    pages: Query<(Entity, &PageMetadata), (With<HostsLauncher>, Without<Pin>)>,
     parents: Query<&ChildOf>,
     directories: Query<&Cwd>,
     work_directories: Query<&CommandBarWorkDirectory>,
@@ -165,7 +162,7 @@ fn pin(
         }
         let directory = dir.to_string_lossy().into_owned();
         commands.entity(webview).insert((
-            Pinned,
+            Pin,
             CommandBarWorkDirectory(directory.clone()),
             CheckoutWorkDirectory(directory),
         ));
@@ -173,7 +170,7 @@ fn pin(
 }
 
 fn release(
-    pages: Populated<(Entity, &PageMetadata, Option<&Selection>), With<Pinned>>,
+    pages: Populated<(Entity, &PageMetadata, Option<&Selection>), (With<HostsLauncher>, With<Pin>)>,
     mut cancels: MessageWriter<CancelCheckout>,
     mut commands: Commands,
 ) {
@@ -185,7 +182,7 @@ fn release(
                 });
             }
             commands.entity(webview).remove::<(
-                Pinned,
+                Pin,
                 PickerRevision,
                 CommandBarWorkDirectory,
                 CheckoutWorkDirectory,

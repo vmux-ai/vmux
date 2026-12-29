@@ -5,6 +5,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{ClientMessage, SharedMessage};
 use vmux_ecs::{UiEvent, UiStateWriter};
+use vmux_path::{DirectoryEntries, LinkMetadata};
 use vmux_transport::{ServiceConnected, ServiceRequest};
 use vmux_ui::tui::TuiAnimationActive;
 
@@ -18,7 +19,6 @@ use super::contract::{
 use super::ingest::StartIngestSet;
 use super::protocol::{ListAcpCatalogRequest, SetAcpConfigRequest, SpawnAcpRequest};
 use super::state::StartSession;
-use crate::storage::LocalFs;
 
 pub(super) struct StartHostPlugin;
 
@@ -304,7 +304,7 @@ fn on_file_query(
                 break;
             }
             visited += 1;
-            let Ok(read_dir) = LocalFs::read_dir(&dir) else {
+            let Ok(DirectoryEntries(read_dir)) = DirectoryEntries::try_from(dir.as_path()) else {
                 continue;
             };
             let mut entries: Vec<PathBuf> = read_dir.flatten().map(|entry| entry.path()).collect();
@@ -319,7 +319,7 @@ fn on_file_query(
                 ) {
                     continue;
                 }
-                let Ok(metadata) = LocalFs::symlink_metadata(&path) else {
+                let Ok(LinkMetadata(metadata)) = LinkMetadata::try_from(path.as_path()) else {
                     continue;
                 };
                 if metadata.file_type().is_symlink() {

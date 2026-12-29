@@ -8,10 +8,9 @@ use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
 use vmux_ecs::time::{DeadlinePlugin, DeadlineReached, Debounce};
 use vmux_ecs::watch::{FileWatch, FileWatchBatch, FileWatchPlugin, FileWatchSet};
-use vmux_ecs::{Generation, JobWake, SequenceCounter, TaskPoll};
+use vmux_ecs::{Active, Generation, JobWake, SequenceCounter, TaskPoll};
 use vmux_path::PathIdentity;
 
-use super::process::ActiveVaultOperation;
 use crate::state::{VaultOperationKind, VaultRepository, VaultSnapshot, VaultSyncRequest};
 
 use super::{
@@ -143,7 +142,7 @@ fn start_scan(
             With<VaultScanTask>,
             With<PendingVaultScan>,
             With<VaultOperationTask>,
-            With<ActiveVaultOperation>,
+            (With<VaultOperationContext>, With<Active>),
             With<ReadyVaultOperation>,
             With<PendingVaultOperation>,
         )>,
@@ -366,7 +365,7 @@ fn queue_auto_sync(
     tasks: Query<
         (),
         (
-            Or<(With<VaultOperationTask>, With<ActiveVaultOperation>)>,
+            Or<(With<VaultOperationTask>, With<Active>)>,
             With<VaultOperationSpec<VaultSyncRequest>>,
         ),
     >,

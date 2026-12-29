@@ -22,7 +22,7 @@ pub use overlay_slot::{
 pub use page::Page;
 pub use page_dom::{PageComponent, PageDom};
 pub use registration::{
-    PageCatalog, PageClaimDirty, PagePlacement, PagePlugin, PageRegistration, PageRegistrationId,
+    PageCatalog, PagePlacement, PagePlugin, PageRegistration, PageRegistrationId,
 };
 pub use shell::InterpreterShell;
 pub use vmux_api as api;

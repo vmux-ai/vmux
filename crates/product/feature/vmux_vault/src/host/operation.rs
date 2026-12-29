@@ -3,11 +3,12 @@ use std::sync::atomic::Ordering;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{
-    Generation, JobWake, OperationTarget, OperationTargetRevision, TaskPoll, UiIpcEventPlugin,
+    Active, Generation, JobWake, OperationTarget, OperationTargetRevision, TaskPoll,
+    UiIpcEventPlugin,
 };
 use vmux_window::dialog::{NativeDialogPlugin, NativeDialogSet};
 
-use super::process::{ActiveVaultOperation, VaultOperationOutcome};
+use super::process::VaultOperationOutcome;
 use crate::state::{
     VaultChooseCloudFolderRequest, VaultCompletion, VaultConnectCloudRequest,
     VaultConnectFolderRequest, VaultConnectGithubRequest, VaultConnectRequest,
@@ -236,7 +237,7 @@ fn cancel_superseded(
 fn start(
     pending: Query<(Entity, &VaultOperationContext), With<PendingVaultOperation>>,
     tasks: Query<(), With<VaultOperationTask>>,
-    active: Query<(), With<ActiveVaultOperation>>,
+    active: Query<(), (With<VaultOperationContext>, With<Active>)>,
     ready: Query<(), With<ReadyVaultOperation>>,
     scans: Query<(), With<VaultScanTask>>,
     wake: Option<Res<JobWake>>,

@@ -8,7 +8,8 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, TaskPool};
 use vmux_ecs::{
-    Generation, OperationBundle, OperationRetained, OperationTarget, OperationTargetRevision,
+    Active, Generation, OperationBundle, OperationRetained, OperationTarget,
+    OperationTargetRevision,
 };
 use vmux_test::{TestDriver, TestTempDir};
 use zeroize::Zeroizing;
@@ -21,9 +22,7 @@ use crate::host::key::{
     AcceptedStorage, KeyAdmission, KeyAuthorityPlugin, KeyCanceled, KeyNamespace, KeyPermissions,
     RepositoryDirectory, VaultNamespace,
 };
-use crate::host::process::{
-    ActiveVaultOperation, ProcessOutcome, VaultOperationOutcome, VaultWake,
-};
+use crate::host::process::{ProcessOutcome, VaultOperationOutcome, VaultWake};
 use crate::storage::keys::{KeyWriteReceipt, NativeKeyAccess, NativeKeyFixture};
 use crate::storage::{VaultRepositoryPath, VaultStorage};
 
@@ -152,7 +151,7 @@ impl VaultHarness {
                 OperationBundle::try_new(name).unwrap().running(),
                 OperationRetained,
                 OperationTarget::new(self.namespace),
-                ActiveVaultOperation,
+                Active,
                 AcceptedStorage(self.storage.clone()),
                 KeyCanceled(canceled),
                 permissions,

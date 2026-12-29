@@ -7,6 +7,7 @@ use bevy_window::PrimaryWindow;
 use vmux_contract::store::{WorkspaceSaveRequest, WorkspaceStore};
 use vmux_ecs::cli::{CliInvocation, CliOutcome};
 use vmux_layout::space::Space;
+use vmux_path::DirectoryTreeCreated;
 use vmux_profile::{Paths, Profile};
 use vmux_store::{AutoSave, StorePath};
 
@@ -17,7 +18,6 @@ use crate::platform::{
 use crate::service::bridge::TuiWindowRequest;
 use crate::session::{TuiDisplay, TuiSessionPlugin};
 use crate::start_tui::StartInitRequest;
-use crate::storage::LocalFs;
 use crate::terminal::TerminalDriver;
 use crate::theme::{Theme, ThemePreset, ThemeStore};
 use crate::tty_session::{
@@ -121,7 +121,7 @@ fn handle_interactive(
         let store_dir = Paths::for_profile(config.profile.clone())
             .profile()
             .join("tui");
-        let _ = LocalFs::create_dir_all(&store_dir);
+        let _ = DirectoryTreeCreated::try_from(store_dir.as_path());
         let result = match (TuiSessionLaunch {
             theme,
             explicit_theme,

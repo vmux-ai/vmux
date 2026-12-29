@@ -27,9 +27,6 @@ pub(super) struct VaultStorageWake {
 }
 
 #[derive(Component)]
-pub(crate) struct ActiveVaultOperation;
-
-#[derive(Component)]
 pub(crate) struct VaultOperationOutcome(pub(crate) Result<VaultOperationOutput, String>);
 
 #[derive(Component)]

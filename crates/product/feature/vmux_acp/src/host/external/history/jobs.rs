@@ -2,10 +2,11 @@ use std::path::PathBuf;
 
 use vmux_contract::session::AgentFamily;
 use vmux_contract::session::history::{Boundary as HistoryBoundary, FileFacts};
+use vmux_path::ReadOnlyFile;
 
 use crate::host::external::state::{NativeReaders, SourceKind};
 use crate::host::external::{ConversationSource, SourcePaths, codex, conversation, vibe};
-use crate::storage::LocalFs;
+use crate::storage::{OpenedFileMetadata, PipedChild};
 
 #[derive(Clone)]
 pub(in crate::host::external) struct ConversationBeforeJob {
@@ -19,7 +20,7 @@ impl TryFrom<ConversationBeforeJob> for conversation::ReadResult {
     type Error = String;
 
     fn try_from(job: ConversationBeforeJob) -> Result<Self, Self::Error> {
-        let (file, metadata) = LocalFs::open_read_with_metadata(&job.path)?;
+        let OpenedFileMetadata(file, metadata) = OpenedFileMetadata::try_from(job.path.as_path())?;
         let family = AgentFamily::of(job.source.kind.trim_start_matches("acp:"));
         match SourceKind::try_from(&family).ok() {
             Some(SourceKind::Codex) => codex::Reader::before_open(
@@ -68,13 +69,14 @@ impl TryFrom<ConversationReadJob> for conversation::ReadResult {
                     None => codex::Reader::at(&job.paths.codex).locate_rollout(
                         &job.source.sid,
                         job.source.created_at,
-                        LocalFs::open_read,
+                        |path| ReadOnlyFile::try_from(path).map(|file| file.0),
                     )?,
                 };
                 let Some(path) = path else {
                     return Ok(conversation::ReadResult::empty(job.cursor));
                 };
-                let (file, metadata) = LocalFs::open_read_with_metadata(&path)?;
+                let OpenedFileMetadata(file, metadata) =
+                    OpenedFileMetadata::try_from(path.as_path())?;
                 codex::Reader::conversation_open(&path, file, metadata, job.cursor, known, tail)?
             }
             SourceKind::Claude => {
@@ -85,7 +87,8 @@ impl TryFrom<ConversationReadJob> for conversation::ReadResult {
                 else {
                     return Ok(conversation::ReadResult::empty(job.cursor));
                 };
-                let (file, metadata) = LocalFs::open_read_with_metadata(&path)?;
+                let OpenedFileMetadata(file, metadata) =
+                    OpenedFileMetadata::try_from(path.as_path())?;
                 conversation::FileConversation::new(&path).read_open(
                     file,
                     metadata,
@@ -104,7 +107,7 @@ impl TryFrom<ConversationReadJob> for conversation::ReadResult {
                         &root,
                         &job.source.sid,
                         &job.native,
-                        LocalFs::spawn_piped,
+                        |program, args| PipedChild::try_from((program, args)).map(|child| child.0),
                     );
                 }
                 let Some(path) = job
@@ -113,7 +116,8 @@ impl TryFrom<ConversationReadJob> for conversation::ReadResult {
                 else {
                     return Ok(conversation::ReadResult::empty(job.cursor));
                 };
-                let (file, metadata) = LocalFs::open_read_with_metadata(&path)?;
+                let OpenedFileMetadata(file, metadata) =
+                    OpenedFileMetadata::try_from(path.as_path())?;
                 conversation::FileConversation::new(&path).read_open(
                     file,
                     metadata,

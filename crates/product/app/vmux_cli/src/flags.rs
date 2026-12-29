@@ -11,7 +11,7 @@ use vmux_flag::{
     ENV_VAR, FlagDefinition, FlagEnvOverrides, FlagError, FlagKey, FlagKind, FlagLocalOverrides,
     FlagSource, FlagType, FlagValue, ManifestFlagDefinition,
 };
-use vmux_path::{AtomicFile, BoundedFile};
+use vmux_path::{AtomicFile, BoundedFile, DirectoryEntries};
 use vmux_profile::{Paths, Profile};
 
 use crate::platform::{CliEnvConfig, ProcessCliEnv};
@@ -239,7 +239,8 @@ impl TryFrom<(&Query<'_, '_, &FeatureManifest>, Option<&str>)> for LoadedFlagDec
         if let Some(root) = workspace {
             for group in ["product/feature", "product", "product/app", "sdk"] {
                 let Ok(entries) =
-                    crate::storage::LocalFs::read_dir(root.join("crates").join(group))
+                    DirectoryEntries::try_from(root.join("crates").join(group).as_path())
+                        .map(|entries| entries.0)
                 else {
                     continue;
                 };

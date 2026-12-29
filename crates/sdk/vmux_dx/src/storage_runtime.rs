@@ -197,9 +197,6 @@ impl Purpose {
 }
 
 #[derive(Component)]
-pub(super) struct Selected;
-
-#[derive(Component)]
 struct Outcome<J, V> {
     result: Result<V, Failure>,
     _guard: Arc<Guard>,

@@ -7,7 +7,7 @@ use bevy_ecs::world::DeferredWorld;
 use vmux_ecs::{JobWake, Operation, OperationState};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
 
-use crate::storage::LocalFs;
+use crate::storage::DockerCommand;
 
 pub(super) struct ContainersJobsPlugin;
 
@@ -66,12 +66,15 @@ fn submit_docker_list(
         }
         if submit.spawn(entity, Lane::Process, || {
             let result = (|| -> Result<Vec<(String, String, String, String)>, String> {
-                let command = LocalFs::docker_command(&[
-                    "ps",
-                    "-a",
-                    "--format",
-                    "{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}",
-                ]);
+                let command = DockerCommand::from(
+                    &[
+                        "ps",
+                        "-a",
+                        "--format",
+                        "{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}",
+                    ][..],
+                )
+                .0;
                 let output = vmux_job::process::BoundedProcess::run_output(
                     command,
                     Duration::from_secs(5),
@@ -127,7 +130,7 @@ fn submit_docker_logs(
         }
         let container_id = request.container_id.clone();
         if submit.spawn(entity, Lane::Process, move || {
-            let command = LocalFs::docker_command(&["logs", "--tail", "80", &container_id]);
+            let command = DockerCommand::from(&["logs", "--tail", "80", &container_id][..]).0;
             let text = match vmux_job::process::BoundedProcess::run_output(
                 command,
                 Duration::from_secs(5),
