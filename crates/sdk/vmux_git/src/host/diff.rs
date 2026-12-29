@@ -290,7 +290,7 @@ impl
     )> for DiffJob
 {
     fn from(
-        (owner, query, mut cursor, mut priority, continuations, top_line, content, commands): (
+        (owner, query, mut cursor, priority, continuations, top_line, content, commands): (
             Entity,
             &GitDiffQuery,
             Option<&mut BranchDiffCursor>,
@@ -301,7 +301,7 @@ impl
             &mut Commands<'_, '_>,
         ),
     ) -> Self {
-        if let (Some(cursor), Some(priority)) = (cursor.as_deref_mut(), priority.as_deref_mut()) {
+        if let (Some(cursor), Some(priority)) = (cursor.as_deref_mut(), priority) {
             if let Some(path) = priority.path.clone()
                 && let Ok(job) = Self::try_from((
                     owner,
