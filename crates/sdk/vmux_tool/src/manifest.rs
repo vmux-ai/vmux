@@ -174,27 +174,25 @@ impl TryFrom<&ToolsManifest> for String {
 
 pub(crate) struct BrewPackageNames<'a>(pub(crate) &'a mut Vec<String>);
 
-impl BrewPackageNames<'_> {
-    pub(crate) fn is_valid(name: &str) -> bool {
-        !name.is_empty()
-            && !name.starts_with('-')
-            && !name.contains("..")
-            && name.bytes().all(|byte| {
-                byte.is_ascii_alphanumeric()
-                    || matches!(byte, b'@' | b'.' | b'_' | b'+' | b'/' | b'-')
-            })
-    }
-
-    pub(crate) fn normalize(self) {
-        for name in self.0.iter_mut() {
+impl From<BrewPackageNames<'_>> for () {
+    fn from(names: BrewPackageNames<'_>) -> Self {
+        for name in names.0.iter_mut() {
             let trimmed = name.trim();
             if trimmed.len() != name.len() {
                 *name = trimmed.to_string();
             }
         }
-        self.0.retain(|name| Self::is_valid(name));
-        self.0.sort_by_key(|name| name.to_ascii_lowercase());
-        self.0.dedup();
+        names.0.retain(|name| {
+            !name.is_empty()
+                && !name.starts_with('-')
+                && !name.contains("..")
+                && name.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric()
+                        || matches!(byte, b'@' | b'.' | b'_' | b'+' | b'/' | b'-')
+                })
+        });
+        names.0.sort_by_key(|name| name.to_ascii_lowercase());
+        names.0.dedup();
     }
 }
 
@@ -227,19 +225,6 @@ impl StorePaths {
 
     pub fn home(&self) -> &Path {
         &self.home
-    }
-
-    pub fn expand_user_path(&self, path: &Path) -> Result<PathBuf, ToolsManifestError> {
-        if let Ok(relative) = path.strip_prefix("~") {
-            return Ok(self.home.join(relative));
-        }
-        if path.is_absolute() {
-            Ok(path.to_path_buf())
-        } else {
-            std::env::current_dir()
-                .map(|cwd| cwd.join(path))
-                .map_err(|error| ToolsManifestError::Io(error.to_string()))
-        }
     }
 
     pub fn write_manifest(&self, manifest: &ToolsManifest) -> Result<(), ToolsManifestError> {
@@ -345,28 +330,6 @@ type Executions = Mutex<BTreeMap<PathBuf, Weak<Execution>>>;
 
 static EXECUTIONS: OnceLock<Executions> = OnceLock::new();
 
-impl Execution {
-    fn for_root(root: &Path) -> Arc<Self> {
-        let root = vmux_path::PathIdentity::resolve(root)
-            .as_path()
-            .to_path_buf();
-        let mut executions = EXECUTIONS
-            .get_or_init(Mutex::default)
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        executions.retain(|_, execution| execution.strong_count() > 0);
-        if let Some(execution) = executions.get(&root).and_then(Weak::upgrade) {
-            return execution;
-        }
-        let execution = Arc::new(Self {
-            permit: Arc::new(Semaphore::new(1)),
-            waker: Mutex::new(None),
-        });
-        executions.insert(root, Arc::downgrade(&execution));
-        execution
-    }
-}
-
 impl Default for Store {
     fn default() -> Self {
         Self::current()
@@ -381,13 +344,31 @@ impl Store {
 
     pub fn new(config_dir: impl Into<PathBuf>, home: impl Into<PathBuf>) -> Self {
         let config_dir = config_dir.into();
-        let execution = StoreExecution(Execution::for_root(&config_dir.join("tools")));
+        let root = vmux_path::PathIdentity::resolve(config_dir.join("tools"))
+            .as_path()
+            .to_path_buf();
+        let mut executions = EXECUTIONS
+            .get_or_init(Mutex::default)
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        executions.retain(|_, execution| execution.strong_count() > 0);
+        let shared = if let Some(execution) = executions.get(&root).and_then(Weak::upgrade) {
+            execution
+        } else {
+            let execution = Arc::new(Execution {
+                permit: Arc::new(Semaphore::new(1)),
+                waker: Mutex::new(None),
+            });
+            executions.insert(root, Arc::downgrade(&execution));
+            execution
+        };
+        drop(executions);
         Self {
             paths: StorePaths {
                 config_dir,
                 home: home.into(),
             },
-            execution,
+            execution: StoreExecution(shared),
         }
     }
 }

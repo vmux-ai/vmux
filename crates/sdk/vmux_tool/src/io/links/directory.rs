@@ -6,9 +6,11 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use super::paths::{LinkMatch, LinkPaths};
 use super::{PathChanged, PathReceipt, PathReceiptOps};
+#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
+use crate::platform::OpenedDirectory;
 use crate::platform::{
-    DirectoryLocation, ExclusiveRenameAt, LinkTargetAt, OpenedChildDirectory, OpenedDirectory,
-    OpenedEntry, PrivateSubdirCreated, SameFile, SymlinkedAt, UnlinkedAt,
+    DirectoryLocation, ExclusiveRenameAt, OpenedChildDirectory, OpenedEntry, PrivateSubdirCreated,
+    SameFile, SymlinkedAt, UnlinkedAt,
 };
 
 pub(super) struct NativeDirectory {
@@ -168,16 +170,21 @@ impl DisplacedEntry {
     }
 }
 
+impl TryFrom<(&NativeDirectory, &OsStr, bool)> for NativeDirectory {
+    type Error = io::Error;
+
+    fn try_from((parent, name, scoped): (&NativeDirectory, &OsStr, bool)) -> io::Result<Self> {
+        Ok(Self {
+            file: OpenedChildDirectory::try_from((&parent.file, name, scoped))?.0,
+        })
+    }
+}
+
 impl NativeDirectory {
+    #[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
     pub(super) fn open(path: &Path) -> io::Result<Arc<Self>> {
         Ok(Arc::new(Self {
             file: OpenedDirectory::try_from(path)?.0,
-        }))
-    }
-
-    pub(super) fn child(&self, name: &OsStr, scoped: bool) -> io::Result<Arc<Self>> {
-        Ok(Arc::new(Self {
-            file: OpenedChildDirectory::try_from((&self.file, name, scoped))?.0,
         }))
     }
 
@@ -201,7 +208,7 @@ impl NativeDirectory {
                 parent: parent.clone(),
                 name: name.clone(),
             });
-            let directory = parent.child(&name, true)?;
+            let directory = Arc::new(Self::try_from((&*parent, name.as_os_str(), true))?);
             unverified.pop();
             return Ok(OwnedDirectory {
                 parent,
@@ -227,10 +234,6 @@ impl NativeDirectory {
 
     pub(super) fn remove(&self, name: &OsStr, directory: bool) -> io::Result<()> {
         UnlinkedAt::try_from((&self.file, name, directory)).map(|_| ())
-    }
-
-    pub(super) fn read_link(&self, name: &OsStr) -> io::Result<PathBuf> {
-        LinkTargetAt::try_from((&self.file, name)).map(|target| target.0)
     }
 
     pub(super) fn location(&self) -> io::Result<PathBuf> {

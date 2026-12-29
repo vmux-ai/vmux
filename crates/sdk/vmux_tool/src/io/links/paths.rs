@@ -7,7 +7,7 @@ use vmux_job::CancelToken;
 
 use super::directory::{NativeDirectory, OwnedDirectory};
 use super::{PathReceipt, PathReceiptOps};
-use crate::platform::ScopedSourcePath;
+use crate::platform::{LinkTargetAt, OpenedDirectory, ScopedSourcePath};
 
 pub(super) struct LinkPaths {
     pub(super) source: PathBuf,
@@ -57,7 +57,9 @@ impl LinkPaths {
         let relative = parent
             .strip_prefix(root)
             .map_err(|_| io::Error::other("link target is outside the copied data root"))?;
-        let mut directory = NativeDirectory::open(root)?;
+        let mut directory = Arc::new(NativeDirectory {
+            file: OpenedDirectory::try_from(root)?.0,
+        });
         let scoped = self.boundary.is_some();
         for (depth, part) in relative.components().enumerate() {
             if depth >= 128 {
@@ -69,8 +71,8 @@ impl LinkPaths {
                 }
                 return Err(io::Error::other("link parent escapes its root"));
             };
-            directory = match directory.child(name, scoped) {
-                Ok(child) => child,
+            directory = match NativeDirectory::try_from((&*directory, name, scoped)) {
+                Ok(child) => Arc::new(child),
                 Err(error) if error.kind() == ErrorKind::NotFound && create => {
                     let mut staged = PathReceiptOps(receipt).private(directory.clone())?;
                     match staged.parent.move_exclusive(&staged.name, &directory, name) {
@@ -88,7 +90,7 @@ impl LinkPaths {
                             child
                         }
                         Err(error) if error.kind() == ErrorKind::AlreadyExists => {
-                            directory.child(name, scoped)?
+                            Arc::new(NativeDirectory::try_from((&*directory, name, scoped))?)
                         }
                         Err(error) => return Err(error),
                     }
@@ -114,8 +116,8 @@ impl TryFrom<LinkMatch<'_>> for bool {
     type Error = String;
 
     fn try_from(check: LinkMatch<'_>) -> Result<Self, Self::Error> {
-        let link = match check.directory.read_link(check.name) {
-            Ok(link) => link,
+        let link = match LinkTargetAt::try_from((&check.directory.file, check.name)) {
+            Ok(link) => link.0,
             Err(error) if error.kind() == ErrorKind::InvalidInput => return Ok(false),
             Err(error) => return Err(error.to_string()),
         };

@@ -128,9 +128,12 @@ fn route_install(
         }
         let request = &operation.0;
         if !request.id.trim().is_empty() {
-            commands
-                .entity(entity)
-                .insert((StoreOperation, LinkDotfilePackage::new(request.id.trim())));
+            commands.entity(entity).insert((
+                StoreOperation,
+                LinkDotfilePackage {
+                    package: request.id.trim().into(),
+                },
+            ));
         }
     }
 }
@@ -149,9 +152,12 @@ fn route_update(
         }
         let request = &operation.0;
         if !request.id.trim().is_empty() {
-            commands
-                .entity(entity)
-                .insert((StoreOperation, LinkDotfilePackage::new(request.id.trim())));
+            commands.entity(entity).insert((
+                StoreOperation,
+                LinkDotfilePackage {
+                    package: request.id.trim().into(),
+                },
+            ));
         }
     }
 }
@@ -170,9 +176,12 @@ fn route_link(
         }
         let request = &operation.0;
         if !request.id.trim().is_empty() {
-            commands
-                .entity(entity)
-                .insert((StoreOperation, LinkDotfilePackage::new(request.id.trim())));
+            commands.entity(entity).insert((
+                StoreOperation,
+                LinkDotfilePackage {
+                    package: request.id.trim().into(),
+                },
+            ));
         }
     }
 }
@@ -351,6 +360,7 @@ pub struct LinkDotfilePackage {
     pub(crate) package: String,
 }
 
+#[cfg(test)]
 impl LinkDotfilePackage {
     pub fn new(package: impl Into<String>) -> Self {
         Self {
@@ -385,14 +395,6 @@ pub(super) struct DisabledDotfilePackage {
 #[derive(EcsComponent, Clone, Debug, PartialEq, Eq)]
 pub struct UnlinkDotfilePackage {
     pub(crate) package: String,
-}
-
-impl UnlinkDotfilePackage {
-    pub fn new(package: impl Into<String>) -> Self {
-        Self {
-            package: package.into(),
-        }
-    }
 }
 
 #[cfg(feature = "host")]

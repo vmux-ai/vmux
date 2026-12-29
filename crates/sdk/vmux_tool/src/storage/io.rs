@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 
 use super::local_fs::LocalFs;
 use super::write::{ManifestReceipt, ManifestReceiptOps};
-use crate::{BrewPackageNames, Store};
+use crate::Store;
 
 #[derive(Component, Clone)]
 pub(super) struct Paths {
@@ -138,12 +138,26 @@ impl From<BrewfileMerge<'_>> for String {
             }
         }
         for package in merge.formulae {
-            if !seen_formulae.contains(package) && BrewPackageNames::is_valid(package) {
+            let valid = !package.is_empty()
+                && !package.starts_with('-')
+                && !package.contains("..")
+                && package.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric()
+                        || matches!(byte, b'@' | b'.' | b'_' | b'+' | b'/' | b'-')
+                });
+            if !seen_formulae.contains(package) && valid {
                 lines.push(format!("brew {package:?}"));
             }
         }
         for package in merge.casks {
-            if !seen_casks.contains(package) && BrewPackageNames::is_valid(package) {
+            let valid = !package.is_empty()
+                && !package.starts_with('-')
+                && !package.contains("..")
+                && package.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric()
+                        || matches!(byte, b'@' | b'.' | b'_' | b'+' | b'/' | b'-')
+                });
+            if !seen_casks.contains(package) && valid {
                 lines.push(format!("cask {package:?}"));
             }
         }

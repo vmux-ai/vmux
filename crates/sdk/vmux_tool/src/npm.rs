@@ -1,3 +1,4 @@
+use std::env;
 use std::fmt;
 use std::path::PathBuf;
 
@@ -173,13 +174,19 @@ fn read(
                 continue;
             }
         };
-        let path = match store.paths.expand_user_path(&input.path) {
-            Ok(path) => path,
-            Err(error) => {
-                commands
-                    .entity(entity)
-                    .insert((OperationFinished, OperationFailed(error.to_string())));
-                continue;
+        let path = if let Ok(relative) = input.path.strip_prefix("~") {
+            store.paths.home().join(relative)
+        } else if input.path.is_absolute() {
+            input.path.clone()
+        } else {
+            match env::current_dir() {
+                Ok(cwd) => cwd.join(&input.path),
+                Err(error) => {
+                    commands
+                        .entity(entity)
+                        .insert((OperationFinished, OperationFailed(error.to_string())));
+                    continue;
+                }
             }
         };
         commands
@@ -213,7 +220,7 @@ fn commit(
                 continue;
             }
         };
-        let document = match NpmManifest::parse(source) {
+        let document = match NpmManifest::try_from(source.as_str()) {
             Ok(document) => document,
             Err(error) => {
                 commands
@@ -229,7 +236,17 @@ fn commit(
             ));
             continue;
         }
-        let packages = document.apply(&mut manifest);
+        let mut packages = 0;
+        for name in &document.packages {
+            if !manifest
+                .packages
+                .get("npm")
+                .is_some_and(|existing| existing.iter().any(|package| package == name))
+            {
+                packages += 1;
+            }
+            *manifest = std::mem::take(&mut *manifest).with_package("npm", name, true);
+        }
         commands.entity(entity).insert((
             NpmPlan { packages },
             crate::storage::WriteSpec {
@@ -321,23 +338,10 @@ pub struct NpmManifest {
     pub packages: Vec<String>,
 }
 
-impl NpmManifest {
-    pub(crate) fn apply(&self, manifest: &mut ToolsManifest) -> usize {
-        let mut imported = 0;
-        for name in &self.packages {
-            if !manifest
-                .packages
-                .get("npm")
-                .is_some_and(|packages| packages.iter().any(|package| package == name))
-            {
-                imported += 1;
-            }
-            *manifest = std::mem::take(manifest).with_package("npm", name, true);
-        }
-        imported
-    }
+impl TryFrom<&str> for NpmManifest {
+    type Error = NpmManifestError;
 
-    pub fn parse(source: &str) -> Result<Self, NpmManifestError> {
+    fn try_from(source: &str) -> Result<Self, Self::Error> {
         let document: serde_json::Value = serde_json::from_str(source)
             .map_err(|error| NpmManifestError::InvalidJson(error.to_string()))?;
         let mut packages = Vec::new();
@@ -346,7 +350,14 @@ impl NpmManifest {
                 packages.extend(entries.keys().cloned());
             }
         }
-        crate::BrewPackageNames(&mut packages).normalize();
+        let () = crate::BrewPackageNames(&mut packages).into();
         Ok(Self { packages })
+    }
+}
+
+#[cfg(test)]
+impl NpmManifest {
+    pub fn parse(source: &str) -> Result<Self, NpmManifestError> {
+        Self::try_from(source)
     }
 }

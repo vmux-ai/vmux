@@ -118,7 +118,7 @@ pub struct ToolsSnapshot {
     pub error: String,
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 impl ToolsSnapshot {
     pub(crate) fn append_error(&mut self, error: &str) {
         if !self.error.is_empty() {

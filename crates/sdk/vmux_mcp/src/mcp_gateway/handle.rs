@@ -26,6 +26,7 @@ pub struct GatewayHandle {
 }
 
 impl GatewayHandle {
+    #[cfg(test)]
     pub fn spawn(gateway: Gateway) -> Self {
         Self::spawn_with_runtime(gateway, vmux_ecs::TokioRuntime::new())
     }
@@ -77,18 +78,6 @@ impl GatewayHandle {
         rx.recv().unwrap_or_default()
     }
 
-    pub fn describe_servers(&self, servers: Vec<String>) -> ExternalListOutcome {
-        let (reply, rx) = bounded(1);
-        if self
-            .sender
-            .send(GatewayCommand::Describe { servers, reply })
-            .is_err()
-        {
-            return ExternalListOutcome::default();
-        }
-        rx.recv().unwrap_or_default()
-    }
-
     pub fn call_tool(
         &self,
         qualified_name: String,
@@ -103,5 +92,19 @@ impl GatewayHandle {
             })
             .map_err(|_| McpGatewayError::Stopped)?;
         rx.recv().map_err(|_| McpGatewayError::Closed)?
+    }
+}
+
+impl From<(&GatewayHandle, Vec<String>)> for ExternalListOutcome {
+    fn from((handle, servers): (&GatewayHandle, Vec<String>)) -> Self {
+        let (reply, rx) = bounded(1);
+        if handle
+            .sender
+            .send(GatewayCommand::Describe { servers, reply })
+            .is_err()
+        {
+            return Self::default();
+        }
+        rx.recv().unwrap_or_default()
     }
 }

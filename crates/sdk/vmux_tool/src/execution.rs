@@ -15,15 +15,6 @@ pub struct ExecutionContext {
     pub profile: Option<String>,
 }
 
-impl ExecutionContext {
-    pub fn new(run_block_timeout: Duration) -> Self {
-        Self {
-            run_block_timeout,
-            profile: None,
-        }
-    }
-}
-
 #[derive(Component)]
 pub struct AsyncToolExecution {
     pub task: vmux_ecs::TokioTask,
