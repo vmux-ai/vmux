@@ -19,12 +19,8 @@ pub(crate) struct TerminalProbe {
     pub(crate) theme: ThemePreset,
 }
 
-impl TerminalProbe {
-    pub(crate) fn current() -> Self {
-        Self::from_env(&Environment::current())
-    }
-
-    pub(crate) fn from_env(env: &Environment) -> Self {
+impl From<&Environment> for TerminalProbe {
+    fn from(env: &Environment) -> Self {
         let stdout_tty = io::stdout().is_terminal();
         let stderr_tty = io::stderr().is_terminal();
         let stdin_tty = io::stdin().is_terminal();
@@ -50,21 +46,17 @@ impl TerminalProbe {
     }
 }
 
-#[derive(Component)]
+impl TerminalProbe {
+    pub(crate) fn current() -> Self {
+        Self::from(&Environment::current())
+    }
+}
+
+#[derive(Component, Default)]
 pub(crate) struct LiveWriter {
     pub(super) transient_lines: usize,
     pub(super) last_transient: String,
     pub(super) ticker_stop: Option<Arc<AtomicBool>>,
-}
-
-impl LiveWriter {
-    pub(crate) fn new() -> Self {
-        Self {
-            transient_lines: 0,
-            last_transient: String::new(),
-            ticker_stop: None,
-        }
-    }
 }
 
 impl Drop for LiveWriter {
@@ -122,29 +114,9 @@ impl Drop for RawTerminalGuard {
 
 struct EscapeSequence<'a>(&'a [u8]);
 
-impl EscapeSequence<'_> {
-    fn incomplete(self) -> bool {
-        let bytes = self.0;
-        if bytes.is_empty() || bytes[0] != 0x1b {
-            return false;
-        }
-        if bytes.len() == 1 {
-            return true;
-        }
-        if bytes[1] == b'O' {
-            return bytes.len() == 2;
-        }
-        if bytes[1] == b'[' {
-            if bytes.len() == 2 {
-                return true;
-            }
-            return !bytes[2..].iter().any(|&b| (0x40..=0x7e).contains(&b)) && bytes.len() < 32;
-        }
-        false
-    }
-
-    fn parse(self) -> (usize, Option<CockpitInput>) {
-        let bytes = self.0;
+impl From<EscapeSequence<'_>> for (usize, Option<CockpitInput>) {
+    fn from(sequence: EscapeSequence<'_>) -> Self {
+        let bytes = sequence.0;
         if bytes.starts_with(b"\x1b[111;5u") {
             return (8, Some(CockpitInput::ToggleExpand));
         }
@@ -198,6 +170,37 @@ pub(crate) struct KeyReader {
     pending_since: Option<Instant>,
 }
 
+impl Iterator for KeyReader {
+    type Item = CockpitInput;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        while !self.pending.is_empty() {
+            let bytes = self.pending.as_slice();
+            let incomplete = if bytes[0] != 0x1b {
+                false
+            } else if bytes.len() == 1 {
+                true
+            } else if bytes[1] == b'O' {
+                bytes.len() == 2
+            } else if bytes[1] == b'[' {
+                bytes.len() == 2
+                    || (!bytes[2..].iter().any(|&b| (0x40..=0x7e).contains(&b)) && bytes.len() < 32)
+            } else {
+                false
+            };
+            if incomplete {
+                return None;
+            }
+            let (consumed, decoded) = <(usize, Option<CockpitInput>)>::from(EscapeSequence(bytes));
+            self.pending.drain(..consumed);
+            if let Some(input) = decoded {
+                return Some(input);
+            }
+        }
+        None
+    }
+}
+
 impl KeyReader {
     pub(crate) fn new() -> Self {
         Self {
@@ -209,9 +212,7 @@ impl KeyReader {
     pub(super) fn drain(&mut self) -> io::Result<Vec<CockpitInput>> {
         let clock = Clock::real();
         let mut out = Vec::new();
-        while let Some(input) = self.take_one(false) {
-            out.push(input);
-        }
+        out.extend(&mut *self);
         loop {
             let mut buffer = [0u8; 64];
             let Some(count) = crate::platform::StdinNonblockingRead::try_from(&mut buffer[..])
@@ -226,17 +227,20 @@ impl KeyReader {
             self.pending
                 .extend_from_slice(&buffer[..count.min(remaining)]);
             self.pending_since = Some(clock.now());
-            while let Some(input) = self.take_one(false) {
-                out.push(input);
-            }
+            out.extend(&mut *self);
         }
         if !self.pending.is_empty()
             && self.pending_since.is_some_and(|since| {
                 clock.now().saturating_duration_since(since) >= Duration::from_millis(25)
             })
         {
-            while let Some(input) = self.take_one(true) {
-                out.push(input);
+            while !self.pending.is_empty() {
+                let (consumed, decoded) =
+                    <(usize, Option<CockpitInput>)>::from(EscapeSequence(&self.pending));
+                self.pending.drain(..consumed);
+                if let Some(input) = decoded {
+                    out.push(input);
+                }
             }
         }
         if self.pending.is_empty() {
@@ -245,12 +249,14 @@ impl KeyReader {
         Ok(out)
     }
 
+    #[cfg(test)]
     pub(crate) fn take_one(&mut self, flush: bool) -> Option<CockpitInput> {
+        if !flush {
+            return self.next();
+        }
         while !self.pending.is_empty() {
-            if !flush && EscapeSequence(&self.pending).incomplete() {
-                return None;
-            }
-            let (consumed, decoded) = EscapeSequence(&self.pending).parse();
+            let (consumed, decoded) =
+                <(usize, Option<CockpitInput>)>::from(EscapeSequence(&self.pending));
             self.pending.drain(..consumed);
             if let Some(input) = decoded {
                 return Some(input);
@@ -323,7 +329,7 @@ impl FrameOutput {
             out.push_str("\x1b[J");
         }
         out.push_str("\x1b[?2026l");
-        Self(out).flush();
+        Self::write_stderr(&out);
         count
     }
 
@@ -338,7 +344,7 @@ impl FrameOutput {
             out.push_str("\x1b[K");
         }
         out.push_str("\x1b[J\x1b[?2026l");
-        Self(out).flush();
+        Self::write_stderr(&out);
     }
 
     pub(super) fn write_inline(card: &str, previous_lines: usize) -> usize {
@@ -358,7 +364,7 @@ impl FrameOutput {
             out.push_str("\x1b[J");
         }
         out.push_str("\x1b[?2026l");
-        Self(out).flush();
+        Self::write_stderr(&out);
         count
     }
 
@@ -370,7 +376,10 @@ impl FrameOutput {
     }
 
     pub(super) fn write_stderr(text: &str) {
-        Self(text.to_owned()).flush();
+        let frame = Self(text.to_owned());
+        let mut stderr = io::stderr().lock();
+        let _ = stderr.write_all(frame.0.as_bytes());
+        let _ = stderr.flush();
     }
 
     pub(super) fn clear_transient(lines: usize) {
@@ -379,17 +388,11 @@ impl FrameOutput {
             out.push_str(&format!("\x1b[{}A", lines - 1));
         }
         out.push_str("\r\x1b[J\x1b[?25h");
-        Self(out).flush();
+        Self::write_stderr(&out);
     }
 
     pub(super) fn clear_inline(lines: usize) {
-        Self(format!("\r\x1b[{lines}A\x1b[J")).flush();
-    }
-
-    fn flush(self) {
-        let mut stderr = io::stderr().lock();
-        let _ = stderr.write_all(self.0.as_bytes());
-        let _ = stderr.flush();
+        Self::write_stderr(&format!("\r\x1b[{lines}A\x1b[J"));
     }
 }
 
@@ -400,14 +403,17 @@ mod tests {
     #[test]
     fn unknown_ss3_function_keys_are_consumed_without_triggering_commands() {
         for seq in [b"\x1bOP".as_slice(), b"\x1bOQ", b"\x1bOR", b"\x1bOS"] {
-            assert_eq!(EscapeSequence(seq).parse(), (3, None));
+            assert_eq!(
+                <(usize, Option<CockpitInput>)>::from(EscapeSequence(seq)),
+                (3, None)
+            );
         }
         assert_eq!(
-            EscapeSequence(b"\x1bOA").parse(),
+            <(usize, Option<CockpitInput>)>::from(EscapeSequence(b"\x1bOA")),
             (3, Some(CockpitInput::Up))
         );
         assert_eq!(
-            EscapeSequence(b"\x1bq").parse(),
+            <(usize, Option<CockpitInput>)>::from(EscapeSequence(b"\x1bq")),
             (1, Some(CockpitInput::Escape))
         );
     }

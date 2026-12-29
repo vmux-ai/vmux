@@ -2,13 +2,16 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::Order;
 
+use super::bars::{BarRenderer, ByteSize};
+use super::cards::CardRenderer;
 use super::panes::{ActionsPane, InspectorPane, SideSheetPane, SpacesPane};
 use super::{
-    CleanPrompt, Cockpit, CockpitFocus, CockpitFrame, CockpitLayout, CockpitPanel, CockpitProfile,
-    CockpitSelection, CockpitSet, CockpitStatus, CockpitStorage, CockpitViewport, CockpitWorktree,
-    PromptFrame, PromptSelection, RenderedFrame, TerminalMode,
+    CleanPrompt, Cockpit, CockpitAction, CockpitFocus, CockpitFrame, CockpitLayout, CockpitPanel,
+    CockpitProfile, CockpitProfileOps, CockpitSelection, CockpitSet, CockpitStatus, CockpitStorage,
+    CockpitViewport, CockpitWorktree, PromptFrame, PromptSelection, RenderedFrame, TerminalMode,
+    TerminalModeOps,
 };
-use crate::tui_theme::{SplitLayout, TextMeasure, ThemePaneBox, ThemeSurface};
+use crate::tui_theme::{SplitLayout, TextMeasure, Theme};
 
 pub(super) struct CockpitLayoutPlugin;
 
@@ -66,55 +69,61 @@ fn render_cockpit(
             ..**mode
         };
         let width = usize::from(viewport.cols).max(56);
-        let height = usize::from(viewport.rows).max(16);
-        let body_h = height.saturating_sub(1);
+        let body_h = usize::from(viewport.rows).max(16).saturating_sub(1);
         let usable = width.saturating_sub(2);
-        let (side_w, main_w) = SplitLayout {
+        let (side_w, main_w) = <(usize, usize)>::from(SplitLayout {
             total_width: usable,
             sidebar_open: layout.sidebar_open,
             ratio_pct: 22,
             min_side: 24,
             max_side: 34,
-        }
-        .widths();
-        let show_sidebar = side_w > 0;
-        let main_lines = CockpitMainArea {
+        });
+        let main_lines = Vec::<String>::from(CockpitMainArea {
             mode: render_mode,
             width: main_w,
             height: body_h,
             worktrees: &items,
-        }
-        .build(
-            show_sidebar,
-            focus.0,
-            *selection,
-            *profile,
-            *layout,
-            frame.0,
-            storage.0,
-        );
-        let composed = if show_sidebar {
-            let side_lines = SideSheetPane {
+            sidebar_visible: side_w > 0,
+            panel: focus.0,
+            selection: *selection,
+            profile: *profile,
+            layout: *layout,
+            frame: frame.0,
+            free_bytes: storage.0,
+        });
+        let mut out = String::new();
+        if side_w > 0 {
+            let side = Vec::<String>::from(SideSheetPane {
                 mode: render_mode,
                 worktrees: &items,
+                width: side_w,
+                height: body_h,
+                panel: focus.0,
+                worktree_index: selection.worktree_index,
+            });
+            for row in 0..side.len().max(main_lines.len()) {
+                let left = side.get(row).map(String::as_str).unwrap_or("");
+                let right = main_lines.get(row).map(String::as_str).unwrap_or("");
+                out.push_str(&format!(" {left} {right}\n"));
             }
-            .build(side_w, body_h, focus.0, selection.worktree_index);
-            ThemePaneBox::join_columns(&[side_lines, main_lines], " ")
         } else {
-            main_lines
-        };
-        let mut out = String::new();
-        for line in composed {
-            out.push(' ');
-            out.push_str(&line);
-            out.push('\n');
+            for line in main_lines {
+                out.push_str(&format!(" {line}\n"));
+            }
         }
         out.push(' ');
-        out.push_str(&ActionsPane { mode: render_mode }.footer_bar(
-            usable,
-            layout.leader_active,
-            status.0.as_deref(),
-        ));
+        out.push_str(&String::from(CockpitBars {
+            mode: render_mode,
+            width: usable,
+            panel: focus.0,
+            selection: *selection,
+            profile: *profile,
+            zoomed: layout.zoomed,
+            free_bytes: storage.0,
+            worktrees: &items,
+            leader_active: layout.leader_active,
+            status_notice: status.0.as_deref(),
+        }));
         rendered.0 = out;
     }
 }
@@ -129,13 +138,82 @@ fn render_prompt(
     mode: Single<&TerminalMode>,
 ) {
     for (prompt, selection, frame, mut rendered) in &mut prompts {
-        rendered.0 = super::PromptRenderer(**mode).clean_prompt(
-            frame.0,
-            selection.0,
-            prompt.reclaimable_count,
-            prompt.free_bytes,
-            prompt.cache_bytes,
-        );
+        if mode.width < 56 {
+            let choice = if selection.0 {
+                "[Apply]/Keep"
+            } else {
+                "Apply/[Keep]"
+            };
+            let line = format!(
+                "Clean {} caches ({:.1} GiB)? {choice}",
+                prompt.reclaimable_count,
+                f64::from(ByteSize(prompt.cache_bytes))
+            );
+            let max_w = usize::from(mode.width).max(1);
+            rendered.0 = format!("{:.max_w$}\n", TextMeasure(&line));
+            continue;
+        }
+        let theme = TerminalModeOps(**mode).theme();
+        let p = theme.palette;
+        let gauge = BarRenderer(**mode).storage_gauge(prompt.free_bytes, prompt.cache_bytes, 16);
+        let apply_btn = if selection.0 {
+            if theme.color {
+                format!(
+                    "\x1b[1;38;2;{};{};{}m› Apply cleanup\x1b[0m",
+                    p.green.0, p.green.1, p.green.2
+                )
+            } else {
+                "› Apply cleanup".to_owned()
+            }
+        } else {
+            theme.muted("  Apply cleanup")
+        };
+        let keep_btn = if !selection.0 {
+            if theme.color {
+                format!(
+                    "\x1b[1;38;2;{};{};{}m› Keep preview\x1b[0m",
+                    p.primary.0, p.primary.1, p.primary.2
+                )
+            } else {
+                "› Keep preview".to_owned()
+            }
+        } else {
+            theme.muted("  Keep preview")
+        };
+        let plural = if prompt.reclaimable_count == 1 {
+            "item"
+        } else {
+            "items"
+        };
+        const SPARKLES: [&str; 4] = ["✦", "✧", "·", "✧"];
+        let sparkle = theme.accent(SPARKLES[(frame.0 / 3) % SPARKLES.len()]);
+        let lines = vec![
+            format!(
+                "{sparkle}  {} reclaimable cache {plural}",
+                theme.bold(&prompt.reclaimable_count.to_string())
+            ),
+            format!(
+                "   {gauge}  {} free · {} caches",
+                theme.green(&format!(
+                    "{:.1} GiB",
+                    f64::from(ByteSize(prompt.free_bytes))
+                )),
+                theme.muted(&format!(
+                    "{:.1} GiB",
+                    f64::from(ByteSize(prompt.cache_bytes))
+                ))
+            ),
+            String::new(),
+            format!("   {apply_btn}     {keep_btn}"),
+            theme.muted("   ←/→ switch · y/n · ↵ confirm · esc cancel"),
+        ];
+        rendered.0 = String::from(CardRenderer {
+            mode: **mode,
+            prefix: "",
+            title: "cache clean".to_owned(),
+            title_rgb: p.gold,
+            lines,
+        });
     }
 }
 
@@ -144,139 +222,233 @@ struct CockpitMainArea<'a> {
     width: usize,
     height: usize,
     worktrees: &'a [(&'a str, &'a CockpitWorktree)],
+    sidebar_visible: bool,
+    panel: CockpitPanel,
+    selection: CockpitSelection,
+    profile: CockpitProfile,
+    layout: CockpitLayout,
+    frame: usize,
+    free_bytes: Option<u64>,
 }
 
-impl CockpitMainArea<'_> {
-    fn build(
-        &self,
-        sidebar_visible: bool,
-        panel: CockpitPanel,
-        selection: CockpitSelection,
-        profile: CockpitProfile,
-        layout: CockpitLayout,
-        frame: usize,
-        free_bytes: Option<u64>,
-    ) -> Vec<String> {
-        let pane_h = self.height.saturating_sub(3).max(8);
-        let bars = CockpitBars {
-            mode: self.mode,
-            width: self.width,
+impl From<CockpitMainArea<'_>> for Vec<String> {
+    fn from(area: CockpitMainArea<'_>) -> Self {
+        let pane_h = area.height.saturating_sub(3).max(8);
+        let [tabs, url] = <[String; 2]>::from(CockpitBars {
+            mode: area.mode,
+            width: area.width,
+            panel: area.panel,
+            selection: area.selection,
+            profile: area.profile,
+            zoomed: area.layout.zoomed,
+            free_bytes: area.free_bytes,
+            worktrees: area.worktrees,
+            leader_active: false,
+            status_notice: None,
+        });
+        let mut out = vec![tabs, url, String::new()];
+        let mk_actions = |w| {
+            Self::from(ActionsPane {
+                mode: area.mode,
+                width: w,
+                height: pane_h,
+                panel: area.panel,
+                selection: area.selection,
+            })
         };
-        let mut out = vec![
-            bars.tab_strip(profile, layout.zoomed, free_bytes),
-            bars.url_bar(panel, selection, self.worktrees),
-            String::new(),
-        ];
-        let actions = ActionsPane { mode: self.mode };
-        let spaces = SpacesPane {
-            mode: self.mode,
-            worktrees: self.worktrees,
+        let mk_spaces = |w| {
+            Self::from(SpacesPane {
+                mode: area.mode,
+                worktrees: area.worktrees,
+                width: w,
+                height: pane_h,
+                panel: area.panel,
+                worktree_index: area.selection.worktree_index,
+            })
         };
-        let inspector = InspectorPane {
-            mode: self.mode,
-            worktrees: self.worktrees,
+        let mk_inspector = |w| {
+            Self::from(InspectorPane {
+                mode: area.mode,
+                worktrees: area.worktrees,
+                width: w,
+                height: pane_h,
+                panel: area.panel,
+                selection: area.selection,
+                profile: area.profile,
+                frame: area.frame,
+            })
         };
-        let panes = if layout.zoomed || self.width < 66 {
-            match panel {
-                CockpitPanel::Themes => {
-                    inspector.build(self.width, pane_h, panel, selection, profile, frame)
+        if area.layout.zoomed || area.width < 66 {
+            let panes = match area.panel {
+                CockpitPanel::Themes => mk_inspector(area.width),
+                CockpitPanel::Spaces if !area.sidebar_visible && !area.worktrees.is_empty() => {
+                    mk_spaces(area.width)
                 }
-                CockpitPanel::Spaces if !sidebar_visible && !self.worktrees.is_empty() => {
-                    spaces.build(self.width, pane_h, panel, selection.worktree_index)
-                }
-                _ => actions.build(self.width, pane_h, panel, selection),
-            }
-        } else if !sidebar_visible && panel == CockpitPanel::Spaces && !self.worktrees.is_empty() {
-            let w1 = (self.width.saturating_sub(1) * 48) / 100;
-            let w2 = self.width.saturating_sub(w1 + 1);
-            let p1 = spaces.build(w1, pane_h, panel, selection.worktree_index);
-            let p2 = actions.build(w2, pane_h, panel, selection);
-            ThemePaneBox::join_columns(&[p1, p2], " ")
+                _ => mk_actions(area.width),
+            };
+            out.extend(panes);
+            return out;
+        }
+        let w1 = (area.width.saturating_sub(1) * 48) / 100;
+        let w2 = area.width.saturating_sub(w1 + 1);
+        let (p1, p2) = if !area.sidebar_visible
+            && area.panel == CockpitPanel::Spaces
+            && !area.worktrees.is_empty()
+        {
+            (mk_spaces(w1), mk_actions(w2))
         } else {
-            let w1 = (self.width.saturating_sub(1) * 48) / 100;
-            let w2 = self.width.saturating_sub(w1 + 1);
-            let p1 = actions.build(w1, pane_h, panel, selection);
-            let p2 = inspector.build(w2, pane_h, panel, selection, profile, frame);
-            ThemePaneBox::join_columns(&[p1, p2], " ")
+            (mk_actions(w1), mk_inspector(w2))
         };
-        out.extend(panes);
+        for row in 0..p1.len().max(p2.len()) {
+            let left = p1.get(row).map(String::as_str).unwrap_or("");
+            let right = p2.get(row).map(String::as_str).unwrap_or("");
+            out.push(format!("{left} {right}"));
+        }
         out
     }
 }
 
-struct CockpitBars {
+struct CockpitBars<'a> {
     mode: TerminalMode,
     width: usize,
+    panel: CockpitPanel,
+    selection: CockpitSelection,
+    profile: CockpitProfile,
+    zoomed: bool,
+    free_bytes: Option<u64>,
+    worktrees: &'a [(&'a str, &'a CockpitWorktree)],
+    leader_active: bool,
+    status_notice: Option<&'a str>,
 }
 
-impl CockpitBars {
-    fn tab_strip(&self, profile: CockpitProfile, zoomed: bool, free_bytes: Option<u64>) -> String {
-        let theme = super::TerminalModeOps(self.mode).theme();
+impl From<CockpitBars<'_>> for [String; 2] {
+    fn from(bars: CockpitBars<'_>) -> Self {
+        let theme = TerminalModeOps(bars.mode).theme();
+        let p = theme.palette;
+        let surface_row = |text: &str, width: usize| {
+            let trimmed = format!("{:.width$}", TextMeasure(text));
+            let pad = width.saturating_sub(TextMeasure(&trimmed).display_width());
+            if theme.color {
+                let bg = format!("\x1b[48;2;{};{};{}m", p.surface.0, p.surface.1, p.surface.2);
+                format!(
+                    "{bg}{}{}\x1b[0m",
+                    trimmed.replace("\x1b[0m", &format!("\x1b[0m{bg}")),
+                    " ".repeat(pad)
+                )
+            } else {
+                format!("{trimmed}{}", " ".repeat(pad))
+            }
+        };
         let mut tabs = Vec::new();
         for candidate in [
             CockpitProfile::Dev,
             CockpitProfile::Local,
             CockpitProfile::Release,
         ] {
-            let label = format!("  {}  ", super::CockpitProfileOps(candidate).as_str());
-            if candidate == profile {
-                tabs.push(ThemeSurface(theme).surface_row(&theme.bold(&label), label.len()));
+            let label = format!("  {}  ", CockpitProfileOps(candidate).as_str());
+            if candidate == bars.profile {
+                tabs.push(surface_row(&theme.bold(&label), label.len()));
             } else {
                 tabs.push(theme.muted(&label));
             }
         }
-        let zoom = if zoomed {
+        let zoom = if bars.zoomed {
             format!("  {}", theme.gold("zoom"))
         } else {
             String::new()
         };
         let left = format!("{} {}{zoom}", tabs.join(" "), theme.muted("+"));
-        let right = match free_bytes {
-            Some(bytes) => theme.muted(&format!("{:.1} GiB free", super::ByteSize(bytes).gib())),
+        let right = match bars.free_bytes {
+            Some(bytes) => theme.muted(&format!("{:.1} GiB free", f64::from(ByteSize(bytes)))),
             None => String::new(),
         };
         let used = TextMeasure(&left).display_width() + TextMeasure(&right).display_width();
-        let gap = self.width.saturating_sub(used).max(2);
-        TextMeasure(&format!("{left}{}{right}", " ".repeat(gap))).truncate_ellipsis(self.width)
-    }
+        let gap = bars.width.saturating_sub(used).max(2);
+        let tab_line = format!("{left}{}{right}", " ".repeat(gap));
+        let tab_strip = format!("{:.*}", bars.width, TextMeasure(&tab_line));
 
-    fn url_bar(
-        &self,
-        panel: CockpitPanel,
-        selection: CockpitSelection,
-        worktrees: &[(&str, &CockpitWorktree)],
-    ) -> String {
-        let theme = super::TerminalModeOps(self.mode).theme();
         let nav = theme.muted("←  →  ↻");
-        let url = match panel {
+        let url = match bars.panel {
             CockpitPanel::Spaces => {
-                let branch = worktrees
-                    .get(selection.worktree_index)
+                let branch = bars
+                    .worktrees
+                    .get(bars.selection.worktree_index)
                     .and_then(|(_, wt)| wt.branch.as_deref())
                     .unwrap_or("current");
                 format!("vmux://spaces/{branch}")
             }
             CockpitPanel::Actions => {
-                let slug = super::CockpitSelectionOps(selection)
-                    .action()
-                    .label()
+                let slug = CockpitAction::from(bars.selection)
+                    .as_ref()
                     .to_ascii_lowercase()
                     .replace(' ', "-");
                 format!("vmux://commands/{slug}")
             }
             CockpitPanel::Themes => {
-                format!("vmux://settings/appearance?theme={}", self.mode.theme.id())
+                format!("vmux://settings/appearance?theme={}", bars.mode.theme.id())
             }
         };
-        let right = format!(
+        let theme_right = format!(
             "{} {}",
-            ThemeSurface(theme).swatches(self.mode.theme),
-            theme.muted(self.mode.theme.id())
+            Theme::from((bars.mode.theme, theme.color)),
+            theme.muted(bars.mode.theme.id())
         );
         let nav_w = TextMeasure(&nav).display_width();
-        let right_w = TextMeasure(&right).display_width();
-        let addr_w = self.width.saturating_sub(nav_w + right_w + 6).max(16);
-        let addr = ThemeSurface(theme).surface_row(&theme.text(&format!("  {url}")), addr_w);
-        format!("{nav}   {addr}   {right}")
+        let right_w = TextMeasure(&theme_right).display_width();
+        let addr_w = bars.width.saturating_sub(nav_w + right_w + 6).max(16);
+        let url_text = if theme.color {
+            format!("\x1b[38;2;{};{};{}m  {url}\x1b[0m", p.fg.0, p.fg.1, p.fg.2)
+        } else {
+            format!("  {url}")
+        };
+        let addr = surface_row(&url_text, addr_w);
+        [tab_strip, format!("{nav}   {addr}   {theme_right}")]
+    }
+}
+
+impl From<CockpitBars<'_>> for String {
+    fn from(bars: CockpitBars<'_>) -> Self {
+        let theme = TerminalModeOps(bars.mode).theme();
+        let p = theme.palette;
+        let text_fg = |s: &str| {
+            if theme.color {
+                format!("\x1b[38;2;{};{};{}m{s}\x1b[0m", p.fg.0, p.fg.1, p.fg.2)
+            } else {
+                s.to_owned()
+            }
+        };
+        let text = if bars.leader_active {
+            let lead = if theme.color {
+                format!(
+                    "\x1b[1;38;2;{};{};{}mCtrl+b\x1b[0m",
+                    p.gold.0, p.gold.1, p.gold.2
+                )
+            } else {
+                "Ctrl+b".to_owned()
+            };
+            format!(
+                "{lead}  {}",
+                text_fg("h/l pane · o next · z zoom · s sidebar · n/p tab · 1-3 jump · esc cancel")
+            )
+        } else if let Some(notice) = bars.status_notice {
+            format!("{} {}", theme.gold("!"), theme.gold(notice))
+        } else {
+            format!(
+                "{} {}  {} {}  {} {}  {} {}  {} {}  {} {}",
+                text_fg("Ctrl+b"),
+                theme.muted("h/l/o/z/s"),
+                text_fg("Tab/1-3"),
+                theme.muted("pane"),
+                text_fg("↑↓"),
+                theme.muted("move"),
+                text_fg("←→"),
+                theme.muted("tab"),
+                text_fg("t"),
+                theme.muted("theme"),
+                text_fg("↵/q"),
+                theme.muted("run/quit")
+            )
+        };
+        format!("{:.*}", bars.width, TextMeasure(&text))
     }
 }
