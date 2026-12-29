@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{EntityTarget, OperationState, OperationTarget};
@@ -290,14 +292,14 @@ impl From<(&Manifest, &Provider)> for ImportOutcome {
             .get(provider.id())
             .into_iter()
             .flatten()
-            .collect::<std::collections::BTreeSet<_>>()
+            .collect::<BTreeSet<_>>()
             .len();
         let original_count = original
             .packages
             .get(provider.id())
             .into_iter()
             .flatten()
-            .collect::<std::collections::BTreeSet<_>>()
+            .collect::<BTreeSet<_>>()
             .len();
         let imported = desired_count.saturating_sub(original_count);
         Self(Ok(format!("imported {imported} {} item(s)", provider.id())))

@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use serde_json::Value;
@@ -66,7 +68,7 @@ fn observe(
                 "--json".into(),
             ],
             environment: Vec::new(),
-            timeout: std::time::Duration::from_secs(60),
+            timeout: Duration::from_secs(60),
         },
     ));
     if request.refresh_catalogs {
@@ -150,7 +152,7 @@ fn list(
                     program: "npm".into(),
                     arguments: vec!["outdated".into(), "--global".into(), "--json".into()],
                     environment: Vec::new(),
-                    timeout: std::time::Duration::from_secs(60),
+                    timeout: Duration::from_secs(60),
                 },
             ));
         } else {
@@ -242,10 +244,16 @@ fn publish(
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::*;
+    use std::mem;
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::{ExitStatus, Output};
+    use std::thread;
+    use std::time::Instant;
+
     use bevy_app::prelude::{App, Plugin, Update};
     use bevy_ecs::prelude::{Commands, Entity, Query};
-    use std::os::unix::process::ExitStatusExt;
+
+    use super::*;
 
     struct ProcessFixturePlugin;
 
@@ -274,12 +282,12 @@ mod tests {
             } else {
                 br#"{"dependencies":{"@scope/tool":{"version":"2.0.0"},"alpha":{"version":"1"},"beta":{"version":"1"}}}"#.to_vec()
             };
-            let status = std::process::ExitStatus::from_raw(if outdated { 256 } else { 0 });
+            let status = ExitStatus::from_raw(if outdated { 256 } else { 0 });
             commands
                 .entity(entity)
                 .remove::<Execute>()
                 .insert(ExecuteOutcome(Ok(Some(crate::process::ProcessOutput(
-                    std::process::Output {
+                    Output {
                         status,
                         stdout,
                         stderr: Vec::new(),
@@ -293,7 +301,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let store = crate::Store::new(directory.path(), directory.path());
         let mut manifest = crate::ToolsManifest::default();
-        manifest = std::mem::take(&mut manifest).with_package("npm", "declared", true);
+        manifest = mem::take(&mut manifest).with_package("npm", "declared", true);
         store.paths.write_manifest(&manifest).unwrap();
         let mut app = App::new();
         app.add_plugins((
@@ -324,7 +332,7 @@ mod tests {
                 entity: registry,
                 refresh_catalogs: true,
             });
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(5);
         while !app
             .world()
             .get::<crate::catalog::Catalog>(registry)
@@ -332,11 +340,8 @@ mod tests {
             .loaded
         {
             app.update();
-            assert!(
-                std::time::Instant::now() < deadline,
-                "NPM observation did not drain"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(2));
+            assert!(Instant::now() < deadline, "NPM observation did not drain");
+            thread::sleep(Duration::from_millis(2));
         }
         let mut query = app
             .world_mut()

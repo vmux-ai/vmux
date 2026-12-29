@@ -1,3 +1,4 @@
+use std::task::Waker;
 use std::time::Duration;
 
 use bevy_app::prelude::*;
@@ -352,10 +353,8 @@ fn retry(
         let delay = delay
             .map(|delay| delay.0)
             .unwrap_or(Duration::from_millis(100));
-        let waker = (wake.as_deref()).map_or_else(
-            || std::task::Waker::noop().clone(),
-            |wake: &JobWake| wake.0.clone(),
-        );
+        let waker = (wake.as_deref())
+            .map_or_else(|| Waker::noop().clone(), |wake: &JobWake| wake.0.clone());
         commands
             .entity(entity)
             .insert(RetryAlarm(bevy_tasks::IoTaskPool::get().spawn(

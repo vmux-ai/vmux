@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget, Order};
@@ -367,7 +369,7 @@ fn release(
         }
         let pending = native.iter().any(|target| {
             let mut current = target.entity();
-            let mut visited = std::collections::HashSet::new();
+            let mut visited = HashSet::new();
             while visited.insert(current) {
                 if current == entity {
                     return true;
@@ -403,12 +405,15 @@ fn release(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::time::{Duration, Instant};
+
     use bevy_app::prelude::{App, Plugin, Update};
     use bevy_ecs::prelude::{Add, Commands, Entity, On, Query, ResMut, Resource, With, Without};
     use vmux_ecs::time::TimePlugin;
     use vmux_tool::catalog::{Catalog, CatalogPlugin, Received};
     use vmux_tool::state::{Category, Item, Provider, ToolsSnapshot};
+
+    use super::*;
 
     #[derive(Resource, Default)]
     struct Effects {
@@ -573,13 +578,10 @@ mod tests {
         }
 
         fn until(&mut self, predicate: impl Fn(&App) -> bool) {
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            let deadline = Instant::now() + Duration::from_secs(3);
             while !predicate(&self.app) {
                 self.app.update();
-                assert!(
-                    std::time::Instant::now() < deadline,
-                    "apply did not progress"
-                );
+                assert!(Instant::now() < deadline, "apply did not progress");
             }
         }
     }

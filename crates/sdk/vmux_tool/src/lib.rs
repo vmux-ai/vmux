@@ -44,6 +44,8 @@ pub use runtime::{
     OperationSucceeded, StoreOperation, ToolOperationCancelSet, ToolOperationRouteSet,
     ToolProviderTarget, ToolRuntimePlugin, ToolStoreTarget, ToolTaskSet,
 };
+use vmux_api::mcp::McpServerResult;
+use vmux_api::protocol::ManagedMcpServer;
 pub use vmux_macro::input;
 
 extern crate self as vmux_tool;
@@ -59,7 +61,7 @@ pub struct ConnectionSet;
 pub struct ConnectorAccess(pub Vec<String>);
 
 #[derive(Event)]
-pub struct ConnectorConnectionCompleted(pub vmux_api::mcp::McpServerResult);
+pub struct ConnectorConnectionCompleted(pub McpServerResult);
 
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct McpRegistryInstalled;
@@ -75,7 +77,7 @@ pub struct PendingMcpResolve {
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
 pub struct McpResolveOutcome {
-    pub managed: Vec<vmux_api::protocol::ManagedMcpServer>,
+    pub managed: Vec<ManagedMcpServer>,
     pub diagnostics: Vec<String>,
     pub repo_root: Option<String>,
 }

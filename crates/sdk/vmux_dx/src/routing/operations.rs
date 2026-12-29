@@ -32,7 +32,7 @@ use bevy_app::Update;
 use bevy_ecs::prelude::*;
 use std::ffi::OsString;
 use vmux_ecs::OperationState;
-use vmux_ecs::cli::CliOutcome;
+use vmux_ecs::cli::{CliArgValue, CliFlag, CliOutcome};
 
 pub(super) struct OperationsPlugin;
 
@@ -115,7 +115,7 @@ fn plan_cache_clean(operations: Query<PlanRow, PlanFilter>, mut commands: Comman
             entity,
             "Clean build cache",
             StorageCleanStep {
-                apply: vmux_ecs::cli::CliFlag::from((invocation, "apply")).0,
+                apply: CliFlag::from((invocation, "apply")).0,
                 allowed_targets: None,
             },
         )));
@@ -167,11 +167,9 @@ fn plan_example(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) 
         if !(dispatch.is_none() && (invocation.command == "dx.example")) {
             continue;
         }
-        let name = vmux_ecs::cli::CliArgValue::from((invocation, "name"))
-            .0
-            .map(str::to_owned);
-        let list = vmux_ecs::cli::CliFlag::from((invocation, "list")).0;
-        let headless = vmux_ecs::cli::CliFlag::from((invocation, "headless")).0;
+        let name = CliArgValue::from((invocation, "name")).0.map(str::to_owned);
+        let list = CliFlag::from((invocation, "list")).0;
+        let headless = CliFlag::from((invocation, "headless")).0;
         let forward = invocation
             .arguments
             .get("forward")
@@ -206,10 +204,10 @@ fn plan_serve(
         {
             continue;
         }
-        let platform = vmux_ecs::cli::CliArgValue::from((invocation, "platform"))
+        let platform = CliArgValue::from((invocation, "platform"))
             .0
             .map(str::to_owned);
-        let release = vmux_ecs::cli::CliFlag::from((invocation, "release")).0;
+        let release = CliFlag::from((invocation, "release")).0;
         let forward = invocation
             .arguments
             .get("forward")
@@ -233,10 +231,10 @@ fn plan_bundle(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
         if !(dispatch.is_none() && (invocation.command == "dx.bundle")) {
             continue;
         }
-        let platform = vmux_ecs::cli::CliArgValue::from((invocation, "platform"))
+        let platform = CliArgValue::from((invocation, "platform"))
             .0
             .map(str::to_owned);
-        let debug = vmux_ecs::cli::CliFlag::from((invocation, "debug")).0;
+        let debug = CliFlag::from((invocation, "debug")).0;
         commands.queue(PushPassthroughStep {
             owner: entity,
             name: "Bundle app",
@@ -278,7 +276,7 @@ fn plan_sdk(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
         }
         let mut arguments = Vec::new();
         for flag in ["host", "git", "publish"] {
-            if vmux_ecs::cli::CliFlag::from((invocation, flag)).0 {
+            if CliFlag::from((invocation, flag)).0 {
                 arguments.push(format!("--{flag}").into());
             }
         }
@@ -329,7 +327,7 @@ fn plan_cli_release(operations: Query<PlanRow, PlanFilter>, mut commands: Comman
     for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         if !(dispatch.is_none()
             && (invocation.command == "dx.internal")
-            && vmux_ecs::cli::CliArgValue::from((invocation, "task")).0 == Some("cli-release"))
+            && CliArgValue::from((invocation, "task")).0 == Some("cli-release"))
         {
             continue;
         }
@@ -396,7 +394,7 @@ fn plan_internal(operations: Query<PlanRow, PlanFilter>, mut commands: Commands)
         if !(dispatch.is_none() && (invocation.command == "dx.internal")) {
             continue;
         }
-        let Some(task) = vmux_ecs::cli::CliArgValue::from((invocation, "task")).0 else {
+        let Some(task) = CliArgValue::from((invocation, "task")).0 else {
             commands.entity(entity).insert((
                 OperationState::Failed,
                 CliOutcome(Err("Missing integration task".into())),

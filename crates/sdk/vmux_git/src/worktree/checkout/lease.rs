@@ -1,11 +1,13 @@
-use crate::state::CheckedOutBranch;
+use std::fs::{File, Metadata};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
-use std::fs::Metadata;
-use std::path::PathBuf;
 use vmux_ecs::{Cwd, OperationTarget};
 
 use crate::platform::FileIdentity;
+use crate::state::CheckedOutBranch;
 
 #[derive(Component)]
 pub(super) struct Checkout;
@@ -24,7 +26,7 @@ pub(super) struct DeleteBranch;
 
 #[derive(Component)]
 pub(super) struct DirectoryGuard {
-    pub(super) _directory: std::sync::Arc<std::fs::File>,
+    pub(super) _directory: Arc<File>,
 }
 
 #[derive(Component)]
@@ -79,8 +81,8 @@ pub(super) struct LeaseRow {
 #[derive(Clone, Copy)]
 pub(super) struct LeaseLookup(pub(super) Option<(Entity, Phase, Option<Entity>)>);
 
-impl From<(&Query<'_, '_, LeaseRow, With<Checkout>>, &std::path::Path)> for LeaseLookup {
-    fn from((leases, path): (&Query<'_, '_, LeaseRow, With<Checkout>>, &std::path::Path)) -> Self {
+impl From<(&Query<'_, '_, LeaseRow, With<Checkout>>, &Path)> for LeaseLookup {
+    fn from((leases, path): (&Query<'_, '_, LeaseRow, With<Checkout>>, &Path)) -> Self {
         for row in leases {
             if row.cwd.0 == path {
                 return Self(Some((

@@ -2,6 +2,7 @@ use std::result::Result;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::ApplyDeferred;
 use bevy_ecs::system::Commands;
 use vmux_ecs::{
     Operation, OperationBundle, OperationCompleted, OperationState, OperationTarget, TaskApply,
@@ -100,10 +101,7 @@ impl Plugin for ToolRuntimePlugin {
             Update,
             ToolOperationRouteSet.in_set(ToolOperationSet::Route),
         )
-        .add_systems(
-            Update,
-            bevy_ecs::schedule::ApplyDeferred.in_set(ToolOperationRouteFlush),
-        )
+        .add_systems(Update, ApplyDeferred.in_set(ToolOperationRouteFlush))
         .add_systems(
             Update,
             (

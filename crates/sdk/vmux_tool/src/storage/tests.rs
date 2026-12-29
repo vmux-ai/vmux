@@ -1,6 +1,11 @@
-use super::*;
-use bevy_tasks::{IoTaskPool, TaskPoolBuilder};
+use std::fs;
+use std::mem;
+use std::thread;
 use std::time::{Duration, Instant};
+
+use bevy_tasks::{IoTaskPool, TaskPoolBuilder};
+
+use super::*;
 
 struct Fixture {
     app: App,
@@ -32,7 +37,7 @@ impl Fixture {
         while self.app.world().get::<ReadOutcome>(entity).is_none() {
             self.app.update();
             assert!(Instant::now() < deadline, "storage read did not drain");
-            std::thread::sleep(Duration::from_millis(2));
+            thread::sleep(Duration::from_millis(2));
         }
         entity
     }
@@ -46,7 +51,7 @@ impl Fixture {
         while self.app.world().get::<WriteOutcome>(entity).is_none() {
             self.app.update();
             assert!(Instant::now() < deadline, "storage write did not drain");
-            std::thread::sleep(Duration::from_millis(2));
+            thread::sleep(Duration::from_millis(2));
         }
     }
 }
@@ -55,9 +60,9 @@ impl Fixture {
 fn canceled_pending_write_preserves_the_committed_manifest() {
     let mut fixture = Fixture::new();
     let mut committed = ToolsManifest::default();
-    committed = std::mem::take(&mut committed).with_package("npm", "keep", true);
+    committed = mem::take(&mut committed).with_package("npm", "keep", true);
     fixture.store.paths.write_manifest(&committed).unwrap();
-    let before = std::fs::read(fixture.store.paths.manifest_path()).unwrap();
+    let before = fs::read(fixture.store.paths.manifest_path()).unwrap();
     let entity = fixture
         .app
         .world_mut()
@@ -81,7 +86,7 @@ fn canceled_pending_write_preserves_the_committed_manifest() {
             .is_err()
     );
     assert_eq!(
-        std::fs::read(fixture.store.paths.manifest_path()).unwrap(),
+        fs::read(fixture.store.paths.manifest_path()).unwrap(),
         before
     );
     assert!(fixture.store.execution.lease().is_some());
@@ -92,11 +97,11 @@ fn canceled_storage_work_drains_a_pending_lease_without_writing() {
     for write in [false, true] {
         let mut fixture = Fixture::new();
         let mut committed = ToolsManifest::default();
-        committed = std::mem::take(&mut committed).with_package("npm", "keep", true);
+        committed = mem::take(&mut committed).with_package("npm", "keep", true);
         fixture.store.paths.write_manifest(&committed).unwrap();
-        let before = std::fs::read(fixture.store.paths.manifest_path()).unwrap();
-        std::fs::create_dir_all(fixture.store.paths.root()).unwrap();
-        std::fs::write(fixture.store.paths.brewfile_path(), "tap 'preserved'\n").unwrap();
+        let before = fs::read(fixture.store.paths.manifest_path()).unwrap();
+        fs::create_dir_all(fixture.store.paths.root()).unwrap();
+        fs::write(fixture.store.paths.brewfile_path(), "tap 'preserved'\n").unwrap();
         let blocker = fixture.store.execution.lease().unwrap();
         let entity = fixture
             .app
@@ -170,14 +175,14 @@ fn canceled_storage_work_drains_a_pending_lease_without_writing() {
                 Instant::now() < deadline,
                 "canceled storage work did not drain"
             );
-            std::thread::sleep(Duration::from_millis(2));
+            thread::sleep(Duration::from_millis(2));
         }
         assert_eq!(
-            std::fs::read(fixture.store.paths.manifest_path()).unwrap(),
+            fs::read(fixture.store.paths.manifest_path()).unwrap(),
             before
         );
         assert_eq!(
-            std::fs::read_to_string(fixture.store.paths.brewfile_path()).unwrap(),
+            fs::read_to_string(fixture.store.paths.brewfile_path()).unwrap(),
             "tap 'preserved'\n"
         );
         assert!(
@@ -202,18 +207,18 @@ fn canceled_storage_work_drains_a_pending_lease_without_writing() {
 fn legacy_layout_moves_files_before_reconciling_brewfile() {
     let mut fixture = Fixture::new();
     let legacy = fixture.directory.path().join("registry");
-    std::fs::create_dir_all(legacy.join("dotfiles/shell")).unwrap();
-    std::fs::write(
+    fs::create_dir_all(legacy.join("dotfiles/shell")).unwrap();
+    fs::write(
         legacy.join("registry.toml"),
         "version = 1\n[packages]\nnpm = [\"typescript\"]\n",
     )
     .unwrap();
-    std::fs::write(
+    fs::write(
         legacy.join("Brewfile"),
         "brew \"ripgrep\"\ncask \"ghostty\"\n",
     )
     .unwrap();
-    std::fs::write(legacy.join("dotfiles/shell/.zshrc"), "export VMUX=1\n").unwrap();
+    fs::write(legacy.join("dotfiles/shell/.zshrc"), "export VMUX=1\n").unwrap();
     let entity = fixture.read(false);
     let manifest = fixture
         .app
@@ -228,7 +233,7 @@ fn legacy_layout_moves_files_before_reconciling_brewfile() {
     assert_eq!(manifest.packages["homebrew-cask"], ["ghostty"]);
     assert!(!legacy.exists());
     assert_eq!(
-        std::fs::read_to_string(fixture.store.paths.root().join("dotfiles/shell/.zshrc")).unwrap(),
+        fs::read_to_string(fixture.store.paths.root().join("dotfiles/shell/.zshrc")).unwrap(),
         "export VMUX=1\n"
     );
     assert!(fixture.store.execution.lease().is_some());
@@ -345,7 +350,7 @@ fn read_preserves_caller_retention_until_its_own_work_finishes() {
     while fixture.app.world().get::<ReadOutcome>(entity).is_none() {
         fixture.app.update();
         assert!(Instant::now() < deadline, "blocked read did not drain");
-        std::thread::sleep(Duration::from_millis(2));
+        thread::sleep(Duration::from_millis(2));
     }
     assert!(
         fixture
@@ -370,10 +375,10 @@ fn read_preserves_caller_retention_until_its_own_work_finishes() {
 fn ambiguous_legacy_layout_refuses_without_overwriting_either_directory() {
     let mut fixture = Fixture::new();
     let legacy = fixture.directory.path().join("registry");
-    std::fs::create_dir_all(&legacy).unwrap();
-    std::fs::create_dir_all(fixture.store.paths.root()).unwrap();
-    std::fs::write(legacy.join("registry.toml"), "legacy").unwrap();
-    std::fs::write(fixture.store.paths.manifest_path(), "current").unwrap();
+    fs::create_dir_all(&legacy).unwrap();
+    fs::create_dir_all(fixture.store.paths.root()).unwrap();
+    fs::write(legacy.join("registry.toml"), "legacy").unwrap();
+    fs::write(fixture.store.paths.manifest_path(), "current").unwrap();
     let entity = fixture.read(false);
     assert!(
         fixture
@@ -385,11 +390,11 @@ fn ambiguous_legacy_layout_refuses_without_overwriting_either_directory() {
             .is_err()
     );
     assert_eq!(
-        std::fs::read_to_string(legacy.join("registry.toml")).unwrap(),
+        fs::read_to_string(legacy.join("registry.toml")).unwrap(),
         "legacy"
     );
     assert_eq!(
-        std::fs::read_to_string(fixture.store.paths.manifest_path()).unwrap(),
+        fs::read_to_string(fixture.store.paths.manifest_path()).unwrap(),
         "current"
     );
     assert!(fixture.store.execution.lease().is_some());
@@ -398,9 +403,9 @@ fn ambiguous_legacy_layout_refuses_without_overwriting_either_directory() {
 #[test]
 fn retained_lease_serializes_read_write_and_preserves_foreign_brewfile_lines() {
     let mut fixture = Fixture::new();
-    std::fs::create_dir_all(fixture.store.paths.root()).unwrap();
+    fs::create_dir_all(fixture.store.paths.root()).unwrap();
     let path = fixture.store.paths.brewfile_path();
-    std::fs::write(&path, "tap \"homebrew/cask-fonts\"\n# keep this\nbrew \"fd\", link: false\nbrew \"old\"\nmas \"Xcode\", id: 497799835\n").unwrap();
+    fs::write(&path, "tap \"homebrew/cask-fonts\"\n# keep this\nbrew \"fd\", link: false\nbrew \"old\"\nmas \"Xcode\", id: 497799835\n").unwrap();
     let entity = fixture.read(true);
     assert!(fixture.store.execution.lease().is_none());
     let mut manifest = fixture
@@ -430,7 +435,7 @@ fn retained_lease_serializes_read_write_and_preserves_foreign_brewfile_lines() {
             .is_ok()
     );
     assert_eq!(
-        std::fs::read_to_string(&path).unwrap(),
+        fs::read_to_string(&path).unwrap(),
         "tap \"homebrew/cask-fonts\"\n# keep this\nbrew \"fd\", link: false\nmas \"Xcode\", id: 497799835\nbrew \"ripgrep\"\ncask \"ghostty\"\n"
     );
     assert!(fixture.store.execution.lease().is_none());

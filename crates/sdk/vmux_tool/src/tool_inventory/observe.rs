@@ -1,3 +1,6 @@
+use std::collections::BTreeSet;
+use std::mem;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{EntityTarget, OperationState, OperationTarget};
@@ -190,15 +193,12 @@ fn reconcile(
                 continue;
             }
             if package && matches!(status.0, Status::Installed | Status::Outdated) {
-                manifest.desired = std::mem::take(&mut manifest.desired).with_package(
-                    provider.id.id(),
-                    &id.0,
-                    true,
-                );
+                manifest.desired =
+                    mem::take(&mut manifest.desired).with_package(provider.id.id(), &id.0, true);
             }
             if dotfile && discovered {
                 manifest.desired =
-                    std::mem::take(&mut manifest.desired).with_dotfile_package(&id.0, true);
+                    mem::take(&mut manifest.desired).with_dotfile_package(&id.0, true);
             }
         }
         commands.entity(entity).insert(Reconciled);
@@ -336,7 +336,7 @@ fn publish(
                 .into_iter()
                 .flatten()
                 .cloned()
-                .collect::<std::collections::BTreeSet<_>>();
+                .collect::<BTreeSet<_>>();
             for id in managed {
                 if category.0.items.iter().any(|item| item.id == id) {
                     continue;

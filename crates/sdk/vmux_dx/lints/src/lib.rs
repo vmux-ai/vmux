@@ -17,6 +17,7 @@ use rustc_hir::{Body, Expr, ExprKind, HirId, Item, Node, Pat, PatKind};
 use rustc_lint::{LateContext, LateLintPass};
 use rustc_middle::ty::{Ty, TyKind, Visibility};
 use std::collections::{HashMap, HashSet};
+use std::env;
 use std::path::{Component, PathBuf};
 
 mod aliases;
@@ -192,7 +193,7 @@ impl<'tcx> LateLintPass<'tcx> for VmuxExportedSystem<'tcx> {
 
 impl<'tcx> VmuxExportedSystem<'tcx> {
     fn applies(cx: &LateContext<'_>) -> bool {
-        let package = std::env::var("CARGO_PKG_NAME")
+        let package = env::var("CARGO_PKG_NAME")
             .unwrap_or_else(|_| cx.tcx.crate_name(LOCAL_CRATE).as_str().to_owned());
         if matches!(package.as_str(), "vmux_cef") {
             return false;
@@ -200,7 +201,7 @@ impl<'tcx> VmuxExportedSystem<'tcx> {
         if package.starts_with("vmux_") {
             return true;
         }
-        let Some(manifest) = std::env::var_os("CARGO_MANIFEST_DIR") else {
+        let Some(manifest) = env::var_os("CARGO_MANIFEST_DIR") else {
             return false;
         };
         let manifest = PathBuf::from(manifest);

@@ -1,11 +1,16 @@
 use std::collections::{HashMap, HashSet};
+use std::env;
+use std::mem;
+use std::path::Path;
 
 use rustc_errors::DiagDecorator;
 use rustc_hir::def::DefKind;
-use rustc_hir::def_id::DefId;
+use rustc_hir::def_id::{DefId, LOCAL_CRATE};
 use rustc_hir::{Expr, ExprKind};
 use rustc_lint::LateContext;
-use rustc_middle::ty::{GenericArgsRef, Ty, TyKind};
+use rustc_middle::ty::{
+    AdtDef, Binder, ExistentialPredicate, GenericArgsRef, List, Ty, TyKind, TypingEnv, Unnormalized,
+};
 
 use crate::{VMUX_ECS_DRIVER_IO, VMUX_ECS_OWNERSHIP};
 
@@ -710,14 +715,10 @@ impl<'tcx> Ownership<'tcx> {
     }
 
     pub fn finish(&mut self, cx: &LateContext<'tcx>, registered_systems: &HashSet<DefId>) {
-        let package = std::env::var("CARGO_PKG_NAME").unwrap_or_else(|_| {
-            cx.tcx
-                .crate_name(rustc_hir::def_id::LOCAL_CRATE)
-                .as_str()
-                .to_owned()
-        });
-        let local_crate = cx.tcx.crate_name(rustc_hir::def_id::LOCAL_CRATE);
-        let cargo_crate = std::env::var("CARGO_CRATE_NAME").unwrap_or_default();
+        let package = env::var("CARGO_PKG_NAME")
+            .unwrap_or_else(|_| cx.tcx.crate_name(LOCAL_CRATE).as_str().to_owned());
+        let local_crate = cx.tcx.crate_name(LOCAL_CRATE);
+        let cargo_crate = env::var("CARGO_CRATE_NAME").unwrap_or_default();
         if cx.tcx.sess.opts.test
             || Self::is_exempt_package(&package)
             || local_crate.as_str().starts_with("build_script_")
@@ -736,7 +737,7 @@ impl<'tcx> Ownership<'tcx> {
                 }
             }
         }
-        for (function, arguments, site) in std::mem::take(&mut self.systems) {
+        for (function, arguments, site) in mem::take(&mut self.systems) {
             if !self.reachable(site, &mut HashSet::new()) {
                 continue;
             }
@@ -746,12 +747,12 @@ impl<'tcx> Ownership<'tcx> {
                 self.parameter(cx, *input, function, &mut HashSet::new());
             }
         }
-        for (bundle, caller) in std::mem::take(&mut self.bundles) {
+        for (bundle, caller) in mem::take(&mut self.bundles) {
             if self.reachable(caller, &mut HashSet::new()) {
                 self.bundle_type(cx, bundle, &mut HashSet::new());
             }
         }
-        for (ty, caller, is_param) in std::mem::take(&mut self.world_uses) {
+        for (ty, caller, is_param) in mem::take(&mut self.world_uses) {
             if self.reachable(caller, &mut HashSet::new()) {
                 if is_param {
                     self.parameter(cx, ty, caller, &mut HashSet::new());
@@ -875,7 +876,7 @@ impl<'tcx> Ownership<'tcx> {
         Self::is_driver_path(path)
     }
 
-    fn is_driver_path(path: &std::path::Path) -> bool {
+    fn is_driver_path(path: &Path) -> bool {
         let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
         if matches!(
             stem,
@@ -905,7 +906,7 @@ impl<'tcx> Ownership<'tcx> {
         Self::is_platform_path(path)
     }
 
-    fn is_platform_path(path: &std::path::Path) -> bool {
+    fn is_platform_path(path: &Path) -> bool {
         let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
         if stem == "platform" {
             return true;
@@ -1638,9 +1639,7 @@ impl<'tcx> ValueGraph<'tcx> {
 
     fn is_external_io_dynamic(
         cx: &LateContext<'tcx>,
-        predicates: &rustc_middle::ty::List<
-            rustc_middle::ty::Binder<'tcx, rustc_middle::ty::ExistentialPredicate<'tcx>>,
-        >,
+        predicates: &List<Binder<'tcx, ExistentialPredicate<'tcx>>>,
     ) -> bool {
         predicates.principal_def_id().is_none_or(|trait_id| {
             if trait_id.is_local() {
@@ -1694,8 +1693,8 @@ impl<'tcx> ValueGraph<'tcx> {
             }
             TyKind::Alias(..) => {
                 let result = cx.tcx.try_normalize_erasing_regions(
-                    rustc_middle::ty::TypingEnv::post_analysis(cx.tcx, self.root),
-                    rustc_middle::ty::Unnormalized::new_wip(ty),
+                    TypingEnv::post_analysis(cx.tcx, self.root),
+                    Unnormalized::new_wip(ty),
                 );
                 if let Ok(resolved) = result
                     && resolved != ty
@@ -1730,7 +1729,7 @@ impl<'tcx> ValueGraph<'tcx> {
         &mut self,
         cx: &LateContext<'tcx>,
         ty: Ty<'tcx>,
-        owner: rustc_middle::ty::AdtDef<'tcx>,
+        owner: AdtDef<'tcx>,
         arguments: GenericArgsRef<'tcx>,
         retained: bool,
         location: DefId,
@@ -1853,6 +1852,8 @@ impl<'tcx> ValueGraph<'tcx> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::Ownership;
 
     #[test]
@@ -1923,7 +1924,7 @@ mod tests {
             "src/platform/macos.rs",
         ] {
             assert!(
-                Ownership::is_driver_path(std::path::Path::new(path)),
+                Ownership::is_driver_path(Path::new(path)),
                 "expected driver path match for {path}"
             );
         }
@@ -1933,7 +1934,7 @@ mod tests {
             "src/storage_helper.rs",
         ] {
             assert!(
-                !Ownership::is_driver_path(std::path::Path::new(path)),
+                !Ownership::is_driver_path(Path::new(path)),
                 "unexpected driver path match for {path}"
             );
         }
@@ -1951,7 +1952,7 @@ mod tests {
             "src/platform/macos/clipboard.rs",
         ] {
             assert!(
-                Ownership::is_platform_path(std::path::Path::new(path)),
+                Ownership::is_platform_path(Path::new(path)),
                 "expected platform path match for {path}"
             );
         }
@@ -1962,7 +1963,7 @@ mod tests {
             "src/domain/store.rs",
         ] {
             assert!(
-                !Ownership::is_platform_path(std::path::Path::new(path)),
+                !Ownership::is_platform_path(Path::new(path)),
                 "unexpected platform path match for {path}"
             );
         }

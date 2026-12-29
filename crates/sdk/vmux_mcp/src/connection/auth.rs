@@ -8,6 +8,7 @@ use crate::oauth::{
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryFilter;
+use std::sync::atomic::Ordering;
 use std::time::Instant;
 use vmux_ecs::{EntityTarget, IoTask, IoTaskPlugin, IoTaskSet, OperationCompleted};
 use vmux_profile::McpCredentials;
@@ -228,7 +229,7 @@ fn cancel_active(
     mut commands: Commands,
 ) {
     for (entity, phase, cancellation) in &requests {
-        if !cancellation.0.load(std::sync::atomic::Ordering::Acquire) {
+        if !cancellation.0.load(Ordering::Acquire) {
             continue;
         }
         if matches!(

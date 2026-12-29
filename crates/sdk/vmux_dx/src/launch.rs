@@ -24,10 +24,13 @@ use crate::steps::StorageFinishStep;
 use crate::steps::StoragePreflightStep;
 use crate::steps::StorageStatusStep;
 use crate::storage_runtime;
+use std::ffi::OsStr;
+
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
 use vmux_ecs::OperationState;
+use vmux_ecs::cli::CliOutcome;
 
 pub(crate) struct LaunchPlugin;
 
@@ -86,7 +89,7 @@ fn start(
     >,
     running: Query<(Entity, Has<Parallel>), With<Running>>,
     completed: Query<Entity, With<Completed>>,
-    operations: Query<InputRow, Without<vmux_ecs::cli::CliOutcome>>,
+    operations: Query<InputRow, Without<CliOutcome>>,
     mailbox: Single<&Mailbox>,
     reads: Query<&OperationState, With<crate::repository::Read>>,
     mut commands: Commands,
@@ -235,9 +238,7 @@ fn assign_storage_clean(
         commands.entity(entity).insert((
             Assigned,
             storage_runtime::Spec::clean_targets(
-                step.apply
-                    || settings.0.get("VMUX_BUILD_STORAGE_APPLY")
-                        == Some(std::ffi::OsStr::new("1")),
+                step.apply || settings.0.get("VMUX_BUILD_STORAGE_APPLY") == Some(OsStr::new("1")),
                 step.allowed_targets.clone(),
             ),
             storage_runtime::Captured {

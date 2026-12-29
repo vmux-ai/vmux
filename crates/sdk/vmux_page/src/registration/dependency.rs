@@ -1,13 +1,15 @@
+use std::marker::PhantomData;
+
 use bevy_app::{App, First, Plugin};
 use bevy_ecs::prelude::*;
 use vmux_ecs::Dirty;
 
 use super::PageRegistration;
 
-pub(super) struct PageDependencyPlugin<C>(pub(super) std::marker::PhantomData<fn() -> C>);
+pub(super) struct PageDependencyPlugin<C>(pub(super) PhantomData<fn() -> C>);
 
 #[derive(Resource)]
-pub(super) struct ReactivePageDependency<C>(pub(super) std::marker::PhantomData<fn() -> C>);
+pub(super) struct ReactivePageDependency<C>(pub(super) PhantomData<fn() -> C>);
 
 impl<C: Component> Plugin for PageDependencyPlugin<C> {
     fn build(&self, app: &mut App) {

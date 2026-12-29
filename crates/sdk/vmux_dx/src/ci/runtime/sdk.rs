@@ -383,8 +383,10 @@ fn finish(
 
 #[cfg(test)]
 mod tests {
-    use crate::ci::runtime::tests::Fixture;
+    use std::fs;
     use std::os::unix::fs::PermissionsExt;
+
+    use crate::ci::runtime::tests::Fixture;
 
     struct SdkFixture {
         fixture: Fixture,
@@ -411,9 +413,9 @@ forbidden = ["bevy_cef", "vmux_ecs", "vmux_browser"]
             );
             fixture.write("sdk-tree", tree);
             fixture.write("bin/cargo", format!("#!/bin/sh\nprintf '%s\\n' \"$*\" >> cargo-calls\nprintf '%s|%s|%s|%s\\n' \"${{VMUX_HOST_NAME-}}\" \"${{VMUX_HOST_NAMESPACE-}}\" \"${{VMUX_DATA_DIR-unset}}\" \"${{VMUX_TEST-unset}}\" >> environments\n{failure}\nif [ \"$1\" = tree ]; then case \"$*\" in *tests/sdk/host/Cargo.toml*) if [ -f sdk-host-tree ]; then cat sdk-host-tree; else cat sdk-tree; fi ;; *) cat sdk-tree ;; esac; fi\n"));
-            std::fs::set_permissions(
+            fs::set_permissions(
                 fixture.root().join("bin/cargo"),
-                std::fs::Permissions::from_mode(0o755),
+                fs::Permissions::from_mode(0o755),
             )
             .unwrap();
             let path = fixture.environment.get("PATH").unwrap().to_string_lossy();
@@ -425,7 +427,7 @@ forbidden = ["bevy_cef", "vmux_ecs", "vmux_browser"]
         }
 
         fn calls(&self) -> Vec<String> {
-            std::fs::read_to_string(self.fixture.root().join("cargo-calls"))
+            fs::read_to_string(self.fixture.root().join("cargo-calls"))
                 .unwrap()
                 .lines()
                 .map(str::to_string)
@@ -564,8 +566,7 @@ forbidden = ["bevy_cef", "vmux_ecs", "vmux_browser"]
         }
         host.fixture.run("sdk-test", &["test-sdk-host"]).unwrap();
         assert_eq!(host.calls().len(), 4);
-        let environments =
-            std::fs::read_to_string(host.fixture.root().join("environments")).unwrap();
+        let environments = fs::read_to_string(host.fixture.root().join("environments")).unwrap();
         assert_eq!(
             environments.lines().take(3).collect::<Vec<_>>(),
             [

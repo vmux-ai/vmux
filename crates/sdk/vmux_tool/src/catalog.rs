@@ -1,5 +1,7 @@
-use bevy_ecs::lifecycle::Remove;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::Path;
+
+use bevy_ecs::lifecycle::Remove;
 
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{
@@ -150,7 +152,7 @@ impl From<(&Catalog, &str, &str, &[(u32, StateItem)])> for ToolsView {
             view.apply_provider = p.apply.then(|| p.provider.clone());
         }
         if route == "mcp" && !catalog.root.is_empty() {
-            let root = std::path::Path::new(&catalog.root);
+            let root = Path::new(&catalog.root);
             let mcp = root.parent().unwrap_or(root).join("mcp.ron");
             view.mcp_config = mcp.to_string_lossy().into_owned();
         }

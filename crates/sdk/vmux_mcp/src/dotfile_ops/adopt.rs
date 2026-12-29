@@ -14,7 +14,7 @@ use crate::dotfiles::{AdoptDotfile, DotfileLinkState};
 use vmux_tool::Store;
 use vmux_tool::io::{
     CleanupPath, FileIdentity, LinkPath, MovePath, MovePathOutcome, ObservePath,
-    ObservePathOutcome, PathReceipt, UnlinkPath,
+    ObservePathOutcome, PathFacts, PathReceipt, PathReceiptOps, UnlinkPath,
 };
 use vmux_tool::storage::{ReadSpec, WriteSpec};
 
@@ -107,7 +107,7 @@ fn select(
 }
 
 #[derive(Component)]
-struct ObservedPath(vmux_tool::io::PathFacts);
+struct ObservedPath(PathFacts);
 
 fn observed(
     work: Query<
@@ -342,7 +342,7 @@ fn relocated(
             MovePathOutcome,
             BlockingTaskFailed<MovePathOutcome>,
         )>();
-        if vmux_tool::io::PathReceiptOps(&receipt.0).changed() {
+        if PathReceiptOps(&receipt.0).changed() {
             commands.entity(entity).insert(Relocated);
         }
         match (outcome, failed) {

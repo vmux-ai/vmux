@@ -1,15 +1,17 @@
+use std::path::{Path, PathBuf};
+
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::*;
+use globset::GlobBuilder;
+use vmux_ecs::cli::CliInvocation;
+
 use super::ActiveRoot;
 use super::sources::Configuration;
 use super::{Completed, Context, ForwardArgs, IoRequest, LatestRead, Sequence, Stage};
 use crate::ci::runtime::io::cache::{RestoreFiles, StageFiles};
 use crate::ci::runtime::io::fs::{
-    Bytes, CapturedSources, DirectoryFact, DirectoryProbe, ReadFile, SourceFacts, Written,
+    Bytes, CapturedSources, DirectoryFact, DirectoryProbe, Location, ReadFile, SourceFacts, Written,
 };
-use bevy_app::{App, Update};
-use bevy_ecs::prelude::*;
-use globset::GlobBuilder;
-use std::path::PathBuf;
-use vmux_ecs::cli::CliInvocation;
 
 pub(super) struct CiCachePlugin;
 
@@ -57,7 +59,7 @@ impl TryFrom<(&Transfer, &CapturedSources)> for TransferFiles {
                     .name
                     .strip_prefix(&configuration.paths)
                     .map_err(|_| "Cache entry escapes its staging directory")?;
-                if relative != std::path::Path::new(&configuration.snapshot)
+                if relative != Path::new(&configuration.snapshot)
                     && !relative.starts_with(&configuration.target)
                 {
                     return Err("Cache entry is outside its compiler target".into());
@@ -160,7 +162,7 @@ fn start(
             entity,
             &mut *sequence,
             ReadFile {
-                location: crate::ci::runtime::io::fs::Location::new(
+                location: Location::new(
                     &context.root,
                     format!(".vmux/source-cache-{partition}.json.inputs"),
                 ),
@@ -215,10 +217,7 @@ fn load(
             ));
             continue;
         }
-        if let Err(error) =
-            crate::ci::runtime::io::fs::Location::new(&context.root, &configuration.target)
-                .resolve()
-        {
+        if let Err(error) = Location::new(&context.root, &configuration.target).resolve() {
             commands.entity(entity).insert(Completed::from(error));
             continue;
         }
@@ -226,10 +225,7 @@ fn load(
             commands.spawn(IoRequest::from((
                 entity,
                 &mut *sequence,
-                DirectoryProbe(crate::ci::runtime::io::fs::Location::new(
-                    &context.root,
-                    &configuration.paths,
-                )),
+                DirectoryProbe(Location::new(&context.root, &configuration.paths)),
                 DirectorySlot,
             )));
         } else {
@@ -329,8 +325,7 @@ fn transfer(
                 .insert(Completed::from("Missing cache configuration"));
             continue;
         };
-        let staging =
-            crate::ci::runtime::io::fs::Location::new(&context.root, &configuration.paths);
+        let staging = Location::new(&context.root, &configuration.paths);
         if transfer.restore {
             commands.spawn(IoRequest::from((
                 entity,
@@ -344,10 +339,7 @@ fn transfer(
         } else {
             let mut locations = Vec::new();
             for file in files {
-                locations.push(crate::ci::runtime::io::fs::Location::new(
-                    &context.root,
-                    file,
-                ));
+                locations.push(Location::new(&context.root, file));
             }
             commands.spawn(IoRequest::from((
                 entity,
@@ -377,17 +369,19 @@ fn finish(
 
 #[cfg(test)]
 mod tests {
-    use crate::ci::runtime::tests::Fixture;
-    use std::fs::File;
-    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    use std::fs::{self, File};
+    use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+    use std::path::PathBuf;
     use std::time::{Duration, UNIX_EPOCH};
+
+    use crate::ci::runtime::tests::Fixture;
 
     #[test]
     fn staged_archives_preserve_selected_artifacts_and_links_without_duplicating_registry_dependencies()
      {
         let mut fixture = Fixture::new();
         fixture.cli();
-        let manifest = std::fs::read_to_string(
+        let manifest = fs::read_to_string(
             fixture
                 .root()
                 .join("crates/product/app/vmux_cli/Cargo.toml"),
@@ -453,7 +447,7 @@ mod tests {
         let artifact = fixture
             .root()
             .join("target/debug/deps/libvmux_cli-cafe.rlib");
-        std::fs::set_permissions(&artifact, std::fs::Permissions::from_mode(0o755)).unwrap();
+        fs::set_permissions(&artifact, fs::Permissions::from_mode(0o755)).unwrap();
         let mtime = UNIX_EPOCH + Duration::from_secs(1_234_567_890);
         File::options()
             .write(true)
@@ -461,7 +455,7 @@ mod tests {
             .unwrap()
             .set_modified(mtime)
             .unwrap();
-        std::os::unix::fs::symlink(
+        symlink(
             "native",
             fixture
                 .root()
@@ -471,11 +465,11 @@ mod tests {
         fixture.run("cache-stage", &["fixture"]).unwrap();
         let staging = fixture.root().join(&outputs["paths"]);
         assert_eq!(
-            std::fs::read(staging.join("target/debug/deps/libvmux_cli-cafe.rlib")).unwrap(),
+            fs::read(staging.join("target/debug/deps/libvmux_cli-cafe.rlib")).unwrap(),
             b"workspace artifact"
         );
         assert_eq!(
-            std::fs::read(staging.join("target/debug/deps/vmux_cli-cafe.rmeta")).unwrap(),
+            fs::read(staging.join("target/debug/deps/vmux_cli-cafe.rmeta")).unwrap(),
             b"workspace metadata"
         );
         assert!(!staging.join("target/debug/deps/vmux_cli-cafe").exists());
@@ -498,32 +492,32 @@ mod tests {
         );
         assert!(!staging.join("target/release/vmux_cli.app").exists());
         assert_eq!(
-            std::fs::metadata(&artifact).unwrap().ino(),
-            std::fs::metadata(staging.join("target/debug/deps/libvmux_cli-cafe.rlib"))
+            fs::metadata(&artifact).unwrap().ino(),
+            fs::metadata(staging.join("target/debug/deps/libvmux_cli-cafe.rlib"))
                 .unwrap()
                 .ino()
         );
-        std::fs::remove_dir_all(fixture.root().join("target")).unwrap();
-        std::fs::remove_file(fixture.root().join(&outputs["snapshot"])).unwrap();
+        fs::remove_dir_all(fixture.root().join("target")).unwrap();
+        fs::remove_file(fixture.root().join(&outputs["snapshot"])).unwrap();
         fixture.run("cache-unstage", &["fixture"]).unwrap();
-        assert_eq!(std::fs::read(&artifact).unwrap(), b"workspace artifact");
-        assert_eq!(std::fs::metadata(&artifact).unwrap().mtime(), 1_234_567_890);
+        assert_eq!(fs::read(&artifact).unwrap(), b"workspace artifact");
+        assert_eq!(fs::metadata(&artifact).unwrap().mtime(), 1_234_567_890);
         assert_eq!(
-            std::fs::metadata(&artifact).unwrap().permissions().mode() & 0o777,
+            fs::metadata(&artifact).unwrap().permissions().mode() & 0o777,
             0o755
         );
         assert_eq!(
-            std::fs::read(fixture.root().join(&outputs["snapshot"])).unwrap(),
+            fs::read(fixture.root().join(&outputs["snapshot"])).unwrap(),
             b"snapshot bytes"
         );
         assert_eq!(
-            std::fs::read_link(
+            fs::read_link(
                 fixture
                     .root()
                     .join("target/debug/build/vmux_cli-cafe/out/link")
             )
             .unwrap(),
-            std::path::PathBuf::from("native")
+            PathBuf::from("native")
         );
         assert!(
             !fixture
@@ -578,15 +572,15 @@ mod tests {
                     .exists()
             );
         }
-        std::fs::remove_dir_all(&staging).unwrap();
+        fs::remove_dir_all(&staging).unwrap();
         let outside = tempfile::tempdir().unwrap();
-        std::os::unix::fs::symlink(outside.path(), &staging).unwrap();
+        symlink(outside.path(), &staging).unwrap();
         assert!(
             fixture
                 .run("cache-unstage", &["framework"])
                 .unwrap_err()
                 .contains("symbolic links")
         );
-        assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
+        assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
     }
 }

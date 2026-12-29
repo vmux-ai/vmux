@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::time::Duration;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -69,7 +70,7 @@ fn observe(
             program: "brew".into(),
             arguments: vec!["list".into(), kind.into(), "--versions".into()],
             environment: Vec::new(),
-            timeout: std::time::Duration::from_secs(60),
+            timeout: Duration::from_secs(60),
         },
     ));
     if request.refresh_catalogs {
@@ -155,7 +156,7 @@ fn list(
                     program: "brew".into(),
                     arguments: vec!["outdated".into(), kind.into()],
                     environment: Vec::new(),
-                    timeout: std::time::Duration::from_secs(60),
+                    timeout: Duration::from_secs(60),
                 },
             ));
         } else {
@@ -270,10 +271,16 @@ fn publish(
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::*;
+    use std::mem;
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::{ExitStatus, Output};
+    use std::thread;
+    use std::time::Instant;
+
     use bevy_app::prelude::{App, Plugin, Update};
     use bevy_ecs::prelude::{Commands, Entity, Query};
-    use std::os::unix::process::ExitStatusExt;
+
+    use super::*;
 
     struct ProcessFixturePlugin;
 
@@ -311,8 +318,8 @@ mod tests {
                 .entity(entity)
                 .remove::<Execute>()
                 .insert(ExecuteOutcome(Ok(Some(crate::process::ProcessOutput(
-                    std::process::Output {
-                        status: std::process::ExitStatus::from_raw(0),
+                    Output {
+                        status: ExitStatus::from_raw(0),
                         stdout: source.as_bytes().to_vec(),
                         stderr: Vec::new(),
                     },
@@ -325,8 +332,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let store = crate::Store::new(directory.path(), directory.path());
         let mut original = crate::ToolsManifest::default();
-        original =
-            std::mem::take(&mut original).with_package("homebrew-cask", "missing-cask", true);
+        original = mem::take(&mut original).with_package("homebrew-cask", "missing-cask", true);
         store.paths.write_manifest(&original).unwrap();
         let mut app = App::new();
         app.add_plugins((
@@ -358,7 +364,7 @@ mod tests {
                 entity: registry,
                 refresh_catalogs: true,
             });
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(5);
         while !app
             .world()
             .get::<crate::catalog::Catalog>(registry)
@@ -366,11 +372,8 @@ mod tests {
             .loaded
         {
             app.update();
-            assert!(
-                std::time::Instant::now() < deadline,
-                "Brew observations did not drain"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(2));
+            assert!(Instant::now() < deadline, "Brew observations did not drain");
+            thread::sleep(Duration::from_millis(2));
         }
         let mut query = app
             .world_mut()

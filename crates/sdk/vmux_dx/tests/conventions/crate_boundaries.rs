@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::fs;
 use std::path::Path;
 
 use syn::visit::{self, Visit};
@@ -191,7 +192,7 @@ fn vmux_feature_does_not_declare_flag_or_experiment_evaluation_runtime() {
         violations.join("\n")
     );
 
-    let flag_runtime = std::fs::read_to_string(root.join("crates/sdk/vmux_flag/src/runtime.rs"))
+    let flag_runtime = fs::read_to_string(root.join("crates/sdk/vmux_flag/src/runtime.rs"))
         .expect("read crates/sdk/vmux_flag/src/runtime.rs");
     let flag_file = syn::parse_file(&flag_runtime).expect("parse vmux_flag/src/runtime.rs");
     let declared = collect_declared_type_names(&flag_file.items);
@@ -243,7 +244,7 @@ fn vmux_feature_flag_runtime_ast_guard_catches_leaked_types_and_modules() {
 fn mcp_disclosure_loads_meta_tools_declaratively_from_feature_manifest() {
     let root = Workspace::current().0;
     let disclosure_path = root.join("crates/sdk/vmux_mcp/src/disclosure.rs");
-    let source = std::fs::read_to_string(&disclosure_path).expect("read disclosure.rs");
+    let source = fs::read_to_string(&disclosure_path).expect("read disclosure.rs");
     let violations = audit_declarative_disclosure_source(&source);
     assert!(
         violations.is_empty(),
@@ -564,7 +565,7 @@ fn collect_declared_type_names(items: &[Item]) -> BTreeSet<String> {
 }
 
 fn audit_vmux_feature_flag_runtime_modules(src_dir: &Path) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(src_dir) else {
+    let Ok(entries) = fs::read_dir(src_dir) else {
         return vec![format!("missing {}", src_dir.display())];
     };
     let mut names = BTreeSet::new();
@@ -590,7 +591,7 @@ fn audit_vmux_feature_flag_runtime_module_names(names: &BTreeSet<String>) -> Vec
 }
 
 fn audit_vmux_ecs_widget_modules(src_dir: &Path) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(src_dir) else {
+    let Ok(entries) = fs::read_dir(src_dir) else {
         return vec![format!("missing {}", src_dir.display())];
     };
     let mut names = BTreeSet::new();

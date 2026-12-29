@@ -32,7 +32,7 @@ use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
 use vmux_ecs::OperationState;
-use vmux_ecs::cli::CliOutcome;
+use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliOutcome};
 
 pub(super) struct WorkflowsPlugin;
 
@@ -78,14 +78,14 @@ fn plan_run(
         let profile = if website_serve {
             "dev"
         } else {
-            vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
+            CliArgValue::from((invocation, "build-profile"))
                 .0
                 .unwrap_or("dev")
         };
         let platform = if website_serve {
             "web"
         } else {
-            vmux_ecs::cli::CliArgValue::from((invocation, "platform"))
+            CliArgValue::from((invocation, "platform"))
                 .0
                 .unwrap_or("desktop")
         };
@@ -95,7 +95,7 @@ fn plan_run(
         {
             continue;
         }
-        let no_build = vmux_ecs::cli::CliFlag::from((invocation, "no-build")).0;
+        let no_build = CliFlag::from((invocation, "no-build")).0;
         if platform != "desktop" && no_build {
             commands.entity(entity).insert((
                 OperationState::Failed,
@@ -209,10 +209,10 @@ fn plan_release(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) 
         if !(dispatch.is_none() && is_release) {
             continue;
         }
-        let platform = vmux_ecs::cli::CliArgValue::from((invocation, "platform"))
+        let platform = CliArgValue::from((invocation, "platform"))
             .0
             .map(str::to_owned);
-        let skip_checks = vmux_ecs::cli::CliFlag::from((invocation, "skip-checks")).0;
+        let skip_checks = CliFlag::from((invocation, "skip-checks")).0;
         if !skip_checks {
             commands.queue(PushRequest {
                 owner: entity,
@@ -252,7 +252,7 @@ fn plan_test(
     mut commands: Commands,
 ) {
     for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
-        let profile = vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
+        let profile = CliArgValue::from((invocation, "build-profile"))
             .0
             .unwrap_or("dev");
         let mut forwarded = invocation
@@ -280,7 +280,7 @@ fn plan_test(
         if profile != "dev" {
             args.push("--release".into());
         }
-        if let Some(features) = vmux_ecs::cli::CliArgOsValue::from((invocation, "features")).0 {
+        if let Some(features) = CliArgOsValue::from((invocation, "features")).0 {
             args.extend(["--features".into(), features.to_owned()]);
         }
         args.append(&mut forwarded);
@@ -301,7 +301,7 @@ fn plan_lint(
     mut commands: Commands,
 ) {
     for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
-        let profile = vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
+        let profile = CliArgValue::from((invocation, "build-profile"))
             .0
             .unwrap_or("dev");
         let mut forwarded = invocation
@@ -334,7 +334,7 @@ fn plan_lint(
         if profile != "dev" {
             args.push("--release".into());
         }
-        if let Some(features) = vmux_ecs::cli::CliArgOsValue::from((invocation, "features")).0 {
+        if let Some(features) = CliArgOsValue::from((invocation, "features")).0 {
             args.extend(["--features".into(), features.to_owned()]);
         }
         args.append(&mut forwarded);
@@ -386,10 +386,10 @@ fn plan_setup(
     mut commands: Commands,
 ) {
     for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
-        let profile = vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
+        let profile = CliArgValue::from((invocation, "build-profile"))
             .0
             .unwrap_or("dev");
-        let platform = vmux_ecs::cli::CliArgValue::from((invocation, "platform"))
+        let platform = CliArgValue::from((invocation, "platform"))
             .0
             .unwrap_or("desktop");
         if !(dispatch.is_none() && (invocation.command == "dx.setup")) {

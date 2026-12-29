@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::cli::{CliInvocation, CliOutcome};
+use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliInvocation, CliOutcome};
 use vmux_feature::manifest::FeaturePlugin;
 
 use vmux_tool::storage::ReadSpec;
@@ -176,14 +176,14 @@ fn route(
                 entity.insert((PendingToolApply, store.clone()));
             }
             "tool.import.homebrew" => {
-                if let Some(path) = vmux_ecs::cli::CliArgOsValue::from((invocation, "path")).0 {
+                if let Some(path) = CliArgOsValue::from((invocation, "path")).0 {
                     entity.insert((PendingHomebrewImport(PathBuf::from(path)), store.clone()));
                 } else {
                     entity.insert(CliOutcome(Err("Brewfile path is required".into())));
                 }
             }
             "tool.import.npm" => {
-                if let Some(path) = vmux_ecs::cli::CliArgOsValue::from((invocation, "path")).0 {
+                if let Some(path) = CliArgOsValue::from((invocation, "path")).0 {
                     entity.insert((PendingNpmImport(PathBuf::from(path)), store.clone()));
                 } else {
                     entity.insert(CliOutcome(Err("package.json path is required".into())));
@@ -192,7 +192,7 @@ fn route(
             "tool.import.dotfiles" => {
                 entity.insert((
                     PendingDotfileImport(
-                        vmux_ecs::cli::CliArgOsValue::from((invocation, "path"))
+                        CliArgOsValue::from((invocation, "path"))
                             .0
                             .map(PathBuf::from),
                     ),
@@ -201,8 +201,8 @@ fn route(
             }
             "tool.adopt" => {
                 if let (Some(path), Some(package)) = (
-                    vmux_ecs::cli::CliArgOsValue::from((invocation, "path")).0,
-                    vmux_ecs::cli::CliArgValue::from((invocation, "package")).0,
+                    CliArgOsValue::from((invocation, "path")).0,
+                    CliArgValue::from((invocation, "package")).0,
                 ) {
                     entity.insert((
                         PendingDotfileAdopt {
@@ -218,7 +218,7 @@ fn route(
                 }
             }
             "tool.unlink" => {
-                if let Some(package) = vmux_ecs::cli::CliArgValue::from((invocation, "package")).0 {
+                if let Some(package) = CliArgValue::from((invocation, "package")).0 {
                     entity.insert((PendingDotfileUnlink(package.to_string()), store.clone()));
                 } else {
                     entity.insert(CliOutcome(Err("dotfile package is required".into())));
