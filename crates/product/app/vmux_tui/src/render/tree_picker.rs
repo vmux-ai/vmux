@@ -37,57 +37,6 @@ impl TabBarBadges {
     }
 }
 
-struct ModalBoxFrame {
-    bx: u16,
-    by: u16,
-    inner: usize,
-    theme: Theme,
-}
-
-impl ModalBoxFrame {
-    fn draw_top(&self, out: &mut String, label: &str) {
-        let p = self.theme.palette();
-        let title = Theme::truncate_ellipsis(label, self.inner.saturating_sub(1));
-        let fill = self.inner.saturating_sub(1 + Theme::display_width(&title));
-        let _ = write!(
-            out,
-            "\x1b[{};{}H{}{}{}",
-            self.by,
-            self.bx,
-            self.theme.fg_bg(p.primary, p.header, "╭─"),
-            self.theme.fg_bg_bold(p.fg, p.header, &title),
-            self.theme
-                .fg_bg(p.primary, p.header, &format!("{}╮", "─".repeat(fill)))
-        );
-    }
-
-    fn draw_row(&self, out: &mut String, y: u16, content: &str) {
-        let p = self.theme.palette();
-        let right_x = self.bx + self.inner as u16 + 1;
-        let _ = write!(
-            out,
-            "\x1b[{y};{}H{}{content}\x1b[{y};{right_x}H{}",
-            self.bx,
-            self.theme.fg_bg(p.primary, p.header, "│"),
-            self.theme.fg_bg(p.primary, p.header, "│")
-        );
-    }
-
-    fn draw_bottom(&self, out: &mut String, bottom_y: u16) {
-        let p = self.theme.palette();
-        let _ = write!(
-            out,
-            "\x1b[{bottom_y};{}H{}",
-            self.bx,
-            self.theme.fg_bg(
-                p.primary,
-                p.header,
-                &format!("╰{}╯", "─".repeat(self.inner))
-            )
-        );
-    }
-}
-
 pub(super) struct OverlayFrameCanvas<'a> {
     pub(super) out: &'a mut String,
     pub(super) theme: Theme,
@@ -125,24 +74,48 @@ impl OverlayFrameCanvas<'_> {
         let max_w = ws.w.saturating_sub(2).max(10);
         let box_w = ws.w.saturating_sub(4).clamp(36, 56).min(max_w);
         let box_h = 4u16.min(ws.h);
-        let frame = ModalBoxFrame {
-            bx: ws.x + ws.w.saturating_sub(box_w) / 2,
-            by: ws.y + ws.h.saturating_sub(box_h) / 2,
-            inner: usize::from(box_w.saturating_sub(2)),
-            theme: self.theme,
-        };
-        frame.draw_top(self.out, " Rename Tab ");
-        let clean = SanitizedTerminalText(draft).clean();
-        let input_row = self.theme.header_row(
-            &format!(" {} {clean}█", self.theme.primary("Name:")),
-            frame.inner,
+        let bx = ws.x + ws.w.saturating_sub(box_w) / 2;
+        let by = ws.y + ws.h.saturating_sub(box_h) / 2;
+        let inner = usize::from(box_w.saturating_sub(2));
+        let p = self.theme.palette();
+        let border = self.theme.fg_bg(p.primary, p.header, "│");
+        let right_x = bx + inner as u16 + 1;
+        let title = Theme::truncate_ellipsis(" Rename Tab ", inner.saturating_sub(1));
+        let fill = inner.saturating_sub(1 + Theme::display_width(&title));
+        let _ = write!(
+            self.out,
+            "\x1b[{by};{bx}H{}{}{}",
+            self.theme.fg_bg(p.primary, p.header, "╭─"),
+            self.theme.fg_bg_bold(p.fg, p.header, &title),
+            self.theme
+                .fg_bg(p.primary, p.header, &format!("{}╮", "─".repeat(fill)))
         );
-        frame.draw_row(self.out, frame.by + 1, &input_row);
+        let clean = SanitizedTerminalText(draft).clean();
+        let input_row = self
+            .theme
+            .header_row(&format!(" {} {clean}█", self.theme.primary("Name:")), inner);
+        let _ = write!(
+            self.out,
+            "\x1b[{};{bx}H{border}{input_row}\x1b[{};{right_x}H{border}",
+            by + 1,
+            by + 1
+        );
         let footer = self
             .theme
-            .header_row(&self.theme.muted(" ↵ apply · esc cancel"), frame.inner);
-        frame.draw_row(self.out, frame.by + 2, &footer);
-        frame.draw_bottom(self.out, frame.by + box_h.saturating_sub(1));
+            .header_row(&self.theme.muted(" ↵ apply · esc cancel"), inner);
+        let _ = write!(
+            self.out,
+            "\x1b[{};{bx}H{border}{footer}\x1b[{};{right_x}H{border}",
+            by + 2,
+            by + 2
+        );
+        let bottom_y = by + box_h.saturating_sub(1);
+        let _ = write!(
+            self.out,
+            "\x1b[{bottom_y};{bx}H{}",
+            self.theme
+                .fg_bg(p.primary, p.header, &format!("╰{}╯", "─".repeat(inner)))
+        );
     }
 }
 
@@ -152,26 +125,26 @@ struct TreeEntryLabel<'a> {
     theme: Theme,
 }
 
-impl TreeEntryLabel<'_> {
-    fn format(self) -> String {
-        let cursor = if self.selected {
-            self.theme.primary("›")
+impl From<TreeEntryLabel<'_>> for String {
+    fn from(label: TreeEntryLabel<'_>) -> Self {
+        let cursor = if label.selected {
+            label.theme.primary("›")
         } else {
             " ".into()
         };
-        let dot = if self.entry.active {
-            self.theme.primary("●")
+        let dot = if label.entry.active {
+            label.theme.primary("●")
         } else {
-            self.theme.muted("○")
+            label.theme.muted("○")
         };
-        let clean_label = SanitizedTerminalText(&self.entry.label).clean();
-        let clean_detail = SanitizedTerminalText(&self.entry.detail).clean();
-        let title = if self.selected {
-            self.theme.bold(&clean_label)
+        let clean_label = SanitizedTerminalText(&label.entry.label).clean();
+        let clean_detail = SanitizedTerminalText(&label.entry.detail).clean();
+        let title = if label.selected {
+            label.theme.bold(&clean_label)
         } else {
-            self.theme.text(&clean_label)
+            label.theme.text(&clean_label)
         };
-        let prefix = match self.entry.kind {
+        let prefix = match label.entry.kind {
             TreeEntryKind::Space { collapsed, .. } => {
                 if collapsed {
                     "▸ "
@@ -190,7 +163,7 @@ impl TreeEntryLabel<'_> {
         };
         format!(
             " {cursor} {prefix}{dot} {title}  {}",
-            self.theme.muted(&clean_detail)
+            label.theme.muted(&clean_detail)
         )
     }
 }
@@ -216,60 +189,83 @@ impl TreePickerCanvas<'_> {
             u16::from(!selected_preview.is_empty()) * (selected_preview.len().min(3) as u16 + 1);
         let list_len = entries.len().clamp(1, 12) as u16;
         let box_h = (list_len + preview_rows + 4).min(self.ws.h);
-        let frame = ModalBoxFrame {
-            bx: self.ws.x + self.ws.w.saturating_sub(box_w) / 2,
-            by: self.ws.y + self.ws.h.saturating_sub(box_h) / 2,
-            inner: usize::from(box_w.saturating_sub(2)),
-            theme: self.theme,
-        };
-        frame.draw_top(self.out, " Choose Tree ");
+        let bx = self.ws.x + self.ws.w.saturating_sub(box_w) / 2;
+        let by = self.ws.y + self.ws.h.saturating_sub(box_h) / 2;
+        let inner = usize::from(box_w.saturating_sub(2));
+        let p = self.theme.palette();
+        let border = self.theme.fg_bg(p.primary, p.header, "│");
+        let right_x = bx + inner as u16 + 1;
+        let title = Theme::truncate_ellipsis(" Choose Tree ", inner.saturating_sub(1));
+        let fill = inner.saturating_sub(1 + Theme::display_width(&title));
+        let _ = write!(
+            self.out,
+            "\x1b[{by};{bx}H{}{}{}",
+            self.theme.fg_bg(p.primary, p.header, "╭─"),
+            self.theme.fg_bg_bold(p.fg, p.header, &title),
+            self.theme
+                .fg_bg(p.primary, p.header, &format!("{}╮", "─".repeat(fill)))
+        );
         let list_cap = usize::from(box_h.saturating_sub(4 + preview_rows)).max(1);
         let start = selected.saturating_sub(list_cap / 2);
         for row_idx in 0..list_cap {
             let content = match entries.get(start + row_idx) {
                 Some(entry) => {
                     let is_sel = start + row_idx == selected;
-                    let line = TreeEntryLabel {
+                    let line = String::from(TreeEntryLabel {
                         entry,
                         selected: is_sel,
                         theme: self.theme,
-                    }
-                    .format();
+                    });
                     if is_sel {
-                        self.theme.surface_row(&line, frame.inner)
+                        self.theme.surface_row(&line, inner)
                     } else {
-                        self.theme.header_row(&line, frame.inner)
+                        self.theme.header_row(&line, inner)
                     }
                 }
-                None => self.theme.header_row("", frame.inner),
+                None => self.theme.header_row("", inner),
             };
-            frame.draw_row(self.out, frame.by + 1 + row_idx as u16, &content);
+            let y = by + 1 + row_idx as u16;
+            let _ = write!(
+                self.out,
+                "\x1b[{y};{bx}H{border}{content}\x1b[{y};{right_x}H{border}"
+            );
         }
         if preview_rows > 0 {
-            let p = self.theme.palette();
-            let sep_y = frame.by + 1 + list_cap as u16;
-            let sep = self.theme.fg_bg(
-                p.primary,
-                p.header,
-                &format!("├{}┤", "─".repeat(frame.inner)),
-            );
-            let _ = write!(self.out, "\x1b[{sep_y};{}H{sep}", frame.bx);
+            let sep_y = by + 1 + list_cap as u16;
+            let sep = self
+                .theme
+                .fg_bg(p.primary, p.header, &format!("├{}┤", "─".repeat(inner)));
+            let _ = write!(self.out, "\x1b[{sep_y};{bx}H{sep}");
             for (i, line) in selected_preview.iter().take(3).enumerate() {
                 let clean = SanitizedTerminalText(line).clean();
                 let row = self
                     .theme
-                    .header_row(&format!(" {}", self.theme.muted(&clean)), frame.inner);
-                frame.draw_row(self.out, sep_y + 1 + i as u16, &row);
+                    .header_row(&format!(" {}", self.theme.muted(&clean)), inner);
+                let y = sep_y + 1 + i as u16;
+                let _ = write!(
+                    self.out,
+                    "\x1b[{y};{bx}H{border}{row}\x1b[{y};{right_x}H{border}"
+                );
             }
         }
         let footer = self.theme.header_row(
             &self
                 .theme
                 .muted(" ↑↓ move · ←→ collapse/expand · ↵ jump · esc"),
-            frame.inner,
+            inner,
         );
-        frame.draw_row(self.out, frame.by + box_h.saturating_sub(2), &footer);
-        frame.draw_bottom(self.out, frame.by + box_h.saturating_sub(1));
+        let footer_y = by + box_h.saturating_sub(2);
+        let _ = write!(
+            self.out,
+            "\x1b[{footer_y};{bx}H{border}{footer}\x1b[{footer_y};{right_x}H{border}"
+        );
+        let bottom_y = by + box_h.saturating_sub(1);
+        let _ = write!(
+            self.out,
+            "\x1b[{bottom_y};{bx}H{}",
+            self.theme
+                .fg_bg(p.primary, p.header, &format!("╰{}╯", "─".repeat(inner)))
+        );
     }
 }
 
@@ -288,19 +284,33 @@ impl FindWindowCanvas<'_> {
         let box_w = self.ws.w.saturating_sub(4).clamp(44, 78).min(max_w);
         let list_len = entries.len().clamp(1, 10) as u16;
         let box_h = (list_len + 5).min(self.ws.h);
-        let frame = ModalBoxFrame {
-            bx: self.ws.x + self.ws.w.saturating_sub(box_w) / 2,
-            by: self.ws.y + self.ws.h.saturating_sub(box_h) / 2,
-            inner: usize::from(box_w.saturating_sub(2)),
-            theme: self.theme,
-        };
-        frame.draw_top(self.out, " Find Window ");
+        let bx = self.ws.x + self.ws.w.saturating_sub(box_w) / 2;
+        let by = self.ws.y + self.ws.h.saturating_sub(box_h) / 2;
+        let inner = usize::from(box_w.saturating_sub(2));
+        let p = self.theme.palette();
+        let border = self.theme.fg_bg(p.primary, p.header, "│");
+        let right_x = bx + inner as u16 + 1;
+        let title = Theme::truncate_ellipsis(" Find Window ", inner.saturating_sub(1));
+        let fill = inner.saturating_sub(1 + Theme::display_width(&title));
+        let _ = write!(
+            self.out,
+            "\x1b[{by};{bx}H{}{}{}",
+            self.theme.fg_bg(p.primary, p.header, "╭─"),
+            self.theme.fg_bg_bold(p.fg, p.header, &title),
+            self.theme
+                .fg_bg(p.primary, p.header, &format!("{}╮", "─".repeat(fill)))
+        );
         let clean_query = SanitizedTerminalText(query).clean();
         let query_row = self.theme.header_row(
             &format!(" {} {clean_query}█", self.theme.primary("/")),
-            frame.inner,
+            inner,
         );
-        frame.draw_row(self.out, frame.by + 1, &query_row);
+        let _ = write!(
+            self.out,
+            "\x1b[{};{bx}H{border}{query_row}\x1b[{};{right_x}H{border}",
+            by + 1,
+            by + 1
+        );
         let list_cap = usize::from(box_h.saturating_sub(4)).max(1);
         let start = selected.saturating_sub(list_cap / 2);
         for row_idx in 0..list_cap {
@@ -327,24 +337,38 @@ impl FindWindowCanvas<'_> {
                             .muted(&format!("{clean_space} › {clean_tab} · {clean_detail}"))
                     );
                     if is_sel {
-                        self.theme.surface_row(&raw, frame.inner)
+                        self.theme.surface_row(&raw, inner)
                     } else {
-                        self.theme.header_row(&raw, frame.inner)
+                        self.theme.header_row(&raw, inner)
                     }
                 }
                 None if row_idx == 0 => self
                     .theme
-                    .header_row(&self.theme.muted(" No matching tabs or panes"), frame.inner),
-                None => self.theme.header_row("", frame.inner),
+                    .header_row(&self.theme.muted(" No matching tabs or panes"), inner),
+                None => self.theme.header_row("", inner),
             };
-            frame.draw_row(self.out, frame.by + 2 + row_idx as u16, &content);
+            let y = by + 2 + row_idx as u16;
+            let _ = write!(
+                self.out,
+                "\x1b[{y};{bx}H{border}{content}\x1b[{y};{right_x}H{border}"
+            );
         }
         let footer = self.theme.header_row(
             &self.theme.muted(" type to filter · ↑↓ move · ↵ jump · esc"),
-            frame.inner,
+            inner,
         );
-        frame.draw_row(self.out, frame.by + box_h.saturating_sub(2), &footer);
-        frame.draw_bottom(self.out, frame.by + box_h.saturating_sub(1));
+        let footer_y = by + box_h.saturating_sub(2);
+        let _ = write!(
+            self.out,
+            "\x1b[{footer_y};{bx}H{border}{footer}\x1b[{footer_y};{right_x}H{border}"
+        );
+        let bottom_y = by + box_h.saturating_sub(1);
+        let _ = write!(
+            self.out,
+            "\x1b[{bottom_y};{bx}H{}",
+            self.theme
+                .fg_bg(p.primary, p.header, &format!("╰{}╯", "─".repeat(inner)))
+        );
     }
 }
 

@@ -94,43 +94,62 @@ pub(super) struct PromptBufferEdit<'a> {
 }
 
 impl PromptBufferEdit<'_> {
-    pub(super) fn apply(mut self, key: PromptKey) {
+    pub(super) fn apply(self, key: PromptKey) {
+        let byte_at = |text: &str, char_idx: usize| {
+            text.char_indices()
+                .nth(char_idx)
+                .map_or(text.len(), |(idx, _)| idx)
+        };
         let char_len = self.input.chars().count();
         *self.cursor = (*self.cursor).min(char_len);
+        let mut edited = false;
         match key {
             PromptKey::Left => *self.cursor = self.cursor.saturating_sub(1),
             PromptKey::Right => *self.cursor = (*self.cursor + 1).min(char_len),
             PromptKey::Home => *self.cursor = 0,
             PromptKey::End => *self.cursor = char_len,
             PromptKey::Backspace if *self.cursor > 0 => {
-                let start = Self::char_to_byte(self.input, *self.cursor - 1);
-                let end = Self::char_to_byte(self.input, *self.cursor);
+                let start = byte_at(self.input, *self.cursor - 1);
+                let end = byte_at(self.input, *self.cursor);
                 self.input.replace_range(start..end, "");
                 *self.cursor -= 1;
-                self.reset_after_edit();
+                edited = true;
             }
             PromptKey::Delete if *self.cursor < char_len => {
-                let start = Self::char_to_byte(self.input, *self.cursor);
-                let end = Self::char_to_byte(self.input, *self.cursor + 1);
+                let start = byte_at(self.input, *self.cursor);
+                let end = byte_at(self.input, *self.cursor + 1);
                 self.input.replace_range(start..end, "");
-                self.reset_after_edit();
+                edited = true;
             }
             PromptKey::KillBefore if *self.cursor > 0 => {
-                let end = Self::char_to_byte(self.input, *self.cursor);
+                let end = byte_at(self.input, *self.cursor);
                 self.input.replace_range(..end, "");
                 *self.cursor = 0;
-                self.reset_after_edit();
+                edited = true;
             }
             PromptKey::KillAfter if *self.cursor < char_len => {
-                let start = Self::char_to_byte(self.input, *self.cursor);
+                let start = byte_at(self.input, *self.cursor);
                 self.input.truncate(start);
-                self.reset_after_edit();
+                edited = true;
             }
             PromptKey::KillWord => {
-                self.kill_word();
-                self.reset_after_edit();
+                let chars: Vec<char> = self.input.chars().collect();
+                let mut next = (*self.cursor).min(chars.len());
+                while next > 0 && chars[next - 1].is_whitespace() {
+                    next -= 1;
+                }
+                while next > 0 && !chars[next - 1].is_whitespace() {
+                    next -= 1;
+                }
+                let start = byte_at(self.input, next);
+                let end = byte_at(self.input, *self.cursor);
+                if start < end {
+                    self.input.replace_range(start..end, "");
+                    *self.cursor = next;
+                }
+                edited = true;
             }
-            PromptKey::HistoryPrev | PromptKey::HistoryNext => PromptHistoryBrowse {
+            PromptKey::HistoryPrev | PromptKey::HistoryNext => <()>::from(PromptHistoryBrowse {
                 input: self.input,
                 cursor: self.cursor,
                 history: self.history,
@@ -139,55 +158,29 @@ impl PromptBufferEdit<'_> {
                 draft: self.draft,
                 error: self.error,
                 notice: self.notice,
-            }
-            .step(matches!(key, PromptKey::HistoryPrev)),
-            PromptKey::CompleteNext | PromptKey::CompletePrev => {
-                PromptCompleter {
-                    input: self.input,
-                    cursor: self.cursor,
-                    completions: self.completions,
-                    error: self.error,
-                    notice: self.notice,
-                }
-                .apply(matches!(key, PromptKey::CompletePrev));
-            }
+                older: matches!(key, PromptKey::HistoryPrev),
+            }),
+            PromptKey::CompleteNext | PromptKey::CompletePrev => <()>::from(PromptCompleter {
+                input: self.input,
+                cursor: self.cursor,
+                completions: self.completions,
+                error: self.error,
+                notice: self.notice,
+                reverse: matches!(key, PromptKey::CompletePrev),
+            }),
             PromptKey::Insert(ch) => {
-                let byte_idx = Self::char_to_byte(self.input, *self.cursor);
+                let byte_idx = byte_at(self.input, *self.cursor);
                 self.input.insert(byte_idx, ch);
                 *self.cursor += 1;
-                self.reset_after_edit();
+                edited = true;
             }
             _ => {}
         }
-    }
-
-    fn reset_after_edit(&mut self) {
-        *self.error = None;
-        *self.notice = None;
-        *self.history_index = None;
-        *self.completions = TuiPromptTokens(self.input).complete();
-    }
-
-    fn char_to_byte(text: &str, char_idx: usize) -> usize {
-        text.char_indices()
-            .nth(char_idx)
-            .map_or(text.len(), |(idx, _)| idx)
-    }
-
-    fn kill_word(&mut self) {
-        let chars: Vec<char> = self.input.chars().collect();
-        let mut next = (*self.cursor).min(chars.len());
-        while next > 0 && chars[next - 1].is_whitespace() {
-            next -= 1;
-        }
-        while next > 0 && !chars[next - 1].is_whitespace() {
-            next -= 1;
-        }
-        let start = Self::char_to_byte(self.input, next);
-        let end = Self::char_to_byte(self.input, *self.cursor);
-        if start < end {
-            self.input.replace_range(start..end, "");
-            *self.cursor = next;
+        if edited {
+            *self.error = None;
+            *self.notice = None;
+            *self.history_index = None;
+            *self.completions = Vec::from(TuiPromptTokens(self.input));
         }
     }
 }
@@ -217,40 +210,41 @@ struct PromptHistoryBrowse<'a> {
     draft: &'a mut String,
     error: &'a mut Option<String>,
     notice: &'a mut Option<String>,
+    older: bool,
 }
 
-impl PromptHistoryBrowse<'_> {
-    fn step(self, older: bool) {
-        if self.history.is_empty() {
+impl From<PromptHistoryBrowse<'_>> for () {
+    fn from(browse: PromptHistoryBrowse<'_>) {
+        if browse.history.is_empty() {
             return;
         }
-        if older {
-            let next = match *self.history_index {
+        if browse.older {
+            let next = match *browse.history_index {
                 None => {
-                    *self.draft = self.input.clone();
-                    self.history.len() - 1
+                    *browse.draft = browse.input.clone();
+                    browse.history.len() - 1
                 }
                 Some(0) => 0,
                 Some(idx) => idx - 1,
             };
-            *self.history_index = Some(next);
-            *self.input = self.history[next].clone();
+            *browse.history_index = Some(next);
+            *browse.input = browse.history[next].clone();
         } else {
-            let Some(idx) = *self.history_index else {
+            let Some(idx) = *browse.history_index else {
                 return;
             };
-            if idx + 1 < self.history.len() {
-                *self.history_index = Some(idx + 1);
-                *self.input = self.history[idx + 1].clone();
+            if idx + 1 < browse.history.len() {
+                *browse.history_index = Some(idx + 1);
+                *browse.input = browse.history[idx + 1].clone();
             } else {
-                *self.history_index = None;
-                *self.input = mem::take(self.draft);
+                *browse.history_index = None;
+                *browse.input = mem::take(browse.draft);
             }
         }
-        *self.cursor = self.input.chars().count();
-        *self.error = None;
-        *self.notice = None;
-        *self.completions = TuiPromptTokens(self.input).complete();
+        *browse.cursor = browse.input.chars().count();
+        *browse.error = None;
+        *browse.notice = None;
+        *browse.completions = Vec::from(TuiPromptTokens(browse.input));
     }
 }
 
@@ -260,68 +254,61 @@ struct PromptCompleter<'a> {
     completions: &'a mut Vec<String>,
     error: &'a mut Option<String>,
     notice: &'a mut Option<String>,
+    reverse: bool,
 }
 
-impl PromptCompleter<'_> {
-    fn apply(self, reverse: bool) {
-        if self.input.contains(char::is_whitespace) {
+impl From<PromptCompleter<'_>> for () {
+    fn from(completer: PromptCompleter<'_>) {
+        if completer.input.contains(char::is_whitespace) {
             return;
         }
-        let candidates = if self.completions.is_empty() {
-            TuiPromptTokens(self.input).complete()
+        let candidates = if completer.completions.is_empty() {
+            Vec::from(TuiPromptTokens(completer.input))
         } else {
-            self.completions.clone()
+            completer.completions.clone()
         };
         if candidates.is_empty() {
             return;
         }
-        *self.completions = candidates.clone();
+        *completer.completions = candidates.clone();
         if candidates.len() == 1 {
-            *self.input = format!("{} ", candidates[0]);
-            *self.cursor = self.input.chars().count();
-            self.completions.clear();
-            *self.error = None;
-            *self.notice = None;
+            *completer.input = format!("{} ", candidates[0]);
+            *completer.cursor = completer.input.chars().count();
+            completer.completions.clear();
+            *completer.error = None;
+            *completer.notice = None;
             return;
         }
-        let lcp = Self::longest_common_prefix(&candidates);
-        if lcp.len() > self.input.len() && !candidates.iter().any(|c| c == self.input) {
-            *self.input = lcp;
-            *self.cursor = self.input.chars().count();
-            *self.error = None;
-            *self.notice = None;
-            return;
-        }
-        let current_idx = candidates.iter().position(|c| c == self.input);
-        let next_idx = match (current_idx, reverse) {
-            (None, false) => 0,
-            (None, true) => candidates.len() - 1,
-            (Some(idx), false) => (idx + 1) % candidates.len(),
-            (Some(idx), true) => (idx + candidates.len() - 1) % candidates.len(),
-        };
-        *self.input = candidates[next_idx].clone();
-        *self.cursor = self.input.chars().count();
-        *self.error = None;
-        *self.notice = None;
-    }
-
-    fn longest_common_prefix(items: &[String]) -> String {
-        let Some(first) = items.first() else {
-            return String::new();
-        };
-        let mut prefix = first.clone();
-        for item in &items[1..] {
-            prefix = prefix
+        let mut lcp = candidates[0].clone();
+        for item in &candidates[1..] {
+            lcp = lcp
                 .chars()
                 .zip(item.chars())
                 .take_while(|(a, b)| a == b)
                 .map(|(a, _)| a)
                 .collect();
-            if prefix.is_empty() {
+            if lcp.is_empty() {
                 break;
             }
         }
-        prefix
+        if lcp.len() > completer.input.len() && !candidates.iter().any(|c| c == completer.input) {
+            *completer.input = lcp;
+            *completer.cursor = completer.input.chars().count();
+            *completer.error = None;
+            *completer.notice = None;
+            return;
+        }
+        let current_idx = candidates.iter().position(|c| c == completer.input);
+        let next_idx = match (current_idx, completer.reverse) {
+            (None, false) => 0,
+            (None, true) => candidates.len() - 1,
+            (Some(idx), false) => (idx + 1) % candidates.len(),
+            (Some(idx), true) => (idx + candidates.len() - 1) % candidates.len(),
+        };
+        *completer.input = candidates[next_idx].clone();
+        *completer.cursor = completer.input.chars().count();
+        *completer.error = None;
+        *completer.notice = None;
     }
 }
 

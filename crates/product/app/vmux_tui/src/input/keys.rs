@@ -152,11 +152,47 @@ pub(crate) struct RawKeyInput<'a>(pub(crate) &'a [u8]);
 
 impl RawKeyInput<'_> {
     pub(crate) fn parse(&self) -> Option<(TuiKeyEvent, usize)> {
+        let from_ascii = |byte: u8| -> Option<TuiKeyEvent> {
+            match byte {
+                0x01..=0x1a => {
+                    let mut event = TuiKeyOps::char((b'a' + byte - 1) as char);
+                    event.ctrl = true;
+                    Some(event)
+                }
+                0x20..=0x7e => {
+                    let ch = byte as char;
+                    let mut event = TuiKeyOps::char(ch);
+                    event.shift = ch.is_ascii_uppercase();
+                    Some(event)
+                }
+                _ => None,
+            }
+        };
         let bytes = self.0;
         let mut offset = 0usize;
         while offset < bytes.len() {
             let slice = &bytes[offset..];
-            if let Some((event, consumed)) = Self::parse_csi_u(slice) {
+            if let Some((codepoint, mods, consumed)) = CsiInput(slice).parse_csi_u() {
+                if (mods & 8) != 0 {
+                    return None;
+                }
+                let mut event = match codepoint {
+                    0x1b => TuiKeyOps::key(TuiKeyCode::Esc),
+                    0x0d | 0x0a => TuiKeyOps::key(TuiKeyCode::Enter),
+                    0x09 => TuiKeyOps::key(TuiKeyCode::Tab),
+                    0x7f | 0x08 => TuiKeyOps::key(TuiKeyCode::Backspace),
+                    cp => {
+                        let ch = char::from_u32(cp)?;
+                        if ch.is_ascii() {
+                            from_ascii(ch as u8)?
+                        } else {
+                            TuiKeyOps::char(ch)
+                        }
+                    }
+                };
+                event.shift |= (mods & 1) != 0;
+                event.alt |= (mods & 2) != 0;
+                event.ctrl |= (mods & 4) != 0;
                 return Some((event, offset + consumed));
             }
             let (event, consumed) = match slice {
@@ -179,7 +215,7 @@ impl RawKeyInput<'_> {
                     continue;
                 }
                 [0x1b, byte, ..] if byte.is_ascii_graphic() => {
-                    let mut event = Self::from_ascii(*byte)?;
+                    let mut event = from_ascii(*byte)?;
                     event.alt = true;
                     (event, 2)
                 }
@@ -187,7 +223,7 @@ impl RawKeyInput<'_> {
                 [0x7f, ..] | [0x08, ..] => (TuiKeyOps::key(TuiKeyCode::Backspace), 1),
                 [b'\r', ..] | [b'\n', ..] => (TuiKeyOps::key(TuiKeyCode::Enter), 1),
                 [b'\t', ..] => (TuiKeyOps::key(TuiKeyCode::Tab), 1),
-                [byte, ..] if *byte < 0x80 => (Self::from_ascii(*byte)?, 1),
+                [byte, ..] if *byte < 0x80 => (from_ascii(*byte)?, 1),
                 _ => {
                     let valid = match str::from_utf8(slice) {
                         Ok(text) => text,
@@ -209,48 +245,6 @@ impl RawKeyInput<'_> {
         let bytes = self.0;
         bytes.first().is_some_and(|b| *b >= 0x80)
             && matches!(str::from_utf8(bytes), Err(e) if e.valid_up_to() == 0 && e.error_len().is_none())
-    }
-
-    fn parse_csi_u(bytes: &[u8]) -> Option<(TuiKeyEvent, usize)> {
-        let (codepoint, mods, consumed) = CsiInput(bytes).parse_csi_u()?;
-        let mut event = match codepoint {
-            0x1b => TuiKeyOps::key(TuiKeyCode::Esc),
-            0x0d | 0x0a => TuiKeyOps::key(TuiKeyCode::Enter),
-            0x09 => TuiKeyOps::key(TuiKeyCode::Tab),
-            0x7f | 0x08 => TuiKeyOps::key(TuiKeyCode::Backspace),
-            cp => {
-                let ch = char::from_u32(cp)?;
-                if ch.is_ascii() {
-                    Self::from_ascii(ch as u8)?
-                } else {
-                    TuiKeyOps::char(ch)
-                }
-            }
-        };
-        if (mods & 8) != 0 {
-            return None;
-        }
-        event.shift |= (mods & 1) != 0;
-        event.alt |= (mods & 2) != 0;
-        event.ctrl |= (mods & 4) != 0;
-        Some((event, consumed))
-    }
-
-    fn from_ascii(byte: u8) -> Option<TuiKeyEvent> {
-        match byte {
-            0x01..=0x1a => {
-                let mut event = TuiKeyOps::char((b'a' + byte - 1) as char);
-                event.ctrl = true;
-                Some(event)
-            }
-            0x20..=0x7e => {
-                let ch = byte as char;
-                let mut event = TuiKeyOps::char(ch);
-                event.shift = ch.is_ascii_uppercase();
-                Some(event)
-            }
-            _ => None,
-        }
     }
 }
 

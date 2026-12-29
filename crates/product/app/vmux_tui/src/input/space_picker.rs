@@ -20,42 +20,38 @@ impl TuiModals<'_, '_> {
             return None;
         };
         if !matches!(picker.mode, SpacePickerMode::Browse) {
-            return Some(
-                SpacePickerEditor {
-                    commands: &mut self.commands,
-                    projection,
-                }
-                .handle(picker_entity, &mut picker, bytes, display),
-            );
+            return Some(usize::from(SpacePickerEditor {
+                commands: &mut self.commands,
+                projection,
+                picker_entity,
+                picker: &mut picker,
+                bytes,
+                display,
+            }));
         }
         let ui = projection.layout_ui().unwrap_or_default();
         let spaces = &ui.spaces.spaces;
         let len = spaces.len();
-        match bytes {
-            [0x1b, b'[' | b'O', b'A', ..] => {
-                if len > 0 {
-                    picker.selected = (picker.selected + len - 1) % len;
-                }
-                return Some(3);
+        if let [0x1b, b'[' | b'O', dir @ (b'A' | b'B'), ..] = bytes {
+            if len > 0 {
+                picker.selected = if *dir == b'A' {
+                    (picker.selected + len - 1) % len
+                } else {
+                    (picker.selected + 1) % len
+                };
             }
-            [0x1b, b'[' | b'O', b'B', ..] => {
-                if len > 0 {
-                    picker.selected = (picker.selected + 1) % len;
-                }
-                return Some(3);
-            }
-            _ => {}
+            return Some(3);
         }
-        let (byte, consumed) = match CsiInput(bytes).modal_byte() {
-            Some(decoded) => decoded,
-            None => match CsiInput(bytes).csi_len() {
-                Some(len) => return Some(len),
-                None if matches!(bytes, [0x1b, b'O', _, ..]) => return Some(3),
-                None => match bytes.first() {
-                    Some(&first) => (first, 1),
-                    None => return Some(0),
-                },
-            },
+        let (byte, consumed) = if let Some(decoded) = CsiInput(bytes).modal_byte() {
+            decoded
+        } else if let Some(len) = CsiInput(bytes).csi_len() {
+            return Some(len);
+        } else if matches!(bytes, [0x1b, b'O', _, ..]) {
+            return Some(3);
+        } else if let Some(&first) = bytes.first() {
+            (first, 1)
+        } else {
+            return Some(0);
         };
         let webview = projection.layout_entity();
         match byte {
@@ -115,16 +111,22 @@ impl TuiModals<'_, '_> {
 struct SpacePickerEditor<'a, 'w, 's, 'pw, 'ps> {
     commands: &'a mut Commands<'w, 's>,
     projection: &'a LayoutProjection<'pw, 'ps>,
+    picker_entity: Entity,
+    picker: &'a mut SpacePickerModal,
+    bytes: &'a [u8],
+    display: &'a mut TuiDisplay,
 }
 
-impl SpacePickerEditor<'_, '_, '_, '_, '_> {
-    fn handle(
-        &mut self,
-        picker_entity: Entity,
-        picker: &mut SpacePickerModal,
-        bytes: &[u8],
-        display: &mut TuiDisplay,
-    ) -> usize {
+impl From<SpacePickerEditor<'_, '_, '_, '_, '_>> for usize {
+    fn from(editor: SpacePickerEditor<'_, '_, '_, '_, '_>) -> Self {
+        let SpacePickerEditor {
+            commands,
+            projection,
+            picker_entity,
+            picker,
+            bytes,
+            display,
+        } = editor;
         let (byte, consumed) = if let Some(decoded) = CsiInput(bytes).modal_byte() {
             decoded
         } else if let Some(len) = CsiInput(bytes).csi_len() {
@@ -167,20 +169,20 @@ impl SpacePickerEditor<'_, '_, '_, '_, '_> {
             },
             b'\r' | b'\n' => {
                 let mode = mem::take(&mut picker.mode);
-                if let Some(webview) = self.projection.layout_entity() {
+                if let Some(webview) = projection.layout_entity() {
                     match mode {
                         SpacePickerMode::Create { draft } if !draft.trim().is_empty() => {
-                            self.commands.trigger(vmux_ecs::UiEvent {
+                            commands.trigger(vmux_ecs::UiEvent {
                                 page: webview,
                                 payload: SpaceCreateRequest {
                                     name: draft.trim().to_owned(),
                                 },
                             });
-                            self.commands.entity(picker_entity).try_despawn();
+                            commands.entity(picker_entity).try_despawn();
                             display.modal_closed = true;
                         }
                         SpacePickerMode::Rename { space_id, draft } if !draft.trim().is_empty() => {
-                            self.commands.trigger(vmux_ecs::UiEvent {
+                            commands.trigger(vmux_ecs::UiEvent {
                                 page: webview,
                                 payload: SpaceRenameRequest {
                                     space_id,

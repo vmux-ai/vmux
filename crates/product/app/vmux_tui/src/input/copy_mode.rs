@@ -40,6 +40,15 @@ pub(crate) struct TuiCopyModeState {
     pub(crate) parser: CopyModeParserState,
 }
 
+impl From<TuiCopyModePromptKind> for TuiCopyModePrompt {
+    fn from(kind: TuiCopyModePromptKind) -> Self {
+        Self {
+            kind,
+            input: String::new(),
+        }
+    }
+}
+
 impl CopyModeParserState {
     pub(crate) fn reset(&mut self) {
         self.pending = None;
@@ -49,62 +58,72 @@ impl CopyModeParserState {
 
     pub(crate) fn parse_bytes(&mut self, bytes: &[u8]) -> Option<(Vec<CopyModeKey>, usize)> {
         if let Some(prompt) = self.prompt.as_mut() {
-            let (result, close, consumed) = prompt.apply_bytes(bytes)?;
-            if close {
-                self.prompt = None;
+            let DecodedCopyToken { token, consumed } =
+                DecodedCopyToken::try_from((prompt, bytes)).ok()?;
+            if let CopyToken::PromptResult { key, close } = token {
+                if close {
+                    self.prompt = None;
+                }
+                return Some((key.into_iter().collect(), consumed));
             }
-            return Some((result.into_iter().collect(), consumed));
+            return None;
         }
         let DecodedCopyToken { token, consumed } = DecodedCopyToken::try_from(bytes).ok()?;
-        if let Some(pending) = self.pending.take() {
-            if let Some(key) = pending.resolve(token) {
-                return Some((self.repeat_key(key), consumed));
+        let key = if let Some(pending) = self.pending.take() {
+            match (pending, token) {
+                (TuiCopyModePending::G, CopyToken::Char('g')) => CopyModeKey::Top,
+                (TuiCopyModePending::G, CopyToken::Char('_')) => CopyModeKey::LastNonBlank,
+                (TuiCopyModePending::G, CopyToken::Char('e')) => CopyModeKey::WordEndBackward,
+                (TuiCopyModePending::G, CopyToken::Char('E')) => CopyModeKey::BigWordEndBackward,
+                (TuiCopyModePending::FindForward, CopyToken::Char(c)) => {
+                    CopyModeKey::FindForward(c)
+                }
+                (TuiCopyModePending::FindBackward, CopyToken::Char(c)) => {
+                    CopyModeKey::FindBackward(c)
+                }
+                (TuiCopyModePending::TillForward, CopyToken::Char(c)) => {
+                    CopyModeKey::TillForward(c)
+                }
+                (TuiCopyModePending::TillBackward, CopyToken::Char(c)) => {
+                    CopyModeKey::TillBackward(c)
+                }
+                _ => {
+                    self.count = None;
+                    return Some((Vec::new(), consumed));
+                }
             }
-            self.count = None;
-            return Some((Vec::new(), consumed));
-        }
-        if let CopyToken::Char(ch) = token
-            && let Some(digit) = ch.to_digit(10).map(|d| d as u16)
-            && (digit != 0 || self.count.is_some())
-        {
-            let current = self.count.unwrap_or(0);
-            self.count = Some(current.saturating_mul(10).saturating_add(digit).min(999));
-            return Some((Vec::new(), consumed));
-        }
-        if self.begin_prefix_or_prompt(token) {
-            return Some((Vec::new(), consumed));
-        }
-        let key = token.direct_key()?;
-        Some((self.repeat_key(key), consumed))
-    }
-
-    fn begin_prefix_or_prompt(&mut self, token: CopyToken) -> bool {
-        match token {
-            CopyToken::Char('g') => self.pending = Some(TuiCopyModePending::G),
-            CopyToken::Char('f') => self.pending = Some(TuiCopyModePending::FindForward),
-            CopyToken::Char('F') => self.pending = Some(TuiCopyModePending::FindBackward),
-            CopyToken::Char('t') => self.pending = Some(TuiCopyModePending::TillForward),
-            CopyToken::Char('T') => self.pending = Some(TuiCopyModePending::TillBackward),
-            CopyToken::Char('/') => {
-                self.count = None;
-                self.prompt = Some(TuiCopyModePrompt::new(TuiCopyModePromptKind::SearchForward));
+        } else {
+            if let CopyToken::Char(ch) = token
+                && let Some(digit) = ch.to_digit(10).map(|d| d as u16)
+                && (digit != 0 || self.count.is_some())
+            {
+                let current = self.count.unwrap_or(0);
+                self.count = Some(current.saturating_mul(10).saturating_add(digit).min(999));
+                return Some((Vec::new(), consumed));
             }
-            CopyToken::Char('?') => {
-                self.count = None;
-                self.prompt = Some(TuiCopyModePrompt::new(
-                    TuiCopyModePromptKind::SearchBackward,
-                ));
+            match token {
+                CopyToken::Char(ch @ ('g' | 'f' | 'F' | 't' | 'T')) => {
+                    self.pending = Some(match ch {
+                        'g' => TuiCopyModePending::G,
+                        'f' => TuiCopyModePending::FindForward,
+                        'F' => TuiCopyModePending::FindBackward,
+                        't' => TuiCopyModePending::TillForward,
+                        _ => TuiCopyModePending::TillBackward,
+                    });
+                    return Some((Vec::new(), consumed));
+                }
+                CopyToken::Char(ch @ ('/' | '?' | ':')) => {
+                    self.count = None;
+                    self.prompt = Some(TuiCopyModePrompt::from(match ch {
+                        '/' => TuiCopyModePromptKind::SearchForward,
+                        '?' => TuiCopyModePromptKind::SearchBackward,
+                        _ => TuiCopyModePromptKind::GotoLine,
+                    }));
+                    return Some((Vec::new(), consumed));
+                }
+                other => CopyModeKey::try_from(other).ok()?,
             }
-            CopyToken::Char(':') => {
-                self.count = None;
-                self.prompt = Some(TuiCopyModePrompt::new(TuiCopyModePromptKind::GotoLine));
-            }
-            _ => return false,
-        }
-        true
-    }
-
-    fn repeat_key(&mut self, key: CopyModeKey) -> Vec<CopyModeKey> {
+        };
         let repeatable = !matches!(
             key,
             CopyModeKey::StartSelection
@@ -122,76 +141,11 @@ impl CopyModeParserState {
             self.count = None;
             1
         };
-        vec![key; repeat as usize]
+        Some((vec![key; repeat as usize], consumed))
     }
 }
 
-impl TuiCopyModePending {
-    fn resolve(self, token: CopyToken) -> Option<CopyModeKey> {
-        match (self, token) {
-            (Self::G, CopyToken::Char('g')) => Some(CopyModeKey::Top),
-            (Self::G, CopyToken::Char('_')) => Some(CopyModeKey::LastNonBlank),
-            (Self::G, CopyToken::Char('e')) => Some(CopyModeKey::WordEndBackward),
-            (Self::G, CopyToken::Char('E')) => Some(CopyModeKey::BigWordEndBackward),
-            (Self::FindForward, CopyToken::Char(ch)) => Some(CopyModeKey::FindForward(ch)),
-            (Self::FindBackward, CopyToken::Char(ch)) => Some(CopyModeKey::FindBackward(ch)),
-            (Self::TillForward, CopyToken::Char(ch)) => Some(CopyModeKey::TillForward(ch)),
-            (Self::TillBackward, CopyToken::Char(ch)) => Some(CopyModeKey::TillBackward(ch)),
-            _ => None,
-        }
-    }
-}
-
-impl TuiCopyModePrompt {
-    fn new(kind: TuiCopyModePromptKind) -> Self {
-        Self {
-            kind,
-            input: String::new(),
-        }
-    }
-
-    fn apply_bytes(&mut self, bytes: &[u8]) -> Option<(Option<CopyModeKey>, bool, usize)> {
-        let (event, consumed) = RawKeyInput(bytes).parse()?;
-        match event.code {
-            TuiKeyCode::Esc => Some((None, true, consumed)),
-            TuiKeyCode::Enter => {
-                let text = mem::take(&mut self.input);
-                let key = match self.kind {
-                    TuiCopyModePromptKind::SearchForward => {
-                        (!text.is_empty()).then_some(CopyModeKey::SearchForward(text))
-                    }
-                    TuiCopyModePromptKind::SearchBackward => {
-                        (!text.is_empty()).then_some(CopyModeKey::SearchBackward(text))
-                    }
-                    TuiCopyModePromptKind::GotoLine => {
-                        text.trim().parse::<u32>().ok().map(CopyModeKey::GotoLine)
-                    }
-                };
-                Some((key, true, consumed))
-            }
-            TuiKeyCode::Backspace => {
-                self.input.pop();
-                Some((None, false, consumed))
-            }
-            _ if event.ctrl && event.ch == Some('c') => Some((None, true, consumed)),
-            _ if event.ctrl && event.ch == Some('u') => {
-                self.input.clear();
-                Some((None, false, consumed))
-            }
-            _ if !event.ctrl && !event.alt => {
-                if let Some(ch) = event.ch
-                    && !ch.is_control()
-                {
-                    self.input.push(ch);
-                }
-                Some((None, false, consumed))
-            }
-            _ => Some((None, false, consumed)),
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum CopyToken {
     Up,
     Down,
@@ -205,11 +159,63 @@ enum CopyToken {
     Enter,
     Ctrl(u8),
     Char(char),
+    PromptResult {
+        key: Option<CopyModeKey>,
+        close: bool,
+    },
 }
 
 struct DecodedCopyToken {
     token: CopyToken,
     consumed: usize,
+}
+
+impl TryFrom<(&mut TuiCopyModePrompt, &[u8])> for DecodedCopyToken {
+    type Error = ();
+
+    fn try_from((prompt, bytes): (&mut TuiCopyModePrompt, &[u8])) -> Result<Self, Self::Error> {
+        let (event, consumed) = RawKeyInput(bytes).parse().ok_or(())?;
+        let (key, close) = match event.code {
+            TuiKeyCode::Esc => (None, true),
+            TuiKeyCode::Enter => {
+                let text = mem::take(&mut prompt.input);
+                let key = match prompt.kind {
+                    TuiCopyModePromptKind::SearchForward => {
+                        (!text.is_empty()).then_some(CopyModeKey::SearchForward(text))
+                    }
+                    TuiCopyModePromptKind::SearchBackward => {
+                        (!text.is_empty()).then_some(CopyModeKey::SearchBackward(text))
+                    }
+                    TuiCopyModePromptKind::GotoLine => {
+                        text.trim().parse::<u32>().ok().map(CopyModeKey::GotoLine)
+                    }
+                };
+                (key, true)
+            }
+            TuiKeyCode::Backspace => {
+                prompt.input.pop();
+                (None, false)
+            }
+            _ if event.ctrl && event.ch == Some('c') => (None, true),
+            _ if event.ctrl && event.ch == Some('u') => {
+                prompt.input.clear();
+                (None, false)
+            }
+            _ if !event.ctrl && !event.alt => {
+                if let Some(ch) = event.ch
+                    && !ch.is_control()
+                {
+                    prompt.input.push(ch);
+                }
+                (None, false)
+            }
+            _ => (None, false),
+        };
+        Ok(Self {
+            token: CopyToken::PromptResult { key, close },
+            consumed,
+        })
+    }
 }
 
 impl TryFrom<&[u8]> for DecodedCopyToken {
@@ -276,54 +282,56 @@ impl TryFrom<&[u8]> for DecodedCopyToken {
     }
 }
 
-impl CopyToken {
-    fn direct_key(self) -> Option<CopyModeKey> {
-        match self {
-            Self::Up => Some(CopyModeKey::Up),
-            Self::Down => Some(CopyModeKey::Down),
-            Self::Left => Some(CopyModeKey::Left),
-            Self::Right => Some(CopyModeKey::Right),
-            Self::Home => Some(CopyModeKey::LineStart),
-            Self::End => Some(CopyModeKey::LineEnd),
-            Self::PageUp => Some(CopyModeKey::PageUp),
-            Self::PageDown => Some(CopyModeKey::PageDown),
-            Self::Esc => Some(CopyModeKey::Exit),
-            Self::Enter => Some(CopyModeKey::Copy),
-            Self::Ctrl(b'c') => Some(CopyModeKey::Exit),
-            Self::Ctrl(b'u' | b'b') => Some(CopyModeKey::PageUp),
-            Self::Ctrl(b'd' | b'f') => Some(CopyModeKey::PageDown),
-            Self::Ctrl(b'e') => Some(CopyModeKey::Down),
-            Self::Ctrl(b'y') => Some(CopyModeKey::Up),
-            Self::Ctrl(b'v') => Some(CopyModeKey::ToggleBlockSelection),
-            Self::Char('q') => Some(CopyModeKey::Exit),
-            Self::Char('y') => Some(CopyModeKey::Copy),
-            Self::Char('v' | ' ') => Some(CopyModeKey::StartSelection),
-            Self::Char('V') => Some(CopyModeKey::StartLineSelection),
-            Self::Char('o') => Some(CopyModeKey::SwapSelectionEnds),
-            Self::Char('h') => Some(CopyModeKey::Left),
-            Self::Char('j') => Some(CopyModeKey::Down),
-            Self::Char('k') => Some(CopyModeKey::Up),
-            Self::Char('l') => Some(CopyModeKey::Right),
-            Self::Char('0') => Some(CopyModeKey::LineStart),
-            Self::Char('$') => Some(CopyModeKey::LineEnd),
-            Self::Char('^') => Some(CopyModeKey::FirstNonBlank),
-            Self::Char('w') => Some(CopyModeKey::WordForward),
-            Self::Char('W') => Some(CopyModeKey::BigWordForward),
-            Self::Char('b') => Some(CopyModeKey::WordBackward),
-            Self::Char('B') => Some(CopyModeKey::BigWordBackward),
-            Self::Char('e') => Some(CopyModeKey::WordEndForward),
-            Self::Char('E') => Some(CopyModeKey::BigWordEndForward),
-            Self::Char('G') => Some(CopyModeKey::Bottom),
-            Self::Char('H') => Some(CopyModeKey::ScreenTop),
-            Self::Char('M') => Some(CopyModeKey::ScreenMiddle),
-            Self::Char('L') => Some(CopyModeKey::ScreenBottom),
-            Self::Char('{') => Some(CopyModeKey::PrevParagraph),
-            Self::Char('}') => Some(CopyModeKey::NextParagraph),
-            Self::Char(';') => Some(CopyModeKey::RepeatFind),
-            Self::Char(',') => Some(CopyModeKey::RepeatFindReverse),
-            Self::Char('n') => Some(CopyModeKey::SearchNext),
-            Self::Char('N') => Some(CopyModeKey::SearchPrev),
-            _ => None,
+impl TryFrom<CopyToken> for CopyModeKey {
+    type Error = ();
+
+    fn try_from(token: CopyToken) -> Result<Self, Self::Error> {
+        match token {
+            CopyToken::Up => Ok(Self::Up),
+            CopyToken::Down => Ok(Self::Down),
+            CopyToken::Left => Ok(Self::Left),
+            CopyToken::Right => Ok(Self::Right),
+            CopyToken::Home => Ok(Self::LineStart),
+            CopyToken::End => Ok(Self::LineEnd),
+            CopyToken::PageUp => Ok(Self::PageUp),
+            CopyToken::PageDown => Ok(Self::PageDown),
+            CopyToken::Esc => Ok(Self::Exit),
+            CopyToken::Enter => Ok(Self::Copy),
+            CopyToken::Ctrl(b'c') => Ok(Self::Exit),
+            CopyToken::Ctrl(b'u' | b'b') => Ok(Self::PageUp),
+            CopyToken::Ctrl(b'd' | b'f') => Ok(Self::PageDown),
+            CopyToken::Ctrl(b'e') => Ok(Self::Down),
+            CopyToken::Ctrl(b'y') => Ok(Self::Up),
+            CopyToken::Ctrl(b'v') => Ok(Self::ToggleBlockSelection),
+            CopyToken::Char('q') => Ok(Self::Exit),
+            CopyToken::Char('y') => Ok(Self::Copy),
+            CopyToken::Char('v' | ' ') => Ok(Self::StartSelection),
+            CopyToken::Char('V') => Ok(Self::StartLineSelection),
+            CopyToken::Char('o') => Ok(Self::SwapSelectionEnds),
+            CopyToken::Char('h') => Ok(Self::Left),
+            CopyToken::Char('j') => Ok(Self::Down),
+            CopyToken::Char('k') => Ok(Self::Up),
+            CopyToken::Char('l') => Ok(Self::Right),
+            CopyToken::Char('0') => Ok(Self::LineStart),
+            CopyToken::Char('$') => Ok(Self::LineEnd),
+            CopyToken::Char('^') => Ok(Self::FirstNonBlank),
+            CopyToken::Char('w') => Ok(Self::WordForward),
+            CopyToken::Char('W') => Ok(Self::BigWordForward),
+            CopyToken::Char('b') => Ok(Self::WordBackward),
+            CopyToken::Char('B') => Ok(Self::BigWordBackward),
+            CopyToken::Char('e') => Ok(Self::WordEndForward),
+            CopyToken::Char('E') => Ok(Self::BigWordEndForward),
+            CopyToken::Char('G') => Ok(Self::Bottom),
+            CopyToken::Char('H') => Ok(Self::ScreenTop),
+            CopyToken::Char('M') => Ok(Self::ScreenMiddle),
+            CopyToken::Char('L') => Ok(Self::ScreenBottom),
+            CopyToken::Char('{') => Ok(Self::PrevParagraph),
+            CopyToken::Char('}') => Ok(Self::NextParagraph),
+            CopyToken::Char(';') => Ok(Self::RepeatFind),
+            CopyToken::Char(',') => Ok(Self::RepeatFindReverse),
+            CopyToken::Char('n') => Ok(Self::SearchNext),
+            CopyToken::Char('N') => Ok(Self::SearchPrev),
+            _ => Err(()),
         }
     }
 }

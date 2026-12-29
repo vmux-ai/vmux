@@ -179,11 +179,11 @@ impl TryFrom<TuiPromptCommand> for CommandInvocation {
 
 pub(crate) struct TuiPromptTokens<'a>(pub(crate) &'a str);
 
-impl TuiPromptTokens<'_> {
-    pub(crate) fn complete(self) -> Vec<String> {
-        let trimmed = self.0.trim_start();
+impl From<TuiPromptTokens<'_>> for Vec<String> {
+    fn from(tokens: TuiPromptTokens<'_>) -> Self {
+        let trimmed = tokens.0.trim_start();
         if trimmed.is_empty() || trimmed.contains(char::is_whitespace) {
-            return Vec::new();
+            return Self::new();
         }
         let needle = trimmed.to_ascii_lowercase();
         PROMPT_COMMANDS
@@ -192,56 +192,9 @@ impl TuiPromptTokens<'_> {
             .map(|cmd| (*cmd).to_string())
             .collect()
     }
+}
 
-    pub(crate) fn split(self) -> Vec<String> {
-        let mut out = Vec::new();
-        let mut cur = String::new();
-        let mut quote: Option<char> = None;
-        for ch in self.0.chars() {
-            match quote {
-                Some(q) if ch == q => quote = None,
-                Some(_) => cur.push(ch),
-                None if ch == '\'' || ch == '"' => quote = Some(ch),
-                None if ch.is_whitespace() => {
-                    if !cur.is_empty() {
-                        out.push(mem::take(&mut cur));
-                    }
-                }
-                None => cur.push(ch),
-            }
-        }
-        if !cur.is_empty() {
-            out.push(cur);
-        }
-        out
-    }
-
-    pub(crate) fn parse_new(args: &[String]) -> TuiPromptCommand {
-        let (mut name, mut dir, mut idx) = (String::new(), None, 0usize);
-        while idx < args.len() {
-            match args[idx].as_str() {
-                "-s" if idx + 1 < args.len() => {
-                    name = args[idx + 1].clone();
-                    idx += 2;
-                }
-                "-c" if idx + 1 < args.len() => {
-                    dir = Some(args[idx + 1].clone());
-                    idx += 2;
-                }
-                flag if flag.starts_with('-') => idx += 1,
-                pos => {
-                    if name.is_empty() {
-                        name = pos.to_owned();
-                    } else if dir.is_none() {
-                        dir = Some(pos.to_owned());
-                    }
-                    idx += 1;
-                }
-            }
-        }
-        TuiPromptCommand::NewSpace { name, dir }
-    }
-
+impl TuiPromptTokens<'_> {
     pub(crate) fn flag_value(args: &[String], flag: &str) -> Option<String> {
         args.windows(2)
             .find(|pair| pair[0] == flag)
@@ -275,47 +228,104 @@ impl TuiPromptTokens<'_> {
 
 pub(crate) struct TuiPromptParser<'a>(pub(crate) &'a str);
 
-impl TuiPromptParser<'_> {
-    pub(crate) fn parse(self) -> Result<Option<TuiPromptCommand>, String> {
-        let trimmed = self.0.trim().trim_start_matches(':').trim();
-        if trimmed.is_empty() {
-            return Ok(None);
+impl From<TuiPromptParser<'_>> for Vec<String> {
+    fn from(input: TuiPromptParser<'_>) -> Self {
+        let mut out = Self::new();
+        let mut cur = String::new();
+        let mut quote: Option<char> = None;
+        for ch in input.0.chars() {
+            match quote {
+                Some(q) if ch == q => quote = None,
+                Some(_) => cur.push(ch),
+                None if ch == '\'' || ch == '"' => quote = Some(ch),
+                None if ch.is_whitespace() => {
+                    if !cur.is_empty() {
+                        out.push(mem::take(&mut cur));
+                    }
+                }
+                None => cur.push(ch),
+            }
         }
-        let tokens = TuiPromptTokens(trimmed).split();
-        let Some((cmd, args)) = tokens.split_first() else {
-            return Ok(None);
-        };
-        if let Some(parsed) = Self::parse_core(cmd, args)? {
-            return Ok(Some(parsed));
+        if !cur.is_empty() {
+            out.push(cur);
         }
-        TmuxPromptArgs(args).parse(cmd).map(Some)
+        out
     }
+}
 
-    fn parse_core(cmd: &str, args: &[String]) -> Result<Option<TuiPromptCommand>, String> {
+impl From<&[String]> for TuiPromptCommand {
+    fn from(args: &[String]) -> Self {
+        let (mut name, mut dir, mut idx) = (String::new(), None, 0usize);
+        while idx < args.len() {
+            match args[idx].as_str() {
+                "-s" if idx + 1 < args.len() => {
+                    name = args[idx + 1].clone();
+                    idx += 2;
+                }
+                "-c" if idx + 1 < args.len() => {
+                    dir = Some(args[idx + 1].clone());
+                    idx += 2;
+                }
+                flag if flag.starts_with('-') => idx += 1,
+                pos => {
+                    if name.is_empty() {
+                        name = pos.to_owned();
+                    } else if dir.is_none() {
+                        dir = Some(pos.to_owned());
+                    }
+                    idx += 1;
+                }
+            }
+        }
+        Self::NewSpace { name, dir }
+    }
+}
+
+impl TryFrom<(&str, &[String])> for TuiPromptCommand {
+    type Error = String;
+
+    fn try_from((cmd, args): (&str, &[String])) -> Result<Self, Self::Error> {
         let target =
             |flag: &str| TuiPromptTokens::flag_value(args, flag).or_else(|| args.first().cloned());
-        let parsed = match cmd {
-            "new" | "new-session" | "new-space" => TuiPromptTokens::parse_new(args),
+        match cmd {
+            "new" | "new-session" | "new-space" => Ok(Self::from(args)),
             "rename" | "rename-session" | "rename-space" => {
                 let name = args.join(" ");
                 if name.trim().is_empty() {
                     return Err("Usage: :rename <name>".into());
                 }
-                TuiPromptCommand::RenameSpace { name }
+                Ok(Self::RenameSpace { name })
             }
-            "kill-session" | "kill-space" => TuiPromptCommand::DeleteSpace {
+            "kill-session" | "kill-space" => Ok(Self::DeleteSpace {
                 target: target("-t"),
-            },
+            }),
             "switch" | "switch-client" | "attach" | "attach-session" | "space" => {
                 match target("-t") {
-                    Some(t) if !t.is_empty() => TuiPromptCommand::SwitchSpace { target: t },
-                    _ => return Err("Usage: :switch <space>".into()),
+                    Some(t) if !t.is_empty() => Ok(Self::SwitchSpace { target: t }),
+                    _ => Err("Usage: :switch <space>".into()),
                 }
             }
-            "project" | "proj" => Self::parse_project(args)?,
+            "project" | "proj" => match args {
+                [sub, rest @ ..] if matches!(sub.as_str(), "add" | "open" | "use") => {
+                    let path = rest.join(" ");
+                    (!path.trim().is_empty())
+                        .then_some(Self::ProjectAdd { path })
+                        .ok_or_else(|| "Usage: :project add <path>".into())
+                }
+                [sub, rest @ ..] if matches!(sub.as_str(), "rm" | "remove" | "del" | "forget") => {
+                    let target = rest.join(" ");
+                    (!target.trim().is_empty())
+                        .then_some(Self::ProjectRemove { target })
+                        .ok_or_else(|| "Usage: :project rm <name-or-path>".into())
+                }
+                [single] => Ok(Self::ProjectAdd {
+                    path: single.clone(),
+                }),
+                _ => Err("Usage: :project [add|rm] <path>".into()),
+            },
             "cd" => match args.first().filter(|p| !p.is_empty()) {
-                Some(path) => TuiPromptCommand::ChangeDir { path: path.clone() },
-                None => return Err("Usage: :cd <dir>".into()),
+                Some(path) => Ok(Self::ChangeDir { path: path.clone() }),
+                None => Err("Usage: :cd <dir>".into()),
             },
             "split-window" | "splitw" => {
                 let id = if args.iter().any(|a| a == "-v") {
@@ -323,43 +333,35 @@ impl TuiPromptParser<'_> {
                 } else {
                     "open_in_pane_right"
                 };
-                TuiPromptCommand::InvokeCommand(id)
+                Ok(Self::InvokeCommand(id))
             }
-            "new-window" | "neww" => TuiPromptCommand::InvokeCommand("open_in_new_tab"),
-            "kill-pane" | "killp" => TuiPromptCommand::InvokeCommand("close_pane"),
-            "choose-buffer" => TuiPromptCommand::InvokeCommand("choose_buffer"),
+            "new-window" | "neww" => Ok(Self::InvokeCommand("open_in_new_tab")),
+            "kill-pane" | "killp" => Ok(Self::InvokeCommand("close_pane")),
+            "choose-buffer" => Ok(Self::InvokeCommand("choose_buffer")),
             "theme" => {
                 let preset = args
                     .first()
                     .and_then(|n| ThemePreset::parse(n))
                     .ok_or_else(|| "Unknown theme preset".to_string())?;
-                TuiPromptCommand::Theme(preset)
+                Ok(Self::Theme(preset))
             }
-            "detach" | "detach-client" | "q" | "quit" => TuiPromptCommand::Detach,
-            _ => return Ok(None),
-        };
-        Ok(Some(parsed))
-    }
-
-    fn parse_project(args: &[String]) -> Result<TuiPromptCommand, String> {
-        match args {
-            [sub, rest @ ..] if matches!(sub.as_str(), "add" | "open" | "use") => {
-                let path = rest.join(" ");
-                (!path.trim().is_empty())
-                    .then_some(TuiPromptCommand::ProjectAdd { path })
-                    .ok_or_else(|| "Usage: :project add <path>".into())
-            }
-            [sub, rest @ ..] if matches!(sub.as_str(), "rm" | "remove" | "del" | "forget") => {
-                let target = rest.join(" ");
-                (!target.trim().is_empty())
-                    .then_some(TuiPromptCommand::ProjectRemove { target })
-                    .ok_or_else(|| "Usage: :project rm <name-or-path>".into())
-            }
-            [single] => Ok(TuiPromptCommand::ProjectAdd {
-                path: single.clone(),
-            }),
-            _ => Err("Usage: :project [add|rm] <path>".into()),
+            "detach" | "detach-client" | "q" | "quit" => Ok(Self::Detach),
+            _ => TmuxPromptArgs(args).parse(cmd),
         }
+    }
+}
+
+impl TuiPromptParser<'_> {
+    pub(crate) fn parse(self) -> Result<Option<TuiPromptCommand>, String> {
+        let trimmed = self.0.trim().trim_start_matches(':').trim();
+        if trimmed.is_empty() {
+            return Ok(None);
+        }
+        let tokens = Vec::<String>::from(TuiPromptParser(trimmed));
+        let Some((cmd, args)) = tokens.split_first() else {
+            return Ok(None);
+        };
+        TuiPromptCommand::try_from((cmd.as_str(), args)).map(Some)
     }
 }
 
@@ -493,16 +495,8 @@ mod tests {
             TuiPromptParser("pasteb -b buffer2").parse(),
             Ok(Some(TuiPromptCommand::PasteBuffer { index: Some(2) }))
         );
-        assert!(
-            TuiPromptTokens("ren")
-                .complete()
-                .contains(&"rename-window".to_string())
-        );
-        assert!(
-            TuiPromptTokens("set")
-                .complete()
-                .contains(&"set-option".to_string())
-        );
+        assert!(Vec::<String>::from(TuiPromptTokens("ren")).contains(&"rename-window".to_string()));
+        assert!(Vec::<String>::from(TuiPromptTokens("set")).contains(&"set-option".to_string()));
         assert_eq!(
             TuiPromptParser("break-pane").parse(),
             Ok(Some(TuiPromptCommand::InvokeCommand("break_pane")))
