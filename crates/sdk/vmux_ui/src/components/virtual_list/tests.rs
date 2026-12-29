@@ -96,17 +96,10 @@ fn above_viewport_resize_returns_scroll_anchor_delta_and_below_returns_zero() {
 
     let above_shrink = layout.measure_item(2, 30.0, 360.0);
     assert_eq!(above_shrink, -70.0);
-
-    let anchor = ScrollAnchor {
-        scroll_top: 360.0,
-        viewport_height: 200.0,
-    };
     assert_eq!(
-        anchor.apply_delta(above_shrink, layout.total_height()),
+        (360.0 + above_shrink).clamp(0.0, (layout.total_height() - 200.0).max(0.0)),
         290.0
     );
-    assert_eq!(anchor.compensate_resize(80.0, 40.0, 90.0), 50.0);
-    assert_eq!(anchor.compensate_resize(400.0, 40.0, 90.0), 0.0);
 }
 
 #[test]
@@ -135,38 +128,35 @@ fn sticky_header_extraction_keeps_active_header_mounted_and_computes_push_offset
     let layout = VirtualLayout::fixed(40, 40.0, 1);
     let sticky = [0usize, 10, 25];
 
-    let far_in_first = VirtualRangePlan {
+    let far_in_first = ExtractedVirtualRange::from(VirtualRangePlan {
         layout: &layout,
         scroll_top: 240.0,
         viewport_height: 120.0,
         sticky_indices: &sticky,
         pinned_indices: &[],
-    }
-    .extract();
+    });
     assert_eq!(far_in_first.active_sticky, Some(0));
     assert!(far_in_first.range.start > 0);
     assert_eq!(far_in_first.indices[0], 0);
     assert_eq!(far_in_first.sticky_push_offset, 0.0);
 
-    let approaching_second = VirtualRangePlan {
+    let approaching_second = ExtractedVirtualRange::from(VirtualRangePlan {
         layout: &layout,
         scroll_top: 380.0,
         viewport_height: 120.0,
         sticky_indices: &sticky,
         pinned_indices: &[],
-    }
-    .extract();
+    });
     assert_eq!(approaching_second.active_sticky, Some(0));
     assert_eq!(approaching_second.sticky_push_offset, -20.0);
 
-    let in_second = VirtualRangePlan {
+    let in_second = ExtractedVirtualRange::from(VirtualRangePlan {
         layout: &layout,
         scroll_top: 400.0,
         viewport_height: 120.0,
         sticky_indices: &sticky,
         pinned_indices: &[],
-    }
-    .extract();
+    });
     assert_eq!(in_second.active_sticky, Some(10));
     assert_eq!(in_second.sticky_push_offset, 0.0);
 }
@@ -292,39 +282,38 @@ fn scroll_offset_respects_all_alignments_including_auto_and_clamps() {
 
 #[test]
 fn grid_virtualizer_computes_2d_ranges_cells_scroll_targets_and_resizes() {
-    let mut grid = GridVirtualizer::fixed(100, 40.0, 50, 120.0, 1, 1);
-    let range = grid.visible_range(400.0, 200.0, 600.0, 360.0);
+    let mut grid = GridVirtualizer {
+        rows: VirtualLayout::fixed(100, 40.0, 1),
+        cols: VirtualLayout::fixed(50, 120.0, 1),
+    };
+    let range = GridVirtualRange {
+        rows: grid.rows.visible_range(400.0, 200.0),
+        cols: grid.cols.visible_range(600.0, 360.0),
+    };
     assert_eq!(range.rows.start, 9);
     assert_eq!(range.rows.end, 16);
     assert_eq!(range.cols.start, 4);
     assert_eq!(range.cols.end, 9);
 
-    let cells = grid.cells(range);
-    assert_eq!(cells.len(), 7 * 5);
-    assert_eq!(cells[0].row, 9);
-    assert_eq!(cells[0].col, 4);
-    assert_eq!(cells[0].offset_top, 360.0);
-    assert_eq!(cells[0].offset_left, 480.0);
-
-    let (top, left) = grid.scroll_to_cell(
-        VirtualScrollTarget {
-            index: 20,
-            current_scroll_top: 0.0,
-            viewport_height: 200.0,
-            align: VirtualScrollAlign::Start,
-        },
-        VirtualScrollTarget {
-            index: 10,
-            current_scroll_top: 0.0,
-            viewport_height: 360.0,
-            align: VirtualScrollAlign::Start,
-        },
-    );
+    let top = VirtualScrollTarget {
+        index: 20,
+        current_scroll_top: 0.0,
+        viewport_height: 200.0,
+        align: VirtualScrollAlign::Start,
+    }
+    .resolve(&grid.rows);
+    let left = VirtualScrollTarget {
+        index: 10,
+        current_scroll_top: 0.0,
+        viewport_height: 360.0,
+        align: VirtualScrollAlign::Start,
+    }
+    .resolve(&grid.cols);
     assert_eq!(top, 800.0);
     assert_eq!(left, 1200.0);
 
-    assert_eq!(grid.measure_row(2, 80.0, 400.0), 40.0);
-    assert_eq!(grid.measure_col(1, 200.0, 600.0), 80.0);
+    assert_eq!(grid.rows.measure_item(2, 80.0, 400.0), 40.0);
+    assert_eq!(grid.cols.measure_item(1, 200.0, 600.0), 80.0);
 }
 
 #[test]

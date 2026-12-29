@@ -25,11 +25,6 @@ impl ToggleOption {
         self.icon = Some(icon);
         self
     }
-
-    pub fn disabled(mut self) -> Self {
-        self.disabled = true;
-        self
-    }
 }
 
 #[component]

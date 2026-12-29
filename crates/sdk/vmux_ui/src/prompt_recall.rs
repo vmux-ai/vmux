@@ -5,10 +5,6 @@ pub enum PromptHistoryDirection {
 }
 
 impl PromptHistoryDirection {
-    pub fn from_menu(next: Option<bool>) -> Option<Self> {
-        Some(if next? { Self::Newer } else { Self::Older })
-    }
-
     pub fn from_key(
         key: &str,
         ctrl: bool,

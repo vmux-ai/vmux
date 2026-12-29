@@ -7,11 +7,11 @@ pub enum ThemeScheme {
     Dark,
 }
 
-impl ThemeScheme {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Light => "light",
-            Self::Dark => "dark",
+impl From<ThemeScheme> for &'static str {
+    fn from(value: ThemeScheme) -> Self {
+        match value {
+            ThemeScheme::Light => "light",
+            ThemeScheme::Dark => "dark",
         }
     }
 }

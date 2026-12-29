@@ -1,7 +1,7 @@
 use crate::components::motion::use_presence;
 use crate::components::popup::Dismissal;
 use crate::focus::FocusTrap;
-use crate::primitives::Attributes;
+use crate::primitives::{Attributes, use_controlled_state};
 use dioxus::prelude::*;
 
 #[derive(Clone, Copy)]
@@ -78,7 +78,8 @@ pub struct AlertDialogCancelProps {
 #[component]
 pub fn AlertDialogRoot(props: AlertDialogRootProps) -> Element {
     let (open, set_open) =
-        Dismissal::use_open(props.open, props.default_open, props.on_open_change);
+        use_controlled_state(props.open, props.default_open, props.on_open_change);
+    Dismissal::use_listener(open(), EventHandler::new(move |()| set_open.call(false)));
     let title_id = use_signal(|| None::<String>);
     let description_id = use_signal(|| None::<String>);
     use_context_provider(|| AlertDialogContext {

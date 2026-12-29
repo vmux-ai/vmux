@@ -1,16 +1,15 @@
+use crate::components::composer::{PROMPT_INPUT_ID, PromptFocus};
 use crate::components::model_menu::ModelMenu;
 use crate::components::permission_menu::PermissionMenu;
-use crate::components::project_picker::{GitRefPicker, ProjectPicker};
+use crate::components::project_picker::{GitRefPicker, ProjectPick, ProjectPicker};
 use crate::components::prompt_box::PromptPopupPlacement;
 use crate::components::provider_menu::ProviderMenu;
 use crate::hooks::send;
 use dioxus::prelude::*;
 use vmux_api::command_bar::{
-    CommandPaletteComposer, CommandPaletteMenuDismissRequest, CommandPaletteMenuHighlightRequest,
-    CommandPaletteMenus, CommandPaletteUiState, OpenId,
+    CommandPaletteComposer, CommandPaletteMenuActivateRequest, CommandPaletteMenuDismissRequest,
+    CommandPaletteMenuHighlightRequest, CommandPaletteMenus, CommandPaletteUiState, OpenId,
 };
-
-use super::composer_controls::MenuSelection;
 
 #[component]
 pub fn CommandComposerMenus(
@@ -20,7 +19,6 @@ pub fn CommandComposerMenus(
     menus: CommandPaletteMenus,
     cursor: usize,
 ) -> Element {
-    let selection = MenuSelection::new(open_id);
     let agents = composer.agents.clone();
     let models = composer.model_options.clone();
     let modes = composer.permission_modes.clone();
@@ -42,7 +40,15 @@ pub fn CommandComposerMenus(
                         index: index as u32,
                     });
                 },
-                on_select: move |url: String| selection.agent(&agents, &url),
+                on_select: move |url: String| {
+                    if let Some(index) = agents.iter().position(|option| option.url == url) {
+                        let _ = send(&CommandPaletteMenuActivateRequest {
+                            open_id,
+                            index: index as u32,
+                        });
+                        PromptFocus::end(PROMPT_INPUT_ID);
+                    }
+                },
                 on_dismiss: move |()| {
                     let _ = send(&CommandPaletteMenuDismissRequest { open_id });
                 },
@@ -61,7 +67,13 @@ pub fn CommandComposerMenus(
                     });
                 },
                 on_select: move |(_index, model): (usize, vmux_api::session::ModelOptionEntry)| {
-                    selection.model(&models, &model.id);
+                    if let Some(index) = models.iter().position(|entry| entry.id == model.id) {
+                        let _ = send(&CommandPaletteMenuActivateRequest {
+                            open_id,
+                            index: index as u32,
+                        });
+                        PromptFocus::end(PROMPT_INPUT_ID);
+                    }
                 },
                 on_dismiss: move |()| {
                     let _ = send(&CommandPaletteMenuDismissRequest { open_id });
@@ -81,7 +93,13 @@ pub fn CommandComposerMenus(
                     });
                 },
                 on_select: move |mode: vmux_api::protocol::AcpModeOption| {
-                    selection.permission(&modes, &mode.id);
+                    if let Some(index) = modes.iter().position(|entry| entry.id == mode.id) {
+                        let _ = send(&CommandPaletteMenuActivateRequest {
+                            open_id,
+                            index: index as u32,
+                        });
+                        PromptFocus::end(PROMPT_INPUT_ID);
+                    }
                 },
                 on_dismiss: move |()| {
                     let _ = send(&CommandPaletteMenuDismissRequest { open_id });
@@ -100,8 +118,30 @@ pub fn CommandComposerMenus(
                         index: index as u32,
                     });
                 },
-                on_pick: move |pick| selection.project(&projects, &pick),
-                on_choose_another: move |()| selection.activate(project_count),
+                on_pick: move |pick: ProjectPick| {
+                    let mut index = 0;
+                    for project in &projects {
+                        if project.depth != 0 {
+                            continue;
+                        }
+                        if project.path == pick.project {
+                            let _ = send(&CommandPaletteMenuActivateRequest {
+                                open_id,
+                                index: index as u32,
+                            });
+                            PromptFocus::end(PROMPT_INPUT_ID);
+                            return;
+                        }
+                        index += 1;
+                    }
+                },
+                on_choose_another: move |()| {
+                    let _ = send(&CommandPaletteMenuActivateRequest {
+                        open_id,
+                        index: project_count as u32,
+                    });
+                    PromptFocus::end(PROMPT_INPUT_ID);
+                },
                 on_dismiss: move |()| {
                     let _ = send(&CommandPaletteMenuDismissRequest { open_id });
                 },
@@ -120,7 +160,17 @@ pub fn CommandComposerMenus(
                         index: index as u32,
                     });
                 },
-                on_pick: move |pick| selection.branch(&branches, &pick),
+                on_pick: move |pick: ProjectPick| {
+                    if let Some(index) = branches.iter().position(|branch| {
+                        branch.branch == pick.branch && branch.checkout == pick.checkout
+                    }) {
+                        let _ = send(&CommandPaletteMenuActivateRequest {
+                            open_id,
+                            index: index as u32,
+                        });
+                        PromptFocus::end(PROMPT_INPUT_ID);
+                    }
+                },
                 on_dismiss: move |()| {
                     let _ = send(&CommandPaletteMenuDismissRequest { open_id });
                 },

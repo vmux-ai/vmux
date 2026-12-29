@@ -17,32 +17,6 @@ pub struct TabStripItem {
     pub active: bool,
 }
 
-impl TabStripItem {
-    pub fn resolve_active_id(items: &[Self], active_id: Option<&str>) -> Option<String> {
-        if let Some(id) = active_id
-            && items.iter().any(|item| item.id == id)
-        {
-            return Some(id.to_string());
-        }
-        items
-            .iter()
-            .find(|item| item.active)
-            .or_else(|| items.first())
-            .map(|item| item.id.clone())
-    }
-
-    pub fn reorder_target(len: usize, from: usize, delta: isize) -> Option<usize> {
-        if from >= len || len < 2 {
-            return None;
-        }
-        let next = from as isize + delta;
-        if next < 0 || next as usize >= len {
-            return None;
-        }
-        Some(next as usize)
-    }
-}
-
 #[component]
 pub fn TabStrip(
     items: Vec<TabStripItem>,
@@ -61,7 +35,17 @@ pub fn TabStrip(
     } else {
         aria_label
     };
-    let current_active = TabStripItem::resolve_active_id(&items, active_id.as_deref());
+    let current_active = active_id
+        .as_deref()
+        .filter(|id| items.iter().any(|item| item.id == *id))
+        .map(str::to_string)
+        .or_else(|| {
+            items
+                .iter()
+                .find(|item| item.active)
+                .or_else(|| items.first())
+                .map(|item| item.id.clone())
+        });
     let tab_ids: Vec<String> = items.iter().map(|item| item.id.clone()).collect();
 
     rsx! {
@@ -169,8 +153,11 @@ fn TabStripTab(
                             _ => None,
                         };
                         if let Some(step) = delta
-                            && let Some(target) =
-                                TabStripItem::reorder_target(tab_ids.len(), index, step)
+                            && tab_ids.len() >= 2
+                            && index < tab_ids.len()
+                            && let Some(target) = index
+                                .checked_add_signed(step)
+                                .filter(|&next| next < tab_ids.len())
                         {
                             event.prevent_default();
                             handler.call((index, target));

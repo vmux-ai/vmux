@@ -1,6 +1,6 @@
 use crate::cn::cn;
 use crate::components::data_table::model::{
-    DataTableColumn, DataTableRow, SortDirection, SortSpec,
+    DataTableAlign, DataTableColumn, DataTableRow, SortDirection, SortSpec,
 };
 use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
@@ -103,6 +103,11 @@ pub(super) fn DataTableHeader(
                             Some(SortDirection::Descending) => "↓",
                             None => "",
                         };
+                        let (justify_class, text_class) = match column.align {
+                            DataTableAlign::Left => ("justify-start", "text-left"),
+                            DataTableAlign::Center => ("justify-center", "text-center"),
+                            DataTableAlign::Right => ("justify-end", "text-right"),
+                        };
                         let current_sort = sort.clone();
                         rsx! {
                             div {
@@ -111,8 +116,8 @@ pub(super) fn DataTableHeader(
                                 aria_sort,
                                 class: cn([
                                     "flex items-center truncate pr-2",
-                                    column.align.justify_class(),
-                                    column.align.text_class(),
+                                    justify_class,
+                                    text_class,
                                     column.width_class.as_str(),
                                 ]),
                                 if column.sortable && on_sort_change.is_some() {
@@ -122,7 +127,22 @@ pub(super) fn DataTableHeader(
                                         class: "inline-flex max-w-full cursor-pointer items-center gap-1 transition-colors hover:text-foreground",
                                         onclick: move |_| {
                                             if let Some(handler) = on_sort_change {
-                                                handler.call(SortSpec::toggle(current_sort.as_ref(), &col_id));
+                                                let next = match current_sort.as_ref() {
+                                                    Some(spec) if spec.column_id == col_id => {
+                                                        match spec.direction {
+                                                            SortDirection::Ascending => Some(SortSpec {
+                                                                column_id: col_id.clone(),
+                                                                direction: SortDirection::Descending,
+                                                            }),
+                                                            SortDirection::Descending => None,
+                                                        }
+                                                    }
+                                                    _ => Some(SortSpec {
+                                                        column_id: col_id.clone(),
+                                                        direction: SortDirection::Ascending,
+                                                    }),
+                                                };
+                                                handler.call(next);
                                             }
                                         },
                                         span { class: "truncate", "{column.label}" }
@@ -198,7 +218,11 @@ pub(super) fn DataTableRowView(
                     role: "cell",
                     class: cn([
                         "truncate pr-2",
-                        column.align.text_class(),
+                        match column.align {
+                            DataTableAlign::Left => "text-left",
+                            DataTableAlign::Center => "text-center",
+                            DataTableAlign::Right => "text-right",
+                        },
                         column.width_class.as_str(),
                     ]),
                     "{row.cells.get(col_idx).map(String::as_str).unwrap_or_default()}"

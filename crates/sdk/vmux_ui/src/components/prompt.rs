@@ -45,34 +45,10 @@ pub enum PromptSelectionMode {
     Multiple,
 }
 
-impl PromptSelectionMode {
-    fn input_type(self) -> &'static str {
-        match self {
-            Self::Single => "radio",
-            Self::Multiple => "checkbox",
-        }
-    }
-}
-
 #[derive(Clone, PartialEq)]
 pub struct PromptSelectionChange {
     pub value: String,
     pub mode: PromptSelectionMode,
-}
-
-impl PromptSelectionChange {
-    pub fn apply(self, selected: &mut Vec<String>) {
-        if self.mode == PromptSelectionMode::Single {
-            selected.clear();
-            selected.push(self.value);
-            return;
-        }
-        if let Some(index) = selected.iter().position(|value| value == &self.value) {
-            selected.remove(index);
-        } else {
-            selected.push(self.value);
-        }
-    }
 }
 
 #[component]
@@ -157,7 +133,7 @@ pub fn PromptSelection(
                                     }
                                 }
                                 input {
-                                    r#type: mode.input_type(),
+                                    r#type: if mode == PromptSelectionMode::Single { "radio" } else { "checkbox" },
                                     name: name.clone(),
                                     value: option.value.clone(),
                                     aria_label: option.label.clone(),
@@ -283,7 +259,18 @@ mod tests {
                         PromptOption { value: "unavailable".into(), label: "Unavailable".into(), disabled: true, ..Default::default() },
                     ],
                     on_change: move |change: PromptSelectionChange| {
-                        change.apply(&mut selected.write());
+                        let mut current = selected.write();
+                        if change.mode == PromptSelectionMode::Single {
+                            current.clear();
+                            current.push(change.value);
+                        } else if let Some(index) =
+                            current.iter().position(|value| value == &change.value)
+                        {
+                            current.remove(index);
+                        } else {
+                            current.push(change.value);
+                        }
+                        drop(current);
                         changed.borrow_mut().push(("select".into(), selected()));
                     },
                 }

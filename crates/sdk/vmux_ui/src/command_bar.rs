@@ -304,7 +304,13 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
             }
 
             let wanted = match projection.history_recalling {
-                true => PromptHistoryDirection::from_menu(direction),
+                true => direction.map(|next| {
+                    if next {
+                        PromptHistoryDirection::Newer
+                    } else {
+                        PromptHistoryDirection::Older
+                    }
+                }),
                 false => {
                     let (start, end) = DomSelection::in_field(PROMPT_INPUT_ID);
                     let entering = go_up && projection.selected == 0;
