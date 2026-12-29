@@ -1,4 +1,4 @@
-use vmux_i18n::{DEFAULT_LOCALE, Locale};
+use vmux_i18n::Locale;
 
 use super::{MenuSection, MenuSurface, ResolvedMenuItem, ResolvedMenuItemKind};
 
@@ -41,71 +41,60 @@ pub(super) struct TreeInsert<'a> {
     pub(super) sequence: usize,
 }
 
-impl TreeNode {
-    pub(super) fn english_locale() -> Locale {
-        Locale::from(DEFAULT_LOCALE)
-    }
-
-    pub(super) fn insert(
-        &mut self,
-        insert: TreeInsert<'_>,
-        locales: TreeLocales<'_>,
-        item: ResolvedMenuItem,
-    ) {
-        let mut current = self;
-        let path = if insert.surface == MenuSurface::CommandPalette {
-            &[][..]
-        } else {
-            insert.path
-        };
-        for (index, segment) in path.iter().enumerate() {
-            let message_id = GroupMessageId::from((
-                segment.as_str(),
-                index,
-                insert.path_message_ids,
-                locales.english,
-            ))
-            .0;
-            let label = match &message_id {
-                Some(id) => locales.locale.translate(id),
-                None => segment.clone(),
+impl<'a> From<(TreeLocales<'a>, Vec<(TreeInsert<'a>, ResolvedMenuItem)>)> for TreeNode {
+    fn from(
+        (locales, inserts): (TreeLocales<'a>, Vec<(TreeInsert<'a>, ResolvedMenuItem)>),
+    ) -> Self {
+        let mut root = Self::default();
+        for (insert, item) in inserts {
+            let mut current = &mut root;
+            let path = if insert.surface == MenuSurface::CommandPalette {
+                &[][..]
+            } else {
+                insert.path
             };
-            let position = current
-                .submenus
-                .iter()
-                .position(|submenu| submenu.key == *segment);
-            let next_index = match position {
-                Some(existing) => existing,
-                None => {
-                    current.submenus.push(SubmenuNode {
-                        key: segment.clone(),
-                        label,
-                        message_id,
-                        section: MenuSection::default(),
-                        order: 0,
-                        sequence: insert.sequence,
-                        tree: Self::default(),
-                    });
-                    current.submenus.len() - 1
-                }
-            };
-            current = &mut current.submenus[next_index].tree;
+            for (index, segment) in path.iter().enumerate() {
+                let message_id = GroupMessageId::from((
+                    segment.as_str(),
+                    index,
+                    insert.path_message_ids,
+                    locales.english,
+                ))
+                .0;
+                let label = match &message_id {
+                    Some(id) => locales.locale.translate(id),
+                    None => segment.clone(),
+                };
+                let position = current
+                    .submenus
+                    .iter()
+                    .position(|submenu| submenu.key == *segment);
+                let next_index = match position {
+                    Some(existing) => existing,
+                    None => {
+                        current.submenus.push(SubmenuNode {
+                            key: segment.clone(),
+                            label,
+                            message_id,
+                            section: MenuSection::default(),
+                            order: 0,
+                            sequence: insert.sequence,
+                            tree: Self::default(),
+                        });
+                        current.submenus.len() - 1
+                    }
+                };
+                current = &mut current.submenus[next_index].tree;
+            }
+            current.entries.push(TreeEntry {
+                section: insert.section,
+                order: insert.order,
+                sequence: insert.sequence,
+                item,
+                nested: None,
+            });
         }
-        current.entries.push(TreeEntry {
-            section: insert.section,
-            order: insert.order,
-            sequence: insert.sequence,
-            item,
-            nested: None,
-        });
-    }
-
-    fn has_commands(&self) -> bool {
-        !self.entries.is_empty()
-            || self
-                .submenus
-                .iter()
-                .any(|submenu| submenu.tree.has_commands())
+        root
     }
 }
 
@@ -118,7 +107,16 @@ impl From<TreeNode> for FlattenedMenu {
         while let Some((parent, node)) = stack.pop() {
             let mut combined = node.entries;
             for submenu in node.submenus {
-                if !submenu.tree.has_commands() {
+                let mut check = vec![&submenu.tree];
+                let mut has_commands = false;
+                while let Some(candidate) = check.pop() {
+                    if !candidate.entries.is_empty() {
+                        has_commands = true;
+                        break;
+                    }
+                    check.extend(candidate.submenus.iter().map(|child| &child.tree));
+                }
+                if !has_commands {
                     continue;
                 }
                 combined.push(TreeEntry {

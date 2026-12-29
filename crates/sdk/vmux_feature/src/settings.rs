@@ -367,8 +367,8 @@ pub struct SettingsSectionDescriptor {
     pub restricted_update: fn(&Map<String, Value>, &Map<String, Value>) -> bool,
 }
 
-impl SettingsSectionDescriptor {
-    pub fn of<T: SettingsSection>() -> Self {
+impl<T: SettingsSection> From<PhantomData<T>> for SettingsSectionDescriptor {
+    fn from(_: PhantomData<T>) -> Self {
         Self {
             type_id: TypeId::of::<T>(),
             key: T::KEY,
@@ -427,7 +427,9 @@ impl SettingsSectionDescriptor {
             },
         }
     }
+}
 
+impl SettingsSectionDescriptor {
     pub fn owns_key(&self, key: &str) -> bool {
         match self.key {
             Some(owned) => owned == key,
@@ -489,7 +491,7 @@ impl<T: SettingsSection> Plugin for SettingsSectionPlugin<T> {
     fn build(&self, app: &mut App) {
         T::ensure_in(app.world_mut());
         let world = app.world_mut();
-        let descriptor = SettingsSectionDescriptor::of::<T>();
+        let descriptor = SettingsSectionDescriptor::from(PhantomData::<T>);
         let entity = world
             .query_filtered::<Entity, With<SettingsRegistry>>()
             .iter(world)
@@ -627,12 +629,14 @@ mod tests {
             .set(&mut root, serde_json::json!(99))
             .unwrap();
         assert_eq!(root["matrix"][0][1], serde_json::json!(99));
+        let nested = SettingsPath::try_from("nested.leaf").unwrap();
+        assert_eq!(nested.top_key(), Some("nested"));
         assert_eq!(
-            SettingsPath::try_from("nested.leaf")
-                .unwrap()
-                .get(&root)
-                .cloned(),
-            Some(serde_json::json!("a"))
+            nested.0,
+            vec![
+                SettingsPathStep::Field("nested".to_string()),
+                SettingsPathStep::Field("leaf".to_string()),
+            ]
         );
         assert!(SettingsPath::try_from("").is_err());
         assert!(SettingsPath::try_from("foo[").is_err());

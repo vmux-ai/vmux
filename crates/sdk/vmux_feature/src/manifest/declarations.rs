@@ -42,7 +42,7 @@ pub struct Command {
     pub accelerator: Option<String>,
     #[serde(default)]
     pub hidden: bool,
-    #[serde(default = "Command::native_menu")]
+    #[serde(default)]
     pub native_menu: bool,
     #[serde(default)]
     pub shortcut_label: Option<String>,
@@ -56,12 +56,6 @@ pub struct Command {
     pub flag: Option<String>,
 }
 
-impl Command {
-    fn native_menu() -> bool {
-        false
-    }
-}
-
 #[derive(Clone, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct CommandToolbar {
@@ -71,41 +65,87 @@ pub struct CommandToolbar {
 }
 
 #[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(from = "CommandBarEntryWire")]
 pub struct CommandBarEntry {
     pub id: String,
     pub title: String,
-    #[serde(default)]
     pub title_message_id: String,
-    #[serde(default)]
     pub subtitle: String,
-    #[serde(default)]
     pub subtitle_message_id: String,
-    #[serde(default)]
     pub detail: String,
-    #[serde(default)]
     pub leading: String,
-    #[serde(default)]
     pub trailing: String,
-    #[serde(default)]
     pub badge: String,
-    #[serde(default)]
     pub url: String,
-    #[serde(default)]
     pub query_prefix: String,
-    #[serde(default)]
     pub value: String,
-    #[serde(default)]
     pub keywords: Vec<String>,
-    #[serde(default)]
     pub rank: i32,
-    #[serde(default = "CommandBarEntry::close")]
     pub close: bool,
 }
 
-impl CommandBarEntry {
-    fn close() -> bool {
-        true
+#[derive(Deserialize)]
+#[serde(transparent)]
+struct DefaultTrue(bool);
+
+impl Default for DefaultTrue {
+    fn default() -> Self {
+        Self(true)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CommandBarEntryWire {
+    id: String,
+    title: String,
+    #[serde(default)]
+    title_message_id: String,
+    #[serde(default)]
+    subtitle: String,
+    #[serde(default)]
+    subtitle_message_id: String,
+    #[serde(default)]
+    detail: String,
+    #[serde(default)]
+    leading: String,
+    #[serde(default)]
+    trailing: String,
+    #[serde(default)]
+    badge: String,
+    #[serde(default)]
+    url: String,
+    #[serde(default)]
+    query_prefix: String,
+    #[serde(default)]
+    value: String,
+    #[serde(default)]
+    keywords: Vec<String>,
+    #[serde(default)]
+    rank: i32,
+    #[serde(default)]
+    close: DefaultTrue,
+}
+
+impl From<CommandBarEntryWire> for CommandBarEntry {
+    fn from(wire: CommandBarEntryWire) -> Self {
+        Self {
+            id: wire.id,
+            title: wire.title,
+            title_message_id: wire.title_message_id,
+            subtitle: wire.subtitle,
+            subtitle_message_id: wire.subtitle_message_id,
+            detail: wire.detail,
+            leading: wire.leading,
+            trailing: wire.trailing,
+            badge: wire.badge,
+            url: wire.url,
+            query_prefix: wire.query_prefix,
+            value: wire.value,
+            keywords: wire.keywords,
+            rank: wire.rank,
+            close: wire.close.0,
+        }
     }
 }
 
@@ -194,29 +234,36 @@ pub struct Tool {
     pub flag: Option<String>,
 }
 
-impl Tool {
-    pub fn validate(&self) -> Result<(), ManifestError> {
-        if let Some(group) = &self.group
+pub(super) struct ValidTool;
+
+impl TryFrom<&Tool> for ValidTool {
+    type Error = ManifestError;
+
+    fn try_from(tool: &Tool) -> Result<Self, Self::Error> {
+        if let Some(group) = &tool.group
             && group.trim().is_empty()
         {
             return Err(ManifestError::InvalidTool(format!(
                 "tool {} has empty group",
-                self.name
+                tool.name
             )));
         }
-        if let Some(flag) = &self.flag
+        if let Some(flag) = &tool.flag
             && !Declaration::is_valid_key(flag)
         {
             return Err(ManifestError::InvalidTool(format!(
                 "invalid tool flag key {flag} for {}",
-                self.name
+                tool.name
             )));
         }
-        self.input_schema.validate().map_err(|error| {
+        tool.input_schema.validate().map_err(|error| {
             ManifestError::InvalidTool(format!("invalid tool input schema: {error}"))
-        })
+        })?;
+        Ok(Self)
     }
+}
 
+impl Tool {
     pub fn resolved_group(&self) -> String {
         if let Some(group) = self
             .group
@@ -299,31 +346,6 @@ impl PaneContext {
             Self::Simulator => trimmed.starts_with("vmux://simulator/"),
         }
     }
-
-    pub fn matches_any(
-        contexts: &[Self],
-        patterns: &[String],
-        url: &str,
-        default_web: bool,
-    ) -> bool {
-        if contexts.is_empty() && patterns.is_empty() {
-            return default_web && Self::Web.matches_url(url);
-        }
-        if contexts.iter().any(|context| context.matches_url(url)) {
-            return true;
-        }
-        patterns.iter().any(|pattern| {
-            let pattern = pattern.trim();
-            if pattern.is_empty() {
-                return false;
-            }
-            if let Some(prefix) = pattern.strip_suffix('*') {
-                url.starts_with(prefix)
-            } else {
-                url == pattern || url.starts_with(pattern)
-            }
-        })
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -352,7 +374,20 @@ pub struct PaneToolAction {
 
 impl PaneToolAction {
     pub fn matches_url(&self, url: &str) -> bool {
-        PaneContext::matches_any(&self.contexts, &self.url_patterns, url, false)
+        if self.contexts.iter().any(|context| context.matches_url(url)) {
+            return true;
+        }
+        self.url_patterns.iter().any(|pattern| {
+            let pattern = pattern.trim();
+            if pattern.is_empty() {
+                return false;
+            }
+            if let Some(prefix) = pattern.strip_suffix('*') {
+                url.starts_with(prefix)
+            } else {
+                url == pattern || url.starts_with(pattern)
+            }
+        })
     }
 }
 
@@ -400,43 +435,53 @@ pub struct AgentWorkflow {
     pub prompt: String,
 }
 
-impl AgentWorkflow {
-    pub fn validate(&self) -> Result<(), ManifestError> {
-        if self.id.trim().is_empty() {
+pub(super) struct ValidAgentWorkflow;
+
+impl TryFrom<&AgentWorkflow> for ValidAgentWorkflow {
+    type Error = ManifestError;
+
+    fn try_from(workflow: &AgentWorkflow) -> Result<Self, Self::Error> {
+        if workflow.id.trim().is_empty() {
             return Err(ManifestError::InvalidWorkflow(
                 "workflow requires an id".into(),
             ));
         }
-        let slash = self.slash.trim();
+        let slash = workflow.slash.trim();
         if slash.is_empty() || slash.chars().any(char::is_whitespace) || slash.starts_with('/') {
             return Err(ManifestError::InvalidWorkflow(format!(
                 "workflow {} has invalid slash name",
-                self.id
+                workflow.id
             )));
         }
-        if self.title.trim().is_empty() {
+        if workflow.title.trim().is_empty() {
             return Err(ManifestError::InvalidWorkflow(format!(
                 "workflow {} requires a title",
-                self.id
+                workflow.id
             )));
         }
-        if self.prompt.trim().is_empty() {
+        if workflow.prompt.trim().is_empty() {
             return Err(ManifestError::InvalidWorkflow(format!(
                 "workflow {} requires a prompt",
-                self.id
+                workflow.id
             )));
         }
-        for tool in self.default_tools.iter().chain(self.optional_tools.iter()) {
+        for tool in workflow
+            .default_tools
+            .iter()
+            .chain(workflow.optional_tools.iter())
+        {
             if tool.trim().is_empty() {
                 return Err(ManifestError::InvalidWorkflow(format!(
                     "workflow {} has empty tool name",
-                    self.id
+                    workflow.id
                 )));
             }
         }
-        Ok(())
+        Ok(Self)
     }
+}
 
+impl AgentWorkflow {
     pub fn has_surface(&self, surface: WorkflowSurface) -> bool {
         self.surfaces.contains(&surface)
     }
@@ -447,6 +492,22 @@ impl AgentWorkflow {
     }
 
     pub fn matches_url(&self, url: &str) -> bool {
-        PaneContext::matches_any(&self.contexts, &self.url_patterns, url, true)
+        if self.contexts.is_empty() && self.url_patterns.is_empty() {
+            return PaneContext::Web.matches_url(url);
+        }
+        if self.contexts.iter().any(|context| context.matches_url(url)) {
+            return true;
+        }
+        self.url_patterns.iter().any(|pattern| {
+            let pattern = pattern.trim();
+            if pattern.is_empty() {
+                return false;
+            }
+            if let Some(prefix) = pattern.strip_suffix('*') {
+                url.starts_with(prefix)
+            } else {
+                url == pattern || url.starts_with(pattern)
+            }
+        })
     }
 }

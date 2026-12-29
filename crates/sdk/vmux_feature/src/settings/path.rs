@@ -114,17 +114,6 @@ impl SettingsPath {
         }
     }
 
-    pub fn get<'a>(&self, root: &'a Value) -> Option<&'a Value> {
-        let mut cursor = root;
-        for step in &self.0 {
-            cursor = match step {
-                SettingsPathStep::Field(name) => cursor.get(name)?,
-                SettingsPathStep::Index(idx) => cursor.get(*idx)?,
-            };
-        }
-        Some(cursor)
-    }
-
     pub fn set(&self, root: &mut Value, value: Value) -> Result<(), SettingsPathError> {
         let (last, parents) = self.0.split_last().ok_or(SettingsPathError::Empty)?;
         let mut cursor = root;

@@ -19,7 +19,7 @@ use vmux_api::flag::Declaration;
 #[cfg(feature = "ecs")]
 use vmux_api::flag::FlagDeclarations;
 
-use crate::cli::CliManifest;
+use crate::cli::{CliManifest, ValidCliManifest};
 #[cfg(feature = "ecs")]
 pub use crate::composition::{CompositionPlugin, Profile};
 #[cfg(feature = "hosting")]
@@ -37,6 +37,12 @@ pub use error::ManifestError;
 pub use menu_bar::{MenuBarItem, MenuBarLeaf, MenuBarPredefined, MenuBarSection};
 pub use pages::{Page, PagePlacement, PageReuse, PageSplitAxis, PageSplitPreference};
 
+use declarations::{ValidAgentWorkflow, ValidTool};
+use demos::ValidDemoManifest;
+#[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
+pub(crate) use pages::PageAssetHost;
+pub(crate) use pages::PageBuiltinIcon;
+use pages::ValidPage;
 mod declarations;
 mod demos;
 mod error;
@@ -171,7 +177,9 @@ impl<'a> FromIterator<&'a FeatureManifest> for AddressOptions {
                 let Some(order) = page.bookmark else {
                     continue;
                 };
-                let icon = page.builtin_icon().expect("validated page icon");
+                let icon = PageBuiltinIcon::try_from(page)
+                    .expect("validated page icon")
+                    .0;
                 entries.push((
                     order,
                     AddressOption {
@@ -244,7 +252,7 @@ impl TryFrom<&FeatureManifest> for ValidFeatureManifest {
             }
         }
         for (index, page) in manifest.pages.iter().enumerate() {
-            page.validate()?;
+            ValidPage::try_from(page)?;
             if manifest.pages[..index].iter().any(|p| p.url == page.url) {
                 return Err(fail(format!("duplicate page route {}", page.url)));
             }
@@ -267,10 +275,10 @@ impl TryFrom<&FeatureManifest> for ValidFeatureManifest {
             menu_bar::ValidMenuBarSection::try_from(section)?;
         }
         for tool in &manifest.tools {
-            tool.validate()?;
+            ValidTool::try_from(tool)?;
         }
         for (index, workflow) in manifest.workflows.iter().enumerate() {
-            workflow.validate()?;
+            ValidAgentWorkflow::try_from(workflow)?;
             if manifest.workflows[..index]
                 .iter()
                 .any(|p| p.id == workflow.id || p.slash == workflow.slash)
@@ -282,13 +290,13 @@ impl TryFrom<&FeatureManifest> for ValidFeatureManifest {
             }
         }
         for (index, demo) in manifest.demos.iter().enumerate() {
-            demo.validate()?;
+            ValidDemoManifest::try_from(demo)?;
             if manifest.demos[..index].iter().any(|p| p.slug == demo.slug) {
                 return Err(fail(format!("duplicate demo declaration {}", demo.slug)));
             }
         }
         if let Some(cli) = &manifest.cli {
-            cli.validate().map_err(fail)?;
+            ValidCliManifest::try_from(cli).map_err(fail)?;
         }
         Ok(Self)
     }

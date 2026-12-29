@@ -1,4 +1,4 @@
-use std::any::type_name;
+use std::any::{TypeId, type_name};
 use std::error::Error;
 use std::fmt;
 use std::sync::OnceLock;
@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 use vmux_ecs::page::PageManifest;
 
 use crate::manifest::{FeatureDeclaration, FeatureId, FeatureManifest, Page};
-use crate::page_binding::ResolvedPage;
+use crate::page_binding::ResolvedPageRef;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BindingError {
@@ -125,23 +125,34 @@ impl<M: 'static> FeaturePageBinding<M> {
     }
 
     pub fn permissions(&self) -> Result<&'static [&'static str], BindingError> {
-        Ok(ResolvedPage::for_declaration::<M>(self.declaration()?).permissions)
+        Ok(
+            ResolvedPageRef::from((TypeId::of::<M>(), self.declaration()?))
+                .0
+                .permissions,
+        )
     }
 
     #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
     pub fn manifest(&self) -> Result<&'static PageManifest, BindingError> {
-        ResolvedPage::for_declaration::<M>(self.declaration()?).manifest()
+        let resolved = ResolvedPageRef::from((TypeId::of::<M>(), self.declaration()?)).0;
+        match resolved
+            .host
+            .get_or_init(|| PageManifest::try_from(resolved))
+        {
+            Ok(manifest) => Ok(manifest),
+            Err(error) => Err(error.clone()),
+        }
     }
 }
 
 #[derive(Clone, Copy)]
 pub struct PageBindingRegistration {
-    owner: fn() -> FeatureId,
-    source: &'static str,
-    cache: fn() -> &'static OnceLock<FeatureManifest>,
-    type_name: fn() -> &'static str,
-    selector: Option<&'static str>,
-    states: &'static [&'static str],
+    pub owner: fn() -> FeatureId,
+    pub source: &'static str,
+    pub cache: fn() -> &'static OnceLock<FeatureManifest>,
+    pub type_name: fn() -> &'static str,
+    pub selector: Option<&'static str>,
+    pub states: &'static [&'static str],
 }
 
 impl PageBindingRegistration {
@@ -159,69 +170,14 @@ impl PageBindingRegistration {
             states,
         }
     }
-
-    pub fn declaration(&self) -> &'static FeatureManifest {
-        (self.cache)().get_or_init(|| FeatureManifest::parse(self.source))
-    }
-
-    pub fn validate_owner(
-        &self,
-        owner: FeatureId,
-        manifest: &FeatureManifest,
-    ) -> Result<(), BindingError> {
-        if (self.owner)() != owner {
-            return Ok(());
-        }
-        let cached = self.declaration();
-        if manifest.pages != cached.pages {
-            return Err(BindingError::StalePageBindings);
-        }
-        let page = match self.selector {
-            None => cached.pages.first().ok_or(BindingError::NoPages {
-                feature: (self.type_name)(),
-            })?,
-            Some(selector) => {
-                let mut selected = None;
-                for page in &cached.pages {
-                    if page.name != selector {
-                        continue;
-                    }
-                    if selected.is_some() {
-                        return Err(BindingError::DuplicatePage {
-                            feature: (self.type_name)(),
-                            selector,
-                        });
-                    }
-                    selected = Some(page);
-                }
-                selected.ok_or(BindingError::MissingPage {
-                    feature: (self.type_name)(),
-                    selector,
-                })?
-            }
-        };
-        for state in self.states {
-            if !page
-                .permissions
-                .iter()
-                .any(|permission| permission == state)
-            {
-                return Err(BindingError::UnpermittedUiState {
-                    page_url: page.url.clone(),
-                    state: (*state).to_string(),
-                });
-            }
-        }
-        Ok(())
-    }
 }
 
 #[derive(Clone, Copy)]
 pub struct CommandBindingRegistration {
-    owner: fn() -> FeatureId,
-    source: &'static str,
-    cache: fn() -> &'static OnceLock<FeatureManifest>,
-    selector: Option<&'static str>,
+    pub(crate) owner: fn() -> FeatureId,
+    pub(crate) source: &'static str,
+    pub(crate) cache: fn() -> &'static OnceLock<FeatureManifest>,
+    pub(crate) selector: Option<&'static str>,
 }
 
 impl CommandBindingRegistration {
@@ -229,28 +185,13 @@ impl CommandBindingRegistration {
         (self.owner)()
     }
 
-    pub const fn of<M: 'static>(
-        declaration: FeatureDeclaration<M>,
-        selector: Option<&'static str>,
-    ) -> Self {
-        Self {
-            owner: FeatureId::of::<M>,
-            source: declaration.source,
-            cache: declaration.cache,
-            selector,
-        }
-    }
-
-    pub fn declaration(&self) -> &'static FeatureManifest {
-        (self.cache)().get_or_init(|| FeatureManifest::parse(self.source))
-    }
-
     pub fn validate(&self) -> Result<(), BindingError> {
         let Some(selector) = self.selector else {
             return Ok(());
         };
+        let manifest = (self.cache)().get_or_init(|| FeatureManifest::parse(self.source));
         let mut matches = 0;
-        for command in &self.declaration().commands {
+        for command in &manifest.commands {
             if command.id == selector {
                 matches += 1;
             }
@@ -259,20 +200,6 @@ impl CommandBindingRegistration {
             return Err(BindingError::InvalidCommandCount { selector });
         }
         Ok(())
-    }
-
-    pub fn validate_owner(
-        &self,
-        owner: FeatureId,
-        manifest: &FeatureManifest,
-    ) -> Result<(), BindingError> {
-        if (self.owner)() != owner {
-            return Ok(());
-        }
-        if manifest.commands != self.declaration().commands {
-            return Err(BindingError::StaleCommandBindings);
-        }
-        self.validate()
     }
 }
 
@@ -334,7 +261,8 @@ impl bevy_app::Plugin for FeatureBindingPlugin {
         for registration in &self.pages {
             let materialized = RegisteredPageBinding {
                 owner: (registration.owner)(),
-                manifest: registration.declaration(),
+                manifest: (registration.cache)()
+                    .get_or_init(|| FeatureManifest::parse(registration.source)),
                 type_name: (registration.type_name)(),
                 selector: registration.selector,
                 states: registration.states,
@@ -355,7 +283,8 @@ impl bevy_app::Plugin for FeatureBindingPlugin {
         for registration in &self.commands {
             let materialized = RegisteredCommandBinding {
                 owner: (registration.owner)(),
-                manifest: registration.declaration(),
+                manifest: (registration.cache)()
+                    .get_or_init(|| FeatureManifest::parse(registration.source)),
                 selector: registration.selector,
             };
             let already_registered = app

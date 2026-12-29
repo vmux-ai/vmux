@@ -2,6 +2,7 @@ use std::cmp::Reverse;
 use std::collections::BTreeSet;
 use std::iter;
 use std::ops::{Deref, DerefMut};
+use std::slice;
 
 use bevy_ecs::component::Component;
 use serde::ser::SerializeStruct;
@@ -198,14 +199,6 @@ impl KeymapTable {
         });
     }
 
-    pub fn set_leader(&mut self, leader: &KeyCombo) {
-        for (_, binding) in &mut self.bindings {
-            if let Shortcut::Chord(prefix, _) = &mut binding.shortcut {
-                *prefix = *leader;
-            }
-        }
-    }
-
     pub fn conflicts(&self) -> Vec<KeymapConflict> {
         let mut found = BTreeSet::new();
         for (index, (_, left)) in self.bindings.iter().enumerate() {
@@ -254,18 +247,45 @@ pub struct KeymapView<'a> {
     keys: &'a BTreeSet<String>,
 }
 
-impl<'a> KeymapView<'a> {
-    fn applicable(&self) -> impl Iterator<Item = &'a Binding> + '_ {
-        self.keymap
-            .bindings()
-            .filter(|binding| match &binding.when {
-                Some(when) => when.matches_keys(self.keys),
-                None => true,
-            })
-    }
+pub struct ApplicableBindings<'a> {
+    iter: slice::Iter<'a, (Source, Binding)>,
+    keys: &'a BTreeSet<String>,
+}
 
+impl<'a> Iterator for ApplicableBindings<'a> {
+    type Item = &'a Binding;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        for (_, binding) in self.iter.by_ref() {
+            if let Some(when) = &binding.when
+                && !when
+                    .0
+                    .iter()
+                    .all(|term| self.keys.contains(&term.key) != term.negated)
+            {
+                continue;
+            }
+            return Some(binding);
+        }
+        None
+    }
+}
+
+impl<'a> IntoIterator for &KeymapView<'a> {
+    type Item = &'a Binding;
+    type IntoIter = ApplicableBindings<'a>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        ApplicableBindings {
+            iter: self.keymap.bindings.iter(),
+            keys: self.keys,
+        }
+    }
+}
+
+impl<'a> KeymapView<'a> {
     pub fn direct(&self, pressed: &KeyCombo) -> Option<String> {
-        self.applicable()
+        self.into_iter()
             .find_map(|binding| match &binding.shortcut {
                 Shortcut::Direct(combo)
                     if combo == pressed && self.keymap.recognizes(&binding.command) =>
@@ -277,7 +297,7 @@ impl<'a> KeymapView<'a> {
     }
 
     pub fn scoped(&self, pressed: &KeyCombo) -> Option<String> {
-        self.applicable()
+        self.into_iter()
             .filter(|binding| binding.when.is_some())
             .find_map(|binding| match &binding.shortcut {
                 Shortcut::Direct(combo)
@@ -290,39 +310,38 @@ impl<'a> KeymapView<'a> {
     }
 
     pub fn has_chord_prefix(&self, pressed: &KeyCombo) -> bool {
-        self.applicable().any(|binding| {
+        self.into_iter().any(|binding| {
             self.keymap.recognizes(&binding.command)
                 && matches!(&binding.shortcut, Shortcut::Chord(prefix, _) if prefix == pressed)
         })
     }
 
     pub fn chord(&self, prefix: &KeyCombo, pressed: &KeyCombo) -> Option<String> {
-        if let Some(command) = self.chord_exact(prefix, pressed) {
+        let lookup = |second: &KeyCombo| {
+            self.into_iter()
+                .find_map(|binding| match &binding.shortcut {
+                    Shortcut::Chord(bound_prefix, bound_second)
+                        if bound_prefix == prefix
+                            && bound_second == second
+                            && self.keymap.recognizes(&binding.command) =>
+                    {
+                        Some(binding.command.clone())
+                    }
+                    _ => None,
+                })
+        };
+        if let Some(command) = lookup(pressed) {
             return Some(command);
         }
         let inherited = pressed.chord_second_after(prefix);
         if inherited == *pressed {
             return None;
         }
-        self.chord_exact(prefix, &inherited)
-    }
-
-    fn chord_exact(&self, prefix: &KeyCombo, second: &KeyCombo) -> Option<String> {
-        self.applicable()
-            .find_map(|binding| match &binding.shortcut {
-                Shortcut::Chord(bound_prefix, bound_second)
-                    if bound_prefix == prefix
-                        && bound_second == second
-                        && self.keymap.recognizes(&binding.command) =>
-                {
-                    Some(binding.command.clone())
-                }
-                _ => None,
-            })
+        lookup(&inherited)
     }
 
     pub fn resolves(&self, shortcut: &Shortcut, command: &str) -> bool {
-        self.applicable()
+        self.into_iter()
             .find_map(|binding| {
                 if &binding.shortcut != shortcut {
                     return None;
@@ -336,7 +355,7 @@ impl<'a> KeymapView<'a> {
 
     pub fn claims(&self) -> KeyClaimsUiState {
         let mut keys: Vec<ClaimedKey> = Vec::new();
-        for binding in self.applicable() {
+        for binding in self {
             if !self.keymap.recognizes(&binding.command) {
                 continue;
             }

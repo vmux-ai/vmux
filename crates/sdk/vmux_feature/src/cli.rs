@@ -76,13 +76,16 @@ impl CliManifest {
             .transpose()
             .map_err(|error| CliManifestError::InvalidProviders(error.to_string()))
     }
+}
 
-    pub(crate) fn validate(&self) -> Result<(), String> {
-        Self::validate_commands(&self.commands)
-    }
+pub(crate) struct ValidCliManifest;
 
-    fn validate_commands(commands: &[CliCommandManifest]) -> Result<(), String> {
-        for command in commands {
+impl TryFrom<&CliManifest> for ValidCliManifest {
+    type Error = String;
+
+    fn try_from(manifest: &CliManifest) -> Result<Self, Self::Error> {
+        let mut stack: Vec<&CliCommandManifest> = manifest.commands.iter().collect();
+        while let Some(command) = stack.pop() {
             if let Some(tool) = &command.tool
                 && tool.trim().is_empty()
             {
@@ -120,9 +123,9 @@ impl CliManifest {
                     command.id
                 ));
             }
-            Self::validate_commands(&command.commands)?;
+            stack.extend(command.commands.iter());
         }
-        Ok(())
+        Ok(Self)
     }
 }
 

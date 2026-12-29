@@ -2,6 +2,7 @@ use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
 use bevy_input::keyboard::KeyCode;
+use vmux_i18n::{DEFAULT_LOCALE, Locale};
 
 use super::tree::{FlattenedMenu, TreeInsert, TreeLocales, TreeNode};
 use super::{
@@ -10,7 +11,7 @@ use super::{
 };
 use crate::command::definition::CommandDefinition;
 use crate::command::descriptor::LocalizedCommandName;
-use crate::command::shortcut::{Binding, KeyCombo, KeymapTable, Shortcut, Source};
+use crate::command::shortcut::{Binding, KeyCombo, KeymapTable, Shortcut, Source, When};
 
 impl From<MenuResolveInput<'_>> for ResolvedMenu {
     fn from(input: MenuResolveInput<'_>) -> Self {
@@ -20,33 +21,33 @@ impl From<MenuResolveInput<'_>> for ResolvedMenu {
                 .entry(definition.id.as_str())
                 .or_insert(definition);
         }
-        let candidates = CandidatePool::from((&input, &definitions)).deduplicate();
-        let english = TreeNode::english_locale();
+        let candidates = CandidatePool::from((&input, &definitions)).0;
+        let english = Locale::from(DEFAULT_LOCALE);
         let locales = TreeLocales {
             english: &english,
             locale: input.locale,
         };
-        let mut root = TreeNode::default();
+        let mut inserts = Vec::with_capacity(candidates.len());
 
-        for candidate in candidates {
+        for candidate in &candidates {
             let definition = definitions
                 .get(candidate.contribution.command_id.as_str())
                 .copied();
             let resolved =
                 ResolvedCommandItem::from((&candidate.contribution, definition, &input)).0;
-            root.insert(
+            inserts.push((
                 TreeInsert {
                     surface: input.surface,
                     path: &candidate.contribution.path,
                     path_message_ids: &candidate.contribution.path_message_ids,
-                    section: candidate.contribution.section,
+                    section: candidate.contribution.section.clone(),
                     order: candidate.contribution.order,
                     sequence: candidate.sequence,
                 },
-                locales,
                 resolved,
-            );
+            ));
         }
+        let root = TreeNode::from((locales, inserts));
 
         Self {
             surface: Some(input.surface),
@@ -111,58 +112,40 @@ impl From<(&MenuResolveInput<'_>, &HashMap<&str, &CommandDefinition>)> for Candi
             }
         }
 
-        Self(candidates)
-    }
-}
-
-impl CandidatePool {
-    fn deduplicate(self) -> Vec<Candidate> {
         let mut winners: HashMap<String, Candidate> = HashMap::new();
         let mut anonymous = Vec::new();
-
-        for candidate in self.0 {
+        for candidate in candidates {
             if candidate.contribution.command_id.is_empty() {
                 anonymous.push(candidate);
                 continue;
             }
             let key = candidate.contribution.command_id.clone();
-            match winners.get(&key) {
-                Some(existing) if !Self::outranks(&candidate, existing) => {}
-                _ => {
-                    winners.insert(key, candidate);
+            let outranks = match winners.get(&key) {
+                None => true,
+                Some(existing) => {
+                    let rank = |entry: &Candidate| {
+                        (
+                            entry.explicit,
+                            entry
+                                .contribution
+                                .when
+                                .as_ref()
+                                .map_or(0, When::specificity),
+                            Reverse(entry.contribution.section.order),
+                            Reverse(entry.contribution.order),
+                            Reverse(entry.sequence),
+                        )
+                    };
+                    rank(&candidate) > rank(existing)
                 }
+            };
+            if outranks {
+                winners.insert(key, candidate);
             }
         }
-
         let mut result: Vec<Candidate> = winners.into_values().chain(anonymous).collect();
         result.sort_by_key(|candidate| candidate.sequence);
-        result
-    }
-
-    fn outranks(candidate: &Candidate, existing: &Candidate) -> bool {
-        let candidate_spec = candidate
-            .contribution
-            .when
-            .as_ref()
-            .map_or(0, |when| when.specificity());
-        let existing_spec = existing
-            .contribution
-            .when
-            .as_ref()
-            .map_or(0, |when| when.specificity());
-        (
-            candidate.explicit,
-            candidate_spec,
-            Reverse(candidate.contribution.section.order),
-            Reverse(candidate.contribution.order),
-            Reverse(candidate.sequence),
-        ) > (
-            existing.explicit,
-            existing_spec,
-            Reverse(existing.contribution.section.order),
-            Reverse(existing.contribution.order),
-            Reverse(existing.sequence),
-        )
+        Self(result)
     }
 }
 
@@ -190,7 +173,10 @@ impl
             return Self(false);
         }
         if let Some(when) = &contribution.when
-            && !when.matches_keys(&input.context.keys)
+            && !when
+                .0
+                .iter()
+                .all(|term| input.context.keys.contains(&term.key) != term.negated)
         {
             return Self(false);
         }
@@ -238,19 +224,23 @@ impl
         let icon = contribution
             .icon_override
             .or_else(|| definition.and_then(|def| def.toolbar.map(|toolbar| toolbar.icon)));
-        let enabled = !contribution
-            .disabled_when
-            .as_ref()
-            .is_some_and(|when| when.matches_keys(&input.context.keys))
-            && !input
-                .context
-                .disabled_commands
-                .contains(&contribution.command_id);
+        let enabled = !contribution.disabled_when.as_ref().is_some_and(|when| {
+            when.0
+                .iter()
+                .all(|term| input.context.keys.contains(&term.key) != term.negated)
+        }) && !input
+            .context
+            .disabled_commands
+            .contains(&contribution.command_id);
         let checked =
             if let Some(&value) = input.context.checked_commands.get(&contribution.command_id) {
                 Some(value)
             } else if let Some(when) = &contribution.checked_when {
-                Some(when.matches_keys(&input.context.keys))
+                Some(
+                    when.0
+                        .iter()
+                        .all(|term| input.context.keys.contains(&term.key) != term.negated),
+                )
             } else if contribution.checkable {
                 Some(false)
             } else {
@@ -310,7 +300,10 @@ impl
                     continue;
                 }
                 if let Some(when) = &binding.when
-                    && !when.matches_keys(&context.keys)
+                    && !when
+                        .0
+                        .iter()
+                        .all(|term| context.keys.contains(&term.key) != term.negated)
                 {
                     continue;
                 }

@@ -96,15 +96,9 @@ pub struct CommandMessageBinding<T: Message + for<'a> TryFrom<&'a CommandInvocat
     PhantomData<fn() -> T>,
 );
 
-impl<T: Message + for<'a> TryFrom<&'a CommandInvocation>> CommandMessageBinding<T> {
-    pub fn new() -> Self {
-        Self(PhantomData)
-    }
-}
-
 impl<T: Message + for<'a> TryFrom<&'a CommandInvocation>> Default for CommandMessageBinding<T> {
     fn default() -> Self {
-        Self::new()
+        Self(PhantomData)
     }
 }
 
@@ -148,7 +142,12 @@ impl CommandBindingRegistration {
     {
         Self {
             type_id: TypeId::of::<T>,
-            feature: crate::CommandBindingRegistration::of(declaration, selector),
+            feature: crate::CommandBindingRegistration {
+                owner: FeatureId::of::<M>,
+                source: declaration.source,
+                cache: declaration.cache,
+                selector,
+            },
             attach: |entity, definition, commands| {
                 if let Ok(bundle) = T::try_from(definition.id.as_str()) {
                     commands.entity(entity).insert(bundle);
@@ -195,7 +194,7 @@ impl CommandMessageRegistration {
                 if T::try_from(&invocation).is_ok() {
                     commands
                         .entity(entity)
-                        .insert(CommandMessageBinding::<T>::new());
+                        .insert(CommandMessageBinding::<T>::default());
                 }
             },
         }
@@ -212,7 +211,7 @@ impl CommandMessageRegistration {
             attach: |entity, _, commands| {
                 commands
                     .entity(entity)
-                    .insert(CommandMessageBinding::<T>::new());
+                    .insert(CommandMessageBinding::<T>::default());
             },
         }
     }
