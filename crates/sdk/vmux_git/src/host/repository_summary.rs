@@ -56,22 +56,11 @@ struct SummaryState {
 #[derive(Component)]
 struct SummaryTask(GitTask<Result<RepositorySummary, String>>);
 
-impl SummaryState {
-    fn new(root: String, retained: Option<RepositorySummaryResult>) -> Self {
-        Self {
-            result: retained.unwrap_or(RepositorySummaryResult {
-                root,
-                loading: true,
-                ..Default::default()
-            }),
-            checked: None,
-        }
-    }
-}
+impl TryFrom<SummaryRoot> for RepositorySummary {
+    type Error = String;
 
-impl RepositorySummary {
-    fn read(root: String) -> Result<Self, String> {
-        let snapshot = RepositorySnapshot(Path::new(&root))
+    fn try_from(root: SummaryRoot) -> Result<Self, Self::Error> {
+        let snapshot = RepositorySnapshot(Path::new(&root.0))
             .summary()
             .map_err(|error| error.0)?;
         Ok(Self {
@@ -158,11 +147,10 @@ fn start(
                 continue;
             }
         }
-        let path = root.0.clone();
-        if let Ok(task) = runtime
-            .background
-            .try_spawn(wake.clone(), move || RepositorySummary::read(path))
-        {
+        let summary_root = SummaryRoot(root.0.clone());
+        if let Ok(task) = runtime.background.try_spawn(wake.clone(), move || {
+            RepositorySummary::try_from(summary_root)
+        }) {
             commands
                 .entity(entity)
                 .remove::<Deadline<SummaryRefreshDeadline>>()
@@ -173,17 +161,23 @@ fn start(
         if existing.contains(&root) {
             continue;
         }
-        let state = SummaryState::new(root.clone(), retained.remove(&root));
-        let path = root.clone();
+        let state = SummaryState {
+            result: retained.remove(&root).unwrap_or(RepositorySummaryResult {
+                root: root.clone(),
+                loading: true,
+                ..Default::default()
+            }),
+            checked: None,
+        };
+        let summary_root = SummaryRoot(root.clone());
         let mut entity = commands.spawn((
             Name::new("git.repository.summary"),
             SummaryRoot(root),
             state,
         ));
-        if let Ok(task) = runtime
-            .background
-            .try_spawn(wake.clone(), move || RepositorySummary::read(path))
-        {
+        if let Ok(task) = runtime.background.try_spawn(wake.clone(), move || {
+            RepositorySummary::try_from(summary_root)
+        }) {
             entity.insert(SummaryTask(task));
         }
     }

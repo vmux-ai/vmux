@@ -26,20 +26,79 @@ pub struct PageState {
 impl PageState {
     pub fn use_state() -> Self {
         let binding = UiStateBinding::<RepositoryUiState>::use_context();
-        let root = binding.state;
+        let mut root = binding.state;
+        let diff = DiffState {
+            viewport: use_signal(move || root.peek().snapshot.diff_viewport.clone()),
+            rows: use_signal(move || root.peek().snapshot.diff_rows.clone()),
+            rows_from: use_signal(|| None),
+            loading: use_signal(move || root.peek().snapshot.diff_loading),
+            update_cursor: use_signal(DiffUpdateCursor::default),
+        };
         let state = Self {
             root,
             snapshot: binding.use_selector(|state| state.snapshot.clone()),
             controller: binding.use_selector(|state| state.controller.clone()),
             projects: binding.use_selector(|state| state.projects.clone()),
-            diff: DiffState::new(root),
+            diff,
             #[cfg(feature = "ui")]
             location: UiStateBinding::<PageLocationUiState>::use_context().state,
             #[cfg(feature = "ui")]
             active_branch_file: use_signal(String::new),
             repository_request_sequence: use_signal(|| 0),
         };
-        state.subscribe(root);
+        use_effect(move || {
+            let snapshot = root.read().snapshot.clone();
+            let mut diff = state.diff;
+            if *diff.loading.peek() != snapshot.diff_loading {
+                diff.loading.set(snapshot.diff_loading);
+            }
+            if DiffState::replaces(diff.viewport.peek().as_ref(), &diff.rows.peek(), &snapshot) {
+                let preserve = diff
+                    .viewport
+                    .peek()
+                    .as_ref()
+                    .zip(snapshot.diff_viewport.as_ref())
+                    .is_some_and(|(cur, inc)| {
+                        cur.generation == inc.generation && cur.first_line == inc.first_line
+                    });
+                if preserve {
+                    ScrollRetention::preserve_next_render();
+                }
+                diff.viewport.set(snapshot.diff_viewport.clone());
+                diff.rows.set(snapshot.diff_rows.clone());
+                diff.rows_from.set(None);
+                diff.update_cursor.set(DiffUpdateCursor::default());
+            }
+            let updates = if root.read().diff_updates.is_empty() {
+                Vec::new()
+            } else {
+                mem::take(&mut root.write().diff_updates)
+            };
+            let start = diff.update_cursor.peek().start(&updates);
+            if start < updates.len() {
+                let rows_from = {
+                    let mut viewport = diff.viewport.write();
+                    let mut rows = diff.rows.write();
+                    DiffState::append_all_to(&mut viewport, &mut rows, &updates[start..])
+                };
+                diff.update_cursor.write().capture(&updates);
+                if let Some(rows_from) = rows_from {
+                    diff.rows_from.set(Some(rows_from));
+                    ScrollRetention::preserve_next_render();
+                    diff.loading.set(false);
+                }
+            }
+        });
+        use_versioned_effect(
+            move || {
+                let root = root.read();
+                let request = root.selection_reveal.as_ref()?;
+                Some((request.revision, request.id.clone()))
+            },
+            move |id| {
+                ScrollIntoView::nearest(&id);
+            },
+        );
         state
     }
 
@@ -52,29 +111,6 @@ impl PageState {
         request.request_id = request_id;
         self.repository_request_sequence.set(request_id);
         let _ = send(&request);
-    }
-
-    fn subscribe(self, mut root: Signal<RepositoryUiState>) {
-        use_effect(move || {
-            let snapshot = root.read().snapshot.clone();
-            self.diff.synchronize(&snapshot);
-            let updates = if root.read().diff_updates.is_empty() {
-                Vec::new()
-            } else {
-                mem::take(&mut root.write().diff_updates)
-            };
-            self.diff.append_new(&updates);
-        });
-        use_versioned_effect(
-            move || {
-                let root = root.read();
-                let request = root.selection_reveal.as_ref()?;
-                Some((request.revision, request.id.clone()))
-            },
-            move |id| {
-                ScrollIntoView::nearest(&id);
-            },
-        );
     }
 }
 
@@ -118,40 +154,6 @@ impl DiffUpdateCursor {
 }
 
 impl DiffState {
-    fn new(root: Signal<RepositoryUiState>) -> Self {
-        Self {
-            viewport: use_signal(move || root.peek().snapshot.diff_viewport.clone()),
-            rows: use_signal(move || root.peek().snapshot.diff_rows.clone()),
-            rows_from: use_signal(|| None),
-            loading: use_signal(move || root.peek().snapshot.diff_loading),
-            update_cursor: use_signal(DiffUpdateCursor::default),
-        }
-    }
-
-    fn synchronize(mut self, snapshot: &PageSnapshot) {
-        if *self.loading.peek() != snapshot.diff_loading {
-            self.loading.set(snapshot.diff_loading);
-        }
-        if !Self::replaces(self.viewport.peek().as_ref(), &self.rows.peek(), snapshot) {
-            return;
-        }
-        let preserve = self
-            .viewport
-            .peek()
-            .as_ref()
-            .zip(snapshot.diff_viewport.as_ref())
-            .is_some_and(|(cur, inc)| {
-                cur.generation == inc.generation && cur.first_line == inc.first_line
-            });
-        if preserve {
-            ScrollRetention::preserve_next_render();
-        }
-        self.viewport.set(snapshot.diff_viewport.clone());
-        self.rows.set(snapshot.diff_rows.clone());
-        self.rows_from.set(None);
-        self.update_cursor.set(DiffUpdateCursor::default());
-    }
-
     pub(crate) fn replaces(
         current: Option<&GitDiffViewport>,
         current_rows: &[GitDiffRow],
@@ -166,24 +168,6 @@ impl DiffState {
                     || (inc.revision >= cur.revision
                         && (inc != cur || snapshot.diff_rows != current_rows))
             }
-        }
-    }
-
-    fn append_new(mut self, updates: &[DiffAppend]) {
-        let start = self.update_cursor.peek().start(updates);
-        if start >= updates.len() {
-            return;
-        }
-        let rows_from = {
-            let mut viewport = self.viewport.write();
-            let mut rows = self.rows.write();
-            Self::append_all_to(&mut viewport, &mut rows, &updates[start..])
-        };
-        self.update_cursor.write().capture(updates);
-        if let Some(rows_from) = rows_from {
-            self.rows_from.set(Some(rows_from));
-            ScrollRetention::preserve_next_render();
-            self.loading.set(false);
         }
     }
 

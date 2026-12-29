@@ -86,22 +86,6 @@ impl GitWatchTarget {
         targets
     }
 
-    #[cfg(any(feature = "ui", test))]
-    fn resolve_path(root: &Path, value: &str) -> PathBuf {
-        let path = PathBuf::from(value);
-        let path = if path.is_absolute() {
-            path
-        } else {
-            root.join(path)
-        };
-        PathBuf::from(PathIdentity::resolve(&path))
-    }
-
-    pub(super) fn is_lock_path(path: &Path) -> bool {
-        path.file_name()
-            .is_some_and(|name| name.to_string_lossy().ends_with(".lock"))
-    }
-
     pub(super) fn matches(&self, changed: &Path) -> bool {
         let matches = changed == self.path
             || if self.recursive {
@@ -113,7 +97,9 @@ impl GitWatchTarget {
             return false;
         }
         match self.kind {
-            GitWatchKind::Metadata => !Self::is_lock_path(changed),
+            GitWatchKind::Metadata => !changed
+                .file_name()
+                .is_some_and(|name| name.to_string_lossy().ends_with(".lock")),
             GitWatchKind::Worktree => {
                 changed
                     .strip_prefix(&self.path)
@@ -147,8 +133,25 @@ impl GitWatchTarget {
 #[cfg(any(feature = "ui", test))]
 impl GitWatchSubscription {
     pub(crate) fn read(root: &Path) -> Result<Self, GitError> {
-        let git_dir = Self::read_path(root, "--absolute-git-dir")?;
-        let common_dir = Self::read_path(root, "--git-common-dir")?;
+        let read_path = |argument: &str| -> Result<PathBuf, GitError> {
+            let (stdout, stderr, ok) = GitCommand::run(root, &["rev-parse", argument])?;
+            if !ok {
+                return Err(GitCommand::error(&stdout, &stderr));
+            }
+            let value = stdout.strip_suffix('\n').unwrap_or(&stdout);
+            if value.is_empty() {
+                return Err(GitError("missing git directory".into()));
+            }
+            let path = PathBuf::from(value);
+            let path = if path.is_absolute() {
+                path
+            } else {
+                root.join(path)
+            };
+            Ok(PathBuf::from(PathIdentity::resolve(&path)))
+        };
+        let git_dir = read_path("--absolute-git-dir")?;
+        let common_dir = read_path("--git-common-dir")?;
         let mut targets = vec![
             GitWatchTarget {
                 path: PathBuf::from(PathIdentity::resolve(root)),
@@ -185,18 +188,6 @@ impl GitWatchSubscription {
             repo_root: root.to_path_buf(),
             targets,
         })
-    }
-
-    fn read_path(root: &Path, argument: &str) -> Result<PathBuf, GitError> {
-        let (stdout, stderr, ok) = GitCommand::run(root, &["rev-parse", argument])?;
-        if !ok {
-            return Err(GitCommand::error(&stdout, &stderr));
-        }
-        let value = stdout.strip_suffix('\n').unwrap_or(&stdout);
-        if value.is_empty() {
-            return Err(GitError("missing git directory".into()));
-        }
-        Ok(GitWatchTarget::resolve_path(root, value))
     }
 }
 

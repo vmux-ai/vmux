@@ -99,12 +99,12 @@ struct GitReviewSyncTask {
     task: GitTask<Result<SyncedGitHubPr, String>>,
 }
 
-struct CanonicalRepoRoot<'a>(Option<&'a GitState>);
+struct CanonicalRepoRoot(Option<PathBuf>);
 
-impl CanonicalRepoRoot<'_> {
-    fn resolve(self) -> Option<PathBuf> {
-        self.0
-            .and_then(|git| {
+impl From<Option<&GitState>> for CanonicalRepoRoot {
+    fn from(git: Option<&GitState>) -> Self {
+        Self(
+            git.and_then(|git| {
                 git.snapshot
                     .repository
                     .as_ref()
@@ -116,7 +116,8 @@ impl CanonicalRepoRoot<'_> {
                     })
                     .map(PathBuf::from)
             })
-            .filter(|root| !root.as_os_str().is_empty())
+            .filter(|root| !root.as_os_str().is_empty()),
+        )
     }
 }
 
@@ -145,8 +146,8 @@ fn on_toggle(
             state.syncing = true;
         }
     } else {
-        let root_ok = CanonicalRepoRoot(git_states.get(page).ok())
-            .resolve()
+        let root_ok = CanonicalRepoRoot::from(git_states.get(page).ok())
+            .0
             .is_some();
         commands.entity(page).try_insert(GitReviewState {
             open: true,
@@ -156,7 +157,7 @@ fn on_toggle(
         should_sync = root_ok;
     }
     if should_sync
-        && let Some(repo_root) = CanonicalRepoRoot(git_states.get(page).ok()).resolve()
+        && let Some(repo_root) = CanonicalRepoRoot::from(git_states.get(page).ok()).0
         && let Some(task) = runtime
             .interactive
             .try_spawn_with_cancel(wake.as_deref().map(|w| w.0.clone()), move |cancel| {
@@ -187,7 +188,7 @@ fn on_sync(
         .parse::<u64>()
         .ok()
         .filter(|&n| n > 0);
-    let Some(repo_root) = CanonicalRepoRoot(git_states.get(page).ok()).resolve() else {
+    let Some(repo_root) = CanonicalRepoRoot::from(git_states.get(page).ok()).0 else {
         if let Ok(mut state) = states.get_mut(page) {
             state.error = "No repository root available for GitHub PR sync".to_string();
         }
@@ -341,7 +342,7 @@ fn on_submit(
             return;
         }
     };
-    let Some(repo_root) = CanonicalRepoRoot(git_states.get(page).ok()).resolve() else {
+    let Some(repo_root) = CanonicalRepoRoot::from(git_states.get(page).ok()).0 else {
         state.error = "No repository root available for review submission".to_string();
         return;
     };
