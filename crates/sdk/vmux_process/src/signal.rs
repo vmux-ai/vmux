@@ -5,7 +5,6 @@ use crate::platform::{PidLivenessProbe, SentProcessSignal};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SignalKind {
-    Interrupt,
     Terminate,
     Kill,
 }
@@ -67,15 +66,19 @@ impl std::error::Error for ProcessSignalError {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Signal(u32);
 
-impl Signal {
-    pub const fn new(pid: u32) -> Self {
+impl From<u32> for Signal {
+    fn from(pid: u32) -> Self {
         Self(pid)
     }
+}
 
-    pub const fn pid(self) -> u32 {
-        self.0
+impl From<Signal> for u32 {
+    fn from(signal: Signal) -> Self {
+        signal.0
     }
+}
 
+impl Signal {
     pub fn liveness(pid: u32) -> Liveness {
         PidLivenessProbe::from(pid).0
     }
@@ -84,28 +87,12 @@ impl Signal {
         Self::liveness(pid) == Liveness::Alive
     }
 
-    pub fn interrupt(pid: u32) -> Result<SignalDelivery, ProcessSignalError> {
-        SentProcessSignal::try_from((pid, false, SignalKind::Interrupt)).map(|sent| sent.0)
-    }
-
     pub fn terminate(pid: u32) -> Result<SignalDelivery, ProcessSignalError> {
         SentProcessSignal::try_from((pid, false, SignalKind::Terminate)).map(|sent| sent.0)
     }
 
     pub fn kill(pid: u32) -> Result<SignalDelivery, ProcessSignalError> {
         SentProcessSignal::try_from((pid, false, SignalKind::Kill)).map(|sent| sent.0)
-    }
-
-    pub fn interrupt_group(pid: u32) -> Result<SignalDelivery, ProcessSignalError> {
-        SentProcessSignal::try_from((pid, true, SignalKind::Interrupt)).map(|sent| sent.0)
-    }
-
-    pub fn terminate_group(pid: u32) -> Result<SignalDelivery, ProcessSignalError> {
-        SentProcessSignal::try_from((pid, true, SignalKind::Terminate)).map(|sent| sent.0)
-    }
-
-    pub fn kill_group(pid: u32) -> Result<SignalDelivery, ProcessSignalError> {
-        SentProcessSignal::try_from((pid, true, SignalKind::Kill)).map(|sent| sent.0)
     }
 }
 
@@ -130,11 +117,11 @@ mod tests {
                 Err(ProcessSignalError::InvalidPid(pid)) if pid == invalid
             ));
             assert!(matches!(
-                Signal::terminate_group(invalid),
+                SentProcessSignal::try_from((invalid, true, SignalKind::Terminate)),
                 Err(ProcessSignalError::InvalidPid(pid)) if pid == invalid
             ));
             assert!(matches!(
-                Signal::kill_group(invalid),
+                SentProcessSignal::try_from((invalid, true, SignalKind::Kill)),
                 Err(ProcessSignalError::InvalidPid(pid)) if pid == invalid
             ));
         }
@@ -175,11 +162,18 @@ mod tests {
             .unwrap();
         let pid = child.id();
         assert!(Signal::is_alive(pid));
-        assert_eq!(Signal::kill_group(pid).unwrap(), SignalDelivery::Delivered);
+        assert_eq!(
+            SentProcessSignal::try_from((pid, true, SignalKind::Kill))
+                .unwrap()
+                .0,
+            SignalDelivery::Delivered
+        );
         let _ = child.wait().unwrap();
         assert!(!Signal::is_alive(pid));
         assert_eq!(
-            Signal::kill_group(pid).unwrap(),
+            SentProcessSignal::try_from((pid, true, SignalKind::Kill))
+                .unwrap()
+                .0,
             SignalDelivery::AlreadyExited
         );
     }

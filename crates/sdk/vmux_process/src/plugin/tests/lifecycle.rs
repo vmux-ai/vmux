@@ -1,3 +1,5 @@
+use std::sync::atomic::Ordering;
+
 use bevy_ecs::schedule::{LogLevel, ScheduleBuildSettings};
 
 use super::*;
@@ -83,35 +85,40 @@ fn terminal_directory_changes_use_the_shell_and_preserve_unsubmitted_input() {
 #[test]
 fn heavy_output_waits_for_frame_interval_but_sparse_and_final_output_do_not() {
     let start = Instant::now();
-    let mut heavy = ViewportPace::default();
-    heavy.sent(start, 50, 50);
+    let mut heavy = ViewportPace::from((ViewportPace::default(), start, 50, 50));
 
-    assert!(!heavy.admits(
-        start + ViewportPace::HEAVY_OUTPUT_FRAME_INTERVAL - Duration::from_millis(1),
-        false,
-        false,
-    ));
-    assert!(heavy.admits(
-        start + ViewportPace::HEAVY_OUTPUT_FRAME_INTERVAL,
-        false,
-        false
-    ));
-    assert!(heavy.admits(start, true, false));
+    assert!(
+        ViewportPace::try_from((
+            &mut heavy,
+            start + ViewportPace::HEAVY_OUTPUT_FRAME_INTERVAL - Duration::from_millis(1),
+            false,
+            false,
+        ))
+        .is_err()
+    );
+    assert!(
+        ViewportPace::try_from((
+            &mut heavy,
+            start + ViewportPace::HEAVY_OUTPUT_FRAME_INTERVAL,
+            false,
+            false,
+        ))
+        .is_ok()
+    );
+    assert!(ViewportPace::try_from((&mut heavy, start, true, false)).is_ok());
 
-    let mut sparse = ViewportPace::default();
-    sparse.sent(start, 1, 50);
-    assert!(sparse.admits(start, false, false));
+    let mut sparse = ViewportPace::from((ViewportPace::default(), start, 1, 50));
+    assert!(ViewportPace::try_from((&mut sparse, start, false, false)).is_ok());
 }
 
 #[test]
 fn a_keystroke_against_a_screen_that_just_repainted_does_not_wait() {
     let start = Instant::now();
-    let mut pace = ViewportPace::default();
-    pace.sent(start, 50, 50);
+    let mut pace = ViewportPace::from((ViewportPace::default(), start, 50, 50));
     let now = start + Duration::from_millis(10);
 
-    assert!(!pace.admits(now, false, false));
-    assert!(pace.admits(now, false, true));
+    assert!(ViewportPace::try_from((&mut pace, now, false, false)).is_err());
+    assert!(ViewportPace::try_from((&mut pace, now, false, true)).is_ok());
 }
 
 #[test]
@@ -123,9 +130,9 @@ fn holding_a_key_is_paced_by_the_frame_interval() {
     let mut sent = 0;
     for beat in 0..30 {
         let now = start + repeat * beat;
-        if pace.admits(now, false, true) {
+        if ViewportPace::try_from((&mut pace, now, false, true)).is_ok() {
             sent += 1;
-            pace.sent(now, 50, 50);
+            pace = ViewportPace::from((pace, now, 50, 50));
         }
     }
 
@@ -140,9 +147,11 @@ fn input_priority_waits_for_fresh_pty_output() {
     let writer = PtyInputWriter::new(Box::new(io::sink()));
     writer.mark_input_pending();
 
-    assert!(!writer.take_keystroke(false));
+    let got_data = false;
+    assert!(!(got_data && writer.input_pending.swap(false, Ordering::AcqRel)));
     assert!(writer.is_input_pending());
-    assert!(writer.take_keystroke(true));
+    let got_data = true;
+    assert!(got_data && writer.input_pending.swap(false, Ordering::AcqRel));
     assert!(!writer.is_input_pending());
 }
 

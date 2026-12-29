@@ -1,4 +1,7 @@
 use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Poll};
 
 use tokio::sync::{mpsc, oneshot};
 use vmux_api::protocol::{ClientMessage, ProcessId, ServiceMessage};
@@ -29,13 +32,25 @@ impl From<Service> for ServiceProtocolHandle {
             )>();
             let (disconnect_tx, mut disconnect_rx) =
                 mpsc::unbounded_channel::<oneshot::Sender<()>>();
-            let mut connection = ProcessConnection::new(processes.clone(), outbound);
+            let mut connection = ProcessConnection {
+                processes: processes.clone(),
+                outbound,
+                attached: HashMap::new(),
+                output_subs: HashMap::new(),
+                directory_tasks: Vec::new(),
+                created: Vec::new(),
+            };
             tokio::spawn(async move {
                 loop {
                     tokio::select! {
                         biased;
                         reply = disconnect_rx.recv() => {
-                            connection.disconnect().await;
+                            connection.attached.clear();
+                            connection.output_subs.clear();
+                            connection.directory_tasks.clear();
+                            for process_id in connection.created.drain(..) {
+                                let _ = connection.processes.remove(process_id).await;
+                            }
                             if let Some(reply) = reply {
                                 let _ = reply.send(());
                             }
@@ -43,10 +58,15 @@ impl From<Service> for ServiceProtocolHandle {
                         }
                         item = dispatch_rx.recv() => {
                             let Some((message, reply)) = item else {
-                                connection.disconnect().await;
+                                connection.attached.clear();
+                                connection.output_subs.clear();
+                                connection.directory_tasks.clear();
+                                for process_id in connection.created.drain(..) {
+                                    let _ = connection.processes.remove(process_id).await;
+                                }
                                 break;
                             };
-                            let outcome = connection.dispatch(message).await;
+                            let outcome = ProcessSubscriptions::from((&mut connection, message)).await;
                             let _ = reply.send(outcome);
                         }
                     }
@@ -77,123 +97,101 @@ impl From<Service> for ServiceProtocolHandle {
     }
 }
 
-#[derive(Default)]
-struct ProcessSubscriptions {
+struct ProcessConnection {
+    processes: Runtime,
+    outbound: mpsc::UnboundedSender<ServiceMessage>,
     attached: HashMap<ProcessId, TokioTask>,
     output_subs: HashMap<ProcessId, TokioTask>,
     directory_tasks: Vec<TokioTask>,
     created: Vec<ProcessId>,
 }
 
-impl ProcessSubscriptions {
-    fn detach(&mut self, process_id: ProcessId) {
-        self.attached.remove(&process_id);
-        self.output_subs.remove(&process_id);
-    }
+struct ProcessSubscriptions<'a>(
+    Pin<Box<dyn Future<Output = Result<(), ClientMessage>> + Send + 'a>>,
+);
 
-    fn abort_tasks(&mut self) {
-        self.attached.clear();
-        self.output_subs.clear();
-        self.directory_tasks.clear();
-    }
+impl Future for ProcessSubscriptions<'_> {
+    type Output = Result<(), ClientMessage>;
 
-    fn list_directories(
-        &mut self,
-        processes: &Runtime,
-        outbound: &mpsc::UnboundedSender<ServiceMessage>,
-        process_id: ProcessId,
-        cwd: String,
-        path: String,
-    ) {
-        if !self.attached.contains_key(&process_id) {
-            return;
-        }
-        self.directory_tasks.retain(|task| !task.is_finished());
-        let listing = DirectoryListing {
-            processes: processes.clone(),
-            outbound: outbound.clone(),
-        };
-        self.directory_tasks
-            .push(TokioTask::from(listing.spawn(process_id, cwd, path)));
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        self.get_mut().0.as_mut().poll(cx)
     }
-    async fn create_process(
-        &mut self,
-        processes: &Runtime,
-        outbound: &mpsc::UnboundedSender<ServiceMessage>,
-        launch: Launch,
-        persistent: bool,
-    ) {
-        let process_id = launch.id;
-        let response = match processes.create(launch).await {
-            Ok(created) => {
-                if !persistent {
-                    self.created.push(created.id);
+}
+
+impl<'a> From<(&'a mut ProcessConnection, Launch, bool)> for ProcessSubscriptions<'a> {
+    fn from((connection, launch, persistent): (&'a mut ProcessConnection, Launch, bool)) -> Self {
+        Self(Box::pin(async move {
+            let process_id = launch.id;
+            let response = match connection.processes.create(launch).await {
+                Ok(created) => {
+                    if !persistent {
+                        connection.created.push(created.id);
+                    }
+                    ServiceMessage::ProcessCreated {
+                        process_id: created.id,
+                        pid: created.pid,
+                    }
                 }
-                ServiceMessage::ProcessCreated {
-                    process_id: created.id,
-                    pid: created.pid,
-                }
-            }
-            Err(reason) => ServiceMessage::ProcessCreateFailed {
-                process_id,
-                reason: reason.to_string(),
-            },
-        };
-        let _ = outbound.send(response);
-    }
-
-    async fn attach(
-        &mut self,
-        processes: &Runtime,
-        outbound: &mpsc::UnboundedSender<ServiceMessage>,
-        process_id: ProcessId,
-    ) {
-        let bridge = StreamBridge {
-            processes: processes.clone(),
-            outbound: outbound.clone(),
-        };
-        if let Some(task) = bridge.attach(process_id).await {
-            self.detach(process_id);
-            self.attached.insert(process_id, TokioTask::from(task));
-        }
-    }
-
-    async fn subscribe_output(
-        &mut self,
-        processes: &Runtime,
-        outbound: &mpsc::UnboundedSender<ServiceMessage>,
-        process_id: ProcessId,
-        enabled: bool,
-    ) {
-        self.output_subs.remove(&process_id);
-        if enabled {
-            let bridge = StreamBridge {
-                processes: processes.clone(),
-                outbound: outbound.clone(),
+                Err(reason) => ServiceMessage::ProcessCreateFailed {
+                    process_id,
+                    reason: reason.to_string(),
+                },
             };
-            if let Some(task) = bridge.subscribe_output(process_id).await {
-                self.output_subs.insert(process_id, TokioTask::from(task));
+            let _ = connection.outbound.send(response);
+            Ok(())
+        }))
+    }
+}
+
+impl<'a> From<(&'a mut ProcessConnection, ProcessId, Option<bool>)> for ProcessSubscriptions<'a> {
+    fn from(
+        (connection, process_id, output_toggle): (
+            &'a mut ProcessConnection,
+            ProcessId,
+            Option<bool>,
+        ),
+    ) -> Self {
+        Self(Box::pin(async move {
+            match output_toggle {
+                None => {
+                    if let Some(task) = StreamBridge::from((
+                        connection.processes.clone(),
+                        connection.outbound.clone(),
+                        process_id,
+                    ))
+                    .await
+                    {
+                        connection.attached.remove(&process_id);
+                        connection.output_subs.remove(&process_id);
+                        connection
+                            .attached
+                            .insert(process_id, TokioTask::from(task));
+                    }
+                }
+                Some(enabled) => {
+                    connection.output_subs.remove(&process_id);
+                    if enabled
+                        && let Some(task) = StreamBridge::from((
+                            connection.processes.clone(),
+                            connection.outbound.clone(),
+                            process_id,
+                            (),
+                        ))
+                        .await
+                    {
+                        connection
+                            .output_subs
+                            .insert(process_id, TokioTask::from(task));
+                    }
+                }
             }
-        }
+            Ok(())
+        }))
     }
 }
 
-struct ProcessConnection {
-    processes: Runtime,
-    outbound: mpsc::UnboundedSender<ServiceMessage>,
-    subs: ProcessSubscriptions,
-}
-
-impl ProcessConnection {
-    fn new(processes: Runtime, outbound: mpsc::UnboundedSender<ServiceMessage>) -> Self {
-        Self {
-            processes,
-            outbound,
-            subs: ProcessSubscriptions::default(),
-        }
-    }
-
-    async fn dispatch(&mut self, message: ClientMessage) -> Result<(), ClientMessage> {
+impl<'a> From<(&'a mut ProcessConnection, ClientMessage)> for ProcessSubscriptions<'a> {
+    fn from((connection, message): (&'a mut ProcessConnection, ClientMessage)) -> Self {
         match message {
             ClientMessage::CreateProcess {
                 process_id,
@@ -217,68 +215,74 @@ impl ProcessConnection {
                     keep_after_exit: false,
                     history_limit: history_limit.map(|v| v as usize),
                 };
-                self.subs
-                    .create_process(&self.processes, &self.outbound, launch, persistent)
-                    .await;
+                Self::from((connection, launch, persistent))
             }
             ClientMessage::AttachProcess { process_id } => {
-                self.subs
-                    .attach(&self.processes, &self.outbound, process_id)
-                    .await;
-            }
-            ClientMessage::DetachProcess { process_id } => {
-                self.subs.created.retain(|id| *id != process_id);
-                self.subs.detach(process_id);
-            }
-            ClientMessage::KillProcess { process_id } => {
-                self.subs.created.retain(|id| *id != process_id);
-                let _ = self.processes.remove(process_id).await;
-                self.subs.detach(process_id);
+                Self::from((connection, process_id, None))
             }
             ClientMessage::SubscribeProcessOutput {
                 process_id,
                 enabled,
-            } => {
-                self.subs
-                    .subscribe_output(&self.processes, &self.outbound, process_id, enabled)
-                    .await;
-            }
-            ClientMessage::ChangeProcessDirectory {
-                process_id,
-                cwd,
-                path,
-            } => {
-                if self.subs.attached.contains_key(&process_id)
-                    && let Err(error) = self.processes.change_directory(process_id, cwd, path).await
-                {
-                    let _ = self.outbound.send(ServiceMessage::Error {
-                        message: error.to_string(),
-                    });
+            } => Self::from((connection, process_id, Some(enabled))),
+            other => Self(Box::pin(async move {
+                match other {
+                    ClientMessage::DetachProcess { process_id } => {
+                        connection.created.retain(|id| *id != process_id);
+                        connection.attached.remove(&process_id);
+                        connection.output_subs.remove(&process_id);
+                    }
+                    ClientMessage::KillProcess { process_id } => {
+                        connection.created.retain(|id| *id != process_id);
+                        let _ = connection.processes.remove(process_id).await;
+                        connection.attached.remove(&process_id);
+                        connection.output_subs.remove(&process_id);
+                    }
+                    ClientMessage::ChangeProcessDirectory {
+                        process_id,
+                        cwd,
+                        path,
+                    } => {
+                        if connection.attached.contains_key(&process_id)
+                            && let Err(error) = connection
+                                .processes
+                                .change_directory(process_id, cwd, path)
+                                .await
+                        {
+                            let _ = connection.outbound.send(ServiceMessage::Error {
+                                message: error.to_string(),
+                            });
+                        }
+                    }
+                    ClientMessage::ListProcessDirectories {
+                        process_id,
+                        cwd,
+                        path,
+                    } => {
+                        if connection.attached.contains_key(&process_id) {
+                            connection
+                                .directory_tasks
+                                .retain(|task| !task.is_finished());
+                            let listing = DirectoryListing::from((
+                                connection.processes.clone(),
+                                connection.outbound.clone(),
+                                process_id,
+                                cwd,
+                                path,
+                            ));
+                            connection.directory_tasks.push(TokioTask::from(listing.0));
+                        }
+                    }
+                    other => {
+                        InputDispatch::from((
+                            connection.processes.clone(),
+                            connection.outbound.clone(),
+                            other,
+                        ))
+                        .await?;
+                    }
                 }
-            }
-            ClientMessage::ListProcessDirectories {
-                process_id,
-                cwd,
-                path,
-            } => self
-                .subs
-                .list_directories(&self.processes, &self.outbound, process_id, cwd, path),
-            other => {
-                InputDispatch {
-                    processes: self.processes.clone(),
-                    outbound: self.outbound.clone(),
-                }
-                .dispatch(other)
-                .await?;
-            }
-        }
-        Ok(())
-    }
-
-    async fn disconnect(&mut self) {
-        self.subs.abort_tasks();
-        for process_id in self.subs.created.drain(..) {
-            let _ = self.processes.remove(process_id).await;
+                Ok(())
+            })),
         }
     }
 }

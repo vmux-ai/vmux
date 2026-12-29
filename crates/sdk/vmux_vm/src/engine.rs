@@ -82,11 +82,6 @@ impl StateFile<'_> {
     pub(crate) fn path(self) -> PathBuf {
         self.0.join("engine-state.json")
     }
-
-    fn write(self, state: &State) -> io::Result<()> {
-        vmux_path::AtomicFile::write_encoded(self.path(), state, serde_json::to_vec)
-            .map_err(io::Error::other)
-    }
 }
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -130,17 +125,6 @@ impl Runtime {
         Self { settings, helper }
     }
 
-    fn bundle(self) -> impl Bundle {
-        (
-            Name::new("Container engine"),
-            Engine,
-            self.settings,
-            Launch(self.helper),
-            Phase::Created,
-            Deadline(Instant::now() + Duration::from_secs(240)),
-        )
-    }
-
     pub(crate) fn run(self) -> io::Result<()> {
         let (sender, receiver) = channel();
         let mut app = App::new();
@@ -149,7 +133,15 @@ impl Runtime {
             EnginePlugin,
         ));
         let owner = app.world().resource::<EnvConfig>().engine_owner.clone();
-        let mut engine = app.world_mut().spawn((self.bundle(), ResultSink(sender)));
+        let mut engine = app.world_mut().spawn((
+            Name::new("Container engine"),
+            Engine,
+            self.settings,
+            Launch(self.helper),
+            Phase::Created,
+            Deadline(Instant::now() + Duration::from_secs(240)),
+            ResultSink(sender),
+        ));
         if let Some(owner) = owner {
             engine.insert(ApplicationOwner(owner));
         }
@@ -216,7 +208,13 @@ fn initialize(
             failure: None,
             owner: owner.map(|owner| owner.0.clone()),
         });
-        if let Err(error) = StateFile(&settings.directory).write(&published.0) {
+        if let Err(error) = vmux_path::AtomicFile::write_encoded(
+            StateFile(&settings.directory).path(),
+            &published.0,
+            serde_json::to_vec,
+        )
+        .map_err(io::Error::other)
+        {
             *phase = Phase::Failed;
             commands
                 .entity(entity)
@@ -494,7 +492,13 @@ fn publish(
             continue;
         }
         let published = Published(state);
-        if let Err(error) = StateFile(&settings.directory).write(&published.0) {
+        if let Err(error) = vmux_path::AtomicFile::write_encoded(
+            StateFile(&settings.directory).path(),
+            &published.0,
+            serde_json::to_vec,
+        )
+        .map_err(io::Error::other)
+        {
             if !matches!(*phase, Phase::Stopped | Phase::Failed) {
                 *phase = Phase::Stopping;
             }
@@ -617,7 +621,12 @@ mod tests {
         let engine = app
             .world_mut()
             .spawn((
-                Runtime::new(settings, PathBuf::from("unused")).bundle(),
+                Name::new("Container engine"),
+                Engine,
+                settings,
+                Launch(PathBuf::from("unused")),
+                Phase::Created,
+                Deadline(Instant::now() + Duration::from_secs(240)),
                 ApplicationOwner(directory.path().join("profile")),
             ))
             .id();

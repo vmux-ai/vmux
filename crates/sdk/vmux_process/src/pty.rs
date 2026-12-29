@@ -25,9 +25,9 @@ pub(crate) struct ProcessPty(pub(crate) SyncCell<NativePty>);
 
 #[derive(Clone)]
 pub struct PtyInputWriter {
-    writer: Arc<Mutex<Box<dyn Write + Send>>>,
-    input_pending: Arc<AtomicBool>,
-    shell_input: Arc<Mutex<ShellInput>>,
+    pub(crate) writer: Arc<Mutex<Box<dyn Write + Send>>>,
+    pub(crate) input_pending: Arc<AtomicBool>,
+    pub(crate) shell_input: Arc<Mutex<ShellInput>>,
 }
 
 impl PtyInputWriter {
@@ -46,12 +46,6 @@ impl PtyInputWriter {
                 input.typed(data);
             }
             let _ = writer.write_all(data);
-        }
-    }
-
-    pub(crate) fn write_raw(&self, bytes: &[u8]) {
-        if let Ok(mut writer) = self.writer.lock() {
-            let _ = writer.write_all(bytes);
         }
     }
 
@@ -81,24 +75,8 @@ impl PtyInputWriter {
         Ok(())
     }
 
-    pub(crate) fn notify_command_start(&self) {
-        if let Ok(mut input) = self.shell_input.lock() {
-            input.started();
-        }
-    }
-
-    pub(crate) fn notify_command_end(&self) {
-        if let Ok(mut input) = self.shell_input.lock() {
-            input.finished();
-        }
-    }
-
     pub(crate) fn is_prompt_ready(&self) -> bool {
         self.shell_input.lock().is_ok_and(|input| input.ready())
-    }
-
-    pub(crate) fn take_keystroke(&self, got_data: bool) -> bool {
-        got_data && self.input_pending.swap(false, Ordering::AcqRel)
     }
 
     #[cfg(test)]
@@ -127,12 +105,23 @@ pub(crate) struct PtySpawnSpec<'a> {
     pub(crate) rows: u16,
 }
 
-impl SpawnedPty {
-    pub(crate) fn spawn(
-        runtime: &TokioHandle,
-        spec: PtySpawnSpec<'_>,
-        wake_tx: mpsc::UnboundedSender<()>,
-        reader_send_delay: Duration,
+impl
+    TryFrom<(
+        &TokioHandle,
+        PtySpawnSpec<'_>,
+        mpsc::UnboundedSender<()>,
+        Duration,
+    )> for SpawnedPty
+{
+    type Error = String;
+
+    fn try_from(
+        (runtime, spec, wake_tx, reader_send_delay): (
+            &TokioHandle,
+            PtySpawnSpec<'_>,
+            mpsc::UnboundedSender<()>,
+            Duration,
+        ),
     ) -> Result<Self, String> {
         let PtySpawnSpec {
             command,

@@ -12,7 +12,7 @@ use crate::grid::CellFlags;
 use crate::pty::ProcessPty;
 use crate::runtime::{self, ProcessRuntimeError, RuntimeInbox};
 use crate::selection::{CopyModeKeyApply, CopyModeState, ProcessCopyMode, ProcessSelection};
-use crate::viewport::{Mode, ProcessTerminalMode, ProcessViewport, ViewportFrame};
+use crate::viewport::{Mode, ProcessTerminalMode, ProcessViewport, Update, ViewportFrame};
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum InspectSet {
@@ -103,8 +103,11 @@ fn enter_copy_mode(
                 let emulator = emulator.0.get();
                 copy_mode.state = Some(CopyModeState::enter(emulator, size.cols, size.rows));
                 selection.0 = None;
-                Mode::from((emulator.mode(), copy_mode.state.is_some()))
-                    .broadcast(&mut terminal_mode, &updates.0);
+                let mode = Mode::from((emulator.mode(), copy_mode.state.is_some()));
+                if terminal_mode.0 != Some(mode) {
+                    terminal_mode.0 = Some(mode);
+                    let _ = updates.0.send(Update::Mode(mode));
+                }
                 if let Ok(mut vp) = viewports.get_mut(entity) {
                     ViewportFrame::apply(&mut vp, emulator, &mut selection, &copy_mode, &updates.0);
                 }
@@ -145,8 +148,11 @@ fn exit_copy_mode(
             )) => {
                 let emulator = emulator.0.get();
                 copy_mode.state = None;
-                Mode::from((emulator.mode(), copy_mode.state.is_some()))
-                    .broadcast(&mut terminal_mode, &updates.0);
+                let mode = Mode::from((emulator.mode(), copy_mode.state.is_some()));
+                if terminal_mode.0 != Some(mode) {
+                    terminal_mode.0 = Some(mode);
+                    let _ = updates.0.send(Update::Mode(mode));
+                }
                 if let Ok(mut vp) = viewports.get_mut(entity) {
                     ViewportFrame::apply(&mut vp, emulator, &mut selection, &copy_mode, &updates.0);
                 }
@@ -206,8 +212,11 @@ fn copy_mode_key(
                 };
                 if was_active {
                     if mode_changed {
-                        Mode::from((emulator.mode(), copy_mode.state.is_some()))
-                            .broadcast(&mut terminal_mode, &updates.0);
+                        let mode = Mode::from((emulator.mode(), copy_mode.state.is_some()));
+                        if terminal_mode.0 != Some(mode) {
+                            terminal_mode.0 = Some(mode);
+                            let _ = updates.0.send(Update::Mode(mode));
+                        }
                     }
                     if let Ok(mut vp) = viewports.get_mut(entity) {
                         ViewportFrame::apply(
@@ -410,8 +419,11 @@ fn feed_output(
                 if let Ok(mut vp) = viewports.get_mut(entity) {
                     ViewportFrame::apply(&mut vp, emulator, &mut selection, copy_mode, &updates.0);
                 }
-                Mode::from((emulator.mode(), in_copy_mode))
-                    .broadcast(&mut terminal_mode, &updates.0);
+                let mode = Mode::from((emulator.mode(), in_copy_mode));
+                if terminal_mode.0 != Some(mode) {
+                    terminal_mode.0 = Some(mode);
+                    let _ = updates.0.send(Update::Mode(mode));
+                }
                 Ok(())
             }
         };

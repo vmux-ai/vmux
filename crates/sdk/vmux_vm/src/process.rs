@@ -36,15 +36,22 @@ impl From<ProcessVmEnv> for EnvConfig {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Executable(PathBuf);
 
-impl Executable {
-    pub fn find(name: &str) -> io::Result<PathBuf> {
-        let found = vmux_path::Executable::find(name)
+impl TryFrom<&str> for Executable {
+    type Error = io::Error;
+
+    fn try_from(name: &str) -> io::Result<Self> {
+        vmux_path::Executable::find(name)
             .map(vmux_path::Executable::into_path)
             .map(Self)
             .ok_or_else(|| {
                 io::Error::new(io::ErrorKind::NotFound, format!("{name} is not installed"))
-            })?;
-        Ok(found.0)
+            })
+    }
+}
+
+impl From<Executable> for PathBuf {
+    fn from(executable: Executable) -> Self {
+        executable.0
     }
 }
 
@@ -77,6 +84,30 @@ impl From<Child> for Process {
         Self {
             child,
             supervised: false,
+        }
+    }
+}
+
+impl<R: Read + Send + 'static> TryFrom<(Child, R)> for Process {
+    type Error = io::Error;
+
+    fn try_from((child, mut input): (Child, R)) -> io::Result<Self> {
+        let (mut process, (tx, rx)) = (Self::from(child), mpsc::channel());
+        let builder = std::thread::Builder::new().name("vmux-network-parent".into());
+        builder.spawn(move || _ = (io::copy(&mut input, &mut io::sink()), tx.send(())))?;
+        loop {
+            if let Some(status) = process.child.try_wait()? {
+                return status
+                    .success()
+                    .then_some(process)
+                    .ok_or_else(|| io::Error::other(format!("network helper exited: {status}")));
+            }
+            if !matches!(rx.try_recv(), Err(TryRecvError::Empty)) {
+                let _ = process.child.kill();
+                process.child.wait()?;
+                return Ok(process);
+            }
+            std::thread::sleep(Duration::from_millis(25));
         }
     }
 }
@@ -124,7 +155,7 @@ pub struct NetworkProxy {
 impl NetworkProxy {
     pub fn run(self) -> io::Result<()> {
         let _lease = Lease::new(&self.settings.directory, "network.lock")?;
-        let mut command = LocalCommand::command(Executable::find("gvproxy")?);
+        let mut command = LocalCommand::command(PathBuf::from(Executable::try_from("gvproxy")?));
         vmux_job::process::Descriptors::isolate(&mut command)?;
         let paths = SettingsPaths::from(&self.settings);
         let sock = format!("unixgram://{}", paths.network_socket.display());
@@ -134,38 +165,22 @@ impl NetworkProxy {
             .args(["-listen-vfkit", &sock])
             .args(["-services", &api])
             .stdin(Stdio::null());
-        Self::watch(command.spawn()?, io::stdin())
-    }
-
-    fn watch<R: Read + Send + 'static>(child: Child, mut input: R) -> io::Result<()> {
-        let (mut process, (tx, rx)) = (Process::from(child), mpsc::channel());
-        let builder = std::thread::Builder::new().name("vmux-network-parent".into());
-        builder.spawn(move || _ = (io::copy(&mut input, &mut io::sink()), tx.send(())))?;
-        loop {
-            if let Some(status) = process.child.try_wait()? {
-                return status
-                    .success()
-                    .then_some(())
-                    .ok_or_else(|| io::Error::other(format!("network helper exited: {status}")));
-            }
-            if !matches!(rx.try_recv(), Err(TryRecvError::Empty)) {
-                let _ = process.child.kill();
-                return process.child.wait().map(|_| ());
-            }
-            std::thread::sleep(Duration::from_millis(25));
-        }
+        Process::try_from((command.spawn()?, io::stdin()))?;
+        Ok(())
     }
 }
 
 pub struct ParentWatch(pub Settings);
 
-impl ParentWatch {
-    pub fn monitor(self) -> io::Result<()> {
+impl TryFrom<Settings> for ParentWatch {
+    type Error = io::Error;
+
+    fn try_from(settings: Settings) -> io::Result<Self> {
         let Some(parent) = EnvConfig::from(ProcessVmEnv).engine_parent else {
-            return Ok(());
+            return Ok(Self(settings));
         };
         let parent = parent.parse::<u32>().map_err(io::Error::other)?;
-        let settings = self.0;
+        let watched = settings.clone();
         std::thread::Builder::new()
             .name("vmux-machine-parent".into())
             .spawn(move || {
@@ -174,12 +189,12 @@ impl ParentWatch {
                 }
                 let deadline = Instant::now() + Duration::from_secs(60);
                 while Instant::now() < deadline {
-                    let _ = crate::control::GuestControl::for_settings(&settings).stop();
+                    let _ = crate::control::GuestControl::for_settings(&watched).stop();
                     std::thread::sleep(Duration::from_secs(1));
                 }
                 std::process::exit(1);
             })?;
-        Ok(())
+        Ok(Self(settings))
     }
 }
 
@@ -239,7 +254,7 @@ mod tests {
         let (input, parent) = UnixStream::pair().unwrap();
         let child = Command::new("sleep").arg("60").spawn().unwrap();
         let pid = child.id();
-        let watcher = std::thread::spawn(move || NetworkProxy::watch(child, input));
+        let watcher = std::thread::spawn(move || Process::try_from((child, input)));
         drop(parent);
         watcher.join().unwrap().unwrap();
         assert!(!ProcessGroup::alive(pid as i32));

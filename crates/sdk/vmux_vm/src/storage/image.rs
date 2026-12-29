@@ -2,7 +2,7 @@ use std::fmt::Write;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 use flate2::read::GzDecoder;
@@ -17,11 +17,13 @@ const IMAGE_SHA256: &str = "4b14c18f7e90a063b61462ea1462a5732c154bf6adad594974fe
 const MAX_MARKER_BYTES: u64 = 256;
 const MAX_ARCHIVE_BYTES: u64 = 128 * 1024 * 1024;
 
-struct GuestArchive(PathBuf);
+struct GuestArchive(Option<File>);
 
-impl GuestArchive {
-    fn open_regular(&self, max_bytes: u64) -> io::Result<File> {
-        let meta = std::fs::symlink_metadata(&self.0)?;
+impl TryFrom<(&Path, u64)> for GuestArchive {
+    type Error = io::Error;
+
+    fn try_from((path, max_bytes): (&Path, u64)) -> io::Result<Self> {
+        let meta = std::fs::symlink_metadata(path)?;
         if meta.file_type().is_symlink() || !meta.file_type().is_file() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -37,7 +39,7 @@ impl GuestArchive {
         let file = OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(&self.0)?;
+            .open(path)?;
         let opened = file.metadata()?;
         if !opened.file_type().is_file() {
             return Err(io::Error::new(
@@ -51,46 +53,14 @@ impl GuestArchive {
                 "guest image file exceeds size limit",
             ));
         }
-        Ok(file)
+        Ok(Self(Some(file)))
     }
+}
 
-    fn ensure_verified(&self, directory: &Path, preparation: &Preparation<'_>) -> io::Result<File> {
-        let valid = self
-            .open_regular(MAX_ARCHIVE_BYTES)
-            .ok()
-            .and_then(|file| Self::verify(file, IMAGE_SHA256).ok())
-            .is_some();
-        if !valid {
-            let _ = std::fs::remove_file(&self.0);
-            let temporary = tempfile::NamedTempFile::new_in(directory)?;
-            let status = preparation.run(
-                Command::new("curl")
-                    .args([
-                        "--fail",
-                        "--location",
-                        "--proto",
-                        "=https",
-                        "--max-time",
-                        "180",
-                        "--output",
-                    ])
-                    .arg(temporary.path())
-                    .arg(IMAGE_URL),
-            )?;
-            if !status.success() {
-                return Err(io::Error::other(format!("download guest image: {status}")));
-            }
-            let downloaded = Self(temporary.path().to_path_buf());
-            Self::verify(downloaded.open_regular(MAX_ARCHIVE_BYTES)?, IMAGE_SHA256)?;
-            temporary.persist(&self.0).map_err(io::Error::other)?;
-        }
-        let mut archive_file = self.open_regular(MAX_ARCHIVE_BYTES)?;
-        Self::verify(archive_file.try_clone()?, IMAGE_SHA256)?;
-        archive_file.seek(SeekFrom::Start(0))?;
-        Ok(archive_file)
-    }
+impl<R: Read> TryFrom<(R, &str)> for GuestArchive {
+    type Error = io::Error;
 
-    fn verify(mut source: impl Read, expected: &str) -> io::Result<()> {
+    fn try_from((mut source, expected): (R, &str)) -> io::Result<Self> {
         let mut digest = Context::new(&SHA256);
         let mut buffer = [0; 65536];
         loop {
@@ -110,53 +80,91 @@ impl GuestArchive {
                 "guest image checksum mismatch",
             ));
         }
-        Ok(())
+        Ok(Self(None))
     }
 }
 
-struct GuestDisk {
-    directory: PathBuf,
-    disk: PathBuf,
-    disk_gib: u64,
-}
+impl TryFrom<(&Path, &Path, &Preparation<'_>)> for GuestArchive {
+    type Error = io::Error;
 
-impl GuestDisk {
-    fn for_settings(settings: &Settings) -> Self {
-        Self {
-            directory: settings.directory.clone(),
-            disk: SettingsPaths::from(settings).disk,
-            disk_gib: settings.disk_gib,
+    fn try_from(
+        (archive_path, directory, preparation): (&Path, &Path, &Preparation<'_>),
+    ) -> io::Result<Self> {
+        let valid = Self::try_from((archive_path, MAX_ARCHIVE_BYTES))
+            .ok()
+            .and_then(|archive| archive.0)
+            .and_then(|file| Self::try_from((file, IMAGE_SHA256)).ok())
+            .is_some();
+        if !valid {
+            let _ = std::fs::remove_file(archive_path);
+            let temporary = tempfile::NamedTempFile::new_in(directory)?;
+            let status = preparation.run(
+                Command::new("curl")
+                    .args([
+                        "--fail",
+                        "--location",
+                        "--proto",
+                        "=https",
+                        "--max-time",
+                        "180",
+                        "--output",
+                    ])
+                    .arg(temporary.path())
+                    .arg(IMAGE_URL),
+            )?;
+            if !status.success() {
+                return Err(io::Error::other(format!("download guest image: {status}")));
+            }
+            let downloaded = Self::try_from((temporary.path(), MAX_ARCHIVE_BYTES))?
+                .0
+                .ok_or_else(|| io::Error::other("missing downloaded archive"))?;
+            Self::try_from((downloaded, IMAGE_SHA256))?;
+            temporary.persist(archive_path).map_err(io::Error::other)?;
         }
+        let mut archive_file = Self::try_from((archive_path, MAX_ARCHIVE_BYTES))?
+            .0
+            .ok_or_else(|| io::Error::other("missing verified archive"))?;
+        Self::try_from((archive_file.try_clone()?, IMAGE_SHA256))?;
+        archive_file.seek(SeekFrom::Start(0))?;
+        Ok(Self(Some(archive_file)))
     }
+}
 
-    fn prepare(&self, preparation: &Preparation<'_>) -> io::Result<()> {
+struct GuestDisk;
+
+impl TryFrom<(&Settings, &Preparation<'_>)> for GuestDisk {
+    type Error = io::Error;
+
+    fn try_from((settings, preparation): (&Settings, &Preparation<'_>)) -> io::Result<Self> {
         preparation.check()?;
-        let marker = self.directory.join("data.new");
-        match std::fs::metadata(&self.disk) {
+        let disk_path = SettingsPaths::from(settings).disk;
+        let marker = settings.directory.join("data.new");
+        match std::fs::metadata(&disk_path) {
             Ok(metadata) if metadata.len() > 0 => {
                 if metadata.blocks() == 0 && !marker.exists() {
-                    let mut pending = tempfile::NamedTempFile::new_in(&self.directory)?;
+                    let mut pending = tempfile::NamedTempFile::new_in(&settings.directory)?;
                     io::Write::write_all(&mut pending, b"new")?;
                     pending.as_file().sync_all()?;
                     pending.persist(marker).map_err(io::Error::other)?;
                 }
-                return Ok(());
+                return Ok(Self);
             }
             Ok(_) => {}
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
         }
-        let disk = tempfile::NamedTempFile::new_in(&self.directory)?;
-        disk.as_file().set_len(self.disk_gib * 1024 * 1024 * 1024)?;
+        let disk = tempfile::NamedTempFile::new_in(&settings.directory)?;
+        disk.as_file()
+            .set_len(settings.disk_gib * 1024 * 1024 * 1024)?;
         disk.as_file().sync_all()?;
-        let mut pending = tempfile::NamedTempFile::new_in(&self.directory)?;
+        let mut pending = tempfile::NamedTempFile::new_in(&settings.directory)?;
         io::Write::write_all(&mut pending, b"new")?;
         pending.as_file().sync_all()?;
         preparation.check()?;
         pending.persist(marker).map_err(io::Error::other)?;
         preparation.check()?;
-        disk.persist(&self.disk).map_err(io::Error::other)?;
-        Ok(())
+        disk.persist(&disk_path).map_err(io::Error::other)?;
+        Ok(Self)
     }
 }
 
@@ -170,9 +178,10 @@ impl GuestImage {
     pub(crate) fn prepare(&self, preparation: &Preparation<'_>) -> io::Result<()> {
         preparation.check()?;
         let rootfs = SettingsPaths::from(&self.0).rootfs;
-        let marker_matches = GuestArchive(rootfs.join(".vmux-image"))
-            .open_regular(MAX_MARKER_BYTES)
+        let marker_path = rootfs.join(".vmux-image");
+        let marker_matches = GuestArchive::try_from((marker_path.as_path(), MAX_MARKER_BYTES))
             .ok()
+            .and_then(|archive| archive.0)
             .and_then(|file| {
                 let mut bytes = Vec::new();
                 file.take(MAX_MARKER_BYTES + 1)
@@ -187,8 +196,14 @@ impl GuestImage {
             .is_ok_and(|meta| meta.file_type().is_dir())
             && marker_matches;
         if !image_ready {
-            let archive = GuestArchive(self.0.directory.join("alpine.tar.gz"));
-            let archive_file = archive.ensure_verified(&self.0.directory, preparation)?;
+            let archive_path = self.0.directory.join("alpine.tar.gz");
+            let archive_file = GuestArchive::try_from((
+                archive_path.as_path(),
+                self.0.directory.as_path(),
+                preparation,
+            ))?
+            .0
+            .ok_or_else(|| io::Error::other("missing archive file"))?;
             preparation.check()?;
             let staging = tempfile::tempdir_in(&self.0.directory)?;
             let mut tar = tar::Archive::new(GzDecoder::new(archive_file));
@@ -210,18 +225,20 @@ impl GuestImage {
             let _ = staging.keep();
         }
         preparation.check()?;
-        let root = Root::open(&self.0)?;
-        root.write(
+        let root = Root::try_from(&self.0)?;
+        Root::try_from((
+            &root,
             "sbin/vmux-init",
             include_str!("../guest-init.sh").as_bytes(),
             0o755,
-        )?;
-        root.write(
+        ))?;
+        Root::try_from((
+            &root,
             "sbin/vmux-control",
             include_str!("../guest-control.sh").as_bytes(),
             0o755,
-        )?;
-        GuestDisk::for_settings(&self.0).prepare(preparation)?;
+        ))?;
+        GuestDisk::try_from((&self.0, preparation))?;
         Ok(())
     }
 }
@@ -238,16 +255,10 @@ mod tests {
         crate::SettingsIo::validate(&mut settings).unwrap();
         let marker = settings.directory.join("data.new");
         std::fs::create_dir(&marker).unwrap();
-        assert!(
-            GuestDisk::for_settings(&settings)
-                .prepare(&Preparation::new(None))
-                .is_err()
-        );
+        assert!(GuestDisk::try_from((&settings, &Preparation::new(None))).is_err());
         assert!(!SettingsPaths::from(&settings).disk.exists());
         std::fs::remove_dir(&marker).unwrap();
-        GuestDisk::for_settings(&settings)
-            .prepare(&Preparation::new(None))
-            .unwrap();
+        GuestDisk::try_from((&settings, &Preparation::new(None))).unwrap();
         assert_eq!(
             std::fs::metadata(SettingsPaths::from(&settings).disk)
                 .unwrap()
@@ -264,9 +275,7 @@ mod tests {
         settings.disk_gib = 1;
         crate::SettingsIo::validate(&mut settings).unwrap();
         std::fs::write(SettingsPaths::from(&settings).disk, b"").unwrap();
-        GuestDisk::for_settings(&settings)
-            .prepare(&Preparation::new(None))
-            .unwrap();
+        GuestDisk::try_from((&settings, &Preparation::new(None))).unwrap();
         assert_eq!(
             std::fs::metadata(SettingsPaths::from(&settings).disk)
                 .unwrap()
@@ -279,9 +288,7 @@ mod tests {
         )
         .unwrap();
         std::fs::remove_file(settings.directory.join("data.new")).unwrap();
-        GuestDisk::for_settings(&settings)
-            .prepare(&Preparation::new(None))
-            .unwrap();
+        GuestDisk::try_from((&settings, &Preparation::new(None))).unwrap();
         assert_eq!(
             std::fs::read(SettingsPaths::from(&settings).disk).unwrap(),
             b"existing disk contents"
@@ -292,8 +299,10 @@ mod tests {
     #[test]
     fn corrupted_guest_image_is_refused_before_extraction() {
         let digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
-        GuestArchive::verify(&b"abc"[..], digest).unwrap();
-        let error = GuestArchive::verify(&b"abd"[..], digest).unwrap_err();
+        GuestArchive::try_from((&b"abc"[..], digest)).unwrap();
+        let error = GuestArchive::try_from((&b"abd"[..], digest))
+            .err()
+            .expect("mismatch must fail");
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
     }
 }

@@ -148,7 +148,7 @@ fn create(
         let result = if exists {
             Err(ProcessRuntimeError::AlreadyExists(launch.id))
         } else {
-            SpawnedPty::spawn(
+            SpawnedPty::try_from((
                 &runtime.handle,
                 crate::pty::PtySpawnSpec {
                     command: &launch.command,
@@ -160,7 +160,7 @@ fn create(
                 },
                 wake.0.clone(),
                 delay,
-            )
+            ))
             .map_err(ProcessRuntimeError::SpawnFailed)
             .map(|spawned| {
                 let (update_tx, _) = broadcast::channel(256);
@@ -168,13 +168,13 @@ fn create(
                 let history_limit = launch
                     .history_limit
                     .unwrap_or(TerminalEmulator::DEFAULT_HISTORY_LIMIT);
-                let emulator = TerminalEmulator::with_history_limit(
+                let emulator = TerminalEmulator::from((
                     cols,
                     rows,
                     history_limit,
                     spawned.writer.clone(),
                     update_tx.clone(),
-                );
+                ));
                 let created = Created {
                     id: launch.id,
                     pid: spawned.pid,

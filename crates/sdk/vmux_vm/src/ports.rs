@@ -1,10 +1,24 @@
 use std::collections::BTreeSet;
-use std::io;
+use std::fmt;
+use std::io::{self, ErrorKind};
+use std::mem;
 use std::path::Path;
 
 use serde::Deserialize;
 
 use crate::http::UnixHttp;
+
+const TRANSIENT_ERRORS: &[ErrorKind] = &[
+    ErrorKind::WouldBlock,
+    ErrorKind::Interrupted,
+    ErrorKind::TimedOut,
+    ErrorKind::ConnectionReset,
+    ErrorKind::ConnectionAborted,
+    ErrorKind::NotConnected,
+    ErrorKind::ConnectionRefused,
+    ErrorKind::UnexpectedEof,
+    ErrorKind::BrokenPipe,
+];
 
 pub(crate) struct PortForwarder {
     docker: UnixHttp,
@@ -25,89 +39,80 @@ impl PortForwarder {
 
     pub(crate) fn refresh(&mut self) -> io::Result<()> {
         let body = self.docker.get("/containers/json")?.require_success()?;
-        let published = PublishedPort::from_containers(&body)?;
+        let published: BTreeSet<PublishedPort> = serde_json::from_slice::<Vec<Container>>(&body)
+            .map_err(io::Error::other)?
+            .into_iter()
+            .flat_map(|container| container.ports)
+            .filter_map(|port| PublishedPort::try_from(port).ok())
+            .collect();
         let body = self
             .network
             .get("/services/forwarder/all")?
             .require_success()?;
-        let observed = PublishedPort::from_forwarders(&body)?;
+        let observed: BTreeSet<PublishedPort> = serde_json::from_slice::<Vec<Mapping>>(&body)
+            .map_err(io::Error::other)?
+            .into_iter()
+            .filter_map(|mapping| PublishedPort::try_from(mapping).ok())
+            .collect();
         self.active.retain(|port| observed.contains(port));
-        for port in &self.pending {
-            if observed.contains(port) {
-                self.active.insert(port.clone());
-            }
-        }
-        self.pending.clear();
-        for port in &published {
-            if observed.contains(port) {
-                self.active.insert(port.clone());
+        for port in mem::take(&mut self.pending)
+            .into_iter()
+            .chain(published.iter().cloned())
+        {
+            if observed.contains(&port) {
+                self.active.insert(port);
             }
         }
         let mut errors = Vec::new();
-        let removals = self
+        for port in self
             .active
             .difference(&published)
             .cloned()
-            .collect::<Vec<_>>();
-        for port in removals {
-            let request = serde_json::to_vec(&serde_json::json!({
-                "local": port.local(), "protocol": port.protocol,
-            }))
+            .collect::<Vec<_>>()
+        {
+            let local = port.to_string();
+            let request = serde_json::to_vec(
+                &serde_json::json!({ "local": local, "protocol": port.protocol }),
+            )
             .map_err(io::Error::other)?;
-            match self
+            let result = self
                 .network
                 .post("/services/forwarder/unexpose", &request)
-                .and_then(|response| response.require_success())
-            {
-                Ok(_) => {
-                    self.active.remove(&port);
-                }
-                Err(error) => {
-                    errors.push((error.kind(), format!("{}: {error}", port.local())));
-                }
+                .and_then(|response| response.require_success());
+            match result {
+                Ok(_) => _ = self.active.remove(&port),
+                Err(error) => errors.push((error.kind(), format!("{local}: {error}"))),
             }
         }
         for port in published {
             if self.active.contains(&port) {
                 continue;
             }
+            let local = port.to_string();
             let request = serde_json::to_vec(&serde_json::json!({
-                "local": port.local(),
+                "local": local,
                 "remote": format!("192.168.127.2:{}", port.port),
                 "protocol": port.protocol,
             }))
             .map_err(io::Error::other)?;
             self.pending.insert(port.clone());
-            match self
+            let result = self
                 .network
                 .post("/services/forwarder/expose", &request)
-                .and_then(|response| response.require_success())
-            {
+                .and_then(|response| response.require_success());
+            match result {
                 Ok(_) => {
                     self.pending.remove(&port);
                     self.active.insert(port);
                 }
-                Err(error) => {
-                    errors.push((error.kind(), format!("{}: {error}", port.local())));
-                }
+                Err(error) => errors.push((error.kind(), format!("{local}: {error}"))),
             }
         }
         if !errors.is_empty() {
             let mut kind = errors[0].0;
-            let mut messages = Vec::new();
+            let mut messages = Vec::with_capacity(errors.len());
             for (error, message) in errors {
-                if !matches!(
-                    error,
-                    io::ErrorKind::WouldBlock
-                        | io::ErrorKind::Interrupted
-                        | io::ErrorKind::TimedOut
-                        | io::ErrorKind::ConnectionReset
-                        | io::ErrorKind::ConnectionAborted
-                        | io::ErrorKind::NotConnected
-                        | io::ErrorKind::ConnectionRefused
-                        | io::ErrorKind::UnexpectedEof
-                        | io::ErrorKind::BrokenPipe
-                ) {
+                if !TRANSIENT_ERRORS.contains(&error) {
                     kind = error;
                 }
                 messages.push(message);
@@ -124,56 +129,46 @@ struct PublishedPort {
     protocol: String,
 }
 
-impl PublishedPort {
-    fn from_containers(body: &[u8]) -> io::Result<BTreeSet<Self>> {
-        let containers: Vec<Container> = serde_json::from_slice(body).map_err(io::Error::other)?;
-        let mut ports = BTreeSet::new();
-        for container in containers {
-            for port in container.ports {
-                let Some(public) = port.public else {
-                    continue;
-                };
-                if public == 0 || (port.protocol != "tcp" && port.protocol != "udp") {
-                    continue;
-                }
-                if !matches!(port.ip.as_str(), "" | "0.0.0.0" | "::") {
-                    continue;
-                }
-                ports.insert(Self {
-                    port: public,
-                    protocol: port.protocol,
-                });
-            }
-        }
-        Ok(ports)
-    }
+impl TryFrom<Port> for PublishedPort {
+    type Error = ();
 
-    fn from_forwarders(body: &[u8]) -> io::Result<BTreeSet<Self>> {
-        let mappings: Vec<Mapping> = serde_json::from_slice(body).map_err(io::Error::other)?;
-        let mut ports = BTreeSet::new();
-        for mapping in mappings {
-            if mapping.protocol != "tcp" && mapping.protocol != "udp" {
-                continue;
-            }
-            let Some(local) = mapping.local.strip_prefix("127.0.0.1:") else {
-                continue;
-            };
-            let Ok(port) = local.parse::<u16>() else {
-                continue;
-            };
-            if port == 0 || mapping.remote != format!("192.168.127.2:{port}") {
-                continue;
-            }
-            ports.insert(Self {
-                port,
-                protocol: mapping.protocol,
-            });
+    fn try_from(port: Port) -> Result<Self, Self::Error> {
+        let public = port.public.ok_or(())?;
+        if public == 0
+            || (port.protocol != "tcp" && port.protocol != "udp")
+            || !matches!(port.ip.as_str(), "" | "0.0.0.0" | "::")
+        {
+            return Err(());
         }
-        Ok(ports)
+        Ok(Self {
+            port: public,
+            protocol: port.protocol,
+        })
     }
+}
 
-    fn local(&self) -> String {
-        format!("127.0.0.1:{}", self.port)
+impl TryFrom<Mapping> for PublishedPort {
+    type Error = ();
+
+    fn try_from(mapping: Mapping) -> Result<Self, Self::Error> {
+        if mapping.protocol != "tcp" && mapping.protocol != "udp" {
+            return Err(());
+        }
+        let local = mapping.local.strip_prefix("127.0.0.1:").ok_or(())?;
+        let port = local.parse::<u16>().map_err(|_| ())?;
+        if port == 0 || mapping.remote != format!("192.168.127.2:{port}") {
+            return Err(());
+        }
+        Ok(Self {
+            port,
+            protocol: mapping.protocol,
+        })
+    }
+}
+
+impl fmt::Display for PublishedPort {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "127.0.0.1:{}", self.port)
     }
 }
 
@@ -434,7 +429,12 @@ mod tests {
             {"PrivatePort":443,"Type":"tcp"},
             {"PrivatePort":90,"PublicPort":9090,"Type":"sctp"}
         ]}]"#;
-        let actual = PublishedPort::from_containers(body).unwrap();
+        let containers: Vec<Container> = serde_json::from_slice(body).unwrap();
+        let actual: BTreeSet<PublishedPort> = containers
+            .into_iter()
+            .flat_map(|container| container.ports)
+            .filter_map(|port| PublishedPort::try_from(port).ok())
+            .collect();
         let expected = BTreeSet::from([
             PublishedPort {
                 port: 8080,

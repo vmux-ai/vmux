@@ -1,4 +1,9 @@
+use std::future::Future;
+use std::pin::Pin;
+use std::task::{Context, Poll};
+
 use tokio::sync::{broadcast, mpsc};
+use tokio::task::JoinHandle;
 use vmux_api::protocol::{CommandLifecycleKind, ProcessId, ServiceMessage};
 
 use crate::Runtime;
@@ -56,68 +61,94 @@ impl From<ServiceUpdate> for ServiceMessage {
     }
 }
 
-pub(super) struct StreamBridge {
-    pub(super) processes: Runtime,
-    pub(super) outbound: mpsc::UnboundedSender<ServiceMessage>,
+pub(super) struct StreamBridge(Pin<Box<dyn Future<Output = Option<JoinHandle<()>>> + Send>>);
+
+impl Future for StreamBridge {
+    type Output = Option<JoinHandle<()>>;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        self.get_mut().0.as_mut().poll(cx)
+    }
 }
 
-impl StreamBridge {
-    pub(super) async fn attach(self, process_id: ProcessId) -> Option<tokio::task::JoinHandle<()>> {
-        let Ok(mut updates) = self.processes.subscribe(process_id).await else {
-            let _ = self.outbound.send(ServiceMessage::Error {
-                message: format!("process not found: {process_id}"),
-            });
-            return None;
-        };
-        let outbound = self.outbound.clone();
-        Some(tokio::spawn(async move {
-            loop {
-                match updates.recv().await {
-                    Ok(update) => {
-                        if outbound
-                            .send(ServiceMessage::from(ServiceUpdate(process_id, update)))
-                            .is_err()
-                        {
-                            break;
+impl From<(Runtime, mpsc::UnboundedSender<ServiceMessage>, ProcessId)> for StreamBridge {
+    fn from(
+        (processes, outbound, process_id): (
+            Runtime,
+            mpsc::UnboundedSender<ServiceMessage>,
+            ProcessId,
+        ),
+    ) -> Self {
+        Self(Box::pin(async move {
+            let Ok(mut updates) = processes.subscribe(process_id).await else {
+                let _ = outbound.send(ServiceMessage::Error {
+                    message: format!("process not found: {process_id}"),
+                });
+                return None;
+            };
+            Some(tokio::spawn(async move {
+                loop {
+                    match updates.recv().await {
+                        Ok(update) => {
+                            if outbound
+                                .send(ServiceMessage::from(ServiceUpdate(process_id, update)))
+                                .is_err()
+                            {
+                                break;
+                            }
                         }
+                        Err(broadcast::error::RecvError::Lagged(dropped)) => {
+                            tracing::warn!(dropped, "service stream lagged; frames were dropped");
+                        }
+                        Err(broadcast::error::RecvError::Closed) => break,
                     }
-                    Err(broadcast::error::RecvError::Lagged(dropped)) => {
-                        tracing::warn!(dropped, "service stream lagged; frames were dropped");
-                    }
-                    Err(broadcast::error::RecvError::Closed) => break,
                 }
-            }
+            }))
         }))
     }
+}
 
-    pub(super) async fn subscribe_output(
-        self,
-        process_id: ProcessId,
-    ) -> Option<tokio::task::JoinHandle<()>> {
-        let Ok(mut rx) = self.processes.subscribe_output(process_id).await else {
-            let _ = self.outbound.send(ServiceMessage::Error {
-                message: format!("process not found: {process_id}"),
-            });
-            return None;
-        };
-        let outbound = self.outbound.clone();
-        Some(tokio::spawn(async move {
-            loop {
-                match rx.recv().await {
-                    Ok(data) => {
-                        if outbound
-                            .send(ServiceMessage::ProcessOutput { process_id, data })
-                            .is_err()
-                        {
-                            break;
+impl
+    From<(
+        Runtime,
+        mpsc::UnboundedSender<ServiceMessage>,
+        ProcessId,
+        (),
+    )> for StreamBridge
+{
+    fn from(
+        (processes, outbound, process_id, ()): (
+            Runtime,
+            mpsc::UnboundedSender<ServiceMessage>,
+            ProcessId,
+            (),
+        ),
+    ) -> Self {
+        Self(Box::pin(async move {
+            let Ok(mut rx) = processes.subscribe_output(process_id).await else {
+                let _ = outbound.send(ServiceMessage::Error {
+                    message: format!("process not found: {process_id}"),
+                });
+                return None;
+            };
+            Some(tokio::spawn(async move {
+                loop {
+                    match rx.recv().await {
+                        Ok(data) => {
+                            if outbound
+                                .send(ServiceMessage::ProcessOutput { process_id, data })
+                                .is_err()
+                            {
+                                break;
+                            }
                         }
+                        Err(broadcast::error::RecvError::Lagged(dropped)) => {
+                            tracing::warn!(dropped, "process output stream lagged; chunks dropped");
+                        }
+                        Err(broadcast::error::RecvError::Closed) => break,
                     }
-                    Err(broadcast::error::RecvError::Lagged(dropped)) => {
-                        tracing::warn!(dropped, "process output stream lagged; chunks dropped");
-                    }
-                    Err(broadcast::error::RecvError::Closed) => break,
                 }
-            }
+            }))
         }))
     }
 }
