@@ -5,13 +5,15 @@ use std::time::Duration;
 
 use serde_json::Value;
 use tokio::runtime::Handle;
-use tokio::time::timeout;
 use url::Url;
 use vmux_http::StatusCode;
 use vmux_http::client::AsyncHttpClient;
 
 use crate::mcp_config::{AuthSpec, ServerSpec};
-use crate::proxy::{JsonRpcIo, MAX_EVENT_BYTES, SseFramePump, SseStreamClient};
+use crate::proxy::{
+    BoundedLineCount, JsonRpcIo, JsonRpcWritten, MAX_EVENT_BYTES, OpenedSseStream,
+    SseEndpointFrame, SseFramePump, SsePumpTask, SseStreamClient,
+};
 
 use super::relay::HttpRelay;
 
@@ -116,7 +118,7 @@ impl<'a> HttpStdioLoop<'a> {
         };
         let mut line = String::new();
         loop {
-            let count = io.read_bounded_line(reader, &mut line)?;
+            let count = BoundedLineCount::try_from((&io, &mut *reader, &mut line))?.0;
             if count == 0 {
                 return Ok(());
             }
@@ -127,7 +129,12 @@ impl<'a> HttpStdioLoop<'a> {
             let message: Value = match serde_json::from_str(trimmed) {
                 Ok(value) => value,
                 Err(error) => {
-                    io.write_error(writer, None, format!("invalid JSON-RPC input: {error}"))?;
+                    JsonRpcWritten::try_from((
+                        &io,
+                        &mut *writer,
+                        None,
+                        format!("invalid JSON-RPC input: {error}"),
+                    ))?;
                     continue;
                 }
             };
@@ -143,12 +150,12 @@ impl<'a> HttpStdioLoop<'a> {
             ) {
                 Ok(frames) => {
                     for frame in frames {
-                        io.write_frame(writer, &frame)?;
+                        JsonRpcWritten::try_from((&io, &mut *writer, &frame))?;
                     }
                 }
                 Err(error) => {
                     if let Some(id) = request_id {
-                        io.write_error(writer, Some(id), error)?;
+                        JsonRpcWritten::try_from((&io, &mut *writer, Some(id), error))?;
                     }
                 }
             }
@@ -193,53 +200,41 @@ impl<'a> SseStdioLoop<'a> {
         writer: Arc<Mutex<W>>,
     ) -> Result<(), String> {
         let is_oauth = matches!(self.auth, AuthSpec::OAuth { .. });
-        let stream_client =
+        let client =
             AsyncHttpClient::new(Duration::from_secs(15)).map_err(|error| error.to_string())?;
         let sse = SseStreamClient {
             timeout: Duration::from_secs(60),
         };
-        let built = self.relay.headers.build(
-            self.url,
-            self.headers,
-            self.header_env,
-            self.bearer_env,
-            is_oauth,
-            false,
-        )?;
-        let mut response = sse.open(self.runtime, &stream_client, self.url, &built)?;
-        if response.status() == StatusCode::UNAUTHORIZED && is_oauth {
-            let refreshed = self.relay.headers.build(
+        let open = |refresh| {
+            let built = self.relay.headers.build(
                 self.url,
                 self.headers,
                 self.header_env,
                 self.bearer_env,
-                true,
-                true,
+                is_oauth,
+                refresh,
             )?;
-            response = sse.open(self.runtime, &stream_client, self.url, &refreshed)?;
+            OpenedSseStream::try_from((&sse, self.runtime, &client, self.url, built.as_slice()))
+                .map(|opened| opened.0)
+        };
+        let mut response = open(false)?;
+        if response.status() == StatusCode::UNAUTHORIZED && is_oauth {
+            response = open(true)?;
         }
         if !response.status().is_success() {
             return Err(format!("MCP SSE stream failed ({})", response.status()));
         }
         let base_url = Url::parse(self.url).map_err(|error| error.to_string())?;
-        let (endpoint, leftover) = sse.block_on(self.runtime, async {
-            timeout(
-                Duration::from_secs(60),
-                sse.read_endpoint(&mut response, &base_url),
-            )
-            .await
-            .map_err(|_| "timed out waiting for MCP SSE endpoint event".to_string())?
-        })?;
+        let SseEndpointFrame(endpoint, leftover) =
+            SseEndpointFrame::try_from((&sse, self.runtime, &mut response, &base_url))?;
         if endpoint.origin() != base_url.origin() {
             return Err("MCP SSE endpoint origin does not match server URL".to_string());
         }
         let (sender, receiver) = crossbeam_channel::bounded::<Value>(64);
-        let sse_task = self.runtime.spawn(
-            SseFramePump {
-                max_bytes: MAX_EVENT_BYTES,
-            }
-            .pump(response, leftover, sender),
-        );
+        let pump = SseFramePump {
+            max_bytes: MAX_EVENT_BYTES,
+        };
+        let sse_task = SsePumpTask::from((pump, self.runtime, response, leftover, sender)).0;
         let sink = Arc::clone(&writer);
         let writer_task = self.runtime.spawn_blocking(move || {
             let io = JsonRpcIo {
@@ -247,28 +242,32 @@ impl<'a> SseStdioLoop<'a> {
             };
             while let Ok(frame) = receiver.recv() {
                 let mut out = sink.lock().unwrap_or_else(|error| error.into_inner());
-                if io.write_frame(&mut *out, &frame).is_err() {
+                if JsonRpcWritten::try_from((&io, &mut *out, &frame)).is_err() {
                     break;
                 }
             }
         });
-        let result = SseStdinPump {
-            relay: self.relay,
-            endpoint: endpoint.as_str(),
-            url: self.url,
-            headers: self.headers,
-            header_env: self.header_env,
-            bearer_env: self.bearer_env,
-            auth: self.auth,
-        }
-        .pump(reader, &writer);
+        let result = SseStdinDrained::try_from((
+            SseStdinPump {
+                relay: self.relay,
+                endpoint: endpoint.as_str(),
+                url: self.url,
+                headers: self.headers,
+                header_env: self.header_env,
+                bearer_env: self.bearer_env,
+                auth: self.auth,
+                writer: &writer,
+            },
+            reader,
+        ))
+        .map(|_| ());
         sse_task.abort();
         drop(writer_task);
         result
     }
 }
 
-struct SseStdinPump<'a> {
+struct SseStdinPump<'a, W> {
     relay: &'a HttpRelay,
     endpoint: &'a str,
     url: &'a str,
@@ -276,20 +275,23 @@ struct SseStdinPump<'a> {
     header_env: &'a BTreeMap<String, String>,
     bearer_env: Option<&'a str>,
     auth: &'a AuthSpec,
+    writer: &'a Arc<Mutex<W>>,
 }
 
-impl SseStdinPump<'_> {
-    fn pump<W: Write>(
-        &self,
-        reader: &mut dyn BufRead,
-        writer: &Arc<Mutex<W>>,
-    ) -> Result<(), String> {
+struct SseStdinDrained;
+
+impl<W: Write> TryFrom<(SseStdinPump<'_, W>, &mut dyn BufRead)> for SseStdinDrained {
+    type Error = String;
+
+    fn try_from(
+        (pump, reader): (SseStdinPump<'_, W>, &mut dyn BufRead),
+    ) -> Result<Self, Self::Error> {
         let io = JsonRpcIo {
             max_bytes: MAX_EVENT_BYTES,
         };
         let mut line = String::new();
         loop {
-            let count = io.read_bounded_line(reader, &mut line)?;
+            let count = BoundedLineCount::try_from((&io, &mut *reader, &mut line))?.0;
             if count == 0 {
                 break;
             }
@@ -300,37 +302,51 @@ impl SseStdinPump<'_> {
             let message: Value = match serde_json::from_str(trimmed) {
                 Ok(value) => value,
                 Err(error) => {
-                    let mut out = writer.lock().unwrap_or_else(|error| error.into_inner());
-                    io.write_error(&mut *out, None, format!("invalid JSON-RPC input: {error}"))?;
+                    let mut out = pump
+                        .writer
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner());
+                    JsonRpcWritten::try_from((
+                        &io,
+                        &mut *out,
+                        None,
+                        format!("invalid JSON-RPC input: {error}"),
+                    ))?;
                     continue;
                 }
             };
             let request_id = message.get("id").cloned();
-            match self.relay.post_http(
-                self.endpoint,
-                self.url,
-                self.headers,
-                self.header_env,
-                self.bearer_env,
-                self.auth,
+            match pump.relay.post_http(
+                pump.endpoint,
+                pump.url,
+                pump.headers,
+                pump.header_env,
+                pump.bearer_env,
+                pump.auth,
                 trimmed,
             ) {
                 Ok(frames) => {
                     if !frames.is_empty() {
-                        let mut out = writer.lock().unwrap_or_else(|error| error.into_inner());
+                        let mut out = pump
+                            .writer
+                            .lock()
+                            .unwrap_or_else(|error| error.into_inner());
                         for frame in frames {
-                            io.write_frame(&mut *out, &frame)?;
+                            JsonRpcWritten::try_from((&io, &mut *out, &frame))?;
                         }
                     }
                 }
                 Err(error) => {
                     if let Some(id) = request_id {
-                        let mut out = writer.lock().unwrap_or_else(|error| error.into_inner());
-                        io.write_error(&mut *out, Some(id), error)?;
+                        let mut out = pump
+                            .writer
+                            .lock()
+                            .unwrap_or_else(|error| error.into_inner());
+                        JsonRpcWritten::try_from((&io, &mut *out, Some(id), error))?;
                     }
                 }
             }
         }
-        Ok(())
+        Ok(Self)
     }
 }

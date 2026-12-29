@@ -85,24 +85,10 @@ impl ConfigFile {
         if config.version != Self::VERSION {
             return Err(McpConfigError::UnsupportedConfigVersion(config.version));
         }
-        config.normalize();
+        config
+            .servers
+            .retain(|id, _| id == id.trim() && Self::validate_server_id(id).is_ok());
         Ok(config)
-    }
-
-    pub fn from_legacy(manifest: &Manifest) -> Self {
-        let mut servers = BTreeMap::new();
-        for (id, server) in &manifest.servers {
-            if id == "vmux" || id.trim().is_empty() {
-                continue;
-            }
-            if let Ok(spec) = ServerSpec::try_from(server) {
-                servers.insert(id.clone(), ServerOverride::Define(spec));
-            }
-        }
-        Self {
-            version: Self::VERSION,
-            servers,
-        }
     }
 
     pub fn validate_server_id(id: &str) -> Result<String, McpConfigError> {
@@ -121,10 +107,23 @@ impl ConfigFile {
         }
         Ok(trimmed.to_string())
     }
+}
 
-    pub fn normalize(&mut self) {
-        self.servers
-            .retain(|id, _| id == id.trim() && Self::validate_server_id(id).is_ok());
+impl From<&Manifest> for ConfigFile {
+    fn from(manifest: &Manifest) -> Self {
+        let mut servers = BTreeMap::new();
+        for (id, server) in &manifest.servers {
+            if id == "vmux" || id.trim().is_empty() {
+                continue;
+            }
+            if let Ok(spec) = ServerSpec::try_from(server) {
+                servers.insert(id.clone(), ServerOverride::Define(spec));
+            }
+        }
+        Self {
+            version: Self::VERSION,
+            servers,
+        }
     }
 }
 
@@ -134,7 +133,9 @@ impl TryFrom<&ConfigFile> for String {
     fn try_from(config: &ConfigFile) -> Result<Self, Self::Error> {
         let mut config = config.clone();
         config.version = ConfigFile::VERSION;
-        config.normalize();
+        config
+            .servers
+            .retain(|id, _| id == id.trim() && ConfigFile::validate_server_id(id).is_ok());
         let pretty = PrettyConfig::new()
             .struct_names(false)
             .separate_tuple_members(true);
@@ -182,13 +183,6 @@ impl TrustStore {
         Ok(store)
     }
 
-    pub fn is_trusted(&self, repo_root: &str, server_id: &str, expected: &str) -> bool {
-        self.repositories
-            .get(repo_root)
-            .and_then(|servers| servers.get(server_id))
-            .is_some_and(|saved| saved == expected)
-    }
-
     pub fn trust(&mut self, repo_root: String, server_id: String, entry_digest: String) {
         self.repositories
             .entry(repo_root)
@@ -199,50 +193,12 @@ impl TrustStore {
     pub fn digest_entry(entry: &ServerOverride) -> Result<String, McpConfigError> {
         let canonical =
             ron::to_string(entry).map_err(|error| McpConfigError::Serialize(error.to_string()))?;
-        Ok(Self::sha256_hex(canonical.as_bytes()))
-    }
-
-    fn sha256_hex(bytes: &[u8]) -> String {
-        let hash = digest(&SHA256, bytes);
+        let hash = digest(&SHA256, canonical.as_bytes());
         let mut hex = String::with_capacity(hash.as_ref().len() * 2);
         for byte in hash.as_ref() {
             let _ = write!(&mut hex, "{byte:02x}");
         }
-        hex
-    }
-
-    fn legacy_ron08_digest_entry(entry: &ServerOverride) -> Result<Option<String>, String> {
-        let (enabled, agents, disclosure) = match entry {
-            ServerOverride::Define(
-                ServerSpec::Http {
-                    auth: AuthSpec::None,
-                    enabled,
-                    agents,
-                    disclosure,
-                    ..
-                }
-                | ServerSpec::Sse {
-                    auth: AuthSpec::None,
-                    enabled,
-                    agents,
-                    disclosure,
-                    ..
-                },
-            ) => (enabled, agents, disclosure),
-            _ => return Ok(None),
-        };
-        let canonical = ron::to_string(entry).map_err(|error| error.to_string())?;
-        let agents_ron = ron::to_string(agents).map_err(|error| error.to_string())?;
-        let disclosure_ron = ron::to_string(disclosure).map_err(|error| error.to_string())?;
-        let tail = format!(",enabled:{enabled},agents:{agents_ron},disclosure:{disclosure_ron}))");
-        let Some(head) = canonical.strip_suffix(&tail) else {
-            return Ok(None);
-        };
-        let Some(prefix) = head.strip_suffix(",auth:r#None") else {
-            return Ok(None);
-        };
-        let legacy = format!("{prefix},auth:None{tail}");
-        Ok(Some(Self::sha256_hex(legacy.as_bytes())))
+        Ok(hex)
     }
 
     pub(super) fn evaluate(
@@ -252,13 +208,51 @@ impl TrustStore {
         entry: &ServerOverride,
     ) -> (bool, Option<String>, Option<String>) {
         let entry_digest = Self::digest_entry(entry).ok();
+        let is_trusted = |repo: &str, expected: &str| {
+            self.repositories
+                .get(repo)
+                .and_then(|servers| servers.get(server_id))
+                .is_some_and(|saved| saved == expected)
+        };
+        let legacy_digest = || -> Option<String> {
+            let (enabled, agents, disclosure) = match entry {
+                ServerOverride::Define(
+                    ServerSpec::Http {
+                        auth: AuthSpec::None,
+                        enabled,
+                        agents,
+                        disclosure,
+                        ..
+                    }
+                    | ServerSpec::Sse {
+                        auth: AuthSpec::None,
+                        enabled,
+                        agents,
+                        disclosure,
+                        ..
+                    },
+                ) => (enabled, agents, disclosure),
+                _ => return None,
+            };
+            let canonical = ron::to_string(entry).ok()?;
+            let agents_ron = ron::to_string(agents).ok()?;
+            let disclosure_ron = ron::to_string(disclosure).ok()?;
+            let tail =
+                format!(",enabled:{enabled},agents:{agents_ron},disclosure:{disclosure_ron}))");
+            let head = canonical.strip_suffix(&tail)?;
+            let prefix = head.strip_suffix(",auth:r#None")?;
+            let legacy = format!("{prefix},auth:None{tail}");
+            let hash = digest(&SHA256, legacy.as_bytes());
+            let mut hex = String::with_capacity(hash.as_ref().len() * 2);
+            for byte in hash.as_ref() {
+                let _ = write!(&mut hex, "{byte:02x}");
+            }
+            Some(hex)
+        };
         let approved = match (repo_root, &entry_digest) {
             (Some(repo), Some(digest)) => {
-                self.is_trusted(repo, server_id, digest)
-                    || Self::legacy_ron08_digest_entry(entry)
-                        .ok()
-                        .flatten()
-                        .is_some_and(|legacy| self.is_trusted(repo, server_id, &legacy))
+                is_trusted(repo, digest)
+                    || legacy_digest().is_some_and(|legacy| is_trusted(repo, &legacy))
             }
             _ => false,
         };

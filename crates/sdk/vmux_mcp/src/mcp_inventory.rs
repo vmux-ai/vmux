@@ -180,7 +180,7 @@ fn read(
         let result = bytes.and_then(|bytes| match bytes {
             Some(bytes) => std::str::from_utf8(bytes)
                 .map_err(|error| error.to_string())
-                .and_then(|text| ConfigDocument::parse(text).map_err(|error| error.to_string()))
+                .and_then(|text| ConfigDocument::try_from(text).map_err(|error| error.to_string()))
                 .map(Some),
             None => Ok(None),
         });
@@ -223,7 +223,7 @@ fn decode(
             .entity(entity)
             .remove::<ParsedDocument>()
             .insert((SourceDone, OperationState::Succeeded));
-        let entries = match document.0.entries() {
+        let entries = match Vec::<(String, serde_json::Value)>::try_from(&document.0) {
             Ok(entries) => entries,
             Err(error) => {
                 if let Ok(mut diagnostics) = diagnostics.get_mut(parent.parent()) {

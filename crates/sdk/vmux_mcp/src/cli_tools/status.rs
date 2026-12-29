@@ -79,8 +79,9 @@ fn execute(
                 println!("  {package}");
             }
         }
-        if let Ok(mcp) = crate::mcp_config::McpConfigStore::at(store.paths.config_dir()).read()
-            && !mcp.servers.is_empty()
+        if let Ok(mcp) = crate::ConfigFile::try_from(&crate::mcp_config::McpConfigStore::from(
+            store.paths.config_dir(),
+        )) && !mcp.servers.is_empty()
         {
             println!("mcp ({})", mcp.servers.len());
             for (name, entry) in &mcp.servers {

@@ -49,12 +49,12 @@ fn spawn_runtime(world: &mut World) {
     world.spawn((Name::new("MCP async runtime"), McpRuntime(handle)));
 }
 
-impl McpConfig {
-    fn from_invocation(
-        invocation: &CliInvocation,
-        profile: Option<&str>,
-        runtime: vmux_ecs::TokioRuntime,
-    ) -> Result<Self, String> {
+impl TryFrom<(&CliInvocation, Option<&str>, vmux_ecs::TokioRuntime)> for McpConfig {
+    type Error = String;
+
+    fn try_from(
+        (invocation, profile, runtime): (&CliInvocation, Option<&str>, vmux_ecs::TokioRuntime),
+    ) -> Result<Self, Self::Error> {
         let anchor = CliArgValue::from((invocation, "anchor"))
             .0
             .map(str::trim)
@@ -85,7 +85,7 @@ impl McpConfig {
         });
         let external_only = CliFlag::from((invocation, "external_only")).0;
         let gateway = crate::GatewayHandle::spawn_with_runtime(
-            crate::Gateway::for_current_profile(profile, cwd, servers),
+            crate::Gateway::from((profile, cwd, servers)),
             runtime,
         );
         Ok(Self {
@@ -143,14 +143,13 @@ fn start_stdio(
                 .get(ToolDisclosureMode::FULL_TOOLS_ENV)
                 .map(String::as_str),
         );
-        let config =
-            match McpConfig::from_invocation(invocation, profile.as_deref(), runtime.clone()) {
-                Ok(parsed) => parsed,
-                Err(error) => {
-                    commands.entity(entity).insert(CliOutcome(Err(error)));
-                    continue;
-                }
-            };
+        let config = match McpConfig::try_from((invocation, profile.as_deref(), runtime.clone())) {
+            Ok(parsed) => parsed,
+            Err(error) => {
+                commands.entity(entity).insert(CliOutcome(Err(error)));
+                continue;
+            }
+        };
         next_disclosure.set(disclosure_mode);
         let (sender, receiver) = mpsc::sync_channel(64);
         let wake = wake.as_ref().clone();
@@ -361,11 +360,11 @@ mod tests {
             )]),
         };
 
-        let config = McpConfig::from_invocation(
+        let config = McpConfig::try_from((
             &invocation,
             CliArgValue::from((&invocation, "profile")).0,
             vmux_ecs::TokioRuntime::from_handle(runtime.handle().clone()),
-        )
+        ))
         .unwrap();
 
         assert_eq!(config.profile.as_deref(), Some("isolated-mcp-profile"));

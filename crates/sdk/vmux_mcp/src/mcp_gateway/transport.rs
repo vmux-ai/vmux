@@ -7,7 +7,6 @@ use std::time::Duration;
 use crossbeam_channel::{Receiver, bounded};
 use serde_json::{Value, json};
 use tokio::runtime::Handle;
-use tokio::time::timeout;
 use url::Url;
 use vmux_ecs::TokioTask;
 use vmux_ecs::time::Clock;
@@ -18,24 +17,30 @@ use vmux_profile::{Paths, Profile};
 
 use crate::mcp_config::{AuthSpec, ResolvedServer, ServerSpec};
 use crate::mcp_proxy::Proxy;
-use crate::proxy::{JsonRpcIo, MAX_EVENT_BYTES, SseFramePump, SseStreamClient};
+use crate::proxy::{
+    BoundedLineCount, JsonRpcIo, MAX_EVENT_BYTES, OpenedSseStream, SseEndpointFrame, SseFramePump,
+    SsePumpTask, SseStreamClient,
+};
 
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(60);
 const CHANNEL_BOUND: usize = 64;
+
+pub(super) struct RpcResponse(pub(super) Value);
+
+struct NotificationSent;
 
 struct ResponseWaiter {
     timeout: Duration,
 }
 
-impl ResponseWaiter {
-    fn await_response(
-        &self,
-        receiver: &Receiver<Value>,
-        id: u64,
-        label: &str,
-    ) -> Result<Value, String> {
+impl TryFrom<(&ResponseWaiter, &Receiver<Value>, u64, &str)> for RpcResponse {
+    type Error = String;
+
+    fn try_from(
+        (waiter, receiver, id, label): (&ResponseWaiter, &Receiver<Value>, u64, &str),
+    ) -> Result<Self, Self::Error> {
         let clock = Clock::real();
-        let deadline = clock.now() + self.timeout;
+        let deadline = clock.now() + waiter.timeout;
         loop {
             let remaining = deadline.saturating_duration_since(clock.now());
             if remaining.is_zero() {
@@ -45,7 +50,7 @@ impl ResponseWaiter {
                 .recv_timeout(remaining)
                 .map_err(|_| format!("{label} stream closed or timed out before responding"))?;
             if frame.get("id").and_then(Value::as_u64) == Some(id) {
-                return Ok(frame);
+                return Ok(Self(frame));
             }
         }
     }
@@ -57,16 +62,30 @@ pub(super) struct StdioConnection {
     stdout: Receiver<Value>,
 }
 
-impl StdioConnection {
-    fn spawn(
-        server_id: &str,
-        command: &str,
-        args: &[String],
-        env: &BTreeMap<String, String>,
-        cwd: Option<&str>,
-        workspace_root: Option<&PathBuf>,
-        runtime: &Handle,
-    ) -> Result<Self, String> {
+impl
+    TryFrom<(
+        &str,
+        &str,
+        &[String],
+        &BTreeMap<String, String>,
+        Option<&str>,
+        Option<&PathBuf>,
+        &Handle,
+    )> for StdioConnection
+{
+    type Error = String;
+
+    fn try_from(
+        (server_id, command, args, env, cwd, workspace_root, runtime): (
+            &str,
+            &str,
+            &[String],
+            &BTreeMap<String, String>,
+            Option<&str>,
+            Option<&PathBuf>,
+            &Handle,
+        ),
+    ) -> Result<Self, Self::Error> {
         let resolved_cwd = cwd
             .map(str::trim)
             .filter(|raw| !raw.is_empty())
@@ -75,7 +94,7 @@ impl StdioConnection {
                 (Some(root), false) => root.join(path),
                 _ => path,
             });
-        let mut cmd = crate::storage::LocalCommand::command(command);
+        let mut cmd = crate::storage::LocalCommand::from(command).0;
         cmd.args(args)
             .envs(env)
             .stdin(Stdio::piped())
@@ -102,7 +121,9 @@ impl StdioConnection {
             let mut reader = BufReader::new(child_stdout);
             let mut line = String::new();
             loop {
-                let Ok(read) = io.read_bounded_line(&mut reader, &mut line) else {
+                let Ok(BoundedLineCount(read)) =
+                    BoundedLineCount::try_from((&io, &mut reader, &mut line))
+                else {
                     return;
                 };
                 if read == 0 {
@@ -126,19 +147,34 @@ impl StdioConnection {
             stdout: receiver,
         })
     }
+}
 
-    fn send_rpc(&mut self, id: u64, encoded: &str) -> Result<Value, String> {
-        writeln!(self.stdin, "{encoded}").map_err(|error| error.to_string())?;
-        self.stdin.flush().map_err(|error| error.to_string())?;
-        ResponseWaiter {
-            timeout: RESPONSE_TIMEOUT,
-        }
-        .await_response(&self.stdout, id, "external MCP stdio")
+impl TryFrom<(&mut StdioConnection, u64, &str)> for RpcResponse {
+    type Error = String;
+
+    fn try_from(
+        (conn, id, encoded): (&mut StdioConnection, u64, &str),
+    ) -> Result<Self, Self::Error> {
+        writeln!(conn.stdin, "{encoded}").map_err(|error| error.to_string())?;
+        conn.stdin.flush().map_err(|error| error.to_string())?;
+        Self::try_from((
+            &ResponseWaiter {
+                timeout: RESPONSE_TIMEOUT,
+            },
+            &conn.stdout,
+            id,
+            "external MCP stdio",
+        ))
     }
+}
 
-    fn send_notification(&mut self, encoded: &str) -> Result<(), String> {
-        writeln!(self.stdin, "{encoded}").map_err(|error| error.to_string())?;
-        self.stdin.flush().map_err(|error| error.to_string())
+impl TryFrom<(&mut StdioConnection, &str)> for NotificationSent {
+    type Error = String;
+
+    fn try_from((conn, encoded): (&mut StdioConnection, &str)) -> Result<Self, Self::Error> {
+        writeln!(conn.stdin, "{encoded}").map_err(|error| error.to_string())?;
+        conn.stdin.flush().map_err(|error| error.to_string())?;
+        Ok(Self)
     }
 }
 
@@ -151,13 +187,17 @@ pub(super) struct HttpConnection {
     auth: AuthSpec,
 }
 
-impl HttpConnection {
-    fn from_spec(
-        server: &ResolvedServer,
-        profile: &Profile,
-        paths: &Paths,
-        workspace_root: Option<PathBuf>,
-    ) -> Result<Self, String> {
+impl TryFrom<(&ResolvedServer, &Profile, &Paths, Option<PathBuf>)> for HttpConnection {
+    type Error = String;
+
+    fn try_from(
+        (server, profile, paths, workspace_root): (
+            &ResolvedServer,
+            &Profile,
+            &Paths,
+            Option<PathBuf>,
+        ),
+    ) -> Result<Self, Self::Error> {
         let ServerSpec::Http {
             url,
             headers,
@@ -184,109 +224,43 @@ impl HttpConnection {
             auth: auth.clone(),
         })
     }
+}
 
-    fn send_rpc(&self, id: u64, encoded: &str) -> Result<Value, String> {
-        let frames = self.proxy.relay().post_http(
-            &self.url,
-            &self.url,
-            &self.headers,
-            &self.header_env,
-            self.bearer_env.as_deref(),
-            &self.auth,
+impl TryFrom<(&HttpConnection, u64, &str)> for RpcResponse {
+    type Error = String;
+
+    fn try_from((conn, id, encoded): (&HttpConnection, u64, &str)) -> Result<Self, Self::Error> {
+        let frames = conn.proxy.relay().post_http(
+            &conn.url,
+            &conn.url,
+            &conn.headers,
+            &conn.header_env,
+            conn.bearer_env.as_deref(),
+            &conn.auth,
             encoded,
         )?;
         frames
             .into_iter()
             .find(|frame| frame.get("id").and_then(Value::as_u64) == Some(id))
+            .map(Self)
             .ok_or_else(|| "external MCP HTTP server returned no matching response".to_string())
     }
+}
 
-    fn send_notification(&self, encoded: &str) -> Result<(), String> {
-        self.proxy.relay().post_http(
-            &self.url,
-            &self.url,
-            &self.headers,
-            &self.header_env,
-            self.bearer_env.as_deref(),
-            &self.auth,
+impl TryFrom<(&HttpConnection, &str)> for NotificationSent {
+    type Error = String;
+
+    fn try_from((conn, encoded): (&HttpConnection, &str)) -> Result<Self, Self::Error> {
+        conn.proxy.relay().post_http(
+            &conn.url,
+            &conn.url,
+            &conn.headers,
+            &conn.header_env,
+            conn.bearer_env.as_deref(),
+            &conn.auth,
             encoded,
         )?;
-        Ok(())
-    }
-}
-
-struct SseConnector {
-    proxy: Proxy,
-    url: String,
-    headers: BTreeMap<String, String>,
-    header_env: BTreeMap<String, String>,
-    bearer_env: Option<String>,
-    auth: AuthSpec,
-    runtime: Handle,
-}
-
-impl SseConnector {
-    fn open(self) -> Result<SseConnection, String> {
-        let is_oauth = matches!(self.auth, AuthSpec::OAuth { .. });
-        let client =
-            AsyncHttpClient::new(Duration::from_secs(15)).map_err(|error| error.to_string())?;
-        let sse = SseStreamClient {
-            timeout: RESPONSE_TIMEOUT,
-        };
-        let relay = self.proxy.relay();
-        let initial = relay.headers.build(
-            &self.url,
-            &self.headers,
-            &self.header_env,
-            self.bearer_env.as_deref(),
-            is_oauth,
-            false,
-        )?;
-        let mut response = sse.open(&self.runtime, &client, &self.url, &initial)?;
-        if response.status() == StatusCode::UNAUTHORIZED && is_oauth {
-            let refreshed = relay.headers.build(
-                &self.url,
-                &self.headers,
-                &self.header_env,
-                self.bearer_env.as_deref(),
-                true,
-                true,
-            )?;
-            response = sse.open(&self.runtime, &client, &self.url, &refreshed)?;
-        }
-        if !response.status().is_success() {
-            return Err(format!("MCP SSE stream failed ({})", response.status()));
-        }
-        let base_url = Url::parse(&self.url).map_err(|error| error.to_string())?;
-        let (endpoint, leftover) = sse.block_on(&self.runtime, async {
-            timeout(
-                RESPONSE_TIMEOUT,
-                sse.read_endpoint(&mut response, &base_url),
-            )
-            .await
-            .map_err(|_| "timed out waiting for MCP SSE endpoint event".to_string())?
-        })?;
-        if endpoint.origin() != base_url.origin() {
-            return Err("MCP SSE endpoint origin does not match server URL".to_string());
-        }
-        let (sender, receiver) = bounded(CHANNEL_BOUND);
-        let task = self.runtime.spawn(
-            SseFramePump {
-                max_bytes: MAX_EVENT_BYTES,
-            }
-            .pump(response, leftover, sender),
-        );
-        Ok(SseConnection {
-            proxy: self.proxy,
-            resource_url: self.url,
-            endpoint: endpoint.to_string(),
-            headers: self.headers,
-            header_env: self.header_env,
-            bearer_env: self.bearer_env,
-            auth: self.auth,
-            receiver,
-            _task: TokioTask::from(task),
-        })
+        Ok(Self)
     }
 }
 
@@ -302,14 +276,18 @@ pub(super) struct SseConnection {
     _task: TokioTask,
 }
 
-impl SseConnection {
-    fn connect(
-        server: &ResolvedServer,
-        profile: &Profile,
-        paths: &Paths,
-        workspace_root: Option<PathBuf>,
-        runtime: &Handle,
-    ) -> Result<Self, String> {
+impl TryFrom<(&ResolvedServer, &Profile, &Paths, Option<PathBuf>, &Handle)> for SseConnection {
+    type Error = String;
+
+    fn try_from(
+        (server, profile, paths, workspace_root, runtime): (
+            &ResolvedServer,
+            &Profile,
+            &Paths,
+            Option<PathBuf>,
+            &Handle,
+        ),
+    ) -> Result<Self, Self::Error> {
         let ServerSpec::Sse {
             url,
             headers,
@@ -321,58 +299,108 @@ impl SseConnection {
         else {
             unreachable!();
         };
-        SseConnector {
-            proxy: Proxy::new(
-                server.clone(),
-                profile.clone(),
-                paths.clone(),
-                workspace_root,
-            )
-            .map_err(|error| error.to_string())?,
-            url: url.clone(),
+        let proxy = Proxy::new(
+            server.clone(),
+            profile.clone(),
+            paths.clone(),
+            workspace_root,
+        )
+        .map_err(|error| error.to_string())?;
+        let is_oauth = matches!(auth, AuthSpec::OAuth { .. });
+        let client =
+            AsyncHttpClient::new(Duration::from_secs(15)).map_err(|error| error.to_string())?;
+        let sse = SseStreamClient {
+            timeout: RESPONSE_TIMEOUT,
+        };
+        let open = |refresh| {
+            let built = proxy.relay().headers.build(
+                url,
+                headers,
+                header_env,
+                bearer_token_env_var.as_deref(),
+                is_oauth,
+                refresh,
+            )?;
+            OpenedSseStream::try_from((&sse, runtime, &client, url.as_str(), built.as_slice()))
+                .map(|opened| opened.0)
+        };
+        let mut response = open(false)?;
+        if response.status() == StatusCode::UNAUTHORIZED && is_oauth {
+            response = open(true)?;
+        }
+        if !response.status().is_success() {
+            return Err(format!("MCP SSE stream failed ({})", response.status()));
+        }
+        let base_url = Url::parse(url).map_err(|error| error.to_string())?;
+        let SseEndpointFrame(endpoint, leftover) =
+            SseEndpointFrame::try_from((&sse, runtime, &mut response, &base_url))?;
+        if endpoint.origin() != base_url.origin() {
+            return Err("MCP SSE endpoint origin does not match server URL".to_string());
+        }
+        let (sender, receiver) = bounded(CHANNEL_BOUND);
+        let pump = SseFramePump {
+            max_bytes: MAX_EVENT_BYTES,
+        };
+        let task = SsePumpTask::from((pump, runtime, response, leftover, sender)).0;
+        Ok(Self {
+            proxy,
+            resource_url: url.clone(),
+            endpoint: endpoint.to_string(),
             headers: headers.clone(),
             header_env: header_env.clone(),
             bearer_env: bearer_token_env_var.clone(),
             auth: auth.clone(),
-            runtime: runtime.clone(),
-        }
-        .open()
+            receiver,
+            _task: TokioTask::from(task),
+        })
     }
+}
 
-    fn send_rpc(&self, id: u64, encoded: &str) -> Result<Value, String> {
-        let immediate = self.proxy.relay().post_http(
-            &self.endpoint,
-            &self.resource_url,
-            &self.headers,
-            &self.header_env,
-            self.bearer_env.as_deref(),
-            &self.auth,
+impl TryFrom<(&SseConnection, u64, &str)> for RpcResponse {
+    type Error = String;
+
+    fn try_from((conn, id, encoded): (&SseConnection, u64, &str)) -> Result<Self, Self::Error> {
+        let immediate = conn.proxy.relay().post_http(
+            &conn.endpoint,
+            &conn.resource_url,
+            &conn.headers,
+            &conn.header_env,
+            conn.bearer_env.as_deref(),
+            &conn.auth,
             encoded,
         )?;
         if let Some(frame) = immediate
             .into_iter()
             .find(|frame| frame.get("id").and_then(Value::as_u64) == Some(id))
         {
-            Ok(frame)
+            Ok(Self(frame))
         } else {
-            ResponseWaiter {
-                timeout: RESPONSE_TIMEOUT,
-            }
-            .await_response(&self.receiver, id, "MCP SSE")
+            Self::try_from((
+                &ResponseWaiter {
+                    timeout: RESPONSE_TIMEOUT,
+                },
+                &conn.receiver,
+                id,
+                "MCP SSE",
+            ))
         }
     }
+}
 
-    fn send_notification(&self, encoded: &str) -> Result<(), String> {
-        self.proxy.relay().post_http(
-            &self.endpoint,
-            &self.resource_url,
-            &self.headers,
-            &self.header_env,
-            self.bearer_env.as_deref(),
-            &self.auth,
+impl TryFrom<(&SseConnection, &str)> for NotificationSent {
+    type Error = String;
+
+    fn try_from((conn, encoded): (&SseConnection, &str)) -> Result<Self, Self::Error> {
+        conn.proxy.relay().post_http(
+            &conn.endpoint,
+            &conn.resource_url,
+            &conn.headers,
+            &conn.header_env,
+            conn.bearer_env.as_deref(),
+            &conn.auth,
             encoded,
         )?;
-        Ok(())
+        Ok(Self)
     }
 }
 
@@ -382,15 +410,28 @@ pub(super) enum ExternalConnection {
     Sse(SseConnection),
 }
 
-impl ExternalConnection {
-    pub(super) fn connect(
-        server: &ResolvedServer,
-        profile: &Profile,
-        paths: &Paths,
-        workspace_root: Option<PathBuf>,
-        init_id: u64,
-        runtime: &Handle,
-    ) -> Result<Self, String> {
+impl
+    TryFrom<(
+        &ResolvedServer,
+        &Profile,
+        &Paths,
+        Option<PathBuf>,
+        u64,
+        &Handle,
+    )> for ExternalConnection
+{
+    type Error = String;
+
+    fn try_from(
+        (server, profile, paths, workspace_root, init_id, runtime): (
+            &ResolvedServer,
+            &Profile,
+            &Paths,
+            Option<PathBuf>,
+            u64,
+            &Handle,
+        ),
+    ) -> Result<Self, Self::Error> {
         let mut connection = match &server.spec {
             ServerSpec::Stdio {
                 command,
@@ -398,57 +439,58 @@ impl ExternalConnection {
                 env,
                 cwd,
                 ..
-            } => Self::Stdio(StdioConnection::spawn(
-                &server.id,
-                command,
-                args,
+            } => Self::Stdio(StdioConnection::try_from((
+                server.id.as_str(),
+                command.as_str(),
+                args.as_slice(),
                 env,
                 cwd.as_deref(),
                 workspace_root.as_ref(),
                 runtime,
-            )?),
-            ServerSpec::Http { .. } => Self::Http(HttpConnection::from_spec(
+            ))?),
+            ServerSpec::Http { .. } => Self::Http(HttpConnection::try_from((
                 server,
                 profile,
                 paths,
                 workspace_root,
-            )?),
-            ServerSpec::Sse { .. } => Self::Sse(SseConnection::connect(
+            ))?),
+            ServerSpec::Sse { .. } => Self::Sse(SseConnection::try_from((
                 server,
                 profile,
                 paths,
                 workspace_root,
                 runtime,
-            )?),
+            ))?),
         };
         let init = json!({"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "vmux-mcp-gateway", "version": env!("CARGO_PKG_VERSION")}});
-        let _ = connection.send_rpc(init_id, "initialize", init)?;
+        let _ = RpcResponse::try_from((&mut connection, init_id, "initialize", init))?;
         let notif = serde_json::to_string(
             &json!({"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}}),
         )
         .map_err(|error| error.to_string())?;
         match &mut connection {
-            Self::Stdio(conn) => conn.send_notification(&notif)?,
-            Self::Http(conn) => conn.send_notification(&notif)?,
-            Self::Sse(conn) => conn.send_notification(&notif)?,
-        }
+            Self::Stdio(conn) => NotificationSent::try_from((conn, notif.as_str()))?,
+            Self::Http(conn) => NotificationSent::try_from((&*conn, notif.as_str()))?,
+            Self::Sse(conn) => NotificationSent::try_from((&*conn, notif.as_str()))?,
+        };
         Ok(connection)
     }
+}
 
-    pub(super) fn send_rpc(
-        &mut self,
-        id: u64,
-        method: &str,
-        params: Value,
-    ) -> Result<Value, String> {
+impl TryFrom<(&mut ExternalConnection, u64, &str, Value)> for RpcResponse {
+    type Error = String;
+
+    fn try_from(
+        (connection, id, method, params): (&mut ExternalConnection, u64, &str, Value),
+    ) -> Result<Self, Self::Error> {
         let encoded = serde_json::to_string(
             &json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}),
         )
         .map_err(|error| error.to_string())?;
-        let response = match self {
-            Self::Stdio(conn) => conn.send_rpc(id, &encoded)?,
-            Self::Http(conn) => conn.send_rpc(id, &encoded)?,
-            Self::Sse(conn) => conn.send_rpc(id, &encoded)?,
+        let response = match connection {
+            ExternalConnection::Stdio(conn) => Self::try_from((conn, id, encoded.as_str()))?.0,
+            ExternalConnection::Http(conn) => Self::try_from((&*conn, id, encoded.as_str()))?.0,
+            ExternalConnection::Sse(conn) => Self::try_from((&*conn, id, encoded.as_str()))?.0,
         };
         if let Some(error) = response.get("error").filter(|error| !error.is_null()) {
             return Err(error
@@ -460,6 +502,7 @@ impl ExternalConnection {
         response
             .get("result")
             .cloned()
+            .map(Self)
             .ok_or_else(|| "external MCP response missing result".to_string())
     }
 }

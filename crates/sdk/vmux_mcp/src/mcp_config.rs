@@ -176,14 +176,6 @@ impl ServerSpec {
         }
     }
 
-    pub fn disclosure(&self) -> Disclosure {
-        match self {
-            Self::Stdio { disclosure, .. }
-            | Self::Http { disclosure, .. }
-            | Self::Sse { disclosure, .. } => *disclosure,
-        }
-    }
-
     pub fn matches_agent(&self, agent_id: &str) -> bool {
         let agents = match self {
             Self::Stdio { agents, .. } | Self::Http { agents, .. } | Self::Sse { agents, .. } => {
@@ -194,7 +186,7 @@ impl ServerSpec {
     }
 
     pub fn apply_patch(&mut self, patch: &ServerPatch) {
-        patch.apply_to(self);
+        let _ = ServerPatchApplied::from((self, patch));
     }
 
     pub fn transport_label(&self) -> &'static str {
@@ -235,29 +227,21 @@ impl ServerSpec {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ServerPatch {
-    #[serde(default)]
-    pub enabled: Option<bool>,
-    #[serde(default)]
-    pub args: Option<Vec<String>>,
-    #[serde(default)]
-    pub env: BTreeMap<String, String>,
-    #[serde(default)]
-    pub headers: BTreeMap<String, String>,
-    #[serde(default)]
-    pub header_env: BTreeMap<String, String>,
-    #[serde(default)]
-    pub bearer_token_env_var: Option<String>,
-    #[serde(default)]
-    pub agents: Option<Vec<String>>,
-    #[serde(default)]
-    pub disclosure: Option<Disclosure>,
+impl From<&ServerSpec> for Disclosure {
+    fn from(spec: &ServerSpec) -> Self {
+        match spec {
+            ServerSpec::Stdio { disclosure, .. }
+            | ServerSpec::Http { disclosure, .. }
+            | ServerSpec::Sse { disclosure, .. } => *disclosure,
+        }
+    }
 }
 
-impl ServerPatch {
-    pub fn apply_to(&self, spec: &mut ServerSpec) {
-        if let Some(value) = self.enabled {
+struct ServerPatchApplied;
+
+impl From<(&mut ServerSpec, &ServerPatch)> for ServerPatchApplied {
+    fn from((spec, patch): (&mut ServerSpec, &ServerPatch)) -> Self {
+        if let Some(value) = patch.enabled {
             spec.set_enabled(value);
         }
         match spec {
@@ -268,16 +252,16 @@ impl ServerPatch {
                 disclosure,
                 ..
             } => {
-                if let Some(next_args) = &self.args {
+                if let Some(next_args) = &patch.args {
                     *args = next_args.clone();
                 }
-                for (key, value) in &self.env {
+                for (key, value) in &patch.env {
                     env.insert(key.clone(), value.clone());
                 }
-                if let Some(next_agents) = &self.agents {
+                if let Some(next_agents) = &patch.agents {
                     *agents = next_agents.clone();
                 }
-                if let Some(next_disclosure) = self.disclosure {
+                if let Some(next_disclosure) = patch.disclosure {
                     *disclosure = next_disclosure;
                 }
             }
@@ -297,24 +281,45 @@ impl ServerPatch {
                 disclosure,
                 ..
             } => {
-                for (key, value) in &self.headers {
+                for (key, value) in &patch.headers {
                     headers.insert(key.clone(), value.clone());
                 }
-                for (key, value) in &self.header_env {
+                for (key, value) in &patch.header_env {
                     header_env.insert(key.clone(), value.clone());
                 }
-                if let Some(variable) = &self.bearer_token_env_var {
+                if let Some(variable) = &patch.bearer_token_env_var {
                     *bearer_token_env_var = Some(variable.clone());
                 }
-                if let Some(next_agents) = &self.agents {
+                if let Some(next_agents) = &patch.agents {
                     *agents = next_agents.clone();
                 }
-                if let Some(next_disclosure) = self.disclosure {
+                if let Some(next_disclosure) = patch.disclosure {
                     *disclosure = next_disclosure;
                 }
             }
         }
+        Self
     }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServerPatch {
+    #[serde(default)]
+    pub enabled: Option<bool>,
+    #[serde(default)]
+    pub args: Option<Vec<String>>,
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    #[serde(default)]
+    pub headers: BTreeMap<String, String>,
+    #[serde(default)]
+    pub header_env: BTreeMap<String, String>,
+    #[serde(default)]
+    pub bearer_token_env_var: Option<String>,
+    #[serde(default)]
+    pub agents: Option<Vec<String>>,
+    #[serde(default)]
+    pub disclosure: Option<Disclosure>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

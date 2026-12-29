@@ -14,6 +14,40 @@ pub struct Doctor {
     home: PathBuf,
 }
 
+impl From<&Doctor> for BTreeMap<String, Vec<String>> {
+    fn from(doctor: &Doctor) -> Self {
+        let mut found = BTreeMap::<String, Vec<String>>::new();
+        for relative in [
+            ".claude.json",
+            ".codex/config.toml",
+            ".vibe/config.toml",
+            ".gemini/settings.json",
+            ".mcp.json",
+        ] {
+            let path = doctor.home.join(relative);
+            let Ok(source) = LocalFs(&path).read_to_string() else {
+                continue;
+            };
+            let Ok(document) = ConfigDocument::try_from(source.as_str()) else {
+                continue;
+            };
+            let Ok(entries) = Vec::<(String, Value)>::try_from(&document) else {
+                continue;
+            };
+            for (name, value) in entries {
+                if name == "vmux" || ServerManifest::try_from(&value).is_err() {
+                    continue;
+                }
+                found
+                    .entry(name)
+                    .or_default()
+                    .push(path.to_string_lossy().into_owned());
+            }
+        }
+        found
+    }
+}
+
 impl Doctor {
     pub fn new(home: impl Into<PathBuf>) -> Self {
         Self { home: home.into() }
@@ -29,7 +63,7 @@ impl Doctor {
         for warning in diagnostics {
             lines.push(format!("error: {warning}"));
         }
-        let external = self.discover_external();
+        let external = BTreeMap::<String, Vec<String>>::from(self);
         if servers.is_empty() {
             lines.push("no Vmux-managed MCP servers configured".to_string());
         }
@@ -50,9 +84,9 @@ impl Doctor {
             }
             if let Some((url, _)) = server.spec.oauth_config() {
                 let status = oauth
-                    .map(|flow| flow.status(&server.id, url))
+                    .map(|flow| OauthStatus::from((flow, server.id.as_str(), url)))
                     .unwrap_or(OauthStatus::Unreadable);
-                notes.push(status.label().to_string());
+                notes.push(<&str>::from(status).to_string());
             }
             if let Some(paths) = external.get(&server.id) {
                 notes.push(format!("duplicated in {}", paths.join(", ")));
@@ -71,38 +105,6 @@ impl Doctor {
             }
         }
         lines
-    }
-
-    fn discover_external(&self) -> BTreeMap<String, Vec<String>> {
-        let mut found = BTreeMap::<String, Vec<String>>::new();
-        for relative in [
-            ".claude.json",
-            ".codex/config.toml",
-            ".vibe/config.toml",
-            ".gemini/settings.json",
-            ".mcp.json",
-        ] {
-            let path = self.home.join(relative);
-            let Ok(source) = LocalFs(&path).read_to_string() else {
-                continue;
-            };
-            let Ok(document) = ConfigDocument::parse(&source) else {
-                continue;
-            };
-            let Ok(entries) = document.entries() else {
-                continue;
-            };
-            for (name, value) in entries {
-                if name == "vmux" || ServerManifest::try_from(&value).is_err() {
-                    continue;
-                }
-                found
-                    .entry(name)
-                    .or_default()
-                    .push(path.to_string_lossy().into_owned());
-            }
-        }
-        found
     }
 }
 
@@ -142,8 +144,10 @@ pub enum SyncAgent {
     Vibe,
 }
 
-impl SyncAgent {
-    pub fn parse(value: &str) -> Result<Self, McpSyncError> {
+impl TryFrom<&str> for SyncAgent {
+    type Error = McpSyncError;
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
         match value.trim().to_ascii_lowercase().as_str() {
             "claude" | "claude-acp" => Ok(Self::Claude),
             "codex" | "codex-acp" => Ok(Self::Codex),
@@ -152,22 +156,26 @@ impl SyncAgent {
             other => Err(McpSyncError::UnsupportedTarget(other.to_string())),
         }
     }
+}
 
+impl From<SyncAgent> for &'static str {
+    fn from(agent: SyncAgent) -> Self {
+        match agent {
+            SyncAgent::Claude => "claude-acp",
+            SyncAgent::Codex => "codex-acp",
+            SyncAgent::Gemini => "gemini",
+            SyncAgent::Vibe => "mistral-vibe",
+        }
+    }
+}
+
+impl SyncAgent {
     pub fn config_path(self, home: &Path) -> PathBuf {
         match self {
             Self::Claude => home.join(".claude.json"),
             Self::Codex => home.join(".codex").join("config.toml"),
             Self::Gemini => home.join(".gemini").join("settings.json"),
             Self::Vibe => home.join(".vibe").join("config.toml"),
-        }
-    }
-
-    fn agent_id(self) -> &'static str {
-        match self {
-            Self::Claude => "claude-acp",
-            Self::Codex => "codex-acp",
-            Self::Gemini => "gemini",
-            Self::Vibe => "mistral-vibe",
         }
     }
 }
@@ -178,6 +186,58 @@ pub struct Sync {
     proxy_binary: String,
     profile_name: String,
     cwd: Option<PathBuf>,
+}
+
+struct SyncProxyArgs(Vec<String>);
+
+impl From<(&Sync, &str)> for SyncProxyArgs {
+    fn from((sync, server_id): (&Sync, &str)) -> Self {
+        let mut args = vec![
+            "mcp-proxy".to_string(),
+            "--server".to_string(),
+            server_id.to_string(),
+            "--profile".to_string(),
+            sync.profile_name.clone(),
+        ];
+        if let Some(cwd) = &sync.cwd {
+            args.push("--cwd".to_string());
+            args.push(cwd.to_string_lossy().into_owned());
+        }
+        Self(args)
+    }
+}
+
+struct SyncNeedsProxy(bool);
+
+impl From<(&Sync, &ServerSpec)> for SyncNeedsProxy {
+    fn from((sync, spec): (&Sync, &ServerSpec)) -> Self {
+        let vibe = sync.agent == SyncAgent::Vibe;
+        let needs = match spec {
+            ServerSpec::Stdio { cwd, env, .. } => cwd.is_some() || (vibe && !env.is_empty()),
+            ServerSpec::Http {
+                headers,
+                header_env,
+                bearer_token_env_var,
+                auth,
+                ..
+            }
+            | ServerSpec::Sse {
+                headers,
+                header_env,
+                bearer_token_env_var,
+                auth,
+                ..
+            } => {
+                let sse = matches!(spec, ServerSpec::Sse { .. });
+                (sse && sync.agent == SyncAgent::Codex)
+                    || matches!(auth, AuthSpec::OAuth { .. })
+                    || !header_env.is_empty()
+                    || (bearer_token_env_var.is_some() && (sse || sync.agent != SyncAgent::Codex))
+                    || (vibe && !headers.is_empty())
+            }
+        };
+        Self(needs)
+    }
 }
 
 impl Sync {
@@ -200,75 +260,44 @@ impl Sync {
         existing: Option<&str>,
         servers: &[ResolvedServer],
     ) -> Result<String, McpSyncError> {
+        let agent_id = <&str>::from(self.agent);
         let active: Vec<&ResolvedServer> = servers
             .iter()
             .filter(|server| {
-                server.enabled && server.trusted && server.spec.matches_agent(self.agent.agent_id())
+                server.enabled && server.trusted && server.spec.matches_agent(agent_id)
             })
             .collect();
+        let render = |output: Result<SyncRenderOutput, McpSyncError>| output.map(|out| out.0);
         match self.agent {
-            SyncAgent::Claude | SyncAgent::Gemini => {
-                JsonSyncRenderer { sync: self.clone() }.render(existing, &active)
-            }
-            SyncAgent::Codex => CodexSyncRenderer { sync: self.clone() }.render(existing, &active),
-            SyncAgent::Vibe => VibeSyncRenderer { sync: self.clone() }.render(existing, &active),
-        }
-    }
-
-    fn proxy_args(&self, server_id: &str) -> Vec<String> {
-        let mut args = vec![
-            "mcp-proxy".to_string(),
-            "--server".to_string(),
-            server_id.to_string(),
-            "--profile".to_string(),
-            self.profile_name.clone(),
-        ];
-        if let Some(cwd) = &self.cwd {
-            args.push("--cwd".to_string());
-            args.push(cwd.to_string_lossy().into_owned());
-        }
-        args
-    }
-
-    fn needs_proxy(&self, spec: &ServerSpec) -> bool {
-        let vibe = self.agent == SyncAgent::Vibe;
-        match spec {
-            ServerSpec::Stdio { cwd, env, .. } => cwd.is_some() || (vibe && !env.is_empty()),
-            ServerSpec::Http {
-                headers,
-                header_env,
-                bearer_token_env_var,
-                auth,
-                ..
-            }
-            | ServerSpec::Sse {
-                headers,
-                header_env,
-                bearer_token_env_var,
-                auth,
-                ..
-            } => {
-                let sse = matches!(spec, ServerSpec::Sse { .. });
-                (sse && self.agent == SyncAgent::Codex)
-                    || matches!(auth, AuthSpec::OAuth { .. })
-                    || !header_env.is_empty()
-                    || (bearer_token_env_var.is_some() && (sse || self.agent != SyncAgent::Codex))
-                    || (vibe && !headers.is_empty())
-            }
+            SyncAgent::Claude | SyncAgent::Gemini => render(SyncRenderOutput::try_from((
+                &JsonSyncRenderer(self.clone()),
+                existing,
+                active.as_slice(),
+            ))),
+            SyncAgent::Codex => render(SyncRenderOutput::try_from((
+                &CodexSyncRenderer(self.clone()),
+                existing,
+                active.as_slice(),
+            ))),
+            SyncAgent::Vibe => render(SyncRenderOutput::try_from((
+                &VibeSyncRenderer(self.clone()),
+                existing,
+                active.as_slice(),
+            ))),
         }
     }
 }
 
-struct JsonSyncRenderer {
-    sync: Sync,
-}
+struct SyncRenderOutput(String);
 
-impl JsonSyncRenderer {
-    fn render(
-        &self,
-        existing: Option<&str>,
-        servers: &[&ResolvedServer],
-    ) -> Result<String, McpSyncError> {
+struct JsonSyncRenderer(Sync);
+
+impl TryFrom<(&JsonSyncRenderer, Option<&str>, &[&ResolvedServer])> for SyncRenderOutput {
+    type Error = McpSyncError;
+
+    fn try_from(
+        (renderer, existing, servers): (&JsonSyncRenderer, Option<&str>, &[&ResolvedServer]),
+    ) -> Result<Self, Self::Error> {
         let mut root: Value = match existing.filter(|text| !text.trim().is_empty()) {
             Some(text) => serde_json::from_str(text)
                 .map_err(|error| McpSyncError::ParseConfig(error.to_string()))?,
@@ -285,65 +314,60 @@ impl JsonSyncRenderer {
                 "mcpServers must be an object",
             ))?;
         for server in servers {
-            let entry = if self.sync.needs_proxy(&server.spec) {
+            let entry = if SyncNeedsProxy::from((&renderer.0, &server.spec)).0 {
                 json!({
-                    "command": self.sync.proxy_binary,
-                    "args": self.sync.proxy_args(&server.id),
+                    "command": renderer.0.proxy_binary,
+                    "args": SyncProxyArgs::from((&renderer.0, server.id.as_str())).0,
                 })
             } else {
-                self.json_entry(&server.spec)
+                match &server.spec {
+                    ServerSpec::Stdio {
+                        command, args, env, ..
+                    } => {
+                        let mut map = Map::new();
+                        map.insert("command".into(), Value::String(command.clone()));
+                        if !args.is_empty() {
+                            map.insert("args".into(), json!(args));
+                        }
+                        if !env.is_empty() {
+                            map.insert("env".into(), json!(env));
+                        }
+                        Value::Object(map)
+                    }
+                    ServerSpec::Http { url, headers, .. }
+                    | ServerSpec::Sse { url, headers, .. } => {
+                        let kind = if matches!(server.spec, ServerSpec::Http { .. }) {
+                            "http"
+                        } else {
+                            "sse"
+                        };
+                        let mut map = Map::new();
+                        map.insert("type".into(), Value::String(kind.into()));
+                        map.insert("url".into(), Value::String(url.clone()));
+                        if !headers.is_empty() {
+                            map.insert("headers".into(), json!(headers));
+                        }
+                        Value::Object(map)
+                    }
+                }
             };
             mcp_servers.insert(server.id.clone(), entry);
         }
         let mut text = serde_json::to_string_pretty(&root)
             .map_err(|error| McpSyncError::SerializeConfig(error.to_string()))?;
         text.push('\n');
-        Ok(text)
-    }
-
-    fn json_entry(&self, spec: &ServerSpec) -> Value {
-        match spec {
-            ServerSpec::Stdio {
-                command, args, env, ..
-            } => {
-                let mut map = Map::new();
-                map.insert("command".into(), Value::String(command.clone()));
-                if !args.is_empty() {
-                    map.insert("args".into(), json!(args));
-                }
-                if !env.is_empty() {
-                    map.insert("env".into(), json!(env));
-                }
-                Value::Object(map)
-            }
-            ServerSpec::Http { url, headers, .. } | ServerSpec::Sse { url, headers, .. } => {
-                let kind = if matches!(spec, ServerSpec::Http { .. }) {
-                    "http"
-                } else {
-                    "sse"
-                };
-                let mut map = Map::new();
-                map.insert("type".into(), Value::String(kind.into()));
-                map.insert("url".into(), Value::String(url.clone()));
-                if !headers.is_empty() {
-                    map.insert("headers".into(), json!(headers));
-                }
-                Value::Object(map)
-            }
-        }
+        Ok(Self(text))
     }
 }
 
-struct CodexSyncRenderer {
-    sync: Sync,
-}
+struct CodexSyncRenderer(Sync);
 
-impl CodexSyncRenderer {
-    fn render(
-        &self,
-        existing: Option<&str>,
-        servers: &[&ResolvedServer],
-    ) -> Result<String, McpSyncError> {
+impl TryFrom<(&CodexSyncRenderer, Option<&str>, &[&ResolvedServer])> for SyncRenderOutput {
+    type Error = McpSyncError;
+
+    fn try_from(
+        (renderer, existing, servers): (&CodexSyncRenderer, Option<&str>, &[&ResolvedServer]),
+    ) -> Result<Self, Self::Error> {
         let mut root: toml::Table = match existing.filter(|text| !text.trim().is_empty()) {
             Some(text) => toml::from_str(text)
                 .map_err(|error| McpSyncError::ParseConfig(error.to_string()))?,
@@ -356,93 +380,81 @@ impl CodexSyncRenderer {
             .ok_or(McpSyncError::InvalidServersSection(
                 "mcp_servers must be a TOML table",
             ))?;
+        let str_array = |items: Vec<String>| {
+            toml::Value::Array(items.into_iter().map(toml::Value::String).collect())
+        };
+        let str_table = |map: &BTreeMap<String, String>| {
+            toml::Value::Table(
+                map.iter()
+                    .map(|(k, v)| (k.clone(), toml::Value::String(v.clone())))
+                    .collect(),
+            )
+        };
         for server in servers {
             let mut entry = toml::Table::new();
-            if self.sync.needs_proxy(&server.spec) {
+            if SyncNeedsProxy::from((&renderer.0, &server.spec)).0 {
                 entry.insert(
                     "command".into(),
-                    toml::Value::String(self.sync.proxy_binary.clone()),
+                    toml::Value::String(renderer.0.proxy_binary.clone()),
                 );
                 entry.insert(
                     "args".into(),
-                    toml::Value::Array(
-                        self.sync
-                            .proxy_args(&server.id)
-                            .into_iter()
-                            .map(toml::Value::String)
-                            .collect(),
-                    ),
+                    str_array(SyncProxyArgs::from((&renderer.0, server.id.as_str())).0),
                 );
             } else {
-                self.fill_entry(&mut entry, &server.spec);
+                match &server.spec {
+                    ServerSpec::Stdio {
+                        command, args, env, ..
+                    } => {
+                        entry.insert("command".into(), toml::Value::String(command.clone()));
+                        if !args.is_empty() {
+                            entry.insert("args".into(), str_array(args.clone()));
+                        }
+                        if !env.is_empty() {
+                            entry.insert("env".into(), str_table(env));
+                        }
+                    }
+                    ServerSpec::Http {
+                        url,
+                        headers,
+                        bearer_token_env_var,
+                        ..
+                    }
+                    | ServerSpec::Sse {
+                        url,
+                        headers,
+                        bearer_token_env_var,
+                        ..
+                    } => {
+                        entry.insert("url".into(), toml::Value::String(url.clone()));
+                        if let Some(var) = bearer_token_env_var {
+                            entry.insert(
+                                "bearer_token_env_var".into(),
+                                toml::Value::String(var.clone()),
+                            );
+                        }
+                        if !headers.is_empty() {
+                            entry.insert("http_headers".into(), str_table(headers));
+                        }
+                    }
+                }
             }
             table.insert(server.id.clone(), toml::Value::Table(entry));
         }
         toml::to_string_pretty(&root)
+            .map(Self)
             .map_err(|error| McpSyncError::SerializeConfig(error.to_string()))
     }
-
-    fn fill_entry(&self, entry: &mut toml::Table, spec: &ServerSpec) {
-        match spec {
-            ServerSpec::Stdio {
-                command, args, env, ..
-            } => {
-                entry.insert("command".into(), toml::Value::String(command.clone()));
-                if !args.is_empty() {
-                    entry.insert(
-                        "args".into(),
-                        toml::Value::Array(args.iter().cloned().map(toml::Value::String).collect()),
-                    );
-                }
-                if !env.is_empty() {
-                    let mut table = toml::Table::new();
-                    for (key, value) in env {
-                        table.insert(key.clone(), toml::Value::String(value.clone()));
-                    }
-                    entry.insert("env".into(), toml::Value::Table(table));
-                }
-            }
-            ServerSpec::Http {
-                url,
-                headers,
-                bearer_token_env_var,
-                ..
-            }
-            | ServerSpec::Sse {
-                url,
-                headers,
-                bearer_token_env_var,
-                ..
-            } => {
-                entry.insert("url".into(), toml::Value::String(url.clone()));
-                if let Some(var) = bearer_token_env_var {
-                    entry.insert(
-                        "bearer_token_env_var".into(),
-                        toml::Value::String(var.clone()),
-                    );
-                }
-                if !headers.is_empty() {
-                    let mut table = toml::Table::new();
-                    for (key, value) in headers {
-                        table.insert(key.clone(), toml::Value::String(value.clone()));
-                    }
-                    entry.insert("http_headers".into(), toml::Value::Table(table));
-                }
-            }
-        }
-    }
 }
 
-struct VibeSyncRenderer {
-    sync: Sync,
-}
+struct VibeSyncRenderer(Sync);
 
-impl VibeSyncRenderer {
-    fn render(
-        &self,
-        existing: Option<&str>,
-        servers: &[&ResolvedServer],
-    ) -> Result<String, McpSyncError> {
+impl TryFrom<(&VibeSyncRenderer, Option<&str>, &[&ResolvedServer])> for SyncRenderOutput {
+    type Error = McpSyncError;
+
+    fn try_from(
+        (renderer, existing, servers): (&VibeSyncRenderer, Option<&str>, &[&ResolvedServer]),
+    ) -> Result<Self, Self::Error> {
         let mut root: toml::Table = match existing.filter(|text| !text.trim().is_empty()) {
             Some(text) => toml::from_str(text)
                 .map_err(|error| McpSyncError::ParseConfig(error.to_string()))?,
@@ -455,54 +467,45 @@ impl VibeSyncRenderer {
             .ok_or(McpSyncError::InvalidServersSection(
                 "mcp_servers must be a TOML array",
             ))?;
+        let str_array = |items: Vec<String>| {
+            toml::Value::Array(items.into_iter().map(toml::Value::String).collect())
+        };
         for server in servers {
             list.retain(|item| item.get("name").and_then(toml::Value::as_str) != Some(&server.id));
             let mut entry = toml::Table::new();
             entry.insert("name".into(), toml::Value::String(server.id.clone()));
-            if self.sync.needs_proxy(&server.spec) {
+            if SyncNeedsProxy::from((&renderer.0, &server.spec)).0 {
                 entry.insert("transport".into(), toml::Value::String("stdio".into()));
                 entry.insert(
                     "command".into(),
-                    toml::Value::String(self.sync.proxy_binary.clone()),
+                    toml::Value::String(renderer.0.proxy_binary.clone()),
                 );
                 entry.insert(
                     "args".into(),
-                    toml::Value::Array(
-                        self.sync
-                            .proxy_args(&server.id)
-                            .into_iter()
-                            .map(toml::Value::String)
-                            .collect(),
-                    ),
+                    str_array(SyncProxyArgs::from((&renderer.0, server.id.as_str())).0),
                 );
             } else {
-                self.fill_entry(&mut entry, &server.spec);
+                entry.insert(
+                    "transport".into(),
+                    toml::Value::String(server.spec.transport_label().into()),
+                );
+                match &server.spec {
+                    ServerSpec::Stdio { command, args, .. } => {
+                        entry.insert("command".into(), toml::Value::String(command.clone()));
+                        if !args.is_empty() {
+                            entry.insert("args".into(), str_array(args.clone()));
+                        }
+                    }
+                    ServerSpec::Http { url, .. } | ServerSpec::Sse { url, .. } => {
+                        entry.insert("url".into(), toml::Value::String(url.clone()));
+                    }
+                }
             }
             list.push(toml::Value::Table(entry));
         }
         toml::to_string_pretty(&root)
+            .map(Self)
             .map_err(|error| McpSyncError::SerializeConfig(error.to_string()))
-    }
-
-    fn fill_entry(&self, entry: &mut toml::Table, spec: &ServerSpec) {
-        entry.insert(
-            "transport".into(),
-            toml::Value::String(spec.transport_label().into()),
-        );
-        match spec {
-            ServerSpec::Stdio { command, args, .. } => {
-                entry.insert("command".into(), toml::Value::String(command.clone()));
-                if !args.is_empty() {
-                    entry.insert(
-                        "args".into(),
-                        toml::Value::Array(args.iter().cloned().map(toml::Value::String).collect()),
-                    );
-                }
-            }
-            ServerSpec::Http { url, .. } | ServerSpec::Sse { url, .. } => {
-                entry.insert("url".into(), toml::Value::String(url.clone()));
-            }
-        }
     }
 }
 

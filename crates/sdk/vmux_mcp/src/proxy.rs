@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::future::Future;
 use std::io::{self, BufRead, Read, Write};
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -8,7 +7,7 @@ use std::time::Duration;
 use crossbeam_channel::{Sender, TrySendError};
 use serde_json::{Value, json};
 use tokio::runtime::Handle;
-use tokio::task::block_in_place;
+use tokio::task::{JoinHandle, block_in_place};
 use tokio::time;
 use url::Url;
 use vmux_http::client::{AsyncHttpClient, AsyncHttpResponse};
@@ -39,7 +38,7 @@ pub(crate) struct StdioRelay {
 
 impl StdioRelay {
     pub(crate) fn run(self) -> Result<(), String> {
-        let mut cmd = crate::storage::LocalCommand::command(&self.command);
+        let mut cmd = crate::storage::LocalCommand::from(&self.command).0;
         cmd.args(&self.args)
             .envs(&self.env)
             .stdin(Stdio::piped())
@@ -79,36 +78,46 @@ pub(crate) struct JsonRpcIo {
     pub(crate) max_bytes: usize,
 }
 
-impl JsonRpcIo {
-    pub(crate) fn read_bounded_line(
-        &self,
-        reader: &mut (impl BufRead + ?Sized),
-        line: &mut String,
-    ) -> Result<usize, String> {
+pub(crate) struct BoundedLineCount(pub(crate) usize);
+
+impl<R: BufRead + ?Sized> TryFrom<(&JsonRpcIo, &mut R, &mut String)> for BoundedLineCount {
+    type Error = String;
+
+    fn try_from(
+        (io, reader, line): (&JsonRpcIo, &mut R, &mut String),
+    ) -> Result<Self, Self::Error> {
         line.clear();
-        let mut limited = Read::take(reader, (self.max_bytes as u64).saturating_add(1));
+        let mut limited = Read::take(reader, (io.max_bytes as u64).saturating_add(1));
         let count = limited.read_line(line).map_err(|error| error.to_string())?;
-        if count > self.max_bytes {
+        if count > io.max_bytes {
             return Err(format!(
                 "MCP line exceeds maximum size of {} bytes",
-                self.max_bytes
+                io.max_bytes
             ));
         }
-        Ok(count)
+        Ok(Self(count))
     }
+}
 
-    pub(crate) fn write_frame(&self, writer: &mut dyn Write, value: &Value) -> Result<(), String> {
+pub(crate) struct JsonRpcWritten;
+
+impl<W: Write + ?Sized> TryFrom<(&JsonRpcIo, &mut W, &Value)> for JsonRpcWritten {
+    type Error = String;
+
+    fn try_from((_io, writer, value): (&JsonRpcIo, &mut W, &Value)) -> Result<Self, Self::Error> {
         serde_json::to_writer(&mut *writer, value).map_err(|error| error.to_string())?;
         writer.write_all(b"\n").map_err(|error| error.to_string())?;
-        writer.flush().map_err(|error| error.to_string())
+        writer.flush().map_err(|error| error.to_string())?;
+        Ok(Self)
     }
+}
 
-    pub(crate) fn write_error(
-        &self,
-        writer: &mut dyn Write,
-        id: Option<Value>,
-        message: String,
-    ) -> Result<(), String> {
+impl<W: Write + ?Sized> TryFrom<(&JsonRpcIo, &mut W, Option<Value>, String)> for JsonRpcWritten {
+    type Error = String;
+
+    fn try_from(
+        (io, writer, id, message): (&JsonRpcIo, &mut W, Option<Value>, String),
+    ) -> Result<Self, Self::Error> {
         let payload = json!({
             "jsonrpc": "2.0",
             "id": id.unwrap_or(Value::Null),
@@ -117,7 +126,7 @@ impl JsonRpcIo {
                 "message": message,
             }
         });
-        self.write_frame(writer, &payload)
+        Self::try_from((io, writer, &payload))
     }
 }
 
@@ -125,93 +134,131 @@ pub(crate) struct SseStreamClient {
     pub(crate) timeout: Duration,
 }
 
-impl SseStreamClient {
-    pub(crate) fn block_on<F: Future>(&self, runtime: &Handle, future: F) -> F::Output {
-        if Handle::try_current().is_ok() {
-            block_in_place(|| runtime.block_on(future))
-        } else {
-            runtime.block_on(future)
-        }
-    }
+pub(crate) struct OpenedSseStream(pub(crate) AsyncHttpResponse);
 
-    pub(crate) fn open(
-        &self,
-        runtime: &Handle,
-        stream_client: &AsyncHttpClient,
-        url: &str,
-        built: &[(String, String)],
-    ) -> Result<AsyncHttpResponse, String> {
+impl
+    TryFrom<(
+        &SseStreamClient,
+        &Handle,
+        &AsyncHttpClient,
+        &str,
+        &[(String, String)],
+    )> for OpenedSseStream
+{
+    type Error = String;
+
+    fn try_from(
+        (client, runtime, stream_client, url, built): (
+            &SseStreamClient,
+            &Handle,
+            &AsyncHttpClient,
+            &str,
+            &[(String, String)],
+        ),
+    ) -> Result<Self, Self::Error> {
         let mut headers = Vec::with_capacity(built.len() + 1);
         headers.push(("Accept".to_string(), "text/event-stream".to_string()));
         headers.extend(built.iter().cloned());
-        let timeout = self.timeout;
-        self.block_on(runtime, async {
+        let timeout = client.timeout;
+        let future = async {
             time::timeout(timeout, stream_client.get(url, &headers))
                 .await
                 .map_err(|_| "timed out waiting for MCP SSE response headers".to_string())?
                 .map_err(|error| error.to_string())
-        })
+        };
+        let response = if Handle::try_current().is_ok() {
+            block_in_place(|| runtime.block_on(future))
+        } else {
+            runtime.block_on(future)
+        }?;
+        Ok(Self(response))
     }
+}
 
-    pub(crate) async fn read_endpoint(
-        &self,
-        response: &mut AsyncHttpResponse,
-        base_url: &Url,
-    ) -> Result<(Url, Vec<u8>), String> {
-        let mut buffer = Vec::new();
-        let mut event = String::new();
-        let mut data = String::new();
-        let mut oversized = false;
-        loop {
-            while let Some(newline) = buffer.iter().position(|byte| *byte == b'\n') {
-                let raw_line: Vec<u8> = buffer.drain(..=newline).collect();
-                let line = String::from_utf8_lossy(&raw_line);
-                let trimmed = line.trim_end_matches(['\r', '\n']);
-                if trimmed.is_empty() {
-                    if oversized {
-                        if event == "endpoint" {
-                            return Err("MCP SSE endpoint event exceeded size limit".to_string());
+pub(crate) struct SseEndpointFrame(pub(crate) Url, pub(crate) Vec<u8>);
+
+impl TryFrom<(&SseStreamClient, &Handle, &mut AsyncHttpResponse, &Url)> for SseEndpointFrame {
+    type Error = String;
+
+    fn try_from(
+        (client, runtime, response, base_url): (
+            &SseStreamClient,
+            &Handle,
+            &mut AsyncHttpResponse,
+            &Url,
+        ),
+    ) -> Result<Self, Self::Error> {
+        let timeout = client.timeout;
+        let future = async {
+            time::timeout(timeout, async {
+                let mut buffer = Vec::new();
+                let mut event = String::new();
+                let mut data = String::new();
+                let mut oversized = false;
+                loop {
+                    while let Some(newline) = buffer.iter().position(|byte| *byte == b'\n') {
+                        let raw_line: Vec<u8> = buffer.drain(..=newline).collect();
+                        let line = String::from_utf8_lossy(&raw_line);
+                        let trimmed = line.trim_end_matches(['\r', '\n']);
+                        if trimmed.is_empty() {
+                            if oversized {
+                                if event == "endpoint" {
+                                    return Err(
+                                        "MCP SSE endpoint event exceeded size limit".to_string()
+                                    );
+                                }
+                                event.clear();
+                                data.clear();
+                                oversized = false;
+                                continue;
+                            }
+                            if event == "endpoint" && !data.trim().is_empty() {
+                                let endpoint = base_url
+                                    .join(data.trim())
+                                    .map_err(|error| format!("invalid SSE endpoint: {error}"))?;
+                                return Ok(Self(endpoint, buffer));
+                            }
+                            event.clear();
+                            data.clear();
+                            continue;
                         }
-                        event.clear();
-                        data.clear();
-                        oversized = false;
-                        continue;
+                        if let Some(value) = trimmed.strip_prefix("event:") {
+                            event = value.trim().to_string();
+                        } else if let Some(value) = trimmed.strip_prefix("data:") {
+                            if oversized {
+                                continue;
+                            }
+                            let piece = value.trim();
+                            if data.len().saturating_add(piece.len()) > MAX_EVENT_BYTES {
+                                data.clear();
+                                oversized = true;
+                                continue;
+                            }
+                            if !data.is_empty() {
+                                data.push('\n');
+                            }
+                            data.push_str(piece);
+                        }
                     }
-                    if event == "endpoint" && !data.trim().is_empty() {
-                        let endpoint = base_url
-                            .join(data.trim())
-                            .map_err(|error| format!("invalid SSE endpoint: {error}"))?;
-                        return Ok((endpoint, buffer));
+                    let Some(chunk) = response.chunk().await.map_err(|error| error.to_string())?
+                    else {
+                        return Err(
+                            "MCP SSE stream closed before sending endpoint event".to_string()
+                        );
+                    };
+                    if buffer.len().saturating_add(chunk.len()) > MAX_EVENT_BYTES {
+                        return Err("MCP SSE endpoint frame exceeded size limit".to_string());
                     }
-                    event.clear();
-                    data.clear();
-                    continue;
+                    buffer.extend_from_slice(&chunk);
                 }
-                if let Some(value) = trimmed.strip_prefix("event:") {
-                    event = value.trim().to_string();
-                } else if let Some(value) = trimmed.strip_prefix("data:") {
-                    if oversized {
-                        continue;
-                    }
-                    let piece = value.trim();
-                    if data.len().saturating_add(piece.len()) > MAX_EVENT_BYTES {
-                        data.clear();
-                        oversized = true;
-                        continue;
-                    }
-                    if !data.is_empty() {
-                        data.push('\n');
-                    }
-                    data.push_str(piece);
-                }
-            }
-            let Some(chunk) = response.chunk().await.map_err(|error| error.to_string())? else {
-                return Err("MCP SSE stream closed before sending endpoint event".to_string());
-            };
-            if buffer.len().saturating_add(chunk.len()) > MAX_EVENT_BYTES {
-                return Err("MCP SSE endpoint frame exceeded size limit".to_string());
-            }
-            buffer.extend_from_slice(&chunk);
+            })
+            .await
+            .map_err(|_| "timed out waiting for MCP SSE endpoint event".to_string())?
+        };
+        if Handle::try_current().is_ok() {
+            block_in_place(|| runtime.block_on(future))
+        } else {
+            runtime.block_on(future)
         }
     }
 }
@@ -220,69 +267,87 @@ pub(crate) struct SseFramePump {
     pub(crate) max_bytes: usize,
 }
 
-impl SseFramePump {
-    pub(crate) async fn pump(
-        self,
-        mut response: AsyncHttpResponse,
-        mut buffer: Vec<u8>,
-        sender: Sender<Value>,
-    ) {
-        let mut data = String::new();
-        let mut oversized = false;
-        loop {
-            while let Some(newline) = buffer.iter().position(|byte| *byte == b'\n') {
-                let raw_line: Vec<u8> = buffer.drain(..=newline).collect();
-                let line = String::from_utf8_lossy(&raw_line);
-                let trimmed = line.trim_end_matches(['\r', '\n']);
-                if trimmed.is_empty() {
-                    if !oversized
-                        && let Ok(mut value) = serde_json::from_str::<Value>(data.trim())
-                        && value.get("id").is_some()
-                    {
-                        loop {
-                            match sender.try_send(value) {
-                                Ok(()) => break,
-                                Err(TrySendError::Disconnected(_)) => return,
-                                Err(TrySendError::Full(returned)) => {
-                                    value = returned;
-                                    time::sleep(Duration::from_millis(5)).await;
+pub(crate) struct SsePumpTask(pub(crate) JoinHandle<()>);
+
+impl
+    From<(
+        SseFramePump,
+        &Handle,
+        AsyncHttpResponse,
+        Vec<u8>,
+        Sender<Value>,
+    )> for SsePumpTask
+{
+    fn from(
+        (pump, runtime, mut response, mut buffer, sender): (
+            SseFramePump,
+            &Handle,
+            AsyncHttpResponse,
+            Vec<u8>,
+            Sender<Value>,
+        ),
+    ) -> Self {
+        let max_bytes = pump.max_bytes;
+        Self(runtime.spawn(async move {
+            let mut data = String::new();
+            let mut oversized = false;
+            loop {
+                while let Some(newline) = buffer.iter().position(|byte| *byte == b'\n') {
+                    let raw_line: Vec<u8> = buffer.drain(..=newline).collect();
+                    let line = String::from_utf8_lossy(&raw_line);
+                    let trimmed = line.trim_end_matches(['\r', '\n']);
+                    if trimmed.is_empty() {
+                        if !oversized
+                            && let Ok(mut value) = serde_json::from_str::<Value>(data.trim())
+                            && value.get("id").is_some()
+                        {
+                            loop {
+                                match sender.try_send(value) {
+                                    Ok(()) => break,
+                                    Err(TrySendError::Disconnected(_)) => return,
+                                    Err(TrySendError::Full(returned)) => {
+                                        value = returned;
+                                        time::sleep(Duration::from_millis(5)).await;
+                                    }
                                 }
                             }
                         }
+                        data.clear();
+                        oversized = false;
+                        continue;
                     }
+                    if let Some(value) = trimmed.strip_prefix("data:") {
+                        if oversized {
+                            continue;
+                        }
+                        let piece = value.trim();
+                        if data.len().saturating_add(piece.len()) > max_bytes {
+                            data.clear();
+                            oversized = true;
+                            continue;
+                        }
+                        if !data.is_empty() {
+                            data.push('\n');
+                        }
+                        data.push_str(piece);
+                    }
+                }
+                let Ok(Some(chunk)) = response.chunk().await else {
+                    return;
+                };
+                if buffer.len().saturating_add(chunk.len()) > max_bytes {
+                    buffer.clear();
                     data.clear();
-                    oversized = false;
+                    oversized = true;
                     continue;
                 }
-                if let Some(value) = trimmed.strip_prefix("data:") {
-                    if oversized {
-                        continue;
-                    }
-                    let piece = value.trim();
-                    if data.len().saturating_add(piece.len()) > self.max_bytes {
-                        data.clear();
-                        oversized = true;
-                        continue;
-                    }
-                    if !data.is_empty() {
-                        data.push('\n');
-                    }
-                    data.push_str(piece);
-                }
+                buffer.extend_from_slice(&chunk);
             }
-            let Ok(Some(chunk)) = response.chunk().await else {
-                return;
-            };
-            if buffer.len().saturating_add(chunk.len()) > self.max_bytes {
-                buffer.clear();
-                data.clear();
-                oversized = true;
-                continue;
-            }
-            buffer.extend_from_slice(&chunk);
-        }
+        }))
     }
+}
 
+impl SseFramePump {
     pub(crate) fn parse_frames(&self, body: &str) -> Result<Vec<Value>, String> {
         let mut frames = Vec::new();
         let mut data = String::new();

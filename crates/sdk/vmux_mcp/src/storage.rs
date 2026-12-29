@@ -21,10 +21,10 @@ impl LocalFs {
     }
 }
 
-pub(crate) struct LocalCommand(Command);
+pub(crate) struct LocalCommand(pub(crate) Command);
 
-impl LocalCommand {
-    pub(crate) fn command(program: impl AsRef<OsStr>) -> Command {
-        Self(Command::new(program)).0
+impl<S: AsRef<OsStr>> From<S> for LocalCommand {
+    fn from(program: S) -> Self {
+        Self(Command::new(program))
     }
 }

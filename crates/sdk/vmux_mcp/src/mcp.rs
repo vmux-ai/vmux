@@ -91,8 +91,10 @@ pub struct ConfigDocument {
 }
 
 #[cfg(feature = "host")]
-impl ConfigDocument {
-    pub fn parse(source: &str) -> Result<Self, McpDocumentError> {
+impl TryFrom<&str> for ConfigDocument {
+    type Error = McpDocumentError;
+
+    fn try_from(source: &str) -> Result<Self, Self::Error> {
         if let Ok(document) = serde_json::from_str::<serde_json::Value>(source) {
             return Ok(Self {
                 document,
@@ -108,19 +110,25 @@ impl ConfigDocument {
             toml: true,
         })
     }
+}
 
-    pub(crate) fn entries(&self) -> Result<Vec<(String, serde_json::Value)>, String> {
-        let servers = if self.toml {
-            self.document.get("mcp_servers")
+#[cfg(feature = "host")]
+impl TryFrom<&ConfigDocument> for Vec<(String, serde_json::Value)> {
+    type Error = String;
+
+    fn try_from(document: &ConfigDocument) -> Result<Self, Self::Error> {
+        let servers = if document.toml {
+            document.document.get("mcp_servers")
         } else {
-            self.document
+            document
+                .document
                 .get("mcpServers")
-                .or_else(|| self.document.get("mcp_servers"))
+                .or_else(|| document.document.get("mcp_servers"))
         };
         let Some(servers) = servers else {
             return Ok(Vec::new());
         };
-        if !self.toml && !servers.is_object() {
+        if !document.toml && !servers.is_object() {
             return Ok(Vec::new());
         }
         let mut entries = Vec::new();

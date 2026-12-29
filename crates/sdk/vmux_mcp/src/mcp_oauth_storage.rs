@@ -1,5 +1,4 @@
 use std::io::ErrorKind;
-use std::path::PathBuf;
 
 use vmux_profile::mcp_credentials::{
     McpCredentialStorage, McpCredentialStorageError, McpOauthCredentials,
@@ -16,8 +15,8 @@ pub(crate) struct McpOauthStorage {
     storage: McpCredentialStorage,
 }
 
-impl McpOauthStorage {
-    pub(crate) fn new(profile: Profile, paths: Paths) -> Self {
+impl From<(Profile, Paths)> for McpOauthStorage {
+    fn from((profile, paths): (Profile, Paths)) -> Self {
         let storage = McpCredentialStorage::at(profile.clone(), paths.clone());
         Self {
             profile,
@@ -25,74 +24,95 @@ impl McpOauthStorage {
             storage,
         }
     }
+}
 
-    fn is_desktop_only_error(error: &McpCredentialStorageError) -> bool {
-        matches!(
-            error,
-            McpCredentialStorageError::SafeStorage(SafeStorageError::DesktopProcessRequired)
-        )
+pub(crate) struct LoadedOauthCredentials(pub(crate) Option<McpOauthCredentials>);
+
+impl TryFrom<(&McpOauthStorage, &str)> for LoadedOauthCredentials {
+    type Error = String;
+
+    fn try_from((storage, server_id): (&McpOauthStorage, &str)) -> Result<Self, Self::Error> {
+        let fallback_path = || {
+            let account = format!("{}:{server_id}", storage.profile);
+            storage
+                .paths
+                .profile()
+                .join("mcp-credentials")
+                .join(format!("{}.json", SafeStorageName::of(&account)))
+        };
+        let read_fallback = || match LocalFs(&fallback_path()).read() {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .map(|value| Self(Some(value)))
+                .map_err(|err| err.to_string()),
+            Err(err) if err.kind() == ErrorKind::NotFound => Ok(Self(None)),
+            Err(err) => Err(err.to_string()),
+        };
+        match storage.storage.load(server_id) {
+            Ok(Some(value)) => Ok(Self(Some(value))),
+            Ok(None) => read_fallback(),
+            Err(McpCredentialStorageError::SafeStorage(
+                SafeStorageError::DesktopProcessRequired,
+            )) => read_fallback(),
+            Err(error) => Err(error.to_string()),
+        }
     }
+}
 
-    fn fallback_path(&self, server_id: &str) -> PathBuf {
-        let account = format!("{}:{server_id}", self.profile);
-        self.paths
+pub(crate) struct OauthStorageOutcome;
+
+impl TryFrom<(&McpOauthStorage, &str, &McpOauthCredentials)> for OauthStorageOutcome {
+    type Error = String;
+
+    fn try_from(
+        (storage, server_id, credentials): (&McpOauthStorage, &str, &McpOauthCredentials),
+    ) -> Result<Self, Self::Error> {
+        let account = format!("{}:{server_id}", storage.profile);
+        let fallback = storage
+            .paths
             .profile()
             .join("mcp-credentials")
-            .join(format!("{}.json", SafeStorageName::of(&account)))
-    }
-
-    fn read_fallback(&self, server_id: &str) -> Result<Option<McpOauthCredentials>, String> {
-        match LocalFs(&self.fallback_path(server_id)).read() {
-            Ok(bytes) => serde_json::from_slice(&bytes)
-                .map(Some)
-                .map_err(|err| err.to_string()),
-            Err(err) if err.kind() == ErrorKind::NotFound => Ok(None),
-            Err(err) => Err(err.to_string()),
-        }
-    }
-
-    pub(crate) fn load(&self, server_id: &str) -> Result<Option<McpOauthCredentials>, String> {
-        match self.storage.load(server_id) {
-            Ok(Some(value)) => Ok(Some(value)),
-            Ok(None) => self.read_fallback(server_id),
-            Err(error) if Self::is_desktop_only_error(&error) => self.read_fallback(server_id),
-            Err(error) => Err(error.to_string()),
-        }
-    }
-
-    pub(crate) fn store(
-        &self,
-        server_id: &str,
-        credentials: &McpOauthCredentials,
-    ) -> Result<(), String> {
-        match self.storage.store(server_id, credentials) {
+            .join(format!("{}.json", SafeStorageName::of(&account)));
+        match storage.storage.store(server_id, credentials) {
             Ok(()) => {
-                let _ =
-                    ClearedFallbackOauthCredentials::from(self.fallback_path(server_id).as_path());
-                Ok(())
+                let _ = ClearedFallbackOauthCredentials::from(fallback.as_path());
+                Ok(Self)
             }
-            Err(error) if Self::is_desktop_only_error(&error) => {
-                let path = self.fallback_path(server_id);
+            Err(McpCredentialStorageError::SafeStorage(
+                SafeStorageError::DesktopProcessRequired,
+            )) => {
                 let bytes = serde_json::to_vec(credentials).map_err(|err| err.to_string())?;
-                LocalFs(&path)
+                LocalFs(&fallback)
                     .write_private(&bytes)
-                    .map_err(|err| err.to_string())
+                    .map_err(|err| err.to_string())?;
+                Ok(Self)
             }
             Err(error) => Err(error.to_string()),
         }
     }
+}
 
-    pub(crate) fn remove(&self, server_id: &str) -> Result<(), String> {
-        let primary = match self.storage.remove(server_id) {
-            Ok(()) => Ok(()),
-            Err(error) if Self::is_desktop_only_error(&error) => Ok(()),
+impl TryFrom<(&McpOauthStorage, &str)> for OauthStorageOutcome {
+    type Error = String;
+
+    fn try_from((storage, server_id): (&McpOauthStorage, &str)) -> Result<Self, Self::Error> {
+        let account = format!("{}:{server_id}", storage.profile);
+        let fallback_path = storage
+            .paths
+            .profile()
+            .join("mcp-credentials")
+            .join(format!("{}.json", SafeStorageName::of(&account)));
+        let primary = match storage.storage.remove(server_id) {
+            Ok(())
+            | Err(McpCredentialStorageError::SafeStorage(
+                SafeStorageError::DesktopProcessRequired,
+            )) => Ok(()),
             Err(error) => Err(error.to_string()),
         };
-        let fallback = match LocalFs(&self.fallback_path(server_id)).remove_file() {
+        let fallback = match LocalFs(&fallback_path).remove_file() {
             Ok(()) => Ok(()),
             Err(err) if err.kind() == ErrorKind::NotFound => Ok(()),
             Err(err) => Err(err.to_string()),
         };
-        primary.and(fallback)
+        primary.and(fallback).map(|()| Self)
     }
 }

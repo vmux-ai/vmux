@@ -10,7 +10,7 @@ use vmux_profile::{Paths, Profile};
 use zeroize::Zeroize;
 
 use crate::mcp_config::ResolvedServer;
-use crate::mcp_oauth_storage::McpOauthStorage;
+use crate::mcp_oauth_storage::{LoadedOauthCredentials, McpOauthStorage, OauthStorageOutcome};
 use crate::oauth::{
     OauthCallbackPoller, OauthClient, OauthDiscovery, OauthTokenClient, PkceVerifier,
 };
@@ -98,14 +98,14 @@ pub enum OauthStatus {
     Unreadable,
 }
 
-impl OauthStatus {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Connected => "oauth: connected",
-            Self::Expired => "oauth: expired (refreshable)",
-            Self::Missing => "oauth: not authenticated",
-            Self::ResourceMismatch => "oauth: URL mismatch (re-auth required)",
-            Self::Unreadable => "oauth: credential unreadable",
+impl From<OauthStatus> for &'static str {
+    fn from(status: OauthStatus) -> Self {
+        match status {
+            OauthStatus::Connected => "oauth: connected",
+            OauthStatus::Expired => "oauth: expired (refreshable)",
+            OauthStatus::Missing => "oauth: not authenticated",
+            OauthStatus::ResourceMismatch => "oauth: URL mismatch (re-auth required)",
+            OauthStatus::Unreadable => "oauth: credential unreadable",
         }
     }
 }
@@ -124,21 +124,59 @@ impl Drop for ZeroizedCredentials {
     }
 }
 
-struct McpOauthAuthorizer {
-    client: OauthClient,
+impl From<(&OauthFlow, &str, &str)> for OauthStatus {
+    fn from((flow, server_id, resource_url): (&OauthFlow, &str, &str)) -> Self {
+        let credentials = match LoadedOauthCredentials::try_from((&flow.storage, server_id)) {
+            Ok(LoadedOauthCredentials(Some(raw))) => ZeroizedCredentials(raw),
+            Ok(LoadedOauthCredentials(None)) => return Self::Missing,
+            Err(_) => return Self::Unreadable,
+        };
+        if !flow.client.authorizes(&credentials.0, resource_url) {
+            Self::ResourceMismatch
+        } else if credentials.0.expires_soon() {
+            Self::Expired
+        } else {
+            Self::Connected
+        }
+    }
 }
 
-impl McpOauthAuthorizer {
-    fn authorize(
-        &self,
-        resource_url: &str,
-        scopes: &[String],
-        open_url: impl FnOnce(&str) -> Result<(), String>,
-    ) -> Result<ZeroizedCredentials, McpOauthError> {
+pub(crate) struct OauthLoggedOut;
+
+impl TryFrom<(&OauthFlow, &str)> for OauthLoggedOut {
+    type Error = McpOauthError;
+
+    fn try_from((flow, server_id): (&OauthFlow, &str)) -> Result<Self, Self::Error> {
+        flow.access
+            .write(|| OauthStorageOutcome::try_from((&flow.storage, server_id)))
+            .map(|_| Self)
+            .map_err(|error| McpOauthError::Storage(error.to_string()))
+    }
+}
+
+impl<F: FnOnce(&str) -> Result<(), String>> TryFrom<(&OauthFlow, &[ResolvedServer], &str, F)>
+    for ZeroizedCredentials
+{
+    type Error = McpOauthError;
+
+    fn try_from(
+        (flow, servers, server_id, open_url): (&OauthFlow, &[ResolvedServer], &str, F),
+    ) -> Result<Self, Self::Error> {
+        let Some(server) = servers.iter().find(|server| server.id == server_id) else {
+            return Err(McpOauthError::ServerNotFound(server_id.to_string()));
+        };
+        if !server.trusted {
+            return Err(McpOauthError::ServerUntrusted(server_id.to_string()));
+        }
+        let (resource_url, scopes) = server
+            .spec
+            .oauth_config()
+            .ok_or_else(|| McpOauthError::NotConfiguredForOauth(server_id.to_string()))?;
         let err = McpOauthError::Authorization;
         let callback = OauthCallbackPoller::bind().map_err(err)?;
-        let client = self.client.clone();
-        let discovery = OauthDiscovery { client };
+        let discovery = OauthDiscovery {
+            client: flow.client.clone(),
+        };
         let protected = discovery.discover_protected(resource_url).map_err(err)?;
         let issuer = protected
             .authorization_servers
@@ -171,7 +209,7 @@ impl McpOauthAuthorizer {
             .wait(&state)
             .map_err(err)?;
         let tokens = OauthTokenClient {
-            client: self.client.clone(),
+            client: flow.client.clone(),
         };
         let token = tokens
             .exchange(
@@ -183,7 +221,7 @@ impl McpOauthAuthorizer {
                 resource_url,
             )
             .map_err(err)?;
-        Ok(ZeroizedCredentials(McpOauthCredentials {
+        Ok(Self(McpOauthCredentials {
             account: None,
             token_endpoint: authorization.token_endpoint,
             client_id: registration.client_id,
@@ -195,71 +233,76 @@ impl McpOauthAuthorizer {
             resource: resource_url.to_string(),
         }))
     }
+}
 
-    fn resolve_target<'a>(
-        &self,
-        servers: &'a [ResolvedServer],
-        server_id: &str,
-    ) -> Result<(&'a str, &'a [String]), McpOauthError> {
-        let Some(server) = servers.iter().find(|server| server.id == server_id) else {
-            return Err(McpOauthError::ServerNotFound(server_id.to_string()));
-        };
-        if !server.trusted {
-            return Err(McpOauthError::ServerUntrusted(server_id.to_string()));
-        }
-        server
-            .spec
-            .oauth_config()
-            .ok_or_else(|| McpOauthError::NotConfiguredForOauth(server_id.to_string()))
-    }
+struct OauthAccessToken(String);
 
-    fn load_for(
-        &self,
-        storage: &McpOauthStorage,
-        server_id: &str,
-        resource_url: &str,
-    ) -> Result<Option<ZeroizedCredentials>, McpOauthError> {
-        let Some(raw) = storage.load(server_id).map_err(McpOauthError::Storage)? else {
-            return Ok(None);
+impl TryFrom<(&OauthFlow, &str, &str, bool)> for OauthAccessToken {
+    type Error = McpOauthError;
+
+    fn try_from(
+        (flow, server_id, resource_url, force_refresh): (&OauthFlow, &str, &str, bool),
+    ) -> Result<Self, Self::Error> {
+        let load_for = || -> Result<Option<ZeroizedCredentials>, McpOauthError> {
+            let Some(raw) = LoadedOauthCredentials::try_from((&flow.storage, server_id))
+                .map_err(McpOauthError::Storage)?
+                .0
+            else {
+                return Ok(None);
+            };
+            if !flow.client.authorizes(&raw, resource_url) {
+                return Err(McpOauthError::ResourceMismatch {
+                    server_id: server_id.into(),
+                    resource_url: resource_url.into(),
+                });
+            }
+            Ok(Some(ZeroizedCredentials(raw)))
         };
-        if !self.client.authorizes(&raw, resource_url) {
-            return Err(McpOauthError::ResourceMismatch {
-                server_id: server_id.into(),
-                resource_url: resource_url.into(),
-            });
+        let read = || flow.access.read(load_for).map_err(McpOauthError::from);
+        let current = read()?.ok_or_else(|| McpOauthError::NotAuthenticated(server_id.into()))?;
+        let usable = |c: &ZeroizedCredentials| {
+            (!force_refresh && !c.0.expires_soon() && !c.0.access_token.is_empty())
+                .then(|| c.0.access_token.clone())
+        };
+        if let Some(token) = usable(&current) {
+            return Ok(Self(token));
         }
-        Ok(Some(ZeroizedCredentials(raw)))
+        let removed = || McpOauthError::CredentialsRemoved(server_id.to_string());
+        let refresh = || {
+            let latest = read()?.ok_or_else(removed)?;
+            if let Some(token) = usable(&latest) {
+                return Ok(token);
+            }
+            let mut refreshed = ZeroizedCredentials(latest.0.clone());
+            let client = flow.client.clone();
+            OauthTokenClient { client }
+                .refresh(&mut refreshed.0)
+                .map_err(McpOauthError::Authorization)?;
+            let commit = || -> Result<String, McpOauthError> {
+                let stored = load_for()?.ok_or_else(removed)?;
+                if stored.0 != latest.0 && !stored.0.access_token.is_empty() {
+                    return Ok(stored.0.access_token.clone());
+                }
+                OauthStorageOutcome::try_from((&flow.storage, server_id, &refreshed.0))
+                    .map_err(McpOauthError::Storage)?;
+                Ok(refreshed.0.access_token.clone())
+            };
+            flow.access.write(commit).map_err(McpOauthError::from)
+        };
+        flow.access
+            .refresh(refresh)
+            .map(Self)
+            .map_err(McpOauthError::from)
     }
 }
 
 impl OauthFlow {
     pub fn for_profile(profile: Profile, paths: Paths) -> Result<Self, McpOauthError> {
         Ok(Self {
-            storage: McpOauthStorage::new(profile, paths),
+            storage: McpOauthStorage::from((profile, paths)),
             access: McpCredentialAccess::default(),
             client: OauthClient::new().map_err(McpOauthError::ClientInit)?,
         })
-    }
-
-    pub fn status(&self, server_id: &str, resource_url: &str) -> OauthStatus {
-        let credentials = match self.storage.load(server_id) {
-            Ok(Some(raw)) => ZeroizedCredentials(raw),
-            Ok(None) => return OauthStatus::Missing,
-            Err(_) => return OauthStatus::Unreadable,
-        };
-        if !self.client.authorizes(&credentials.0, resource_url) {
-            OauthStatus::ResourceMismatch
-        } else if credentials.0.expires_soon() {
-            OauthStatus::Expired
-        } else {
-            OauthStatus::Connected
-        }
-    }
-
-    pub fn logout(&self, server_id: &str) -> Result<(), McpOauthError> {
-        self.access
-            .write(|| self.storage.remove(server_id))
-            .map_err(|error| McpOauthError::Storage(error.to_string()))
     }
 
     pub fn authorize_resolved(
@@ -268,12 +311,10 @@ impl OauthFlow {
         server_id: &str,
         open_url: impl FnOnce(&str) -> Result<(), String>,
     ) -> Result<(), McpOauthError> {
-        let client = self.client.clone();
-        let authorizer = McpOauthAuthorizer { client };
-        let (url, scopes) = authorizer.resolve_target(servers, server_id)?;
-        let credentials = authorizer.authorize(url, scopes, open_url)?;
+        let credentials = ZeroizedCredentials::try_from((self, servers, server_id, open_url))?;
         self.access
-            .write(|| self.storage.store(server_id, &credentials.0))
+            .write(|| OauthStorageOutcome::try_from((&self.storage, server_id, &credentials.0)))
+            .map(|_| ())
             .map_err(|error| McpOauthError::Storage(error.to_string()))
     }
 
@@ -283,48 +324,8 @@ impl OauthFlow {
         resource_url: &str,
         force_refresh: bool,
     ) -> Result<String, McpOauthError> {
-        let authorizer = McpOauthAuthorizer {
-            client: self.client.clone(),
-        };
-        let read = || {
-            self.access
-                .read(|| authorizer.load_for(&self.storage, server_id, resource_url))
-                .map_err(McpOauthError::from)
-        };
-        let current = read()?.ok_or_else(|| McpOauthError::NotAuthenticated(server_id.into()))?;
-        let usable = |c: &ZeroizedCredentials| {
-            (!force_refresh && !c.0.expires_soon() && !c.0.access_token.is_empty())
-                .then(|| c.0.access_token.clone())
-        };
-        if let Some(token) = usable(&current) {
-            return Ok(token);
-        }
-        let removed = || McpOauthError::CredentialsRemoved(server_id.to_string());
-        let refresh = || {
-            let latest = read()?.ok_or_else(removed)?;
-            if let Some(token) = usable(&latest) {
-                return Ok(token);
-            }
-            let mut refreshed = ZeroizedCredentials(latest.0.clone());
-            let client = self.client.clone();
-            OauthTokenClient { client }
-                .refresh(&mut refreshed.0)
-                .map_err(McpOauthError::Authorization)?;
-            let commit = || -> Result<String, McpOauthError> {
-                let stored = authorizer
-                    .load_for(&self.storage, server_id, resource_url)?
-                    .ok_or_else(removed)?;
-                if stored.0 != latest.0 && !stored.0.access_token.is_empty() {
-                    return Ok(stored.0.access_token.clone());
-                }
-                self.storage
-                    .store(server_id, &refreshed.0)
-                    .map_err(McpOauthError::Storage)?;
-                Ok(refreshed.0.access_token.clone())
-            };
-            self.access.write(commit).map_err(McpOauthError::from)
-        };
-        self.access.refresh(refresh).map_err(McpOauthError::from)
+        OauthAccessToken::try_from((self, server_id, resource_url, force_refresh))
+            .map(|token| token.0)
     }
 }
 
@@ -350,14 +351,14 @@ mod tests {
             server_id: &str,
             credentials: &McpOauthCredentials,
         ) -> Result<(), String> {
-            self.storage.store(server_id, credentials)
+            OauthStorageOutcome::try_from((&self.storage, server_id, credentials)).map(|_| ())
         }
 
         pub(crate) fn load_credentials(
             &self,
             server_id: &str,
         ) -> Result<Option<McpOauthCredentials>, String> {
-            self.storage.load(server_id)
+            LoadedOauthCredentials::try_from((&self.storage, server_id)).map(|loaded| loaded.0)
         }
     }
 
@@ -393,36 +394,42 @@ mod tests {
             ("linear-vmx", "tok-vmx-1", "refresh-vmx"),
             ("linear-mistral", "tok-mistral-1", "refresh-mistral"),
         ] {
-            flow.storage
-                .store(
-                    id,
-                    &McpOauthCredentials {
-                        account: None,
-                        token_endpoint: format!("{base}/token"),
-                        client_id: format!("cid-{id}"),
-                        client_secret: None,
-                        access_token: token.into(),
-                        refresh_token: Some(refresh.into()),
-                        expires_at: 1,
-                        scope: "read write".into(),
-                        resource: resource.clone(),
-                    },
-                )
-                .unwrap();
+            OauthStorageOutcome::try_from((
+                &flow.storage,
+                id,
+                &McpOauthCredentials {
+                    account: None,
+                    token_endpoint: format!("{base}/token"),
+                    client_id: format!("cid-{id}"),
+                    client_secret: None,
+                    access_token: token.into(),
+                    refresh_token: Some(refresh.into()),
+                    expires_at: 1,
+                    scope: "read write".into(),
+                    resource: resource.clone(),
+                },
+            ))
+            .unwrap();
         }
 
-        assert_eq!(flow.status("linear-vmx", &resource), OauthStatus::Expired);
+        assert_eq!(
+            OauthStatus::from((&flow, "linear-vmx", resource.as_str())),
+            OauthStatus::Expired
+        );
         let tok_vmx = flow.access_token("linear-vmx", &resource, false).unwrap();
         let tok_mistral = flow
             .access_token("linear-mistral", &resource, false)
             .unwrap();
         assert_eq!(tok_vmx, "tok-vmx-2");
         assert_eq!(tok_mistral, "tok-mistral-2");
-        assert_eq!(flow.status("linear-vmx", &resource), OauthStatus::Connected);
-
-        flow.logout("linear-mistral").unwrap();
         assert_eq!(
-            flow.status("linear-mistral", &resource),
+            OauthStatus::from((&flow, "linear-vmx", resource.as_str())),
+            OauthStatus::Connected
+        );
+
+        OauthLoggedOut::try_from((&flow, "linear-mistral")).unwrap();
+        assert_eq!(
+            OauthStatus::from((&flow, "linear-mistral", resource.as_str())),
             OauthStatus::Missing
         );
         assert_eq!(

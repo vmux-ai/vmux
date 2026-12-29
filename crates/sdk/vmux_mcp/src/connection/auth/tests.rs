@@ -594,7 +594,7 @@ fn failed_manifest_write_restores_the_original_before_releasing_the_transaction(
             disclosure: crate::Disclosure::Compact,
         }),
     );
-    crate::mcp_config::McpConfigStore::at(store.paths.config_dir())
+    crate::mcp_config::McpConfigStore::from(store.paths.config_dir())
         .write(&original)
         .unwrap();
     let access = McpCredentialAccess::default();
@@ -670,7 +670,7 @@ fn failed_manifest_write_restores_the_original_before_releasing_the_transaction(
             disclosure: crate::Disclosure::Compact,
         }),
     );
-    crate::mcp_config::McpConfigStore::at(store.paths.config_dir())
+    crate::mcp_config::McpConfigStore::from(store.paths.config_dir())
         .write(&partial)
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
@@ -680,10 +680,11 @@ fn failed_manifest_write_restores_the_original_before_releasing_the_transaction(
         std::thread::sleep(Duration::from_millis(5));
     }
     assert_eq!(
-        crate::mcp_config::McpConfigStore::at(store.paths.config_dir())
-            .read()
-            .unwrap()
-            .servers,
+        crate::ConfigFile::try_from(&crate::mcp_config::McpConfigStore::from(
+            store.paths.config_dir()
+        ))
+        .unwrap()
+        .servers,
         original.servers
     );
     assert_eq!(

@@ -191,7 +191,7 @@ mod tests {
             server.id.clone(),
             crate::mcp_config::ServerOverride::Define(crate::mcp_config::ServerSpec::from(&server)),
         );
-        crate::mcp_config::McpConfigStore::at(store.paths.config_dir())
+        crate::mcp_config::McpConfigStore::from(store.paths.config_dir())
             .write(&ConfigFile::default())
             .unwrap();
         let access = McpCredentialAccess::default();
@@ -256,10 +256,11 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(
-            crate::mcp_config::McpConfigStore::at(store.paths.config_dir())
-                .read()
-                .unwrap()
-                .servers,
+            ConfigFile::try_from(&crate::mcp_config::McpConfigStore::from(
+                store.paths.config_dir()
+            ))
+            .unwrap()
+            .servers,
             original.servers
         );
         assert_eq!(

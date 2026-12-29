@@ -75,14 +75,22 @@ impl OauthCallbackPoller {
                         b"HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n".as_slice(),
                     );
                 }
-                if !OauthCallbackTarget(target).has_matching_state(expected_state) {
+                let has_matching_state = Url::parse(&format!("http://127.0.0.1{target}"))
+                    .is_ok_and(|parsed| {
+                        parsed
+                            .query_pairs()
+                            .any(|(key, value)| key == "state" && value == expected_state)
+                    });
+                if !has_matching_state {
                     return (
                         Ok(None),
                         b"HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nOAuth failed."
                             .as_slice(),
                     );
                 }
-                let result = OauthCallbackTarget(target).parse_code(expected_state);
+                let result =
+                    OauthCallbackCode::try_from((OauthCallbackTarget(target), expected_state))
+                        .map(|code| code.0);
                 let response = match result {
                     Ok(_) => b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nAuthenticated. You may close this tab.".as_slice(),
                     Err(_) => b"HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nOAuth failed.".as_slice(),
@@ -131,18 +139,15 @@ impl CancelledWait {
 
 pub(crate) struct OauthCallbackTarget<'a>(pub(crate) &'a str);
 
-impl OauthCallbackTarget<'_> {
-    fn has_matching_state(self, expected_state: &str) -> bool {
-        let Ok(parsed) = Url::parse(&format!("http://127.0.0.1{}", self.0)) else {
-            return false;
-        };
-        parsed
-            .query_pairs()
-            .any(|(key, value)| key == "state" && value == expected_state)
-    }
+pub(crate) struct OauthCallbackCode(pub(crate) String);
 
-    pub(crate) fn parse_code(self, expected_state: &str) -> Result<String, String> {
-        let parsed = Url::parse(&format!("http://127.0.0.1{}", self.0))
+impl TryFrom<(OauthCallbackTarget<'_>, &str)> for OauthCallbackCode {
+    type Error = String;
+
+    fn try_from(
+        (target, expected_state): (OauthCallbackTarget<'_>, &str),
+    ) -> Result<Self, Self::Error> {
+        let parsed = Url::parse(&format!("http://127.0.0.1{}", target.0))
             .map_err(|_| "invalid OAuth callback".to_string())?;
         let params: BTreeMap<String, String> = parsed.query_pairs().into_owned().collect();
         if let Some(error) = params.get("error") {
@@ -161,6 +166,7 @@ impl OauthCallbackTarget<'_> {
             .get("code")
             .filter(|code| !code.is_empty())
             .cloned()
+            .map(Self)
             .ok_or_else(|| "OAuth callback code is missing".to_string())
     }
 }

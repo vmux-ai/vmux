@@ -12,7 +12,7 @@ use crate::mcp_config::{ResolvedServer, ServerSpec};
 use crate::proxy::McpConfigLoader;
 
 pub use handle::GatewayHandle;
-use transport::ExternalConnection;
+use transport::{ExternalConnection, RpcResponse};
 
 mod handle;
 #[cfg(test)]
@@ -90,43 +90,56 @@ struct GatewayConnections {
     runtime: Option<vmux_ecs::TokioRuntime>,
 }
 
-impl GatewayConnections {
-    fn rpc(
-        &mut self,
-        server: &ResolvedServer,
-        workspace_root: Option<PathBuf>,
-        method: &str,
-        params: Value,
-    ) -> Result<Value, String> {
-        let stale = self
+impl
+    TryFrom<(
+        &mut GatewayConnections,
+        &ResolvedServer,
+        Option<PathBuf>,
+        &str,
+        Value,
+    )> for RpcResponse
+{
+    type Error = String;
+
+    fn try_from(
+        (pool, server, workspace_root, method, params): (
+            &mut GatewayConnections,
+            &ResolvedServer,
+            Option<PathBuf>,
+            &str,
+            Value,
+        ),
+    ) -> Result<Self, Self::Error> {
+        let stale = pool
             .connections
             .get(&server.id)
             .is_some_and(|active| active.spec != server.spec);
         if stale {
-            self.connections.remove(&server.id);
-            self.tool_cache.remove(&server.id);
+            pool.connections.remove(&server.id);
+            pool.tool_cache.remove(&server.id);
         }
-        if !self.connections.contains_key(&server.id) {
-            if self.connections.len() >= MAX_CONNECTIONS
-                && let Some(oldest) = self.connections.keys().next().cloned()
+        if !pool.connections.contains_key(&server.id) {
+            if pool.connections.len() >= MAX_CONNECTIONS
+                && let Some(oldest) = pool.connections.keys().next().cloned()
             {
-                self.connections.remove(&oldest);
+                pool.connections.remove(&oldest);
             }
-            let init_id = self.next_request_id();
-            let runtime = self
+            let init_id = pool.next_id;
+            pool.next_id = pool.next_id.wrapping_add(1).max(1);
+            let runtime = pool
                 .runtime
                 .get_or_insert_with(vmux_ecs::TokioRuntime::new)
                 .handle
                 .clone();
-            let connection = ExternalConnection::connect(
+            let connection = ExternalConnection::try_from((
                 server,
-                &self.profile,
-                &self.paths,
+                &pool.profile,
+                &pool.paths,
                 workspace_root,
                 init_id,
                 &runtime,
-            )?;
-            self.connections.insert(
+            ))?;
+            pool.connections.insert(
                 server.id.clone(),
                 ActiveConnection {
                     spec: server.spec.clone(),
@@ -134,54 +147,13 @@ impl GatewayConnections {
                 },
             );
         }
-        let id = self.next_request_id();
-        let active = self
+        let id = pool.next_id;
+        pool.next_id = pool.next_id.wrapping_add(1).max(1);
+        let active = pool
             .connections
             .get_mut(&server.id)
             .ok_or_else(|| format!("missing connection for {}", server.id))?;
-        active.connection.send_rpc(id, method, params)
-    }
-
-    fn next_request_id(&mut self) -> u64 {
-        let id = self.next_id;
-        self.next_id = self.next_id.wrapping_add(1).max(1);
-        id
-    }
-}
-
-struct ToolPageParser<'a> {
-    server_id: &'a str,
-}
-
-impl ToolPageParser<'_> {
-    fn collect(&self, value: &Value, tools: &mut Vec<ExternalToolDefinition>) -> Option<String> {
-        if let Some(entries) = value.get("tools").and_then(Value::as_array) {
-            for entry in entries {
-                let Some(raw_name) = entry.get("name").and_then(Value::as_str) else {
-                    continue;
-                };
-                tools.push(ExternalToolDefinition {
-                    name: Gateway::qualify(self.server_id, raw_name),
-                    server: self.server_id.to_string(),
-                    raw_name: raw_name.to_string(),
-                    description: entry
-                        .get("description")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_string(),
-                    input_schema: entry
-                        .get("inputSchema")
-                        .cloned()
-                        .unwrap_or_else(|| json!({"type": "object"})),
-                });
-            }
-        }
-        value
-            .get("nextCursor")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(str::to_string)
+        Self::try_from((&mut active.connection, id, method, params))
     }
 }
 
@@ -192,12 +164,14 @@ struct GatewayToolFetcher {
     allowed_servers: Option<BTreeSet<String>>,
 }
 
-impl GatewayToolFetcher {
-    fn eligible_servers(&self) -> Result<(Vec<ResolvedServer>, Option<PathBuf>), String> {
+impl TryFrom<&GatewayToolFetcher> for (Vec<ResolvedServer>, Option<PathBuf>) {
+    type Error = String;
+
+    fn try_from(fetcher: &GatewayToolFetcher) -> Result<Self, Self::Error> {
         let (servers, workspace_root) = McpConfigLoader {
-            config_dir: self.config_dir.clone(),
-            profile_dir: self.profile_dir.clone(),
-            cwd: self.cwd.clone(),
+            config_dir: fetcher.config_dir.clone(),
+            profile_dir: fetcher.profile_dir.clone(),
+            cwd: fetcher.cwd.clone(),
         }
         .resolve_servers()?;
         let filtered = servers
@@ -205,7 +179,7 @@ impl GatewayToolFetcher {
             .filter(|server| {
                 server.enabled
                     && server.trusted
-                    && self
+                    && fetcher
                         .allowed_servers
                         .as_ref()
                         .is_none_or(|allowed| allowed.contains(&server.id))
@@ -213,40 +187,85 @@ impl GatewayToolFetcher {
             .collect();
         Ok((filtered, workspace_root))
     }
+}
 
-    fn fetch_server_tools(
-        &self,
-        pool: &mut GatewayConnections,
-        server: &ResolvedServer,
-        workspace_root: Option<PathBuf>,
-    ) -> Result<Vec<ExternalToolDefinition>, String> {
+struct FetchedServerTools(Vec<ExternalToolDefinition>);
+
+impl
+    TryFrom<(
+        &GatewayToolFetcher,
+        &mut GatewayConnections,
+        &ResolvedServer,
+        Option<PathBuf>,
+    )> for FetchedServerTools
+{
+    type Error = String;
+
+    fn try_from(
+        (_fetcher, pool, server, workspace_root): (
+            &GatewayToolFetcher,
+            &mut GatewayConnections,
+            &ResolvedServer,
+            Option<PathBuf>,
+        ),
+    ) -> Result<Self, Self::Error> {
         let clock = Clock::real();
         if let Some(cached) = pool.tool_cache.get(&server.id)
             && cached.spec == server.spec
             && clock.elapsed_since(cached.fetched_at) < CACHE_TTL
         {
-            return Ok(cached.tools.clone());
+            return Ok(Self(cached.tools.clone()));
         }
         let mut tools = Vec::new();
         let mut cursor: Option<String> = None;
         let mut seen = BTreeSet::new();
         let mut completed = false;
-        let parser = ToolPageParser {
-            server_id: &server.id,
-        };
         for _ in 0..MAX_LIST_PAGES {
             let params = match &cursor {
                 Some(token) => json!({ "cursor": token }),
                 None => json!({}),
             };
-            let value = match pool.rpc(server, workspace_root.clone(), "tools/list", params) {
-                Ok(value) => value,
+            let value = match RpcResponse::try_from((
+                &mut *pool,
+                server,
+                workspace_root.clone(),
+                "tools/list",
+                params,
+            )) {
+                Ok(RpcResponse(value)) => value,
                 Err(error) => {
                     pool.connections.remove(&server.id);
                     return Err(error);
                 }
             };
-            let Some(next_token) = parser.collect(&value, &mut tools) else {
+            if let Some(entries) = value.get("tools").and_then(Value::as_array) {
+                for entry in entries {
+                    let Some(raw_name) = entry.get("name").and_then(Value::as_str) else {
+                        continue;
+                    };
+                    tools.push(ExternalToolDefinition {
+                        name: format!("{}{}{raw_name}", server.id, Gateway::SEPARATOR),
+                        server: server.id.clone(),
+                        raw_name: raw_name.to_string(),
+                        description: entry
+                            .get("description")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string(),
+                        input_schema: entry
+                            .get("inputSchema")
+                            .cloned()
+                            .unwrap_or_else(|| json!({"type": "object"})),
+                    });
+                }
+            }
+            let Some(next_token) = value
+                .get("nextCursor")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string)
+            else {
                 completed = true;
                 break;
             };
@@ -272,7 +291,7 @@ impl GatewayToolFetcher {
                 fetched_at: clock.now(),
             },
         );
-        Ok(tools)
+        Ok(Self(tools))
     }
 }
 
@@ -281,14 +300,25 @@ struct GatewayDispatcher {
     pool: GatewayConnections,
 }
 
-impl GatewayDispatcher {
-    fn new(
-        profile: Profile,
-        paths: Paths,
-        config_dir: PathBuf,
-        profile_dir: PathBuf,
-        cwd: Option<PathBuf>,
-        allowed_servers: Option<Vec<String>>,
+impl
+    From<(
+        Profile,
+        Paths,
+        PathBuf,
+        PathBuf,
+        Option<PathBuf>,
+        Option<Vec<String>>,
+    )> for GatewayDispatcher
+{
+    fn from(
+        (profile, paths, config_dir, profile_dir, cwd, allowed_servers): (
+            Profile,
+            Paths,
+            PathBuf,
+            PathBuf,
+            Option<PathBuf>,
+            Option<Vec<String>>,
+        ),
     ) -> Self {
         let allowed_servers = allowed_servers.map(|names| {
             names
@@ -314,20 +344,20 @@ impl GatewayDispatcher {
             },
         }
     }
+}
 
-    fn list_filtered(
-        &mut self,
-        predicate: impl Fn(&ResolvedServer) -> bool,
-    ) -> ExternalListOutcome {
-        let (servers, workspace_root) = match self.fetcher.eligible_servers() {
-            Ok(resolved) => resolved,
-            Err(error) => {
-                let mut outcome = ExternalListOutcome::default();
-                outcome.server_errors.insert("config".to_string(), error);
-                return outcome;
-            }
-        };
-        let mut outcome = ExternalListOutcome {
+impl<F: Fn(&ResolvedServer) -> bool> From<(&mut GatewayDispatcher, F)> for ExternalListOutcome {
+    fn from((dispatcher, predicate): (&mut GatewayDispatcher, F)) -> Self {
+        let (servers, workspace_root) =
+            match <(Vec<ResolvedServer>, Option<PathBuf>)>::try_from(&dispatcher.fetcher) {
+                Ok(resolved) => resolved,
+                Err(error) => {
+                    let mut outcome = Self::default();
+                    outcome.server_errors.insert("config".to_string(), error);
+                    return outcome;
+                }
+            };
+        let mut outcome = Self {
             configured_servers: servers.iter().map(|server| server.id.clone()).collect(),
             ..Default::default()
         };
@@ -335,11 +365,13 @@ impl GatewayDispatcher {
             if !predicate(server) {
                 continue;
             }
-            match self
-                .fetcher
-                .fetch_server_tools(&mut self.pool, server, workspace_root.clone())
-            {
-                Ok(tools) => outcome.tools.extend(tools),
+            match FetchedServerTools::try_from((
+                &dispatcher.fetcher,
+                &mut dispatcher.pool,
+                server,
+                workspace_root.clone(),
+            )) {
+                Ok(FetchedServerTools(tools)) => outcome.tools.extend(tools),
                 Err(error) => {
                     outcome.server_errors.insert(server.id.clone(), error);
                 }
@@ -347,57 +379,19 @@ impl GatewayDispatcher {
         }
         outcome
     }
-
-    fn describe_servers(&mut self, requested_servers: &[String]) -> ExternalListOutcome {
-        let wanted: BTreeSet<String> = requested_servers
-            .iter()
-            .map(|server| server.trim().to_string())
-            .filter(|server| !server.is_empty())
-            .collect();
-        if wanted.is_empty() {
-            return ExternalListOutcome::default();
-        }
-        self.list_filtered(|server| wanted.contains(&server.id))
-    }
-
-    fn call_tool(
-        &mut self,
-        qualified_name: &str,
-        arguments: Value,
-    ) -> Result<Value, McpGatewayError> {
-        let (server_id, raw_name) = Gateway::split_qualified_name(qualified_name)
-            .ok_or_else(|| McpGatewayError::InvalidToolName(qualified_name.to_string()))?;
-        let (servers, workspace_root) = self
-            .fetcher
-            .eligible_servers()
-            .map_err(McpGatewayError::Config)?;
-        let server = servers
-            .into_iter()
-            .find(|candidate| candidate.id == server_id)
-            .ok_or_else(|| McpGatewayError::ServerUnavailable(server_id.to_string()))?;
-        let params = json!({ "name": raw_name, "arguments": arguments });
-        let result = self
-            .pool
-            .rpc(&server, workspace_root, "tools/call", params)
-            .map_err(McpGatewayError::Rpc);
-        if result.is_err() {
-            self.pool.connections.remove(server_id);
-        }
-        result
-    }
 }
 
 pub struct Gateway {
     dispatcher: GatewayDispatcher,
 }
 
-impl Gateway {
-    pub const SEPARATOR: &'static str = "__";
-
-    pub fn for_current_profile(
-        profile_override: Option<&str>,
-        cwd: Option<PathBuf>,
-        allowed_servers: Option<Vec<String>>,
+impl From<(Option<&str>, Option<PathBuf>, Option<Vec<String>>)> for Gateway {
+    fn from(
+        (profile_override, cwd, allowed_servers): (
+            Option<&str>,
+            Option<PathBuf>,
+            Option<Vec<String>>,
+        ),
     ) -> Self {
         let current = Paths::current();
         let profile = profile_override
@@ -407,60 +401,70 @@ impl Gateway {
             .unwrap_or_else(Profile::current);
         let paths = Paths::at(profile.clone(), current.shared_data());
         let (config_dir, profile_dir) = (paths.config(), paths.profile());
-        Self::with_dirs(
+        Self::from((
             profile,
             paths,
             config_dir,
             profile_dir,
             cwd,
             allowed_servers,
-        )
+        ))
     }
+}
 
-    pub fn at_dir(
-        profile_name: &str,
-        root: PathBuf,
-        cwd: Option<PathBuf>,
-        allowed_servers: Option<Vec<String>>,
+impl From<(&str, PathBuf, Option<PathBuf>, Option<Vec<String>>)> for Gateway {
+    fn from(
+        (profile_name, root, cwd, allowed_servers): (
+            &str,
+            PathBuf,
+            Option<PathBuf>,
+            Option<Vec<String>>,
+        ),
     ) -> Self {
         let profile = Profile::named(profile_name);
         let paths = Paths::at(profile.clone(), root.clone());
-        Self::with_dirs(
+        Self::from((
             profile,
             paths,
             root.join("config"),
             root.join("profile"),
             cwd,
             allowed_servers,
-        )
+        ))
     }
+}
 
-    pub fn with_dirs(
-        profile: Profile,
-        paths: Paths,
-        config_dir: PathBuf,
-        profile_dir: PathBuf,
-        cwd: Option<PathBuf>,
-        allowed_servers: Option<Vec<String>>,
+impl
+    From<(
+        Profile,
+        Paths,
+        PathBuf,
+        PathBuf,
+        Option<PathBuf>,
+        Option<Vec<String>>,
+    )> for Gateway
+{
+    fn from(
+        args: (
+            Profile,
+            Paths,
+            PathBuf,
+            PathBuf,
+            Option<PathBuf>,
+            Option<Vec<String>>,
+        ),
     ) -> Self {
         Self {
-            dispatcher: GatewayDispatcher::new(
-                profile,
-                paths,
-                config_dir,
-                profile_dir,
-                cwd,
-                allowed_servers,
-            ),
+            dispatcher: GatewayDispatcher::from(args),
         }
     }
+}
+
+impl Gateway {
+    pub const SEPARATOR: &'static str = "__";
 
     pub(super) fn attach_runtime(&mut self, runtime: vmux_ecs::TokioRuntime) {
         self.dispatcher.pool.runtime = Some(runtime);
-    }
-
-    pub fn qualify(server_id: &str, tool_name: &str) -> String {
-        format!("{server_id}{}{tool_name}", Self::SEPARATOR)
     }
 
     pub fn split_qualified_name(name: &str) -> Option<(&str, &str)> {
@@ -473,15 +477,25 @@ impl Gateway {
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_ascii_lowercase);
-        self.dispatcher.list_filtered(|server| {
+        ExternalListOutcome::from((&mut self.dispatcher, |server: &ResolvedServer| {
             filter
                 .as_ref()
                 .is_none_or(|target| server.id.to_ascii_lowercase() == *target)
-        })
+        }))
     }
 
     pub fn describe_servers(&mut self, requested_servers: &[String]) -> ExternalListOutcome {
-        self.dispatcher.describe_servers(requested_servers)
+        let wanted: BTreeSet<String> = requested_servers
+            .iter()
+            .map(|server| server.trim().to_string())
+            .filter(|server| !server.is_empty())
+            .collect();
+        if wanted.is_empty() {
+            return ExternalListOutcome::default();
+        }
+        ExternalListOutcome::from((&mut self.dispatcher, |server: &ResolvedServer| {
+            wanted.contains(&server.id)
+        }))
     }
 
     pub fn call_tool(
@@ -489,6 +503,28 @@ impl Gateway {
         qualified_name: &str,
         arguments: Value,
     ) -> Result<Value, McpGatewayError> {
-        self.dispatcher.call_tool(qualified_name, arguments)
+        let (server_id, raw_name) = Self::split_qualified_name(qualified_name)
+            .ok_or_else(|| McpGatewayError::InvalidToolName(qualified_name.to_string()))?;
+        let (servers, workspace_root) =
+            <(Vec<ResolvedServer>, Option<PathBuf>)>::try_from(&self.dispatcher.fetcher)
+                .map_err(McpGatewayError::Config)?;
+        let server = servers
+            .into_iter()
+            .find(|candidate| candidate.id == server_id)
+            .ok_or_else(|| McpGatewayError::ServerUnavailable(server_id.to_string()))?;
+        let params = json!({ "name": raw_name, "arguments": arguments });
+        let result = RpcResponse::try_from((
+            &mut self.dispatcher.pool,
+            &server,
+            workspace_root,
+            "tools/call",
+            params,
+        ))
+        .map(|response| response.0)
+        .map_err(McpGatewayError::Rpc);
+        if result.is_err() {
+            self.dispatcher.pool.connections.remove(server_id);
+        }
+        result
     }
 }
