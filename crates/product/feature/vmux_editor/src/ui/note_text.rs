@@ -7,6 +7,44 @@ pub(super) use vmux_markdown::{
 use crate::text::DisplayCells;
 
 #[derive(Clone, Copy)]
+pub(super) struct NoteCellPosition<'a>(pub(super) &'a str, pub(super) u32, pub(super) u32);
+
+impl From<NoteCellPosition<'_>> for (u32, u32) {
+    fn from(query: NoteCellPosition<'_>) -> Self {
+        let mut line = query.1;
+        let mut column = 0;
+        for character in query.0.chars().take(query.2 as usize) {
+            if character == '\n' {
+                line = line.saturating_add(1);
+                column = 0;
+            } else {
+                column += 1;
+            }
+        }
+        let text = query
+            .0
+            .lines()
+            .nth(line.saturating_sub(query.1) as usize)
+            .unwrap_or_default();
+        let mut cells = 0;
+        for character in text.chars().take(column as usize) {
+            cells += DisplayCells::width_of(character);
+        }
+        (line, cells)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct NoteRenderedPosition<'a>(pub(super) &'a str, pub(super) u32, pub(super) u32);
+
+impl From<NoteRenderedPosition<'_>> for (u32, u32) {
+    fn from(query: NoteRenderedPosition<'_>) -> Self {
+        let offset = InlineSource::new(query.0).rendered_char_offset(query.2);
+        NoteCellPosition(query.0, query.1, offset).into()
+    }
+}
+
+#[derive(Clone, Copy)]
 pub(super) struct NoteText<'a> {
     source: &'a str,
 }
@@ -14,25 +52,6 @@ pub(super) struct NoteText<'a> {
 impl<'a> NoteText<'a> {
     pub(super) fn new(source: &'a str) -> Self {
         Self { source }
-    }
-
-    pub(super) fn rendered_position(self, start_line: u32, target: u32) -> (u32, u32) {
-        let offset = InlineSource::new(self.source).rendered_char_offset(target);
-        self.cell_position(start_line, offset)
-    }
-
-    pub(super) fn cell_position(self, start_line: u32, offset: u32) -> (u32, u32) {
-        let (line, column) = self.position(start_line, offset);
-        let text = self
-            .source
-            .lines()
-            .nth(line.saturating_sub(start_line) as usize)
-            .unwrap_or_default();
-        let mut cells = 0;
-        for character in text.chars().take(column as usize) {
-            cells += DisplayCells::width_of(character);
-        }
-        (line, cells)
     }
 
     pub(super) fn list_marker_prefix_len(line: &str) -> Option<(usize, usize)> {
@@ -86,20 +105,6 @@ impl<'a> NoteText<'a> {
         }
         ranges
     }
-
-    pub(super) fn position(self, start_line: u32, offset: u32) -> (u32, u32) {
-        let mut line = start_line;
-        let mut col = 0;
-        for character in self.source.chars().take(offset as usize) {
-            if character == '\n' {
-                line = line.saturating_add(1);
-                col = 0;
-            } else {
-                col += 1;
-            }
-        }
-        (line, col)
-    }
 }
 
 #[cfg(test)]
@@ -109,12 +114,15 @@ mod tests {
     #[test]
     fn rendered_pointer_skips_hidden_markdown_and_uses_display_cells() {
         assert_eq!(
-            NoteText::new("日本 `code` end").rendered_position(3, 8),
+            <(u32, u32)>::from(NoteRenderedPosition("日本 `code` end", 3, 8)),
             (3, 12)
         );
-        assert_eq!(NoteText::new("## Heading").rendered_position(7, 4), (7, 7));
         assert_eq!(
-            NoteText::new("a **bold** end").rendered_position(0, 7),
+            <(u32, u32)>::from(NoteRenderedPosition("## Heading", 7, 4)),
+            (7, 7)
+        );
+        assert_eq!(
+            <(u32, u32)>::from(NoteRenderedPosition("a **bold** end", 0, 7)),
             (0, 11)
         );
     }
@@ -122,7 +130,10 @@ mod tests {
     #[test]
     fn rendered_pointer_tracks_fenced_code_lines_without_counting_fences() {
         let source = "```rust\nlet n = 1;\nlet m = 2;\n```";
-        assert_eq!(NoteText::new(source).rendered_position(4, 14), (6, 4));
+        assert_eq!(
+            <(u32, u32)>::from(NoteRenderedPosition(source, 4, 14)),
+            (6, 4)
+        );
     }
 
     impl<'a> NoteText<'a> {
@@ -193,7 +204,7 @@ mod tests {
             "first line second line third line"
         );
         assert_eq!(text.offset(5, 7, 3), 26);
-        assert_eq!(text.position(5, 26), (7, 3));
+        assert_eq!(<(u32, u32)>::from(NoteCellPosition(source, 5, 26)), (7, 3));
     }
 
     #[test]

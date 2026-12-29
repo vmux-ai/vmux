@@ -9,6 +9,7 @@ use vmux_contract::event::{OutlineRow, TreeRow};
 use vmux_ui::scroll::ScrollIntoView;
 
 use super::MotionRow;
+use crate::ui::note::NoteCursor;
 use crate::ui::outline_navigation::OutlineNavigation;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -22,8 +23,9 @@ impl TreeRows {
 
     pub(super) fn reconcile(self, next: Vec<TreeRow>) {
         let mut rows = self.rows;
-        let generation = self.generation;
-        let id = self.claim();
+        let mut generation = self.generation;
+        let id = generation().wrapping_add(1);
+        generation.set(id);
         let next_paths: HashSet<String> = next.iter().map(|row| row.path.clone()).collect();
         let current = rows
             .read()
@@ -67,13 +69,6 @@ impl TreeRows {
                     .collect(),
             );
         });
-    }
-
-    pub(super) fn claim(self) -> u32 {
-        let mut generation = self.generation;
-        let id = generation().wrapping_add(1);
-        generation.set(id);
-        id
     }
 
     pub(super) fn merge(current: &[TreeRow], next: &[TreeRow]) -> Vec<(TreeRow, bool)> {
@@ -178,8 +173,26 @@ impl TreeFocus {
     }
 
     pub(super) fn goto_line(line: u32) {
-        if let Some(navigation) = try_consume_context::<OutlineNavigation>() {
-            navigation.select(line);
+        if let Some(mut navigation) = try_consume_context::<OutlineNavigation>() {
+            let target = if !(navigation.note)() {
+                Some(format!("file-line-{line}"))
+            } else {
+                NoteCursor::block_index_for_line(navigation.blocks.read().as_slice(), line)
+                    .map(|index| format!("note-block-{index}"))
+            };
+            let Some(target) = target else {
+                return;
+            };
+            navigation.line.set(Some(line));
+            navigation
+                .sections
+                .select(target, format!("L{}", line.saturating_add(1)));
+            if !(navigation.note)() {
+                let _ = send(&ExplorerGoto {
+                    path: String::new(),
+                    line,
+                });
+            }
             return;
         }
         let _ = send(&ExplorerGoto {
@@ -214,13 +227,6 @@ impl TreeFocus {
         current.set(key);
     }
 
-    pub(super) fn reveal(self, key: String) {
-        let id = Self::row_id(&key);
-        self.at(key);
-        ScrollIntoView::nearest(&id);
-        FocusClaim::new(id).request();
-    }
-
     pub(super) fn step(self, keys: &[String], forward: bool) {
         if keys.is_empty() {
             return;
@@ -233,6 +239,10 @@ impl TreeFocus {
             (None, true) => 0,
             (None, false) => keys.len() - 1,
         };
-        self.reveal(keys[next].clone());
+        let key = keys[next].clone();
+        let id = Self::row_id(&key);
+        self.at(key);
+        ScrollIntoView::nearest(&id);
+        FocusClaim::new(id).request();
     }
 }

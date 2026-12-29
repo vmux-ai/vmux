@@ -29,8 +29,18 @@ pub(super) fn FileStatusInfo(
         FileLineEnding::Crlf => "CRLF",
         FileLineEnding::Lf => "LF",
     };
+    let shows_caret = scope.shows_anything()
+        && !(scope.mode == Mode::Text && scope.view == FileViewMode::Diff && scope.has_diff);
+    let shows_indent = shows_caret && !scope.reading_note();
+    let indent_label = translate_with(
+        match indent.spaces {
+            true => "editor-status-spaces",
+            false => "editor-status-tabs",
+        },
+        &[("width", TranslationValue::Number(i64::from(indent.width)))],
+    );
     rsx! {
-        if scope.shows_caret() {
+        if shows_caret {
             StatusItemButton {
                 label: position,
                 title: translate("editor-status-goto-title"),
@@ -38,9 +48,9 @@ pub(super) fn FileStatusInfo(
                 picker: CommandBarPicker::new(EditorPicker::GOTO_LINE),
             }
         }
-        if scope.shows_indent() {
+        if shows_indent {
             StatusItemButton {
-                label: IndentChoice::from(indent).label(),
+                label: indent_label,
                 title: translate("editor-status-indent-title"),
                 extra: "",
                 picker: CommandBarPicker::new(EditorPicker::INDENT),
@@ -118,54 +128,15 @@ impl FileStatusScope {
         self.mode == Mode::Text && self.view == FileViewMode::Note && self.markdown
     }
 
-    fn reading_diff(self) -> bool {
-        self.mode == Mode::Text && self.view == FileViewMode::Diff && self.has_diff
-    }
-
     pub(super) fn shows_anything(self) -> bool {
         self.mode == Mode::Text
-    }
-
-    fn shows_caret(self) -> bool {
-        self.shows_anything() && !self.reading_diff()
-    }
-
-    fn shows_indent(self) -> bool {
-        self.shows_caret() && !self.reading_note()
-    }
-}
-
-#[derive(Clone, Copy, PartialEq)]
-struct IndentChoice {
-    spaces: bool,
-    width: u16,
-}
-
-impl From<FileIndent> for IndentChoice {
-    fn from(indent: FileIndent) -> Self {
-        Self {
-            spaces: indent.spaces,
-            width: indent.width,
-        }
-    }
-}
-
-impl IndentChoice {
-    fn label(self) -> String {
-        let id = match self.spaces {
-            true => "editor-status-spaces",
-            false => "editor-status-tabs",
-        };
-        translate_with(
-            id,
-            &[("width", TranslationValue::Number(i64::from(self.width)))],
-        )
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dioxus::core::VirtualDom;
     use vmux_api::media::MediaKind;
 
     impl FileStatusScope {
@@ -179,8 +150,30 @@ mod tests {
         }
     }
 
+    fn render_status(scope: FileStatusScope) -> String {
+        let mut dom = VirtualDom::new_with_props(
+            FileStatusInfo,
+            FileStatusInfoProps {
+                scope,
+                line: 1,
+                col: 1,
+                indent: FileIndent {
+                    spaces: true,
+                    width: 4,
+                },
+                line_ending: FileLineEnding::Lf,
+                encoding: FileEncoding::Utf8,
+                language: "Rust".to_string(),
+            },
+        );
+        dom.rebuild_in_place();
+        dioxus_ssr::render(&dom)
+    }
+
     #[test]
     fn a_view_with_no_text_buffer_offers_none_of_the_group() {
+        let goto_title = translate("editor-status-goto-title");
+        let indent_title = translate("editor-status-indent-title");
         for mode in [Mode::Dir, Mode::Media(MediaKind::Image)] {
             let scope = FileStatusScope {
                 mode,
@@ -188,43 +181,52 @@ mod tests {
                 markdown: false,
                 has_diff: false,
             };
+            let html = render_status(scope);
 
             assert!(!scope.shows_anything());
-            assert!(!scope.shows_caret());
-            assert!(!scope.shows_indent());
+            assert!(!html.contains(&goto_title));
+            assert!(!html.contains(&indent_title));
         }
     }
 
     #[test]
     fn the_source_editor_answers_every_item() {
         let scope = FileStatusScope::text(FileViewMode::Editor, false, false);
+        let html = render_status(scope);
 
         assert!(scope.shows_anything());
-        assert!(scope.shows_caret());
-        assert!(scope.shows_indent());
+        assert!(html.contains(&translate("editor-status-goto-title")));
+        assert!(html.contains(&translate("editor-status-indent-title")));
     }
 
     #[test]
     fn a_rendered_note_keeps_the_caret_and_drops_the_indent() {
-        let scope = FileStatusScope::text(FileViewMode::Note, true, false);
+        let goto_title = translate("editor-status-goto-title");
+        let indent_title = translate("editor-status-indent-title");
+        let html = render_status(FileStatusScope::text(FileViewMode::Note, true, false));
 
-        assert!(scope.shows_caret());
-        assert!(!scope.shows_indent());
+        assert!(html.contains(&goto_title));
+        assert!(!html.contains(&indent_title));
         assert!(
-            FileStatusScope::text(FileViewMode::Note, false, false).shows_indent(),
+            render_status(FileStatusScope::text(FileViewMode::Note, false, false))
+                .contains(&indent_title),
             "a non-markdown file shows the source editor whatever the shared view mode says"
         );
     }
 
     #[test]
     fn a_diff_drops_the_caret_and_the_indent_but_still_describes_the_file() {
+        let goto_title = translate("editor-status-goto-title");
+        let indent_title = translate("editor-status-indent-title");
         let scope = FileStatusScope::text(FileViewMode::Diff, false, true);
+        let html = render_status(scope);
 
         assert!(scope.shows_anything());
-        assert!(!scope.shows_caret());
-        assert!(!scope.shows_indent());
+        assert!(!html.contains(&goto_title));
+        assert!(!html.contains(&indent_title));
         assert!(
-            FileStatusScope::text(FileViewMode::Diff, false, false).shows_caret(),
+            render_status(FileStatusScope::text(FileViewMode::Diff, false, false))
+                .contains(&goto_title),
             "a file with nothing to diff falls back to the editor, caret and all"
         );
     }

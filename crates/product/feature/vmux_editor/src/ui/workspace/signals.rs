@@ -29,86 +29,84 @@ pub(super) struct LanguageGitSignals {
     pub(super) git_line_markers: Memo<HashMap<u32, GitLineStatus>>,
 }
 
-impl LanguageGitSignals {
-    pub(super) fn use_state(ui: FileUi, git_path: Memo<String>) -> Self {
-        let diagnostics_state = ui.use_value(|state| state.language.diagnostics.as_ref());
-        let diagnostics = use_memo(move || {
-            let Some(state) = diagnostics_state.read().as_ref().cloned() else {
-                return Vec::new();
-            };
-            if state.path == git_path() {
-                state.diagnostics
-            } else {
-                Vec::new()
-            }
-        });
-        let lsp_status_state = ui.use_value(|state| state.language.lsp_status.as_ref());
-        let lsp_status = use_memo(move || {
-            let state = lsp_status_state.read().as_ref().cloned()?;
-            (state.path == git_path()).then_some(state)
-        });
-        let lsp_capabilities = use_memo(move || {
-            lsp_status()
-                .map(|state| state.capabilities)
-                .unwrap_or_default()
-        });
-        let git_state_event = ui.use_value(|state| state.git.git_state.as_ref());
-        let git_state = use_memo(move || git_state_event.read().clone().unwrap_or_default());
-        let git_repo_root = use_memo(move || {
-            let state = git_state();
-            if state.path == git_path() {
-                state.repo_root
-            } else {
-                String::new()
-            }
-        });
-        let git_has_diff = use_memo(move || {
-            let state = git_state();
-            state.path == git_path() && state.has_diff
-        });
-        let git_diff_viewport = use_memo(move || {
-            let state = git_state();
-            (state.path == git_path())
-                .then_some(state.diff_viewport)
-                .flatten()
-        });
-        let git_diff_rows = use_memo(move || {
-            let state = git_state();
-            if state.path == git_path() {
-                state.diff_rows
-            } else {
-                Vec::new()
-            }
-        });
-        let git_line_markers = use_memo(move || {
-            git_diff_viewport()
-                .map(|viewport| {
-                    viewport
-                        .markers
-                        .into_iter()
-                        .map(|marker| (marker.line, marker.status))
-                        .collect::<HashMap<_, _>>()
-                })
-                .unwrap_or_default()
-        });
-        Self {
-            diagnostics,
-            hover_diag: use_signal(|| Option::<FileDiagnostic>::None),
-            lsp_status,
-            lsp_capabilities,
-            lsp_install_notice: ui.use_value(|state| Some(&state.language.lsp_install_notice)),
-            code_actions: ui.use_value(|state| state.language.code_actions.as_ref()),
-            rename: ui.use_value(|state| Some(&state.language.rename)),
-            lsp_hover: ui.use_value(|state| Some(&state.language.hover)),
-            hover_pos: use_signal(|| Option::<(u32, u32)>::None),
-            ctx_menu: use_signal(|| Option::<(f64, f64, u32, u32)>::None),
-            git_state,
-            git_repo_root,
-            git_has_diff,
-            git_diff_viewport,
-            git_diff_rows,
-            git_line_markers,
+pub(super) fn use_language_git_signals(ui: FileUi, git_path: Memo<String>) -> LanguageGitSignals {
+    let diagnostics_state = ui.use_value(|state| state.language.diagnostics.as_ref());
+    let diagnostics = use_memo(move || {
+        let Some(state) = diagnostics_state.read().as_ref().cloned() else {
+            return Vec::new();
+        };
+        if state.path == git_path() {
+            state.diagnostics
+        } else {
+            Vec::new()
         }
+    });
+    let lsp_status_state = ui.use_value(|state| state.language.lsp_status.as_ref());
+    let lsp_status = use_memo(move || {
+        let state = lsp_status_state.read().as_ref().cloned()?;
+        (state.path == git_path()).then_some(state)
+    });
+    let lsp_capabilities = use_memo(move || {
+        lsp_status()
+            .map(|state| state.capabilities)
+            .unwrap_or_default()
+    });
+    let git_state_event = ui.use_value(|state| state.git.git_state.as_ref());
+    let git_state = use_memo(move || git_state_event.read().clone().unwrap_or_default());
+    let git_repo_root = use_memo(move || {
+        let state = git_state();
+        if state.path == git_path() {
+            state.repo_root
+        } else {
+            String::new()
+        }
+    });
+    let git_has_diff = use_memo(move || {
+        let state = git_state();
+        state.path == git_path() && state.has_diff
+    });
+    let git_diff_viewport = use_memo(move || {
+        let state = git_state();
+        (state.path == git_path())
+            .then_some(state.diff_viewport)
+            .flatten()
+    });
+    let git_diff_rows = use_memo(move || {
+        let state = git_state();
+        if state.path == git_path() {
+            state.diff_rows
+        } else {
+            Vec::new()
+        }
+    });
+    let git_line_markers = use_memo(move || {
+        git_diff_viewport()
+            .map(|viewport| {
+                viewport
+                    .markers
+                    .into_iter()
+                    .map(|marker| (marker.line, marker.status))
+                    .collect::<HashMap<_, _>>()
+            })
+            .unwrap_or_default()
+    });
+    LanguageGitSignals {
+        diagnostics,
+        hover_diag: use_signal(|| Option::<FileDiagnostic>::None),
+        lsp_status,
+        lsp_capabilities,
+        lsp_install_notice: ui.use_value(|state| Some(&state.language.lsp_install_notice)),
+        code_actions: ui.use_value(|state| state.language.code_actions.as_ref()),
+        rename: ui.use_value(|state| Some(&state.language.rename)),
+        lsp_hover: ui.use_value(|state| Some(&state.language.hover)),
+        hover_pos: use_signal(|| Option::<(u32, u32)>::None),
+        ctx_menu: use_signal(|| Option::<(f64, f64, u32, u32)>::None),
+        git_state,
+        git_repo_root,
+        git_has_diff,
+        git_diff_viewport,
+        git_diff_rows,
+        git_line_markers,
     }
 }
 
@@ -141,68 +139,64 @@ pub(super) struct CursorNoteSignals {
     pub(super) effect_cursor: Signal<CursorPos>,
 }
 
-impl CursorNoteSignals {
-    pub(super) fn use_state(ui: FileUi) -> Self {
-        let (
-            note_blocks,
-            note_properties,
-            note_properties_open,
-            note_property_drafts,
-            note_references,
-            note_cursor,
-        ) = use_note_memos(ui);
-        let find_state = ui.use_value(|state| state.viewport.find.as_ref());
-        let find_open =
-            use_memo(move || find_state.read().as_ref().is_some_and(|event| event.open));
-        let find_forward =
-            use_memo(move || find_state.read().as_ref().is_none_or(|event| event.forward));
-        let find_query = use_memo(move || {
-            find_state
-                .read()
-                .as_ref()
-                .map(|event| event.query.clone())
-                .unwrap_or_default()
-        });
-        let find_regex =
-            use_memo(move || find_state.read().as_ref().is_some_and(|event| event.regex));
-        let keymap_state = ui.use_value(|state| state.viewport.keymap.as_ref());
-        let keymap = use_memo(move || {
-            keymap_state
-                .read()
-                .as_ref()
-                .map(|event| event.keymap)
-                .unwrap_or_default()
-        });
-        let (cursor, carets, sel, source_cursor, source_sel) = use_cursor_positions(ui);
-        let (ed_mode, ed_label, search_spans, word_spans, find_total, find_index) =
-            use_cursor_overlays(ui);
-        Self {
-            note_blocks,
-            note_properties,
-            note_properties_open,
-            note_property_drafts,
-            note_references,
-            note_cursor,
-            note_dragging: use_signal(|| false),
-            keymap,
-            cursor,
-            carets,
-            sel,
-            source_cursor,
-            source_sel,
-            ed_mode,
-            ed_label,
-            search_spans,
-            word_spans,
-            find_total,
-            find_index,
-            find_open,
-            find_forward,
-            find_query,
-            find_regex,
-            find_revision: use_signal(|| 0u64),
-            effect_cursor: use_signal(CursorPos::default),
-        }
+pub(super) fn use_cursor_note_signals(ui: FileUi) -> CursorNoteSignals {
+    let (
+        note_blocks,
+        note_properties,
+        note_properties_open,
+        note_property_drafts,
+        note_references,
+        note_cursor,
+    ) = use_note_memos(ui);
+    let find_state = ui.use_value(|state| state.viewport.find.as_ref());
+    let find_open = use_memo(move || find_state.read().as_ref().is_some_and(|event| event.open));
+    let find_forward =
+        use_memo(move || find_state.read().as_ref().is_none_or(|event| event.forward));
+    let find_query = use_memo(move || {
+        find_state
+            .read()
+            .as_ref()
+            .map(|event| event.query.clone())
+            .unwrap_or_default()
+    });
+    let find_regex = use_memo(move || find_state.read().as_ref().is_some_and(|event| event.regex));
+    let keymap_state = ui.use_value(|state| state.viewport.keymap.as_ref());
+    let keymap = use_memo(move || {
+        keymap_state
+            .read()
+            .as_ref()
+            .map(|event| event.keymap)
+            .unwrap_or_default()
+    });
+    let (cursor, carets, sel, source_cursor, source_sel) = use_cursor_positions(ui);
+    let (ed_mode, ed_label, search_spans, word_spans, find_total, find_index) =
+        use_cursor_overlays(ui);
+    CursorNoteSignals {
+        note_blocks,
+        note_properties,
+        note_properties_open,
+        note_property_drafts,
+        note_references,
+        note_cursor,
+        note_dragging: use_signal(|| false),
+        keymap,
+        cursor,
+        carets,
+        sel,
+        source_cursor,
+        source_sel,
+        ed_mode,
+        ed_label,
+        search_spans,
+        word_spans,
+        find_total,
+        find_index,
+        find_open,
+        find_forward,
+        find_query,
+        find_regex,
+        find_revision: use_signal(|| 0u64),
+        effect_cursor: use_signal(CursorPos::default),
     }
 }
 

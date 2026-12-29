@@ -1,5 +1,5 @@
 use super::markdown::{CaretStyle, HeadingStyle};
-use super::note_text::NoteText;
+use super::note_text::{NoteCellPosition, NoteRenderedPosition};
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -41,10 +41,6 @@ pub(super) struct NoteCursor {
 }
 
 impl NoteCursor {
-    fn is_current(self, revision: u64) -> bool {
-        self.revision.try_read().is_ok_and(|cur| *cur == revision)
-    }
-
     fn place_rendered(
         self,
         index: usize,
@@ -53,7 +49,7 @@ impl NoteCursor {
         at: ClientPoint,
         extend: bool,
     ) {
-        let document_revision = self.generation;
+        let rev = self.generation;
         spawn(async move {
             let Some(offset) = TextRun::in_element(format!("note-block-{index}"))
                 .offset_at(at.x, at.y)
@@ -61,13 +57,13 @@ impl NoteCursor {
             else {
                 return;
             };
-            if !self.is_current(document_revision) {
+            if !self.revision.try_read().is_ok_and(|cur| *cur == rev) {
                 return;
             }
-            let (line, col) = NoteText::new(&source).rendered_position(start, offset);
+            let (line, col) = NoteRenderedPosition(&source, start, offset).into();
             self.edit();
             let _ = send(&DocumentPointerInput {
-                revision: document_revision,
+                revision: rev,
                 line,
                 col,
                 extend,
@@ -104,7 +100,7 @@ impl NoteCursor {
     }
 
     pub(super) fn place_nearest(self, blocks: Vec<NoteBlock>, at: ClientPoint, extend: bool) {
-        let document_revision = self.generation;
+        let rev = self.generation;
         spawn(async move {
             let elements = self
                 .mounted
@@ -137,7 +133,7 @@ impl NoteCursor {
                     break;
                 }
             }
-            if !self.is_current(document_revision) {
+            if !self.revision.try_read().is_ok_and(|cur| *cur == rev) {
                 return;
             }
             let Some((index, rect)) = nearest else {
@@ -183,42 +179,41 @@ impl NoteCursor {
         }
     }
 
-    pub(super) fn activate(self, block_index: usize, line: u32) {
-        self.activate_with_scroll(block_index, line, false);
+    pub(super) fn activate(self, _block_index: usize, _line: u32) {
+        self.edit();
+        spawn(async move {
+            Platform::sleep(0).await;
+            EditorFocus::FILE.request();
+        });
     }
 
     pub(super) fn activate_centered(self, block_index: usize, line: u32) {
-        self.activate_with_scroll(block_index, line, true);
+        self.edit();
+        spawn(async move {
+            Platform::sleep(0).await;
+            EditorFocus::FILE.request();
+            let anchors = [
+                CaretStyle::ID.to_string(),
+                format!("note-line-{line}"),
+                format!("note-live-block-{block_index}"),
+                format!("note-block-{block_index}"),
+            ];
+            ScrollIntoView::first_rendered_centered(&anchors.each_ref().map(String::as_str));
+        });
     }
 
     pub(super) fn reveal(self, block_index: usize, line: u32) {
-        let anchors = Self::caret_anchors(block_index, line);
+        let anchors = [
+            CaretStyle::ID.to_string(),
+            format!("note-line-{line}"),
+            format!("note-live-block-{block_index}"),
+            format!("note-block-{block_index}"),
+        ];
         ScrollIntoView::first_rendered(&anchors.each_ref().map(String::as_str));
     }
 
     fn edit(self) {
         let _ = send(&FileNoteEditRequest);
-    }
-
-    fn caret_anchors(block_index: usize, line: u32) -> [String; 4] {
-        [
-            CaretStyle::ID.to_string(),
-            format!("note-line-{line}"),
-            format!("note-live-block-{block_index}"),
-            format!("note-block-{block_index}"),
-        ]
-    }
-
-    fn activate_with_scroll(self, block_index: usize, line: u32, center: bool) {
-        self.edit();
-        spawn(async move {
-            Platform::sleep(0).await;
-            EditorFocus::FILE.request();
-            if center {
-                let anchors = Self::caret_anchors(block_index, line);
-                ScrollIntoView::first_rendered_centered(&anchors.each_ref().map(String::as_str));
-            }
-        });
     }
 
     pub(super) fn block_index_for_line(blocks: &[NoteBlock], line: u32) -> Option<usize> {
@@ -287,7 +282,7 @@ impl NoteSourcePlacement {
             {
                 return;
             }
-            let (_, col) = NoteText::new(&source).cell_position(line, prefix + offset);
+            let (_, col) = NoteCellPosition(&source, line, prefix + offset).into();
             let _ = send(&DocumentPointerInput {
                 revision: document_revision,
                 line,
@@ -302,7 +297,7 @@ impl NoteSourcePlacement {
 
 impl NoteCursor {
     fn place_list(self, line: u32, source: String, at: ClientPoint) {
-        let document_revision = self.generation;
+        let rev = self.generation;
         spawn(async move {
             let Some(offset) = TextRun::in_element(format!("note-list-line-{line}"))
                 .offset_at(at.x, at.y)
@@ -310,12 +305,12 @@ impl NoteCursor {
             else {
                 return;
             };
-            if !self.is_current(document_revision) {
+            if !self.revision.try_read().is_ok_and(|cur| *cur == rev) {
                 return;
             }
-            let (line, col) = NoteText::new(&source).rendered_position(line, offset);
+            let (line, col) = NoteRenderedPosition(&source, line, offset).into();
             let _ = send(&DocumentPointerInput {
-                revision: document_revision,
+                revision: rev,
                 line,
                 col,
                 extend: false,
@@ -328,7 +323,7 @@ impl NoteCursor {
 
 impl NoteCursor {
     fn place_block(self, index: usize, start_line: u32, source: String, at: ClientPoint) {
-        let document_revision = self.generation;
+        let rev = self.generation;
         spawn(async move {
             let Some(offset) = TextRun::in_element(format!("note-live-block-{index}"))
                 .offset_at(at.x, at.y)
@@ -336,12 +331,12 @@ impl NoteCursor {
             else {
                 return;
             };
-            if !self.is_current(document_revision) {
+            if !self.revision.try_read().is_ok_and(|cur| *cur == rev) {
                 return;
             }
-            let (line, col) = NoteText::new(&source).cell_position(start_line, offset);
+            let (line, col) = NoteCellPosition(&source, start_line, offset).into();
             let _ = send(&DocumentPointerInput {
-                revision: document_revision,
+                revision: rev,
                 line,
                 col,
                 extend: false,

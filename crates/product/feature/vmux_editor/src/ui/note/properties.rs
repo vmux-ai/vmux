@@ -14,28 +14,6 @@ use vmux_ui::icon::{LineIcon, LineIconView};
 use crate::event::DocumentPropertyInput;
 use crate::ui::state::FileUi;
 
-impl DocumentPropertyInput {
-    fn submit(
-        revision: u64,
-        original_key: String,
-        key: String,
-        kind: KnowledgePropertyKind,
-        values: Vec<String>,
-        remove: bool,
-    ) {
-        let _ = send(&DocumentPropertyInput {
-            revision,
-            edit: FilePropertyEdit {
-                original_key,
-                key,
-                kind,
-                values,
-                remove,
-            },
-        });
-    }
-}
-
 #[component]
 pub(in crate::ui) fn NoteProperties(
     properties: Vec<KnowledgeProperty>,
@@ -98,13 +76,16 @@ pub(in crate::ui) fn NoteProperties(
                         if !open {
                             let _ = send(&FileNotePropertiesToggleRequest);
                         }
-                        DocumentPropertyInput::submit(document_revision,
-                            String::new(),
-                            "tags".to_string(),
-                            KnowledgePropertyKind::Tags,
-                            Vec::new(),
-                            false,
-                        );
+                        let _ = send(&DocumentPropertyInput {
+                            revision: document_revision,
+                            edit: FilePropertyEdit {
+                                original_key: String::new(),
+                                key: "tags".to_string(),
+                                kind: KnowledgePropertyKind::Tags,
+                                values: Vec::new(),
+                                remove: false,
+                            },
+                        });
                     },
                     "#"
                 }
@@ -116,13 +97,16 @@ pub(in crate::ui) fn NoteProperties(
                         if !open {
                             let _ = send(&FileNotePropertiesToggleRequest);
                         }
-                        DocumentPropertyInput::submit(document_revision,
-                            String::new(),
-                            add_key.clone(),
-                            KnowledgePropertyKind::Text,
-                            vec![String::new()],
-                            false,
-                        );
+                        let _ = send(&DocumentPropertyInput {
+                            revision: document_revision,
+                            edit: FilePropertyEdit {
+                                original_key: String::new(),
+                                key: add_key.clone(),
+                                kind: KnowledgePropertyKind::Text,
+                                values: vec![String::new()],
+                                remove: false,
+                            },
+                        });
                     },
                     LineIconView { icon: LineIcon::Plus, class: "h-3 w-3".to_string() }
                 }
@@ -190,7 +174,18 @@ fn NotePropertyRow(property: KnowledgeProperty, draft: Option<FilePropertyDraftS
                     let original_key = original_key.clone();
                     let property_key = key.clone();
                     let values = values.clone();
-                    move |_| DocumentPropertyInput::submit(document_revision, original_key.clone(), property_key.clone(), kind, values.clone(), false)
+                    move |_| {
+                        let _ = send(&DocumentPropertyInput {
+                            revision: document_revision,
+                            edit: FilePropertyEdit {
+                                original_key: original_key.clone(),
+                                key: property_key.clone(),
+                                kind,
+                                values: values.clone(),
+                                remove: false,
+                            },
+                        });
+                    }
                 },
             }
             button {
@@ -210,7 +205,16 @@ fn NotePropertyRow(property: KnowledgeProperty, draft: Option<FilePropertyDraftS
                             KnowledgePropertyKind::Link => KnowledgePropertyKind::Tags,
                             KnowledgePropertyKind::Tags => KnowledgePropertyKind::Text,
                         };
-                        DocumentPropertyInput::submit(document_revision, key_for_kind.clone(), property_key.clone(), next, values.clone(), false);
+                        let _ = send(&DocumentPropertyInput {
+                            revision: document_revision,
+                            edit: FilePropertyEdit {
+                                original_key: key_for_kind.clone(),
+                                key: property_key.clone(),
+                                kind: next,
+                                values: values.clone(),
+                                remove: false,
+                            },
+                        });
                     }
                 },
                 {match kind {
@@ -232,7 +236,16 @@ fn NotePropertyRow(property: KnowledgeProperty, draft: Option<FilePropertyDraftS
                             let original_key = original_key.clone();
                             let property_key = key.clone();
                             move |next: bool| {
-                                DocumentPropertyInput::submit(document_revision, original_key.clone(), property_key.clone(), kind, vec![next.to_string()], false);
+                                let _ = send(&DocumentPropertyInput {
+                                    revision: document_revision,
+                                    edit: FilePropertyEdit {
+                                        original_key: original_key.clone(),
+                                        key: property_key.clone(),
+                                        kind,
+                                        values: vec![next.to_string()],
+                                        remove: false,
+                                    },
+                                });
                             }
                         },
                     }
@@ -267,14 +280,16 @@ fn NotePropertyRow(property: KnowledgeProperty, draft: Option<FilePropertyDraftS
                                 if !next.iter().any(|existing| existing.eq_ignore_ascii_case(&value)) {
                                     next.push(value);
                                 }
-                                DocumentPropertyInput::submit(
-                                    document_revision,
-                                    add_key.clone(),
-                                    property_key.clone(),
-                                    kind,
-                                    next,
-                                    false,
-                                );
+                                let _ = send(&DocumentPropertyInput {
+                                    revision: document_revision,
+                                    edit: FilePropertyEdit {
+                                        original_key: add_key.clone(),
+                                        key: property_key.clone(),
+                                        kind,
+                                        values: next,
+                                        remove: false,
+                                    },
+                                });
                             }
                         },
                         on_remove: {
@@ -285,14 +300,16 @@ fn NotePropertyRow(property: KnowledgeProperty, draft: Option<FilePropertyDraftS
                                 let mut next = remove_values.clone();
                                 if index < next.len() {
                                     next.remove(index);
-                                    DocumentPropertyInput::submit(
-                                        document_revision,
-                                        remove_key.clone(),
-                                        property_key.clone(),
-                                        kind,
-                                        next,
-                                        false,
-                                    );
+                                    let _ = send(&DocumentPropertyInput {
+                                        revision: document_revision,
+                                        edit: FilePropertyEdit {
+                                            original_key: remove_key.clone(),
+                                            key: property_key.clone(),
+                                            kind,
+                                            values: next,
+                                            remove: false,
+                                        },
+                                    });
                                 }
                             }
                         },
@@ -322,7 +339,18 @@ fn NotePropertyRow(property: KnowledgeProperty, draft: Option<FilePropertyDraftS
                             let original_key = original_key.clone();
                             let property_key = key.clone();
                             let property_scalar = scalar.clone();
-                            move |_| DocumentPropertyInput::submit(document_revision, original_key.clone(), property_key.clone(), kind, vec![property_scalar.clone()], false)
+                            move |_| {
+                                let _ = send(&DocumentPropertyInput {
+                                    revision: document_revision,
+                                    edit: FilePropertyEdit {
+                                        original_key: original_key.clone(),
+                                        key: property_key.clone(),
+                                        kind,
+                                        values: vec![property_scalar.clone()],
+                                        remove: false,
+                                    },
+                                });
+                            }
                         },
                     }
                 }
@@ -331,7 +359,18 @@ fn NotePropertyRow(property: KnowledgeProperty, draft: Option<FilePropertyDraftS
                 r#type: "button",
                 title: translate("editor-delete-property"),
                 class: "invisible shrink-0 rounded p-0.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive group-hover:visible",
-                onclick: move |_| DocumentPropertyInput::submit(document_revision, key_for_delete.clone(), String::new(), kind, Vec::new(), true),
+                onclick: move |_| {
+                    let _ = send(&DocumentPropertyInput {
+                        revision: document_revision,
+                        edit: FilePropertyEdit {
+                            original_key: key_for_delete.clone(),
+                            key: String::new(),
+                            kind,
+                            values: Vec::new(),
+                            remove: true,
+                        },
+                    });
+                },
                 LineIconView { icon: LineIcon::X, class: "h-3.5 w-3.5".to_string() }
             }
         }
