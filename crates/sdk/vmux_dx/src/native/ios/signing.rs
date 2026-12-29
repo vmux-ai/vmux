@@ -1,4 +1,5 @@
-use std::ffi::{OsStr, OsString};
+use std::error::Error;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::str;
 
@@ -12,59 +13,57 @@ use crate::execution::Execution;
 use crate::fs_jobs::{CreateDir, CreateDirAll};
 use crate::product::ProductMetadata;
 
-pub(super) struct IosSigning(pub(super) Native);
+pub(super) struct IosSigning {
+    pub(super) team: String,
+    pub(super) profile: PathBuf,
+    _keychain: Keychain,
+}
 
-impl IosSigning {
-    pub(super) fn prepare(&self) -> Result<(String, OsString, Keychain)> {
-        let team = self
-            .0
+impl TryFrom<(&Native, &Path, &str)> for IosSigning {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((native, stage, mobile_id): (&Native, &Path, &str)) -> Result<Self> {
+        let team = native
             .env_required("APPLE_TEAM_ID")?
             .to_string_lossy()
             .into_owned();
         if !team.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
             return Err("Invalid Apple team identifier".into());
         }
-        let identity = self.0.env_required("APPLE_IOS_SIGNING_IDENTITY")?;
-        let provisioning = self.0.env_required("APPLE_IOS_PROVISIONING_PROFILE")?;
-        self.0.env_set("APPLE_SIGNING_IDENTITY", identity);
-        self.0.env_set("VMUX_BUILD_PROFILE", "release");
-        let mut keychain = Keychain::new(&self.0.checkout.root, &self.0.env_snapshot())?;
-        if self.0.env_present("APPLE_IOS_CERTIFICATE")
-            || self.0.env_present("APPLE_IOS_CERTIFICATE_PASSWORD")
+        let identity = native.env_required("APPLE_IOS_SIGNING_IDENTITY")?;
+        let provisioning = native.env_required("APPLE_IOS_PROVISIONING_PROFILE")?;
+        native.env_set("APPLE_SIGNING_IDENTITY", identity);
+        native.env_set("VMUX_BUILD_PROFILE", "release");
+        let snapshot = native.env_snapshot();
+        let mut keychain = Keychain::try_from((native.checkout.root.as_path(), &snapshot))?;
+        if native.env_present("APPLE_IOS_CERTIFICATE")
+            || native.env_present("APPLE_IOS_CERTIFICATE_PASSWORD")
         {
-            self.0.env_set(
+            native.env_set(
                 "APPLE_CERTIFICATE",
-                self.0.env_required("APPLE_IOS_CERTIFICATE")?,
+                native.env_required("APPLE_IOS_CERTIFICATE")?,
             );
-            self.0.env_set(
+            native.env_set(
                 "APPLE_CERTIFICATE_PASSWORD",
-                self.0.env_required("APPLE_IOS_CERTIFICATE_PASSWORD")?,
+                native.env_required("APPLE_IOS_CERTIFICATE_PASSWORD")?,
             );
-            let path = KeychainSetup {
-                root: self.0.checkout.root.clone(),
-                environment: self.0.env_snapshot(),
-            }
-            .install(&mut keychain)?;
-            self.0.env_set("CODESIGN_KEYCHAIN", path.as_os_str());
+            let updated_env = native.env_snapshot();
+            let path = KeychainSetup::try_from((
+                native.checkout.root.as_path(),
+                &updated_env,
+                &mut keychain,
+            ))?
+            .0;
+            native.env_set("CODESIGN_KEYCHAIN", path.as_os_str());
         }
-        Ok((team, provisioning, keychain))
-    }
-
-    pub(super) fn extract_profile(
-        &self,
-        stage: &Path,
-        provisioning: &OsStr,
-        team: &str,
-        mobile_id: &str,
-    ) -> Result<PathBuf> {
         let profile = stage.join("profile.mobileprovision");
-        let mut decode = self.0.command("base64");
+        let mut decode = native.command("base64");
         decode.arg("--decode");
         let bytes = Execution::new(decode)
             .output(Some(provisioning.as_encoded_bytes()))?
             .stdout;
         AtomicFile::write(&profile, &bytes)?;
-        let profile_xml = NativeCommand(self.0.clone()).output(
+        let profile_xml = NativeCommand(native.clone()).output(
             "security",
             &[
                 OsStr::new("cms"),
@@ -73,7 +72,7 @@ impl IosSigning {
                 profile.as_os_str(),
             ],
         )?;
-        let mut inspect = self.0.command("plutil");
+        let mut inspect = native.command("plutil");
         inspect.args([
             "-extract",
             "Entitlements.application-identifier",
@@ -84,44 +83,67 @@ impl IosSigning {
         if str::from_utf8(&identifier)?.trim() != format!("{team}.{mobile_id}") {
             return Err("Provisioning profile does not match the selected application".into());
         }
-        Ok(profile)
+        Ok(Self {
+            team,
+            profile,
+            _keychain: keychain,
+        })
     }
 }
 
-pub(super) struct IosPackager(pub(super) Native);
+pub(super) struct IosPackager;
 
-impl IosPackager {
-    pub(super) fn sign_bundle(
-        &self,
-        app: &Path,
-        profile: &Path,
-        stage: &Path,
-        product: &ProductMetadata,
-        team: &str,
-    ) -> Result<()> {
-        let command = NativeCommand(self.0.clone());
+impl TryFrom<(&Native, &Path, &Path, &Path, &ProductMetadata, &str)> for IosPackager {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (native, app, profile, stage, product, team): (
+            &Native,
+            &Path,
+            &Path,
+            &Path,
+            &ProductMetadata,
+            &str,
+        ),
+    ) -> Result<Self> {
+        let command = NativeCommand(native.clone());
         command.copy(profile, &app.join("embedded.mobileprovision"))?;
         let entitlements = stage.join("host.entitlements");
         let mut projected =
             plist::Value::from_file(product.value("VMUX_HOST_MOBILE_ENTITLEMENTS"))?;
-        EntitlementsProjector {
-            team: team.to_string(),
-            identifier: product.value("VMUX_HOST_MOBILE_ID").to_string(),
+        let mobile_id = product.value("VMUX_HOST_MOBILE_ID");
+        let mut stack = vec![&mut projected];
+        while let Some(value) = stack.pop() {
+            match value {
+                plist::Value::String(text) => {
+                    for (token, replacement) in [
+                        ("{{TEAM_ID}}", team.to_string()),
+                        ("{{BUNDLE_ID}}", mobile_id.to_string()),
+                        ("$(AppIdentifierPrefix)", format!("{team}.")),
+                        ("$(TeamIdentifierPrefix)", format!("{team}.")),
+                        ("$(PRODUCT_BUNDLE_IDENTIFIER)", mobile_id.to_string()),
+                    ] {
+                        *text = text.replace(token, &replacement);
+                    }
+                }
+                plist::Value::Array(values) => stack.extend(values.iter_mut()),
+                plist::Value::Dictionary(values) => stack.extend(values.values_mut()),
+                _ => {}
+            }
         }
-        .apply(&mut projected);
         let values = projected
             .as_dictionary_mut()
             .ok_or("Mobile entitlements must be a dictionary")?;
         values.insert(
             "application-identifier".into(),
-            format!("{team}.{}", product.value("VMUX_HOST_MOBILE_ID")).into(),
+            format!("{team}.{mobile_id}").into(),
         );
         values.insert(
             "com.apple.developer.team-identifier".into(),
             team.to_string().into(),
         );
         projected.to_file_xml(&entitlements)?;
-        let mut sign = self.0.command("codesign");
+        let mut sign = native.command("codesign");
         sign.args([
             "--force",
             "--timestamp",
@@ -131,8 +153,8 @@ impl IosPackager {
         ])
         .arg(&entitlements)
         .arg("--sign")
-        .arg(self.0.env_required("APPLE_IOS_SIGNING_IDENTITY")?);
-        if let Some(path) = self.0.env_get("CODESIGN_KEYCHAIN") {
+        .arg(native.env_required("APPLE_IOS_SIGNING_IDENTITY")?);
+        if let Some(path) = native.env_get("CODESIGN_KEYCHAIN") {
             sign.arg("--keychain").arg(path);
         }
         sign.arg(app);
@@ -145,11 +167,16 @@ impl IosPackager {
                 OsStr::new("--strict"),
                 app.as_os_str(),
             ],
-        )
+        )?;
+        Ok(Self)
     }
+}
 
-    pub(super) fn archive_ipa(&self, app: &Path, stage: &Path, host_name: &str) -> Result<()> {
-        let version = WorkspaceRelease(self.0.clone()).workspace_version()?;
+impl TryFrom<(&Native, &Path, &Path, &str)> for IosPackager {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((native, app, stage, host_name): (&Native, &Path, &Path, &str)) -> Result<Self> {
+        let version = WorkspaceRelease::try_from(native)?.version;
         let out = app
             .parent()
             .ok_or("Missing iOS app parent directory")?
@@ -158,51 +185,17 @@ impl IosPackager {
         let ipa = out.join(format!("{host_name}_{version}_aarch64.ipa"));
         let payload = stage.join("Payload");
         CreateDir::try_from(payload.clone())?;
-        NativeCommand(self.0.clone()).run(
+        NativeCommand(native.clone()).run(
             "cp",
             &[OsStr::new("-R"), app.as_os_str(), payload.as_os_str()],
         )?;
-        let mut archive = self.0.command("ditto");
+        let mut archive = native.command("ditto");
         archive
             .current_dir(stage)
             .args(["-c", "-k", "--sequesterRsrc", "--keepParent", "Payload"])
             .arg(&ipa);
         Execution::new(archive).run()?;
         println!("IPA ready: {}", ipa.display());
-        Ok(())
-    }
-}
-
-struct EntitlementsProjector {
-    team: String,
-    identifier: String,
-}
-
-impl EntitlementsProjector {
-    fn apply(&self, value: &mut plist::Value) {
-        match value {
-            plist::Value::String(value) => {
-                for (token, replacement) in [
-                    ("{{TEAM_ID}}", self.team.clone()),
-                    ("{{BUNDLE_ID}}", self.identifier.clone()),
-                    ("$(AppIdentifierPrefix)", format!("{}.", self.team)),
-                    ("$(TeamIdentifierPrefix)", format!("{}.", self.team)),
-                    ("$(PRODUCT_BUNDLE_IDENTIFIER)", self.identifier.clone()),
-                ] {
-                    *value = value.replace(token, &replacement);
-                }
-            }
-            plist::Value::Array(values) => {
-                for value in values {
-                    self.apply(value);
-                }
-            }
-            plist::Value::Dictionary(values) => {
-                for (_, value) in values.iter_mut() {
-                    self.apply(value);
-                }
-            }
-            _ => {}
-        }
+        Ok(Self)
     }
 }

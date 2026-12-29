@@ -1,4 +1,5 @@
 use std::env;
+use std::error::Error;
 use std::ffi::OsStr;
 use std::path::PathBuf;
 
@@ -15,53 +16,60 @@ use crate::temporary::Temporary;
 pub(crate) mod resources;
 mod signing;
 
-pub(super) struct IosTarget(pub(super) Native);
+pub(super) struct IosTarget {
+    pub(super) package: String,
+    pub(super) binary: String,
+    pub(super) bundle_name: String,
+    pub(super) bundle: PathBuf,
+}
 
-impl IosTarget {
-    pub(super) fn mobile_target(&self) -> (String, String, String) {
-        let config = DxProjectConfig::load(&self.0.checkout.root).unwrap_or_default();
-        let pkg = config
+impl From<&Native> for IosTarget {
+    fn from(native: &Native) -> Self {
+        let config = DxProjectConfig::load(&native.checkout.root).unwrap_or_default();
+        let package = config
             .targets
             .mobile
             .as_ref()
             .map(|mobile| mobile.package.clone())
             .filter(|name| !name.is_empty())
             .unwrap_or_else(|| config.project.name.clone());
-        let bin = config
+        let binary = config
             .targets
             .mobile
             .as_ref()
             .and_then(|mobile| mobile.bin.clone())
             .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| pkg.clone());
-        let bundle = config
+            .unwrap_or_else(|| package.clone());
+        let bundle_name = config
             .targets
             .mobile
             .as_ref()
             .and_then(|mobile| mobile.bundle_name.clone())
             .filter(|name| !name.is_empty())
             .unwrap_or_else(|| "Mobile.app".into());
-        (pkg, bin, bundle)
-    }
-
-    pub(super) fn bundle(&self) -> PathBuf {
-        if let Some(path) = self.0.env_get("VMUX_IOS_APP_BUNDLE") {
-            return path.into();
-        }
-        let (mobile_pkg, _, mobile_bundle) = self.mobile_target();
-        let profile = if self.0.env_eq("VMUX_BUILD_PROFILE", "dev") {
-            "debug"
+        let bundle = if let Some(path) = native.env_get("VMUX_IOS_APP_BUNDLE") {
+            path.into()
         } else {
-            "release"
+            let profile = if native.env_eq("VMUX_BUILD_PROFILE", "dev") {
+                "debug"
+            } else {
+                "release"
+            };
+            native
+                .checkout
+                .target
+                .join("dx")
+                .join(&package)
+                .join(profile)
+                .join("ios")
+                .join(&bundle_name)
         };
-        self.0
-            .checkout
-            .target
-            .join("dx")
-            .join(mobile_pkg)
-            .join(profile)
-            .join("ios")
-            .join(mobile_bundle)
+        Self {
+            package,
+            binary,
+            bundle_name,
+            bundle,
+        }
     }
 }
 
@@ -70,17 +78,13 @@ pub(crate) struct IosRelease(pub(crate) Native);
 impl IosRelease {
     pub(crate) fn release(&self) -> Result<()> {
         let product = self.0.product()?;
-        let target = IosTarget(self.0.clone());
-        let (mobile_pkg, _, _) = target.mobile_target();
-        let signing = IosSigning(self.0.clone());
-        let (team, provisioning, _keychain) = signing.prepare()?;
+        let target = IosTarget::from(&self.0);
         let temporary = Temporary::create(&env::temp_dir(), "vmux-ios-release")?;
-        let profile = signing.extract_profile(
+        let signing = IosSigning::try_from((
+            &self.0,
             temporary.path(),
-            &provisioning,
-            &team,
             product.value("VMUX_HOST_MOBILE_ID"),
-        )?;
+        ))?;
         NativeCargo(self.0.clone()).tool(
             OsStr::new("dx"),
             &[
@@ -89,48 +93,63 @@ impl IosRelease {
                 "ios",
                 "--release",
                 "-p",
-                &mobile_pkg,
+                &target.package,
                 "--target",
                 "aarch64-apple-ios",
             ]
             .map(Into::into),
         )?;
         IosResources(self.0.clone()).apply()?;
-        let app = target.bundle();
-        let packager = IosPackager(self.0.clone());
-        packager.sign_bundle(&app, &profile, temporary.path(), &product, &team)?;
+        IosPackager::try_from((
+            &self.0,
+            target.bundle.as_path(),
+            signing.profile.as_path(),
+            temporary.path(),
+            &product,
+            signing.team.as_str(),
+        ))?;
         IosVerifier(self.0.clone()).verify(true)?;
-        packager.archive_ipa(&app, temporary.path(), product.value("VMUX_HOST_NAME"))
+        IosPackager::try_from((
+            &self.0,
+            target.bundle.as_path(),
+            temporary.path(),
+            product.value("VMUX_HOST_NAME"),
+        ))?;
+        Ok(())
     }
+}
 
-    pub(crate) fn upload(&self) -> Result<()> {
-        let product = self.0.product()?;
-        let (mobile_pkg, _, _) = IosTarget(self.0.clone()).mobile_target();
-        let directory = self
-            .0
+impl TryFrom<Native> for IosRelease {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(native: Native) -> Result<Self> {
+        let product = native.product()?;
+        let target = IosTarget::from(&native);
+        let directory = native
             .checkout
             .target
             .join("dx")
-            .join(&mobile_pkg)
+            .join(&target.package)
             .join("release/ios/ipa");
         let ipa = directory.join(format!(
             "{}_{}_aarch64.ipa",
             product.value("VMUX_HOST_NAME"),
-            WorkspaceRelease(self.0.clone()).workspace_version()?
+            WorkspaceRelease::try_from(&native)?.version
         ));
         if !ipa.is_file() {
             return Err("No IPA was produced for the current version".into());
         }
-        let mut upload = self.0.command("xcrun");
+        let mut upload = native.command("xcrun");
         upload
             .args(["altool", "--upload-app", "-f"])
             .arg(ipa)
             .args(["-t", "ios", "-u"])
-            .arg(self.0.env_required("APPLE_ID")?)
+            .arg(native.env_required("APPLE_ID")?)
             .arg("-p")
-            .arg(self.0.env_required("APPLE_APP_PASSWORD")?)
+            .arg(native.env_required("APPLE_APP_PASSWORD")?)
             .arg("--team-id")
-            .arg(self.0.env_required("APPLE_TEAM_ID")?);
-        Execution::new(upload).run()
+            .arg(native.env_required("APPLE_TEAM_ID")?);
+        Execution::new(upload).run()?;
+        Ok(Self(native))
     }
 }

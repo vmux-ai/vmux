@@ -88,7 +88,7 @@ impl AutoUpdateSession {
         let mut app = App::new();
         app.insert_resource(ProcessEnvironment(environment))
             .add_plugins(UpdatesPlugin);
-        let operation = app.world_mut().spawn(UpdateSpec::automatic()).id();
+        let operation = app.world_mut().spawn(UpdateSpec::default()).id();
         loop {
             app.update();
             if let Some(result) = app.world().get::<CliOutcome>(operation) {
@@ -115,8 +115,8 @@ pub(super) struct UpdateSpec {
     pub(super) enabled: Option<bool>,
 }
 
-impl UpdateSpec {
-    fn automatic() -> Self {
+impl Default for UpdateSpec {
+    fn default() -> Self {
         Self {
             automatic: true,
             check: false,
@@ -124,8 +124,10 @@ impl UpdateSpec {
             enabled: None,
         }
     }
+}
 
-    fn invocation(invocation: &CliInvocation) -> Self {
+impl From<&CliInvocation> for UpdateSpec {
+    fn from(invocation: &CliInvocation) -> Self {
         Self {
             automatic: false,
             check: CliFlag::from((invocation, "check")).0,
@@ -167,11 +169,11 @@ pub(crate) enum Channel {
     Preview,
 }
 
-impl Channel {
-    pub(crate) fn endpoint(self) -> &'static str {
-        match self {
-            Self::Stable => "https://vmux.ai/updates.json",
-            Self::Preview => {
+impl From<Channel> for &'static str {
+    fn from(channel: Channel) -> Self {
+        match channel {
+            Channel::Stable => "https://vmux.ai/updates.json",
+            Channel::Preview => {
                 "https://github.com/vmux-ai/vmux/releases/download/nightly/updates-preview.json"
             }
         }
@@ -421,9 +423,7 @@ fn accept(
 ) {
     for (entity, invocation) in &invocations {
         if invocation.command == "dx.update" {
-            commands
-                .entity(entity)
-                .insert(UpdateSpec::invocation(invocation));
+            commands.entity(entity).insert(UpdateSpec::from(invocation));
             thread::current().unpark();
         }
     }
@@ -632,7 +632,7 @@ esac
                 .0
                 .unwrap();
         let original = fs::read(&fixture.installation.executable).unwrap();
-        assert!(fixture.run(UpdateSpec::automatic()));
+        assert!(fixture.run(UpdateSpec::default()));
         assert_eq!(
             fs::read(&fixture.installation.executable).unwrap(),
             original
@@ -717,7 +717,7 @@ esac
         fixture.installation.version = "9.0.0".into();
         let requests = fixture.requests();
         assert!(requests.contains("/nightly/updates-preview.json"));
-        assert!(fixture.run(UpdateSpec::automatic()));
+        assert!(fixture.run(UpdateSpec::default()));
         assert_eq!(fixture.requests(), requests);
         let preferences = installer::LoadedPreferences::try_from(fixture.installation.root.clone())
             .unwrap()
@@ -763,7 +763,7 @@ esac
         installer::SavedPreferences::try_from((fixture.installation.root.clone(), disabled))
             .unwrap();
         let requests = fixture.requests();
-        assert!(fixture.run(UpdateSpec::automatic()));
+        assert!(fixture.run(UpdateSpec::default()));
         assert_eq!(fixture.requests(), requests);
     }
 }

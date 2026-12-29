@@ -1,4 +1,5 @@
 use std::env;
+use std::error::Error;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
@@ -16,17 +17,10 @@ pub(crate) struct IosResources(pub(crate) Native);
 impl IosResources {
     pub(crate) fn apply(&self) -> Result<()> {
         let product = self.0.product()?;
-        let app = IosTarget(self.0.clone()).bundle();
+        let app = IosTarget::from(&self.0).bundle;
         if !app.join("Info.plist").is_file() {
             return Err("iOS build produced no bundle Info.plist".into());
         }
-        self.compile_assets(&app, &product)?;
-        let plist = app.join("Info.plist");
-        IosInfoPlist(self.0.clone()).write(&plist, &product)?;
-        IosSdkMetadata(self.0.clone()).stamp(&plist)
-    }
-
-    fn compile_assets(&self, app: &Path, product: &ProductMetadata) -> Result<()> {
         let packaging = self.0.checkout.root.join("packaging/ios");
         let stage = Temporary::create(&env::temp_dir(), "vmux-ios-assets")?;
         let catalog = stage.path().join("Assets.xcassets");
@@ -91,15 +85,21 @@ impl IosResources {
         command.copy(
             &PathBuf::from(product.value("VMUX_HOST_MOBILE_PRIVACY")),
             &app.join("PrivacyInfo.xcprivacy"),
-        )
+        )?;
+        let plist = app.join("Info.plist");
+        IosInfoPlist::try_from((&self.0, plist.as_path(), &product))?;
+        IosSdkMetadata::try_from((&self.0, plist.as_path()))?;
+        Ok(())
     }
 }
 
-struct IosInfoPlist(Native);
+struct IosInfoPlist;
 
-impl IosInfoPlist {
-    fn write(&self, plist: &Path, product: &ProductMetadata) -> Result<()> {
-        let version = WorkspaceRelease(self.0.clone()).workspace_version()?;
+impl TryFrom<(&Native, &Path, &ProductMetadata)> for IosInfoPlist {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((native, plist, product): (&Native, &Path, &ProductMetadata)) -> Result<Self> {
+        let version = WorkspaceRelease::try_from(native)?.version;
         let mut info = plist::Value::from_file(plist)?;
         let selected = plist::Value::from_file(product.value("VMUX_HOST_MOBILE_PLIST"))?;
         let template = selected
@@ -124,7 +124,7 @@ impl IosInfoPlist {
             ("CFBundleShortVersionString", version),
             (
                 "CFBundleVersion",
-                self.0
+                native
                     .get("VMUX_IOS_BUILD_NUMBER", "1")
                     .to_string_lossy()
                     .into_owned(),
@@ -143,15 +143,17 @@ impl IosInfoPlist {
             }
         }
         info.to_file_xml(plist)?;
-        Ok(())
+        Ok(Self)
     }
 }
 
-struct IosSdkMetadata(Native);
+struct IosSdkMetadata;
 
-impl IosSdkMetadata {
-    fn stamp(&self, plist: &Path) -> Result<()> {
-        let command = NativeCommand(self.0.clone());
+impl TryFrom<(&Native, &Path)> for IosSdkMetadata {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((native, plist): (&Native, &Path)) -> Result<Self> {
+        let command = NativeCommand(native.clone());
         let sdk = command.text(
             "xcrun",
             &[
@@ -202,7 +204,7 @@ impl IosSdkMetadata {
                 command.plist(plist, &format!("Add :{key} string {value}"))?;
             }
         }
-        Ok(())
+        Ok(Self)
     }
 }
 
@@ -211,21 +213,20 @@ pub(crate) struct IosVerifier(pub(crate) Native);
 impl IosVerifier {
     pub(crate) fn verify(&self, signed: bool) -> Result<()> {
         let product = self.0.product()?;
-        let target = IosTarget(self.0.clone());
-        let (mobile_pkg, mobile_bin, mobile_bundle) = target.mobile_target();
+        let target = IosTarget::from(&self.0);
         let app = if signed && !self.0.env_present("VMUX_IOS_APP_BUNDLE") {
             self.0
                 .checkout
                 .target
                 .join("dx")
-                .join(&mobile_pkg)
+                .join(&target.package)
                 .join("release/ios")
-                .join(&mobile_bundle)
+                .join(&target.bundle_name)
         } else {
-            target.bundle()
+            target.bundle
         };
         for name in [
-            mobile_bin.as_str(),
+            target.binary.as_str(),
             "Info.plist",
             "Assets.car",
             "AppIcon60x60@2x.png",

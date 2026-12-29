@@ -1,4 +1,5 @@
 use std::env;
+use std::error::Error;
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 
@@ -6,16 +7,17 @@ use vmux_path::BoundedFile;
 
 use super::super::tailwind::NativeTailwind;
 use super::super::{Native, NativeCommand};
-use super::{BinaryInstaller, MAX_TOOL_TEXT_BYTES, ToolProbe};
+use super::{BinaryInstaller, MAX_TOOL_TEXT_BYTES, ToolInstalled, ToolProbe, ToolVersion};
 use crate::Result;
-use crate::platform::Host;
+use crate::fs_jobs::ReadMetadata;
+use crate::platform::{ExecutableFile, Host};
 use crate::temporary::Temporary;
 
 pub(crate) struct DioxusInstaller(pub(crate) Native);
 
 impl DioxusInstaller {
     pub(crate) fn dioxus(&self, platform: &str) -> Result<()> {
-        DioxusBinary(self.0.clone()).install()?;
+        DioxusBinary::try_from(self.0.clone())?;
         let targets: &[&str] = match platform {
             "ios" => &[
                 "aarch64-apple-ios",
@@ -57,26 +59,32 @@ impl DioxusInstaller {
     }
 }
 
-pub(crate) struct DioxusBinary(pub(crate) Native);
+pub(crate) struct DioxusBinary;
 
-impl DioxusBinary {
-    pub(crate) fn install(&self) -> Result<()> {
-        let probe = ToolProbe(self.0.clone());
-        let installer = BinaryInstaller(self.0.clone());
-        let version = probe.version("DIOXUS_CLI_VERSION")?;
-        let binary = self.0.get("DX_BIN", "dx");
-        if probe.installed(&binary, &version) {
-            return Ok(());
+impl TryFrom<Native> for DioxusBinary {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(native: Native) -> Result<Self> {
+        let probe = ToolProbe(native.clone());
+        let version = ToolVersion::try_from((&native, "DIOXUS_CLI_VERSION"))?.0;
+        let binary = native.get("DX_BIN", "dx");
+        if ToolInstalled::from((&native, binary.as_os_str(), version.as_str())).0 {
+            return Ok(Self);
         }
-        let directory = PathBuf::from(self.0.get(
-            "DIOXUS_CLI_INSTALL_DIR",
-            installer.tool_cache()?.join("dioxus").join(&version),
-        ));
+        let directory = PathBuf::from(
+            native.get(
+                "DIOXUS_CLI_INSTALL_DIR",
+                BinaryInstaller::try_from(&native)?
+                    .0
+                    .join("dioxus")
+                    .join(&version),
+            ),
+        );
         let destination = directory.join("dx");
-        if probe.installed(destination.as_os_str(), &version) {
-            self.0.env_set("DX_BIN", destination.as_os_str());
-            installer.expose_tool(&destination)?;
-            return Ok(());
+        if ToolInstalled::from((&native, destination.as_os_str(), version.as_str())).0 {
+            native.env_set("DX_BIN", destination.as_os_str());
+            BinaryInstaller::try_from((&native, destination.as_path()))?;
+            return Ok(Self);
         }
         let asset = Host::DIOXUS_RELEASE_ASSET;
         let temporary = Temporary::create(&env::temp_dir(), "vmux-dioxus")?;
@@ -97,7 +105,7 @@ impl DioxusBinary {
                 if name == asset { Some(hash) } else { None }
             })
             .ok_or("Published Dioxus checksum is missing")?;
-        let command = NativeCommand(self.0.clone());
+        let command = NativeCommand(native.clone());
         if command.checksum(&archive)? != expected {
             return Err("Dioxus CLI checksum mismatch".into());
         }
@@ -110,18 +118,20 @@ impl DioxusBinary {
                 temporary.path().as_os_str(),
             ],
         )?;
-        installer.install(
-            &temporary.path().join("dx"),
-            &destination,
-            &version,
+        let extracted = temporary.path().join("dx");
+        BinaryInstaller::try_from((
+            &native,
+            extracted.as_path(),
+            destination.as_path(),
+            version.as_str(),
             "--version",
-        )?;
-        if !probe.installed(destination.as_os_str(), &version) {
+        ))?;
+        if !ToolInstalled::from((&native, destination.as_os_str(), version.as_str())).0 {
             return Err("Installed Dioxus version does not match the pin".into());
         }
-        self.0.env_set("DX_BIN", destination.as_os_str());
-        installer.expose_tool(&destination)?;
-        Ok(())
+        native.env_set("DX_BIN", destination.as_os_str());
+        BinaryInstaller::try_from((&native, destination.as_path()))?;
+        Ok(Self)
     }
 }
 
@@ -130,33 +140,44 @@ pub(crate) struct TailwindInstaller(pub(crate) Native);
 impl TailwindInstaller {
     pub(crate) fn install(&self) -> Result<()> {
         let probe = ToolProbe(self.0.clone());
-        let installer = BinaryInstaller(self.0.clone());
         let tailwind = NativeTailwind(self.0.clone());
-        let version = probe
-            .version("TAILWINDCSS_VERSION")
+        let version = ToolVersion::try_from((&self.0, "TAILWINDCSS_VERSION"))
+            .map(|value| value.0)
             .unwrap_or_else(|_| "4.2.4".into());
-        let binary = tailwind
-            .configured()
-            .or_else(|| {
-                tailwind
-                    .find_in_path("tailwindcss")
-                    .map(PathBuf::into_os_string)
-            })
-            .unwrap_or_else(|| OsString::from("tailwindcss"));
-        if probe.installed_with(&binary, &version, "--help") {
+        let mut binary = tailwind.configured();
+        if binary.is_none()
+            && let Some(path_env) = self.0.env_get("PATH")
+        {
+            for directory in env::split_paths(&path_env) {
+                let candidate = directory.join("tailwindcss");
+                if ReadMetadata::try_from(candidate.clone()).is_ok_and(|metadata| {
+                    metadata.0.is_file() && ExecutableFile::from(&metadata.0).0
+                }) {
+                    binary = Some(candidate.into_os_string());
+                    break;
+                }
+            }
+        }
+        let binary = binary.unwrap_or_else(|| OsString::from("tailwindcss"));
+        if ToolInstalled::from((&self.0, binary.as_os_str(), version.as_str(), "--help")).0 {
             self.0.env_set("TAILWINDCSS_BIN", binary.clone());
             self.0.env_set("TAILWINDCSS", binary);
             return Ok(());
         }
-        let directory = PathBuf::from(self.0.get(
-            "TAILWINDCSS_INSTALL_DIR",
-            installer.tool_cache()?.join("tailwind").join(&version),
-        ));
+        let directory = PathBuf::from(
+            self.0.get(
+                "TAILWINDCSS_INSTALL_DIR",
+                BinaryInstaller::try_from(&self.0)?
+                    .0
+                    .join("tailwind")
+                    .join(&version),
+            ),
+        );
         let destination = directory.join("tailwindcss");
-        if probe.installed_with(destination.as_os_str(), &version, "--help") {
+        if ToolInstalled::from((&self.0, destination.as_os_str(), version.as_str(), "--help")).0 {
             self.0.env_set("TAILWINDCSS_BIN", destination.as_os_str());
             self.0.env_set("TAILWINDCSS", destination.as_os_str());
-            installer.expose_tool(&destination)?;
+            BinaryInstaller::try_from((&self.0, destination.as_path()))?;
             return Ok(());
         }
         let platform = Host::TAILWIND_PLATFORM;
@@ -166,10 +187,16 @@ impl TailwindInstaller {
             &format!("https://github.com/tailwindlabs/tailwindcss/releases/download/v{version}/tailwindcss-{platform}"),
             &downloaded,
         )?;
-        installer.install(&downloaded, &destination, &version, "--help")?;
+        BinaryInstaller::try_from((
+            &self.0,
+            downloaded.as_path(),
+            destination.as_path(),
+            version.as_str(),
+            "--help",
+        ))?;
         self.0.env_set("TAILWINDCSS_BIN", destination.as_os_str());
         self.0.env_set("TAILWINDCSS", destination.as_os_str());
-        installer.expose_tool(&destination)?;
+        BinaryInstaller::try_from((&self.0, destination.as_path()))?;
         Ok(())
     }
 }
