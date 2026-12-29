@@ -1,3 +1,4 @@
+use std::env;
 use std::path::{Path, PathBuf};
 
 use crate::platform::TerminalSandboxSpec;
@@ -60,7 +61,7 @@ pub(crate) struct TerminalSandbox {
 
 impl TerminalSandbox {
     pub(super) fn from_env(session_cwd: &Path) -> Self {
-        Self::new(session_cwd.to_path_buf(), Some(std::env::temp_dir()))
+        Self::new(session_cwd.to_path_buf(), Some(env::temp_dir()))
     }
 
     pub(super) fn new(session_cwd: PathBuf, tmpdir: Option<PathBuf>) -> Self {

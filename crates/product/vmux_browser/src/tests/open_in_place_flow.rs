@@ -3,6 +3,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::*;
 use vmux_cef::prelude::RequestNavigate;
+use vmux_contract::agent::AgentRequestDispatchPlugin;
 use vmux_contract::layout::pane::Pane;
 use vmux_contract::layout::space::{CurrentSpace, Space, SpaceId, SpaceProfile};
 use vmux_contract::layout::stack::{ActiveStack, LocalActiveStackBundle, StackBundle};
@@ -10,6 +11,8 @@ use vmux_contract::layout::surface::{Browser, Current};
 use vmux_contract::layout::tab::Tab;
 use vmux_contract::page::{PaneFontZoomChange, PaneFontZoomRequest, PaneRestartRequest};
 use vmux_contract::terminal::Terminal;
+use vmux_ecs::host_spawn::HostSpawnRoute;
+use vmux_ecs::page::HostedPage;
 use vmux_ecs::{LastActivatedAt, PageMetadata, PageOpenRequest, PageOpenTarget};
 use vmux_feature::command::CommandRuntimePlugin;
 
@@ -24,7 +27,7 @@ fn build_app() -> App {
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         vmux_ecs::UiIpcPlugin,
-        vmux_contract::agent::AgentRequestDispatchPlugin,
+        AgentRequestDispatchPlugin,
         vmux_feature::RegistryPlugin,
         vmux_ecs::PrimitivesPlugin,
         CommandRuntimePlugin,
@@ -43,24 +46,18 @@ fn build_app() -> App {
         },
     );
     app.world_mut()
-        .spawn(vmux_ecs::host_spawn::HostSpawnRoute::page(
-            "vmux://terminal/",
-        ));
+        .spawn(HostSpawnRoute::page("vmux://terminal/"));
     app.world_mut()
-        .spawn(vmux_ecs::host_spawn::HostSpawnRoute::subtree(
-            "vmux://sessions/",
-        ));
+        .spawn(HostSpawnRoute::subtree("vmux://sessions/"));
     for (url, title) in [
         ("vmux://services/", "Services"),
         ("vmux://settings/", "Settings"),
         ("vmux://team/", "Team"),
         ("vmux://spaces/", "Spaces"),
     ] {
-        app.world_mut()
-            .spawn(vmux_ecs::page::HostedPage::subtree(url, title));
+        app.world_mut().spawn(HostedPage::subtree(url, title));
     }
-    app.world_mut()
-        .spawn(vmux_ecs::host_spawn::HostSpawnRoute::scheme("file"));
+    app.world_mut().spawn(HostSpawnRoute::scheme("file"));
     app
 }
 

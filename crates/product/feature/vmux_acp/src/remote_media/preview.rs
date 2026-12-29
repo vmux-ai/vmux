@@ -1,10 +1,15 @@
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::io::Cursor;
+use std::mem;
+use std::path::{Path, PathBuf};
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_api::media::MediaKind;
 use vmux_api::protocol::{SharedFailure, SharedResponse};
-use vmux_ecs::{EntityTarget, OperationTarget, Uuid};
+use vmux_ecs::{EntityTarget, EntityTargetOps, OperationTarget, Uuid};
 
 use super::files::{FileFacts, Home};
 use super::{CollectPhase, DetailsIo, Media, MediaPhase, PreviewIo, SubmitPhase};
@@ -53,7 +58,7 @@ fn submit_details(
                 Output::spawn_blocking(
                     loan,
                     Accepted {
-                        owner: vmux_ecs::EntityTargetOps(*owner).entity(),
+                        owner: EntityTargetOps(*owner).entity(),
                         uuid: uuid.clone(),
                     },
                     move || FileFacts::batch(paths),
@@ -147,7 +152,7 @@ fn submit_thumbnails(
             {
                 continue;
             }
-            let Some(mime) = vmux_api::media::MediaKind::image_mime(&entry.path) else {
+            let Some(mime) = MediaKind::image_mime(&entry.path) else {
                 continue;
             };
             if mime == "image/svg+xml" || mime == "image/avif" {
@@ -159,7 +164,7 @@ fn submit_thumbnails(
                     Output::spawn_blocking(
                         loan,
                         Accepted {
-                            owner: vmux_ecs::EntityTargetOps(*owner).entity(),
+                            owner: EntityTargetOps(*owner).entity(),
                             uuid: uuid.clone(),
                         },
                         move || {
@@ -180,7 +185,7 @@ fn submit_thumbnails(
         if !pending {
             commands
                 .entity(entity)
-                .insert(Response(SharedResponse::Media(std::mem::take(
+                .insert(Response(SharedResponse::Media(mem::take(
                     &mut media.entries,
                 ))));
         }
@@ -218,11 +223,11 @@ fn collect_thumbnails(
     }
 }
 
-struct MediaThumbnailReader<'a>(&'a std::path::Path);
+struct MediaThumbnailReader<'a>(&'a Path);
 
 impl MediaThumbnailReader<'_> {
     fn read(self, limit: u64, edge: u32) -> String {
-        let Some(mime) = vmux_api::media::MediaKind::image_mime(&self.0.to_string_lossy()) else {
+        let Some(mime) = MediaKind::image_mime(&self.0.to_string_lossy()) else {
             return String::new();
         };
         if mime == "image/svg+xml" || mime == "image/avif" {
@@ -235,7 +240,7 @@ impl MediaThumbnailReader<'_> {
             return String::new();
         };
         let thumbnail = image.thumbnail(edge, edge);
-        let mut output = std::io::Cursor::new(Vec::new());
+        let mut output = Cursor::new(Vec::new());
         if thumbnail
             .write_to(&mut output, image::ImageFormat::Png)
             .is_err()
@@ -244,10 +249,7 @@ impl MediaThumbnailReader<'_> {
         }
         format!(
             "data:image/png;base64,{}",
-            base64::Engine::encode(
-                &base64::engine::general_purpose::STANDARD,
-                output.into_inner(),
-            )
+            STANDARD.encode(output.into_inner())
         )
     }
 }

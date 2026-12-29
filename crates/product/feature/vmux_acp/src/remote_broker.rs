@@ -1,12 +1,13 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{
-    AgentCommandResult, AgentNewChat, AgentPayload, AgentRequest, AgentRequestId, SharedFailure,
+    AgentCommandResult, AgentListAgents, AgentListModels, AgentListTeam, AgentNewChat,
+    AgentPayload, AgentRequest, AgentRequestId, AgentSelectModel, AgentSetEffort, SharedFailure,
     SharedResponse,
 };
 use vmux_api::session::ClientOpId;
 use vmux_contract::service::Operations;
-use vmux_ecs::{EntityTarget, OperationTarget, Uuid};
+use vmux_ecs::{EntityTarget, EntityTargetOps, OperationTarget, Uuid};
 
 use super::remote::{Live, RemoteSet, Response, Waiting};
 use super::service::runtime::AcpService;
@@ -27,11 +28,11 @@ impl Plugin for RemoteBrokerPlugin {
             (
                 claim,
                 submit::<AgentNewChat>,
-                submit::<vmux_api::protocol::AgentListModels>,
-                submit::<vmux_api::protocol::AgentSelectModel>,
-                submit::<vmux_api::protocol::AgentSetEffort>,
-                submit::<vmux_api::protocol::AgentListAgents>,
-                submit::<vmux_api::protocol::AgentListTeam>,
+                submit::<AgentListModels>,
+                submit::<AgentSelectModel>,
+                submit::<AgentSetEffort>,
+                submit::<AgentListAgents>,
+                submit::<AgentListTeam>,
                 release,
             )
                 .in_set(RemoteSet::Submit),
@@ -40,11 +41,11 @@ impl Plugin for RemoteBrokerPlugin {
             Update,
             (
                 discard::<AgentNewChat>,
-                discard::<vmux_api::protocol::AgentListModels>,
-                discard::<vmux_api::protocol::AgentSelectModel>,
-                discard::<vmux_api::protocol::AgentSetEffort>,
-                discard::<vmux_api::protocol::AgentListAgents>,
-                discard::<vmux_api::protocol::AgentListTeam>,
+                discard::<AgentListModels>,
+                discard::<AgentSelectModel>,
+                discard::<AgentSetEffort>,
+                discard::<AgentListAgents>,
+                discard::<AgentListTeam>,
             )
                 .in_set(RemoteSet::Clean),
         );
@@ -116,7 +117,7 @@ fn claim(
                 .insert(Response(SharedResponse::Failed(SharedFailure::Invalid)));
             continue;
         }
-        let Ok(store) = stores.get(vmux_ecs::EntityTargetOps(*owner).entity()) else {
+        let Ok(store) = stores.get(EntityTargetOps(*owner).entity()) else {
             continue;
         };
         let lease = ClaimLease { id: id.clone() };
@@ -128,7 +129,7 @@ fn claim(
                 Output::spawn(
                     loan,
                     Accepted {
-                        owner: vmux_ecs::EntityTargetOps(*owner).entity(),
+                        owner: EntityTargetOps(*owner).entity(),
                         uuid: uuid.clone(),
                     },
                     async move { store.claim(id).await },
@@ -160,7 +161,7 @@ fn submit<T>(
     T: vmux_api::AgentRequestContract + serde::Serialize + Send + Sync + 'static,
 {
     for (entity, request, owner, uuid, loan, lease, operations) in &requests {
-        let Ok(service) = services.get(vmux_ecs::EntityTargetOps(*owner).entity()) else {
+        let Ok(service) = services.get(EntityTargetOps(*owner).entity()) else {
             continue;
         };
         let request = match AgentRequest::try_from(AgentPayload(&request.0)) {
@@ -178,7 +179,7 @@ fn submit<T>(
                 Output::spawn(
                     loan,
                     Accepted {
-                        owner: vmux_ecs::EntityTargetOps(*owner).entity(),
+                        owner: EntityTargetOps(*owner).entity(),
                         uuid: uuid.clone(),
                     },
                     async move { broker.command(AgentRequestId::new(), None, request).await },
@@ -357,7 +358,7 @@ fn release(
                 Output::spawn(
                     loan,
                     Accepted {
-                        owner: vmux_ecs::EntityTargetOps(*owner).entity(),
+                        owner: EntityTargetOps(*owner).entity(),
                         uuid: uuid.clone(),
                     },
                     async move { store.release(id).await },

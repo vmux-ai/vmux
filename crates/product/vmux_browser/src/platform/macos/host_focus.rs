@@ -1,3 +1,5 @@
+use core::ptr;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::NonSendMarker;
@@ -94,7 +96,7 @@ impl ReclaimOutcome {
         };
         let responder: &NSResponder = view;
         let already_winit = window.firstResponder().is_some_and(|current| {
-            core::ptr::eq(
+            ptr::eq(
                 (&*current) as *const NSResponder,
                 responder as *const NSResponder,
             )

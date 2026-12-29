@@ -1,6 +1,7 @@
 use bevy_ecs::prelude::*;
 use vmux_api::ProcessId;
 use vmux_api::protocol::{AcpSessionConfig, AgentRequestId, AgentRunStatus, JsonValue};
+use vmux_api::session;
 
 pub use vmux_api::protocol::ApprovalDecision;
 pub use vmux_contract::agent::{AgentRequestInput, CommandOrigin};
@@ -34,7 +35,7 @@ pub struct AgentApprovalResolved {
 #[vmux_api::service_message(SharedEvent::AgentMessagesSnapshot)]
 pub struct AgentMessagesSnapshot {
     pub sid: String,
-    pub messages: Vec<vmux_api::session::Message>,
+    pub messages: Vec<session::Message>,
 }
 
 #[vmux_api::service_message(SharedEvent::AcpAgentInfo)]
@@ -84,7 +85,7 @@ pub struct AcpSessionPlanUpdated {
     pub generation: u64,
     pub provider: String,
     pub conversation_id: String,
-    pub entries: Vec<vmux_api::session::PlanEntryUpdate>,
+    pub entries: Vec<session::PlanEntryUpdate>,
 }
 
 #[vmux_api::service_message(AcpTerminalCreated)]

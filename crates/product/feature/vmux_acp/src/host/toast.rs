@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 #[cfg(test)]
 use vmux_contract::session::Session;
-use vmux_contract::session::{RunState, SessionId};
+use vmux_contract::session::{Failure, RunError, RunState, SessionId};
 use vmux_ecs::UiIpcEventPlugin;
 
 pub(super) struct ToastPlugin;
@@ -40,11 +40,11 @@ fn surface_errors(
         (
             Entity,
             &RunState,
-            Option<&vmux_contract::session::RunError>,
+            Option<&RunError>,
             &SessionId,
             Option<&ErrorSurfaced>,
         ),
-        Or<(Changed<RunState>, Changed<vmux_contract::session::RunError>)>,
+        Or<(Changed<RunState>, Changed<RunError>)>,
     >,
 ) {
     for (entity, state, error, session, surfaced) in &sessions {
@@ -61,7 +61,7 @@ fn surface_errors(
             continue;
         }
         commands.entity(entity).insert(ErrorSurfaced);
-        if vmux_contract::session::Failure(&error.0).in_use() {
+        if Failure(&error.0).in_use() {
             continue;
         }
         writer.write(AgentToast {
@@ -74,6 +74,8 @@ fn surface_errors(
 
 #[cfg(test)]
 mod tests {
+    use rkyv::rancor;
+
     use super::*;
 
     #[test]
@@ -87,7 +89,7 @@ mod tests {
             Session,
             SessionId("busy".into()),
             RunState::Errored,
-            vmux_contract::session::RunError("thread_active_writer".into()),
+            RunError("thread_active_writer".into()),
         ));
         app.update();
         assert!(
@@ -106,9 +108,8 @@ mod tests {
             level: ToastLevel::Error,
             message: "boom".into(),
         };
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&t).expect("ser");
-        let back: AgentToast =
-            rkyv::from_bytes::<AgentToast, rkyv::rancor::Error>(&bytes).expect("de");
+        let bytes = rkyv::to_bytes::<rancor::Error>(&t).expect("ser");
+        let back: AgentToast = rkyv::from_bytes::<AgentToast, rancor::Error>(&bytes).expect("de");
         assert_eq!(back.session_sid, "abc");
         assert_eq!(back.level, ToastLevel::Error);
         assert!(back.message.contains("boom"));
@@ -125,12 +126,12 @@ mod tests {
             Session,
             SessionId("abc".into()),
             RunState::Errored,
-            vmux_contract::session::RunError("boom".into()),
+            RunError("boom".into()),
         ));
         app.update();
         let events = app
             .world_mut()
-            .resource_mut::<bevy_ecs::message::Messages<AgentToast>>()
+            .resource_mut::<Messages<AgentToast>>()
             .drain()
             .collect::<Vec<_>>();
         assert_eq!(events.len(), 1);
@@ -150,12 +151,12 @@ mod tests {
             Session,
             SessionId("acp1".into()),
             RunState::Errored,
-            vmux_contract::session::RunError("kaboom".into()),
+            RunError("kaboom".into()),
         ));
         app.update();
         let events = app
             .world_mut()
-            .resource_mut::<bevy_ecs::message::Messages<AgentToast>>()
+            .resource_mut::<Messages<AgentToast>>()
             .drain()
             .collect::<Vec<_>>();
         assert_eq!(events.len(), 1);
@@ -175,12 +176,12 @@ mod tests {
             SessionId("abc".into()),
             ErrorSurfaced,
             RunState::Errored,
-            vmux_contract::session::RunError("old".into()),
+            RunError("old".into()),
         ));
         app.update();
         assert!(
             app.world_mut()
-                .resource_mut::<bevy_ecs::message::Messages<AgentToast>>()
+                .resource_mut::<Messages<AgentToast>>()
                 .drain()
                 .next()
                 .is_none()

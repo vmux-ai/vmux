@@ -1,5 +1,5 @@
-use super::*;
-use crate::host::*;
+use std::time::Duration;
+
 use vmux_cef::core::prelude::{Responser, WebviewCommittedNavigationEvent};
 use vmux_cef::prelude::WebviewCommittedNavigationReceiver;
 use vmux_contract::layout::LayoutContractPlugin;
@@ -10,9 +10,15 @@ use vmux_contract::layout::{
 };
 use vmux_contract::overlay::WindowOverlay;
 use vmux_contract::{PageOpenHandled, PageOpenTask};
+use vmux_ecs::time::TimePlugin as EcsTimePlugin;
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenSet, PageOpenTarget};
 use vmux_feature::command::CommandRuntimePlugin;
 use vmux_flex::prelude::ComputedNode;
+
+use super::*;
+use crate::host::*;
+use crate::scheme_proxy::favicon::{FaviconProxyEnvelope, FaviconProxyPlugin, FaviconProxySender};
+use crate::scheme_proxy::map_tile::{MapTileProxyEnvelope, MapTileProxyPlugin, MapTileProxySender};
 
 #[cfg(test)]
 #[derive(Resource, Default)]
@@ -33,43 +39,25 @@ fn record_page_opens(
 #[test]
 fn custom_scheme_proxy_rejects_invalid_favicon_and_map_requests_and_passes_through_pages() {
     let mut app = App::new();
-    app.add_plugins((
-        scheme_proxy::favicon::FaviconProxyPlugin,
-        scheme_proxy::map_tile::MapTileProxyPlugin,
-    ));
-    let favicon = app
-        .world()
-        .resource::<scheme_proxy::favicon::FaviconProxySender>()
-        .clone();
-    let map_tile = app
-        .world()
-        .resource::<scheme_proxy::map_tile::MapTileProxySender>()
-        .clone();
+    app.add_plugins((FaviconProxyPlugin, MapTileProxyPlugin));
+    let favicon = app.world().resource::<FaviconProxySender>().clone();
+    let map_tile = app.world().resource::<MapTileProxySender>().clone();
     let handle = |url: &str, responser: Responser| {
-        scheme_proxy::favicon::FaviconProxyEnvelope::handle_cef(url, responser.clone(), &favicon)
-            || scheme_proxy::map_tile::MapTileProxyEnvelope::handle_cef(url, responser, &map_tile)
+        FaviconProxyEnvelope::handle_cef(url, responser.clone(), &favicon)
+            || MapTileProxyEnvelope::handle_cef(url, responser, &map_tile)
     };
     let (tx, rx) = vmux_channel::ChannelSender::bounded(1);
-    assert!(handle(
-        "vmux://favicon/host/127.0.0.1.png",
-        vmux_cef::core::prelude::Responser(tx),
-    ));
+    assert!(handle("vmux://favicon/host/127.0.0.1.png", Responser(tx)));
     let response = rx.try_recv().expect("rejected favicon should respond 400");
     assert_eq!(response.status_code, 400);
 
     let (tx, rx) = vmux_channel::ChannelSender::bounded(1);
-    assert!(handle(
-        "vmux://map/tiles/light/19/0/0.png",
-        vmux_cef::core::prelude::Responser(tx),
-    ));
+    assert!(handle("vmux://map/tiles/light/19/0/0.png", Responser(tx)));
     let response = rx.try_recv().expect("rejected map tile should respond 400");
     assert_eq!(response.status_code, 400);
 
     let (tx, rx) = vmux_channel::ChannelSender::bounded(1);
-    assert!(!handle(
-        "vmux://history/",
-        vmux_cef::core::prelude::Responser(tx),
-    ));
+    assert!(!handle("vmux://history/", Responser(tx)));
     assert!(rx.try_recv().is_none());
 }
 
@@ -78,7 +66,7 @@ fn pending_navigation_updates_keep_only_the_latest_request() {
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        vmux_ecs::time::TimePlugin,
+        EcsTimePlugin,
         crate::page::PagePlugin,
     ));
     let webview = app.world_mut().spawn_empty().id();
@@ -87,7 +75,7 @@ fn pending_navigation_updates_keep_only_the_latest_request() {
         .write(PendingNavigationUpdate::set(
             webview,
             [1; 16],
-            std::time::Duration::ZERO,
+            Duration::ZERO,
             None,
         ));
     app.world_mut()
@@ -95,7 +83,7 @@ fn pending_navigation_updates_keep_only_the_latest_request() {
         .write(PendingNavigationUpdate::set(
             webview,
             [2; 16],
-            std::time::Duration::ZERO,
+            Duration::ZERO,
             None,
         ));
 
@@ -113,7 +101,7 @@ fn page_open_keeps_only_the_latest_request_for_a_stack() {
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        vmux_ecs::time::TimePlugin,
+        EcsTimePlugin,
         crate::page::PagePlugin,
     ))
     .init_resource::<SeenPageOpens>()
@@ -188,7 +176,7 @@ fn agent_cli_url_redirects_tab_to_session_id() {
     let (_, receiver) = vmux_channel::ChannelSender::unbounded();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        vmux_ecs::time::TimePlugin,
+        EcsTimePlugin,
         CommandRuntimePlugin,
         LayoutContractPlugin,
         crate::page::PagePlugin,

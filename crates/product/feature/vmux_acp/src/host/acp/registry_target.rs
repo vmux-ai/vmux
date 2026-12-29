@@ -1,8 +1,11 @@
+use std::env::consts;
+use std::str::FromStr;
+
 #[cfg(test)]
 use super::registry::RegistryAgent;
 use super::registry::{BinaryTarget, Distribution, Registry, Runtime};
 
-impl std::str::FromStr for Registry {
+impl FromStr for Registry {
     type Err = String;
 
     fn from_str(json: &str) -> Result<Self, Self::Err> {
@@ -12,7 +15,7 @@ impl std::str::FromStr for Registry {
 
 impl Distribution {
     pub fn host_target() -> Option<&'static str> {
-        match (std::env::consts::OS, std::env::consts::ARCH) {
+        match (consts::OS, consts::ARCH) {
             ("macos", "aarch64") => Some("darwin-aarch64"),
             ("macos", "x86_64") => Some("darwin-x86_64"),
             ("linux", "aarch64") => Some("linux-aarch64"),

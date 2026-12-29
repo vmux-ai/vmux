@@ -1,9 +1,12 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use ron::ser;
 use serde::{Deserialize, Serialize};
 use vmux_api::bookmark::BookmarkFolderSettings;
 use vmux_feature::manifest::FeatureManifest;
-use vmux_feature::settings::{SettingsLoadSet, SettingsSection, SettingsSectionPlugin};
+use vmux_feature::settings::{
+    SettingsError, SettingsLoadSet, SettingsSection, SettingsSectionPlugin,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, Component)]
 #[serde(default)]
@@ -43,25 +46,20 @@ impl SettingsSection for BrowserSettings {
         self.bookmarks = entries.into_iter().map(|(_, url)| url).collect();
     }
 
-    fn sparse_ron_entries(
-        &self,
-        default: &Self,
-    ) -> Result<Vec<(String, String)>, vmux_feature::settings::SettingsError> {
+    fn sparse_ron_entries(&self, default: &Self) -> Result<Vec<(String, String)>, SettingsError> {
         let mut fields = Vec::new();
         if self.startup_url != default.startup_url {
             fields.push(format!(
                 "startup_url: {}",
-                ron::ser::to_string(&self.startup_url).map_err(|e| {
-                    vmux_feature::settings::SettingsError::RonSerializeFailed(e.to_string())
-                })?
+                ser::to_string(&self.startup_url)
+                    .map_err(|e| SettingsError::RonSerializeFailed(e.to_string()))?
             ));
         }
         if self.search_engine != default.search_engine {
             fields.push(format!(
                 "search_engine: {}",
-                ron::ser::to_string(&self.search_engine).map_err(|e| {
-                    vmux_feature::settings::SettingsError::RonSerializeFailed(e.to_string())
-                })?
+                ser::to_string(&self.search_engine)
+                    .map_err(|e| SettingsError::RonSerializeFailed(e.to_string()))?
             ));
         }
         if self.auto_reject_cookies != default.auto_reject_cookies {
@@ -70,17 +68,15 @@ impl SettingsSection for BrowserSettings {
         if self.bookmarks != default.bookmarks {
             fields.push(format!(
                 "bookmarks: {}",
-                ron::ser::to_string(&self.bookmarks).map_err(|e| {
-                    vmux_feature::settings::SettingsError::RonSerializeFailed(e.to_string())
-                })?
+                ser::to_string(&self.bookmarks)
+                    .map_err(|e| SettingsError::RonSerializeFailed(e.to_string()))?
             ));
         }
         if self.bookmark_folders != default.bookmark_folders {
             fields.push(format!(
                 "bookmark_folders: {}",
-                ron::ser::to_string(&self.bookmark_folders).map_err(|e| {
-                    vmux_feature::settings::SettingsError::RonSerializeFailed(e.to_string())
-                })?
+                ser::to_string(&self.bookmark_folders)
+                    .map_err(|e| SettingsError::RonSerializeFailed(e.to_string()))?
             ));
         }
         if fields.is_empty() {

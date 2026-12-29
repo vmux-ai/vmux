@@ -1,3 +1,4 @@
+use std::env;
 use std::ffi::c_void;
 use std::process::Command;
 
@@ -47,7 +48,7 @@ impl From<Win32EnvProbe> for WindowsCefEnvironment {
         let mut disable_gpu_sandbox = true;
         let mut force_software_osr = false;
         let mut headless = false;
-        for (key, value) in std::env::vars() {
+        for (key, value) in env::vars() {
             match key.as_str() {
                 "VMUX_CEF_DISABLE_GPU_SANDBOX" => {
                     disable_gpu_sandbox = !matches!(value.trim(), "0" | "false" | "FALSE");

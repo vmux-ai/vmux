@@ -343,6 +343,7 @@ impl<'a> JsonText<'a> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs::{self, OpenOptions};
     use std::io::{Seek, SeekFrom, Write};
 
     use super::*;
@@ -358,7 +359,7 @@ mod tests {
         let end = "\"}\n";
         let filler = "x"
             .repeat(FileConversation::TAIL_BYTES as usize - prompt.len() - head.len() - end.len());
-        std::fs::write(&path, format!("{{}}\n{prompt}{head}{filler}{end}{answer}")).unwrap();
+        fs::write(&path, format!("{{}}\n{prompt}{head}{filler}{end}{answer}")).unwrap();
         let mut read = FileConversation::new(&path)
             .read(None, None, FileConversation::TAIL_BYTES, |line| {
                 Vec::from(ChatLine(line))
@@ -378,7 +379,7 @@ mod tests {
     fn an_incremental_chunk_boundary_keeps_a_partial_jsonl_message() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("history.jsonl");
-        std::fs::write(&path, "{\"role\":\"user\",\"content\":\"Original\"}\n").unwrap();
+        fs::write(&path, "{\"role\":\"user\",\"content\":\"Original\"}\n").unwrap();
         let original = FileConversation::new(&path)
             .read(None, None, FileConversation::TAIL_BYTES, |line| {
                 Vec::from(ChatLine(line))
@@ -389,10 +390,7 @@ mod tests {
             "{{\"role\":\"user\",\"content\":{}}}\n",
             serde_json::to_string(&expected).unwrap()
         );
-        let mut file = std::fs::OpenOptions::new()
-            .append(true)
-            .open(&path)
-            .unwrap();
+        let mut file = OpenOptions::new().append(true).open(&path).unwrap();
         file.write_all(&vec![b'x'; FileConversation::TAIL_BYTES as usize - 65])
             .unwrap();
         file.write_all(b"\n").unwrap();
@@ -435,13 +433,13 @@ mod tests {
     fn a_large_append_keeps_reading_from_the_accepted_cursor() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("history.jsonl");
-        std::fs::write(&path, "{\"role\":\"user\",\"content\":\"Original\"}\n").unwrap();
+        fs::write(&path, "{\"role\":\"user\",\"content\":\"Original\"}\n").unwrap();
         let original = FileConversation::new(&path)
             .read(None, None, FileConversation::TAIL_BYTES, |line| {
                 Vec::from(ChatLine(line))
             })
             .unwrap();
-        let mut file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        let mut file = OpenOptions::new().write(true).open(&path).unwrap();
         let length = original.cursor + PROVIDER_READ_LIMIT as u64 + 1024;
         file.set_len(length).unwrap();
         file.seek(SeekFrom::Start(original.cursor)).unwrap();

@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hasher};
+use std::str;
 
+use ron::ser::{self, PrettyConfig};
 use serde::{Deserialize, Serialize};
 
 #[derive(Default, Deserialize, Serialize)]
@@ -64,7 +66,7 @@ impl TryFrom<&[u8]> for Codec {
     type Error = String;
 
     fn try_from(bytes: &[u8]) -> Result<Self, Self::Error> {
-        let text = std::str::from_utf8(bytes).map_err(|error| error.to_string())?;
+        let text = str::from_utf8(bytes).map_err(|error| error.to_string())?;
         ron::from_str(text).map_err(|error| error.to_string())
     }
 }
@@ -73,11 +75,10 @@ impl TryFrom<Codec> for Vec<u8> {
     type Error = String;
 
     fn try_from(data: Codec) -> Result<Self, Self::Error> {
-        let pretty = ron::ser::PrettyConfig::new()
+        let pretty = PrettyConfig::new()
             .struct_names(false)
             .separate_tuple_members(true);
-        let mut text =
-            ron::ser::to_string_pretty(&data, pretty).map_err(|error| error.to_string())?;
+        let mut text = ser::to_string_pretty(&data, pretty).map_err(|error| error.to_string())?;
         text.push('\n');
         let bytes = text.into_bytes();
         if bytes.len() > Codec::LIMIT {

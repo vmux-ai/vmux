@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use bevy_app::prelude::*;
 use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::*;
@@ -11,6 +13,7 @@ use vmux_contract::browser::{
 use vmux_contract::layout::pane::Pane;
 use vmux_contract::layout::stack::StackBundle;
 use vmux_contract::layout::surface::{Browser, Current};
+use vmux_ecs::time::{Clock, TimePlugin as EcsTimePlugin};
 
 use super::{
     PageAutomationSet, PageConsoleRecorded, PageDispatchedEvals, PageDispatchedSnapshots,
@@ -155,7 +158,7 @@ fn automation_app() -> (App, Entity) {
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        vmux_ecs::time::TimePlugin,
+        EcsTimePlugin,
         FakePageBackendPlugin,
         SnapshotPlugin,
         ScrollPlugin,
@@ -172,7 +175,7 @@ fn automation_app() -> (App, Entity) {
     )
     .add_message::<crate::WebviewLoadCompleted>()
     .add_message::<vmux_transport::ServiceRequest>()
-    .insert_resource(vmux_ecs::time::Clock::fake(0));
+    .insert_resource(Clock::fake(0));
 
     let pane = app.world_mut().spawn(Pane).id();
     let stack = app
@@ -361,8 +364,8 @@ fn browser_wait_for_polls_until_text_appears() {
     );
 
     app.world()
-        .resource::<vmux_ecs::time::Clock>()
-        .advance(std::time::Duration::from_millis(200));
+        .resource::<Clock>()
+        .advance(Duration::from_millis(200));
     app.update();
     let results = app
         .world_mut()
@@ -394,8 +397,8 @@ fn browser_wait_for_times_out_when_text_never_appears() {
     );
 
     app.world()
-        .resource::<vmux_ecs::time::Clock>()
-        .advance(std::time::Duration::from_millis(600));
+        .resource::<Clock>()
+        .advance(Duration::from_millis(600));
     app.update();
     let results = app
         .world_mut()
@@ -592,8 +595,8 @@ fn browser_evaluate_returns_result_blocks_sensitive_pages_and_times_out() {
             .is_none()
     );
     app.world()
-        .resource::<vmux_ecs::time::Clock>()
-        .advance(std::time::Duration::from_secs(11));
+        .resource::<Clock>()
+        .advance(Duration::from_secs(11));
     app.update();
     let timed_out = app
         .world_mut()

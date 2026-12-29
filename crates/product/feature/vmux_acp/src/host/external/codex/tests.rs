@@ -1,10 +1,13 @@
+use std::fs;
+#[cfg(unix)]
+use std::os::unix::fs::symlink;
+
+use rusqlite::Connection;
+use vmux_contract::session::{ArchiveState, ProviderSession};
+
 use super::*;
 use crate::host::external::Timestamp;
 use crate::host::external::conversation::FileConversation;
-use rusqlite::Connection;
-#[cfg(unix)]
-use std::os::unix::fs::symlink;
-use vmux_contract::session::{ArchiveState, ProviderSession};
 
 #[test]
 fn bounded_initial_tail_backfills_every_message_through_the_first_prompt() {
@@ -29,11 +32,11 @@ fn bounded_initial_tail_backfills_every_message_through_the_first_prompt() {
             Message::user(text)
         } else {
             Message::Assistant {
-                blocks: vec![vmux_api::session::AssistantBlock::Text(text)],
+                blocks: vec![AssistantBlock::Text(text)],
             }
         });
     }
-    std::fs::write(&path, body).unwrap();
+    fs::write(&path, body).unwrap();
     let tail = Reader::conversation_file(&path, None, None, FileConversation::TAIL_BYTES).unwrap();
     assert_eq!(tail.history.entries.len(), 512);
     let mut actual = tail.messages();
@@ -73,7 +76,7 @@ fn oversized_middle_record_does_not_hide_an_older_prompt() {
     body.push('\n');
     body.push_str(&serde_json::json!({"type":"response_item", "payload":{"type":"message", "role":"assistant", "content":[{"type":"output_text", "text":"Latest answer"}]}}).to_string());
     body.push('\n');
-    std::fs::write(&path, body).unwrap();
+    fs::write(&path, body).unwrap();
     let tail = Reader::conversation_file(&path, None, None, FileConversation::TAIL_BYTES).unwrap();
     let mut before = tail.history.file.as_ref().and_then(|file| file.before);
     let mut found = Vec::new();
@@ -108,8 +111,8 @@ impl Fixture {
 
     fn write(&self, path: &str, content: &str) {
         let path = self.path().join(path);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, content).unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
     }
 
     fn archive(&self, id: &str, archived: bool, archived_at: Option<i64>, updated_at: i64) {
@@ -134,12 +137,12 @@ fn accepted_file_identity_preserves_append_cursor_and_restarts_replacement_reads
     let path = fixture.path().join("history.jsonl");
     let original = r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"original"}]}}
 "#;
-    std::fs::write(&path, original).unwrap();
+    fs::write(&path, original).unwrap();
     let initial = Reader::conversation_file(&path, None, None, 4096).unwrap();
     let known = initial.history.file.as_ref().unwrap();
     let appended = r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"appended"}]}}
 "#;
-    std::fs::write(&path, format!("{original}{appended}")).unwrap();
+    fs::write(&path, format!("{original}{appended}")).unwrap();
     let updated =
         Reader::conversation_file(&path, Some(initial.cursor), Some(known), 4096).unwrap();
     assert_eq!(updated.messages(), [Message::user("appended")]);
@@ -147,8 +150,8 @@ fn accepted_file_identity_preserves_append_cursor_and_restarts_replacement_reads
 {"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"replacement ending"}]}}
 "#;
     let temporary = fixture.path().join("replacement.jsonl");
-    std::fs::write(&temporary, replacement).unwrap();
-    std::fs::rename(&temporary, &path).unwrap();
+    fs::write(&temporary, replacement).unwrap();
+    fs::rename(&temporary, &path).unwrap();
     let replaced = Reader::conversation_file(
         &path,
         Some(updated.cursor),
@@ -163,7 +166,7 @@ fn accepted_file_identity_preserves_append_cursor_and_restarts_replacement_reads
             Message::user("replacement ending")
         ]
     );
-    std::fs::write(&path, appended).unwrap();
+    fs::write(&path, appended).unwrap();
     let truncated = Reader::conversation_file(
         &path,
         Some(replaced.cursor),
@@ -417,7 +420,7 @@ fn codex_reader_ignores_internal_user_envelopes() {
 fn codex_reader_restores_image_attachments() {
     let fixture = Fixture::new();
     let image = fixture.path().join("screenshot.png");
-    std::fs::write(&image, [1, 2, 3]).unwrap();
+    fs::write(&image, [1, 2, 3]).unwrap();
     let line = serde_json::json!({
         "type": "response_item",
         "payload": {
@@ -465,7 +468,7 @@ fn codex_conversation_reads_only_the_bounded_file_tail() {
     let read = Reader::conversation_file(&fixture.path().join(path), None, None, 180).unwrap();
 
     assert!(read.history.tail);
-    let source = std::fs::read_to_string(fixture.path().join(path)).unwrap();
+    let source = fs::read_to_string(fixture.path().join(path)).unwrap();
     let latest_offset = source.rfind(r#"{"type":"response_item""#).unwrap() as u64;
     assert_eq!(
         read.history.file.as_ref().unwrap().positions,
@@ -483,17 +486,17 @@ fn codex_conversation_reads_only_the_bounded_file_tail() {
 fn codex_conversation_resumes_after_the_last_complete_record() {
     let fixture = Fixture::new();
     let path = fixture.path().join("sessions/rollout.jsonl");
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
     let first = r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"first"}]}}"#;
     let second = r#"{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"second"}]}}"#;
     let half = second.floor_char_boundary(second.len() / 2);
-    std::fs::write(&path, format!("{first}\n{}", second.get(..half).unwrap())).unwrap();
+    fs::write(&path, format!("{first}\n{}", second.get(..half).unwrap())).unwrap();
 
     let initial = Reader::conversation_file(&path, None, None, 1024).unwrap();
 
     assert_eq!(initial.messages(), vec![Message::user("first")]);
     assert_eq!(initial.cursor, first.len() as u64 + 1);
-    std::fs::write(&path, format!("{first}\n{second}\n")).unwrap();
+    fs::write(&path, format!("{first}\n{second}\n")).unwrap();
 
     let appended = Reader::conversation_file(&path, Some(initial.cursor), None, 1024).unwrap();
 
@@ -504,24 +507,24 @@ fn codex_conversation_resumes_after_the_last_complete_record() {
             blocks: vec![AssistantBlock::Text("second".into())],
         }]
     );
-    assert_eq!(appended.cursor, std::fs::metadata(path).unwrap().len());
+    assert_eq!(appended.cursor, fs::metadata(path).unwrap().len());
 }
 
 #[test]
 fn codex_conversation_batches_incremental_records_without_skipping_them() {
     let fixture = Fixture::new();
     let path = fixture.path().join("sessions/rollout.jsonl");
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
     let initial = r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"initial"}]}}"#;
-    std::fs::write(&path, format!("{initial}\n")).unwrap();
+    fs::write(&path, format!("{initial}\n")).unwrap();
     let initial = Reader::conversation_file(&path, None, None, 1024).unwrap();
-    let mut content = std::fs::read_to_string(&path).unwrap();
+    let mut content = fs::read_to_string(&path).unwrap();
     for index in 0..513 {
         content.push_str(&format!(
             "{{\"type\":\"response_item\",\"payload\":{{\"type\":\"message\",\"role\":\"user\",\"content\":[{{\"type\":\"input_text\",\"text\":\"{index}\"}}]}}}}\n"
         ));
     }
-    std::fs::write(&path, content).unwrap();
+    fs::write(&path, content).unwrap();
 
     let first = Reader::conversation_file(&path, Some(initial.cursor), None, 1024).unwrap();
     let second = Reader::conversation_file(&path, Some(first.cursor), None, 1024).unwrap();
@@ -530,14 +533,14 @@ fn codex_conversation_batches_incremental_records_without_skipping_them() {
     assert!(!first.complete);
     assert_eq!(second.messages(), vec![Message::user("512")]);
     assert!(second.complete);
-    assert_eq!(second.cursor, std::fs::metadata(path).unwrap().len());
+    assert_eq!(second.cursor, fs::metadata(path).unwrap().len());
 }
 
 #[test]
 fn codex_file_facts_report_real_offsets_after_invalid_records_and_keep_append_identity() {
     let fixture = Fixture::new();
     let path = fixture.path().join("sessions/facts.jsonl");
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
     let first = r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"first"}]}}"#;
     let second = r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"second"}]}}"#;
     let mut bytes = vec![b'x'; super::super::PROVIDER_LINE_LIMIT];
@@ -548,7 +551,7 @@ fn codex_file_facts_report_real_offsets_after_invalid_records_and_keep_append_id
     let second_offset = bytes.len() as u64;
     bytes.extend_from_slice(second.as_bytes());
     bytes.push(b'\n');
-    std::fs::write(&path, &bytes).unwrap();
+    fs::write(&path, &bytes).unwrap();
     let initial = Reader::conversation_file(&path, Some(0), None, 1024).unwrap();
     assert_eq!(
         initial.messages(),
@@ -561,7 +564,7 @@ fn codex_file_facts_report_real_offsets_after_invalid_records_and_keep_append_id
     let next_offset = bytes.len() as u64;
     bytes.extend_from_slice(second.as_bytes());
     bytes.push(b'\n');
-    std::fs::write(&path, &bytes).unwrap();
+    fs::write(&path, &bytes).unwrap();
     let next = Reader::conversation_file(&path, Some(initial.cursor), None, 1024).unwrap();
     let facts = next.history.file.as_ref().unwrap();
     assert_eq!(facts.identity, identity);
@@ -651,9 +654,9 @@ fn codex_reader_rejects_a_symlinked_cached_rollout_directory() {
 "#,
     );
     let target = fixture.path().join("rollouts");
-    std::fs::create_dir_all(&target).unwrap();
+    fs::create_dir_all(&target).unwrap();
     let date_parent = fixture.path().join("sessions/2026/10");
-    std::fs::create_dir_all(&date_parent).unwrap();
+    fs::create_dir_all(&date_parent).unwrap();
     symlink(target, date_parent.join("21")).unwrap();
     let previous = ProviderSession {
         sid: "01a14fcc-f46a-7c12-b000-779be98d72ae".into(),

@@ -2,9 +2,12 @@ use crate::host::event::CommandOrigin;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, AgentNotify, AgentPayload};
-use vmux_contract::agent::AgentRequestReady;
-use vmux_contract::agent::{AgentCommandResponse, AgentReply};
-use vmux_ecs::{DomainSet, PipelinePlugin};
+use vmux_contract::agent::{
+    AgentCommandResponse, AgentReply, AgentRequestDispatchSet, AgentRequestReady,
+};
+use vmux_contract::notify::AgentAttention;
+use vmux_contract::team::{Agent, User};
+use vmux_ecs::{DomainSet, PipelinePlugin, ProcessId};
 use vmux_transport::ServiceMessageSet;
 
 mod operation;
@@ -37,20 +40,16 @@ impl Plugin for CommandPlugin {
             Update,
             notify
                 .in_set(CommandSet::Commands)
-                .after(vmux_contract::agent::AgentRequestDispatchSet),
+                .after(AgentRequestDispatchSet),
         );
     }
 }
 
 fn notify(
     mut requests: PopulatedMessageReader<AgentRequestReady>,
-    agents: Query<(
-        Entity,
-        &vmux_contract::team::Agent,
-        Option<&vmux_ecs::ProcessId>,
-    )>,
-    user: Query<Entity, With<vmux_contract::team::User>>,
-    mut attention: MessageWriter<vmux_contract::notify::AgentAttention>,
+    agents: Query<(Entity, &Agent, Option<&ProcessId>)>,
+    user: Query<Entity, With<User>>,
+    mut attention: MessageWriter<AgentAttention>,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
     for request in requests.read() {
@@ -75,7 +74,7 @@ fn notify(
         };
         let result = match caller {
             Some(caller) => {
-                attention.write(vmux_contract::notify::AgentAttention {
+                attention.write(AgentAttention {
                     entity: caller,
                     title: payload.title.clone(),
                     body: payload.body.clone(),

@@ -1,3 +1,5 @@
+#[cfg(feature = "service")]
+use std::env;
 #[cfg(feature = "host")]
 use std::fs::{Metadata, OpenOptions};
 #[cfg(feature = "service")]
@@ -59,9 +61,7 @@ impl From<(&str, &[String], &[(String, String)])> for AgentCommand {
             .rev()
             .find(|(key, _)| key.eq_ignore_ascii_case("PATHEXT"))
             .map(|(_, value)| PathExtList::from(value.as_str()))
-            .unwrap_or_else(|| {
-                PathExtList::from_env_value(std::env::var("PATHEXT").ok().as_deref())
-            });
+            .unwrap_or_else(|| PathExtList::from_env_value(env::var("PATHEXT").ok().as_deref()));
         let resolved = WindowsExecutableLookup::new(program, path_env, pathext)
             .resolve()
             .map(|path| path.to_string_lossy().into_owned())

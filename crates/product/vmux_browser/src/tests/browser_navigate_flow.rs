@@ -10,7 +10,8 @@ use bevy_time::prelude::*;
 use vmux_api::protocol::{AgentPayload, AgentRequest, AgentRequestId};
 use vmux_cef::core::prelude::WebviewCommittedNavigationEvent;
 use vmux_cef::prelude::{RequestNavigate, WebviewCommittedNavigationReceiver};
-use vmux_contract::agent::{AgentRequestInput, CommandOrigin};
+use vmux_contract::agent::{AgentRequestDispatchPlugin, AgentRequestInput, CommandOrigin};
+use vmux_contract::event::HistoryOpenIntent;
 use vmux_contract::layout::pane::Pane;
 use vmux_contract::layout::stack::{ActiveStack, LocalActiveStackBundle, Stack, StackBundle};
 use vmux_contract::layout::surface::{Current, SurfaceHandoff};
@@ -20,6 +21,8 @@ use vmux_contract::layout::{
 };
 use vmux_contract::terminal::Terminal;
 use vmux_contract::{PageOpenDeferred, PageOpenError, PageOpenHandled, PageOpenTask};
+use vmux_ecs::page::HostHistoryStep;
+use vmux_ecs::time::TimePlugin as EcsTimePlugin;
 use vmux_ecs::{LastActivatedAt, PageMetadata, PageOpenId, PageOpenSet};
 use vmux_feature::command::CommandRuntimePlugin;
 use vmux_flex::prelude::Visibility;
@@ -57,7 +60,7 @@ impl Plugin for ConsumerPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             TestCorePlugins,
-            vmux_contract::agent::AgentRequestDispatchPlugin,
+            AgentRequestDispatchPlugin,
             vmux_feature::RegistryPlugin,
             LayoutContractPlugin,
             crate::page::PagePlugin,
@@ -67,8 +70,8 @@ impl Plugin for ConsumerPlugin {
         .insert_resource(WebviewCommittedNavigationReceiver(
             vmux_channel::ChannelSender::unbounded().1.0,
         ))
-        .add_message::<vmux_contract::event::HistoryOpenIntent>()
-        .add_message::<vmux_ecs::page::HostHistoryStep>()
+        .add_message::<HistoryOpenIntent>()
+        .add_message::<HostHistoryStep>()
         .add_message::<WebviewCommittedNavigationEvent>()
         .add_systems(
             Update,
@@ -618,7 +621,7 @@ fn deferred_page_open_is_not_claimed_by_fallback() {
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        vmux_ecs::time::TimePlugin,
+        EcsTimePlugin,
         crate::page::PagePlugin,
     ));
     let stack = app.world_mut().spawn_empty().id();

@@ -1,3 +1,4 @@
+use std::str;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -248,7 +249,7 @@ impl TryFrom<(Vec<u8>, u64)> for SimulatorFrame {
             .position(|bytes| bytes == b"\r\n\r\n")
             .map(|index| index + 4)
             .ok_or_else(|| "simulator frame response has no headers".to_string())?;
-        let headers = std::str::from_utf8(&response[..header_end])
+        let headers = str::from_utf8(&response[..header_end])
             .map_err(|_| "simulator frame response headers are invalid".to_string())?;
         let mut lines = headers.lines();
         let status = lines
@@ -287,6 +288,7 @@ impl TryFrom<(Vec<u8>, u64)> for SimulatorFrame {
 mod tests {
     use std::io::{Read, Write};
     use std::net::{Ipv4Addr, SocketAddrV4, TcpListener};
+    use std::thread;
 
     use super::*;
 
@@ -294,7 +296,7 @@ mod tests {
     fn fetch_with_cap_rejects_oversized_response_stream() {
         let listener = TcpListener::bind(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
-        let server = std::thread::spawn(move || {
+        let server = thread::spawn(move || {
             if let Ok((mut stream, _)) = listener.accept() {
                 let mut req = [0u8; 256];
                 let _ = stream.read(&mut req);

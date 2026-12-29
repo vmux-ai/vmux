@@ -1,3 +1,5 @@
+use std::mem;
+
 const FORBIDDEN_CHARS: &[char] = &[
     ';', '|', '&', '$', '`', '<', '>', '\n', '\r', '\0', '(', ')', '{', '}',
 ];
@@ -117,7 +119,7 @@ impl ShellCommand<'_> {
                 }
                 c if c.is_ascii_whitespace() && !in_single && !in_double => {
                     if has_token {
-                        tokens.push(std::mem::take(&mut current));
+                        tokens.push(mem::take(&mut current));
                         has_token = false;
                     }
                 }

@@ -1,6 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{SharedFailure, SharedResponse};
+use vmux_api::session::RemoteSession;
 use vmux_contract::session::SessionId;
 use vmux_ecs::{EntityTarget, OperationTarget, Uuid};
 
@@ -133,7 +134,7 @@ fn collect_sessions(
     mut tasks: Populated<
         (
             Entity,
-            &mut Output<Vec<vmux_api::session::RemoteSession>>,
+            &mut Output<Vec<RemoteSession>>,
             &Joined,
             &Accepted,
             Option<&OperationTarget>,
@@ -164,7 +165,7 @@ fn collect_lookup(
     mut tasks: Populated<
         (
             Entity,
-            &mut Output<Option<vmux_api::session::RemoteSession>>,
+            &mut Output<Option<RemoteSession>>,
             &Joined,
             &Accepted,
             Option<&OperationTarget>,
