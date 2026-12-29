@@ -1,18 +1,20 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::fmt;
+use std::path::{Path, PathBuf};
 
 use syn::punctuated::Punctuated;
 use syn::visit::{self, Visit};
 use syn::{
-    BinOp, Block, Expr, ExprCall, ExprIf, ExprMethodCall, File, GenericArgument, ImplItem, Item,
-    ItemImpl, ItemMod, Path as SynPath, PathArguments, ReturnType, Token, Type, UnOp, UseTree,
+    BinOp, Expr, ExprCall, ExprIf, ExprMethodCall, GenericArgument, ImplItem, Item, ItemMod,
+    Path as SynPath, PathArguments, ReturnType, Token, Type, UnOp, UseTree,
 };
 
 use crate::Result;
 
-use super::spec::{LayerKind, LayerSpec, PathScope, RuleSpec};
+use super::scope::PathScopeMatch;
+use super::spec::{LayerSpec, PathScope, RuleSpec};
 use super::syntax::CfgTestCheck;
-use super::walk::WorkspaceWalker;
+use super::walk::{RelativePath, WorkspaceWalker};
 
 pub struct PluginBootstrapScanner<'a> {
     root: &'a Path,
@@ -20,26 +22,25 @@ pub struct PluginBootstrapScanner<'a> {
 }
 
 impl<'a> PluginBootstrapScanner<'a> {
-    pub fn new(
-        root: &'a Path,
-        layers: &'a LayerSpec,
-        target_layers: &'a [LayerKind],
-    ) -> Result<Self> {
-        let scope = PathScope::new(layers, &[], target_layers, &[])?;
-        Ok(Self { root, scope })
-    }
-
     pub fn from_rule(root: &'a Path, layers: &'a LayerSpec, rule: &'a RuleSpec) -> Result<Self> {
-        let scope = PathScope::new(layers, &rule.crate_globs, &rule.layers, &rule.exclude_globs)?;
+        let scope = PathScope::try_from((
+            layers,
+            rule.crate_globs.as_slice(),
+            rule.layers.as_slice(),
+            rule.exclude_globs.as_slice(),
+        ))?;
         Ok(Self { root, scope })
     }
 
     pub fn scan(&self) -> BTreeMap<String, usize> {
-        let files = WorkspaceWalker::new(self.root).collect_production_sources(self.root, true);
+        let files = Vec::<PathBuf>::from(WorkspaceWalker::ProductionSources {
+            dir: self.root,
+            skip_build_rs: true,
+        });
         let mut sites = BTreeMap::new();
         for path in files {
-            let rel_str = WorkspaceWalker::new(self.root).rel_path(&path);
-            if !self.scope.matches(&rel_str) {
+            let rel_str = String::from(RelativePath(self.root, &path));
+            if !bool::from(PathScopeMatch(&self.scope, &rel_str)) {
                 continue;
             }
             let Ok(source) =
@@ -47,24 +48,15 @@ impl<'a> PluginBootstrapScanner<'a> {
             else {
                 continue;
             };
-            for (key, count) in self.scan_source(&rel_str, &source) {
-                *sites.entry(key).or_insert(0) += count;
-            }
+            let Ok(file) = syn::parse_file(&source) else {
+                continue;
+            };
+            let mut collector = ModuleBootstrapCollector {
+                rel_path: &rel_str,
+                sites: &mut sites,
+            };
+            collector.extend([file.items.as_slice()]);
         }
-        sites
-    }
-
-    pub fn scan_source(&self, rel_path: &str, source: &str) -> BTreeMap<String, usize> {
-        let Ok(file) = syn::parse_file(source) else {
-            return BTreeMap::new();
-        };
-        let mut sites = BTreeMap::new();
-        let mut collector = ModuleBootstrapCollector {
-            rel_path,
-            sites: &mut sites,
-        };
-        let mut traits = BTreeSet::from(["Plugin".to_string()]);
-        collector.visit_file(&file, &mut traits);
         sites
     }
 }
@@ -74,79 +66,72 @@ struct ModuleBootstrapCollector<'a> {
     sites: &'a mut BTreeMap<String, usize>,
 }
 
-impl ModuleBootstrapCollector<'_> {
-    fn visit_file(&mut self, file: &File, plugin_traits: &mut BTreeSet<String>) {
-        self.visit_items(&file.items, plugin_traits);
-    }
-
-    fn visit_items(&mut self, items: &[Item], parent_traits: &BTreeSet<String>) {
-        let mut plugin_traits = parent_traits.clone();
-        for item in items {
-            if let Item::Use(item_use) = item
-                && !CfgTestCheck(&item_use.attrs).is_test_only()
-            {
-                Self::collect_aliases(&item_use.tree, &mut plugin_traits);
-            }
-        }
-        for item in items {
-            match item {
-                Item::Impl(item_impl) if !CfgTestCheck(&item_impl.attrs).is_test_only() => {
-                    self.visit_impl(item_impl, &plugin_traits);
-                }
-                Item::Mod(ItemMod {
-                    attrs,
-                    content: Some((_, nested)),
-                    ..
-                }) if !CfgTestCheck(attrs).is_test_only() => {
-                    self.visit_items(nested, &plugin_traits);
-                }
-                _ => {}
-            }
-        }
-    }
-
-    fn collect_aliases(tree: &UseTree, aliases: &mut BTreeSet<String>) {
-        match tree {
-            UseTree::Path(path) => Self::collect_aliases(&path.tree, aliases),
-            UseTree::Group(group) => {
-                for item in &group.items {
-                    Self::collect_aliases(item, aliases);
+impl<'ast> Extend<&'ast [Item]> for ModuleBootstrapCollector<'_> {
+    fn extend<T: IntoIterator<Item = &'ast [Item]>>(&mut self, iter: T) {
+        let initial_traits = BTreeSet::from(["Plugin".to_string()]);
+        let mut stack: Vec<(&'ast [Item], BTreeSet<String>)> = iter
+            .into_iter()
+            .map(|items| (items, initial_traits.clone()))
+            .collect();
+        while let Some((items, mut plugin_traits)) = stack.pop() {
+            for item in items {
+                if let Item::Use(item_use) = item
+                    && !bool::from(CfgTestCheck::TestOnly(&item_use.attrs))
+                {
+                    let mut use_stack = vec![&item_use.tree];
+                    while let Some(tree) = use_stack.pop() {
+                        match tree {
+                            UseTree::Path(path) => use_stack.push(&path.tree),
+                            UseTree::Group(group) => use_stack.extend(group.items.iter()),
+                            UseTree::Rename(rename) if rename.ident == "Plugin" => {
+                                plugin_traits.insert(rename.rename.to_string());
+                            }
+                            UseTree::Rename(_) | UseTree::Name(_) | UseTree::Glob(_) => {}
+                        }
+                    }
                 }
             }
-            UseTree::Rename(rename) => {
-                if rename.ident == "Plugin" {
-                    aliases.insert(rename.rename.to_string());
+            for item in items {
+                match item {
+                    Item::Impl(item_impl)
+                        if !bool::from(CfgTestCheck::TestOnly(&item_impl.attrs)) =>
+                    {
+                        let Some((_, trait_path, _)) = &item_impl.trait_ else {
+                            continue;
+                        };
+                        let Some(last_segment) = trait_path.segments.last() else {
+                            continue;
+                        };
+                        if !plugin_traits.contains(&last_segment.ident.to_string()) {
+                            continue;
+                        }
+                        let plugin_name = SyntaxDisplay::Type(&item_impl.self_ty).to_string();
+                        for member in &item_impl.items {
+                            let ImplItem::Fn(method) = member else {
+                                continue;
+                            };
+                            if bool::from(CfgTestCheck::TestOnly(&method.attrs)) {
+                                continue;
+                            }
+                            let mut visitor = BootstrapGuardVisitor {
+                                targets: Vec::new(),
+                            };
+                            visitor.visit_block(&method.block);
+                            for target in visitor.targets {
+                                let key = format!("{}|{plugin_name}|{target}", self.rel_path);
+                                *self.sites.entry(key).or_insert(0) += 1;
+                            }
+                        }
+                    }
+                    Item::Mod(ItemMod {
+                        attrs,
+                        content: Some((_, nested)),
+                        ..
+                    }) if !bool::from(CfgTestCheck::TestOnly(attrs)) => {
+                        stack.push((nested.as_slice(), plugin_traits.clone()));
+                    }
+                    _ => {}
                 }
-            }
-            UseTree::Name(_) | UseTree::Glob(_) => {}
-        }
-    }
-
-    fn visit_impl(&mut self, item_impl: &ItemImpl, plugin_traits: &BTreeSet<String>) {
-        let Some((_, trait_path, _)) = &item_impl.trait_ else {
-            return;
-        };
-        let Some(last_segment) = trait_path.segments.last() else {
-            return;
-        };
-        if !plugin_traits.contains(&last_segment.ident.to_string()) {
-            return;
-        }
-        let plugin_name = SyntaxFormatter::format_type(&item_impl.self_ty);
-        for member in &item_impl.items {
-            let ImplItem::Fn(method) = member else {
-                continue;
-            };
-            if CfgTestCheck(&method.attrs).is_test_only() {
-                continue;
-            }
-            let mut visitor = BootstrapGuardVisitor {
-                targets: Vec::new(),
-            };
-            visitor.visit_block(&method.block);
-            for target in visitor.targets {
-                let key = format!("{}|{plugin_name}|{target}", self.rel_path);
-                *self.sites.entry(key).or_insert(0) += 1;
             }
         }
     }
@@ -158,97 +143,113 @@ struct BootstrapGuardVisitor {
 
 impl<'ast> Visit<'ast> for BootstrapGuardVisitor {
     fn visit_item_mod(&mut self, node: &'ast ItemMod) {
-        if !CfgTestCheck(&node.attrs).is_test_only() {
+        if !bool::from(CfgTestCheck::TestOnly(&node.attrs)) {
             visit::visit_item_mod(self, node);
         }
     }
 
     fn visit_expr_if(&mut self, expr_if: &'ast ExprIf) {
-        if CfgTestCheck(&expr_if.attrs).is_test_only() {
+        if bool::from(CfgTestCheck::TestOnly(&expr_if.attrs)) {
             return;
         }
-        let mut negated = Vec::new();
-        PluginConditionCheck(&expr_if.cond).collect_negated(&mut negated);
-        if !negated.is_empty() && AddPluginsFinder::block_has_add_plugins(&expr_if.then_branch) {
+        let negated = Vec::<String>::from(PluginConditionCheck::Negated(&expr_if.cond));
+        let mut then_finder = AddPluginsFinder { found: false };
+        if !negated.is_empty() {
+            then_finder.visit_block(&expr_if.then_branch);
+        }
+        if then_finder.found {
             self.targets.extend(negated);
         } else if let Some((_, else_expr)) = &expr_if.else_branch
             && let Expr::Block(else_block) = else_expr.as_ref()
-            && AddPluginsFinder::block_has_add_plugins(&else_block.block)
         {
-            let mut positive = Vec::new();
-            PluginConditionCheck(&expr_if.cond).collect_positive(&mut positive);
-            self.targets.extend(positive);
+            let mut else_finder = AddPluginsFinder { found: false };
+            else_finder.visit_block(&else_block.block);
+            if else_finder.found {
+                self.targets
+                    .extend(Vec::<String>::from(PluginConditionCheck::Positive(
+                        &expr_if.cond,
+                    )));
+            }
         }
         visit::visit_expr_if(self, expr_if);
     }
 }
 
-struct PluginConditionCheck<'a>(&'a Expr);
+#[derive(Clone, Copy)]
+enum PluginConditionCheck<'a> {
+    Negated(&'a Expr),
+    Positive(&'a Expr),
+}
 
-impl PluginConditionCheck<'_> {
-    fn collect_negated(&self, targets: &mut Vec<String>) {
-        match self.0 {
-            Expr::Paren(paren) => Self(&paren.expr).collect_negated(targets),
-            Expr::Group(group) => Self(&group.expr).collect_negated(targets),
-            Expr::Unary(unary) if matches!(unary.op, UnOp::Not(_)) => {
-                if let Some(target) = Self(&unary.expr).extract_target() {
+impl From<PluginConditionCheck<'_>> for Vec<String> {
+    fn from(check: PluginConditionCheck<'_>) -> Self {
+        let mut targets = Vec::new();
+        let mut stack = match check {
+            PluginConditionCheck::Negated(expr) => vec![(true, expr)],
+            PluginConditionCheck::Positive(expr) => vec![(false, expr)],
+        };
+        while let Some((negated, expr)) = stack.pop() {
+            let candidate = match (negated, expr) {
+                (_, Expr::Paren(paren)) => {
+                    stack.push((negated, &paren.expr));
+                    None
+                }
+                (_, Expr::Group(group)) => {
+                    stack.push((negated, &group.expr));
+                    None
+                }
+                (_, Expr::Binary(binary)) if matches!(binary.op, BinOp::And(_) | BinOp::Or(_)) => {
+                    stack.push((negated, &binary.right));
+                    stack.push((negated, &binary.left));
+                    None
+                }
+                (true, Expr::Unary(unary)) if matches!(unary.op, UnOp::Not(_)) => {
+                    Some(unary.expr.as_ref())
+                }
+                (false, other) => Some(other),
+                (true, _) => None,
+            };
+            let Some(mut inner) = candidate else {
+                continue;
+            };
+            loop {
+                match inner {
+                    Expr::Paren(paren) => inner = &paren.expr,
+                    Expr::Group(group) => inner = &group.expr,
+                    _ => break,
+                }
+            }
+            match inner {
+                Expr::MethodCall(call) if call.method == "is_plugin_added" => {
+                    let target = call
+                        .turbofish
+                        .as_ref()
+                        .map(|tf| SyntaxDisplay::GenericArgs(&tf.args).to_string())
+                        .unwrap_or_else(|| "<inferred>".to_string());
                     targets.push(target);
                 }
-            }
-            Expr::Binary(binary) if matches!(binary.op, BinOp::And(_) | BinOp::Or(_)) => {
-                Self(&binary.left).collect_negated(targets);
-                Self(&binary.right).collect_negated(targets);
-            }
-            _ => {}
-        }
-    }
-
-    fn collect_positive(&self, targets: &mut Vec<String>) {
-        match self.0 {
-            Expr::Paren(paren) => Self(&paren.expr).collect_positive(targets),
-            Expr::Group(group) => Self(&group.expr).collect_positive(targets),
-            Expr::Binary(binary) if matches!(binary.op, BinOp::And(_) | BinOp::Or(_)) => {
-                Self(&binary.left).collect_positive(targets);
-                Self(&binary.right).collect_positive(targets);
-            }
-            _ => {
-                if let Some(target) = self.extract_target() {
-                    targets.push(target);
-                }
-            }
-        }
-    }
-
-    fn extract_target(&self) -> Option<String> {
-        match self.0 {
-            Expr::Paren(paren) => Self(&paren.expr).extract_target(),
-            Expr::Group(group) => Self(&group.expr).extract_target(),
-            Expr::MethodCall(call) if call.method == "is_plugin_added" => {
-                let target = call
-                    .turbofish
-                    .as_ref()
-                    .map(|tf| SyntaxFormatter::format_generic_args(&tf.args))
-                    .unwrap_or_else(|| "<inferred>".to_string());
-                Some(target)
-            }
-            Expr::Call(call) => {
-                let Expr::Path(func_path) = call.func.as_ref() else {
-                    return None;
-                };
-                let last = func_path.path.segments.last()?;
-                if last.ident != "is_plugin_added" {
-                    return None;
-                }
-                let target = match &last.arguments {
-                    PathArguments::AngleBracketed(args) => {
-                        SyntaxFormatter::format_generic_args(&args.args)
+                Expr::Call(call) => {
+                    let Expr::Path(func_path) = call.func.as_ref() else {
+                        continue;
+                    };
+                    let Some(last) = func_path.path.segments.last() else {
+                        continue;
+                    };
+                    if last.ident != "is_plugin_added" {
+                        continue;
                     }
-                    _ => "<inferred>".to_string(),
-                };
-                Some(target)
+                    let target = match &last.arguments {
+                        PathArguments::AngleBracketed(args) => {
+                            SyntaxDisplay::GenericArgs(&args.args).to_string()
+                        }
+                        _ => "<inferred>".to_string(),
+                    };
+                    targets.push(target);
+                }
+                _ => {}
             }
-            _ => None,
         }
+        targets
     }
 }
 
@@ -256,17 +257,9 @@ struct AddPluginsFinder {
     found: bool,
 }
 
-impl AddPluginsFinder {
-    fn block_has_add_plugins(block: &Block) -> bool {
-        let mut finder = Self { found: false };
-        finder.visit_block(block);
-        finder.found
-    }
-}
-
 impl<'ast> Visit<'ast> for AddPluginsFinder {
     fn visit_item_mod(&mut self, node: &'ast ItemMod) {
-        if !CfgTestCheck(&node.attrs).is_test_only() {
+        if !bool::from(CfgTestCheck::TestOnly(&node.attrs)) {
             visit::visit_item_mod(self, node);
         }
     }
@@ -294,109 +287,89 @@ impl<'ast> Visit<'ast> for AddPluginsFinder {
     }
 }
 
-struct SyntaxFormatter<'a> {
-    out: &'a mut String,
+#[derive(Clone, Copy)]
+enum SyntaxDisplay<'a> {
+    Type(&'a Type),
+    Path(&'a SynPath),
+    GenericArgs(&'a Punctuated<GenericArgument, Token![,]>),
 }
 
-impl SyntaxFormatter<'_> {
-    fn format_type(ty: &Type) -> String {
-        let mut out = String::new();
-        SyntaxFormatter { out: &mut out }.push_type(ty);
-        out
-    }
-
-    fn format_generic_args(args: &Punctuated<GenericArgument, Token![,]>) -> String {
-        let mut out = String::new();
-        SyntaxFormatter { out: &mut out }.push_generic_args(args);
-        out
-    }
-
-    fn push_type(&mut self, ty: &Type) {
-        match ty {
-            Type::Path(type_path) => self.push_path(&type_path.path),
-            Type::Reference(reference) => {
-                self.out.push('&');
-                if let Some(lifetime) = &reference.lifetime {
-                    self.out.push('\'');
-                    self.out.push_str(&lifetime.ident.to_string());
-                }
-                if reference.mutability.is_some() {
-                    self.out.push_str("mut");
-                }
-                self.push_type(&reference.elem);
-            }
-            Type::Tuple(tuple) => {
-                self.out.push('(');
-                for (index, elem) in tuple.elems.iter().enumerate() {
-                    if index > 0 {
-                        self.out.push(',');
+impl fmt::Display for SyntaxDisplay<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SyntaxDisplay::Type(ty) => match ty {
+                Type::Path(type_path) => write!(f, "{}", SyntaxDisplay::Path(&type_path.path)),
+                Type::Reference(reference) => {
+                    write!(f, "&")?;
+                    if let Some(lifetime) = &reference.lifetime {
+                        write!(f, "'{}", lifetime.ident)?;
                     }
-                    self.push_type(elem);
+                    if reference.mutability.is_some() {
+                        write!(f, "mut")?;
+                    }
+                    write!(f, "{}", SyntaxDisplay::Type(&reference.elem))
                 }
-                self.out.push(')');
-            }
-            Type::Slice(slice) => {
-                self.out.push('[');
-                self.push_type(&slice.elem);
-                self.out.push(']');
-            }
-            Type::Paren(paren) => self.push_type(&paren.elem),
-            Type::Group(group) => self.push_type(&group.elem),
-            _ => self.out.push('_'),
-        }
-    }
-
-    fn push_path(&mut self, path: &SynPath) {
-        if path.leading_colon.is_some() {
-            self.out.push_str("::");
-        }
-        for (index, segment) in path.segments.iter().enumerate() {
-            if index > 0 {
-                self.out.push_str("::");
-            }
-            self.out.push_str(&segment.ident.to_string());
-            match &segment.arguments {
-                PathArguments::None => {}
-                PathArguments::AngleBracketed(args) => {
-                    self.out.push('<');
-                    self.push_generic_args(&args.args);
-                    self.out.push('>');
-                }
-                PathArguments::Parenthesized(args) => {
-                    self.out.push('(');
-                    for (arg_index, input) in args.inputs.iter().enumerate() {
-                        if arg_index > 0 {
-                            self.out.push(',');
+                Type::Tuple(tuple) => {
+                    write!(f, "(")?;
+                    for (index, elem) in tuple.elems.iter().enumerate() {
+                        if index > 0 {
+                            write!(f, ",")?;
                         }
-                        self.push_type(input);
+                        write!(f, "{}", SyntaxDisplay::Type(elem))?;
                     }
-                    self.out.push(')');
-                    if let ReturnType::Type(_, ret) = &args.output {
-                        self.out.push_str("->");
-                        self.push_type(ret);
+                    write!(f, ")")
+                }
+                Type::Slice(slice) => write!(f, "[{}]", SyntaxDisplay::Type(&slice.elem)),
+                Type::Paren(paren) => write!(f, "{}", SyntaxDisplay::Type(&paren.elem)),
+                Type::Group(group) => write!(f, "{}", SyntaxDisplay::Type(&group.elem)),
+                _ => write!(f, "_"),
+            },
+            SyntaxDisplay::Path(path) => {
+                if path.leading_colon.is_some() {
+                    write!(f, "::")?;
+                }
+                for (index, segment) in path.segments.iter().enumerate() {
+                    if index > 0 {
+                        write!(f, "::")?;
+                    }
+                    write!(f, "{}", segment.ident)?;
+                    match &segment.arguments {
+                        PathArguments::None => {}
+                        PathArguments::AngleBracketed(args) => {
+                            write!(f, "<{}>", SyntaxDisplay::GenericArgs(&args.args))?;
+                        }
+                        PathArguments::Parenthesized(args) => {
+                            write!(f, "(")?;
+                            for (arg_index, input) in args.inputs.iter().enumerate() {
+                                if arg_index > 0 {
+                                    write!(f, ",")?;
+                                }
+                                write!(f, "{}", SyntaxDisplay::Type(input))?;
+                            }
+                            write!(f, ")")?;
+                            if let ReturnType::Type(_, ret) = &args.output {
+                                write!(f, "->{}", SyntaxDisplay::Type(ret))?;
+                            }
+                        }
                     }
                 }
+                Ok(())
             }
-        }
-    }
-
-    fn push_generic_args(&mut self, args: &Punctuated<GenericArgument, Token![,]>) {
-        for (index, arg) in args.iter().enumerate() {
-            if index > 0 {
-                self.out.push(',');
-            }
-            match arg {
-                GenericArgument::Type(ty) => self.push_type(ty),
-                GenericArgument::Lifetime(lifetime) => {
-                    self.out.push('\'');
-                    self.out.push_str(&lifetime.ident.to_string());
+            SyntaxDisplay::GenericArgs(args) => {
+                for (index, arg) in args.iter().enumerate() {
+                    if index > 0 {
+                        write!(f, ",")?;
+                    }
+                    match arg {
+                        GenericArgument::Type(ty) => write!(f, "{}", SyntaxDisplay::Type(ty))?,
+                        GenericArgument::Lifetime(lifetime) => write!(f, "'{}", lifetime.ident)?,
+                        GenericArgument::AssocType(assoc) => {
+                            write!(f, "{}={}", assoc.ident, SyntaxDisplay::Type(&assoc.ty))?;
+                        }
+                        _ => write!(f, "_")?,
+                    }
                 }
-                GenericArgument::AssocType(assoc) => {
-                    self.out.push_str(&assoc.ident.to_string());
-                    self.out.push('=');
-                    self.push_type(&assoc.ty);
-                }
-                _ => self.out.push('_'),
+                Ok(())
             }
         }
     }

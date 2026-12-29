@@ -2,118 +2,104 @@ use std::path::{Path, PathBuf};
 
 use crate::fs_jobs::ReadDir;
 
-pub(super) struct WorkspaceWalker<'a> {
-    root: &'a Path,
-    files: Vec<PathBuf>,
+#[derive(Clone, Copy)]
+pub(super) enum WorkspaceWalker<'a> {
+    Manifests(&'a Path),
+    BuildScripts(&'a Path),
+    #[cfg(any(feature = "ci-syntax", test))]
+    ProductionSources {
+        dir: &'a Path,
+        skip_build_rs: bool,
+    },
 }
 
-impl<'a> WorkspaceWalker<'a> {
-    pub(super) fn new(root: &'a Path) -> Self {
-        Self {
-            root,
-            files: Vec::new(),
+impl From<WorkspaceWalker<'_>> for Vec<PathBuf> {
+    fn from(walker: WorkspaceWalker<'_>) -> Self {
+        let mut files = Vec::new();
+        match walker {
+            WorkspaceWalker::Manifests(root) | WorkspaceWalker::BuildScripts(root) => {
+                let target_file = if matches!(walker, WorkspaceWalker::Manifests(_)) {
+                    "Cargo.toml"
+                } else {
+                    "build.rs"
+                };
+                let mut stack = vec![root.to_path_buf()];
+                while let Some(dir) = stack.pop() {
+                    let Ok(ReadDir(entries)) = ReadDir::try_from(dir) else {
+                        continue;
+                    };
+                    for entry in entries.into_iter().flatten() {
+                        let path = entry.path();
+                        let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
+                            continue;
+                        };
+                        if path.is_dir() {
+                            if !matches!(
+                                name,
+                                "target" | ".git" | "node_modules" | ".vmux" | "patches" | "lints"
+                            ) {
+                                stack.push(path);
+                            }
+                        } else if name == target_file {
+                            files.push(path);
+                        }
+                    }
+                }
+            }
+            #[cfg(any(feature = "ci-syntax", test))]
+            WorkspaceWalker::ProductionSources { dir, skip_build_rs } => {
+                let mut stack = vec![dir.to_path_buf()];
+                while let Some(current) = stack.pop() {
+                    let Ok(ReadDir(entries)) = ReadDir::try_from(current) else {
+                        continue;
+                    };
+                    for entry in entries.into_iter().flatten() {
+                        let path = entry.path();
+                        let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
+                            continue;
+                        };
+                        if path.is_dir() {
+                            if !matches!(
+                                name,
+                                "target"
+                                    | "tests"
+                                    | "examples"
+                                    | "benches"
+                                    | "patches"
+                                    | "lints"
+                                    | ".git"
+                                    | "node_modules"
+                                    | ".vmux"
+                            ) {
+                                stack.push(path);
+                            }
+                            continue;
+                        }
+                        if name.ends_with(".rs")
+                            && !(skip_build_rs && name == "build.rs")
+                            && name != "tests.rs"
+                            && !name.ends_with("_test.rs")
+                            && !name.ends_with("_tests.rs")
+                        {
+                            files.push(path);
+                        }
+                    }
+                }
+            }
         }
+        files.sort();
+        files
     }
+}
 
-    pub(super) fn collect_manifests(mut self) -> Vec<PathBuf> {
-        self.walk_named(self.root, "Cargo.toml");
-        self.files.sort();
-        self.files
-    }
+#[derive(Clone, Copy)]
+pub(super) struct RelativePath<'a>(pub(super) &'a Path, pub(super) &'a Path);
 
-    pub(super) fn collect_build_scripts(mut self) -> Vec<PathBuf> {
-        self.walk_named(self.root, "build.rs");
-        self.files.sort();
-        self.files
-    }
-
-    #[cfg(any(feature = "ci-syntax", test))]
-    pub(super) fn collect_production_sources(
-        mut self,
-        dir: &Path,
-        skip_build_rs: bool,
-    ) -> Vec<PathBuf> {
-        self.walk_sources(dir, skip_build_rs);
-        self.files.sort();
-        self.files
-    }
-
-    pub(super) fn rel_path(&self, path: &Path) -> String {
-        path.strip_prefix(self.root)
+impl From<RelativePath<'_>> for String {
+    fn from(RelativePath(root, path): RelativePath<'_>) -> Self {
+        path.strip_prefix(root)
             .unwrap_or(path)
             .to_string_lossy()
             .replace('\\', "/")
-    }
-
-    #[cfg(any(feature = "ci-syntax", test))]
-    pub(super) fn read_crate_name(manifest_source: &str) -> Option<String> {
-        let table = toml::from_str::<toml::Table>(manifest_source).ok()?;
-        table
-            .get("package")
-            .and_then(toml::Value::as_table)
-            .and_then(|pkg| pkg.get("name"))
-            .and_then(toml::Value::as_str)
-            .map(str::to_string)
-    }
-
-    fn walk_named(&mut self, dir: &Path, target_file: &str) {
-        let Ok(ReadDir(entries)) = ReadDir::try_from(dir.to_path_buf()) else {
-            return;
-        };
-        for entry in entries.into_iter().flatten() {
-            let path = entry.path();
-            let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
-                continue;
-            };
-            if path.is_dir() {
-                if matches!(
-                    name,
-                    "target" | ".git" | "node_modules" | ".vmux" | "patches" | "lints"
-                ) {
-                    continue;
-                }
-                self.walk_named(&path, target_file);
-            } else if name == target_file {
-                self.files.push(path);
-            }
-        }
-    }
-
-    #[cfg(any(feature = "ci-syntax", test))]
-    fn walk_sources(&mut self, dir: &Path, skip_build_rs: bool) {
-        let Ok(ReadDir(entries)) = ReadDir::try_from(dir.to_path_buf()) else {
-            return;
-        };
-        for entry in entries.into_iter().flatten() {
-            let path = entry.path();
-            let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
-                continue;
-            };
-            if path.is_dir() {
-                if !matches!(
-                    name,
-                    "target"
-                        | "tests"
-                        | "examples"
-                        | "benches"
-                        | "patches"
-                        | "lints"
-                        | ".git"
-                        | "node_modules"
-                        | ".vmux"
-                ) {
-                    self.walk_sources(&path, skip_build_rs);
-                }
-                continue;
-            }
-            if name.ends_with(".rs")
-                && !(skip_build_rs && name == "build.rs")
-                && name != "tests.rs"
-                && !name.ends_with("_test.rs")
-                && !name.ends_with("_tests.rs")
-            {
-                self.files.push(path);
-            }
-        }
     }
 }

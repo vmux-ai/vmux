@@ -1,3 +1,5 @@
+use std::error::Error;
+
 use globset::{Glob, GlobSet, GlobSetBuilder};
 
 use crate::Result as DxResult;
@@ -27,35 +29,6 @@ impl LayerMatcher {
         })
     }
 
-    pub fn matches_layer(&self, rel_path: &str, layer: LayerKind) -> bool {
-        let normalized = rel_path.replace('\\', "/");
-        match layer {
-            LayerKind::Sdk => self.sdk.is_match(&normalized),
-            LayerKind::Features => self.features.is_match(&normalized),
-            LayerKind::Apps => self.apps.is_match(&normalized),
-            LayerKind::Drivers => self.drivers.is_match(&normalized),
-        }
-    }
-
-    pub fn matches_any(&self, rel_path: &str, layers: &[LayerKind]) -> bool {
-        if layers.is_empty() {
-            if !self.has_any_pattern {
-                return true;
-            }
-            return [
-                LayerKind::Sdk,
-                LayerKind::Features,
-                LayerKind::Apps,
-                LayerKind::Drivers,
-            ]
-            .into_iter()
-            .any(|layer| self.matches_layer(rel_path, layer));
-        }
-        layers
-            .iter()
-            .any(|layer| self.matches_layer(rel_path, *layer))
-    }
-
     pub(super) fn compile_globs(patterns: &[String]) -> DxResult<GlobSet> {
         let mut builder = GlobSetBuilder::new();
         for raw in patterns {
@@ -72,6 +45,46 @@ impl LayerMatcher {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum LayerMatch<'a> {
+    Single(&'a LayerMatcher, &'a str, LayerKind),
+    Any(&'a LayerMatcher, &'a str, &'a [LayerKind]),
+}
+
+impl From<LayerMatch<'_>> for bool {
+    fn from(query: LayerMatch<'_>) -> Self {
+        match query {
+            LayerMatch::Single(matcher, rel_path, layer) => {
+                let normalized = rel_path.replace('\\', "/");
+                match layer {
+                    LayerKind::Sdk => matcher.sdk.is_match(&normalized),
+                    LayerKind::Features => matcher.features.is_match(&normalized),
+                    LayerKind::Apps => matcher.apps.is_match(&normalized),
+                    LayerKind::Drivers => matcher.drivers.is_match(&normalized),
+                }
+            }
+            LayerMatch::Any(matcher, rel_path, layers) => {
+                if layers.is_empty() {
+                    if !matcher.has_any_pattern {
+                        return true;
+                    }
+                    return [
+                        LayerKind::Sdk,
+                        LayerKind::Features,
+                        LayerKind::Apps,
+                        LayerKind::Drivers,
+                    ]
+                    .into_iter()
+                    .any(|layer| bool::from(LayerMatch::Single(matcher, rel_path, layer)));
+                }
+                layers
+                    .iter()
+                    .any(|layer| bool::from(LayerMatch::Single(matcher, rel_path, *layer)))
+            }
+        }
+    }
+}
+
 pub(super) struct PathScope {
     matcher: LayerMatcher,
     include: GlobSet,
@@ -81,12 +94,16 @@ pub(super) struct PathScope {
     has_exclude: bool,
 }
 
-impl PathScope {
-    pub(super) fn new(
-        layer_spec: &LayerSpec,
-        crate_globs: &[String],
-        layers: &[LayerKind],
-        exclude_globs: &[String],
+impl TryFrom<(&LayerSpec, &[String], &[LayerKind], &[String])> for PathScope {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (layer_spec, crate_globs, layers, exclude_globs): (
+            &LayerSpec,
+            &[String],
+            &[LayerKind],
+            &[String],
+        ),
     ) -> DxResult<Self> {
         Ok(Self {
             matcher: LayerMatcher::new(layer_spec)?,
@@ -97,18 +114,23 @@ impl PathScope {
             has_exclude: !exclude_globs.is_empty(),
         })
     }
+}
 
-    pub(super) fn matches(&self, rel_path: &str) -> bool {
+#[derive(Clone, Copy)]
+pub(super) struct PathScopeMatch<'a>(pub(super) &'a PathScope, pub(super) &'a str);
+
+impl From<PathScopeMatch<'_>> for bool {
+    fn from(PathScopeMatch(scope, rel_path): PathScopeMatch<'_>) -> Self {
         let normalized = rel_path.replace('\\', "/");
-        if self.has_exclude && self.exclude.is_match(&normalized) {
+        if scope.has_exclude && scope.exclude.is_match(&normalized) {
             return false;
         }
-        if !self.has_include && self.layers.is_empty() {
-            return self.matcher.matches_any(&normalized, &[]);
+        if !scope.has_include && scope.layers.is_empty() {
+            return bool::from(LayerMatch::Any(&scope.matcher, &normalized, &[]));
         }
-        let glob_hit = self.has_include && self.include.is_match(&normalized);
-        let layer_hit =
-            !self.layers.is_empty() && self.matcher.matches_any(&normalized, &self.layers);
+        let glob_hit = scope.has_include && scope.include.is_match(&normalized);
+        let layer_hit = !scope.layers.is_empty()
+            && bool::from(LayerMatch::Any(&scope.matcher, &normalized, &scope.layers));
         glob_hit || layer_hit
     }
 }
