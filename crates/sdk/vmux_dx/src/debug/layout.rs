@@ -25,19 +25,31 @@ use vmux_ecs::JobWake;
 
 pub(super) struct LayoutPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum LayoutPhase {
+    Plan,
+    Prepare,
+}
+
 impl bevy_app::Plugin for LayoutPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                bundle_start,
-                bundle_branch,
-                bundle_plan,
-                bundle_directories,
-                configure_app,
-            )
+            (LayoutPhase::Plan, LayoutPhase::Prepare)
                 .chain()
                 .in_set(DecideStep::Layout),
+        )
+        .add_systems(
+            Update,
+            (bundle_start, bundle_branch, bundle_plan)
+                .chain()
+                .in_set(LayoutPhase::Plan),
+        )
+        .add_systems(
+            Update,
+            (bundle_directories, configure_app)
+                .chain()
+                .in_set(LayoutPhase::Prepare),
         );
     }
 }

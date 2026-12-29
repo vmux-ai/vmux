@@ -43,13 +43,29 @@ use vmux_ecs::{Cwd, JobWake, Ready};
 
 pub(super) struct MeasurePlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum MeasurePhase {
+    Usage,
+    Protect,
+}
+
 impl bevy_app::Plugin for MeasurePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (processes, (collect_usage, usage).chain(), protect, locks)
+            (MeasurePhase::Usage, MeasurePhase::Protect)
                 .chain()
                 .in_set(DecideStep::Measure),
+        )
+        .add_systems(
+            Update,
+            (processes, collect_usage, usage)
+                .chain()
+                .in_set(MeasurePhase::Usage),
+        )
+        .add_systems(
+            Update,
+            (protect, locks).chain().in_set(MeasurePhase::Protect),
         );
     }
 }

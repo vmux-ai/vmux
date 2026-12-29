@@ -1,50 +1,51 @@
-use super::Complete;
-use super::DecideStep;
-use super::Failed;
-use super::IoRequest;
-use super::queries::ActiveRequest;
-use super::queries::Facts;
-use super::queries::RequestRow;
-use super::requests::IdentityPhase;
-use super::requests::ResolveIdentity;
-use super::state::IdentitiesSlot;
-use super::state::Identity;
-use super::state::Keychain;
-use super::state::KeychainSlot;
-use super::state::PartitionSlot;
-use super::state::PasswordSlot;
-use super::state::TemporarySlot;
-use crate::debug::jobs::CaptureOutput;
-use crate::debug::jobs::CreateTemporary;
-use crate::debug::jobs::TemporaryValue;
-use crate::debug::jobs::ToolOutput;
-use crate::debug::jobs::WriteFile;
+use std::ffi::{OsStr, OsString};
+
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::*;
+
+use super::queries::{ActiveRequest, Facts, RequestRow};
+use super::requests::{IdentityPhase, ResolveIdentity};
+use super::state::{
+    IdentitiesSlot, Identity, Keychain, KeychainSlot, PartitionSlot, PasswordSlot, TemporarySlot,
+};
+use super::{Complete, DecideStep, Failed, IoRequest};
+use crate::debug::jobs::{CaptureOutput, CreateTemporary, TemporaryValue, ToolOutput, WriteFile};
 use crate::execution::Failure;
 use crate::platform::Host;
 use crate::steps::ResolvedIdentity;
-use bevy_app::App;
-use bevy_app::Update;
-use bevy_ecs::prelude::*;
-use std::ffi::OsStr;
-use std::ffi::OsString;
 
 pub(super) struct CredentialsPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum CredentialPhase {
+    Resolve,
+    Provision,
+}
+
 impl bevy_app::Plugin for CredentialsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
+            Update,
+            (CredentialPhase::Resolve, CredentialPhase::Provision)
+                .chain()
+                .in_set(DecideStep::Credentials),
+        )
+        .add_systems(
+            Update,
+            (identity_start, identity_keychain, identity_lookup)
+                .chain()
+                .in_set(CredentialPhase::Resolve),
+        )
+        .add_systems(
             Update,
             (
-                identity_start,
-                identity_keychain,
-                identity_lookup,
                 create_certificate,
                 import_identity,
                 trust_identity,
                 identity_confirm,
             )
                 .chain()
-                .in_set(DecideStep::Credentials),
+                .in_set(CredentialPhase::Provision),
         );
     }
 }

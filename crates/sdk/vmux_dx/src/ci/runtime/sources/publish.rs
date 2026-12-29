@@ -22,20 +22,34 @@ use crate::ci::runtime::io::process::{Capture, Captured, CapturedText};
 
 pub(super) struct PublishPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum PublishPhase {
+    Checkpoint,
+    Validate,
+}
+
 impl bevy_app::Plugin for PublishPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
+            Update,
+            (PublishPhase::Checkpoint, PublishPhase::Validate)
+                .chain()
+                .in_set(SourceStep::Checkpoint),
+        )
+        .add_systems(
             Update,
             (
                 checkpoint_start,
                 checkpoint_capture,
                 checkpoint_write,
                 checkpoint_finish,
-                validate,
-                validated,
             )
                 .chain()
-                .in_set(SourceStep::Checkpoint),
+                .in_set(PublishPhase::Checkpoint),
+        )
+        .add_systems(
+            Update,
+            (validate, validated).chain().in_set(PublishPhase::Validate),
         );
     }
 }

@@ -22,24 +22,40 @@ use crate::{Lease, Settings};
 
 pub(super) struct BundlePlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum BundlePhase {
+    Archive,
+    Sign,
+    Publish,
+}
+
 impl bevy_app::Plugin for BundlePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
             (
-                (
-                    archive,
-                    ApplyDeferred,
-                    sign_archive,
-                    ApplyDeferred,
-                    sign_binary,
-                )
-                    .chain(),
-                verify,
-                publish,
+                BundlePhase::Archive,
+                BundlePhase::Sign,
+                BundlePhase::Publish,
             )
                 .chain()
                 .in_set(DecideStep::Bundle),
+        )
+        .add_systems(
+            Update,
+            (archive, ApplyDeferred)
+                .chain()
+                .in_set(BundlePhase::Archive),
+        )
+        .add_systems(
+            Update,
+            (sign_archive, ApplyDeferred, sign_binary)
+                .chain()
+                .in_set(BundlePhase::Sign),
+        )
+        .add_systems(
+            Update,
+            (verify, publish).chain().in_set(BundlePhase::Publish),
         );
     }
 }

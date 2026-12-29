@@ -13,14 +13,25 @@ use crate::package::storage::package_jobs::Write;
 use crate::repository::Checkout;
 use crate::storage_runtime::jobs::Capture;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryFilter;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use vmux_ecs::OperationBundle;
 
 pub(super) type RequestRow = (Entity, &'static Scope, &'static mut Phase);
-pub(super) type ActiveRequest = (Without<Failed>, Without<Complete>);
 pub(super) type ReplyRow<T> = (Entity, &'static Owner, &'static Purpose, &'static T);
-pub(super) type PendingFilter = (With<Io>, Without<Received>);
+
+#[derive(QueryFilter)]
+pub(super) struct ActiveRequest {
+    _failed: Without<Failed>,
+    _complete: Without<Complete>,
+}
+
+#[derive(QueryFilter)]
+pub(super) struct PendingFilter {
+    _io: With<Io>,
+    _received: Without<Received>,
+}
 
 pub(super) type CaptureRequest = IoRequest<Capture>;
 pub(super) type WriteRequest = IoRequest<Write>;

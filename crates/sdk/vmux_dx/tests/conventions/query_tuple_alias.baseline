@@ -19,7 +19,6 @@ crates/sdk/vmux_dx/src/ci/compiler_lint.rs|RequestFilter
 crates/sdk/vmux_dx/src/ci/compiler_lint.rs|RequestRow
 crates/sdk/vmux_dx/src/ci/runtime.rs|ReadFilter
 crates/sdk/vmux_dx/src/ci/runtime.rs|ReadRow
-crates/sdk/vmux_dx/src/ci/runtime/plan.rs|PlanRow
 crates/sdk/vmux_dx/src/debug/queries.rs|ActiveRequest
 crates/sdk/vmux_dx/src/debug/queries.rs|RequestRow
 crates/sdk/vmux_dx/src/debug/queries.rs|ScopeRequestRow
@@ -28,18 +27,14 @@ crates/sdk/vmux_dx/src/demo/run/scheduler.rs|BlockingOutcomeData
 crates/sdk/vmux_dx/src/demo/run/scheduler.rs|BlockingOutcomeFilter
 crates/sdk/vmux_dx/src/intake.rs|Prep
 crates/sdk/vmux_dx/src/intake.rs|PrepData
-crates/sdk/vmux_dx/src/lib.rs|IncomingFilter
 crates/sdk/vmux_dx/src/lib.rs|IncomingRow
 crates/sdk/vmux_dx/src/lib.rs|InputRow
 crates/sdk/vmux_dx/src/new/templates.rs|PlanFilter
 crates/sdk/vmux_dx/src/package/publication.rs|MoveRow
-crates/sdk/vmux_dx/src/package/workflow/queries.rs|ActiveRequest
-crates/sdk/vmux_dx/src/package/workflow/queries.rs|PendingFilter
 crates/sdk/vmux_dx/src/package/workflow/queries.rs|ReplyRow
 crates/sdk/vmux_dx/src/package/workflow/queries.rs|RequestRow
 crates/sdk/vmux_dx/src/routing.rs|PlanFilter
 crates/sdk/vmux_dx/src/routing.rs|PlanRow
-crates/sdk/vmux_dx/src/storage_runtime/queries.rs|ActiveRequest
 crates/sdk/vmux_dx/src/storage_runtime/queries.rs|FactRow
 crates/sdk/vmux_dx/src/storage_runtime/queries.rs|RequestRow
 crates/sdk/vmux_dx/src/tooling.rs|AdvanceRequestFilter

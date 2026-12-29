@@ -44,17 +44,37 @@ use vmux_ecs::{Cwd, Order, Ready};
 
 pub(super) struct DeliverPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum DeliverPhase {
+    Verify,
+    Cleanup,
+    Publish,
+}
+
 impl bevy_app::Plugin for DeliverPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
             (
-                (verify_desktop, extract_certificate).chain(),
-                cleanup_keychain,
-                (observe_publication, publish_desktop).chain(),
+                DeliverPhase::Verify,
+                DeliverPhase::Cleanup,
+                DeliverPhase::Publish,
             )
                 .chain()
                 .in_set(DecideStep::Deliver),
+        )
+        .add_systems(
+            Update,
+            (verify_desktop, extract_certificate)
+                .chain()
+                .in_set(DeliverPhase::Verify),
+        )
+        .add_systems(Update, cleanup_keychain.in_set(DeliverPhase::Cleanup))
+        .add_systems(
+            Update,
+            (observe_publication, publish_desktop)
+                .chain()
+                .in_set(DeliverPhase::Publish),
         );
     }
 }

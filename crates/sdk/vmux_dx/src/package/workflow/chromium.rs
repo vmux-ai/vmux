@@ -1,47 +1,47 @@
-use super::Bundle;
-use super::CefVersion;
-use super::DecideStep;
-use super::Framework;
-use super::Scope;
-use super::queries::{CaptureRequest, IoRequest, PendingFilter, ReplyRow};
-use super::state::Failed;
-use super::state::Owner;
-use super::state::Phase;
-use super::state::Purpose;
-use super::state::PurposeKind;
-use super::state::Received;
-use crate::Settings;
-use crate::execution::Failure;
-use crate::repository::Checkout;
-use crate::storage_runtime::jobs::DirectoryEntries;
-use crate::storage_runtime::jobs::FileBytes;
-use crate::storage_runtime::jobs::Inspect;
-use crate::storage_runtime::jobs::PathMetadata;
-use crate::storage_runtime::jobs::ReadDirectory;
-use crate::storage_runtime::jobs::ReadFile;
-use crate::storage_runtime::jobs::ToolOutput;
-use crate::{CheckoutSettings, CheckoutSettingsItem};
-use bevy_app::App;
-use bevy_app::Update;
-use bevy_ecs::prelude::*;
 use std::ffi::OsStr;
 use std::path::PathBuf;
 
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::*;
+
+use super::queries::{CaptureRequest, IoRequest, PendingFilter, ReplyRow};
+use super::state::{Failed, Owner, Phase, Purpose, PurposeKind, Received};
+use super::{Bundle, CefVersion, DecideStep, Framework, Scope};
+use crate::Settings;
+use crate::execution::Failure;
+use crate::repository::Checkout;
+use crate::storage_runtime::jobs::{
+    DirectoryEntries, FileBytes, Inspect, PathMetadata, ReadDirectory, ReadFile, ToolOutput,
+};
+use crate::{CheckoutSettings, CheckoutSettingsItem};
+
 pub(super) struct ChromiumPlugin;
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ChromiumPhase {
+    Prepare,
+    Bundle,
+}
 
 impl bevy_app::Plugin for ChromiumPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (
-                prepare_cef,
-                validate_cef,
-                inject_web,
-                (bundle_cef, collect_cef).chain(),
-                trim_cef,
-            )
+            (ChromiumPhase::Prepare, ChromiumPhase::Bundle)
                 .chain()
                 .in_set(DecideStep::Chromium),
+        )
+        .add_systems(
+            Update,
+            (prepare_cef, validate_cef, inject_web)
+                .chain()
+                .in_set(ChromiumPhase::Prepare),
+        )
+        .add_systems(
+            Update,
+            (bundle_cef, collect_cef, trim_cef)
+                .chain()
+                .in_set(ChromiumPhase::Bundle),
         );
     }
 }

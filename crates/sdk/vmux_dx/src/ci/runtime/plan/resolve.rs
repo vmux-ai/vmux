@@ -1,28 +1,44 @@
-use super::super::ActiveRoot;
-use std::fmt::Write as _;
-
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use serde_json::Value;
 use vmux_ecs::cli::CliInvocation;
 
 use super::super::{
-    Completed, EnvText, IoRequest, LatestRead, PendingRead, ReadFilter, ReadRow, Sequence,
+    ActiveRoot, Completed, EnvText, IoRequest, LatestRead, PendingRead, ReadFilter, ReadRow,
+    Sequence,
 };
-use super::{Phase, Plan, PlanFilter, PlanRow, PlanStep};
+use super::{Phase, Plan, PlanFilter, PlanRow, PlanStep, UrlSegment};
 use crate::Settings;
 use crate::ci::runtime::io::fs::{Bytes, Location, ReadFile};
 use crate::ci::runtime::io::process::{Capture, Captured, CapturedText};
 
 pub(super) struct ResolvePlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ResolvePhase {
+    Inspect,
+    Verify,
+}
+
 impl bevy_app::Plugin for ResolvePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (start, event, parents, tip, fetched, ancestry, probe, merged)
+            (ResolvePhase::Inspect, ResolvePhase::Verify)
                 .chain()
                 .in_set(PlanStep::Resolve),
+        )
+        .add_systems(
+            Update,
+            (start, event, parents, tip)
+                .chain()
+                .in_set(ResolvePhase::Inspect),
+        )
+        .add_systems(
+            Update,
+            (fetched, ancestry, probe, merged)
+                .chain()
+                .in_set(ResolvePhase::Verify),
         );
     }
 }
@@ -52,14 +68,7 @@ struct HeadVersionSlot;
 
 fn start(
     mut requests: Query<
-        '_,
-        '_,
-        (
-            Entity,
-            &'static CliInvocation,
-            &'static Settings,
-            &'static mut Sequence,
-        ),
+        (Entity, &CliInvocation, &Settings, &mut Sequence),
         (ActiveRoot, Without<Plan>),
     >,
     mut commands: Commands,
@@ -108,13 +117,7 @@ fn start(
             repository,
             head: checkout.clone(),
             checkout,
-            base: String::new(),
-            supplied_base: String::new(),
-            base_branch: String::new(),
-            tip: String::new(),
-            tree: String::new(),
-            release: false,
-            presentation_only: false,
+            ..Plan::default()
         };
         if event == "pull_request" {
             let path = match EnvText::try_from((&settings.0, "GITHUB_EVENT_PATH")) {
@@ -157,12 +160,13 @@ fn start(
 fn event(
     mut plans: Query<PlanRow, PlanFilter>,
     mut commands: Commands,
-    event_slot_bytes: Query<'_, '_, ReadRow<Bytes>, ReadFilter<EventSlot>>,
+    event_slot_bytes: Query<ReadRow<Bytes>, ReadFilter<EventSlot>>,
 ) {
-    for (entity, context, settings, mut plan, mut phase, mut sequence) in &mut plans {
-        if *phase != Phase::Event {
+    for mut row in &mut plans {
+        if *row.phase != Phase::Event {
             continue;
         }
+        let entity = row.entity;
         let Some(bytes) = LatestRead::from((&event_slot_bytes, entity)).0 else {
             continue;
         };
@@ -177,38 +181,35 @@ fn event(
         };
         match super::PullRequestSpec::try_from(&payload) {
             Ok(spec) => {
-                plan.head = spec.head;
-                plan.supplied_base = spec.supplied_base;
-                plan.base_branch = spec.base_branch;
+                row.plan.head = spec.head;
+                row.plan.supplied_base = spec.supplied_base;
+                row.plan.base_branch = spec.base_branch;
             }
             Err(error) => {
                 commands.entity(entity).insert(Completed::from(error));
                 continue;
             }
         }
+        let args = ["show", "-s", "--format=%P", &row.plan.checkout];
         commands.spawn(IoRequest::from((
             entity,
-            &mut *sequence,
-            Capture::git(
-                &context.root,
-                &settings.0,
-                &["show", "-s", "--format=%P", &plan.checkout],
-            ),
+            &mut *row.sequence,
+            Capture::git(&row.context.root, &row.settings.0, &args),
             ParentSlot,
         )));
-        *phase = Phase::Parents;
+        *row.phase = Phase::Parents;
     }
 }
 fn parents(
     mut plans: Query<PlanRow, PlanFilter>,
     mut commands: Commands,
-    parent_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<ParentSlot>>,
+    parent_slot_captured: Query<ReadRow<Captured>, ReadFilter<ParentSlot>>,
 ) {
-    for (entity, context, settings, mut plan, mut phase, mut sequence) in &mut plans {
-        if *phase != Phase::Parents {
+    for mut row in &mut plans {
+        if *row.phase != Phase::Parents {
             continue;
         }
-        let Some(result) = LatestRead::from((&parent_slot_captured, entity))
+        let Some(result) = LatestRead::from((&parent_slot_captured, row.entity))
             .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
@@ -217,45 +218,51 @@ fn parents(
         let value = match result {
             Ok(value) => value.to_owned(),
             Err(error) => {
-                commands.entity(entity).insert(Completed::from(error));
+                commands.entity(row.entity).insert(Completed::from(error));
                 continue;
             }
         };
         let parents: Vec<_> = value.split_whitespace().collect();
-        if parents.len() != 2 || parents[1] != plan.head {
-            commands.entity(entity).insert(Completed::from(
+        if parents.len() != 2 || parents[1] != row.plan.head {
+            commands.entity(row.entity).insert(Completed::from(
                 "PR checkout does not match its expected merge parents",
             ));
             continue;
         }
-        plan.base = parents[0].into();
-        if plan.base == plan.supplied_base {
-            *phase = Phase::Merge;
+        row.plan.base = parents[0].into();
+        if row.plan.base == row.plan.supplied_base {
+            *row.phase = Phase::Merge;
         } else {
             let endpoint = format!(
                 "repos/{}/branches/{}",
-                plan.repository,
-                String::from(UrlSegment(&plan.base_branch))
+                row.plan.repository,
+                String::from(UrlSegment(&row.plan.base_branch))
             );
             commands.spawn(IoRequest::from((
-                entity,
-                &mut *sequence,
-                Capture::process(&context.root, &settings.0, "gh", &["api", &endpoint]),
+                row.entity,
+                &mut *row.sequence,
+                Capture::process(
+                    &row.context.root,
+                    &row.settings.0,
+                    "gh",
+                    &["api", &endpoint],
+                ),
                 TipSlot,
             )));
-            *phase = Phase::Tip;
+            *row.phase = Phase::Tip;
         }
     }
 }
 fn tip(
     mut plans: Query<PlanRow, PlanFilter>,
     mut commands: Commands,
-    tip_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<TipSlot>>,
+    tip_slot_captured: Query<ReadRow<Captured>, ReadFilter<TipSlot>>,
 ) {
-    for (entity, context, settings, mut plan, mut phase, mut sequence) in &mut plans {
-        if *phase != Phase::Tip {
+    for mut row in &mut plans {
+        if *row.phase != Phase::Tip {
             continue;
         }
+        let entity = row.entity;
         let Some(result) = LatestRead::from((&tip_slot_captured, entity))
             .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
@@ -281,8 +288,9 @@ fn tip(
             commands.entity(entity).insert(Completed::from(error));
             continue;
         }
+        let plan = &mut *row.plan;
         plan.tip = tip.into();
-        let (root, env) = (&context.root, &settings.0);
+        let (root, env) = (&row.context.root, &row.settings.0);
         let args = [
             "fetch",
             "--no-tags",
@@ -292,22 +300,23 @@ fn tip(
         ];
         commands.spawn(IoRequest::from((
             entity,
-            &mut *sequence,
+            &mut *row.sequence,
             Capture::git(root, env, &args),
             FetchSlot,
         )));
-        *phase = Phase::Fetch;
+        *row.phase = Phase::Fetch;
     }
 }
 fn fetched(
     mut plans: Query<PlanRow, PlanFilter>,
     mut commands: Commands,
-    fetch_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<FetchSlot>>,
+    fetch_slot_captured: Query<ReadRow<Captured>, ReadFilter<FetchSlot>>,
 ) {
-    for (entity, context, settings, plan, mut phase, mut sequence) in &mut plans {
-        if *phase != Phase::Fetch {
+    for mut row in &mut plans {
+        if *row.phase != Phase::Fetch {
             continue;
         }
+        let entity = row.entity;
         let Some(result) = LatestRead::from((&fetch_slot_captured, entity))
             .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
@@ -318,7 +327,7 @@ fn fetched(
             commands.entity(entity).insert(Completed::from(error));
             continue;
         }
-        let (root, env) = (&context.root, &settings.0);
+        let (root, env, plan) = (&row.context.root, &row.settings.0, &*row.plan);
         let a1 = [
             "merge-base",
             "--is-ancestor",
@@ -326,49 +335,47 @@ fn fetched(
             &plan.base,
         ];
         let a2 = ["merge-base", "--is-ancestor", &plan.base, &plan.tip];
-        let (b_tree, t_tree) = (
-            format!("{}^{{tree}}", plan.base),
-            format!("{}^{{tree}}", plan.tip),
-        );
+        let b_tree = format!("{}^{{tree}}", plan.base);
+        let t_tree = format!("{}^{{tree}}", plan.tip);
         commands.spawn(IoRequest::from((
             entity,
-            &mut *sequence,
+            &mut *row.sequence,
             Capture::git(root, env, &a1),
             AncestorSlot,
         )));
         commands.spawn(IoRequest::from((
             entity,
-            &mut *sequence,
+            &mut *row.sequence,
             Capture::git(root, env, &a2),
             DescendantSlot,
         )));
         commands.spawn(IoRequest::from((
             entity,
-            &mut *sequence,
+            &mut *row.sequence,
             Capture::git(root, env, &["rev-parse", &b_tree, &t_tree]),
             BaseTipSlot,
         )));
-        *phase = Phase::Ancestry;
+        *row.phase = Phase::Ancestry;
     }
 }
 fn ancestry(
     mut plans: Query<PlanRow, PlanFilter>,
     mut commands: Commands,
-    ancestor_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<AncestorSlot>>,
-    descendant_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<DescendantSlot>>,
-    base_tip_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<BaseTipSlot>>,
+    ancestor_slot_captured: Query<ReadRow<Captured>, ReadFilter<AncestorSlot>>,
+    descendant_slot_captured: Query<ReadRow<Captured>, ReadFilter<DescendantSlot>>,
+    base_tip_slot_captured: Query<ReadRow<Captured>, ReadFilter<BaseTipSlot>>,
 ) {
-    for (entity, _, _, mut plan, mut phase, _) in &mut plans {
-        if *phase != Phase::Ancestry {
+    for mut row in &mut plans {
+        if *row.phase != Phase::Ancestry {
             continue;
         }
-        let Some(first) = LatestRead::from((&ancestor_slot_captured, entity)).0 else {
+        let Some(first) = LatestRead::from((&ancestor_slot_captured, row.entity)).0 else {
             continue;
         };
-        let Some(second) = LatestRead::from((&descendant_slot_captured, entity)).0 else {
+        let Some(second) = LatestRead::from((&descendant_slot_captured, row.entity)).0 else {
             continue;
         };
-        let Some(trees) = LatestRead::from((&base_tip_slot_captured, entity))
+        let Some(trees) = LatestRead::from((&base_tip_slot_captured, row.entity))
             .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
@@ -377,7 +384,7 @@ fn ancestry(
         let trees = match trees {
             Ok(trees) => trees,
             Err(error) => {
-                commands.entity(entity).insert(Completed::from(error));
+                commands.entity(row.entity).insert(Completed::from(error));
                 continue;
             }
         };
@@ -390,55 +397,56 @@ fn ancestry(
         if !first.0.status.success()
             || (!second.0.status.success() && (second.0.status.code() != Some(1) || !equivalent))
         {
-            commands.entity(entity).insert(Completed::from(
+            commands.entity(row.entity).insert(Completed::from(
                 "PR checkout base is outside target branch ancestry",
             ));
             continue;
         }
         if !second.0.status.success() {
-            plan.base = plan.tip.clone();
+            row.plan.base = row.plan.tip.clone();
         }
-        *phase = Phase::Merge;
+        *row.phase = Phase::Merge;
     }
 }
 fn probe(
     mut plans: Query<PlanRow, PlanFilter>,
     mut commands: Commands,
-    merge_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<MergeSlot>>,
+    merge_slot_captured: Query<ReadRow<Captured>, ReadFilter<MergeSlot>>,
 ) {
-    for (entity, context, settings, plan, phase, mut sequence) in &mut plans {
-        if *phase != Phase::Merge
+    for mut row in &mut plans {
+        let entity = row.entity;
+        if *row.phase != Phase::Merge
             || PendingRead::from((&merge_slot_captured, entity)).0
             || LatestRead::from((&merge_slot_captured, entity)).0.is_some()
         {
             continue;
         }
-        let (root, env) = (&context.root, &settings.0);
+        let (root, env, plan) = (&row.context.root, &row.settings.0, &*row.plan);
         let merge = ["merge-tree", "--write-tree", &plan.base, &plan.head];
         let checkout_tree = format!("{}^{{tree}}", plan.checkout);
         let base_toml = format!("{}:Cargo.toml", plan.base);
         let head_toml = format!("{}:Cargo.toml", plan.head);
         commands.spawn(IoRequest::from((
             entity,
-            &mut *sequence,
+            &mut *row.sequence,
             Capture::git(root, env, &merge),
             MergeSlot,
         )));
         commands.spawn(IoRequest::from((
             entity,
-            &mut *sequence,
+            &mut *row.sequence,
             Capture::git(root, env, &["rev-parse", &checkout_tree]),
             TreeSlot,
         )));
         commands.spawn(IoRequest::from((
             entity,
-            &mut *sequence,
+            &mut *row.sequence,
             Capture::git(root, env, &["show", &base_toml]),
             BaseVersionSlot,
         )));
         commands.spawn(IoRequest::from((
             entity,
-            &mut *sequence,
+            &mut *row.sequence,
             Capture::git(root, env, &["show", &head_toml]),
             HeadVersionSlot,
         )));
@@ -447,20 +455,20 @@ fn probe(
 fn merged(
     mut plans: Query<PlanRow, PlanFilter>,
     mut commands: Commands,
-    merge_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<MergeSlot>>,
-    tree_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<TreeSlot>>,
-    base_version_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<BaseVersionSlot>>,
-    head_version_slot_captured: Query<'_, '_, ReadRow<Captured>, ReadFilter<HeadVersionSlot>>,
+    merge_slot_captured: Query<ReadRow<Captured>, ReadFilter<MergeSlot>>,
+    tree_slot_captured: Query<ReadRow<Captured>, ReadFilter<TreeSlot>>,
+    base_version_slot_captured: Query<ReadRow<Captured>, ReadFilter<BaseVersionSlot>>,
+    head_version_slot_captured: Query<ReadRow<Captured>, ReadFilter<HeadVersionSlot>>,
 ) {
-    for (entity, _, _, mut plan, mut phase, _) in &mut plans {
-        if *phase != Phase::Merge {
+    for mut row in &mut plans {
+        if *row.phase != Phase::Merge {
             continue;
         }
         let (Some(tree), Some(actual), Some(base), Some(head)) = (
-            LatestRead::from((&merge_slot_captured, entity)).0,
-            LatestRead::from((&tree_slot_captured, entity)).0,
-            LatestRead::from((&base_version_slot_captured, entity)).0,
-            LatestRead::from((&head_version_slot_captured, entity)).0,
+            LatestRead::from((&merge_slot_captured, row.entity)).0,
+            LatestRead::from((&tree_slot_captured, row.entity)).0,
+            LatestRead::from((&base_version_slot_captured, row.entity)).0,
+            LatestRead::from((&head_version_slot_captured, row.entity)).0,
         ) else {
             continue;
         };
@@ -479,30 +487,13 @@ fn merged(
         });
         match verified {
             Ok((tree, release)) => {
-                plan.tree = tree;
-                plan.release = release;
-                *phase = Phase::Presentation;
+                row.plan.tree = tree;
+                row.plan.release = release;
+                *row.phase = Phase::Presentation;
             }
             Err(error) => {
-                commands.entity(entity).insert(Completed::from(error));
+                commands.entity(row.entity).insert(Completed::from(error));
             }
         }
-    }
-}
-
-#[derive(Clone, Copy)]
-struct UrlSegment<'a>(&'a str);
-
-impl From<UrlSegment<'_>> for String {
-    fn from(segment: UrlSegment<'_>) -> Self {
-        let mut encoded = String::with_capacity(segment.0.len());
-        for byte in segment.0.bytes() {
-            if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
-                encoded.push(byte as char);
-            } else {
-                let _ = write!(encoded, "%{byte:02X}");
-            }
-        }
-        encoded
     }
 }

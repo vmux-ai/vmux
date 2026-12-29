@@ -7,7 +7,7 @@ use super::{
     Owner, PendingReset, Phase, Purpose, PurposeKind, Received, Session, Store, Submitted, Suffix,
 };
 use crate::execution::Failure;
-use crate::process_observation;
+use crate::process_observation as obs;
 use crate::reset::jobs::Rename;
 use crate::storage_runtime::jobs::{
     CanonicalPath, Canonicalize, Capture, DirectoryEntries, Done, Inspect, PathMetadata,
@@ -17,13 +17,29 @@ use crate::{CheckoutSettings, CheckoutSettingsItem};
 
 pub(super) struct StepsPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ApplyPhase {
+    Prepare,
+    Execute,
+}
+
 impl bevy_app::Plugin for StepsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (resolve, observe, timestamp, stores, sessions, logs)
+            (ApplyPhase::Prepare, ApplyPhase::Execute)
                 .chain()
                 .in_set(DecideStep::Apply),
+        )
+        .add_systems(
+            Update,
+            (resolve, observe, timestamp)
+                .chain()
+                .in_set(ApplyPhase::Prepare),
+        )
+        .add_systems(
+            Update,
+            (stores, sessions, logs).chain().in_set(ApplyPhase::Execute),
         );
     }
 }
@@ -96,20 +112,10 @@ fn observe(
         ),
         (Without<Failed>, Without<Complete>),
     >,
-    obs_state: Query<
-        (
-            Has<Ready>,
-            Has<process_observation::Drained>,
-            Option<&process_observation::Failed>,
-        ),
-        With<process_observation::Spec>,
-    >,
+    obs_state: Query<(Has<Ready>, Has<obs::Drained>, Option<&obs::Failed>), With<obs::Spec>>,
     obs_uses: Query<
-        (&process_observation::Owner, Option<&Name>, Option<&Cwd>),
-        Or<(
-            With<process_observation::Pid>,
-            With<process_observation::Opened>,
-        )>,
+        (&obs::Owner, Option<&Name>, Option<&Cwd>),
+        Or<(With<obs::Pid>, With<obs::Opened>)>,
     >,
     wake: Res<JobWake>,
     mut commands: Commands,
@@ -145,7 +151,7 @@ fn observe(
         }
         let observation = commands
             .spawn((
-                process_observation::Spec {
+                obs::Spec {
                     context: request.context,
                     attempt: request.attempt,
                 },

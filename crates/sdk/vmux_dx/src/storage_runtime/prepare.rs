@@ -35,14 +35,31 @@ use vmux_ecs::OperationTarget;
 
 pub(super) struct PreparePlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum PreparePhase {
+    Intake,
+    Validate,
+}
+
 impl bevy_app::Plugin for PreparePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(PreUpdate, cancel).add_systems(
-            Update,
-            (status, initialize, cancel, validate, capacity)
-                .chain()
-                .in_set(DecideStep::Prepare),
-        );
+        app.add_systems(PreUpdate, cancel)
+            .configure_sets(
+                Update,
+                (PreparePhase::Intake, PreparePhase::Validate)
+                    .chain()
+                    .in_set(DecideStep::Prepare),
+            )
+            .add_systems(
+                Update,
+                (status, initialize, cancel)
+                    .chain()
+                    .in_set(PreparePhase::Intake),
+            )
+            .add_systems(
+                Update,
+                (validate, capacity).chain().in_set(PreparePhase::Validate),
+            );
     }
 }
 
