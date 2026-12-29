@@ -6,11 +6,12 @@ use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiPageReady, UiStateWrite};
 
 use crate::state::{
     VaultConnectionProvider, VaultDestinationSelectRequest, VaultNotice, VaultOperation,
-    VaultOperationKind, VaultOwnerChoice, VaultOwnerKind, VaultOwnerSelectRequest,
-    VaultPrivacyRequest, VaultProviderSelectRequest, VaultRecoveryConfirmationRequest,
-    VaultRecoveryInputRequest, VaultRefreshRequest, VaultRepository, VaultRepositoryChoice,
-    VaultRepositoryNameRequest, VaultRepositorySelectRequest, VaultSyncStatus, VaultUiState,
-    VaultWorkflowConnectRequest, VaultWorkflowCreateRequest, VaultWorkflowState,
+    VaultOperationKind, VaultOperationState, VaultOwnerChoice, VaultOwnerKind,
+    VaultOwnerSelectRequest, VaultPrivacyRequest, VaultProviderSelectRequest,
+    VaultRecoveryConfirmationRequest, VaultRecoveryInputRequest, VaultRefreshRequest,
+    VaultRepository, VaultRepositoryChoice, VaultRepositoryNameRequest,
+    VaultRepositorySelectRequest, VaultSyncStatus, VaultUiState, VaultWorkflowConnectRequest,
+    VaultWorkflowCreateRequest, VaultWorkflowState,
 };
 
 use super::{
@@ -50,8 +51,8 @@ impl Plugin for WorkflowPlugin {
     }
 }
 
-impl VaultWorkflow {
-    fn for_url(url: &str) -> Self {
+impl From<&str> for VaultWorkflow {
+    fn from(url: &str) -> Self {
         let provider = url
             .split_once("?provider=")
             .and_then(|(_, query)| query.split(['&', '#']).next())
@@ -157,10 +158,12 @@ impl From<(&VaultWorkflowState, &VaultUiState, bool)> for VaultWorkflowState {
         } else {
             VaultSyncStatus::Clean
         };
-        p.notice = op.and_then(|op| WorkflowNotice(op).notice());
+        p.notice = op.and_then(|op| Option::<VaultNotice>::from(WorkflowNotice(op)));
         p.github_device_code = op
-            .and_then(VaultOperation::authorization)
-            .map(|auth| auth.code.clone())
+            .and_then(|op| match &op.state {
+                VaultOperationState::Authorizing(auth) => Some(auth.code.clone()),
+                _ => None,
+            })
             .unwrap_or_default();
         p
     }
@@ -168,9 +171,9 @@ impl From<(&VaultWorkflowState, &VaultUiState, bool)> for VaultWorkflowState {
 
 struct WorkflowNotice<'a>(&'a VaultOperation);
 
-impl WorkflowNotice<'_> {
-    fn notice(&self) -> Option<VaultNotice> {
-        let operation = self.0;
+impl From<WorkflowNotice<'_>> for Option<VaultNotice> {
+    fn from(notice: WorkflowNotice<'_>) -> Self {
+        let operation = notice.0;
         let completion = operation.completion()?;
         if completion.success
             && matches!(
@@ -240,17 +243,8 @@ impl WorkflowHelpers<'_> {
         }
     }
 
-    fn normalized_recovery_key(&self) -> String {
-        self.0
-            .trim()
-            .to_ascii_lowercase()
-            .chars()
-            .filter(|character| !character.is_ascii_whitespace() && *character != '-')
-            .collect()
-    }
-
     pub(super) fn recovery_key_complete(&self) -> bool {
-        let normalized = self.normalized_recovery_key();
+        let normalized = String::from(self);
         let encoded = normalized.strip_prefix("vmux").unwrap_or(&normalized);
         encoded.len() == 64 && encoded.bytes().all(|byte| byte.is_ascii_hexdigit())
     }
@@ -260,9 +254,21 @@ impl WorkflowHelpers<'_> {
         if !self.recovery_key_complete() || !actual.recovery_key_complete() {
             return false;
         }
-        let left = self.normalized_recovery_key();
-        let right = actual.normalized_recovery_key();
+        let left = String::from(self);
+        let right = String::from(&actual);
         left.strip_prefix("vmux").unwrap_or(&left) == right.strip_prefix("vmux").unwrap_or(&right)
+    }
+}
+
+impl From<&WorkflowHelpers<'_>> for String {
+    fn from(helpers: &WorkflowHelpers<'_>) -> Self {
+        helpers
+            .0
+            .trim()
+            .to_ascii_lowercase()
+            .chars()
+            .filter(|character| !character.is_ascii_whitespace() && *character != '-')
+            .collect()
     }
 }
 
@@ -280,7 +286,7 @@ fn page_ready(
     if !page.url.starts_with(VaultPlugin::url()) {
         return;
     }
-    let requested = VaultWorkflow::for_url(&page.url);
+    let requested = VaultWorkflow::from(page.url.as_str());
     if let Ok(mut workflow) = subscribers.get_mut(webview) {
         if workflow.state.provider.is_none() {
             workflow.state.provider = requested.state.provider;
@@ -312,7 +318,7 @@ fn refresh(
     let webview = trigger.event_target();
     let requested = pages
         .get(webview)
-        .map(|page| VaultWorkflow::for_url(&page.url))
+        .map(|page| VaultWorkflow::from(page.url.as_str()))
         .unwrap_or_default();
     if let Ok(mut workflow) = subscribers.get_mut(webview) {
         if workflow.state.provider.is_none() {
@@ -370,7 +376,7 @@ fn emit_state(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::{VaultCompletion, VaultOperationState, VaultSnapshot};
+    use crate::state::{VaultCompletion, VaultSnapshot};
 
     #[test]
     fn page_ready_registers_state_subscriber() {
@@ -468,13 +474,13 @@ mod tests {
     #[test]
     fn reads_the_requested_provider_from_the_page_url() {
         assert_eq!(
-            VaultWorkflow::for_url("vmux://vault/?provider=dropbox")
+            VaultWorkflow::from("vmux://vault/?provider=dropbox")
                 .state
                 .provider,
             Some(VaultConnectionProvider::Dropbox)
         );
         assert_eq!(
-            VaultWorkflow::for_url("vmux://vault/?provider=cloud_folder")
+            VaultWorkflow::from("vmux://vault/?provider=cloud_folder")
                 .state
                 .provider,
             Some(VaultConnectionProvider::GoogleDrive)

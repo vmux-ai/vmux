@@ -80,6 +80,10 @@ impl VaultStorage {
         F: FnMut(String),
         C: Fn() -> bool,
     {
-        connect::GitHubConnect::github().run_with_progress(progress, canceled)
+        String::try_from(connect::GitHubConnect {
+            host: "github.com",
+            progress,
+            canceled,
+        })
     }
 }

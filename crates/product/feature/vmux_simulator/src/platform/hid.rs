@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use bevy_tasks::IoTaskPool;
 use serde::{Deserialize, Serialize};
 use tokio::runtime::Handle;
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use vmux_ecs::time::Clock;
 
 use crate::host::{HidPrimitive, HidRequest};
@@ -69,9 +69,46 @@ impl TryFrom<(&Handle, PathBuf, String)> for HidBrokerStarted {
     type Error = io::Error;
 
     fn try_from((runtime, axe, udid): (&Handle, PathBuf, String)) -> io::Result<Self> {
-        let client = HidBrokerClient::new(axe, udid)?;
-        let (sender, receiver) = unbounded_channel();
-        runtime.spawn_blocking(move || client.run(receiver));
+        let client = HidBrokerClient::try_from((axe, udid))?;
+        let (sender, mut receiver) = unbounded_channel::<HidRequest>();
+        runtime.spawn_blocking(move || {
+            if let Err(error) =
+                HidBrokerResponse::try_from((&client, Vec::new(), HID_BASE_READ_TIMEOUT))
+            {
+                tracing::warn!("could not warm simulator input: {error}");
+            }
+            let mut pending = None;
+            loop {
+                let mut request = match pending.take() {
+                    Some(request) => request,
+                    None => match receiver.blocking_recv() {
+                        Some(request) => request,
+                        None => return,
+                    },
+                };
+                if request.coalescible {
+                    while let Ok(next) = receiver.try_recv() {
+                        if next.coalescible {
+                            request = next;
+                        } else {
+                            pending = Some(next);
+                            break;
+                        }
+                    }
+                }
+                let read_timeout = HID_BASE_READ_TIMEOUT.saturating_add(Duration::from(&request));
+                if let Err(error) =
+                    HidBrokerResponse::try_from((&client, request.primitives, read_timeout))
+                {
+                    tracing::warn!("fast simulator input failed: {error}");
+                    let _ = FallbackRun::from((
+                        client.axe.as_path(),
+                        client.udid.as_str(),
+                        request.fallback,
+                    ));
+                }
+            }
+        });
         Ok(Self(sender))
     }
 }
@@ -354,8 +391,10 @@ struct HidBrokerClient {
     endpoint: PathBuf,
 }
 
-impl HidBrokerClient {
-    fn new(axe: PathBuf, udid: String) -> io::Result<Self> {
+impl TryFrom<(PathBuf, String)> for HidBrokerClient {
+    type Error = io::Error;
+
+    fn try_from((axe, udid): (PathBuf, String)) -> io::Result<Self> {
         let developer = DeveloperDirectory::try_from(())?.0;
         let temporary = env::temp_dir();
         let uid = unsafe { libc::getuid() };
@@ -373,76 +412,53 @@ impl HidBrokerClient {
             endpoint,
         })
     }
+}
 
-    fn run(self, mut receiver: UnboundedReceiver<HidRequest>) {
-        if let Err(error) = self.exchange(Vec::new(), HID_BASE_READ_TIMEOUT) {
-            tracing::warn!("could not warm simulator input: {error}");
-        }
-        let mut pending = None;
-        loop {
-            let mut request = match pending.take() {
-                Some(request) => request,
-                None => match receiver.blocking_recv() {
-                    Some(request) => request,
-                    None => return,
-                },
-            };
-            if request.coalescible {
-                while let Ok(next) = receiver.try_recv() {
-                    if next.coalescible {
-                        request = next;
-                    } else {
-                        pending = Some(next);
-                        break;
-                    }
-                }
-            }
-            let read_timeout = request.read_timeout(HID_BASE_READ_TIMEOUT);
-            if let Err(error) = self.exchange(request.primitives, read_timeout) {
-                tracing::warn!("fast simulator input failed: {error}");
-                let _ =
-                    FallbackRun::from((self.axe.as_path(), self.udid.as_str(), request.fallback));
-            }
-        }
-    }
+impl TryFrom<(&HidBrokerClient, Vec<HidPrimitive>, Duration)> for HidBrokerResponse {
+    type Error = io::Error;
 
-    fn exchange(&self, primitives: Vec<HidPrimitive>, read_timeout: Duration) -> io::Result<()> {
-        let mut stream = self.ready_stream()?;
+    fn try_from(
+        (client, primitives, read_timeout): (&HidBrokerClient, Vec<HidPrimitive>, Duration),
+    ) -> io::Result<Self> {
+        let mut stream = UnixStream::try_from(client)?;
         stream.set_read_timeout(Some(read_timeout))?;
         let mut data = serde_json::to_vec(&HidBrokerRequest { primitives })?;
         data.push(b'\n');
         stream.write_all(&data)?;
-        let response: HidBrokerResponse =
-            serde_json::from_slice(&HidMessageBytes::try_from(&mut stream)?.0)?;
+        let response: Self = serde_json::from_slice(&HidMessageBytes::try_from(&mut stream)?.0)?;
         if let Some(error) = response.error {
             return Err(io::Error::other(error));
         }
-        Ok(())
+        Ok(response)
     }
+}
 
-    fn ready_stream(&self) -> io::Result<UnixStream> {
+impl TryFrom<&HidBrokerClient> for UnixStream {
+    type Error = io::Error;
+
+    fn try_from(client: &HidBrokerClient) -> io::Result<Self> {
         if let Ok(ConnectedHidStream(stream)) =
-            ConnectedHidStream::try_from(self.endpoint.as_path())
+            ConnectedHidStream::try_from(client.endpoint.as_path())
         {
             return Ok(stream);
         }
         let deadline = Clock::real().now() + STARTUP_TIMEOUT;
-        let _startup_lock = StartupLock::try_from((self.endpoint.as_path(), deadline))?.0;
+        let _startup_lock = StartupLock::try_from((client.endpoint.as_path(), deadline))?.0;
         if let Ok(ConnectedHidStream(stream)) =
-            ConnectedHidStream::try_from(self.endpoint.as_path())
+            ConnectedHidStream::try_from(client.endpoint.as_path())
         {
             return Ok(stream);
         }
         let mut spawned = false;
         while Clock::real().now() < deadline {
-            if !spawned && !BrokerAlive::try_from(self.endpoint.as_path())?.0 {
-                let _ = StaleEndpointRemoved::try_from(self.endpoint.as_path())?;
-                let _ = SpawnedBroker::from((self.axe.as_path(), self.udid.as_str()));
+            if !spawned && !BrokerAlive::try_from(client.endpoint.as_path())?.0 {
+                let _ = StaleEndpointRemoved::try_from(client.endpoint.as_path())?;
+                let _ = SpawnedBroker::from((client.axe.as_path(), client.udid.as_str()));
                 spawned = true;
             }
             thread::sleep(Duration::from_millis(50));
             if let Ok(ConnectedHidStream(stream)) =
-                ConnectedHidStream::try_from(self.endpoint.as_path())
+                ConnectedHidStream::try_from(client.endpoint.as_path())
             {
                 return Ok(stream);
             }

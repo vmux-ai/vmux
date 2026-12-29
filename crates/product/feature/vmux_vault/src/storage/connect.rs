@@ -105,8 +105,13 @@ impl GitHubAuthProcess {
         let mut reported_code = false;
         let status = thread::scope(|scope| {
             let stdout_sender = sender.clone();
-            scope.spawn(move || ProcessLineStream(stdout).forward(stdout_sender));
-            scope.spawn(move || ProcessLineStream(stderr).forward(sender));
+            scope.spawn(move || {
+                let _ =
+                    ProcessLineStream::from(stdout).try_for_each(|line| stdout_sender.send(line));
+            });
+            scope.spawn(move || {
+                let _ = ProcessLineStream::from(stderr).try_for_each(|line| sender.send(line));
+            });
             loop {
                 if canceled() {
                     OwnedProcessGroupIo::kill_and_reap(&mut child);
@@ -165,29 +170,38 @@ impl GitHubAuthProcess {
     }
 }
 
-struct ProcessLineStream<R>(R);
+struct ProcessLineStream<R> {
+    reader: BufReader<R>,
+    buf: Vec<u8>,
+}
 
-impl<R: Read> ProcessLineStream<R> {
-    const MAX_LINE_BYTES: u64 = 16 * 1024;
-
-    fn forward(self, sender: ChannelSender<String>) {
-        let mut reader = BufReader::new(self.0);
-        let mut buf = Vec::new();
-        while Read::by_ref(&mut reader)
-            .take(Self::MAX_LINE_BYTES)
-            .read_until(b'\n', &mut buf)
-            .unwrap_or(0)
-            > 0
-        {
-            while matches!(buf.last(), Some(b'\n' | b'\r')) {
-                buf.pop();
-            }
-            let line = String::from_utf8_lossy(&buf).into_owned();
-            buf.clear();
-            if sender.send(line).is_err() {
-                break;
-            }
+impl<R: Read> From<R> for ProcessLineStream<R> {
+    fn from(reader: R) -> Self {
+        Self {
+            reader: BufReader::new(reader),
+            buf: Vec::new(),
         }
+    }
+}
+
+impl<R: Read> Iterator for ProcessLineStream<R> {
+    type Item = String;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        const MAX_LINE_BYTES: u64 = 16 * 1024;
+        let count = Read::by_ref(&mut self.reader)
+            .take(MAX_LINE_BYTES)
+            .read_until(b'\n', &mut self.buf)
+            .unwrap_or(0);
+        if count == 0 {
+            return None;
+        }
+        while matches!(self.buf.last(), Some(b'\n' | b'\r')) {
+            self.buf.pop();
+        }
+        let line = String::from_utf8_lossy(&self.buf).into_owned();
+        self.buf.clear();
+        Some(line)
     }
 }
 
@@ -209,32 +223,29 @@ impl GitHubDeviceCode {
     }
 }
 
-pub(super) struct GitHubConnect {
-    host: &'static str,
+pub(super) struct GitHubConnect<F, C> {
+    pub(super) host: &'static str,
+    pub(super) progress: F,
+    pub(super) canceled: C,
 }
 
-impl GitHubConnect {
-    pub(super) fn github() -> Self {
-        Self { host: "github.com" }
-    }
+impl<F, C> TryFrom<GitHubConnect<F, C>> for String
+where
+    F: FnMut(String),
+    C: Fn() -> bool,
+{
+    type Error = String;
 
-    pub(super) fn run_with_progress<F, C>(
-        &self,
-        mut progress: F,
-        canceled: C,
-    ) -> Result<String, String>
-    where
-        F: FnMut(String),
-        C: Fn() -> bool,
-    {
-        let has_saved_account = GitHubAccountQuery { host: self.host }.has_saved_account()?;
+    fn try_from(mut connect: GitHubConnect<F, C>) -> Result<Self, Self::Error> {
+        let has_saved_account =
+            SavedGitHubAccount::try_from(&GitHubAccountQuery { host: connect.host })?.0;
         let mut command = GitHubCli::command()?;
         if has_saved_account {
             command.args([
                 "auth",
                 "refresh",
                 "--hostname",
-                self.host,
+                connect.host,
                 "--reset-scopes",
                 "--clipboard",
             ]);
@@ -243,7 +254,7 @@ impl GitHubConnect {
                 "auth",
                 "login",
                 "--hostname",
-                self.host,
+                connect.host,
                 "--git-protocol",
                 "https",
                 "--web",
@@ -251,8 +262,8 @@ impl GitHubConnect {
                 "--skip-ssh-key",
             ]);
         }
-        GitHubAuthProcess::new(command).run(&mut progress, &canceled)?;
-        if canceled() {
+        GitHubAuthProcess::new(command).run(&mut connect.progress, &connect.canceled)?;
+        if (connect.canceled)() {
             return Err("GitHub authorization canceled".to_string());
         }
         let output = GitHubCli::command()?
@@ -277,7 +288,7 @@ impl GitHubAccountQuery {
     pub(super) fn identity_and_repositories(
         &self,
     ) -> Result<(String, Vec<String>, Vec<VaultRepository>), String> {
-        if !self.has_saved_account()? {
+        if !SavedGitHubAccount::try_from(self)?.0 {
             return Ok((String::new(), Vec::new(), Vec::new()));
         }
         let mut command = GitHubCli::command()?;
@@ -326,14 +337,25 @@ impl GitHubAccountQuery {
         });
         Ok((owner, owners, repositories))
     }
+}
 
-    fn has_saved_account(&self) -> Result<bool, String> {
+impl TryFrom<&GitHubAccountQuery> for SavedGitHubAccount {
+    type Error = String;
+
+    fn try_from(query: &GitHubAccountQuery) -> Result<Self, Self::Error> {
         let output = GitHubCli::command()?
-            .args(["auth", "status", "--hostname", self.host, "--json", "hosts"])
+            .args([
+                "auth",
+                "status",
+                "--hostname",
+                query.host,
+                "--json",
+                "hosts",
+            ])
             .output()
             .map_err(|error| format!("failed to run gh: {error}"))?;
         let source = String::from_utf8_lossy(&output.stdout);
-        SavedGitHubAccount::try_from(source.as_ref()).map(|saved| saved.0)
+        Self::try_from(source.as_ref())
     }
 }
 

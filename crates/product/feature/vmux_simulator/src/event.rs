@@ -130,10 +130,6 @@ impl HardwareButton {
 }
 
 impl SimulatorKeyModifiers {
-    pub fn is_empty(self) -> bool {
-        !self.control && !self.shift && !self.alt && !self.meta
-    }
-
     pub fn hid_codes(self) -> Vec<u8> {
         let mut codes = Vec::with_capacity(4);
         if self.control {

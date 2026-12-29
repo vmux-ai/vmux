@@ -5,7 +5,7 @@ use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 
 #[component]
 pub(super) fn Waiting(route: Option<SimulatorRoute>, status: String, error: String) -> Element {
-    let frame = SimulatorFrame::fallback();
+    let (phone_style, screen_style) = <(String, String)>::from(SimulatorFrame::default());
     let target = match route.as_ref().and_then(|route| {
         route
             .version()
@@ -55,13 +55,13 @@ pub(super) fn Waiting(route: Option<SimulatorRoute>, status: String, error: Stri
             }
             div {
                 class: "relative bg-gradient-to-b from-zinc-700 via-zinc-950 to-black p-[7px] shadow-[0_28px_80px_rgba(0,0,0,0.65)] ring-1 ring-white/20",
-                style: frame.phone_style(),
+                style: phone_style,
                 div { class: "absolute -left-[3px] top-28 h-16 w-[3px] rounded-l bg-zinc-700" }
                 div { class: "absolute -left-[3px] top-48 h-24 w-[3px] rounded-l bg-zinc-700" }
                 div { class: "absolute -right-[3px] top-36 h-24 w-[3px] rounded-r bg-zinc-700" }
                 div {
                     class: "relative overflow-hidden bg-zinc-950 ring-1 ring-foreground/10",
-                    style: frame.screen_style(),
+                    style: screen_style,
                     SimulatorScreenSkeleton { progress }
                 }
             }
@@ -118,31 +118,30 @@ pub(super) fn SimulatorScreenSkeleton(
 
 #[derive(Clone, Copy)]
 pub(super) struct SimulatorFrame {
-    width: u32,
-    height: u32,
+    pub(super) width: u32,
+    pub(super) height: u32,
 }
 
-impl SimulatorFrame {
-    pub(super) fn new(width: u32, height: u32) -> Self {
-        Self { width, height }
+impl Default for SimulatorFrame {
+    fn default() -> Self {
+        Self {
+            width: 603,
+            height: 1311,
+        }
     }
+}
 
-    pub(super) fn fallback() -> Self {
-        Self::new(603, 1311)
-    }
-
-    pub(super) fn phone_style(self) -> String {
-        let ratio = f64::from(self.width) / f64::from(self.height.max(1));
-        format!(
+impl From<SimulatorFrame> for (String, String) {
+    fn from(frame: SimulatorFrame) -> Self {
+        let ratio = f64::from(frame.width) / f64::from(frame.height.max(1));
+        let phone = format!(
             "width:min({}px,calc((100vh - 5rem) * {ratio:.8}),calc(100vw - 5rem));border-radius:14.5% / 6.7%;",
-            self.width,
-        )
-    }
-
-    pub(super) fn screen_style(self) -> String {
-        format!(
+            frame.width,
+        );
+        let screen = format!(
             "aspect-ratio:{} / {};border-radius:13% / 6%;",
-            self.width, self.height,
-        )
+            frame.width, frame.height,
+        );
+        (phone, screen)
     }
 }

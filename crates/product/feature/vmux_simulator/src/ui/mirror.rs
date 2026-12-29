@@ -2,8 +2,8 @@ use super::waiting::{SimulatorFrame, SimulatorScreenSkeleton};
 use super::{CanvasStream, PointerSession, SimulatorKeyEvent};
 use crate::event::{
     HardwareButton, SimulatorInputHardwareButtonRequest, SimulatorRecordToggleRequest,
-    SimulatorSaveBaselineRequest, SimulatorSoftwareKeyboard, SimulatorToggleLogsRequest,
-    SimulatorTouch, SimulatorVisualDiffRequest,
+    SimulatorSaveBaselineRequest, SimulatorToggleLogsRequest, SimulatorTouch,
+    SimulatorVisualDiffRequest,
 };
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
@@ -36,7 +36,7 @@ pub(super) fn Mirror(
     let scale = 1.0 - progress * 0.12;
     let offset = -progress * 18.0;
     let radius = progress * 28.0;
-    let transition = if press().is_some_and(PointerSession::is_home) {
+    let transition = if press().is_some_and(|session| session.home) {
         "none"
     } else {
         "transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1), border-radius 180ms ease-out"
@@ -44,14 +44,43 @@ pub(super) fn Mirror(
     let image_style = format!(
         "transform:translateY({offset:.2}px) scale({scale:.4});border-radius:{radius:.2}px;transition:{transition};"
     );
-    let frame = SimulatorFrame::new(frame_width, frame_height);
-    let phone_style = frame.phone_style();
-    let screen_style = frame.screen_style();
-    let stream = CanvasStream::new(port, capability, frame_width, frame_height);
+    let (phone_style, screen_style) = <(String, String)>::from(SimulatorFrame {
+        width: frame_width,
+        height: frame_height,
+    });
+    let stream = CanvasStream::from((port, capability, frame_width, frame_height));
     let stream_start = stream.clone();
     let stream_stop = stream.clone();
+    let dispatch_release = move |release: PointerRelease| {
+        let mut progress = home_progress;
+        if let Some(touch) = release.touch {
+            progress.set(0.0);
+            let _ = send(&touch);
+            return;
+        }
+        if release.home {
+            progress.set(1.0);
+            let _ = send(&SimulatorInputHardwareButtonRequest {
+                button: HardwareButton::Home,
+            });
+            spawn(async move {
+                Platform::sleep(300).await;
+                progress.set(0.0);
+            });
+            return;
+        }
+        progress.set(0.0);
+    };
     use_drop(move || {
-        PageScript::run(stream_stop.stop_script());
+        PageScript::run(format!(
+            r#"
+const streams = globalThis.__vmuxSimulatorStreams;
+const controller = streams?.get("{}");
+controller?.abort();
+streams?.delete("{}");
+"#,
+            stream_stop.canvas_id, stream_stop.canvas_id,
+        ));
     });
     rsx! {
         div {
@@ -77,20 +106,9 @@ pub(super) fn Mirror(
                 });
             },
             onkeydown: move |event| {
-                let key_event = SimulatorKeyEvent::from(&event);
-                if key_event.is_software_keyboard_shortcut() {
+                if bool::from(SimulatorKeyEvent::from(&event)) {
                     event.prevent_default();
-                    let _ = send(&SimulatorSoftwareKeyboard);
-                    return;
                 }
-                if key_event.send_clipboard() {
-                    event.prevent_default();
-                    return;
-                }
-                if !key_event.send_keystroke() {
-                    return;
-                }
-                event.prevent_default();
             },
             onpointermove: move |event: Event<PointerData>| {
                 let Some(current) = press() else {
@@ -99,18 +117,17 @@ pub(super) fn Mirror(
                 event.prevent_default();
                 if !event.held_buttons().contains(MouseButton::Primary) {
                     press.set(None);
-                    current
-                        .release_at(event.client_coordinates())
-                        .dispatch(home_progress);
+                    dispatch_release(PointerRelease::from((current, event.client_coordinates())));
                     return;
                 }
-                let Some((next, touch)) = current.move_to(event.client_coordinates()) else {
+                let Ok(next) = PointerSession::try_from((current, event.client_coordinates()))
+                else {
                     return;
                 };
                 press.set(Some(next));
-                home_progress.set(next.home_progress());
-                if let Some(touch) = touch {
-                    let _ = send(&touch);
+                home_progress.set(f32::from(next));
+                if let Some((phase, (x, y))) = next.emitted_touch {
+                    let _ = send(&SimulatorTouch { phase, x, y });
                 }
             },
             onpointerup: move |event: Event<PointerData>| {
@@ -118,15 +135,13 @@ pub(super) fn Mirror(
                     return;
                 };
                 event.prevent_default();
-                current
-                    .release_at(event.client_coordinates())
-                    .dispatch(home_progress);
+                dispatch_release(PointerRelease::from((current, event.client_coordinates())));
             },
             onpointercancel: move |_| {
                 let Some(current) = press.take() else {
                     return;
                 };
-                current.cancel().dispatch(home_progress);
+                dispatch_release(PointerRelease::from(current));
             },
             div {
                 id: stream.device_label_id.clone(),
@@ -200,7 +215,7 @@ pub(super) fn Mirror(
                         class: "block h-auto w-full cursor-grab touch-none select-none opacity-0 transition-opacity active:cursor-grabbing",
                         style: image_style,
                         onmounted: move |event: Event<MountedData>| {
-                            PageScript::run(stream_start.start_script());
+                            PageScript::run(String::from(&stream_start));
                             let target = event.data();
                             spawn(async move {
                                 let Ok(rect) = target.get_client_rect().await else {
@@ -226,13 +241,13 @@ pub(super) fn Mirror(
                                 return;
                             };
                             event.prevent_default();
-                            let Some((session, touch)) = PointerSession::start(&event, size) else {
+                            let Ok(session) = PointerSession::try_from((&event, size)) else {
                                 return;
                             };
                             press.set(Some(session));
                             home_progress.set(0.0);
-                            if let Some(touch) = touch {
-                                let _ = send(&touch);
+                            if let Some((phase, (x, y))) = session.emitted_touch {
+                                let _ = send(&SimulatorTouch { phase, x, y });
                             }
                         },
                     }
@@ -242,50 +257,8 @@ pub(super) fn Mirror(
     }
 }
 
+#[derive(Default)]
 pub(super) struct PointerRelease {
     pub(super) touch: Option<SimulatorTouch>,
-    home: bool,
-}
-
-impl PointerRelease {
-    pub(super) fn touch(touch: SimulatorTouch) -> Self {
-        Self {
-            touch: Some(touch),
-            home: false,
-        }
-    }
-
-    pub(super) fn home() -> Self {
-        Self {
-            touch: None,
-            home: true,
-        }
-    }
-
-    pub(super) fn none() -> Self {
-        Self {
-            touch: None,
-            home: false,
-        }
-    }
-
-    pub(super) fn dispatch(self, mut home_progress: Signal<f32>) {
-        if let Some(touch) = self.touch {
-            home_progress.set(0.0);
-            let _ = send(&touch);
-            return;
-        }
-        if self.home {
-            home_progress.set(1.0);
-            let _ = send(&SimulatorInputHardwareButtonRequest {
-                button: HardwareButton::Home,
-            });
-            spawn(async move {
-                Platform::sleep(300).await;
-                home_progress.set(0.0);
-            });
-            return;
-        }
-        home_progress.set(0.0);
-    }
+    pub(super) home: bool,
 }
