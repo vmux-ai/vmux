@@ -1,6 +1,8 @@
+use std::fs;
+use std::process::Command;
+
 use super::*;
 use crate::host::event::AgentRequestInput;
-use crate::host::follow_layout::TestRepo;
 use crate::host::test_support::test_settings;
 use vmux_api::protocol::{AgentFileSearch, AgentFileTouched, AgentRequestId, ProcessId};
 use vmux_api::protocol::{AgentPayload, AgentRequest, FileSearchMatch};
@@ -10,6 +12,41 @@ use vmux_contract::layout::stack::StackBundle;
 use vmux_contract::layout::tab::Tab;
 use vmux_ecs::PageMetadata;
 use vmux_git::DiffSource;
+
+struct TestRepo(tempfile::TempDir);
+
+impl TestRepo {
+    fn new(name: &str) -> Self {
+        let prefix = format!("vmux-agent-{name}-");
+        let directory = tempfile::Builder::new().prefix(&prefix).tempdir().unwrap();
+        let repo = Self(directory);
+        repo.git(&["init", "-q", "-b", "main"]);
+        repo.git(&["config", "user.email", "t@example.com"]);
+        repo.git(&["config", "user.name", "Test"]);
+        repo.git(&["config", "commit.gpgsign", "false"]);
+        fs::write(repo.path().join("seed.txt"), "seed\n").unwrap();
+        repo.git(&["add", "seed.txt"]);
+        repo.git(&["commit", "-qm", "init"]);
+        repo
+    }
+
+    fn path(&self) -> &Path {
+        self.0.path()
+    }
+
+    fn git(&self, args: &[&str]) {
+        let status = Command::new("git")
+            .current_dir(self.path())
+            .args(args)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+}
 
 #[test]
 fn workspace_prerequisites_compose_with_command_dispatch_and_file_follow() {

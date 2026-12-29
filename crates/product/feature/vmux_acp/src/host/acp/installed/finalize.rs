@@ -3,12 +3,13 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationState, OperationTarget};
 use vmux_job::{BlockingTaskFailed, BlockingTaskRunning};
 use vmux_os::installer::store::Receipt;
+use vmux_profile::ActiveProfileQuery;
 
 use super::{
-    Checked, Context, File, Finished, InstalledAgent, InstalledLaunch, InstalledPhase, Probe, Ready,
+    Checked, File, Finished, InstalledAgent, InstalledLaunch, InstalledPhase, Probe, Ready,
 };
 use crate::host::acp::package::jobs::{FileExists, FileExistsOutcome};
-use crate::host::acp::registry::RegistryAgent;
+use crate::host::acp::registry::{Catalog, CatalogSource, RegistryAgent};
 
 pub(super) struct FinalizePlugin;
 
@@ -63,11 +64,20 @@ fn publish(
         With<Probe>,
     >,
     files: Query<(&ChildOf, Option<&Ready>), With<File>>,
-    context: Context,
+    profiles: Query<ActiveProfileQuery>,
+    catalogs: Query<(Entity, &Catalog, &CatalogSource)>,
+    policy: Query<&crate::policy::AcpRegistryPolicy>,
     definitions: Query<(&RegistryAgent, &ChildOf)>,
     mut commands: Commands,
 ) {
-    let source = context.source();
+    let source = profiles
+        .single()
+        .ok()
+        .zip(catalogs.single().ok())
+        .zip(policy.single().ok())
+        .and_then(|((current, catalog), policy)| {
+            Checked::try_from((current.entity, &current.directories.0, catalog, policy)).ok()
+        });
     for (entity, probe_source, target, state, launch, receipt, finished) in &probes {
         if *state != OperationState::Running {
             continue;

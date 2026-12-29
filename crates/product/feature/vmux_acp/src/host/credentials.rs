@@ -21,36 +21,25 @@ impl bevy_app::Plugin for CredentialsPlugin {
         }
         app.add_plugins(UiIpcEventPlugin::<(OnboardingSaveKey, ChatSaveKey)>::default())
             .add_message::<vmux_contract::session::surface::RecoverPrompt>()
+            .add_message::<KeySaveFinished>()
             .add_observer(save)
             .add_observer(replace)
             .add_systems(
                 Update,
-                finish
+                (finish, recover_session, finish_ui)
+                    .chain()
                     .after(super::onboarding::AvailabilitySet)
                     .before(super::onboarding::ProjectionSet),
             );
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct Recovery<'w, 's> {
-    views: SessionViews<'w, 's>,
-    sessions: Query<
-        'w,
-        's,
-        (
-            &'static SessionId,
-            &'static AgentId,
-            &'static vmux_contract::session::RunState,
-            Option<&'static vmux_contract::session::RunError>,
-            Option<&'static vmux_contract::session::Authentication>,
-        ),
-        With<Session>,
-    >,
-    transcripts: vmux_contract::session::Transcripts<'w, 's>,
-    queues: vmux_contract::session::QueuedPrompts<'w, 's>,
-    recoveries: MessageWriter<'w, vmux_contract::session::surface::RecoverPrompt>,
-    requests: MessageWriter<'w, ServiceRequest>,
+#[derive(Message)]
+struct KeySaveFinished {
+    webview: Entity,
+    agent: AgentId,
+    session: Option<SessionId>,
+    failed: bool,
 }
 
 #[derive(Component)]
@@ -202,11 +191,9 @@ fn replace(
 fn finish(
     mut saves: Populated<(Entity, &AgentId, &mut Save)>,
     mut keys: Query<&mut AgentCredential>,
-    mut recovery: Recovery,
-    managers: Query<(), With<SessionManagerView>>,
     mut progress: Query<&mut KeyPending>,
-    mut writer: UiStateWriter<KeyEntryUiState>,
     wake: Option<Res<vmux_ecs::JobWake>>,
+    mut finished: MessageWriter<KeySaveFinished>,
     mut commands: Commands,
 ) {
     for (entity, agent, mut save) in &mut saves {
@@ -216,72 +203,113 @@ fn finish(
         let failed = result.is_err();
         if let Err(error) = result {
             tracing::warn!("agent key could not be saved: {error}");
-        } else {
-            if let Ok(mut keys) = keys.single_mut() {
-                AgentKey(&agent.0).mark_saved(&mut keys);
-            }
-            if let Some(expected) = &save.session
-                && let Some(current) = recovery.views.session(save.webview)
-                && let Ok((session, current_agent, state, error, authentication)) =
-                    recovery.sessions.get(current)
-                && session == expected
-                && current_agent == agent
-                && ((matches!(state, vmux_contract::session::RunState::Errored)
-                    && error.is_some_and(|error| {
-                        vmux_contract::session::Failure(&error.0).needs_credentials()
-                    }))
-                    || authentication.is_some_and(|authentication| authentication.active))
-            {
-                if matches!(state, vmux_contract::session::RunState::Errored)
-                    && recovery.queues.empty(current)
-                {
-                    for message in recovery.transcripts.get(current).messages.iter().rev() {
-                        if let vmux_api::session::Message::User { text, .. } = message {
-                            recovery.recoveries.write(
-                                vmux_contract::session::surface::RecoverPrompt {
-                                    session: session.clone(),
-                                    text: text.clone(),
-                                },
-                            );
-                            break;
-                        }
-                    }
-                }
-                recovery
-                    .requests
-                    .write(ServiceRequest(ClientMessage::CloseAgentSession {
-                        sid: session.0.clone(),
-                    }));
-                commands.trigger(UiEvent {
-                    page: save.webview,
-                    payload: vmux_contract::session::event::ChatRetrySession,
-                });
-            }
+        } else if let Ok(mut keys) = keys.single_mut() {
+            AgentKey(&agent.0).mark_saved(&mut keys);
         }
-        let active_view = match &save.session {
-            None => managers.contains(save.webview),
-            Some(expected) => recovery
-                .views
-                .session(save.webview)
-                .and_then(|current| recovery.sessions.get(current).ok())
-                .is_some_and(|(session, current_agent, _, _, _)| {
-                    session == expected && current_agent == agent
-                }),
-        };
-        if active_view {
-            writer.push(
-                save.webview,
-                KeyEntryUiState {
-                    agent_id: agent.0.clone(),
-                    key_variable: AgentKey(&agent.0).input_variable(),
-                    pending: false,
-                    failed,
-                },
-            );
-        }
+        finished.write(KeySaveFinished {
+            webview: save.webview,
+            agent: agent.clone(),
+            session: save.session.clone(),
+            failed,
+        });
         if let Ok(mut progress) = progress.get_mut(save.webview) {
             progress.0 = false;
         }
         commands.entity(entity).despawn();
+    }
+}
+
+fn recover_session(
+    mut finished: PopulatedMessageReader<KeySaveFinished>,
+    views: SessionViews,
+    sessions: Query<
+        (
+            &SessionId,
+            &AgentId,
+            &vmux_contract::session::RunState,
+            Option<&vmux_contract::session::RunError>,
+            Option<&vmux_contract::session::Authentication>,
+        ),
+        With<Session>,
+    >,
+    transcripts: vmux_contract::session::Transcripts,
+    queues: vmux_contract::session::QueuedPrompts,
+    mut recoveries: MessageWriter<vmux_contract::session::surface::RecoverPrompt>,
+    mut requests: MessageWriter<ServiceRequest>,
+    mut commands: Commands,
+) {
+    for saved in finished.read() {
+        if saved.failed {
+            continue;
+        }
+        let Some(expected) = &saved.session else {
+            continue;
+        };
+        let Some(current) = views.session(saved.webview) else {
+            continue;
+        };
+        let Ok((session, current_agent, state, error, authentication)) = sessions.get(current)
+        else {
+            continue;
+        };
+        if session != expected || *current_agent != saved.agent {
+            continue;
+        }
+        let needs_credentials = matches!(state, vmux_contract::session::RunState::Errored)
+            && error
+                .is_some_and(|error| vmux_contract::session::Failure(&error.0).needs_credentials());
+        if !needs_credentials && !authentication.is_some_and(|authentication| authentication.active)
+        {
+            continue;
+        }
+        if matches!(state, vmux_contract::session::RunState::Errored) && queues.empty(current) {
+            for message in transcripts.get(current).messages.iter().rev() {
+                if let vmux_api::session::Message::User { text, .. } = message {
+                    recoveries.write(vmux_contract::session::surface::RecoverPrompt {
+                        session: session.clone(),
+                        text: text.clone(),
+                    });
+                    break;
+                }
+            }
+        }
+        requests.write(ServiceRequest(ClientMessage::CloseAgentSession {
+            sid: session.0.clone(),
+        }));
+        commands.trigger(UiEvent {
+            page: saved.webview,
+            payload: vmux_contract::session::event::ChatRetrySession,
+        });
+    }
+}
+
+fn finish_ui(
+    mut finished: PopulatedMessageReader<KeySaveFinished>,
+    managers: Query<(), With<SessionManagerView>>,
+    views: SessionViews,
+    sessions: Query<(&SessionId, &AgentId), With<Session>>,
+    mut writer: UiStateWriter<KeyEntryUiState>,
+) {
+    for saved in finished.read() {
+        let active_view = match &saved.session {
+            None => managers.contains(saved.webview),
+            Some(expected) => views
+                .session(saved.webview)
+                .and_then(|current| sessions.get(current).ok())
+                .is_some_and(|(session, current_agent)| {
+                    session == expected && *current_agent == saved.agent
+                }),
+        };
+        if active_view {
+            writer.push(
+                saved.webview,
+                KeyEntryUiState {
+                    agent_id: saved.agent.0.clone(),
+                    key_variable: AgentKey(&saved.agent.0).input_variable(),
+                    pending: false,
+                    failed: saved.failed,
+                },
+            );
+        }
     }
 }

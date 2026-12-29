@@ -2,40 +2,41 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::PageIcon;
 use vmux_contract::launcher::StartInlineTransition;
+use vmux_contract::layout::tab::{Tab, TabWorkspace};
 use vmux_contract::session::event::ChatRetrySession;
 use vmux_contract::session::mutation::{Mutation, Request as SessionMutationRequest};
-use vmux_contract::session::surface::{SessionManagerView, SessionView, SetupTarget, SetupView};
-use vmux_contract::session::{Route, Session, SessionId};
-use vmux_contract::store::PageRestore;
-use vmux_contract::{
-    PageNavigation, PageOpenDeferred, PageOpenError, PageOpenHandled, PageOpenTask,
+use vmux_contract::session::surface::{SessionView, SetupTarget, SetupView};
+use vmux_contract::session::{
+    AgentConversationTitle, QueuedPrompts, Route, Session, SessionId, TitlePending,
 };
-use vmux_ecs::{EntityTarget, Loading, PageMetadata, UiEvent};
+use vmux_contract::{
+    PageNavigation, PageOpenDeferred, PageOpenHandled, PageOpenTask, PendingPrompt,
+    PendingPromptAttachments,
+};
+use vmux_ecs::{EntityTarget, Loading, UiEvent};
 use vmux_i18n::{TranslationValue, translate, translate_with};
 
-use super::transition::{
-    AwaitingAgentTransitionPaint, BeginInlineTransition, InlineTransitionSnapshot,
-};
-use super::{
-    NavigationPhase, PendingPageOpen, PreparingAgentChatView, ReadyPageOpen, TabWorkspacePrep,
-};
+use super::resolve::{ResolvedSessionAgent, ResolvedSessionCwd, ResolvedSessionOpen};
+use super::surface::{AcquireSessionSurface, AcquireStaticSurface, SurfacePlugin};
+use super::transition::{AwaitingAgentTransitionPaint, InlineTransitionSnapshot};
+use super::{NavigationPhase, OpenPhase, PreparingAgentChatView, ReadyPageOpen};
 use crate::host::attach::AcpAgentAttachment;
-use crate::host::page_opener::{
-    AgentPageOpenWorkspace, PageSurfaceOpener, RetryRequested, SessionOpener,
-};
+use crate::host::attachment::DeferredAttachmentPrompt;
+use crate::host::page_opener::RetryRequested;
 
 pub(super) struct OpenPlugin;
 
 impl Plugin for OpenPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(retry)
+        app.add_plugins(SurfacePlugin)
+            .add_observer(retry)
             .add_systems(Update, release.in_set(NavigationPhase::Release))
-            .add_systems(Update, prepare.in_set(NavigationPhase::Prepare))
+            .add_systems(Update, static_pages.in_set(OpenPhase::Static))
             .add_systems(
                 Update,
-                (static_pages, active_sessions, cold_sessions)
+                (prepare_active_sessions, active_sessions, cold_sessions)
                     .chain()
-                    .in_set(NavigationPhase::Open),
+                    .in_set(OpenPhase::Session),
             );
     }
 }
@@ -84,69 +85,6 @@ fn retry(
     });
 }
 
-fn prepare(
-    tasks: Query<(Entity, &PageOpenTask), PendingPageOpen>,
-    transitions: Query<&StartInlineTransition>,
-    preparing_views: Query<(Entity, &ChildOf), With<PreparingAgentChatView>>,
-    manager_views: Query<(Entity, &ChildOf), With<SessionManagerView>>,
-    mut workspaces: TabWorkspacePrep,
-    wake: Option<Res<vmux_ecs::JobWake>>,
-    mut commands: Commands,
-) {
-    let mut preparing_by_stack: std::collections::HashMap<Entity, Entity> = preparing_views
-        .iter()
-        .map(|(entity, child_of)| (child_of.parent(), entity))
-        .collect();
-    let manager_by_stack = manager_views
-        .iter()
-        .map(|(entity, child_of)| (child_of.parent(), entity))
-        .collect::<std::collections::HashMap<_, _>>();
-    let mut opened_stacks = std::collections::HashSet::new();
-    for (task_entity, task) in &tasks {
-        let Some(route) = Route::parse(&task.url) else {
-            continue;
-        };
-        if matches!(route, Route::Setup) {
-            continue;
-        }
-        let transition = transitions.get(task.stack).ok();
-        let transition_view = transition.map(|transition| transition.webview).or_else(|| {
-            matches!(route, Route::Session(_) | Route::Provider { .. })
-                .then(|| manager_by_stack.get(&task.stack).copied())
-                .flatten()
-        });
-        let transition_is_stale = transition
-            .and_then(|transition| transition.navigation)
-            .is_some_and(|navigation| navigation != task.id);
-        if (!preparing_by_stack.contains_key(&task.stack) || transition_is_stale)
-            && let Some(view) = transition_view
-        {
-            commands.queue(BeginInlineTransition {
-                route: route.clone(),
-                url: task.url.clone(),
-                stack: task.stack,
-                navigation: task.id,
-                view,
-            });
-            if let Some(wake) = wake.as_deref() {
-                wake.0.wake_by_ref();
-            }
-            preparing_by_stack.insert(task.stack, view);
-            opened_stacks.insert(task.stack);
-        }
-        if opened_stacks.contains(&task.stack) {
-            commands
-                .entity(task_entity)
-                .insert((PageOpenDeferred, AwaitingAgentTransitionPaint));
-            continue;
-        }
-        if matches!(route, Route::Manager | Route::Provider { .. }) {
-            continue;
-        }
-        workspaces.prepare_task(task_entity, task, &mut commands);
-    }
-}
-
 fn release(waiting: Populated<Entity, With<AwaitingAgentTransitionPaint>>, mut commands: Commands) {
     for entity in &waiting {
         commands
@@ -157,14 +95,17 @@ fn release(waiting: Populated<Entity, With<AwaitingAgentTransitionPaint>>, mut c
 
 fn static_pages(
     tasks: Populated<(Entity, &PageOpenTask), ReadyPageOpen>,
+    navigations: Query<&PageNavigation>,
+    transitions: Query<&StartInlineTransition>,
     setup_targets: Query<&EntityTarget<Session>, With<SetupTarget>>,
     sessions: Query<(), With<Session>>,
-    workspace: AgentPageOpenWorkspace,
-    mut surfaces: PageSurfaceOpener,
     mut commands: Commands,
 ) {
     for (entity, task) in &tasks {
-        if !workspace.matches_navigation(task) {
+        if !navigations
+            .get(task.stack)
+            .is_ok_and(|nav| nav.0 == task.id)
+        {
             continue;
         }
         let Some(route) = Route::parse(&task.url) else {
@@ -196,40 +137,23 @@ fn static_pages(
             }
             Route::Session(_) => continue,
         };
-        let transition_webview = workspace.transition_webview(task);
-        let view = surfaces.acquire(
-            task,
+        let transition_webview = transitions
+            .get(task.stack)
+            .ok()
+            .map(|transition| transition.webview)
+            .filter(|_| {
+                vmux_api::VmuxRoute::parse(&task.url)
+                    .is_some_and(|route| route.supports_inline_transition())
+            });
+        commands.trigger(AcquireStaticSurface {
+            stack: task.stack,
+            navigation: task.id,
             transition_webview,
-            &url,
-            &title,
-            pool_task,
-            &mut commands,
-        );
-        let metadata = PageMetadata {
             url,
             title,
-            bg_color: None,
-            icon: Default::default(),
-        };
-        let mut target = commands.entity(view);
-        match route {
-            Route::Manager => {
-                target
-                    .remove::<(SessionView, SetupView)>()
-                    .insert((metadata, SessionManagerView));
-            }
-            Route::Provider { .. } => {
-                target
-                    .remove::<SessionManagerView>()
-                    .insert((metadata, SessionView));
-            }
-            Route::Setup => {
-                target
-                    .remove::<(SessionView, SessionManagerView)>()
-                    .insert((metadata, SetupView));
-            }
-            Route::Session(_) => {}
-        }
+            pool_task,
+            route,
+        });
         commands.entity(entity).insert(PageOpenHandled);
         if let Some(webview) = transition_webview {
             commands
@@ -242,85 +166,140 @@ fn static_pages(
     }
 }
 
-fn active_sessions(
-    tasks: Populated<(Entity, &PageOpenTask, Has<PageRestore>), ReadyPageOpen>,
-    mut workspace: AgentPageOpenWorkspace,
-    mut sessions: SessionOpener,
-    mut surfaces: PageSurfaceOpener,
+fn prepare_active_sessions(
+    tasks: Populated<
+        (
+            &PageOpenTask,
+            &ResolvedSessionOpen,
+            &ResolvedSessionCwd,
+            &ResolvedSessionAgent,
+        ),
+        ReadyPageOpen,
+    >,
+    pending: Query<(&PendingPrompt, Option<&PendingPromptAttachments>)>,
+    mut queues: QueuedPrompts,
+    mut nodes: Query<(
+        Option<&mut Tab>,
+        Option<&mut TabWorkspace>,
+        Option<&ChildOf>,
+    )>,
     mut commands: Commands,
 ) {
-    for (entity, task, restoring) in &tasks {
-        let Some(route) = workspace
-            .matches_navigation(task)
-            .then(|| Route::parse(&task.url))
-            .flatten()
-        else {
+    for (task, open, default_cwd, agent) in &tasks {
+        if agent.active_anchor.is_none() {
             continue;
+        }
+        let cwd = if agent.stored_cwd.as_os_str().is_empty() {
+            let cwd = default_cwd.0.clone();
+            commands.queue(SessionMutationRequest::local(
+                open.id.clone(),
+                Mutation::change_workspace(cwd.clone()),
+            ));
+            cwd
+        } else {
+            agent.stored_cwd.clone()
         };
-        let Some(id) = sessions.target_session(task, &route) else {
-            continue;
-        };
-        let Some((s, _, name, cwd, agent, resume, active, kind, psid, retry)) =
-            sessions.sessions.iter().find(|(_, c, ..)| *c == &id)
-        else {
-            continue;
-        };
-        let Some(anchor) = active.filter(|_| !retry).map(|a| a.0) else {
-            continue;
-        };
-        let session_name = name.as_str().to_string();
-        let stored_cwd = cwd.0.clone();
-        let (_, agent_name, icon, resume, has_history) =
-            match sessions.resolve_agent_and_resume(s, agent, resume, kind.zip(psid)) {
-                Ok(resolved) => resolved,
-                Err(message) => {
-                    commands.entity(entity).insert(PageOpenError { message });
-                    continue;
-                }
-            };
-        let default_cwd = match workspace.default_cwd(task, restoring, &route) {
-            Ok(cwd) => cwd,
-            Err(message) => {
-                commands.entity(entity).insert(PageOpenError { message });
-                continue;
+        let mut current = task.stack;
+        let tab_entity = loop {
+            match nodes.get(current) {
+                Ok((Some(_), ..)) => break Some(current),
+                Ok((None, _, Some(parent))) => current = parent.parent(),
+                _ => break None,
             }
         };
-        let cwd_missing = stored_cwd.as_os_str().is_empty();
-        let cwd = if cwd_missing { default_cwd } else { stored_cwd };
-        if cwd_missing {
-            let change = Mutation::change_workspace(cwd.clone());
-            commands.queue(SessionMutationRequest::local(id.clone(), change));
+        if let Some(tab_entity) = tab_entity
+            && let Ok((tab, workspace, _)) = nodes.get_mut(tab_entity)
+        {
+            let cwd_text = cwd.to_string_lossy().into_owned();
+            if let Some(mut tab) = tab {
+                tab.startup_dir = Some(cwd_text.clone());
+            }
+            if let Some(mut workspace) = workspace {
+                workspace.project_dir.clone_from(&cwd_text);
+            } else {
+                commands.entity(tab_entity).insert(TabWorkspace {
+                    project_dir: cwd_text,
+                });
+            }
         }
-        workspace.bind(task.stack, &cwd, &mut commands);
-        if resume.is_some() && !has_history {
-            commands.entity(s).insert(Loading);
+        if agent.resume.is_some() && !agent.has_history {
+            commands.entity(open.session).insert(Loading);
         }
-        sessions.enqueue_initial_prompt(s, task.stack, &mut commands);
-        let transition = workspace.transition_webview(task);
-        let setup = route == Route::Setup;
-        let target_view = if setup {
-            transition.or_else(|| surfaces.setup_view(task.stack))
-        } else {
-            transition
+        if let Ok((prompt, attachments)) = pending.get(task.stack) {
+            let files = attachments.map(|a| a.0.clone()).unwrap_or_default();
+            if !prompt.0.trim().is_empty() || !files.is_empty() {
+                if let Some(title) = AgentConversationTitle::from_prompt(&prompt.0) {
+                    commands.entity(open.session).insert((title, TitlePending));
+                }
+                queues.enqueue(open.session, prompt.0.clone(), files, false);
+                commands
+                    .entity(task.stack)
+                    .remove::<(PendingPrompt, PendingPromptAttachments)>();
+            }
+        }
+    }
+}
+
+fn active_sessions(
+    tasks: Populated<
+        (
+            Entity,
+            &PageOpenTask,
+            &ResolvedSessionOpen,
+            &ResolvedSessionAgent,
+        ),
+        ReadyPageOpen,
+    >,
+    transitions: Query<&StartInlineTransition>,
+    mut commands: Commands,
+) {
+    for (entity, task, open, agent) in &tasks {
+        let Some(anchor) = agent.active_anchor else {
+            continue;
         };
-        let (url, title) = if setup {
-            let args = [("agent", TranslationValue::String(&agent_name))];
+        let transition = transitions
+            .get(task.stack)
+            .ok()
+            .filter(|_| {
+                vmux_api::VmuxRoute::parse(&task.url)
+                    .is_some_and(|route| route.supports_inline_transition())
+            })
+            .map(|t| t.webview);
+        let (url, title) = if open.setup {
+            let args = [("agent", TranslationValue::String(&agent.agent_name))];
             (
                 Route::Setup.url("vmux"),
                 translate_with("onboarding-setup-agent", &args),
             )
         } else {
-            (Route::Session(id).url("vmux"), session_name)
+            (
+                Route::Session(open.id.clone()).url("vmux"),
+                agent.session_name.clone(),
+            )
         };
-        let icon = icon.map(PageIcon::favicon).unwrap_or_default();
-        surfaces.open_session_view(
-            task,
-            (s, anchor, setup),
-            (url, title, icon),
-            target_view,
-            &mut commands,
-        );
-        commands.entity(entity).insert(PageOpenHandled);
+        commands.trigger(AcquireSessionSurface {
+            stack: task.stack,
+            navigation: task.id,
+            transition_webview: transition,
+            url,
+            title,
+            icon: agent
+                .icon
+                .clone()
+                .map(PageIcon::favicon)
+                .unwrap_or_default(),
+            session: open.session,
+            anchor,
+            setup: open.setup,
+        });
+        commands
+            .entity(entity)
+            .remove::<(
+                ResolvedSessionOpen,
+                ResolvedSessionCwd,
+                ResolvedSessionAgent,
+            )>()
+            .insert(PageOpenHandled);
         if let Some(webview) = transition {
             commands
                 .entity(webview)
@@ -333,78 +312,75 @@ fn active_sessions(
 }
 
 fn cold_sessions(
-    tasks: Populated<(Entity, &PageOpenTask, Has<PageRestore>), ReadyPageOpen>,
-    workspace: AgentPageOpenWorkspace,
-    sessions: SessionOpener,
-    surfaces: PageSurfaceOpener,
+    tasks: Populated<
+        (
+            Entity,
+            &PageOpenTask,
+            &ResolvedSessionOpen,
+            &ResolvedSessionCwd,
+            &ResolvedSessionAgent,
+        ),
+        ReadyPageOpen,
+    >,
+    transitions: Query<&StartInlineTransition>,
+    pending: Query<(&PendingPrompt, Option<&PendingPromptAttachments>)>,
+    children: Query<&Children>,
+    setup_views: Query<(), With<SetupView>>,
     mut commands: Commands,
 ) {
-    for (entity, task, restoring) in &tasks {
-        if !workspace.matches_navigation(task) {
+    for (entity, task, open, default_cwd, agent) in &tasks {
+        if agent.active_anchor.is_some() {
             continue;
         }
-        let Some(route) = Route::parse(&task.url) else {
-            continue;
-        };
-        let Some(id) = sessions.target_session(task, &route) else {
-            continue;
-        };
-        let Some((session_entity, _, name, stored_cwd, agent, resume, active, kind, psid, retry)) =
-            sessions.sessions.iter().find(|(_, c, ..)| *c == &id)
-        else {
-            commands.entity(entity).insert(PageOpenError {
-                message: format!("Session '{}' was not found", id.0),
-            });
-            continue;
-        };
-        if active.is_some() && !retry {
-            continue;
-        }
-        let default_cwd = match workspace.default_cwd(task, restoring, &route) {
-            Ok(cwd) => cwd,
-            Err(message) => {
-                commands.entity(entity).insert(PageOpenError { message });
-                continue;
-            }
-        };
-        let (agent_id, agent_name, icon, resume, _) = match sessions.resolve_agent_and_resume(
-            session_entity,
-            agent,
-            resume,
-            kind.zip(psid),
-        ) {
-            Ok(resolved) => resolved,
-            Err(message) => {
-                commands.entity(entity).insert(PageOpenError { message });
-                continue;
-            }
-        };
-        let cwd = if stored_cwd.0.as_os_str().is_empty() {
-            default_cwd
+        let cwd = if agent.stored_cwd.as_os_str().is_empty() {
+            default_cwd.0.clone()
         } else {
-            stored_cwd.0.clone()
+            agent.stored_cwd.clone()
         };
-        let prompt = sessions.take_deferred_prompt(task.stack, &mut commands);
+        let (text, attachments) = match pending.get(task.stack) {
+            Ok((p, a)) => (
+                Some(p.0.clone()),
+                a.map(|a| a.0.clone()).unwrap_or_default(),
+            ),
+            Err(_) => (None, Vec::new()),
+        };
+        commands
+            .entity(task.stack)
+            .remove::<(PendingPrompt, PendingPromptAttachments)>();
+        let prompt = DeferredAttachmentPrompt { text, attachments };
         let operation = commands
             .spawn((
                 AcpAgentAttachment::new(
-                    (session_entity, task.stack),
-                    agent_id,
-                    name.as_str(),
-                    agent_name,
-                    id.0,
+                    (open.session, task.stack),
+                    agent.agent_id.clone(),
+                    agent.session_name.as_str(),
+                    agent.agent_name.clone(),
+                    open.id.0.clone(),
                     cwd,
-                    icon,
-                    resume,
+                    agent.icon.clone(),
+                    agent.resume.clone(),
                 ),
                 PageNavigation(task.id),
                 prompt,
                 EntityTarget::<PageOpenTask>::new(entity),
             ))
             .id();
-        let transition_webview = workspace.transition_webview(task);
-        let target_webview = if route == Route::Setup {
-            transition_webview.or_else(|| surfaces.setup_view(task.stack))
+        let transition_webview = transitions
+            .get(task.stack)
+            .ok()
+            .map(|transition| transition.webview)
+            .filter(|_| {
+                vmux_api::VmuxRoute::parse(&task.url)
+                    .is_some_and(|route| route.supports_inline_transition())
+            });
+        let target_webview = if open.setup {
+            transition_webview.or_else(|| {
+                children
+                    .get(task.stack)
+                    .ok()?
+                    .iter()
+                    .find(|child| setup_views.contains(*child))
+            })
         } else {
             transition_webview
         };
@@ -413,7 +389,14 @@ fn cold_sessions(
                 .entity(operation)
                 .insert(EntityTarget::<SessionView>::new(webview));
         }
-        commands.entity(entity).insert(PageOpenDeferred);
+        commands
+            .entity(entity)
+            .remove::<(
+                ResolvedSessionOpen,
+                ResolvedSessionCwd,
+                ResolvedSessionAgent,
+            )>()
+            .insert(PageOpenDeferred);
     }
 }
 
@@ -423,12 +406,17 @@ mod tests {
 
     use super::*;
     use crate::host::attachment::DeferredAttachmentPrompt;
+    use crate::host::navigation::resolve::ResolvePlugin;
 
     #[test]
     fn deferred_attachment_owns_the_initial_prompt() {
         let mut app = App::new();
         app.insert_resource(bevy_time::Time::<()>::default())
-            .add_systems(Update, cold_sessions);
+            .configure_sets(
+                Update,
+                (OpenPhase::Static, OpenPhase::Resolve, OpenPhase::Session).chain(),
+            )
+            .add_plugins((ResolvePlugin, OpenPlugin));
         app.world_mut()
             .spawn(vmux_contract::space::SpaceWorkspaces::default());
         app.world_mut().spawn(crate::AgentSettings {
@@ -458,10 +446,13 @@ mod tests {
         ));
         let tab = app
             .world_mut()
-            .spawn(vmux_contract::layout::tab::Tab {
-                startup_dir: Some("/tmp".into()),
-                ..Default::default()
-            })
+            .spawn((
+                vmux_contract::layout::tab::Tab {
+                    startup_dir: Some("/tmp".into()),
+                    ..Default::default()
+                },
+                vmux_contract::layout::tab::TabDirDecided,
+            ))
             .id();
         let nav = vmux_ecs::PageOpenId::new();
         let stack = app

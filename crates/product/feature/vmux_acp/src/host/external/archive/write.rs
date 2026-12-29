@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_contract::session::provider::{ArchiveWrite, ArchiveWritten, Source};
+use vmux_contract::session::provider::{ArchiveWrite, ArchiveWritten, NativeContext, Source};
 use vmux_contract::session::{
     ArchiveState, ProviderArchiveCompleted, ProviderArchiveWriteRequest, ProviderKind,
     ProviderSessionId,
@@ -9,8 +9,9 @@ use vmux_ecs::EntityTarget;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_job::{BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, Lane};
 
-use super::{ContextReads, RefreshRequested, StorageReads};
-use crate::host::external::{ExternalPhase, SourceKind, codex};
+use super::RefreshRequested;
+use crate::host::acp::environment::{AcpEnvConfig, ProcessAcpEnv};
+use crate::host::external::{ExternalPhase, SourceKind, SourcePaths, codex};
 
 pub(super) struct ArchiveRetryDeadline;
 
@@ -25,7 +26,7 @@ impl Plugin for WritePlugin {
         .add_observer(cancel)
         .add_systems(
             Update,
-            (retire_contexts, finish, write)
+            (retire_contexts, finish, accept_writes, start_queued)
                 .chain()
                 .in_set(ExternalPhase::ArchiveWrite),
         );
@@ -66,62 +67,31 @@ struct QueuedWrite {
     attempt: &'static WriteAttempt,
 }
 
-fn write(
-    storage: StorageReads,
-    mut requests: MessageReader<ProviderArchiveWriteRequest>,
-    tasks: Query<(), With<WriteInFlight>>,
-    queued: Query<
-        QueuedWrite,
-        (
-            Without<WriteInFlight>,
-            Without<Retired>,
-            Without<Deadline<ArchiveRetryDeadline>>,
-        ),
-    >,
+fn accept_writes(
+    paths: Option<Single<&SourcePaths>>,
+    env: Option<Res<AcpEnvConfig>>,
+    sources: Query<(Entity, &SourceKind), With<Source>>,
+    profiles: Query<vmux_profile::ActiveProfileQuery>,
+    mut requests: PopulatedMessageReader<ProviderArchiveWriteRequest>,
     mut completed: MessageWriter<ProviderArchiveCompleted>,
     mut commands: Commands,
-    mut submit: BlockingSubmit,
 ) {
-    let paths = storage.paths();
-    let mut source = storage.source(SourceKind::Codex);
-    let mut running = !tasks.is_empty();
-    if !running {
-        let mut next = None;
-        for item in &queued {
-            if *item.state != vmux_ecs::OperationState::Pending
-                || storage
-                    .sources
-                    .get(vmux_ecs::EntityTargetOps(*item.parent).entity())
-                    .is_err()
-            {
-                continue;
-            }
-            let priority = (item.request.revision, item.entity);
-            if next.is_none_or(|previous| priority < previous) {
-                next = Some(priority);
-            }
-        }
-        if let Some((_, entity)) = next {
-            let item = queued.get(entity).expect("queued archive operation");
-            let root = item.root.0.clone();
-            let sid = item.id.0.clone();
-            let archived = item.request.archived;
-            if submit.spawn(entity, Lane::Short, move || {
-                ArchiveWriteOutcome(Some(codex::Reader::at(&root).set_archive(&sid, archived)))
-            }) {
-                commands.entity(entity).insert((
-                    vmux_ecs::OperationState::Running,
-                    WriteInFlight,
-                    WriteAttempt {
-                        count: item.attempt.count + 1,
-                    },
-                ));
-                running = true;
-            }
-        }
-    }
+    let resolved_paths = paths.as_ref().map(|paths| (***paths).clone()).or_else(|| {
+        let env = env
+            .as_deref()
+            .cloned()
+            .unwrap_or_else(|| AcpEnvConfig::from(ProcessAcpEnv));
+        SourcePaths::try_from(&env).ok()
+    });
+    let mut source = sources
+        .iter()
+        .find_map(|(entity, kind)| (*kind == SourceKind::Codex).then_some(entity));
+    let current = profiles.single().ok();
     for request in requests.read() {
-        let Some(paths) = paths.as_ref().filter(|_| request.kind.0 == "acp:codex") else {
+        let Some(paths) = resolved_paths
+            .as_ref()
+            .filter(|_| request.kind.0 == "acp:codex")
+        else {
             completed.write(ProviderArchiveCompleted {
                 kind: request.kind.clone(),
                 id: request.id.clone(),
@@ -139,38 +109,74 @@ fn write(
                 entity
             }
         };
-        let operation = commands
-            .spawn((
-                ArchiveWrite {
-                    archived: request.archived,
-                    revision: request.revision,
-                },
-                request.kind.clone(),
-                request.id.clone(),
-                EntityTarget::<Source>::new(source_entity),
-                vmux_ecs::Cwd(paths.codex.clone()),
-                WriteAttempt::default(),
-                vmux_ecs::OperationRetained,
-                storage.context(),
-                vmux_ecs::OperationBundle::try_new("provider archive")
-                    .expect("archive operation kind"),
-            ))
-            .id();
-        if !running {
-            let root = paths.codex.clone();
-            let sid = request.id.0.clone();
-            let archived = request.archived;
-            if submit.spawn(operation, Lane::Short, move || {
-                ArchiveWriteOutcome(Some(codex::Reader::at(&root).set_archive(&sid, archived)))
-            }) {
-                commands.entity(operation).insert((
-                    vmux_ecs::OperationState::Running,
-                    WriteInFlight,
-                    WriteAttempt { count: 1 },
-                ));
-                running = true;
-            }
+        let context = NativeContext::capture(
+            current.as_ref().map(|profile| profile.entity),
+            current.as_ref().map(|profile| &profile.profile.0),
+            current.as_ref().map(|profile| &profile.directories.0),
+        );
+        commands.spawn((
+            ArchiveWrite {
+                archived: request.archived,
+                revision: request.revision,
+            },
+            request.kind.clone(),
+            request.id.clone(),
+            EntityTarget::<Source>::new(source_entity),
+            vmux_ecs::Cwd(paths.codex.clone()),
+            WriteAttempt::default(),
+            vmux_ecs::OperationRetained,
+            context,
+            vmux_ecs::OperationBundle::try_new("provider archive").expect("archive operation kind"),
+        ));
+    }
+}
+
+fn start_queued(
+    sources: Query<(), With<Source>>,
+    tasks: Query<(), With<WriteInFlight>>,
+    queued: Query<
+        QueuedWrite,
+        (
+            Without<WriteInFlight>,
+            Without<Retired>,
+            Without<Deadline<ArchiveRetryDeadline>>,
+        ),
+    >,
+    mut commands: Commands,
+    mut submit: BlockingSubmit,
+) {
+    if !tasks.is_empty() {
+        return;
+    }
+    let mut next = None;
+    for item in &queued {
+        if *item.state != vmux_ecs::OperationState::Pending
+            || !sources.contains(vmux_ecs::EntityTargetOps(*item.parent).entity())
+        {
+            continue;
         }
+        let priority = (item.request.revision, item.entity);
+        if next.is_none_or(|previous| priority < previous) {
+            next = Some(priority);
+        }
+    }
+    let Some((_, entity)) = next else {
+        return;
+    };
+    let item = queued.get(entity).expect("queued archive operation");
+    let root = item.root.0.clone();
+    let sid = item.id.0.clone();
+    let archived = item.request.archived;
+    if submit.spawn(entity, Lane::Short, move || {
+        ArchiveWriteOutcome(Some(codex::Reader::at(&root).set_archive(&sid, archived)))
+    }) {
+        commands.entity(entity).insert((
+            vmux_ecs::OperationState::Running,
+            WriteInFlight,
+            WriteAttempt {
+                count: item.attempt.count + 1,
+            },
+        ));
     }
 }
 
@@ -232,7 +238,7 @@ fn retire_contexts(
         &ProviderKind,
         &ProviderSessionId,
         &vmux_ecs::OperationState,
-        Option<&vmux_contract::session::provider::NativeContext>,
+        Option<&NativeContext>,
         Has<WriteInFlight>,
         Has<Deadline<ArchiveRetryDeadline>>,
         Has<NativeDrained>,
@@ -254,7 +260,7 @@ fn retire_contexts(
         if sources.contains(vmux_ecs::EntityTargetOps(*source).entity())
             && context.is_none_or(|context| {
                 *context
-                    == vmux_contract::session::provider::NativeContext::capture(
+                    == NativeContext::capture(
                         current.as_ref().map(|profile| profile.entity),
                         current.as_ref().map(|profile| &profile.profile.0),
                         current.as_ref().map(|profile| &profile.directories.0),
@@ -294,6 +300,7 @@ struct CompletedWrite {
     outcome: Option<&'static mut ArchiveWriteOutcome>,
     failed: Option<&'static BlockingTaskFailed<ArchiveWriteOutcome>>,
     attempt: &'static WriteAttempt,
+    context: Option<&'static NativeContext>,
     retired: Has<Retired>,
 }
 
@@ -306,11 +313,13 @@ fn finish(
         )>,
     >,
     clock: Option<Res<Clock>>,
-    current: ContextReads,
+    sources: Query<(), With<Source>>,
+    profiles: Query<vmux_profile::ActiveProfileQuery>,
     mut observations: MessageWriter<ArchiveWritten>,
     mut completed: MessageWriter<ProviderArchiveCompleted>,
     mut commands: Commands,
 ) {
+    let active_profile = profiles.single().ok();
     for mut item in &mut tasks {
         let operation = item.operation;
         let result = match (item.outcome.as_deref_mut(), item.failed) {
@@ -331,8 +340,19 @@ fn finish(
             ArchiveWriteOutcome,
             BlockingTaskFailed<ArchiveWriteOutcome>,
         )>();
+        let source = vmux_ecs::EntityTargetOps(*item.parent).entity();
         let current = !item.retired
-            && current.matches(operation, vmux_ecs::EntityTargetOps(*item.parent).entity());
+            && sources.contains(source)
+            && item.context.is_none_or(|context| {
+                *context
+                    == NativeContext::capture(
+                        active_profile.as_ref().map(|profile| profile.entity),
+                        active_profile.as_ref().map(|profile| &profile.profile.0),
+                        active_profile
+                            .as_ref()
+                            .map(|profile| &profile.directories.0),
+                    )
+            });
         if current
             && let Err(error) = &result
             && error.retryable

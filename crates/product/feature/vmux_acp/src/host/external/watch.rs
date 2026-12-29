@@ -2,7 +2,6 @@ use std::collections::{HashMap, HashSet};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_contract::session::provider::{
     Capability as CatalogCapability, Entries as ProviderEntries, Source as CatalogSource,
 };
@@ -33,12 +32,14 @@ pub(super) struct WatchPlugin;
 
 impl Plugin for WatchPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.add_message::<ActivationPlan>().add_systems(
             Update,
             (
                 (mark_activation_dirty, mark_removal_activation_dirty)
                     .in_set(ExternalPhase::MarkDirty),
-                activate.in_set(ExternalPhase::Activate),
+                (plan_activation, apply_activation)
+                    .chain()
+                    .in_set(ExternalPhase::Activate),
                 forward_events.in_set(ExternalPhase::ForwardEvents),
                 watch.in_set(ExternalPhase::Watch),
             ),
@@ -46,97 +47,15 @@ impl Plugin for WatchPlugin {
     }
 }
 
-#[derive(SystemParam)]
-struct RuntimeActivation<'w, 's> {
-    runtime: Query<'w, 's, (Entity, &'static mut Runtime, &'static SourcePaths)>,
-    source_entries: Query<'w, 's, (Entity, &'static SourceKind), With<CatalogSource>>,
-    env: Option<Res<'w, AcpEnvConfig>>,
-    wake: Option<Res<'w, JobWake>>,
-    commands: Commands<'w, 's>,
+#[derive(Message)]
+struct ActivationPlan {
+    sources: HashSet<SourceKind>,
+    watch_codex_activity: bool,
+    manager: bool,
+    conversation_paths: HashSet<ConversationTarget>,
 }
 
-impl RuntimeActivation<'_, '_> {
-    fn queue_source(&mut self, kind: SourceKind) {
-        let entity = self
-            .source_entries
-            .iter()
-            .find(|(_, found)| **found == kind)
-            .map(|(entity, _)| entity)
-            .unwrap_or_else(|| self.commands.spawn(kind.bundle()).id());
-        self.commands
-            .entity(entity)
-            .insert((ScanRequested, CatalogCapability::Pending));
-    }
-
-    fn apply(
-        &mut self,
-        sources: HashSet<SourceKind>,
-        watch_codex_activity: bool,
-        manager: bool,
-        conversation_paths: HashSet<ConversationTarget>,
-    ) {
-        if sources.is_empty() && !watch_codex_activity && conversation_paths.is_empty() {
-            for (entity, _, _) in &mut self.runtime {
-                self.commands.entity(entity).despawn();
-            }
-            return;
-        }
-        if let Ok((_, mut runtime, _)) = self.runtime.single_mut() {
-            if let Some(watch) = &mut runtime.conversation_watch {
-                watch.set_paths(conversation_paths);
-            }
-            if runtime.sources != sources
-                || runtime.watch_codex_activity != watch_codex_activity
-                || runtime.manager != manager
-            {
-                let requested = sources
-                    .difference(&runtime.sources)
-                    .copied()
-                    .collect::<HashSet<_>>();
-                runtime.sources = sources;
-                runtime.watch_codex_activity = watch_codex_activity;
-                runtime.manager = manager;
-                runtime.watches_dirty = true;
-                for source in requested {
-                    self.queue_source(source);
-                }
-            }
-            return;
-        }
-        let env = self
-            .env
-            .as_deref()
-            .cloned()
-            .unwrap_or_else(|| AcpEnvConfig::from(ProcessAcpEnv));
-        let Ok(paths) = SourcePaths::try_from(&env) else {
-            return;
-        };
-        let wake = self.wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-        let (sender, receiver) = match wake {
-            Some(waker) => ChannelSender::unbounded_with_waker(waker),
-            None => ChannelSender::unbounded(),
-        };
-        let mut conversation_watch = ConversationWatch::start(sender);
-        conversation_watch.set_paths(conversation_paths);
-        let runtime = Runtime {
-            conversation_rx: receiver,
-            pending_changes: SourceChanges::default(),
-            watched: HashMap::new(),
-            watches_dirty: true,
-            sources: sources.clone(),
-            watch_codex_activity,
-            manager,
-            conversation_watch: Some(conversation_watch),
-        };
-        self.commands
-            .spawn((Name::new("ACP provider session catalog"), runtime, paths));
-        for source in sources {
-            self.queue_source(source);
-        }
-    }
-}
-
-fn activate(
+fn plan_activation(
     manager_activity: Activity<SessionManagerView>,
     acp: ProviderEntries,
     view_targets: SessionViews,
@@ -153,7 +72,7 @@ fn activate(
         With<Session>,
     >,
     mut dirty: Single<&mut ActivationDirty>,
-    mut activation: RuntimeActivation,
+    mut plans: MessageWriter<ActivationPlan>,
 ) {
     if !dirty.0 {
         return;
@@ -208,7 +127,99 @@ fn activate(
             }
         }
     }
-    activation.apply(sources, watch_codex_activity, manager, conversation_paths);
+    plans.write(ActivationPlan {
+        sources,
+        watch_codex_activity,
+        manager,
+        conversation_paths,
+    });
+}
+
+fn apply_activation(
+    mut plans: PopulatedMessageReader<ActivationPlan>,
+    mut runtime: Query<(Entity, &mut Runtime, &SourcePaths)>,
+    source_entries: Query<(Entity, &SourceKind), With<CatalogSource>>,
+    env: Option<Res<AcpEnvConfig>>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
+    let Some(plan) = plans.read().last() else {
+        return;
+    };
+    let sources = plan.sources.clone();
+    let watch_codex_activity = plan.watch_codex_activity;
+    let manager = plan.manager;
+    let conversation_paths = plan.conversation_paths.clone();
+    if sources.is_empty() && !watch_codex_activity && conversation_paths.is_empty() {
+        for (entity, _, _) in &mut runtime {
+            commands.entity(entity).despawn();
+        }
+        return;
+    }
+    if let Ok((_, mut active, _)) = runtime.single_mut() {
+        if let Some(watch) = &mut active.conversation_watch {
+            watch.set_paths(conversation_paths);
+        }
+        if active.sources != sources
+            || active.watch_codex_activity != watch_codex_activity
+            || active.manager != manager
+        {
+            let requested = sources
+                .difference(&active.sources)
+                .copied()
+                .collect::<HashSet<_>>();
+            active.sources = sources;
+            active.watch_codex_activity = watch_codex_activity;
+            active.manager = manager;
+            active.watches_dirty = true;
+            for kind in requested {
+                let entity = source_entries
+                    .iter()
+                    .find(|(_, found)| **found == kind)
+                    .map(|(entity, _)| entity)
+                    .unwrap_or_else(|| commands.spawn(kind.bundle()).id());
+                commands
+                    .entity(entity)
+                    .insert((ScanRequested, CatalogCapability::Pending));
+            }
+        }
+        return;
+    }
+    let env = env
+        .as_deref()
+        .cloned()
+        .unwrap_or_else(|| AcpEnvConfig::from(ProcessAcpEnv));
+    let Ok(paths) = SourcePaths::try_from(&env) else {
+        return;
+    };
+    let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
+    let (sender, receiver) = match wake {
+        Some(waker) => ChannelSender::unbounded_with_waker(waker),
+        None => ChannelSender::unbounded(),
+    };
+    let mut conversation_watch = ConversationWatch::start(sender);
+    conversation_watch.set_paths(conversation_paths);
+    let active = Runtime {
+        conversation_rx: receiver,
+        pending_changes: SourceChanges::default(),
+        watched: HashMap::new(),
+        watches_dirty: true,
+        sources: sources.clone(),
+        watch_codex_activity,
+        manager,
+        conversation_watch: Some(conversation_watch),
+    };
+    commands.spawn((Name::new("ACP provider session catalog"), active, paths));
+    for kind in sources {
+        let entity = source_entries
+            .iter()
+            .find(|(_, found)| **found == kind)
+            .map(|(entity, _)| entity)
+            .unwrap_or_else(|| commands.spawn(kind.bundle()).id());
+        commands
+            .entity(entity)
+            .insert((ScanRequested, CatalogCapability::Pending));
+    }
 }
 
 fn mark_activation_dirty(

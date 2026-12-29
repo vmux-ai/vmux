@@ -9,7 +9,7 @@ crates/product/feature/vmux_account/src/sync_runtime/inventory.rs|2
 crates/product/feature/vmux_acp/src/acp/transport/terminal.rs|5
 crates/product/feature/vmux_acp/src/approval.rs|4
 crates/product/feature/vmux_acp/src/approval/receipts.rs|3
-crates/product/feature/vmux_acp/src/approval/sync.rs|10
+crates/product/feature/vmux_acp/src/approval/sync.rs|8
 crates/product/feature/vmux_acp/src/host/acp/install.rs|1
 crates/product/feature/vmux_acp/src/host/acp/installed.rs|2
 crates/product/feature/vmux_acp/src/host/acp/inventory.rs|1

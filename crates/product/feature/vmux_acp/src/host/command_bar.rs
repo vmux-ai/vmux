@@ -113,11 +113,12 @@ fn publish(
                     shortcut: String::new(),
                     prompt_target: true,
                     startup: false,
-                    is_local: crate::host::local_models::LocalAgentPolicy::is_local_config(
-                        &agent.id,
+                    is_local: crate::host::local_models::LocalAgentAllowed::from((
+                        agent.id.as_str(),
                         None,
                         env.as_deref(),
-                    ),
+                    ))
+                    .0,
                     ..Default::default()
                 },
             },

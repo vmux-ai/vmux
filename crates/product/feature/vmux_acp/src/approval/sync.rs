@@ -4,6 +4,7 @@ use bevy_ecs::system::RunSystemOnce;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use tracing::warn;
+use vmux_contract::session::AgentId;
 use vmux_ecs::{
     Active, BaseRevision, Cwd, EntityTarget, Operation, OperationBundle, OperationState, Revision,
 };
@@ -11,10 +12,10 @@ use vmux_job::{BlockingTaskFailed, JobSet};
 
 use super::codec::{Codec, Content};
 use super::jobs::{
-    ApprovalJobsPlugin, FileIoOutcome, FileJob, PendingFileIo, PendingScopeResolve, ResolvedScope,
-    ScopeJob, ScopeResolveOutcome,
+    ApprovalJobsPlugin, FileIoOutcome, FileJob, FlushRead, PendingFileIo, PendingScopeResolve,
+    ResolvedScope, ScopeJob, ScopeResolveOutcome,
 };
-use super::{File, Loaded, PendingScope, Reconcile, Records, Saved, Scoped};
+use super::{Agent, File, Grant, Loaded, PendingScope, Reconcile, Saved, Scope, Scoped};
 
 pub(crate) struct ApprovalSyncPlugin;
 
@@ -104,7 +105,9 @@ fn scope(
 }
 
 fn write(
-    grants: Records,
+    agents: Query<(&ChildOf, &AgentId), With<Agent>>,
+    scopes: Query<(&ChildOf, &Scope, &Name)>,
+    rules: Query<(&ChildOf, &Name), With<Grant>>,
     requests: Query<&PendingScope>,
     mut files: Query<(Entity, &mut File, &Revision, &BaseRevision)>,
     wake: Option<Res<vmux_ecs::JobWake>>,
@@ -129,7 +132,22 @@ fn write(
         let Some(path) = state.path.clone() else {
             continue;
         };
-        let bytes = match Vec::try_from(Codec::from(grants.records(file))) {
+        let mut records = Vec::new();
+        for (parent, name) in &rules {
+            let Ok((parent, scope, directory)) = scopes.get(parent.parent()) else {
+                continue;
+            };
+            if scope.session.is_some() {
+                continue;
+            }
+            let Ok((parent, agent)) = agents.get(parent.parent()) else {
+                continue;
+            };
+            if parent.parent() == file {
+                records.push((agent.0.as_str(), directory.as_str(), name.as_str()));
+            }
+        }
+        let bytes = match Vec::try_from(Codec::from(records)) {
             Ok(bytes) => bytes,
             Err(error) => {
                 state.write_failed = true;
@@ -362,9 +380,8 @@ impl Command for FlushFile {
             path,
             deadline,
         } = self;
-        let dirty = world.get::<Revision>(file).map(|revision| revision.0)
-            != world.get::<BaseRevision>(file).map(|saved| saved.0);
-        if !dirty {
+        if world.get::<Revision>(file).map(|r| r.0) == world.get::<BaseRevision>(file).map(|s| s.0)
+        {
             return;
         }
         let pending = [
@@ -386,9 +403,28 @@ impl Command for FlushFile {
         if read.is_err() {
             return;
         }
-        let bytes = match world.run_system_once(move |grants: Records| {
-            Vec::try_from(Codec::from(grants.records(file)))
-        }) {
+        let bytes = match world.run_system_once(
+            move |agents: Query<(&ChildOf, &AgentId), With<Agent>>,
+                  scopes: Query<(&ChildOf, &Scope, &Name)>,
+                  rules: Query<(&ChildOf, &Name), With<Grant>>| {
+                let records: Vec<_> = rules
+                    .iter()
+                    .filter_map(|(parent, name)| {
+                        let (parent, scope, directory) = scopes.get(parent.parent()).ok()?;
+                        let (parent, agent) = scope
+                            .session
+                            .is_none()
+                            .then(|| agents.get(parent.parent()).ok())??;
+                        (parent.parent() == file).then_some((
+                            agent.0.as_str(),
+                            directory.as_str(),
+                            name.as_str(),
+                        ))
+                    })
+                    .collect();
+                Vec::try_from(Codec::from(records))
+            },
+        ) {
             Ok(Ok(bytes)) => bytes,
             Ok(Err(error)) => {
                 warn!("approval exit encoding failed: {error}");
@@ -411,96 +447,26 @@ impl Command for FlushFile {
             ))
             .id();
         world.get_mut::<File>(file).unwrap().write = Some(operation);
-        match Content::try_from((
+        let (fingerprint, result, state) = match Content::try_from((
             &FileJob::write(path, bytes, fingerprint),
             deadline,
             &vmux_job::CancelToken::none(),
         )) {
-            Ok(Content::Written(fingerprint)) => {
-                world.write_message(Saved {
-                    file,
-                    operation,
-                    revision,
-                    fingerprint: Some(fingerprint),
-                    result: Ok(()),
-                });
-                world.run_schedule(Reconcile);
-                world
-                    .entity_mut(operation)
-                    .insert(OperationState::Succeeded);
-            }
+            Ok(Content::Written(fp)) => (Some(fp), Ok(()), OperationState::Succeeded),
             Err(error) => {
-                world.write_message(Saved {
-                    file,
-                    operation,
-                    revision,
-                    fingerprint: None,
-                    result: Err(error.clone()),
-                });
-                world.run_schedule(Reconcile);
-                world.entity_mut(operation).insert(OperationState::Failed);
                 warn!("approval exit write failed: {error}");
+                (None, Err(error), OperationState::Failed)
             }
-            _ => {}
-        }
-    }
-}
-
-struct FlushRead {
-    file: Entity,
-    path: PathBuf,
-    deadline: Instant,
-}
-
-impl Command for FlushRead {
-    type Out = Result<(), std::io::Error>;
-
-    fn apply(self, world: &mut World) -> Result<(), std::io::Error> {
-        let Self {
+            _ => return,
+        };
+        world.write_message(Saved {
             file,
-            path,
-            deadline,
-        } = self;
-        let operation = world
-            .spawn((
-                OperationBundle::try_new("approval.exit-read")
-                    .unwrap()
-                    .running(),
-                EntityTarget::<File>::new(file),
-            ))
-            .id();
-        world.get_mut::<File>(file).unwrap().read = Some(operation);
-        match Content::try_from((
-            &FileJob::read(path),
-            deadline,
-            &vmux_job::CancelToken::none(),
-        )) {
-            Ok(Content::Read {
-                records,
-                fingerprint,
-            }) => {
-                world.write_message(Loaded {
-                    file,
-                    operation,
-                    fingerprint,
-                    result: Ok(records),
-                });
-                world.run_schedule(Reconcile);
-                world.despawn(operation);
-                Ok(())
-            }
-            Err(error) => {
-                world.write_message(Loaded {
-                    file,
-                    operation,
-                    fingerprint: None,
-                    result: Err(error.clone()),
-                });
-                world.run_schedule(Reconcile);
-                warn!("approval exit read failed: {error}");
-                Err(std::io::Error::other(error))
-            }
-            _ => Err(std::io::Error::other("unexpected approval read content")),
-        }
+            operation,
+            revision,
+            fingerprint,
+            result,
+        });
+        world.run_schedule(Reconcile);
+        world.entity_mut(operation).insert(state);
     }
 }

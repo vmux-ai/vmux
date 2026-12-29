@@ -1,19 +1,21 @@
-use agent_client_protocol::schema::v1::{ContentBlock, SessionUpdate};
+use agent_client_protocol::schema::v1::SessionUpdate;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use tokio::sync::oneshot;
 use vmux_api::protocol::{
-    AgentFileTouched, AgentPayload, AgentRequest, AgentRequestId, ServiceMessage, SharedEvent,
+    AgentFileTouched, AgentPayload, AgentRequest, AgentRequestId, ServiceMessage,
 };
 use vmux_api::session::{AssistantBlock, Message};
 use vmux_ecs::Order;
 use vmux_ecs::channel::ChannelReceived;
 
-use super::file_touch::FileTouchTracker;
+use super::blocks::BlocksPlugin;
+use super::file_touch::FileTouchPlugin;
+use super::tool_call::ToolCallPlugin;
 use super::{
-    AcpMessage, AcpTranscriptEntry, AcpTranscripts, ApplySessionUpdate, BeginHistoryReplay,
-    EmitFileTouched, EmitProposedDiff, EmitTranscriptSnapshot, FinishHistoryReplay,
-    RecordUserMessage, ResolveApprovalDetails, TranscriptWriter,
+    AcpMessage, AcpProjectionOrder, AcpTranscriptEntry, AcpTranscripts, ApplySessionUpdate,
+    BeginHistoryReplay, EmitFileTouched, EmitProposedDiff, EmitTranscriptSnapshot,
+    FinishHistoryReplay, RecordUserMessage, ResolveApprovalDetails,
 };
 use crate::acp::workspace::WorkspaceLocation;
 use crate::acp::{
@@ -28,7 +30,8 @@ impl Plugin for ObserverPlugin {
         app.add_observer(dispatch_transcript)
             .add_observer(begin_history_replay)
             .add_observer(apply_config_update)
-            .add_observer(apply_session_update)
+            .add_plugins((BlocksPlugin, ToolCallPlugin, FileTouchPlugin))
+            .add_observer(apply_session_info)
             .add_observer(finish_history_replay)
             .add_observer(emit_transcript_snapshot)
             .add_observer(emit_proposed_diff)
@@ -82,12 +85,15 @@ fn dispatch_transcript(
 fn begin_history_replay(
     trigger: On<BeginHistoryReplay>,
     mut sessions: Query<&mut AcpHistoryReplay>,
-    mut transcript: TranscriptWriter,
-    mut touches: FileTouchTracker,
+    entries: Query<(Entity, &ChildOf), With<AcpTranscriptEntry>>,
+    mut commands: Commands,
 ) {
     let session = trigger.event().session;
-    transcript.clear(session);
-    touches.clear(session);
+    for (entity, parent) in &entries {
+        if parent.parent() == session {
+            commands.entity(entity).despawn();
+        }
+    }
     if let Ok(mut replay) = sessions.get_mut(session) {
         replay.active = true;
     }
@@ -96,15 +102,17 @@ fn begin_history_replay(
 fn finish_history_replay(
     trigger: On<FinishHistoryReplay>,
     mut sessions: Query<&mut AcpHistoryReplay>,
-    mut transcript: TranscriptWriter,
-    mut touches: FileTouchTracker,
+    entries: Query<(Entity, &ChildOf), With<AcpTranscriptEntry>>,
     mut commands: Commands,
 ) {
     let session = trigger.event().session;
     let loaded = trigger.event().loaded;
     if !loaded {
-        transcript.clear(session);
-        touches.clear(session);
+        for (entity, parent) in &entries {
+            if parent.parent() == session {
+                commands.entity(entity).despawn();
+            }
+        }
     }
     if let Ok(mut replay) = sessions.get_mut(session) {
         replay.active = false;
@@ -171,97 +179,41 @@ fn apply_config_update(
     }
 }
 
-fn apply_session_update(
+fn apply_session_info(
     trigger: On<ApplySessionUpdate>,
-    mut sessions: Query<(
-        &SessionId,
-        &AcpSessionShared,
-        &AcpHistoryReplay,
-        Option<&mut AcpSessionCwd>,
-    )>,
-    mut transcript: TranscriptWriter,
-    mut touches: FileTouchTracker,
-    mut commands: Commands,
+    mut sessions: Query<(&AcpSessionShared, Option<&mut AcpSessionCwd>)>,
 ) {
     let session = trigger.event().session;
-    let Ok((sid, shared, replay, mut session_cwd)) = sessions.get_mut(session) else {
+    let Ok((shared, mut session_cwd)) = sessions.get_mut(session) else {
         return;
     };
-    let update = trigger.event().update.as_ref();
-    let replay_active = replay.active;
-    match update {
-        SessionUpdate::AgentMessageChunk(chunk) => {
-            if let ContentBlock::Text(text) = &chunk.content {
-                transcript.append_assistant_chunk(session, &text.text, false);
-                if !replay_active {
-                    shared
-                        .0
-                        .emit(ServiceMessage::Shared(SharedEvent::AgentDelta {
-                            sid: sid.0.clone(),
-                            text: text.text.clone(),
-                        }));
-                    commands.trigger(EmitTranscriptSnapshot { session });
+    if let SessionUpdate::SessionInfoUpdate(info) = trigger.event().update.as_ref() {
+        if let Some(title) = info.title.value() {
+            shared.0.publish_session_title(title);
+        }
+        if let Some(worktree) = info.meta.as_ref().and_then(|meta| meta.get("worktree"))
+            && let (Some(name), Some(branch), Some(cwd), Some(workspace_cwd)) = (
+                worktree.get("name").and_then(|value| value.as_str()),
+                worktree.get("branch").and_then(|value| value.as_str()),
+                worktree.get("cwd").and_then(|value| value.as_str()),
+                worktree
+                    .get("workspaceCwd")
+                    .and_then(|value| value.as_str()),
+            )
+            && let Ok(workspace) =
+                WorkspaceLocation::new(name.to_string(), branch.to_string(), cwd, workspace_cwd)
+        {
+            let current_cwd = session_cwd
+                .as_deref()
+                .map(|cwd| cwd.0.clone())
+                .unwrap_or_else(|| shared.0.cwd());
+            if workspace.allowed_from(&current_cwd) {
+                if let Some(session_cwd) = session_cwd.as_deref_mut() {
+                    session_cwd.0 = workspace.working_directory.clone();
                 }
+                shared.0.publish_workspace_change(&workspace);
             }
         }
-        SessionUpdate::UserMessageChunk(chunk) => {
-            if let ContentBlock::Text(text) = &chunk.content {
-                transcript.append_user_chunk(session, &text.text);
-                if !replay_active {
-                    commands.trigger(EmitTranscriptSnapshot { session });
-                }
-            }
-        }
-        SessionUpdate::AgentThoughtChunk(chunk) => {
-            if let ContentBlock::Text(text) = &chunk.content {
-                transcript.append_assistant_chunk(session, &text.text, true);
-                if !replay_active {
-                    commands.trigger(EmitTranscriptSnapshot { session });
-                }
-            }
-        }
-        SessionUpdate::Plan(plan) => {
-            transcript.upsert_plan(session, plan.clone());
-            shared.0.publish_session_plan(plan);
-            if !replay_active {
-                commands.trigger(EmitTranscriptSnapshot { session });
-            }
-        }
-        SessionUpdate::ToolCall(tc) => {
-            transcript.apply_tool_call(session, tc, replay_active, &mut touches);
-        }
-        SessionUpdate::ToolCallUpdate(update) => {
-            transcript.apply_tool_call_update(session, update, replay_active, &mut touches);
-        }
-        SessionUpdate::SessionInfoUpdate(info) => {
-            if let Some(title) = info.title.value() {
-                shared.0.publish_session_title(title);
-            }
-            if let Some(worktree) = info.meta.as_ref().and_then(|meta| meta.get("worktree"))
-                && let (Some(name), Some(branch), Some(cwd), Some(workspace_cwd)) = (
-                    worktree.get("name").and_then(|value| value.as_str()),
-                    worktree.get("branch").and_then(|value| value.as_str()),
-                    worktree.get("cwd").and_then(|value| value.as_str()),
-                    worktree
-                        .get("workspaceCwd")
-                        .and_then(|value| value.as_str()),
-                )
-                && let Ok(workspace) =
-                    WorkspaceLocation::new(name.to_string(), branch.to_string(), cwd, workspace_cwd)
-            {
-                let current_cwd = session_cwd
-                    .as_deref()
-                    .map(|cwd| cwd.0.clone())
-                    .unwrap_or_else(|| shared.0.cwd());
-                if workspace.allowed_from(&current_cwd) {
-                    if let Some(session_cwd) = session_cwd.as_deref_mut() {
-                        session_cwd.0 = workspace.working_directory.clone();
-                    }
-                    shared.0.publish_workspace_change(&workspace);
-                }
-            }
-        }
-        _ => {}
     }
     shared
         .0
@@ -364,14 +316,27 @@ fn resolve_approval_details(
 
 fn record_user_message(
     trigger: On<RecordUserMessage>,
-    mut transcript: TranscriptWriter,
+    mut orders: Query<&mut AcpProjectionOrder>,
     mut commands: Commands,
 ) {
     let event = trigger.event();
-    transcript.spawn_entry(
-        event.session,
-        Message::user_with_attachments(event.text.clone(), event.attachments.clone()),
-    );
+    let order = match orders.get_mut(event.session) {
+        Ok(mut counter) => {
+            let current = counter.0;
+            counter.0 = counter.0.saturating_add(1);
+            Order(current)
+        }
+        Err(_) => Order(0),
+    };
+    commands.spawn((
+        AcpTranscriptEntry,
+        AcpMessage(Message::user_with_attachments(
+            event.text.clone(),
+            event.attachments.clone(),
+        )),
+        order,
+        ChildOf(event.session),
+    ));
     commands.trigger(EmitTranscriptSnapshot {
         session: event.session,
     });

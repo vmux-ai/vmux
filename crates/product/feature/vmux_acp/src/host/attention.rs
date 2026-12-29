@@ -4,20 +4,19 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_time::Real;
 use bevy_time::prelude::*;
+use bevy_window::prelude::*;
 #[cfg(test)]
 use vmux_api::protocol::AgentRequest;
 use vmux_api::protocol::{AgentPayload, AgentTurnEnded, ProcessId};
 use vmux_contract::ComputeFocusSet;
 use vmux_contract::agent::AgentRequestReady;
 #[cfg(test)]
-use vmux_contract::layout::stack::Stack;
-#[cfg(test)]
 use vmux_contract::layout::stack::{ActiveStack, LocalActiveStackBundle};
+use vmux_contract::layout::stack::{FocusedStack, Stack};
 use vmux_contract::notify::{AgentAttention, AgentDoneUnseen, BellReceived, OsNotify};
 use vmux_contract::team::{Agent, Profile};
 use vmux_transport::ServiceMessageSet;
 
-use super::attention_context::AttentionContext;
 #[cfg(test)]
 use crate::host::event::AgentRequestInput;
 use vmux_contract::session::SessionId;
@@ -86,17 +85,24 @@ fn bell(
 fn mark_done(
     mut reader: PopulatedMessageReader<AgentAttention>,
     mut notify: MessageWriter<OsNotify>,
-    context: AttentionContext,
+    windows: Query<&Window, With<bevy_window::PrimaryWindow>>,
+    focused: FocusedStack,
     targets: Query<(
         Option<&Profile>,
         Option<&SessionId>,
         Option<&Agent>,
         Option<&LastAttentionNotified>,
+        Has<Stack>,
+        Option<&ChildOf>,
     )>,
     real_time: Option<Res<Time<Real>>>,
     virtual_time: Option<Res<Time>>,
     mut commands: Commands,
 ) {
+    let foreground = windows
+        .iter()
+        .next()
+        .is_some_and(|window| window.focused && window.visible);
     let now = real_time
         .as_deref()
         .map(Time::elapsed_secs_f64)
@@ -104,10 +110,16 @@ fn mark_done(
         .unwrap_or(0.0);
     let mut notified_this_frame = HashSet::new();
     for att in reader.read() {
-        let Ok((profile, session, agent, last)) = targets.get(att.entity) else {
+        let Ok((profile, session, agent, last, is_stack, child_of)) = targets.get(att.entity)
+        else {
             continue;
         };
-        if context.viewed(att.entity) {
+        let stack = if is_stack {
+            Some(att.entity)
+        } else {
+            child_of.map(ChildOf::parent)
+        };
+        if foreground && focused.stack == stack {
             commands.entity(att.entity).try_remove::<AgentDoneUnseen>();
             continue;
         }
@@ -157,16 +169,17 @@ fn mark_done(
 }
 
 fn clear_done(
-    done: Query<Entity, With<AgentDoneUnseen>>,
+    done: Query<(Entity, Has<Stack>, Option<&ChildOf>), With<AgentDoneUnseen>>,
     previous: Query<Entity, With<PreviouslyFocusedStack>>,
-    context: AttentionContext,
+    windows: Query<&Window, With<bevy_window::PrimaryWindow>>,
+    focused: FocusedStack,
     mut commands: Commands,
 ) {
-    let current = if context.foreground() {
-        context.focused.stack
-    } else {
-        None
-    };
+    let foreground = windows
+        .iter()
+        .next()
+        .is_some_and(|window| window.focused && window.visible);
+    let current = if foreground { focused.stack } else { None };
     let prev = previous.iter().next();
     if current == prev {
         return;
@@ -178,8 +191,13 @@ fn clear_done(
         return;
     };
     commands.entity(stack).insert(PreviouslyFocusedStack);
-    for entity in &done {
-        if context.stack(entity) == Some(stack) {
+    for (entity, is_stack, child_of) in &done {
+        let entity_stack = if is_stack {
+            Some(entity)
+        } else {
+            child_of.map(ChildOf::parent)
+        };
+        if entity_stack == Some(stack) {
             commands.entity(entity).remove::<AgentDoneUnseen>();
         }
     }

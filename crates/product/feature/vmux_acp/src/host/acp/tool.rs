@@ -3,7 +3,6 @@ use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::OperationState;
 use vmux_profile::ActiveProfileQuery;
 use vmux_tool::state::{InstallRequest, OperationKey, UninstallRequest, UpdateRequest};
@@ -11,7 +10,9 @@ use vmux_tool::{
     OperationFinished, OperationSpec, ProviderId, Store, ToolProviderTarget, ToolStoreTarget,
 };
 
-use super::registry::{Catalog, CatalogSource, RegistryAgent};
+#[cfg(test)]
+use super::registry::RegistryAgent;
+use super::registry::{Catalog, CatalogSource};
 
 mod completion;
 mod route;
@@ -84,77 +85,7 @@ struct ConfigurationFor(Entity);
 #[component(storage = "SparseSet")]
 struct Done;
 
-#[derive(SystemParam)]
-struct Context<'w, 's> {
-    profiles: Query<'w, 's, ActiveProfileQuery>,
-    stores: Query<'w, 's, &'static Store>,
-    providers: Query<'w, 's, &'static ProviderId>,
-    catalogs: Query<'w, 's, (Entity, &'static Catalog, &'static CatalogSource)>,
-    policy: Query<'w, 's, &'static crate::policy::AcpRegistryPolicy>,
-    agents: Query<'w, 's, (&'static RegistryAgent, &'static ChildOf)>,
-}
-
-impl Context<'_, '_> {
-    fn catalog(&self) -> Option<(Entity, PathBuf, Entity, &Catalog)> {
-        let current = self.profiles.single().ok()?;
-        let profile = current.entity;
-        let agents = current.directories.0.agents();
-        let (entity, catalog, source) = self.catalogs.single().ok()?;
-        let policy = self.policy.single().ok()?;
-        if !catalog.ready
-            || catalog.loading
-            || source.profile != Some(profile)
-            || source.cache != agents.join("registry.json")
-            || source.url != policy.url
-        {
-            return None;
-        }
-        Some((profile, agents, entity, catalog))
-    }
-
-    fn accepts(
-        &self,
-        selection: &Selection,
-        store: Option<&ToolStoreTarget>,
-        provider: Option<&ToolProviderTarget>,
-    ) -> bool {
-        let current = self.profiles.single().ok();
-        if store.is_none_or(|store| {
-            vmux_ecs::EntityTargetOps(*store).entity() != selection.store_entity
-        }) || provider.is_none_or(|provider| {
-            vmux_ecs::EntityTargetOps(*provider).entity() != selection.provider
-        }) || self.stores.get(selection.store_entity).ok() != Some(&selection.store)
-            || !self
-                .providers
-                .get(selection.provider)
-                .is_ok_and(|provider| provider.0.id() == "acp")
-            || current.as_ref().map(|profile| profile.entity) != Some(selection.profile)
-            || current
-                .as_ref()
-                .is_none_or(|profile| profile.directories.0.agents() != selection.agents)
-        {
-            return false;
-        }
-        if let Some((expected, revision)) = selection.catalog {
-            let Ok((entity, catalog, source)) = self.catalogs.single() else {
-                return false;
-            };
-            let Ok(policy) = self.policy.single() else {
-                return false;
-            };
-            if entity != expected
-                || catalog.revision != revision
-                || !catalog.ready
-                || source.profile != Some(selection.profile)
-                || source.cache != selection.agents.join("registry.json")
-                || source.url != policy.url
-            {
-                return false;
-            }
-        }
-        true
-    }
-}
+const REGISTRY_CACHE_FILE: &str = "registry.json";
 
 fn cancel<R: Clone + Send + Sync + 'static>(
     mut operations: Query<
@@ -169,17 +100,48 @@ fn cancel<R: Clone + Send + Sync + 'static>(
         ),
         With<Accepted<R>>,
     >,
-    context: Context,
+    profiles: Query<ActiveProfileQuery>,
+    stores: Query<&Store>,
+    providers: Query<&ProviderId>,
+    catalogs: Query<(Entity, &Catalog, &CatalogSource)>,
+    policy: Query<&crate::policy::AcpRegistryPolicy>,
     mut commands: Commands,
 ) where
     OperationKey: From<R>,
 {
+    let current = profiles.single().ok();
+    let active_catalog = catalogs.single().ok();
+    let active_policy = policy.single().ok();
     for (selection, request, store, provider, mut state, preparation, removal) in &mut operations {
         let valid_request = request.is_some_and(|request| {
             let key = OperationKey::from(request.0.clone());
             key.item_id.trim() == selection.id && key.provider.id() == "acp"
         });
-        if !context.accepts(selection, store, provider) || !valid_request {
+        let base_valid = store.is_some_and(|store| {
+            vmux_ecs::EntityTargetOps(*store).entity() == selection.store_entity
+        }) && provider.is_some_and(|provider| {
+            vmux_ecs::EntityTargetOps(*provider).entity() == selection.provider
+        }) && stores.get(selection.store_entity).ok() == Some(&selection.store)
+            && providers
+                .get(selection.provider)
+                .is_ok_and(|provider| provider.0.id() == "acp")
+            && current.as_ref().map(|profile| profile.entity) == Some(selection.profile)
+            && current
+                .as_ref()
+                .is_some_and(|profile| profile.directories.0.agents() == selection.agents);
+        let catalog_valid = selection.catalog.is_none_or(|(expected, revision)| {
+            active_catalog
+                .zip(active_policy)
+                .is_some_and(|((entity, catalog, source), policy)| {
+                    entity == expected
+                        && catalog.revision == revision
+                        && catalog.ready
+                        && source.profile == Some(selection.profile)
+                        && source.cache == selection.agents.join(REGISTRY_CACHE_FILE)
+                        && source.url == policy.url
+                })
+        });
+        if !base_valid || !catalog_valid || !valid_request {
             *state = OperationState::Canceled;
         }
         if *state == OperationState::Canceled

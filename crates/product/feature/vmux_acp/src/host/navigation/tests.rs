@@ -2,14 +2,14 @@ use std::path::PathBuf;
 
 use crate::{AcpAgentConfig, AgentSettings};
 use bevy_ecs::system::RunSystemOnce;
-use bevy_time::Time;
 use vmux_ecs::UiEvent;
 use vmux_test::{TestDriver, TestTempDir};
 
 use super::transition::{BeginInlineTransition, CaptureTransitionSnapshot, TransitionTarget};
 use super::*;
 use crate::host::acp::registry::{Distribution, RegistryAgent};
-use crate::host::page_opener::{AgentPageOpenWorkspace, RetryRequested};
+use crate::host::page_opener::RetryRequested;
+use vmux_contract::PageOpenTask;
 
 fn registry_agent(id: &str, name: &str, icon: Option<&str>) -> RegistryAgent {
     RegistryAgent {
@@ -20,64 +20,6 @@ fn registry_agent(id: &str, name: &str, icon: Option<&str>) -> RegistryAgent {
         icon: icon.map(str::to_string),
         distribution: Distribution::default(),
     }
-}
-
-#[test]
-fn catalog_reads_agent_icons_from_entities() {
-    let mut world = World::new();
-    world.spawn(registry_agent(
-        "mistral-vibe",
-        "Mistral Vibe",
-        Some("https://cdn.example/vibe.svg"),
-    ));
-    world.spawn(registry_agent(
-        "claude-acp",
-        "Claude Agent",
-        Some("https://cdn.example/claude.svg"),
-    ));
-
-    let icons = world
-        .run_system_once(|catalog: AcpCatalog| {
-            (
-                catalog.icon("mistral-vibe"),
-                catalog.icon("claude-acp"),
-                catalog.icon("absent"),
-            )
-        })
-        .unwrap();
-
-    assert_eq!(icons.0.as_deref(), Some("https://cdn.example/vibe.svg"));
-    assert_eq!(icons.1.as_deref(), Some("https://cdn.example/claude.svg"));
-    assert_eq!(icons.2, None);
-}
-
-#[test]
-fn catalog_prefers_registry_name_then_config_then_id() {
-    let mut world = World::new();
-    world.spawn(registry_agent("claude-acp", "Claude", None));
-
-    let names = world
-        .run_system_once(|catalog: AcpCatalog| {
-            let mut config = AcpAgentConfig {
-                id: "claude-acp".into(),
-                name: "Configured Claude".into(),
-                command: "npx".into(),
-                args: vec![],
-                env: vec![],
-                cwd: None,
-                version: None,
-            };
-            let registry = catalog.profile_name(&config.id, Some(&config));
-            let configured = catalog.profile_name("configured", Some(&config));
-            config.name = "   ".into();
-            let fallback = catalog.profile_name("fallback", Some(&config));
-            (registry, configured, fallback)
-        })
-        .unwrap();
-
-    assert_eq!(names.0, "Claude");
-    assert_eq!(names.1, "Configured Claude");
-    assert_eq!(names.2, "fallback");
 }
 
 #[test]
@@ -260,38 +202,72 @@ fn workspace_check_runs_once_before_releasing_page_open() {
 
 #[test]
 fn opening_session_rebinds_the_ancestor_tab_workspace() {
-    let mut world = World::new();
-    world.spawn(AgentSettings::default());
-    world.insert_resource(Time::<()>::default());
-    world.spawn(vmux_contract::space::SpaceWorkspaces::default());
-    let tab = world
+    let old_dir = TestTempDir::new("rebind-old").unwrap();
+    let new_dir = TestTempDir::new("rebind-new").unwrap();
+    let old_path = old_dir.path().to_string_lossy().into_owned();
+    let new_path = new_dir.path().to_string_lossy().into_owned();
+    let mut app = App::new();
+    app.add_message::<SwapStackSession>().add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        bevy_time::TimePlugin,
+        NavigationPlugin,
+    ));
+    app.world_mut().spawn(AgentSettings {
+        acp: vec![AcpAgentConfig {
+            id: "claude-acp".into(),
+            name: "Claude".into(),
+            command: String::new(),
+            args: Vec::new(),
+            env: Vec::new(),
+            cwd: None,
+            version: None,
+        }],
+        ..Default::default()
+    });
+    app.world_mut()
+        .spawn(vmux_contract::space::SpaceWorkspaces::default());
+    app.world_mut().spawn((
+        Session,
+        SessionId("s-rebind".into()),
+        Name::new("Rebind"),
+        Cwd(new_dir.path().to_path_buf()),
+        AgentId("claude-acp".into()),
+        vmux_ecs::ProcessAnchor(vmux_ecs::ProcessId::new()),
+    ));
+    let tab = app
+        .world_mut()
         .spawn((
             Tab {
-                startup_dir: Some("/old".into()),
+                startup_dir: Some(old_path.clone()),
                 ..Default::default()
             },
             TabWorkspace {
-                project_dir: "/old".into(),
+                project_dir: old_path,
             },
+            TabDirDecided,
         ))
         .id();
-    let stack = world.spawn(ChildOf(tab)).id();
+    let nav = vmux_ecs::PageOpenId::new();
+    let stack = app
+        .world_mut()
+        .spawn((ChildOf(tab), vmux_contract::PageNavigation(nav)))
+        .id();
+    app.world_mut().spawn(PageOpenTask {
+        id: nav,
+        stack,
+        url: Route::Session(SessionId("s-rebind".into())).url("vmux"),
+        request_id: None,
+    });
 
-    world
-        .run_system_once(
-            move |mut workspace: AgentPageOpenWorkspace, mut commands: Commands| {
-                workspace.bind(stack, Path::new("/project"), &mut commands);
-            },
-        )
-        .unwrap();
+    app.update();
 
     assert_eq!(
-        world.get::<Tab>(tab).unwrap().startup_dir.as_deref(),
-        Some("/project")
+        app.world().get::<Tab>(tab).unwrap().startup_dir.as_deref(),
+        Some(new_path.as_str())
     );
     assert_eq!(
-        world.get::<TabWorkspace>(tab).unwrap().project_dir,
-        "/project"
+        app.world().get::<TabWorkspace>(tab).unwrap().project_dir,
+        new_path
     );
 }
 

@@ -11,7 +11,6 @@ use self::environment::AcpEnvironment;
 pub(super) use config::ConfigPlugin;
 
 mod config;
-pub(super) mod config_projection;
 pub(in crate::host) mod environment;
 mod install;
 pub(super) mod installed;

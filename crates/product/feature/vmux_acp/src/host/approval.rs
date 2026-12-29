@@ -3,10 +3,10 @@ use bevy_ecs::prelude::*;
 use vmux_api::protocol::{ClientMessage, SharedMessage};
 use vmux_contract::session::event::ChatApproval;
 use vmux_contract::session::{AgentId, RunState, Session, SessionId};
-use vmux_ecs::{Cwd, EntityTarget};
+use vmux_ecs::{Active, Cwd, EntityTarget};
 use vmux_transport::ServiceRequest;
 
-use crate::approval::{Grants, Remember, StoreRequested};
+use crate::approval::{File, GrantKey, Remember, SessionGrantKeys, StoreRequested};
 use crate::host::event::{AgentApprovalReply, ApprovalDecision};
 
 pub(super) struct ApprovalPlugin;
@@ -25,6 +25,7 @@ impl Plugin for ApprovalPlugin {
             Update,
             auto_allow
                 .after(crate::approval::Resolve)
+                .after(vmux_ecs::SessionSet::ApprovalProjection)
                 .before(vmux_ecs::SessionSet::TranscriptReady),
         );
     }
@@ -70,7 +71,7 @@ fn reply(
         ),
         With<Session>,
     >,
-    grants: Grants,
+    files: Query<Entity, (With<File>, With<Active>)>,
     mut remembered: MessageWriter<Remember>,
     mut service: MessageWriter<ServiceRequest>,
     mut commands: Commands,
@@ -90,7 +91,7 @@ fn reply(
     }
     if reply.decision == ApprovalDecision::AllowAlways
         && !ApprovalToolName(&approval.name).is_generic_fallback()
-        && let Some(file) = grants.active()
+        && let Some(file) = files.iter().next()
     {
         remembered.write(Remember {
             file,
@@ -118,23 +119,30 @@ fn auto_allow(
         (
             Entity,
             &SessionId,
+            &AgentId,
+            &Cwd,
             &mut RunState,
             Option<&vmux_contract::session::RunApproval>,
+            Option<&SessionGrantKeys>,
         ),
         With<Session>,
     >,
-    grants: Grants,
     mut service: MessageWriter<ServiceRequest>,
     mut commands: Commands,
 ) {
-    for (session, id, mut state, approval) in &mut sessions {
+    for (session, id, agent, cwd, mut state, approval, grants) in &mut sessions {
         if !matches!(*state, RunState::AwaitingApproval) {
             continue;
         }
         let Some(approval) = approval else {
             continue;
         };
-        if !grants.allows(session, &approval.name) {
+        let key = GrantKey(&approval.name).value();
+        let allowed = !key.is_empty()
+            && grants.is_some_and(|grants| {
+                grants.agent == agent.0 && grants.cwd == cwd.0 && grants.keys.contains(&key)
+            });
+        if !allowed {
             continue;
         }
         service.write(ServiceRequest(ClientMessage::Shared(
