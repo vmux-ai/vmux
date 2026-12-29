@@ -38,8 +38,10 @@ pub(crate) struct TuiMouseRouter<'w, 's> {
     pub(crate) service_requests: MessageWriter<'w, ServiceRequest>,
 }
 
-impl TuiTextSelectAnchor {
-    fn pane_local_cell(rect: Rect, inset: u16, col: u16, row: u16) -> (u16, u16) {
+struct PaneLocalCell(u16, u16);
+
+impl From<(Rect, u16, u16, u16)> for PaneLocalCell {
+    fn from((rect, inset, col, row): (Rect, u16, u16, u16)) -> Self {
         let min_x = rect.x.saturating_add(inset);
         let min_y = rect.y.saturating_add(inset);
         let max_x = rect
@@ -52,28 +54,35 @@ impl TuiTextSelectAnchor {
             .saturating_add(rect.h)
             .saturating_sub(inset + 1)
             .max(min_y);
-        (
+        Self(
             col.clamp(min_x, max_x) - min_x,
             row.clamp(min_y, max_y) - min_y,
         )
     }
+}
 
-    fn begin_for(
-        pane_rect: Rect,
-        pane_gap: bool,
-        mouse: &MouseEvent,
-        terminal: Entity,
-        process_id: ProcessId,
-        forwards_mouse: bool,
-        in_copy_mode: bool,
-    ) -> (Option<Self>, Option<ClientMessage>) {
+impl TryFrom<(Rect, bool, &MouseEvent, Entity, ProcessId, bool, bool)> for TuiTextSelectAnchor {
+    type Error = ();
+
+    fn try_from(
+        (pane_rect, pane_gap, mouse, terminal, process_id, forwards_mouse, in_copy_mode): (
+            Rect,
+            bool,
+            &MouseEvent,
+            Entity,
+            ProcessId,
+            bool,
+            bool,
+        ),
+    ) -> Result<Self, ()> {
         let shift = (mouse.button & 4) != 0;
         if forwards_mouse && !shift && !in_copy_mode {
-            return (None, None);
+            return Err(());
         }
         let inset = u16::from(pane_gap);
-        let (start_col, start_row) = Self::pane_local_cell(pane_rect, inset, mouse.col, mouse.row);
-        let anchor = Self {
+        let PaneLocalCell(start_col, start_row) =
+            PaneLocalCell::from((pane_rect, inset, mouse.col, mouse.row));
+        Ok(Self {
             terminal,
             process_id,
             pane_rect,
@@ -82,16 +91,11 @@ impl TuiTextSelectAnchor {
             start_row,
             dragged: false,
             entered_copy_mode: false,
-        };
-        (
-            Some(anchor),
-            Some(ClientMessage::SetSelection {
-                process_id,
-                range: None,
-            }),
-        )
+        })
     }
+}
 
+impl TuiTextSelectAnchor {
     pub(crate) fn step(
         mut self,
         mouse: &MouseEvent,
@@ -111,7 +115,8 @@ impl TuiTextSelectAnchor {
         if mouse.button & 32 == 0 || (mouse.button & 3) != 0 {
             return (Some(self), false, msgs);
         }
-        let (col, row) = Self::pane_local_cell(self.pane_rect, self.inset, mouse.col, mouse.row);
+        let PaneLocalCell(col, row) =
+            PaneLocalCell::from((self.pane_rect, self.inset, mouse.col, mouse.row));
         if self.dragged {
             msgs.push(ClientMessage::ExtendSelectionTo {
                 process_id,
@@ -208,12 +213,16 @@ impl TuiMouseRouter<'_, '_> {
                 .is_some_and(|settings| settings.pane.gap > 0.0);
             let forwards = TerminalProcessLookup(&self.projection).forwards_mouse_wheel(terminal);
             let in_copy = self.projection.focused_terminal_copy_mode();
-            let (anchor, clear_msg) = TuiTextSelectAnchor::begin_for(
+            win.text_drag.active = TuiTextSelectAnchor::try_from((
                 pane.rect, pane_gap, mouse, terminal, process_id, forwards, in_copy,
-            );
-            win.text_drag.active = anchor;
-            if let Some(msg) = clear_msg {
-                self.service_requests.write(ServiceRequest(msg));
+            ))
+            .ok();
+            if win.text_drag.active.is_some() {
+                self.service_requests
+                    .write(ServiceRequest(ClientMessage::SetSelection {
+                        process_id,
+                        range: None,
+                    }));
             }
         }
     }

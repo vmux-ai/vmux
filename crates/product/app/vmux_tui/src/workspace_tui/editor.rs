@@ -61,10 +61,19 @@ fn on_init(
     let active_file = req
         .file
         .as_deref()
-        .map(|raw| EditorFileLoader::display_path(&req.workspace, raw))
+        .map(|raw| EditorDisplayPath::from((req.workspace.as_str(), raw)).0)
         .or_else(|| files.first().cloned())
         .unwrap_or_default();
-    let selected_file = EditorFileLoader::find_file_index(&files, &active_file).unwrap_or(0);
+    let clean_active = active_file.trim_start_matches("./");
+    let selected_file = files
+        .iter()
+        .position(|item| item == clean_active)
+        .or_else(|| {
+            files
+                .iter()
+                .position(|item| item.ends_with(&format!("/{clean_active}")))
+        })
+        .unwrap_or(0);
     let mut data = EditorTuiUiState {
         workspace: req.workspace.clone(),
         active_file: active_file.clone(),
@@ -140,7 +149,7 @@ impl EditorFileLoader<'_> {
             return;
         }
         let path = PathBuf::from(&self.0.workspace).join(rel_or_abs);
-        let display = Self::display_path(&self.0.workspace, rel_or_abs);
+        let display = EditorDisplayPath::from((self.0.workspace.as_str(), rel_or_abs)).0;
         let text = match vmux_path::BoundedFile::read_regular_to_string(&path, 2 * 1024 * 1024) {
             Ok(text) => text,
             Err(error) => {
@@ -152,7 +161,19 @@ impl EditorFileLoader<'_> {
         if lines.is_empty() {
             lines.push(String::new());
         }
-        if let Some(index) = Self::find_file_index(&self.0.files, &display) {
+        let clean = display.trim_start_matches("./");
+        if let Some(index) = self
+            .0
+            .files
+            .iter()
+            .position(|item| item == clean)
+            .or_else(|| {
+                self.0
+                    .files
+                    .iter()
+                    .position(|item| item.ends_with(&format!("/{clean}")))
+            })
+        {
             self.0.selected_file = index;
         }
         self.0.active_file = display.clone();
@@ -180,48 +201,48 @@ impl EditorFileLoader<'_> {
             }
         }
     }
+}
 
-    fn display_path(workspace: &str, file: &str) -> String {
+struct EditorDisplayPath(String);
+
+impl From<(&str, &str)> for EditorDisplayPath {
+    fn from((workspace, file): (&str, &str)) -> Self {
         let candidate = PathBuf::from(file);
         let root = PathBuf::from(workspace);
         if let Ok(rel) = candidate.strip_prefix(&root) {
-            return rel.to_string_lossy().into_owned();
+            return Self(rel.to_string_lossy().into_owned());
         }
         if let (Ok(canon_file), Ok(canon_root)) = (candidate.canonicalize(), root.canonicalize())
             && let Ok(rel) = canon_file.strip_prefix(&canon_root)
         {
-            return rel.to_string_lossy().into_owned();
+            return Self(rel.to_string_lossy().into_owned());
         }
         if candidate.is_absolute() {
-            return candidate.to_string_lossy().into_owned();
+            return Self(candidate.to_string_lossy().into_owned());
         }
-        file.trim_start_matches("./").to_string()
-    }
-
-    fn find_file_index(files: &[String], target: &str) -> Option<usize> {
-        let clean = target.trim_start_matches("./");
-        files.iter().position(|item| item == clean).or_else(|| {
-            files
-                .iter()
-                .position(|item| item.ends_with(&format!("/{clean}")))
-        })
+        Self(file.trim_start_matches("./").to_string())
     }
 }
 
-struct EditorSyntaxLine<'a>(&'a str);
+struct EditorSyntaxLine<'a> {
+    line: &'a str,
+    palette: Palette,
+}
 
-impl EditorSyntaxLine<'_> {
-    fn tokens(self, palette: Palette) -> Vec<(String, Color, bool)> {
-        let trimmed = self.0.trim_start();
+impl From<EditorSyntaxLine<'_>> for Vec<(String, Color, bool)> {
+    fn from(input: EditorSyntaxLine<'_>) -> Self {
+        let line = input.line;
+        let palette = input.palette;
+        let trimmed = line.trim_start();
         if trimmed.starts_with("#[") {
-            return vec![(self.0.to_string(), Color::from(palette.gold), false)];
+            return vec![(line.to_string(), Color::from(palette.gold), false)];
         }
         let mut spans = Vec::new();
-        let mut chars = self.0.char_indices().peekable();
+        let mut chars = line.char_indices().peekable();
         while let Some(&(start, ch)) = chars.peek() {
             if ch == '"' {
                 chars.next();
-                let mut end = self.0.len();
+                let mut end = line.len();
                 while let Some((idx, c)) = chars.next() {
                     if c == '\\' {
                         chars.next();
@@ -230,7 +251,7 @@ impl EditorSyntaxLine<'_> {
                         break;
                     }
                 }
-                if let Some(slice) = self.0.get(start..end) {
+                if let Some(slice) = line.get(start..end) {
                     spans.push((slice.to_string(), Color::from(palette.green), false));
                 }
             } else if ch.is_ascii_alphabetic() || ch == '_' {
@@ -243,7 +264,7 @@ impl EditorSyntaxLine<'_> {
                         break;
                     }
                 }
-                let word = self.0.get(start..end).unwrap_or_default();
+                let word = line.get(start..end).unwrap_or_default();
                 let (fg, bold) = match word {
                     "pub" | "fn" | "struct" | "enum" | "impl" | "for" | "let" | "mut" | "use"
                     | "mod" | "if" | "else" | "match" | "return" | "const" | "trait" | "where" => {
@@ -269,7 +290,7 @@ impl EditorSyntaxLine<'_> {
                         break;
                     }
                 }
-                if let Some(slice) = self.0.get(start..end) {
+                if let Some(slice) = line.get(start..end) {
                     spans.push((slice.to_string(), Color::from(palette.gold), false));
                 }
             } else {
@@ -282,7 +303,7 @@ impl EditorSyntaxLine<'_> {
                     end = idx + c.len_utf8();
                     chars.next();
                 }
-                if let Some(slice) = self.0.get(start..end) {
+                if let Some(slice) = line.get(start..end) {
                     spans.push((slice.to_string(), Color::from(palette.fg), false));
                 }
             }
@@ -400,7 +421,10 @@ pub fn Page() -> Element {
                         {
                             let row_bg = if idx == state.cursor_line { bg_active } else { bg_panel };
                             let spans = if state.active_file.ends_with(".rs") {
-                                EditorSyntaxLine(&line).tokens(palette)
+                                Vec::from(EditorSyntaxLine {
+                                    line: &line,
+                                    palette,
+                                })
                             } else {
                                 vec![(line, fg_primary, false)]
                             };

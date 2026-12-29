@@ -62,11 +62,6 @@ impl TuiHostConfig {
         self
     }
 
-    pub fn theme(mut self, theme: ThemePreset) -> Self {
-        self.theme = theme;
-        self
-    }
-
     pub fn color(mut self, enabled: bool) -> Self {
         self.color = enabled;
         self
@@ -74,16 +69,6 @@ impl TuiHostConfig {
 
     pub fn headless(mut self) -> Self {
         self.headless = true;
-        self
-    }
-
-    pub fn with_headless(mut self, headless: bool) -> Self {
-        self.headless = headless;
-        self
-    }
-
-    pub fn mouse_motion(mut self, enabled: bool) -> Self {
-        self.mouse_motion = enabled;
         self
     }
 }
@@ -193,27 +178,6 @@ impl TuiRect {
             && row < self.y.saturating_add(self.h)
     }
 
-    pub fn inset(self, dx: u16, dy: u16) -> Self {
-        Self {
-            x: self.x.saturating_add(dx),
-            y: self.y.saturating_add(dy),
-            w: self.w.saturating_sub(dx.saturating_mul(2)),
-            h: self.h.saturating_sub(dy.saturating_mul(2)),
-        }
-    }
-
-    pub fn split_vertical(self, left_w: u16) -> (Self, Self) {
-        let clamped = left_w.min(self.w);
-        let left = Self::new(self.x, self.y, clamped, self.h);
-        let right = Self::new(
-            self.x.saturating_add(clamped),
-            self.y,
-            self.w.saturating_sub(clamped),
-            self.h,
-        );
-        (left, right)
-    }
-
     pub fn split_horizontal(self, top_h: u16) -> (Self, Self) {
         let clamped = top_h.min(self.h);
         let top = Self::new(self.x, self.y, self.w, clamped);
@@ -309,14 +273,6 @@ pub struct TuiMouseOps(pub TuiMouseEvent);
 impl TuiMouseOps {
     pub fn is_left_click(&self) -> bool {
         self.0.pressed && self.0.button == 0
-    }
-
-    pub fn is_scroll_up(&self) -> bool {
-        self.0.button == 64
-    }
-
-    pub fn is_scroll_down(&self) -> bool {
-        self.0.button == 65
     }
 }
 
@@ -484,7 +440,14 @@ mod tests {
                     frame.content.clear();
                     frame.content.push_str("\x1b[?25l\x1b[0m");
                     frame.dirty = false;
-                    let (left, right) = TuiScreenOps(screen).rect().split_vertical(30);
+                    let full = TuiScreenOps(screen).rect();
+                    let left = TuiRect::new(full.x, full.y, 30.min(full.w), full.h);
+                    let right = TuiRect::new(
+                        full.x.saturating_add(left.w),
+                        full.y,
+                        full.w.saturating_sub(left.w),
+                        full.h,
+                    );
                     let theme = TuiScreenOps(screen).theme();
                     let _ = write!(
                         frame.content,

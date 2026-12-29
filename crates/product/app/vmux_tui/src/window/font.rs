@@ -1,13 +1,16 @@
 use std::path::Path;
 
 use ab_glyph::{Font, FontVec, PxScale, ScaleFont};
+use vmux_path::BoundedFile;
+
+use super::raster::{BASE_FONT_PT, CachedGlyph, TuiCellMetrics};
 
 const MAX_FONT_BYTES: u64 = 32 * 1024 * 1024;
 
 pub(super) struct TuiMonoFont(Option<FontVec>);
 
-impl TuiMonoFont {
-    pub(super) fn load_system() -> Self {
+impl Default for TuiMonoFont {
+    fn default() -> Self {
         const CANDIDATES: &[&str] = &[
             "/System/Library/Fonts/SFNSMono.ttf",
             "/System/Library/Fonts/Monaco.ttf",
@@ -17,8 +20,7 @@ impl TuiMonoFont {
             "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
         ];
         for path in CANDIDATES {
-            if let Ok(bytes) =
-                vmux_path::BoundedFile::read_following_symlinks(Path::new(path), MAX_FONT_BYTES)
+            if let Ok(bytes) = BoundedFile::read_following_symlinks(Path::new(path), MAX_FONT_BYTES)
                 && let Ok(font) = FontVec::try_from_vec(bytes)
             {
                 return Self(Some(font));
@@ -26,9 +28,13 @@ impl TuiMonoFont {
         }
         Self(None)
     }
+}
 
-    pub(super) fn cell_metrics(&self, scale: f32, px: f32) -> (usize, usize, i32) {
-        if let Some(font) = &self.0 {
+impl From<(&TuiMonoFont, f32)> for TuiCellMetrics {
+    fn from((mono, scale_factor): (&TuiMonoFont, f32)) -> Self {
+        let scale = scale_factor.clamp(1.0, 4.0);
+        let px = (BASE_FONT_PT * scale).round();
+        let (cell_w, cell_h, baseline) = if let Some(font) = &mono.0 {
             let scaled = font.as_scaled(PxScale::from(px));
             let advance = scaled.h_advance(font.glyph_id('M')).ceil().max(6.0);
             let ascent = scaled.ascent().ceil();
@@ -44,30 +50,40 @@ impl TuiMonoFont {
                 (16.0 * scale).round() as usize,
                 (12.0 * scale).round() as i32,
             )
+        };
+        Self {
+            font_size_px: px,
+            cell_w,
+            cell_h,
+            baseline,
         }
     }
+}
 
-    pub(super) fn outline(&self, ch: char, px: f32) -> Option<(i32, i32, usize, usize, Vec<u8>)> {
-        let font = self.0.as_ref()?;
+impl TryFrom<(&TuiMonoFont, char, f32)> for CachedGlyph {
+    type Error = ();
+
+    fn try_from((mono, ch, px): (&TuiMonoFont, char, f32)) -> Result<Self, ()> {
+        let font = mono.0.as_ref().ok_or(())?;
         let glyph = font.glyph_id(ch).with_scale(PxScale::from(px));
-        let outlined = font.outline_glyph(glyph)?;
+        let outlined = font.outline_glyph(glyph).ok_or(())?;
         let bounds = outlined.px_bounds();
-        let w = (bounds.width().ceil() as usize).max(1);
-        let h = (bounds.height().ceil() as usize).max(1);
-        let mut alpha = vec![0u8; w * h];
+        let width = (bounds.width().ceil() as usize).max(1);
+        let height = (bounds.height().ceil() as usize).max(1);
+        let mut alpha = vec![0u8; width * height];
         outlined.draw(|x, y, cov| {
             let ux = x as usize;
             let uy = y as usize;
-            if ux < w && uy < h {
-                alpha[uy * w + ux] = (cov.clamp(0.0, 1.0) * 255.0).round() as u8;
+            if ux < width && uy < height {
+                alpha[uy * width + ux] = (cov.clamp(0.0, 1.0) * 255.0).round() as u8;
             }
         });
-        Some((
-            bounds.min.x.round() as i32,
-            bounds.min.y.round() as i32,
-            w,
-            h,
+        Ok(Self {
+            offset_x: bounds.min.x.round() as i32,
+            offset_y: bounds.min.y.round() as i32,
+            width,
+            height,
             alpha,
-        ))
+        })
     }
 }
