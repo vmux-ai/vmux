@@ -46,9 +46,9 @@ pub(super) struct PaletteSearch {
 
 struct HistoryQuery<'a>(&'a str);
 
-impl<'a> HistoryQuery<'a> {
-    fn parse(&self) -> Option<&'a str> {
-        let trimmed = self.0.trim();
+impl<'a> From<HistoryQuery<'a>> for Option<&'a str> {
+    fn from(query: HistoryQuery<'a>) -> Self {
+        let trimmed = query.0.trim();
         if trimmed.is_empty()
             || trimmed.starts_with('>')
             || trimmed.starts_with('/')
@@ -109,7 +109,7 @@ fn update(
         return;
     }
     search.query.clone_from(&request.query);
-    if let Some(query) = super::rows::PaletteQuery(&search.query).parse_completion_query() {
+    if let Some(query) = Option::<String>::from(super::rows::PaletteQuery(&search.query)) {
         commands.trigger(Request::<CompletionSearch>::new(target, query));
     } else {
         commands.trigger(Cancel::<CompletionSearch>::new(target));
@@ -122,7 +122,7 @@ fn update(
         commands.trigger(Cancel::<HistorySearch>::new(target));
         return;
     }
-    if let Some(query) = HistoryQuery(&search.query).parse() {
+    if let Some(query) = Option::<&str>::from(HistoryQuery(&search.query)) {
         commands.trigger(Request::<HistorySearch>::new(target, query.to_string()));
     } else {
         commands.trigger(Cancel::<HistorySearch>::new(target));
@@ -200,14 +200,17 @@ mod tests {
 
     #[test]
     fn history_only_queries_page_like_text() {
-        assert_eq!(HistoryQuery("rust docs").parse(), Some("rust docs"));
-        assert_eq!(HistoryQuery("example.com").parse(), Some("example.com"));
-        assert_eq!(HistoryQuery("").parse(), None);
-        assert_eq!(HistoryQuery("> close").parse(), None);
-        assert_eq!(HistoryQuery("/usr/bin").parse(), None);
-        assert_eq!(HistoryQuery("~/notes").parse(), None);
-        assert_eq!(HistoryQuery("vmux://settings/").parse(), None);
-        assert_eq!(HistoryQuery("file:///tmp/a").parse(), None);
+        assert_eq!(Option::from(HistoryQuery("rust docs")), Some("rust docs"));
+        assert_eq!(
+            Option::from(HistoryQuery("example.com")),
+            Some("example.com")
+        );
+        assert_eq!(Option::<&str>::from(HistoryQuery("")), None);
+        assert_eq!(Option::<&str>::from(HistoryQuery("> close")), None);
+        assert_eq!(Option::<&str>::from(HistoryQuery("/usr/bin")), None);
+        assert_eq!(Option::<&str>::from(HistoryQuery("~/notes")), None);
+        assert_eq!(Option::<&str>::from(HistoryQuery("vmux://settings/")), None);
+        assert_eq!(Option::<&str>::from(HistoryQuery("file:///tmp/a")), None);
     }
 
     #[test]

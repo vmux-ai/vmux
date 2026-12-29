@@ -10,13 +10,14 @@ pub(super) struct OfflineSnapshotProjector<'a>(pub(super) &'a PostMortemSnapshot
 
 impl OfflineSnapshotProjector<'_> {
     pub(super) fn apply(&self, session: &mut InspectorSession) {
-        let view = OfflineSnapshotView(self.0);
         session.graph = self.0.graph.clone();
         session.trace = self.0.trace.clone();
-        session.world = view.world_page(session);
-        session.entity_detail = view.entity_detail(session.selected_entity);
-        session.resource_detail =
-            OfflineResourceView(self.0).detail(session.selected_resource.as_deref());
+        session.world = WorldPage::from(WorldPageView(self.0, session));
+        session.entity_detail = Option::from(EntityDetailView(self.0, session.selected_entity));
+        session.resource_detail = Option::from(ResourceDetailView(
+            self.0,
+            session.selected_resource.as_deref(),
+        ));
         session.snapshots = vec![SnapshotSummary {
             id: self.0.snapshot.id.clone(),
             label: self.0.runtime.label.clone(),
@@ -32,14 +33,13 @@ impl OfflineSnapshotProjector<'_> {
     }
 }
 
-pub(super) struct OfflineSnapshotView<'a>(pub(super) &'a PostMortemSnapshot);
+struct WorldPageView<'a>(&'a PostMortemSnapshot, &'a InspectorSession);
 
-impl OfflineSnapshotView<'_> {
-    pub(super) fn world_page(&self, session: &InspectorSession) -> WorldPage {
+impl From<WorldPageView<'_>> for WorldPage {
+    fn from(WorldPageView(snapshot, session): WorldPageView<'_>) -> Self {
         let search = session.search.to_ascii_lowercase();
         let comp = session.component_filter.to_ascii_lowercase();
-        let matching: Vec<_> = self
-            .0
+        let matching: Vec<_> = snapshot
             .snapshot
             .entities
             .iter()
@@ -63,28 +63,30 @@ impl OfflineSnapshotView<'_> {
             .skip(session.offset as usize)
             .take(250)
             .collect();
-        let resources = self
-            .0
+        let resources = snapshot
             .snapshot
             .resources
             .iter()
             .enumerate()
             .map(|(i, e)| {
-                let meta = SnapshotValueMeta(&e.value_json);
+                let redacted =
+                    e.value_json.contains("[REDACTED]") || e.value_json.starts_with("[REDACTED:");
+                let reflected =
+                    !e.value_json.is_empty() && !redacted && !e.value_json.starts_with("<opaque ");
                 ResourceSummaryRow {
                     id: i as u64,
                     name: e.name.clone(),
                     short_name: TypeName(&e.name).short(),
-                    reflected: meta.is_reflected(),
-                    redacted: meta.is_redacted(),
+                    reflected,
+                    redacted,
                     size_bytes: e.value_json.len() as u64,
                 }
             })
             .collect();
-        WorldPage {
+        Self {
             summary: WorldSummary {
-                entity_count: self.0.snapshot.entities.len() as u64,
-                resource_count: self.0.snapshot.resources.len() as u64,
+                entity_count: snapshot.snapshot.entities.len() as u64,
+                resource_count: snapshot.snapshot.resources.len() as u64,
                 ..Default::default()
             },
             entities,
@@ -95,11 +97,14 @@ impl OfflineSnapshotView<'_> {
             ..Default::default()
         }
     }
+}
 
-    pub(super) fn entity_detail(&self, selected: Option<u64>) -> Option<EntityDetail> {
+struct EntityDetailView<'a>(&'a PostMortemSnapshot, Option<u64>);
+
+impl From<EntityDetailView<'_>> for Option<EntityDetail> {
+    fn from(EntityDetailView(snapshot, selected): EntityDetailView<'_>) -> Self {
         let entity = selected?;
-        let entry = self
-            .0
+        let entry = snapshot
             .snapshot
             .entities
             .iter()
@@ -109,15 +114,18 @@ impl OfflineSnapshotView<'_> {
             .iter()
             .enumerate()
             .map(|(i, c)| {
-                let meta = SnapshotValueMeta(&c.value_json);
+                let redacted =
+                    c.value_json.contains("[REDACTED]") || c.value_json.starts_with("[REDACTED:");
+                let reflected =
+                    !c.value_json.is_empty() && !redacted && !c.value_json.starts_with("<opaque ");
                 ComponentValueRow {
                     id: i as u64,
                     name: c.name.clone(),
                     short_name: TypeName(&c.name).short(),
                     storage: "Snapshot".to_string(),
                     size_bytes: c.value_json.len() as u64,
-                    reflected: meta.is_reflected(),
-                    redacted: meta.is_redacted(),
+                    reflected,
+                    redacted,
                     added_tick: 0,
                     changed_tick: 0,
                     value_json: c.value_json.clone(),
@@ -134,41 +142,32 @@ impl OfflineSnapshotView<'_> {
     }
 }
 
-pub(super) struct OfflineResourceView<'a>(pub(super) &'a PostMortemSnapshot);
+struct ResourceDetailView<'a>(&'a PostMortemSnapshot, Option<&'a str>);
 
-impl OfflineResourceView<'_> {
-    pub(super) fn detail(&self, selected: Option<&str>) -> Option<ResourceDetail> {
+impl From<ResourceDetailView<'_>> for Option<ResourceDetail> {
+    fn from(ResourceDetailView(snapshot, selected): ResourceDetailView<'_>) -> Self {
         let name = selected?;
-        self.0
+        snapshot
             .snapshot
             .resources
             .iter()
             .enumerate()
             .find(|(_, r)| r.name == name || TypeName(&r.name).short() == name)
             .map(|(i, e)| {
-                let meta = SnapshotValueMeta(&e.value_json);
+                let redacted =
+                    e.value_json.contains("[REDACTED]") || e.value_json.starts_with("[REDACTED:");
+                let reflected =
+                    !e.value_json.is_empty() && !redacted && !e.value_json.starts_with("<opaque ");
                 ResourceDetail {
                     id: i as u64,
                     name: e.name.clone(),
                     short_name: TypeName(&e.name).short(),
-                    reflected: meta.is_reflected(),
-                    redacted: meta.is_redacted(),
+                    reflected,
+                    redacted,
                     size_bytes: e.value_json.len() as u64,
                     value_json: e.value_json.clone(),
                     source_file: None,
                 }
             })
-    }
-}
-
-pub(super) struct SnapshotValueMeta<'a>(pub(super) &'a str);
-
-impl SnapshotValueMeta<'_> {
-    pub(super) fn is_redacted(&self) -> bool {
-        self.0.contains("[REDACTED]") || self.0.starts_with("[REDACTED:")
-    }
-
-    pub(super) fn is_reflected(&self) -> bool {
-        !self.0.is_empty() && !self.is_redacted() && !self.0.starts_with("<opaque ")
     }
 }

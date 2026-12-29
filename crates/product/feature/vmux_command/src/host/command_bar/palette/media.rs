@@ -91,14 +91,14 @@ pub(super) struct PaletteMedia {
     generation: RequestGeneration,
 }
 
-struct MediaInlineQuery<'a>(&'a str);
+struct MediaInlineQuery<'a>(&'a str, bool);
 
-impl MediaInlineQuery<'_> {
-    fn parse(&self, start: bool) -> Option<String> {
-        if !start || super::rows::PaletteQuery(self.0).only_files() {
+impl From<MediaInlineQuery<'_>> for Option<String> {
+    fn from(input: MediaInlineQuery<'_>) -> Self {
+        if !input.1 || super::rows::PaletteQuery(input.0).only_files() {
             return None;
         }
-        InlineMediaQuery::parse(self.0).map(|query| query.query.to_string())
+        InlineMediaQuery::parse(input.0).map(|query| query.query.to_string())
     }
 }
 
@@ -159,7 +159,7 @@ fn update(
         snapshot.attachment_sequence = 0;
     }
     media.start = request.start;
-    let query = MediaInlineQuery(&request.query).parse(request.start);
+    let query = Option::from(MediaInlineQuery(&request.query, request.start));
     commands.entity(target).insert(PendingMediaQuery(query));
 }
 
@@ -531,9 +531,12 @@ mod tests {
 
     #[test]
     fn file_prefix_bypasses_the_inline_media_picker() {
-        assert_eq!(MediaInlineQuery("@main.rs").parse(true), None);
         assert_eq!(
-            MediaInlineQuery("inspect @photo").parse(true),
+            Option::<String>::from(MediaInlineQuery("@main.rs", true)),
+            None
+        );
+        assert_eq!(
+            Option::from(MediaInlineQuery("inspect @photo", true)),
             Some("photo".to_string())
         );
     }

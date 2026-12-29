@@ -47,7 +47,7 @@ pub fn AnnotationOverlay(
         .items
         .into_iter()
         .filter(|item| item.status != AnnotationStatus::Resolved)
-        .filter(|item| AnchorMatchesUrl(&item.anchor).matches(&active_url))
+        .filter(|item| bool::from(AnchorMatchesUrl(&item.anchor, &active_url)))
         .collect();
     let size_mount = Rc::clone(&canvas_size);
     let size_resize = Rc::clone(&canvas_size);
@@ -206,28 +206,19 @@ impl From<CanvasPoint> for (u16, u16) {
     }
 }
 
-struct AnchorMatchesUrl<'a>(&'a AnnotationAnchor);
+struct AnchorMatchesUrl<'a>(&'a AnnotationAnchor, &'a str);
 
-impl<'a> AnchorMatchesUrl<'a> {
-    fn matches(self, active_url: &str) -> bool {
-        match self.0 {
+impl From<AnchorMatchesUrl<'_>> for bool {
+    fn from(input: AnchorMatchesUrl<'_>) -> Self {
+        match input.0 {
             AnnotationAnchor::VisualRegion { url, .. }
             | AnnotationAnchor::BrowserElement { url, .. } => {
-                url.is_empty() || active_url.is_empty() || url == active_url
+                url.is_empty() || input.1.is_empty() || url == input.1
             }
             AnnotationAnchor::ImageRegion { file_path, .. } => {
-                active_url.ends_with(file_path) || active_url == file_path
+                input.1.ends_with(file_path) || input.1 == file_path
             }
             AnnotationAnchor::DiffLine { .. } | AnnotationAnchor::CodeRange { .. } => false,
-        }
-    }
-
-    fn region(self) -> Option<&'a VisualRegion> {
-        match self.0 {
-            AnnotationAnchor::VisualRegion { region, .. }
-            | AnnotationAnchor::ImageRegion { region, .. }
-            | AnnotationAnchor::BrowserElement { region, .. } => Some(region),
-            AnnotationAnchor::DiffLine { .. } | AnnotationAnchor::CodeRange { .. } => None,
         }
     }
 }
@@ -359,7 +350,10 @@ fn AnnotationToolbar(tool: AnnotationTool, open_count: u32) -> Element {
 
 #[component]
 fn AnnotationMarker(item: AnnotationItem) -> Element {
-    let Some(region) = AnchorMatchesUrl(&item.anchor).region() else {
+    let (AnnotationAnchor::VisualRegion { region, .. }
+    | AnnotationAnchor::ImageRegion { region, .. }
+    | AnnotationAnchor::BrowserElement { region, .. }) = &item.anchor
+    else {
         return rsx! {};
     };
     let stale = item.status == AnnotationStatus::Stale;
@@ -407,10 +401,14 @@ fn AnnotationMarker(item: AnnotationItem) -> Element {
 
 #[component]
 fn InlineAnnotationPopover(draft: AnnotationDraft) -> Element {
-    let region = AnchorMatchesUrl(&draft.anchor)
-        .region()
-        .cloned()
-        .unwrap_or_default();
+    let region = match &draft.anchor {
+        AnnotationAnchor::VisualRegion { region, .. }
+        | AnnotationAnchor::ImageRegion { region, .. }
+        | AnnotationAnchor::BrowserElement { region, .. } => region.clone(),
+        AnnotationAnchor::DiffLine { .. } | AnnotationAnchor::CodeRange { .. } => {
+            VisualRegion::default()
+        }
+    };
     let raw_x = f32::from(region.x_bp.saturating_add(region.width_bp)) / 100.0;
     let raw_y = f32::from(region.y_bp) / 100.0;
     let popover_left = raw_x.clamp(8.0, 68.0);
