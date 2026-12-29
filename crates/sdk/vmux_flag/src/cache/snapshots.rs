@@ -8,9 +8,9 @@ use vmux_ecs::{OperationBundle, Revision};
 
 use super::{
     Accepted, ApplyPhase, Artifact, Binding, LastOperation, Phase, Plan, Ready, Save, SaveSnapshot,
-    StagePhase, Store, StoreFailure, Stored, Writing,
+    StagePhase, Store, StoreFailure, StoreRecord, StoreRecordFilter, Writing,
 };
-use crate::cache_document::SavedSnapshot;
+use crate::cache_document::{Envelope, SavedSnapshot};
 use crate::flag::Source;
 use crate::runtime::{Lease, Now};
 use crate::{Generation, Provider};
@@ -107,16 +107,25 @@ fn receive(
 
 fn prepare(
     operations: Query<(Entity, &ChildOf, &Save), Without<Plan>>,
-    stores: Query<(), (With<Ready>, Without<Writing>, Without<StoreFailure>)>,
-    stored: Stored,
+    stores: Query<
+        (Has<Store>, Option<(&Revision, &LastOperation)>),
+        (With<Ready>, Without<Writing>, Without<StoreFailure>),
+    >,
+    records: Query<StoreRecord, StoreRecordFilter>,
     mut commands: Commands,
 ) {
     for (entity, owner, save) in &operations {
         let store = owner.parent();
-        if !stores.contains(store) {
+        let Ok((is_store, header)) = stores.get(store) else {
             continue;
-        }
-        let mut envelope = match stored.envelope(store) {
+        };
+        let envelope = match (is_store, header) {
+            (true, Some((sequence, operation))) => {
+                Envelope::try_from((store, sequence, operation, &records))
+            }
+            _ => Err("cache Store is missing".into()),
+        };
+        let mut envelope = match envelope {
             Ok(envelope) => envelope,
             Err(error) => {
                 commands.entity(store).insert(StoreFailure(error));

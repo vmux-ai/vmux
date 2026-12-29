@@ -4,8 +4,10 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 
 use crate::cache::{AssignmentCapacity, Binding, SaveAssignment, StoreFailure};
-use crate::flag::{Assignment, Class, Configuration, Decision, Details, Lifecycle, Reason, Value};
-use crate::runtime::{Bindings, EvaluatedDecision, EvaluatedFailure};
+use crate::flag::{
+    Assignment, Class, Configuration, Decision, Details, Lifecycle, Reason, Source, Value,
+};
+use crate::runtime::{BindingTarget, EvaluatedDecision, EvaluatedFailure, Now};
 use crate::{Definition, Set};
 
 pub struct ExperimentPlugin;
@@ -47,14 +49,26 @@ struct Selected(Entity);
 
 fn restore(
     mut evaluations: Query<(Entity, &Definition, &ChildOf, &mut EvaluatedDecision)>,
-    bindings: Bindings,
+    targets: Query<BindingTarget>,
     providers: Query<(&Name, &Binding)>,
     configurations: Query<(&Name, &ChildOf, &Configuration)>,
     assignments: Query<(Entity, &ChildOf, &Assignment)>,
     mut commands: Commands,
 ) {
     for (entity, definition, parent, mut decision) in &mut evaluations {
-        let Ok((declaration, context)) = bindings.resolve(definition) else {
+        let Some(declaration) = targets
+            .get(definition.source)
+            .ok()
+            .and_then(|target| target.declarations)
+            .and_then(|source| source.0.get(definition.index))
+        else {
+            continue;
+        };
+        let Some(context) = targets
+            .get(definition.scope)
+            .ok()
+            .and_then(|target| target.context)
+        else {
             continue;
         };
         if declaration.class != Class::Experiment || declaration.lifecycle == Lifecycle::Retired {
@@ -88,18 +102,18 @@ fn restore(
         else {
             continue;
         };
-        let candidate = decision.details.snapshot.as_ref().is_some_and(|snapshot| {
-            matches!(
-                snapshot.source,
-                crate::flag::Source::Cloud | crate::flag::Source::Cache
-            )
-        }) && !matches!(
-            decision.details.reason,
-            Reason::ProviderUnavailable
-                | Reason::MissingContext
-                | Reason::TypeError
-                | Reason::DevelopmentOverride
-        );
+        let candidate = decision
+            .details
+            .snapshot
+            .as_ref()
+            .is_some_and(|snapshot| matches!(snapshot.source, Source::Cloud | Source::Cache))
+            && !matches!(
+                decision.details.reason,
+                Reason::ProviderUnavailable
+                    | Reason::MissingContext
+                    | Reason::TypeError
+                    | Reason::DevelopmentOverride
+            );
         if !candidate {
             continue;
         }
@@ -130,7 +144,7 @@ fn select(
         &EvaluatedDecision,
         Option<&Selecting>,
     )>,
-    bindings: Bindings,
+    targets: Query<BindingTarget>,
     providers: Query<(&Name, &Binding)>,
     configurations: Query<(&Name, &ChildOf, &Configuration)>,
     failures: Query<(), Or<(With<StoreFailure>, With<AssignmentCapacity>)>>,
@@ -138,7 +152,19 @@ fn select(
     mut commands: Commands,
 ) {
     for (entity, definition, owner, decision, pending) in &evaluations {
-        let Ok((declaration, context)) = bindings.resolve(definition) else {
+        let Some(declaration) = targets
+            .get(definition.source)
+            .ok()
+            .and_then(|target| target.declarations)
+            .and_then(|source| source.0.get(definition.index))
+        else {
+            continue;
+        };
+        let Some(context) = targets
+            .get(definition.scope)
+            .ok()
+            .and_then(|target| target.context)
+        else {
             continue;
         };
         if declaration.class != Class::Experiment || declaration.lifecycle == Lifecycle::Retired {
@@ -157,18 +183,18 @@ fn select(
         else {
             continue;
         };
-        let candidate = decision.details.snapshot.as_ref().is_some_and(|snapshot| {
-            matches!(
-                snapshot.source,
-                crate::flag::Source::Cloud | crate::flag::Source::Cache
-            )
-        }) && !matches!(
-            decision.details.reason,
-            Reason::ProviderUnavailable
-                | Reason::MissingContext
-                | Reason::TypeError
-                | Reason::DevelopmentOverride
-        );
+        let candidate = decision
+            .details
+            .snapshot
+            .as_ref()
+            .is_some_and(|snapshot| matches!(snapshot.source, Source::Cloud | Source::Cache))
+            && !matches!(
+                decision.details.reason,
+                Reason::ProviderUnavailable
+                    | Reason::MissingContext
+                    | Reason::TypeError
+                    | Reason::DevelopmentOverride
+            );
         if !candidate || decision.details.reason == Reason::StickyAssignment {
             continue;
         }
@@ -217,11 +243,11 @@ fn select(
 fn activate(
     mut requests: MessageReader<Activate>,
     evaluations: Query<(&Definition, &ChildOf, &Decision<Value>, &Selected)>,
-    bindings: Bindings,
+    targets: Query<BindingTarget>,
     providers: Query<&Binding>,
     assignments: Query<(&ChildOf, &Assignment)>,
     exposures: Query<(&ChildOf, &Exposure)>,
-    now: Query<&crate::runtime::Now>,
+    now: Query<&Now>,
     mut commands: Commands,
 ) {
     let now = now.single().map_or(0, |now| now.0);
@@ -243,7 +269,19 @@ fn activate(
         if decision.details.reason != Reason::StickyAssignment {
             continue;
         }
-        let Ok((declaration, context)) = bindings.resolve(definition) else {
+        let Some(declaration) = targets
+            .get(definition.source)
+            .ok()
+            .and_then(|target| target.declarations)
+            .and_then(|source| source.0.get(definition.index))
+        else {
+            continue;
+        };
+        let Some(context) = targets
+            .get(definition.scope)
+            .ok()
+            .and_then(|target| target.context)
+        else {
             continue;
         };
         if decision.details.context_generation != context.generation {

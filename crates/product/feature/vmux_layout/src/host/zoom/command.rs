@@ -1,19 +1,22 @@
 use std::time::Instant;
 
 use bevy_app::prelude::*;
-use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
-use bevy_ecs::{relationship::Relationship, system::SystemParam};
+use bevy_ecs::relationship::Relationship;
+use bevy_ecs::system::Commands;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::time::Clock;
 use vmux_flex::prelude::*;
 
-use crate::{
-    host::{command::LayoutRequestSet, pane::ArrangementSet},
-    pane::{FocusRequest, OpenRequest, PaneSize, PaneSplit, ToggleZoomRequest},
-    stack::{ActiveTabParam, LayoutFocus},
-    tab::Tab,
+use crate::event::PANE_GAP_PX;
+use crate::host::command::LayoutRequestSet;
+use crate::host::pane::ArrangementSet;
+use crate::pane::{
+    FocusRequest, OpenRequest, PaneSize, PaneSplit, PaneSplitDirection, ToggleZoomRequest,
 };
+use crate::settings::LayoutSettings;
+use crate::stack::{ActiveTabParam, LayoutFocus};
+use crate::tab::Tab;
 
 use super::{PaneZoomGap, PaneZoomTransition, PaneZoomWeight, Zoomed};
 
@@ -31,97 +34,52 @@ impl Plugin for ZoomCommandPlugin {
     }
 }
 
-#[derive(SystemParam)]
-struct ZoomLayout<'w, 's> {
-    parents: Query<'w, 's, &'static ChildOf>,
-    children: Query<'w, 's, &'static Children>,
-    splits: Query<'w, 's, &'static PaneSplit>,
-    pane_sizes: Query<'w, 's, &'static PaneSize>,
-    nodes: Query<'w, 's, &'static mut Node>,
-    settings: Query<'w, 's, &'static crate::settings::LayoutSettings>,
+struct ApplyZoomTransition {
+    tab: Entity,
+    leaf: Entity,
+    hidden: Vec<Entity>,
+    target_zoomed: bool,
+    started: Instant,
 }
 
-impl ZoomLayout<'_, '_> {
-    fn tab_of(
-        &self,
-        leaf: Entity,
-        tabs: &Query<
-            (Option<&Zoomed>, Option<&PaneZoomTransition>),
-            (With<Tab>, With<LastActivatedAt>),
-        >,
-    ) -> Option<Entity> {
-        let mut current = leaf;
-        loop {
-            if tabs.contains(current) {
-                return Some(current);
-            }
-            current = self.parents.get(current).ok()?.get();
-        }
-    }
+impl Command for ApplyZoomTransition {
+    type Out = ();
 
-    fn siblings_to_hide(&self, leaf: Entity, tab: Entity) -> Vec<Entity> {
-        let mut hidden = Vec::new();
-        let mut current = leaf;
-        while current != tab {
-            let Ok(parent) = self.parents.get(current).map(Relationship::get) else {
-                break;
-            };
-            if self.splits.get(parent).is_ok()
-                && let Ok(children) = self.children.get(parent)
-            {
-                for child in children.iter() {
-                    if child != current {
-                        hidden.push(child);
-                    }
-                }
-            }
-            current = parent;
-        }
-        hidden
-    }
-
-    fn transition(
-        &mut self,
-        leaf: Entity,
-        hidden: Vec<Entity>,
-        target_zoomed: bool,
-        started: Instant,
-    ) -> PaneZoomTransition {
-        let mut weights = Vec::with_capacity(hidden.len());
+    fn apply(self, world: &mut World) {
+        let mut weights = Vec::with_capacity(self.hidden.len());
         let mut split_entities = Vec::new();
-        for &entity in &hidden {
-            let restore = self
-                .pane_sizes
-                .get(entity)
+        for &entity in &self.hidden {
+            let restore = world
+                .get::<PaneSize>(entity)
                 .map_or(1.0, |size| size.flex_grow);
-            if let Ok(mut node) = self.nodes.get_mut(entity) {
+            if let Some(mut node) = world.get_mut::<Node>(entity) {
                 node.display = Display::Flex;
                 weights.push(PaneZoomWeight {
                     entity,
                     start: node.flex_grow,
-                    end: if target_zoomed { 0.0 } else { restore },
+                    end: if self.target_zoomed { 0.0 } else { restore },
                 });
             }
-            if let Ok(parent) = self.parents.get(entity).map(Relationship::get)
-                && self.splits.contains(parent)
+            if let Some(parent) = world.get::<ChildOf>(entity).map(Relationship::get)
+                && world.get::<PaneSplit>(parent).is_some()
                 && !split_entities.contains(&parent)
             {
                 split_entities.push(parent);
             }
         }
-        let gap = self
-            .settings
-            .iter()
+        let gap = world
+            .query::<&LayoutSettings>()
+            .iter(world)
             .next()
-            .map_or(crate::event::PANE_GAP_PX, |settings| settings.pane.gap);
+            .map_or(PANE_GAP_PX, |settings| settings.pane.gap);
         let gaps = split_entities
             .into_iter()
             .filter_map(|entity| {
-                let direction = self.splits.get(entity).ok()?.direction;
-                let node = self.nodes.get_mut(entity).ok()?;
+                let direction = world.get::<PaneSplit>(entity)?.direction;
+                let node = world.get::<Node>(entity)?;
                 let start = match match direction {
-                    crate::pane::PaneSplitDirection::Row => node.column_gap,
-                    crate::pane::PaneSplitDirection::Column => node.row_gap,
+                    PaneSplitDirection::Row => node.column_gap,
+                    PaneSplitDirection::Column => node.row_gap,
                 } {
                     Val::Px(value) => value,
                     _ => gap,
@@ -130,18 +88,29 @@ impl ZoomLayout<'_, '_> {
                     entity,
                     direction,
                     start,
-                    end: if target_zoomed { 0.0 } else { gap },
+                    end: if self.target_zoomed { 0.0 } else { gap },
                 })
             })
             .collect();
-        PaneZoomTransition {
-            leaf,
-            hidden,
+        let transition = PaneZoomTransition {
+            leaf: self.leaf,
+            hidden: self.hidden.clone(),
             weights,
             gaps,
-            target_zoomed,
+            target_zoomed: self.target_zoomed,
             elapsed: 0.0,
-            started,
+            started: self.started,
+        };
+        if let Ok(mut tab) = world.get_entity_mut(self.tab) {
+            tab.insert(transition);
+            if self.target_zoomed {
+                tab.insert(Zoomed {
+                    leaf: self.leaf,
+                    hidden: self.hidden,
+                });
+            } else {
+                tab.remove::<Zoomed>();
+            }
         }
     }
 }
@@ -152,14 +121,24 @@ fn toggle(
     active_tab: ActiveTabParam,
     focus: LayoutFocus,
     tabs: Query<(Option<&Zoomed>, Option<&PaneZoomTransition>), (With<Tab>, With<LastActivatedAt>)>,
-    mut layout: ZoomLayout,
+    tree: Query<(Option<&ChildOf>, Option<&Children>, Option<&PaneSplit>)>,
     mut commands: Commands,
 ) {
     let toggle_count = toggle_requests.read().count();
     let (_, Some(active_pane), _) = focus.resolve(active_tab.get()) else {
         return;
     };
-    let Some(tab) = layout.tab_of(active_pane, &tabs) else {
+    let mut cursor = active_pane;
+    let tab = loop {
+        if tabs.contains(cursor) {
+            break Some(cursor);
+        }
+        let Some(parent) = tree.get(cursor).ok().and_then(|(parent, _, _)| parent) else {
+            break None;
+        };
+        cursor = parent.get();
+    };
+    let Some(tab) = tab else {
         return;
     };
     let Ok((existing_zoom, transition)) = tabs.get(tab) else {
@@ -179,18 +158,39 @@ fn toggle(
     let (leaf, hidden) = transition
         .map(|transition| (transition.leaf, transition.hidden.clone()))
         .or_else(|| existing_zoom.map(|zoomed| (zoomed.leaf, zoomed.hidden.clone())))
-        .unwrap_or_else(|| (active_pane, layout.siblings_to_hide(active_pane, tab)));
+        .unwrap_or_else(|| {
+            let mut hidden = Vec::new();
+            let mut current = active_pane;
+            while current != tab {
+                let Some(parent) = tree
+                    .get(current)
+                    .ok()
+                    .and_then(|(parent, _, _)| parent)
+                    .map(Relationship::get)
+                else {
+                    break;
+                };
+                if let Ok((_, Some(children), Some(_))) = tree.get(parent) {
+                    for child in children.iter() {
+                        if child != current {
+                            hidden.push(child);
+                        }
+                    }
+                }
+                current = parent;
+            }
+            (active_pane, hidden)
+        });
     if hidden.is_empty() {
         return;
     }
-    let transition = layout.transition(leaf, hidden.clone(), target_zoomed, clock.now());
-    let mut tab = commands.entity(tab);
-    tab.insert(transition);
-    if target_zoomed {
-        tab.insert(Zoomed { leaf, hidden });
-    } else {
-        tab.remove::<Zoomed>();
-    }
+    commands.queue(ApplyZoomTransition {
+        tab,
+        leaf,
+        hidden,
+        target_zoomed,
+        started: clock.now(),
+    });
 }
 
 fn unzoom_on_request(
@@ -200,7 +200,7 @@ fn unzoom_on_request(
     active_tab: ActiveTabParam,
     focus: LayoutFocus,
     tabs: Query<(Option<&Zoomed>, Option<&PaneZoomTransition>), (With<Tab>, With<LastActivatedAt>)>,
-    mut layout: ZoomLayout,
+    parents: Query<&ChildOf>,
     mut commands: Commands,
 ) {
     let has_focus = focus_requests.read().count() > 0;
@@ -211,7 +211,17 @@ fn unzoom_on_request(
     let (_, Some(active_pane), _) = focus.resolve(active_tab.get()) else {
         return;
     };
-    let Some(tab) = layout.tab_of(active_pane, &tabs) else {
+    let mut cursor = active_pane;
+    let tab = loop {
+        if tabs.contains(cursor) {
+            break Some(cursor);
+        }
+        let Ok(parent) = parents.get(cursor) else {
+            break None;
+        };
+        cursor = parent.get();
+    };
+    let Some(tab) = tab else {
         return;
     };
     let Ok((existing_zoom, transition)) = tabs.get(tab) else {
@@ -226,6 +236,11 @@ fn unzoom_on_request(
     if hidden.is_empty() {
         return;
     }
-    let transition = layout.transition(leaf, hidden, false, clock.now());
-    commands.entity(tab).insert(transition).remove::<Zoomed>();
+    commands.queue(ApplyZoomTransition {
+        tab,
+        leaf,
+        hidden,
+        target_zoomed: false,
+        started: clock.now(),
+    });
 }

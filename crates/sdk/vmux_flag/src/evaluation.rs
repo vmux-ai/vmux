@@ -2,7 +2,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use sha2::{Digest, Sha256};
 
 use crate::FlagSet;
@@ -12,7 +11,7 @@ use crate::model::{
 };
 use crate::query::Flags;
 use crate::requests::{Exposure, RecordFlagExposureRequest, ValueChanged};
-use crate::rules::{AttributeCondition, CloudFlagRule, CloudSnapshot, MatchOperator, RolloutRule};
+use crate::rules::{CloudSnapshot, MatchOperator};
 
 pub(crate) struct FlagEvaluationPlugin;
 
@@ -23,130 +22,140 @@ impl Plugin for FlagEvaluationPlugin {
     }
 }
 
-#[derive(SystemParam)]
-struct FlagEvaluator<'w, 's> {
-    env: Single<'w, 's, Ref<'static, EnvOverrides>>,
-    local: Single<'w, 's, Ref<'static, LocalOverrides>>,
-    cloud: Single<'w, 's, Ref<'static, CloudSnapshot>>,
-    context: Single<'w, 's, Ref<'static, Context>>,
-}
-
-impl FlagEvaluator<'_, '_> {
-    fn inputs_changed(&self) -> bool {
-        self.env.is_changed()
-            || self.local.is_changed()
-            || self.cloud.is_changed()
-            || self.context.is_changed()
-    }
-
-    fn evaluate_raw(&self, definition: &Spec) -> State {
+impl
+    From<(
+        &Spec,
+        &EnvOverrides,
+        &LocalOverrides,
+        &CloudSnapshot,
+        &Context,
+    )> for State
+{
+    fn from(
+        (definition, env, local, cloud, context): (
+            &Spec,
+            &EnvOverrides,
+            &LocalOverrides,
+            &CloudSnapshot,
+            &Context,
+        ),
+    ) -> Self {
         let key = definition.key.0.as_str();
-        let (value, source, variant) = if let Some(value) = self.env.0.get(key) {
+        let (value, source, variant) = if let Some(value) = env.0.get(key) {
             (value.clone(), Source::Env, None)
-        } else if let Some(value) = self.local.0.get(key)
+        } else if let Some(value) = local.0.get(key)
             && FlagType::from(value) == FlagType::from(&definition.default)
         {
             (value.clone(), Source::Local, None)
-        } else if let Some(rule) = self.cloud.rules.get(key)
-            && let Some((value, variant)) = self.evaluate_cloud(key, rule)
-        {
-            (value, Source::Cloud, variant)
+        } else if let Some(rule) = cloud.rules.get(key) {
+            let rollout_matches = |salt: &str, bucket_by: &str, percentage: u8| {
+                if percentage == 0 || percentage >= 100 {
+                    return percentage >= 100;
+                }
+                let subject = if !bucket_by.is_empty() {
+                    context.attributes.get(bucket_by)
+                } else {
+                    context
+                        .attributes
+                        .get(CONTEXT_ACCOUNT_ID)
+                        .or_else(|| context.attributes.get(CONTEXT_INSTALLATION_ID))
+                };
+                let Some(subject) = subject.filter(|v| !v.is_empty()) else {
+                    return false;
+                };
+                let digest = Sha256::digest(format!("{salt}:{key}:{subject}"));
+                let raw = u32::from_be_bytes([digest[0], digest[1], digest[2], digest[3]]);
+                (raw % 10_000) < u32::from(percentage) * 100
+            };
+            let mut matched = None;
+            for targeting in &rule.targeting {
+                let all_match = targeting.conditions.iter().all(|condition| {
+                    let actual = context.attributes.get(&condition.attribute);
+                    let values = &condition.values;
+                    match condition.operator {
+                        MatchOperator::Equals => actual.is_some_and(|v| values.first() == Some(v)),
+                        MatchOperator::NotEquals => {
+                            actual.is_none_or(|v| values.first() != Some(v))
+                        }
+                        MatchOperator::In => actual.is_some_and(|v| values.iter().any(|x| x == v)),
+                        MatchOperator::NotIn => {
+                            actual.is_none_or(|v| values.iter().all(|x| x != v))
+                        }
+                        MatchOperator::Contains => {
+                            actual.is_some_and(|v| values.iter().any(|x| v.contains(x.as_str())))
+                        }
+                        MatchOperator::StartsWith => {
+                            actual.is_some_and(|v| values.iter().any(|x| v.starts_with(x.as_str())))
+                        }
+                        MatchOperator::EndsWith => {
+                            actual.is_some_and(|v| values.iter().any(|x| v.ends_with(x.as_str())))
+                        }
+                    }
+                });
+                if !all_match {
+                    continue;
+                }
+                if let Some(rollout) = &targeting.rollout {
+                    if rollout_matches(&rollout.salt, &rollout.bucket_by, rollout.percentage) {
+                        let variant = rollout
+                            .variant
+                            .clone()
+                            .or_else(|| targeting.variant.clone());
+                        matched = Some((rollout.value.clone(), variant));
+                        break;
+                    }
+                    continue;
+                }
+                matched = Some((targeting.value.clone(), targeting.variant.clone()));
+                break;
+            }
+            if matched.is_none()
+                && let Some(rollout) = &rule.rollout
+                && rollout_matches(&rollout.salt, &rollout.bucket_by, rollout.percentage)
+            {
+                matched = Some((rollout.value.clone(), rollout.variant.clone()));
+            }
+            if matched.is_none() {
+                matched = rule
+                    .default_value
+                    .clone()
+                    .map(|value| (value, rule.default_variant.clone()));
+            }
+            match matched {
+                Some((value, variant)) => (value, Source::Cloud, variant),
+                None => (definition.default.clone(), Source::Default, None),
+            }
         } else {
             (definition.default.clone(), Source::Default, None)
         };
-        State {
+        Self {
             enabled: bool::from(&value),
             value,
             source,
             variant,
         }
     }
-
-    fn evaluate_cloud(&self, key: &str, rule: &CloudFlagRule) -> Option<(Value, Option<String>)> {
-        for targeting in &rule.targeting {
-            if !targeting
-                .conditions
-                .iter()
-                .all(|c| self.condition_matches(c))
-            {
-                continue;
-            }
-            if let Some(rollout) = &targeting.rollout {
-                if self.rollout_matches(key, rollout) {
-                    let variant = rollout
-                        .variant
-                        .clone()
-                        .or_else(|| targeting.variant.clone());
-                    return Some((rollout.value.clone(), variant));
-                }
-                continue;
-            }
-            return Some((targeting.value.clone(), targeting.variant.clone()));
-        }
-        if let Some(rollout) = &rule.rollout
-            && self.rollout_matches(key, rollout)
-        {
-            return Some((rollout.value.clone(), rollout.variant.clone()));
-        }
-        rule.default_value
-            .clone()
-            .map(|value| (value, rule.default_variant.clone()))
-    }
-
-    fn condition_matches(&self, condition: &AttributeCondition) -> bool {
-        let a = self.context.attributes.get(&condition.attribute);
-        let vs = &condition.values;
-        match condition.operator {
-            MatchOperator::Equals => a.is_some_and(|v| vs.first() == Some(v)),
-            MatchOperator::NotEquals => a.is_none_or(|v| vs.first() != Some(v)),
-            MatchOperator::In => a.is_some_and(|v| vs.iter().any(|x| x == v)),
-            MatchOperator::NotIn => a.is_none_or(|v| vs.iter().all(|x| x != v)),
-            MatchOperator::Contains => a.is_some_and(|v| vs.iter().any(|x| v.contains(x.as_str()))),
-            MatchOperator::StartsWith => {
-                a.is_some_and(|v| vs.iter().any(|x| v.starts_with(x.as_str())))
-            }
-            MatchOperator::EndsWith => {
-                a.is_some_and(|v| vs.iter().any(|x| v.ends_with(x.as_str())))
-            }
-        }
-    }
-
-    fn rollout_matches(&self, key: &str, rollout: &RolloutRule) -> bool {
-        if rollout.percentage == 0 || rollout.percentage >= 100 {
-            return rollout.percentage >= 100;
-        }
-        let attrs = &self.context.attributes;
-        let subject = if !rollout.bucket_by.is_empty() {
-            attrs.get(&rollout.bucket_by)
-        } else {
-            attrs
-                .get(CONTEXT_ACCOUNT_ID)
-                .or_else(|| attrs.get(CONTEXT_INSTALLATION_ID))
-        };
-        let Some(subject) = subject.filter(|v| !v.is_empty()) else {
-            return false;
-        };
-        let digest = Sha256::digest(format!("{}:{key}:{subject}", rollout.salt));
-        let raw = u32::from_be_bytes([digest[0], digest[1], digest[2], digest[3]]);
-        (raw % 10_000) < u32::from(rollout.percentage) * 100
-    }
 }
 
 fn recompute(
-    evaluator: FlagEvaluator,
+    env: Single<Ref<EnvOverrides>>,
+    local: Single<Ref<LocalOverrides>>,
+    cloud: Single<Ref<CloudSnapshot>>,
+    context: Single<Ref<Context>>,
     mut flags: Query<(Entity, &Spec, &mut State, Option<&FlagEvaluated>)>,
     changed_defs: Query<(), Changed<Spec>>,
-    mut changed: MessageWriter<ValueChanged>,
     mut commands: Commands,
 ) {
+    let inputs_changed =
+        env.is_changed() || local.is_changed() || cloud.is_changed() || context.is_changed();
     let has_unevaluated = flags.iter().any(|(_, _, _, evaluated)| evaluated.is_none());
-    if !evaluator.inputs_changed() && changed_defs.is_empty() && !has_unevaluated {
+    if !inputs_changed && changed_defs.is_empty() && !has_unevaluated {
         return;
     }
 
     let mut raw: BTreeMap<String, (State, Vec<String>)> = BTreeMap::new();
     for (_, definition, _, _) in &flags {
-        let state = evaluator.evaluate_raw(definition);
+        let state = State::from((definition, &**env, &**local, &**cloud, &**context));
         raw.insert(
             definition.key.0.clone(),
             (state, definition.requires.clone()),
@@ -219,7 +228,7 @@ fn recompute(
                 current: next_state.value.clone(),
                 source: next_state.source,
             };
-            changed.write(change.clone());
+            commands.write_message(change.clone());
             commands.trigger(change);
             *state = next_state;
         }

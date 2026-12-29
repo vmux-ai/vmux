@@ -8,14 +8,17 @@ use uuid::Uuid;
 use vmux_ecs::{OperationBundle, Revision};
 
 use super::{
-    ApplyPhase, Disable, DurableRevision, Environment, Installation, LastOperation, Phase, Plan,
-    Ready, Retained, RetentionAccepted, RetentionData, StagePhase, Store, StoreFailure, Stored,
-    Writing,
+    ApplyPhase, Binding, Disable, DurableRevision, Environment, Installation, LastOperation, Phase,
+    Plan, Ready, Retained, RetentionAccepted, StagePhase, Store, StoreFailure, StoreRecord,
+    StoreRecordFilter, Writing,
 };
-use crate::cache_document::OffRecord;
-use crate::flag::{Decision, OfflinePolicy, Retention, Snapshot, Source, SubjectKind, Value};
-use crate::runtime::Now;
-use crate::{Definition, Provider};
+use crate::cache_document::{Envelope, OffRecord};
+use crate::flag::{
+    Configuration, Context, Decision, OfflinePolicy, Retention, Snapshot, Source, SubjectKind,
+    Value,
+};
+use crate::runtime::{Lease, Now};
+use crate::{Definition, FlagDeclarations, Generation, Provider};
 
 pub(super) struct RetentionPlugin;
 
@@ -36,15 +39,17 @@ struct ObservedOff {
 
 fn detect(
     definitions: Query<(Entity, &ChildOf, &Definition)>,
-    data: RetentionData,
+    providers: Query<(&Name, &Revision, &Generation, &Lease, &Binding), With<Provider>>,
+    sources: Query<&FlagDeclarations>,
+    contexts: Query<&Context>,
+    configurations: Query<(&Name, &ChildOf, &Configuration)>,
     stores: Query<(), (With<Ready>, Without<StoreFailure>)>,
     now: Query<&Now>,
     mut commands: Commands,
 ) {
     let now = now.single().map_or(0, |now| now.0);
     for (evaluation, owner, definition) in &definitions {
-        let Ok((environment, revision, generation, lease, binding)) =
-            data.providers.get(owner.parent())
+        let Ok((environment, revision, generation, lease, binding)) = providers.get(owner.parent())
         else {
             continue;
         };
@@ -55,7 +60,7 @@ fn detect(
         {
             continue;
         }
-        let Ok(source) = data.sources.get(definition.source) else {
+        let Ok(source) = sources.get(definition.source) else {
             continue;
         };
         let Some(declaration) = source.0.get(definition.index) else {
@@ -64,7 +69,7 @@ fn detect(
         if declaration.offline != OfflinePolicy::RetainOff {
             continue;
         }
-        let Ok(context) = data.contexts.get(definition.scope) else {
+        let Ok(context) = contexts.get(definition.scope) else {
             continue;
         };
         if context.subject.kind != SubjectKind::Installation
@@ -73,7 +78,7 @@ fn detect(
             continue;
         }
         let mut configuration = None;
-        for (key, provider, value) in &data.configurations {
+        for (key, provider, value) in &configurations {
             if provider.parent() == owner.parent() && key.as_str() == declaration.key {
                 configuration = Some(value);
                 break;
@@ -220,16 +225,25 @@ fn memory(
 
 fn prepare_disable(
     operations: Query<(Entity, &ChildOf, &Disable), Without<Plan>>,
-    stores: Query<(), (With<Ready>, Without<Writing>, Without<StoreFailure>)>,
-    stored: Stored,
+    stores: Query<
+        (Has<Store>, Option<(&Revision, &LastOperation)>),
+        (With<Ready>, Without<Writing>, Without<StoreFailure>),
+    >,
+    records: Query<StoreRecord, StoreRecordFilter>,
     mut commands: Commands,
 ) {
     for (entity, owner, disable) in &operations {
         let store = owner.parent();
-        if !stores.contains(store) {
+        let Ok((is_store, header)) = stores.get(store) else {
             continue;
-        }
-        let mut envelope = match stored.envelope(store) {
+        };
+        let envelope = match (is_store, header) {
+            (true, Some((sequence, operation))) => {
+                Envelope::try_from((store, sequence, operation, &records))
+            }
+            _ => Err("cache Store is missing".into()),
+        };
+        let mut envelope = match envelope {
             Ok(envelope) => envelope,
             Err(error) => {
                 commands.entity(store).insert(StoreFailure(error));

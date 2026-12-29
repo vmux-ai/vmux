@@ -1,8 +1,9 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::{Commands, SystemParam};
+use bevy_ecs::system::Commands;
 use bevy_transform::prelude::*;
 use bevy_window::{ClosingWindow, PrimaryWindow};
+use vmux_api::VmuxRoute;
 pub use vmux_contract::layout::stack::{LiveStack, Stack, StackBundle};
 use vmux_contract::store::WorkspaceStoredPlugin;
 pub use vmux_contract::workspace::{ComputeFocusSet, StackCommandSet};
@@ -14,7 +15,9 @@ use vmux_feature::command::CommandMessagePlugin;
 use vmux_feature::manifest::FeaturePlugin;
 
 pub use crate::active_pane::FocusedStack;
+use crate::page_slot::Current;
 use crate::presentation::Transition;
+use crate::space::FocusedSpace;
 
 use super::command::LayoutRequestSet;
 use close::ClosePlugin;
@@ -120,210 +123,197 @@ fn forward_open_command(
     }
 }
 
+struct OpenStackPage {
+    stack: Entity,
+    spawn_in: Option<Entity>,
+    outgoing: Option<Entity>,
+    url: String,
+    reused: bool,
+}
+
+impl Command for OpenStackPage {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        if let Some(pane) = self.spawn_in
+            && let Ok(mut entity) = world.get_entity_mut(self.stack)
+        {
+            entity.insert((
+                StackBundle::default(),
+                LastActivatedAt::now(),
+                ChildOf(pane),
+            ));
+        }
+        if let Some(mut visible) = self.outgoing {
+            let mut visited = Vec::new();
+            for _ in 0..32 {
+                if visited.contains(&visible) {
+                    break;
+                }
+                visited.push(visible);
+                let Some(step) = world.get::<Transition>(visible) else {
+                    break;
+                };
+                visible = step.outgoing;
+            }
+            if let Ok(mut entity) = world.get_entity_mut(self.stack) {
+                entity.insert(Transition::from(visible));
+            }
+        }
+        if self.reused {
+            let existing = world
+                .query_filtered::<(Option<&PageMetadata>, Option<&Current>), LiveStack>()
+                .get(world, self.stack)
+                .ok()
+                .and_then(|(m, c)| {
+                    m.map(|m| m.url.as_str())
+                        .filter(|u| !u.is_empty())
+                        .or_else(|| c.map(|c| c.metadata.url.as_str()).filter(|u| !u.is_empty()))
+                })
+                .map(str::to_owned);
+            let navigates = existing.is_none_or(|existing| {
+                let same = match (
+                    VmuxRoute::canonical(&self.url),
+                    VmuxRoute::canonical(&existing),
+                ) {
+                    (Some(l), Some(r)) => l == r,
+                    _ => self.url.trim_end_matches('/') == existing.trim_end_matches('/'),
+                };
+                let mut manifests = world.query::<&PageManifest>();
+                !(same
+                    || PagePlacement::group_entrypoint(manifests.iter(world), &self.url)
+                        && PagePlacement::same_group(manifests.iter(world), &self.url, &existing))
+            });
+            if navigates {
+                world.write_message(PageOpenRequest {
+                    target: PageOpenTarget::Stack(self.stack),
+                    url: self.url,
+                    request_id: None,
+                });
+            }
+            return;
+        }
+        let mut manifests = world.query::<&PageManifest>();
+        let metadata = PageManifestMetadata::from((
+            manifests.iter(world),
+            self.url.as_str(),
+            self.url.as_str(),
+        ))
+        .0;
+        if let Ok(mut entity) = world.get_entity_mut(self.stack) {
+            entity.insert(metadata);
+        }
+        world.write_message(PageOpenRequest {
+            target: PageOpenTarget::Stack(self.stack),
+            url: self.url,
+            request_id: None,
+        });
+    }
+}
+
 fn open(
     mut reader: PopulatedMessageReader<OpenRequest>,
     active_tab_param: ActiveTabParam,
     focus: LayoutFocus,
-    focused_space: crate::space::FocusedSpace,
-    target: StackOpenTarget,
-    mut page_open_requests: MessageWriter<PageOpenRequest>,
+    focused_space: FocusedSpace,
+    live_stacks: Query<(Option<&PageMetadata>, Option<&Current>), LiveStack>,
+    parents: Query<&ChildOf>,
+    manifests: Query<&PageManifest>,
     mut commands: Commands,
 ) {
     let mut startup_reused = false;
     let mut pending = Vec::<(String, Entity)>::new();
     for request in reader.read() {
-        let (active_tab, active_pane, active_stack) = focus.resolve(active_tab_param.get());
-        let Some(pane) = active_pane else {
+        let (active_tab, Some(pane), active_stack) = focus.resolve(active_tab_param.get()) else {
             continue;
         };
         let startup_url = focused_space.resolved_startup_url();
         let url = request
             .url
             .clone()
-            .filter(|url| !url.is_empty())
+            .filter(|u| !u.is_empty())
             .unwrap_or_else(|| startup_url.clone());
-        let reusable = active_tab
-            .and_then(|tab| target.resolve_reusable(&focus, tab, &pending, request.policy, &url));
-        if let Some(stack) = reusable {
-            if let Ok(parent) = target.parents.get(stack)
-                && let Some(current) = focus.stack(parent.parent()).filter(|&c| c != stack)
-            {
-                let mut visible = current;
-                let mut visited = Vec::new();
-                for _ in 0..32 {
-                    if visited.contains(&visible) {
-                        break;
+        let same_url = |l: &str, r: &str| match (VmuxRoute::canonical(l), VmuxRoute::canonical(r)) {
+            (Some(l), Some(r)) => l == r,
+            _ => l.trim_end_matches('/') == r.trim_end_matches('/'),
+        };
+        let stack_urls = |s: Entity| {
+            let Ok((m, c)) = live_stacks.get(s) else {
+                return [None, None];
+            };
+            [
+                m.map(|x| x.url.as_str()).filter(|u| !u.is_empty()),
+                c.map(|x| x.metadata.url.as_str()).filter(|u| !u.is_empty()),
+            ]
+        };
+        let mut best: Option<(u8, Entity)> = None;
+        if matches!(
+            request.policy,
+            OpenPolicy::FocusExact | OpenPolicy::FocusReusable
+        ) && let Some(tab) = active_tab
+        {
+            let allow_group = request.policy == OpenPolicy::FocusReusable;
+            let mut candidates: Vec<(u8, &str, Entity)> = Vec::new();
+            for leaf in focus.leaves(tab) {
+                for s in focus.pane_children.get(leaf).into_iter().flatten().copied() {
+                    for u in stack_urls(s).into_iter().flatten() {
+                        candidates.push((0, u, s));
                     }
-                    visited.push(visible);
-                    let Ok(step) = target.transitions.get(visible) else {
-                        break;
-                    };
-                    visible = step.outgoing;
                 }
-                commands.entity(stack).insert(Transition::from(visible));
             }
+            for (u, s) in &pending {
+                candidates.push((2, u.as_str(), *s));
+            }
+            for (base, u, s) in candidates {
+                let r = if same_url(&url, u) {
+                    base
+                } else if allow_group && PagePlacement::reuses_urls(manifests.iter(), &url, u) {
+                    base + 1
+                } else {
+                    continue;
+                };
+                if best.is_none_or(|(cur, _)| r < cur) {
+                    best = Some((r, s));
+                }
+            }
+        }
+        if let Some((_, stack)) = best {
+            let outgoing = parents
+                .get(stack)
+                .ok()
+                .and_then(|p| focus.stack(p.parent()))
+                .filter(|&c| c != stack);
             focus.focus_stack(stack, &mut commands);
-            if target.navigates(stack, &url) {
-                page_open_requests.write(PageOpenRequest {
-                    target: PageOpenTarget::Stack(stack),
-                    url: url.clone(),
-                    request_id: None,
-                });
-            }
+            commands.queue(OpenStackPage {
+                stack,
+                spawn_in: None,
+                outgoing,
+                url,
+                reused: true,
+            });
             continue;
         }
-        let stack = active_stack.filter(|stack| {
-            if request.policy != OpenPolicy::ReplaceStartup
-                || startup_reused
-                || !target.is_startup(*stack, &startup_url)
-            {
-                return false;
-            }
+        let (stack, spawn_in, outgoing) = if request.policy == OpenPolicy::ReplaceStartup
+            && !startup_reused
+            && let Some(stack) = active_stack
+            && let Some(e) = stack_urls(stack).into_iter().flatten().next()
+            && match (VmuxRoute::parse(e), VmuxRoute::parse(&startup_url)) {
+                (Some(cur), Some(st)) => cur.same_page(&st),
+                _ => e.trim_end_matches('/') == startup_url.trim_end_matches('/'),
+            } {
             startup_reused = true;
-            true
-        });
-        let stack = stack.unwrap_or_else(|| {
-            let stack = commands
-                .spawn((
-                    StackBundle::default(),
-                    LastActivatedAt::now(),
-                    ChildOf(pane),
-                ))
-                .id();
-            if let Some(mut previous) = active_stack {
-                let mut visited = Vec::new();
-                for _ in 0..32 {
-                    if visited.contains(&previous) {
-                        break;
-                    }
-                    visited.push(previous);
-                    let Ok(step) = target.transitions.get(previous) else {
-                        break;
-                    };
-                    previous = step.outgoing;
-                }
-                commands.entity(stack).insert(Transition::from(previous));
-            }
-            stack
-        });
-        commands.entity(stack).insert(
-            PageManifestMetadata::from((target.manifests.iter(), url.as_str(), url.as_str())).0,
-        );
-        page_open_requests.write(PageOpenRequest {
-            target: PageOpenTarget::Stack(stack),
-            url: url.clone(),
-            request_id: None,
-        });
-        pending.push((url, stack));
-    }
-}
-
-#[derive(SystemParam)]
-struct StackOpenTarget<'w, 's> {
-    metadata: Query<'w, 's, &'static PageMetadata, LiveStack>,
-    currents: Query<'w, 's, &'static crate::page_slot::Current, LiveStack>,
-    manifests: Query<'w, 's, &'static PageManifest>,
-    transitions: Query<'w, 's, &'static Transition>,
-    parents: Query<'w, 's, &'static ChildOf>,
-}
-
-impl StackOpenTarget<'_, '_> {
-    fn resolve_reusable(
-        &self,
-        focus: &LayoutFocus,
-        tab: Entity,
-        pending: &[(String, Entity)],
-        policy: OpenPolicy,
-        url: &str,
-    ) -> Option<Entity> {
-        let exact = |u: &str| Self::same_url(url, u);
-        match policy {
-            OpenPolicy::FocusExact => self
-                .find(focus, tab, exact)
-                .or_else(|| pending.iter().find(|(u, _)| exact(u)).map(|(_, s)| *s)),
-            OpenPolicy::FocusReusable => self
-                .find(focus, tab, exact)
-                .or_else(|| {
-                    self.find(focus, tab, |u| {
-                        PagePlacement::reuses_urls(self.manifests.iter(), url, u)
-                    })
-                })
-                .or_else(|| pending.iter().find(|(u, _)| exact(u)).map(|(_, s)| *s))
-                .or_else(|| {
-                    pending
-                        .iter()
-                        .find(|(u, _)| PagePlacement::reuses_urls(self.manifests.iter(), url, u))
-                        .map(|(_, s)| *s)
-                }),
-            OpenPolicy::NewStack | OpenPolicy::ReplaceStartup => None,
-        }
-    }
-
-    fn find(
-        &self,
-        focus: &LayoutFocus,
-        tab: Entity,
-        matches: impl Fn(&str) -> bool,
-    ) -> Option<Entity> {
-        for pane in focus.leaves(tab) {
-            let Ok(children) = focus.pane_children.get(pane) else {
-                continue;
-            };
-            for stack in children.iter() {
-                if self.urls(stack).into_iter().flatten().any(&matches) {
-                    return Some(stack);
-                }
-            }
-        }
-        None
-    }
-
-    fn navigates(&self, stack: Entity, url: &str) -> bool {
-        let Some(existing) = self.urls(stack).into_iter().flatten().next() else {
-            return true;
+            (stack, None, None)
+        } else {
+            (commands.spawn_empty().id(), Some(pane), active_stack)
         };
-        !(Self::same_url(url, existing)
-            || PagePlacement::group_entrypoint(self.manifests.iter(), url)
-                && PagePlacement::same_group(self.manifests.iter(), url, existing))
-    }
-
-    fn same_url(left: &str, right: &str) -> bool {
-        match (
-            vmux_api::VmuxRoute::canonical(left),
-            vmux_api::VmuxRoute::canonical(right),
-        ) {
-            (Some(left), Some(right)) => left == right,
-            _ => left.trim_end_matches('/') == right.trim_end_matches('/'),
-        }
-    }
-
-    fn urls(&self, stack: Entity) -> [Option<&str>; 2] {
-        let intent = self
-            .metadata
-            .get(stack)
-            .ok()
-            .map(|m| m.url.as_str())
-            .filter(|u| !u.is_empty());
-        let current = self
-            .currents
-            .get(stack)
-            .ok()
-            .map(|c| c.metadata.url.as_str())
-            .filter(|u| !u.is_empty());
-        [intent, current]
-    }
-
-    fn is_startup(&self, stack: Entity, startup_url: &str) -> bool {
-        let Some(url) = self.urls(stack).into_iter().flatten().next() else {
-            return false;
-        };
-        match (
-            vmux_api::VmuxRoute::parse(url),
-            vmux_api::VmuxRoute::parse(startup_url),
-        ) {
-            (Some(current), Some(startup)) => current.same_page(&startup),
-            _ => url.trim_end_matches('/') == startup_url.trim_end_matches('/'),
-        }
+        pending.push((url.clone(), stack));
+        commands.queue(OpenStackPage {
+            stack,
+            spawn_in,
+            outgoing,
+            url,
+            reused: false,
+        });
     }
 }
 
@@ -332,7 +322,7 @@ fn open_startup_url_if_no_stacks(
     focus: LayoutFocus,
     stack_q: Query<Entity, With<Stack>>,
     closing_primary: Query<(), (With<PrimaryWindow>, With<ClosingWindow>)>,
-    focused_space: crate::space::FocusedSpace,
+    focused_space: FocusedSpace,
     mut page_open_requests: MessageWriter<PageOpenRequest>,
     mut commands: Commands,
 ) {

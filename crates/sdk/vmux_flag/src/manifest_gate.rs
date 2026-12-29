@@ -2,7 +2,6 @@ use std::collections::BTreeMap;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_feature::manifest::FeatureManifest;
 
 use crate::{FlagPlugin, FlagSet, Flags, ManifestFlagDefinition, RegisterFlagRequest};
@@ -79,50 +78,6 @@ struct ManifestFlagsSynced;
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub struct ManifestGateIndex {
     pub surfaces: BTreeMap<(GatedSurfaceKind, String), Entity>,
-}
-
-#[derive(SystemParam)]
-pub struct ManifestGates<'w, 's> {
-    index: Option<Res<'w, ManifestGateIndex>>,
-    surfaces: Query<'w, 's, &'static GatedSurface>,
-    manifests: Query<'w, 's, &'static ManifestCapabilityGate>,
-}
-
-impl ManifestGates<'_, '_> {
-    pub fn is_feature_enabled(&self, feature: &str) -> bool {
-        self.is_surface_enabled(GatedSurfaceKind::Feature, feature)
-    }
-
-    pub fn is_page_enabled(&self, url: &str) -> bool {
-        self.is_surface_enabled(GatedSurfaceKind::Page, url)
-    }
-
-    pub fn is_command_enabled(&self, id: &str) -> bool {
-        self.is_surface_enabled(GatedSurfaceKind::Command, id)
-    }
-
-    pub fn is_tool_enabled(&self, name: &str) -> bool {
-        self.is_surface_enabled(GatedSurfaceKind::Tool, name)
-    }
-
-    pub fn is_manifest_enabled(&self, manifest: Entity) -> bool {
-        self.manifests.get(manifest).is_ok_and(|gate| gate.enabled)
-    }
-
-    pub fn is_surface_enabled(&self, kind: GatedSurfaceKind, target: &str) -> bool {
-        self.surface(kind, target)
-            .is_none_or(|surface| surface.enabled)
-    }
-
-    pub fn surface(&self, kind: GatedSurfaceKind, target: &str) -> Option<&GatedSurface> {
-        let entity = self
-            .index
-            .as_ref()?
-            .surfaces
-            .get(&(kind, target.to_string()))
-            .copied()?;
-        self.surfaces.get(entity).ok()
-    }
 }
 
 fn register_manifest_flags(
