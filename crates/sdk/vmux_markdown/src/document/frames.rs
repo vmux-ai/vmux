@@ -1,3 +1,5 @@
+use std::mem;
+
 use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, LinkType, Tag};
 
 use super::{Block, Inline, LinkSyntax, ListItem, TableAlign};
@@ -260,7 +262,7 @@ impl FrameStack {
             }) => {
                 if !pending.is_empty() {
                     blocks.push(Block::Paragraph {
-                        inlines: std::mem::take(pending),
+                        inlines: mem::take(pending),
                     });
                 }
                 blocks.push(block);

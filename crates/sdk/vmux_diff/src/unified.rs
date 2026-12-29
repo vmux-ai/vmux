@@ -1,4 +1,4 @@
-use std::io::Write;
+use std::io::{self, Write};
 
 use similar::{ChangeTag, TextDiff};
 
@@ -140,7 +140,7 @@ impl PatchSplit {
         display_path: &str,
         old: &str,
         new: &str,
-    ) -> std::io::Result<()> {
+    ) -> io::Result<()> {
         let left = GitDiffPath::format_segment("a/", display_path);
         let right = GitDiffPath::format_segment("b/", display_path);
         writeln!(writer, "diff --git {left} {right}")?;

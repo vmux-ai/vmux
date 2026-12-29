@@ -1,3 +1,5 @@
+use std::mem;
+
 use bevy_app::App;
 use bevy_ecs::prelude::*;
 use bevy_math::{UVec2, Vec2};
@@ -104,7 +106,7 @@ impl Harness {
     }
 
     fn mutate(&mut self, case: &str, edit: impl FnOnce(&mut World, &[Labelled])) -> Step {
-        let nodes = std::mem::take(&mut self.nodes);
+        let nodes = mem::take(&mut self.nodes);
         edit(self.app.world_mut(), &nodes);
         self.nodes = nodes;
         self.settle();

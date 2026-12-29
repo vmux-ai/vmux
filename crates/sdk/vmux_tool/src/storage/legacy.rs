@@ -1,8 +1,12 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, btree_map::Entry};
+use std::error::Error;
 use std::fmt;
+use std::io;
 use std::path::{Path, PathBuf};
 
+use ron::ser::{self, PrettyConfig};
 use serde::{Deserialize, Serialize};
+use toml::de;
 use vmux_path::{AtomicFile, BoundedFile, FileCodecError};
 
 use super::local_fs::LocalFs;
@@ -151,10 +155,10 @@ impl fmt::Display for LegacyMigrationError {
     }
 }
 
-impl std::error::Error for LegacyMigrationError {}
+impl Error for LegacyMigrationError {}
 
-impl From<std::io::Error> for LegacyMigrationError {
-    fn from(error: std::io::Error) -> Self {
+impl From<io::Error> for LegacyMigrationError {
+    fn from(error: io::Error) -> Self {
         Self::Io(error.to_string())
     }
 }
@@ -168,8 +172,8 @@ impl From<FileCodecError<String>> for LegacyMigrationError {
     }
 }
 
-impl From<(&Path, FileCodecError<toml::de::Error>)> for LegacyMigrationError {
-    fn from((path, error): (&Path, FileCodecError<toml::de::Error>)) -> Self {
+impl From<(&Path, FileCodecError<de::Error>)> for LegacyMigrationError {
+    fn from((path, error): (&Path, FileCodecError<de::Error>)) -> Self {
         match error {
             FileCodecError::Io(error) => Self::ReadFailed {
                 path: path.to_path_buf(),
@@ -340,9 +344,7 @@ impl McpConfigMerge<'_> {
             let Ok(value) = ron::from_str::<ron::Value>(&encoded_entry) else {
                 continue;
             };
-            if let std::collections::btree_map::Entry::Vacant(slot) =
-                config.servers.entry(id.clone())
-            {
+            if let Entry::Vacant(slot) = config.servers.entry(id.clone()) {
                 slot.insert(value);
                 changed = true;
             }
@@ -350,11 +352,11 @@ impl McpConfigMerge<'_> {
         if !changed {
             return;
         }
-        let pretty = ron::ser::PrettyConfig::new()
+        let pretty = PrettyConfig::new()
             .struct_names(false)
             .separate_tuple_members(true);
         if let Err(error) = AtomicFile::write_encoded(&mcp_path, &config, |config| {
-            ron::ser::to_string_pretty(config, pretty).map(|encoded| format!("{encoded}\n"))
+            ser::to_string_pretty(config, pretty).map(|encoded| format!("{encoded}\n"))
         }) {
             match error {
                 FileCodecError::Io(error) => {

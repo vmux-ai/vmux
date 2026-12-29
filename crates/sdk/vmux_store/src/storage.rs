@@ -1,7 +1,10 @@
 use std::ffi::OsString;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use ron::extensions::Extensions;
+use ron::ser::{self, PrettyConfig};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use vmux_path::{AtomicFile, BoundedFile};
 
@@ -65,7 +68,7 @@ impl<T: Default + DeserializeOwned>
             Some(expected) => {
                 let header = match spec.format {
                     DocumentFormat::Ron => ron::Options::default()
-                        .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+                        .with_default_extension(Extensions::IMPLICIT_SOME)
                         .from_str::<VersionHeader>(&raw)
                         .map_err(|error| DocumentStoreError::Decode(error.to_string())),
                     DocumentFormat::Json => serde_json::from_str::<VersionHeader>(&raw)
@@ -106,7 +109,7 @@ impl<T: Default + DeserializeOwned>
             Err(error) if !spec.recover_corrupt => Err(error),
             Err(error) => {
                 let backup_path = CorruptBackupPath::from(spec.path.as_path()).0;
-                std::fs::rename(&spec.path, &backup_path)
+                fs::rename(&spec.path, &backup_path)
                     .map_err(|io_error| DocumentStoreError::BackupFailed(io_error.to_string()))?;
                 Ok(Self::Recovered {
                     value: T::default(),
@@ -160,11 +163,9 @@ impl<T: Serialize> TryFrom<(PathBuf, &DocumentStoreConfig<T>, &T)> for DocumentW
         (path, config, value): (PathBuf, &DocumentStoreConfig<T>, &T),
     ) -> Result<Self, Self::Error> {
         let mut text = match (config.format, config.pretty) {
-            (DocumentFormat::Ron, true) => {
-                ron::ser::to_string_pretty(value, ron::ser::PrettyConfig::new())
-                    .map_err(|error| DocumentStoreError::Encode(error.to_string()))?
-            }
-            (DocumentFormat::Ron, false) => ron::ser::to_string(value)
+            (DocumentFormat::Ron, true) => ser::to_string_pretty(value, PrettyConfig::new())
+                .map_err(|error| DocumentStoreError::Encode(error.to_string()))?,
+            (DocumentFormat::Ron, false) => ser::to_string(value)
                 .map_err(|error| DocumentStoreError::Encode(error.to_string()))?,
             (DocumentFormat::Json, true) => serde_json::to_string_pretty(value)
                 .map_err(|error| DocumentStoreError::Encode(error.to_string()))?,

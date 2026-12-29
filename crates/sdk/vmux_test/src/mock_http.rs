@@ -1,8 +1,9 @@
 use std::collections::VecDeque;
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
+use std::thread;
 use std::time::Duration;
 
 use bevy_tasks::{IoTaskPool, Task, TaskPool, block_on};
@@ -122,8 +123,8 @@ impl From<MockHttpWorker> for MockHttpWorkerGuard {
                     }
                     match worker.listener.accept() {
                         Ok((stream, _)) => break stream,
-                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                            std::thread::sleep(Duration::from_millis(1));
+                        Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                            thread::sleep(Duration::from_millis(1));
                         }
                         Err(error) => panic!("mock HTTP accept failed: {error}"),
                     }

@@ -1,3 +1,6 @@
+use std::borrow::Cow;
+
+use bevy_ecs::name::Name;
 use bevy_reflect::{
     PartialReflect, ReflectRef,
     enums::{Enum, VariantType},
@@ -66,7 +69,7 @@ impl From<ReflectedValue<'_, '_>> for Value {
         if input.depth >= input.state.redaction.max_depth {
             return Value::String(format!("<depth limit: {type_path}>"));
         }
-        if let Some(name) = input.value.try_downcast_ref::<bevy_ecs::name::Name>() {
+        if let Some(name) = input.value.try_downcast_ref::<Name>() {
             return Value::String(String::from(TruncatedText {
                 config: input.state.redaction,
                 value: name.as_str(),
@@ -383,10 +386,7 @@ impl From<ReflectedOpaque<'_>> for Value {
                 value: v,
             }));
         }
-        if let Some(v) = input
-            .item
-            .try_downcast_ref::<std::borrow::Cow<'static, str>>()
-        {
+        if let Some(v) = input.item.try_downcast_ref::<Cow<'static, str>>() {
             return Value::String(String::from(TruncatedText {
                 config: input.redaction,
                 value: v,

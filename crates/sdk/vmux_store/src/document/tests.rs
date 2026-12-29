@@ -1,7 +1,9 @@
+use std::fs;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy_app::{App, AppExit};
-use bevy_ecs::message::Messages;
+use bevy_ecs::message::{Message, Messages};
 use bevy_ecs::prelude::Component;
 use serde::{Deserialize, Serialize};
 use vmux_time::Clock;
@@ -32,7 +34,7 @@ fn migrate_v1_to_v2(version: u32, raw: &str) -> Result<SampleDoc, String> {
     })
 }
 
-fn drive_until_message<M: bevy_ecs::message::Message>(app: &mut App) -> Vec<M> {
+fn drive_until_message<M: Message>(app: &mut App) -> Vec<M> {
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {
         app.update();
@@ -48,7 +50,7 @@ fn drive_until_message<M: bevy_ecs::message::Message>(app: &mut App) -> Vec<M> {
             Instant::now() < deadline,
             "timed out waiting for document message"
         );
-        std::thread::sleep(Duration::from_millis(2));
+        thread::sleep(Duration::from_millis(2));
     }
 }
 
@@ -122,7 +124,7 @@ fn missing_file_loads_default_without_creating_file_or_spurious_save() {
 fn initial_load_and_debounced_autosave_roundtrip_for_ron_and_json() {
     let dir = tempfile::tempdir().unwrap();
     let ron_path = dir.path().join("doc.ron");
-    std::fs::write(&ron_path, "(version: 1, title: \"initial\", count: 3)\n").unwrap();
+    fs::write(&ron_path, "(version: 1, title: \"initial\", count: 3)\n").unwrap();
 
     let (mut app, _) = setup_app(DocumentStoreConfig {
         path: Some(ron_path.clone()),
@@ -152,11 +154,7 @@ fn initial_load_and_debounced_autosave_roundtrip_for_ron_and_json() {
             .next()
             .is_none()
     );
-    assert!(
-        std::fs::read_to_string(&ron_path)
-            .unwrap()
-            .contains("initial")
-    );
+    assert!(fs::read_to_string(&ron_path).unwrap().contains("initial"));
 
     app.world_mut()
         .resource_mut::<Clock>()
@@ -192,7 +190,7 @@ fn initial_load_and_debounced_autosave_roundtrip_for_ron_and_json() {
     assert_eq!(json_saved[0].result, Ok(()));
     assert!(!json_saved[0].skipped);
     assert_eq!(
-        std::fs::read_to_string(&json_path).unwrap(),
+        fs::read_to_string(&json_path).unwrap(),
         r#"{"version":0,"title":"json-doc","count":0}"#
     );
 
@@ -208,7 +206,7 @@ fn initial_load_and_debounced_autosave_roundtrip_for_ron_and_json() {
 fn schema_version_migration_upgrades_legacy_document_and_autosaves() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("migrated.ron");
-    std::fs::write(&path, "(version: 1, name: \"legacy-title\")\n").unwrap();
+    fs::write(&path, "(version: 1, name: \"legacy-title\")\n").unwrap();
 
     let start = Instant::now();
     let mut app = App::new();
@@ -240,7 +238,7 @@ fn schema_version_migration_upgrades_legacy_document_and_autosaves() {
 
     let saved = drive_until_message::<DocumentSaved<SampleDoc>>(&mut app);
     assert_eq!(saved[0].result, Ok(()));
-    let raw = std::fs::read_to_string(&path).unwrap();
+    let raw = fs::read_to_string(&path).unwrap();
     let persisted: SampleDoc = ron::from_str(&raw).unwrap();
     assert_eq!(persisted.version, 2);
     assert_eq!(persisted.title, "legacy-title");
@@ -250,7 +248,7 @@ fn schema_version_migration_upgrades_legacy_document_and_autosaves() {
 fn unsupported_version_without_migration_errors_when_recovery_disabled() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("future.json");
-    std::fs::write(&path, r#"{"version":99,"title":"future","count":1}"#).unwrap();
+    fs::write(&path, r#"{"version":99,"title":"future","count":1}"#).unwrap();
 
     let (mut app, _) = setup_app(DocumentStoreConfig {
         path: Some(path.clone()),
@@ -277,7 +275,7 @@ fn corrupt_file_moves_to_timestamped_backup_and_recovers_to_default() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("broken.ron");
     let garbage = "((not valid ron!!";
-    std::fs::write(&path, garbage).unwrap();
+    fs::write(&path, garbage).unwrap();
 
     let (mut app, _) = setup_app(DocumentStoreConfig {
         path: Some(path.clone()),
@@ -298,7 +296,7 @@ fn corrupt_file_moves_to_timestamped_backup_and_recovers_to_default() {
     assert!(backup_name.starts_with("broken.ron.corrupt."));
     assert!(backup_name.ends_with(".bak"));
     assert_eq!(
-        std::fs::read_to_string(&recovered[0].backup_path).unwrap(),
+        fs::read_to_string(&recovered[0].backup_path).unwrap(),
         garbage
     );
     assert!(!path.exists());
@@ -308,7 +306,7 @@ fn corrupt_file_moves_to_timestamped_backup_and_recovers_to_default() {
     doc_mut(&mut app).title = "healed".into();
     let saved = drive_until_message::<DocumentSaved<SampleDoc>>(&mut app);
     assert_eq!(saved[0].result, Ok(()));
-    let healed: SampleDoc = ron::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let healed: SampleDoc = ron::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(healed.title, "healed");
 }
 
@@ -328,15 +326,14 @@ fn flush_request_bypasses_debounce_and_app_exit_flushes_synchronously() {
         .write_message(DocumentFlushRequest::<SampleDoc>::default());
     let saved = drive_until_message::<DocumentSaved<SampleDoc>>(&mut app);
     assert_eq!(saved[0].result, Ok(()));
-    let disk: SampleDoc = ron::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let disk: SampleDoc = ron::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(disk.title, "flushed-now");
 
     doc_mut(&mut app).title = "flushed-on-exit".into();
     app.update();
     app.world_mut().write_message(AppExit::Success);
     app.update();
-    let disk_after_exit: SampleDoc =
-        ron::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let disk_after_exit: SampleDoc = ron::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(disk_after_exit.title, "flushed-on-exit");
 }
 
@@ -345,7 +342,7 @@ fn dynamic_path_switch_flushes_dirty_previous_file_and_loads_next() {
     let dir = tempfile::tempdir().unwrap();
     let path_a = dir.path().join("space-a.ron");
     let path_b = dir.path().join("space-b.ron");
-    std::fs::write(&path_b, "(version: 1, title: \"from-b\", count: 7)\n").unwrap();
+    fs::write(&path_b, "(version: 1, title: \"from-b\", count: 7)\n").unwrap();
 
     let (mut app, _) = setup_app(DocumentStoreConfig {
         path: Some(path_a.clone()),
@@ -363,7 +360,7 @@ fn dynamic_path_switch_flushes_dirty_previous_file_and_loads_next() {
     let saved = drive_until_message::<DocumentSaved<SampleDoc>>(&mut app);
     assert_eq!(saved[0].path, path_a);
     assert_eq!(saved[0].result, Ok(()));
-    let disk_a: SampleDoc = ron::from_str(&std::fs::read_to_string(&path_a).unwrap()).unwrap();
+    let disk_a: SampleDoc = ron::from_str(&fs::read_to_string(&path_a).unwrap()).unwrap();
     assert_eq!(disk_a.title, "from-a");
 }
 
@@ -371,7 +368,7 @@ fn dynamic_path_switch_flushes_dirty_previous_file_and_loads_next() {
 fn reload_request_refreshes_from_disk_and_oversized_file_errors_without_backup() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("reload.ron");
-    std::fs::write(&path, "(version: 1, title: \"v1\", count: 1)\n").unwrap();
+    fs::write(&path, "(version: 1, title: \"v1\", count: 1)\n").unwrap();
 
     let (mut app, _) = setup_app(DocumentStoreConfig {
         path: Some(path.clone()),
@@ -381,14 +378,14 @@ fn reload_request_refreshes_from_disk_and_oversized_file_errors_without_backup()
     let _ = drive_until_message::<DocumentLoaded<SampleDoc>>(&mut app);
     assert_eq!(doc(&app).title, "v1");
 
-    std::fs::write(&path, "(version: 1, title: \"v2\", count: 2)\n").unwrap();
+    fs::write(&path, "(version: 1, title: \"v2\", count: 2)\n").unwrap();
     app.world_mut()
         .write_message(DocumentReloadRequest::<SampleDoc>::default());
     let reloaded = drive_until_message::<DocumentLoaded<SampleDoc>>(&mut app);
     assert_eq!(reloaded[0].result, Ok(()));
     assert_eq!(doc(&app).title, "v2");
 
-    std::fs::write(&path, vec![b'x'; 256]).unwrap();
+    fs::write(&path, vec![b'x'; 256]).unwrap();
     app.world_mut()
         .write_message(DocumentReloadRequest::<SampleDoc>::default());
     let failed = drive_until_message::<DocumentLoaded<SampleDoc>>(&mut app);

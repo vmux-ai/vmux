@@ -4,7 +4,7 @@ use std::time::Duration;
 use bevy_app::AppExit;
 use bevy_ecs::prelude::*;
 use bevy_ecs::reflect::AppTypeRegistry;
-use bevy_reflect::Reflect;
+use bevy_reflect::{Reflect, Typed, tuple_struct::DynamicTupleStruct};
 use bevy_world_serialization::{DynamicEntity, DynamicWorld};
 use vmux_time::{BackoffPolicy, Clock};
 
@@ -127,8 +127,8 @@ fn restore_unique_validator_rejects_duplicates_and_malformed_dynamic_values() {
         Err(RestoreValidationError::DuplicateComponent(_))
     ));
 
-    let mut malformed = bevy_reflect::tuple_struct::DynamicTupleStruct::default();
-    malformed.set_represented_type(Some(<UniqueKey as bevy_reflect::Typed>::type_info()));
+    let mut malformed = DynamicTupleStruct::default();
+    malformed.set_represented_type(Some(<UniqueKey as Typed>::type_info()));
     let malformed_snapshot = DynamicWorld {
         resources: Vec::new(),
         entities: vec![DynamicEntity {

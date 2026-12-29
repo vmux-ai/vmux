@@ -12,6 +12,8 @@ use crate::store_schedule::StoreSchedulePlugin;
 use bevy_app::{PluginGroup, PluginGroupBuilder};
 #[cfg(feature = "window")]
 use vmux_ecs::FilePath;
+#[cfg(feature = "ecs")]
+use vmux_ecs::time::TimePlugin;
 #[cfg(feature = "window")]
 use vmux_page::{FlexPlugin, Page, PageAppearance};
 #[cfg(feature = "transport")]
@@ -30,7 +32,7 @@ impl PluginGroup for MinimalPlugins {
         let builder = PluginGroupBuilder::start::<Self>()
             .add(vmux_ecs::ErrorHandlerPlugin::default())
             .add(vmux_ecs::ScheduleExecutorPlugin::default())
-            .add(vmux_ecs::time::TimePlugin)
+            .add(TimePlugin)
             .add(vmux_ecs::PrimitivesPlugin)
             .add(vmux_ecs::OperationPlugin)
             .add(vmux_ecs::ShutdownPlugin);
@@ -165,6 +167,8 @@ mod tests {
     use crate::desktop::{DesktopConfig, DesktopPlugin};
     #[cfg(feature = "ecs")]
     use bevy_app::{App, PluginGroup};
+    #[cfg(feature = "ecs")]
+    use vmux_ecs::time::TimePlugin;
     #[cfg(feature = "window")]
     use vmux_page::PageHostConfig;
     #[cfg(feature = "window")]
@@ -186,7 +190,7 @@ mod tests {
         assert!(app.is_plugin_added::<vmux_ecs::ErrorHandlerPlugin>());
         assert!(app.is_plugin_added::<vmux_ecs::ScheduleExecutorPlugin>());
         assert!(app.is_plugin_added::<vmux_ecs::PrimitivesPlugin>());
-        assert!(app.is_plugin_added::<vmux_ecs::time::TimePlugin>());
+        assert!(app.is_plugin_added::<TimePlugin>());
         assert!(app.is_plugin_added::<vmux_ecs::OperationPlugin>());
         assert!(app.is_plugin_added::<vmux_ecs::ShutdownPlugin>());
     }

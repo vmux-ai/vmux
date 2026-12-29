@@ -1,5 +1,7 @@
 use std::collections::HashSet;
+use std::convert::Infallible;
 
+use bevy_ecs::component::ComponentInfo;
 use bevy_ecs::observer::Observer;
 use bevy_ecs::prelude::*;
 use bevy_ecs::reflect::{AppTypeRegistry, ReflectComponent};
@@ -22,7 +24,7 @@ pub(super) struct CaptureSnapshotCommand {
 }
 
 impl Command for CaptureSnapshotCommand {
-    type Out = Result<SnapshotData, std::convert::Infallible>;
+    type Out = Result<SnapshotData, Infallible>;
 
     fn apply(self, world: &mut World) -> Self::Out {
         let registry = world.get_resource::<AppTypeRegistry>().cloned();
@@ -174,7 +176,7 @@ impl SnapshotEntityCapture<'_> {
 
 struct SnapshotValueSource<'a> {
     entity_ref: EntityRef<'a>,
-    info: &'a bevy_ecs::component::ComponentInfo,
+    info: &'a ComponentInfo,
     registry: Option<&'a bevy_reflect::TypeRegistry>,
     redaction: &'a RedactionConfig,
 }

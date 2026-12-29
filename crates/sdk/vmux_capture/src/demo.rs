@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fmt;
 
 use bevy_app::{App, Plugin, Update};
@@ -134,7 +135,7 @@ impl fmt::Display for DemoAssertionError {
     }
 }
 
-impl std::error::Error for DemoAssertionError {}
+impl Error for DemoAssertionError {}
 
 impl DemoAssertion {
     pub fn verify(&self, outcome: &DemoStepOutcome) -> Result<(), DemoAssertionError> {
