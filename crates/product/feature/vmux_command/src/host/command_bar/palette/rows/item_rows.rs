@@ -1,11 +1,11 @@
-use super::mode::PaletteOpenSpec;
+use super::mode::{AgentModelsLookup, AgentModesLookup};
 use super::{PaletteRow, PaletteRowKind};
 use vmux_api::UrlPresentation;
 use vmux_api::chat::SlashCommandEntry;
 use vmux_api::command_bar::{
-    CommandBarCommandEntry, CommandBarOpenEvent, CommandBarPage, CommandBarPickRow,
-    CommandBarResultItem, CommandBarTab, CommandPaletteAgent, CommandPaletteComposer, HistoryEntry,
-    PaletteGlyph, PaletteMode, PathEntry, SearchEngine,
+    AgentModels, AgentModes, CommandBarCommandEntry, CommandBarOpenEvent, CommandBarPage,
+    CommandBarPickRow, CommandBarResultItem, CommandBarTab, CommandPaletteAgent,
+    CommandPaletteComposer, HistoryEntry, PaletteGlyph, PaletteMode, PathEntry, SearchEngine,
 };
 use vmux_api::space::ProjectRow;
 use vmux_api::{BuiltinIcon, PageIcon};
@@ -128,11 +128,8 @@ impl From<PaletteComposerInput<'_>> for CommandPaletteComposer {
             .filter(|item| item.kind == PaletteRowKind::Page)
             .map(CommandPaletteAgent::from)
             .collect();
-        let spec = PaletteOpenSpec(state);
-        let (models, modes) = (
-            spec.find_agent_models(&agent_url),
-            spec.find_agent_modes(&agent_url),
-        );
+        let models = Option::<&AgentModels>::from(AgentModelsLookup(state, &agent_url));
+        let modes = Option::<&AgentModes>::from(AgentModesLookup(state, &agent_url));
         let mode = modes.and_then(|r| r.modes.iter().find(|m| m.id == r.selected));
         let model_name = models
             .and_then(|r| r.models.iter().find(|m| m.id == r.selected))

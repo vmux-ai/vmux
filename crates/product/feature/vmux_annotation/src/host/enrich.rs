@@ -74,16 +74,18 @@ pub(super) struct HoverSnapshotCache {
 
 pub(super) struct NormalizedUrl<'a>(pub(super) &'a str);
 
-impl NormalizedUrl<'_> {
-    pub(super) fn canonical(self) -> String {
-        let trimmed = self.0.trim();
+impl From<NormalizedUrl<'_>> for String {
+    fn from(url: NormalizedUrl<'_>) -> Self {
+        let trimmed = url.0.trim();
         let without_fragment = trimmed.split('#').next().unwrap_or(trimmed);
         without_fragment.trim_end_matches('/').to_string()
     }
+}
 
+impl NormalizedUrl<'_> {
     pub(super) fn matches(self, other: &str) -> bool {
-        let left = self.canonical();
-        let right = NormalizedUrl(other).canonical();
+        let left = String::from(self);
+        let right = String::from(NormalizedUrl(other));
         !left.is_empty() && left == right
     }
 }
@@ -156,16 +158,16 @@ impl HoverHitQuery<'_> {
 
 struct SnapshotNodes<'a>(&'a Value);
 
-impl SnapshotNodes<'_> {
-    fn parse(&self) -> Option<(String, Vec<CachedDomNode>)> {
-        let url = self.0.get("url").and_then(Value::as_str)?.to_string();
-        let viewport = self.0.get("viewport")?;
+impl From<SnapshotNodes<'_>> for Option<(String, Vec<CachedDomNode>)> {
+    fn from(snapshot: SnapshotNodes<'_>) -> Self {
+        let url = snapshot.0.get("url").and_then(Value::as_str)?.to_string();
+        let viewport = snapshot.0.get("viewport")?;
         let vw = viewport.get("width")?.as_f64()?;
         let vh = viewport.get("height")?.as_f64()?;
         if vw <= 0.0 || vh <= 0.0 {
             return None;
         }
-        let raw_nodes = self.0.get("nodes")?.as_array()?;
+        let raw_nodes = snapshot.0.get("nodes")?.as_array()?;
         let mut out = Vec::with_capacity(raw_nodes.len());
         for node in raw_nodes {
             if node.get("inViewport").and_then(Value::as_bool) != Some(true) {
@@ -303,7 +305,7 @@ fn apply(
             .as_ref()
             .ok()
             .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
-            .and_then(|parsed| SnapshotNodes(&parsed).parse())
+            .and_then(|parsed| Option::from(SnapshotNodes(&parsed)))
         else {
             continue;
         };
@@ -510,7 +512,7 @@ mod tests {
                 { "ref": 9, "role": "button", "name": "Offscreen", "bbox": [400, 350, 200, 100] }
             ]
         });
-        let (url, nodes) = SnapshotNodes(&snapshot).parse().unwrap();
+        let (url, nodes) = Option::from(SnapshotNodes(&snapshot)).unwrap();
         let cache = HoverSnapshotCache {
             url: url.clone(),
             fetched_at_secs: 1,

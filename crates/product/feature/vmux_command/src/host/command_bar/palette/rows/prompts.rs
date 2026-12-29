@@ -1,4 +1,4 @@
-use super::files::PalettePages;
+use super::files::{PageMatch, PalettePages};
 use super::mode::PaletteQuery;
 use super::{PaletteRow, PaletteRowKind};
 use vmux_api::command_bar::{CommandBarPage, SearchEngine};
@@ -60,26 +60,33 @@ impl PalettePromptInput<'_> {
         results.extend(rest);
         results.extend(tail);
     }
+}
 
-    pub(super) fn prompt_rows(self, query: &str) -> Vec<PaletteRow> {
+pub(super) struct PromptRowsQuery<'a> {
+    pub(super) input: PalettePromptInput<'a>,
+    pub(super) query: &'a str,
+}
+
+impl From<PromptRowsQuery<'_>> for Vec<PaletteRow> {
+    fn from(PromptRowsQuery { input, query }: PromptRowsQuery<'_>) -> Self {
         let search_lower = query.trim().to_lowercase();
         let mut results = Vec::new();
-        for target in PalettePages(self.pages).prompt_targets(query) {
+        for target in PalettePages(input.pages).prompt_targets(query) {
             if target.prompt_target_matches(query) {
                 results.push(target);
             }
         }
         let trimmed = query.trim();
         if PaletteQuery(trimmed).is_prompt() {
-            for engine in self.search_engines.iter().take(3) {
+            for engine in input.search_engines.iter().take(3) {
                 results.push(PaletteRow::from((engine, trimmed)));
             }
         }
-        let mut app_pages: Vec<&CommandBarPage> = self
+        let mut app_pages: Vec<&CommandBarPage> = input
             .pages
             .iter()
             .filter(|page| !page.prompt_target && !page.startup)
-            .filter(|page| PalettePages::page_matches(page, &search_lower))
+            .filter(|page| bool::from(PageMatch(page, &search_lower)))
             .collect();
         app_pages.sort_by_cached_key(|page| page.url.to_lowercase());
         for page in app_pages {

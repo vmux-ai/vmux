@@ -51,21 +51,20 @@ pub(super) struct EntrySnapshot {
     pub(super) parent: Option<Entity>,
 }
 
-impl FolderMenuRow {
-    pub(super) fn choices(folders: &[Self]) -> Vec<FolderChoice<'_>> {
-        let mut choices = Vec::new();
-        Self::append_choices(folders, None, "", &mut HashSet::new(), &mut choices);
-        choices
-    }
+struct FolderChoices<'a>(&'a [FolderMenuRow]);
 
-    fn append_choices<'a>(
-        folders: &'a [Self],
-        parent: Option<Entity>,
-        prefix: &str,
-        visited: &mut HashSet<Entity>,
-        choices: &mut Vec<FolderChoice<'a>>,
-    ) {
-        for folder in folders.iter().filter(|folder| folder.parent == parent) {
+impl<'a> From<FolderChoices<'a>> for Vec<FolderChoice<'a>> {
+    fn from(input: FolderChoices<'a>) -> Self {
+        let mut choices = Vec::new();
+        let mut visited = HashSet::new();
+        let mut stack: Vec<(&FolderMenuRow, String)> = input
+            .0
+            .iter()
+            .filter(|folder| folder.parent.is_none())
+            .rev()
+            .map(|folder| (folder, String::new()))
+            .collect();
+        while let Some((folder, prefix)) = stack.pop() {
             if !visited.insert(folder.entity) {
                 continue;
             }
@@ -79,53 +78,85 @@ impl FolderMenuRow {
                 uuid: folder.uuid.as_str(),
                 label: label.clone(),
             });
-            Self::append_choices(folders, Some(folder.entity), &label, visited, choices);
+            for child in input
+                .0
+                .iter()
+                .filter(|child| child.parent == Some(folder.entity))
+                .rev()
+            {
+                stack.push((child, label.clone()));
+            }
         }
+        choices
     }
+}
 
-    pub(super) fn is_descendant(candidate: Entity, ancestor: Entity, folders: &[Self]) -> bool {
-        let mut current = Some(candidate);
+struct FolderDescendant<'a> {
+    candidate: Entity,
+    ancestor: Entity,
+    folders: &'a [FolderMenuRow],
+}
+
+impl From<FolderDescendant<'_>> for bool {
+    fn from(check: FolderDescendant<'_>) -> Self {
+        let mut current = Some(check.candidate);
         let mut visited = HashSet::new();
         while let Some(entity) = current {
             if !visited.insert(entity) {
                 return false;
             }
-            let Some(parent) = folders
+            let Some(parent) = check
+                .folders
                 .iter()
                 .find(|folder| folder.entity == entity)
                 .and_then(|folder| folder.parent)
             else {
                 return false;
             };
-            if parent == ancestor {
+            if parent == check.ancestor {
                 return true;
             }
             current = Some(parent);
         }
         false
     }
+}
 
-    pub(super) fn append_moves(
-        folders: &[Self],
-        out: &mut Vec<MenuContribution>,
-        scope: &str,
-        prefix: &str,
-        locale: &Locale,
-        include: impl Fn(&FolderChoice<'_>) -> bool,
-    ) {
+struct FolderMoves<'a> {
+    folders: &'a [FolderMenuRow],
+    scope: &'a str,
+    prefix: &'a str,
+    locale: &'a Locale,
+    excluded_parent: Option<Entity>,
+    excluded_subtree: Option<Entity>,
+}
+
+impl From<FolderMoves<'_>> for Vec<MenuContribution> {
+    fn from(input: FolderMoves<'_>) -> Self {
+        let mut out = Vec::new();
         let mut order = 1;
-        for folder in Self::choices(folders) {
-            if !include(&folder) {
+        for folder in Vec::<FolderChoice<'_>>::from(FolderChoices(input.folders)) {
+            if input.excluded_parent == Some(folder.entity) {
                 continue;
             }
-            let label = locale.translate_with(
+            if let Some(ancestor) = input.excluded_subtree
+                && (folder.entity == ancestor
+                    || bool::from(FolderDescendant {
+                        candidate: folder.entity,
+                        ancestor,
+                        folders: input.folders,
+                    }))
+            {
+                continue;
+            }
+            let label = input.locale.translate_with(
                 "layout-move-to",
                 &[("folder", TranslationValue::String(&folder.label))],
             );
             out.push(MenuContribution {
                 surface: MenuSurface::ContextMenu,
-                scope: scope.to_string(),
-                command_id: format!("{prefix}{}", folder.uuid),
+                scope: input.scope.to_string(),
+                command_id: format!("{}{}", input.prefix, folder.uuid),
                 section: MenuSection {
                     group: "move".to_string(),
                     order: 10,
@@ -136,6 +167,7 @@ impl FolderMenuRow {
             });
             order += 1;
         }
+        out
     }
 }
 
@@ -190,14 +222,14 @@ impl
                 if entry.parent.is_some() {
                     context.keys.insert("bookmark.nested".to_string());
                 }
-                FolderMenuRow::append_moves(
+                extra.extend(Vec::<MenuContribution>::from(FolderMoves {
                     folders,
-                    &mut extra,
-                    SCOPE_ENTRY,
-                    MOVE_ENTRY_PREFIX,
+                    scope: SCOPE_ENTRY,
+                    prefix: MOVE_ENTRY_PREFIX,
                     locale,
-                    |folder| entry.parent != Some(folder.entity),
-                );
+                    excluded_parent: entry.parent,
+                    excluded_subtree: None,
+                }));
                 SCOPE_ENTRY
             }
             BookmarkMenuKind::Folder => {
@@ -213,21 +245,23 @@ impl
                 if payload.active_page.is_some() {
                     context.keys.insert("page.active".to_string());
                 }
-                FolderMenuRow::append_moves(
+                extra.extend(Vec::<MenuContribution>::from(FolderMoves {
                     folders,
-                    &mut extra,
-                    SCOPE_FOLDER,
-                    MOVE_FOLDER_PREFIX,
+                    scope: SCOPE_FOLDER,
+                    prefix: MOVE_FOLDER_PREFIX,
                     locale,
-                    |folder| {
-                        folder.entity != entry.entity
-                            && !FolderMenuRow::is_descendant(folder.entity, entry.entity, folders)
-                    },
-                );
+                    excluded_parent: None,
+                    excluded_subtree: Some(entry.entity),
+                }));
                 SCOPE_FOLDER
             }
         };
-        let resolved = Self::resolve_scope(scope, &extra, &context, locale);
+        let resolved = ResolvedMenu::from(ScopeMenu {
+            scope,
+            extra: &extra,
+            context: &context,
+            locale,
+        });
         Ok(Self { resolved, payload })
     }
 }
@@ -351,14 +385,16 @@ const FOLDER_ROWS: &[ScopeRow] = &[
     ),
 ];
 
-impl BookmarkMenuPlan {
-    pub(super) fn resolve_scope(
-        scope: &str,
-        extra: &[MenuContribution],
-        context: &CommandContext,
-        locale: &Locale,
-    ) -> ResolvedMenu {
-        let rows = match scope {
+pub(super) struct ScopeMenu<'a> {
+    pub(super) scope: &'a str,
+    pub(super) extra: &'a [MenuContribution],
+    pub(super) context: &'a CommandContext,
+    pub(super) locale: &'a Locale,
+}
+
+impl From<ScopeMenu<'_>> for ResolvedMenu {
+    fn from(input: ScopeMenu<'_>) -> Self {
+        let rows = match input.scope {
             SCOPE_ROOT => ROOT_ROWS,
             SCOPE_PIN => PIN_ROWS,
             SCOPE_ENTRY => ENTRY_ROWS,
@@ -370,30 +406,30 @@ impl BookmarkMenuPlan {
             .map(
                 |&(command_id, message_id, section, (when, disabled))| MenuContribution {
                     surface: MenuSurface::ContextMenu,
-                    scope: scope.to_string(),
+                    scope: input.scope.to_string(),
                     command_id: command_id.to_string(),
                     section: MenuSection {
                         group: section.0.to_string(),
                         order: section.1,
                     },
                     order: section.2,
-                    label_override: Some(locale.translate(message_id)),
+                    label_override: Some(input.locale.translate(message_id)),
                     when: when.and_then(When::parse),
                     disabled_when: disabled.and_then(When::parse),
                     ..Default::default()
                 },
             )
             .collect();
-        contributions.extend(extra.iter().cloned());
+        contributions.extend(input.extra.iter().cloned());
         let refs: Vec<&MenuContribution> = contributions.iter().collect();
-        ResolvedMenu::from(MenuResolveInput {
+        Self::from(MenuResolveInput {
             surface: MenuSurface::ContextMenu,
-            scope,
+            scope: input.scope,
             definitions: &[],
             contributions: &refs,
             keymap: None,
-            context,
-            locale,
+            context: input.context,
+            locale: input.locale,
             include_default_definitions: false,
             excluded_command_ids: &[],
         })

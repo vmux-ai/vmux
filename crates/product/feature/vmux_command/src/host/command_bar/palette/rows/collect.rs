@@ -1,7 +1,7 @@
-use super::files::PaletteFileCompletions;
-use super::matching::PaletteSearchInput;
+use super::files::FileCompletionMerge;
+use super::matching::{PaletteSearchInput, SearchQuery};
 use super::mode::PaletteQuery;
-use super::prompts::PalettePromptInput;
+use super::prompts::{PalettePromptInput, PromptRowsQuery};
 use super::{PaletteRow, PaletteRowKind};
 use crate::CommandPaletteSurface;
 use vmux_api::command_bar::{CommandBarOpenEvent, HistoryEntry, PaletteMode, PathEntry};
@@ -38,7 +38,7 @@ impl From<PaletteRowRequest<'_>> for Vec<PaletteRow> {
             return Vec::new();
         }
         if request.mode == &PaletteMode::Slash {
-            let (name, _) = match PaletteQuery(request.query).slash_token() {
+            let (name, _) = match Option::<(&str, &str)>::from(PaletteQuery(request.query)) {
                 Some(parts) => parts,
                 None if request.query.trim() == "/" => ("", ""),
                 None => return Vec::new(),
@@ -58,30 +58,35 @@ impl From<PaletteRowRequest<'_>> for Vec<PaletteRow> {
                 .collect();
         }
         if PaletteQuery(request.query).only_files() {
-            return PaletteFileCompletions(request.completions).merge_rows(
-                request.query,
-                request.completions_partial,
-                request.completions_total,
-                Vec::new(),
-            );
+            return Self::from(FileCompletionMerge {
+                entries: request.completions,
+                query: request.query,
+                partial: request.completions_partial,
+                total: request.completions_total,
+                matched: Vec::new(),
+            });
         }
         if is_start && request.query.trim().is_empty() {
             return Vec::new();
         }
         if request.start_prompt_mode {
-            return PalettePromptInput {
+            return Self::from(PromptRowsQuery {
+                input: PalettePromptInput {
+                    pages: &request.state.pages,
+                    search_engines: &request.state.search_engines,
+                },
+                query: request.query,
+            });
+        }
+        let matched = Self::from(SearchQuery {
+            input: PaletteSearchInput {
+                tabs: &request.state.tabs,
+                commands: &request.state.commands,
                 pages: &request.state.pages,
-                search_engines: &request.state.search_engines,
-            }
-            .prompt_rows(request.query);
-        }
-        let matched = PaletteSearchInput {
-            tabs: &request.state.tabs,
-            commands: &request.state.commands,
-            pages: &request.state.pages,
-            history: request.history,
-        }
-        .search_rows(request.query);
+                history: request.history,
+            },
+            query: request.query,
+        });
         if !is_start {
             return matched;
         }

@@ -27,8 +27,8 @@ pub(super) struct EntityMatrix {
     pub(super) hidden_column_count: usize,
 }
 
-impl EntityMatrix {
-    pub(super) fn build(entities: &[EntitySummaryRow], active_component: &str) -> Self {
+impl From<(&[EntitySummaryRow], &str)> for EntityMatrix {
+    fn from((entities, active_component): (&[EntitySummaryRow], &str)) -> Self {
         let mut counts: HashMap<&str, usize> = HashMap::new();
         for row in entities {
             let unique: HashSet<&str> = row.components.iter().map(String::as_str).collect();
@@ -74,7 +74,7 @@ pub(super) fn EntityMatrixTable(
     #[props(default)] loading_more: bool,
     #[props(default = 480.0)] viewport_height: f64,
 ) -> Element {
-    let matrix = EntityMatrix::build(&entities, &component_filter);
+    let matrix = EntityMatrix::from((entities.as_slice(), component_filter.as_str()));
     let col_names: Vec<String> = matrix.columns.iter().map(|c| c.name.clone()).collect();
     let entity_count = entities.len();
     let hidden_columns = matrix.hidden_column_count > 0;
@@ -308,7 +308,7 @@ mod tests {
                 child_count: 0,
             },
         ];
-        let matrix = EntityMatrix::build(&entities, "Pane");
+        let matrix = EntityMatrix::from((entities.as_slice(), "Pane"));
         let names: Vec<&str> = matrix.columns.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, vec!["Pane", "Name", "Active", "Tab"]);
         assert!(matrix.columns[0].filtered);

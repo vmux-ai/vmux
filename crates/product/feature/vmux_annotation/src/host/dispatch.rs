@@ -1,4 +1,4 @@
-use std::fmt;
+use std::fmt::{self, Display, Formatter};
 use std::time::SystemTime;
 
 use bevy_app::prelude::{App, Plugin};
@@ -21,33 +21,39 @@ impl Plugin for DispatchPlugin {
     }
 }
 
-pub(super) struct AnnotationPromptFormatter<'a>(pub(super) &'a [AnnotationItem]);
+struct AnnotationPromptFormatter<'a> {
+    items: &'a [AnnotationItem],
+    extra_instruction: Option<&'a str>,
+}
 
-impl AnnotationPromptFormatter<'_> {
-    pub(super) fn format(&self, extra_instruction: Option<&str>) -> String {
-        let mut out = String::from("Address the following user annotations:\n");
-        for item in self.0 {
-            out.push_str(&format!(
-                "\n{}. [{}] {}\n",
+impl Display for AnnotationPromptFormatter<'_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        writeln!(f, "Address the following user annotations:")?;
+        for item in self.items {
+            writeln!(
+                f,
+                "\n{}. [{}] {}",
                 item.number,
-                AnchorPromptView(&item.anchor).label(),
+                AnchorPromptView(&item.anchor),
                 item.body
-            ));
-            AnchorDetails(&item.anchor).append(&mut out);
+            )?;
+            write!(f, "{}", AnchorDetails(&item.anchor))?;
         }
-        if let Some(extra) = extra_instruction.map(str::trim).filter(|s| !s.is_empty()) {
-            out.push_str("\nAdditional context:\n");
-            out.push_str(extra);
-            out.push('\n');
+        if let Some(extra) = self
+            .extra_instruction
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            writeln!(f, "\nAdditional context:\n{extra}")?;
         }
-        out
+        Ok(())
     }
 }
 
 struct AnchorPromptView<'a>(&'a AnnotationAnchor);
 
-impl AnchorPromptView<'_> {
-    fn label(&self) -> String {
+impl Display for AnchorPromptView<'_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self.0 {
             AnnotationAnchor::VisualRegion {
                 url,
@@ -60,17 +66,17 @@ impl AnchorPromptView<'_> {
                 } else {
                     page_kind.as_str()
                 };
-                format!("{kind} · {url} · {}", RegionLabel(region))
+                write!(f, "{kind} · {url} · {}", RegionLabel(region))
             }
             AnnotationAnchor::ImageRegion {
                 file_path, region, ..
-            } => format!("image · {file_path} · {}", RegionLabel(region)),
+            } => write!(f, "image · {file_path} · {}", RegionLabel(region)),
             AnnotationAnchor::BrowserElement {
                 url,
                 css_selector,
                 region,
                 ..
-            } => format!("{url} · `{css_selector}` · {}", RegionLabel(region)),
+            } => write!(f, "{url} · `{css_selector}` · {}", RegionLabel(region)),
             AnnotationAnchor::DiffLine {
                 file_path,
                 side,
@@ -82,12 +88,11 @@ impl AnchorPromptView<'_> {
                     AnnotationDiffSide::Left => "LEFT",
                     AnnotationDiffSide::Right => "RIGHT",
                 };
-                let span = if start_line == end_line {
-                    format!("{start_line}")
+                if start_line == end_line {
+                    write!(f, "diff · {file_path}:{start_line} ({side_str})")
                 } else {
-                    format!("{start_line}-{end_line}")
-                };
-                format!("diff · {file_path}:{span} ({side_str})")
+                    write!(f, "diff · {file_path}:{start_line}-{end_line} ({side_str})")
+                }
             }
             AnnotationAnchor::CodeRange {
                 file_path,
@@ -95,12 +100,11 @@ impl AnchorPromptView<'_> {
                 end_line,
                 ..
             } => {
-                let span = if start_line == end_line {
-                    format!("{start_line}")
+                if start_line == end_line {
+                    write!(f, "code · {file_path}:{start_line}")
                 } else {
-                    format!("{start_line}-{end_line}")
-                };
-                format!("code · {file_path}:{span}")
+                    write!(f, "code · {file_path}:{start_line}-{end_line}")
+                }
             }
         }
     }
@@ -108,8 +112,8 @@ impl AnchorPromptView<'_> {
 
 struct AnchorDetails<'a>(&'a AnnotationAnchor);
 
-impl AnchorDetails<'_> {
-    fn append(&self, out: &mut String) {
+impl Display for AnchorDetails<'_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self.0 {
             AnnotationAnchor::BrowserElement {
                 role,
@@ -119,17 +123,18 @@ impl AnchorDetails<'_> {
                 ..
             } => {
                 if !role.is_empty() || !accessible_name.is_empty() {
-                    out.push_str(&format!("   - Element: {role} \"{accessible_name}\"\n"));
+                    writeln!(f, "   - Element: {role} \"{accessible_name}\"")?;
                 }
                 if !text_excerpt.is_empty() {
-                    out.push_str(&format!("   - Excerpt: {text_excerpt}\n"));
+                    writeln!(f, "   - Excerpt: {text_excerpt}")?;
                 }
                 if let Some(path) = region.crop_path.as_deref().filter(|s| !s.is_empty()) {
-                    out.push_str(&format!("   - Crop: {path}\n"));
+                    writeln!(f, "   - Crop: {path}")?;
                 }
                 if let Some(path) = region.context_path.as_deref().filter(|s| !s.is_empty()) {
-                    out.push_str(&format!("   - Context: {path}\n"));
+                    writeln!(f, "   - Context: {path}")?;
                 }
+                Ok(())
             }
             AnnotationAnchor::DiffLine {
                 hunk_header,
@@ -137,11 +142,12 @@ impl AnchorDetails<'_> {
                 ..
             } => {
                 if !hunk_header.is_empty() {
-                    out.push_str(&format!("   - Hunk: `{hunk_header}`\n"));
+                    writeln!(f, "   - Hunk: `{hunk_header}`")?;
                 }
                 if !code_excerpt.is_empty() {
-                    out.push_str(&format!("   - Code: `{code_excerpt}`\n"));
+                    writeln!(f, "   - Code: `{code_excerpt}`")?;
                 }
+                Ok(())
             }
             AnnotationAnchor::CodeRange {
                 symbol,
@@ -149,20 +155,22 @@ impl AnchorDetails<'_> {
                 ..
             } => {
                 if let Some(sym) = symbol.as_deref().filter(|s| !s.is_empty()) {
-                    out.push_str(&format!("   - Symbol: `{sym}`\n"));
+                    writeln!(f, "   - Symbol: `{sym}`")?;
                 }
                 if !code_excerpt.is_empty() {
-                    out.push_str(&format!("   - Code: `{code_excerpt}`\n"));
+                    writeln!(f, "   - Code: `{code_excerpt}`")?;
                 }
+                Ok(())
             }
             AnnotationAnchor::VisualRegion { region, .. }
             | AnnotationAnchor::ImageRegion { region, .. } => {
                 if let Some(path) = region.crop_path.as_deref().filter(|s| !s.is_empty()) {
-                    out.push_str(&format!("   - Crop: {path}\n"));
+                    writeln!(f, "   - Crop: {path}")?;
                 }
                 if let Some(path) = region.context_path.as_deref().filter(|s| !s.is_empty()) {
-                    out.push_str(&format!("   - Context: {path}\n"));
+                    writeln!(f, "   - Context: {path}")?;
                 }
+                Ok(())
             }
         }
     }
@@ -170,8 +178,8 @@ impl AnchorDetails<'_> {
 
 struct RegionLabel<'a>(&'a VisualRegion);
 
-impl fmt::Display for RegionLabel<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Display for RegionLabel<'_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         let x = f32::from(self.0.x_bp) / 100.0;
         let y = f32::from(self.0.y_bp) / 100.0;
         if self.0.width_bp == 0 && self.0.height_bp == 0 {
@@ -253,7 +261,11 @@ fn on_session(
             });
         }
     }
-    let prompt = AnnotationPromptFormatter(&selected).format(req.extra_instruction.as_deref());
+    let prompt = AnnotationPromptFormatter {
+        items: &selected,
+        extra_instruction: req.extra_instruction.as_deref(),
+    }
+    .to_string();
     state.mode_active = false;
     state.tray_open = false;
     state.drag_origin = None;
