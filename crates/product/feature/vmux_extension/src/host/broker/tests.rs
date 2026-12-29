@@ -11,7 +11,9 @@ use tungstenite::{
 use vmux_contract::layout::stack::CloseStackRequest;
 
 use crate::host::BridgeAuthorizationRevoked;
-use crate::host::bridge::{BridgeAuthorization, BridgeRegistration, ExtensionBridgeServer};
+use crate::host::bridge::{
+    BridgeAuthorization, BridgeRegistration, BridgeSend, ExtensionBridgeServer,
+};
 use crate::host::manager_page::popup;
 use crate::host::method::{ExtensionCall, ExtensionMethodRuntimePlugin, ExtensionResponse};
 use crate::host::model::{ExtensionModel, ExtensionModelEvent, ExtensionTabSnapshot};
@@ -577,14 +579,12 @@ fn subscription_resends_pending_event_until_acknowledged() {
             arguments: first_event.arguments.clone(),
         },
     ));
-    fixture
-        .server()
-        .sessions
-        .send(
-            EXTENSION_ID,
-            BridgeServerMessage::Event(first_event.clone()),
-        )
-        .unwrap();
+    <()>::try_from(BridgeSend {
+        sessions: &fixture.server().sessions,
+        extension_id: EXTENSION_ID,
+        message: BridgeServerMessage::Event(first_event.clone()),
+    })
+    .unwrap();
     assert_eq!(
         Fixture::read(&mut socket),
         BridgeServerMessage::Event(first_event.clone())

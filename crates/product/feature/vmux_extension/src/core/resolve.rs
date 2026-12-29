@@ -272,13 +272,13 @@ fn restore(
                 continue;
             }
         };
-        if let Err(error) = snapshot.validate() {
+        if let Err(error) = <()>::try_from(snapshot) {
             state.phase = vmux_store::Phase::Failed;
             state.error = Some(error);
             continue;
         }
         state.phase = vmux_store::Phase::Ready;
-        if snapshot.requires_save() {
+        if snapshot.migrated {
             let max = state.loaded.max(state.dirty).max(state.saving).unwrap_or(0);
             state.dirty = Some(max.saturating_add(1));
         }

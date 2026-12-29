@@ -134,16 +134,16 @@ fn spawn(
 ) {
     let mut matrix = None;
     for manifest in &manifests {
-        let candidate = match CapabilityMatrix::from_manifest(manifest) {
-            Ok(candidate) => candidate,
-            Err(error) => {
+        match CapabilityMatrix::try_from(manifest) {
+            Ok(candidate) => {
+                matrix = Some(candidate);
+                break;
+            }
+            Err(None) => {}
+            Err(Some(error)) => {
                 bevy_log::error!("invalid extension policy in feature manifest: {error}");
                 return;
             }
-        };
-        if candidate.is_some() {
-            matrix = candidate;
-            break;
         }
     }
     let Some(matrix) = matrix else {
@@ -167,7 +167,7 @@ fn arm_bridge_wake(
     mut commands: Commands,
 ) {
     for (entity, server) in &servers {
-        server.inbound_queue.arm_job_wake(&wake);
+        server.inbound_queue.sender.bind_waker(wake.0.clone());
         commands.entity(entity).insert(BridgeWakeArmed);
     }
 }

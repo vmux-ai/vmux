@@ -17,8 +17,8 @@ pub struct ExtensionWindowSnapshot {
     pub always_on_top: bool,
 }
 
-impl ExtensionWindowSnapshot {
-    pub(crate) fn fallback(id: i32) -> Self {
+impl From<i32> for ExtensionWindowSnapshot {
+    fn from(id: i32) -> Self {
         Self {
             id,
             focused: true,
@@ -32,47 +32,70 @@ impl ExtensionWindowSnapshot {
             always_on_top: false,
         }
     }
+}
 
-    pub(crate) fn disclosed_value(
-        &self,
-        tabs: Vec<ExtensionTabSnapshot>,
-        populate: bool,
-        request: &crate::protocol::ApiRequest,
-        authorization: &super::bridge::BridgeAuthorization,
-    ) -> Value {
+pub(crate) struct DisclosedWindow<'a> {
+    pub(crate) window: &'a ExtensionWindowSnapshot,
+    pub(crate) tabs: Vec<ExtensionTabSnapshot>,
+    pub(crate) populate: bool,
+    pub(crate) request: &'a crate::protocol::ApiRequest,
+    pub(crate) authorization: &'a super::bridge::BridgeAuthorization,
+}
+
+impl From<DisclosedWindow<'_>> for Value {
+    fn from(input: DisclosedWindow<'_>) -> Self {
+        let window = input.window;
         let mut object = Map::new();
-        object.insert("id".into(), self.id.into());
-        object.insert("focused".into(), self.focused.into());
-        object.insert("left".into(), self.left.into());
-        object.insert("top".into(), self.top.into());
-        object.insert("width".into(), self.width.into());
-        object.insert("height".into(), self.height.into());
-        object.insert("incognito".into(), self.incognito.into());
-        object.insert("type".into(), self.window_type.clone().into());
-        object.insert("state".into(), self.state.clone().into());
-        object.insert("alwaysOnTop".into(), self.always_on_top.into());
-        if populate {
-            let mut entries = Vec::with_capacity(tabs.len());
-            for (index, tab) in tabs.into_iter().enumerate() {
-                entries.push(tab.disclosed_value(self.id, index as u32, request, authorization));
+        object.insert("id".into(), window.id.into());
+        object.insert("focused".into(), window.focused.into());
+        object.insert("left".into(), window.left.into());
+        object.insert("top".into(), window.top.into());
+        object.insert("width".into(), window.width.into());
+        object.insert("height".into(), window.height.into());
+        object.insert("incognito".into(), window.incognito.into());
+        object.insert("type".into(), window.window_type.clone().into());
+        object.insert("state".into(), window.state.clone().into());
+        object.insert("alwaysOnTop".into(), window.always_on_top.into());
+        if input.populate {
+            let mut entries = Vec::with_capacity(input.tabs.len());
+            for (index, tab) in input.tabs.into_iter().enumerate() {
+                entries.push(Value::from(DisclosedTab {
+                    tab,
+                    window_id: window.id,
+                    index: index as u32,
+                    request: input.request,
+                    authorization: input.authorization,
+                }));
             }
             object.insert("tabs".into(), Value::Array(entries));
         }
         Value::Object(object)
     }
+}
 
-    pub(crate) fn events_since(&self, after: &Self, none_id: i32) -> Vec<ExtensionModelEvent> {
+pub(crate) struct WindowEventsDiff<'a> {
+    pub(crate) before: &'a ExtensionWindowSnapshot,
+    pub(crate) after: &'a ExtensionWindowSnapshot,
+    pub(crate) none_id: i32,
+}
+
+impl From<WindowEventsDiff<'_>> for Vec<ExtensionModelEvent> {
+    fn from(diff: WindowEventsDiff<'_>) -> Self {
         let mut events = Vec::new();
-        if self.left != after.left
-            || self.top != after.top
-            || self.width != after.width
-            || self.height != after.height
+        if diff.before.left != diff.after.left
+            || diff.before.top != diff.after.top
+            || diff.before.width != diff.after.width
+            || diff.before.height != diff.after.height
         {
-            events.push(ExtensionModelEvent::WindowBoundsChanged(after.clone()));
+            events.push(ExtensionModelEvent::WindowBoundsChanged(diff.after.clone()));
         }
-        if self.focused != after.focused {
+        if diff.before.focused != diff.after.focused {
             events.push(ExtensionModelEvent::WindowFocusChanged {
-                window_id: if after.focused { after.id } else { none_id },
+                window_id: if diff.after.focused {
+                    diff.after.id
+                } else {
+                    diff.none_id
+                },
             });
         }
         events
@@ -93,43 +116,54 @@ pub struct ExtensionTabSnapshot {
     pub status: String,
 }
 
-impl ExtensionTabSnapshot {
-    pub(crate) fn can_disclose_url(
-        &self,
-        request: &crate::protocol::ApiRequest,
-        authorization: &super::bridge::BridgeAuthorization,
-    ) -> bool {
-        authorization.permissions.contains("tabs")
-            || url::Url::parse(&self.url).is_ok_and(|url| {
+pub(crate) struct TabUrlDisclosable<'a> {
+    pub(crate) tab: &'a ExtensionTabSnapshot,
+    pub(crate) request: &'a crate::protocol::ApiRequest,
+    pub(crate) authorization: &'a super::bridge::BridgeAuthorization,
+}
+
+impl From<TabUrlDisclosable<'_>> for bool {
+    fn from(check: TabUrlDisclosable<'_>) -> Self {
+        check.authorization.permissions.contains("tabs")
+            || url::Url::parse(&check.tab.url).is_ok_and(|url| {
                 (url.scheme() == "chrome-extension"
-                    && url.host_str() == Some(request.caller_context.extension_id()))
-                    || authorization
+                    && url.host_str() == Some(check.request.caller_context.extension_id()))
+                    || check
+                        .authorization
                         .host_permissions
                         .iter()
                         .any(|pattern| pattern.matches(&url))
             })
     }
+}
 
-    pub(crate) fn disclosed_value(
-        self,
-        window_id: i32,
-        index: u32,
-        request: &crate::protocol::ApiRequest,
-        authorization: &super::bridge::BridgeAuthorization,
-    ) -> Value {
-        let disclose = self.can_disclose_url(request, authorization);
+pub(crate) struct DisclosedTab<'a> {
+    pub(crate) tab: ExtensionTabSnapshot,
+    pub(crate) window_id: i32,
+    pub(crate) index: u32,
+    pub(crate) request: &'a crate::protocol::ApiRequest,
+    pub(crate) authorization: &'a super::bridge::BridgeAuthorization,
+}
+
+impl From<DisclosedTab<'_>> for Value {
+    fn from(input: DisclosedTab<'_>) -> Self {
+        let disclose = bool::from(TabUrlDisclosable {
+            tab: &input.tab,
+            request: input.request,
+            authorization: input.authorization,
+        });
         let mut object = Map::new();
-        object.insert("id".into(), self.id.into());
-        object.insert("windowId".into(), window_id.into());
-        object.insert("index".into(), index.into());
-        object.insert("active".into(), self.active.into());
-        object.insert("highlighted".into(), self.highlighted.into());
-        object.insert("pinned".into(), self.pinned.into());
+        object.insert("id".into(), input.tab.id.into());
+        object.insert("windowId".into(), input.window_id.into());
+        object.insert("index".into(), input.index.into());
+        object.insert("active".into(), input.tab.active.into());
+        object.insert("highlighted".into(), input.tab.highlighted.into());
+        object.insert("pinned".into(), input.tab.pinned.into());
         if disclose {
-            object.insert("url".into(), self.url.into());
-            object.insert("title".into(), self.title.into());
+            object.insert("url".into(), input.tab.url.into());
+            object.insert("title".into(), input.tab.title.into());
         }
-        object.insert("status".into(), self.status.into());
+        object.insert("status".into(), input.tab.status.into());
         Value::Object(object)
     }
 }

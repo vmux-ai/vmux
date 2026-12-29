@@ -2,7 +2,7 @@ use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationState, Revision};
 
-use crate::snapshot::ExtensionGrants;
+use crate::snapshot::{ExtensionGrants, GrantsCovered};
 
 use super::model::{Association, Grants, Id, Installed, Loaded, ProfileId, Root, Scope};
 use super::mutate_install::MutateInstallPlugin;
@@ -68,38 +68,42 @@ fn toggle(
     let snapshot = match snapshot {
         Ok(snapshot) => snapshot,
         Err(error) => {
-            commands.trigger(Prepared::rejected(operation, base, error));
+            commands.trigger(Prepared::from((operation, base, error)));
             return;
         }
     };
     let mut next = snapshot.clone();
     let Some(entry) = next.entries.iter_mut().find(|entry| entry.id == id.0) else {
-        commands.trigger(Prepared::rejected(
+        commands.trigger(Prepared::from((
             operation,
             base,
             "extension association not found".into(),
-        ));
+        )));
         return;
     };
-    if !entry.installed_for(&profile) {
-        commands.trigger(Prepared::rejected(
+    if !entry.profile_enabled.contains_key(&profile) {
+        commands.trigger(Prepared::from((
             operation,
             base,
             "extension association not found".into(),
-        ));
+        )));
         return;
     }
+    let current_grants = entry.grants_for(&profile);
     if request.enabled
-        && !entry
-            .grants_for(&profile)
-            .covers(&entry.permissions, &entry.host_permissions)
+        && !GrantsCovered::from((
+            &current_grants,
+            entry.permissions.as_slice(),
+            entry.host_permissions.as_slice(),
+        ))
+        .0
     {
         if !request.approve_permissions {
-            commands.trigger(Prepared::rejected(
+            commands.trigger(Prepared::from((
                 operation,
                 base,
                 "extension permissions require approval".into(),
-            ));
+            )));
             return;
         }
         entry.approved_grants.insert(
@@ -111,7 +115,7 @@ fn toggle(
         );
     }
     entry.profile_enabled.insert(profile, request.enabled);
-    let result = next.validate().map(|_| next);
+    let result = <()>::try_from(&next).map(|()| next);
     commands.trigger(Prepared {
         entity: operation,
         base,
@@ -164,31 +168,31 @@ fn pin(
     let snapshot = match snapshot {
         Ok(snapshot) => snapshot,
         Err(error) => {
-            commands.trigger(Prepared::rejected(operation, base, error));
+            commands.trigger(Prepared::from((operation, base, error)));
             return;
         }
     };
     let mut next = snapshot.clone();
     let Some(entry) = next.entries.iter_mut().find(|entry| entry.id == id.0) else {
-        commands.trigger(Prepared::rejected(
+        commands.trigger(Prepared::from((
             operation,
             base,
             "extension package not found".into(),
-        ));
+        )));
         return;
     };
-    if !entry.installed_for(&profile) {
-        commands.trigger(Prepared::rejected(
+    if !entry.profile_enabled.contains_key(&profile) {
+        commands.trigger(Prepared::from((
             operation,
             base,
             "extension association not found".into(),
-        ));
+        )));
         return;
     }
     if entry.pinned_for(&profile) != request.0 {
         entry.profile_pinned.insert(profile, request.0);
     }
-    let result = next.validate().map(|_| next);
+    let result = <()>::try_from(&next).map(|()| next);
     commands.trigger(Prepared {
         entity: operation,
         base,
@@ -255,7 +259,7 @@ fn uninstall(
     let snapshot = match snapshot {
         Ok(snapshot) => snapshot,
         Err(error) => {
-            commands.trigger(Prepared::rejected(operation, base, error));
+            commands.trigger(Prepared::from((operation, base, error)));
             return;
         }
     };
@@ -268,7 +272,7 @@ fn uninstall(
             next.entries.retain(|entry| entry.id != id.0);
         }
     }
-    let result = next.validate().map(|_| next);
+    let result = <()>::try_from(&next).map(|()| next);
     commands.trigger(Prepared {
         entity: operation,
         base,
@@ -324,36 +328,36 @@ fn grant(
     let snapshot = match snapshot {
         Ok(snapshot) => snapshot,
         Err(error) => {
-            commands.trigger(Prepared::rejected(operation, base, error));
+            commands.trigger(Prepared::from((operation, base, error)));
             return;
         }
     };
     let mut next = snapshot.clone();
     let Some(entry) = next.entries.iter_mut().find(|entry| entry.id == id.0) else {
-        commands.trigger(Prepared::rejected(
+        commands.trigger(Prepared::from((
             operation,
             base,
             "extension package not found".into(),
-        ));
+        )));
         return;
     };
-    if !entry.installed_for(&profile) {
-        commands.trigger(Prepared::rejected(
+    if !entry.profile_enabled.contains_key(&profile) {
+        commands.trigger(Prepared::from((
             operation,
             base,
             "extension association not found".into(),
-        ));
+        )));
         return;
     }
     for permission in &grants.0.permissions {
         if !entry.permissions.contains(permission)
             && !entry.optional_permissions.contains(permission)
         {
-            commands.trigger(Prepared::rejected(
+            commands.trigger(Prepared::from((
                 operation,
                 base,
                 "permission is not declared by the extension".into(),
-            ));
+            )));
             return;
         }
     }
@@ -361,21 +365,27 @@ fn grant(
         if !entry.host_permissions.contains(permission)
             && !entry.optional_host_permissions.contains(permission)
         {
-            commands.trigger(Prepared::rejected(
+            commands.trigger(Prepared::from((
                 operation,
                 base,
                 "host permission is not declared by the extension".into(),
-            ));
+            )));
             return;
         }
     }
     entry
         .approved_grants
         .insert(profile.clone(), grants.0.clone());
-    if !grants.0.covers(&entry.permissions, &entry.host_permissions) {
+    if !GrantsCovered::from((
+        &grants.0,
+        entry.permissions.as_slice(),
+        entry.host_permissions.as_slice(),
+    ))
+    .0
+    {
         entry.profile_enabled.insert(profile, false);
     }
-    let result = next.validate().map(|_| next);
+    let result = <()>::try_from(&next).map(|()| next);
     commands.trigger(Prepared {
         entity: operation,
         base,

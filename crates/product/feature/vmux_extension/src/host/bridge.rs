@@ -9,8 +9,8 @@ use bevy_app::prelude::{App, Plugin, Startup};
 use bevy_ecs::prelude::{Commands, Component, Entity, Name, Res, Single};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
+use vmux_ecs::TokioRuntime;
 use vmux_ecs::channel::{AsyncChannel, ChannelSender};
-use vmux_ecs::{JobWake, TokioRuntime};
 
 use crate::match_pattern::ExtensionMatchPattern;
 use crate::platform::BridgeListener;
@@ -49,7 +49,7 @@ pub struct BridgeRegistration {
 
 #[derive(Clone)]
 pub(super) struct BridgeInboundQueue {
-    sender: ChannelSender<BridgeInbound>,
+    pub(super) sender: ChannelSender<BridgeInbound>,
 }
 
 impl From<ChannelSender<BridgeInbound>> for BridgeInboundQueue {
@@ -58,20 +58,10 @@ impl From<ChannelSender<BridgeInbound>> for BridgeInboundQueue {
     }
 }
 
+#[cfg(test)]
 impl BridgeInboundQueue {
-    #[cfg(test)]
     fn arm(&self, waker: Waker) {
         self.sender.bind_waker(waker);
-    }
-
-    pub(super) fn arm_job_wake(&self, wake: &JobWake) {
-        self.sender.bind_waker(wake.0.clone());
-    }
-
-    fn push(&self, inbound: BridgeInbound) -> Result<(), String> {
-        self.sender
-            .send(inbound)
-            .map_err(|error| format!("extension bridge inbound queue failed: {error}"))
     }
 }
 
@@ -92,25 +82,32 @@ struct BridgeSession {
     cancel_tx: watch::Sender<bool>,
 }
 
-impl BridgeSession {
-    fn queue_message(&self, message: BridgeServerMessage) -> Result<(), String> {
+struct QueuedBridgeSend<'a>(&'a BridgeSession, BridgeServerMessage);
+
+impl TryFrom<QueuedBridgeSend<'_>> for () {
+    type Error = String;
+
+    fn try_from(
+        QueuedBridgeSend(session, message): QueuedBridgeSend<'_>,
+    ) -> Result<Self, Self::Error> {
         let bytes = serde_json::to_vec(&message)
             .map_err(|e| e.to_string())?
             .len();
         if bytes > BRIDGE_MAX_FRAME_SIZE {
             return Err("extension bridge outbound frame exceeds size limit".into());
         }
-        self.queued_bytes
+        session
+            .queued_bytes
             .try_update(Ordering::AcqRel, Ordering::Acquire, |q| {
                 q.checked_add(bytes)
                     .filter(|&t| t <= ExtensionBridgeServer::MAX_OUTBOUND_BYTES)
             })
             .map_err(|_| "extension bridge outbound byte queue is full".to_string())?;
-        if let Err(error) = self
+        if let Err(error) = session
             .outbound_tx
             .try_send(QueuedServerMessage { message, bytes })
         {
-            self.queued_bytes.fetch_sub(bytes, Ordering::AcqRel);
+            session.queued_bytes.fetch_sub(bytes, Ordering::AcqRel);
             return Err(error.to_string());
         }
         Ok(())
@@ -122,53 +119,81 @@ struct QueuedServerMessage {
     bytes: usize,
 }
 
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub(super) struct BridgeSessions(Arc<Mutex<HashMap<String, BridgeSession>>>);
 
-impl BridgeSessions {
-    fn inner(&self) -> Arc<Mutex<HashMap<String, BridgeSession>>> {
-        Arc::clone(&self.0)
-    }
-
-    pub(super) fn send(
-        &self,
-        extension_id: &str,
-        message: BridgeServerMessage,
-    ) -> Result<(), String> {
-        let sessions = self.0.lock().unwrap_or_else(|error| error.into_inner());
-        let sender = sessions
-            .get(extension_id)
-            .ok_or_else(|| format!("extension {extension_id} is not connected"))?;
-        sender.queue_message(message)
-    }
-
-    pub(super) fn send_to_session(
-        &self,
-        extension_id: &str,
-        session_id: u64,
-        message: BridgeServerMessage,
-    ) -> Result<(), String> {
-        let sessions = self.0.lock().unwrap_or_else(|error| error.into_inner());
-        let session = sessions
-            .get(extension_id)
-            .filter(|session| session.session_id == session_id)
-            .ok_or_else(|| format!("extension {extension_id} session is no longer active"))?;
-        session.queue_message(message)
-    }
-
-    pub(super) fn is_current(&self, extension_id: &str, session_id: u64) -> bool {
-        self.0
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .get(extension_id)
-            .is_some_and(|session| session.session_id == session_id)
-    }
-
-    fn cancel_all(&self) {
+impl Drop for BridgeSessions {
+    fn drop(&mut self) {
         let sessions = self.0.lock().unwrap_or_else(|error| error.into_inner());
         for session in sessions.values() {
             let _ = session.cancel_tx.send(true);
         }
+    }
+}
+
+pub(super) struct BridgeSend<'a> {
+    pub(super) sessions: &'a BridgeSessions,
+    pub(super) extension_id: &'a str,
+    pub(super) message: BridgeServerMessage,
+}
+
+impl TryFrom<BridgeSend<'_>> for () {
+    type Error = String;
+
+    fn try_from(request: BridgeSend<'_>) -> Result<Self, Self::Error> {
+        let sessions = request
+            .sessions
+            .0
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let sender = sessions
+            .get(request.extension_id)
+            .ok_or_else(|| format!("extension {} is not connected", request.extension_id))?;
+        <()>::try_from(QueuedBridgeSend(sender, request.message))
+    }
+}
+
+pub(super) struct SessionSend<'a> {
+    pub(super) sessions: &'a BridgeSessions,
+    pub(super) extension_id: &'a str,
+    pub(super) session_id: u64,
+    pub(super) message: BridgeServerMessage,
+}
+
+impl TryFrom<SessionSend<'_>> for () {
+    type Error = String;
+
+    fn try_from(request: SessionSend<'_>) -> Result<Self, Self::Error> {
+        let sessions = request
+            .sessions
+            .0
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let session = sessions
+            .get(request.extension_id)
+            .filter(|session| session.session_id == request.session_id)
+            .ok_or_else(|| {
+                format!(
+                    "extension {} session is no longer active",
+                    request.extension_id
+                )
+            })?;
+        <()>::try_from(QueuedBridgeSend(session, request.message))
+    }
+}
+
+pub(super) struct SessionIsCurrent(pub(super) bool);
+
+impl From<(&BridgeSessions, &str, u64)> for SessionIsCurrent {
+    fn from((sessions, extension_id, session_id): (&BridgeSessions, &str, u64)) -> Self {
+        Self(
+            sessions
+                .0
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .get(extension_id)
+                .is_some_and(|session| session.session_id == session_id),
+        )
     }
 }
 
@@ -226,11 +251,11 @@ fn start(
 ) {
     let (entity, startup) = startup.into_inner();
     commands.entity(entity).remove::<ExtensionBridgeStartup>();
-    match ExtensionBridgeServer::new(
-        &startup.profile,
+    match ExtensionBridgeServer::try_from((
+        startup.profile.as_str(),
         startup.registrations.clone(),
         runtime.as_deref().cloned(),
-    ) {
+    )) {
         Ok(server) => {
             commands.entity(entity).insert(server);
         }
@@ -253,11 +278,39 @@ impl ExtensionBridgeServer {
     const MAX_CONNECTIONS: usize = 64;
     const MAX_UNAUTHENTICATED_CONNECTIONS: usize = 8;
 
-    fn new(
-        profile: &str,
-        registrations: Vec<BridgeRegistration>,
-        runtime: Option<TokioRuntime>,
-    ) -> Result<Self, String> {
+    #[cfg(test)]
+    pub fn start<I, S>(profile: impl Into<String>, extension_ids: I) -> Result<Self, String>
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        Self::start_registered(
+            profile,
+            extension_ids
+                .into_iter()
+                .map(|extension_id| BridgeRegistration {
+                    extension_id: extension_id.as_ref().to_string(),
+                    authorization: BridgeAuthorization::default(),
+                }),
+        )
+    }
+
+    #[cfg(test)]
+    pub fn start_registered<I>(profile: impl Into<String>, registrations: I) -> Result<Self, String>
+    where
+        I: IntoIterator<Item = BridgeRegistration>,
+    {
+        let profile = profile.into();
+        Self::try_from((profile.as_str(), registrations.into_iter().collect(), None))
+    }
+}
+
+impl TryFrom<(&str, Vec<BridgeRegistration>, Option<TokioRuntime>)> for ExtensionBridgeServer {
+    type Error = String;
+
+    fn try_from(
+        (profile, registrations, runtime): (&str, Vec<BridgeRegistration>, Option<TokioRuntime>),
+    ) -> Result<Self, Self::Error> {
         let identities = registrations
             .iter()
             .map(|registration| {
@@ -297,7 +350,7 @@ impl ExtensionBridgeServer {
         let unauthenticated_connections = Arc::new(AtomicUsize::new(0));
         let next_session_id = Arc::new(AtomicU64::new(1));
         let task_identities = identities.clone();
-        let task_sessions = sessions.inner();
+        let task_sessions = Arc::clone(&sessions.0);
         let accept_task = runtime.handle.spawn(
             BridgeAcceptLoop {
                 identities: task_identities,
@@ -323,38 +376,11 @@ impl ExtensionBridgeServer {
             _runtime: runtime,
         })
     }
-
-    #[cfg(test)]
-    pub fn start<I, S>(profile: impl Into<String>, extension_ids: I) -> Result<Self, String>
-    where
-        I: IntoIterator<Item = S>,
-        S: AsRef<str>,
-    {
-        Self::start_registered(
-            profile,
-            extension_ids
-                .into_iter()
-                .map(|extension_id| BridgeRegistration {
-                    extension_id: extension_id.as_ref().to_string(),
-                    authorization: BridgeAuthorization::default(),
-                }),
-        )
-    }
-
-    #[cfg(test)]
-    pub fn start_registered<I>(profile: impl Into<String>, registrations: I) -> Result<Self, String>
-    where
-        I: IntoIterator<Item = BridgeRegistration>,
-    {
-        let profile = profile.into();
-        Self::new(&profile, registrations.into_iter().collect(), None)
-    }
 }
 
 impl Drop for ExtensionBridgeServer {
     fn drop(&mut self) {
         let _ = self.shutdown_tx.send(true);
-        self.sessions.cancel_all();
         if let Some(task) = self.accept_task.take() {
             task.abort();
         }

@@ -65,11 +65,11 @@ pub(crate) struct OpenRequest {
     pub(crate) host_window_id: Option<i32>,
 }
 
-pub(crate) struct PopupUrl<'a>(pub(crate) &'a str);
+pub(crate) struct PopupUrl<'a>(pub(crate) &'a str, pub(crate) &'a str);
 
-impl PopupUrl<'_> {
-    pub(crate) fn owned_by(&self, extension_id: &str) -> bool {
-        let Ok(url) = url::Url::parse(self.0) else {
+impl From<PopupUrl<'_>> for bool {
+    fn from(PopupUrl(url, extension_id): PopupUrl<'_>) -> Self {
+        let Ok(url) = url::Url::parse(url) else {
             return false;
         };
         url.scheme() == "chrome-extension" && url.host_str() == Some(extension_id)

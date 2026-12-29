@@ -111,9 +111,12 @@ fn enabling_requires_approval_and_commits_only_the_selected_profile_after_io() {
     assert!(entry.enabled_for("personal"));
     assert!(!entry.enabled_for("work"));
     assert!(
-        entry
-            .grants_for("personal")
-            .covers(&["clipboardWrite".into()], &[])
+        crate::snapshot::GrantsCovered::from((
+            &entry.grants_for("personal"),
+            &["clipboardWrite".into()][..],
+            &[][..],
+        ))
+        .0
     );
     assert!(entry.grants_for("work").permissions.is_empty());
     assert_eq!(
@@ -185,8 +188,8 @@ fn removing_one_profile_retains_the_shared_package_and_other_associations() {
     fixture.finish(&write, Ok(()));
     let snapshot = fixture.snapshot();
     assert_eq!(snapshot.entries.len(), 1);
-    assert!(!snapshot.entries[0].installed_for("personal"));
-    assert!(snapshot.entries[0].installed_for("work"));
+    assert!(!snapshot.entries[0].profile_enabled.contains_key("personal"));
+    assert!(snapshot.entries[0].profile_enabled.contains_key("work"));
     let cleanup = fixture
         .app
         .world_mut()
@@ -245,7 +248,7 @@ fn package_update_narrows_grants_and_disables_a_profile_missing_new_permissions(
     assert_eq!(entry.version, "2");
     assert!(!entry.enabled_for("personal"));
     assert!(entry.grants_for("personal").permissions.is_empty());
-    assert!(entry.installed_for("work"));
+    assert!(entry.profile_enabled.contains_key("work"));
 }
 
 #[test]
@@ -659,8 +662,12 @@ fn removing_the_last_committed_profile_preserves_another_profiles_pending_instal
     fixture.finish(&write, Ok(()));
     let snapshot = fixture.snapshot();
     assert_eq!(snapshot.entries[0].version, "2");
-    assert!(snapshot.entries[0].installed_for("new-profile"));
-    assert!(!snapshot.entries[0].installed_for("work"));
+    assert!(
+        snapshot.entries[0]
+            .profile_enabled
+            .contains_key("new-profile")
+    );
+    assert!(!snapshot.entries[0].profile_enabled.contains_key("work"));
     assert!(fixture.app.world().get::<InstallOwner>(operation).is_none());
 }
 

@@ -65,13 +65,18 @@ impl<'a> IntoFuture for InboundReader<'a> {
                         | Ok(message @ BridgeClientMessage::Subscribe(_))
                         | Ok(message @ BridgeClientMessage::Unsubscribe { .. })
                         | Ok(message @ BridgeClientMessage::Ack { .. }) => {
-                            inbound_tx.push(BridgeInbound {
-                                extension_id: extension_id.into(),
-                                session_id,
-                                context_id: BRIDGE_CONTEXT_ID.into(),
-                                context_kind: ExtensionContextKind::BridgePage,
-                                message,
-                            })?;
+                            inbound_tx
+                                .sender
+                                .send(BridgeInbound {
+                                    extension_id: extension_id.into(),
+                                    session_id,
+                                    context_id: BRIDGE_CONTEXT_ID.into(),
+                                    context_kind: ExtensionContextKind::BridgePage,
+                                    message,
+                                })
+                                .map_err(|error| {
+                                    format!("extension bridge inbound queue failed: {error}")
+                                })?;
                             Ok(())
                         }
                         Ok(BridgeClientMessage::Hello(_)) => {

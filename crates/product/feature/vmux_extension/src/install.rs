@@ -19,7 +19,7 @@ use jobs::{
     DownloadOutcome, DownloadProgressChannel, InstallJobsPlugin, PendingDownload, PendingUnpack,
     UnpackOutcome,
 };
-use package::{ResolvedInstall, Staging};
+use package::{ResolveInstallRequest, ResolvedInstall, Staging};
 
 mod jobs;
 mod package;
@@ -148,12 +148,12 @@ fn start(
                 PendingExtensionInstall::from(request),
             ))
             .id();
-        match ResolvedInstall::resolve(
-            &request.source,
-            profile.id().to_string(),
-            store::ExtensionStore::at(&ticket.directory),
+        match ResolvedInstall::try_from(ResolveInstallRequest {
+            source: &request.source,
+            profile: profile.id().to_string(),
+            store: store::ExtensionStore::from(ticket.directory.as_path()),
             operation,
-        ) {
+        }) {
             Ok(resolved) => {
                 commands.entity(operation).insert((
                     PendingInstall {
@@ -318,15 +318,13 @@ fn materialize(
             .remove::<(UnpackOutcome, BlockingTaskFailed<UnpackOutcome>)>();
         match (outcome, failed) {
             (Some(UnpackOutcome(Ok(output))), _) => {
-                materialize.write(
-                    MaterializeRequest::new(
-                        install.ticket.clone(),
-                        entity,
-                        Box::new(output.entry.clone()),
-                        output.source.clone(),
-                    )
-                    .with_lifetime(output.staging.clone()),
-                );
+                materialize.write(MaterializeRequest::from((
+                    install.ticket.clone(),
+                    entity,
+                    Box::new(output.entry.clone()),
+                    output.source.clone(),
+                    output.staging.clone() as std::sync::Arc<dyn Send + Sync>,
+                )));
                 commands.entity(entity).insert((
                     Materializing,
                     Staging {

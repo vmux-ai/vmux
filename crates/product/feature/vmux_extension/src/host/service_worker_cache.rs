@@ -23,13 +23,29 @@ impl ServiceWorkerCache {
     const RUNTIME_FINGERPRINT: &str = ".extension-runtime-v2";
     const LEGACY_RUNTIME_MARKER: &str = ".stable-runtime-v1";
     const SERVICE_WORKER_DIR: &str = "Service Worker";
+}
 
-    pub(crate) fn reconcile(&self, prepared: &[PreparedRuntime]) -> Result<(), String> {
-        if prepared.is_empty() {
+pub(crate) struct ReconcileServiceWorkerCache<'a> {
+    pub(crate) cache: &'a ServiceWorkerCache,
+    pub(crate) prepared: &'a [PreparedRuntime],
+}
+
+impl TryFrom<ReconcileServiceWorkerCache<'_>> for () {
+    type Error = String;
+
+    fn try_from(request: ReconcileServiceWorkerCache<'_>) -> Result<Self, Self::Error> {
+        if request.prepared.is_empty() {
             return Ok(());
         }
-        let fingerprint = Self::fingerprint(prepared);
-        let marker = self
+        let mut lines = request
+            .prepared
+            .iter()
+            .map(|runtime| format!("{} {}", runtime.extension_id, runtime.runtime_hash))
+            .collect::<Vec<_>>();
+        lines.sort();
+        let fingerprint = lines.join("\n");
+        let marker = request
+            .cache
             .default_dir
             .join(ServiceWorkerCache::RUNTIME_FINGERPRINT);
         if BoundedFile::read_regular_to_string(&marker, 1024 * 1024)
@@ -39,46 +55,34 @@ impl ServiceWorkerCache {
         {
             return Ok(());
         }
-        self.clear()?;
-        DirectoryTreeCreated::try_from(self.default_dir.as_path())
+        let service_workers = request
+            .cache
+            .default_dir
+            .join(ServiceWorkerCache::SERVICE_WORKER_DIR);
+        if service_workers.exists() {
+            let stale = service_workers.with_file_name(format!(
+                "{}.vmux-stale-{}",
+                ServiceWorkerCache::SERVICE_WORKER_DIR,
+                uuid::Uuid::new_v4()
+            ));
+            EntryRenamed::try_from((service_workers.as_path(), stale.as_path()))
+                .map_err(|error| error.to_string())?;
+            let _ = thread::Builder::new()
+                .name("extension-cache-cleanup".into())
+                .spawn(move || {
+                    let _ = DirectoryTreeRemoved::try_from(stale.as_path());
+                });
+        }
+        DirectoryTreeCreated::try_from(request.cache.default_dir.as_path())
             .map_err(|error| error.to_string())?;
         let _ = FileRemoved::try_from(
-            self.default_dir
+            request
+                .cache
+                .default_dir
                 .join(ServiceWorkerCache::LEGACY_RUNTIME_MARKER)
                 .as_path(),
         );
         AtomicFile::write(&marker, fingerprint.as_bytes()).map_err(|error| error.to_string())
-    }
-
-    fn fingerprint(prepared: &[PreparedRuntime]) -> String {
-        let mut lines = prepared
-            .iter()
-            .map(|runtime| format!("{} {}", runtime.extension_id, runtime.runtime_hash))
-            .collect::<Vec<_>>();
-        lines.sort();
-        lines.join("\n")
-    }
-
-    fn clear(&self) -> Result<(), String> {
-        let service_workers = self
-            .default_dir
-            .join(ServiceWorkerCache::SERVICE_WORKER_DIR);
-        if !service_workers.exists() {
-            return Ok(());
-        }
-        let stale = service_workers.with_file_name(format!(
-            "{}.vmux-stale-{}",
-            Self::SERVICE_WORKER_DIR,
-            uuid::Uuid::new_v4()
-        ));
-        EntryRenamed::try_from((service_workers.as_path(), stale.as_path()))
-            .map_err(|error| error.to_string())?;
-        let _ = thread::Builder::new()
-            .name("extension-cache-cleanup".into())
-            .spawn(move || {
-                let _ = DirectoryTreeRemoved::try_from(stale.as_path());
-            });
-        Ok(())
     }
 }
 
@@ -108,7 +112,11 @@ mod tests {
         }
 
         fn reconcile(&self, prepared: &[PreparedRuntime]) -> Result<(), String> {
-            self.cache().reconcile(prepared)
+            let cache = self.cache();
+            <()>::try_from(ReconcileServiceWorkerCache {
+                cache: &cache,
+                prepared,
+            })
         }
 
         fn script_cache(&self) -> PathBuf {
@@ -148,15 +156,19 @@ mod tests {
     fn a_reinstalled_extension_loses_the_scripts_cached_for_its_previous_package() {
         let profile = Profile::with_cached_script();
         let cache = profile.cache();
-        cache
-            .reconcile(&[PreparedRuntime::fixture("bitwarden", "runtime-2026.7.0")])
-            .unwrap();
+        <()>::try_from(ReconcileServiceWorkerCache {
+            cache: &cache,
+            prepared: &[PreparedRuntime::fixture("bitwarden", "runtime-2026.7.0")],
+        })
+        .unwrap();
         fs::create_dir_all(profile.script_cache().parent().unwrap()).unwrap();
         fs::write(profile.script_cache(), "cached background.js").unwrap();
 
-        cache
-            .reconcile(&[PreparedRuntime::fixture("bitwarden", "runtime-2026.5.1")])
-            .unwrap();
+        <()>::try_from(ReconcileServiceWorkerCache {
+            cache: &cache,
+            prepared: &[PreparedRuntime::fixture("bitwarden", "runtime-2026.5.1")],
+        })
+        .unwrap();
 
         assert!(!profile.script_cache().exists());
     }
@@ -169,11 +181,19 @@ mod tests {
             PreparedRuntime::fixture("bitwarden", "runtime-hash"),
             PreparedRuntime::fixture("vimium", "other-hash"),
         ];
-        cache.reconcile(&prepared).unwrap();
+        <()>::try_from(ReconcileServiceWorkerCache {
+            cache: &cache,
+            prepared: &prepared,
+        })
+        .unwrap();
         fs::create_dir_all(profile.script_cache().parent().unwrap()).unwrap();
         fs::write(profile.script_cache(), "cached background.js").unwrap();
 
-        cache.reconcile(&prepared).unwrap();
+        <()>::try_from(ReconcileServiceWorkerCache {
+            cache: &cache,
+            prepared: &prepared,
+        })
+        .unwrap();
 
         assert!(profile.script_cache().exists());
     }
@@ -182,21 +202,25 @@ mod tests {
     fn the_fingerprint_ignores_the_order_extensions_were_prepared_in() {
         let profile = Profile::with_cached_script();
         let cache = profile.cache();
-        cache
-            .reconcile(&[
+        <()>::try_from(ReconcileServiceWorkerCache {
+            cache: &cache,
+            prepared: &[
                 PreparedRuntime::fixture("bitwarden", "runtime-hash"),
                 PreparedRuntime::fixture("vimium", "other-hash"),
-            ])
-            .unwrap();
+            ],
+        })
+        .unwrap();
         fs::create_dir_all(profile.script_cache().parent().unwrap()).unwrap();
         fs::write(profile.script_cache(), "cached background.js").unwrap();
 
-        cache
-            .reconcile(&[
+        <()>::try_from(ReconcileServiceWorkerCache {
+            cache: &cache,
+            prepared: &[
                 PreparedRuntime::fixture("vimium", "other-hash"),
                 PreparedRuntime::fixture("bitwarden", "runtime-hash"),
-            ])
-            .unwrap();
+            ],
+        })
+        .unwrap();
 
         assert!(profile.script_cache().exists());
     }

@@ -7,7 +7,7 @@ use crate::match_pattern::ExtensionMatchPattern;
 use crate::protocol::ExtensionApiError;
 
 use super::method::{ExtensionApiSet, ExtensionCall, ExtensionMethodPlugin, ExtensionResponse};
-use super::model::ExtensionModel;
+use super::model::{DisclosedTab, ExtensionModel, TabUrlDisclosable};
 use super::windows::WINDOW_ID_CURRENT;
 
 pub(crate) struct ExtensionTabsPlugin;
@@ -96,17 +96,21 @@ fn query(
                 && match &filter.urls {
                     None => true,
                     Some(urls) => {
-                        tab.can_disclose_url(&pending.request, &pending.authorization)
-                            && UrlMatch::from((urls, tab.url.as_str())).0
+                        bool::from(TabUrlDisclosable {
+                            tab,
+                            request: &pending.request,
+                            authorization: &pending.authorization,
+                        }) && UrlMatch::from((urls, tab.url.as_str())).0
                     }
                 };
             if matches {
-                matched.push(tab.clone().disclosed_value(
-                    tab.window_id,
-                    tab.index,
-                    &pending.request,
-                    &pending.authorization,
-                ));
+                matched.push(Value::from(DisclosedTab {
+                    tab: tab.clone(),
+                    window_id: tab.window_id,
+                    index: tab.index,
+                    request: &pending.request,
+                    authorization: &pending.authorization,
+                }));
             }
         }
         outcomes.push((entity, Ok(Value::Array(matched))));
@@ -121,12 +125,13 @@ fn get(
     let mut outcomes = Vec::new();
     for (entity, pending, method) in &requests {
         let response = match model.tabs.iter().find(|tab| tab.id == method.tab_id) {
-            Some(tab) => Ok(tab.clone().disclosed_value(
-                tab.window_id,
-                tab.index,
-                &pending.request,
-                &pending.authorization,
-            )),
+            Some(tab) => Ok(Value::from(DisclosedTab {
+                tab: tab.clone(),
+                window_id: tab.window_id,
+                index: tab.index,
+                request: &pending.request,
+                authorization: &pending.authorization,
+            })),
             None => Err(ExtensionApiError::new(
                 "no_such_tab",
                 format!("No tab with id: {}.", method.tab_id),

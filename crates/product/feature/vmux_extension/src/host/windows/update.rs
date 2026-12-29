@@ -8,14 +8,14 @@ use super::super::method::{
     ExtensionApiSet, ExtensionCall, ExtensionMethodPlugin, ExtensionResponse,
 };
 use super::super::model::{
-    ExtensionModel, ExtensionModelEvent, ExtensionWindowId, ExtensionWindowSnapshot,
-    VirtualWindowModelEvent,
+    DisclosedWindow, ExtensionModel, ExtensionModelEvent, ExtensionWindowId,
+    ExtensionWindowSnapshot, VirtualWindowModelEvent, WindowEventsDiff,
 };
 use super::read::ResolvedWindowId;
 use super::{
-    LastFocusedExtensionWindow, UpdateHostWindowRequest, VirtualExtensionWindow,
-    VirtualWindowOwner, VirtualWindowSnapshot, VirtualWindowTabs, VirtualWindowUrls,
-    WINDOW_ID_NONE, WindowUpdateInfo, WindowUpdatePatch,
+    ApplyVirtualWindowPatch, ApplyWindowPatch, LastFocusedExtensionWindow, UpdateHostWindowRequest,
+    VirtualExtensionWindow, VirtualWindowOwner, VirtualWindowSnapshot, VirtualWindowTabs,
+    VirtualWindowUrls, WINDOW_ID_NONE, WindowUpdateInfo, WindowUpdatePatch,
 };
 
 pub(super) struct UpdatePlugin;
@@ -54,7 +54,7 @@ impl TryFrom<(i32, &WindowUpdateInfo)> for UpdateHostWindowRequest {
             draw_attention: info.draw_attention,
             state: info.state.clone(),
         };
-        WindowUpdatePatch(&patch).validate()?;
+        <()>::try_from(WindowUpdatePatch(&patch))?;
         Ok(patch)
     }
 }
@@ -88,9 +88,13 @@ impl<'a>
     ) -> Self {
         let before = ExtensionWindowSnapshot::from((&*snapshot, id));
         let was_focused = before.focused;
-        WindowUpdatePatch(patch).apply_to_virtual(snapshot);
+        let () = From::from(ApplyVirtualWindowPatch(patch, snapshot));
         let mut after = ExtensionWindowSnapshot::from((&*snapshot, id));
-        let mut events = before.events_since(&after, WINDOW_ID_NONE);
+        let mut events = Vec::from(WindowEventsDiff {
+            before: &before,
+            after: &after,
+            none_id: WINDOW_ID_NONE,
+        });
         let mut fallback_focus = None;
         if patch.focused == Some(false) && was_focused {
             snapshot.focused = false;
@@ -111,12 +115,13 @@ impl<'a>
             .iter()
             .filter_map(|tab_id| model.tabs.iter().find(|tab| tab.id == *tab_id).cloned())
             .collect();
-        let result = after.disclosed_value(
-            tab_snapshots,
-            true,
-            &pending.request,
-            &pending.authorization,
-        );
+        let result = serde_json::Value::from(DisclosedWindow {
+            window: &after,
+            tabs: tab_snapshots,
+            populate: true,
+            request: &pending.request,
+            authorization: &pending.authorization,
+        });
         Self {
             owner: pending.request.caller_context.extension_id(),
             result,
@@ -148,15 +153,25 @@ impl<'a> TryFrom<(&UpdateHostWindowRequest, &ExtensionModel, &'a ExtensionCall)>
             .cloned()
             .ok_or_else(|| ExtensionApiError::new("window_not_found", "window is unavailable"))?;
         let mut after = before.clone();
-        WindowUpdatePatch(patch).apply_to(&mut after);
-        let events = before.events_since(&after, WINDOW_ID_NONE);
+        let () = From::from(ApplyWindowPatch(patch, &mut after));
+        let events = Vec::from(WindowEventsDiff {
+            before: &before,
+            after: &after,
+            none_id: WINDOW_ID_NONE,
+        });
         let tabs = model
             .tabs
             .iter()
             .filter(|tab| tab.window_id == id)
             .cloned()
             .collect();
-        let value = after.disclosed_value(tabs, true, &pending.request, &pending.authorization);
+        let value = serde_json::Value::from(DisclosedWindow {
+            window: &after,
+            tabs,
+            populate: true,
+            request: &pending.request,
+            authorization: &pending.authorization,
+        });
         Ok(Self {
             _request: pending,
             value,

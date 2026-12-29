@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use vmux_extension::filesystem::{FileStore, SourceDigest, SourceDir, WriteIndex};
+use vmux_extension::manifest::ResolvedManifestName;
 use vmux_extension::{ExtensionManifest, store};
 
 pub(super) const CONFORMANCE_PROFILE: &str = "extension-conformance";
@@ -60,13 +62,12 @@ pub(super) fn install_vmux_fixture(
     extensions_root: &vmux_extension::Root,
 ) -> Result<(), String> {
     let root = home.join(&extensions_root.0);
-    let store = store::ExtensionStore::at(&root);
     let manifest_text =
         fs::read_to_string(extension.join("manifest.json")).map_err(|error| error.to_string())?;
-    let parsed = ExtensionManifest::parse(&manifest_text)?;
-    let source = store.source_dir(extension_id, &parsed.version);
+    let parsed: ExtensionManifest = manifest_text.parse()?;
+    let source = PathBuf::from(SourceDir(&root, extension_id, &parsed.version));
     copy_tree(extension, &source)?;
-    let source_hash = store.source_hash(&source)?;
+    let source_hash = String::try_from(SourceDigest(&source))?;
     let mut profile_enabled = BTreeMap::new();
     profile_enabled.insert(CONFORMANCE_PROFILE.into(), true);
     let mut index = store::Index::default();
@@ -78,9 +79,9 @@ pub(super) fn install_vmux_fixture(
             host_permissions: parsed.host_permissions.clone(),
         },
     );
-    index.upsert(store::ExtEntry {
+    index.entries.push(store::ExtEntry {
         id: extension_id.into(),
-        name: parsed.resolve_name(extension),
+        name: ResolvedManifestName::from((&parsed, extension)).0,
         version: parsed.version,
         popup: parsed.popup,
         icon: parsed.icon,
@@ -95,7 +96,7 @@ pub(super) fn install_vmux_fixture(
         source_hash,
         public_key_b64: Some(STANDARD.encode(FIXTURE_PUBLIC_KEY)),
     });
-    store.save_index(&index)
+    <()>::try_from(WriteIndex(FileStore(&root), &index))
 }
 
 fn copy_tree(source: &Path, destination: &Path) -> Result<(), String> {

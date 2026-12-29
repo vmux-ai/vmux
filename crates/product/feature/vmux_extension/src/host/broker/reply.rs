@@ -5,7 +5,7 @@ use vmux_ecs::SequenceCounter;
 
 use crate::protocol::{ApiResponse, BridgeServerMessage, ExtensionApiError};
 
-use super::super::bridge::ExtensionBridgeServer;
+use super::super::bridge::{ExtensionBridgeServer, SessionSend};
 use super::super::method::{
     ExtensionApiSet, ExtensionCall, ExtensionMethodPlugin, ExtensionResponse,
 };
@@ -125,11 +125,12 @@ fn reply(
                 },
             ));
         }
-        if let Err(error) =
-            bridge
-                .sessions
-                .send_to_session(&pending.extension_id, pending.session_id, response)
-        {
+        if let Err(error) = <()>::try_from(SessionSend {
+            sessions: &bridge.sessions,
+            extension_id: &pending.extension_id,
+            session_id: pending.session_id,
+            message: response,
+        }) {
             bevy_log::warn!("failed to send extension bridge response: {error}");
         }
     }

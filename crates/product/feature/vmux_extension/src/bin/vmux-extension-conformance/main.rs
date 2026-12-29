@@ -3,6 +3,7 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process;
+use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -13,6 +14,7 @@ mod compare;
 mod fixture;
 
 const CHROMIUM_MAJOR: u32 = 148;
+const USAGE: &str = "usage: vmux-extension-conformance capture --target <chrome|vmux> --browser <path> --output <path> | compare --baseline <path> --candidate <path>";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Observation {
@@ -29,8 +31,10 @@ struct Capture {
     internal_observations: Vec<Observation>,
 }
 
-impl Capture {
-    fn from_json(json: &str) -> Result<Self, String> {
+impl FromStr for Capture {
+    type Err = String;
+
+    fn from_str(json: &str) -> Result<Self, Self::Err> {
         serde_json::from_str(json).map_err(|error| error.to_string())
     }
 }
@@ -47,94 +51,100 @@ enum ConformanceCommand {
     },
 }
 
-impl ConformanceCommand {
-    fn run(extensions_root: &vmux_extension::Root) -> Result<(), String> {
-        match Self::parse_command(env::args().skip(1).collect())? {
-            ConformanceCommand::Capture {
-                target,
-                browser,
-                output,
-            } => {
-                let diagnostics = output.parent().unwrap_or_else(|| Path::new("."));
-                let capture = capture::capture(&target, &browser, diagnostics, extensions_root)?;
-                if let Some(parent) = output.parent() {
-                    fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-                }
-                fs::write(
-                    output,
-                    serde_json::to_string_pretty(&capture).map_err(|error| error.to_string())?,
-                )
-                .map_err(|error| error.to_string())
-            }
-            ConformanceCommand::Compare {
-                baseline,
-                candidate,
-            } => {
-                let baseline = Capture::from_json(
-                    &fs::read_to_string(baseline).map_err(|error| error.to_string())?,
-                )?;
-                let candidate = Capture::from_json(
-                    &fs::read_to_string(candidate).map_err(|error| error.to_string())?,
-                )?;
-                compare::compare_shared(&baseline, &candidate)
-            }
-        }
-    }
+impl TryFrom<Vec<String>> for ConformanceCommand {
+    type Error = String;
 
-    fn parse_command(args: Vec<String>) -> Result<ConformanceCommand, String> {
+    fn try_from(args: Vec<String>) -> Result<Self, Self::Error> {
         let Some(command) = args.first().map(String::as_str) else {
-            return Err(Self::usage());
+            return Err(USAGE.into());
         };
-        let values = Self::parse_flags(&args[1..])?;
+        let rest = &args[1..];
+        if !rest.len().is_multiple_of(2) {
+            return Err(USAGE.into());
+        }
+        let mut values = BTreeMap::new();
+        for pair in rest.chunks_exact(2) {
+            let Some(key) = pair[0].strip_prefix("--") else {
+                return Err(USAGE.into());
+            };
+            values.insert(key.to_string(), pair[1].clone());
+        }
         match command {
             "capture" => {
-                let target = Self::required(&values, "target")?.to_string();
+                let target = values
+                    .get("target")
+                    .ok_or_else(|| "missing --target".to_string())?
+                    .clone();
                 if target != "chrome" && target != "vmux" {
                     return Err("--target must be chrome or vmux".into());
                 }
-                Ok(ConformanceCommand::Capture {
+                let browser = values
+                    .get("browser")
+                    .ok_or_else(|| "missing --browser".to_string())?;
+                let output = values
+                    .get("output")
+                    .ok_or_else(|| "missing --output".to_string())?;
+                Ok(Self::Capture {
                     target,
-                    browser: Self::required(&values, "browser")?.into(),
-                    output: Self::required(&values, "output")?.into(),
+                    browser: browser.into(),
+                    output: output.into(),
                 })
             }
-            "compare" => Ok(ConformanceCommand::Compare {
-                baseline: Self::required(&values, "baseline")?.into(),
-                candidate: Self::required(&values, "candidate")?.into(),
-            }),
-            _ => Err(Self::usage()),
+            "compare" => {
+                let baseline = values
+                    .get("baseline")
+                    .ok_or_else(|| "missing --baseline".to_string())?;
+                let candidate = values
+                    .get("candidate")
+                    .ok_or_else(|| "missing --candidate".to_string())?;
+                Ok(Self::Compare {
+                    baseline: baseline.into(),
+                    candidate: candidate.into(),
+                })
+            }
+            _ => Err(USAGE.into()),
         }
-    }
-
-    fn parse_flags(args: &[String]) -> Result<BTreeMap<String, String>, String> {
-        if !args.len().is_multiple_of(2) {
-            return Err(Self::usage());
-        }
-        let mut values = BTreeMap::new();
-        for pair in args.chunks_exact(2) {
-            let Some(key) = pair[0].strip_prefix("--") else {
-                return Err(Self::usage());
-            };
-            values.insert(key.into(), pair[1].clone());
-        }
-        Ok(values)
-    }
-
-    fn required<'a>(values: &'a BTreeMap<String, String>, key: &str) -> Result<&'a str, String> {
-        values
-            .get(key)
-            .map(String::as_str)
-            .ok_or_else(|| format!("missing --{key}"))
-    }
-
-    fn usage() -> String {
-        "usage: vmux-extension-conformance capture --target <chrome|vmux> --browser <path> --output <path> | compare --baseline <path> --candidate <path>".into()
     }
 }
 
 fn main() {
     let extensions_root = vmux_extension::Root(PathBuf::from(".vmux/extensions"));
-    if let Err(error) = ConformanceCommand::run(&extensions_root) {
+    let result =
+        ConformanceCommand::try_from(env::args().skip(1).collect::<Vec<_>>()).and_then(|command| {
+            match command {
+                ConformanceCommand::Capture {
+                    target,
+                    browser,
+                    output,
+                } => {
+                    let diagnostics = output.parent().unwrap_or_else(|| Path::new("."));
+                    let capture =
+                        capture::capture(&target, &browser, diagnostics, &extensions_root)?;
+                    if let Some(parent) = output.parent() {
+                        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+                    }
+                    fs::write(
+                        output,
+                        serde_json::to_string_pretty(&capture)
+                            .map_err(|error| error.to_string())?,
+                    )
+                    .map_err(|error| error.to_string())
+                }
+                ConformanceCommand::Compare {
+                    baseline,
+                    candidate,
+                } => {
+                    let baseline: Capture = fs::read_to_string(baseline)
+                        .map_err(|error| error.to_string())?
+                        .parse()?;
+                    let candidate: Capture = fs::read_to_string(candidate)
+                        .map_err(|error| error.to_string())?
+                        .parse()?;
+                    compare::compare_shared(&baseline, &candidate)
+                }
+            }
+        });
+    if let Err(error) = result {
         eprintln!("{error}");
         process::exit(1);
     }
@@ -143,14 +153,15 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vmux_extension::snapshot::GrantsCovered;
     use vmux_extension::store;
 
     #[test]
     fn shared_observations_match_after_normalization() {
-        let chrome = Capture::from_json(include_str!(
-            "../../../tests/fixtures/extension_conformance/chromium-148-runtime.json"
-        ))
-        .unwrap();
+        let chrome: Capture =
+            include_str!("../../../tests/fixtures/extension_conformance/chromium-148-runtime.json")
+                .parse()
+                .unwrap();
         let vmux = Capture {
             target: "vmux".into(),
             chromium_major: 148,
@@ -249,7 +260,7 @@ mod tests {
         let extension =
             fixture::prepare_fixture(temp.path(), "vmux", "http://127.0.0.1/capture").unwrap();
         let home = temp.path().join("home");
-        let extension_id = String::from(vmux_extension::ChromeExtensionId::from_public_key(
+        let extension_id = String::from(vmux_extension::ChromeExtensionId::from(
             fixture::FIXTURE_PUBLIC_KEY,
         ));
 
@@ -261,16 +272,19 @@ mod tests {
         )
         .unwrap();
 
-        let index = store::ExtensionStore::at(home.join(".vmux/extensions"))
-            .load_index()
-            .unwrap();
+        let store = store::ExtensionStore::from(home.join(".vmux/extensions"));
+        let index = store::Index::try_from(&store).unwrap();
         let entry = &index.entries[0];
         assert_eq!(entry.id, extension_id);
         assert!(entry.enabled_for(fixture::CONFORMANCE_PROFILE));
+        let grants = entry.grants_for(fixture::CONFORMANCE_PROFILE);
         assert!(
-            entry
-                .grants_for(fixture::CONFORMANCE_PROFILE)
-                .covers(&entry.permissions, &entry.host_permissions)
+            GrantsCovered::from((
+                &grants,
+                entry.permissions.as_slice(),
+                entry.host_permissions.as_slice(),
+            ))
+            .0
         );
     }
 }

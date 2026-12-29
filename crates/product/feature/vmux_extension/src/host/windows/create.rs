@@ -12,7 +12,8 @@ use super::super::method::{
     ExtensionApiSet, ExtensionCall, ExtensionMethodPlugin, ExtensionResponse,
 };
 use super::super::model::{
-    ExtensionModel, ExtensionModelEvent, ExtensionWindowId, VirtualWindowModelEvent,
+    DisclosedWindow, ExtensionModel, ExtensionModelEvent, ExtensionWindowId,
+    VirtualWindowModelEvent,
 };
 use super::create_spec::CreateWindowPlan;
 use super::{
@@ -121,9 +122,13 @@ fn create(
             }
             last_focused.0 = Some(id);
         }
-        let result =
-            plan.window
-                .disclosed_value(Vec::new(), true, &pending.request, &pending.authorization);
+        let result = Value::from(DisclosedWindow {
+            window: &plan.window,
+            tabs: Vec::new(),
+            populate: true,
+            request: &pending.request,
+            authorization: &pending.authorization,
+        });
         let snapshot = VirtualWindowSnapshot::from(&plan.window);
         let preexisting = model.tabs.iter().map(|tab| tab.id).collect();
         let mut window_entity = commands.spawn((
@@ -142,7 +147,7 @@ fn create(
             if let Some(url) = plan
                 .urls
                 .first()
-                .filter(|u| popup::PopupUrl(u).owned_by(extension_id))
+                .filter(|u| bool::from(popup::PopupUrl(u, extension_id)))
             {
                 window_entity.insert(VirtualPopupUrl(url.clone()));
             }

@@ -180,10 +180,10 @@ fn on_show(
             .find(|(wid, ..)| wid.0 == id)
             .is_some_and(|(_, snap, popup_url, _)| {
                 snap.window_type == "popup"
-                    && popup_url.is_some_and(|u| PopupUrl(&u.0).owned_by(&entry.id))
+                    && popup_url.is_some_and(|u| bool::from(PopupUrl(&u.0, &entry.id)))
             })
     };
-    if !PopupUrl(url).owned_by(&entry.id) || req.window_id.is_some_and(|id| !owns_popup(id)) {
+    if !bool::from(PopupUrl(url, &entry.id)) || req.window_id.is_some_and(|id| !owns_popup(id)) {
         return;
     }
     let existing_id = popups.iter().find_map(|(p, id)| {

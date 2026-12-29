@@ -15,9 +15,11 @@ use vmux_ecs::{LastActivatedAt, Order, PageIdentity, PageMetadata, PipelinePlugi
 use super::bridge_page::ExtensionBridgeWebview;
 use super::model::{
     ExtensionIdSequence, ExtensionModel, ExtensionModelEvent, ExtensionPopup, ExtensionTabId,
-    ExtensionWindowId,
+    ExtensionTabSnapshot, ExtensionWindowId, ExtensionWindowSnapshot,
 };
-use candidate::{PageCandidate, ProjectedTab, WindowCandidate};
+use candidate::{
+    ActiveTabSelection, PageCandidate, PageTitle, ProjectedTab, VisiblePageUrl, WindowCandidate,
+};
 
 mod candidate;
 mod popups;
@@ -163,7 +165,7 @@ fn collect_pages(
                 else {
                     continue;
                 };
-                if is_bridge || !PageCandidate::visible_url(&meta.url) {
+                if is_bridge || !bool::from(VisiblePageUrl(&meta.url)) {
                     continue;
                 }
                 let child_loading = node_children.is_some_and(|cs| {
@@ -198,7 +200,7 @@ fn collect_pages(
                     host_window,
                     activated_at: act.map_or(0, |a| a.0),
                     url: meta.url.clone(),
-                    title: PageCandidate::title(meta, ident).to_string(),
+                    title: PageTitle::from((meta, ident)).0.to_string(),
                     loading: loading || child_loading,
                 });
             }
@@ -250,7 +252,7 @@ fn rebuild_model(
         .collect::<HashMap<_, _>>();
     let projected_windows = windows
         .iter()
-        .map(|window| window.snapshot(window_ids[&window.entity]))
+        .map(|window| ExtensionWindowSnapshot::from((window, window_ids[&window.entity])))
         .collect::<Vec<_>>();
     let mut indices = HashMap::<i32, u32>::new();
     let mut projected_tabs = Vec::new();
@@ -277,10 +279,15 @@ fn rebuild_model(
             tab_id: page.id,
             activated_at: page.activated_at,
         });
-        tabs.push(candidate.snapshot(window_id, *index));
+        tabs.push(ExtensionTabSnapshot::from((candidate, window_id, *index)));
         *index += 1;
     }
-    ProjectedTab::select_active(&previous, focused_stack, &projected_tabs, &mut tabs);
+    let () = From::from(ActiveTabSelection {
+        previous: &previous,
+        focused_stack,
+        projected: &projected_tabs,
+        tabs: &mut tabs,
+    });
     draft.write(DraftExtensionModel(ExtensionModel {
         windows: projected_windows,
         tabs,
@@ -535,12 +542,12 @@ mod tests {
 
     #[test]
     fn filters_extension_visible_urls() {
-        assert!(PageCandidate::visible_url("https://example.com/"));
-        assert!(PageCandidate::visible_url("http://example.com/"));
-        assert!(PageCandidate::visible_url(
+        assert!(bool::from(VisiblePageUrl("https://example.com/")));
+        assert!(bool::from(VisiblePageUrl("http://example.com/")));
+        assert!(bool::from(VisiblePageUrl(
             "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/popup.html"
-        ));
-        assert!(!PageCandidate::visible_url("vmux://terminal/"));
-        assert!(!PageCandidate::visible_url("file:///Users/x/notes.md"));
+        )));
+        assert!(!bool::from(VisiblePageUrl("vmux://terminal/")));
+        assert!(!bool::from(VisiblePageUrl("file:///Users/x/notes.md")));
     }
 }

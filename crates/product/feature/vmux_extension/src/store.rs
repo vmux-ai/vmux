@@ -4,60 +4,50 @@ pub use crate::snapshot::{ExtEntry, ExtensionGrants, Index};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExtensionStore {
-    root: PathBuf,
+    pub root: PathBuf,
 }
 
-impl ExtensionStore {
-    pub fn current() -> Self {
-        Self::at(vmux_profile::Paths::current().extensions())
+impl Default for ExtensionStore {
+    fn default() -> Self {
+        Self {
+            root: vmux_profile::Paths::current().extensions(),
+        }
     }
+}
 
-    pub fn at(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into() }
+impl From<PathBuf> for ExtensionStore {
+    fn from(root: PathBuf) -> Self {
+        Self { root }
     }
+}
 
-    pub fn from_root(root: &crate::Root) -> Self {
-        Self::at(&root.0)
+impl From<&Path> for ExtensionStore {
+    fn from(root: &Path) -> Self {
+        Self {
+            root: root.to_path_buf(),
+        }
     }
+}
 
-    pub fn path(&self) -> &Path {
+impl From<&crate::Root> for ExtensionStore {
+    fn from(root: &crate::Root) -> Self {
+        Self {
+            root: root.0.clone(),
+        }
+    }
+}
+
+impl AsRef<Path> for ExtensionStore {
+    fn as_ref(&self) -> &Path {
         &self.root
     }
+}
 
-    pub fn loaded_ids(&self, profile: &str) -> Vec<String> {
-        crate::filesystem::FileStore(&self.root).read_loaded_ids(profile)
-    }
+impl TryFrom<&ExtensionStore> for Index {
+    type Error = String;
 
-    pub fn save_loaded_ids(&self, profile: &str, ids: &[String]) -> Result<(), String> {
-        crate::filesystem::FileStore(&self.root).write_loaded_ids(profile, ids)
-    }
-
-    pub fn packages_dir(&self) -> PathBuf {
-        self.root.join("packages")
-    }
-
-    pub fn runtimes_dir(&self) -> PathBuf {
-        self.root.join("runtime")
-    }
-
-    pub fn source_dir(&self, id: &str, version: &str) -> PathBuf {
-        crate::filesystem::FileStore::source_dir(&self.root, id, version)
-    }
-
-    pub fn runtime_dir(&self, profile: &str, id: &str) -> PathBuf {
-        crate::filesystem::FileStore::runtime_dir(&self.root, profile, id)
-    }
-
-    pub fn source_hash(&self, source: &Path) -> Result<String, String> {
-        crate::filesystem::SourceDigest(source).hash()
-    }
-
-    pub fn load_index(&self) -> Result<Index, String> {
-        crate::filesystem::FileStore(&self.root).read()
-    }
-
-    pub fn save_index(&self, index: &Index) -> Result<(), String> {
-        crate::filesystem::FileStore(&self.root).write(index)
+    fn try_from(store: &ExtensionStore) -> Result<Self, Self::Error> {
+        Index::try_from(crate::filesystem::FileStore(&store.root))
     }
 }
 
@@ -65,6 +55,8 @@ impl ExtensionStore {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    use crate::filesystem::{FileStore, WriteIndex};
 
     impl ExtEntry {
         fn fixture(id: &str, enabled: bool) -> Self {
@@ -93,11 +85,12 @@ mod tests {
     #[test]
     fn index_round_trip() {
         let dir = vmux_test::TempDir::new("vmux-ext-store").unwrap();
-        let store = ExtensionStore::at(dir.path());
+        let store = ExtensionStore::from(dir.path());
         let mut idx = Index::default();
-        idx.upsert(ExtEntry::fixture("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", true));
-        store.save_index(&idx).unwrap();
-        let loaded = store.load_index().unwrap();
+        idx.entries
+            .push(ExtEntry::fixture("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", true));
+        <()>::try_from(WriteIndex(FileStore(store.as_ref()), &idx)).unwrap();
+        let loaded = Index::try_from(&store).unwrap();
         assert_eq!(loaded.entries.len(), 1);
         assert!(loaded.entries[0].enabled_for("personal"));
     }
@@ -105,7 +98,7 @@ mod tests {
     #[test]
     fn legacy_global_enablement_migrates_only_to_personal_profile() {
         let root = vmux_test::TempDir::new("vmux-ext-legacy").unwrap();
-        let store = ExtensionStore::at(root.path());
+        let store = ExtensionStore::from(root.path());
         root.write_file(
             "index.json",
             serde_json::json!({
@@ -122,10 +115,10 @@ mod tests {
         )
         .unwrap();
 
-        let index = store.load_index().unwrap();
+        let index = Index::try_from(&store).unwrap();
         let entry = &index.entries[0];
 
-        assert!(index.requires_save());
+        assert!(index.migrated);
         assert!(entry.enabled_for("personal"));
         assert!(!entry.enabled_for("work"));
         assert!(!entry.enabled);

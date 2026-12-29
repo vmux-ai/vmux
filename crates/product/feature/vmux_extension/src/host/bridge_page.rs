@@ -175,14 +175,13 @@ fn spawn_bridge_pages(
                             "chrome-extension://{}/vmux_bridge.html",
                             runtime.extension_id
                         )),
-                        PrivatePreloadScripts::from([BridgeConfig {
+                        PrivatePreloadScripts::from([String::try_from(&BridgeConfig {
                             endpoint: endpoint.to_string(),
                             extension: identity.extension_id.clone(),
                             profile: identity.profile_id.clone(),
                             token: identity.token.clone(),
                             conformance,
-                        }
-                        .source()
+                        })
                         .expect("valid embedded extension bridge template")]),
                     ));
                 }

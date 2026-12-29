@@ -39,29 +39,20 @@ pub struct ExtensionGrants {
     pub host_permissions: Vec<String>,
 }
 
-impl ExtensionGrants {
-    pub fn covers(&self, permissions: &[String], host_permissions: &[String]) -> bool {
-        permissions
-            .iter()
-            .all(|permission| self.permissions.contains(permission))
-            && host_permissions
-                .iter()
-                .all(|permission| self.host_permissions.contains(permission))
-    }
+pub struct GrantsCovered(pub bool);
 
-    pub fn retain_declared(
-        &mut self,
-        permissions: &[String],
-        optional_permissions: &[String],
-        host_permissions: &[String],
-        optional_host_permissions: &[String],
-    ) {
-        self.permissions.retain(|permission| {
-            permissions.contains(permission) || optional_permissions.contains(permission)
-        });
-        self.host_permissions.retain(|permission| {
-            host_permissions.contains(permission) || optional_host_permissions.contains(permission)
-        });
+impl From<(&ExtensionGrants, &[String], &[String])> for GrantsCovered {
+    fn from(
+        (grants, permissions, host_permissions): (&ExtensionGrants, &[String], &[String]),
+    ) -> Self {
+        Self(
+            permissions
+                .iter()
+                .all(|permission| grants.permissions.contains(permission))
+                && host_permissions
+                    .iter()
+                    .all(|permission| grants.host_permissions.contains(permission)),
+        )
     }
 }
 
@@ -86,25 +77,17 @@ impl Default for Index {
 
 impl Index {
     const VERSION: u32 = 3;
+}
 
-    pub fn requires_save(&self) -> bool {
-        self.migrated
-    }
+impl TryFrom<&Index> for () {
+    type Error = String;
 
-    pub fn upsert(&mut self, entry: ExtEntry) {
-        if let Some(slot) = self.entries.iter_mut().find(|slot| slot.id == entry.id) {
-            *slot = entry;
-        } else {
-            self.entries.push(entry);
-        }
-    }
-
-    pub fn validate(&self) -> Result<(), String> {
-        if self.version > Index::VERSION {
+    fn try_from(index: &Index) -> Result<Self, Self::Error> {
+        if index.version > Index::VERSION {
             return Err("unsupported extension index version".into());
         }
         let mut ids = HashSet::new();
-        for entry in &self.entries {
+        for entry in &index.entries {
             if entry.id.len() != 32 || !entry.id.bytes().all(|byte| (b'a'..=b'p').contains(&byte)) {
                 return Err("invalid extension package identity".into());
             }
@@ -170,16 +153,12 @@ impl FromStr for Index {
             index.version = Index::VERSION;
             index.migrated = true;
         }
-        index.validate()?;
+        <()>::try_from(&index)?;
         Ok(index)
     }
 }
 
 impl ExtEntry {
-    pub fn installed_for(&self, profile: &str) -> bool {
-        self.profile_enabled.contains_key(profile)
-    }
-
     pub fn enabled_for(&self, profile: &str) -> bool {
         self.profile_enabled.get(profile).copied().unwrap_or(false)
     }

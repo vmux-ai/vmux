@@ -17,8 +17,9 @@ use super::super::{DrainBridgeSet, SyncWindowsSet};
 use super::read::RefreshedVirtualTabs;
 use super::{
     CloseExtensionWindowRequest, ExtensionWindowSequence, LastFocusedExtensionWindow,
-    OpenExtensionWindowRequest, UpdateHostWindowRequest, VirtualExtensionWindow, VirtualPopupUrl,
-    VirtualWindowTabs, VirtualWindowUrls, WindowRequestSet, WindowUrlMatch,
+    MatchingPageUrl, OpenExtensionWindowRequest, SameDocumentUrl, UpdateHostWindowRequest,
+    VirtualExtensionWindow, VirtualPopupUrl, VirtualWindowTabs, VirtualWindowUrls,
+    WindowRequestSet,
 };
 
 pub(super) struct LifecyclePlugin;
@@ -64,7 +65,7 @@ fn open(
             && let Some(url) = urls.next()
         {
             if let Some(url) = url {
-                if popup::PopupUrl(&url).owned_by(&request.extension_id) {
+                if bool::from(popup::PopupUrl(&url, &request.extension_id)) {
                     popup_requests.write(popup::OpenRequest {
                         extension_id: request.extension_id.clone(),
                         url,
@@ -120,7 +121,7 @@ fn route_close(
                     && request
                         .urls
                         .iter()
-                        .any(|expected| WindowUrlMatch(expected).same_document(&metadata.url))
+                        .any(|expected| bool::from(SameDocumentUrl(expected, &metadata.url)))
                 {
                     targets.insert(entity);
                 }
@@ -134,7 +135,7 @@ fn route_close(
                         && request
                             .urls
                             .iter()
-                            .any(|expected| WindowUrlMatch(expected).page_matches(&metadata.url))
+                            .any(|expected| bool::from(MatchingPageUrl(expected, &metadata.url)))
                 })
                 .max_by_key(|(_, _, activated)| activated.map_or(0, |activated| activated.0))
                 .map(|(entity, _, _)| entity)
