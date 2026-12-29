@@ -1,4 +1,6 @@
-use std::path::{Path, PathBuf};
+#[cfg(test)]
+use std::path::Path;
+use std::path::PathBuf;
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
@@ -64,7 +66,11 @@ impl RunTerminalCandidate {
             .or_else(|| region.run_pane.filter(|pane| *pane != agent_pane))
     }
 
-    fn launch_matches_canonical_cwd(launch_cwd: &str, desired_cwd: &Path) -> bool {
+    #[cfg(test)]
+    pub(super) fn launch_matches_cwd(launch_cwd: &str, desired_cwd: &Path) -> bool {
+        let desired_cwd = desired_cwd
+            .canonicalize()
+            .unwrap_or_else(|_| desired_cwd.to_path_buf());
         let Some(launch_cwd) = WorkspaceCwd::try_from(launch_cwd)
             .ok()
             .and_then(Option::<PathBuf>::from)
@@ -73,14 +79,6 @@ impl RunTerminalCandidate {
         };
         let launch_cwd = launch_cwd.canonicalize().unwrap_or(launch_cwd);
         launch_cwd == desired_cwd
-    }
-
-    #[cfg(test)]
-    pub(super) fn launch_matches_cwd(launch_cwd: &str, desired_cwd: &Path) -> bool {
-        let desired_cwd = desired_cwd
-            .canonicalize()
-            .unwrap_or_else(|_| desired_cwd.to_path_buf());
-        Self::launch_matches_canonical_cwd(launch_cwd, &desired_cwd)
     }
 }
 
@@ -150,7 +148,11 @@ impl Command for CollectRunCandidates {
             if pane_tab != Some(agent_tab) {
                 continue;
             }
-            if !RunTerminalCandidate::launch_matches_canonical_cwd(&launch_cwd, &desired_cwd) {
+            let matches_cwd = WorkspaceCwd::try_from(launch_cwd.as_str())
+                .ok()
+                .and_then(Option::<PathBuf>::from)
+                .is_some_and(|cwd| cwd.canonicalize().unwrap_or(cwd) == desired_cwd);
+            if !matches_cwd {
                 continue;
             }
             let pane_spawn_seq = world.get::<SpawnSeq>(pane).map_or(0, |s| s.0);

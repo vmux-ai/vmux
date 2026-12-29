@@ -5,13 +5,16 @@ impl TryFrom<&str> for ChromeWebStore {
     type Error = ();
 
     fn try_from(input: &str) -> Result<Self, Self::Error> {
+        let is_extension_id = |value: &str| {
+            value.len() == 32 && value.bytes().all(|byte| (b'a'..=b'p').contains(&byte))
+        };
         let trimmed = input.trim();
-        if Self::is_extension_id(trimmed) {
+        if is_extension_id(trimmed) {
             return Ok(Self(trimmed.to_string()));
         }
         trimmed
             .split(['/', '?', '#'])
-            .find(|segment| Self::is_extension_id(segment))
+            .find(|segment| is_extension_id(segment))
             .map(|id| Self(id.to_string()))
             .ok_or(())
     }
@@ -23,10 +26,6 @@ impl ChromeWebStore {
             "https://clients2.google.com/service/update2/crx?response=redirect&acceptformat=crx2,crx3&prodversion={prodversion}&x=id%3D{}%26installsource%3Dondemand%26uc",
             self.0
         )
-    }
-
-    fn is_extension_id(value: &str) -> bool {
-        value.len() == 32 && value.bytes().all(|byte| (b'a'..=b'p').contains(&byte))
     }
 }
 

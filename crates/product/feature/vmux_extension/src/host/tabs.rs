@@ -4,11 +4,10 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::match_pattern::ExtensionMatchPattern;
-use crate::protocol::{ApiRequest, ExtensionApiError};
+use crate::protocol::ExtensionApiError;
 
-use super::bridge::BridgeAuthorization;
 use super::method::{ExtensionApiSet, ExtensionCall, ExtensionMethodPlugin, ExtensionResponse};
-use super::model::{ExtensionModel, ExtensionTabSnapshot};
+use super::model::ExtensionModel;
 use super::windows::WINDOW_ID_CURRENT;
 
 pub(crate) struct ExtensionTabsPlugin;
@@ -80,12 +79,28 @@ fn query(
         let filter = TabFilter::from(method);
         let mut matched = Vec::new();
         for tab in &model.tabs {
-            if filter.matches(
-                tab,
-                focused_window,
-                &pending.request,
-                &pending.authorization,
-            ) {
+            let matches = !filter.unsatisfiable
+                && !filter.active.is_some_and(|active| active != tab.active)
+                && !filter.pinned.is_some_and(|pinned| pinned != tab.pinned)
+                && !filter
+                    .highlighted
+                    .is_some_and(|highlighted| highlighted != tab.highlighted)
+                && !filter
+                    .status
+                    .as_ref()
+                    .is_some_and(|status| status != &tab.status)
+                && !filter.window_id.is_some_and(|id| id != tab.window_id)
+                && !filter.index.is_some_and(|index| index != tab.index)
+                && !(filter.current_window
+                    && focused_window.is_some_and(|focused| focused != tab.window_id))
+                && match &filter.urls {
+                    None => true,
+                    Some(urls) => {
+                        tab.can_disclose_url(&pending.request, &pending.authorization)
+                            && UrlMatch::from((urls, tab.url.as_str())).0
+                    }
+                };
+            if matches {
                 matched.push(tab.clone().disclosed_value(
                     tab.window_id,
                     tab.index,
@@ -224,55 +239,62 @@ impl From<&Value> for UrlFilter {
     }
 }
 
-impl UrlFilter {
-    fn matches(&self, url: &str) -> bool {
-        for pattern in &self.patterns {
+struct UrlMatch(bool);
+
+impl From<(&UrlFilter, &str)> for UrlMatch {
+    fn from((filter, url): (&UrlFilter, &str)) -> Self {
+        for pattern in &filter.patterns {
             if let Ok(parsed) = ExtensionMatchPattern::parse(pattern) {
                 if url::Url::parse(url).is_ok_and(|url| parsed.matches(&url)) {
-                    return true;
+                    return Self(true);
                 }
                 continue;
             }
-            if Self::glob(pattern, url) {
-                return true;
-            }
-        }
-        false
-    }
-
-    fn glob(pattern: &str, value: &str) -> bool {
-        let starts_with_wildcard = pattern.starts_with('*');
-        let ends_with_wildcard = pattern.ends_with('*');
-        let parts = pattern
-            .split('*')
-            .filter(|part| !part.is_empty())
-            .collect::<Vec<_>>();
-        if parts.is_empty() {
-            return starts_with_wildcard || value.is_empty();
-        }
-        let mut offset = 0;
-        for (index, part) in parts.iter().enumerate() {
-            let first = index == 0;
-            let last = index + 1 == parts.len();
-            if first && !starts_with_wildcard {
-                if !value.starts_with(part) {
-                    return false;
+            let starts_with_wildcard = pattern.starts_with('*');
+            let ends_with_wildcard = pattern.ends_with('*');
+            let parts = pattern
+                .split('*')
+                .filter(|part| !part.is_empty())
+                .collect::<Vec<_>>();
+            if parts.is_empty() {
+                if starts_with_wildcard || url.is_empty() {
+                    return Self(true);
                 }
-                offset = part.len();
                 continue;
             }
-            let Some(tail) = value.get(offset..) else {
-                return false;
-            };
-            if last && !ends_with_wildcard {
-                return tail.ends_with(part);
+            let mut offset = 0;
+            let mut matched = true;
+            for (index, part) in parts.iter().enumerate() {
+                let first = index == 0;
+                let last = index + 1 == parts.len();
+                if first && !starts_with_wildcard {
+                    if !url.starts_with(part) {
+                        matched = false;
+                        break;
+                    }
+                    offset = part.len();
+                    continue;
+                }
+                let Some(tail) = url.get(offset..) else {
+                    matched = false;
+                    break;
+                };
+                if last && !ends_with_wildcard {
+                    matched = tail.ends_with(part);
+                    offset = url.len();
+                    break;
+                }
+                let Some(found) = tail.find(part) else {
+                    matched = false;
+                    break;
+                };
+                offset += found + part.len();
             }
-            let Some(found) = tail.find(part) else {
-                return false;
-            };
-            offset += found + part.len();
+            if matched && (ends_with_wildcard || offset == url.len()) {
+                return Self(true);
+            }
         }
-        ends_with_wildcard || offset == value.len()
+        Self(false)
     }
 }
 
@@ -310,60 +332,12 @@ impl From<&QueryMethod> for TabFilter {
     }
 }
 
-impl TabFilter {
-    fn matches(
-        &self,
-        tab: &ExtensionTabSnapshot,
-        focused_window: Option<i32>,
-        request: &ApiRequest,
-        authorization: &BridgeAuthorization,
-    ) -> bool {
-        if self.unsatisfiable {
-            return false;
-        }
-        if self.active.is_some_and(|active| active != tab.active) {
-            return false;
-        }
-        if self.pinned.is_some_and(|pinned| pinned != tab.pinned) {
-            return false;
-        }
-        if self
-            .highlighted
-            .is_some_and(|highlighted| highlighted != tab.highlighted)
-        {
-            return false;
-        }
-        if self
-            .status
-            .as_ref()
-            .is_some_and(|status| status != &tab.status)
-        {
-            return false;
-        }
-        if self.window_id.is_some_and(|id| id != tab.window_id) {
-            return false;
-        }
-        if self.index.is_some_and(|index| index != tab.index) {
-            return false;
-        }
-        if self.current_window && focused_window.is_some_and(|focused| focused != tab.window_id) {
-            return false;
-        }
-        let Some(urls) = &self.urls else {
-            return true;
-        };
-        if !tab.can_disclose_url(request, authorization) {
-            return false;
-        }
-        urls.matches(&tab.url)
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::super::model::ExtensionWindowSnapshot;
+    use super::super::bridge::BridgeAuthorization;
+    use super::super::model::{ExtensionTabSnapshot, ExtensionWindowSnapshot};
     use super::*;
-    use crate::protocol::ExtensionCallerContext;
+    use crate::protocol::{ApiRequest, ExtensionCallerContext};
     use serde_json::json;
     use std::collections::HashSet;
 
@@ -652,9 +626,9 @@ mod tests {
             )
             .expect("query answers");
         assert_eq!(Fixture::ids(&result), [15]);
-        assert!(UrlFilter::glob("*foo", "foofoo"));
-        assert!(!UrlFilter::glob("a*a", "a"));
-        assert!(UrlFilter::glob("", ""));
-        assert!(!UrlFilter::glob("", "a"));
+        assert!(UrlMatch::from((&UrlFilter::from(&json!("*foo")), "foofoo")).0);
+        assert!(!UrlMatch::from((&UrlFilter::from(&json!("a*a")), "a")).0);
+        assert!(UrlMatch::from((&UrlFilter::from(&json!("")), "")).0);
+        assert!(!UrlMatch::from((&UrlFilter::from(&json!("")), "a")).0);
     }
 }

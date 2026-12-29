@@ -12,25 +12,15 @@ const WINDOWS_TO_UNIX_EPOCH_SECS: u64 = 11_644_473_600;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct FileTimeTicks(pub(super) u64);
 
-impl FileTimeTicks {
-    pub(super) fn from_parts(low: u32, high: u32) -> Self {
+impl From<(u32, u32)> for FileTimeTicks {
+    fn from((low, high): (u32, u32)) -> Self {
         Self((u64::from(high) << 32) | u64::from(low))
     }
+}
 
-    pub(super) fn raw_ticks(self) -> u64 {
-        self.0
-    }
-
-    pub(super) fn nanos(self) -> u128 {
-        u128::from(self.0).saturating_mul(NANOS_PER_TICK)
-    }
-
-    pub(super) fn unix_secs(self) -> u64 {
-        (self.0 / TICKS_PER_SECOND).saturating_sub(WINDOWS_TO_UNIX_EPOCH_SECS)
-    }
-
-    pub(super) fn saturating_add(self, other: Self) -> Self {
-        Self(self.0.saturating_add(other.0))
+impl From<FileTimeTicks> for u128 {
+    fn from(ticks: FileTimeTicks) -> Self {
+        Self::from(ticks.0).saturating_mul(NANOS_PER_TICK)
     }
 }
 
@@ -41,8 +31,8 @@ pub(super) struct ProcessEntryRecord {
     pub(super) exe_name: String,
 }
 
-impl ProcessEntryRecord {
-    pub(super) fn from_wide_exe(pid: u32, ppid: u32, exe_wide: &[u16]) -> Self {
+impl From<(u32, u32, &[u16])> for ProcessEntryRecord {
+    fn from((pid, ppid, exe_wide): (u32, u32, &[u16])) -> Self {
         let len = exe_wide
             .iter()
             .position(|&unit| unit == 0)
@@ -63,17 +53,9 @@ pub(super) struct ProcessTimesRecord {
     pub(super) user: FileTimeTicks,
 }
 
-impl ProcessTimesRecord {
-    pub(super) fn cpu_nanos(&self) -> u128 {
-        self.kernel.saturating_add(self.user).nanos()
-    }
-
-    pub(super) fn creation_ticks(&self) -> u64 {
-        self.creation.raw_ticks()
-    }
-
-    pub(super) fn uptime_secs(&self, now_unix_secs: u64) -> u64 {
-        now_unix_secs.saturating_sub(self.creation.unix_secs())
+impl From<ProcessTimesRecord> for u128 {
+    fn from(times: ProcessTimesRecord) -> Self {
+        Self::from(FileTimeTicks(times.kernel.0.saturating_add(times.user.0)))
     }
 }
 
@@ -90,46 +72,23 @@ struct WinProcessCounter {
     cpu_nanos: u128,
 }
 
-impl WinProcessCounter {
-    fn new(creation_ticks: u64, sampled_at: Instant, cpu_nanos: u128) -> Self {
-        Self {
-            creation_ticks,
-            sampled_at,
-            cpu_nanos,
-        }
-    }
-
-    fn sample(self, creation_ticks: u64, sampled_at: Instant, cpu_nanos: u128) -> (Self, f32) {
-        if self.creation_ticks != creation_ticks {
-            return (Self::new(creation_ticks, sampled_at, cpu_nanos), 0.0);
-        }
-        let elapsed = sampled_at.saturating_duration_since(self.sampled_at);
-        let used = cpu_nanos.saturating_sub(self.cpu_nanos);
-        let next = Self::new(creation_ticks, sampled_at, cpu_nanos);
-        if elapsed.is_zero() {
-            return (next, 0.0);
-        }
-        (next, used as f32 * 100.0 / elapsed.as_nanos() as f32)
-    }
-}
-
 struct WinLocalProcess {
     creation_ticks: u64,
     shell: String,
     cwd: String,
 }
 
-impl WinLocalProcess {
-    fn discover(
-        entry: &ProcessEntryRecord,
-        executable: String,
-        metrics: Option<WinProcessMetrics>,
-    ) -> Option<Self> {
+impl TryFrom<(&ProcessEntryRecord, String, Option<WinProcessMetrics>)> for WinLocalProcess {
+    type Error = ();
+
+    fn try_from(
+        (entry, executable, metrics): (&ProcessEntryRecord, String, Option<WinProcessMetrics>),
+    ) -> Result<Self, Self::Error> {
         if entry.pid == 0 || !LocalProcess::matches(&entry.exe_name, &executable) {
-            return None;
+            return Err(());
         }
-        let creation_ticks = metrics.map_or(0, |value| value.times.creation_ticks());
-        Some(Self {
+        let creation_ticks = metrics.map_or(0, |value| value.times.creation.0);
+        Ok(Self {
             creation_ticks,
             shell: if executable.is_empty() {
                 entry.exe_name.clone()
@@ -139,12 +98,15 @@ impl WinLocalProcess {
             cwd: String::new(),
         })
     }
+}
 
-    fn snapshot(&self, now_unix_secs: u64) -> LocalProcess {
-        let started_unix = FileTimeTicks(self.creation_ticks).unix_secs();
-        LocalProcess {
-            shell: self.shell.clone(),
-            cwd: self.cwd.clone(),
+impl From<(&WinLocalProcess, u64)> for LocalProcess {
+    fn from((process, now_unix_secs): (&WinLocalProcess, u64)) -> Self {
+        let started_unix =
+            (process.creation_ticks / TICKS_PER_SECOND).saturating_sub(WINDOWS_TO_UNIX_EPOCH_SECS);
+        Self {
+            shell: process.shell.clone(),
+            cwd: process.cwd.clone(),
             uptime_secs: now_unix_secs.saturating_sub(started_unix),
         }
     }
@@ -155,8 +117,8 @@ pub(super) struct WinProcessTree {
     children: HashMap<u32, Vec<u32>>,
 }
 
-impl WinProcessTree {
-    pub(super) fn from_entries(entries: &[ProcessEntryRecord]) -> Self {
+impl From<&[ProcessEntryRecord]> for WinProcessTree {
+    fn from(entries: &[ProcessEntryRecord]) -> Self {
         let mut parents = HashMap::with_capacity(entries.len());
         let mut children = HashMap::<u32, Vec<u32>>::new();
         for entry in entries {
@@ -175,26 +137,21 @@ impl WinProcessTree {
         }
         Self { parents, children }
     }
+}
 
-    pub(super) fn parent_of(&self, pid: u32) -> Option<u32> {
-        self.parents.get(&pid).copied().filter(|&ppid| ppid != 0)
-    }
+struct SelectedPids(HashSet<u32>);
 
-    pub(super) fn select_pids(
-        &self,
-        local_roots: impl IntoIterator<Item = u32>,
-        service_roots: Vec<u32>,
-        tree_limit: usize,
-    ) -> HashSet<u32> {
+impl From<(&WinProcessTree, Vec<u32>, usize)> for SelectedPids {
+    fn from((tree, roots, tree_limit): (&WinProcessTree, Vec<u32>, usize)) -> Self {
         let mut pids = HashSet::new();
-        for pid in local_roots.into_iter().chain(service_roots) {
-            if pid != 0 && self.parents.contains_key(&pid) {
+        for pid in roots {
+            if pid != 0 && tree.parents.contains_key(&pid) {
                 pids.insert(pid);
             }
         }
         let mut pending = pids.iter().copied().collect::<Vec<_>>();
         while let Some(pid) = pending.pop() {
-            let Some(descendants) = self.children.get(&pid) else {
+            let Some(descendants) = tree.children.get(&pid) else {
                 continue;
             };
             for &child in descendants {
@@ -207,7 +164,7 @@ impl WinProcessTree {
                 }
             }
         }
-        pids
+        Self(pids)
     }
 }
 
@@ -233,9 +190,8 @@ impl WinSamplerState {
         self.local.clear();
         for entry in entries {
             let executable = read_exe(entry.pid);
-            if let Some(local) =
-                WinLocalProcess::discover(entry, executable, read_metrics(entry.pid))
-            {
+            let metrics = read_metrics(entry.pid);
+            if let Ok(local) = WinLocalProcess::try_from((entry, executable, metrics)) {
                 self.local.insert(entry.pid, local);
             }
         }
@@ -250,27 +206,47 @@ impl WinSamplerState {
         now_unix_secs: u64,
         mut read_metrics: impl FnMut(u32) -> Option<WinProcessMetrics>,
     ) -> ProcessSnapshot {
-        let tree = WinProcessTree::from_entries(entries);
-        let pids = tree.select_pids(self.local.keys().copied(), service_roots, tree_limit);
+        let tree = WinProcessTree::from(entries);
+        let mut roots: Vec<u32> = self.local.keys().copied().collect();
+        roots.extend(service_roots);
+        let pids = SelectedPids::from((&tree, roots, tree_limit)).0;
         let mut samples = HashMap::new();
         let (mut local, mut stale) = (Vec::new(), Vec::new());
         for pid in &pids {
             let Some(metrics) = read_metrics(*pid) else {
                 continue;
             };
-            let creation_ticks = metrics.times.creation_ticks();
-            let cpu = self.record_cpu(*pid, creation_ticks, metrics.times.cpu_nanos(), now);
+            let creation_ticks = metrics.times.creation.0;
+            let cpu_nanos = u128::from(metrics.times);
+            let next = WinProcessCounter {
+                creation_ticks,
+                sampled_at: now,
+                cpu_nanos,
+            };
+            let cpu = match self.counters.get(pid).copied() {
+                Some(prev) if prev.creation_ticks == creation_ticks => {
+                    let elapsed = now.saturating_duration_since(prev.sampled_at);
+                    if elapsed.is_zero() {
+                        0.0
+                    } else {
+                        cpu_nanos.saturating_sub(prev.cpu_nanos) as f32 * 100.0
+                            / elapsed.as_nanos() as f32
+                    }
+                }
+                _ => 0.0,
+            };
+            self.counters.insert(*pid, next);
             samples.insert(
                 *pid,
                 ProcSample {
-                    parent: tree.parent_of(*pid),
+                    parent: tree.parents.get(pid).copied().filter(|&ppid| ppid != 0),
                     cpu,
                     mem: metrics.working_set_bytes,
                 },
             );
             if let Some(details) = self.local.get(pid) {
                 if details.creation_ticks == 0 || details.creation_ticks == creation_ticks {
-                    local.push((*pid, details.snapshot(now_unix_secs)));
+                    local.push((*pid, LocalProcess::from((details, now_unix_secs))));
                 } else {
                     stale.push(*pid);
                 }
@@ -294,15 +270,6 @@ impl WinSamplerState {
             .unwrap_or_default()
             .as_secs()
     }
-
-    fn record_cpu(&mut self, pid: u32, creation_ticks: u64, cpu_nanos: u128, now: Instant) -> f32 {
-        let (next, cpu) = match self.counters.get(&pid).copied() {
-            Some(counter) => counter.sample(creation_ticks, now, cpu_nanos),
-            None => (WinProcessCounter::new(creation_ticks, now, cpu_nanos), 0.0),
-        };
-        self.counters.insert(pid, next);
-        cpu
-    }
 }
 
 #[cfg(test)]
@@ -315,26 +282,33 @@ mod tests {
         FileTimeTicks((unix_secs + WINDOWS_TO_UNIX_EPOCH_SECS) * TICKS_PER_SECOND)
     }
 
+    fn unix_secs(ticks: FileTimeTicks) -> u64 {
+        (ticks.0 / TICKS_PER_SECOND).saturating_sub(WINDOWS_TO_UNIX_EPOCH_SECS)
+    }
+
     #[test]
     fn filetime_ticks_convert_parts_nanos_and_unix_epoch_accurately() {
         let unix_2026 = 1_770_000_000u64;
         let ticks = (unix_2026 + WINDOWS_TO_UNIX_EPOCH_SECS) * TICKS_PER_SECOND;
         let low = ticks as u32;
         let high = (ticks >> 32) as u32;
-        let parsed = FileTimeTicks::from_parts(low, high);
+        let parsed = FileTimeTicks::from((low, high));
 
-        assert_eq!(parsed.raw_ticks(), ticks);
-        assert_eq!(parsed.unix_secs(), unix_2026);
-        assert_eq!(FileTimeTicks(10_000_000).nanos(), 1_000_000_000);
-        assert_eq!(FileTimeTicks(0).unix_secs(), 0);
+        assert_eq!(parsed.0, ticks);
+        assert_eq!(unix_secs(parsed), unix_2026);
+        assert_eq!(u128::from(FileTimeTicks(10_000_000)), 1_000_000_000);
+        assert_eq!(unix_secs(FileTimeTicks(0)), 0);
 
         let times = ProcessTimesRecord {
             creation: parsed,
             kernel: FileTimeTicks(2_500_000),
             user: FileTimeTicks(5_000_000),
         };
-        assert_eq!(times.cpu_nanos(), 750_000_000);
-        assert_eq!(times.uptime_secs(unix_2026 + 42), 42);
+        assert_eq!(u128::from(times), 750_000_000);
+        assert_eq!(
+            (unix_2026 + 42).saturating_sub(unix_secs(times.creation)),
+            42
+        );
     }
 
     #[test]
@@ -344,7 +318,7 @@ mod tests {
             *slot = unit;
         }
         wide[20] = b'X' as u16;
-        let record = ProcessEntryRecord::from_wide_exe(420, 100, &wide);
+        let record = ProcessEntryRecord::from((420, 100, wide.as_slice()));
         assert_eq!(record.pid, 420);
         assert_eq!(record.ppid, 100);
         assert_eq!(record.exe_name, "vmux_service.exe");
@@ -389,17 +363,17 @@ mod tests {
                 exe_name: "cycle_b.exe".to_string(),
             },
         ];
-        let tree = WinProcessTree::from_entries(&entries);
-        assert_eq!(tree.parent_of(10), None);
-        assert_eq!(tree.parent_of(20), Some(10));
+        let tree = WinProcessTree::from(entries.as_slice());
+        assert_eq!(tree.parents.get(&10).copied().filter(|&p| p != 0), None);
+        assert_eq!(tree.parents.get(&20).copied().filter(|&p| p != 0), Some(10));
 
-        let capped = tree.select_pids([10], vec![0, 999], 3);
+        let capped = SelectedPids::from((&tree, vec![10, 0, 999], 3)).0;
         assert_eq!(capped.len(), 3);
         assert!(capped.contains(&10));
         assert!(!capped.contains(&0));
         assert!(!capped.contains(&999));
 
-        let cycle = tree.select_pids([50], Vec::new(), 16);
+        let cycle = SelectedPids::from((&tree, vec![50], 16)).0;
         assert_eq!(cycle, HashSet::from([50, 60]));
     }
 

@@ -1,31 +1,30 @@
-use crate::protocol::{ApiRequest, ExtensionApiError};
+use serde_json::Value;
+use url::Url;
+
+use crate::protocol::{ApiRequest, ExtensionApiError, ExtensionCallerContext};
 
 use super::super::model::ExtensionModel;
 
-struct UrlTargets<'a>(&'a mut Vec<url::Url>);
+struct UrlTargets(Vec<Url>);
 
-impl UrlTargets<'_> {
-    fn push_url(&mut self, raw: &str) -> Result<(), ExtensionApiError> {
-        let url = url::Url::parse(raw)
-            .ok()
-            .filter(|u| matches!(u.scheme(), "http" | "https" | "ws" | "wss" | "ftp" | "file"))
-            .ok_or_else(|| {
-                ExtensionApiError::new(
-                    "host_permission_denied",
-                    "extension request target URL is not permitted",
-                )
-            })?;
-        if self.0.len() >= 16 {
-            return Err(ExtensionApiError::new(
-                "invalid_request",
-                "too many target URLs",
-            ));
+impl TryFrom<(&str, bool)> for UrlTargets {
+    type Error = ExtensionApiError;
+
+    fn try_from((raw, is_domain): (&str, bool)) -> Result<Self, Self::Error> {
+        let parse_url = |input: &str| {
+            Url::parse(input)
+                .ok()
+                .filter(|u| matches!(u.scheme(), "http" | "https" | "ws" | "wss" | "ftp" | "file"))
+                .ok_or_else(|| {
+                    ExtensionApiError::new(
+                        "host_permission_denied",
+                        "extension request target URL is not permitted",
+                    )
+                })
+        };
+        if !is_domain {
+            return Ok(Self(vec![parse_url(raw)?]));
         }
-        self.0.push(url);
-        Ok(())
-    }
-
-    fn push_domain(&mut self, raw: &str) -> Result<(), ExtensionApiError> {
         let host = raw.strip_prefix('.').unwrap_or(raw);
         let invalid = host.is_empty()
             || host.starts_with('.')
@@ -38,90 +37,103 @@ impl UrlTargets<'_> {
                 "extension request target domain is not permitted",
             ));
         }
-        self.push_url(&format!("https://{host}/"))?;
-        self.push_url(&format!("http://{host}/"))
+        Ok(Self(vec![
+            parse_url(&format!("https://{host}/"))?,
+            parse_url(&format!("http://{host}/"))?,
+        ]))
     }
 }
 
 pub(super) struct TargetCollector {
-    pub(super) urls: Vec<url::Url>,
+    pub(super) urls: Vec<Url>,
     tab_ids: Vec<i64>,
 }
 
-impl TargetCollector {
-    fn collect(
-        &mut self,
-        value: &serde_json::Value,
-        depth: usize,
-    ) -> Result<(), ExtensionApiError> {
-        if depth >= 8 {
-            return Err(ExtensionApiError::new(
-                "invalid_request",
-                "request depth exceeded",
-            ));
-        }
-        match value {
-            serde_json::Value::Array(values) => {
-                for value in values {
-                    self.collect(value, depth + 1)?;
+impl TryFrom<&Value> for TargetCollector {
+    type Error = ExtensionApiError;
+
+    fn try_from(root: &Value) -> Result<Self, Self::Error> {
+        let mut urls = Vec::new();
+        let mut tab_ids = Vec::new();
+        let mut stack = vec![(root, 0usize)];
+        let err = |code, msg| ExtensionApiError::new(code, msg);
+        let push_urls = |urls: &mut Vec<Url>, raw: &str, is_domain: bool| {
+            for parsed in UrlTargets::try_from((raw, is_domain))?.0 {
+                if urls.len() >= 16 {
+                    return Err(err("invalid_request", "too many target URLs"));
                 }
+                urls.push(parsed);
             }
-            serde_json::Value::Object(values) => {
-                for (key, value) in values {
-                    if matches!(key.as_str(), "url" | "documentUrl" | "originUrl") {
-                        let raw = value.as_str().ok_or_else(|| {
-                            ExtensionApiError::new(
-                                "host_permission_denied",
-                                "extension request target URL is not permitted",
-                            )
-                        })?;
-                        UrlTargets(&mut self.urls).push_url(raw)?;
-                    } else if key == "domain" {
-                        let raw = value.as_str().ok_or_else(|| {
-                            ExtensionApiError::new(
-                                "host_permission_denied",
-                                "extension request target domain is not permitted",
-                            )
-                        })?;
-                        UrlTargets(&mut self.urls).push_domain(raw)?;
-                    } else if key == "urls" {
-                        let entries = value.as_array().ok_or_else(|| {
-                            ExtensionApiError::new(
-                                "host_permission_denied",
-                                "extension request target URLs are not permitted",
-                            )
-                        })?;
-                        for entry in entries {
-                            let raw = entry.as_str().ok_or_else(|| {
-                                ExtensionApiError::new(
+            Ok(())
+        };
+        while let Some((value, depth)) = stack.pop() {
+            if depth >= 8 {
+                return Err(err("invalid_request", "request depth exceeded"));
+            }
+            match value {
+                Value::Array(values) => {
+                    for entry in values.iter().rev() {
+                        stack.push((entry, depth + 1));
+                    }
+                }
+                Value::Object(values) => {
+                    let mut nested = Vec::new();
+                    for (key, value) in values {
+                        if matches!(key.as_str(), "url" | "documentUrl" | "originUrl") {
+                            let raw = value.as_str().ok_or_else(|| {
+                                err(
                                     "host_permission_denied",
                                     "extension request target URL is not permitted",
                                 )
                             })?;
-                            UrlTargets(&mut self.urls).push_url(raw)?;
+                            push_urls(&mut urls, raw, false)?;
+                        } else if key == "domain" {
+                            let raw = value.as_str().ok_or_else(|| {
+                                err(
+                                    "host_permission_denied",
+                                    "extension request target domain is not permitted",
+                                )
+                            })?;
+                            push_urls(&mut urls, raw, true)?;
+                        } else if key == "urls" {
+                            let entries = value.as_array().ok_or_else(|| {
+                                err(
+                                    "host_permission_denied",
+                                    "extension request target URLs are not permitted",
+                                )
+                            })?;
+                            for entry in entries {
+                                let raw = entry.as_str().ok_or_else(|| {
+                                    err(
+                                        "host_permission_denied",
+                                        "extension request target URL is not permitted",
+                                    )
+                                })?;
+                                push_urls(&mut urls, raw, false)?;
+                            }
+                        } else if key == "tabId" {
+                            let tab_id = value.as_i64().ok_or_else(|| {
+                                err(
+                                    "host_permission_denied",
+                                    "extension request target tab is unavailable",
+                                )
+                            })?;
+                            if tab_ids.len() >= 16 {
+                                return Err(err("invalid_request", "too many target tabs"));
+                            }
+                            tab_ids.push(tab_id);
+                        } else {
+                            nested.push(value);
                         }
-                    } else if key == "tabId" {
-                        let tab_id = value.as_i64().ok_or_else(|| {
-                            ExtensionApiError::new(
-                                "host_permission_denied",
-                                "extension request target tab is unavailable",
-                            )
-                        })?;
-                        if self.tab_ids.len() >= 16 {
-                            return Err(ExtensionApiError::new(
-                                "invalid_request",
-                                "too many target tabs",
-                            ));
-                        }
-                        self.tab_ids.push(tab_id);
-                    } else {
-                        self.collect(value, depth + 1)?;
+                    }
+                    for child in nested.into_iter().rev() {
+                        stack.push((child, depth + 1));
                     }
                 }
+                _ => {}
             }
-            _ => {}
         }
-        Ok(())
+        Ok(Self { urls, tab_ids })
     }
 }
 
@@ -129,20 +141,19 @@ impl TryFrom<(&ExtensionModel, &ApiRequest)> for TargetCollector {
     type Error = ExtensionApiError;
 
     fn try_from((model, request): (&ExtensionModel, &ApiRequest)) -> Result<Self, Self::Error> {
-        let mut collected = Self {
-            urls: Vec::new(),
-            tab_ids: Vec::new(),
-        };
-        collected.collect(&request.arguments, 0)?;
         let Self {
             mut urls,
             mut tab_ids,
-        } = collected;
+        } = Self::try_from(&request.arguments)?;
         if matches!(
             (request.namespace.as_str(), request.method.as_str()),
             ("tabs", "executeScript" | "insertCSS" | "removeCSS")
         ) {
-            if let Some(tab_id) = request.argument(0).and_then(serde_json::Value::as_i64) {
+            let first_arg = match &request.arguments {
+                Value::Array(arguments) => arguments.first(),
+                value => Some(value),
+            };
+            if let Some(tab_id) = first_arg.and_then(Value::as_i64) {
                 tab_ids.push(tab_id);
             } else {
                 for tab in &model.tabs {
@@ -165,7 +176,7 @@ impl TryFrom<(&ExtensionModel, &ApiRequest)> for TargetCollector {
         if urls.is_empty()
             && tab_ids.is_empty()
             && matches!(request.namespace.as_str(), "tabs" | "scripting")
-            && let Some(tab_id) = request.caller_context.tab_id()
+            && let ExtensionCallerContext::ContentScript { tab_id, .. } = request.caller_context
         {
             tab_ids.push(tab_id);
         }
@@ -185,7 +196,7 @@ impl TryFrom<(&ExtensionModel, &ApiRequest)> for TargetCollector {
                     "extension request target tab is unavailable",
                 ));
             };
-            let url = url::Url::parse(&tab.url).map_err(|_| {
+            let url = Url::parse(&tab.url).map_err(|_| {
                 ExtensionApiError::new(
                     "host_permission_denied",
                     "extension request target tab URL is unavailable",
