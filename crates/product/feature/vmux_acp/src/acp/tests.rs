@@ -64,8 +64,26 @@ impl RemoteFixture {
         ));
         let (wake, wake_rx) = mpsc::unbounded_channel();
         let (processes, _process_runtime) = Runtime::new(wake.clone());
-        let (service, native) =
-            crate::service::runtime::AcpService::new(Handle::current(), wake.clone(), processes);
+        let waker = AcpWake::waker(wake.clone());
+        let (sessions, receivers) = AcpSessions::open_with_waker(waker.clone());
+        let native = (
+            AcpSessionRuntime(Handle::current()),
+            AcpSessionWake(waker),
+            receivers,
+        );
+        let (outbound_tx, _) = broadcast::channel(128);
+        let broker = crate::service::broker::AgentBroker::new(
+            outbound_tx.clone(),
+            Default::default(),
+            Default::default(),
+            Default::default(),
+        );
+        let service = crate::service::runtime::AcpService {
+            sessions,
+            broker,
+            processes,
+            outbound: outbound_tx,
+        };
         let (driver, inbox) =
             crate::service::remote::AgentRemoteBridge::new(service.sessions.clone(), wake.clone());
         let driver = RemoteDriverHandle::from(driver);
@@ -494,8 +512,13 @@ fn subscriptions_receive_no_empty_snapshot_while_history_is_replaying() {
     app.add_plugins(crate::service::AcpServicePlugin);
     let (wake, _wake_rx) = mpsc::unbounded_channel();
     let (processes, _process_runtime) = Runtime::new(wake.clone());
-    let (_sessions, runtime) = AcpSessions::new(Handle::current(), wake);
-    app.world_mut().spawn(runtime);
+    let waker = AcpWake::waker(wake);
+    let (_sessions, receivers) = AcpSessions::open_with_waker(waker.clone());
+    app.world_mut().spawn((
+        AcpSessionRuntime(Handle::current()),
+        AcpSessionWake(waker),
+        receivers,
+    ));
     let (stream, _receiver) = broadcast::channel(4);
     let shared = Arc::new(AcpShared::new(
         "session".into(),

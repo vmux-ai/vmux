@@ -160,14 +160,14 @@ async fn authentication_retries_without_creating_or_publishing_duplicate_session
     let (wake, _) = mpsc::unbounded_channel();
     let (processes, _process_runtime) = Runtime::new(wake);
     let (projection, receiver, mut wake_rx) = AcpProjectionSenders::open_test();
-    let shared = Arc::new(AcpShared::with_projection(
+    let shared = Arc::new(AcpShared::from((
         "canonical-session".into(),
         PathBuf::from("/tmp"),
         ProcessId::default(),
         stream,
         processes,
         projection,
-    ));
+    )));
     let (auth_tx, mut auths) = mpsc::unbounded_channel();
     let (_cancel_tx, mut cancels) = mpsc::unbounded_channel();
     let (_close_tx, mut closes) = mpsc::unbounded_channel();

@@ -1,5 +1,7 @@
-use bevy_ecs::prelude::{Bundle, Component};
-use tokio::runtime::Handle;
+use std::future::{Future, IntoFuture};
+use std::pin::Pin;
+
+use bevy_ecs::prelude::Component;
 use tokio::sync::{broadcast, mpsc, oneshot};
 use vmux_api::protocol::{
     AgentPayload, AgentProcessCommandExit, AgentProcessRunCompletion, AgentQueryResult,
@@ -18,34 +20,8 @@ use crate::acp::AcpSessions;
 pub(crate) struct AcpService {
     pub(crate) sessions: AcpSessions,
     pub(crate) broker: AgentBroker,
-    pub(super) processes: Runtime,
-    pub(super) outbound: broadcast::Sender<ServiceMessage>,
-}
-
-impl AcpService {
-    pub(crate) fn new(
-        runtime: Handle,
-        wake: mpsc::UnboundedSender<()>,
-        processes: Runtime,
-    ) -> (Self, impl Bundle) {
-        let (sessions, session_runtime) = AcpSessions::new(runtime, wake);
-        let (outbound, _) = broadcast::channel(128);
-        let broker = AgentBroker::new(
-            outbound.clone(),
-            Default::default(),
-            Default::default(),
-            Default::default(),
-        );
-        (
-            Self {
-                sessions,
-                broker,
-                processes,
-                outbound,
-            },
-            session_runtime,
-        )
-    }
+    pub(crate) processes: Runtime,
+    pub(crate) outbound: broadcast::Sender<ServiceMessage>,
 }
 
 impl From<AcpService> for ServiceProtocolHandle {
@@ -79,55 +55,62 @@ impl From<AcpService> for ServiceProtocolHandle {
 struct TargetResolver {
     broker: AgentBroker,
     processes: Runtime,
+    raw_target: String,
 }
 
-impl TargetResolver {
-    async fn resolve(&self, raw_target: &str) -> Result<ProcessId, String> {
-        let spec = TargetSpec::parse(raw_target).map_err(|error| error.to_string())?;
-        if let Some(pid) = spec.bare_process_id() {
-            return Ok(pid);
-        }
-        let resolve_query = AgentRequest::try_from(AgentPayload(&AgentResolveTarget {
-            target: raw_target.to_string(),
-        }))?;
-        match self
-            .broker
-            .query(AgentRequestId::new(), resolve_query)
-            .await
-        {
-            Ok(ServiceMessage::AgentQueryResult(result)) => {
-                if result.is_error {
-                    return Err(result.content);
-                }
-                let resolved: ResolvedTarget = serde_json::from_str(&result.content)
-                    .map_err(|error| format!("invalid target resolution response: {error}"))?;
-                resolved
-                    .process_id
-                    .ok_or_else(|| format!("target '{raw_target}' has no terminal process"))
+impl IntoFuture for TargetResolver {
+    type Output = Result<ProcessId, String>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let raw_target = self.raw_target.as_str();
+            let spec = TargetSpec::parse(raw_target).map_err(|error| error.to_string())?;
+            if let Some(pid) = spec.bare_process_id() {
+                return Ok(pid);
             }
-            Ok(_) => Err("unexpected target resolution response".to_string()),
-            Err(desktop_err) => {
-                if spec.window.is_none()
-                    && spec.pane.is_none()
-                    && let Some(key) = spec.session.as_deref()
-                    && let Ok(processes) = self.processes.list().await
-                {
-                    if let Ok(pid) = key.parse::<u32>()
-                        && let Some(found) = processes.iter().find(|proc| proc.pid == pid)
+            let resolve_query = AgentRequest::try_from(AgentPayload(&AgentResolveTarget {
+                target: raw_target.to_string(),
+            }))?;
+            match self
+                .broker
+                .query(AgentRequestId::new(), resolve_query)
+                .await
+            {
+                Ok(ServiceMessage::AgentQueryResult(result)) => {
+                    if result.is_error {
+                        return Err(result.content);
+                    }
+                    let resolved: ResolvedTarget = serde_json::from_str(&result.content)
+                        .map_err(|error| format!("invalid target resolution response: {error}"))?;
+                    resolved
+                        .process_id
+                        .ok_or_else(|| format!("target '{raw_target}' has no terminal process"))
+                }
+                Ok(_) => Err("unexpected target resolution response".to_string()),
+                Err(desktop_err) => {
+                    if spec.window.is_none()
+                        && spec.pane.is_none()
+                        && let Some(key) = spec.session.as_deref()
+                        && let Ok(processes) = self.processes.list().await
                     {
-                        return Ok(found.id);
+                        if let Ok(pid) = key.parse::<u32>()
+                            && let Some(found) = processes.iter().find(|proc| proc.pid == pid)
+                        {
+                            return Ok(found.id);
+                        }
+                        let matches: Vec<_> = processes
+                            .iter()
+                            .filter(|proc| proc.id.to_string().starts_with(key))
+                            .collect();
+                        if let [single] = matches.as_slice() {
+                            return Ok(single.id);
+                        }
                     }
-                    let matches: Vec<_> = processes
-                        .iter()
-                        .filter(|proc| proc.id.to_string().starts_with(key))
-                        .collect();
-                    if let [single] = matches.as_slice() {
-                        return Ok(single.id);
-                    }
+                    Err(desktop_err)
                 }
-                Err(desktop_err)
             }
-        }
+        })
     }
 }
 
@@ -148,13 +131,16 @@ impl ProcessQuery {
     ) -> Result<Option<ServiceMessage>, String> {
         if let Some(request) = AgentPayload::<Option<AgentReadProcessOutput>>::try_from(request)?.0
         {
-            let resolver = TargetResolver {
-                broker: self.broker,
-                processes: self.processes.clone(),
-            };
             let process_id = match (request.process_id, request.target.as_deref()) {
                 (Some(pid), _) => Ok(pid),
-                (None, Some(raw_target)) => resolver.resolve(raw_target).await,
+                (None, Some(raw_target)) => {
+                    TargetResolver {
+                        broker: self.broker,
+                        processes: self.processes.clone(),
+                        raw_target: raw_target.to_string(),
+                    }
+                    .await
+                }
                 (None, None) => Err("read_terminal requires process_id or target".to_string()),
             };
             let content = match process_id {
@@ -236,13 +222,34 @@ impl ProcessQuery {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::acp::{AcpSessionRuntime, AcpSessionWake, AcpWake};
     use bevy_app::{App, TaskPoolPlugin};
+    use tokio::runtime::Handle;
 
     #[tokio::test]
     async fn checked_rebind_reports_a_correlated_failure_from_the_native_runtime() {
         let (wake, _wake_receiver) = mpsc::unbounded_channel();
         let (processes, _process_runtime) = Runtime::new(wake.clone());
-        let (service, native) = AcpService::new(Handle::current(), wake, processes);
+        let waker = AcpWake::waker(wake);
+        let (sessions, receivers) = AcpSessions::open_with_waker(waker.clone());
+        let native = (
+            AcpSessionRuntime(Handle::current()),
+            AcpSessionWake(waker),
+            receivers,
+        );
+        let (outbound_tx, _) = broadcast::channel(128);
+        let broker = AgentBroker::new(
+            outbound_tx.clone(),
+            Default::default(),
+            Default::default(),
+            Default::default(),
+        );
+        let service = AcpService {
+            sessions,
+            broker,
+            processes,
+            outbound: outbound_tx,
+        };
         let mut app = App::new();
         app.add_plugins((TaskPoolPlugin::default(), crate::service::AcpServicePlugin));
         app.world_mut().spawn((service.clone(), native));

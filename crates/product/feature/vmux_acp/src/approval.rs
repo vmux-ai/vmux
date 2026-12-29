@@ -74,7 +74,21 @@ pub(crate) struct Prepare;
 pub(crate) struct Resolve;
 
 fn spawn_default_file(mut commands: Commands) {
-    commands.spawn(File::bundle(None));
+    commands.spawn((
+        Name::new("Agent approvals"),
+        Active,
+        Revision(0),
+        BaseRevision(0),
+        File {
+            loaded: true,
+            path: None,
+            read: None,
+            write: None,
+            read_failed: false,
+            write_failed: false,
+            fingerprint: None,
+        },
+    ));
 }
 
 #[derive(Component)]
@@ -88,26 +102,6 @@ pub(crate) struct File {
     pub(crate) fingerprint: Option<u64>,
 }
 
-impl File {
-    fn bundle(path: Option<PathBuf>) -> impl Bundle {
-        (
-            Name::new("Agent approvals"),
-            Active,
-            Revision(0),
-            BaseRevision(0),
-            Self {
-                loaded: path.is_none(),
-                path,
-                read: None,
-                write: None,
-                read_failed: false,
-                write_failed: false,
-                fingerprint: None,
-            },
-        )
-    }
-}
-
 #[derive(Component)]
 pub(crate) struct Agent;
 
@@ -118,9 +112,9 @@ pub(crate) struct Scope {
 
 pub(crate) struct ScopeKey<'a>(pub(crate) &'a Path);
 
-impl ScopeKey<'_> {
-    pub(crate) fn value(&self) -> String {
-        self.0.to_string_lossy().into_owned()
+impl From<ScopeKey<'_>> for String {
+    fn from(scope: ScopeKey<'_>) -> Self {
+        scope.0.to_string_lossy().into_owned()
     }
 }
 
@@ -129,12 +123,17 @@ pub struct Grant;
 
 pub struct GrantKey<'a>(pub &'a str);
 
-impl GrantKey<'_> {
-    pub fn value(&self) -> String {
+impl From<GrantKey<'_>> for String {
+    fn from(grant: GrantKey<'_>) -> Self {
         let mut key = String::new();
-        for part in self.0.trim().to_ascii_lowercase().split(|character: char| {
-            character.is_ascii_whitespace() || matches!(character, '-' | '.' | ':' | '_')
-        }) {
+        for part in grant
+            .0
+            .trim()
+            .to_ascii_lowercase()
+            .split(|character: char| {
+                character.is_ascii_whitespace() || matches!(character, '-' | '.' | ':' | '_')
+            })
+        {
             if part.is_empty() {
                 continue;
             }
@@ -222,7 +221,21 @@ fn initialize(
         if let Some(file) = selected {
             commands.entity(file).insert(Active);
         } else {
-            commands.spawn(File::bundle(Some(request.0.clone())));
+            commands.spawn((
+                Name::new("Agent approvals"),
+                Active,
+                Revision(0),
+                BaseRevision(0),
+                File {
+                    loaded: false,
+                    path: Some(request.0.clone()),
+                    read: None,
+                    write: None,
+                    read_failed: false,
+                    write_failed: false,
+                    fingerprint: None,
+                },
+            ));
         }
     }
 }
@@ -233,7 +246,7 @@ fn remember(
     mut commands: Commands,
 ) {
     for request in requests.read() {
-        let key = GrantKey(&request.tool).value();
+        let key = String::from(GrantKey(&request.tool));
         if key.is_empty() || request.agent.0.trim().is_empty() {
             continue;
         }

@@ -20,6 +20,9 @@ pub(super) use self::transition::InlineTransitionSnapshot;
 use super::acp::registry::RegistryAgent;
 use super::attach::AcpAgentAttachment;
 use crate::AcpSessionId;
+use crate::host::acp::{AcpLaunchStarted, AcpSpawnQueued};
+use crate::host::runtime::AcpSessionConfigState;
+use crate::host::toast::ErrorSurfaced;
 
 mod open;
 mod resolve;
@@ -229,7 +232,41 @@ fn discard_stale_inline_transitions(
                     .remove::<UiState<SessionDetailUiState>>();
             }
         }
-        SessionCommands(&mut commands).restore_components(&snapshot, transition.webview);
+        let mut entity = commands.entity(transition.webview);
+        match snapshot.metadata.clone() {
+            Some(metadata) => {
+                entity.insert(metadata);
+            }
+            None => {
+                entity.remove::<PageMetadata>();
+            }
+        }
+        if snapshot.session_view {
+            entity.insert(SessionView);
+        } else {
+            entity.remove::<SessionView>();
+        }
+        if snapshot.session_manager_view {
+            entity.insert(SessionManagerView);
+        } else {
+            entity.remove::<SessionManagerView>();
+        }
+        if snapshot.transition_view {
+            entity.insert(StartInlineTransitionView);
+        } else {
+            entity.remove::<StartInlineTransitionView>();
+        }
+        if snapshot.hosts_launcher {
+            entity.insert(vmux_contract::launcher::HostsLauncher);
+        } else {
+            entity.remove::<vmux_contract::launcher::HostsLauncher>();
+        }
+        if snapshot.page_ready {
+            entity.insert(vmux_ecs::page::PageReady);
+        } else {
+            entity.remove::<vmux_ecs::page::PageReady>();
+        }
+        entity.remove::<(PreparingAgentChatView, InlineTransitionSnapshot)>();
     }
 }
 
@@ -276,7 +313,22 @@ fn swap(
             )
         });
 
-        SessionCommands(&mut commands).detach(session_entity);
+        commands.entity(session_entity).remove::<(
+            AcpSessionId,
+            vmux_ecs::ProcessAnchor,
+            AcpLaunchStarted,
+            AcpSpawnQueued,
+            AcpSessionConfigState,
+            ErrorSurfaced,
+            vmux_contract::session::RunState,
+            vmux_contract::session::AgentTurnMeta,
+            ImportedConversation,
+            super::handoff::HandoffSaved,
+            super::handoff::PendingHandoff,
+            vmux_contract::agent::AgentSessionRoot,
+            vmux_contract::team::Agent,
+            vmux_contract::team::Profile,
+        )>();
         let cwd = if ev.cwd.as_os_str().is_empty() {
             cwd.0.clone()
         } else {
@@ -301,16 +353,16 @@ fn swap(
             .entity(ev.stack)
             .insert(vmux_contract::PageNavigation(navigation));
         commands.spawn((
-            AcpAgentAttachment::new(
+            AcpAgentAttachment::from((
                 (session_entity, ev.stack),
-                id,
-                session_name.as_str(),
+                id.to_string(),
+                session_name.as_str().to_string(),
                 agent_name,
                 session_id.0.clone(),
                 cwd,
                 icon,
                 None,
-            ),
+            )),
             vmux_contract::PageNavigation(navigation),
         ));
         if let Some((imported, messages, pending)) = imported {
@@ -325,72 +377,6 @@ fn swap(
     }
 }
 
-struct SessionCommands<'a, 'w, 's>(&'a mut Commands<'w, 's>);
-
-impl SessionCommands<'_, '_, '_> {
-    fn detach(&mut self, session: Entity) {
-        self.0.entity(session).remove::<(
-            AcpSessionId,
-            vmux_ecs::ProcessAnchor,
-            crate::host::acp::AcpLaunchStarted,
-            crate::host::acp::AcpSpawnQueued,
-            crate::host::runtime::AcpSessionConfigState,
-            crate::host::toast::ErrorSurfaced,
-            vmux_contract::session::RunState,
-            vmux_contract::session::AgentTurnMeta,
-            ImportedConversation,
-            super::handoff::HandoffSaved,
-            super::handoff::PendingHandoff,
-            vmux_contract::agent::AgentSessionRoot,
-            vmux_contract::team::Agent,
-            vmux_contract::team::Profile,
-        )>();
-    }
-
-    fn cleanup(&mut self, session: Entity) {
-        self.detach(session);
-        self.0.entity(session).remove::<PromptQueue>();
-    }
-
-    fn restore_components(&mut self, snapshot: &InlineTransitionSnapshot, view: Entity) {
-        let mut entity = self.0.entity(view);
-        match snapshot.metadata.clone() {
-            Some(metadata) => {
-                entity.insert(metadata);
-            }
-            None => {
-                entity.remove::<PageMetadata>();
-            }
-        }
-        if snapshot.session_view {
-            entity.insert(SessionView);
-        } else {
-            entity.remove::<SessionView>();
-        }
-        if snapshot.session_manager_view {
-            entity.insert(SessionManagerView);
-        } else {
-            entity.remove::<SessionManagerView>();
-        }
-        if snapshot.transition_view {
-            entity.insert(StartInlineTransitionView);
-        } else {
-            entity.remove::<StartInlineTransitionView>();
-        }
-        if snapshot.hosts_launcher {
-            entity.insert(vmux_contract::launcher::HostsLauncher);
-        } else {
-            entity.remove::<vmux_contract::launcher::HostsLauncher>();
-        }
-        if snapshot.page_ready {
-            entity.insert(vmux_ecs::page::PageReady);
-        } else {
-            entity.remove::<vmux_ecs::page::PageReady>();
-        }
-        entity.remove::<(PreparingAgentChatView, InlineTransitionSnapshot)>();
-    }
-}
-
 fn cleanup(
     trigger: On<Cleanup>,
     stacks: Query<(Entity, &EntityTarget<Session>)>,
@@ -398,7 +384,23 @@ fn cleanup(
     mut commands: Commands,
 ) {
     let session = trigger.event_target();
-    SessionCommands(&mut commands).cleanup(session);
+    commands.entity(session).remove::<(
+        AcpSessionId,
+        vmux_ecs::ProcessAnchor,
+        AcpLaunchStarted,
+        AcpSpawnQueued,
+        AcpSessionConfigState,
+        ErrorSurfaced,
+        vmux_contract::session::RunState,
+        vmux_contract::session::AgentTurnMeta,
+        ImportedConversation,
+        super::handoff::HandoffSaved,
+        super::handoff::PendingHandoff,
+        vmux_contract::agent::AgentSessionRoot,
+        vmux_contract::team::Agent,
+        vmux_contract::team::Profile,
+        PromptQueue,
+    )>();
     for (stack, target) in &stacks {
         if vmux_ecs::EntityTargetOps(*target).entity() == session {
             opens.write(vmux_ecs::PageOpenRequest {

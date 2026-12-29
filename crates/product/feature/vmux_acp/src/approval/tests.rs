@@ -64,7 +64,7 @@ impl Fixture {
     }
 
     fn allows(&mut self, session: Entity, tool: &str) -> bool {
-        let key = GrantKey(tool).value();
+        let key = String::from(GrantKey(tool));
         if key.is_empty() {
             return false;
         }

@@ -1,7 +1,9 @@
+use std::path::PathBuf;
+
 use bevy_ecs::prelude::*;
 use vmux_api::PageIcon;
 use vmux_api::protocol::AgentAttachment;
-use vmux_contract::session::SessionId;
+use vmux_contract::session::{ProviderKind, ProviderSessionId, SessionId};
 
 #[derive(Bundle)]
 pub(super) struct AcpAgentAttachment {
@@ -18,27 +20,40 @@ pub(super) struct AcpAgentAttachment {
     resume: AcpResume,
 }
 
-impl AcpAgentAttachment {
-    pub(super) fn new(
-        (session, stack): (Entity, Entity),
-        agent_id: impl Into<String>,
-        session_name: impl Into<String>,
-        agent_name: impl Into<String>,
-        sid: impl Into<String>,
-        cwd: impl Into<std::path::PathBuf>,
-        icon: Option<String>,
-        resume: Option<String>,
+impl
+    From<(
+        (Entity, Entity),
+        String,
+        String,
+        String,
+        String,
+        PathBuf,
+        Option<String>,
+        Option<String>,
+    )> for AcpAgentAttachment
+{
+    fn from(
+        ((session, stack), agent_id, session_name, agent_name, sid, cwd, icon, resume): (
+            (Entity, Entity),
+            String,
+            String,
+            String,
+            String,
+            PathBuf,
+            Option<String>,
+            Option<String>,
+        ),
     ) -> Self {
         Self {
             pending: PendingAcpAgentAttachment,
             operation_name: Name::new("Attach ACP agent"),
             session: SessionTarget(session),
             stack: StackTarget(stack),
-            session_name: SessionName(session_name.into()),
-            agent_name: AgentName(agent_name.into()),
-            agent_id: AcpId(agent_id.into()),
-            session_id: SessionId(sid.into()),
-            working_directory: WorkingDirectory(cwd.into()),
+            session_name: SessionName(session_name),
+            agent_name: AgentName(agent_name),
+            agent_id: AcpId(agent_id),
+            session_id: SessionId(sid),
+            working_directory: WorkingDirectory(cwd),
             icon: AcpAttachmentIcon(PageIcon::from(icon.unwrap_or_default())),
             resume: AcpResume(resume),
         }
@@ -61,7 +76,7 @@ pub(super) struct SessionName(pub(super) String);
 pub(super) struct AgentName(pub(super) String);
 
 #[derive(Component)]
-pub(super) struct WorkingDirectory(pub(super) std::path::PathBuf);
+pub(super) struct WorkingDirectory(pub(super) PathBuf);
 
 #[derive(Component)]
 pub(super) struct AcpId(pub(super) String);
@@ -72,15 +87,21 @@ pub(super) struct AcpAttachmentIcon(pub(super) PageIcon);
 #[derive(Component)]
 pub(super) struct AcpResume(pub(super) Option<String>);
 
-impl AcpResume {
-    pub(super) fn for_agent(
-        agent_id: &str,
-        fallback: Option<String>,
-        has_history: bool,
-        provider: Option<(
-            &vmux_contract::session::ProviderKind,
-            &vmux_contract::session::ProviderSessionId,
-        )>,
+impl
+    From<(
+        &str,
+        Option<String>,
+        bool,
+        Option<(&ProviderKind, &ProviderSessionId)>,
+    )> for AcpResume
+{
+    fn from(
+        (agent_id, fallback, has_history, provider): (
+            &str,
+            Option<String>,
+            bool,
+            Option<(&ProviderKind, &ProviderSessionId)>,
+        ),
     ) -> Self {
         if has_history && fallback.is_some() {
             return Self(fallback);
@@ -114,12 +135,12 @@ mod tests {
             ("codex", false, "attached-conversation"),
         ] {
             let kind = vmux_contract::session::ProviderKind(owner.into());
-            let resume = AcpResume::for_agent(
+            let resume = AcpResume::from((
                 "codex-acp",
                 Some("attached-conversation".into()),
                 has_history,
                 Some((&kind, &sid)),
-            );
+            ));
             assert_eq!(resume.0.as_deref(), Some(expected));
         }
     }

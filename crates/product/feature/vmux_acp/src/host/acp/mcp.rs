@@ -1,11 +1,18 @@
+use std::env;
 use std::path::{Path, PathBuf};
 
 use vmux_contract::agent::McpServerConfig;
 use vmux_ecs::ProcessId;
+use vmux_path::Executable;
+use vmux_profile::Profile;
 
 pub(crate) struct McpLaunchSpec {
     cwd: PathBuf,
     builtin: Option<BuiltinMcpSpec>,
+    #[cfg(test)]
+    sidecar: Option<PathBuf>,
+    #[cfg(test)]
+    profile: Option<String>,
 }
 
 struct BuiltinMcpSpec {
@@ -21,6 +28,10 @@ impl McpLaunchSpec {
         Self {
             cwd: cwd.to_path_buf(),
             builtin: None,
+            #[cfg(test)]
+            sidecar: None,
+            #[cfg(test)]
+            profile: None,
         }
     }
 
@@ -32,87 +43,126 @@ impl McpLaunchSpec {
                 run_timeout_secs: Self::LONG_RUN_TIMEOUT_SECS,
                 shell: shell.to_string(),
             }),
+            #[cfg(test)]
+            sidecar: None,
+            #[cfg(test)]
+            profile: None,
         }
     }
 
     pub fn sidecar_dir() -> Option<PathBuf> {
-        let sidecar = Self::sidecar_path().ok()?;
-        vmux_path::Executable::at(&sidecar)?;
+        let current = env::current_exe().ok()?;
+        let dir = current.parent()?;
+        let sidecar = dir.join(format!("vmux{}", env::consts::EXE_SUFFIX));
+        Executable::at(&sidecar)?;
         sidecar.parent().map(Path::to_path_buf)
     }
 
     pub fn resolve(self) -> Result<McpServerConfig, String> {
-        let sidecar = Self::sidecar_path()?;
-        let profile = vmux_profile::Profile::current();
-        self.resolve_with_sidecar(&sidecar, profile.id())
+        McpServerConfig::try_from(self)
     }
 
+    #[cfg(test)]
     fn resolve_with_sidecar(
-        self,
+        mut self,
         sidecar: &Path,
         profile: &str,
     ) -> Result<McpServerConfig, String> {
-        if vmux_path::Executable::at(sidecar).is_some() {
-            return Ok(McpServerConfig {
+        self.sidecar = Some(sidecar.to_path_buf());
+        self.profile = Some(profile.to_string());
+        self.resolve()
+    }
+
+    #[cfg(test)]
+    fn args(self, profile: &str) -> Vec<String> {
+        let sidecar = env::current_exe().unwrap();
+        self.resolve_with_sidecar(&sidecar, profile).unwrap().args
+    }
+}
+
+impl TryFrom<McpLaunchSpec> for McpServerConfig {
+    type Error = String;
+
+    fn try_from(spec: McpLaunchSpec) -> Result<Self, Self::Error> {
+        #[cfg(test)]
+        let sidecar = match spec.sidecar {
+            Some(sidecar) => sidecar,
+            None => {
+                let current = env::current_exe()
+                    .map_err(|error| format!("resolve current executable failed: {error}"))?;
+                let Some(dir) = current.parent() else {
+                    return Err("current executable has no parent directory".to_string());
+                };
+                dir.join(format!("vmux{}", env::consts::EXE_SUFFIX))
+            }
+        };
+        #[cfg(not(test))]
+        let sidecar = {
+            let current = env::current_exe()
+                .map_err(|error| format!("resolve current executable failed: {error}"))?;
+            let Some(dir) = current.parent() else {
+                return Err("current executable has no parent directory".to_string());
+            };
+            dir.join(format!("vmux{}", env::consts::EXE_SUFFIX))
+        };
+        #[cfg(test)]
+        let profile = spec
+            .profile
+            .unwrap_or_else(|| Profile::current().id().to_string());
+        #[cfg(not(test))]
+        let profile = Profile::current().id().to_string();
+        let launch_args = match &spec.builtin {
+            None => vec!["--profile".to_string(), profile],
+            Some(builtin) => {
+                let mut args = vec![
+                    "mcp".to_string(),
+                    "--anchor".to_string(),
+                    builtin.anchor.to_string(),
+                    "--profile".to_string(),
+                    profile,
+                    "--run-timeout-secs".to_string(),
+                    builtin.run_timeout_secs.to_string(),
+                ];
+                if !builtin.shell.trim().is_empty() {
+                    args.push("--shell".to_string());
+                    args.push(builtin.shell.clone());
+                }
+                args.push("--acp-session".to_string());
+                args.push("--acp-terminals".to_string());
+                args
+            }
+        };
+        if Executable::at(&sidecar).is_some() {
+            return Ok(Self {
                 command: sidecar.to_string_lossy().to_string(),
-                args: self.args(profile),
+                args: launch_args,
                 cwd: None,
             });
         }
-        let workspace = self
-            .workspace_dir()
-            .ok_or_else(|| format!("vmux executable not found: {}", sidecar.display()))?;
+        let mut workspace = None;
+        let mut current = spec.cwd.as_path();
+        loop {
+            if current.join("Cargo.toml").is_file() {
+                workspace = Some(current.to_path_buf());
+                break;
+            }
+            let Some(parent) = current.parent() else {
+                break;
+            };
+            current = parent;
+        }
+        let workspace =
+            workspace.ok_or_else(|| format!("vmux executable not found: {}", sidecar.display()))?;
         let mut args: Vec<String> = ["run", "--quiet", "-p", "vmux_cli", "--bin", "vmux", "--"]
             .into_iter()
             .map(str::to_string)
             .collect();
-        args.extend(self.args(profile));
-        Ok(McpServerConfig {
+        args.extend(launch_args);
+        Ok(Self {
             command: "cargo".to_string(),
             args,
             cwd: Some(workspace),
         })
-    }
-
-    fn args(&self, profile: &str) -> Vec<String> {
-        let Some(builtin) = &self.builtin else {
-            return vec!["--profile".to_string(), profile.to_string()];
-        };
-        let mut args = vec![
-            "mcp".to_string(),
-            "--anchor".to_string(),
-            builtin.anchor.to_string(),
-            "--profile".to_string(),
-            profile.to_string(),
-            "--run-timeout-secs".to_string(),
-            builtin.run_timeout_secs.to_string(),
-        ];
-        if !builtin.shell.trim().is_empty() {
-            args.push("--shell".to_string());
-            args.push(builtin.shell.clone());
-        }
-        args.push("--acp-session".to_string());
-        args.push("--acp-terminals".to_string());
-        args
-    }
-
-    fn workspace_dir(&self) -> Option<PathBuf> {
-        let mut current = self.cwd.as_path();
-        loop {
-            if current.join("Cargo.toml").is_file() {
-                return Some(current.to_path_buf());
-            }
-            current = current.parent()?;
-        }
-    }
-
-    fn sidecar_path() -> Result<PathBuf, String> {
-        let current = std::env::current_exe()
-            .map_err(|error| format!("resolve current executable failed: {error}"))?;
-        let Some(dir) = current.parent() else {
-            return Err("current executable has no parent directory".to_string());
-        };
-        Ok(dir.join(format!("vmux{}", std::env::consts::EXE_SUFFIX)))
     }
 }
 

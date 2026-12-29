@@ -11,7 +11,7 @@ use vmux_ecs::{EntityTarget, EntityTargetOps, OperationTarget, Uuid};
 
 use super::remote::{Live, RemoteSet, Response, Waiting};
 use super::service::runtime::AcpService;
-use super::service::task::{Accepted, Joined, JoinedResult, Loan, Output};
+use super::service::task::{Accepted, Joined, JoinedResult, Loan, Output, RemoteNativeTask};
 
 pub(super) struct RemoteBrokerPlugin;
 
@@ -126,14 +126,14 @@ fn claim(
         let id = lease.id.clone();
         let native = commands
             .spawn((
-                Output::spawn(
+                RemoteNativeTask::from((
                     loan,
                     Accepted {
                         owner: EntityTargetOps(*owner).entity(),
                         uuid: uuid.clone(),
                     },
                     async move { store.claim(id).await },
-                ),
+                )),
                 OperationTarget::new(entity),
             ))
             .id();
@@ -176,14 +176,14 @@ fn submit<T>(
         let broker = service.broker.clone();
         let native = commands
             .spawn((
-                Output::spawn(
+                RemoteNativeTask::from((
                     loan,
                     Accepted {
                         owner: EntityTargetOps(*owner).entity(),
                         uuid: uuid.clone(),
                     },
                     async move { broker.command(AgentRequestId::new(), None, request).await },
-                ),
+                )),
                 OperationTarget::new(entity),
             ))
             .id();
@@ -237,9 +237,11 @@ fn collect_claims(
             let id = lease.id.clone();
             let release = live
                 .commands
-                .spawn(Output::spawn(loan, accepted.clone(), async move {
-                    store.release(id).await
-                }))
+                .spawn(RemoteNativeTask::from((
+                    loan,
+                    accepted.clone(),
+                    async move { store.release(id).await },
+                )))
                 .id();
             live.commands.entity(release).insert(ReleaseIo);
             if let Some(target) = target {
@@ -302,9 +304,11 @@ fn collect_broker(
                 let id = lease.id.clone();
                 let release = live
                     .commands
-                    .spawn(Output::spawn(loan, accepted.clone(), async move {
-                        store.release(id).await
-                    }))
+                    .spawn(RemoteNativeTask::from((
+                        loan,
+                        accepted.clone(),
+                        async move { store.release(id).await },
+                    )))
                     .id();
                 live.commands.entity(release).insert(ReleaseIo);
                 if let Some(target) = target {
@@ -355,14 +359,14 @@ fn release(
         let id = lease.id.clone();
         let native = commands
             .spawn((
-                Output::spawn(
+                RemoteNativeTask::from((
                     loan,
                     Accepted {
                         owner: EntityTargetOps(*owner).entity(),
                         uuid: uuid.clone(),
                     },
                     async move { store.release(id).await },
-                ),
+                )),
                 OperationTarget::new(entity),
             ))
             .id();

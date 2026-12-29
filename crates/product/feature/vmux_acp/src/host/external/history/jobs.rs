@@ -73,7 +73,7 @@ impl TryFrom<ConversationReadJob> for conversation::ReadResult {
                     )?,
                 };
                 let Some(path) = path else {
-                    return Ok(conversation::ReadResult::empty(job.cursor));
+                    return Ok(conversation::ReadResult::from(job.cursor));
                 };
                 let OpenedFileMetadata(file, metadata) =
                     OpenedFileMetadata::try_from(path.as_path())?;
@@ -85,7 +85,7 @@ impl TryFrom<ConversationReadJob> for conversation::ReadResult {
                     job.hint.or(conversation::SessionFiles(&claude_projects)
                         .locate(&job.source.sid, false)?)
                 else {
-                    return Ok(conversation::ReadResult::empty(job.cursor));
+                    return Ok(conversation::ReadResult::from(job.cursor));
                 };
                 let OpenedFileMetadata(file, metadata) =
                     OpenedFileMetadata::try_from(path.as_path())?;
@@ -114,7 +114,7 @@ impl TryFrom<ConversationReadJob> for conversation::ReadResult {
                     .hint
                     .or(conversation::SessionFiles(&root).locate(&job.source.sid, true)?)
                 else {
-                    return Ok(conversation::ReadResult::empty(job.cursor));
+                    return Ok(conversation::ReadResult::from(job.cursor));
                 };
                 let OpenedFileMetadata(file, metadata) =
                     OpenedFileMetadata::try_from(path.as_path())?;

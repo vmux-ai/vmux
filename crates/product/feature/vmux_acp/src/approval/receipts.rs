@@ -82,7 +82,7 @@ fn load(
         if actor.is_empty()
             || actor != actor.trim().to_ascii_lowercase()
             || tool.is_empty()
-            || tool != super::GrantKey(&tool).value()
+            || tool != String::from(super::GrantKey(&tool))
         {
             continue;
         }
@@ -166,8 +166,8 @@ fn scope(
         return;
     }
     let directory = match path {
-        Some(path) => super::ScopeKey(&path).value(),
-        None => super::ScopeKey(&cwd.0).value(),
+        Some(path) => String::from(super::ScopeKey(&path)),
+        None => String::from(super::ScopeKey(&cwd.0)),
     };
     let tool = if request.consent {
         name.map(|name| name.as_str().to_string())

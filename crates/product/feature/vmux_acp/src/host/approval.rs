@@ -89,8 +89,21 @@ fn reply(
     if approval.call_id != reply.call_id {
         return;
     }
+    let is_generic_fallback = matches!(
+        approval.name.trim().to_ascii_lowercase().as_str(),
+        "use tool"
+            | "read data"
+            | "edit files"
+            | "delete files"
+            | "move files"
+            | "search"
+            | "execute command"
+            | "think"
+            | "fetch data"
+            | "switch mode"
+    );
     if reply.decision == ApprovalDecision::AllowAlways
-        && !ApprovalToolName(&approval.name).is_generic_fallback()
+        && !is_generic_fallback
         && let Some(file) = files.iter().next()
     {
         remembered.write(Remember {
@@ -137,7 +150,7 @@ fn auto_allow(
         let Some(approval) = approval else {
             continue;
         };
-        let key = GrantKey(&approval.name).value();
+        let key = String::from(GrantKey(&approval.name));
         let allowed = !key.is_empty()
             && grants.is_some_and(|grants| {
                 grants.agent == agent.0 && grants.cwd == cwd.0 && grants.keys.contains(&key)
@@ -156,26 +169,6 @@ fn auto_allow(
         commands
             .entity(session)
             .remove::<vmux_contract::session::RunApproval>();
-    }
-}
-
-struct ApprovalToolName<'a>(&'a str);
-
-impl ApprovalToolName<'_> {
-    fn is_generic_fallback(&self) -> bool {
-        matches!(
-            self.0.trim().to_ascii_lowercase().as_str(),
-            "use tool"
-                | "read data"
-                | "edit files"
-                | "delete files"
-                | "move files"
-                | "search"
-                | "execute command"
-                | "think"
-                | "fetch data"
-                | "switch mode"
-        )
     }
 }
 

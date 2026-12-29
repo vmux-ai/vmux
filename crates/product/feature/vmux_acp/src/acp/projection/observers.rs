@@ -3,7 +3,8 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use tokio::sync::oneshot;
 use vmux_api::protocol::{
-    AgentFileTouched, AgentPayload, AgentRequest, AgentRequestId, ServiceMessage,
+    AgentFileTouched, AgentPayload, AgentPromptEnvelope, AgentRequest, AgentRequestId,
+    ServiceMessage, SharedEvent,
 };
 use vmux_api::session::{AssistantBlock, Message};
 use vmux_ecs::Order;
@@ -189,7 +190,16 @@ fn apply_session_info(
     };
     if let SessionUpdate::SessionInfoUpdate(info) = trigger.event().update.as_ref() {
         if let Some(title) = info.title.value() {
-            shared.0.publish_session_title(title);
+            let unwrapped = AgentPromptEnvelope::new(title)
+                .display()
+                .unwrap_or(title)
+                .trim();
+            if !unwrapped.is_empty() && !unwrapped.contains("<vmux_handoff_context>") {
+                shared.0.emit(ServiceMessage::AcpSessionTitleUpdated {
+                    sid: shared.0.sid.clone(),
+                    title: unwrapped.to_string(),
+                });
+            }
         }
         if let Some(worktree) = info.meta.as_ref().and_then(|meta| meta.get("worktree"))
             && let (Some(name), Some(branch), Some(cwd), Some(workspace_cwd)) = (
@@ -211,7 +221,16 @@ fn apply_session_info(
                 if let Some(session_cwd) = session_cwd.as_deref_mut() {
                     session_cwd.0 = workspace.working_directory.clone();
                 }
-                shared.0.publish_workspace_change(&workspace);
+                shared.0.set_cwd(workspace.working_directory.clone());
+                shared
+                    .0
+                    .emit(ServiceMessage::Shared(SharedEvent::AcpWorkspaceChanged {
+                        sid: shared.0.sid.clone(),
+                        name: workspace.name.clone(),
+                        branch: workspace.revision.clone(),
+                        cwd: workspace.working_directory.to_string_lossy().into_owned(),
+                        workspace_cwd: workspace.project_directory.to_string_lossy().into_owned(),
+                    }));
             }
         }
     }

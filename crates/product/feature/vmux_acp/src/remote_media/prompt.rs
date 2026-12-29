@@ -8,7 +8,7 @@ use super::files::{FileFacts, Home};
 use super::{CollectPhase, InputIo, Prompt, PromptFileIo, PromptPhase, SubmitPhase};
 use crate::remote::{Live, Response, Waiting};
 use crate::service::runtime::AcpService;
-use crate::service::task::{Accepted, Joined, JoinedResult, Loan, Output};
+use crate::service::task::{Accepted, Joined, JoinedResult, Loan, Output, RemoteNativeTask};
 
 pub(super) struct PromptPlugin;
 
@@ -163,7 +163,7 @@ fn submit_input(
         let preferred_mode = prompt.preferred_mode.clone();
         let native = commands
             .spawn((
-                Output::spawn(
+                RemoteNativeTask::from((
                     loan,
                     Accepted {
                         owner: vmux_ecs::EntityTargetOps(*owner).entity(),
@@ -174,7 +174,7 @@ fn submit_input(
                             .send_prompt(sid, text, context, attachments, preferred_mode)
                             .await
                     },
-                ),
+                )),
                 OperationTarget::new(entity),
             ))
             .id();

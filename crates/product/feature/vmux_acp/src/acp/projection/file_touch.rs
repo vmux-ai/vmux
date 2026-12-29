@@ -51,29 +51,12 @@ struct ProjectTouch {
     replay_active: bool,
 }
 
-struct ToolTouchKind(ToolKind);
-
-impl ToolTouchKind {
-    fn file_touch_kind(self) -> Option<FileTouchKind> {
-        match self.0 {
-            ToolKind::Read => Some(FileTouchKind::Read),
-            ToolKind::Edit | ToolKind::Delete | ToolKind::Move => Some(FileTouchKind::Edit),
-            _ => None,
-        }
-    }
-}
-
-struct ToolTouchChange<'a> {
-    kind: Option<ToolKind>,
-    locations: Option<&'a [ToolCallLocation]>,
-    status: Option<ToolCallStatus>,
-    full_update: bool,
-}
-
-impl ToolTouchChange<'_> {
-    fn touches(state: &AcpFileTouch) -> Vec<(String, Option<u32>, FileTouchKind)> {
-        let Some(kind) = ToolTouchKind(state.kind).file_touch_kind() else {
-            return Vec::new();
+impl From<&AcpFileTouch> for Vec<(String, Option<u32>, FileTouchKind)> {
+    fn from(state: &AcpFileTouch) -> Self {
+        let kind = match state.kind {
+            ToolKind::Read => FileTouchKind::Read,
+            ToolKind::Edit | ToolKind::Delete | ToolKind::Move => FileTouchKind::Edit,
+            _ => return Vec::new(),
         };
         let mut items = Vec::with_capacity(state.locations.len());
         for location in &state.locations {
@@ -85,30 +68,38 @@ impl ToolTouchChange<'_> {
         }
         items
     }
+}
 
-    fn apply(&self, state: &mut AcpFileTouch) -> (Vec<(String, Option<u32>, FileTouchKind)>, bool) {
-        let identity_changed = self.full_update
-            || self.kind.is_some_and(|kind| kind != state.kind)
-            || self
-                .locations
-                .is_some_and(|locations| locations != state.locations);
-        if let Some(kind) = self.kind {
+struct ToolTouchChange<'a> {
+    input: &'a ProjectTouch,
+    state: &'a mut AcpFileTouch,
+}
+
+impl From<ToolTouchChange<'_>> for (Vec<(String, Option<u32>, FileTouchKind)>, bool) {
+    fn from(change: ToolTouchChange<'_>) -> Self {
+        let input = change.input;
+        let state = change.state;
+        let locations = input.locations.as_deref();
+        let identity_changed = input.full_update
+            || input.kind.is_some_and(|kind| kind != state.kind)
+            || locations.is_some_and(|locations| locations != state.locations);
+        if let Some(kind) = input.kind {
             state.kind = kind;
         }
-        if let Some(locations) = self.locations {
+        if let Some(locations) = locations {
             state.locations = locations.to_vec();
         }
-        match self.status {
+        match input.status {
             Some(ToolCallStatus::Failed) => {
                 state.has_pending_edit = false;
                 (Vec::new(), true)
             }
             Some(ToolCallStatus::Completed) => {
                 let emitted = if identity_changed {
-                    Self::touches(state)
+                    Vec::from(&*state)
                 } else if state.has_pending_edit {
                     state.has_pending_edit = false;
-                    Self::touches(state)
+                    Vec::from(&*state)
                 } else {
                     Vec::new()
                 };
@@ -119,7 +110,7 @@ impl ToolTouchChange<'_> {
                     state.kind,
                     ToolKind::Edit | ToolKind::Delete | ToolKind::Move
                 );
-                (Self::touches(state), false)
+                (Vec::from(&*state), false)
             }
             _ => (Vec::new(), false),
         }
@@ -249,9 +240,12 @@ fn record(
         .iter()
         .find(|(_, p, _, id, _)| p.parent() == session && id.0 == input.call_id)
         .map(|(entity, ..)| entity);
-    let has_touch = input
-        .kind
-        .is_some_and(|k| ToolTouchKind(k).file_touch_kind().is_some());
+    let has_touch = input.kind.is_some_and(|k| {
+        matches!(
+            k,
+            ToolKind::Read | ToolKind::Edit | ToolKind::Delete | ToolKind::Move
+        )
+    });
     if existing.is_none()
         && !has_touch
         && input
@@ -261,24 +255,26 @@ fn record(
     {
         return;
     }
-    let change = ToolTouchChange {
-        kind: input.kind,
-        locations: input.locations.as_deref(),
-        status: input.status,
-        full_update: input.full_update,
-    };
     let (emitted, done) = if let Some(entity) = existing {
         let Ok((_, _, _, _, mut state)) = active.get_mut(entity) else {
             return;
         };
-        let result = change.apply(&mut state);
+        let result: (Vec<(String, Option<u32>, FileTouchKind)>, bool) =
+            From::from(ToolTouchChange {
+                input,
+                state: &mut state,
+            });
         if result.1 {
             commands.entity(entity).despawn();
         }
         result
     } else {
         let mut state = AcpFileTouch::default();
-        let result = change.apply(&mut state);
+        let result: (Vec<(String, Option<u32>, FileTouchKind)>, bool) =
+            From::from(ToolTouchChange {
+                input,
+                state: &mut state,
+            });
         if !result.1 {
             let active_for_session = active.iter().filter(|(_, p, ..)| p.parent() == session);
             if active_for_session.clone().count() >= AcpFileTouch::ACTIVE_LIMIT

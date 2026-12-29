@@ -1,5 +1,8 @@
+use std::task::Waker;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_api::Secret;
 use vmux_api::protocol::ClientMessage;
 use vmux_contract::session::onboarding::{
     ChatSaveKey, KeyEntryUiState, KeyPending, OnboardingSaveKey,
@@ -49,17 +52,21 @@ struct Save {
     task: bevy_tasks::Task<Result<(), String>>,
 }
 
-impl Save {
-    fn start(
-        webview: Entity,
-        session: Option<SessionId>,
-        agent_id: &str,
-        key: vmux_api::Secret,
-        wake: Option<std::task::Waker>,
-    ) -> Option<Self> {
-        let variable = AgentKey(agent_id).variable()?;
+impl TryFrom<(Entity, Option<SessionId>, &str, Secret, Option<Waker>)> for Save {
+    type Error = ();
+
+    fn try_from(
+        (webview, session, agent_id, key, wake): (
+            Entity,
+            Option<SessionId>,
+            &str,
+            Secret,
+            Option<Waker>,
+        ),
+    ) -> Result<Self, Self::Error> {
+        let variable = AgentKey(agent_id).variable().ok_or(())?;
         if key.expose().trim().is_empty() {
-            return None;
+            return Err(());
         }
         let task = bevy_tasks::IoTaskPool::get().spawn(async move {
             let result =
@@ -70,7 +77,7 @@ impl Save {
             }
             result
         });
-        Some(Self {
+        Ok(Self {
             webview,
             session,
             task,
@@ -98,14 +105,14 @@ fn save(
     if progress.0 {
         return;
     }
-    let Some(save) = Save::start(
+    let Ok(save) = Save::try_from((
         webview,
         None,
-        &request.agent_id,
+        request.agent_id.as_str(),
         request.key.clone(),
         wake.as_deref()
             .map(|wake: &vmux_ecs::JobWake| wake.0.clone()),
-    ) else {
+    )) else {
         return;
     };
     progress.0 = true;
@@ -165,14 +172,14 @@ fn replace(
     if progress.0 {
         return;
     }
-    let Some(save) = Save::start(
+    let Ok(save) = Save::try_from((
         webview,
         Some(session.clone()),
-        &agent.0,
+        agent.0.as_str(),
         input.event().payload.key.clone(),
         wake.as_deref()
             .map(|wake: &vmux_ecs::JobWake| wake.0.clone()),
-    ) else {
+    )) else {
         return;
     };
     progress.0 = true;

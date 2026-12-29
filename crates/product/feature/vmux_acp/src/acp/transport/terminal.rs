@@ -13,7 +13,7 @@ use vmux_ecs::ProcessId;
 use vmux_process::{Launch, Update};
 
 use super::protocol::AcpFsScope;
-use super::sandbox::{SandboxFailure, TerminalSandbox};
+use super::sandbox::{SandboxFailure, SandboxWrapped, TerminalSandbox};
 use super::shared::AcpShared;
 
 const TERMINAL_COLS: u16 = 80;
@@ -26,21 +26,28 @@ pub(super) enum AcpTerminalExit {
     Removed,
 }
 
-impl AcpTerminalExit {
-    pub(super) fn recovered(recorded: Option<Option<i32>>) -> Option<Self> {
+impl TryFrom<Option<Option<i32>>> for AcpTerminalExit {
+    type Error = ();
+
+    fn try_from(recorded: Option<Option<i32>>) -> Result<Self, Self::Error> {
         match recorded {
-            None => Some(Self::Removed),
-            Some(None) => None,
-            Some(code) => Some(Self::Exited(code)),
+            None => Ok(Self::Removed),
+            Some(None) => Err(()),
+            Some(code) => Ok(Self::Exited(code)),
         }
     }
+}
 
-    pub(super) fn status(code: Option<i32>) -> TerminalExitStatus {
+impl From<AcpTerminalExit> for Option<TerminalExitStatus> {
+    fn from(exit: AcpTerminalExit) -> Self {
+        let AcpTerminalExit::Exited(code) = exit else {
+            return None;
+        };
         let status = TerminalExitStatus::new();
-        match code {
+        Some(match code {
             Some(code) => status.exit_code(code as u32),
             None => status,
-        }
+        })
     }
 }
 
@@ -50,70 +57,80 @@ pub(super) struct AcpTerminal {
     output_byte_limit: Option<u64>,
 }
 
-impl AcpTerminal {
-    fn snapshot(&self) -> Result<AcpTerminalSnapshot, String> {
-        let exit = *self.exit_rx.borrow();
+pub(super) struct AcpTerminalSnapshot {
+    process_id: ProcessId,
+    exit: AcpTerminalExit,
+    exit_rx: watch::Receiver<AcpTerminalExit>,
+    output_byte_limit: Option<u64>,
+}
+
+impl TryFrom<&AcpTerminal> for AcpTerminalSnapshot {
+    type Error = String;
+
+    fn try_from(terminal: &AcpTerminal) -> Result<Self, Self::Error> {
+        let exit = *terminal.exit_rx.borrow();
         if matches!(exit, AcpTerminalExit::Removed) {
             return Err("process no longer exists".into());
         }
-        Ok(AcpTerminalSnapshot {
-            process_id: self.process_id,
+        Ok(Self {
+            process_id: terminal.process_id,
             exit,
-            output_byte_limit: self.output_byte_limit,
+            exit_rx: terminal.exit_rx.clone(),
+            output_byte_limit: terminal.output_byte_limit,
         })
     }
 }
 
-pub(super) struct AcpTerminalSnapshot {
-    process_id: ProcessId,
-    exit: AcpTerminalExit,
-    output_byte_limit: Option<u64>,
+impl TryFrom<(&AcpTerminals, &TerminalId)> for AcpTerminalSnapshot {
+    type Error = String;
+
+    fn try_from(
+        (terminals, terminal_id): (&AcpTerminals, &TerminalId),
+    ) -> Result<Self, Self::Error> {
+        let key = terminal_id.0.to_string();
+        let terminals = terminals.0.lock().unwrap();
+        let terminal = terminals
+            .get(&key)
+            .ok_or_else(|| format!("acp: unknown terminal {key}"))?;
+        Self::try_from(terminal).map_err(|error| format!("acp: terminal {key} {error}"))
+    }
 }
 
-impl AcpTerminalSnapshot {
-    fn truncate(&self, output: String) -> (String, bool) {
-        let Some(limit) = self.output_byte_limit else {
-            return (output, false);
-        };
-        let limit = usize::try_from(limit).unwrap_or(usize::MAX);
-        if output.len() <= limit {
-            return (output, false);
-        }
-        let start = output.ceil_char_boundary(output.len().saturating_sub(limit));
-        (output.get(start..).unwrap_or_default().to_string(), true)
+impl TryFrom<(&AcpTerminals, &TerminalId)> for AcpTerminal {
+    type Error = String;
+
+    fn try_from(
+        (terminals, terminal_id): (&AcpTerminals, &TerminalId),
+    ) -> Result<Self, Self::Error> {
+        let key = terminal_id.0.to_string();
+        terminals
+            .0
+            .lock()
+            .unwrap()
+            .remove(&key)
+            .ok_or_else(|| format!("acp: unknown terminal {key}"))
     }
 }
 
 #[derive(Default)]
 pub(super) struct AcpTerminals(Mutex<HashMap<String, AcpTerminal>>);
 
-impl AcpTerminals {
-    fn insert(&self, id: String, terminal: AcpTerminal) {
-        self.0.lock().unwrap().insert(id, terminal);
-    }
-
-    fn snapshot(&self, terminal_id: &TerminalId) -> Result<AcpTerminalSnapshot, String> {
-        let key = terminal_id.0.to_string();
-        let terminals = self.0.lock().unwrap();
-        let terminal = terminals
-            .get(&key)
-            .ok_or_else(|| format!("acp: unknown terminal {key}"))?;
-        terminal
-            .snapshot()
-            .map_err(|error| format!("acp: terminal {key} {error}"))
-    }
-
-    fn exit_receiver(
-        &self,
-        terminal_id: &TerminalId,
-    ) -> Result<watch::Receiver<AcpTerminalExit>, String> {
-        let key = terminal_id.0.to_string();
-        self.0
+impl From<&AcpTerminals> for Vec<ProcessId> {
+    fn from(terminals: &AcpTerminals) -> Self {
+        terminals
+            .0
             .lock()
             .unwrap()
-            .get(&key)
-            .map(|terminal| terminal.exit_rx.clone())
-            .ok_or_else(|| format!("acp: unknown terminal {key}"))
+            .drain()
+            .map(|(_, terminal)| terminal.process_id)
+            .collect()
+    }
+}
+
+#[cfg(test)]
+impl AcpTerminals {
+    pub(super) fn contains(&self, terminal_id: &str) -> bool {
+        self.0.lock().unwrap().contains_key(terminal_id)
     }
 
     pub(super) fn remove(&self, terminal_id: &TerminalId) -> Result<AcpTerminal, String> {
@@ -124,27 +141,13 @@ impl AcpTerminals {
             .remove(&key)
             .ok_or_else(|| format!("acp: unknown terminal {key}"))
     }
-
-    pub(super) fn drain_process_ids(&self) -> Vec<ProcessId> {
-        self.0
-            .lock()
-            .unwrap()
-            .drain()
-            .map(|(_, terminal)| terminal.process_id)
-            .collect()
-    }
-
-    #[cfg(test)]
-    pub(super) fn contains(&self, terminal_id: &str) -> bool {
-        self.0.lock().unwrap().contains_key(terminal_id)
-    }
 }
 
 pub(super) struct TerminalCleanupGuard(pub(super) Arc<AcpShared>);
 
 impl Drop for TerminalCleanupGuard {
     fn drop(&mut self) {
-        let process_ids = self.0.terminals.drain_process_ids();
+        let process_ids = Vec::<ProcessId>::from(&self.0.terminals);
         if process_ids.is_empty() {
             return;
         }
@@ -195,18 +198,14 @@ impl AcpTerminalLauncher {
                 cwd.display()
             ));
         }
-        let cwd = AcpFsScope {
-            cwd: session_cwd.clone(),
-        }
-        .resolve(&cwd)
-        .ok_or_else(|| {
+        let cwd = AcpFsScope { cwd: session_cwd.clone() }.resolve(&cwd).ok_or_else(|| {
             format!(
                 "acp: terminal cwd is outside session cwd: {}; select the project and wait for user approval first",
                 cwd.display()
             )
         })?;
-        let wrapped = TerminalSandbox::from_env(&session_cwd)
-            .wrap(command.clone(), args.clone())
+        let sandbox = TerminalSandbox::from(session_cwd.as_path());
+        let wrapped = SandboxWrapped::try_from((&sandbox, command.clone(), args.clone()))
             .map_err(String::from)?;
         let cwd = cwd.to_string_lossy().into_owned();
         let created = self
@@ -226,13 +225,13 @@ impl AcpTerminalLauncher {
             .await
             .map_err(|error| error.to_string())?;
         let id = created.id;
-        let exit_rx = TerminalExitWatcher {
+        let exit_rx = watch::Receiver::from(TerminalExitWatcher {
             id,
             processes: self.shared.processes.clone(),
-        }
-        .spawn(created.updates);
+            exit_stream: created.updates,
+        });
         let terminal_id = id.to_string();
-        self.shared.terminals.insert(
+        self.shared.terminals.0.lock().unwrap().insert(
             terminal_id.clone(),
             AcpTerminal {
                 process_id: id,
@@ -255,25 +254,23 @@ impl AcpTerminalLauncher {
 struct TerminalExitWatcher {
     id: ProcessId,
     processes: vmux_process::Runtime,
+    exit_stream: broadcast::Receiver<Update>,
 }
 
-impl TerminalExitWatcher {
-    fn spawn(
-        self,
-        mut exit_stream: broadcast::Receiver<Update>,
-    ) -> watch::Receiver<AcpTerminalExit> {
+impl From<TerminalExitWatcher> for watch::Receiver<AcpTerminalExit> {
+    fn from(mut watcher: TerminalExitWatcher) -> Self {
         let (exit_tx, exit_rx) = watch::channel(AcpTerminalExit::Pending);
         tokio::spawn(async move {
             loop {
-                match exit_stream.recv().await {
+                match watcher.exit_stream.recv().await {
                     Ok(Update::Exited { exit_code }) => {
                         let _ = exit_tx.send(AcpTerminalExit::Exited(exit_code));
                         break;
                     }
                     Ok(_) => {}
                     Err(broadcast::error::RecvError::Lagged(_)) => {
-                        let recorded = self.processes.exit_code(self.id).await.ok();
-                        if let Some(exit) = AcpTerminalExit::recovered(recorded) {
+                        let recorded = watcher.processes.exit_code(watcher.id).await.ok();
+                        if let Ok(exit) = AcpTerminalExit::try_from(recorded) {
                             let _ = exit_tx.send(exit);
                             break;
                         }
@@ -299,7 +296,7 @@ impl AcpTerminalController {
     }
 
     pub(super) async fn release_all(&self) {
-        for process_id in self.shared.terminals.drain_process_ids() {
+        for process_id in Vec::<ProcessId>::from(&self.shared.terminals) {
             let _ = self.shared.processes.remove(process_id).await;
         }
     }
@@ -308,7 +305,7 @@ impl AcpTerminalController {
         &self,
         req: TerminalOutputRequest,
     ) -> Result<TerminalOutputResponse, String> {
-        let terminal = self.shared.terminals.snapshot(&req.terminal_id)?;
+        let terminal = AcpTerminalSnapshot::try_from((&self.shared.terminals, &req.terminal_id))?;
         let output = self
             .shared
             .processes
@@ -321,15 +318,24 @@ impl AcpTerminalController {
                 )
             })?;
         if let AcpTerminalExit::Exited(code) = terminal.exit
-            && let Some(SandboxFailure::ApplyFailed(detail)) =
-                SandboxFailure::classify_exit(code, &output)
+            && let Ok(SandboxFailure::ApplyFailed(detail)) =
+                SandboxFailure::try_from((code, output.as_str()))
         {
             return Err(String::from(SandboxFailure::ApplyFailed(detail)));
         }
-        let (output, truncated) = terminal.truncate(output);
+        let limit = terminal
+            .output_byte_limit
+            .map_or(usize::MAX, |n| usize::try_from(n).unwrap_or(usize::MAX));
+        let truncated = output.len() > limit;
+        let output = if truncated {
+            let start = output.ceil_char_boundary(output.len().saturating_sub(limit));
+            output.get(start..).unwrap_or_default().to_string()
+        } else {
+            output
+        };
         let mut resp = TerminalOutputResponse::new(output, truncated);
-        if let AcpTerminalExit::Exited(code) = terminal.exit {
-            resp = resp.exit_status(AcpTerminalExit::status(code));
+        if let Some(status) = Option::<TerminalExitStatus>::from(terminal.exit) {
+            resp = resp.exit_status(status);
         }
         Ok(resp)
     }
@@ -339,7 +345,8 @@ impl AcpTerminalController {
         req: WaitForTerminalExitRequest,
     ) -> Result<WaitForTerminalExitResponse, String> {
         let key = req.terminal_id.0.to_string();
-        let mut exit_rx = self.shared.terminals.exit_receiver(&req.terminal_id)?;
+        let mut exit_rx =
+            AcpTerminalSnapshot::try_from((&self.shared.terminals, &req.terminal_id))?.exit_rx;
         let code = loop {
             match *exit_rx.borrow() {
                 AcpTerminalExit::Pending => {}
@@ -352,23 +359,23 @@ impl AcpTerminalController {
                 return Err(format!("acp: terminal {key} exit state closed"));
             }
         };
-        let terminal = self.shared.terminals.snapshot(&req.terminal_id)?;
+        let terminal = AcpTerminalSnapshot::try_from((&self.shared.terminals, &req.terminal_id))?;
         if let Ok(output) = self.shared.processes.transcript(terminal.process_id).await
-            && let Some(SandboxFailure::ApplyFailed(detail)) =
-                SandboxFailure::classify_exit(code, &output)
+            && let Ok(SandboxFailure::ApplyFailed(detail)) =
+                SandboxFailure::try_from((code, output.as_str()))
         {
             return Err(format!("acp: sandbox failed to apply: {detail}"));
         }
-        Ok(WaitForTerminalExitResponse::new(AcpTerminalExit::status(
-            code,
-        )))
+        let status = Option::<TerminalExitStatus>::from(AcpTerminalExit::Exited(code))
+            .unwrap_or_else(TerminalExitStatus::new);
+        Ok(WaitForTerminalExitResponse::new(status))
     }
 
     pub(super) async fn kill(
         &self,
         req: KillTerminalRequest,
     ) -> Result<KillTerminalResponse, String> {
-        let terminal = self.shared.terminals.snapshot(&req.terminal_id)?;
+        let terminal = AcpTerminalSnapshot::try_from((&self.shared.terminals, &req.terminal_id))?;
         self.shared
             .processes
             .kill(terminal.process_id)
@@ -381,7 +388,7 @@ impl AcpTerminalController {
         &self,
         req: ReleaseTerminalRequest,
     ) -> Result<ReleaseTerminalResponse, String> {
-        let terminal = self.shared.terminals.remove(&req.terminal_id)?;
+        let terminal = AcpTerminal::try_from((&self.shared.terminals, &req.terminal_id))?;
         self.shared
             .processes
             .remove(terminal.process_id)

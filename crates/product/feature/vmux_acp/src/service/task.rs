@@ -48,26 +48,38 @@ impl<T: Send + Sync + 'static> Output<T> {
             CompletionWake(notify),
         )
     }
+}
 
-    pub(crate) fn spawn(
-        loan: &Loan,
-        accepted: Accepted,
-        future: impl Future<Output = T> + Send + 'static,
-    ) -> impl Bundle {
+#[derive(Bundle)]
+pub(crate) struct RemoteNativeTask<T: Send + Sync + 'static> {
+    name: Name,
+    output: Output<T>,
+    task: TokioTask,
+    accepted: Accepted,
+    loan: Loan,
+    wake: CompletionWake,
+}
+
+impl<T, F> From<(&Loan, Accepted, F)> for RemoteNativeTask<T>
+where
+    T: Send + Sync + 'static,
+    F: Future<Output = T> + Send + 'static,
+{
+    fn from((loan, accepted, future): (&Loan, Accepted, F)) -> Self {
         let (sender, receiver) = oneshot::channel();
         let task = loan.executor.spawn(async move {
             let result = future.await;
             let _ = sender.send(result);
         });
         let notify = Waker::from(Arc::new(Notify(loan.wake.0.clone())));
-        (
-            Name::new("Remote native IO"),
-            Self(receiver),
-            TokioTask::new(task),
+        Self {
+            name: Name::new("Remote native IO"),
+            output: Output(receiver),
+            task: TokioTask::new(task),
             accepted,
-            loan.clone(),
-            CompletionWake(notify),
-        )
+            loan: loan.clone(),
+            wake: CompletionWake(notify),
+        }
     }
 }
 

@@ -324,7 +324,7 @@ fn deliver(
             if waiter.sid != sid.0 || waiter.agent_id != agent.0 {
                 continue;
             }
-            let managed_mcp_servers = ManagedMcpList::from_resolved(resolved, mcp_scope).0;
+            let managed_mcp_servers = ManagedMcpList::from((resolved, mcp_scope)).0;
             let resolved_env = env_config
                 .as_deref()
                 .cloned()
@@ -357,10 +357,17 @@ fn deliver(
 
 struct ManagedMcpList(Vec<vmux_api::protocol::ManagedMcpServer>);
 
-impl ManagedMcpList {
-    fn from_resolved(
-        resolved: Option<&vmux_tool::McpResolveOutcome>,
-        mcp_scope: Option<&SessionMcpScope>,
+impl
+    From<(
+        Option<&vmux_tool::McpResolveOutcome>,
+        Option<&SessionMcpScope>,
+    )> for ManagedMcpList
+{
+    fn from(
+        (resolved, mcp_scope): (
+            Option<&vmux_tool::McpResolveOutcome>,
+            Option<&SessionMcpScope>,
+        ),
     ) -> Self {
         let servers = resolved.map_or_else(Vec::new, |result| {
             result

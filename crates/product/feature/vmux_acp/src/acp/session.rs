@@ -1,27 +1,17 @@
 use std::path::PathBuf;
 
-use bevy_ecs::prelude::Bundle;
-use tokio::runtime::Handle;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::oneshot;
 use vmux_api::protocol::{AgentAttachment, ApprovalDecision};
 use vmux_api::session::RemoteSession;
 use vmux_process::Runtime as ProcessRuntime;
 
 use super::{
-    AcpSessionRuntime, AcpSessionWake, AcpSessions, AcpWake, ApproveAcpTool, CancelAcpSession,
-    CloseAcpSession, FindAcpSession, ListAcpSessions, SendAcpPrompt, SetAcpConfig, SpawnAcpSession,
+    AcpSessions, ApproveAcpTool, CancelAcpSession, CloseAcpSession, FindAcpSession, SendAcpPrompt,
+    SetAcpConfig, SpawnAcpSession,
 };
 use crate::acp::transport::AcpMcpServers;
 
 impl AcpSessions {
-    pub fn new(runtime: Handle, wake: mpsc::UnboundedSender<()>) -> (Self, impl Bundle) {
-        let waker = AcpWake::waker(wake);
-        let (sessions, receivers) = Self::open_with_waker(waker.clone());
-        (
-            sessions,
-            (AcpSessionRuntime(runtime), AcpSessionWake(waker), receivers),
-        )
-    }
     pub async fn spawn_with_mcp(
         &self,
         spawn: vmux_api::protocol::AcpSpawnWithMcp,
@@ -111,17 +101,6 @@ impl AcpSessions {
             response: Some(response),
         };
         self.cancels.send(request).is_ok() && receiver.await.unwrap_or(false)
-    }
-
-    pub async fn remote_sessions(&self) -> Vec<RemoteSession> {
-        let (response, receiver) = oneshot::channel();
-        let request = ListAcpSessions {
-            response: Some(response),
-        };
-        if self.lists.send(request).is_err() {
-            return Vec::new();
-        }
-        receiver.await.unwrap_or_default()
     }
 
     pub async fn remote_session(&self, sid: String) -> Option<RemoteSession> {

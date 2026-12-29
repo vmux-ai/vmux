@@ -74,13 +74,8 @@ pub(in crate::host) struct Checked {
     revision: u64,
 }
 
-impl Checked {
-    pub(in crate::host) fn new(
-        profile: Entity,
-        path: PathBuf,
-        catalog: Entity,
-        revision: u64,
-    ) -> Self {
+impl From<(Entity, PathBuf, Entity, u64)> for Checked {
+    fn from((profile, path, catalog, revision): (Entity, PathBuf, Entity, u64)) -> Self {
         Self {
             profile,
             path,
@@ -141,7 +136,12 @@ impl
         {
             return Err(());
         }
-        Ok(Self::new(profile, paths.agents(), catalog, state.revision))
+        Ok(Self::from((
+            profile,
+            paths.agents(),
+            catalog,
+            state.revision,
+        )))
     }
 }
 

@@ -66,14 +66,14 @@ impl ProjectionHarness {
         let (processes, _process_runtime) = Runtime::new(wake.clone());
         let (projection, projection_inboxes) =
             AcpProjectionSenders::open_with_waker(crate::acp::AcpWake::waker(wake));
-        let shared = Arc::new(AcpShared::with_projection(
+        let shared = Arc::new(AcpShared::from((
             "s1".into(),
             PathBuf::from("/tmp"),
             ProcessId::default(),
             stream_tx,
             processes,
             projection,
-        ));
+        )));
         let mut app = App::new();
         app.add_plugins(crate::acp::AcpRuntimePlugin);
         let entity = app
@@ -208,11 +208,11 @@ fn safe_vmux_cli_rejects_chaining_subshells_mutations_and_spoofed_paths() {
 #[test]
 fn sandbox_classify_exit_ignores_zero_exit_code() {
     assert_eq!(
-        sandbox::SandboxFailure::classify_exit(Some(0), "sandbox-exec: benign stdout"),
+        sandbox::SandboxFailure::try_from((Some(0), "sandbox-exec: benign stdout")).ok(),
         None
     );
     assert!(matches!(
-        sandbox::SandboxFailure::classify_exit(Some(1), "sandbox-exec: profile error"),
+        sandbox::SandboxFailure::try_from((Some(1), "sandbox-exec: profile error")).ok(),
         Some(sandbox::SandboxFailure::ApplyFailed(_))
     ));
 }
@@ -462,14 +462,14 @@ async fn cancelling_an_unanswered_initialize_drains_without_publishing_a_session
     let (wake, _) = mpsc::unbounded_channel();
     let (processes, _process_runtime) = Runtime::new(wake);
     let (projection, _receiver, _wake) = AcpProjectionSenders::open_test();
-    let shared = Arc::new(AcpShared::with_projection(
+    let shared = Arc::new(AcpShared::from((
         "cancel-initialize".into(),
         directory.path().to_path_buf(),
         ProcessId::default(),
         stream,
         processes,
         projection,
-    ));
+    )));
     let (_prompt_tx, prompts) = mpsc::unbounded_channel();
     let (_approval_tx, approvals) = mpsc::unbounded_channel();
     let (_config_tx, configs) = mpsc::unbounded_channel();

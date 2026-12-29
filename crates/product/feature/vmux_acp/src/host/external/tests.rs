@@ -113,7 +113,7 @@ impl QueuedCatalogFixture {
             ))
             .id();
         let catalog = app.world_mut().spawn_empty().id();
-        let snapshot = Checked::new(profile, paths.agents(), catalog, 1);
+        let snapshot = Checked::from((profile, paths.agents(), catalog, 1));
         for index in 0..CATALOG_CONCURRENCY {
             let id = format!("blocker-{index}");
             let agent = app

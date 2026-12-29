@@ -1,4 +1,4 @@
-use super::super::sandbox::{SandboxFailure, TerminalSandbox};
+use super::super::sandbox::{SandboxFailure, SandboxWrapped, TerminalSandbox};
 use super::super::terminal::{AcpTerminalController, AcpTerminalLauncher};
 use super::*;
 #[cfg(target_os = "macos")]
@@ -160,7 +160,14 @@ fn workspace_change_rebinds_runtime_file_operations() {
         original.path(),
     )
     .unwrap();
-    shared.publish_workspace_change(&workspace);
+    shared.set_cwd(workspace.working_directory.clone());
+    shared.emit(ServiceMessage::Shared(SharedEvent::AcpWorkspaceChanged {
+        sid: shared.sid.clone(),
+        name: workspace.name.clone(),
+        branch: workspace.revision.clone(),
+        cwd: workspace.working_directory.to_string_lossy().into_owned(),
+        workspace_cwd: workspace.project_directory.to_string_lossy().into_owned(),
+    }));
 
     let worktree = worktree.canonicalize().unwrap();
     assert_eq!(shared.cwd(), worktree);
@@ -178,16 +185,16 @@ fn workspace_change_rebinds_runtime_file_operations() {
 #[test]
 fn a_dropped_exit_is_recovered_from_the_manager() {
     assert!(matches!(
-        AcpTerminalExit::recovered(Some(Some(7))),
-        Some(AcpTerminalExit::Exited(Some(7)))
+        AcpTerminalExit::try_from(Some(Some(7))),
+        Ok(AcpTerminalExit::Exited(Some(7)))
     ));
     assert!(matches!(
-        AcpTerminalExit::recovered(None),
-        Some(AcpTerminalExit::Removed)
+        AcpTerminalExit::try_from(None),
+        Ok(AcpTerminalExit::Removed)
     ));
 
     assert!(
-        AcpTerminalExit::recovered(Some(None)).is_none(),
+        AcpTerminalExit::try_from(Some(None)).is_err(),
         "a child that is still running has an exit still to come, so waiting is correct"
     );
 }
@@ -700,7 +707,7 @@ fn terminal_cleanup_guard_removes_processes_when_dropped_on_cancel() {
 fn sandbox_policy_passes_writable_roots_via_params_without_interpolating_quotes_or_parens() {
     let hostile = PathBuf::from(r#"/tmp/dir-"(allow network*)"-tail"#);
     let tmp = PathBuf::from(r#"/tmp/tmp-'(allow file-write*)'"#);
-    let sandbox = TerminalSandbox::new(hostile.clone(), Some(tmp.clone()));
+    let sandbox = TerminalSandbox::from((hostile.clone(), Some(tmp.clone())));
     let profile = crate::platform::seatbelt::SeatbeltProfile(&sandbox.writable_roots);
     let policy = profile.policy();
 
@@ -726,9 +733,9 @@ fn sandbox_policy_passes_writable_roots_via_params_without_interpolating_quotes_
             .any(|pair| pair[0] == "-D" && pair[1] == format!("WRITABLE_ROOT_1={}", tmp.display()))
     );
 
-    let wrapped = sandbox
-        .wrap("/bin/echo".to_string(), vec!["hi".to_string()])
-        .expect("wrap");
+    let wrapped =
+        SandboxWrapped::try_from((&sandbox, "/bin/echo".to_string(), vec!["hi".to_string()]))
+            .expect("wrap");
     #[cfg(target_os = "macos")]
     {
         assert_eq!(wrapped.command, "/usr/bin/sandbox-exec");
@@ -744,21 +751,21 @@ fn sandbox_policy_passes_writable_roots_via_params_without_interpolating_quotes_
 #[test]
 fn sandbox_failure_distinguishes_apply_error_from_policy_denial() {
     assert!(matches!(
-        SandboxFailure::classify_exit(
+        SandboxFailure::try_from((
             Some(71),
             "sandbox-exec: sandbox_apply: Operation not permitted\r\n"
-        ),
-        Some(SandboxFailure::ApplyFailed(detail)) if detail.contains("sandbox_apply")
+        )),
+        Ok(SandboxFailure::ApplyFailed(detail)) if detail.contains("sandbox_apply")
     ));
     assert!(matches!(
-        SandboxFailure::classify_exit(Some(65), "sandbox-exec: line 1: syntax error\n"),
-        Some(SandboxFailure::ApplyFailed(_))
+        SandboxFailure::try_from((Some(65), "sandbox-exec: line 1: syntax error\n")),
+        Ok(SandboxFailure::ApplyFailed(_))
     ));
     assert!(matches!(
-        SandboxFailure::classify_exit(Some(1), "/bin/sh: /etc/hosts: Operation not permitted\n"),
-        Some(SandboxFailure::PolicyDenied(_))
+        SandboxFailure::try_from((Some(1), "/bin/sh: /etc/hosts: Operation not permitted\n")),
+        Ok(SandboxFailure::PolicyDenied(_))
     ));
-    assert_eq!(SandboxFailure::classify_exit(Some(0), "ok"), None);
+    assert_eq!(SandboxFailure::try_from((Some(0), "ok")).ok(), None);
 }
 
 #[cfg(target_os = "macos")]
@@ -851,8 +858,11 @@ fn acp_terminal_sandbox_denies_write_outside_cwd_and_network() {
             .await
             .expect("denied write output");
         assert!(matches!(
-            SandboxFailure::classify_exit(write_wait.exit_status.exit_code.map(|c| c as i32), &write_out.output),
-            Some(SandboxFailure::PolicyDenied(_))
+            SandboxFailure::try_from((
+                write_wait.exit_status.exit_code.map(|c| c as i32),
+                write_out.output.as_str()
+            )),
+            Ok(SandboxFailure::PolicyDenied(_))
         ));
 
         let net_created = launcher
@@ -887,8 +897,11 @@ fn acp_terminal_sandbox_denies_write_outside_cwd_and_network() {
             .await
             .expect("net output");
         assert!(matches!(
-            SandboxFailure::classify_exit(net_wait.exit_status.exit_code.map(|c| c as i32), &net_out.output),
-            Some(SandboxFailure::PolicyDenied(_))
+            SandboxFailure::try_from((
+                net_wait.exit_status.exit_code.map(|c| c as i32),
+                net_out.output.as_str()
+            )),
+            Ok(SandboxFailure::PolicyDenied(_))
         ));
         drop(listener);
     });
