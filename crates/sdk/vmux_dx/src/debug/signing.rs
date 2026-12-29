@@ -14,9 +14,12 @@ use crate::debug::jobs::CaptureOutput;
 use crate::debug::jobs::CopyFile;
 use crate::debug::jobs::CreateDirectory;
 use crate::execution::Failure;
+use crate::project_config::DxProjectConfig;
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
+use std::ffi::OsString;
+use std::path::PathBuf;
 use vmux_ecs::JobWake;
 
 pub(super) struct SigningPlugin;
@@ -274,6 +277,18 @@ fn sign_bundle(
                 continue;
             }
         };
+        let entitlements: PathBuf = DxProjectConfig::load(&checkout.root)
+            .ok()
+            .and_then(|c| c.targets.desktop)
+            .and_then(|d| {
+                let name = request.path.file_name()?.to_str()?;
+                d.helpers
+                    .into_iter()
+                    .find(|h| h.bin == name)
+                    .and_then(|h| h.entitlements)
+                    .map(|p| checkout.root.join(p))
+            })
+            .unwrap_or_else(|| product.value("VMUX_HOST_DEV_ENTITLEMENTS").into());
         let mut arguments = vec![
             "--force".into(),
             "--sign".into(),
@@ -281,9 +296,7 @@ fn sign_bundle(
             "--options".into(),
             "runtime".into(),
             "--entitlements".into(),
-            super::requests::SignatureEntitlements::from((request, checkout, &product))
-                .0
-                .into_os_string(),
+            entitlements.into_os_string(),
         ];
         if let Some(keychain) = settings.0.get("CODESIGN_KEYCHAIN") {
             arguments.extend(["--keychain".into(), keychain.to_owned()]);
@@ -334,77 +347,79 @@ fn signature_format(
     mut commands: Commands,
 ) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
-        if !matches!(*phase, SignaturePhase::Format) {
+        if !matches!(*phase, SignaturePhase::Format) || facts.pending(entity) {
             continue;
         }
-
         let Signature {
             path, identifier, ..
         } = request;
-        if facts.pending(entity) {
-            continue;
-        }
-        let previous_phase = *phase;
-        let product = match settings.0.product(&checkout.root) {
-            Ok(product) => product,
-            Err(error) => {
-                commands
-                    .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
-                continue;
-            }
-        };
-
         let Some(format) = facts.text::<FormatSlot>(entity) else {
             continue;
         };
-        if !format.contains("Mach-O") {
-            commands.entity(entity).insert(Failed(Failure::message(
-                "Cannot sign a non-Mach-O development binary",
-            )));
-            continue;
-        }
-        let identity = match settings.0.required("APPLE_SIGNING_IDENTITY") {
-            Ok(identity) => identity,
-            Err(error) => {
+        let args = (|| -> Result<Vec<OsString>, String> {
+            let product = settings
+                .0
+                .product(&checkout.root)
+                .map_err(|e| e.to_string())?;
+            if !format.contains("Mach-O") {
+                return Err("Cannot sign a non-Mach-O development binary".into());
+            }
+            let identity = settings
+                .0
+                .required("APPLE_SIGNING_IDENTITY")
+                .map_err(|e| e.to_string())?;
+            let id = identifier
+                .as_deref()
+                .ok_or_else(|| "Missing signing identifier for development binary".to_string())?;
+            let ent: PathBuf = DxProjectConfig::load(&checkout.root)
+                .ok()
+                .and_then(|c| c.targets.desktop)
+                .and_then(|d| {
+                    let name = request.path.file_name()?.to_str()?;
+                    let h = d.helpers.into_iter().find(|h| h.bin == name)?;
+                    h.entitlements.map(|p| checkout.root.join(p))
+                })
+                .unwrap_or_else(|| product.value("VMUX_HOST_DEV_ENTITLEMENTS").into());
+            let mut args = vec![
+                "--force".into(),
+                "--sign".into(),
+                identity.to_owned(),
+                "--options".into(),
+                "runtime".into(),
+                "--entitlements".into(),
+                ent.into_os_string(),
+            ];
+            if let Some(keychain) = settings.0.get("CODESIGN_KEYCHAIN") {
+                args.extend(["--keychain".into(), keychain.to_owned()]);
+            }
+            args.extend(["--identifier".into(), id.into(), path.as_os_str().into()]);
+            Ok(args)
+        })();
+        let arguments = match args {
+            Ok(arguments) => arguments,
+            Err(message) => {
                 commands
                     .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
+                    .insert(Failed(Failure::message(message)));
                 continue;
             }
         };
-        let mut arguments = vec![
-            "--force".into(),
-            "--sign".into(),
-            identity.to_owned(),
-            "--options".into(),
-            "runtime".into(),
-            "--entitlements".into(),
-            super::requests::SignatureEntitlements::from((request, checkout, &product))
-                .0
-                .into_os_string(),
-        ];
-        if let Some(keychain) = settings.0.get("CODESIGN_KEYCHAIN") {
-            arguments.extend(["--keychain".into(), keychain.to_owned()]);
-        }
-        let Some(identifier) = identifier.as_ref() else {
-            commands.entity(entity).insert(Failed(Failure::message(
-                "Missing signing identifier for development binary",
-            )));
-            continue;
-        };
-        arguments.extend([
-            "--identifier".into(),
-            identifier.as_str().into(),
+        let sign_job =
+            CaptureOutput::new(&settings.0, &checkout.root, "codesign".into(), arguments);
+        let verify_args = vec![
+            "--verify".into(),
+            "--strict".into(),
             path.as_os_str().into(),
-        ]);
+        ];
+        let verify_job =
+            CaptureOutput::new(&settings.0, &checkout.root, "codesign".into(), verify_args);
         let previous = Some(
             commands
                 .spawn(IoRequest::from((
                     &mut *sequence,
                     entity,
                     None,
-                    CaptureOutput::new(&settings.0, &checkout.root, "codesign".into(), arguments),
+                    sign_job,
                     (),
                 )))
                 .id(),
@@ -413,22 +428,10 @@ fn signature_format(
             &mut *sequence,
             entity,
             previous,
-            CaptureOutput::new(
-                &settings.0,
-                &checkout.root,
-                "codesign".into(),
-                vec![
-                    "--verify".into(),
-                    "--strict".into(),
-                    path.as_os_str().into(),
-                ],
-            ),
+            verify_job,
             (),
         )));
         *phase = SignaturePhase::Refresh;
-
-        if *phase != previous_phase {
-            wake.0.wake_by_ref();
-        }
+        wake.0.wake_by_ref();
     }
 }

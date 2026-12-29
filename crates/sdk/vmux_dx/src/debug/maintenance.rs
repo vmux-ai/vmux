@@ -28,20 +28,41 @@ use crate::debug::jobs::PathMetadata;
 use crate::debug::jobs::ReadDirectory;
 use crate::debug::jobs::RemoveFile;
 use crate::execution::Failure;
+use crate::project_config::DxProjectConfig;
+use crate::repository::CheckoutDirectory;
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
+use std::path::PathBuf;
 use vmux_ecs::Order;
+
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum MaintenanceStep {
+    Cleanup,
+    Sign,
+}
 
 pub(super) struct MaintenancePlugin;
 
 impl bevy_app::Plugin for MaintenancePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
-            (capacity, clear_start, clear_finish, sign)
+            (MaintenanceStep::Cleanup, MaintenanceStep::Sign)
                 .chain()
                 .in_set(DecideStep::Maintenance),
+        )
+        .add_systems(
+            Update,
+            (capacity, clear_start, clear_finish)
+                .chain()
+                .in_set(MaintenanceStep::Cleanup),
+        )
+        .add_systems(
+            Update,
+            (sign_start, sign_finish)
+                .chain()
+                .in_set(MaintenanceStep::Sign),
         );
     }
 }
@@ -158,19 +179,17 @@ fn clear_start(
         if *phase != ClearPhase::Start || facts.pending(entity) {
             continue;
         }
-        let Ok(config) =
-            crate::project_config::DxProjectConfig::load(&checkout.root).map_err(|error| {
-                commands
-                    .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
-            })
-        else {
+        let Ok(config) = DxProjectConfig::load(&checkout.root).map_err(|error| {
+            commands
+                .entity(entity)
+                .insert(Failed(Failure::message(error.to_string())));
+        }) else {
             continue;
         };
         let alias = if config.targets.uses_macos_app_bundle() {
             match settings.0.product(&checkout.root) {
                 Ok(product) => Some(
-                    crate::repository::CheckoutDirectory::from((checkout, "release"))
+                    CheckoutDirectory::from((checkout, "release"))
                         .0
                         .join(format!("{} Dev.app", product.value("VMUX_HOST_NAME"))),
                 ),
@@ -184,7 +203,7 @@ fn clear_start(
         } else {
             None
         };
-        let debug = crate::repository::CheckoutDirectory::from((checkout, "debug")).0;
+        let debug = CheckoutDirectory::from((checkout, "debug")).0;
         let previous = Some(
             commands
                 .spawn(IoRequest::from((
@@ -248,19 +267,17 @@ fn clear_finish(
             continue;
         }
         let mut previous = None;
-        let Ok(config) =
-            crate::project_config::DxProjectConfig::load(&checkout.root).map_err(|error| {
-                commands
-                    .entity(entity)
-                    .insert(Failed(Failure::message(error.to_string())));
-            })
-        else {
+        let Ok(config) = DxProjectConfig::load(&checkout.root).map_err(|error| {
+            commands
+                .entity(entity)
+                .insert(Failed(Failure::message(error.to_string())));
+        }) else {
             continue;
         };
         let alias = if config.targets.uses_macos_app_bundle() {
             match settings.0.product(&checkout.root) {
                 Ok(product) => Some(
-                    crate::repository::CheckoutDirectory::from((checkout, "release"))
+                    CheckoutDirectory::from((checkout, "release"))
                         .0
                         .join(format!("{} Dev.app", product.value("VMUX_HOST_NAME"))),
                 ),
@@ -282,7 +299,7 @@ fn clear_finish(
                         entity,
                         previous,
                         RemoveFile(
-                            crate::repository::CheckoutDirectory::from((checkout, "debug"))
+                            CheckoutDirectory::from((checkout, "debug"))
                                 .0
                                 .join(".vmux-dev-ready"),
                         ),
@@ -327,72 +344,131 @@ fn clear_finish(
     }
 }
 
-fn sign(
+fn sign_start(
     mut requests: Query<
         super::queries::RequestRow<super::requests::Sign, SignPhase>,
         super::queries::ActiveRequest,
     >,
     roots: Query<&Root>,
-    children: Query<(&ChildOf, Option<&Complete>, Option<&Failed>), With<Sources>>,
     mut commands: Commands,
 ) {
     for (entity, _, checkout, settings, mut phase, _) in &mut requests {
-        if *phase == SignPhase::Start {
-            let items =
-                match super::requests::DevSignatureTargets::try_from((checkout, &settings.0)) {
-                    Ok(super::requests::DevSignatureTargets(items)) => items,
-                    Err(error) => {
-                        commands
-                            .entity(entity)
-                            .insert(Failed(Failure::message(error.to_string())));
-                        continue;
-                    }
-                };
-            let Ok(root) = roots.get(entity) else {
+        if *phase != SignPhase::Start {
+            continue;
+        }
+        let items = (|| -> crate::Result<Vec<(PathBuf, String, Option<PathBuf>)>> {
+            let product = settings.0.product(&checkout.root)?;
+            let config = DxProjectConfig::load(&checkout.root)?;
+            let debug_dir = CheckoutDirectory::from((checkout, "debug")).0;
+            let bundle_id = product.value("VMUX_HOST_BUNDLE_ID");
+            let mut items = Vec::new();
+            if let Some(cef) = config.packaging.as_ref().and_then(|p| p.cef.as_ref()) {
+                let fw = settings
+                    .0
+                    .get("CEF_FRAMEWORK_DIR")
+                    .map(PathBuf::from)
+                    .or_else(|| {
+                        settings.0.get("HOME").map(|h| {
+                            PathBuf::from(h)
+                                .join(".local/share/Chromium Embedded Framework.framework")
+                        })
+                    })
+                    .ok_or("Missing HOME")?;
+                let slug = cef.helper_bin.replace('_', "-");
+                items.push((
+                    fw.join("Libraries").join(&cef.helper_bin),
+                    format!("{bundle_id}.dev.helper.{slug}"),
+                    None,
+                ));
+            }
+            let desktop_bin = config.targets.desktop_bin(&config.project.name);
+            items.push((
+                debug_dir.join(desktop_bin),
+                format!("{bundle_id}.dev"),
+                None,
+            ));
+            let ns = product.value("VMUX_HOST_NAMESPACE");
+            for h in config
+                .targets
+                .desktop
+                .iter()
+                .flat_map(|d| d.helpers.iter())
+                .filter(|h| h.bundle_id_suffix.is_some())
+            {
+                let suffix = h.bundle_id_suffix.as_deref().unwrap_or_default();
+                let ent = h.entitlements.as_deref().map(|p| checkout.root.join(p));
+                items.push((debug_dir.join(&h.bin), format!("{ns}.dev.{suffix}"), ent));
+            }
+            Ok(items)
+        })();
+        let items = match items {
+            Ok(items) => items,
+            Err(e) => {
+                commands
+                    .entity(entity)
+                    .insert(Failed(Failure::message(e.to_string())));
                 continue;
+            }
+        };
+        let Ok(root) = roots.get(entity) else {
+            continue;
+        };
+        for (path, identifier, entitlements) in items {
+            let sig = Signature {
+                path: path.clone(),
+                binary: path.clone(),
+                stamp: path.with_extension("dev-signed"),
+                identifier: Some(identifier.clone()),
+                suffix: format!("\n{identifier}"),
             };
-            for (path, identifier, entitlements) in items {
-                let signature = commands
-                    .spawn((
-                        Signature {
-                            path: path.clone(),
-                            binary: path.clone(),
-                            stamp: path.with_extension("dev-signed"),
-                            identifier: Some(identifier.clone()),
-                            suffix: format!("\n{identifier}"),
-                        },
-                        checkout.clone(),
-                        settings.clone(),
-                        Root(root.0),
-                        SignaturePhase::Start,
-                        Sequence(0),
-                        Sources,
-                        Owner(entity),
-                        ChildOf(entity),
-                    ))
-                    .id();
-                if let Some(entitlements) = entitlements {
-                    commands.spawn((Input(entitlements), Order(1), ChildOf(signature)));
-                }
-                commands.spawn((Input(path), Order(0), ChildOf(signature)));
+            let signature = commands
+                .spawn((
+                    sig,
+                    checkout.clone(),
+                    settings.clone(),
+                    Root(root.0),
+                    SignaturePhase::Start,
+                    Sequence(0),
+                    Sources,
+                    Owner(entity),
+                    ChildOf(entity),
+                ))
+                .id();
+            if let Some(ent) = entitlements {
+                commands.spawn((Input(ent), Order(1), ChildOf(signature)));
             }
-            *phase = SignPhase::Waiting;
-        } else {
-            let mut pending = false;
-            for (parent, complete, failed) in &children {
-                if parent.parent() != entity {
-                    continue;
-                }
-                if let Some(failed) = failed {
-                    commands.entity(entity).insert(failed.clone());
-                    pending = true;
-                    break;
-                }
-                pending |= complete.is_none();
+            commands.spawn((Input(path), Order(0), ChildOf(signature)));
+        }
+        *phase = SignPhase::Waiting;
+    }
+}
+
+fn sign_finish(
+    requests: Query<
+        super::queries::RequestRow<super::requests::Sign, SignPhase>,
+        super::queries::ActiveRequest,
+    >,
+    children: Query<(&ChildOf, Option<&Complete>, Option<&Failed>), With<Sources>>,
+    mut commands: Commands,
+) {
+    for (entity, _, _, _, phase, _) in &requests {
+        if *phase == SignPhase::Start {
+            continue;
+        }
+        let mut pending = false;
+        for (parent, complete, failed) in &children {
+            if parent.parent() != entity {
+                continue;
             }
-            if !pending {
-                commands.entity(entity).insert(Complete);
+            if let Some(failed) = failed {
+                commands.entity(entity).insert(failed.clone());
+                pending = true;
+                break;
             }
+            pending |= complete.is_none();
+        }
+        if !pending {
+            commands.entity(entity).insert(Complete);
         }
     }
 }

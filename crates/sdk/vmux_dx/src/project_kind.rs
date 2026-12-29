@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::path::{Path, PathBuf};
 
 use crate::Result;
@@ -43,9 +44,32 @@ impl ProjectKind {
                         root: ancestor.to_path_buf(),
                     });
                 }
-                return Ok(Self::from_app_config(ancestor, &config));
+                let tailwind = TailwindPlan::detect(ancestor, false);
+                let has_ui = tailwind.is_some()
+                    || !config.assets.tailwind.is_empty()
+                    || MaybeManifest::try_from(ancestor)
+                        .ok()
+                        .and_then(|manifest| manifest.0)
+                        .is_some_and(|manifest| ManifestHasUi::from(&manifest).0);
+                let package = config
+                    .targets
+                    .desktop_package(&config.project.name)
+                    .to_owned();
+                let bin = config
+                    .targets
+                    .desktop
+                    .as_ref()
+                    .and_then(|target| target.bin.clone())
+                    .filter(|name| name != &package);
+                return Ok(Self::ExternalVmuxApp {
+                    root: ancestor.to_path_buf(),
+                    package,
+                    bin,
+                    has_ui,
+                    tailwind,
+                });
             }
-            if let Some(app) = ParsedManifest::detect(ancestor)? {
+            if let Some(app) = DetectedExternalApp::try_from(ancestor)?.0 {
                 return Ok(app);
             }
         }
@@ -56,16 +80,15 @@ impl ProjectKind {
         .into())
     }
 
-    pub fn is_monorepo_root(dir: &Path) -> bool {
-        ProjectConfigLoader::is_workspace_manifest(dir)
-    }
-
     pub fn is_external_root(dir: &Path) -> bool {
-        if Self::is_monorepo_root(dir) {
+        if ProjectConfigLoader::is_workspace_manifest(dir) {
             return false;
         }
         ProjectConfigLoader::has_manifest(dir)
-            || ParsedManifest::detect(dir).ok().flatten().is_some()
+            || DetectedExternalApp::try_from(dir)
+                .ok()
+                .and_then(|detected| detected.0)
+                .is_some()
     }
 
     pub fn root(&self) -> &Path {
@@ -77,42 +100,45 @@ impl ProjectKind {
     pub fn declared_features(&self) -> Vec<String> {
         match self {
             Self::VmuxMonorepo { .. } => Vec::new(),
-            Self::ExternalVmuxApp { root, .. } => ManifestMetadata(root).declared_features(),
+            Self::ExternalVmuxApp { root, .. } => {
+                let Ok(MaybeManifest(Some(manifest))) = MaybeManifest::try_from(root.as_path())
+                else {
+                    return Vec::new();
+                };
+                manifest
+                    .table
+                    .get("features")
+                    .and_then(toml::Value::as_table)
+                    .map(|features| features.keys().cloned().collect())
+                    .unwrap_or_default()
+            }
         }
     }
+}
 
-    pub fn has_packager_config(&self) -> bool {
-        let root = self.root();
-        ReadSymlinkMetadata::try_from(root.join("Packager.toml"))
-            .is_ok_and(|metadata| metadata.0.is_file() && !metadata.0.file_type().is_symlink())
-            || ManifestMetadata(root).has_packager_metadata()
-    }
+#[cfg(feature = "package")]
+pub(crate) struct PackagerConfigPresent(pub(crate) bool);
 
-    fn from_app_config(root: &Path, config: &DxProjectConfig) -> Self {
-        let tailwind = TailwindPlan::detect(root, false);
-        let has_ui = tailwind.is_some()
-            || !config.assets.tailwind.is_empty()
-            || ParsedManifest::load(root)
-                .ok()
-                .flatten()
-                .is_some_and(|m| ParsedManifest::tables_have_ui(&m.dependency_tables()));
-        let package = config
-            .targets
-            .desktop_package(&config.project.name)
-            .to_owned();
-        let bin = config
-            .targets
-            .desktop
-            .as_ref()
-            .and_then(|target| target.bin.clone())
-            .filter(|name| name != &package);
-        Self::ExternalVmuxApp {
-            root: root.to_path_buf(),
-            package,
-            bin,
-            has_ui,
-            tailwind,
+#[cfg(feature = "package")]
+impl From<&Path> for PackagerConfigPresent {
+    fn from(root: &Path) -> Self {
+        let has_file = ReadSymlinkMetadata::try_from(root.join("Packager.toml"))
+            .is_ok_and(|metadata| metadata.0.is_file() && !metadata.0.file_type().is_symlink());
+        if has_file {
+            return Self(true);
         }
+        let has_metadata = MaybeManifest::try_from(root)
+            .ok()
+            .and_then(|manifest| manifest.0)
+            .is_some_and(|manifest| {
+                manifest
+                    .table
+                    .get("package")
+                    .and_then(|value| value.get("metadata"))
+                    .and_then(|value| value.get("packager"))
+                    .is_some()
+            });
+        Self(has_metadata)
     }
 }
 
@@ -120,46 +146,109 @@ struct ParsedManifest {
     table: toml::Table,
 }
 
-impl ParsedManifest {
-    fn load(dir: &Path) -> Result<Option<Self>> {
+struct MaybeManifest(Option<ParsedManifest>);
+
+impl TryFrom<&Path> for MaybeManifest {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(dir: &Path) -> Result<Self> {
         let path = dir.join("Cargo.toml");
         if !ReadSymlinkMetadata::try_from(path.clone())
             .is_ok_and(|metadata| metadata.0.is_file() && !metadata.0.file_type().is_symlink())
         {
-            return Ok(None);
+            return Ok(Self(None));
         }
         let source =
             vmux_path::BoundedFile::read_following_symlinks_to_string(&path, 16 * 1024 * 1024)
                 .map_err(|error| format!("Cannot read {}: {error}", path.display()))?;
         let table: toml::Table = toml::from_str(&source)
             .map_err(|error| format!("Invalid {}: {error}", path.display()))?;
-        Ok(Some(Self { table }))
+        Ok(Self(Some(ParsedManifest { table })))
     }
+}
 
-    fn detect(dir: &Path) -> Result<Option<ProjectKind>> {
-        let Some(manifest) = Self::load(dir)? else {
-            return Ok(None);
+struct ManifestHasUi(bool);
+
+impl From<&ParsedManifest> for ManifestHasUi {
+    fn from(manifest: &ParsedManifest) -> Self {
+        let mut tables = Vec::new();
+        for key in ["dependencies", "dev-dependencies"] {
+            if let Some(table) = manifest.table.get(key).and_then(toml::Value::as_table) {
+                tables.push(table);
+            }
+        }
+        if let Some(targets) = manifest.table.get("target").and_then(toml::Value::as_table) {
+            for target in targets.values() {
+                if let Some(table) = target.get("dependencies").and_then(toml::Value::as_table) {
+                    tables.push(table);
+                }
+            }
+        }
+        let has_ui = tables.iter().any(|table| {
+            table.contains_key("dioxus")
+                || table.contains_key("vmux_ui")
+                || ["vmux_sdk", "vmux_app"].into_iter().any(|dep| {
+                    table
+                        .get(dep)
+                        .and_then(|value| value.get("features"))
+                        .and_then(toml::Value::as_array)
+                        .is_some_and(|features| {
+                            features
+                                .iter()
+                                .any(|f| f.as_str().is_some_and(|name| UI_FEATURES.contains(&name)))
+                        })
+                })
+        });
+        Self(has_ui)
+    }
+}
+
+struct DetectedExternalApp(Option<ProjectKind>);
+
+impl TryFrom<&Path> for DetectedExternalApp {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(dir: &Path) -> Result<Self> {
+        let Some(manifest) = MaybeManifest::try_from(dir)?.0 else {
+            return Ok(Self(None));
         };
         let Some(package) = manifest
             .table
             .get("package")
-            .and_then(|v| v.get("name"))
+            .and_then(|value| value.get("name"))
             .and_then(toml::Value::as_str)
             .map(str::to_owned)
         else {
-            return Ok(None);
+            return Ok(Self(None));
         };
-        let has_metadata = manifest.has_vmux_metadata();
-        let deps = manifest.dependency_tables();
+        let has_metadata = manifest
+            .table
+            .get("package")
+            .and_then(|value| value.get("metadata"))
+            .and_then(|value| value.get("vmux"))
+            .is_some();
+        let mut tables = Vec::new();
+        for key in ["dependencies", "dev-dependencies"] {
+            if let Some(table) = manifest.table.get(key).and_then(toml::Value::as_table) {
+                tables.push(table);
+            }
+        }
+        if let Some(targets) = manifest.table.get("target").and_then(toml::Value::as_table) {
+            for target in targets.values() {
+                if let Some(table) = target.get("dependencies").and_then(toml::Value::as_table) {
+                    tables.push(table);
+                }
+            }
+        }
         if !has_metadata
-            && !deps
+            && !tables
                 .iter()
-                .any(|t| t.contains_key("vmux_sdk") || t.contains_key("vmux_app"))
+                .any(|table| table.contains_key("vmux_sdk") || table.contains_key("vmux_app"))
         {
-            return Ok(None);
+            return Ok(Self(None));
         }
         let tailwind = TailwindPlan::detect(dir, false);
-        let has_ui = tailwind.is_some() || Self::tables_have_ui(&deps);
+        let has_ui = tailwind.is_some() || ManifestHasUi::from(&manifest).0;
         let bin = manifest
             .table
             .get("bin")
@@ -168,83 +257,13 @@ impl ParsedManifest {
             .and_then(|first| first.get("name"))
             .and_then(toml::Value::as_str)
             .map(str::to_owned);
-        Ok(Some(ProjectKind::ExternalVmuxApp {
+        Ok(Self(Some(ProjectKind::ExternalVmuxApp {
             root: dir.to_path_buf(),
             package,
             bin,
             has_ui,
             tailwind,
-        }))
-    }
-
-    fn has_vmux_metadata(&self) -> bool {
-        self.table
-            .get("package")
-            .and_then(|v| v.get("metadata"))
-            .and_then(|v| v.get("vmux"))
-            .is_some()
-    }
-
-    fn dependency_tables(&self) -> Vec<&toml::Table> {
-        let mut tables = Vec::new();
-        for key in ["dependencies", "dev-dependencies"] {
-            if let Some(t) = self.table.get(key).and_then(toml::Value::as_table) {
-                tables.push(t);
-            }
-        }
-        if let Some(targets) = self.table.get("target").and_then(toml::Value::as_table) {
-            for target in targets.values() {
-                if let Some(t) = target.get("dependencies").and_then(toml::Value::as_table) {
-                    tables.push(t);
-                }
-            }
-        }
-        tables
-    }
-
-    fn tables_have_ui(tables: &[&toml::Table]) -> bool {
-        tables.iter().any(|table| {
-            table.contains_key("dioxus")
-                || table.contains_key("vmux_ui")
-                || ["vmux_sdk", "vmux_app"].into_iter().any(|dep| {
-                    table
-                        .get(dep)
-                        .and_then(|v| v.get("features"))
-                        .and_then(toml::Value::as_array)
-                        .is_some_and(|fs| {
-                            fs.iter()
-                                .any(|f| f.as_str().is_some_and(|n| UI_FEATURES.contains(&n)))
-                        })
-                })
-        })
-    }
-}
-
-struct ManifestMetadata<'a>(&'a Path);
-
-impl ManifestMetadata<'_> {
-    fn declared_features(&self) -> Vec<String> {
-        let Ok(Some(m)) = ParsedManifest::load(self.0) else {
-            return Vec::new();
-        };
-        m.table
-            .get("features")
-            .and_then(toml::Value::as_table)
-            .map(|f| f.keys().cloned().collect())
-            .unwrap_or_default()
-    }
-
-    fn has_packager_metadata(&self) -> bool {
-        ParsedManifest::load(self.0)
-            .ok()
-            .flatten()
-            .is_some_and(|m| {
-                m.table
-                    .get("package")
-                    .and_then(|v| v.get("metadata"))
-                    .and_then(|v| v.get("packager"))
-                    .is_some()
-            })
+        })))
     }
 }
 

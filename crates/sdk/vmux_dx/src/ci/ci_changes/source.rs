@@ -4,7 +4,7 @@ use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{Attribute, Expr, ImplItem, Item, Meta, Token, TraitItem};
 
-use super::condition::{Condition, PlatformMeta};
+use super::condition::{ConditionEvaluation, PlatformMeta, PortableCondition};
 use crate::Result;
 
 pub(super) struct Source {
@@ -20,7 +20,7 @@ impl Source {
             .map_err(|error| error.to_string())?;
         let file: syn::File = syn::parse2(tokens.clone())?;
         let mut collector = Collector::default();
-        collector.inspect(&file.attrs, file.span());
+        collector.extend([(file.attrs.as_slice(), file.span())]);
         collector.visit_file(&file);
         Ok(Self {
             tokens,
@@ -30,12 +30,18 @@ impl Source {
     }
 
     pub(super) fn changed(&self, other: &Self) -> bool {
-        self.filtered(&self.excluded, false) != other.filtered(&other.excluded, false)
-            || self.filtered(&self.platform, true) != other.filtered(&other.platform, true)
-    }
-
-    fn filtered(&self, ranges: &[Range], retain: bool) -> String {
-        Range::filter(self.tokens.clone(), ranges, retain).to_string()
+        FilteredTokens::from((self.tokens.clone(), self.excluded.as_slice(), false))
+            .0
+            .to_string()
+            != FilteredTokens::from((other.tokens.clone(), other.excluded.as_slice(), false))
+                .0
+                .to_string()
+            || FilteredTokens::from((self.tokens.clone(), self.platform.as_slice(), true))
+                .0
+                .to_string()
+                != FilteredTokens::from((other.tokens.clone(), other.platform.as_slice(), true))
+                    .0
+                    .to_string()
     }
 }
 
@@ -44,22 +50,25 @@ struct Range {
     end: LineColumn,
 }
 
-impl Range {
-    fn of(span: Span) -> Self {
+impl From<Span> for Range {
+    fn from(span: Span) -> Self {
         Self {
             start: span.start(),
             end: span.end(),
         }
     }
+}
 
-    fn contains(&self, span: Span) -> bool {
-        self.start <= span.start() && span.end() <= self.end
-    }
+struct FilteredTokens(TokenStream);
 
-    fn filter(tokens: TokenStream, ranges: &[Self], retain: bool) -> TokenStream {
+impl From<(TokenStream, &[Range], bool)> for FilteredTokens {
+    fn from((tokens, ranges, retain): (TokenStream, &[Range], bool)) -> Self {
         let mut result = TokenStream::new();
         for token in tokens {
-            let included = ranges.iter().any(|range| range.contains(token.span()));
+            let span = token.span();
+            let included = ranges
+                .iter()
+                .any(|range| range.start <= span.start() && span.end() <= range.end);
             if included {
                 if retain {
                     result.extend([token]);
@@ -67,7 +76,7 @@ impl Range {
                 continue;
             }
             if let TokenTree::Group(group) = token {
-                let inner = Self::filter(group.stream(), ranges, retain);
+                let inner = Self::from((group.stream(), ranges, retain)).0;
                 if retain && inner.is_empty() {
                     continue;
                 }
@@ -78,7 +87,7 @@ impl Range {
                 result.extend([token]);
             }
         }
-        result
+        Self(result)
     }
 }
 
@@ -88,30 +97,33 @@ struct Collector {
     platform: Vec<Range>,
 }
 
-impl Collector {
-    fn inspect(&mut self, attributes: &[Attribute], span: Span) {
-        for attribute in attributes {
-            if !attribute.path().is_ident("cfg") && !attribute.path().is_ident("cfg_attr") {
-                continue;
-            }
-            if PlatformMeta::from(&attribute.meta).0 {
-                self.platform.push(Range::of(span));
-            }
-            let Meta::List(list) = &attribute.meta else {
-                continue;
-            };
-            let Ok(parts) = list.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
-            else {
-                continue;
-            };
-            let Some(condition) = parts.first() else {
-                continue;
-            };
-            if attribute.path().is_ident("cfg")
-                && parts.len() == 1
-                && Condition::new(condition).of() == Some(false)
-            {
-                self.excluded.push(Range::of(span));
+impl<'a> Extend<(&'a [Attribute], Span)> for Collector {
+    fn extend<T: IntoIterator<Item = (&'a [Attribute], Span)>>(&mut self, iter: T) {
+        for (attributes, span) in iter {
+            for attribute in attributes {
+                if !attribute.path().is_ident("cfg") && !attribute.path().is_ident("cfg_attr") {
+                    continue;
+                }
+                if PlatformMeta::from(&attribute.meta).0 {
+                    self.platform.push(Range::from(span));
+                }
+                let Meta::List(list) = &attribute.meta else {
+                    continue;
+                };
+                let Ok(parts) =
+                    list.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated)
+                else {
+                    continue;
+                };
+                let Some(condition) = parts.first() else {
+                    continue;
+                };
+                if attribute.path().is_ident("cfg")
+                    && parts.len() == 1
+                    && ConditionEvaluation::from((condition, false)).0 == Some(false)
+                {
+                    self.excluded.push(Range::from(span));
+                }
             }
         }
     }
@@ -122,7 +134,7 @@ impl<'ast> Visit<'ast> for Collector {
         let mut predicates = Predicates::default();
         predicates.visit_block(node);
         if predicates.platform {
-            self.platform.push(Range::of(node.span()));
+            self.platform.push(Range::from(node.span()));
         }
         visit::visit_block(self, node);
     }
@@ -146,7 +158,7 @@ impl<'ast> Visit<'ast> for Collector {
             Item::Use(node) => &node.attrs,
             _ => &[],
         };
-        self.inspect(attributes, node.span());
+        self.extend([(attributes, node.span())]);
         visit::visit_item(self, node);
     }
 
@@ -158,7 +170,7 @@ impl<'ast> Visit<'ast> for Collector {
             ImplItem::Macro(node) => &node.attrs,
             _ => &[],
         };
-        self.inspect(attributes, node.span());
+        self.extend([(attributes, node.span())]);
         visit::visit_impl_item(self, node);
     }
 
@@ -170,32 +182,32 @@ impl<'ast> Visit<'ast> for Collector {
             TraitItem::Macro(node) => &node.attrs,
             _ => &[],
         };
-        self.inspect(attributes, node.span());
+        self.extend([(attributes, node.span())]);
         visit::visit_trait_item(self, node);
     }
 
     fn visit_field(&mut self, node: &'ast syn::Field) {
-        self.inspect(&node.attrs, node.span());
+        self.extend([(node.attrs.as_slice(), node.span())]);
         visit::visit_field(self, node);
     }
 
     fn visit_variant(&mut self, node: &'ast syn::Variant) {
-        self.inspect(&node.attrs, node.span());
+        self.extend([(node.attrs.as_slice(), node.span())]);
         visit::visit_variant(self, node);
     }
 
     fn visit_local(&mut self, node: &'ast syn::Local) {
-        self.inspect(&node.attrs, node.span());
+        self.extend([(node.attrs.as_slice(), node.span())]);
         visit::visit_local(self, node);
     }
 
     fn visit_arm(&mut self, node: &'ast syn::Arm) {
-        self.inspect(&node.attrs, node.span());
+        self.extend([(node.attrs.as_slice(), node.span())]);
         visit::visit_arm(self, node);
     }
 
     fn visit_stmt_macro(&mut self, node: &'ast syn::StmtMacro) {
-        self.inspect(&node.attrs, node.span());
+        self.extend([(node.attrs.as_slice(), node.span())]);
         visit::visit_stmt_macro(self, node);
     }
 
@@ -242,7 +254,7 @@ impl<'ast> Visit<'ast> for Collector {
             Expr::Yield(node) => &node.attrs,
             _ => &[],
         };
-        self.inspect(attributes, node.span());
+        self.extend([(attributes, node.span())]);
         visit::visit_expr(self, node);
     }
 }
@@ -252,46 +264,40 @@ struct Predicates {
     platform: bool,
 }
 
-impl Predicates {
-    fn condition(&mut self, tokens: TokenStream) {
-        match syn::parse2::<Meta>(tokens) {
-            Ok(meta) => self.platform |= !Condition::new(&meta).portable(),
-            Err(_) => self.platform = true,
-        }
-    }
-
-    fn nested(&mut self, tokens: TokenStream) {
-        let mut tokens = tokens.into_iter().peekable();
-        while let Some(token) = tokens.next() {
-            match token {
-                TokenTree::Group(group) => self.nested(group.stream()),
-                TokenTree::Ident(ident) if ident == "cfg" => {
-                    if !matches!(tokens.peek(), Some(TokenTree::Punct(punct)) if punct.as_char() == '!')
-                    {
-                        continue;
-                    }
-                    tokens.next();
-                    if let Some(TokenTree::Group(group)) = tokens.next() {
-                        self.condition(group.stream());
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-}
-
 impl<'ast> Visit<'ast> for Predicates {
     fn visit_macro(&mut self, node: &'ast syn::Macro) {
+        let mut check_condition = |tokens: TokenStream| match syn::parse2::<Meta>(tokens) {
+            Ok(meta) => self.platform |= !PortableCondition::from(&meta).0,
+            Err(_) => self.platform = true,
+        };
         if node
             .path
             .segments
             .last()
             .is_some_and(|segment| segment.ident == "cfg")
         {
-            self.condition(node.tokens.clone());
+            check_condition(node.tokens.clone());
         }
-        self.nested(node.tokens.clone());
+        let mut stack = vec![node.tokens.clone()];
+        while let Some(stream) = stack.pop() {
+            let mut tokens = stream.into_iter().peekable();
+            while let Some(token) = tokens.next() {
+                match token {
+                    TokenTree::Group(group) => stack.push(group.stream()),
+                    TokenTree::Ident(ident) if ident == "cfg" => {
+                        if !matches!(tokens.peek(), Some(TokenTree::Punct(punct)) if punct.as_char() == '!')
+                        {
+                            continue;
+                        }
+                        tokens.next();
+                        if let Some(TokenTree::Group(group)) = tokens.next() {
+                            check_condition(group.stream());
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
         visit::visit_macro(self, node);
     }
 }
