@@ -274,9 +274,7 @@ fn orphaned(mut request: On<Orphaned>, mut commands: Commands) {
         return;
     };
     commands.spawn((
-        OperationBundle::try_new("workspace.orphan-write")
-            .unwrap()
-            .running(),
+        OperationBundle::named("workspace.orphan-write").running(),
         OrphanWrite,
         request.target,
         pending,

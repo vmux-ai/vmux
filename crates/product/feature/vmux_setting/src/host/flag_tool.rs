@@ -32,17 +32,17 @@ impl Plugin for FlagToolPlugin {
         .add_systems(
             Update,
             (
-                dispatch_list.pipe(apply_queries),
-                dispatch_set.pipe(apply_queries),
-                dispatch_reset.pipe(apply_queries),
+                request_list.pipe(apply_queries),
+                request_set.pipe(apply_queries),
+                request_reset.pipe(apply_queries),
             )
                 .in_set(ToolCallSet::Dispatch),
         )
         .add_systems(
             Update,
             (
-                handle_set.pipe(send_query_results),
-                handle_reset.pipe(send_query_results),
+                apply_set.pipe(send_query_results),
+                apply_reset.pipe(send_query_results),
             )
                 .after(ToolQueryRouteSet)
                 .before(FlagSet::Register),
@@ -97,7 +97,7 @@ struct PendingFlagToolReply {
     key: String,
 }
 
-fn dispatch_list(
+fn request_list(
     calls: Populated<Entity, AddedTool<FlagsListTool>>,
 ) -> Vec<(Entity, Result<AgentRequest, String>)> {
     let mut outcomes = Vec::new();
@@ -110,7 +110,7 @@ fn dispatch_list(
     outcomes
 }
 
-fn dispatch_set(
+fn request_set(
     calls: Populated<(Entity, &FlagsSetTool), AddedTool<FlagsSetTool>>,
 ) -> Vec<(Entity, Result<AgentRequest, String>)> {
     let mut outcomes = Vec::new();
@@ -124,7 +124,7 @@ fn dispatch_set(
     outcomes
 }
 
-fn dispatch_reset(
+fn request_reset(
     calls: Populated<(Entity, &FlagsResetTool), AddedTool<FlagsResetTool>>,
 ) -> Vec<(Entity, Result<AgentRequest, String>)> {
     let mut outcomes = Vec::new();
@@ -146,7 +146,7 @@ fn apply_queries(
     }
 }
 
-fn handle_set(
+fn apply_set(
     mut queries: PopulatedMessageReader<QueryMessage<AgentFlagsSet>>,
     index: Option<Res<Index>>,
     env: Query<&EnvOverrides>,
@@ -225,7 +225,7 @@ fn handle_set(
     immediate
 }
 
-fn handle_reset(
+fn apply_reset(
     mut queries: PopulatedMessageReader<QueryMessage<AgentFlagsReset>>,
     index: Option<Res<Index>>,
     env: Query<&EnvOverrides>,

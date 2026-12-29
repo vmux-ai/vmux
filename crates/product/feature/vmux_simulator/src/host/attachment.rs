@@ -357,9 +357,7 @@ fn admit(
         }
         let operation = commands
             .spawn((
-                OperationBundle::try_new("simulator.attach")
-                    .unwrap()
-                    .running(),
+                OperationBundle::named("simulator.attach").running(),
                 OperationTarget::new(view),
                 OperationRetained,
                 Attempt,

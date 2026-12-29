@@ -18,23 +18,44 @@ use vmux_ecs::{
     TokioRuntime,
 };
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum SessionStage {
+    Measure,
+    Connect,
+    Finalize,
+}
+
 pub(super) struct AttachmentSessionPlugin;
 
 impl Plugin for AttachmentSessionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
             (
-                read_points,
-                read_pixels,
-                connect_hid,
-                connect_clipboard,
-                connect_keyboard,
-                start_stream,
-                finish,
+                SessionStage::Measure,
+                SessionStage::Connect,
+                SessionStage::Finalize,
             )
                 .chain()
                 .in_set(SessionSet),
+        )
+        .add_systems(
+            Update,
+            (read_points, read_pixels)
+                .chain()
+                .in_set(SessionStage::Measure),
+        )
+        .add_systems(
+            Update,
+            (connect_hid, connect_clipboard, connect_keyboard)
+                .chain()
+                .in_set(SessionStage::Connect),
+        )
+        .add_systems(
+            Update,
+            (start_stream, finish)
+                .chain()
+                .in_set(SessionStage::Finalize),
         );
     }
 }

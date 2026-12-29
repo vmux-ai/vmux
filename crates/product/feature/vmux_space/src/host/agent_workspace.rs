@@ -224,9 +224,7 @@ fn accept(
         let mut operation = commands.spawn((
             Name::new("Agent workspace prerequisite"),
             WorkspaceOperation,
-            vmux_ecs::OperationBundle::try_new("agent.workspace")
-                .expect("fixed workspace kind")
-                .running(),
+            vmux_ecs::OperationBundle::named("agent.workspace").running(),
             AgentRequestGate {
                 anchor,
                 sid,

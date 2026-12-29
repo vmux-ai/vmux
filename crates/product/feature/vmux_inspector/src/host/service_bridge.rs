@@ -12,6 +12,12 @@ use vmux_transport::{ServiceInbound, ServiceMessageIngressSet, ServiceRequest};
 use super::session::InspectorSession;
 use super::socket_bridge::RuntimeTarget;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ServiceInspectStage {
+    Request,
+    Receive,
+}
+
 pub(super) struct ServiceInspectPlugin;
 
 impl Plugin for ServiceInspectPlugin {
@@ -20,17 +26,29 @@ impl Plugin for ServiceInspectPlugin {
             .add_message::<ServiceRequest>()
             .add_message::<ServiceInbound>()
             .add_message::<ServiceInspectControlRequest>()
+            .configure_sets(
+                Update,
+                (ServiceInspectStage::Request, ServiceInspectStage::Receive).chain(),
+            )
             .add_systems(
                 Update,
                 (
                     discover_service_runtime,
-                    dispatch_remote_queries.after(UiIpcSet::Dispatch),
-                    dispatch_remote_trace_control.after(UiIpcSet::Dispatch),
+                    send_remote_queries.after(UiIpcSet::Dispatch),
+                    send_remote_trace_control.after(UiIpcSet::Dispatch),
+                )
+                    .chain()
+                    .in_set(ServiceInspectStage::Request),
+            )
+            .add_systems(
+                Update,
+                (
                     tap_service_ipc_trace.after(ServiceMessageIngressSet),
                     receive_remote_responses.after(ServiceMessageIngressSet),
                     reap_orphaned_operations,
                 )
-                    .chain(),
+                    .chain()
+                    .in_set(ServiceInspectStage::Receive),
             );
         let world = app.world_mut();
         if world
@@ -106,7 +124,7 @@ fn discover_service_runtime(
     }));
 }
 
-fn dispatch_remote_queries(
+fn send_remote_queries(
     service_targets: Populated<&RuntimeTarget, With<ServiceRuntime>>,
     mut sessions: Populated<(Entity, &mut InspectorSession)>,
     mut seq: ResMut<RemoteInspectSeq>,
@@ -167,7 +185,7 @@ fn dispatch_remote_queries(
     }
 }
 
-fn dispatch_remote_trace_control(
+fn send_remote_trace_control(
     mut requests: PopulatedMessageReader<ServiceInspectControlRequest>,
     mut seq: ResMut<RemoteInspectSeq>,
     mut outbound: MessageWriter<ServiceRequest>,

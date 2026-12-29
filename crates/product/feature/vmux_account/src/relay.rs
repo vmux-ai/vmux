@@ -3,24 +3,37 @@ use std::time::{Duration, Instant};
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use uuid::Uuid;
+use vmux_ecs::time::Clock;
 use vmux_ecs::{JobWake, OperationBundle, Uuid as Id};
 
 use crate::availability::SecureCredentials;
-use crate::cloud::transport::{LocalCertificate, NativePeer, Reply};
+use crate::cloud::transport::{CloseRequest, LocalCertificate, NativePeer, Reply};
 use crate::connection::{
     ChallengeSignature, DeviceKey, OpenRequest, PollReady, PollRequest, Rejected, SendRequest,
     TransportReady,
 };
 use crate::control::{StoredKeyPrepared, StoredKeyRequest};
 use crate::wire::{Request, Response};
-use crate::{Account, Binding, Location, Root, Server};
+use crate::{Account, Binding, BindingState, Failure, Location, Root, Server};
 pub use vmux_contract::account::{RelayAssertion, RelayAssertionUnavailable, RelayAssertions};
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum RelayStage {
+    Connect,
+    Exchange,
+}
 
 pub struct RelayAssertionPlugin;
 
 impl bevy_app::Plugin for RelayAssertionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
+            Update,
+            (RelayStage::Connect, RelayStage::Exchange)
+                .chain()
+                .after(crate::Set::Publish),
+        )
+        .add_systems(
             Update,
             (
                 retire.run_if(
@@ -29,13 +42,15 @@ impl bevy_app::Plugin for RelayAssertionPlugin {
                 configure,
                 stored,
                 open,
-                handshake,
-                receive,
-                refresh,
-                fail,
             )
                 .chain()
-                .after(crate::Set::Publish),
+                .in_set(RelayStage::Connect),
+        )
+        .add_systems(
+            Update,
+            (handshake, receive, refresh, fail)
+                .chain()
+                .in_set(RelayStage::Exchange),
         );
     }
 }
@@ -106,15 +121,15 @@ fn retire(
         let valid = secure
             && config.is_some_and(|(server, _, _)| {
                 accounts.iter().any(|(_, id, binding, parent)| {
-                    parent.is_some_and(|p| p.parent() == root)
-                        && id.0.parse::<Uuid>().is_ok()
-                        && crate::BindingState::from(binding).valid
+                    let valid = BindingState::from(binding).valid
                         && binding.server == server.to_string()
                         && binding
                             .account_id
                             .as_deref()
-                            .and_then(|s| Uuid::parse_str(s).ok())
-                            .is_some()
+                            .is_some_and(|s| Uuid::parse_str(s).is_ok());
+                    parent.is_some_and(|p| p.parent() == root)
+                        && id.0.parse::<Uuid>().is_ok()
+                        && valid
                 })
             });
         if !valid {
@@ -135,9 +150,7 @@ fn retire(
                     .iter()
                     .find(|(_, _, _, parent)| parent.is_some_and(|p| p.parent() == root))?;
                 let local = id.0.parse().ok()?;
-                if !crate::BindingState::from(binding).valid
-                    || binding.server != now_server.to_string()
-                {
+                if !BindingState::from(binding).valid || binding.server != now_server.to_string() {
                     return None;
                 }
                 let remote = Uuid::parse_str(binding.account_id.as_deref()?).ok()?;
@@ -187,47 +200,40 @@ fn configure(
         else {
             continue;
         };
-        let Ok(local) = id.0.parse() else {
+        let Ok(local) = id.0.parse() else { continue };
+        let Some(remote) = (BindingState::from(binding).valid
+            && binding.server == server.to_string())
+        .then_some(binding.account_id.as_deref())
+        .flatten()
+        .and_then(|s| Uuid::parse_str(s).ok()) else {
             continue;
         };
-        if !crate::BindingState::from(binding).valid || binding.server != server.to_string() {
-            continue;
+        let scope = format!("{local}/{server}/{}", binding.credential_generation);
+        let data = location.0.clone();
+        let mut peer = commands.spawn((
+            OperationBundle::named("account.relay_assertion"),
+            Peer,
+            NativePeer,
+            Step::Key,
+            Context {
+                account,
+                local,
+                remote,
+                generation: binding.credential_generation,
+                data: data.clone(),
+            },
+            server.clone(),
+            ChildOf(root),
+        ));
+        if let Some(certificate) = certificate {
+            peer.insert(certificate.clone());
         }
-        let Some(remote) = binding
-            .account_id
-            .as_deref()
-            .and_then(|s| Uuid::parse_str(s).ok())
-        else {
-            continue;
-        };
-        let context = Context {
-            account,
-            local,
-            remote,
-            generation: binding.credential_generation,
-            data: location.0.clone(),
-        };
-        let scope = format!("{}/{}/{}", context.local, server, context.generation);
-        let data = context.data.clone();
-        let entity = commands
-            .spawn((
-                OperationBundle::try_new("account.relay_assertion").expect("static operation kind"),
-                Peer,
-                NativePeer,
-                Step::Key,
-                context,
-                server.clone(),
-                ChildOf(root),
-            ))
-            .id();
+        let entity = peer.id();
         requests.write(StoredKeyRequest {
             entity,
             data,
             scope,
         });
-        if let Some(certificate) = certificate {
-            commands.entity(entity).insert(certificate.clone());
-        }
         if let Some(wake) = &wake {
             wake.0.wake_by_ref();
         }
@@ -253,13 +259,13 @@ fn stored(
             Ok(None) => {
                 commands
                     .entity(entity)
-                    .insert(Rejected(crate::Failure::not_authenticated()));
+                    .insert(Rejected(Failure::not_authenticated()));
                 continue;
             }
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Rejected(crate::Failure::storage(error)));
+                    .insert(Rejected(Failure::storage(error)));
                 continue;
             }
         };
@@ -334,7 +340,7 @@ fn handshake(
                     Err(error) => {
                         commands
                             .entity(entity)
-                            .insert(Rejected(crate::Failure::storage(error)));
+                            .insert(Rejected(Failure::storage(error)));
                     }
                 }
             }
@@ -351,12 +357,12 @@ fn handshake(
             (_, Err(error)) => {
                 commands
                     .entity(entity)
-                    .insert(Rejected(crate::Failure::storage(error)));
+                    .insert(Rejected(Failure::storage(error)));
             }
             _ => {
                 commands
                     .entity(entity)
-                    .insert(Rejected(crate::Failure::not_authenticated()));
+                    .insert(Rejected(Failure::not_authenticated()));
             }
         }
         commands.entity(entity).remove::<Reply>();
@@ -371,14 +377,12 @@ fn receive(
         (Entity, &ChildOf, &Context, &Step, &ProvenDevice, &mut Reply),
         With<Peer>,
     >,
-    clock: Option<Res<vmux_ecs::time::Clock>>,
+    clock: Option<Res<Clock>>,
     mut polls: MessageWriter<PollRequest>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, |c| c.now());
     for (entity, owner, context, step, device, mut reply) in &mut peers {
         if !matches!(step, Step::Assert) {
             continue;
@@ -394,24 +398,26 @@ fn receive(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert(Rejected(crate::Failure::storage(error)));
+                    .insert(Rejected(Failure::storage(error)));
                 continue;
             }
             _ => {
                 commands
                     .entity(entity)
-                    .insert(Rejected(crate::Failure::not_authenticated()));
+                    .insert(Rejected(Failure::not_authenticated()));
                 continue;
             }
         };
         let Some(compact) = assertion.compact() else {
             commands
                 .entity(entity)
-                .insert(Rejected(crate::Failure::not_authenticated()));
+                .insert(Rejected(Failure::not_authenticated()));
             continue;
         };
-        let refresh_seconds = refresh_in_seconds.clamp(MIN_REFRESH_SECONDS, MAX_REFRESH_SECONDS);
-        let refresh_at = now + Duration::from_secs(refresh_seconds);
+        let refresh_at = now
+            + Duration::from_secs(
+                refresh_in_seconds.clamp(MIN_REFRESH_SECONDS, MAX_REFRESH_SECONDS),
+            );
         commands
             .entity(owner.parent())
             .insert(RelayAssertion {
@@ -437,15 +443,13 @@ fn receive(
 
 fn refresh(
     peers: Populated<(Entity, &Step, &NextAt), (With<Peer>, With<PollReady>)>,
-    clock: Option<Res<vmux_ecs::time::Clock>>,
+    clock: Option<Res<Clock>>,
     mut requests: MessageWriter<SendRequest>,
     mut polls: MessageWriter<PollRequest>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, |c| c.now());
     for (entity, step, next) in &peers {
         if !matches!(step, Step::Retry | Step::Wait) {
             continue;
@@ -482,15 +486,13 @@ fn refresh(
 
 fn fail(
     peers: Populated<(Entity, &ChildOf, &Rejected), With<Peer>>,
-    clock: Option<Res<vmux_ecs::time::Clock>>,
+    clock: Option<Res<Clock>>,
     mut polls: MessageWriter<PollRequest>,
-    mut closes: MessageWriter<crate::cloud::transport::CloseRequest>,
+    mut closes: MessageWriter<CloseRequest>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = clock.as_deref().map_or_else(Instant::now, |c| c.now());
     for (entity, owner, rejected) in &peers {
         commands
             .entity(owner.parent())
@@ -503,7 +505,7 @@ fn fail(
                 Step::Retry,
                 NextAt(now + Duration::from_secs(RETRY_SECONDS)),
             ));
-        closes.write(crate::cloud::transport::CloseRequest { entity });
+        closes.write(CloseRequest { entity });
         polls.write(PollRequest {
             entity,
             seconds: RETRY_SECONDS,

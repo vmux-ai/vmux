@@ -11,22 +11,53 @@ use crate::account::Set;
 use crate::catalog::{Error, Root};
 use crate::profile::{Account, Binding, Failure, Owner, Profile, SyncEnabled};
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum IntakeStage {
+    Local,
+    Remote,
+    Account,
+}
+
 pub(super) struct IntakePlugin;
 
 impl bevy_app::Plugin for IntakePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
+            Update,
+            (
+                IntakeStage::Local,
+                IntakeStage::Remote,
+                IntakeStage::Account,
+            )
+                .chain()
+                .in_set(Set::Receive),
+        )
+        .add_systems(
             Update,
             (
                 create.pipe(send_mutation_failures),
                 rename.pipe(send_mutation_failures),
+            )
+                .chain()
+                .in_set(IntakeStage::Local),
+        )
+        .add_systems(
+            Update,
+            (
                 import_profile.pipe(send_mutation_failures),
                 remote_rename.pipe(send_mutation_failures),
+            )
+                .chain()
+                .in_set(IntakeStage::Remote),
+        )
+        .add_systems(
+            Update,
+            (
                 link.pipe(send_mutation_failures),
                 select_sync.pipe(send_mutation_failures),
             )
                 .chain()
-                .in_set(Set::Receive),
+                .in_set(IntakeStage::Account),
         );
     }
 }
@@ -74,7 +105,7 @@ fn create(
         };
         commands
             .spawn((
-                OperationBundle::try_new("account.create").unwrap(),
+                OperationBundle::named("account.create"),
                 Creation,
                 ChildOf(request.root),
                 Name::new(name),
@@ -128,7 +159,7 @@ fn rename(
         };
         commands
             .spawn((
-                OperationBundle::try_new("account.rename").unwrap(),
+                OperationBundle::named("account.rename"),
                 Target(request.profile_id),
                 ChildOf(request.root),
                 Name::new(name),
@@ -199,7 +230,7 @@ fn import_profile(
             }
         };
         let mut entity = commands.spawn((
-            OperationBundle::try_new("account.profile-import").unwrap(),
+            OperationBundle::named("account.profile-import"),
             Creation,
             NoUpload,
             Target(request.profile_id),
@@ -255,7 +286,7 @@ fn remote_rename(
             }
         };
         let mut entity = commands.spawn((
-            OperationBundle::try_new("account.profile-adopt").unwrap(),
+            OperationBundle::named("account.profile-adopt"),
             NoUpload,
             Target(request.profile_id),
             Name::new(name),
@@ -337,7 +368,7 @@ fn link(
         };
         commands
             .spawn((
-                OperationBundle::try_new("account.link").unwrap(),
+                OperationBundle::named("account.link"),
                 ChildOf(request.root),
                 request.binding.clone(),
                 order,
@@ -411,7 +442,7 @@ fn select_sync(
         };
         commands
             .spawn((
-                OperationBundle::try_new("account.sync-preference").unwrap(),
+                OperationBundle::named("account.sync-preference"),
                 Target(request.profile_id),
                 ChildOf(request.root),
                 SyncEnabled(request.enabled),

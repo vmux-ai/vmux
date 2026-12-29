@@ -118,7 +118,7 @@ fn connect(
         };
         let entity = commands
             .spawn((
-                OperationBundle::try_new("account.connect").unwrap(),
+                OperationBundle::named("account.connect"),
                 Connection,
                 Phase::Connecting,
                 Scope(id),

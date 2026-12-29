@@ -165,16 +165,16 @@ fn open(
 ) {
     for request in requests.read() {
         let stack = if let Some(source) = request.source.as_deref() {
-            let mut route = url::Url::parse("vmux://sessions/").expect("valid route");
-            route
-                .path_segments_mut()
-                .expect("path segments")
-                .push(source);
-            let url = route.as_str();
+            let url = url::Url::parse("vmux://sessions/")
+                .ok()
+                .and_then(|mut route| {
+                    route.path_segments_mut().ok()?.push(source);
+                    Some(String::from(route))
+                });
             stacks.iter().find_map(|(stack, metadata, binding)| {
                 let matches = match binding {
                     Some(binding) => binding.id == source,
-                    None => metadata.url == url,
+                    None => url.as_deref() == Some(metadata.url.as_str()),
                 };
                 matches.then_some(stack)
             })

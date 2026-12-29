@@ -15,26 +15,43 @@ use super::request::{
 use super::undo::DeletedBookmark;
 use super::{AddRequest, EntryPhase, PinPhase, RemoveRequest};
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum EntryStage {
+    Toggle,
+    Add,
+    Remove,
+    Mutate,
+}
+
 pub(super) struct EntryPlugin;
 
 impl Plugin for EntryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
             Update,
             (
-                toggle,
-                ApplyDeferred,
-                add,
-                ApplyDeferred,
-                remove,
-                ApplyDeferred,
-                rename,
-                move_item,
-                move_pin,
-                reorder_pin,
+                EntryStage::Toggle,
+                EntryStage::Add,
+                EntryStage::Remove,
+                EntryStage::Mutate,
             )
                 .chain()
                 .in_set(EntryPhase),
+        )
+        .add_systems(
+            Update,
+            (toggle, ApplyDeferred).chain().in_set(EntryStage::Toggle),
+        )
+        .add_systems(Update, (add, ApplyDeferred).chain().in_set(EntryStage::Add))
+        .add_systems(
+            Update,
+            (remove, ApplyDeferred).chain().in_set(EntryStage::Remove),
+        )
+        .add_systems(
+            Update,
+            (rename, move_item, move_pin, reorder_pin)
+                .chain()
+                .in_set(EntryStage::Mutate),
         )
         .add_systems(Update, (pin, pin_url, unpin).chain().in_set(PinPhase));
     }

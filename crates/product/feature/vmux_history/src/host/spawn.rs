@@ -92,7 +92,7 @@ fn committed(
             }
         };
         commands.spawn((
-            OperationBundle::try_new("history.record").expect("history record kind is valid"),
+            OperationBundle::named("history.record"),
             Name::new("Record history visit"),
             Order(next),
             CreatedAt(UnixMillis::now().0),
@@ -119,7 +119,7 @@ fn requested(
             continue;
         }
         commands.spawn((
-            OperationBundle::try_new("history.record").expect("history record kind is valid"),
+            OperationBundle::named("history.record"),
             Name::new("Record history visit"),
             Order(next),
             CreatedAt(now),
@@ -186,7 +186,7 @@ fn ready(
             continue;
         }
         commands.spawn((
-            OperationBundle::try_new("history.record").expect("history record kind is valid"),
+            OperationBundle::named("history.record"),
             Name::new("Record history visit"),
             Order(next),
             CreatedAt(now),
@@ -256,27 +256,21 @@ fn apply(
         return;
     }
     *state = OperationState::Running;
-    let mut existing = None;
-    for (entity, current, ..) in &urls {
-        if current.url == metadata.url {
-            existing = Some(entity);
-            break;
+    let url = if let Some((entity, mut current, mut count, mut last)) = urls
+        .iter_mut()
+        .find(|(_, current, ..)| current.url == metadata.url)
+    {
+        count.0 = count.0.saturating_add(1);
+        last.0 = created.0;
+        if !metadata.title.is_empty() && current.title != metadata.title {
+            current.title.clone_from(&metadata.title);
         }
-    }
-    let url = match existing {
-        Some(entity) => {
-            let (_, mut current, mut count, mut last) = urls.get_mut(entity).unwrap();
-            count.0 = count.0.saturating_add(1);
-            last.0 = created.0;
-            if !metadata.title.is_empty() && current.title != metadata.title {
-                current.title.clone_from(&metadata.title);
-            }
-            if metadata.icon != vmux_api::PageIcon::None && current.icon != metadata.icon {
-                current.icon.clone_from(&metadata.icon);
-            }
-            entity
+        if metadata.icon != vmux_api::PageIcon::None && current.icon != metadata.icon {
+            current.icon.clone_from(&metadata.icon);
         }
-        None => commands
+        entity
+    } else {
+        commands
             .spawn((
                 Url,
                 Save,
@@ -285,7 +279,7 @@ fn apply(
                 LastVisitedAt(created.0),
                 *created,
             ))
-            .id(),
+            .id()
     };
     if *transition != TransitionType::BackForward {
         commands.spawn((Visit, Save, *created, VisitedUrl(url), *transition));

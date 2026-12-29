@@ -1,9 +1,6 @@
 crates/product/app/vmux_cli/src/command.rs|1
 crates/product/app/vmux_cli/src/main.rs|1
 crates/product/app/vmux_tui/src/session/sync.rs|1
-crates/product/feature/vmux_account/src/connection/intent.rs|1
-crates/product/feature/vmux_account/src/mutations/intake.rs|6
-crates/product/feature/vmux_account/src/sync_runtime/discovery.rs|2
 crates/product/feature/vmux_account/src/sync_runtime/inventory.rs|2
 crates/product/feature/vmux_acp/src/acp/transport/terminal.rs|5
 crates/product/feature/vmux_acp/src/approval.rs|4
@@ -26,7 +23,6 @@ crates/product/feature/vmux_extension/src/core.rs|2
 crates/product/feature/vmux_extension/src/core/pipeline.rs|2
 crates/product/feature/vmux_extension/src/host.rs|1
 crates/product/feature/vmux_extension/src/install.rs|1
-crates/product/feature/vmux_history/src/host/spawn.rs|1
 crates/product/feature/vmux_layout/src/host/archive/restore.rs|5
 crates/product/feature/vmux_layout/src/host/archive/restore/allocation.rs|9
 crates/product/feature/vmux_service/src/host/client.rs|1
@@ -35,9 +31,7 @@ crates/product/feature/vmux_session/src/conversation/slice.rs|2
 crates/product/feature/vmux_session/src/conversation/snapshot.rs|1
 crates/product/feature/vmux_session/src/host/session/start.rs|3
 crates/product/feature/vmux_session/src/mutation.rs|1
-crates/product/feature/vmux_simulator/src/host/attachment.rs|1
 crates/product/feature/vmux_space/src/host/project.rs|1
-crates/product/feature/vmux_space/src/host/store/persistence.rs|1
 crates/product/feature/vmux_space/src/host/store/recovery.rs|1
 crates/product/feature/vmux_space/src/host/store/snapshot.rs|2
 crates/product/feature/vmux_vault/src/host/key/admit.rs|5
