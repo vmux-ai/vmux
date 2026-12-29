@@ -145,6 +145,16 @@ pub(super) struct Snapshot {
     #[serde(default)]
     pub(super) directories: BTreeMap<String, DirectoryStamp>,
 }
+impl Default for Snapshot {
+    fn default() -> Self {
+        Self {
+            version: 2,
+            files: BTreeMap::new(),
+            directories: BTreeMap::new(),
+        }
+    }
+}
+
 impl Snapshot {
     pub(super) fn compiled(facts: &CapturedSources) -> i128 {
         let mut compiled = 0;
@@ -160,24 +170,17 @@ impl Snapshot {
         }
         compiled
     }
-    fn empty() -> Self {
-        Self {
-            version: 2,
-            files: BTreeMap::new(),
-            directories: BTreeMap::new(),
-        }
-    }
     pub(super) fn read(bytes: Option<&Vec<u8>>) -> Self {
         let Some(bytes) = bytes else {
-            return Self::empty();
+            return Self::default();
         };
         match serde_json::from_slice::<Self>(bytes) {
             Ok(value) if value.version == 2 => value,
-            _ => Self::empty(),
+            _ => Self::default(),
         }
     }
     pub(super) fn capture(facts: &CapturedSources) -> Self {
-        let mut snapshot = Self::empty();
+        let mut snapshot = Self::default();
         let mut directory_hashes: BTreeMap<String, Sha256> = BTreeMap::new();
         for file in &facts.files {
             snapshot.files.insert(
@@ -305,12 +308,13 @@ impl InputsManifests<'_> {
     }
 }
 
-#[derive(Clone, Copy)]
-struct ProfileManifest<'a>(&'a [u8]);
+struct ProfileSet(BTreeSet<String>);
 
-impl ProfileManifest<'_> {
-    fn profiles(self) -> Result<BTreeSet<String>, String> {
-        let source = str::from_utf8(self.0).map_err(|error| error.to_string())?;
+impl TryFrom<&[u8]> for ProfileSet {
+    type Error = String;
+
+    fn try_from(bytes: &[u8]) -> Result<Self, String> {
+        let source = str::from_utf8(bytes).map_err(|error| error.to_string())?;
         let manifest: toml::Value = toml::from_str(source).map_err(|error| error.to_string())?;
         let mut profiles = BTreeSet::from(["debug".into(), "release".into()]);
         if let Some(table) = manifest.get("profile").and_then(toml::Value::as_table) {
@@ -332,7 +336,7 @@ impl ProfileManifest<'_> {
                 );
             }
         }
-        Ok(profiles)
+        Ok(Self(profiles))
     }
 }
 
@@ -429,7 +433,7 @@ impl TryFrom<(&Inputs, &Settings, InputsDigest, &Value, &[u8])> for Configuratio
         if sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err("Invalid cache Git identity".into());
         }
-        let profiles = ProfileManifest(manifest).profiles()?;
+        let profiles = ProfileSet::try_from(manifest)?.0;
         let paths = plan::ArtifactPlan::for_target(&inputs.target, metadata, &profiles)?;
         let snapshot = format!(".vmux/source-cache-{}.json", inputs.partition);
         let target = inputs

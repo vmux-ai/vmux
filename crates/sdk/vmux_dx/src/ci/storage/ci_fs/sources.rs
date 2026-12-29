@@ -9,6 +9,7 @@ use vmux_job::CancelToken;
 use super::super::Payload;
 use super::Location;
 use crate::fs_jobs::{ReadDir, ReadSymlinkMetadata};
+use crate::platform::{FileSourceStats, OpenedReadNofollowNonblockWithMetadata};
 
 #[derive(Component, Clone)]
 pub(crate) struct SourceFacts {
@@ -31,15 +32,6 @@ impl TryFrom<(SourceFacts, CancelToken)> for Payload<SourceSnapshot> {
 
     fn try_from((job, cancel): (SourceFacts, CancelToken)) -> Result<Self, String> {
         let root = job.root.canonicalize().map_err(|error| error.to_string())?;
-        let file_capture = SourceFileCapture {
-            root: root.clone(),
-            cancel: cancel.clone(),
-        };
-        let tree_capture = SourceTreeCapture {
-            root: root.clone(),
-            cancel,
-        };
-        let git_capture = GitReferenceCapture { root: root.clone() };
         let mut facts = SourceSnapshot {
             files: Vec::new(),
             directories: BTreeMap::new(),
@@ -49,10 +41,12 @@ impl TryFrom<(SourceFacts, CancelToken)> for Payload<SourceSnapshot> {
         };
         let mut directories = BTreeSet::new();
         for relative in &job.paths {
-            file_capture.check_canceled()?;
-            match file_capture.capture(relative) {
-                Ok(Some(file)) => facts.files.push(file),
-                Ok(None) => {
+            if cancel.is_canceled() {
+                return Err("CI source capture canceled".into());
+            }
+            match CapturedSourceFile::try_from((root.as_path(), &cancel, relative.as_path()))?.0 {
+                Some(file) => facts.files.push(file),
+                None => {
                     if root
                         .join(relative)
                         .symlink_metadata()
@@ -61,7 +55,6 @@ impl TryFrom<(SourceFacts, CancelToken)> for Payload<SourceSnapshot> {
                         facts.links.push(relative.to_string_lossy().into_owned());
                     }
                 }
-                Err(error) => return Err(error),
             }
             let mut parent = relative.parent();
             while let Some(path) = parent {
@@ -76,43 +69,38 @@ impl TryFrom<(SourceFacts, CancelToken)> for Payload<SourceSnapshot> {
             .files
             .sort_by(|left, right| left.name.cmp(&right.name));
         for relative in directories {
-            file_capture.check_canceled()?;
+            if cancel.is_canceled() {
+                return Err("CI source capture canceled".into());
+            }
             if !root.join(&relative).exists() {
                 continue;
             }
             facts.directories.insert(
                 relative.to_string_lossy().into_owned(),
-                tree_capture.directory(&relative)?,
+                CapturedSourceDirectory::try_from((root.as_path(), &cancel, relative.as_path()))?.0,
             );
         }
         if let Some(target) = &job.target {
-            facts.entries = tree_capture.entries(target)?;
+            facts.entries =
+                CapturedSourceEntries::try_from((root.as_path(), &cancel, target.as_path()))?.0;
         }
-        facts.git_references = git_capture.references(&file_capture)?;
+        facts.git_references = CapturedGitReferences::try_from((root.as_path(), &cancel))?.0;
         Ok(Self(facts))
     }
 }
 
-struct SourceFileCapture {
-    root: PathBuf,
-    cancel: CancelToken,
-}
+struct CapturedSourceFile(Option<SourceFile>);
 
-impl SourceFileCapture {
-    fn check_canceled(&self) -> Result<(), String> {
-        if self.cancel.is_canceled() {
-            return Err("CI source capture canceled".into());
-        }
-        Ok(())
-    }
+impl TryFrom<(&Path, &CancelToken, &Path)> for CapturedSourceFile {
+    type Error = String;
 
-    fn capture(&self, relative: &Path) -> Result<Option<SourceFile>, String> {
+    fn try_from((root, cancel, relative): (&Path, &CancelToken, &Path)) -> Result<Self, String> {
         let parent = relative.parent().unwrap_or(Path::new(""));
         let parent = if parent.as_os_str().is_empty() {
-            self.root.clone()
+            root.to_path_buf()
         } else {
             Location {
-                root: self.root.clone(),
+                root: root.to_path_buf(),
                 relative: parent.into(),
             }
             .resolve()?
@@ -120,11 +108,11 @@ impl SourceFileCapture {
         let path = parent.join(relative.file_name().ok_or("Missing CI source filename")?);
         let metadata = match path.symlink_metadata() {
             Ok(value) => value,
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Self(None)),
             Err(error) => return Err(error.to_string()),
         };
         if metadata.file_type().is_symlink() {
-            return Ok(None);
+            return Ok(Self(None));
         }
         if !metadata.is_file() {
             return Err("CI tracked input is not a regular file".into());
@@ -133,7 +121,7 @@ impl SourceFileCapture {
             return Err("CI tracked file exceeds 256 MiB".into());
         }
         let (mut file, opened_metadata) =
-            crate::platform::OpenedReadNofollowNonblockWithMetadata::try_from(path.as_ref())
+            OpenedReadNofollowNonblockWithMetadata::try_from(path.as_ref())
                 .map(|value| value.0)
                 .map_err(|error| error.to_string())?;
         if !opened_metadata.is_file() {
@@ -143,7 +131,9 @@ impl SourceFileCapture {
         let mut buffer = [0; 8192];
         let mut read = 0usize;
         loop {
-            self.check_canceled()?;
+            if cancel.is_canceled() {
+                return Err("CI source capture canceled".into());
+            }
             let count = file.read(&mut buffer).map_err(|error| error.to_string())?;
             if count == 0 {
                 break;
@@ -154,8 +144,8 @@ impl SourceFileCapture {
             }
             hash.update(&buffer[..count]);
         }
-        let (mode, accessed, modified) = crate::platform::FileSourceStats::from(&metadata).0;
-        Ok(Some(SourceFile {
+        let (mode, accessed, modified) = FileSourceStats::from(&metadata).0;
+        Ok(Self(Some(SourceFile {
             name: relative
                 .to_str()
                 .ok_or("CI source path must be UTF-8")?
@@ -164,19 +154,18 @@ impl SourceFileCapture {
             mode,
             accessed,
             modified,
-        }))
+        })))
     }
 }
 
-struct SourceTreeCapture {
-    root: PathBuf,
-    cancel: CancelToken,
-}
+struct CapturedSourceDirectory(SourceDirectory);
 
-impl SourceTreeCapture {
-    fn directory(&self, relative: &Path) -> Result<SourceDirectory, String> {
+impl TryFrom<(&Path, &CancelToken, &Path)> for CapturedSourceDirectory {
+    type Error = String;
+
+    fn try_from((root, cancel, relative): (&Path, &CancelToken, &Path)) -> Result<Self, String> {
         let path = Location {
-            root: self.root.clone(),
+            root: root.to_path_buf(),
             relative: relative.into(),
         }
         .resolve()?;
@@ -186,7 +175,7 @@ impl SourceTreeCapture {
             .map_err(|error| error.to_string())?
             .0
         {
-            if self.cancel.is_canceled() {
+            if cancel.is_canceled() {
                 return Err("CI source capture canceled".into());
             }
             if children.len() >= 100_000 {
@@ -204,33 +193,39 @@ impl SourceTreeCapture {
                 directory: kind.is_dir(),
             });
         }
-        let (_, accessed, modified) = crate::platform::FileSourceStats::from(&metadata).0;
-        Ok(SourceDirectory {
+        let (_, accessed, modified) = FileSourceStats::from(&metadata).0;
+        Ok(Self(SourceDirectory {
             accessed,
             modified,
             children,
-        })
+        }))
     }
+}
 
-    fn entries(&self, relative: &Path) -> Result<Vec<SourceEntry>, String> {
+struct CapturedSourceEntries(Vec<SourceEntry>);
+
+impl TryFrom<(&Path, &CancelToken, &Path)> for CapturedSourceEntries {
+    type Error = String;
+
+    fn try_from((root, cancel, relative): (&Path, &CancelToken, &Path)) -> Result<Self, String> {
         let target = Location {
-            root: self.root.clone(),
+            root: root.to_path_buf(),
             relative: relative.into(),
         }
         .resolve()?;
         let mut queue = vec![target];
         let mut entries = Vec::new();
         while let Some(path) = queue.pop() {
-            if self.cancel.is_canceled() {
+            if cancel.is_canceled() {
                 return Err("CI source capture canceled".into());
             }
             if !path.exists() {
                 continue;
             }
             Location {
-                root: self.root.clone(),
+                root: root.to_path_buf(),
                 relative: path
-                    .strip_prefix(&self.root)
+                    .strip_prefix(root)
                     .map_err(|error| error.to_string())?
                     .into(),
             }
@@ -239,7 +234,7 @@ impl SourceTreeCapture {
                 .map_err(|error| error.to_string())?
                 .0
             {
-                if self.cancel.is_canceled() {
+                if cancel.is_canceled() {
                     return Err("CI source capture canceled".into());
                 }
                 if entries.len() >= 200_000 {
@@ -251,11 +246,11 @@ impl SourceTreeCapture {
                     .path()
                     .symlink_metadata()
                     .map_err(|error| error.to_string())?;
-                let (_, _, modified) = crate::platform::FileSourceStats::from(&metadata).0;
+                let (_, _, modified) = FileSourceStats::from(&metadata).0;
                 entries.push(SourceEntry {
                     name: entry
                         .path()
-                        .strip_prefix(&self.root)
+                        .strip_prefix(root)
                         .map_err(|error| error.to_string())?
                         .into(),
                     directory: kind.is_dir(),
@@ -266,17 +261,17 @@ impl SourceTreeCapture {
                 }
             }
         }
-        Ok(entries)
+        Ok(Self(entries))
     }
 }
 
-struct GitReferenceCapture {
-    root: PathBuf,
-}
+struct CapturedGitReferences(Vec<SourceFile>);
 
-impl GitReferenceCapture {
-    fn references(&self, file_capture: &SourceFileCapture) -> Result<Vec<SourceFile>, String> {
-        let git_directory = self.root.join(".git");
+impl TryFrom<(&Path, &CancelToken)> for CapturedGitReferences {
+    type Error = String;
+
+    fn try_from((root, cancel): (&Path, &CancelToken)) -> Result<Self, String> {
+        let git_directory = root.join(".git");
         let mut references = Vec::new();
         if !git_directory.is_dir()
             || ReadSymlinkMetadata::try_from(git_directory.clone())
@@ -285,10 +280,10 @@ impl GitReferenceCapture {
                 .file_type()
                 .is_symlink()
         {
-            return Ok(references);
+            return Ok(Self(references));
         }
         let mut names = vec![PathBuf::from(".git/HEAD"), PathBuf::from(".git/logs/HEAD")];
-        if let Some(head) = Self::read_head_file(&git_directory.join("HEAD"))
+        if let Some(head) = HeadFileContent::from(git_directory.join("HEAD").as_path()).0
             && let Some(reference) = head.trim().strip_prefix("ref: ")
             && reference.starts_with("refs/")
             && !reference.contains("..")
@@ -296,31 +291,38 @@ impl GitReferenceCapture {
             names.push(PathBuf::from(".git").join(reference));
         }
         for relative in names {
-            if let Some(file) = file_capture.capture(&relative)? {
+            if let Some(file) = CapturedSourceFile::try_from((root, cancel, relative.as_path()))?.0
+            {
                 references.push(file);
             }
         }
-        Ok(references)
+        Ok(Self(references))
     }
+}
 
-    fn read_head_file(path: &Path) -> Option<String> {
-        let metadata = path.symlink_metadata().ok()?;
+struct HeadFileContent(Option<String>);
+
+impl From<&Path> for HeadFileContent {
+    fn from(path: &Path) -> Self {
+        let Ok(metadata) = path.symlink_metadata() else {
+            return Self(None);
+        };
         if metadata.file_type().is_symlink() || !metadata.is_file() || metadata.len() > 4096 {
-            return None;
+            return Self(None);
         }
-        let (file, opened) =
-            crate::platform::OpenedReadNofollowNonblockWithMetadata::try_from(path)
-                .map(|value| value.0)
-                .ok()?;
+        let Ok((file, opened)) =
+            OpenedReadNofollowNonblockWithMetadata::try_from(path).map(|value| value.0)
+        else {
+            return Self(None);
+        };
         if !opened.is_file() || opened.len() > 4096 {
-            return None;
+            return Self(None);
         }
         let mut bytes = Vec::with_capacity(opened.len() as usize);
-        file.take(4097).read_to_end(&mut bytes).ok()?;
-        if bytes.len() > 4096 {
-            return None;
+        if file.take(4097).read_to_end(&mut bytes).is_err() || bytes.len() > 4096 {
+            return Self(None);
         }
-        String::from_utf8(bytes).ok()
+        Self(String::from_utf8(bytes).ok())
     }
 }
 
@@ -389,15 +391,15 @@ mod tests {
         let fifo = dir.path().join("HEAD");
         let c_fifo = CString::new(fifo.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
-        assert_eq!(GitReferenceCapture::read_head_file(&fifo), None);
+        assert_eq!(HeadFileContent::from(fifo.as_path()).0, None);
 
         let real = dir.path().join("real-head");
         fs::write(&real, "ref: refs/heads/main\n").unwrap();
         let link = dir.path().join("link-head");
         symlink(&real, &link).unwrap();
-        assert_eq!(GitReferenceCapture::read_head_file(&link), None);
+        assert_eq!(HeadFileContent::from(link.as_path()).0, None);
         assert_eq!(
-            GitReferenceCapture::read_head_file(&real).as_deref(),
+            HeadFileContent::from(real.as_path()).0.as_deref(),
             Some("ref: refs/heads/main\n")
         );
     }

@@ -1,12 +1,14 @@
-use std::ffi::OsString;
+use std::error::Error;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
-use git::GitChanges;
+use git::{ChangedPaths, GitChanges, LibraryMetadata, MergeBase};
 use modules::Modules;
 use source::Source;
 
 use crate::Result;
 use crate::ci::ci_scope::Scope;
+use crate::project_config::DxProjectConfig;
 
 mod condition;
 mod git;
@@ -20,20 +22,27 @@ pub struct Changes {
 impl Changes {
     pub fn new(root: PathBuf) -> Result<Self> {
         Ok(Self {
-            git: GitChanges::new(root)?,
+            git: GitChanges::try_from(root)?,
         })
     }
 
     pub fn run(&self, args: &[OsString]) -> Result<()> {
-        let references = References::parse(self.git.default_base(), args)?;
+        let default_base = self
+            .git
+            .env
+            .get("VMUX_CI_BASE")
+            .and_then(OsStr::to_str)
+            .filter(|base| !base.is_empty())
+            .map(str::to_owned);
+        let references = References::try_from((default_base, args))?;
         let Some(base) = references.base else {
             println!("native=true");
             return Ok(());
         };
-        let base = self.git.merge_base(&base, &references.head)?;
-        let paths = self.git.changed_paths(&base, &references.head)?;
+        let base = MergeBase::try_from((&self.git, base.as_str(), references.head.as_str()))?.0;
+        let paths = ChangedPaths::try_from((&self.git, base.as_str(), references.head.as_str()))?.0;
         for path in paths.split_terminator('\0') {
-            if self.requires_native(&base, &references.head, path) {
+            if NativeRequired::from((&self.git, base.as_str(), references.head.as_str(), path)).0 {
                 eprintln!("Native CI required by {path}");
                 println!("native=true");
                 return Ok(());
@@ -43,81 +52,81 @@ impl Changes {
         println!("native=false");
         Ok(())
     }
+}
 
-    fn requires_native(&self, base: &str, head: &str, path: &str) -> bool {
+#[derive(Clone, Copy)]
+struct NativeRequired(bool);
+
+impl From<(&GitChanges, &str, &str, &str)> for NativeRequired {
+    fn from((git, base, head, path): (&GitChanges, &str, &str, &str)) -> Self {
         let file = Path::new(path);
         if file.starts_with("docs") || Scope::policy(file) {
-            return false;
+            return Self(false);
         }
         if !file.starts_with("crates") || file.extension().is_none_or(|extension| extension != "rs")
         {
-            return true;
+            return Self(true);
         }
         if file.file_name().is_some_and(|name| name == "build.rs") {
-            return true;
+            return Self(true);
         }
         if file.parent() == Some(Path::new("crates")) {
-            return true;
+            return Self(true);
         }
-        let dx_dir = crate::project_config::DxProjectConfig::load(self.git.root())
+        let dx_dir = DxProjectConfig::load(&git.root)
             .ok()
             .and_then(|config| config.workspace.dx_dir);
         if let Some(dx_dir) = dx_dir
             && file.starts_with(dx_dir)
         {
-            return true;
+            return Self(true);
         }
-        let Ok(before_tree) = self.git.tree_entry(base, path) else {
-            return true;
+        let Ok(before_tree) = git.tree_entry(base, path) else {
+            return Self(true);
         };
-        let Ok(after_tree) = self.git.tree_entry(head, path) else {
-            return true;
+        let Ok(after_tree) = git.tree_entry(head, path) else {
+            return Self(true);
         };
         let before_mode = before_tree.get(..6);
         let after_mode = after_tree.get(..6);
         if before_mode != after_mode || !matches!(before_mode, Some(b"100644" | b"100755")) {
-            return true;
+            return Self(true);
         }
-        let Ok(before) = self
-            .git
+        let Ok(before) = git
             .show_text(base, path)
             .and_then(|text| Source::parse(&text))
         else {
-            return true;
+            return Self(true);
         };
-        let Ok(after) = self
-            .git
+        let Ok(after) = git
             .show_text(head, path)
             .and_then(|text| Source::parse(&text))
         else {
-            return true;
+            return Self(true);
         };
         if before.changed(&after) {
-            return true;
+            return Self(true);
         }
-        let Ok(records) = self.git.library_metadata() else {
-            return true;
+        let Ok(records) = LibraryMetadata::try_from(git).map(|value| value.0) else {
+            return Self(true);
         };
-        let Ok(roots) = LibraryRoots::new(self.git.root(), &records).resolve(file) else {
-            return true;
+        let Ok(roots) = LibraryRoots::try_from((git.root.as_path(), records.as_str(), file)) else {
+            return Self(true);
         };
-        !Modules::new(&self.git, base, file).portable(&roots)
-            || !Modules::new(&self.git, head, file).portable(&roots)
+        Self(
+            !Modules::new(git, base, file).portable(&roots.0)
+                || !Modules::new(git, head, file).portable(&roots.0),
+        )
     }
 }
 
-struct LibraryRoots<'a> {
-    root: &'a Path,
-    records: &'a str,
-}
+struct LibraryRoots(Vec<PathBuf>);
 
-impl<'a> LibraryRoots<'a> {
-    fn new(root: &'a Path, records: &'a str) -> Self {
-        Self { root, records }
-    }
+impl TryFrom<(&Path, &str, &Path)> for LibraryRoots {
+    type Error = Box<dyn Error + Send + Sync>;
 
-    fn resolve(&self, file: &Path) -> Result<Vec<PathBuf>> {
-        let mut fields = self.records.split_terminator('\0');
+    fn try_from((root, records, file): (&Path, &str, &Path)) -> Result<Self> {
+        let mut fields = records.split_terminator('\0');
         let mut roots = Vec::new();
         let mut depth = 0;
         while let Some(manifest) = fields.next() {
@@ -125,7 +134,7 @@ impl<'a> LibraryRoots<'a> {
             let directory = Path::new(manifest)
                 .parent()
                 .ok_or("Missing Cargo package directory")?
-                .strip_prefix(self.root)?;
+                .strip_prefix(root)?;
             if !file.starts_with(directory) {
                 continue;
             }
@@ -137,12 +146,12 @@ impl<'a> LibraryRoots<'a> {
                 roots.clear();
                 depth = length;
             }
-            roots.push(Path::new(source).strip_prefix(self.root)?.to_path_buf());
+            roots.push(Path::new(source).strip_prefix(root)?.to_path_buf());
         }
         if roots.is_empty() {
             return Err("Cannot establish the Rust library module roots".into());
         }
-        Ok(roots)
+        Ok(Self(roots))
     }
 }
 
@@ -151,8 +160,10 @@ struct References {
     head: String,
 }
 
-impl References {
-    fn parse(mut base: Option<String>, args: &[OsString]) -> Result<Self> {
+impl TryFrom<(Option<String>, &[OsString])> for References {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((mut base, args): (Option<String>, &[OsString])) -> Result<Self> {
         let mut head = String::from("HEAD");
         let mut args = args.iter();
         while let Some(arg) = args.next() {

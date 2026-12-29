@@ -4,7 +4,8 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
 
 use analyze::{DependencySet, MacosLintCheck, SelectedScope, VariantsApplied};
-use comparison::Comparison;
+use comparison::{Comparison, ComparisonFiles};
+use git::{CargoMetadataRecords, GitBlob, GitProbe};
 use package::Package;
 use selection::Selection;
 
@@ -71,16 +72,22 @@ impl Scope {
     }
 
     pub fn run(&self, args: &[OsString]) -> Result<()> {
-        let comparison = Comparison::parse(args)?;
-        let mut workspace = Workspace::load(&self.root)?;
-        let selection = match comparison.files(&self.root)? {
+        let comparison = Comparison::try_from(args)?;
+        let mut workspace = Workspace::try_from(self.root.as_path())?;
+        let selection = match ComparisonFiles::try_from((&comparison, self.root.as_path()))?.0 {
             Some((base, files)) => {
                 if files.iter().any(|file| rules::PathRule(file).global()) {
                     workspace.full()
                 } else {
-                    workspace.previous(&self.root, &base, &files)?;
-                    let mut selection = workspace.select(&files)?;
-                    workspace.variants(&self.root, &mut selection)?;
+                    let probe = GitProbe::new(&self.root);
+                    PreviousPackagesLoaded::try_from((
+                        &mut workspace,
+                        &probe,
+                        base.as_str(),
+                        files.as_slice(),
+                    ))?;
+                    let mut selection = SelectedScope::try_from((&workspace, files.as_slice()))?.0;
+                    VariantsApplied::try_from((&workspace, self.root.as_path(), &mut selection))?;
                     MacosLintCheck::try_from((
                         self.root.as_path(),
                         base.as_str(),
@@ -155,18 +162,24 @@ impl TryFrom<(&Path, &str)> for Workspace {
     }
 }
 
-impl Workspace {
-    fn load(root: &Path) -> Result<Self> {
-        let records = git::GitProbe::new(root).cargo_metadata()?;
+impl TryFrom<&Path> for Workspace {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(root: &Path) -> Result<Self> {
+        let probe = GitProbe::new(root);
+        let records = CargoMetadataRecords::try_from(&probe)?.0;
         Self::try_from((root, records.as_str()))
     }
+}
 
-    #[cfg(test)]
-    fn parse(root: &Path, records: &str) -> Result<Self> {
-        Self::try_from((root, records))
-    }
+struct PreviousPackagesLoaded;
 
-    fn previous(&mut self, root: &Path, base: &str, files: &[PathBuf]) -> Result<()> {
+impl TryFrom<(&mut Workspace, &GitProbe<'_>, &str, &[PathBuf])> for PreviousPackagesLoaded {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (workspace, probe, base, files): (&mut Workspace, &GitProbe<'_>, &str, &[PathBuf]),
+    ) -> Result<Self> {
         let manifests: Vec<_> = files
             .iter()
             .filter(|file| {
@@ -175,25 +188,43 @@ impl Workspace {
             })
             .collect();
         if manifests.is_empty() {
-            return Ok(());
+            return Ok(Self);
         }
-        let probe = git::GitProbe::new(root);
-        let workspace: toml::Value = toml::from_str(&String::from_utf8(
-            probe.show(&format!("{base}:Cargo.toml"))?,
-        )?)?;
+        let root_manifest = GitBlob::try_from((probe, format!("{base}:Cargo.toml").as_str()))?.0;
+        let root_toml: toml::Value = toml::from_str(&String::from_utf8(root_manifest)?)?;
         for manifest in manifests {
             let Some(blob) = probe.historical_blob(base, manifest, true)? else {
                 continue;
             };
-            self.previous.push(Package::previous(
+            workspace.previous.push(Package::previous(
                 manifest,
                 &String::from_utf8(blob)?,
-                &workspace,
+                &root_toml,
             )?);
         }
+        Ok(Self)
+    }
+}
+
+impl Workspace {
+    #[cfg(test)]
+    fn load(root: &Path) -> Result<Self> {
+        Self::try_from(root)
+    }
+
+    #[cfg(test)]
+    fn parse(root: &Path, records: &str) -> Result<Self> {
+        Self::try_from((root, records))
+    }
+
+    #[cfg(test)]
+    fn previous(&mut self, root: &Path, base: &str, files: &[PathBuf]) -> Result<()> {
+        let probe = GitProbe::new(root);
+        PreviousPackagesLoaded::try_from((self, &probe, base, files))?;
         Ok(())
     }
 
+    #[cfg(test)]
     fn variants(&self, root: &Path, selection: &mut Selection) -> Result<()> {
         VariantsApplied::try_from((self, root, selection))?;
         Ok(())
@@ -223,6 +254,7 @@ impl Workspace {
         }
     }
 
+    #[cfg(test)]
     fn select(&self, files: &[PathBuf]) -> Result<Selection> {
         SelectedScope::try_from((self, files)).map(|value| value.0)
     }
@@ -366,10 +398,12 @@ impl TryFrom<ScopeFilesQuery<'_>> for ScopedPackages {
             });
         }
         if let Some(merge_base) = query.merge_base {
-            let _ = workspace.previous(&root, merge_base, query.files);
+            let probe = GitProbe::new(&root);
+            let _ =
+                PreviousPackagesLoaded::try_from((&mut workspace, &probe, merge_base, query.files));
         }
-        let selection = match workspace.select(query.files) {
-            Ok(selection) => selection,
+        let selection = match SelectedScope::try_from((&workspace, query.files)) {
+            Ok(selection) => selection.0,
             Err(_) => {
                 return Ok(Self {
                     full_workspace: true,

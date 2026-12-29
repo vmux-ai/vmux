@@ -59,15 +59,6 @@ impl Syntax {
         };
         Ok(root)
     }
-
-    fn add(&mut self, node: Node) {
-        match self.stack.last_mut() {
-            Some(Node::Mapping(children) | Node::Sequence(children)) => children.push(node),
-            Some(Node::Scalar { .. }) => self.error = Some("Invalid YAML parent".into()),
-            None if self.root.is_none() => self.root = Some(node),
-            None => self.error = Some("Multiple YAML roots".into()),
-        }
-    }
 }
 
 impl MarkedEventReceiver for Syntax {
@@ -75,21 +66,42 @@ impl MarkedEventReceiver for Syntax {
         if self.error.is_some() {
             return;
         }
-        match event {
-            Event::DocumentStart => self.documents += 1,
-            Event::MappingStart(0, None) => self.stack.push(Node::Mapping(Vec::new())),
-            Event::SequenceStart(0, None) => self.stack.push(Node::Sequence(Vec::new())),
+        let node = match event {
+            Event::DocumentStart => {
+                self.documents += 1;
+                return;
+            }
+            Event::MappingStart(0, None) => {
+                self.stack.push(Node::Mapping(Vec::new()));
+                return;
+            }
+            Event::SequenceStart(0, None) => {
+                self.stack.push(Node::Sequence(Vec::new()));
+                return;
+            }
             Event::MappingEnd | Event::SequenceEnd => match self.stack.pop() {
-                Some(node) => self.add(node),
-                None => self.error = Some("Unbalanced YAML collection".into()),
+                Some(node) => node,
+                None => {
+                    self.error = Some("Unbalanced YAML collection".into());
+                    return;
+                }
             },
-            Event::Scalar(value, style, 0, tag) => self.add(Node::Scalar {
+            Event::Scalar(value, style, 0, tag) => Node::Scalar {
                 value,
                 style: format!("{style:?}"),
                 tag: format!("{tag:?}"),
-            }),
-            Event::StreamStart | Event::StreamEnd | Event::DocumentEnd | Event::Nothing => {}
-            _ => self.error = Some("YAML anchors and aliases are not presentation-only".into()),
+            },
+            Event::StreamStart | Event::StreamEnd | Event::DocumentEnd | Event::Nothing => return,
+            _ => {
+                self.error = Some("YAML anchors and aliases are not presentation-only".into());
+                return;
+            }
+        };
+        match self.stack.last_mut() {
+            Some(Node::Mapping(children) | Node::Sequence(children)) => children.push(node),
+            Some(Node::Scalar { .. }) => self.error = Some("Invalid YAML parent".into()),
+            None if self.root.is_none() => self.root = Some(node),
+            None => self.error = Some("Multiple YAML roots".into()),
         }
     }
 }

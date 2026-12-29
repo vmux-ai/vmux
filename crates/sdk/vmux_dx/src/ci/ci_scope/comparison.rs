@@ -1,18 +1,20 @@
+use std::error::Error;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
+use crate::Result;
 use crate::environment::Environment;
 use crate::execution::Execution;
-
-use crate::Result;
 
 pub(super) struct Comparison {
     base: Option<OsString>,
     head: OsString,
 }
 
-impl Comparison {
-    pub(super) fn parse(args: &[OsString]) -> Result<Self> {
+impl TryFrom<&[OsString]> for Comparison {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(args: &[OsString]) -> Result<Self> {
         let environment = Environment::current();
         let mut comparison = Self {
             base: environment
@@ -35,21 +37,30 @@ impl Comparison {
         }
         Ok(comparison)
     }
+}
 
-    pub(super) fn files(&self, root: &Path) -> Result<Option<(String, Vec<PathBuf>)>> {
-        let Some(base) = &self.base else {
-            return Ok(None);
+pub(super) struct ComparisonFiles(pub(super) Option<(String, Vec<PathBuf>)>);
+
+impl TryFrom<(&Comparison, &Path)> for ComparisonFiles {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((comparison, root): (&Comparison, &Path)) -> Result<Self> {
+        let Some(base) = &comparison.base else {
+            return Ok(Self(None));
         };
         let env = Environment::current();
         let mut command = env.command("git", root);
-        command.args(["merge-base", "--"]).arg(base).arg(&self.head);
+        command
+            .args(["merge-base", "--"])
+            .arg(base)
+            .arg(&comparison.head);
         let output = Execution::new(command).output(None)?;
         let base = String::from_utf8(output.stdout)?;
         let mut command = env.command("git", root);
         command
             .args(["diff", "--name-only", "--no-renames", "-z"])
             .arg(base.trim())
-            .arg(&self.head)
+            .arg(&comparison.head)
             .arg("--");
         let output = Execution::new(command).output(None)?;
         let paths = String::from_utf8(output.stdout)?;
@@ -59,6 +70,17 @@ impl Comparison {
                 files.push(PathBuf::from(path));
             }
         }
-        Ok(Some((base.trim().to_owned(), files)))
+        Ok(Self(Some((base.trim().to_owned(), files))))
+    }
+}
+
+#[cfg(test)]
+impl Comparison {
+    pub(super) fn parse(args: &[OsString]) -> Result<Self> {
+        Self::try_from(args)
+    }
+
+    pub(super) fn files(&self, root: &Path) -> Result<Option<(String, Vec<PathBuf>)>> {
+        Ok(ComparisonFiles::try_from((self, root))?.0)
     }
 }

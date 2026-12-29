@@ -1,5 +1,4 @@
-#[cfg(not(any(feature = "ci-syntax", test)))]
-use std::marker::PhantomData;
+use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
@@ -17,6 +16,9 @@ pub use forbid_deps::ForbidDepsScanner;
 pub use forbid_inventory::{ForbidInventoryScanner, InventoryUsageCounts};
 #[cfg(any(feature = "ci-syntax", test))]
 pub use plugin_bootstrap::PluginBootstrapScanner;
+use ratchet::CountedWorkspaceOutcome;
+#[cfg(any(feature = "ci-syntax", test))]
+use ratchet::SetWorkspaceOutcome;
 pub use ratchet::{
     BaselineCounts, BaselineSet, Ratchet, RatchetConfig, RatchetOutcome, RatchetViolation,
     RatchetViolationKind,
@@ -98,13 +100,8 @@ impl WorkspaceAuditor {
         .map_err(|error| format!("Cannot read {}: {error}", manifest_path.display()))?;
         let spec = ArchitectureSpec::from_str(&source)
             .map_err(|error| format!("Invalid {}: {error}", manifest_path.display()))?;
-        Self::new(root.to_path_buf(), spec)
-    }
-
-    pub fn new(root: PathBuf, spec: ArchitectureSpec) -> Result<Self> {
-        spec.validate()?;
         Ok(Self {
-            root,
+            root: root.to_path_buf(),
             spec,
             base_ref: None,
         })
@@ -124,187 +121,196 @@ impl WorkspaceAuditor {
     }
 
     pub fn verify(&self) -> Result<AuditReport> {
-        let runner = RuleRunner {
-            root: &self.root,
-            spec: &self.spec,
-            base_ref: self.base_ref.as_deref(),
-        };
-        runner.run_all()
+        AuditReport::try_from(self)
     }
 }
 
-struct RuleRunner<'a> {
-    root: &'a Path,
-    spec: &'a ArchitectureSpec,
-    base_ref: Option<&'a str>,
-}
+impl TryFrom<&WorkspaceAuditor> for AuditReport {
+    type Error = Box<dyn Error + Send + Sync>;
 
-impl RuleRunner<'_> {
-    fn run_all(&self) -> Result<AuditReport> {
+    fn try_from(auditor: &WorkspaceAuditor) -> Result<Self> {
         let mut outcomes = Vec::new();
-        let dep_scanner = ForbidDepsScanner::new(self.root, &self.spec.layers)?;
-        for rule in &self.spec.forbid_deps {
-            outcomes.push(self.run_forbid_deps(&dep_scanner, rule)?);
+        let dep_scanner = ForbidDepsScanner::new(&auditor.root, &auditor.spec.layers)?;
+        for rule in &auditor.spec.forbid_deps {
+            outcomes.push(RatchetOutcome::try_from((auditor, &dep_scanner, rule))?);
         }
-        for rule in &self.spec.rules {
-            outcomes.push(self.run_legacy_rule(rule)?);
+        for rule in &auditor.spec.rules {
+            let outcome = match rule.rule_id.as_str() {
+                "plugin_bootstrap" => RatchetOutcome::try_from((auditor, rule))?,
+                other => return Err(format!("Unknown built-in architecture rule `{other}`").into()),
+            };
+            outcomes.push(outcome);
         }
-        for rule in &self.spec.architecture_rules {
-            outcomes.push(self.run_architecture_rule(&dep_scanner, rule)?);
+        for rule in &auditor.spec.architecture_rules {
+            outcomes.push(RatchetOutcome::try_from((auditor, &dep_scanner, rule))?);
         }
-        Ok(AuditReport { outcomes })
+        Ok(Self { outcomes })
     }
+}
 
-    fn build_ratchet(&self, rule_id: &str, baseline: Option<&str>, retired: bool) -> Ratchet {
-        let baseline_rel_path = baseline.map(|file| self.spec.resolve_baseline_path(file));
-        let ratchet = Ratchet::new(RatchetConfig {
+impl From<(&WorkspaceAuditor, &str, Option<&str>, bool)> for Ratchet {
+    fn from(
+        (auditor, rule_id, baseline, retired): (&WorkspaceAuditor, &str, Option<&str>, bool),
+    ) -> Self {
+        let baseline_rel_path = baseline.map(|file| auditor.spec.resolve_baseline_path(file));
+        let config = RatchetConfig {
             rule_id: rule_id.to_string(),
             baseline_rel_path,
             retired,
-        });
-        match self.base_ref {
-            Some(reference) => ratchet.with_base_ref(reference),
-            None => ratchet,
-        }
+        };
+        Self::from((config, auditor.base_ref.as_deref()))
     }
+}
 
-    fn run_forbid_deps(
-        &self,
-        dep_scanner: &ForbidDepsScanner<'_>,
-        rule: &ForbidDepsRule,
-    ) -> Result<RatchetOutcome> {
-        let ratchet = self.build_ratchet(&rule.rule_id, rule.baseline.as_deref(), rule.retired);
+impl TryFrom<(&WorkspaceAuditor, &ForbidDepsScanner<'_>, &ForbidDepsRule)> for RatchetOutcome {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (auditor, dep_scanner, rule): (&WorkspaceAuditor, &ForbidDepsScanner<'_>, &ForbidDepsRule),
+    ) -> Result<Self> {
+        let ratchet = Ratchet::from((
+            auditor,
+            rule.rule_id.as_str(),
+            rule.baseline.as_deref(),
+            rule.retired,
+        ));
         let current = dep_scanner.scan(rule)?;
-        Ok(ratchet.evaluate_workspace(self.root, |_| current))
-    }
-
-    fn run_legacy_rule(&self, rule: &RuleSpec) -> Result<RatchetOutcome> {
-        match rule.rule_id.as_str() {
-            "plugin_bootstrap" => self.run_plugin_bootstrap(rule),
-            other => Err(format!("Unknown built-in architecture rule `{other}`").into()),
-        }
-    }
-
-    fn run_architecture_rule(
-        &self,
-        dep_scanner: &ForbidDepsScanner<'_>,
-        rule: &ArchitectureRule,
-    ) -> Result<RatchetOutcome> {
-        match rule {
-            ArchitectureRule::ForbidDeps(inner) => self.run_forbid_deps(dep_scanner, inner),
-            ArchitectureRule::PluginBootstrap(inner) => self.run_plugin_bootstrap(inner),
-            ArchitectureRule::ForbidCfgFeatures(inner) => {
-                let ratchet =
-                    self.build_ratchet(&inner.rule_id, inner.baseline.as_deref(), inner.retired);
-                let scanner = ForbidCfgFeaturesScanner::new(self.root, &self.spec.layers, inner)?;
-                let current = scanner.scan()?;
-                Ok(ratchet.evaluate_counted_workspace(self.root, |_| current))
-            }
-            ArchitectureRule::ForbidBuildScriptCfgs(inner) => {
-                let ratchet =
-                    self.build_ratchet(&inner.rule_id, inner.baseline.as_deref(), inner.retired);
-                let scanner =
-                    ForbidBuildScriptCfgsScanner::new(self.root, &self.spec.layers, inner)?;
-                Ok(ratchet.evaluate_workspace(self.root, |_| scanner.scan()))
-            }
-            ArchitectureRule::ForbidInventory(inner) => {
-                let ratchet =
-                    self.build_ratchet(&inner.rule_id, inner.baseline.as_deref(), inner.retired);
-                let scanner = ForbidInventoryScanner::new(self.root, &self.spec.layers, inner)?;
-                let current = scanner.scan()?;
-                Ok(ratchet.evaluate_counted_workspace(self.root, |_| current))
-            }
-            ArchitectureRule::CrossCrateSystemSets(inner) => {
-                let ratchet =
-                    self.build_ratchet(&inner.rule_id, inner.baseline.as_deref(), inner.retired);
-                SyntaxRuleDispatch::new(self.root, &self.spec.layers)
-                    .run_architecture_rule(rule, &ratchet)
-            }
-            ArchitectureRule::EntityRelationships(inner) => {
-                let ratchet =
-                    self.build_ratchet(&inner.rule_id, inner.baseline.as_deref(), inner.retired);
-                SyntaxRuleDispatch::new(self.root, &self.spec.layers)
-                    .run_architecture_rule(rule, &ratchet)
-            }
-            ArchitectureRule::ResourceHygiene(inner) => {
-                let ratchet =
-                    self.build_ratchet(&inner.rule_id, inner.baseline.as_deref(), inner.retired);
-                SyntaxRuleDispatch::new(self.root, &self.spec.layers)
-                    .run_architecture_rule(rule, &ratchet)
-            }
-        }
-    }
-
-    fn run_plugin_bootstrap(&self, rule: &RuleSpec) -> Result<RatchetOutcome> {
-        let ratchet = self.build_ratchet(&rule.rule_id, rule.baseline.as_deref(), rule.retired);
-        SyntaxRuleDispatch::new(self.root, &self.spec.layers).run_plugin_bootstrap(rule, &ratchet)
+        Ok(ratchet.evaluate_workspace(&auditor.root, |_| current))
     }
 }
 
-struct SyntaxRuleDispatch<'a> {
-    #[cfg(any(feature = "ci-syntax", test))]
-    root: &'a Path,
-    #[cfg(any(feature = "ci-syntax", test))]
-    layers: &'a LayerSpec,
-    #[cfg(not(any(feature = "ci-syntax", test)))]
-    _marker: PhantomData<&'a ()>,
-}
-
-impl<'a> SyntaxRuleDispatch<'a> {
-    fn new(root: &'a Path, layers: &'a LayerSpec) -> Self {
-        #[cfg(any(feature = "ci-syntax", test))]
-        {
-            Self { root, layers }
-        }
-        #[cfg(not(any(feature = "ci-syntax", test)))]
-        {
-            let _ = (root, layers);
-            Self {
-                _marker: PhantomData,
-            }
-        }
-    }
+impl TryFrom<(&WorkspaceAuditor, &RuleSpec)> for RatchetOutcome {
+    type Error = Box<dyn Error + Send + Sync>;
 
     #[cfg(any(feature = "ci-syntax", test))]
-    fn run_plugin_bootstrap(&self, rule: &RuleSpec, ratchet: &Ratchet) -> Result<RatchetOutcome> {
-        let scanner = PluginBootstrapScanner::from_rule(self.root, self.layers, rule)?;
-        Ok(ratchet.evaluate_workspace_counts(self.root, |_| scanner.scan()))
+    fn try_from((auditor, rule): (&WorkspaceAuditor, &RuleSpec)) -> Result<Self> {
+        let ratchet = Ratchet::from((
+            auditor,
+            rule.rule_id.as_str(),
+            rule.baseline.as_deref(),
+            rule.retired,
+        ));
+        let scanner = PluginBootstrapScanner::from_rule(&auditor.root, &auditor.spec.layers, rule)?;
+        let current = scanner.scan();
+        Ok(SetWorkspaceOutcome::from((&ratchet, auditor.root.as_path(), &current)).0)
     }
 
     #[cfg(not(any(feature = "ci-syntax", test)))]
-    fn run_plugin_bootstrap(&self, _rule: &RuleSpec, _ratchet: &Ratchet) -> Result<RatchetOutcome> {
+    fn try_from((_auditor, _rule): (&WorkspaceAuditor, &RuleSpec)) -> Result<Self> {
         Err("Built-in rule `plugin_bootstrap` requires the `ci-syntax` feature on `vmux_dx`".into())
     }
+}
 
-    #[cfg(any(feature = "ci-syntax", test))]
-    fn run_architecture_rule(
-        &self,
-        rule: &ArchitectureRule,
-        ratchet: &Ratchet,
-    ) -> Result<RatchetOutcome> {
+impl TryFrom<(&WorkspaceAuditor, &ForbidDepsScanner<'_>, &ArchitectureRule)> for RatchetOutcome {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (auditor, dep_scanner, rule): (
+            &WorkspaceAuditor,
+            &ForbidDepsScanner<'_>,
+            &ArchitectureRule,
+        ),
+    ) -> Result<Self> {
         match rule {
+            ArchitectureRule::ForbidDeps(inner) => Self::try_from((auditor, dep_scanner, inner)),
+            ArchitectureRule::PluginBootstrap(inner) => Self::try_from((auditor, inner)),
+            ArchitectureRule::ForbidCfgFeatures(inner) => {
+                let ratchet = Ratchet::from((
+                    auditor,
+                    inner.rule_id.as_str(),
+                    inner.baseline.as_deref(),
+                    inner.retired,
+                ));
+                let scanner =
+                    ForbidCfgFeaturesScanner::new(&auditor.root, &auditor.spec.layers, inner)?;
+                let current = scanner.scan()?;
+                Ok(CountedWorkspaceOutcome::from((&ratchet, auditor.root.as_path(), &current)).0)
+            }
+            ArchitectureRule::ForbidBuildScriptCfgs(inner) => {
+                let ratchet = Ratchet::from((
+                    auditor,
+                    inner.rule_id.as_str(),
+                    inner.baseline.as_deref(),
+                    inner.retired,
+                ));
+                let scanner =
+                    ForbidBuildScriptCfgsScanner::new(&auditor.root, &auditor.spec.layers, inner)?;
+                Ok(ratchet.evaluate_workspace(&auditor.root, |_| scanner.scan()))
+            }
+            ArchitectureRule::ForbidInventory(inner) => {
+                let ratchet = Ratchet::from((
+                    auditor,
+                    inner.rule_id.as_str(),
+                    inner.baseline.as_deref(),
+                    inner.retired,
+                ));
+                let scanner =
+                    ForbidInventoryScanner::new(&auditor.root, &auditor.spec.layers, inner)?;
+                let current = scanner.scan()?;
+                Ok(CountedWorkspaceOutcome::from((&ratchet, auditor.root.as_path(), &current)).0)
+            }
             ArchitectureRule::CrossCrateSystemSets(inner) => {
-                let scanner = CrossCrateSystemSetsScanner::new(self.root, self.layers, inner)?;
-                Ok(ratchet.evaluate_workspace(self.root, |_| scanner.scan()))
+                let ratchet = Ratchet::from((
+                    auditor,
+                    inner.rule_id.as_str(),
+                    inner.baseline.as_deref(),
+                    inner.retired,
+                ));
+                Self::try_from((auditor, rule, &ratchet))
             }
             ArchitectureRule::EntityRelationships(inner) => {
-                let scanner = EntityRelationshipsScanner::new(self.root, self.layers, inner)?;
-                Ok(ratchet.evaluate_workspace(self.root, |_| scanner.scan()))
+                let ratchet = Ratchet::from((
+                    auditor,
+                    inner.rule_id.as_str(),
+                    inner.baseline.as_deref(),
+                    inner.retired,
+                ));
+                Self::try_from((auditor, rule, &ratchet))
             }
             ArchitectureRule::ResourceHygiene(inner) => {
-                let scanner = ResourceHygieneScanner::new(self.root, self.layers, inner)?;
-                Ok(ratchet.evaluate_workspace(self.root, |_| scanner.scan()))
+                let ratchet = Ratchet::from((
+                    auditor,
+                    inner.rule_id.as_str(),
+                    inner.baseline.as_deref(),
+                    inner.retired,
+                ));
+                Self::try_from((auditor, rule, &ratchet))
+            }
+        }
+    }
+}
+
+impl TryFrom<(&WorkspaceAuditor, &ArchitectureRule, &Ratchet)> for RatchetOutcome {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    #[cfg(any(feature = "ci-syntax", test))]
+    fn try_from(
+        (auditor, rule, ratchet): (&WorkspaceAuditor, &ArchitectureRule, &Ratchet),
+    ) -> Result<Self> {
+        match rule {
+            ArchitectureRule::CrossCrateSystemSets(inner) => {
+                let scanner =
+                    CrossCrateSystemSetsScanner::new(&auditor.root, &auditor.spec.layers, inner)?;
+                Ok(ratchet.evaluate_workspace(&auditor.root, |_| scanner.scan()))
+            }
+            ArchitectureRule::EntityRelationships(inner) => {
+                let scanner =
+                    EntityRelationshipsScanner::new(&auditor.root, &auditor.spec.layers, inner)?;
+                Ok(ratchet.evaluate_workspace(&auditor.root, |_| scanner.scan()))
+            }
+            ArchitectureRule::ResourceHygiene(inner) => {
+                let scanner =
+                    ResourceHygieneScanner::new(&auditor.root, &auditor.spec.layers, inner)?;
+                Ok(ratchet.evaluate_workspace(&auditor.root, |_| scanner.scan()))
             }
             _ => Err("Unsupported syntax architecture rule".into()),
         }
     }
 
     #[cfg(not(any(feature = "ci-syntax", test)))]
-    fn run_architecture_rule(
-        &self,
-        rule: &ArchitectureRule,
-        _ratchet: &Ratchet,
-    ) -> Result<RatchetOutcome> {
+    fn try_from(
+        (_auditor, rule, _ratchet): (&WorkspaceAuditor, &ArchitectureRule, &Ratchet),
+    ) -> Result<Self> {
         let name = match rule {
             ArchitectureRule::CrossCrateSystemSets(_) => "CrossCrateSystemSets",
             ArchitectureRule::EntityRelationships(_) => "EntityRelationships",

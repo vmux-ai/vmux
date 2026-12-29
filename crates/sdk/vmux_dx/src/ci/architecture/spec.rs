@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::error::Error;
 use std::str::FromStr;
 
 use ron::extensions::Extensions;
@@ -162,34 +163,28 @@ impl FromStr for ArchitectureSpec {
             .with_default_extension(Extensions::IMPLICIT_SOME)
             .from_str(source)
             .map_err(|error| error.to_string())?;
-        spec.validate().map_err(|error| error.to_string())?;
+        if spec.baselines_dir.starts_with('/') || spec.baselines_dir.contains("..") {
+            return Err(format!(
+                "Invalid baselines_dir {:?}: must be a safe relative path",
+                spec.baselines_dir
+            ));
+        }
+        LayerMatcher::new(&spec.layers).map_err(|error| error.to_string())?;
+        let mut seen_ids = BTreeSet::new();
+        for rule in &spec.rules {
+            ValidatedRule::try_from((rule, &mut seen_ids)).map_err(|error| error.to_string())?;
+        }
+        for rule in &spec.forbid_deps {
+            ValidatedRule::try_from((rule, &mut seen_ids)).map_err(|error| error.to_string())?;
+        }
+        for rule in &spec.architecture_rules {
+            ValidatedRule::try_from((rule, &mut seen_ids)).map_err(|error| error.to_string())?;
+        }
         Ok(spec)
     }
 }
 
 impl ArchitectureSpec {
-    pub fn validate(&self) -> DxResult<()> {
-        if self.baselines_dir.starts_with('/') || self.baselines_dir.contains("..") {
-            return Err(format!(
-                "Invalid baselines_dir {:?}: must be a safe relative path",
-                self.baselines_dir
-            )
-            .into());
-        }
-        LayerMatcher::new(&self.layers)?;
-        let mut seen_ids = BTreeSet::new();
-        for rule in &self.rules {
-            rule.validate(&mut seen_ids)?;
-        }
-        for rule in &self.forbid_deps {
-            rule.validate(&mut seen_ids)?;
-        }
-        for rule in &self.architecture_rules {
-            rule.validate(&mut seen_ids)?;
-        }
-        Ok(())
-    }
-
     pub fn resolve_baseline_path(&self, file: &str) -> String {
         let dir = self.baselines_dir.trim().trim_end_matches('/');
         let file = file.trim().trim_start_matches('/');
@@ -201,43 +196,6 @@ impl ArchitectureSpec {
     }
 }
 
-impl RuleSpec {
-    fn validate<'a>(&'a self, seen_ids: &mut BTreeSet<&'a str>) -> DxResult<()> {
-        RuleValidator::new(&self.rule_id, self.baseline.as_deref())
-            .check_id_and_baseline(seen_ids)?;
-        LayerMatcher::compile_globs(&self.crate_globs)?;
-        LayerMatcher::compile_globs(&self.exclude_globs)?;
-        Ok(())
-    }
-}
-
-impl ForbidDepsRule {
-    fn validate<'a>(&'a self, seen_ids: &mut BTreeSet<&'a str>) -> DxResult<()> {
-        RuleValidator::new(&self.rule_id, self.baseline.as_deref())
-            .check_id_and_baseline(seen_ids)?;
-        if self.deny_crates.is_empty() && self.deny_layers.is_empty() && self.deny_globs.is_empty()
-        {
-            return Err(format!(
-                "forbid_deps rule `{}` must declare deny_crates, deny_layers, or deny_globs",
-                self.rule_id
-            )
-            .into());
-        }
-        if self.deny_crates.iter().any(|name| name.trim().is_empty())
-            || self.from_crates.iter().any(|name| name.trim().is_empty())
-        {
-            return Err(format!(
-                "forbid_deps rule `{}` contains an empty crate name",
-                self.rule_id
-            )
-            .into());
-        }
-        LayerMatcher::compile_globs(&self.from_globs)?;
-        LayerMatcher::compile_globs(&self.deny_globs)?;
-        Ok(())
-    }
-}
-
 impl ForbidCfgFeaturesRule {
     pub fn checks_manifests(&self) -> bool {
         self.check_manifests || !self.check_sources
@@ -245,106 +203,6 @@ impl ForbidCfgFeaturesRule {
 
     pub fn checks_sources(&self) -> bool {
         self.check_sources || !self.check_manifests
-    }
-
-    fn validate<'a>(&'a self, seen_ids: &mut BTreeSet<&'a str>) -> DxResult<()> {
-        RuleValidator::new(&self.rule_id, self.baseline.as_deref())
-            .check_id_and_baseline(seen_ids)?;
-        if self.forbid_features.is_empty()
-            || self
-                .forbid_features
-                .iter()
-                .any(|name| name.trim().is_empty())
-        {
-            return Err(format!(
-                "ForbidCfgFeatures rule `{}` must declare non-empty forbid_features",
-                self.rule_id
-            )
-            .into());
-        }
-        LayerMatcher::compile_globs(&self.crate_globs)?;
-        LayerMatcher::compile_globs(&self.exclude_globs)?;
-        Ok(())
-    }
-}
-
-impl ForbidBuildScriptCfgsRule {
-    fn validate<'a>(&'a self, seen_ids: &mut BTreeSet<&'a str>) -> DxResult<()> {
-        RuleValidator::new(&self.rule_id, self.baseline.as_deref())
-            .check_id_and_baseline(seen_ids)?;
-        if self.forbid_cfgs.is_empty() || self.forbid_cfgs.iter().any(|name| name.trim().is_empty())
-        {
-            return Err(format!(
-                "ForbidBuildScriptCfgs rule `{}` must declare non-empty forbid_cfgs",
-                self.rule_id
-            )
-            .into());
-        }
-        LayerMatcher::compile_globs(&self.crate_globs)?;
-        LayerMatcher::compile_globs(&self.exclude_globs)?;
-        Ok(())
-    }
-}
-
-impl CrossCrateSystemSetsRule {
-    fn validate<'a>(&'a self, seen_ids: &mut BTreeSet<&'a str>) -> DxResult<()> {
-        RuleValidator::new(&self.rule_id, self.baseline.as_deref())
-            .check_id_and_baseline(seen_ids)?;
-        if self
-            .allow_target_crates
-            .iter()
-            .any(|name| name.trim().is_empty())
-        {
-            return Err(format!(
-                "CrossCrateSystemSets rule `{}` contains an empty allow_target_crates entry",
-                self.rule_id
-            )
-            .into());
-        }
-        LayerMatcher::compile_globs(&self.crate_globs)?;
-        LayerMatcher::compile_globs(&self.exclude_globs)?;
-        Ok(())
-    }
-}
-
-impl EntityRelationshipRule {
-    fn validate<'a>(&'a self, seen_ids: &mut BTreeSet<&'a str>) -> DxResult<()> {
-        RuleValidator::new(&self.rule_id, self.baseline.as_deref())
-            .check_id_and_baseline(seen_ids)?;
-        if self
-            .forbidden_field_names
-            .iter()
-            .chain(&self.forbidden_field_suffixes)
-            .chain(&self.forbidden_type_names)
-            .chain(&self.exempt_derives)
-            .any(|name| name.trim().is_empty())
-        {
-            return Err(format!(
-                "EntityRelationships rule `{}` contains an empty field, suffix, type, or derive name",
-                self.rule_id
-            )
-            .into());
-        }
-        LayerMatcher::compile_globs(&self.crate_globs)?;
-        LayerMatcher::compile_globs(&self.exclude_globs)?;
-        Ok(())
-    }
-}
-
-impl ResourceHygieneRule {
-    fn validate<'a>(&'a self, seen_ids: &mut BTreeSet<&'a str>) -> DxResult<()> {
-        RuleValidator::new(&self.rule_id, self.baseline.as_deref())
-            .check_id_and_baseline(seen_ids)?;
-        if self.allowlist.iter().any(|entry| entry.trim().is_empty()) {
-            return Err(format!(
-                "ResourceHygiene rule `{}` contains an empty allowlist entry",
-                self.rule_id
-            )
-            .into());
-        }
-        LayerMatcher::compile_globs(&self.crate_globs)?;
-        LayerMatcher::compile_globs(&self.exclude_globs)?;
-        Ok(())
     }
 }
 
@@ -356,57 +214,217 @@ impl ForbidInventoryRule {
     pub fn checks_sources(&self) -> bool {
         self.check_sources || !self.check_manifests
     }
-
-    fn validate<'a>(&'a self, seen_ids: &mut BTreeSet<&'a str>) -> DxResult<()> {
-        RuleValidator::new(&self.rule_id, self.baseline.as_deref())
-            .check_id_and_baseline(seen_ids)?;
-        LayerMatcher::compile_globs(&self.crate_globs)?;
-        LayerMatcher::compile_globs(&self.exclude_globs)?;
-        Ok(())
-    }
 }
 
-impl ArchitectureRule {
-    fn validate<'a>(&'a self, seen_ids: &mut BTreeSet<&'a str>) -> DxResult<()> {
-        match self {
-            Self::ForbidDeps(rule) => rule.validate(seen_ids),
-            Self::PluginBootstrap(rule) => rule.validate(seen_ids),
-            Self::ForbidCfgFeatures(rule) => rule.validate(seen_ids),
-            Self::ForbidBuildScriptCfgs(rule) => rule.validate(seen_ids),
-            Self::CrossCrateSystemSets(rule) => rule.validate(seen_ids),
-            Self::EntityRelationships(rule) => rule.validate(seen_ids),
-            Self::ResourceHygiene(rule) => rule.validate(seen_ids),
-            Self::ForbidInventory(rule) => rule.validate(seen_ids),
-        }
-    }
-}
+struct ValidRuleHeader;
 
-struct RuleValidator<'a> {
-    rule_id: &'a str,
-    baseline: Option<&'a str>,
-}
+impl<'a> TryFrom<(&'a str, Option<&'a str>, &mut BTreeSet<&'a str>)> for ValidRuleHeader {
+    type Error = Box<dyn Error + Send + Sync>;
 
-impl<'a> RuleValidator<'a> {
-    fn new(rule_id: &'a str, baseline: Option<&'a str>) -> Self {
-        Self { rule_id, baseline }
-    }
-
-    fn check_id_and_baseline(&self, seen_ids: &mut BTreeSet<&'a str>) -> DxResult<()> {
-        if self.rule_id.trim().is_empty() {
+    fn try_from(
+        (rule_id, baseline, seen_ids): (&'a str, Option<&'a str>, &mut BTreeSet<&'a str>),
+    ) -> DxResult<Self> {
+        if rule_id.trim().is_empty() {
             return Err("Rule entry must declare a non-empty rule_id".into());
         }
-        if !seen_ids.insert(self.rule_id) {
-            return Err(format!("Duplicate rule_id `{}` in architecture.ron", self.rule_id).into());
+        if !seen_ids.insert(rule_id) {
+            return Err(format!("Duplicate rule_id `{rule_id}` in architecture.ron").into());
         }
-        if let Some(baseline) = self.baseline
+        if let Some(baseline) = baseline
             && (baseline.trim().is_empty() || baseline.starts_with('/') || baseline.contains(".."))
         {
+            return Err(format!("Rule `{rule_id}` has invalid baseline path {baseline:?}").into());
+        }
+        Ok(Self)
+    }
+}
+
+struct ValidatedRule;
+
+impl<'a> TryFrom<(&'a RuleSpec, &mut BTreeSet<&'a str>)> for ValidatedRule {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((rule, seen_ids): (&'a RuleSpec, &mut BTreeSet<&'a str>)) -> DxResult<Self> {
+        ValidRuleHeader::try_from((rule.rule_id.as_str(), rule.baseline.as_deref(), seen_ids))?;
+        LayerMatcher::compile_globs(&rule.crate_globs)?;
+        LayerMatcher::compile_globs(&rule.exclude_globs)?;
+        Ok(Self)
+    }
+}
+
+impl<'a> TryFrom<(&'a ForbidDepsRule, &mut BTreeSet<&'a str>)> for ValidatedRule {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from((rule, seen_ids): (&'a ForbidDepsRule, &mut BTreeSet<&'a str>)) -> DxResult<Self> {
+        ValidRuleHeader::try_from((rule.rule_id.as_str(), rule.baseline.as_deref(), seen_ids))?;
+        if rule.deny_crates.is_empty() && rule.deny_layers.is_empty() && rule.deny_globs.is_empty()
+        {
             return Err(format!(
-                "Rule `{}` has invalid baseline path {:?}",
-                self.rule_id, baseline
+                "forbid_deps rule `{}` must declare deny_crates, deny_layers, or deny_globs",
+                rule.rule_id
             )
             .into());
         }
-        Ok(())
+        if rule.deny_crates.iter().any(|name| name.trim().is_empty())
+            || rule.from_crates.iter().any(|name| name.trim().is_empty())
+        {
+            return Err(format!(
+                "forbid_deps rule `{}` contains an empty crate name",
+                rule.rule_id
+            )
+            .into());
+        }
+        LayerMatcher::compile_globs(&rule.from_globs)?;
+        LayerMatcher::compile_globs(&rule.deny_globs)?;
+        Ok(Self)
+    }
+}
+
+impl<'a> TryFrom<(&'a ForbidCfgFeaturesRule, &mut BTreeSet<&'a str>)> for ValidatedRule {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (rule, seen_ids): (&'a ForbidCfgFeaturesRule, &mut BTreeSet<&'a str>),
+    ) -> DxResult<Self> {
+        ValidRuleHeader::try_from((rule.rule_id.as_str(), rule.baseline.as_deref(), seen_ids))?;
+        if rule.forbid_features.is_empty()
+            || rule
+                .forbid_features
+                .iter()
+                .any(|name| name.trim().is_empty())
+        {
+            return Err(format!(
+                "ForbidCfgFeatures rule `{}` must declare non-empty forbid_features",
+                rule.rule_id
+            )
+            .into());
+        }
+        LayerMatcher::compile_globs(&rule.crate_globs)?;
+        LayerMatcher::compile_globs(&rule.exclude_globs)?;
+        Ok(Self)
+    }
+}
+
+impl<'a> TryFrom<(&'a ForbidBuildScriptCfgsRule, &mut BTreeSet<&'a str>)> for ValidatedRule {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (rule, seen_ids): (&'a ForbidBuildScriptCfgsRule, &mut BTreeSet<&'a str>),
+    ) -> DxResult<Self> {
+        ValidRuleHeader::try_from((rule.rule_id.as_str(), rule.baseline.as_deref(), seen_ids))?;
+        if rule.forbid_cfgs.is_empty() || rule.forbid_cfgs.iter().any(|name| name.trim().is_empty())
+        {
+            return Err(format!(
+                "ForbidBuildScriptCfgs rule `{}` must declare non-empty forbid_cfgs",
+                rule.rule_id
+            )
+            .into());
+        }
+        LayerMatcher::compile_globs(&rule.crate_globs)?;
+        LayerMatcher::compile_globs(&rule.exclude_globs)?;
+        Ok(Self)
+    }
+}
+
+impl<'a> TryFrom<(&'a CrossCrateSystemSetsRule, &mut BTreeSet<&'a str>)> for ValidatedRule {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (rule, seen_ids): (&'a CrossCrateSystemSetsRule, &mut BTreeSet<&'a str>),
+    ) -> DxResult<Self> {
+        ValidRuleHeader::try_from((rule.rule_id.as_str(), rule.baseline.as_deref(), seen_ids))?;
+        if rule
+            .allow_target_crates
+            .iter()
+            .any(|name| name.trim().is_empty())
+        {
+            return Err(format!(
+                "CrossCrateSystemSets rule `{}` contains an empty allow_target_crates entry",
+                rule.rule_id
+            )
+            .into());
+        }
+        LayerMatcher::compile_globs(&rule.crate_globs)?;
+        LayerMatcher::compile_globs(&rule.exclude_globs)?;
+        Ok(Self)
+    }
+}
+
+impl<'a> TryFrom<(&'a EntityRelationshipRule, &mut BTreeSet<&'a str>)> for ValidatedRule {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (rule, seen_ids): (&'a EntityRelationshipRule, &mut BTreeSet<&'a str>),
+    ) -> DxResult<Self> {
+        ValidRuleHeader::try_from((rule.rule_id.as_str(), rule.baseline.as_deref(), seen_ids))?;
+        if rule
+            .forbidden_field_names
+            .iter()
+            .chain(&rule.forbidden_field_suffixes)
+            .chain(&rule.forbidden_type_names)
+            .chain(&rule.exempt_derives)
+            .any(|name| name.trim().is_empty())
+        {
+            return Err(format!(
+                "EntityRelationships rule `{}` contains an empty field, suffix, type, or derive name",
+                rule.rule_id
+            )
+            .into());
+        }
+        LayerMatcher::compile_globs(&rule.crate_globs)?;
+        LayerMatcher::compile_globs(&rule.exclude_globs)?;
+        Ok(Self)
+    }
+}
+
+impl<'a> TryFrom<(&'a ResourceHygieneRule, &mut BTreeSet<&'a str>)> for ValidatedRule {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (rule, seen_ids): (&'a ResourceHygieneRule, &mut BTreeSet<&'a str>),
+    ) -> DxResult<Self> {
+        ValidRuleHeader::try_from((rule.rule_id.as_str(), rule.baseline.as_deref(), seen_ids))?;
+        if rule.allowlist.iter().any(|entry| entry.trim().is_empty()) {
+            return Err(format!(
+                "ResourceHygiene rule `{}` contains an empty allowlist entry",
+                rule.rule_id
+            )
+            .into());
+        }
+        LayerMatcher::compile_globs(&rule.crate_globs)?;
+        LayerMatcher::compile_globs(&rule.exclude_globs)?;
+        Ok(Self)
+    }
+}
+
+impl<'a> TryFrom<(&'a ForbidInventoryRule, &mut BTreeSet<&'a str>)> for ValidatedRule {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (rule, seen_ids): (&'a ForbidInventoryRule, &mut BTreeSet<&'a str>),
+    ) -> DxResult<Self> {
+        ValidRuleHeader::try_from((rule.rule_id.as_str(), rule.baseline.as_deref(), seen_ids))?;
+        LayerMatcher::compile_globs(&rule.crate_globs)?;
+        LayerMatcher::compile_globs(&rule.exclude_globs)?;
+        Ok(Self)
+    }
+}
+
+impl<'a> TryFrom<(&'a ArchitectureRule, &mut BTreeSet<&'a str>)> for ValidatedRule {
+    type Error = Box<dyn Error + Send + Sync>;
+
+    fn try_from(
+        (rule, seen_ids): (&'a ArchitectureRule, &mut BTreeSet<&'a str>),
+    ) -> DxResult<Self> {
+        match rule {
+            ArchitectureRule::ForbidDeps(rule) => Self::try_from((rule, seen_ids)),
+            ArchitectureRule::PluginBootstrap(rule) => Self::try_from((rule, seen_ids)),
+            ArchitectureRule::ForbidCfgFeatures(rule) => Self::try_from((rule, seen_ids)),
+            ArchitectureRule::ForbidBuildScriptCfgs(rule) => Self::try_from((rule, seen_ids)),
+            ArchitectureRule::CrossCrateSystemSets(rule) => Self::try_from((rule, seen_ids)),
+            ArchitectureRule::EntityRelationships(rule) => Self::try_from((rule, seen_ids)),
+            ArchitectureRule::ResourceHygiene(rule) => Self::try_from((rule, seen_ids)),
+            ArchitectureRule::ForbidInventory(rule) => Self::try_from((rule, seen_ids)),
+        }
     }
 }
