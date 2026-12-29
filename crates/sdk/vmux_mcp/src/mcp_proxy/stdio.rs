@@ -15,7 +15,9 @@ use crate::proxy::{
     SseEndpointFrame, SseFramePump, SsePumpTask, SseStreamClient,
 };
 
-use super::relay::HttpRelay;
+use super::relay::{
+    BuiltProxyHeaders, HeaderBuildRequest, HttpRelay, HttpRelayPost, RelayResponseFrames,
+};
 
 pub(super) struct RemoteStdioLoop<'a> {
     relay: &'a HttpRelay,
@@ -139,16 +141,17 @@ impl<'a> HttpStdioLoop<'a> {
                 }
             };
             let request_id = message.get("id").cloned();
-            match self.relay.post_http(
-                self.url,
-                self.url,
-                self.headers,
-                self.header_env,
-                self.bearer_env,
-                self.auth,
-                trimmed,
-            ) {
-                Ok(frames) => {
+            match RelayResponseFrames::try_from(HttpRelayPost {
+                relay: self.relay,
+                post_url: self.url,
+                resource_url: self.url,
+                headers: self.headers,
+                header_env: self.header_env,
+                bearer_env: self.bearer_env,
+                auth: self.auth,
+                body: trimmed,
+            }) {
+                Ok(RelayResponseFrames(frames)) => {
                     for frame in frames {
                         JsonRpcWritten::try_from((&io, &mut *writer, &frame))?;
                     }
@@ -206,14 +209,16 @@ impl<'a> SseStdioLoop<'a> {
             timeout: Duration::from_secs(60),
         };
         let open = |refresh| {
-            let built = self.relay.headers.build(
-                self.url,
-                self.headers,
-                self.header_env,
-                self.bearer_env,
+            let built = BuiltProxyHeaders::try_from(&HeaderBuildRequest {
+                builder: &self.relay.headers,
+                url: self.url,
+                headers: self.headers,
+                header_env: self.header_env,
+                bearer_env: self.bearer_env,
                 is_oauth,
-                refresh,
-            )?;
+                force_refresh: refresh,
+            })?
+            .0;
             OpenedSseStream::try_from((&sse, self.runtime, &client, self.url, built.as_slice()))
                 .map(|opened| opened.0)
         };
@@ -316,16 +321,17 @@ impl<W: Write> TryFrom<(SseStdinPump<'_, W>, &mut dyn BufRead)> for SseStdinDrai
                 }
             };
             let request_id = message.get("id").cloned();
-            match pump.relay.post_http(
-                pump.endpoint,
-                pump.url,
-                pump.headers,
-                pump.header_env,
-                pump.bearer_env,
-                pump.auth,
-                trimmed,
-            ) {
-                Ok(frames) => {
+            match RelayResponseFrames::try_from(HttpRelayPost {
+                relay: pump.relay,
+                post_url: pump.endpoint,
+                resource_url: pump.url,
+                headers: pump.headers,
+                header_env: pump.header_env,
+                bearer_env: pump.bearer_env,
+                auth: pump.auth,
+                body: trimmed,
+            }) {
+                Ok(RelayResponseFrames(frames)) => {
                     if !frames.is_empty() {
                         let mut out = pump
                             .writer

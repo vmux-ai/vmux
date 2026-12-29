@@ -7,7 +7,7 @@ use super::{ActiveIdle, Phase, PhaseState, PrimaryFailure, Stage};
 use crate::mcp_config::{McpConfigLoaded, McpConfigStore};
 use crate::oauth::{
     AuthorizationServer, ClientRegistration, OauthCallback as CallbackListener,
-    OauthCallbackPoller, OauthClient, OauthDiscovery, OauthTransport as Http, ProtectedResource,
+    OauthCallbackPoller, OauthClient, OauthTransport as Http, ProtectedResource,
 };
 use vmux_tool::Store;
 
@@ -55,9 +55,7 @@ fn inspect(
                 .0
                 .servers
                 .get(&server.id)
-                .is_some_and(|configured| {
-                    !CatalogServerRule::from(server).owns_override(configured)
-                })
+                .is_some_and(|configured| CatalogServerRule::from(server) != *configured)
                 .then(|| format!("MCP server ID is already managed by mcp.ron: {}", server.id));
             commands.entity(entity).remove::<McpConfigLoaded>();
             if let Some(error) = error {
@@ -126,7 +124,7 @@ fn client(
         } else {
             commands
                 .entity(entity)
-                .insert(IoTask::spawn(async { OauthClient::new().map(Http) }));
+                .insert(IoTask::spawn(async { OauthClient::try_from(()).map(Http) }));
         }
     }
 }
@@ -162,7 +160,7 @@ fn protected(
             let client = http.0.clone();
             let resource = server.url.clone();
             commands.entity(entity).insert(IoTask::spawn(async move {
-                OauthDiscovery { client }.discover_protected(&resource)
+                ProtectedResource::try_from((&client, resource.as_str()))
             }));
         }
     }
@@ -212,7 +210,7 @@ fn authorization(
         let issuer = issuer.clone();
         let client = http.0.clone();
         commands.entity(entity).insert(IoTask::spawn(async move {
-            OauthDiscovery { client }.discover_authorization(&issuer)
+            AuthorizationServer::try_from((&client, issuer.as_str()))
         }));
     }
 }
@@ -248,7 +246,7 @@ fn register(
             let authorization = authorization.clone();
             let redirect = callback.redirect.clone();
             commands.entity(entity).insert(IoTask::spawn(async move {
-                OauthDiscovery { client }.register(&authorization, &redirect)
+                ClientRegistration::try_from((&client, &authorization, redirect.as_str()))
             }));
         }
     }

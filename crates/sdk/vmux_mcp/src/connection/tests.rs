@@ -18,7 +18,10 @@ use super::{
     Cancellation, ConnectorConnectionCompleted, McpAuthorizationUrl, McpConnectionOperation,
     McpPageState, OperationCancelGuard, PendingMcpOperation,
 };
-use crate::oauth::{CancelledWait, DevicePollStep, DeviceToken, OauthCallbackTarget, OauthClient};
+use crate::oauth::{
+    CancelledWait, DevicePollOutcomeStep, DeviceToken, OauthCallbackTarget, OauthClient,
+    OauthEndpointUrl, OauthWellKnownUrl,
+};
 
 #[test]
 fn connector_links_open_in_app_and_queue_external_opening_only_on_request() {
@@ -296,12 +299,9 @@ fn device_authorization_waits_slows_down_and_stops_on_denial_or_expiry() {
     for error in ["authorization_pending", "slow_down"] {
         let response: DeviceToken =
             serde_json::from_value(serde_json::json!({"error": error})).unwrap();
-        assert!(
-            DevicePollStep(response)
-                .advance(&mut interval)
-                .unwrap()
-                .is_none()
-        );
+        let step = DevicePollOutcomeStep::try_from((response, interval)).unwrap();
+        interval = step.next_interval;
+        assert!(step.token.is_none());
     }
     assert_eq!(interval, 10);
     for (error, message) in [
@@ -311,8 +311,7 @@ fn device_authorization_waits_slows_down_and_stops_on_denial_or_expiry() {
         let response: DeviceToken =
             serde_json::from_value(serde_json::json!({"error": error})).unwrap();
         assert_eq!(
-            DevicePollStep(response)
-                .advance(&mut interval)
+            DevicePollOutcomeStep::try_from((response, interval))
                 .err()
                 .as_deref(),
             Some(message)
@@ -322,9 +321,9 @@ fn device_authorization_waits_slows_down_and_stops_on_denial_or_expiry() {
         serde_json::json!({"access_token": "approved", "expires_in": 28800}),
     )
     .unwrap();
-    let token = DevicePollStep(response)
-        .advance(&mut interval)
+    let token = DevicePollOutcomeStep::try_from((response, interval))
         .unwrap()
+        .token
         .unwrap();
     assert_eq!(token.access_token, "approved");
     assert_eq!(token.expires_in, Some(28800));
@@ -424,32 +423,25 @@ fn oauth_callback_requires_the_matching_state() {
 
 #[test]
 fn oauth_endpoints_require_https() {
-    let client = OauthClient::new().unwrap();
-    assert!(
-        client
-            .endpoint_url("http://example.com", "endpoint")
-            .is_err()
-    );
-    assert!(
-        client
-            .endpoint_url("https://example.com", "endpoint")
-            .is_ok()
-    );
+    let client = OauthClient::try_from(()).unwrap();
+    assert!(OauthEndpointUrl::try_from((&client, "http://example.com", "endpoint")).is_err());
+    assert!(OauthEndpointUrl::try_from((&client, "https://example.com", "endpoint")).is_ok());
 }
 
 #[test]
 fn authorization_metadata_preserves_the_issuer_path() {
-    let client = OauthClient::new().unwrap();
+    let client = OauthClient::try_from(()).unwrap();
     assert_eq!(
-        client
-            .well_known_url(
-                "https://auth.example.com/tenant",
-                "issuer",
-                "oauth-authorization-server",
-                true,
-            )
-            .unwrap()
-            .as_str(),
+        OauthWellKnownUrl::try_from((
+            &client,
+            "https://auth.example.com/tenant",
+            "issuer",
+            "oauth-authorization-server",
+            true,
+        ))
+        .unwrap()
+        .0
+        .as_str(),
         "https://auth.example.com/.well-known/oauth-authorization-server/tenant"
     );
 }

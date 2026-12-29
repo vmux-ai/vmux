@@ -18,7 +18,7 @@ use vmux_ecs::{
     PageOpenRequest, UiEvent, UiIpcEventPlugin, UiIpcReady, UiPageReady, UiStatePlugin,
 };
 
-pub(crate) use catalog_rule::CatalogServerRule;
+pub(crate) use catalog_rule::{CatalogResourceAuthorized, CatalogServerRule};
 use vmux_tool::{ConnectionSet, ConnectorConnectionCompleted};
 
 mod auth;

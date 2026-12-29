@@ -252,23 +252,23 @@ fn bundled_tool_definitions() -> Vec<vmux_tool::Definition> {
 #[test]
 fn disclosure_mode_resolves_flag_and_env_var() {
     assert_eq!(
-        ToolDisclosureMode::from_env_and_flag(false, None),
+        ToolDisclosureMode::from((false, None)),
         ToolDisclosureMode::Compact
     );
     assert_eq!(
-        ToolDisclosureMode::from_env_and_flag(true, None),
+        ToolDisclosureMode::from((true, None)),
         ToolDisclosureMode::Full
     );
     assert_eq!(
-        ToolDisclosureMode::from_env_and_flag(false, Some("1")),
+        ToolDisclosureMode::from((false, Some("1"))),
         ToolDisclosureMode::Full
     );
     assert_eq!(
-        ToolDisclosureMode::from_env_and_flag(false, Some("TRUE")),
+        ToolDisclosureMode::from((false, Some("TRUE"))),
         ToolDisclosureMode::Full
     );
     assert_eq!(
-        ToolDisclosureMode::from_env_and_flag(false, Some("0")),
+        ToolDisclosureMode::from((false, Some("0"))),
         ToolDisclosureMode::Compact
     );
 }
@@ -281,7 +281,8 @@ fn compact_mode_significantly_reduces_bundled_tool_payload() {
         "expected bundled manifests to declare >= 40 tools, found {}",
         all.len()
     );
-    let compact = crate::disclosure::DisclosureCatalog(&all).compact_tools();
+    let compact =
+        crate::disclosure::CompactTools::from(crate::disclosure::DisclosureCatalog(&all)).0;
 
     let full_bytes = serde_json::to_vec(&json!({ "tools": all })).unwrap().len();
     let compact_bytes = serde_json::to_vec(&json!({ "tools": compact }))
@@ -679,7 +680,7 @@ fn external_only_compact_gateway_lists_describes_and_calls_external_tools() {
     );
     std::fs::write(config_dir.join("mcp.ron"), String::try_from(&cfg).unwrap()).unwrap();
 
-    let gateway = crate::GatewayHandle::spawn(crate::Gateway::from((
+    let gateway = crate::GatewayHandle::from(crate::Gateway::from((
         "test",
         dir.path().to_path_buf(),
         None,

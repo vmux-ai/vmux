@@ -12,7 +12,9 @@ use zeroize::Zeroize;
 use crate::mcp_config::ResolvedServer;
 use crate::mcp_oauth_storage::{LoadedOauthCredentials, McpOauthStorage, OauthStorageOutcome};
 use crate::oauth::{
-    OauthCallbackPoller, OauthClient, OauthDiscovery, OauthTokenClient, PkceVerifier,
+    AuthorizationServer, ClientRegistration, OauthAuthorizationRequest, OauthAuthorizationUrl,
+    OauthCallbackPoller, OauthClient, OauthResourceAuthorized, PkceChallenge, PkceVerifier,
+    ProtectedResource, RefreshedOauthCredentials, TokenExchangeRequest, TokenResponse,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -131,7 +133,7 @@ impl From<(&OauthFlow, &str, &str)> for OauthStatus {
             Ok(LoadedOauthCredentials(None)) => return Self::Missing,
             Err(_) => return Self::Unreadable,
         };
-        if !flow.client.authorizes(&credentials.0, resource_url) {
+        if !OauthResourceAuthorized::from((&flow.client, &credentials.0, resource_url)).0 {
             Self::ResourceMismatch
         } else if credentials.0.expires_soon() {
             Self::Expired
@@ -174,53 +176,51 @@ impl<F: FnOnce(&str) -> Result<(), String>> TryFrom<(&OauthFlow, &[ResolvedServe
             .ok_or_else(|| McpOauthError::NotConfiguredForOauth(server_id.to_string()))?;
         let err = McpOauthError::Authorization;
         let callback = OauthCallbackPoller::bind().map_err(err)?;
-        let discovery = OauthDiscovery {
-            client: flow.client.clone(),
-        };
-        let protected = discovery.discover_protected(resource_url).map_err(err)?;
+        let protected = ProtectedResource::try_from((&flow.client, resource_url)).map_err(err)?;
         let issuer = protected
             .authorization_servers
             .first()
             .ok_or(McpOauthError::MissingAuthorizationServer)?;
-        let authorization = discovery.discover_authorization(issuer).map_err(err)?;
+        let authorization =
+            AuthorizationServer::try_from((&flow.client, issuer.as_str())).map_err(err)?;
         let redirect = &callback.redirect;
-        let registration = discovery.register(&authorization, redirect).map_err(err)?;
+        let registration =
+            ClientRegistration::try_from((&flow.client, &authorization, redirect.as_str()))
+                .map_err(err)?;
         let verifier = PkceVerifier(format!(
             "{}{}",
             uuid::Uuid::new_v4().simple(),
             uuid::Uuid::new_v4().simple()
         ));
-        let challenge = verifier.challenge();
+        let challenge = PkceChallenge::from(&verifier).0;
         let state = uuid::Uuid::new_v4().simple().to_string();
-        let auth_url = discovery
-            .authorization_url(
-                &authorization,
-                &registration,
-                redirect,
-                &challenge,
-                &state,
-                resource_url,
-                scopes,
-            )
-            .map_err(err)?;
+        let auth_url = OauthAuthorizationUrl::try_from(OauthAuthorizationRequest {
+            client: &flow.client,
+            authorization: &authorization,
+            registration: &registration,
+            redirect_uri: redirect,
+            challenge: &challenge,
+            state: &state,
+            resource_url,
+            scopes,
+        })
+        .map_err(err)?
+        .0;
         open_url(auth_url.as_str()).map_err(err)?;
         let redirect_uri = callback.redirect.clone();
         let code = OauthCallbackPoller::from(callback)
             .wait(&state)
             .map_err(err)?;
-        let tokens = OauthTokenClient {
-            client: flow.client.clone(),
-        };
-        let token = tokens
-            .exchange(
-                &authorization.token_endpoint,
-                &registration,
-                &code,
-                &verifier.0,
-                &redirect_uri,
-                resource_url,
-            )
-            .map_err(err)?;
+        let token = TokenResponse::try_from(TokenExchangeRequest {
+            client: &flow.client,
+            endpoint: &authorization.token_endpoint,
+            registration: &registration,
+            code: &code,
+            verifier: &verifier.0,
+            redirect_uri: &redirect_uri,
+            resource: resource_url,
+        })
+        .map_err(err)?;
         Ok(Self(McpOauthCredentials {
             account: None,
             token_endpoint: authorization.token_endpoint,
@@ -250,7 +250,7 @@ impl TryFrom<(&OauthFlow, &str, &str, bool)> for OauthAccessToken {
             else {
                 return Ok(None);
             };
-            if !flow.client.authorizes(&raw, resource_url) {
+            if !OauthResourceAuthorized::from((&flow.client, &raw, resource_url)).0 {
                 return Err(McpOauthError::ResourceMismatch {
                     server_id: server_id.into(),
                     resource_url: resource_url.into(),
@@ -273,11 +273,11 @@ impl TryFrom<(&OauthFlow, &str, &str, bool)> for OauthAccessToken {
             if let Some(token) = usable(&latest) {
                 return Ok(token);
             }
-            let mut refreshed = ZeroizedCredentials(latest.0.clone());
-            let client = flow.client.clone();
-            OauthTokenClient { client }
-                .refresh(&mut refreshed.0)
-                .map_err(McpOauthError::Authorization)?;
+            let refreshed = ZeroizedCredentials(
+                RefreshedOauthCredentials::try_from((&flow.client, latest.0.clone()))
+                    .map_err(McpOauthError::Authorization)?
+                    .0,
+            );
             let commit = || -> Result<String, McpOauthError> {
                 let stored = load_for()?.ok_or_else(removed)?;
                 if stored.0 != latest.0 && !stored.0.access_token.is_empty() {
@@ -301,7 +301,7 @@ impl OauthFlow {
         Ok(Self {
             storage: McpOauthStorage::from((profile, paths)),
             access: McpCredentialAccess::default(),
-            client: OauthClient::new().map_err(McpOauthError::ClientInit)?,
+            client: OauthClient::try_from(()).map_err(McpOauthError::ClientInit)?,
         })
     }
 

@@ -154,7 +154,7 @@ fn execute_dotfile_import(
     commands
         .entity(entity)
         .try_remove::<PendingDotfileImport>()
-        .try_insert((WaitingPhysical, ImportDotfiles::new(path.clone())));
+        .try_insert((WaitingPhysical, ImportDotfiles { path: path.clone() }));
 }
 
 fn complete_physical(
@@ -208,7 +208,10 @@ fn execute_adopt(
         .try_remove::<PendingDotfileAdopt>()
         .try_insert((
             WaitingAdoption,
-            AdoptDotfile::new(request.path.clone(), request.package.clone()),
+            AdoptDotfile {
+                path: request.path.clone(),
+                package: request.package.clone(),
+            },
         ));
 }
 
@@ -263,7 +266,9 @@ fn execute_unlink(
         .try_remove::<PendingDotfileUnlink>()
         .try_insert((
             WaitingDotfiles,
-            DisableDotfilePackage::new(request.0.clone()),
+            DisableDotfilePackage {
+                package: request.0.clone(),
+            },
         ));
 }
 

@@ -86,7 +86,7 @@ fn route_import(
         if value.is_empty() {
             entity.insert((StoreOperation, ImportAvailableDotfiles));
         } else {
-            entity.insert((StoreOperation, ImportDotfiles::new(value)));
+            entity.insert((StoreOperation, ImportDotfiles { path: value.into() }));
         }
     }
 }
@@ -109,7 +109,10 @@ fn route_adopt(
         }
         commands.entity(entity).insert((
             StoreOperation,
-            AdoptDotfile::new(request.value.trim(), request.id.trim()),
+            AdoptDotfile {
+                path: request.value.trim().into(),
+                package: request.id.trim().into(),
+            },
         ));
     }
 }
@@ -206,7 +209,9 @@ fn route_uninstall(
         if !request.id.trim().is_empty() {
             commands.entity(entity).insert((
                 StoreOperation,
-                DisableDotfilePackage::new(request.id.trim()),
+                DisableDotfilePackage {
+                    package: request.id.trim().into(),
+                },
             ));
         }
     }
@@ -228,7 +233,9 @@ fn route_unlink(
         if !request.id.trim().is_empty() {
             commands.entity(entity).insert((
                 StoreOperation,
-                DisableDotfilePackage::new(request.id.trim()),
+                DisableDotfilePackage {
+                    package: request.id.trim().into(),
+                },
             ));
         }
     }
@@ -323,6 +330,7 @@ pub struct PlanDotfilePackage {
     pub(crate) package: String,
 }
 
+#[cfg(test)]
 impl PlanDotfilePackage {
     pub fn new(package: impl Into<String>) -> Self {
         Self {
@@ -336,6 +344,7 @@ pub struct ImportDotfiles {
     pub(crate) path: PathBuf,
 }
 
+#[cfg(test)]
 impl ImportDotfiles {
     pub fn new(path: impl Into<PathBuf>) -> Self {
         Self { path: path.into() }
@@ -379,6 +388,7 @@ pub struct DisableDotfilePackage {
     pub(crate) package: String,
 }
 
+#[cfg(test)]
 impl DisableDotfilePackage {
     pub fn new(package: impl Into<String>) -> Self {
         Self {
@@ -418,6 +428,7 @@ pub struct AdoptDotfile {
     pub(crate) package: String,
 }
 
+#[cfg(test)]
 impl AdoptDotfile {
     pub fn new(path: impl Into<PathBuf>, package: impl Into<String>) -> Self {
         Self {

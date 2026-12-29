@@ -202,7 +202,7 @@ fn discovered(
                         store: source.0.clone(),
                     },
                     lease.clone(),
-                    PlanDotfilePackage::new(name),
+                    PlanDotfilePackage { package: name },
                 ));
             }
         }

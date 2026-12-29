@@ -63,7 +63,7 @@ fn accept(
     let Ok((state, metadata)) = pages.get(page) else {
         return;
     };
-    if ToolRoute::parse(&metadata.url).is_none() {
+    if ToolRoute::try_from(metadata.url.as_str()).is_err() {
         return;
     }
     let (registry, store) = *store;
@@ -120,7 +120,7 @@ fn cancel(
                 && state.source.as_ref().is_some_and(|(source, captured)| {
                     *source == work.registry && captured == &work.store
                 })
-                && ToolRoute::parse(&metadata.url).is_some()
+                && ToolRoute::try_from(metadata.url.as_str()).is_ok()
         }) && stores.get(work.registry).ok() == Some(&work.store);
         if !valid {
             commands.entity(entity).insert(OperationState::Canceled);
@@ -152,7 +152,7 @@ fn finish(
                 && state.source.as_ref().is_some_and(|(source, captured)| {
                     *source == work.registry && captured == &work.store
                 })
-                && ToolRoute::parse(&metadata.url).is_some()
+                && ToolRoute::try_from(metadata.url.as_str()).is_ok()
         }) && stores.get(work.registry).ok() == Some(&work.store);
         if *state == OperationState::Running && valid {
             if outcome.is_none() && failed.is_none() {

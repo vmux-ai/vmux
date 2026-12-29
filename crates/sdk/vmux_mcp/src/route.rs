@@ -1,26 +1,30 @@
 use vmux_api::VmuxRoute;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct ToolRoute(String);
+pub(crate) struct ToolRoute(pub(crate) String);
 
-impl ToolRoute {
-    #[cfg(test)]
-    pub(crate) fn named(id: impl Into<String>) -> Self {
-        Self(id.into())
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct InvalidToolRoute;
 
-    pub(crate) fn parse(url: &str) -> Option<Self> {
-        let root = VmuxRoute::parse(VmuxRoute::TOOLS_ROOT)?;
-        let route = VmuxRoute::parse(url)?.canonicalized();
+impl TryFrom<&str> for ToolRoute {
+    type Error = InvalidToolRoute;
+
+    fn try_from(url: &str) -> Result<Self, Self::Error> {
+        let root = VmuxRoute::parse(VmuxRoute::TOOLS_ROOT).ok_or(InvalidToolRoute)?;
+        let route = VmuxRoute::parse(url)
+            .ok_or(InvalidToolRoute)?
+            .canonicalized();
         if route.host() != root.host() || route.query().is_some() || route.fragment().is_some() {
-            return None;
+            return Err(InvalidToolRoute);
         }
-        Some(Self(
+        Ok(Self(
             route.path_segments().next().unwrap_or_default().to_string(),
         ))
     }
+}
 
-    pub(crate) fn id(&self) -> &str {
+impl AsRef<str> for ToolRoute {
+    fn as_ref(&self) -> &str {
         self.0.as_str()
     }
 }
@@ -28,7 +32,7 @@ impl ToolRoute {
 #[cfg(any(feature = "host", test))]
 impl From<&ToolRoute> for String {
     fn from(route: &ToolRoute) -> Self {
-        format!("{}{}", VmuxRoute::TOOLS_ROOT, route.id())
+        format!("{}{}", VmuxRoute::TOOLS_ROOT, route.as_ref())
     }
 }
 
@@ -39,17 +43,24 @@ mod tests {
     #[test]
     fn routes_are_derived_from_the_tool_root() {
         assert_eq!(
-            ToolRoute::parse(VmuxRoute::TOOLS_ROOT),
-            Some(ToolRoute::named("acp"))
+            ToolRoute::try_from(VmuxRoute::TOOLS_ROOT),
+            Ok(ToolRoute("acp".into()))
         );
         assert_eq!(
-            ToolRoute::parse("vmux://tools/lsp").map(|route| String::from(&route)),
+            ToolRoute::try_from("vmux://tools/lsp")
+                .ok()
+                .map(|route| String::from(&route)),
             Some("vmux://tools/lsp".to_string())
         );
         assert_eq!(
-            ToolRoute::parse("vmux://connectors/").map(|route| String::from(&route)),
+            ToolRoute::try_from("vmux://connectors/")
+                .ok()
+                .map(|route| String::from(&route)),
             Some("vmux://tools/connectors".to_string())
         );
-        assert_eq!(ToolRoute::parse("vmux://settings/"), None);
+        assert_eq!(
+            ToolRoute::try_from("vmux://settings/"),
+            Err(InvalidToolRoute)
+        );
     }
 }

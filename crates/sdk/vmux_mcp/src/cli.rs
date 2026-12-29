@@ -84,10 +84,8 @@ impl TryFrom<(&CliInvocation, Option<&str>, vmux_ecs::TokioRuntime)> for McpConf
                 .collect::<Vec<_>>()
         });
         let external_only = CliFlag::from((invocation, "external_only")).0;
-        let gateway = crate::GatewayHandle::spawn_with_runtime(
-            crate::Gateway::from((profile, cwd, servers)),
-            runtime,
-        );
+        let gateway =
+            crate::GatewayHandle::from((crate::Gateway::from((profile, cwd, servers)), runtime));
         Ok(Self {
             anchor,
             profile: profile.map(str::to_string),
@@ -137,12 +135,12 @@ fn start_stdio(
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_string);
-        let disclosure_mode = ToolDisclosureMode::from_env_and_flag(
+        let disclosure_mode = ToolDisclosureMode::from((
             CliFlag::from((invocation, "full_tools")).0,
             env.vars
                 .get(ToolDisclosureMode::FULL_TOOLS_ENV)
                 .map(String::as_str),
-        );
+        ));
         let config = match McpConfig::try_from((invocation, profile.as_deref(), runtime.clone())) {
             Ok(parsed) => parsed,
             Err(error) => {

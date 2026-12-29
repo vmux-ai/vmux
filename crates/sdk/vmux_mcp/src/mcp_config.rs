@@ -6,8 +6,12 @@ use serde::{Deserialize, Serialize};
 use vmux_api::protocol::ManagedMcpDisclosure;
 
 pub use file::{ConfigFile, ConfigScope, TrustStore};
+#[cfg(test)]
+pub(crate) use resolve::ManagedServer;
+pub(crate) use resolve::ManagedServers;
 pub use resolve::{LayerInput, ResolvedServer};
 pub(crate) use store::{McpConfigLoaded, McpConfigStore, McpConfigWritten};
+pub(crate) use workspace::ResolvedWorkspaceRoot;
 pub use workspace::WorkspaceRoot;
 
 mod file;
@@ -429,7 +433,7 @@ mod tests {
             }),
         );
 
-        let before_trust = input.resolve();
+        let before_trust = Vec::<ResolvedServer>::from(&input);
         let linear = before_trust
             .iter()
             .find(|server| server.id == "linear-mistral")
@@ -444,8 +448,8 @@ mod tests {
             .unwrap();
         assert!(!repo_docs.trusted);
         assert!(
-            repo_docs
-                .managed_for_agent("claude-acp", |_| None)
+            ManagedServer::from((repo_docs, "claude-acp", |_: &str| None))
+                .0
                 .is_none()
         );
 
@@ -453,15 +457,15 @@ mod tests {
         input
             .trust
             .trust("/repos/app".to_string(), "repo-docs".to_string(), digest);
-        let after_trust = input.resolve();
+        let after_trust = Vec::<ResolvedServer>::from(&input);
         let repo_docs = after_trust
             .iter()
             .find(|server| server.id == "repo-docs")
             .unwrap();
         assert!(repo_docs.trusted);
         assert!(
-            repo_docs
-                .managed_for_agent("claude-acp", |_| None)
+            ManagedServer::from((repo_docs, "claude-acp", |_: &str| None))
+                .0
                 .is_some()
         );
 
@@ -469,7 +473,7 @@ mod tests {
             "repo-docs".to_string(),
             ServerOverride::Define(ServerSpec::test_stdio("./scripts/changed-mcp")),
         );
-        let mutated = input.resolve();
+        let mutated = Vec::<ResolvedServer>::from(&input);
         let repo_docs = mutated
             .iter()
             .find(|server| server.id == "repo-docs")
@@ -510,7 +514,7 @@ mod tests {
             "remote-http".to_string(),
             legacy_digest,
         );
-        let resolved = input.resolve();
+        let resolved = Vec::<ResolvedServer>::from(&input);
         let server = resolved
             .iter()
             .find(|item| item.id == "remote-http")
@@ -530,7 +534,7 @@ mod tests {
                 disclosure: Disclosure::Compact,
             }),
         );
-        let tampered = input.resolve();
+        let tampered = Vec::<ResolvedServer>::from(&input);
         let server = tampered
             .iter()
             .find(|item| item.id == "remote-http")
@@ -552,7 +556,7 @@ mod tests {
             .primary_local
             .servers
             .insert("repo-tool".to_string(), ServerOverride::Enable);
-        let resolved = input.resolve();
+        let resolved = Vec::<ResolvedServer>::from(&input);
         assert!(!resolved[0].trusted);
     }
 
@@ -572,7 +576,9 @@ mod tests {
         .unwrap();
         fs::write(git_worktree.join("commondir"), "../..\n").unwrap();
 
-        let root = WorkspaceRoot::resolve(&worktree.join("nested/sub")).unwrap();
+        let root = ResolvedWorkspaceRoot::from(worktree.join("nested/sub").as_path())
+            .0
+            .unwrap();
         assert_eq!(root.checkout_root, worktree.canonicalize().unwrap());
         assert_eq!(root.primary_root, primary.canonicalize().unwrap());
     }
@@ -598,14 +604,18 @@ mod tests {
             repo_root: None,
             digest: None,
         };
-        assert!(resolved.managed_for_agent("codex-acp", |_| None).is_none());
-        let managed = resolved
-            .managed_for_agent("claude-acp", |key| match key {
-                "ENV_VAL" => Some("from-env".to_string()),
-                "LINEAR_TOKEN" => Some("secret".to_string()),
-                _ => None,
-            })
-            .unwrap();
+        assert!(
+            ManagedServer::from((&resolved, "codex-acp", |_: &str| None))
+                .0
+                .is_none()
+        );
+        let managed = ManagedServer::from((&resolved, "claude-acp", |key: &str| match key {
+            "ENV_VAL" => Some("from-env".to_string()),
+            "LINEAR_TOKEN" => Some("secret".to_string()),
+            _ => None,
+        }))
+        .0
+        .unwrap();
         assert_eq!(managed.name, "linear-vmx");
         assert_eq!(managed.transport, ManagedMcpTransport::Http);
         assert_eq!(

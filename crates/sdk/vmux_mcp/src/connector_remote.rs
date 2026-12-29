@@ -1,39 +1,45 @@
-use std::io::{BufRead, BufReader};
+use std::collections::BTreeSet;
+use std::io::{BufRead, BufReader, Read};
 use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::{Value, json};
+use url::Url;
 use vmux_http::client::{Client, ClientConfig, ClientRequest, ClientResponse, RedirectPolicy};
-use vmux_profile::McpCredentials;
+use vmux_profile::mcp_credentials::McpOauthCredentials;
+use vmux_profile::{McpCredentials, Paths};
+
+use crate::mcp_config::ServerSpec;
+use crate::proxy::McpConfigLoader;
 
 pub(crate) struct ConnectorRemote {
-    id: String,
-    credentials: McpCredentials,
+    pub(crate) id: String,
+    pub(crate) credentials: McpCredentials,
 }
 
-impl ConnectorRemote {
-    pub(crate) fn new(id: String, credentials: McpCredentials) -> Self {
-        Self { id, credentials }
-    }
+pub(crate) struct ConnectorToolList(pub(crate) Value);
 
-    pub(crate) fn list_tools(&self) -> Result<Value, String> {
-        let mut rpc = self.connect()?;
+impl TryFrom<ConnectorRemote> for ConnectorToolList {
+    type Error = String;
+
+    fn try_from(remote: ConnectorRemote) -> Result<Self, Self::Error> {
+        let mut rpc = ConnectorRpcSession::try_from(&remote)?;
         let mut tools = Vec::new();
         let mut cursor = None;
-        let mut seen = std::collections::BTreeSet::new();
+        let mut seen = BTreeSet::new();
         for _ in 0..64 {
             let params = match &cursor {
                 Some(cursor) => json!({"cursor": cursor}),
                 None => json!({}),
             };
-            let result = rpc.request("tools/list", params)?;
+            let result = ConnectorRpcReply::try_from((&mut rpc, "tools/list", params))?.0;
             let entries = result
                 .get("tools")
                 .and_then(Value::as_array)
                 .ok_or_else(|| "Connector returned an invalid tool list".to_string())?;
             tools.extend(entries.iter().cloned());
             let Some(next) = result.get("nextCursor").and_then(Value::as_str) else {
-                return Ok(json!({"tools": tools}));
+                return Ok(Self(json!({"tools": tools})));
             };
             if !seen.insert(next.to_string()) {
                 return Err("Connector repeated a tool cursor".to_string());
@@ -42,35 +48,28 @@ impl ConnectorRemote {
         }
         Err("Connector tool list exceeded the page limit".to_string())
     }
+}
 
-    pub(crate) fn call_tool(&self, name: &str, arguments: Value) -> Result<Value, String> {
-        let mut rpc = self.connect()?;
-        rpc.request("tools/call", json!({"name": name, "arguments": arguments}))
-    }
+pub(crate) struct ConnectorToolCall<'a> {
+    pub(crate) remote: ConnectorRemote,
+    pub(crate) name: &'a str,
+    pub(crate) arguments: Value,
+}
 
-    fn connect(&self) -> Result<ConnectorRpcSession, String> {
-        let client = Client::new(ClientConfig {
-            timeout: Duration::from_secs(30),
-            redirect: RedirectPolicy::None,
-            user_agent: Some("Vmux".into()),
-            ..Default::default()
-        })
-        .map_err(|error| error.to_string())?;
-        let auth = ConnectorAuth {
-            id: self.id.clone(),
-            credentials: self.credentials.clone(),
-            client: client.clone(),
-        };
-        let (url, token) = auth.resolve_endpoint_and_token()?;
-        let mut rpc = ConnectorRpcSession {
-            client,
-            url,
-            token,
-            session: None,
-            sequence: 0,
-        };
-        rpc.initialize()?;
-        Ok(rpc)
+pub(crate) struct ConnectorToolOutput(pub(crate) Value);
+
+impl TryFrom<ConnectorToolCall<'_>> for ConnectorToolOutput {
+    type Error = String;
+
+    fn try_from(call: ConnectorToolCall<'_>) -> Result<Self, Self::Error> {
+        let mut rpc = ConnectorRpcSession::try_from(&call.remote)?;
+        let result = ConnectorRpcReply::try_from((
+            &mut rpc,
+            "tools/call",
+            json!({"name": call.name, "arguments": call.arguments}),
+        ))?
+        .0;
+        Ok(Self(result))
     }
 }
 
@@ -80,58 +79,17 @@ struct ConnectorAuth {
     client: Client,
 }
 
-impl ConnectorAuth {
-    fn resolve_endpoint_and_token(&self) -> Result<(String, String), String> {
-        let (url, current) = self
-            .credentials
-            .access
-            .read(|| self.load_current())
-            .map_err(|error| error.to_string())?;
-        let token = if !current.expires_soon() && !current.access_token.is_empty() {
-            current.access_token
-        } else {
-            self.credentials
-                .access
-                .refresh(|| {
-                    let (_, mut latest) = self
-                        .credentials
-                        .access
-                        .read(|| self.load_current())
-                        .map_err(|error| error.to_string())?;
-                    if !latest.expires_soon() && !latest.access_token.is_empty() {
-                        return Ok(latest.access_token);
-                    }
-                    let prior = latest.clone();
-                    ConnectorOauthRefresh {
-                        id: self.id.clone(),
-                        client: self.client.clone(),
-                    }
-                    .refresh(&mut latest)?;
-                    self.credentials
-                        .access
-                        .write(|| -> Result<String, String> {
-                            let (_, stored) = self.load_current()?;
-                            if stored != prior && !stored.access_token.is_empty() {
-                                return Ok(stored.access_token);
-                            }
-                            self.credentials
-                                .storage
-                                .store(&self.id, &latest)
-                                .map_err(|error| error.to_string())?;
-                            Ok(latest.access_token)
-                        })
-                        .map_err(|error| error.to_string())
-                })
-                .map_err(|error| error.to_string())?
-        };
-        Ok((url, token))
-    }
+struct LoadedConnectorEndpoint {
+    url: String,
+    oauth: McpOauthCredentials,
+}
 
-    fn load_current(
-        &self,
-    ) -> Result<(String, vmux_profile::mcp_credentials::McpOauthCredentials), String> {
-        let paths = vmux_profile::Paths::current();
-        let (servers, _) = crate::proxy::McpConfigLoader {
+impl TryFrom<&ConnectorAuth> for LoadedConnectorEndpoint {
+    type Error = String;
+
+    fn try_from(auth: &ConnectorAuth) -> Result<Self, Self::Error> {
+        let paths = Paths::current();
+        let (servers, _) = McpConfigLoader {
             config_dir: paths.config(),
             profile_dir: paths.profile(),
             cwd: None,
@@ -139,25 +97,82 @@ impl ConnectorAuth {
         .resolve_servers()?;
         let server = servers
             .into_iter()
-            .find(|candidate| candidate.id == self.id && candidate.enabled)
-            .ok_or_else(|| format!("Connector {} is disconnected", self.id))?;
+            .find(|candidate| candidate.id == auth.id && candidate.enabled)
+            .ok_or_else(|| format!("Connector {} is disconnected", auth.id))?;
         let url = match server.spec {
-            crate::mcp_config::ServerSpec::Http { url, .. }
-            | crate::mcp_config::ServerSpec::Sse { url, .. } => url,
-            crate::mcp_config::ServerSpec::Stdio { .. } => {
+            ServerSpec::Http { url, .. } | ServerSpec::Sse { url, .. } => url,
+            ServerSpec::Stdio { .. } => {
                 return Err("Connector requires an HTTP endpoint".to_string());
             }
         };
-        let oauth = self
+        let oauth = auth
             .credentials
             .storage
-            .load(&self.id)
+            .load(&auth.id)
             .map_err(|error| error.to_string())?
-            .ok_or_else(|| format!("Sign in to {} in Connectors", self.id))?;
+            .ok_or_else(|| format!("Sign in to {} in Connectors", auth.id))?;
         if !oauth.authorizes(&url) {
             return Err("Connector credentials do not authorize this endpoint".to_string());
         }
-        Ok((url, oauth))
+        Ok(Self { url, oauth })
+    }
+}
+
+struct ResolvedConnectorAuth {
+    url: String,
+    token: String,
+}
+
+impl TryFrom<&ConnectorAuth> for ResolvedConnectorAuth {
+    type Error = String;
+
+    fn try_from(auth: &ConnectorAuth) -> Result<Self, Self::Error> {
+        let loaded = auth
+            .credentials
+            .access
+            .read(|| LoadedConnectorEndpoint::try_from(auth))
+            .map_err(|error| error.to_string())?;
+        let url = loaded.url;
+        let current = loaded.oauth;
+        let token = if !current.expires_soon() && !current.access_token.is_empty() {
+            current.access_token
+        } else {
+            auth.credentials
+                .access
+                .refresh(|| {
+                    let latest = auth
+                        .credentials
+                        .access
+                        .read(|| LoadedConnectorEndpoint::try_from(auth))
+                        .map_err(|error| error.to_string())?
+                        .oauth;
+                    if !latest.expires_soon() && !latest.access_token.is_empty() {
+                        return Ok(latest.access_token);
+                    }
+                    let prior = latest.clone();
+                    let refresh = ConnectorOauthRefresh {
+                        id: auth.id.clone(),
+                        client: auth.client.clone(),
+                    };
+                    let refreshed = RefreshedConnectorOauth::try_from((&refresh, latest))?.0;
+                    auth.credentials
+                        .access
+                        .write(|| -> Result<String, String> {
+                            let stored = LoadedConnectorEndpoint::try_from(auth)?.oauth;
+                            if stored != prior && !stored.access_token.is_empty() {
+                                return Ok(stored.access_token);
+                            }
+                            auth.credentials
+                                .storage
+                                .store(&auth.id, &refreshed)
+                                .map_err(|error| error.to_string())?;
+                            Ok(refreshed.access_token)
+                        })
+                        .map_err(|error| error.to_string())
+                })
+                .map_err(|error| error.to_string())?
+        };
+        Ok(Self { url, token })
     }
 }
 
@@ -166,16 +181,19 @@ struct ConnectorOauthRefresh {
     client: Client,
 }
 
-impl ConnectorOauthRefresh {
-    fn refresh(
-        &self,
-        oauth: &mut vmux_profile::mcp_credentials::McpOauthCredentials,
-    ) -> Result<(), String> {
+struct RefreshedConnectorOauth(McpOauthCredentials);
+
+impl TryFrom<(&ConnectorOauthRefresh, McpOauthCredentials)> for RefreshedConnectorOauth {
+    type Error = String;
+
+    fn try_from(
+        (refresher, mut oauth): (&ConnectorOauthRefresh, McpOauthCredentials),
+    ) -> Result<Self, Self::Error> {
         let refresh = oauth
             .refresh_token
             .as_ref()
-            .ok_or_else(|| format!("Sign in to {} again in Connectors", self.id))?;
-        let endpoint = url::Url::parse(&oauth.token_endpoint).map_err(|error| error.to_string())?;
+            .ok_or_else(|| format!("Sign in to {} again in Connectors", refresher.id))?;
+        let endpoint = Url::parse(&oauth.token_endpoint).map_err(|error| error.to_string())?;
         if endpoint.scheme() != "https" {
             return Err("OAuth token endpoint must use https".to_string());
         }
@@ -191,9 +209,12 @@ impl ConnectorOauthRefresh {
             .header_str("Accept", "application/json")
             .map_err(|error| error.to_string())?
             .form(&form);
-        let response = self.client.send(req).map_err(|error| error.to_string())?;
+        let response = refresher
+            .client
+            .send(req)
+            .map_err(|error| error.to_string())?;
         if !response.status().is_success() {
-            return Err(format!("Sign in to {} again in Connectors", self.id));
+            return Err(format!("Sign in to {} again in Connectors", refresher.id));
         }
         let body = response
             .read_bounded(1024 * 1024, "OAuth refresh response")
@@ -204,12 +225,11 @@ impl ConnectorOauthRefresh {
             return Err("OAuth server returned an empty token".to_string());
         }
         oauth.access_token = token.access_token;
-        oauth.expires_at =
-            vmux_profile::mcp_credentials::McpOauthCredentials::expires_at(token.expires_in);
+        oauth.expires_at = McpOauthCredentials::expires_at(token.expires_in);
         if let Some(refresh) = token.refresh_token {
             oauth.refresh_token = Some(refresh);
         }
-        Ok(())
+        Ok(Self(oauth))
     }
 }
 
@@ -221,30 +241,63 @@ struct ConnectorRpcSession {
     sequence: u64,
 }
 
-impl ConnectorRpcSession {
-    fn initialize(&mut self) -> Result<(), String> {
-        let initialized = self.request(
+impl TryFrom<&ConnectorRemote> for ConnectorRpcSession {
+    type Error = String;
+
+    fn try_from(remote: &ConnectorRemote) -> Result<Self, Self::Error> {
+        let client = Client::new(ClientConfig {
+            timeout: Duration::from_secs(30),
+            redirect: RedirectPolicy::None,
+            user_agent: Some("Vmux".into()),
+            ..Default::default()
+        })
+        .map_err(|error| error.to_string())?;
+        let auth = ConnectorAuth {
+            id: remote.id.clone(),
+            credentials: remote.credentials.clone(),
+            client: client.clone(),
+        };
+        let resolved = ResolvedConnectorAuth::try_from(&auth)?;
+        let mut rpc = Self {
+            client,
+            url: resolved.url,
+            token: resolved.token,
+            session: None,
+            sequence: 0,
+        };
+        let initialized = ConnectorRpcReply::try_from((
+            &mut rpc,
             "initialize",
             json!({"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "vmux", "version": env!("CARGO_PKG_VERSION")}}),
-        )?;
+        ))?
+        .0;
         if initialized.get("protocolVersion").and_then(Value::as_str) != Some("2025-03-26") {
             return Err("Connector negotiated an unsupported MCP version".to_string());
         }
-        let response =
-            self.post(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}))?;
+        let response = ConnectorHttpResponse::try_from((
+            &rpc,
+            &json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+        ))?
+        .0;
         if !response.status().is_success() {
             return Err(format!(
                 "Connector initialization failed ({})",
                 response.status()
             ));
         }
-        Ok(())
+        Ok(rpc)
     }
+}
 
-    fn post(&self, body: &Value) -> Result<ClientResponse, String> {
-        let parsed = url::Url::parse(&self.url).map_err(|error| error.to_string())?;
+struct ConnectorHttpResponse(ClientResponse);
+
+impl TryFrom<(&ConnectorRpcSession, &Value)> for ConnectorHttpResponse {
+    type Error = String;
+
+    fn try_from((rpc, body): (&ConnectorRpcSession, &Value)) -> Result<Self, Self::Error> {
+        let parsed = Url::parse(&rpc.url).map_err(|error| error.to_string())?;
         let mut request = ClientRequest::post(parsed)
-            .bearer_auth(&self.token)
+            .bearer_auth(&rpc.token)
             .map_err(|error| error.to_string())?
             .header_str("Accept", "application/json, text/event-stream")
             .map_err(|error| error.to_string())?
@@ -252,24 +305,38 @@ impl ConnectorRpcSession {
             .map_err(|error| error.to_string())?
             .json(body)
             .map_err(|error| error.to_string())?;
-        if let Some(session) = self.session.as_deref() {
+        if let Some(session) = rpc.session.as_deref() {
             request = request
                 .header_str("Mcp-Session-Id", session)
                 .map_err(|error| error.to_string())?;
         }
-        self.client.send(request).map_err(|error| error.to_string())
+        rpc.client
+            .send(request)
+            .map(Self)
+            .map_err(|error| error.to_string())
     }
+}
 
-    fn request(&mut self, method: &str, params: Value) -> Result<Value, String> {
-        self.sequence += 1;
-        let id = self.sequence;
-        let response =
-            self.post(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))?;
+struct ConnectorRpcReply(Value);
+
+impl TryFrom<(&mut ConnectorRpcSession, &str, Value)> for ConnectorRpcReply {
+    type Error = String;
+
+    fn try_from(
+        (rpc, method, params): (&mut ConnectorRpcSession, &str, Value),
+    ) -> Result<Self, Self::Error> {
+        rpc.sequence += 1;
+        let id = rpc.sequence;
+        let response = ConnectorHttpResponse::try_from((
+            &*rpc,
+            &json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}),
+        ))?
+        .0;
         if !response.status().is_success() {
             return Err(format!("Connector request failed ({})", response.status()));
         }
         if let Some(header) = response.headers().get("Mcp-Session-Id") {
-            self.session = Some(
+            rpc.session = Some(
                 header
                     .to_str()
                     .map_err(|error| error.to_string())?
@@ -288,7 +355,9 @@ impl ConnectorRpcSession {
                     .trim()
                     .eq_ignore_ascii_case("text/event-stream")
             });
-        ConnectorRpcParser { streaming, id }.parse_response(response)
+        let value =
+            ParsedConnectorResponse::try_from((ConnectorRpcParser { streaming, id }, response))?.0;
+        Ok(Self(value))
     }
 }
 
@@ -297,13 +366,17 @@ struct ConnectorRpcParser {
     id: u64,
 }
 
-impl ConnectorRpcParser {
-    fn parse_response(&self, reader: impl std::io::Read) -> Result<Value, String> {
-        let mut reader = BufReader::new(std::io::Read::take(reader, 8 * 1024 * 1024 + 1));
-        let response: Value = if !self.streaming {
+#[derive(Debug)]
+struct ParsedConnectorResponse(Value);
+
+impl<R: Read> TryFrom<(ConnectorRpcParser, R)> for ParsedConnectorResponse {
+    type Error = String;
+
+    fn try_from((parser, reader): (ConnectorRpcParser, R)) -> Result<Self, Self::Error> {
+        let mut reader = BufReader::new(Read::take(reader, 8 * 1024 * 1024 + 1));
+        let response: Value = if !parser.streaming {
             let mut body = String::new();
-            std::io::Read::read_to_string(&mut reader, &mut body)
-                .map_err(|error| error.to_string())?;
+            Read::read_to_string(&mut reader, &mut body).map_err(|error| error.to_string())?;
             if body.len() > 8 * 1024 * 1024 {
                 return Err("Connector response is too large".to_string());
             }
@@ -325,7 +398,7 @@ impl ConnectorRpcParser {
                     if !data.is_empty() {
                         let candidate: Value =
                             serde_json::from_str(&data).map_err(|error| error.to_string())?;
-                        if candidate.get("id") == Some(&json!(self.id)) {
+                        if candidate.get("id") == Some(&json!(parser.id)) {
                             matched = Some(candidate);
                             break;
                         }
@@ -348,17 +421,18 @@ impl ConnectorRpcParser {
             matched.ok_or_else(|| "Connector returned no matching response".to_string())?
         };
         if response.get("jsonrpc").and_then(Value::as_str) != Some("2.0")
-            || response.get("id") != Some(&json!(self.id))
+            || response.get("id") != Some(&json!(parser.id))
         {
             return Err("Connector returned a mismatched response".to_string());
         }
         if let Some(error) = response.get("error") {
             return Err(error.to_string());
         }
-        response
+        let result = response
             .get("result")
             .cloned()
-            .ok_or_else(|| "Connector response has no result".to_string())
+            .ok_or_else(|| "Connector response has no result".to_string())?;
+        Ok(Self(result))
     }
 }
 
@@ -404,7 +478,7 @@ mod tests {
                 }
             }
             let mut body = vec![0; content_length];
-            std::io::Read::read_exact(&mut reader, &mut body).unwrap();
+            Read::read_exact(&mut reader, &mut body).unwrap();
             assert!(authenticated);
             let request: Value = serde_json::from_slice(&body).unwrap();
             assert_eq!(request["method"], "tools/call");
@@ -435,9 +509,13 @@ mod tests {
             session: None,
             sequence: 0,
         };
-        let result = rpc
-            .request("tools/call", json!({"name": "get_me", "arguments": {}}))
-            .unwrap();
+        let result = ConnectorRpcReply::try_from((
+            &mut rpc,
+            "tools/call",
+            json!({"name": "get_me", "arguments": {}}),
+        ))
+        .unwrap()
+        .0;
         assert_eq!(result["content"][0]["text"], "fixture-account");
         assert_eq!(rpc.session.as_deref(), Some("fixture-session"));
         release.send(()).unwrap();
@@ -446,22 +524,40 @@ mod tests {
 
     #[test]
     fn remote_rejects_mismatched_responses_and_preserves_tool_errors() {
-        let parser = ConnectorRpcParser {
-            streaming: false,
-            id: 1,
-        };
         let mismatched = br#"{"jsonrpc":"2.0","id":2,"result":{}}"#;
-        assert!(parser.parse_response(mismatched.as_slice()).is_err());
+        assert!(
+            ParsedConnectorResponse::try_from((
+                ConnectorRpcParser {
+                    streaming: false,
+                    id: 1,
+                },
+                mismatched.as_slice(),
+            ))
+            .is_err()
+        );
         let failed =
             br#"{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"unknown tool"}}"#;
         assert!(
-            parser
-                .parse_response(failed.as_slice())
-                .unwrap_err()
-                .contains("unknown tool")
+            ParsedConnectorResponse::try_from((
+                ConnectorRpcParser {
+                    streaming: false,
+                    id: 1,
+                },
+                failed.as_slice(),
+            ))
+            .unwrap_err()
+            .contains("unknown tool")
         );
         let tool_error = br#"{"jsonrpc":"2.0","id":1,"result":{"isError":true,"content":[{"type":"text","text":"permission denied"}]}}"#;
-        let result = parser.parse_response(tool_error.as_slice()).unwrap();
+        let result = ParsedConnectorResponse::try_from((
+            ConnectorRpcParser {
+                streaming: false,
+                id: 1,
+            },
+            tool_error.as_slice(),
+        ))
+        .unwrap()
+        .0;
         assert_eq!(result["isError"], true);
         assert_eq!(result["content"][0]["text"], "permission denied");
     }
