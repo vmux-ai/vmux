@@ -184,7 +184,16 @@ impl GitHubRepository {
         let Some(name) = segments.next() else {
             return Err(vmux_i18n::translate("project-clone-invalid"));
         };
-        if segments.next().is_some() || !Self::valid_segment(owner) || !Self::valid_segment(name) {
+        if segments.next().is_some()
+            || ![owner, name].into_iter().all(|segment| {
+                !segment.is_empty()
+                    && segment != "."
+                    && segment != ".."
+                    && segment.bytes().all(|byte| {
+                        byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
+                    })
+            })
+        {
             return Err(vmux_i18n::translate("project-clone-invalid"));
         }
         let remote = format!("https://github.com/{owner}/{name}.git");
@@ -193,15 +202,6 @@ impl GitHubRepository {
             name: name.to_string(),
             remote,
         })
-    }
-
-    fn valid_segment(value: &str) -> bool {
-        !value.is_empty()
-            && value != "."
-            && value != ".."
-            && value
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
     }
 
     pub(in crate::host) fn destination(&self, root: &Path) -> PathBuf {

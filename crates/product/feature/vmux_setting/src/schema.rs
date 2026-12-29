@@ -1,7 +1,5 @@
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
-#[cfg(feature = "host")]
-use serde_json::{Map, Value};
 
 use crate::state::SettingsSelectOption;
 
@@ -92,46 +90,16 @@ impl SettingsPath {
         if let Some(field) = fields.iter().find(|field| field.path == self.0) {
             return Some(field);
         }
-        fields
-            .iter()
-            .find(|field| Self::from(field.path.as_str()).matches(self))
-    }
-
-    #[cfg(feature = "host")]
-    pub(crate) fn ordered_keys(
-        &self,
-        fields: &[FieldSpec],
-        object: &Map<String, Value>,
-    ) -> Vec<String> {
-        let order = self
-            .find_in(fields)
-            .map(|field| field.order.as_slice())
-            .unwrap_or_default();
-        let mut keys = Vec::new();
-        for key in order {
-            if object.contains_key(key) {
-                keys.push(key.clone());
-            }
-        }
-        let mut rest = Vec::new();
-        for key in object.keys() {
-            if !order.iter().any(|ordered| ordered == key) {
-                rest.push(key.clone());
-            }
-        }
-        rest.sort();
-        keys.extend(rest);
-        keys
-    }
-
-    fn matches(&self, path: &Self) -> bool {
-        let pattern_segments = self.0.split('.').collect::<Vec<_>>();
-        let path_segments = path.0.split('.').collect::<Vec<_>>();
-        pattern_segments.len() == path_segments.len()
-            && pattern_segments
-                .iter()
-                .zip(path_segments)
-                .all(|(pattern, segment)| *pattern == "*" || *pattern == segment)
+        let path_segments = self.0.split('.').collect::<Vec<_>>();
+        fields.iter().find(|field| {
+            let pattern = Self::from(field.path.as_str());
+            let pattern_segments = pattern.0.split('.').collect::<Vec<_>>();
+            pattern_segments.len() == path_segments.len()
+                && pattern_segments
+                    .iter()
+                    .zip(&path_segments)
+                    .all(|(segment, actual)| *segment == "*" || segment == actual)
+        })
     }
 }
 

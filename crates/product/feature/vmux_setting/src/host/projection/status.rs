@@ -3,11 +3,11 @@ use vmux_ui::i18n::{Locale, TranslationValue};
 use crate::event::UpdateCheckStatus;
 use crate::state::{SettingsRenderField, SettingsRenderFieldKind};
 
-pub(super) struct UpdateStatusField<'a>(pub(super) &'a UpdateCheckStatus);
+pub(super) struct UpdateStatusField(pub(super) SettingsRenderField);
 
-impl UpdateStatusField<'_> {
-    pub(super) fn project(&self, locale: &Locale) -> SettingsRenderField {
-        let (button_label, hint, disabled) = match self.0 {
+impl From<(&UpdateCheckStatus, &Locale)> for UpdateStatusField {
+    fn from((status, locale): (&UpdateCheckStatus, &Locale)) -> Self {
+        let (button_label, hint, disabled) = match status {
             UpdateCheckStatus::Idle => (
                 locale.translate("settings-check-updates"),
                 locale.translate("settings-check-updates-hint"),
@@ -58,7 +58,7 @@ impl UpdateStatusField<'_> {
                 false,
             ),
         };
-        SettingsRenderField {
+        Self(SettingsRenderField {
             path: "software-update".to_string(),
             label: locale.translate("settings-software-update"),
             description: None,
@@ -73,17 +73,17 @@ impl UpdateStatusField<'_> {
                 button_label,
                 disabled,
             },
-        }
+        })
     }
 }
 
-pub(super) struct TitleLabel<'a>(pub(super) &'a str);
+pub(super) struct TitleLabel(pub(super) String);
 
-impl TitleLabel<'_> {
-    pub(super) fn format(self) -> String {
-        let mut title = String::with_capacity(self.0.len());
+impl From<&str> for TitleLabel {
+    fn from(raw: &str) -> Self {
+        let mut title = String::with_capacity(raw.len());
         let mut next_upper = true;
-        for character in self.0.chars() {
+        for character in raw.chars() {
             if character == '_' || character == '-' {
                 title.push(' ');
                 next_upper = true;
@@ -94,6 +94,6 @@ impl TitleLabel<'_> {
                 title.push(character);
             }
         }
-        title
+        Self(title)
     }
 }

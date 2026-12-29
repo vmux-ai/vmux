@@ -3,36 +3,10 @@ use vmux_ui::i18n::Locale;
 
 use crate::state::SettingsBindingRow;
 
-pub(super) struct ShortcutChordFormatter<'a>(pub(super) &'a Locale);
+pub(super) struct ChordComboText(pub(super) String);
 
-impl ShortcutChordFormatter<'_> {
-    pub(super) fn project_binding_row(&self, index: usize, binding: &Value) -> SettingsBindingRow {
-        let command = binding
-            .get("command")
-            .and_then(Value::as_str)
-            .unwrap_or("(unknown)")
-            .to_string();
-        let chord = binding
-            .get("binding")
-            .map(|binding| self.chord_binding(binding))
-            .unwrap_or_else(|| "(none)".to_string());
-        let edit_path = binding.get("binding").and_then(|binding| {
-            if binding.get("Direct").is_some() {
-                Some(format!("shortcuts.bindings[{index}].binding.Direct"))
-            } else if binding.get("Leader").is_some() {
-                Some(format!("shortcuts.bindings[{index}].binding.Leader"))
-            } else {
-                None
-            }
-        });
-        SettingsBindingRow {
-            command,
-            chord,
-            edit_path,
-        }
-    }
-
-    pub(super) fn chord_combo(&self, combo: &Value) -> String {
+impl From<(&Locale, &Value)> for ChordComboText {
+    fn from((locale, combo): (&Locale, &Value)) -> Self {
         let mut parts = Vec::new();
         if combo.get("ctrl").and_then(Value::as_bool).unwrap_or(false) {
             parts.push("Ctrl".to_string());
@@ -73,31 +47,57 @@ impl ShortcutChordFormatter<'_> {
             };
             parts.push(key);
         }
-        if parts.is_empty() {
-            self.0.translate("settings-none")
+        let text = if parts.is_empty() {
+            locale.translate("settings-none")
         } else {
             parts.join(" + ")
-        }
+        };
+        Self(text)
     }
+}
 
-    fn chord_binding(&self, binding: &Value) -> String {
-        if let Some(direct) = binding.get("Direct") {
-            return self.chord_combo(direct);
-        }
-        if let Some(leader) = binding.get("Leader") {
-            return format!(
-                "{} → {}",
-                self.0.translate("schema-leader"),
-                self.chord_combo(leader)
-            );
-        }
-        if let Some(chord) = binding.get("Chord").and_then(Value::as_array) {
-            let mut combinations = Vec::with_capacity(chord.len());
-            for combo in chord {
-                combinations.push(self.chord_combo(combo));
+impl From<(&Locale, usize, &Value)> for SettingsBindingRow {
+    fn from((locale, index, binding): (&Locale, usize, &Value)) -> Self {
+        let command = binding
+            .get("command")
+            .and_then(Value::as_str)
+            .unwrap_or("(unknown)")
+            .to_string();
+        let chord = match binding.get("binding") {
+            Some(entry) => {
+                if let Some(direct) = entry.get("Direct") {
+                    ChordComboText::from((locale, direct)).0
+                } else if let Some(leader) = entry.get("Leader") {
+                    format!(
+                        "{} → {}",
+                        locale.translate("schema-leader"),
+                        ChordComboText::from((locale, leader)).0
+                    )
+                } else if let Some(chord) = entry.get("Chord").and_then(Value::as_array) {
+                    let mut combinations = Vec::with_capacity(chord.len());
+                    for combo in chord {
+                        combinations.push(ChordComboText::from((locale, combo)).0);
+                    }
+                    combinations.join(" → ")
+                } else {
+                    entry.to_string()
+                }
             }
-            return combinations.join(" → ");
+            None => "(none)".to_string(),
+        };
+        let edit_path = binding.get("binding").and_then(|binding| {
+            if binding.get("Direct").is_some() {
+                Some(format!("shortcuts.bindings[{index}].binding.Direct"))
+            } else if binding.get("Leader").is_some() {
+                Some(format!("shortcuts.bindings[{index}].binding.Leader"))
+            } else {
+                None
+            }
+        });
+        Self {
+            command,
+            chord,
+            edit_path,
         }
-        binding.to_string()
     }
 }

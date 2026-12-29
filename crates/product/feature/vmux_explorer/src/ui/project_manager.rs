@@ -27,12 +27,25 @@ impl ProjectPresentation {
         };
         let entries = entries
             .iter()
-            .filter(|entry| entry.matches(&search) && ProjectFilter::matches_all(filters, entry))
+            .filter(|entry| {
+                let matches_filters = if filters.is_empty() {
+                    !entry.archived
+                } else {
+                    filters.iter().all(|filter| match filter {
+                        ProjectFilter::Archived => entry.archived,
+                    })
+                };
+                entry.matches(&search) && matches_filters
+            })
             .cloned()
             .collect();
         Self {
             entries,
-            selected_filters: ProjectFilter::presentations(filters),
+            selected_filters: filters
+                .iter()
+                .copied()
+                .map(ProjectFilterPresentation::from)
+                .collect(),
             filter_requested,
             filter_needle,
         }
@@ -56,43 +69,30 @@ impl ProjectFilter {
         }
     }
 
-    pub(super) fn presentations(filters: &[Self]) -> Vec<ProjectFilterPresentation> {
-        filters
-            .iter()
-            .map(|filter| ProjectFilterPresentation {
-                label: filter.label(),
-                dot: filter.dot().to_string(),
-            })
-            .collect()
-    }
-
-    pub(super) fn matches_all(filters: &[Self], entry: &ProjectEntry) -> bool {
-        if filters.is_empty() {
-            return !entry.archived;
-        }
-        filters.iter().all(|filter| filter.matches(entry))
-    }
-
     pub(super) fn label(self) -> String {
         translate(match self {
             Self::Archived => "project-archived",
         })
     }
 
-    pub(super) fn dot(self) -> &'static str {
-        match self {
-            Self::Archived => "bg-muted-foreground",
-        }
-    }
-
-    fn matches(self, entry: &ProjectEntry) -> bool {
-        match self {
-            Self::Archived => entry.archived,
-        }
-    }
-
     pub(super) fn count(self, entries: &[ProjectEntry]) -> usize {
-        entries.iter().filter(|entry| self.matches(entry)).count()
+        entries
+            .iter()
+            .filter(|entry| match self {
+                Self::Archived => entry.archived,
+            })
+            .count()
+    }
+}
+
+impl From<ProjectFilter> for ProjectFilterPresentation {
+    fn from(filter: ProjectFilter) -> Self {
+        Self {
+            label: filter.label(),
+            dot: match filter {
+                ProjectFilter::Archived => "bg-muted-foreground".to_string(),
+            },
+        }
     }
 }
 
@@ -142,8 +142,8 @@ pub(super) fn ProjectFilterMenu(
                 if needle.is_empty() || filter.label().to_ascii_lowercase().contains(&needle) {
                     FilterOption {
                         key: "project-filter-{filter:?}",
-                        label: filter.label(),
-                        dot: filter.dot().to_string(),
+                        label: ProjectFilterPresentation::from(filter).label,
+                        dot: ProjectFilterPresentation::from(filter).dot,
                         trailing: filter.count(&entries).to_string(),
                         onclick: move |_| onselect.call(filter),
                     }

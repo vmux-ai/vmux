@@ -2,21 +2,21 @@ use serde_json::{Map, Value};
 use std::collections::HashSet;
 use vmux_ui::i18n::Locale;
 
-use super::items::{FieldProjector, ItemProjector};
+use super::items::{FieldProjector, ProjectedObjectFields};
 use super::search::SectionSearchText;
 use super::status::{TitleLabel, UpdateStatusField};
 use crate::event::UpdateCheckStatus;
 use crate::host::state::SettingsViewState;
-use crate::schema::{SectionSpec, SettingsSchema};
+use crate::schema::{SectionSpec, SettingsPreviewSpec, SettingsSchema};
 use crate::state::{
-    SettingsRenderField, SettingsRenderItem, SettingsSection, SettingsSectionPreview,
-    SettingsUiState,
+    SettingsRenderField, SettingsRenderFieldId, SettingsRenderItem, SettingsSection,
+    SettingsSectionPreview, SettingsUiState,
 };
 
 const MEDIA_BASE_URL: &str = "https://pub-0da304c6d0ce4c7eab8b222e091dfa09.r2.dev";
 
-impl From<(&crate::schema::SettingsPreviewSpec, &str)> for SettingsSectionPreview {
-    fn from((spec, title): (&crate::schema::SettingsPreviewSpec, &str)) -> Self {
+impl From<(&SettingsPreviewSpec, &str)> for SettingsSectionPreview {
+    fn from((spec, title): (&SettingsPreviewSpec, &str)) -> Self {
         Self {
             slug: spec.demo_slug.clone(),
             video_url: spec
@@ -81,38 +81,81 @@ impl<'a> SectionProjector<'a> {
         let mut sections = Vec::new();
         let mut consumed = HashSet::new();
         for spec in &self.schema.sections {
-            if let Some(section) = self.project_schema_section(spec, &mut consumed) {
+            if let Some(section) =
+                SchemaSectionProjection::from((&mut *self, spec, &mut consumed)).0
+            {
                 sections.push(section);
             }
         }
-        UnclaimedSections(self).append(&consumed, &mut sections);
+        sections.extend(UnclaimedSectionList::from((self, &consumed)).0);
         sections
     }
+}
 
-    fn project_schema_section(
-        &mut self,
-        spec: &SectionSpec,
-        consumed: &mut HashSet<String>,
-    ) -> Option<SettingsSection> {
-        let mut visible = UnclaimedSections(self).extract_section_value(spec, consumed)?;
-        let search_text = SectionSearchText(spec).build(&visible, self.schema);
+struct SchemaSectionProjection(Option<SettingsSection>);
+
+impl
+    From<(
+        &mut SectionProjector<'_>,
+        &SectionSpec,
+        &mut HashSet<String>,
+    )> for SchemaSectionProjection
+{
+    fn from(
+        (projector, spec, consumed): (
+            &mut SectionProjector<'_>,
+            &SectionSpec,
+            &mut HashSet<String>,
+        ),
+    ) -> Self {
+        let mut visible = if spec.synthetic_keys.is_empty() {
+            let Some(value) = projector.settings.get(&spec.root_path).cloned() else {
+                return Self(None);
+            };
+            consumed.insert(spec.root_path.clone());
+            value
+        } else {
+            let mut object = Map::new();
+            for key in &spec.synthetic_keys {
+                if let Some(value) = projector.settings.get(key) {
+                    object.insert(key.clone(), value.clone());
+                    consumed.insert(key.clone());
+                }
+            }
+            if object.is_empty() {
+                return Self(None);
+            }
+            Value::Object(object)
+        };
+        let search_text = SectionSearchText::from((spec, &visible, projector.schema)).0;
         if spec.id == "general"
-            && matches!(self.status, UpdateCheckStatus::Unavailable)
+            && matches!(projector.status, UpdateCheckStatus::Unavailable)
             && let Some(object) = visible.as_object_mut()
         {
             object.remove("auto_update");
             object.remove("update_channel");
         }
-        let mut fields = self.projector().project_object(&visible, &spec.root_path);
-        if spec.id == "general" && !matches!(self.status, UpdateCheckStatus::Unavailable) {
-            let update = UpdateStatusField(self.status).project(self.locale);
-            let mut projector = self.projector();
-            fields.push(ItemProjector(&mut projector).push_field(update));
+        let mut field_projector = FieldProjector {
+            schema: projector.schema,
+            locale: projector.locale,
+            view: projector.view,
+            defaults: projector.defaults,
+            fields_out: &mut projector.fields_out,
+            items_out: &mut projector.items_out,
+        };
+        let mut fields =
+            ProjectedObjectFields::from((&mut field_projector, &visible, spec.root_path.as_str()))
+                .0;
+        if spec.id == "general" && !matches!(projector.status, UpdateCheckStatus::Unavailable) {
+            let update = UpdateStatusField::from((projector.status, projector.locale)).0;
+            let id = SettingsRenderFieldId(projector.fields_out.len() as u32);
+            projector.fields_out.push(update);
+            fields.push(id);
         }
         if fields.is_empty() {
-            return None;
+            return Self(None);
         }
-        Some(SettingsSection {
+        Self(Some(SettingsSection {
             id: spec.id.clone(),
             title: spec.title.clone(),
             description: spec.description.clone(),
@@ -122,62 +165,41 @@ impl<'a> SectionProjector<'a> {
                 .map(|p| SettingsSectionPreview::from((p, spec.title.as_str()))),
             search_text,
             fields,
-        })
-    }
-
-    fn projector(&mut self) -> FieldProjector<'_> {
-        FieldProjector {
-            schema: self.schema,
-            locale: self.locale,
-            view: self.view,
-            defaults: self.defaults,
-            fields_out: &mut self.fields_out,
-            items_out: &mut self.items_out,
-        }
+        }))
     }
 }
 
-struct UnclaimedSections<'a, 'b>(&'a mut SectionProjector<'b>);
+struct UnclaimedSectionList(Vec<SettingsSection>);
 
-impl UnclaimedSections<'_, '_> {
-    fn extract_section_value(
-        &self,
-        spec: &SectionSpec,
-        consumed: &mut HashSet<String>,
-    ) -> Option<Value> {
-        if spec.synthetic_keys.is_empty() {
-            let value = self.0.settings.get(&spec.root_path)?.clone();
-            consumed.insert(spec.root_path.clone());
-            return Some(value);
-        }
-        let mut object = Map::new();
-        for key in &spec.synthetic_keys {
-            if let Some(value) = self.0.settings.get(key) {
-                object.insert(key.clone(), value.clone());
-                consumed.insert(key.clone());
-            }
-        }
-        (!object.is_empty()).then_some(Value::Object(object))
-    }
-
-    fn append(&mut self, consumed: &HashSet<String>, sections: &mut Vec<SettingsSection>) {
+impl From<(&mut SectionProjector<'_>, &HashSet<String>)> for UnclaimedSectionList {
+    fn from((projector, consumed): (&mut SectionProjector<'_>, &HashSet<String>)) -> Self {
+        let mut sections = Vec::new();
         let mut extra_scalars = Map::new();
-        for (key, value) in self.0.settings {
+        for (key, value) in projector.settings {
             if consumed.contains(key) {
                 continue;
             }
             if value.is_object() {
                 let spec = SectionSpec {
                     id: key.clone(),
-                    title: TitleLabel(key).format(),
+                    title: TitleLabel::from(key.as_str()).0,
                     description: None,
                     preview: None,
                     synthetic_keys: Vec::new(),
                     root_path: key.clone(),
                     order: 0,
                 };
-                let search_text = SectionSearchText(&spec).build(value, self.0.schema);
-                let fields = self.0.projector().project_object(value, key);
+                let search_text = SectionSearchText::from((&spec, value, projector.schema)).0;
+                let mut field_projector = FieldProjector {
+                    schema: projector.schema,
+                    locale: projector.locale,
+                    view: projector.view,
+                    defaults: projector.defaults,
+                    fields_out: &mut projector.fields_out,
+                    items_out: &mut projector.items_out,
+                };
+                let fields =
+                    ProjectedObjectFields::from((&mut field_projector, value, key.as_str())).0;
                 sections.push(SettingsSection {
                     id: spec.id,
                     title: spec.title,
@@ -191,28 +213,36 @@ impl UnclaimedSections<'_, '_> {
             }
         }
         if extra_scalars.is_empty() {
-            return;
+            return Self(sections);
         }
         let value = Value::Object(extra_scalars);
         let spec = SectionSpec {
             id: "general-extra".to_string(),
-            title: self.0.locale.translate("settings-other"),
+            title: projector.locale.translate("settings-other"),
             description: None,
             preview: None,
             synthetic_keys: Vec::new(),
             root_path: String::new(),
             order: 0,
         };
-        let search_text = SectionSearchText(&spec).build(&value, self.0.schema);
-        let fields = self.0.projector().project_object(&value, "");
-        let section = SettingsSection {
+        let search_text = SectionSearchText::from((&spec, &value, projector.schema)).0;
+        let mut field_projector = FieldProjector {
+            schema: projector.schema,
+            locale: projector.locale,
+            view: projector.view,
+            defaults: projector.defaults,
+            fields_out: &mut projector.fields_out,
+            items_out: &mut projector.items_out,
+        };
+        let fields = ProjectedObjectFields::from((&mut field_projector, &value, "")).0;
+        sections.push(SettingsSection {
             id: spec.id,
             title: spec.title,
             description: None,
             preview: None,
             search_text,
             fields,
-        };
-        sections.push(section);
+        });
+        Self(sections)
     }
 }

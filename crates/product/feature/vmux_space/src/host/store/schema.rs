@@ -81,19 +81,10 @@ impl WorkspaceStoreSource<'_> {
     pub(super) fn without_resources(&self) -> Option<String> {
         let marker = self.0.find("resources:")? + "resources:".len();
         let open = marker + self.0.get(marker..)?.find('{')?;
-        let close = self.matching_brace(open)?;
-        if self.0.get(open + 1..close)?.trim().is_empty() {
-            return None;
-        }
-        let mut normalized = self.0.to_string();
-        normalized.replace_range(open + 1..close, "");
-        Some(normalized)
-    }
-
-    fn matching_brace(&self, open: usize) -> Option<usize> {
         let mut depth = 0usize;
         let mut quoted = false;
         let mut escaped = false;
+        let mut close = None;
         for (offset, character) in self.0.get(open..)?.char_indices() {
             if quoted {
                 if escaped {
@@ -111,28 +102,33 @@ impl WorkspaceStoreSource<'_> {
                 '}' => {
                     depth = depth.checked_sub(1)?;
                     if depth == 0 {
-                        return Some(open + offset);
+                        close = Some(open + offset);
+                        break;
                     }
                 }
                 _ => {}
             }
         }
-        None
+        let close = close?;
+        if self.0.get(open + 1..close)?.trim().is_empty() {
+            return None;
+        }
+        let mut normalized = self.0.to_string();
+        normalized.replace_range(open + 1..close, "");
+        Some(normalized)
     }
 
     pub(super) fn has_unregistered_types(body: &str, registry: &TypeRegistry) -> bool {
-        Self::component_type_path_keys(body).any(|path| registry.get_with_type_path(path).is_none())
-    }
-
-    fn component_type_path_keys(body: &str) -> impl Iterator<Item = &str> {
-        body.lines().filter_map(|line| {
-            let rest = line.trim_start().strip_prefix('"')?;
-            let (key, after) = rest.split_once('"')?;
-            if key.contains("::") && after.trim_start().starts_with(':') {
-                Some(key)
-            } else {
-                None
-            }
-        })
+        body.lines()
+            .filter_map(|line| {
+                let rest = line.trim_start().strip_prefix('"')?;
+                let (key, after) = rest.split_once('"')?;
+                if key.contains("::") && after.trim_start().starts_with(':') {
+                    Some(key)
+                } else {
+                    None
+                }
+            })
+            .any(|path| registry.get_with_type_path(path).is_none())
     }
 }
