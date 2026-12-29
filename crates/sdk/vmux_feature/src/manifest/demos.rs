@@ -30,9 +30,13 @@ pub struct DemoManifest {
     pub chapters: Vec<DemoChapterManifest>,
 }
 
-impl DemoManifest {
-    pub fn validate(&self) -> Result<(), ManifestError> {
-        let slug = self.slug.trim();
+pub(super) struct ValidDemoManifest;
+
+impl TryFrom<&DemoManifest> for ValidDemoManifest {
+    type Error = ManifestError;
+
+    fn try_from(demo: &DemoManifest) -> Result<Self, Self::Error> {
+        let slug = demo.slug.trim();
         if slug.is_empty()
             || !slug
                 .chars()
@@ -40,28 +44,28 @@ impl DemoManifest {
         {
             return Err(ManifestError::InvalidDemo(format!(
                 "demo '{}' has invalid slug",
-                self.slug
+                demo.slug
             )));
         }
-        if self.title.trim().is_empty() || self.lead.trim().is_empty() {
+        if demo.title.trim().is_empty() || demo.lead.trim().is_empty() {
             return Err(ManifestError::InvalidDemo(format!(
                 "demo '{}' requires title and lead",
-                self.slug
+                demo.slug
             )));
         }
-        if self.prompt.trim().is_empty() {
+        if demo.prompt.trim().is_empty() {
             return Err(ManifestError::InvalidDemo(format!(
                 "demo '{}' requires a prompt",
-                self.slug
+                demo.slug
             )));
         }
-        if self.prompt.to_ascii_lowercase().contains("vmux.ai") {
+        if demo.prompt.to_ascii_lowercase().contains("vmux.ai") {
             return Err(ManifestError::InvalidDemo(format!(
                 "demo '{}' prompt must not use self-referential vmux.ai content",
-                self.slug
+                demo.slug
             )));
         }
-        if let Some(url) = self.try_url.as_deref() {
+        if let Some(url) = demo.try_url.as_deref() {
             let trimmed = url.trim();
             if trimmed.is_empty()
                 || !trimmed.contains("://")
@@ -71,24 +75,24 @@ impl DemoManifest {
             {
                 return Err(ManifestError::InvalidDemo(format!(
                     "demo '{}' has invalid try_url '{}'",
-                    self.slug, url
+                    demo.slug, url
                 )));
             }
         }
-        if self.chapters.is_empty() {
+        if demo.chapters.is_empty() {
             return Err(ManifestError::InvalidDemo(format!(
                 "demo '{}' requires at least one chapter",
-                self.slug
+                demo.slug
             )));
         }
-        for chapter in &self.chapters {
+        for chapter in &demo.chapters {
             if chapter.title.trim().is_empty() {
                 return Err(ManifestError::InvalidDemo(format!(
                     "demo '{}' has empty chapter title",
-                    self.slug
+                    demo.slug
                 )));
             }
         }
-        Ok(())
+        Ok(Self)
     }
 }

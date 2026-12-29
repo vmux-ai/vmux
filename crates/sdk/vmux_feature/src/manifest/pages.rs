@@ -1,4 +1,5 @@
 use serde::Deserialize;
+use vmux_api::BuiltinIcon;
 use vmux_api::flag::Declaration;
 
 use super::ManifestError;
@@ -44,19 +45,23 @@ pub struct Page {
     pub flag: Option<String>,
 }
 
-impl Page {
-    pub fn asset_host(&self) -> Result<&str, ManifestError> {
-        if !self.asset_host.is_empty() {
-            return Ok(&self.asset_host);
+pub(crate) struct PageAssetHost<'a>(pub(crate) &'a str);
+
+impl<'a> TryFrom<&'a Page> for PageAssetHost<'a> {
+    type Error = ManifestError;
+
+    fn try_from(page: &'a Page) -> Result<Self, Self::Error> {
+        if !page.asset_host.is_empty() {
+            return Ok(Self(&page.asset_host));
         }
-        let url = if self.manifest_url.is_empty() {
-            &self.url
+        let url = if page.manifest_url.is_empty() {
+            &page.url
         } else {
-            &self.manifest_url
+            &page.manifest_url
         };
         let Some((scheme, rest)) = url.split_once("://") else {
             return Err(ManifestError::MissingAssetHost {
-                page_url: self.url.clone(),
+                page_url: page.url.clone(),
             });
         };
         let host = if scheme == "vmux" {
@@ -66,32 +71,44 @@ impl Page {
         };
         if host.is_empty() {
             return Err(ManifestError::MissingAssetHost {
-                page_url: self.url.clone(),
+                page_url: page.url.clone(),
             });
         }
-        Ok(host)
+        Ok(Self(host))
     }
+}
 
-    pub fn builtin_icon(&self) -> Result<Option<vmux_api::BuiltinIcon>, ManifestError> {
-        if self.icon.is_empty() {
-            return Ok(None);
+pub(crate) struct PageBuiltinIcon(pub(crate) Option<BuiltinIcon>);
+
+impl TryFrom<&Page> for PageBuiltinIcon {
+    type Error = ManifestError;
+
+    fn try_from(page: &Page) -> Result<Self, Self::Error> {
+        if page.icon.is_empty() {
+            return Ok(Self(None));
         }
-        let icon = serde_json::from_value(serde_json::Value::String(self.icon.clone())).map_err(
+        let icon = serde_json::from_value(serde_json::Value::String(page.icon.clone())).map_err(
             |error| ManifestError::InvalidPageIcon {
-                page_url: self.url.clone(),
+                page_url: page.url.clone(),
                 detail: error.to_string(),
             },
         )?;
-        Ok(Some(icon))
+        Ok(Self(Some(icon)))
     }
+}
 
-    pub(super) fn validate(&self) -> Result<(), ManifestError> {
-        if self.url.is_empty() {
+pub(super) struct ValidPage;
+
+impl TryFrom<&Page> for ValidPage {
+    type Error = ManifestError;
+
+    fn try_from(page: &Page) -> Result<Self, Self::Error> {
+        if page.url.is_empty() {
             return Err(ManifestError::ValidationFailed(
                 "page requires a route".into(),
             ));
         }
-        for url in [&self.url, &self.manifest_url] {
+        for url in [&page.url, &page.manifest_url] {
             if url.is_empty() {
                 continue;
             }
@@ -115,29 +132,47 @@ impl Page {
                 )));
             }
         }
-        let asset_host = self.asset_host()?;
+        let asset_host = PageAssetHost::try_from(page)?.0;
         if !asset_host
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
         {
             return Err(ManifestError::ValidationFailed(format!(
                 "invalid asset host {asset_host} for {}",
-                self.url
+                page.url
             )));
         }
-        self.builtin_icon()?;
-        if let Some(placement) = &self.placement {
-            placement.validate()?;
+        PageBuiltinIcon::try_from(page)?;
+        if let Some(placement) = &page.placement {
+            if placement.group.trim().is_empty() {
+                return Err(ManifestError::ValidationFailed(
+                    "page placement requires a group".into(),
+                ));
+            }
+            if let Some(split) = &placement.split {
+                if split.anchor_group.trim().is_empty() || split.allowed_groups.is_empty() {
+                    return Err(ManifestError::ValidationFailed(
+                        "page split requires an anchor and allowed groups".into(),
+                    ));
+                }
+                for (index, group) in split.allowed_groups.iter().enumerate() {
+                    if group.trim().is_empty() || split.allowed_groups[..index].contains(group) {
+                        return Err(ManifestError::ValidationFailed(
+                            "page split groups must be nonempty and unique".into(),
+                        ));
+                    }
+                }
+            }
         }
-        if let Some(flag) = &self.flag
+        if let Some(flag) = &page.flag
             && !Declaration::is_valid_key(flag)
         {
             return Err(ManifestError::ValidationFailed(format!(
                 "invalid page flag key {flag} for {}",
-                self.url
+                page.url
             )));
         }
-        Ok(())
+        Ok(Self)
     }
 }
 
@@ -155,20 +190,6 @@ pub struct PagePlacement {
     pub split: Option<PageSplitPreference>,
 }
 
-impl PagePlacement {
-    fn validate(&self) -> Result<(), ManifestError> {
-        if self.group.trim().is_empty() {
-            return Err(ManifestError::ValidationFailed(
-                "page placement requires a group".into(),
-            ));
-        }
-        if let Some(split) = &self.split {
-            split.validate()?;
-        }
-        Ok(())
-    }
-}
-
 #[derive(Clone, Default, Deserialize, PartialEq, Eq)]
 pub enum PageReuse {
     #[default]
@@ -184,24 +205,6 @@ pub struct PageSplitPreference {
     pub anchor_group: String,
     pub allowed_groups: Vec<String>,
     pub axis: PageSplitAxis,
-}
-
-impl PageSplitPreference {
-    fn validate(&self) -> Result<(), ManifestError> {
-        if self.anchor_group.trim().is_empty() || self.allowed_groups.is_empty() {
-            return Err(ManifestError::ValidationFailed(
-                "page split requires an anchor and allowed groups".into(),
-            ));
-        }
-        for (index, group) in self.allowed_groups.iter().enumerate() {
-            if group.trim().is_empty() || self.allowed_groups[..index].contains(group) {
-                return Err(ManifestError::ValidationFailed(
-                    "page split groups must be nonempty and unique".into(),
-                ));
-            }
-        }
-        Ok(())
-    }
 }
 
 #[derive(Clone, Deserialize, PartialEq, Eq)]

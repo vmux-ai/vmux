@@ -4,12 +4,12 @@ use std::fmt;
 use bevy_ecs::component::Component;
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct When(Vec<WhenTerm>);
+pub struct When(pub(crate) Vec<WhenTerm>);
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-struct WhenTerm {
-    key: String,
-    negated: bool,
+pub(crate) struct WhenTerm {
+    pub(crate) key: String,
+    pub(crate) negated: bool,
 }
 
 impl When {
@@ -53,14 +53,10 @@ impl When {
         self.0.len()
     }
 
-    pub fn matches_keys(&self, keys: &BTreeSet<String>) -> bool {
+    pub fn matches(&self, context: &KeyContext) -> bool {
         self.0
             .iter()
-            .all(|term| keys.contains(&term.key) != term.negated)
-    }
-
-    pub fn matches(&self, context: &KeyContext) -> bool {
-        self.matches_keys(&context.0)
+            .all(|term| context.0.contains(&term.key) != term.negated)
     }
 }
 

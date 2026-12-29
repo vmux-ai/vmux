@@ -81,16 +81,11 @@ impl CommandDefinition {
     where
         T: Message + for<'a> TryFrom<&'a CommandInvocation>,
     {
-        (self, CommandMessageBinding::new())
+        (self, CommandMessageBinding::default())
     }
 
     pub fn mcp(mut self, definition: CommandMcp) -> Self {
         self.mcp = Some(definition);
-        self
-    }
-
-    pub fn expose_to_mcp(mut self) -> Self {
-        self.mcp = Some(CommandMcp::new(self.label.clone(), JsonSchema::object()));
         self
     }
 
@@ -118,11 +113,6 @@ impl CommandDefinition {
         self
     }
 
-    pub fn with_shortcut_label(mut self, shortcut_label: impl Into<String>) -> Self {
-        self.shortcut_label = Some(shortcut_label.into());
-        self
-    }
-
     pub fn direct(self, shortcut: impl Into<String>) -> Self {
         self.direct_when(shortcut, None::<String>)
     }
@@ -138,15 +128,11 @@ impl CommandDefinition {
         self
     }
 
-    pub fn chord(self, shortcut: impl Into<String>) -> Self {
-        self.chord_when(shortcut, None::<String>)
-    }
-
-    pub fn chord_when(mut self, key: impl Into<String>, when: Option<impl Into<String>>) -> Self {
+    pub fn chord(mut self, shortcut: impl Into<String>) -> Self {
         let shortcut = CommandShortcut {
             chord: true,
-            key: key.into(),
-            when: when.map(Into::into),
+            key: shortcut.into(),
+            when: None,
             repeatable: false,
         };
         self.shortcuts.push(shortcut);
@@ -209,7 +195,18 @@ impl CommandInvocation {
         caller: Entity,
         arguments: serde_json::Value,
     ) -> Result<Self, CommandInvocationError> {
-        Self::validated(definition, caller, arguments, false)
+        let Some(mcp) = &definition.mcp else {
+            return Err(CommandInvocationError::UnknownCommand(
+                definition.id.clone(),
+            ));
+        };
+        mcp.input_schema
+            .validate_value(&arguments)
+            .map_err(|error| CommandInvocationError::InvalidArguments {
+                id: definition.id.clone(),
+                message: error.to_string(),
+            })?;
+        Ok(Self::new(caller, &definition.id).with_arguments(arguments))
     }
 
     pub fn for_agent(
@@ -217,21 +214,12 @@ impl CommandInvocation {
         caller: Entity,
         arguments: serde_json::Value,
     ) -> Result<Self, CommandInvocationError> {
-        Self::validated(definition, caller, arguments, true)
-    }
-
-    fn validated(
-        definition: &CommandDefinition,
-        caller: Entity,
-        arguments: serde_json::Value,
-        require_agent_access: bool,
-    ) -> Result<Self, CommandInvocationError> {
         let Some(mcp) = &definition.mcp else {
             return Err(CommandInvocationError::UnknownCommand(
                 definition.id.clone(),
             ));
         };
-        if require_agent_access && !mcp.allow_agent {
+        if !mcp.allow_agent {
             return Err(CommandInvocationError::AgentAccessDisabled);
         }
         mcp.input_schema

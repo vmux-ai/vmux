@@ -7,6 +7,8 @@ use vmux_ecs::page::{PageManifest, PagePlacement, PageReuse, PageSplitAxis, Page
 #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
 use crate::binding::BindingError;
 use crate::manifest::Page;
+#[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
+use crate::manifest::{PageAssetHost, PageBuiltinIcon};
 
 type BindingKey = (TypeId, &'static str);
 type ResolvedCell = OnceLock<ResolvedPage>;
@@ -19,18 +21,20 @@ pub(crate) struct ResolvedPage {
     #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
     keywords: &'static [&'static str],
     #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
-    host: OnceLock<Result<PageManifest, BindingError>>,
+    pub(crate) host: OnceLock<Result<PageManifest, BindingError>>,
 }
 
-impl ResolvedPage {
-    pub(crate) fn for_declaration<M: 'static>(declaration: &'static Page) -> &'static Self {
+pub(crate) struct ResolvedPageRef(pub(crate) &'static ResolvedPage);
+
+impl From<(TypeId, &'static Page)> for ResolvedPageRef {
+    fn from((owner, declaration): (TypeId, &'static Page)) -> Self {
         static PAGES: OnceLock<BindingCache> = OnceLock::new();
         let cell = {
             let mut pages = PAGES
                 .get_or_init(|| Mutex::new(HashMap::new()))
                 .lock()
                 .expect("page binding cache");
-            let key = (TypeId::of::<M>(), declaration.url.as_str());
+            let key = (owner, declaration.url.as_str());
             if let Some(cell) = pages.get(&key) {
                 *cell
             } else {
@@ -39,15 +43,7 @@ impl ResolvedPage {
                 cell
             }
         };
-        cell.get_or_init(|| Self::from(declaration))
-    }
-
-    #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
-    pub(crate) fn manifest(&'static self) -> Result<&'static PageManifest, BindingError> {
-        match self.host.get_or_init(|| PageManifest::try_from(self)) {
-            Ok(manifest) => Ok(manifest),
-            Err(error) => Err(error.clone()),
-        }
+        Self(cell.get_or_init(|| ResolvedPage::from(declaration)))
     }
 }
 
@@ -93,12 +89,12 @@ impl TryFrom<&ResolvedPage> for PageManifest {
         } else {
             page.manifest_title.as_str()
         };
-        let asset_host = page
-            .asset_host()
-            .map_err(|error| BindingError::InvalidPageManifest(error.to_string()))?;
-        let icon = page
-            .builtin_icon()
-            .map_err(|error| BindingError::InvalidPageManifest(error.to_string()))?;
+        let asset_host = PageAssetHost::try_from(page)
+            .map_err(|error| BindingError::InvalidPageManifest(error.to_string()))?
+            .0;
+        let icon = PageBuiltinIcon::try_from(page)
+            .map_err(|error| BindingError::InvalidPageManifest(error.to_string()))?
+            .0;
         let placement = match &page.placement {
             None => PagePlacement::DEFAULT,
             Some(placement) => {

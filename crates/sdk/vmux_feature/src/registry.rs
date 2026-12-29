@@ -51,15 +51,13 @@ fn freeze(
             },
         );
     }
-    let mut claim_entries = HashMap::new();
-    let mut claims = Claims(&mut claim_entries);
-    let mut ordered = entries.values().collect::<Vec<_>>();
-    ordered.sort_by(|first, second| first.owner.cmp(&second.owner));
-    for entry in ordered {
-        claims
-            .include(&entry.owner, &entry.manifest)
-            .unwrap_or_else(|error| panic!("invalid feature registry: {error}"));
-    }
+    let mut ordered: Vec<(&str, &FeatureManifest)> = entries
+        .values()
+        .map(|entry| (entry.owner.as_str(), &entry.manifest))
+        .collect();
+    ordered.sort_by_key(|(owner, _)| *owner);
+    Claims::try_from(ordered.as_slice())
+        .unwrap_or_else(|error| panic!("invalid feature registry: {error}"));
     for (&owner, entry) in &entries {
         for binding in &page_bindings {
             if binding.owner != owner {
@@ -141,71 +139,71 @@ pub(crate) struct Entry {
 #[derive(Component)]
 pub struct Registry(pub(crate) HashMap<FeatureId, Entry>);
 
-struct Claims<'a>(&'a mut HashMap<(&'static str, String), String>);
+struct Claims;
 
-impl Claims<'_> {
-    fn include(&mut self, owner: &str, manifest: &FeatureManifest) -> Result<(), String> {
-        for flag in &manifest.flags {
-            self.claim("flag", &flag.key, owner)?;
-        }
-        for provider in &manifest.auth_providers {
-            self.claim("auth provider", &provider.id, owner)?;
-        }
-        for page in &manifest.pages {
-            self.claim("page", &page.url, owner)?;
-        }
-        for command in &manifest.commands {
-            self.claim("command", &command.id, owner)?;
-            for alias in &command.aliases {
-                self.claim("command", alias, owner)?;
+impl TryFrom<&[(&str, &FeatureManifest)]> for Claims {
+    type Error = String;
+
+    fn try_from(entries: &[(&str, &FeatureManifest)]) -> Result<Self, Self::Error> {
+        let mut claimed: HashMap<(&'static str, String), String> = HashMap::new();
+        let mut claim = |kind: &'static str, key: &str, owner: &str| -> Result<(), String> {
+            if key.trim().is_empty() {
+                return Err(format!("{kind} owned by `{owner}` requires an identifier"));
+            }
+            if let Some(first) = claimed.insert((kind, key.to_owned()), owner.to_owned()) {
+                return Err(format!(
+                    "duplicate {kind} `{key}` owned by `{first}` and `{owner}`"
+                ));
+            }
+            Ok(())
+        };
+        for &(owner, manifest) in entries {
+            for flag in &manifest.flags {
+                claim("flag", &flag.key, owner)?;
+            }
+            for provider in &manifest.auth_providers {
+                claim("auth provider", &provider.id, owner)?;
+            }
+            for page in &manifest.pages {
+                claim("page", &page.url, owner)?;
+            }
+            for command in &manifest.commands {
+                claim("command", &command.id, owner)?;
+                for alias in &command.aliases {
+                    claim("command", alias, owner)?;
+                }
+            }
+            for command in &manifest.command_bar {
+                claim("command bar entry", &command.id, owner)?;
+            }
+            for engine in &manifest.search_engines {
+                claim("search engine", &engine.id, owner)?;
+            }
+            for provider in &manifest.tool_providers {
+                claim("tool provider", &provider.id, owner)?;
+            }
+            for tool in &manifest.tools {
+                claim("tool", &tool.name, owner)?;
+                for alias in &tool.aliases {
+                    claim("tool", alias, owner)?;
+                }
+            }
+            for workflow in &manifest.workflows {
+                claim("workflow", &workflow.id, owner)?;
+                claim("workflow slash", &workflow.slash, owner)?;
+            }
+            for server in &manifest.mcp_servers {
+                claim("MCP server", &server.id, owner)?;
+            }
+            if let Some(cli) = &manifest.cli {
+                let mut stack: Vec<&CliCommandManifest> = cli.commands.iter().collect();
+                while let Some(command) = stack.pop() {
+                    claim("CLI command", &command.id, owner)?;
+                    stack.extend(command.commands.iter());
+                }
             }
         }
-        for command in &manifest.command_bar {
-            self.claim("command bar entry", &command.id, owner)?;
-        }
-        for engine in &manifest.search_engines {
-            self.claim("search engine", &engine.id, owner)?;
-        }
-        for provider in &manifest.tool_providers {
-            self.claim("tool provider", &provider.id, owner)?;
-        }
-        for tool in &manifest.tools {
-            self.claim("tool", &tool.name, owner)?;
-            for alias in &tool.aliases {
-                self.claim("tool", alias, owner)?;
-            }
-        }
-        for workflow in &manifest.workflows {
-            self.claim("workflow", &workflow.id, owner)?;
-            self.claim("workflow slash", &workflow.slash, owner)?;
-        }
-        for server in &manifest.mcp_servers {
-            self.claim("MCP server", &server.id, owner)?;
-        }
-        if let Some(cli) = &manifest.cli {
-            self.cli(owner, &cli.commands)?;
-        }
-        Ok(())
-    }
-
-    fn cli(&mut self, owner: &str, commands: &[CliCommandManifest]) -> Result<(), String> {
-        for command in commands {
-            self.claim("CLI command", &command.id, owner)?;
-            self.cli(owner, &command.commands)?;
-        }
-        Ok(())
-    }
-
-    fn claim(&mut self, kind: &'static str, key: &str, owner: &str) -> Result<(), String> {
-        if key.trim().is_empty() {
-            return Err(format!("{kind} owned by `{owner}` requires an identifier"));
-        }
-        if let Some(first) = self.0.insert((kind, key.to_owned()), owner.to_owned()) {
-            return Err(format!(
-                "duplicate {kind} `{key}` owned by `{first}` and `{owner}`"
-            ));
-        }
-        Ok(())
+        Ok(Self)
     }
 }
 
@@ -272,7 +270,12 @@ mod tests {
     }
 
     const OPEN_COMMAND_BINDING: crate::CommandBindingRegistration =
-        crate::CommandBindingRegistration::of(Feature::MANIFEST, Some("example.open"));
+        crate::CommandBindingRegistration {
+            owner: FeatureId::of::<Feature>,
+            source: Feature::MANIFEST.source,
+            cache: Feature::MANIFEST.cache,
+            selector: Some("example.open"),
+        };
 
     #[test]
     #[should_panic(expected = "does not permit subscribed UI state Denied")]
@@ -297,10 +300,12 @@ mod tests {
         app.add_plugins((
             RegistryPlugin,
             FeaturePlugin::new(MissingBinding::MANIFEST),
-            FeatureBindingPlugin::command(crate::CommandBindingRegistration::of(
-                MissingBinding::MANIFEST,
-                Some("absent"),
-            )),
+            FeatureBindingPlugin::command(crate::CommandBindingRegistration {
+                owner: FeatureId::of::<MissingBinding>,
+                source: MissingBinding::MANIFEST.source,
+                cache: MissingBinding::MANIFEST.cache,
+                selector: Some("absent"),
+            }),
         ));
         app.finish();
     }
@@ -401,9 +406,7 @@ mod tests {
             .ancestors()
             .nth(2)
             .unwrap();
-        let mut claim_entries = HashMap::new();
-        let mut claims = Claims(&mut claim_entries);
-        let mut count = 0;
+        let mut manifests = Vec::new();
         for group in ["product/feature", "product", "sdk", "product/app"] {
             for entry in fs::read_dir(crates.join(group)).unwrap() {
                 let crate_dir = entry.unwrap().path();
@@ -413,13 +416,17 @@ mod tests {
                 else {
                     continue;
                 };
-                let owner = Box::leak(path.display().to_string().into_boxed_str());
+                let owner = path.display().to_string();
                 let manifest = FeatureManifest::parse(&fs::read_to_string(&path).unwrap());
-                claims.include(owner, &manifest).unwrap();
-                count += 1;
+                manifests.push((owner, manifest));
             }
         }
-        assert!(count >= 20);
+        let entries: Vec<(&str, &FeatureManifest)> = manifests
+            .iter()
+            .map(|(owner, manifest)| (owner.as_str(), manifest))
+            .collect();
+        Claims::try_from(entries.as_slice()).unwrap();
+        assert!(manifests.len() >= 20);
     }
 
     struct ExternalBindings;
@@ -440,8 +447,12 @@ mod tests {
     fn external_registration_preserves_cached_bindings_and_refuses_changed_permissions_or_routes() {
         let page_binding =
             crate::PageBindingRegistration::of(ExternalBindings::MANIFEST, None, &["Allowed"]);
-        let command_binding =
-            crate::CommandBindingRegistration::of(ExternalBindings::MANIFEST, Some("bound.open"));
+        let command_binding = crate::CommandBindingRegistration {
+            owner: FeatureId::of::<ExternalBindings>,
+            source: ExternalBindings::MANIFEST.source,
+            cache: ExternalBindings::MANIFEST.cache,
+            selector: Some("bound.open"),
+        };
         for source in [
             ExternalBindings::SOURCE.replace("Allowed", "Denied"),
             ExternalBindings::SOURCE.replace("vmux://bound/", "vmux://other/"),
