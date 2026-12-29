@@ -1,6 +1,6 @@
 use bevy_ecs::prelude::MessageWriter;
 
-use crate::render::FrameLayout;
+use crate::render::ClampedSidebarWidth;
 use crate::session::{
     PaneDragTarget, PaneResizeDrag, PaneWeightResize, SidebarResizeDrag, TuiDisplay, TuiModals,
 };
@@ -31,7 +31,7 @@ impl TuiModals<'_, '_> {
                 let width = if mouse.pressed {
                     current
                 } else {
-                    FrameLayout::clamp_sidebar_width(display.cols, mouse.col)
+                    ClampedSidebarWidth::from((display.cols, mouse.col)).0
                 };
                 display.sidebar_width = Some(width);
                 if !boot.isolated_config {
@@ -47,20 +47,19 @@ impl TuiModals<'_, '_> {
         }
         if is_motion && (mouse.button & 3) == 0 {
             if sidebar_drag.active.is_some() {
-                let width = FrameLayout::clamp_sidebar_width(display.cols, mouse.col);
+                let width = ClampedSidebarWidth::from((display.cols, mouse.col)).0;
                 sidebar_drag.active = Some(width);
                 display.sidebar_width = Some(width);
             }
-            if !pane_drag.targets.is_empty() {
-                let applied = Self::emit_pane_drag_resizes(
+            if !pane_drag.targets.is_empty()
+                && !Self::emit_pane_drag_resizes(
                     mouse,
                     &pane_drag.targets,
                     projection,
                     pane_resizes,
-                );
-                if !applied {
-                    pane_drag.targets.clear();
-                }
+                )
+            {
+                pane_drag.targets.clear();
             }
             return true;
         }

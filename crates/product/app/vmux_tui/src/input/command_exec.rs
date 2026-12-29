@@ -19,7 +19,7 @@ use crate::world::{BootConfig, LayoutProjection};
 
 use super::command_options::{
     AppliedSettingPatch, CapturedPaneOutput, FormattedSettingOptions, KeyBindingsListing,
-    PasteBufferSummary, PipePaneCommand,
+    PasteBufferBytes, PasteBufferSummary, PipePaneCommand,
 };
 use super::command_parse::{PromptPathResolver, TuiPromptCommand};
 
@@ -249,11 +249,11 @@ impl PromptExecContext<'_, '_> {
                 reqs.write_batch(TerminalInputBatch::try_from((projection, &self.synced, data))?.0);
                 Ok(None)
             }
-            TuiPromptCommand::ListBuffers => {
-                Ok(Some(PasteBufferSummary(&self.buffers.entries).format()))
-            }
+            TuiPromptCommand::ListBuffers => Ok(Some(
+                PasteBufferSummary::from(self.buffers.entries.as_slice()).0,
+            )),
             TuiPromptCommand::PasteBuffer { index } => {
-                let data = PasteBufferSummary(&self.buffers.entries).bytes_at(index)?;
+                let data = PasteBufferBytes::try_from((self.buffers.entries.as_slice(), index))?.0;
                 reqs.write_batch(TerminalInputBatch::try_from((projection, &self.synced, data))?.0);
                 Ok(None)
             }

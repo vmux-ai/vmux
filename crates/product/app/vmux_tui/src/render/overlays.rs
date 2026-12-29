@@ -129,16 +129,21 @@ fn compose_modals(
         pass.has_overlay = true;
     }
     if let Some(picker) = buffer_pickers.iter().next() {
-        let rows = PasteBufferRow::from_ordered(
-            paste_buffers
-                .iter()
-                .map(|(name, order, content)| (order.0, name.as_str(), content.0.as_str())),
-        );
-        BufferPickerRenderer {
+        let mut ordered: Vec<(u32, &str, &str)> = paste_buffers
+            .iter()
+            .map(|(name, order, content)| (order.0, name.as_str(), content.0.as_str()))
+            .collect();
+        ordered.sort_by_key(|(order, _, _)| *order);
+        let rows: Vec<PasteBufferRow> = ordered
+            .into_iter()
+            .map(|(_, name, content)| PasteBufferRow::from((name, content)))
+            .collect();
+        pass.content.push_str(&String::from(BufferPickerRenderer {
             selected: picker.selected,
             buffers: &rows,
-        }
-        .draw(&mut pass.content, ws, theme);
+            ws,
+            theme,
+        }));
         pass.has_overlay = true;
     }
 }

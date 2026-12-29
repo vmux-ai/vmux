@@ -7,49 +7,19 @@ use crate::theme::Theme;
 use crate::world::PaneView;
 
 use super::boxed_pane::BoxedPaneCanvas;
-use super::term_line::TermLinePainter;
+use super::term_line::{BlankTermLine, TermLinePainter};
 
-pub(crate) struct PanesCanvas<'a> {
-    pub(crate) out: &'a mut String,
-    pub(crate) theme: Theme,
-}
+pub(crate) struct VisibleTermLine<'a>(pub(crate) Option<&'a TermLine>);
 
-impl PanesCanvas<'_> {
-    pub(super) fn draw_panes(
-        mut self,
-        panes: &[PaneView],
-        pane_gap: bool,
-        show_cursor: bool,
-    ) -> Option<(u16, u16)> {
-        let dim_unfocused = !pane_gap && panes.len() > 1;
-        let mut cursor_pos = None;
-        for pane in panes {
-            if pane_gap {
-                BoxedPaneCanvas {
-                    out: self.out,
-                    theme: self.theme,
-                }
-                .draw_boxed_pane(pane);
-            } else {
-                self.draw_split_pane(pane, dim_unfocused && !pane.focused);
-            }
-            if pane.focused
-                && show_cursor
-                && let Some(viewport) = &pane.viewport
-                && (pane.scroll_top.is_none() || viewport.copy_mode)
-            {
-                cursor_pos = PaneOverlay(pane).cursor_coords(viewport, pane_gap);
-            }
-        }
-        cursor_pos
-    }
-
-    pub(crate) fn visible_line(
-        viewport: &TerminalViewportState,
-        screen_row: u16,
-        pane_rows: u16,
-        scroll_top: Option<u32>,
-    ) -> Option<&TermLine> {
+impl<'a> From<(&'a TerminalViewportState, u16, u16, Option<u32>)> for VisibleTermLine<'a> {
+    fn from(
+        (viewport, screen_row, pane_rows, scroll_top): (
+            &'a TerminalViewportState,
+            u16,
+            u16,
+            Option<u32>,
+        ),
+    ) -> Self {
         let effective_scroll = if viewport.alt || viewport.mouse || viewport.copy_mode {
             None
         } else {
@@ -64,91 +34,58 @@ impl PanesCanvas<'_> {
             None => max_base,
         };
         let target = base + u32::from(screen_row);
-        viewport
-            .rows
-            .iter()
-            .find(|(row, _)| *row == target)
-            .map(|(_, line)| line)
-    }
-
-    pub(super) fn draw_split_pane(&mut self, pane: &PaneView, dimmed: bool) {
-        let theme = self.theme;
-        let p = theme.palette();
-        let cols = usize::from(pane.rect.w);
-        let paint_bg = theme.color;
-        let overlay = PaneOverlay(pane);
-        for row_idx in 0..pane.rect.h {
-            let y = pane.rect.y + row_idx;
-            let sel = overlay.selection_cols(row_idx, cols);
-            let content = match pane
-                .viewport
-                .as_ref()
-                .and_then(|vp| Self::visible_line(vp, row_idx, pane.rect.h, pane.scroll_top))
-            {
-                Some(line) => TermLinePainter {
-                    palette: p,
-                    color: theme.color,
-                    paint_bg,
-                    dimmed,
-                    selection: sel,
-                }
-                .render(line, cols),
-                None => TermLinePainter::blank_line(cols, p, paint_bg),
-            };
-            let _ = write!(self.out, "\x1b[{y};{}H{content}\x1b[0m", pane.rect.x);
-        }
-        overlay.draw_scroll_badge(
-            self.out,
-            pane.rect.x,
-            pane.rect.y,
-            pane.rect.w,
-            pane.rect.h,
-            theme,
-        );
+        Self(
+            viewport
+                .rows
+                .iter()
+                .find(|(row, _)| *row == target)
+                .map(|(_, line)| line),
+        )
     }
 }
 
-pub(super) struct PaneOverlay<'a>(pub(super) &'a PaneView);
+#[derive(Clone, Copy)]
+struct PaneCursorCoords(Option<(u16, u16)>);
 
-impl PaneOverlay<'_> {
-    pub(super) fn cursor_coords(
-        &self,
-        viewport: &TerminalViewportState,
-        pane_gap: bool,
-    ) -> Option<(u16, u16)> {
-        let cursor = viewport.cursor.as_ref().filter(|c| c.visible)?;
-        let rect = self.0.rect;
+impl From<(&PaneView, &TerminalViewportState, bool)> for PaneCursorCoords {
+    fn from((pane, viewport, pane_gap): (&PaneView, &TerminalViewportState, bool)) -> Self {
+        let Some(cursor) = viewport.cursor.as_ref().filter(|c| c.visible) else {
+            return Self(None);
+        };
+        let rect = pane.rect;
         let inset = u16::from(pane_gap);
         let (w, h) = (
             rect.w.saturating_sub(inset * 2),
             rect.h.saturating_sub(inset * 2),
         );
         if w == 0 || h == 0 {
-            return None;
+            return Self(None);
         }
         let base = viewport
             .total_rows
             .saturating_sub(u32::from(h))
             .max(viewport.first_row);
         let rel_row = cursor.row.saturating_sub(base).min(u32::from(h - 1)) as u16;
-        Some((
+        Self(Some((
             rect.y + inset + rel_row,
             rect.x + inset + cursor.col.min(w - 1),
-        ))
+        )))
     }
+}
 
-    pub(super) fn selection_cols(
-        &self,
-        screen_row: u16,
-        total_cols: usize,
-    ) -> Option<(usize, usize)> {
-        let sel = self.0.viewport.as_ref()?.selection?;
+pub(super) struct PaneSelectionCols(pub(super) Option<(usize, usize)>);
+
+impl From<(&PaneView, u16, usize)> for PaneSelectionCols {
+    fn from((pane, screen_row, total_cols): (&PaneView, u16, usize)) -> Self {
+        let Some(sel) = pane.viewport.as_ref().and_then(|vp| vp.selection) else {
+            return Self(None);
+        };
         let (lo_row, hi_row) = (
             sel.start_row.min(sel.end_row),
             sel.start_row.max(sel.end_row),
         );
         if screen_row < lo_row || screen_row > hi_row {
-            return None;
+            return Self(None);
         }
         let (sr, sc, er, ec) = if sel.is_block {
             (
@@ -172,27 +109,30 @@ impl PaneOverlay<'_> {
             (0, total_cols)
         };
         let (start, end) = (start.min(total_cols), end.min(total_cols));
-        (end > start).then_some((start, end))
+        Self((end > start).then_some((start, end)))
     }
+}
 
-    pub(super) fn draw_scroll_badge(
-        &self,
-        out: &mut String,
-        inner_x: u16,
-        inner_y: u16,
-        inner_w: u16,
-        inner_h: u16,
-        theme: Theme,
-    ) {
-        let Some(viewport) = self.0.viewport.as_ref() else {
-            return;
+pub(super) struct PaneScrollBadge<'a> {
+    pub(super) pane: &'a PaneView,
+    pub(super) inner_x: u16,
+    pub(super) inner_y: u16,
+    pub(super) inner_w: u16,
+    pub(super) inner_h: u16,
+    pub(super) theme: Theme,
+}
+
+impl From<PaneScrollBadge<'_>> for String {
+    fn from(req: PaneScrollBadge<'_>) -> Self {
+        let Some(viewport) = req.pane.viewport.as_ref() else {
+            return Self::new();
         };
-        let badge = if let Some(top) = self.0.scroll_top
+        let badge = if let Some(top) = req.pane.scroll_top
             && !viewport.alt
             && !viewport.mouse
             && !viewport.copy_mode
         {
-            let history = viewport.total_rows.saturating_sub(u32::from(inner_h));
+            let history = viewport.total_rows.saturating_sub(u32::from(req.inner_h));
             let clamped = top.clamp(viewport.first_row, history.max(viewport.first_row));
             let offset = history.saturating_sub(clamped);
             format!(" [{offset}/{history}] ")
@@ -201,15 +141,96 @@ impl PaneOverlay<'_> {
             let total = viewport.total_rows.max(1);
             format!(" [{line}/{total}] ")
         } else {
-            return;
+            return Self::new();
         };
         let width = Theme::display_width(&badge) as u16;
-        if width == 0 || width > inner_w {
-            return;
+        if width == 0 || width > req.inner_w {
+            return Self::new();
         }
+        let p = req.theme.palette();
+        let x = req.inner_x + req.inner_w - width;
+        let styled = req.theme.fg_bg_bold(p.bg, p.gold, &badge);
+        format!("\x1b[{};{x}H{styled}", req.inner_y)
+    }
+}
+
+pub(super) struct SplitPaneDraw<'a> {
+    pub(super) pane: &'a PaneView,
+    pub(super) theme: Theme,
+    pub(super) dimmed: bool,
+}
+
+impl From<SplitPaneDraw<'_>> for String {
+    fn from(draw: SplitPaneDraw<'_>) -> Self {
+        let mut out = Self::new();
+        let pane = draw.pane;
+        let theme = draw.theme;
         let p = theme.palette();
-        let x = inner_x + inner_w - width;
-        let styled = theme.fg_bg_bold(p.bg, p.gold, &badge);
-        let _ = write!(out, "\x1b[{inner_y};{x}H{styled}");
+        let cols = usize::from(pane.rect.w);
+        let paint_bg = theme.color;
+        for row_idx in 0..pane.rect.h {
+            let y = pane.rect.y + row_idx;
+            let sel = PaneSelectionCols::from((pane, row_idx, cols)).0;
+            let content =
+                match pane.viewport.as_ref().and_then(|vp| {
+                    VisibleTermLine::from((vp, row_idx, pane.rect.h, pane.scroll_top)).0
+                }) {
+                    Some(line) => Self::from(TermLinePainter {
+                        palette: p,
+                        color: theme.color,
+                        paint_bg,
+                        dimmed: draw.dimmed,
+                        selection: sel,
+                        line,
+                        max_cols: cols,
+                    }),
+                    None => Self::from(BlankTermLine {
+                        cols,
+                        palette: p,
+                        paint_bg,
+                    }),
+                };
+            let _ = write!(out, "\x1b[{y};{}H{content}\x1b[0m", pane.rect.x);
+        }
+        out.push_str(&Self::from(PaneScrollBadge {
+            pane,
+            inner_x: pane.rect.x,
+            inner_y: pane.rect.y,
+            inner_w: pane.rect.w,
+            inner_h: pane.rect.h,
+            theme,
+        }));
+        out
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct PanesRendered(pub(super) Option<(u16, u16)>);
+
+impl From<(&mut String, Theme, &[PaneView], bool, bool)> for PanesRendered {
+    fn from(
+        (out, theme, panes, pane_gap, show_cursor): (&mut String, Theme, &[PaneView], bool, bool),
+    ) -> Self {
+        let dim_unfocused = !pane_gap && panes.len() > 1;
+        let mut cursor_pos = None;
+        for pane in panes {
+            if pane_gap {
+                BoxedPaneCanvas { out, theme }.draw_boxed_pane(pane);
+            } else {
+                out.push_str(&String::from(SplitPaneDraw {
+                    pane,
+                    theme,
+                    dimmed: dim_unfocused && !pane.focused,
+                }));
+            }
+            if pane.focused
+                && show_cursor
+                && let Some(viewport) = &pane.viewport
+                && (pane.scroll_top.is_none() || viewport.copy_mode)
+            {
+                cursor_pos = PaneCursorCoords::from((pane, viewport, pane_gap)).0;
+            }
+        }
+        Self(cursor_pos)
     }
 }

@@ -38,39 +38,47 @@ impl TryFrom<ModalKeyInput<'_>> for (u8, usize) {
     }
 }
 
-struct TreeCollapseOps<'a>(&'a mut HashSet<Entity>);
+struct TreeExpand<'a>(&'a mut HashSet<Entity>, Option<&'a TreeEntry>);
 
-impl TreeCollapseOps<'_> {
-    fn expand(&mut self, entry: Option<&TreeEntry>) {
+impl From<TreeExpand<'_>> for () {
+    fn from(TreeExpand(collapsed, entry): TreeExpand<'_>) -> Self {
         let Some(entry) = entry else {
             return;
         };
         match entry.kind {
             TreeEntryKind::Space { space, .. } => {
-                self.0.remove(&space);
+                collapsed.remove(&space);
             }
             TreeEntryKind::Tab { tab, .. } => {
-                self.0.remove(&tab);
+                collapsed.remove(&tab);
             }
             TreeEntryKind::Pane { .. } => {}
         }
     }
+}
 
-    fn collapse(&mut self, entry: Option<&TreeEntry>) {
+struct TreeCollapse<'a>(&'a mut HashSet<Entity>, Option<&'a TreeEntry>);
+
+impl From<TreeCollapse<'_>> for () {
+    fn from(TreeCollapse(collapsed, entry): TreeCollapse<'_>) -> Self {
         let Some(entry) = entry else {
             return;
         };
         match entry.kind {
             TreeEntryKind::Space { space, .. } => {
-                self.0.insert(space);
+                collapsed.insert(space);
             }
             TreeEntryKind::Tab { tab, .. } | TreeEntryKind::Pane { tab, .. } => {
-                self.0.insert(tab);
+                collapsed.insert(tab);
             }
         }
     }
+}
 
-    fn toggle(&mut self, entry: Option<&TreeEntry>) {
+struct TreeToggle<'a>(&'a mut HashSet<Entity>, Option<&'a TreeEntry>);
+
+impl From<TreeToggle<'_>> for () {
+    fn from(TreeToggle(collapsed, entry): TreeToggle<'_>) -> Self {
         let Some(entry) = entry else {
             return;
         };
@@ -80,9 +88,9 @@ impl TreeCollapseOps<'_> {
             TreeEntryKind::Pane { .. } => None,
         };
         if let Some(target) = target
-            && !self.0.remove(&target)
+            && !collapsed.remove(&target)
         {
-            self.0.insert(target);
+            collapsed.insert(target);
         }
     }
 }
@@ -123,7 +131,7 @@ impl From<(&[u8], &mut TreePickerModal, &[TreeEntry])> for TreePickerStep {
                 };
             }
             [0x1b, b'[' | b'O', b'C', ..] => {
-                TreeCollapseOps(&mut modal.collapsed).expand(entries.get(selected));
+                let () = TreeExpand(&mut modal.collapsed, entries.get(selected)).into();
                 return Self {
                     consumed: 3,
                     close: false,
@@ -131,7 +139,7 @@ impl From<(&[u8], &mut TreePickerModal, &[TreeEntry])> for TreePickerStep {
                 };
             }
             [0x1b, b'[' | b'O', b'D', ..] => {
-                TreeCollapseOps(&mut modal.collapsed).collapse(entries.get(selected));
+                let () = TreeCollapse(&mut modal.collapsed, entries.get(selected)).into();
                 return Self {
                     consumed: 3,
                     close: false,
@@ -147,9 +155,15 @@ impl From<(&[u8], &mut TreePickerModal, &[TreeEntry])> for TreePickerStep {
             0x1b | 0x03 | b'q' => close = true,
             b'k' | 0x10 if len > 0 => modal.selected = (modal.selected + len - 1) % len,
             b'j' | 0x0e if len > 0 => modal.selected = (modal.selected + 1) % len,
-            b'l' => TreeCollapseOps(&mut modal.collapsed).expand(entries.get(selected)),
-            b'h' => TreeCollapseOps(&mut modal.collapsed).collapse(entries.get(selected)),
-            b' ' => TreeCollapseOps(&mut modal.collapsed).toggle(entries.get(selected)),
+            b'l' => {
+                let () = TreeExpand(&mut modal.collapsed, entries.get(selected)).into();
+            }
+            b'h' => {
+                let () = TreeCollapse(&mut modal.collapsed, entries.get(selected)).into();
+            }
+            b' ' => {
+                let () = TreeToggle(&mut modal.collapsed, entries.get(selected)).into();
+            }
             b'\r' | b'\n' => {
                 if let Some(entry) = entries.get(selected) {
                     jump = Some(match entry.kind {

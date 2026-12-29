@@ -4,8 +4,8 @@ use crate::theme::Theme;
 use crate::world::PaneView;
 
 use super::SanitizedTerminalText;
-use super::panes::{PaneOverlay, PanesCanvas};
-use super::term_line::TermLinePainter;
+use super::panes::{PaneScrollBadge, PaneSelectionCols, SplitPaneDraw, VisibleTermLine};
+use super::term_line::{BlankTermLine, TermLinePainter};
 
 pub(super) struct BoxedPaneCanvas<'a> {
     pub(super) out: &'a mut String,
@@ -19,11 +19,11 @@ impl BoxedPaneCanvas<'_> {
             return;
         }
         if pane.rect.w < 3 || pane.rect.h < 2 {
-            PanesCanvas {
-                out: self.out,
+            self.out.push_str(&String::from(SplitPaneDraw {
+                pane,
                 theme,
-            }
-            .draw_split_pane(pane, false);
+                dimmed: false,
+            }));
             return;
         }
         let p = theme.palette();
@@ -55,24 +55,28 @@ impl BoxedPaneCanvas<'_> {
             theme.fg_bg(border, p.bg, "╭─"),
             theme.fg_bg(border, p.bg, &format!("{}╮", "─".repeat(fill)))
         );
-        let overlay = PaneOverlay(pane);
         for row_idx in 0..inner_h {
             let y = pane.rect.y + 1 + row_idx;
-            let sel = overlay.selection_cols(row_idx, inner_w);
+            let sel = PaneSelectionCols::from((pane, row_idx, inner_w)).0;
             let content = match pane
                 .viewport
                 .as_ref()
-                .and_then(|vp| PanesCanvas::visible_line(vp, row_idx, inner_h, pane.scroll_top))
+                .and_then(|vp| VisibleTermLine::from((vp, row_idx, inner_h, pane.scroll_top)).0)
             {
-                Some(line) => TermLinePainter {
+                Some(line) => String::from(TermLinePainter {
                     palette: p,
                     color: theme.color,
                     paint_bg,
                     dimmed: false,
                     selection: sel,
-                }
-                .render(line, inner_w),
-                None => TermLinePainter::blank_line(inner_w, p, paint_bg),
+                    line,
+                    max_cols: inner_w,
+                }),
+                None => String::from(BlankTermLine {
+                    cols: inner_w,
+                    palette: p,
+                    paint_bg,
+                }),
             };
             let right_x = pane.rect.x + pane.rect.w.saturating_sub(1);
             let _ = write!(
@@ -83,14 +87,14 @@ impl BoxedPaneCanvas<'_> {
                 theme.fg_bg(border, p.bg, "│")
             );
         }
-        overlay.draw_scroll_badge(
-            self.out,
-            pane.rect.x + 1,
-            pane.rect.y + 1,
-            inner_w as u16,
+        self.out.push_str(&String::from(PaneScrollBadge {
+            pane,
+            inner_x: pane.rect.x + 1,
+            inner_y: pane.rect.y + 1,
+            inner_w: inner_w as u16,
             inner_h,
             theme,
-        );
+        }));
         let bottom_y = pane.rect.y + pane.rect.h.saturating_sub(1);
         let _ = write!(
             self.out,

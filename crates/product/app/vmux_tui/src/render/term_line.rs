@@ -8,113 +8,150 @@ use vmux_api::terminal::{
 
 use crate::theme::{Palette, Rgb, Theme};
 
-struct Osc8LinkTracker<'a> {
-    links: &'a [LinkRange],
-    active: Option<&'a str>,
+struct Osc8LinkSync<'a, 'b> {
+    out: &'a mut String,
+    links: &'b [LinkRange],
+    active: &'a mut Option<&'b str>,
+    col: usize,
 }
 
-impl<'a> Osc8LinkTracker<'a> {
-    fn sync(&mut self, out: &mut String, col: usize) {
-        let next = self
+impl From<Osc8LinkSync<'_, '_>> for () {
+    fn from(sync: Osc8LinkSync<'_, '_>) -> Self {
+        let next = sync
             .links
             .iter()
-            .find(|l| col >= usize::from(l.start_col) && col <= usize::from(l.end_col))
+            .find(|l| sync.col >= usize::from(l.start_col) && sync.col <= usize::from(l.end_col))
             .map(|l| l.url.as_str());
-        if next != self.active {
-            if self.active.is_some() {
-                out.push_str("\x1b]8;;\x1b\\");
+        if next != *sync.active {
+            if sync.active.is_some() {
+                sync.out.push_str("\x1b]8;;\x1b\\");
             }
             if let Some(url) = next {
-                let _ = write!(out, "\x1b]8;;{url}\x1b\\");
+                let _ = write!(sync.out, "\x1b]8;;{url}\x1b\\");
             }
-            self.active = next;
-        }
-    }
-
-    fn close(&mut self, out: &mut String) {
-        if self.active.take().is_some() {
-            out.push_str("\x1b]8;;\x1b\\");
+            *sync.active = next;
         }
     }
 }
 
-pub(super) struct TermLinePainter {
+struct TermLineSpaces<'a> {
+    out: &'a mut String,
+    col: &'a mut usize,
+    until: usize,
+    bg: &'a str,
+    sel: &'a str,
+    selection: Option<(usize, usize)>,
+}
+
+impl From<TermLineSpaces<'_>> for () {
+    fn from(spaces: TermLineSpaces<'_>) -> Self {
+        while *spaces.col < spaces.until {
+            if spaces
+                .selection
+                .is_some_and(|(lo, hi)| *spaces.col >= lo && *spaces.col < hi)
+            {
+                let _ = write!(spaces.out, "{} \x1b[0m{}", spaces.sel, spaces.bg);
+            } else {
+                spaces.out.push(' ');
+            }
+            *spaces.col += 1;
+        }
+    }
+}
+
+pub(super) struct BlankTermLine {
+    pub(super) cols: usize,
+    pub(super) palette: Palette,
+    pub(super) paint_bg: bool,
+}
+
+impl From<BlankTermLine> for String {
+    fn from(blank: BlankTermLine) -> Self {
+        if !blank.paint_bg {
+            return " ".repeat(blank.cols);
+        }
+        let Rgb(r, g, b) = blank.palette.bg;
+        format!("\x1b[48;2;{r};{g};{b}m{}", " ".repeat(blank.cols))
+    }
+}
+
+pub(super) struct TermLinePainter<'a> {
     pub(super) palette: Palette,
     pub(super) color: bool,
     pub(super) paint_bg: bool,
     pub(super) dimmed: bool,
     pub(super) selection: Option<(usize, usize)>,
+    pub(super) line: &'a TermLine,
+    pub(super) max_cols: usize,
 }
 
-impl TermLinePainter {
-    pub(super) fn blank_line(cols: usize, palette: Palette, paint_bg: bool) -> String {
-        if !paint_bg {
-            return " ".repeat(cols);
-        }
-        let Rgb(r, g, b) = palette.bg;
-        format!("\x1b[48;2;{r};{g};{b}m{}", " ".repeat(cols))
-    }
-
-    pub(super) fn render(&self, line: &TermLine, max_cols: usize) -> String {
+impl From<TermLinePainter<'_>> for String {
+    fn from(painter: TermLinePainter<'_>) -> Self {
         let mut out = String::new();
-        let bg_code = if self.paint_bg {
-            let Rgb(r, g, b) = self.palette.bg;
+        let bg_code = if painter.paint_bg {
+            let Rgb(r, g, b) = painter.palette.bg;
             format!("\x1b[48;2;{r};{g};{b}m")
         } else {
             String::new()
         };
-        let sel_code = if self.color {
-            let (Rgb(fr, fg, fb), Rgb(br, bg, bb)) = (self.palette.bg, self.palette.primary);
+        let sel_code = if painter.color {
+            let (Rgb(fr, fg, fb), Rgb(br, bg, bb)) = (painter.palette.bg, painter.palette.primary);
             format!("\x1b[0;38;2;{fr};{fg};{fb};48;2;{br};{bg};{bb}m")
         } else {
             "\x1b[7m".to_string()
         };
         out.push_str(&bg_code);
         let mut col = 0usize;
-        let mut links = Osc8LinkTracker {
-            links: &line.links,
-            active: None,
-        };
-        for span in &line.spans {
-            self.write_spaces(
-                &mut out,
-                &mut col,
-                usize::from(span.col).min(max_cols),
-                &bg_code,
-                &sel_code,
-            );
-            if col >= max_cols {
+        let mut active_link = None;
+        for span in &painter.line.spans {
+            let () = TermLineSpaces {
+                out: &mut out,
+                col: &mut col,
+                until: usize::from(span.col).min(painter.max_cols),
+                bg: &bg_code,
+                sel: &sel_code,
+                selection: painter.selection,
+            }
+            .into();
+            if col >= painter.max_cols {
                 break;
             }
-            let mut span_style = String::new();
-            if self.color {
-                TermSpanStyle {
-                    palette: self.palette,
-                    paint_bg: self.paint_bg,
-                    dimmed: self.dimmed,
-                }
-                .write_span_style(
-                    &mut span_style,
-                    &span.fg,
-                    &span.bg,
-                    span.flags,
-                    span.underline_color.as_ref(),
-                    &span.text,
-                );
-                out.push_str(&span_style);
-            }
+            let span_style = if painter.color {
+                let styled = Self::from(TermSpanStyle {
+                    palette: painter.palette,
+                    paint_bg: painter.paint_bg,
+                    dimmed: painter.dimmed,
+                    fg: &span.fg,
+                    bg: &span.bg,
+                    flags: span.flags,
+                    underline_color: span.underline_color.as_ref(),
+                    text: &span.text,
+                });
+                out.push_str(&styled);
+                styled
+            } else {
+                Self::new()
+            };
             let mut in_sel = false;
             for ch in span.text.chars() {
                 let w = Theme::char_width(ch);
-                if col + w > max_cols {
+                if col + w > painter.max_cols {
                     break;
                 }
-                links.sync(&mut out, col);
-                let selected = self.selection.is_some_and(|(lo, hi)| col >= lo && col < hi);
+                let () = Osc8LinkSync {
+                    out: &mut out,
+                    links: &painter.line.links,
+                    active: &mut active_link,
+                    col,
+                }
+                .into();
+                let selected = painter
+                    .selection
+                    .is_some_and(|(lo, hi)| col >= lo && col < hi);
                 if selected != in_sel {
                     let seq = if selected {
                         sel_code.as_str()
-                    } else if self.color {
+                    } else if painter.color {
                         span_style.as_str()
                     } else {
                         "\x1b[0m"
@@ -125,40 +162,41 @@ impl TermLinePainter {
                 out.push(ch);
                 col += w;
             }
-            links.close(&mut out);
-            if self.color || in_sel {
+            if active_link.take().is_some() {
+                out.push_str("\x1b]8;;\x1b\\");
+            }
+            if painter.color || in_sel {
                 out.push_str("\x1b[0m");
                 out.push_str(&bg_code);
             }
         }
-        self.write_spaces(&mut out, &mut col, max_cols, &bg_code, &sel_code);
-        out
-    }
-
-    fn write_spaces(&self, out: &mut String, col: &mut usize, until: usize, bg: &str, sel: &str) {
-        while *col < until {
-            if self
-                .selection
-                .is_some_and(|(lo, hi)| *col >= lo && *col < hi)
-            {
-                let _ = write!(out, "{sel} \x1b[0m{bg}");
-            } else {
-                out.push(' ');
-            }
-            *col += 1;
+        let () = TermLineSpaces {
+            out: &mut out,
+            col: &mut col,
+            until: painter.max_cols,
+            bg: &bg_code,
+            sel: &sel_code,
+            selection: painter.selection,
         }
+        .into();
+        out
     }
 }
 
-struct SgrFlags(u16);
+#[derive(Clone, Copy)]
+struct SgrFlags {
+    flags: u16,
+    paint_bg: bool,
+}
 
-impl SgrFlags {
-    fn write_attrs(self, out: &mut String, paint_bg: bool) {
-        let flags = self.0;
+impl From<SgrFlags> for String {
+    fn from(sgr: SgrFlags) -> Self {
+        let mut out = Self::new();
+        let flags = sgr.flags;
         if flags & FLAG_BOLD != 0 {
             out.push_str(";1");
         }
-        if flags & FLAG_DIM != 0 && !paint_bg {
+        if flags & FLAG_DIM != 0 && !sgr.paint_bg {
             out.push_str(";2");
         }
         if flags & FLAG_ITALIC != 0 {
@@ -184,19 +222,16 @@ impl SgrFlags {
                 out.push_str(seq);
             }
         }
+        out
     }
 }
 
-struct TermSpanStyle {
-    palette: Palette,
-    paint_bg: bool,
-    dimmed: bool,
-}
+struct BlockGraphicText<'a>(&'a str);
 
-impl TermSpanStyle {
-    fn is_block_graphic(text: &str) -> bool {
+impl From<BlockGraphicText<'_>> for bool {
+    fn from(text: BlockGraphicText<'_>) -> Self {
         let mut saw_visible = false;
-        for ch in text.chars() {
+        for ch in text.0.chars() {
             if ch == ' ' {
                 continue;
             }
@@ -207,55 +242,69 @@ impl TermSpanStyle {
         }
         saw_visible
     }
+}
 
-    fn resolve_term_color(&self, color: &TermColor) -> Option<Rgb> {
-        match *color {
+#[derive(Clone, Copy)]
+struct ResolvedTermColor(Option<Rgb>);
+
+impl From<(Palette, &TermColor)> for ResolvedTermColor {
+    fn from((palette, color): (Palette, &TermColor)) -> Self {
+        Self(match *color {
             TermColor::Default => None,
-            TermColor::Indexed(index) => Some(self.palette.ansi(index)),
+            TermColor::Indexed(index) => Some(palette.ansi(index)),
             TermColor::Rgb(r, g, b) => Some(Rgb(r, g, b)),
-        }
+        })
     }
+}
 
-    fn write_span_style(
-        &self,
-        out: &mut String,
-        fg: &TermColor,
-        bg: &TermColor,
-        flags: u16,
-        underline_color: Option<&TermColor>,
-        text: &str,
-    ) {
-        let is_dim = flags & FLAG_DIM != 0;
-        let preserve_exact = !matches!(bg, TermColor::Default) || Self::is_block_graphic(text);
-        out.push_str("\x1b[0");
-        SgrFlags(flags).write_attrs(out, self.paint_bg);
-        if let Some(ul) = underline_color
-            && let Some(Rgb(r, g, b)) = self.resolve_term_color(ul)
+struct TermSpanStyle<'a> {
+    palette: Palette,
+    paint_bg: bool,
+    dimmed: bool,
+    fg: &'a TermColor,
+    bg: &'a TermColor,
+    flags: u16,
+    underline_color: Option<&'a TermColor>,
+    text: &'a str,
+}
+
+impl From<TermSpanStyle<'_>> for String {
+    fn from(style: TermSpanStyle<'_>) -> Self {
+        let is_dim = style.flags & FLAG_DIM != 0;
+        let preserve_exact =
+            !matches!(style.bg, TermColor::Default) || bool::from(BlockGraphicText(style.text));
+        let mut out = Self::from("\x1b[0");
+        out.push_str(&Self::from(SgrFlags {
+            flags: style.flags,
+            paint_bg: style.paint_bg,
+        }));
+        if let Some(ul) = style.underline_color
+            && let Some(Rgb(r, g, b)) = ResolvedTermColor::from((style.palette, ul)).0
         {
             let _ = write!(out, ";58:2::{r}:{g}:{b}");
         }
-        let resolved_bg = self
-            .resolve_term_color(bg)
-            .or_else(|| self.paint_bg.then_some(self.palette.bg));
-        let effective_bg = resolved_bg.unwrap_or(self.palette.bg);
-        let resolved_fg = self
-            .resolve_term_color(fg)
-            .or_else(|| self.paint_bg.then_some(self.palette.fg));
+        let resolved_bg = ResolvedTermColor::from((style.palette, style.bg))
+            .0
+            .or_else(|| style.paint_bg.then_some(style.palette.bg));
+        let effective_bg = resolved_bg.unwrap_or(style.palette.bg);
+        let resolved_fg = ResolvedTermColor::from((style.palette, style.fg))
+            .0
+            .or_else(|| style.paint_bg.then_some(style.palette.fg));
         if let Some(mut fg_rgb) = resolved_fg {
-            if self.paint_bg && !preserve_exact {
+            if style.paint_bg && !preserve_exact {
                 if is_dim {
                     fg_rgb = fg_rgb.lerp(effective_bg, 22, 100).ensure_contrast(
                         effective_bg,
-                        self.palette.fg,
+                        style.palette.fg,
                         3.2,
                     );
                 } else {
-                    fg_rgb = fg_rgb.ensure_contrast(effective_bg, self.palette.fg, 4.5);
+                    fg_rgb = fg_rgb.ensure_contrast(effective_bg, style.palette.fg, 4.5);
                 }
-            } else if self.paint_bg && is_dim {
+            } else if style.paint_bg && is_dim {
                 fg_rgb = fg_rgb.lerp(effective_bg, 22, 100);
             }
-            if self.dimmed {
+            if style.dimmed {
                 fg_rgb = fg_rgb.lerp(effective_bg, 18, 100);
             }
             let Rgb(r, g, b) = fg_rgb;
@@ -265,6 +314,7 @@ impl TermSpanStyle {
             let _ = write!(out, ";48;2;{r};{g};{b}");
         }
         out.push('m');
+        out
     }
 }
 
@@ -276,14 +326,17 @@ mod tests {
     #[test]
     fn lifts_low_contrast_fg_colors_against_theme_bg_while_preserving_hidden_cells() {
         let palette = ThemePreset::Nord.palette();
-        let style = TermSpanStyle {
+        let dark_green = TermColor::Rgb(28, 92, 68);
+        let out = String::from(TermSpanStyle {
             palette,
             paint_bg: true,
             dimmed: false,
-        };
-        let dark_green = TermColor::Rgb(28, 92, 68);
-        let mut out = String::new();
-        style.write_span_style(&mut out, &dark_green, &TermColor::Default, 0, None, "hello");
+            fg: &dark_green,
+            bg: &TermColor::Default,
+            flags: 0,
+            underline_color: None,
+            text: "hello",
+        });
         let fg_part = out.split(";38;2;").nth(1).unwrap();
         let nums: Vec<u8> = fg_part
             .split([';', 'm'])
@@ -297,15 +350,16 @@ mod tests {
             lifted.contrast_ratio(palette.bg)
         );
 
-        let mut dim_out = String::new();
-        style.write_span_style(
-            &mut dim_out,
-            &dark_green,
-            &TermColor::Default,
-            FLAG_DIM,
-            None,
-            "hello",
-        );
+        let dim_out = String::from(TermSpanStyle {
+            palette,
+            paint_bg: true,
+            dimmed: false,
+            fg: &dark_green,
+            bg: &TermColor::Default,
+            flags: FLAG_DIM,
+            underline_color: None,
+            text: "hello",
+        });
         assert!(
             !dim_out.contains("\x1b[0;2"),
             "paint_bg dim text should blend cleanly without stacking host SGR 2"
@@ -325,32 +379,44 @@ mod tests {
     #[test]
     fn preserves_exact_rgb_for_half_block_graphics_and_explicit_backgrounds() {
         let palette = ThemePreset::Nord.palette();
-        let style = TermSpanStyle {
-            palette,
-            paint_bg: true,
-            dimmed: false,
-        };
 
         let top = TermColor::Rgb(56, 189, 248);
         let bottom = TermColor::Rgb(52, 180, 242);
-        let mut half_block = String::new();
-        style.write_span_style(&mut half_block, &top, &bottom, 0, None, "▀");
+        let half_block = String::from(TermSpanStyle {
+            palette,
+            paint_bg: true,
+            dimmed: false,
+            fg: &top,
+            bg: &bottom,
+            flags: 0,
+            underline_color: None,
+            text: "▀",
+        });
         assert!(half_block.contains(";38;2;56;189;248;48;2;52;180;242m"));
 
         let dark_pixel = TermColor::Rgb(37, 99, 235);
-        let mut edge_block = String::new();
-        style.write_span_style(
-            &mut edge_block,
-            &dark_pixel,
-            &TermColor::Default,
-            0,
-            None,
-            "▄",
-        );
+        let edge_block = String::from(TermSpanStyle {
+            palette,
+            paint_bg: true,
+            dimmed: false,
+            fg: &dark_pixel,
+            bg: &TermColor::Default,
+            flags: 0,
+            underline_color: None,
+            text: "▄",
+        });
         assert!(edge_block.contains(";38;2;37;99;235;"));
 
-        let mut explicit_bg_text = String::new();
-        style.write_span_style(&mut explicit_bg_text, &top, &bottom, 0, None, "badge");
+        let explicit_bg_text = String::from(TermSpanStyle {
+            palette,
+            paint_bg: true,
+            dimmed: false,
+            fg: &top,
+            bg: &bottom,
+            flags: 0,
+            underline_color: None,
+            text: "badge",
+        });
         assert!(explicit_bg_text.contains(";38;2;56;189;248;48;2;52;180;242m"));
     }
 
@@ -373,14 +439,15 @@ mod tests {
                 url: "https://vmux.ai".into(),
             }],
         };
-        let rendered = TermLinePainter {
+        let rendered = String::from(TermLinePainter {
             palette,
             color: true,
             paint_bg: true,
             dimmed: false,
             selection: None,
-        }
-        .render(&line, 10);
+            line: &line,
+            max_cols: 10,
+        });
         assert!(rendered.contains(";4:3"));
         assert!(rendered.contains(";5"));
         assert!(rendered.contains(";8"));

@@ -204,54 +204,61 @@ impl
                     .map(|doc| doc.values.clone())
                     .unwrap_or_default();
                 let root = Value::Object(values);
-                Ok(Self(SettingsJsonPath(&root).format_lookup(path)?))
+                let resolved = ResolvedSettingValue::try_from((&root, path))?.0;
+                let formatted = match resolved {
+                    Value::String(text) => text.clone(),
+                    other => other.to_string(),
+                };
+                Ok(Self(format!("{path} = {formatted}")))
             }
         }
     }
 }
 
-pub(crate) struct PasteBufferSummary<'a>(pub(crate) &'a [String]);
+pub(crate) struct PasteBufferSummary(pub(crate) String);
 
-impl PasteBufferSummary<'_> {
-    pub(crate) fn format(self) -> String {
-        if self.0.is_empty() {
-            return "No paste buffers".to_string();
+impl From<&[String]> for PasteBufferSummary {
+    fn from(entries: &[String]) -> Self {
+        if entries.is_empty() {
+            return Self("No paste buffers".to_string());
         }
-        self.0
-            .iter()
-            .enumerate()
-            .take(4)
-            .map(|(idx, text)| {
-                let snippet: String = text.replace('\n', " ").chars().take(24).collect();
-                format!("buffer{idx} ({}B): {snippet}", text.len())
-            })
-            .collect::<Vec<_>>()
-            .join(" · ")
+        Self(
+            entries
+                .iter()
+                .enumerate()
+                .take(4)
+                .map(|(idx, text)| {
+                    let snippet: String = text.replace('\n', " ").chars().take(24).collect();
+                    format!("buffer{idx} ({}B): {snippet}", text.len())
+                })
+                .collect::<Vec<_>>()
+                .join(" · "),
+        )
     }
+}
 
-    pub(crate) fn bytes_at(self, index: Option<usize>) -> Result<Vec<u8>, String> {
+pub(crate) struct PasteBufferBytes(pub(crate) Vec<u8>);
+
+impl TryFrom<(&[String], Option<usize>)> for PasteBufferBytes {
+    type Error = String;
+
+    fn try_from((entries, index): (&[String], Option<usize>)) -> Result<Self, String> {
         let idx = index.unwrap_or(0);
-        self.0
+        entries
             .get(idx)
             .cloned()
-            .map(String::into_bytes)
+            .map(|text| Self(text.into_bytes()))
             .ok_or_else(|| format!("Paste buffer {idx} not found"))
     }
 }
 
-pub(crate) struct SettingsJsonPath<'a>(pub(crate) &'a Value);
+struct ResolvedSettingValue<'a>(&'a Value);
 
-impl<'a> SettingsJsonPath<'a> {
-    pub(crate) fn format_lookup(self, path: &str) -> Result<String, String> {
-        let formatted = match self.lookup(path)? {
-            Value::String(text) => text.clone(),
-            other => other.to_string(),
-        };
-        Ok(format!("{path} = {formatted}"))
-    }
+impl<'a> TryFrom<(&'a Value, &str)> for ResolvedSettingValue<'a> {
+    type Error = String;
 
-    pub(crate) fn lookup(self, path: &str) -> Result<&'a Value, String> {
-        let mut current = self.0;
+    fn try_from((root, path): (&'a Value, &str)) -> Result<Self, String> {
+        let mut current = root;
         for segment in path.split('.') {
             if segment.is_empty() {
                 continue;
@@ -287,6 +294,6 @@ impl<'a> SettingsJsonPath<'a> {
                     .ok_or_else(|| format!("Unknown setting path: {path}"))?;
             }
         }
-        Ok(current)
+        Ok(Self(current))
     }
 }

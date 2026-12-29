@@ -12,61 +12,64 @@ pub(crate) struct PasteBufferRow {
     pub(crate) preview: String,
 }
 
-impl PasteBufferRow {
-    pub(crate) fn from_ordered<'a>(
-        items: impl Iterator<Item = (u32, &'a str, &'a str)>,
-    ) -> Vec<Self> {
-        let mut ordered: Vec<(u32, &'a str, &'a str)> = items.collect();
-        ordered.sort_by_key(|(order, _, _)| *order);
-        ordered
-            .into_iter()
-            .map(|(_, name, content)| Self {
-                name: name.to_string(),
-                bytes: content.len(),
-                preview: vmux_terminal::PasteBufferPreview(content).truncate(48),
-            })
-            .collect()
+impl From<(&str, &str)> for PasteBufferRow {
+    fn from((name, content): (&str, &str)) -> Self {
+        Self {
+            name: name.to_string(),
+            bytes: content.len(),
+            preview: vmux_terminal::PasteBufferPreview(content).truncate(48),
+        }
     }
 }
 
-pub(super) struct CopyModePromptRenderer<'a>(pub(super) &'a TuiCopyModePrompt);
+pub(super) struct CopyModePromptRenderer<'a> {
+    pub(super) prompt: &'a TuiCopyModePrompt,
+    pub(super) cols: u16,
+    pub(super) rows: u16,
+    pub(super) theme: Theme,
+}
 
-impl CopyModePromptRenderer<'_> {
-    pub(super) fn draw(self, out: &mut String, cols: u16, rows: u16, theme: Theme) {
-        if cols < 6 || rows == 0 {
-            return;
+impl From<CopyModePromptRenderer<'_>> for String {
+    fn from(renderer: CopyModePromptRenderer<'_>) -> Self {
+        if renderer.cols < 6 || renderer.rows == 0 {
+            return Self::new();
         }
-        let width = usize::from(cols);
-        let p = theme.palette();
-        let prefix = match self.0.kind {
+        let width = usize::from(renderer.cols);
+        let p = renderer.theme.palette();
+        let prefix = match renderer.prompt.kind {
             TuiCopyModePromptKind::SearchForward => "/",
             TuiCopyModePromptKind::SearchBackward => "?",
             TuiCopyModePromptKind::GotoLine => ":",
         };
-        let clean = SanitizedTerminalText(&self.0.input).clean();
+        let clean = SanitizedTerminalText(&renderer.prompt.input).clean();
         let line = format!(
             "{}{}",
-            theme.fg_bg_bold(p.gold, p.surface, prefix),
-            theme.fg_bg(p.fg, p.surface, &format!("{clean}█"))
+            renderer.theme.fg_bg_bold(p.gold, p.surface, prefix),
+            renderer.theme.fg_bg(p.fg, p.surface, &format!("{clean}█"))
         );
-        let row = theme.surface_row(&line, width);
-        let _ = write!(out, "\x1b[{rows};1H{row}");
+        let row = renderer.theme.surface_row(&line, width);
+        format!("\x1b[{};1H{row}", renderer.rows)
     }
 }
 
 pub(super) struct BufferPickerRenderer<'a> {
     pub(super) selected: usize,
     pub(super) buffers: &'a [PasteBufferRow],
+    pub(super) ws: Rect,
+    pub(super) theme: Theme,
 }
 
-impl BufferPickerRenderer<'_> {
-    pub(super) fn draw(self, out: &mut String, ws: Rect, theme: Theme) {
+impl From<BufferPickerRenderer<'_>> for String {
+    fn from(renderer: BufferPickerRenderer<'_>) -> Self {
+        let ws = renderer.ws;
+        let theme = renderer.theme;
         if ws.w < 10 || ws.h < 5 {
-            return;
+            return Self::new();
         }
+        let mut out = Self::new();
         let max_w = ws.w.saturating_sub(2).max(8);
         let box_w = ws.w.saturating_sub(4).clamp(44, 72).min(max_w);
-        let list_len = self.buffers.len().clamp(1, 10) as u16;
+        let list_len = renderer.buffers.len().clamp(1, 10) as u16;
         let box_h = (list_len + 4).min(ws.h);
         let bx = ws.x + ws.w.saturating_sub(box_w) / 2;
         let by = ws.y + ws.h.saturating_sub(box_h) / 2;
@@ -82,16 +85,18 @@ impl BufferPickerRenderer<'_> {
             theme.fg_bg(p.primary, p.header, &format!("{}╮", "─".repeat(fill)))
         );
         let max_items = usize::from(box_h.saturating_sub(4)).max(1);
-        let selected = self.selected.min(self.buffers.len().saturating_sub(1));
+        let selected = renderer
+            .selected
+            .min(renderer.buffers.len().saturating_sub(1));
         let start = selected.saturating_sub(max_items / 2);
         let footer = theme.muted(" ↑↓ move · ↵ paste · d delete · esc close");
         for row_idx in 0..box_h.saturating_sub(2) {
             let y = by + 1 + row_idx;
             let content = if row_idx == box_h.saturating_sub(3) {
                 theme.header_row(&footer, inner)
-            } else if self.buffers.is_empty() && row_idx == 0 {
+            } else if renderer.buffers.is_empty() && row_idx == 0 {
                 theme.header_row(&theme.muted(" (no paste buffers)"), inner)
-            } else if let Some(buf) = self.buffers.get(start + usize::from(row_idx)) {
+            } else if let Some(buf) = renderer.buffers.get(start + usize::from(row_idx)) {
                 let is_sel = start + usize::from(row_idx) == selected;
                 let cursor = if is_sel {
                     theme.primary("›")
@@ -128,5 +133,6 @@ impl BufferPickerRenderer<'_> {
             "\x1b[{bottom_y};{bx}H{}",
             theme.fg_bg(p.primary, p.header, &format!("╰{}╯", "─".repeat(inner)))
         );
+        out
     }
 }
