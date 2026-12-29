@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::env::consts;
 use std::error::Error;
 use std::fmt;
 #[cfg(feature = "sync")]
@@ -486,8 +487,8 @@ pub struct Context {
 impl Default for Context {
     fn default() -> Self {
         let mut attributes = BTreeMap::new();
-        attributes.insert(CONTEXT_OS.to_string(), std::env::consts::OS.to_string());
-        attributes.insert(CONTEXT_ARCH.to_string(), std::env::consts::ARCH.to_string());
+        attributes.insert(CONTEXT_OS.to_string(), consts::OS.to_string());
+        attributes.insert(CONTEXT_ARCH.to_string(), consts::ARCH.to_string());
         Self { attributes }
     }
 }

@@ -353,13 +353,21 @@ fn wake(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+    use std::fs;
+    use std::os::unix::fs as unix_fs;
+    use std::sync::mpsc;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    use bevy_app::prelude::App;
+    use bevy_ecs::prelude::Entity;
+    use vmux_job::blocking::{BlockingPool, Lane};
+    use vmux_tool::io::ObservationIoPlugin;
+
     use super::super::package_path::PackagePath;
     use super::super::store::ReceiptWritten;
     use super::*;
-    use bevy_app::prelude::App;
-    use bevy_ecs::prelude::Entity;
-    use std::collections::BTreeMap;
-    use std::time::{Duration, Instant};
 
     struct Fixture {
         app: App,
@@ -374,14 +382,10 @@ mod tests {
             let store = PackageStore::from(directory.path());
             let name = PackageName::try_from("server").unwrap();
             let package_dir = PackageDir::from((&store, &name)).0;
-            std::fs::create_dir_all(&package_dir).unwrap();
-            std::fs::write(package_dir.join("server"), b"package bytes").unwrap();
+            fs::create_dir_all(&package_dir).unwrap();
+            fs::write(package_dir.join("server"), b"package bytes").unwrap();
             let mut app = App::new();
-            app.add_plugins((
-                vmux_job::JobsPlugin,
-                vmux_tool::io::ObservationIoPlugin,
-                RemovePlugin,
-            ));
+            app.add_plugins((vmux_job::JobsPlugin, ObservationIoPlugin, RemovePlugin));
             let operation = app
                 .world_mut()
                 .spawn((
@@ -406,7 +410,7 @@ mod tests {
             while self.app.world().get::<Released>(self.operation).is_none() {
                 self.app.update();
                 assert!(Instant::now() < deadline, "LSP removal did not drain");
-                std::thread::sleep(Duration::from_millis(1));
+                thread::sleep(Duration::from_millis(1));
             }
         }
 
@@ -439,20 +443,20 @@ mod tests {
         let mut fixture = Fixture::new();
         fixture.receipt("server", &["owned", "foreign", "regular"]);
         let bin_dir = PackageLayout::from(&fixture.store).bin_dir;
-        std::fs::create_dir_all(&bin_dir).unwrap();
+        fs::create_dir_all(&bin_dir).unwrap();
         let name = PackageName::try_from("server").unwrap();
         let owned = bin_dir.join("owned");
         let foreign = bin_dir.join("foreign");
         let regular = bin_dir.join("regular");
         let other = fixture.directory.path().join("foreign-executable");
-        std::fs::write(&other, b"foreign bytes").unwrap();
-        std::os::unix::fs::symlink(
+        fs::write(&other, b"foreign bytes").unwrap();
+        unix_fs::symlink(
             PackageDir::from((&fixture.store, &name)).0.join("server"),
             &owned,
         )
         .unwrap();
-        std::os::unix::fs::symlink(&other, &foreign).unwrap();
-        std::fs::write(&regular, b"regular bytes").unwrap();
+        unix_fs::symlink(&other, &foreign).unwrap();
+        fs::write(&regular, b"regular bytes").unwrap();
         fixture.finish();
         assert!(
             fixture
@@ -464,8 +468,8 @@ mod tests {
                 .is_ok()
         );
         assert!(!owned.is_symlink());
-        assert_eq!(std::fs::read_link(foreign).unwrap(), other);
-        assert_eq!(std::fs::read(regular).unwrap(), b"regular bytes");
+        assert_eq!(fs::read_link(foreign).unwrap(), other);
+        assert_eq!(fs::read(regular).unwrap(), b"regular bytes");
         assert!(!PackageDir::from((&fixture.store, &name)).0.exists());
     }
 
@@ -484,10 +488,10 @@ mod tests {
                 .is_err()
         );
         assert_eq!(
-            std::fs::read(
+            fs::read(
                 PackageDir::from((&fixture.store, &PackageName::try_from("server").unwrap()))
                     .0
-                    .join("server")
+                    .join("server"),
             )
             .unwrap(),
             b"package bytes"
@@ -499,17 +503,17 @@ mod tests {
         let mut fixture = Fixture::new();
         fixture.receipt("server", &[]);
         fixture.app.insert_resource(vmux_job::BlockingRuntime::new(
-            vmux_job::blocking::BlockingPool::new("removal-short", 1, 4),
-            vmux_job::blocking::BlockingPool::new("removal-long", 1, 4),
-            vmux_job::blocking::BlockingPool::new("removal-process", 1, 4),
+            BlockingPool::new("removal-short", 1, 4),
+            BlockingPool::new("removal-long", 1, 4),
+            BlockingPool::new("removal-process", 1, 4),
         ));
-        let (release, wait) = std::sync::mpsc::channel();
-        let (started, entered) = std::sync::mpsc::sync_channel(1);
+        let (release, wait) = mpsc::channel();
+        let (started, entered) = mpsc::sync_channel(1);
         let held = fixture
             .app
             .world()
             .resource::<vmux_job::BlockingRuntime>()
-            .try_spawn(vmux_job::blocking::Lane::Long, None, move || {
+            .try_spawn(Lane::Long, None, move || {
                 started.send(()).unwrap();
                 wait.recv_timeout(Duration::from_secs(5)).unwrap();
             })
@@ -524,7 +528,7 @@ mod tests {
         {
             fixture.app.update();
             assert!(Instant::now() < deadline);
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
         fixture
             .app
@@ -535,10 +539,10 @@ mod tests {
         release.send(()).unwrap();
         fixture.finish();
         assert_eq!(
-            std::fs::read(
+            fs::read(
                 PackageDir::from((&fixture.store, &PackageName::try_from("server").unwrap()))
                     .0
-                    .join("server")
+                    .join("server"),
             )
             .unwrap(),
             b"package bytes"

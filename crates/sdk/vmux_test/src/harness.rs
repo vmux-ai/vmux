@@ -1,3 +1,4 @@
+use std::any::type_name;
 use std::ops::{Deref, DerefMut};
 use std::time::Duration;
 
@@ -6,6 +7,7 @@ use bevy_ecs::message::Message;
 use bevy_ecs::prelude::{Entity, Resource, World};
 use rkyv::api::high::{HighDeserializer, HighSerializer, HighValidator};
 use rkyv::bytecheck::CheckBytes;
+use rkyv::rancor;
 use rkyv::ser::allocator::ArenaHandle;
 use rkyv::util::AlignedVec;
 use vmux_api::{UiEvent as UiEventContract, UiState as UiStateContract, UiStateFrame};
@@ -101,7 +103,7 @@ impl App {
         self.app.world().get_resource::<R>().unwrap_or_else(|| {
             panic!(
                 "expected resource `{}` to exist in test world",
-                std::any::type_name::<R>()
+                type_name::<R>()
             )
         })
     }
@@ -113,9 +115,7 @@ impl App {
     pub fn send_ui_event<E>(&mut self, page: Entity, event: &E)
     where
         E: UiEventContract
-            + for<'a> rkyv::Serialize<
-                HighSerializer<AlignedVec, ArenaHandle<'a>, rkyv::rancor::Error>,
-            >,
+            + for<'a> rkyv::Serialize<HighSerializer<AlignedVec, ArenaHandle<'a>, rancor::Error>>,
     {
         PageHandle(page).send_event(&mut self.app, event);
         self.app.update();
@@ -125,8 +125,8 @@ impl App {
     where
         S: UiStateContract,
         UiStateFrame<S, S::Update>: rkyv::Archive,
-        <UiStateFrame<S, S::Update> as rkyv::Archive>::Archived: rkyv::Deserialize<UiStateFrame<S, S::Update>, HighDeserializer<rkyv::rancor::Error>>
-            + for<'a> CheckBytes<HighValidator<'a, rkyv::rancor::Error>>,
+        <UiStateFrame<S, S::Update> as rkyv::Archive>::Archived: rkyv::Deserialize<UiStateFrame<S, S::Update>, HighDeserializer<rancor::Error>>
+            + for<'a> CheckBytes<HighValidator<'a, rancor::Error>>,
     {
         PageHandle(page).last_state::<S>(&mut self.app)
     }

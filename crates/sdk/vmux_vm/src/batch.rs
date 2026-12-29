@@ -1,4 +1,5 @@
 use std::io;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy_app::{App, Plugin, Update};
@@ -79,7 +80,7 @@ impl Runtime {
             }
             let next = finished.iter(app.world()).count();
             if next == completed {
-                std::thread::sleep(Duration::from_millis(50));
+                thread::sleep(Duration::from_millis(50));
             }
             completed = next;
         }
@@ -144,7 +145,7 @@ struct Sequence {
 }
 
 #[derive(Component)]
-struct Completion(std::result::Result<(), (io::ErrorKind, String)>);
+struct Completion(Result<(), (io::ErrorKind, String)>);
 
 #[derive(Component)]
 struct Entry;
@@ -326,6 +327,8 @@ impl From<(&Query<'_, '_, EntryView, With<Entry>>, Entity)> for NextCandidate {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use vmux_test::TempDir;
 
     use super::*;
@@ -407,7 +410,7 @@ mod tests {
             .spawn((
                 Scope,
                 Stage::Ingest,
-                Endpoint(Client::new(std::path::Path::new("/missing/docker.sock"))),
+                Endpoint(Client::new(Path::new("/missing/docker.sock"))),
                 Requested(vec!["aaaaaaaaaaaa".into()]),
                 Deadline(Instant::now() + Duration::from_secs(1)),
                 Sequence::default(),

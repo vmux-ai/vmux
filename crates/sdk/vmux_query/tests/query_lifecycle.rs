@@ -1,6 +1,8 @@
 use std::hash::Hash;
 use std::marker::PhantomData;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, mpsc};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy_app::App;
@@ -39,8 +41,7 @@ fn item_tags(key: &u32) -> Vec<String> {
 }
 
 static SWR_CALLS: AtomicUsize = AtomicUsize::new(0);
-static SWR_GATE: std::sync::Mutex<Option<std::sync::mpsc::Receiver<()>>> =
-    std::sync::Mutex::new(None);
+static SWR_GATE: Mutex<Option<mpsc::Receiver<()>>> = Mutex::new(None);
 
 struct SwrItemQuery;
 
@@ -146,7 +147,7 @@ fn wait_until(app: &mut App, mut predicate: impl FnMut(&mut World) -> bool) {
             Instant::now() < deadline,
             "timed out waiting for query condition"
         );
-        std::thread::sleep(Duration::from_millis(2));
+        thread::sleep(Duration::from_millis(2));
     }
 }
 
@@ -203,7 +204,7 @@ fn query_caches_fresh_hits_performs_swr_refreshes_on_tag_invalidation_and_evicts
     app.world()
         .resource::<Clock>()
         .advance(Duration::from_millis(1_500));
-    let (swr_tx, swr_rx) = std::sync::mpsc::channel();
+    let (swr_tx, swr_rx) = mpsc::channel();
     *SWR_GATE.lock().unwrap() = Some(swr_rx);
     app.world_mut()
         .run_system_once(|mut client: Client<SwrItemQuery, u32, String>| client.fetch(42))
@@ -303,8 +304,7 @@ fn query_retries_with_deterministic_backoff_and_settles_on_permanent_error() {
     assert_eq!(failed.error.as_deref(), Some("hard-error"));
 }
 
-static CANCEL_GATE: std::sync::Mutex<Option<std::sync::mpsc::Receiver<()>>> =
-    std::sync::Mutex::new(None);
+static CANCEL_GATE: Mutex<Option<mpsc::Receiver<()>>> = Mutex::new(None);
 
 struct BlockedQuery;
 
@@ -318,7 +318,7 @@ fn fetch_blocked(key: u32) -> Result<String, String> {
 
 #[test]
 fn query_cancel_and_explicit_invalidate_work_cleanly() {
-    let (tx, rx) = std::sync::mpsc::channel();
+    let (tx, rx) = mpsc::channel();
     *CANCEL_GATE.lock().unwrap() = Some(rx);
     let mut app = App::new();
     app.add_plugins((

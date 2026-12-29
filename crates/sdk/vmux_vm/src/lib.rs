@@ -1,3 +1,5 @@
+use std::io;
+
 pub use client::{EngineClient, Owner, Status};
 pub use docker::{
     Client as DockerClient, Condition as DockerCondition, Container,
@@ -29,7 +31,7 @@ impl NativeVm {
         Self(settings)
     }
 
-    pub fn run(self) -> std::io::Result<()> {
+    pub fn run(self) -> io::Result<()> {
         NativeVmRun::try_from(self.0)?;
         Ok(())
     }

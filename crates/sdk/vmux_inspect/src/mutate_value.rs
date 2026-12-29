@@ -1,6 +1,8 @@
 use std::any::TypeId;
+use std::convert::Infallible;
 
 use bevy_ecs::prelude::*;
+use bevy_ecs::reflect::{AppTypeRegistry, ReflectComponent};
 use bevy_reflect::{
     PartialReflect, ReflectMut,
     enums::{Enum, VariantType},
@@ -393,7 +395,7 @@ impl Command for PrevalidateMutateCommand {
             .cloned()
             .unwrap_or_default();
         let registry = world
-            .get_resource::<bevy_ecs::reflect::AppTypeRegistry>()
+            .get_resource::<AppTypeRegistry>()
             .cloned()
             .ok_or_else(|| "AppTypeRegistry is unavailable".to_string())?;
         let (type_id, full_name, short_name) = crate::mutation::ResolveComponentCommand {
@@ -413,7 +415,7 @@ impl Command for PrevalidateMutateCommand {
         let guard = registry.read();
         let reflect_comp = guard
             .get(type_id)
-            .and_then(|reg| reg.data::<bevy_ecs::reflect::ReflectComponent>())
+            .and_then(|reg| reg.data::<ReflectComponent>())
             .ok_or_else(|| format!("component {short_name} is not reflected"))?;
         let entity_ref = world
             .get_entity(entity)
@@ -443,7 +445,7 @@ pub(crate) struct RecordMutationCommand {
 }
 
 impl Command for RecordMutationCommand {
-    type Out = Result<MutationRecord, std::convert::Infallible>;
+    type Out = Result<MutationRecord, Infallible>;
 
     fn apply(self, world: &mut World) -> Self::Out {
         let runtime_id = world

@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
@@ -131,7 +132,7 @@ fn restart(
     roots: Query<&Cwd, With<Root>>,
     mut commands: Commands,
 ) {
-    let mut consumed = std::collections::HashSet::new();
+    let mut consumed = HashSet::new();
     for request in requests.read() {
         if !consumed.insert(request.server) {
             continue;
@@ -162,7 +163,7 @@ fn stop(
     starts: Query<(Entity, &LaunchTicket, &OperationState)>,
     mut commands: Commands,
 ) {
-    let mut consumed = std::collections::HashSet::new();
+    let mut consumed = HashSet::new();
     for request in requests.read() {
         if !consumed.insert(request.server) || !servers.contains(request.server) {
             continue;

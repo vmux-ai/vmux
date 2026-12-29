@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use bevy_app::App;
-use bevy_ecs::message::Messages;
+use bevy_ecs::message::{Message, Messages};
 use bevy_ecs::prelude::{Entity, MessageWriter, On, ResMut, Resource};
 use vmux_test::{Driver, TempDir};
 use vmux_window::file_drop::{
@@ -32,7 +32,7 @@ fn set_window_state_path(app: &mut App, path: PathBuf) {
         .path = path;
 }
 
-fn wait_for<M: bevy_ecs::message::Message>(app: &mut App) -> Vec<M> {
+fn wait_for<M: Message>(app: &mut App) -> Vec<M> {
     Driver(app)
         .drive_until(Duration::from_secs(5), |world| {
             !world.resource::<Messages<M>>().is_empty()

@@ -3,7 +3,7 @@ use bevy_ecs::component::Mutable;
 use bevy_ecs::prelude::*;
 use bevy_ecs::reflect::{AppTypeRegistry, ReflectComponent, ReflectResource};
 use bevy_reflect::Reflect;
-use vmux_api::inspect::{MutationActor, TraceBoundary, WorldInspectQuery};
+use vmux_api::inspect::{MutationActor, TraceBoundary, TraceQuery, WorldInspectQuery};
 use vmux_ecs::Uuid;
 use vmux_feature::manifest::{CompositionPlugin, FeaturePlugin, Profile};
 
@@ -155,7 +155,7 @@ fn redaction_hides_sensitive_types_and_fields_while_allowing_safe_metadata() {
 
     let entity_detail = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<EntityResponse>>()
+        .resource_mut::<Messages<EntityResponse>>()
         .drain()
         .next()
         .and_then(|resp| resp.detail)
@@ -198,7 +198,7 @@ fn redaction_hides_sensitive_types_and_fields_while_allowing_safe_metadata() {
 
     let resource = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<ResourceResponse>>()
+        .resource_mut::<Messages<ResourceResponse>>()
         .drain()
         .next()
         .and_then(|resp| resp.detail)
@@ -232,7 +232,7 @@ fn plugin_graph_combines_profile_declared_plugins_and_feature_manifests() {
 
     let graph_snapshot = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<GraphResponse>>()
+        .resource_mut::<Messages<GraphResponse>>()
         .drain()
         .next()
         .unwrap()
@@ -278,7 +278,7 @@ fn world_reader_paginates_entities_and_exposes_relationships() {
 
     let page = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<WorldResponse>>()
+        .resource_mut::<Messages<WorldResponse>>()
         .drain()
         .next()
         .unwrap()
@@ -289,7 +289,7 @@ fn world_reader_paginates_entities_and_exposes_relationships() {
 
     let child_detail = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<EntityResponse>>()
+        .resource_mut::<Messages<EntityResponse>>()
         .drain()
         .next()
         .and_then(|resp| resp.detail)
@@ -325,7 +325,7 @@ fn snapshot_store_enforces_limits_and_diff_detects_changes() {
     app.update();
     let first = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<SnapshotCaptured>>()
+        .resource_mut::<Messages<SnapshotCaptured>>()
         .drain()
         .next()
         .unwrap()
@@ -343,7 +343,7 @@ fn snapshot_store_enforces_limits_and_diff_detects_changes() {
     app.update();
     let second = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<SnapshotCaptured>>()
+        .resource_mut::<Messages<SnapshotCaptured>>()
         .drain()
         .next()
         .unwrap()
@@ -359,7 +359,7 @@ fn snapshot_store_enforces_limits_and_diff_detects_changes() {
     app.update();
     let (before_data, after_data) = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<DiffPrepared>>()
+        .resource_mut::<Messages<DiffPrepared>>()
         .drain()
         .next()
         .unwrap()
@@ -408,7 +408,7 @@ fn snapshot_store_enforces_limits_and_diff_detects_changes() {
     app.update();
     let retained = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<SnapshotsListed>>()
+        .resource_mut::<Messages<SnapshotsListed>>()
         .drain()
         .next()
         .unwrap()
@@ -475,13 +475,13 @@ fn trace_tap_is_idle_when_off_redacts_secrets_and_enforces_ring_bounds() {
 
     app.world_mut().write_message(TraceQueryRequest {
         correlation_id: 2,
-        query: vmux_api::inspect::TraceQuery::default(),
+        query: TraceQuery::default(),
     });
     app.update();
 
     let page = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<TraceQueryResponse>>()
+        .resource_mut::<Messages<TraceQueryResponse>>()
         .drain()
         .next()
         .unwrap()
@@ -510,12 +510,12 @@ fn trace_tap_is_idle_when_off_redacts_secrets_and_enforces_ring_bounds() {
     }
     app.world_mut().write_message(TraceQueryRequest {
         correlation_id: 3,
-        query: vmux_api::inspect::TraceQuery::default(),
+        query: TraceQuery::default(),
     });
     app.update();
     let bounded = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<TraceQueryResponse>>()
+        .resource_mut::<Messages<TraceQueryResponse>>()
         .drain()
         .next()
         .unwrap()
@@ -578,7 +578,7 @@ fn mutation_refuses_release_mode_and_locked_session_with_audit_entries() {
 
     let graph = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<GraphResponse>>()
+        .resource_mut::<Messages<GraphResponse>>()
         .drain()
         .next()
         .unwrap()
@@ -598,7 +598,7 @@ fn mutation_refuses_release_mode_and_locked_session_with_audit_entries() {
 
     let unlock = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<MutationUnlockResponse>>()
+        .resource_mut::<Messages<MutationUnlockResponse>>()
         .drain()
         .next()
         .unwrap();
@@ -607,7 +607,7 @@ fn mutation_refuses_release_mode_and_locked_session_with_audit_entries() {
 
     let mutated = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<MutateComponentReply>>()
+        .resource_mut::<Messages<MutateComponentReply>>()
         .drain()
         .next()
         .unwrap();
@@ -626,7 +626,7 @@ fn mutation_refuses_release_mode_and_locked_session_with_audit_entries() {
     app.update();
     let locked_resp = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<MutateComponentReply>>()
+        .resource_mut::<Messages<MutateComponentReply>>()
         .drain()
         .next()
         .unwrap();
@@ -687,7 +687,7 @@ fn mutation_applies_reflected_edit_captures_snapshot_and_rolls_back() {
 
     let responses: Vec<_> = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<MutateComponentReply>>()
+        .resource_mut::<Messages<MutateComponentReply>>()
         .drain()
         .collect();
     assert!(responses[0].result.is_err());
@@ -719,7 +719,7 @@ fn mutation_applies_reflected_edit_captures_snapshot_and_rolls_back() {
     app.update();
     let rollback = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<RollbackMutationReply>>()
+        .resource_mut::<Messages<RollbackMutationReply>>()
         .drain()
         .next()
         .unwrap();
@@ -795,7 +795,7 @@ fn mutation_rollback_restores_long_strings_and_structs_with_unsupported_sibling_
     app.update();
     let record = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<MutateComponentReply>>()
+        .resource_mut::<Messages<MutateComponentReply>>()
         .drain()
         .next()
         .unwrap()
@@ -814,7 +814,7 @@ fn mutation_rollback_restores_long_strings_and_structs_with_unsupported_sibling_
     app.update();
     let rollback = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<RollbackMutationReply>>()
+        .resource_mut::<Messages<RollbackMutationReply>>()
         .drain()
         .next()
         .unwrap();
@@ -955,7 +955,7 @@ fn component_filter_matches_exact_short_name_and_summary_keeps_all_components() 
 
     let page = app
         .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<WorldResponse>>()
+        .resource_mut::<Messages<WorldResponse>>()
         .drain()
         .next()
         .unwrap()

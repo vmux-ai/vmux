@@ -481,6 +481,8 @@ fn project_snapshot<R: Clone + PartialEq + Send + Sync + 'static>(
 
 #[cfg(test)]
 mod tests {
+    use std::fmt;
+
     use super::*;
 
     #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -494,8 +496,8 @@ mod tests {
         Preview,
     }
 
-    impl std::fmt::Display for TestRoute {
-        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    impl fmt::Display for TestRoute {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             match self {
                 Self::Home => f.write_str("Home"),
                 Self::Feed => f.write_str("Feed"),

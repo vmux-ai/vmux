@@ -1,3 +1,5 @@
+use std::env;
+use std::fs;
 use std::num::NonZeroU8;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -6,6 +8,7 @@ use std::task::{Wake, Waker};
 use std::time::{Duration, Instant};
 
 use vmux_ecs::OperationState;
+use vmux_ecs::time::{Clock, TimePlugin};
 
 use super::*;
 use crate::recording::ports::{
@@ -75,7 +78,7 @@ impl Fixture {
         let directory = tempfile::tempdir().unwrap();
         let output_dir = directory.path().join("output");
         let mut app = App::new();
-        app.add_plugins((vmux_ecs::time::TimePlugin, RecordingPlugin));
+        app.add_plugins((TimePlugin, RecordingPlugin));
         let window = app.world_mut().spawn(Window::default()).id();
         app.update();
         let backend = Arc::new(NativeFixture::default());
@@ -158,9 +161,9 @@ impl Fixture {
 
     fn encoded(&mut self, result: Result<u64, &str>, gif_present: bool) {
         let (request, completion, _) = self.native.as_ref().unwrap();
-        std::fs::write(&request.temp_mp4, b"independent MP4 fixture bytes").unwrap();
+        fs::write(&request.temp_mp4, b"independent MP4 fixture bytes").unwrap();
         if gif_present && let Some(path) = &request.temp_gif {
-            std::fs::write(path, b"independent GIF fixture bytes").unwrap();
+            fs::write(path, b"independent GIF fixture bytes").unwrap();
         }
         completion.encoded(Encoded {
             attempt: request.attempt,
@@ -194,7 +197,7 @@ impl Fixture {
 
 #[test]
 fn output_paths_use_defaults_and_custom_values() {
-    let default_directory = std::env::temp_dir().join("def");
+    let default_directory = env::temp_dir().join("def");
     let paths =
         OutputPaths::resolve(None, None, false, "20260623-101010-001", &default_directory).unwrap();
     assert_eq!(
@@ -203,7 +206,7 @@ fn output_paths_use_defaults_and_custom_values() {
     );
     assert!(paths.gif.is_none());
 
-    let custom_directory = std::env::temp_dir().join("out");
+    let custom_directory = env::temp_dir().join("out");
     let paths = OutputPaths::resolve(
         Some(&custom_directory),
         Some("feature-x"),
@@ -253,11 +256,11 @@ fn stop_after_auto_completion_returns_the_current_artifact_without_native_work()
     assert!(result.auto_stopped);
     assert_eq!(result.duration_ms, 750);
     assert_eq!(
-        std::fs::read(&result.mp4_path).unwrap(),
+        fs::read(&result.mp4_path).unwrap(),
         b"independent MP4 fixture bytes"
     );
     assert_eq!(
-        std::fs::read(result.gif_path.as_ref().unwrap()).unwrap(),
+        fs::read(result.gif_path.as_ref().unwrap()).unwrap(),
         b"independent GIF fixture bytes"
     );
     assert_eq!(fixture.backend.opens.load(Ordering::SeqCst), 1);
@@ -457,7 +460,7 @@ fn missing_temporary_gif_completes_with_mp4_and_no_gif_path() {
     let responses = fixture.stop_responses();
     let result = responses[0].result.as_ref().unwrap();
     assert_eq!(
-        std::fs::read(&result.mp4_path).unwrap(),
+        fs::read(&result.mp4_path).unwrap(),
         b"independent MP4 fixture bytes"
     );
     assert!(result.gif_path.is_none());
@@ -485,8 +488,8 @@ fn missing_temporary_gif_completes_with_mp4_and_no_gif_path() {
 fn gif_publication_failure_rolls_back_published_mp4_and_reports_failure() {
     let mut fixture = Fixture::new();
     let blocked_gif = fixture.directory.path().join("output/partial.gif");
-    std::fs::create_dir_all(&blocked_gif).unwrap();
-    std::fs::write(blocked_gif.join("blocker"), b"keep").unwrap();
+    fs::create_dir_all(&blocked_gif).unwrap();
+    fs::write(blocked_gif.join("blocker"), b"keep").unwrap();
     fixture.start([37; 16], true);
     fixture.opened();
     fixture.stop([38; 16], "partial");
@@ -603,7 +606,7 @@ fn default_output_uses_the_accepted_output_directory() {
     let result = responses[0].result.as_ref().unwrap();
     assert!(result.mp4_path.starts_with(&fixture.output_dir));
     assert_eq!(
-        std::fs::read(&result.mp4_path).unwrap(),
+        fs::read(&result.mp4_path).unwrap(),
         b"independent MP4 fixture bytes"
     );
 }
@@ -621,11 +624,11 @@ fn failed_temporary_cleanup_retains_custody_and_explicit_stop_retries_it() {
         )
     };
     let other_content = directory.join("preserve.txt");
-    std::fs::write(&other_content, b"other content").unwrap();
+    fs::write(&other_content, b"other content").unwrap();
     fixture.stop([29; 16], "saved");
     fixture.encoded(Ok(500), false);
     assert!(fixture.stop_responses()[0].result.is_ok());
-    assert_eq!(std::fs::read(&other_content).unwrap(), b"other content");
+    assert_eq!(fs::read(&other_content).unwrap(), b"other content");
     assert!(
         fixture
             .app
@@ -634,7 +637,7 @@ fn failed_temporary_cleanup_retains_custody_and_explicit_stop_retries_it() {
             .is_some()
     );
     assert!(fixture.app.world().get::<CleanupFailure>(attempt).is_some());
-    std::fs::remove_file(other_content).unwrap();
+    fs::remove_file(other_content).unwrap();
     fixture.stop([30; 16], "ignored");
     assert!(fixture.stop_responses()[0].result.is_ok());
     assert!(!directory.exists());
@@ -835,7 +838,7 @@ fn opened_capture_timeout_follows_fake_clock_and_sync_wake_updates_active_and_re
     }
 
     let mut fixture = Fixture::new();
-    let clock = vmux_ecs::time::Clock::fake(1_000);
+    let clock = Clock::fake(1_000);
     fixture.app.insert_resource(clock.clone());
     fixture.start([41; 16], false);
 

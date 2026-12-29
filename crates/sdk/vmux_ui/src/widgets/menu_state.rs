@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
@@ -150,7 +152,7 @@ fn toggle_check(
     items: Query<(Entity, &MenuCheckItem, Has<MenuItemChecked>, Has<Disabled>)>,
     mut commands: Commands,
 ) {
-    let mut states = std::collections::HashMap::<Entity, bool>::new();
+    let mut states = HashMap::<Entity, bool>::new();
     for request in requests.read() {
         for (entity, item, checked, disabled) in &items {
             if !disabled && item.menu_id == request.menu_id && item.item_id == request.item_id {
@@ -178,7 +180,7 @@ fn select_radio(
     )>,
     mut commands: Commands,
 ) {
-    let mut winners = std::collections::HashMap::<(String, String), Entity>::new();
+    let mut winners = HashMap::<(String, String), Entity>::new();
     for request in requests.read() {
         if let Some((winner, _, _, _)) = items.iter().find(|(_, opt, _, disabled)| {
             !disabled

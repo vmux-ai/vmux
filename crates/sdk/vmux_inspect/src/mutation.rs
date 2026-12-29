@@ -1,4 +1,5 @@
 use bevy_app::{App, Plugin, Update};
+use bevy_ecs::message::MessageCursor;
 use bevy_ecs::prelude::*;
 
 use apply::ApplyReflectedMutation;
@@ -77,7 +78,7 @@ struct StagedMutationSeq {
 }
 
 #[derive(Component, Default)]
-struct SnapshotCursor(bevy_ecs::message::MessageCursor<SnapshotCaptured>);
+struct SnapshotCursor(MessageCursor<SnapshotCaptured>);
 
 #[derive(Component)]
 struct StagedMutation {
@@ -87,15 +88,15 @@ struct StagedMutation {
 
 fn stage_requests(world: &mut World) {
     let unlocks: Vec<MutationUnlockRequest> = world
-        .resource_mut::<bevy_ecs::message::Messages<MutationUnlockRequest>>()
+        .resource_mut::<Messages<MutationUnlockRequest>>()
         .drain()
         .collect();
     let mutations: Vec<MutateComponentRequest> = world
-        .resource_mut::<bevy_ecs::message::Messages<MutateComponentRequest>>()
+        .resource_mut::<Messages<MutateComponentRequest>>()
         .drain()
         .collect();
     let rollbacks: Vec<RollbackMutationRequest> = world
-        .resource_mut::<bevy_ecs::message::Messages<RollbackMutationRequest>>()
+        .resource_mut::<Messages<RollbackMutationRequest>>()
         .drain()
         .collect();
 
@@ -240,8 +241,8 @@ fn finalize_mutations(world: &mut World) {
             .map(|(entity, staged)| (entity, staged.snapshot_corr))
             .collect()
     };
-    let captured: Vec<SnapshotCaptured> = world
-        .resource_scope::<bevy_ecs::message::Messages<SnapshotCaptured>, _>(|world, messages| {
+    let captured: Vec<SnapshotCaptured> =
+        world.resource_scope::<Messages<SnapshotCaptured>, _>(|world, messages| {
             let Ok(mut cursor) = world.query::<&mut SnapshotCursor>().single_mut(world) else {
                 return Vec::new();
             };

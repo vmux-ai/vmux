@@ -1,7 +1,14 @@
 use std::future::Future;
+use std::io::{self, Read, Write};
 use std::path::Path;
 use std::pin::Pin;
+use std::sync::Arc;
 
+use rkyv::api::high::{self, HighDeserializer, HighValidator};
+use rkyv::bytecheck::CheckBytes;
+use rkyv::rancor;
+use rkyv::ser::{Positional, Writer};
+use rkyv::util::AlignedVec;
 use tokio::io::{AsyncRead, AsyncWrite, BufReader};
 use tokio::sync::{Mutex, broadcast, mpsc};
 use vmux_api::protocol::{
@@ -82,7 +89,7 @@ impl ServiceProtocolConnection {
 }
 
 #[derive(Clone)]
-pub struct ServiceProtocolHandle(std::sync::Arc<ConnectProtocolFn>);
+pub struct ServiceProtocolHandle(Arc<ConnectProtocolFn>);
 
 impl ServiceProtocolHandle {
     pub fn new(
@@ -94,7 +101,7 @@ impl ServiceProtocolHandle {
         + Sync
         + 'static,
     ) -> Self {
-        Self(std::sync::Arc::new(connect))
+        Self(Arc::new(connect))
     }
 
     pub fn connect(
@@ -122,15 +129,13 @@ impl ServiceProtocolHandle {
     }
 
     pub fn bind_local(&self, client: u64, peer: LocalPeer, admitted: bool) -> Self {
-        let inner = std::sync::Arc::clone(&self.0);
+        let inner = Arc::clone(&self.0);
         let local = LocalConnection {
             client,
             peer,
             admitted,
         };
-        Self(std::sync::Arc::new(move |_, outbound| {
-            inner(Some(local), outbound)
-        }))
+        Self(Arc::new(move |_, outbound| inner(Some(local), outbound)))
     }
 }
 
@@ -142,7 +147,7 @@ struct RemoteDriverInner {
 }
 
 #[derive(Clone)]
-pub struct RemoteDriverHandle(std::sync::Arc<RemoteDriverInner>);
+pub struct RemoteDriverHandle(Arc<RemoteDriverInner>);
 
 impl RemoteDriverHandle {
     pub fn new(
@@ -160,7 +165,7 @@ impl RemoteDriverHandle {
         + 'static,
         snapshot: impl Fn(String) -> RemoteFuture<'static, Option<SharedEvent>> + Send + Sync + 'static,
     ) -> Self {
-        Self(std::sync::Arc::new(RemoteDriverInner {
+        Self(Arc::new(RemoteDriverInner {
             dispatch: Box::new(dispatch),
             subscribe: Box::new(subscribe),
             resolve: Box::new(resolve),
@@ -194,8 +199,8 @@ impl RemoteDriverHandle {
 
 #[derive(Clone)]
 pub struct RemoteOperationHandle {
-    claim: std::sync::Arc<ClaimOpFn>,
-    release: std::sync::Arc<ReleaseOpFn>,
+    claim: Arc<ClaimOpFn>,
+    release: Arc<ReleaseOpFn>,
 }
 
 impl RemoteOperationHandle {
@@ -204,8 +209,8 @@ impl RemoteOperationHandle {
         release: impl Fn(ClientOpId) -> RemoteFuture<'static, ()> + Send + Sync + 'static,
     ) -> Self {
         Self {
-            claim: std::sync::Arc::new(claim),
-            release: std::sync::Arc::new(release),
+            claim: Arc::new(claim),
+            release: Arc::new(release),
         }
     }
 
@@ -229,12 +234,12 @@ impl ServiceConnection {
         path: &Path,
         requirement: &crate::service_peer::CodeRequirement,
         uid: u32,
-    ) -> std::io::Result<Self> {
+    ) -> io::Result<Self> {
         let stream = SocketConnectFuture::from(path).0.await?;
         let peer = LocalPeer::inspect(&stream, Some(requirement))?;
         if peer.uid() != uid || !peer.verified_code() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::PermissionDenied,
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
                 "local service signing identity does not match",
             ));
         }
@@ -246,15 +251,15 @@ impl ServiceConnection {
         })
     }
 
-    pub async fn connect(path: &Path) -> std::io::Result<Self> {
+    pub async fn connect(path: &Path) -> io::Result<Self> {
         let stream = SocketConnectFuture::from(path).0.await?;
         let peer = LocalPeer::inspect(&stream, None)?;
         if CurrentEuid::from(PlatformQuery(()))
             .0
             .is_some_and(|euid| peer.uid() != euid)
         {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::PermissionDenied,
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
                 "local service peer UID mismatch",
             ));
         }
@@ -283,14 +288,14 @@ impl ServiceConnection {
         }
     }
 
-    pub async fn send(&self, message: &ClientMessage) -> std::io::Result<()> {
+    pub async fn send(&self, message: &ClientMessage) -> io::Result<()> {
         let mut writer = self.writer.lock().await;
         ServiceCodec::default()
             .write_client(&mut *writer, message)
             .await
     }
 
-    pub async fn recv(&self) -> std::io::Result<Option<ServiceMessage>> {
+    pub async fn recv(&self) -> io::Result<Option<ServiceMessage>> {
         let mut reader = self.reader.lock().await;
         ServiceCodec::default().read_service(&mut *reader).await
     }
@@ -298,19 +303,27 @@ impl ServiceConnection {
 
 #[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
 mod peer_tests {
+    use std::env;
+    use std::fs;
+    use std::process;
+    use std::time::Duration;
+
+    use tokio::net::UnixListener;
+    use tokio::sync::oneshot;
+    use tokio::time;
+
     use super::*;
     use crate::service_peer::CodeRequirement;
 
     #[tokio::test]
     async fn checked_connection_authenticates_the_actual_server_before_any_client_payload() {
-        let directory =
-            std::env::temp_dir().join(format!("vmx235-checked-peer-{}", std::process::id()));
-        std::fs::create_dir_all(&directory).unwrap();
+        let directory = env::temp_dir().join(format!("vmx235-checked-peer-{}", process::id()));
+        fs::create_dir_all(&directory).unwrap();
         let path = directory.join("service.sock");
-        let _ = std::fs::remove_file(&path);
-        let listener = tokio::net::UnixListener::bind(&path).unwrap();
-        let expected = CodeRequirement::for_binary(&std::env::current_exe().unwrap()).unwrap();
-        let (release, held) = tokio::sync::oneshot::channel();
+        let _ = fs::remove_file(&path);
+        let listener = UnixListener::bind(&path).unwrap();
+        let expected = CodeRequirement::for_binary(&env::current_exe().unwrap()).unwrap();
+        let (release, held) = oneshot::channel();
         let server = tokio::spawn(async move {
             let (stream, _) = listener.accept().await.unwrap();
             let _ = held.await;
@@ -323,8 +336,8 @@ mod peer_tests {
         drop(connection);
         release.send(()).unwrap();
         server.await.unwrap();
-        std::fs::remove_file(&path).unwrap();
-        let listener = tokio::net::UnixListener::bind(&path).unwrap();
+        fs::remove_file(&path).unwrap();
+        let listener = UnixListener::bind(&path).unwrap();
         let foreign_path = if cfg!(target_os = "macos") {
             "/bin/ls"
         } else {
@@ -333,7 +346,7 @@ mod peer_tests {
         let foreign = CodeRequirement::for_binary(Path::new(foreign_path)).unwrap();
         let server = tokio::spawn(async move {
             let (stream, _) = listener.accept().await.unwrap();
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            time::sleep(Duration::from_millis(20)).await;
             drop(stream);
         });
         let refused =
@@ -341,10 +354,10 @@ mod peer_tests {
                 .await
                 .err()
                 .unwrap();
-        assert_eq!(refused.kind(), std::io::ErrorKind::PermissionDenied);
+        assert_eq!(refused.kind(), io::ErrorKind::PermissionDenied);
         server.await.unwrap();
-        std::fs::remove_file(&path).unwrap();
-        std::fs::remove_dir(directory).unwrap();
+        fs::remove_file(&path).unwrap();
+        fs::remove_dir(directory).unwrap();
     }
 }
 
@@ -366,17 +379,17 @@ struct DecodedMessage<T>(T);
 impl<T> TryFrom<AlignedDecode<'_>> for DecodedMessage<T>
 where
     T: rkyv::Archive,
-    T::Archived: for<'a> rkyv::bytecheck::CheckBytes<rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>>
-        + rkyv::Deserialize<T, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>,
+    T::Archived: for<'a> CheckBytes<HighValidator<'a, rancor::Error>>
+        + rkyv::Deserialize<T, HighDeserializer<rancor::Error>>,
 {
-    type Error = std::io::Error;
+    type Error = io::Error;
 
-    fn try_from(input: AlignedDecode<'_>) -> std::io::Result<Self> {
-        let mut aligned = rkyv::util::AlignedVec::<16>::with_capacity(input.0.len());
+    fn try_from(input: AlignedDecode<'_>) -> io::Result<Self> {
+        let mut aligned = AlignedVec::<16>::with_capacity(input.0.len());
         aligned.extend_from_slice(input.0);
-        let decoded = rkyv::from_bytes::<T, rkyv::rancor::Error>(&aligned)
+        let decoded = rkyv::from_bytes::<T, rancor::Error>(&aligned)
             .map(Self)
-            .map_err(|error| std::io::Error::other(error.to_string()));
+            .map_err(|error| io::Error::other(error.to_string()));
         aligned.fill(0);
         decoded
     }
@@ -388,7 +401,7 @@ impl ServiceCodec {
         framing: LengthPrefixed::new(Self::MAX_FRAME_BYTES),
     };
 
-    pub async fn write_raw<W>(&self, writer: &mut W, data: &[u8]) -> std::io::Result<()>
+    pub async fn write_raw<W>(&self, writer: &mut W, data: &[u8]) -> io::Result<()>
     where
         W: AsyncWrite + Unpin,
     {
@@ -398,54 +411,39 @@ impl ServiceCodec {
     pub async fn read_raw<R: AsyncRead + Unpin>(
         &self,
         reader: &mut R,
-    ) -> std::io::Result<Option<Vec<u8>>> {
+    ) -> io::Result<Option<Vec<u8>>> {
         self.framing.read(reader).await
     }
 
-    pub fn write_raw_blocking<W: std::io::Write>(
-        &self,
-        writer: &mut W,
-        data: &[u8],
-    ) -> std::io::Result<()> {
+    pub fn write_raw_blocking<W: Write>(&self, writer: &mut W, data: &[u8]) -> io::Result<()> {
         self.framing.write_blocking(writer, data)
     }
 
-    pub fn read_raw_blocking<R: std::io::Read>(
-        &self,
-        reader: &mut R,
-    ) -> std::io::Result<Option<Vec<u8>>> {
+    pub fn read_raw_blocking<R: Read>(&self, reader: &mut R) -> io::Result<Option<Vec<u8>>> {
         self.framing.read_blocking(reader)
     }
 
-    pub async fn write_client<W>(
-        &self,
-        writer: &mut W,
-        message: &ClientMessage,
-    ) -> std::io::Result<()>
+    pub async fn write_client<W>(&self, writer: &mut W, message: &ClientMessage) -> io::Result<()>
     where
         W: AsyncWrite + Unpin,
     {
         let mut bytes = EncodedFrame::default();
-        rkyv::api::high::to_bytes_in::<_, rkyv::rancor::Error>(message, &mut bytes)
-            .map_err(|error| std::io::Error::other(error.to_string()))?;
+        high::to_bytes_in::<_, rancor::Error>(message, &mut bytes)
+            .map_err(|error| io::Error::other(error.to_string()))?;
         self.write_raw(writer, &bytes.0).await
     }
 
-    pub async fn write_service<W>(
-        &self,
-        writer: &mut W,
-        message: &ServiceMessage,
-    ) -> std::io::Result<()>
+    pub async fn write_service<W>(&self, writer: &mut W, message: &ServiceMessage) -> io::Result<()>
     where
         W: AsyncWrite + Unpin,
     {
         let mut bytes = EncodedFrame::default();
-        rkyv::api::high::to_bytes_in::<_, rkyv::rancor::Error>(message, &mut bytes)
-            .map_err(|error| std::io::Error::other(error.to_string()))?;
+        high::to_bytes_in::<_, rancor::Error>(message, &mut bytes)
+            .map_err(|error| io::Error::other(error.to_string()))?;
         self.write_raw(writer, &bytes.0).await
     }
 
-    pub async fn read_client<R>(&self, reader: &mut R) -> std::io::Result<Option<ClientMessage>>
+    pub async fn read_client<R>(&self, reader: &mut R) -> io::Result<Option<ClientMessage>>
     where
         R: AsyncRead + Unpin,
     {
@@ -456,7 +454,7 @@ impl ServiceCodec {
         DecodedMessage::try_from(AlignedDecode(&bytes)).map(|decoded| Some(decoded.0))
     }
 
-    pub async fn read_service<R>(&self, reader: &mut R) -> std::io::Result<Option<ServiceMessage>>
+    pub async fn read_service<R>(&self, reader: &mut R) -> io::Result<Option<ServiceMessage>>
     where
         R: AsyncRead + Unpin,
     {
@@ -467,21 +465,21 @@ impl ServiceCodec {
         DecodedMessage::try_from(AlignedDecode(&bytes)).map(|decoded| Some(decoded.0))
     }
 
-    pub fn write_client_blocking<W: std::io::Write>(
+    pub fn write_client_blocking<W: Write>(
         &self,
         writer: &mut W,
         message: &ClientMessage,
-    ) -> std::io::Result<()> {
+    ) -> io::Result<()> {
         let mut bytes = EncodedFrame::default();
-        rkyv::api::high::to_bytes_in::<_, rkyv::rancor::Error>(message, &mut bytes)
-            .map_err(|error| std::io::Error::other(error.to_string()))?;
+        high::to_bytes_in::<_, rancor::Error>(message, &mut bytes)
+            .map_err(|error| io::Error::other(error.to_string()))?;
         self.write_raw_blocking(writer, &bytes.0)
     }
 
-    pub fn read_service_blocking<R: std::io::Read>(
+    pub fn read_service_blocking<R: Read>(
         &self,
         reader: &mut R,
-    ) -> std::io::Result<Option<ServiceMessage>> {
+    ) -> io::Result<Option<ServiceMessage>> {
         let Some(bytes) = self.read_raw_blocking(reader)? else {
             return Ok(None);
         };
@@ -490,32 +488,28 @@ impl ServiceCodec {
 }
 
 #[derive(Default)]
-struct EncodedFrame(rkyv::util::AlignedVec);
+struct EncodedFrame(AlignedVec);
 
-impl rkyv::ser::Positional for EncodedFrame {
+impl Positional for EncodedFrame {
     fn pos(&self) -> usize {
         self.0.len()
     }
 }
 
-impl<E: rkyv::rancor::Source> rkyv::ser::Writer<E> for EncodedFrame {
+impl<E: rancor::Source> Writer<E> for EncodedFrame {
     fn write(&mut self, bytes: &[u8]) -> Result<(), E> {
         let maximum = ServiceCodec::MAX_FRAME_BYTES;
         let Some(required) = self.0.len().checked_add(bytes.len()) else {
-            return Err(E::new(std::io::Error::other(
-                "service frame length overflow",
-            )));
+            return Err(E::new(io::Error::other("service frame length overflow")));
         };
         if required > maximum {
-            return Err(E::new(std::io::Error::other(
-                "service frame exceeds byte limit",
-            )));
+            return Err(E::new(io::Error::other("service frame exceeds byte limit")));
         }
         if required > self.0.capacity() {
             let capacity = required
                 .max(self.0.capacity().saturating_mul(2))
                 .min(maximum);
-            let mut replacement = rkyv::util::AlignedVec::with_capacity(capacity);
+            let mut replacement = AlignedVec::with_capacity(capacity);
             replacement.extend_from_slice(&self.0);
             self.0.as_mut_slice().zeroize();
             self.0 = replacement;

@@ -463,6 +463,7 @@ mod tests {
     use bevy_ecs::prelude::{Children, On, Resource, children};
     use bevy_window::{PrimaryWindow, Window};
     use dioxus::prelude::*;
+    use rkyv::rancor;
     use vmux_api::{BinEvent, UiStateFrame};
     use vmux_ecs::{UiEmitEvent, UiStateWrite};
     use vmux_flex::FlexPlugin;
@@ -540,11 +541,11 @@ mod tests {
         let captured = app.world().resource::<CapturedEmits>();
         assert_eq!(captured.0.len(), 1);
         assert_eq!(captured.0[0].0, CounterUiState::id());
-        let frame = rkyv::from_bytes::<
-            UiStateFrame<CounterUiState, CounterUiState>,
-            rkyv::rancor::Error,
-        >(&captured.0[0].1)
-        .unwrap();
+        let frame =
+            rkyv::from_bytes::<UiStateFrame<CounterUiState, CounterUiState>, rancor::Error>(
+                &captured.0[0].1,
+            )
+            .unwrap();
         assert_eq!(frame, UiStateFrame::Snapshot(CounterUiState { count: 12 }));
         assert_eq!(
             app.world().get::<PageLifecycle>(page).unwrap().host_events,

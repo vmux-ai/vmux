@@ -5,6 +5,7 @@ use bevy_ecs::prelude::{Add, EntityEvent, On, Query, Remove, Single, With};
 #[cfg(native_host)]
 use tracing::error;
 use vmux_api::UiEventPermissions;
+use vmux_api::page::UiPermissionQuery;
 use vmux_ecs::{
     PageMetadata, UiEmitEvent, UiIpcBlocked, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision,
     UiIpcReady,
@@ -60,9 +61,7 @@ fn deliver(
     {
         return;
     }
-    if !vmux_api::page::UiPermissionQuery::new(&metadata.url, event.permission)
-        .allowed_by(permissions.iter())
-    {
+    if !UiPermissionQuery::new(&metadata.url, event.permission).allowed_by(permissions.iter()) {
         return;
     }
     let delivered = {

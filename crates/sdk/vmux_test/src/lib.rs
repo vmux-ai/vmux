@@ -1,10 +1,15 @@
+use std::any::type_name;
+use std::error::Error;
 use std::fmt;
+use std::panic::{self, AssertUnwindSafe};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy_app::{App as BevyApp, Plugin};
 use bevy_ecs::message::{Message, Messages};
 use bevy_ecs::prelude::{ChildOf, Commands, Component, Entity, On, Query, Resource, With, World};
 use vmux_api::UiEventPermissions;
+use vmux_api::page::UiPermissionQuery;
 use vmux_ecs::{
     OperationBundle, OperationState, PageMetadata, UiEmitEvent, UiIpcBlocked, UiIpcEpoch,
     UiIpcGeneration, UiIpcNavigationRevision, UiIpcPlugin, UiIpcReady,
@@ -136,9 +141,7 @@ fn capture_emit(
     {
         return;
     }
-    if !vmux_api::page::UiPermissionQuery::new(&metadata.url, event.permission)
-        .allowed_by(permissions.iter())
-    {
+    if !UiPermissionQuery::new(&metadata.url, event.permission).allowed_by(permissions.iter()) {
         return;
     }
     seq.0 = seq.0.saturating_add(1);
@@ -184,7 +187,7 @@ impl fmt::Display for TestHarnessError {
     }
 }
 
-impl std::error::Error for TestHarnessError {}
+impl Error for TestHarnessError {}
 
 pub struct Driver<'a>(pub &'a mut BevyApp);
 
@@ -197,7 +200,7 @@ impl Driver<'_> {
     }
 
     pub fn try_finish_composition(&mut self) -> Result<(), TestHarnessError> {
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.0.finish()));
+        let result = panic::catch_unwind(AssertUnwindSafe(|| self.0.finish()));
         match result {
             Ok(()) => {
                 self.0.cleanup();
@@ -261,7 +264,7 @@ impl Driver<'_> {
             if Instant::now() >= deadline {
                 return Err(TestHarnessError::TimeoutExceeded { timeout, ticks });
             }
-            std::thread::sleep(Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
     }
 
@@ -269,7 +272,7 @@ impl Driver<'_> {
         self.0
             .world()
             .get_resource::<R>()
-            .unwrap_or_else(|| panic!("expected resource `{}`", std::any::type_name::<R>()))
+            .unwrap_or_else(|| panic!("expected resource `{}`", type_name::<R>()))
     }
 
     pub fn drain_messages<M: Message>(&mut self) -> Vec<M> {

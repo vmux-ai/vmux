@@ -2,6 +2,7 @@ use std::marker::PhantomData;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy_app::App;
@@ -26,7 +27,7 @@ fn wait_until(app: &mut App, mut predicate: impl FnMut(&mut World) -> bool) {
             Instant::now() < deadline,
             "timed out waiting for infinite query condition"
         );
-        std::thread::sleep(Duration::from_millis(2));
+        thread::sleep(Duration::from_millis(2));
     }
 }
 

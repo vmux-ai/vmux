@@ -1,3 +1,4 @@
+use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy_app::App;
@@ -30,6 +31,6 @@ fn main() {
             return;
         }
         assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(2));
+        thread::sleep(Duration::from_millis(2));
     }
 }

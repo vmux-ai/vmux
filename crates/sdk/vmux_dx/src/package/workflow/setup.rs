@@ -25,7 +25,12 @@ use crate::{CheckoutSettings, CheckoutSettingsItem};
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
-use std::ffi::OsStr;
+use std::env;
+use std::error::Error;
+use std::ffi::{OsStr, OsString};
+use std::path::PathBuf;
+use std::process;
+use std::str;
 
 pub(super) struct SetupPlugin;
 
@@ -160,10 +165,10 @@ fn configure_desktop(
                 };
                 match purpose.kind {
                     PurposeKind::Revision => {
-                        revision = Some(std::str::from_utf8(&output.0.stdout)?.trim().to_owned());
+                        revision = Some(str::from_utf8(&output.0.stdout)?.trim().to_owned());
                     }
                     PurposeKind::Branch if output.0.status.success() => {
-                        branch = Some(std::str::from_utf8(&output.0.stdout)?.trim().to_owned());
+                        branch = Some(str::from_utf8(&output.0.stdout)?.trim().to_owned());
                     }
                     PurposeKind::Branch => {}
                     _ => continue,
@@ -178,7 +183,7 @@ fn configure_desktop(
                 if owner.0 != entity {
                     continue;
                 };
-                let table: toml::Table = std::str::from_utf8(&bytes.0)?.parse()?;
+                let table: toml::Table = str::from_utf8(&bytes.0)?.parse()?;
                 match purpose.kind {
                     PurposeKind::Metadata => {
                         let version = table
@@ -234,14 +239,14 @@ struct ConfiguredDesktopLabels {
     name: Name,
     identifier: Identifier,
     title: Title,
-    release_dir: std::path::PathBuf,
-    env: Vec<(&'static str, std::ffi::OsString)>,
+    release_dir: PathBuf,
+    env: Vec<(&'static str, OsString)>,
 }
 
 impl TryFrom<(&Checkout, &Desktop, bool, &str, Option<String>, &Settings)>
     for ConfiguredDesktopLabels
 {
-    type Error = Box<dyn std::error::Error + Send + Sync>;
+    type Error = Box<dyn Error + Send + Sync>;
 
     fn try_from(
         (checkout, desktop, is_fast, revision, branch, settings): (
@@ -269,7 +274,7 @@ impl TryFrom<(&Checkout, &Desktop, bool, &str, Option<String>, &Settings)>
             (host.to_owned(), bundle_id.to_owned(), host.to_owned())
         };
         let release_dir = crate::repository::CheckoutDirectory::from((checkout, "release")).0;
-        let mut env: Vec<(&'static str, std::ffi::OsString)> = product
+        let mut env: Vec<(&'static str, OsString)> = product
             .values()
             .iter()
             .map(|(&key, value)| (key, value.as_str().into()))
@@ -277,7 +282,7 @@ impl TryFrom<(&Checkout, &Desktop, bool, &str, Option<String>, &Settings)>
         if (desktop.profile == "local" || is_fast) && !settings.0.present("SKIP_NOTARIZE") {
             env.push(("SKIP_NOTARIZE", "1".into()));
         }
-        let pid = std::process::id().to_string();
+        let pid = process::id().to_string();
         env.extend([
             ("VMUX_GIT_HASH", revision.into()),
             ("VMUX_BUNDLE_ID", identifier.as_str().into()),
@@ -293,7 +298,7 @@ impl TryFrom<(&Checkout, &Desktop, bool, &str, Option<String>, &Settings)>
                 checkout.target.as_os_str().into(),
             ),
             ("VMUX_BUILD_STORAGE_ROOT", checkout.root.as_os_str().into()),
-            ("VMUX_DX_BIN", std::env::current_exe()?.into_os_string()),
+            ("VMUX_DX_BIN", env::current_exe()?.into_os_string()),
         ]);
         if let Some(binary) = settings
             .0

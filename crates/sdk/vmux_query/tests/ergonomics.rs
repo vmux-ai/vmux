@@ -1,4 +1,5 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy_app::{App, Update};
@@ -24,7 +25,7 @@ fn wait_until(app: &mut App, mut predicate: impl FnMut(&mut World) -> bool) {
             Instant::now() < deadline,
             "timed out waiting for query condition"
         );
-        std::thread::sleep(Duration::from_millis(2));
+        thread::sleep(Duration::from_millis(2));
     }
 }
 

@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::mpsc::Receiver;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -149,10 +150,7 @@ impl Fixture {
             revision,
             issued_at: now,
             valid_until: until,
-            flags: std::collections::BTreeMap::from([(
-                "account.cloud".into(),
-                Configuration::boolean(true),
-            )]),
+            flags: BTreeMap::from([("account.cloud".into(), Configuration::boolean(true))]),
         })
         .unwrap()
     }
@@ -409,10 +407,7 @@ fn environment_change_accepts_its_own_revision_sequence() {
         revision: 1,
         issued_at: now,
         valid_until: now + 100,
-        flags: std::collections::BTreeMap::from([(
-            "account.cloud".into(),
-            Configuration::boolean(false),
-        )]),
+        flags: BTreeMap::from([("account.cloud".into(), Configuration::boolean(false))]),
     };
     let mut fixture = Fixture::new(vec![
         Server::reply(200, &Fixture::document(5, now + 100), "\"prod5\""),

@@ -1,3 +1,4 @@
+use std::error::Error;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -22,7 +23,7 @@ impl fmt::Display for LspUriError {
     }
 }
 
-impl std::error::Error for LspUriError {}
+impl Error for LspUriError {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FilePath(pub PathBuf);

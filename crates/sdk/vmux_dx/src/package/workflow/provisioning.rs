@@ -1,3 +1,5 @@
+use std::env;
+
 use super::Bundle;
 use super::CleanupPhase;
 use super::DecideStep;
@@ -154,7 +156,7 @@ fn provision_keychain(
                 entity,
                 Purpose::new(PurposeKind::SigningDirectory),
                 CreateTemporary {
-                    parent: std::env::temp_dir(),
+                    parent: env::temp_dir(),
                     prefix: "vmux-build".into(),
                 },
             )));

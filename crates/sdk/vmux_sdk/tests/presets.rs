@@ -2,7 +2,32 @@ use std::any::type_name;
 use std::io;
 use std::iter;
 
+#[cfg(feature = "desktop")]
+use vmux_sdk::clipboard;
+#[cfg(feature = "desktop")]
+use vmux_sdk::ecs;
+#[cfg(feature = "desktop")]
+use vmux_sdk::ecs::ui as ecs_ui;
+#[cfg(any(feature = "server", feature = "web"))]
+use vmux_sdk::http;
+#[cfg(feature = "jobs")]
+use vmux_sdk::job;
 use vmux_sdk::prelude::*;
+#[cfg(feature = "desktop")]
+use vmux_sdk::query;
+#[cfg(feature = "server")]
+use vmux_sdk::quic;
+#[cfg(any(feature = "desktop", feature = "server"))]
+use vmux_sdk::store;
+use vmux_sdk::task;
+#[cfg(feature = "test")]
+use vmux_sdk::test as sdk_test;
+#[cfg(feature = "tui")]
+use vmux_sdk::tui;
+#[cfg(feature = "web")]
+use vmux_sdk::ui::hooks as ui_hooks;
+#[cfg(feature = "desktop")]
+use vmux_sdk::watch;
 
 #[derive(Component)]
 struct Counter(i32);
@@ -209,26 +234,23 @@ fn prelude_and_root_expose_ergonomic_ecs_bound_trait_aliases() {
 #[test]
 fn unified_task_facade_exposes_async_primitives() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, vmux_sdk::task::TaskPlugin::<u32>::default()));
+    app.add_plugins((MinimalPlugins, task::TaskPlugin::<u32>::default()));
     app.update();
-    assert!(app.is_plugin_added::<vmux_sdk::task::TaskPlugin<u32>>());
-    let _token = vmux_sdk::task::TaskToken::default();
+    assert!(app.is_plugin_added::<task::TaskPlugin<u32>>());
+    let _token = task::TaskToken::default();
 }
 
 #[cfg(feature = "jobs")]
 #[test]
 fn unified_task_facade_exposes_blocking_job_primitives_alongside_job_module() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, vmux_sdk::task::JobsPlugin));
+    app.add_plugins((MinimalPlugins, task::JobsPlugin));
     app.update();
-    assert!(app.is_plugin_added::<vmux_sdk::job::JobsPlugin>());
-    assert!(
-        app.world()
-            .contains_resource::<vmux_sdk::task::BlockingRuntime>()
-    );
-    let _lane = vmux_sdk::task::Lane::Short;
-    let _set = vmux_sdk::task::JobSet::Collect;
-    let _token = vmux_sdk::task::CancelToken::none();
+    assert!(app.is_plugin_added::<job::JobsPlugin>());
+    assert!(app.world().contains_resource::<task::BlockingRuntime>());
+    let _lane = task::Lane::Short;
+    let _set = task::JobSet::Collect;
+    let _token = task::CancelToken::none();
 }
 
 #[cfg(feature = "desktop")]
@@ -245,8 +267,8 @@ fn desktop_preset_composes_window_ui_menu_query_store_clipboard_and_watch() {
         WindowPlugins::titled("Desktop Preset")
             .size(800, 600)
             .headless(),
-        vmux_sdk::task::JobsPlugin,
-        vmux_sdk::query::QueryRuntimePlugin,
+        task::JobsPlugin,
+        query::QueryRuntimePlugin,
     ));
     app.update();
 
@@ -262,21 +284,21 @@ fn desktop_preset_composes_window_ui_menu_query_store_clipboard_and_watch() {
         "Desktop Preset"
     );
     assert_eq!(
-        type_name::<vmux_sdk::ecs::UiReceiveRaw>(),
-        type_name::<vmux_sdk::ecs::ui::UiReceiveRaw>()
+        type_name::<ecs::UiReceiveRaw>(),
+        type_name::<ecs_ui::UiReceiveRaw>()
     );
     assert_eq!(
-        type_name::<vmux_sdk::ecs::UiIpcBlocked>(),
-        type_name::<vmux_sdk::ecs::ui::UiIpcBlocked>()
+        type_name::<ecs::UiIpcBlocked>(),
+        type_name::<ecs_ui::UiIpcBlocked>()
     );
     assert_eq!(
-        type_name::<vmux_sdk::ecs::RegisteredUiPermissions>(),
-        type_name::<vmux_sdk::ecs::ui::RegisteredUiPermissions>()
+        type_name::<ecs::RegisteredUiPermissions>(),
+        type_name::<ecs_ui::RegisteredUiPermissions>()
     );
-    let _ = type_name::<vmux_sdk::clipboard::Clipboard>();
-    let _ = type_name::<vmux_sdk::watch::FileWatchPlugin>();
-    let _ = type_name::<vmux_sdk::store::StorePath>();
-    let _ = type_name::<vmux_sdk::query::QueryFetchPending<Counter>>();
+    let _ = type_name::<clipboard::Clipboard>();
+    let _ = type_name::<watch::FileWatchPlugin>();
+    let _ = type_name::<store::StorePath>();
+    let _ = type_name::<query::FetchPending<Counter>>();
     let _ = use_ui_state::<PresetUiState>;
 }
 
@@ -284,14 +306,14 @@ fn desktop_preset_composes_window_ui_menu_query_store_clipboard_and_watch() {
 #[test]
 fn server_preset_composes_http_quic_runner_store_and_jobs() {
     let mut app = App::new();
-    app.add_plugins((ServerPlugins, vmux_sdk::task::JobsPlugin));
+    app.add_plugins((ServerPlugins, task::JobsPlugin));
     app.update();
 
-    assert!(app.is_plugin_added::<vmux_sdk::http::HttpServerPlugin>());
-    assert!(app.is_plugin_added::<vmux_sdk::quic::QuicServerPlugin>());
+    assert!(app.is_plugin_added::<http::HttpServerPlugin>());
+    assert!(app.is_plugin_added::<quic::QuicServerPlugin>());
     assert!(app.is_plugin_added::<HeadlessRunnerPlugin>());
-    assert!(app.is_plugin_added::<vmux_sdk::task::JobsPlugin>());
-    let _ = type_name::<vmux_sdk::store::StorePath>();
+    assert!(app.is_plugin_added::<task::JobsPlugin>());
+    let _ = type_name::<store::StorePath>();
 }
 
 #[cfg(feature = "web")]
@@ -301,10 +323,10 @@ fn web_preset_composes_http_runner_ui_and_web_plugin() {
     app.add_plugins(ServerPlugins);
     app.update();
 
-    assert!(app.is_plugin_added::<vmux_sdk::http::HttpServerPlugin>());
+    assert!(app.is_plugin_added::<http::HttpServerPlugin>());
     assert!(app.is_plugin_added::<HeadlessRunnerPlugin>());
     let _ = type_name::<WebPlugin>();
-    let _ = type_name::<vmux_sdk::ui::hooks::UiStateSnapshots>();
+    let _ = type_name::<ui_hooks::UiStateSnapshots>();
 }
 
 #[cfg(feature = "tui")]
@@ -315,7 +337,7 @@ fn tui_preset_composes_ecs_runner_and_tui_dom() {
     app.update();
 
     assert!(app.is_plugin_added::<HeadlessRunnerPlugin>());
-    let _ = type_name::<vmux_sdk::tui::TuiPlugin>();
+    let _ = type_name::<tui::TuiPlugin>();
 }
 
 #[cfg(feature = "mobile")]
@@ -331,5 +353,5 @@ fn mobile_preset_composes_mobile_plugins() {
 #[cfg(feature = "test")]
 #[test]
 fn test_module_exposes_test_app() {
-    let _ = type_name::<vmux_sdk::test::App>();
+    let _ = type_name::<sdk_test::App>();
 }

@@ -1,3 +1,4 @@
+use std::process;
 use std::sync::Arc;
 
 use bevy_app::{App, Last, Plugin, Update};
@@ -172,60 +173,60 @@ pub struct RuntimeIdentity {
 impl RuntimeIdentity {
     pub fn local_desktop() -> Self {
         Self {
-            id: format!("desktop-{}", std::process::id()),
+            id: format!("desktop-{}", process::id()),
             kind: RuntimeKind::Desktop,
             label: "Desktop".to_string(),
             target_profile: "desktop".to_string(),
             sdk_revision: env!("CARGO_PKG_VERSION").to_string(),
-            pid: std::process::id(),
+            pid: process::id(),
             read_only: true,
         }
     }
 
     pub fn local_service() -> Self {
         Self {
-            id: format!("service-{}", std::process::id()),
+            id: format!("service-{}", process::id()),
             kind: RuntimeKind::Service,
             label: "Service".to_string(),
             target_profile: "daemon".to_string(),
             sdk_revision: env!("CARGO_PKG_VERSION").to_string(),
-            pid: std::process::id(),
+            pid: process::id(),
             read_only: true,
         }
     }
 
     pub fn local_cli() -> Self {
         Self {
-            id: format!("cli-{}", std::process::id()),
+            id: format!("cli-{}", process::id()),
             kind: RuntimeKind::Cli,
             label: "CLI".to_string(),
             target_profile: "cli".to_string(),
             sdk_revision: env!("CARGO_PKG_VERSION").to_string(),
-            pid: std::process::id(),
+            pid: process::id(),
             read_only: true,
         }
     }
 
     pub fn local_mcp() -> Self {
         Self {
-            id: format!("mcp-{}", std::process::id()),
+            id: format!("mcp-{}", process::id()),
             kind: RuntimeKind::Mcp,
             label: "MCP".to_string(),
             target_profile: "mcp".to_string(),
             sdk_revision: env!("CARGO_PKG_VERSION").to_string(),
-            pid: std::process::id(),
+            pid: process::id(),
             read_only: true,
         }
     }
 
     pub fn local_mobile() -> Self {
         Self {
-            id: format!("mobile-{}", std::process::id()),
+            id: format!("mobile-{}", process::id()),
             kind: RuntimeKind::Mobile,
             label: "Mobile".to_string(),
             target_profile: "mobile".to_string(),
             sdk_revision: env!("CARGO_PKG_VERSION").to_string(),
-            pid: std::process::id(),
+            pid: process::id(),
             read_only: true,
         }
     }

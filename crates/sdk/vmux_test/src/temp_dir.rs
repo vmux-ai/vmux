@@ -1,7 +1,11 @@
+use std::env;
+use std::error::Error;
 use std::fmt;
-use std::io::Write;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
+use std::process;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use bevy_app::{App, Plugin};
@@ -11,14 +15,8 @@ static NEXT_TEMP_DIR_ID: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug)]
 pub enum TestDirError {
-    CreateDir {
-        path: PathBuf,
-        source: std::io::Error,
-    },
-    WriteFile {
-        path: PathBuf,
-        source: std::io::Error,
-    },
+    CreateDir { path: PathBuf, source: io::Error },
+    WriteFile { path: PathBuf, source: io::Error },
 }
 
 impl fmt::Display for TestDirError {
@@ -42,8 +40,8 @@ impl fmt::Display for TestDirError {
     }
 }
 
-impl std::error::Error for TestDirError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+impl Error for TestDirError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::CreateDir { source, .. } | Self::WriteFile { source, .. } => Some(source),
         }
@@ -165,22 +163,22 @@ impl TryFrom<&str> for TempDirGuard {
         } else {
             sanitized.as_str()
         };
-        let base = std::env::temp_dir();
-        let pid = std::process::id();
+        let base = env::temp_dir();
+        let pid = process::id();
         for _ in 0..1024 {
             let seq = NEXT_TEMP_DIR_ID.fetch_add(1, Ordering::Relaxed);
             let path = base.join(format!("{label}-{pid}-{seq}"));
-            match std::fs::create_dir(&path) {
+            match fs::create_dir(&path) {
                 Ok(()) => return Ok(Self(path)),
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(source) => return Err(TestDirError::CreateDir { path, source }),
             }
         }
         let path = base.join(format!("{label}-{pid}"));
         Err(TestDirError::CreateDir {
             path,
-            source: std::io::Error::new(
-                std::io::ErrorKind::AlreadyExists,
+            source: io::Error::new(
+                io::ErrorKind::AlreadyExists,
                 "exhausted unique test temp directory attempts",
             ),
         })
@@ -189,7 +187,7 @@ impl TryFrom<&str> for TempDirGuard {
 
 impl Drop for TempDirGuard {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        let _ = fs::remove_dir_all(&self.0);
     }
 }
 
@@ -199,7 +197,7 @@ impl TryFrom<TempDirCreate> for PathBuf {
     type Error = TestDirError;
 
     fn try_from(request: TempDirCreate) -> Result<Self, Self::Error> {
-        std::fs::create_dir_all(&request.0).map_err(|source| TestDirError::CreateDir {
+        fs::create_dir_all(&request.0).map_err(|source| TestDirError::CreateDir {
             path: request.0.clone(),
             source,
         })?;
@@ -217,12 +215,12 @@ impl TryFrom<TempFileWrite<'_>> for PathBuf {
 
     fn try_from(write: TempFileWrite<'_>) -> Result<Self, Self::Error> {
         if let Some(parent) = write.path.parent() {
-            std::fs::create_dir_all(parent).map_err(|source| TestDirError::CreateDir {
+            fs::create_dir_all(parent).map_err(|source| TestDirError::CreateDir {
                 path: parent.to_path_buf(),
                 source,
             })?;
         }
-        let mut file = std::fs::OpenOptions::new()
+        let mut file = OpenOptions::new()
             .write(true)
             .create(true)
             .truncate(true)
@@ -262,7 +260,7 @@ mod tests {
             .write_file("nested/dir/hello.txt", "world")
             .expect("write nested file");
         assert_eq!(nested, first.join("nested/dir/hello.txt"));
-        assert_eq!(std::fs::read_to_string(&nested).unwrap(), "world");
+        assert_eq!(fs::read_to_string(&nested).unwrap(), "world");
 
         let sub = first.create_dir("empty/sub").expect("create nested dir");
         assert!(sub.is_dir());

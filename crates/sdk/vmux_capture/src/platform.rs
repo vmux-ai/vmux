@@ -1,14 +1,20 @@
 #[cfg(feature = "recording")]
+use std::fs::{self, OpenOptions};
+#[cfg(feature = "recording")]
 use std::io;
 #[cfg(all(feature = "screenshots", any(target_os = "macos", test)))]
 use std::io::Cursor;
 #[cfg(feature = "recording")]
 use std::path::Path;
 #[cfg(feature = "recording")]
+use std::process;
+#[cfg(feature = "recording")]
 use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(feature = "recording")]
 use std::task::Waker;
 
+#[cfg(all(feature = "screenshots", any(target_os = "macos", test)))]
+use image::imageops::FilterType;
 #[cfg(any(feature = "screenshots", feature = "recording"))]
 use vmux_ecs::channel::ChannelSender;
 
@@ -134,11 +140,7 @@ impl TryFrom<(&image::RgbaImage, u32)> for DownscaledPng {
         let scaled = if (size.width, size.height) == (img.width(), img.height()) {
             dynimg
         } else {
-            dynimg.resize_exact(
-                size.width,
-                size.height,
-                image::imageops::FilterType::Lanczos3,
-            )
+            dynimg.resize_exact(size.width, size.height, FilterType::Lanczos3)
         };
         let mut buf = Cursor::new(Vec::new());
         scaled
@@ -164,7 +166,7 @@ impl TryFrom<(&Path, &Path)> for ReplacedFile {
     type Error = io::Error;
 
     fn try_from((source, target): (&Path, &Path)) -> io::Result<Self> {
-        match std::fs::rename(source, target) {
+        match fs::rename(source, target) {
             Ok(()) => Ok(Self),
             Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {
                 let _ = CopiedFile::try_from((source, target))?;
@@ -191,12 +193,9 @@ impl TryFrom<(&Path, &Path)> for CopiedFile {
             )
         })?;
         let sequence = RENAME_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let staging = parent.join(format!(
-            ".vmux-capture-{}-{sequence}.tmp",
-            std::process::id()
-        ));
-        let mut reader = std::fs::OpenOptions::new().read(true).open(source)?;
-        let mut writer = std::fs::OpenOptions::new()
+        let staging = parent.join(format!(".vmux-capture-{}-{sequence}.tmp", process::id()));
+        let mut reader = OpenOptions::new().read(true).open(source)?;
+        let mut writer = OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&staging)?;
@@ -204,14 +203,14 @@ impl TryFrom<(&Path, &Path)> for CopiedFile {
         drop(writer);
         drop(reader);
         if let Err(error) = write_result {
-            let _ = std::fs::remove_file(&staging);
+            let _ = fs::remove_file(&staging);
             return Err(error);
         }
-        if let Err(error) = std::fs::rename(&staging, target) {
-            let _ = std::fs::remove_file(&staging);
+        if let Err(error) = fs::rename(&staging, target) {
+            let _ = fs::remove_file(&staging);
             return Err(error);
         }
-        if let Err(error) = std::fs::remove_file(source)
+        if let Err(error) = fs::remove_file(source)
             && error.kind() != io::ErrorKind::NotFound
         {
             return Err(error);
@@ -230,13 +229,13 @@ mod tests {
         let target_dir = tempfile::tempdir().unwrap();
         let source = source_dir.path().join("recording.mp4");
         let target = target_dir.path().join("published.mp4");
-        std::fs::write(&source, b"encoded video payload").unwrap();
+        fs::write(&source, b"encoded video payload").unwrap();
 
         let _ = CopiedFile::try_from((source.as_path(), target.as_path())).unwrap();
 
-        assert_eq!(std::fs::read(&target).unwrap(), b"encoded video payload");
+        assert_eq!(fs::read(&target).unwrap(), b"encoded video payload");
         assert!(!source.exists());
-        let leftover = std::fs::read_dir(target_dir.path())
+        let leftover = fs::read_dir(target_dir.path())
             .unwrap()
             .filter_map(|entry| entry.ok())
             .filter(|entry| {
@@ -255,13 +254,13 @@ mod tests {
         let target_dir = tempfile::tempdir().unwrap();
         let source = source_dir.path().join("recording.mp4");
         let target = target_dir.path().join("blocked.mp4");
-        std::fs::write(&source, b"encoded video payload").unwrap();
-        std::fs::create_dir(&target).unwrap();
-        std::fs::write(target.join("nested"), b"keep").unwrap();
+        fs::write(&source, b"encoded video payload").unwrap();
+        fs::create_dir(&target).unwrap();
+        fs::write(target.join("nested"), b"keep").unwrap();
 
         assert!(CopiedFile::try_from((source.as_path(), target.as_path())).is_err());
-        assert_eq!(std::fs::read(&source).unwrap(), b"encoded video payload");
-        let leftover = std::fs::read_dir(target_dir.path())
+        assert_eq!(fs::read(&source).unwrap(), b"encoded video payload");
+        let leftover = fs::read_dir(target_dir.path())
             .unwrap()
             .filter_map(|entry| entry.ok())
             .filter(|entry| {

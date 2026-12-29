@@ -5,7 +5,7 @@ use std::thread;
 use std::time::Duration;
 
 use portable_pty::{CommandBuilder, MasterPty, NativePtySystem, PtySize, PtySystem};
-use tokio::sync::oneshot;
+use tokio::sync::oneshot::{self, error::TryRecvError};
 use vmux_job::CancelToken;
 
 use super::{
@@ -183,8 +183,8 @@ impl From<(&str, &[String], &CancelToken)> for CapturedPtyOutput {
                     bytes = Some(data);
                     break;
                 }
-                Err(oneshot::error::TryRecvError::Closed) => return Self(None),
-                Err(oneshot::error::TryRecvError::Empty) => {
+                Err(TryRecvError::Closed) => return Self(None),
+                Err(TryRecvError::Empty) => {
                     thread::sleep(Duration::from_millis(5));
                 }
             }

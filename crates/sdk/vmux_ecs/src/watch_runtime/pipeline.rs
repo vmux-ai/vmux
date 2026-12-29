@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::mem;
 use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Plugin, Update};
@@ -407,10 +408,10 @@ fn flush_coalesced(
             continue;
         }
         let mut changes: Vec<(PathBuf, FileWatchEventKind)> =
-            std::mem::take(&mut state.paths).into_iter().collect();
+            mem::take(&mut state.paths).into_iter().collect();
         changes.sort_by(|left, right| left.0.cmp(&right.0));
-        let need_rescan = std::mem::replace(&mut state.need_rescan, false);
-        let overflow = std::mem::replace(&mut state.overflow, false);
+        let need_rescan = mem::replace(&mut state.need_rescan, false);
+        let overflow = mem::replace(&mut state.overflow, false);
         state.started_at = None;
         state.due_at = None;
         commands

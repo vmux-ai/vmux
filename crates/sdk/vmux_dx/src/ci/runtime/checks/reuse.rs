@@ -9,8 +9,9 @@ use super::super::{
 };
 use super::{CheckStep, Checks, Evidence, Phase, Profile, ProfileOwner};
 use crate::Settings;
+use crate::ci::runtime::io::Owner as IoOwner;
 use crate::ci::runtime::io::fs::{Print, Written};
-use crate::ci::runtime::io::process::{ProbeCapture, ProbedCapture, ProbedText};
+use crate::ci::runtime::io::process::{Capture, ProbeCapture, ProbedCapture, ProbedText};
 
 pub(super) struct ReusePlugin;
 
@@ -61,7 +62,7 @@ fn jobs(
             &'static ProfileOwner,
             &'static mut Evidence,
         ),
-        Without<crate::ci::runtime::io::Owner>,
+        Without<IoOwner>,
     >,
     mut commands: Commands,
     jobs_slot_probed_capture: Query<'_, '_, ReadRow<ProbedCapture>, ReadFilter<JobsSlot>>,
@@ -137,7 +138,7 @@ fn jobs(
             commands.spawn(IoRequest::from((
                 entity,
                 &mut *sequence,
-                ProbeCapture::from(crate::ci::runtime::io::process::Capture::process(
+                ProbeCapture::from(Capture::process(
                     &context.root,
                     &settings.0,
                     "gh",
@@ -163,7 +164,7 @@ fn artifacts(
             &'static mut Evidence,
             Option<&'static MatchedJob>,
         ),
-        Without<crate::ci::runtime::io::Owner>,
+        Without<IoOwner>,
     >,
     mut commands: Commands,
     artifacts_slot_probed_capture: Query<'_, '_, ReadRow<ProbedCapture>, ReadFilter<ArtifactsSlot>>,

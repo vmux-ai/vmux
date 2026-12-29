@@ -3,7 +3,8 @@ use std::ffi::OsString;
 
 use bevy_app::{App, AppExit, PreStartup, PreUpdate};
 use bevy_ecs::prelude::*;
-use vmux_ecs::cli::{CliInvocation, CliOutcome, CliSet};
+use ron::extensions::Extensions;
+use vmux_ecs::cli::{CliArgValue, CliInvocation, CliOutcome, CliSet};
 use vmux_ecs::{Active, Order};
 use vmux_feature::cli::{CliCommandManifest, CliManifest};
 use vmux_feature::manifest::FeatureManifest;
@@ -181,7 +182,7 @@ fn project(
         roots.sort_by_key(|(_, _, _, order, _)| order.0);
         let mut feature = FeatureManifest::parse("()");
         let Ok(mut cli) = ron::Options::default()
-            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+            .with_default_extension(Extensions::IMPLICIT_SOME)
             .from_str::<CliManifest>("(commands: [])")
         else {
             continue;
@@ -322,8 +323,7 @@ fn route(
                     continue;
                 }
                 if argument.flag
-                    && vmux_ecs::cli::CliArgValue::from((invocation, argument.id.as_str())).0
-                        != Some("true")
+                    && CliArgValue::from((invocation, argument.id.as_str())).0 != Some("true")
                 {
                     continue;
                 }

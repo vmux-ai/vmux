@@ -1,6 +1,8 @@
 #[cfg(feature = "screenshots")]
 use std::ffi::c_void;
 #[cfg(feature = "screenshots")]
+use std::fs;
+#[cfg(feature = "screenshots")]
 use std::path::PathBuf;
 #[cfg(feature = "screenshots")]
 use std::sync::Arc;
@@ -11,6 +13,8 @@ use bevy_ecs::system::NonSendMarker;
 use bevy_winit::WINIT_WINDOWS;
 #[cfg(feature = "screenshots")]
 use block2::RcBlock;
+#[cfg(feature = "screenshots")]
+use image::imageops;
 #[cfg(feature = "screenshots")]
 use objc2::AllocAnyThread;
 use objc2_app_kit::NSView;
@@ -311,12 +315,12 @@ struct ScreenshotCapture {
 impl ScreenshotCapture {
     fn save(&self, mut rgba: image::RgbaImage) -> ScreenshotResponse {
         if let Some(c) = self.crop {
-            rgba = image::imageops::crop_imm(&rgba, c.x, c.y, c.w, c.h).to_image();
+            rgba = imageops::crop_imm(&rgba, c.x, c.y, c.w, c.h).to_image();
         }
         if rgba.width() == 0 || rgba.height() == 0 {
             return ScreenshotResponse::from((self.request_id, "crop region is empty"));
         }
-        if let Err(e) = std::fs::create_dir_all(&self.base_dir) {
+        if let Err(e) = fs::create_dir_all(&self.base_dir) {
             return ScreenshotResponse::from((
                 self.request_id,
                 format!("cannot create {}: {e}", self.base_dir.display()),

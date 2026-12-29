@@ -1,3 +1,5 @@
+use std::mem;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::OperationState;
@@ -207,11 +209,8 @@ fn reconcile(
             commands.entity(entity).insert(Outcome(Ok(())));
             continue;
         }
-        manifest.0 = std::mem::take(&mut manifest.0).with_package(
-            change.id.id(),
-            &change.item,
-            change.enabled,
-        );
+        manifest.0 =
+            mem::take(&mut manifest.0).with_package(change.id.id(), &change.item, change.enabled);
         commands.entity(entity).insert(WriteSpec {
             manifest: manifest.0.clone(),
             retain_lease: true,
