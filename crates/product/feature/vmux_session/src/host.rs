@@ -13,13 +13,15 @@ use vmux_contract::store::WorkspaceRestoreValidator;
 #[cfg(host)]
 use vmux_ecs::host_spawn::HostSpawnRoute;
 #[cfg(host)]
-use vmux_ecs::page::PrewarmPage;
+use vmux_ecs::page::{PageManifestPlugin, PrewarmPage};
 #[cfg(host)]
 use vmux_ecs::{EntityTarget, EntityTargetOps, PageMetadata};
 #[cfg(host)]
 use vmux_feature::manifest::FeaturePlugin;
 #[cfg(host)]
 use vmux_store::StoreValidatorPlugin;
+#[cfg(host)]
+use vmux_ui::i18n::translate;
 
 #[cfg(host)]
 use crate::model::{MutationSet, Session};
@@ -127,7 +129,7 @@ impl Plugin for SessionPlugin {
         #[cfg(host)]
         app.add_plugins((
             FeaturePlugin::new(crate::Feature::MANIFEST),
-            vmux_ecs::page::PageManifestPlugin::new(Self::manifest()),
+            PageManifestPlugin::new(Self::manifest()),
             catalog::CatalogPlugin,
             resume::ResumePlugin,
             session::ChatHostPlugin,
@@ -143,12 +145,12 @@ impl Plugin for SessionPlugin {
 fn prewarm(mut commands: Commands) {
     commands.spawn(PrewarmPage::exact(
         vmux_api::VmuxRoute::SESSIONS_ROOT,
-        vmux_ui::i18n::translate("sessions-title"),
+        translate("sessions-title"),
         1,
     ));
     commands.spawn(PrewarmPage::renderer(
         crate::route::SETUP_URL,
-        vmux_ui::i18n::translate("onboarding-setup"),
+        translate("onboarding-setup"),
         1,
     ));
 }

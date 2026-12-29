@@ -3,6 +3,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
 use vmux_api::BuiltinIcon;
 use vmux_api::address::{AddressIntent, AddressOption, PageAddress, PageAddressPublish};
+use vmux_api::session::{AgentSetupRoute, SetupReadinessUiState};
 pub use vmux_contract::session::surface::{SetupTarget, SetupView};
 use vmux_ecs::page::{HostsPage, PrewarmedPage};
 use vmux_ecs::{
@@ -58,7 +59,7 @@ fn select_route(
 ) {
     let (mut draft, catalog) = state.into_inner();
     for (view, metadata, applied) in &views {
-        let Some(requested) = vmux_api::session::AgentSetupRoute::parse(&metadata.url) else {
+        let Some(requested) = AgentSetupRoute::parse(&metadata.url) else {
             if applied.is_some() {
                 commands.entity(view).remove::<RouteSelection>();
             }
@@ -248,7 +249,7 @@ fn publish_readiness(
     If(draft): If<Single<&Draft>>,
     sessions: Query<(&SessionId, Has<SetupPending>), With<Session>>,
     pages: Populated<(Entity, &PageMetadata), With<HostsPage>>,
-    mut writer: UiStateWriter<vmux_api::session::SetupReadinessUiState>,
+    mut writer: UiStateWriter<SetupReadinessUiState>,
 ) {
     let pending = draft.paused
         || draft.starting
@@ -258,7 +259,7 @@ fn publish_readiness(
                 || sessions
                     .iter()
                     .any(|(id, pending)| id.0 == draft.session_id && pending));
-    let next = vmux_api::session::SetupReadinessUiState { pending };
+    let next = SetupReadinessUiState { pending };
     for (view, metadata) in &pages {
         let is_start = vmux_api::VmuxRoute::parse(&metadata.url)
             .is_some_and(|route| route.is_host("start") && route.is_root());

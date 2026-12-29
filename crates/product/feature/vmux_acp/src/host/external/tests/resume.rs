@@ -1,3 +1,9 @@
+use vmux_contract::session::ProviderSessionTombstone;
+use vmux_ecs::channel::ChannelSender;
+use vmux_ecs::time::TimePlugin;
+use vmux_session::history::HistoryPlugin;
+use vmux_session::provider::ProviderPlugin;
+
 use super::*;
 
 #[test]
@@ -172,11 +178,11 @@ fn acp_history_loading_waits_for_protocol_replay() {
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
         bevy_time::TimePlugin,
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_job::JobsPlugin,
-        vmux_session::provider::ProviderPlugin,
-        vmux_session::history::HistoryPlugin,
+        ProviderPlugin,
+        HistoryPlugin,
     ))
     .add_message::<ServiceRequest>()
     .add_message::<SnapshotReceived>()
@@ -189,7 +195,7 @@ fn acp_history_loading_waits_for_protocol_replay() {
     .add_message::<TabLayoutSpawnRequest>()
     .add_message::<CreateRequest>()
     .add_plugins(ExternalPlugin);
-    let (_, receiver) = vmux_ecs::channel::ChannelSender::unbounded();
+    let (_, receiver) = ChannelSender::unbounded();
     app.world_mut().spawn((
         SourcePaths {
             codex: dir.path().join("codex"),
@@ -263,7 +269,7 @@ fn provider_resume_rejects_a_dismissed_session() {
     let cwd = tempfile::tempdir().unwrap();
     let mut fixture = ImportFixture::new(cwd.path().to_path_buf());
     fixture.app.world_mut().spawn((
-        vmux_contract::session::ProviderSessionTombstone,
+        ProviderSessionTombstone,
         ProviderKind("acp:codex".into()),
         ProviderSessionId("provider-session".into()),
     ));

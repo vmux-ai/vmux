@@ -1,17 +1,17 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_contract::agent::AgentRequestReady;
+use vmux_contract::agent::{AgentRequestDispatchSet, AgentRequestReady};
 use vmux_ecs::{
     CascadeRemovePlugin, DespawnChildrenOnRemovePlugin, SessionSet, UiEvent, UiIpcEventPlugin,
 };
 
 use crate::host::event::AgentRequestInput;
 use crate::host::model_selection::{
-    AgentPreferences, ConfigRequestCounter, Kind, RememberMode, RememberModel, RememberModels,
-    RememberModes,
+    AgentPreferences, ConfigRequestCounter, Kind, ModelSelectionPlugin, RememberMode,
+    RememberModel, RememberModels, RememberModes,
 };
 use crate::host::runtime::{
-    AcpSessionConfigState, InitialAcpSessionConfig, PendingAcpSessionConfig,
+    AcpSessionConfigSet, AcpSessionConfigState, InitialAcpSessionConfig, PendingAcpSessionConfig,
 };
 use vmux_api::command_bar::{StartSelectMode, StartSelectModel};
 use vmux_api::protocol::{
@@ -33,7 +33,7 @@ pub(in crate::host) struct ConfigPlugin;
 impl Plugin for ConfigPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            crate::host::model_selection::ModelSelectionPlugin,
+            ModelSelectionPlugin,
             catalog::CatalogPlugin,
             surface::SurfacePlugin,
             CascadeRemovePlugin::<AcpSessionConfigState, AppliedPreference>::default(),
@@ -61,10 +61,10 @@ impl Plugin for ConfigPlugin {
                 (
                     answer_remote_model_commands
                         .after(ServiceMessageSet)
-                        .after(vmux_contract::agent::AgentRequestDispatchSet),
+                        .after(AgentRequestDispatchSet),
                     apply_session_selection.before(SessionSet::ModelSelection),
                     apply_last_used_model
-                        .after(crate::host::runtime::AcpSessionConfigSet)
+                        .after(AcpSessionConfigSet)
                         .after(SessionSet::ModelSelection),
                     send_session_requests
                         .after(apply_last_used_model)

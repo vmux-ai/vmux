@@ -58,10 +58,11 @@ mod tests {
     use vmux_contract::account::{
         Account, MutationCompleted, Owner, Profile as AccountProfile, RenameRequest, Root,
     };
+    use vmux_contract::agent::AgentRequestDispatchPlugin;
     use vmux_contract::event::team::TeamProfileUpdateRequest;
     use vmux_contract::layout::space::{Space, SpaceProfile};
     use vmux_contract::layout::stack::Stack;
-    use vmux_ecs::page::HostedPage;
+    use vmux_ecs::page::{HostedPage, HostsPage, PagePlugin};
     use vmux_ecs::{Active, PageMetadata, Ready, UiEvent};
     use vmux_profile::{ActiveProfile, Profile as StoredProfile};
 
@@ -72,7 +73,7 @@ mod tests {
             bevy_app::TaskPoolPlugin::default(),
             bevy_time::TimePlugin,
             vmux_ecs::UiIpcPlugin,
-            vmux_ecs::page::PagePlugin,
+            PagePlugin,
         ))
         .add_plugins(HostedUiPlugin::<Team>::new(TeamPlugin::manifest()));
 
@@ -86,7 +87,7 @@ mod tests {
 
         let stack = app.world_mut().spawn(Stack::default()).id();
         app.world_mut().spawn((
-            vmux_ecs::page::HostsPage,
+            HostsPage,
             PageMetadata {
                 url: TeamPlugin::url().to_string(),
                 title: "Team".to_string(),
@@ -112,7 +113,7 @@ mod tests {
         app.add_message::<RenameRequest>()
             .add_message::<MutationCompleted>()
             .add_plugins((
-                vmux_contract::agent::AgentRequestDispatchPlugin,
+                AgentRequestDispatchPlugin,
                 AgentRequestRoutePlugin::<AgentRenameProfile>::default(),
                 IntentPlugin,
                 ProjectionPlugin,

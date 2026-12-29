@@ -1,24 +1,29 @@
+use std::collections::{HashMap, HashSet};
+
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::ApplyDeferred;
+use vmux_api::protocol::{AgentRequest, AgentRequestId, AgentRunStatus, ClientMessage, JsonValue};
+use vmux_api::session::{AssistantBlock, Message};
+use vmux_contract::agent::AgentCommandResponse;
+use vmux_contract::session::{
+    Authentication, Preparation, PreparationPhase, PromptQueue, RunApproval, RunError, RunState,
+    Session, SessionId, SetupPending, SnapshotReceived, Transcripts,
+};
+use vmux_transport::{ServiceConnected, ServiceMessagePlugin, ServiceMessageSet, ServiceRequest};
+
 use crate::host::event::{
     AcpAgentInfo, AcpSessionConfigSelectionResult, AcpSessionConfigSnapshot, AcpSessionCreated,
     AcpSessionPlanUpdated, AcpSessionTitleUpdated, AcpTerminalCreated, AcpWorkspaceChanged,
     AgentApprovalResolved, AgentDelta, AgentMessagesSnapshot, AgentRequestInput,
     AgentRunStatusChanged, AgentToolCallRequest, CommandOrigin,
 };
-use bevy_app::prelude::*;
-use bevy_ecs::prelude::*;
-use vmux_api::protocol::{AgentRunStatus, ClientMessage, JsonValue};
-use vmux_api::session::{AssistantBlock, Message};
-use vmux_contract::agent::AgentCommandResponse;
-use vmux_contract::session::{
-    PromptQueue, RunState, Session, SessionId, SnapshotReceived, Transcripts,
-};
-use vmux_transport::{ServiceConnected, ServiceMessagePlugin, ServiceMessageSet, ServiceRequest};
 
 #[vmux_api::service_message(AgentRequest)]
 struct InboundAgentRequest {
-    request_id: vmux_api::protocol::AgentRequestId,
+    request_id: AgentRequestId,
     anchor: Option<vmux_api::ProcessId>,
-    request: vmux_api::protocol::AgentRequest,
+    request: AgentRequest,
 }
 
 #[vmux_api::service_message(SharedEvent::AgentAwaitingApproval)]
@@ -46,11 +51,7 @@ impl Plugin for IngressPlugin {
             .add_systems(Update, subscribe_commands)
             .add_systems(
                 Update,
-                (
-                    route_requests,
-                    project_approvals,
-                    bevy_ecs::schedule::ApplyDeferred,
-                )
+                (route_requests, project_approvals, ApplyDeferred)
                     .chain()
                     .in_set(Phase::Route),
             )
@@ -95,8 +96,8 @@ fn project_transcripts(
     transcripts: Transcripts,
     mut commands: Commands,
 ) {
-    let mut pending = std::collections::HashMap::<Entity, (SessionId, Vec<Message>)>::new();
-    let mut snapshotted = std::collections::HashSet::<Entity>::new();
+    let mut pending = HashMap::<Entity, (SessionId, Vec<Message>)>::new();
+    let mut snapshotted = HashSet::<Entity>::new();
     for inbound in snapshot_in.read() {
         let Some((session, session_id)) = sessions
             .iter()
@@ -115,7 +116,7 @@ fn project_transcripts(
         snapshotted.insert(session);
         pending.insert(session, (session_id.clone(), inbound.messages.clone()));
     }
-    let mut deltas = std::collections::HashMap::<Entity, (SessionId, String)>::new();
+    let mut deltas = HashMap::<Entity, (SessionId, String)>::new();
     for inbound in delta_in.read() {
         let Some((session, session_id)) = sessions
             .iter()
@@ -196,18 +197,10 @@ fn route_requests(
 fn project_approvals(
     mut resolved_in: MessageReader<AgentApprovalResolved>,
     mut requested_in: MessageReader<InboundAgentAwaitingApproval>,
-    mut sessions: Query<
-        (
-            Entity,
-            &SessionId,
-            &mut RunState,
-            Option<&vmux_contract::session::RunApproval>,
-        ),
-        With<Session>,
-    >,
+    mut sessions: Query<(Entity, &SessionId, &mut RunState, Option<&RunApproval>), With<Session>>,
     mut commands: Commands,
 ) {
-    let mut resolved = std::collections::HashSet::<(String, String)>::new();
+    let mut resolved = HashSet::<(String, String)>::new();
     for inbound in resolved_in.read() {
         resolved.insert((inbound.sid.clone(), inbound.call_id.clone()));
         for (session, session_id, mut state, approval) in &mut sessions {
@@ -216,9 +209,7 @@ fn project_approvals(
                 && approval.is_some_and(|approval| approval.call_id == inbound.call_id)
             {
                 *state = RunState::Streaming;
-                commands
-                    .entity(session)
-                    .remove::<vmux_contract::session::RunApproval>();
+                commands.entity(session).remove::<RunApproval>();
             }
         }
     }
@@ -233,13 +224,11 @@ fn project_approvals(
                 continue;
             }
             *state = RunState::AwaitingApproval;
-            commands
-                .entity(session)
-                .insert(vmux_contract::session::RunApproval {
-                    call_id: inbound.call_id.clone(),
-                    name: inbound.name.clone(),
-                    args: args.clone(),
-                });
+            commands.entity(session).insert(RunApproval {
+                call_id: inbound.call_id.clone(),
+                name: inbound.name.clone(),
+                args: args.clone(),
+            });
         }
     }
 }
@@ -261,66 +250,52 @@ fn project_statuses(
                 inbound.status,
                 AgentRunStatus::AuthenticationRequired { .. }
             ) {
-                commands.entity(session).insert((
-                    vmux_contract::session::Authentication::default(),
-                    vmux_contract::session::Preparation::default(),
-                ));
+                commands
+                    .entity(session)
+                    .insert((Authentication::default(), Preparation::default()));
             }
             match &inbound.status {
                 AgentRunStatus::Starting => {
                     *state = RunState::Idle;
                     commands
                         .entity(session)
-                        .insert(vmux_contract::session::Preparation {
-                            phase: vmux_contract::session::PreparationPhase::Preparing,
+                        .insert(Preparation {
+                            phase: PreparationPhase::Preparing,
                             ..Default::default()
                         })
-                        .remove::<(
-                            vmux_contract::session::RunApproval,
-                            vmux_contract::session::RunError,
-                        )>();
+                        .remove::<(RunApproval, RunError)>();
                 }
                 AgentRunStatus::Idle => {
                     *state = RunState::Idle;
-                    commands.entity(session).remove::<(
-                        vmux_contract::session::RunApproval,
-                        vmux_contract::session::RunError,
-                        vmux_contract::session::SetupPending,
-                    )>();
+                    commands
+                        .entity(session)
+                        .remove::<(RunApproval, RunError, SetupPending)>();
                 }
                 AgentRunStatus::Streaming => {
                     if !matches!(*state, RunState::AwaitingApproval) {
                         *state = RunState::Streaming;
                     }
-                    commands.entity(session).remove::<(
-                        vmux_contract::session::RunError,
-                        vmux_contract::session::SetupPending,
-                    )>();
+                    commands
+                        .entity(session)
+                        .remove::<(RunError, SetupPending)>();
                 }
                 AgentRunStatus::AuthenticationRequired { methods, pending } => {
                     *state = RunState::Idle;
                     commands
                         .entity(session)
                         .insert((
-                            vmux_contract::session::Preparation::default(),
-                            vmux_contract::session::Authentication {
+                            Preparation::default(),
+                            Authentication {
                                 active: true,
                                 methods: methods.clone(),
                                 pending: *pending,
                             },
                         ))
-                        .remove::<(
-                            vmux_ecs::Loading,
-                            vmux_contract::session::RunApproval,
-                            vmux_contract::session::RunError,
-                        )>();
+                        .remove::<(vmux_ecs::Loading, RunApproval, RunError)>();
                 }
                 AgentRunStatus::Interrupted => {
                     *state = RunState::Idle;
-                    commands.entity(session).remove::<(
-                        vmux_contract::session::RunApproval,
-                        vmux_contract::session::RunError,
-                    )>();
+                    commands.entity(session).remove::<(RunApproval, RunError)>();
                     if !queue.flush_pending {
                         queue.paused = true;
                     }
@@ -328,17 +303,13 @@ fn project_statuses(
                 AgentRunStatus::Errored(message) => {
                     commands
                         .entity(session)
-                        .remove::<(vmux_ecs::Loading, vmux_contract::session::RunApproval)>();
+                        .remove::<(vmux_ecs::Loading, RunApproval)>();
                     if queue.flush_pending {
                         *state = RunState::Idle;
-                        commands
-                            .entity(session)
-                            .remove::<vmux_contract::session::RunError>();
+                        commands.entity(session).remove::<RunError>();
                     } else {
                         *state = RunState::Errored;
-                        commands
-                            .entity(session)
-                            .insert(vmux_contract::session::RunError(message.clone()));
+                        commands.entity(session).insert(RunError(message.clone()));
                     }
                 }
             }
@@ -350,9 +321,9 @@ fn project_statuses(
 mod tests {
     use super::*;
     use bevy_ecs::system::RunSystemOnce;
-    use vmux_api::protocol::{
-        AgentListAgents, AgentPayload, AgentRequest, AgentRequestId, ServiceMessage,
-    };
+    use vmux_api::protocol::{AgentListAgents, AgentPayload, ServiceMessage};
+    use vmux_api::session::{EventId, MemberId};
+    use vmux_contract::session::{ConversationEvent, EventIdentity, MessageContent, QueuedPrompts};
     use vmux_transport::ServiceInbound;
 
     #[test]
@@ -367,7 +338,7 @@ mod tests {
                 SessionId("setup".into()),
                 RunState::Idle,
                 PromptQueue::default(),
-                vmux_contract::session::SetupPending,
+                SetupPending,
             ))
             .id();
         for (status, preparing, authenticating) in [
@@ -388,25 +359,15 @@ mod tests {
             });
             app.update();
             assert_eq!(
-                app.world()
-                    .get::<vmux_contract::session::Preparation>(session)
-                    .unwrap()
-                    .phase
-                    != vmux_contract::session::PreparationPhase::Inactive,
+                app.world().get::<Preparation>(session).unwrap().phase
+                    != PreparationPhase::Inactive,
                 preparing
             );
             assert_eq!(
-                app.world()
-                    .get::<vmux_contract::session::Authentication>(session)
-                    .unwrap()
-                    .active,
+                app.world().get::<Authentication>(session).unwrap().active,
                 authenticating
             );
-            assert!(
-                app.world()
-                    .get::<vmux_contract::session::SetupPending>(session)
-                    .is_some()
-            );
+            assert!(app.world().get::<SetupPending>(session).is_some());
         }
         assert_eq!(
             app.world().get::<RunState>(session),
@@ -414,7 +375,7 @@ mod tests {
         );
         assert_eq!(
             app.world()
-                .get::<vmux_contract::session::RunError>(session)
+                .get::<RunError>(session)
                 .map(|error| error.0.as_str()),
             Some("setup failed")
         );
@@ -427,16 +388,10 @@ mod tests {
             app.world().get::<RunState>(session),
             Some(RunState::Idle)
         ));
-        assert!(
-            app.world()
-                .get::<vmux_contract::session::SetupPending>(session)
-                .is_none()
-        );
+        assert!(app.world().get::<SetupPending>(session).is_none());
         assert!(
             app.world_mut()
-                .run_system_once(
-                    move |queues: vmux_contract::session::QueuedPrompts| queues.empty(session)
-                )
+                .run_system_once(move |queues: QueuedPrompts| queues.empty(session))
                 .unwrap()
         );
     }
@@ -452,7 +407,7 @@ mod tests {
                 Session,
                 SessionId("cancelled".into()),
                 RunState::Errored,
-                vmux_contract::session::RunError("ACP setup cancelled".into()),
+                RunError("ACP setup cancelled".into()),
                 PromptQueue::default(),
                 super::super::page_opener::RetryRequested,
             ))
@@ -476,7 +431,7 @@ mod tests {
             );
             assert_eq!(
                 app.world()
-                    .get::<vmux_contract::session::RunError>(session)
+                    .get::<RunError>(session)
                     .map(|error| error.0.as_str()),
                 Some("ACP setup cancelled")
             );
@@ -557,15 +512,15 @@ mod tests {
             .spawn((Session, session_id.clone(), vmux_ecs::Loading))
             .id();
         app.world_mut().spawn((
-            vmux_contract::session::ConversationEvent,
-            vmux_contract::session::EventIdentity {
-                event_id: vmux_api::session::EventId::new("event-1"),
-                actor_id: vmux_api::session::MemberId::local(&session_id),
+            ConversationEvent,
+            EventIdentity {
+                event_id: EventId::new("event-1"),
+                actor_id: MemberId::local(&session_id),
                 client_op_id: None,
                 sequence: 1,
                 reply_to: None,
             },
-            vmux_contract::session::MessageContent(Message::user("persisted")),
+            MessageContent(Message::user("persisted")),
             vmux_ecs::CreatedAt(1),
             ChildOf(session),
         ));
@@ -614,7 +569,7 @@ mod tests {
         );
         assert_eq!(
             app.world()
-                .get::<vmux_contract::session::RunError>(session)
+                .get::<RunError>(session)
                 .map(|error| error.0.as_str()),
             Some("history unavailable")
         );

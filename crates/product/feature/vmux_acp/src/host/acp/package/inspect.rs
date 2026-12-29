@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::str;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -316,7 +317,7 @@ fn checksum(
             }
             (None, None) => continue,
         };
-        let text = bytes.and_then(|bytes| std::str::from_utf8(bytes).ok());
+        let text = bytes.and_then(|bytes| str::from_utf8(bytes).ok());
         let mut digest = None;
         if let Some(text) = text {
             for line in text.lines() {

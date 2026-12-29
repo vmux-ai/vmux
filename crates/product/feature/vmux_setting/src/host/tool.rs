@@ -6,7 +6,7 @@ use vmux_api::protocol::{
     AgentPayload, AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage, JsonValue,
 };
 use vmux_ecs::ToolCallSet;
-use vmux_ecs::cli::{CliInvocation, CliToolSet};
+use vmux_ecs::cli::{CliArgValue, CliInvocation, CliToolSet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
     AddedTool, CliRenderedOutput, CliToolCall, CliToolCompleted, CommandCall, CompletedCliTool,
@@ -151,7 +151,7 @@ fn format_get(
         let Some(path) = invocations
             .get(request.invocation)
             .ok()
-            .and_then(|invocation| vmux_ecs::cli::CliArgValue::from((invocation, "path")).0)
+            .and_then(|invocation| CliArgValue::from((invocation, "path")).0)
             .map(str::trim)
             .filter(|value| !value.is_empty())
         else {

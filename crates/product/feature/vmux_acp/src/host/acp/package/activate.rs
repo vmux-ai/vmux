@@ -1,5 +1,8 @@
+use std::collections::BTreeSet;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_contract::event::InstallPhase;
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::BlockingTaskFailed;
 use vmux_os::installer::activation::{
@@ -78,7 +81,7 @@ fn retry_restore(
     mut requests: MessageWriter<activation::Retry>,
     mut commands: Commands,
 ) {
-    let mut retried = std::collections::BTreeSet::new();
+    let mut retried = BTreeSet::new();
     for (entity, activation) in &activations {
         let target = PackageDir::from((&activation.store, &activation.name)).0;
         for (requester, scopes, state) in &pending {
@@ -314,7 +317,7 @@ fn progress(
         &mut requests
     {
         let next = if prepared.is_some_and(|prepared| prepared.0.is_ok()) {
-            InstallState::from_phase(vmux_contract::event::InstallPhase::Done, Some(100), "ready")
+            InstallState::from_phase(InstallPhase::Done, Some(100), "ready")
         } else if downloading {
             let mut latest = None;
             if let Some(transfer) = transfer {
@@ -337,11 +340,7 @@ fn progress(
             } else {
                 "downloading"
             };
-            InstallState::from_phase(
-                vmux_contract::event::InstallPhase::Downloading,
-                percent,
-                message,
-            )
+            InstallState::from_phase(InstallPhase::Downloading, percent, message)
         } else if extracting || executables {
             let message = if node {
                 "extracting Node runtime"
@@ -350,11 +349,7 @@ fn progress(
             } else {
                 "extracting"
             };
-            InstallState::from_phase(
-                vmux_contract::event::InstallPhase::Extracting,
-                None,
-                message,
-            )
+            InstallState::from_phase(InstallPhase::Extracting, None, message)
         } else {
             continue;
         };

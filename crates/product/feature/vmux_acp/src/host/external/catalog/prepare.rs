@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::env;
 use std::path::PathBuf;
 
 use bevy_app::prelude::*;
@@ -65,7 +66,7 @@ fn begin(
     let Some(cwd) = vmux_path::UserHome::current()
         .map(PathBuf::from)
         .filter(|path| path.is_dir())
-        .or_else(|| std::env::current_dir().ok().filter(|path| path.is_dir()))
+        .or_else(|| env::current_dir().ok().filter(|path| path.is_dir()))
     else {
         return;
     };

@@ -6,6 +6,7 @@ use bevy_ecs::schedule::common_conditions::{any_with_component, not};
 use serde_json::{Map, Value};
 use tracing::warn;
 use vmux_ecs::watch::FileWatchPlugin;
+use vmux_feature::command::ResolvedLocale;
 use vmux_feature::settings::{
     RawRonFields, SettingsPath, SettingsRegistry, SettingsSectionPlugin, SettingsStore,
 };
@@ -101,14 +102,12 @@ impl Plugin for SettingsRuntimePlugin {
                 .insert(vmux_contract::AppearanceState::default());
         }
         if world
-            .query::<&vmux_feature::command::ResolvedLocale>()
+            .query::<&ResolvedLocale>()
             .iter(world)
             .next()
             .is_none()
         {
-            world
-                .entity_mut(store)
-                .insert(vmux_feature::command::ResolvedLocale::default());
+            world.entity_mut(store).insert(ResolvedLocale::default());
         }
         if world
             .query::<&SettingsDefaults>()

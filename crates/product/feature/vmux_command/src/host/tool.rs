@@ -3,8 +3,8 @@ use bevy_ecs::prelude::*;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use vmux_api::protocol::{
-    AgentListCommands, AgentNotify, AgentPayload, AgentQueryResult, AgentRequest, AgentRequestId,
-    ClientMessage, JsonValue,
+    AgentCommandTool, AgentListCommands, AgentNotify, AgentPayload, AgentQueryResult, AgentRequest,
+    AgentRequestId, ClientMessage, JsonValue,
 };
 use vmux_ecs::cli::{CliInvocation, CliToolSet};
 use vmux_ecs::{JsonArguments, ProcessAnchor, ToolCallSet};
@@ -79,9 +79,7 @@ fn answer(
     for request in queries.read() {
         let mut tools = commands
             .iter()
-            .filter_map(|definition| {
-                vmux_api::protocol::AgentCommandTool::try_from(definition).ok()
-            })
+            .filter_map(|definition| AgentCommandTool::try_from(definition).ok())
             .collect::<Vec<_>>();
         tools.sort_by(|left, right| left.name.cmp(&right.name));
         let result = serde_json::to_string(&tools).map_err(|error| error.to_string());

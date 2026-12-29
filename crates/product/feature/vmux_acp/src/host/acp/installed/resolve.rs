@@ -1,3 +1,5 @@
+use std::env::consts::{ARCH, OS};
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use sha2::{Digest, Sha256};
@@ -106,7 +108,7 @@ fn node(
         if *state != OperationState::Running {
             continue;
         }
-        let target = match (std::env::consts::OS, std::env::consts::ARCH) {
+        let target = match (OS, ARCH) {
             ("macos", "aarch64") => "darwin-arm64",
             ("macos", "x86_64") => "darwin-x64",
             ("linux", "aarch64") => "linux-arm64",
@@ -162,7 +164,7 @@ fn uv(
         if *state != OperationState::Running {
             continue;
         }
-        let target = match (std::env::consts::OS, std::env::consts::ARCH) {
+        let target = match (OS, ARCH) {
             ("macos", "aarch64") => "aarch64-apple-darwin",
             ("macos", "x86_64") => "x86_64-apple-darwin",
             ("linux", "aarch64") => "aarch64-unknown-linux-gnu",

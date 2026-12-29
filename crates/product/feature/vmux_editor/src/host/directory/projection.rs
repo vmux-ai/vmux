@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::task::Waker;
 use vmux_cef::prelude::Browsers;
 
 use bevy_app::prelude::*;
@@ -11,8 +12,8 @@ use vmux_ecs::{
 };
 
 use super::{
-    BreadcrumbPath, BreadcrumbReady, DirectorySelectionTarget, DirectoryStateSnapshot,
-    FileDirectoryNavigation, VisibleDirEntries,
+    BreadcrumbPath, BreadcrumbReady, DirectoryPath, DirectorySelectionTarget,
+    DirectoryStateSnapshot, FileDirectoryNavigation, VisibleDirEntries,
 };
 use crate::host::editor::FileView;
 use crate::host::file_lifecycle::{EditorFileLoadedSet, FileDir};
@@ -55,8 +56,7 @@ fn initialize(
     for (entity, file, directory, mut navigation, target) in &mut directories {
         let path_changed = navigation.path != file.path;
         navigation.path.clone_from(&file.path);
-        let (parent_path, parent_entries) =
-            crate::host::directory::DirectoryPath(&file.path).parent();
+        let (parent_path, parent_entries) = DirectoryPath(&file.path).parent();
         navigation.parent_path = PathBuf::from(parent_path);
         navigation.parent_entries = parent_entries;
         let visible =
@@ -148,14 +148,14 @@ fn breadcrumb(
     let task = IoTaskPool::get().spawn(async move {
         FileBreadcrumbState {
             path: path_text,
-            entries: crate::host::directory::DirectoryPath(&path).read(),
+            entries: DirectoryPath(&path).read(),
             pending: false,
         }
     });
     commands.entity(entity).insert((
         AsyncTask::new(task),
         TaskWaker::new((wake.as_deref()).map_or_else(
-            || std::task::Waker::noop().clone(),
+            || Waker::noop().clone(),
             |wake: &vmux_ecs::JobWake| wake.0.clone(),
         )),
         BreadcrumbPath(request_path),

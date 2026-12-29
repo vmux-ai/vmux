@@ -1,12 +1,14 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::command_bar::{CommandBarFocusEffect, CommandBarUiState};
+use vmux_api::space::ProjectRow;
 use vmux_contract::launcher::{HostsLauncher, InlineTransitionRequested};
 use vmux_contract::layout::surface::{SurfaceBlocked, SurfacePresentationReady};
-use vmux_ecs::page::{HostsPage, PageManifestPlugin, PrewarmPage};
+use vmux_ecs::page::{HostedPage, HostsPage, PageManifestPlugin, PrewarmPage};
 use vmux_ecs::{JobWake, KeyboardOwner, PageMetadata, PagePresented, UiPageReady, UiStateWrite};
 use vmux_feature::command::CommandBarState;
 use vmux_feature::manifest::FeaturePlugin;
+use vmux_git::worktree::RepoInfo;
 
 use crate::sync::{
     GatheredLauncherTabs, LauncherSyncInput, PendingLauncherSync, StartSyncPlugin, StartSyncSet,
@@ -22,7 +24,7 @@ impl Plugin for StartPlugin {
         app.add_plugins(crate::ui::StartPage::plugin());
         app.add_plugins((
             PageManifestPlugin::new(Self::manifest())
-                .hosted(vmux_ecs::page::HostedPage::page(Self::url(), "Start")),
+                .hosted(HostedPage::page(Self::url(), "Start")),
             StartSyncPlugin,
         ))
         .add_message::<InlineTransitionRequested>()
@@ -59,10 +61,10 @@ fn prewarm(mut commands: Commands) {
 pub(crate) struct StartWorkSynced;
 
 #[derive(Component)]
-pub(crate) struct GitProjection(pub(crate) Option<vmux_git::worktree::RepoInfo>);
+pub(crate) struct GitProjection(pub(crate) Option<RepoInfo>);
 
 #[derive(Component)]
-pub(crate) struct ProjectRowsProjection(pub(crate) Vec<vmux_api::space::ProjectRow>);
+pub(crate) struct ProjectRowsProjection(pub(crate) Vec<ProjectRow>);
 
 #[derive(Component, Default)]
 struct CommandBarFocusRevision(u64);
@@ -231,9 +233,12 @@ mod tests {
     #[cfg(feature = "ui")]
     use vmux_api::input::{KeyClaimsUiState, KeyContextRequest};
     #[cfg(feature = "ui")]
+    use vmux_api::page::UiPermissionQuery;
+    #[cfg(feature = "ui")]
     use vmux_api::{BinEvent, UiEventPermissions};
     use vmux_ecs::UiStateWrite;
     use vmux_ecs::page::PageManifest;
+    use vmux_ecs::time::TimePlugin;
     use vmux_git::worktree;
 
     #[derive(Resource, Default)]
@@ -261,7 +266,7 @@ mod tests {
             let mut app = App::new();
             app.add_plugins((
                 bevy_app::TaskPoolPlugin::default(),
-                vmux_ecs::time::TimePlugin,
+                TimePlugin,
                 vmux_ecs::OperationPlugin,
                 vmux_ecs::UiIpcPlugin,
                 worktree::JobsPlugin,
@@ -286,7 +291,7 @@ mod tests {
     fn start_plugin_registers_manifest_before_startup() {
         let mut app = App::new();
         app.add_plugins((
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_ecs::UiIpcPlugin,
             worktree::JobsPlugin,
@@ -303,7 +308,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_ecs::UiIpcPlugin,
             worktree::JobsPlugin,
@@ -314,7 +319,7 @@ mod tests {
         let page = app
             .world_mut()
             .spawn((
-                vmux_ecs::page::HostsPage,
+                HostsPage,
                 HostsLauncher,
                 StartWorkSynced,
                 crate::StartInlineTransitionView,
@@ -350,7 +355,7 @@ mod tests {
     fn start_page_allows_keyboard_routing() {
         let mut app = App::new();
         app.add_plugins((
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_ecs::UiIpcPlugin,
             worktree::JobsPlugin,
@@ -362,18 +367,12 @@ mod tests {
         let mut permissions = app.world_mut().query::<&UiEventPermissions>();
 
         assert!(
-            vmux_api::page::UiPermissionQuery::new(
-                StartPlugin::url(),
-                KeyContextRequest::PERMISSION,
-            )
-            .allowed_by(permissions.iter(app.world()))
+            UiPermissionQuery::new(StartPlugin::url(), KeyContextRequest::PERMISSION)
+                .allowed_by(permissions.iter(app.world()))
         );
         assert!(
-            vmux_api::page::UiPermissionQuery::new(
-                StartPlugin::url(),
-                KeyClaimsUiState::PERMISSION,
-            )
-            .allowed_by(permissions.iter(app.world()))
+            UiPermissionQuery::new(StartPlugin::url(), KeyClaimsUiState::PERMISSION)
+                .allowed_by(permissions.iter(app.world()))
         );
     }
 
@@ -403,7 +402,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_ecs::UiIpcPlugin,
             worktree::JobsPlugin,
@@ -507,7 +506,7 @@ mod tests {
                 StartWorkSynced,
                 KeyboardOwner,
                 PagePresented,
-                vmux_contract::layout::surface::SurfaceBlocked,
+                SurfaceBlocked,
                 metadata,
             ))
             .id();
@@ -518,7 +517,7 @@ mod tests {
             .0
             .world_mut()
             .entity_mut(warm)
-            .remove::<vmux_contract::layout::surface::SurfaceBlocked>();
+            .remove::<SurfaceBlocked>();
         fixture.0.update();
         assert_eq!(fixture.0.world().resource::<EmittedIds>().0, [("focus", 1)]);
     }

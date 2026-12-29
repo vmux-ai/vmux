@@ -1,6 +1,8 @@
 use super::*;
 use serde::{Deserialize, Serialize};
+use vmux_api::avatar::IdenticonVariant;
 use vmux_feature::settings::SettingsSection;
+use vmux_ui::theme::ThemePreset;
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize, Component)]
 struct TestLayoutSettings {
@@ -162,8 +164,8 @@ fn appearance_settings_sync_into_ecs_appearance_state() {
     {
         let mut appearance = AppearanceSettings::get_mut_in(app.world_mut()).unwrap();
         appearance.mode = ColorScheme::Light;
-        appearance.preset = vmux_ui::theme::ThemePreset::Ocean;
-        appearance.project_icon = vmux_api::avatar::IdenticonVariant::Pixel;
+        appearance.preset = ThemePreset::Ocean;
+        appearance.project_icon = IdenticonVariant::Pixel;
         appearance.locale = "en-US".to_string();
     }
     app.update();
@@ -175,9 +177,6 @@ fn appearance_settings_sync_into_ecs_appearance_state() {
         .clone();
     assert_eq!(state.mode, ColorScheme::Light);
     assert_eq!(state.preset, "ocean");
-    assert_eq!(
-        state.project_icon,
-        vmux_api::avatar::IdenticonVariant::Pixel
-    );
+    assert_eq!(state.project_icon, IdenticonVariant::Pixel);
     assert_eq!(state.locale, "en-US");
 }

@@ -1,5 +1,12 @@
+use std::fs;
+#[cfg(unix)]
+use std::os::unix::fs::symlink;
+use std::time::Duration;
+
 use super::*;
-use crate::host::language::LspChangeElapsed;
+use crate::host::editor::{Edit, EditorBundle};
+use crate::host::encoding::DecodedText;
+use crate::host::language::{LanguagePlugin, LspChangeElapsed};
 use vmux_lsp::{StartServer, Stopped};
 use vmux_path::PathIdentity;
 
@@ -9,13 +16,13 @@ fn resolved_diagnostic_paths_reach_views_opened_through_a_file_alias() {
     let mut fixture = RestartFixture::new();
     let path = fixture.roots[0].join("main.rs");
     let alias = fixture.roots[0].join("linked.rs");
-    std::os::unix::fs::symlink(&path, &alias).unwrap();
+    symlink(&path, &alias).unwrap();
     let owner = fixture.views[0];
     fixture.app.world_mut().entity_mut(owner).insert((
         FileView {
             path: alias.clone(),
         },
-        crate::host::editor::EditorBundle::new(
+        EditorBundle::new(
             crate::edit::Document::new(
                 alias.clone(),
                 "Rust".into(),
@@ -47,7 +54,7 @@ fn resolved_diagnostic_paths_reach_views_opened_through_a_file_alias() {
             .with_transport(transport)
     };
     sender.send(PathDiagnostics {
-        path: std::path::PathBuf::from(PathIdentity::resolve(&path)),
+        path: PathBuf::from(PathIdentity::resolve(&path)),
         diagnostics: vec![lsp_types::Diagnostic {
             message: "resolved diagnostic".into(),
             ..Default::default()
@@ -74,12 +81,9 @@ fn dirty_buffers_synchronize_before_shared_documents_and_metadata_in_the_same_fr
     let mut fixture = RestartFixture::new();
     fixture.message(0, "textDocument/didOpen", 1);
     fixture.message(1, "textDocument/didOpen", 1);
-    fixture
-        .app
-        .add_plugins(crate::host::language::LanguagePlugin)
-        .insert_resource(bevy_time::TimeUpdateStrategy::ManualDuration(
-            std::time::Duration::from_millis(150),
-        ));
+    fixture.app.add_plugins(LanguagePlugin).insert_resource(
+        bevy_time::TimeUpdateStrategy::ManualDuration(Duration::from_millis(150)),
+    );
     let owner = fixture.views[0];
     let document = fixture.app.world().get::<DocumentBinding>(owner).unwrap().0;
     let previous = fixture
@@ -90,7 +94,7 @@ fn dirty_buffers_synchronize_before_shared_documents_and_metadata_in_the_same_fr
         .version;
     let path = fixture.roots[0].join("main.rs");
     fixture.app.world_mut().entity_mut(owner).insert((
-        crate::host::editor::EditorBundle::new(
+        EditorBundle::new(
             crate::edit::Document::new(
                 path.clone(),
                 "Rust".into(),
@@ -121,7 +125,7 @@ fn dirty_buffers_synchronize_before_shared_documents_and_metadata_in_the_same_fr
         change["params"]["contentChanges"][0]["text"],
         "edited buffer\n"
     );
-    assert_eq!(std::fs::read_to_string(path).unwrap(), "disk text\n");
+    assert_eq!(fs::read_to_string(path).unwrap(), "disk text\n");
 }
 
 #[test]
@@ -142,12 +146,12 @@ fn decoded_reload_resynchronizes_before_initial_metadata_requests() {
         } else {
             bytes.extend_from_slice(text.as_bytes());
         }
-        std::fs::write(&path, bytes).unwrap();
+        fs::write(&path, bytes).unwrap();
         fixture
             .app
             .world_mut()
             .entity_mut(owner)
-            .remove::<crate::host::editor::EditorBundle>();
+            .remove::<EditorBundle>();
         fixture
             .app
             .world_mut()
@@ -156,12 +160,12 @@ fn decoded_reload_resynchronizes_before_initial_metadata_requests() {
                 path: path.clone(),
             });
         fixture.app.update();
-        let decoded = crate::host::encoding::DecodedText::read(&path).unwrap();
+        let decoded = DecodedText::read(&path).unwrap();
         fixture
             .app
             .world_mut()
             .entity_mut(owner)
-            .insert(crate::host::editor::EditorBundle::new(
+            .insert(EditorBundle::new(
                 crate::edit::Document::new(
                     path.clone(),
                     "Rust".into(),
@@ -195,11 +199,11 @@ fn replacing_a_live_transport_reopens_its_unsaved_document_before_requests() {
     let other_document = fixture.app.world().get::<DocumentBinding>(other).unwrap().0;
     let server = fixture.app.world().get::<ServerBinding>(owner).unwrap().0;
     let text = "unsaved text after transport replacement\n";
-    crate::host::editor::Edit::get_mut(fixture.app.world_mut(), owner)
+    Edit::get_mut(fixture.app.world_mut(), owner)
         .unwrap()
         .core
         .apply(crate::edit::EditCommand::ReplaceText(text.into()));
-    let revision = crate::host::editor::Edit::read(fixture.app.world(), owner)
+    let revision = Edit::read(fixture.app.world(), owner)
         .unwrap()
         .core
         .content_version();
@@ -215,7 +219,7 @@ fn replacing_a_live_transport_reopens_its_unsaved_document_before_requests() {
     fixture.message(0, "textDocument/didChange", 1);
     assert_eq!(
         fixture.app.world().get::<LspSynced>(owner).unwrap().0,
-        crate::host::editor::Edit::read(fixture.app.world(), owner)
+        Edit::read(fixture.app.world(), owner)
             .unwrap()
             .core
             .content_version(),
@@ -256,7 +260,7 @@ fn replacing_a_live_transport_reopens_its_unsaved_document_before_requests() {
         other_document
     );
     assert_eq!(
-        std::fs::read_to_string(fixture.roots[0].join("main.rs")).unwrap(),
+        fs::read_to_string(fixture.roots[0].join("main.rs")).unwrap(),
         "disk text\n"
     );
 }
@@ -273,13 +277,13 @@ fn restarting_a_real_transport_opens_the_unsaved_buffer_and_preserves_another_ro
     let other = fixture.views[1];
     let server = fixture.app.world().get::<ServerBinding>(first).unwrap().0;
     let other_server = fixture.app.world().get::<ServerBinding>(other).unwrap().0;
-    crate::host::editor::Edit::get_mut(fixture.app.world_mut(), first)
+    Edit::get_mut(fixture.app.world_mut(), first)
         .unwrap()
         .core
         .apply(crate::edit::EditCommand::ReplaceText(
             "unsaved text\n".into(),
         ));
-    let revision = crate::host::editor::Edit::read(fixture.app.world(), first)
+    let revision = Edit::read(fixture.app.world(), first)
         .unwrap()
         .core
         .content_version();
@@ -342,7 +346,7 @@ fn restarting_a_real_transport_opens_the_unsaved_buffer_and_preserves_another_ro
     );
 
     assert_eq!(
-        std::fs::read_to_string(fixture.roots[0].join("main.rs")).unwrap(),
+        fs::read_to_string(fixture.roots[0].join("main.rs")).unwrap(),
         "disk text\n"
     );
 }

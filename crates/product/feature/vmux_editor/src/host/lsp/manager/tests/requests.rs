@@ -1,7 +1,16 @@
-use super::*;
+use std::fs;
+
+use bevy_ecs::system::SystemState;
+use vmux_api::editor::KeymapKind;
 use vmux_contract::event::FileCodeActionPick;
-use vmux_ecs::OperationState;
-use vmux_ecs::UiEvent;
+use vmux_ecs::{OperationState, UiEvent};
+
+use super::*;
+use crate::edit::document::Revision;
+use crate::host::editing::document::InsertTextRequest;
+use crate::host::editing::{ClipboardHandle, EditExecutionPlugin};
+use crate::host::editor::Edit;
+use crate::host::viewport::{FileViewport, ViewportPlugin};
 
 #[test]
 fn deferred_folds_refuse_edits_reopen_and_server_replacement_after_response_delivery() {
@@ -26,8 +35,8 @@ fn deferred_folds_refuse_edits_reopen_and_server_replacement_after_response_deli
         );
         let settings = EditorSettings::default();
         fixture.app.world_mut().entity_mut(fixture.view).insert((
-            EditorKeymap(vmux_api::editor::KeymapKind::Vscode),
-            crate::host::viewport::FileViewport {
+            EditorKeymap(KeymapKind::Vscode),
+            FileViewport {
                 top_row: 0,
                 rows: 20,
                 wrap_columns: 0,
@@ -38,13 +47,13 @@ fn deferred_folds_refuse_edits_reopen_and_server_replacement_after_response_deli
         ));
         fixture
             .app
-            .add_plugins(crate::host::viewport::ViewportPlugin)
+            .add_plugins(ViewportPlugin)
             .add_message::<vmux_contract::ColorSchemeChanged>();
         fixture.app.world_mut().spawn(settings);
         match change {
             0 => {}
             1 => {
-                crate::host::editor::Edit::get_mut(fixture.app.world_mut(), fixture.view)
+                Edit::get_mut(fixture.app.world_mut(), fixture.view)
                     .unwrap()
                     .core
                     .apply(crate::edit::EditCommand::InsertText("mine".into()));
@@ -84,7 +93,7 @@ fn deferred_folds_refuse_edits_reopen_and_server_replacement_after_response_deli
             Vec::new()
         };
         assert_eq!(
-            crate::host::editor::Edit::read(fixture.app.world(), fixture.view)
+            Edit::read(fixture.app.world(), fixture.view)
                 .unwrap()
                 .folds
                 .regions,
@@ -109,7 +118,7 @@ fn queued_completion_guards_recheck_buffer_and_transport_before_delivery() {
             operation: None,
         };
         fixture.app.world_mut().entity_mut(fixture.view).insert((
-            crate::host::viewport::FileViewport {
+            FileViewport {
                 top_row: 0,
                 rows: 0,
                 wrap_columns: 0,
@@ -122,13 +131,11 @@ fn queued_completion_guards_recheck_buffer_and_transport_before_delivery() {
                 dirty: false,
             },
         ));
-        fixture
-            .app
-            .add_plugins(crate::host::editing::EditExecutionPlugin);
+        fixture.app.add_plugins(EditExecutionPlugin);
         fixture
             .app
             .world_mut()
-            .query::<&mut crate::host::editing::ClipboardHandle>()
+            .query::<&mut ClipboardHandle>()
             .single_mut(fixture.app.world_mut())
             .unwrap()
             .0 = false;
@@ -136,12 +143,12 @@ fn queued_completion_guards_recheck_buffer_and_transport_before_delivery() {
         let document = fixture
             .app
             .world()
-            .get::<crate::edit::document::Revision>(fixture.view)
+            .get::<Revision>(fixture.view)
             .unwrap()
             .identity;
         fixture.app.world_mut().commands().queue(GuardedResponse {
             origin,
-            event: crate::host::editing::document::InsertTextRequest {
+            event: InsertTextRequest {
                 entity: fixture.view,
                 document: Some(document),
                 text: "delivered".into(),
@@ -149,7 +156,7 @@ fn queued_completion_guards_recheck_buffer_and_transport_before_delivery() {
         });
         match changed {
             1 => {
-                crate::host::editor::Edit::get_mut(fixture.app.world_mut(), fixture.view)
+                Edit::get_mut(fixture.app.world_mut(), fixture.view)
                     .unwrap()
                     .core
                     .apply(crate::edit::EditCommand::InsertText("mine".into()));
@@ -162,7 +169,7 @@ fn queued_completion_guards_recheck_buffer_and_transport_before_delivery() {
             _ => {}
         }
         fixture.app.world_mut().flush();
-        let text = (crate::host::editor::Edit::read(fixture.app.world(), fixture.view)
+        let text = (Edit::read(fixture.app.world(), fixture.view)
             .unwrap()
             .core
             .buffer)
@@ -190,9 +197,8 @@ fn offered_commands_are_not_sent_after_edit_reopen_or_restart() {
         let owner = fixture.views[0];
         let path = fixture.roots[0].join("main.rs");
         let origin = {
-            let mut state = bevy_ecs::system::SystemState::<(Lookup, Query<SnapshotView>)>::new(
-                fixture.app.world_mut(),
-            );
+            let mut state =
+                SystemState::<(Lookup, Query<SnapshotView>)>::new(fixture.app.world_mut());
             let (lookup, views) = state.get_mut(fixture.app.world_mut()).unwrap();
             let row = views.get(owner).unwrap();
             let core = lookup.document(owner, &path).unwrap();
@@ -222,7 +228,7 @@ fn offered_commands_are_not_sent_after_edit_reopen_or_restart() {
         match change {
             0 => {}
             1 => {
-                crate::host::editor::Edit::get_mut(fixture.app.world_mut(), owner)
+                Edit::get_mut(fixture.app.world_mut(), owner)
                     .unwrap()
                     .core
                     .apply(crate::edit::EditCommand::InsertText("mine".into()));
@@ -251,7 +257,7 @@ fn offered_commands_are_not_sent_after_edit_reopen_or_restart() {
             fixture.message(0, "workspace/executeCommand", 1);
         } else {
             fixture.app.update();
-            let records = std::fs::read_to_string(fixture.roots[0].join("lsp-wire.jsonl")).unwrap();
+            let records = fs::read_to_string(fixture.roots[0].join("lsp-wire.jsonl")).unwrap();
             for record in records.lines() {
                 let value: serde_json::Value = serde_json::from_str(record).unwrap();
                 assert_ne!(value["method"], "workspace/executeCommand");
@@ -283,7 +289,7 @@ fn offered_edits_keep_their_origin_until_the_action_is_picked() {
         match change {
             0 => {}
             1 => {
-                crate::host::editor::Edit::get_mut(fixture.app.world_mut(), fixture.view)
+                Edit::get_mut(fixture.app.world_mut(), fixture.view)
                     .unwrap()
                     .core
                     .apply(crate::edit::EditCommand::InsertText("mine".into()));

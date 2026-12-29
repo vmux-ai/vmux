@@ -20,6 +20,7 @@ use vmux_contract::event::team::{
 };
 use vmux_contract::layout::space::{CurrentSpace, SpaceHierarchy};
 use vmux_contract::layout::stack::Stack;
+use vmux_contract::session::Session;
 use vmux_contract::team::Agent;
 use vmux_contract::{ProfileId, ProfileLabel};
 use vmux_ecs::{
@@ -113,7 +114,7 @@ fn open_request(
 fn member_focus_request(
     trigger: On<UiEvent<TeamMemberFocusRequest>>,
     agents: Query<Entity, With<Agent>>,
-    stacks: Query<(Entity, &EntityTarget<vmux_contract::session::Session>), With<Stack>>,
+    stacks: Query<(Entity, &EntityTarget<Session>), With<Stack>>,
     spaces: SpaceHierarchy,
     current_spaces: Query<Entity, With<CurrentSpace>>,
     mut commands: Commands,
