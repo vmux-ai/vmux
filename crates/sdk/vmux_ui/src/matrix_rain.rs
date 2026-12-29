@@ -29,20 +29,20 @@ pub fn MatrixRain(
 
             for index in 0..columns {
                 {
-                    let column = RainColumn::at(index, &words);
+                    let column = RainColumn::from((index, columns, words.as_slice()));
                     rsx! {
                         div {
                             key: "{index}",
                             class: "absolute top-0 whitespace-pre",
-                            style: "{column.style(columns)}",
+                            style: "{column.style}",
                             div {
                                 class: "absolute left-0 top-0 text-[var(--vmux-rain-trail)] [-webkit-mask-image:linear-gradient(to_bottom,transparent_0%,rgb(0_0_0/.08)_18%,rgb(0_0_0/.4)_65%,#000_100%)] [-webkit-mask-repeat:no-repeat] [-webkit-mask-size:100%_320px] [mask-image:linear-gradient(to_bottom,transparent_0%,rgb(0_0_0/.08)_18%,rgb(0_0_0/.4)_65%,#000_100%)] [mask-repeat:no-repeat] [mask-size:100%_320px] motion-reduce:!animate-none motion-reduce:opacity-[0.08] motion-reduce:[-webkit-mask-image:none] motion-reduce:[mask-image:none]",
-                                style: "{column.animation_style()}",
+                                style: "{column.animation_style}",
                                 "{column.glyphs}"
                             }
                             div {
                                 class: "absolute left-0 top-0 text-[var(--vmux-rain-head)] [text-shadow:0_0_8px_var(--vmux-rain-head)] [-webkit-mask-image:linear-gradient(to_bottom,transparent_0%,transparent_88%,#000_96%,transparent_100%)] [-webkit-mask-repeat:no-repeat] [-webkit-mask-size:100%_320px] [mask-image:linear-gradient(to_bottom,transparent_0%,transparent_88%,#000_96%,transparent_100%)] [mask-repeat:no-repeat] [mask-size:100%_320px] motion-reduce:hidden",
-                                style: "{column.animation_style()}",
+                                style: "{column.animation_style}",
                                 "{column.glyphs}"
                             }
                         }
@@ -88,18 +88,27 @@ pub fn MatrixLoader(
 }
 
 struct RainColumn {
-    index: usize,
     glyphs: String,
-    duration_seconds: f64,
-    delay_seconds: f64,
+    style: String,
+    animation_style: String,
 }
 
 impl RainColumn {
     const DEFAULT_COLUMNS: usize = 120;
     const COLUMN_GLYPHS: usize = 96;
     const GLYPHS: &'static str = "ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜﾝ0123456789";
+}
 
-    fn at(index: usize, words: &[Vec<char>]) -> Self {
+impl From<(usize, usize, &[Vec<char>])> for RainColumn {
+    fn from((index, columns, words): (usize, usize, &[Vec<char>])) -> Self {
+        let noise = |seed: usize| {
+            let mut x = (seed as u64)
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            x ^= x >> 33;
+            x = x.wrapping_mul(0xff51afd7ed558ccd);
+            x ^ (x >> 33)
+        };
         let glyphs: Vec<char> = Self::GLYPHS.chars().collect();
         let word = (!words.is_empty() && index % 7 == 3).then(|| &words[index % words.len()]);
         let mut column_glyphs = String::with_capacity(Self::COLUMN_GLYPHS * 2);
@@ -109,40 +118,21 @@ impl RainColumn {
             }
             let character = match word {
                 Some(word) => word[row % word.len()],
-                None => glyphs[Self::noise(index * 97 + row) as usize % glyphs.len()],
+                None => glyphs[noise(index * 97 + row) as usize % glyphs.len()],
             };
             column_glyphs.push(character);
         }
-        let duration_seconds = 5.0 + (Self::noise(index * 17) % 4500) as f64 / 1000.0;
-        let delay_seconds =
-            -((Self::noise(index * 31) % 10_000) as f64 / 10_000.0 * duration_seconds);
-        Self {
-            index,
-            glyphs: column_glyphs,
-            duration_seconds,
-            delay_seconds,
-        }
-    }
-
-    fn style(&self, columns: usize) -> String {
+        let duration_seconds = 5.0 + (noise(index * 17) % 4500) as f64 / 1000.0;
+        let delay_seconds = -((noise(index * 31) % 10_000) as f64 / 10_000.0 * duration_seconds);
         let columns = columns.max(1);
-        format!("left:{:.4}%;", self.index as f64 * 100.0 / columns as f64)
-    }
-
-    fn animation_style(&self) -> String {
-        format!(
-            "animation:vmux-rain-window {:.3}s linear {:.3}s infinite both;",
-            self.duration_seconds, self.delay_seconds
-        )
-    }
-
-    fn noise(seed: usize) -> u64 {
-        let mut x = (seed as u64)
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
-        x ^= x >> 33;
-        x = x.wrapping_mul(0xff51afd7ed558ccd);
-        x ^ (x >> 33)
+        Self {
+            glyphs: column_glyphs,
+            style: format!("left:{:.4}%;", index as f64 * 100.0 / columns as f64),
+            animation_style: format!(
+                "animation:vmux-rain-window {:.3}s linear {:.3}s infinite both;",
+                duration_seconds, delay_seconds
+            ),
+        }
     }
 }
 
@@ -177,7 +167,7 @@ mod tests {
     #[test]
     fn a_woven_column_reads_as_the_word_it_was_given() {
         let words = vec!["CLAUDE".chars().collect::<Vec<_>>()];
-        let column = RainColumn::at(3, &words);
+        let column = RainColumn::from((3, RainColumn::DEFAULT_COLUMNS, words.as_slice()));
 
         let shown: String = column
             .glyphs
@@ -190,10 +180,10 @@ mod tests {
 
     #[test]
     fn adjacent_columns_do_not_share_a_fall() {
-        let first = RainColumn::at(10, &[]);
-        let second = RainColumn::at(11, &[]);
+        let first = RainColumn::from((10, RainColumn::DEFAULT_COLUMNS, [].as_slice()));
+        let second = RainColumn::from((11, RainColumn::DEFAULT_COLUMNS, [].as_slice()));
 
-        assert_ne!(first.animation_style(), second.animation_style());
+        assert_ne!(first.animation_style, second.animation_style);
         assert_ne!(first.glyphs, second.glyphs);
     }
 

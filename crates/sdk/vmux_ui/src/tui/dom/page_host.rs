@@ -1,6 +1,5 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::mem;
 use std::rc::Rc;
 
 use crate::transport::{BytesListener, HostBinding, HostEffect, PageHost};
@@ -51,20 +50,20 @@ pub enum TuiEffect {
 }
 
 #[derive(Default)]
-struct PageHostState {
-    outbound: Vec<(String, Vec<u8>)>,
-    listeners: HashMap<String, Vec<BytesListener>>,
-    effects: Vec<TuiEffect>,
-    navigation_revision: u64,
+pub(super) struct PageHostState {
+    pub(super) outbound: Vec<(String, Vec<u8>)>,
+    pub(super) listeners: HashMap<String, Vec<BytesListener>>,
+    pub(super) effects: Vec<TuiEffect>,
+    pub(super) navigation_revision: u64,
 }
 
 #[derive(Default)]
 pub struct TuiPageHost {
-    state: RefCell<PageHostState>,
+    pub(super) state: RefCell<PageHostState>,
 }
 
-impl TuiPageHost {
-    pub fn new(navigation_revision: u64) -> Self {
+impl From<u64> for TuiPageHost {
+    fn from(navigation_revision: u64) -> Self {
         Self {
             state: RefCell::new(PageHostState {
                 navigation_revision,
@@ -72,46 +71,15 @@ impl TuiPageHost {
             }),
         }
     }
+}
 
+impl TuiPageHost {
     pub fn set_navigation_revision(&self, revision: u64) {
         self.state.borrow_mut().navigation_revision = revision;
     }
 
-    pub fn deliver(&self, id: &str, bytes: &[u8]) -> bool {
-        let mut listeners = {
-            let mut state = self.state.borrow_mut();
-            let Some(entries) = state.listeners.get_mut(id) else {
-                return false;
-            };
-            mem::take(entries)
-        };
-        let mut delivered = false;
-        let mut retained = Vec::with_capacity(listeners.len());
-        for mut listener in listeners.drain(..) {
-            delivered = true;
-            if listener(bytes) {
-                retained.push(listener);
-            }
-        }
-        if !retained.is_empty() {
-            let mut state = self.state.borrow_mut();
-            let slot = state.listeners.entry(id.to_string()).or_default();
-            retained.append(slot);
-            *slot = retained;
-        }
-        delivered
-    }
-
-    pub fn drain_outbound(&self) -> Vec<(String, Vec<u8>)> {
-        mem::take(&mut self.state.borrow_mut().outbound)
-    }
-
     pub fn has_outbound(&self) -> bool {
         !self.state.borrow().outbound.is_empty()
-    }
-
-    pub fn drain_effects(&self) -> Vec<TuiEffect> {
-        mem::take(&mut self.state.borrow_mut().effects)
     }
 }
 

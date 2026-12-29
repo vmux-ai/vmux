@@ -63,6 +63,9 @@ impl<'a, T> DeferredSend<'a, T> {
     {
         let bytes = rkyv::to_bytes::<rancor::Error>(self.0)
             .map_err(|_| EventListenerError::SerializePayload)?;
-        HostBinding::with_current(|host| host.send_deferred(T::id(), &bytes))?
+        HostBinding::with_current(|host| match &host.send_deferred {
+            Some(handler) => handler(T::id(), &bytes),
+            None => (host.send)(T::id(), &bytes),
+        })?
     }
 }

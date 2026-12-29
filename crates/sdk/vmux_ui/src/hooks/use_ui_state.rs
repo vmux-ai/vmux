@@ -1,6 +1,6 @@
 use crate::listener_guard::GuardedListener;
-use crate::transport::HostBinding;
 use crate::transport::event_listener::send;
+use crate::transport::{HostBinding, HostPayload};
 use dioxus::core::{Runtime, current_scope_id};
 use dioxus::prelude::*;
 use rkyv::api::high::{HighDeserializer, HighValidator};
@@ -34,36 +34,8 @@ impl UiStateSnapshots {
         self.0.borrow_mut().values = values;
     }
 
-    fn initial<T: UiState + Default>(&self) -> T {
-        let snapshots = self.0.borrow();
-        if let Some(read) = snapshots.readers.get(&TypeId::of::<T>())
-            && let Some(value) = read()
-            && let Ok(value) = value.downcast::<T>()
-        {
-            return *value;
-        }
-        match snapshots
-            .values
-            .get(&TypeId::of::<T>())
-            .and_then(|value| value.downcast_ref::<T>())
-        {
-            Some(value) => value.clone(),
-            None => T::default(),
-        }
-    }
-
     pub fn finish_restore(&self) {
         self.0.borrow_mut().values.clear();
-    }
-
-    fn track<T: UiState>(&self, state: Signal<T>) {
-        self.0.borrow_mut().readers.insert(
-            TypeId::of::<T>(),
-            Box::new(move || {
-                let value = state.try_peek().ok()?.retained()?;
-                Some(Box::new(value) as Box<dyn Any>)
-            }),
-        );
     }
 }
 
@@ -96,6 +68,31 @@ impl<T> Clone for UiStateBinding<T> {
 
 impl<T> Copy for UiStateBinding<T> {}
 
+struct InitialState<T>(T);
+
+impl<T: UiState + Default> From<Option<&UiStateSnapshots>> for InitialState<T> {
+    fn from(snapshots: Option<&UiStateSnapshots>) -> Self {
+        let Some(snapshots) = snapshots else {
+            return Self(T::default());
+        };
+        let snapshots = snapshots.0.borrow();
+        if let Some(read) = snapshots.readers.get(&TypeId::of::<T>())
+            && let Some(value) = read()
+            && let Ok(value) = value.downcast::<T>()
+        {
+            return Self(*value);
+        }
+        Self(
+            snapshots
+                .values
+                .get(&TypeId::of::<T>())
+                .and_then(|value| value.downcast_ref::<T>())
+                .cloned()
+                .unwrap_or_default(),
+        )
+    }
+}
+
 pub fn use_ui_state<T>() -> UiStateBinding<T>
 where
     T: UiState + rkyv::Archive + Default + 'static,
@@ -111,13 +108,16 @@ where
     }
     let snapshots = try_consume_context::<UiStateSnapshots>();
     let initial = snapshots.clone();
-    let mut state = use_signal(move || match initial {
-        Some(snapshots) => snapshots.initial::<T>(),
-        None => T::default(),
-    });
+    let mut state = use_signal(move || InitialState::<T>::from(initial.as_ref()).0);
     use_hook(move || {
         if let Some(snapshots) = snapshots {
-            snapshots.track(state);
+            snapshots.0.borrow_mut().readers.insert(
+                TypeId::of::<T>(),
+                Box::new(move || {
+                    let value = state.try_peek().ok()?.retained()?;
+                    Some(Box::new(value) as Box<dyn Any>)
+                }),
+            );
         }
     });
     let listener = use_hook(|| {
@@ -142,11 +142,31 @@ where
             return;
         };
         let scope = current_scope_id();
+        let typed_listener = listener.clone();
+        let typed_runtime = runtime.clone();
         match HostBinding::with_current(|host| {
-            host.listen_state::<T, _>(move |frame| {
-                let listener = listener.clone();
-                runtime.in_scope(scope, || listener.call(frame))
-            })
+            if let Some(handler) = &host.listen_typed {
+                let _ = handler(
+                    T::id(),
+                    Box::new(move |value| {
+                        value
+                            .downcast_ref::<UiStateFrame<T, T::Update>>()
+                            .is_none_or(|frame| {
+                                typed_runtime.in_scope(scope, || typed_listener.call(frame.clone()))
+                            })
+                    }),
+                )?;
+            }
+            host.listen(
+                T::id(),
+                Box::new(move |bytes| {
+                    HostPayload::try_from(bytes)
+                        .ok()
+                        .is_none_or(|HostPayload(frame)| {
+                            runtime.in_scope(scope, || listener.call(frame))
+                        })
+                }),
+            )
         })
         .and_then(|result| result)
         {

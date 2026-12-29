@@ -31,29 +31,31 @@ pub struct FaviconSource(());
 
 struct ParsedAuthority<'a>(&'a str);
 
-impl<'a> ParsedAuthority<'a> {
-    fn host(&self) -> Option<&'a str> {
-        let authority = self.0.split(['/', '?', '#', '\\']).next()?;
+impl<'a> TryFrom<ParsedAuthority<'a>> for &'a str {
+    type Error = ();
+
+    fn try_from(value: ParsedAuthority<'a>) -> Result<Self, Self::Error> {
+        let authority = value.0.split(['/', '?', '#', '\\']).next().ok_or(())?;
         let host_port = authority
             .rsplit_once('@')
             .map_or(authority, |(_, host)| host);
         if let Some(bracketed) = host_port.strip_prefix('[') {
-            let (inner, tail) = bracketed.split_once(']')?;
+            let (inner, tail) = bracketed.split_once(']').ok_or(())?;
             if let Some(port) = tail.strip_prefix(':') {
                 if !port.bytes().all(|byte| byte.is_ascii_digit()) {
-                    return None;
+                    return Err(());
                 }
             } else if !tail.is_empty() {
-                return None;
+                return Err(());
             }
             if inner.is_empty()
                 || !inner
                     .bytes()
                     .all(|byte| byte.is_ascii_hexdigit() || byte == b':' || byte == b'.')
             {
-                return None;
+                return Err(());
             }
-            return host_port.get(..inner.len() + 2);
+            return host_port.get(..inner.len() + 2).ok_or(());
         }
         let (host, port) = match host_port.split_once(':') {
             Some((host, port)) => (host, Some(port)),
@@ -62,7 +64,7 @@ impl<'a> ParsedAuthority<'a> {
         if let Some(port) = port
             && !port.bytes().all(|byte| byte.is_ascii_digit())
         {
-            return None;
+            return Err(());
         }
         let valid = !host.is_empty()
             && host.chars().all(|ch| {
@@ -91,7 +93,7 @@ impl<'a> ParsedAuthority<'a> {
                             | '^'
                     )
             });
-        valid.then_some(host)
+        valid.then_some(host).ok_or(())
     }
 }
 
@@ -138,9 +140,11 @@ impl TryFrom<PublicDnsHost<'_>> for String {
 
 struct FaviconUrl<'a>(&'a str);
 
-impl<'a> FaviconUrl<'a> {
-    fn host(&self) -> Option<&'a str> {
-        let source = self.0.trim();
+impl<'a> TryFrom<FaviconUrl<'a>> for &'a str {
+    type Error = ();
+
+    fn try_from(value: FaviconUrl<'a>) -> Result<Self, Self::Error> {
+        let source = value.0.trim();
         let rest = source
             .split_at_checked(8)
             .filter(|(prefix, _)| prefix.eq_ignore_ascii_case("https://"))
@@ -150,13 +154,18 @@ impl<'a> FaviconUrl<'a> {
                     .split_at_checked(7)
                     .filter(|(prefix, _)| prefix.eq_ignore_ascii_case("http://"))
                     .map(|(_, rest)| rest)
-            })?;
-        ParsedAuthority(rest).host()
+            })
+            .ok_or(())?;
+        <&'a str>::try_from(ParsedAuthority(rest))
     }
+}
 
-    fn vmux(&self) -> Option<String> {
-        let (scheme, rest) = self.0.trim().split_once("://")?;
-        let scheme_lower = String::try_from(CustomScheme(scheme)).ok()?;
+impl TryFrom<FaviconUrl<'_>> for String {
+    type Error = ();
+
+    fn try_from(value: FaviconUrl<'_>) -> Result<Self, Self::Error> {
+        let (scheme, rest) = value.0.trim().split_once("://").ok_or(())?;
+        let scheme_lower = Self::try_from(CustomScheme(scheme))?;
         let host = rest
             .split(['/', '?', '#'])
             .next()
@@ -165,58 +174,62 @@ impl<'a> FaviconUrl<'a> {
                     && host
                         .bytes()
                         .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-            })?
+            })
+            .ok_or(())?
             .to_ascii_lowercase();
-        Some(format!(
+        Ok(format!(
             "{scheme_lower}://{host}/assets/favicons/{host}.svg"
         ))
     }
+}
 
-    fn proxy_external_url(trimmed: &str, app_scheme: &str) -> Option<String> {
-        let scheme = String::try_from(CustomScheme(app_scheme)).ok()?;
-        let raw_host = (trimmed.len() <= MAX_EXTERNAL_FAVICON_URL_BYTES)
-            .then(|| FaviconUrl(trimmed).host())??;
-        let _ = String::try_from(PublicDnsHost(raw_host)).ok()?;
-        Some(format!(
-            "{scheme}://favicon/url/{}",
-            URL_SAFE_NO_PAD.encode(trimmed.as_bytes())
-        ))
-    }
+struct ResolvedFavicon(String);
 
-    fn resolve(&self, favicon_url: &str, app_scheme: &str) -> Option<String> {
+impl TryFrom<(FaviconUrl<'_>, &str, &str)> for ResolvedFavicon {
+    type Error = ();
+
+    fn try_from((page, favicon_url, app_scheme): (FaviconUrl<'_>, &str, &str)) -> Result<Self, ()> {
         let effective_scheme = String::try_from(CustomScheme(app_scheme))
             .ok()
             .or_else(|| {
-                let (scheme, _) = self.0.trim().split_once("://")?;
+                let (scheme, _) = page.0.trim().split_once("://")?;
                 String::try_from(CustomScheme(scheme)).ok()
             })
             .unwrap_or_default();
         let trimmed = favicon_url.trim();
         if !trimmed.is_empty() && !trimmed.chars().any(char::is_control) {
             if let Some(logo) = Logo::from_registry(trimmed) {
-                return Some(logo.source());
+                return Ok(Self(logo.source()));
             }
             let lower = trimmed.to_ascii_lowercase();
             let custom_icon_scheme = lower
                 .split_once("://")
                 .is_some_and(|(scheme, _)| String::try_from(CustomScheme(scheme)).is_ok());
             if custom_icon_scheme || lower.starts_with("data:image/") {
-                return Some(trimmed.to_string());
+                return Ok(Self(trimmed.to_string()));
             }
             if (lower.starts_with("https://") || lower.starts_with("http://"))
-                && let Some(proxied) = Self::proxy_external_url(trimmed, &effective_scheme)
+                && trimmed.len() <= MAX_EXTERNAL_FAVICON_URL_BYTES
+                && let Ok(scheme) = String::try_from(CustomScheme(&effective_scheme))
+                && let Ok(raw_host) = <&str>::try_from(FaviconUrl(trimmed))
+                && String::try_from(PublicDnsHost(raw_host)).is_ok()
             {
-                return Some(proxied);
+                return Ok(Self(format!(
+                    "{scheme}://favicon/url/{}",
+                    URL_SAFE_NO_PAD.encode(trimmed.as_bytes())
+                )));
             }
         }
-        if let Some(favicon) = self.vmux() {
-            return Some(favicon);
+        if let Ok(favicon) = String::try_from(FaviconUrl(page.0)) {
+            return Ok(Self(favicon));
         }
         if effective_scheme.is_empty() {
-            return None;
+            return Err(());
         }
-        let host = String::try_from(PublicDnsHost(self.host()?)).ok()?;
-        Some(format!("{effective_scheme}://favicon/host/{host}.png"))
+        let host = String::try_from(PublicDnsHost(<&str>::try_from(page)?))?;
+        Ok(Self(format!(
+            "{effective_scheme}://favicon/host/{host}.png"
+        )))
     }
 }
 
@@ -245,14 +258,17 @@ impl FaviconSource {
         if !(lower.starts_with("https://") || lower.starts_with("http://")) {
             return None;
         }
-        let host = FaviconUrl(&raw).host()?.to_ascii_lowercase();
+        let host = <&str>::try_from(FaviconUrl(&raw))
+            .ok()?
+            .to_ascii_lowercase();
         if String::try_from(PublicDnsHost(&host)).is_err() {
             return None;
         }
         Some(raw)
     }
+
     pub fn host(page_url: &str) -> Option<&str> {
-        FaviconUrl(page_url).host()
+        <&str>::try_from(FaviconUrl(page_url)).ok()
     }
 
     pub fn agent(agent_id: &str) -> Option<String> {
@@ -270,20 +286,14 @@ impl FaviconSource {
             && source.ends_with(".svg")
     }
 
-    pub fn connector(id: &str) -> Option<&'static str> {
-        match id {
-            "github" => Some("https://github.com"),
-            "linear" => Some("https://linear.app"),
-            _ => None,
-        }
-    }
-
     pub fn vmux(url: &str) -> Option<String> {
-        FaviconUrl(url).vmux()
+        String::try_from(FaviconUrl(url)).ok()
     }
 
     pub fn resolve(favicon_url: &str, url: &str, app_scheme: &str) -> Option<String> {
-        FaviconUrl(url).resolve(favicon_url, app_scheme)
+        ResolvedFavicon::try_from((FaviconUrl(url), favicon_url, app_scheme))
+            .ok()
+            .map(|resolved| resolved.0)
     }
 }
 

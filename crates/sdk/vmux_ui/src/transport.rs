@@ -1,5 +1,4 @@
 use std::any::Any;
-use std::cell::RefCell;
 use std::future::{Future, ready};
 use std::mem;
 use std::pin::Pin;
@@ -161,52 +160,8 @@ impl PageHost {
         (self.send)(id, bytes)
     }
 
-    pub fn send_deferred(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
-        match &self.send_deferred {
-            Some(handler) => handler(id, bytes),
-            None => (self.send)(id, bytes),
-        }
-    }
-
-    pub fn navigation_revision(&self) -> u64 {
-        self.navigation_revision
-            .as_ref()
-            .map_or(0, |handler| handler())
-    }
-
     pub fn listen(&self, id: &str, on_bytes: BytesListener) -> Result<(), EventListenerError> {
         (self.listen)(id, on_bytes)
-    }
-
-    pub fn listen_typed(
-        &self,
-        id: &str,
-        on_value: TypedListener,
-    ) -> Result<bool, EventListenerError> {
-        match &self.listen_typed {
-            Some(handler) => handler(id, on_value),
-            None => Ok(false),
-        }
-    }
-
-    pub fn effect(&self, effect: HostEffect) {
-        if let Some(handler) = &self.effect {
-            handler(effect);
-        }
-    }
-
-    pub fn measure(&self, query: HostMeasurement) -> TextOffsetAnswer {
-        match &self.measure {
-            Some(handler) => handler(query),
-            None => Box::pin(ready(None)),
-        }
-    }
-
-    pub fn watch_dismiss(&self, watch: DismissWatch) -> DismissAnswer {
-        match &self.watch_dismiss {
-            Some(handler) => handler(watch),
-            None => Box::pin(ready(false)),
-        }
     }
 
     pub fn event_field_selection(&self, element_id: &str) -> (usize, usize) {
@@ -224,38 +179,6 @@ impl PageHost {
     pub fn resolves_keys(&self) -> bool {
         self.resolves_keys
     }
-
-    pub(crate) fn listen_state<T, F>(&self, on_event: F) -> Result<(), EventListenerError>
-    where
-        T: vmux_api::UiState + rkyv::Archive + 'static,
-        T::Archived: rkyv::Deserialize<T, HighDeserializer<rancor::Error>>
-            + for<'a> CheckBytes<HighValidator<'a, rancor::Error>>,
-        vmux_api::UiStateFrame<T, T::Update>: rkyv::Archive + Clone + 'static,
-        <vmux_api::UiStateFrame<T, T::Update> as rkyv::Archive>::Archived: rkyv::Deserialize<vmux_api::UiStateFrame<T, T::Update>, HighDeserializer<rancor::Error>>
-            + for<'a> CheckBytes<HighValidator<'a, rancor::Error>>,
-        F: FnMut(vmux_api::UiStateFrame<T, T::Update>) -> bool + 'static,
-    {
-        let on_event = Rc::new(RefCell::new(on_event));
-        let typed = Rc::clone(&on_event);
-        let _ = self.listen_typed(
-            T::id(),
-            Box::new(move |value| {
-                value
-                    .downcast_ref::<vmux_api::UiStateFrame<T, T::Update>>()
-                    .and_then(|msg| typed.try_borrow_mut().ok().map(|mut f| f(msg.clone())))
-                    .unwrap_or(true)
-            }),
-        )?;
-        self.listen(
-            T::id(),
-            Box::new(move |bytes| {
-                HostPayload::try_from(bytes)
-                    .ok()
-                    .and_then(|HostPayload(msg)| on_event.try_borrow_mut().ok().map(|mut f| f(msg)))
-                    .unwrap_or(true)
-            }),
-        )
-    }
 }
 
 #[derive(Clone)]
@@ -271,7 +194,10 @@ impl HostBinding {
     }
 
     pub fn navigation_revision(&self) -> u64 {
-        self.0.navigation_revision()
+        self.0
+            .navigation_revision
+            .as_ref()
+            .map_or(0, |handler| handler())
     }
 
     pub fn current() -> Option<Self> {
@@ -288,7 +214,11 @@ impl HostBinding {
     }
 
     pub(crate) fn emit_effect(effect: HostEffect) {
-        let _ = Self::with_current(|host| host.effect(effect));
+        let _ = Self::with_current(|host| {
+            if let Some(handler) = &host.effect {
+                handler(effect);
+            }
+        });
     }
 
     pub(crate) fn run_script(script: String) {
@@ -301,30 +231,37 @@ impl HostBinding {
         });
     }
 
-    pub(crate) fn watch_dismiss(watch: DismissWatch) -> DismissAnswer {
-        Self::with_current(|host| host.watch_dismiss(watch))
-            .unwrap_or_else(|_| Box::pin(ready(false)))
-    }
-
     pub(crate) fn watch_window_dismiss() -> DismissAnswer {
-        Self::watch_dismiss(DismissWatch::Window)
+        Self::with_current(|host| match &host.watch_dismiss {
+            Some(handler) => handler(DismissWatch::Window),
+            None => Box::pin(ready(false)),
+        })
+        .unwrap_or_else(|_| Box::pin(ready(false)))
     }
 
     pub(crate) fn watch_outside_dismiss(
         element_id: &str,
         open_attribute: Option<&str>,
     ) -> DismissAnswer {
-        Self::watch_dismiss(DismissWatch::Outside {
-            element: element_id.to_string(),
-            open_attribute: open_attribute.map(str::to_string),
+        Self::with_current(|host| match &host.watch_dismiss {
+            Some(handler) => handler(DismissWatch::Outside {
+                element: element_id.to_string(),
+                open_attribute: open_attribute.map(str::to_string),
+            }),
+            None => Box::pin(ready(false)),
         })
+        .unwrap_or_else(|_| Box::pin(ready(false)))
     }
 
     pub(crate) fn watch_dropdown_dismiss(popup_id: &str, activation: u64) -> DismissAnswer {
-        Self::watch_dismiss(DismissWatch::Dropdown {
-            popup: popup_id.to_string(),
-            activation,
+        Self::with_current(|host| match &host.watch_dismiss {
+            Some(handler) => handler(DismissWatch::Dropdown {
+                popup: popup_id.to_string(),
+                activation,
+            }),
+            None => Box::pin(ready(false)),
         })
+        .unwrap_or_else(|_| Box::pin(ready(false)))
     }
 
     pub(crate) fn show_element_popover(element_id: &str) {
@@ -365,10 +302,30 @@ pub mod bin_ipc_envelope;
 pub mod event_listener;
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+    use std::pin::pin;
+    use std::task::{Context, Waker};
+
     use dioxus::core::{ScopeId, VirtualDom};
-    use dioxus::prelude::VNode;
+    use dioxus::prelude::*;
 
     use super::*;
+
+    fn pump(dom: &mut VirtualDom) -> String {
+        for _ in 0..4 {
+            let mut context = Context::from_waker(Waker::noop());
+            let _ = pin!(dom.wait_for_work()).poll(&mut context);
+            dom.render_immediate_to_vec();
+        }
+        dioxus_ssr::render(dom)
+    }
+
+    #[component]
+    fn SnapshotListener() -> Element {
+        let binding = crate::hooks::use_ui_state::<SnapshotState>();
+        let value = binding.state.read().value;
+        rsx! { span { "value={value}" } }
+    }
 
     fn with_host<R>(host: HostBinding, run: impl FnOnce() -> R) -> R {
         let dom = VirtualDom::new(VNode::empty);
@@ -485,18 +442,11 @@ mod tests {
     #[test]
     fn mobile_state_emit_reaches_the_shared_state_listener() {
         let host = Rc::new(LoopbackHost::default());
-        let seen = Rc::new(RefCell::new(Vec::new()));
-        let sink = seen.clone();
-        with_host(host.binding(), || {
-            HostBinding::with_current(|host| {
-                host.listen_state::<SnapshotState, _>(move |frame| {
-                    sink.borrow_mut().push(frame);
-                    true
-                })
-            })
-            .unwrap()
-            .unwrap();
-        });
+        let mut dom = VirtualDom::new(SnapshotListener);
+        dom.provide_root_context(host.binding());
+        dom.rebuild_to_vec();
+        pump(&mut dom);
+
         let frame = vmux_api::UiStateFrame::<
             SnapshotState,
             <SnapshotState as vmux_api::UiState>::Update,
@@ -506,27 +456,17 @@ mod tests {
         host.send(<SnapshotState as vmux_api::BinEvent>::id(), &bytes)
             .unwrap();
 
-        assert_eq!(
-            *seen.borrow(),
-            vec![vmux_api::UiStateFrame::Snapshot(SnapshotState { value: 7 })]
-        );
+        assert!(pump(&mut dom).contains("value=7"));
     }
 
     #[test]
     fn typed_state_emit_delivers_directly_without_bytes() {
         let host = Rc::new(LoopbackHost::default());
-        let seen = Rc::new(RefCell::new(Vec::new()));
-        let sink = seen.clone();
-        with_host(host.binding(), || {
-            HostBinding::with_current(|host| {
-                host.listen_state::<SnapshotState, _>(move |frame| {
-                    sink.borrow_mut().push(frame);
-                    true
-                })
-            })
-            .unwrap()
-            .unwrap();
-        });
+        let mut dom = VirtualDom::new(SnapshotListener);
+        dom.provide_root_context(host.binding());
+        dom.rebuild_to_vec();
+        pump(&mut dom);
+
         let frame = vmux_api::UiStateFrame::<
             SnapshotState,
             <SnapshotState as vmux_api::UiState>::Update,
@@ -534,7 +474,7 @@ mod tests {
 
         host.send_typed(<SnapshotState as vmux_api::BinEvent>::id(), &frame);
 
-        assert_eq!(*seen.borrow(), vec![frame]);
+        assert!(pump(&mut dom).contains("value=42"));
     }
 
     #[derive(Default)]

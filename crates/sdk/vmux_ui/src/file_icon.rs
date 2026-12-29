@@ -221,9 +221,13 @@ impl Logo {
         path: "M21.678.521c-1.032-.92-2.28-.55-3.513.544a8.71 8.71 0 0 0-.547.535c-2.109 2.237-4.066 6.38-4.674 9.544.237.48.422 1.093.544 1.561a13.044 13.044 0 0 1 .164.703s-.019-.071-.096-.296l-.05-.146a1.689 1.689 0 0 0-.033-.08c-.138-.32-.518-.995-.686-1.289-.143.423-.27.818-.376 1.176.484.884.778 2.4.778 2.4s-.025-.099-.147-.442c-.107-.303-.644-1.244-.772-1.464-.217.804-.304 1.346-.226 1.478.152.256.296.698.422 1.186.286 1.1.485 2.44.485 2.44l.017.224a22.41 22.41 0 0 0 .056 2.748c.095 1.146.273 2.13.5 2.657l.155-.084c-.334-1.038-.47-2.399-.41-3.967.09-2.398.642-5.29 1.661-8.304 1.723-4.55 4.113-8.201 6.3-9.945-1.993 1.8-4.692 7.63-5.5 9.788-.904 2.416-1.545 4.684-1.931 6.857.666-2.037 2.821-2.912 2.821-2.912s1.057-1.304 2.292-3.166c-.74.169-1.955.458-2.362.629-.6.251-.762.337-.762.337s1.945-1.184 3.613-1.72C21.695 7.9 24.195 2.767 21.678.521m-18.573.543A1.842 1.842 0 0 0 1.27 2.9v16.608a1.84 1.84 0 0 0 1.835 1.834h9.418a22.953 22.953 0 0 1-.052-2.707c-.006-.062-.011-.141-.016-.2a27.01 27.01 0 0 0-.473-2.378c-.121-.47-.275-.898-.369-1.057-.116-.197-.098-.31-.097-.432 0-.12.015-.245.037-.386a9.98 9.98 0 0 1 .234-1.045l.217-.028c-.017-.035-.014-.065-.031-.097l-.041-.381a32.8 32.8 0 0 1 .382-1.194l.2-.019c-.008-.016-.01-.038-.018-.053l-.043-.316c.63-3.28 2.587-7.443 4.8-9.791.066-.069.133-.128.198-.194Z",
         colour: "#DAD8D8",
     };
+}
 
-    pub fn for_extension(extension: &str) -> Option<Self> {
-        Some(match extension {
+impl TryFrom<&str> for Logo {
+    type Error = ();
+
+    fn try_from(extension: &str) -> Result<Self, Self::Error> {
+        Ok(match extension {
             "rs" => Self::RUST,
             "ts" | "mts" | "cts" => Self::TYPESCRIPT,
             "tsx" | "jsx" => Self::REACT,
@@ -278,7 +282,7 @@ impl Logo {
             "ps1" | "psm1" | "psd1" => Self::POWERSHELL,
             "groovy" => Self::GROOVY,
             "db" | "sqlite" | "sqlite3" => Self::SQLITE,
-            _ => return None,
+            _ => return Err(()),
         })
     }
 }
@@ -286,12 +290,12 @@ impl Logo {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct FilePath<'a>(pub &'a str);
 
-impl<'a> FilePath<'a> {
-    pub fn name(self) -> &'a str {
-        let source = if self.0.contains("://") {
-            self.0.split(['?', '#']).next().unwrap_or(self.0)
+impl<'a> From<FilePath<'a>> for &'a str {
+    fn from(value: FilePath<'a>) -> Self {
+        let source = if value.0.contains("://") {
+            value.0.split(['?', '#']).next().unwrap_or(value.0)
         } else {
-            self.0
+            value.0
         };
         let path = source.trim_end_matches('/');
         match path.rsplit_once('/') {
@@ -299,14 +303,9 @@ impl<'a> FilePath<'a> {
             None => path,
         }
     }
+}
 
-    pub fn extension(self) -> String {
-        let Some((_, extension)) = self.name().rsplit_once('.') else {
-            return String::new();
-        };
-        extension.to_ascii_lowercase()
-    }
-
+impl FilePath<'_> {
     pub fn extension_label(self) -> String {
         let Some(extension) = Path::new(self.0).extension() else {
             return "FILE".to_string();
@@ -320,28 +319,27 @@ impl<'a> FilePath<'a> {
         extension.to_ascii_uppercase()
     }
 
-    pub fn is_image(self) -> bool {
-        matches!(
-            self.extension().as_str(),
-            "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "ico"
-        )
-    }
-
     pub fn icon(self, is_dir: bool) -> FileIcon {
         if is_dir {
             return FileIcon::Folder;
         }
-        if self.is_image() {
+        let name = <&str>::from(self);
+        let ext = name
+            .rsplit_once('.')
+            .map(|(_, extension)| extension.to_ascii_lowercase())
+            .unwrap_or_default();
+        if matches!(
+            ext.as_str(),
+            "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "ico"
+        ) {
             return FileIcon::Image;
         }
-        let name = self.name();
-        let ext = self.extension();
         let key = match name {
             "Dockerfile" => "dockerfile",
             "CMakeLists.txt" => "cmake",
             _ => ext.as_str(),
         };
-        if let Some(d) = Logo::for_extension(key) {
+        if let Ok(d) = Logo::try_from(key) {
             return FileIcon::Logo(d);
         }
         match ext.as_str() {
@@ -468,22 +466,28 @@ mod tests {
             FilePath("file:///work/Cargo.toml?raw=1#section").icon(false),
             FilePath("Cargo.toml").icon(false)
         );
-        assert_eq!(FilePath("/work/name#draft.md").name(), "name#draft.md");
+        assert_eq!(
+            <&str>::from(FilePath("/work/name#draft.md")),
+            "name#draft.md"
+        );
     }
 
     #[test]
-    fn ext_of_reads_last_segment_extension() {
-        assert_eq!(FilePath("file:///a/b/main.rs").extension(), "rs");
-        assert_eq!(FilePath("/x/Photo.PNG").extension(), "png");
-        assert_eq!(FilePath("/x/noext").extension(), "");
+    fn uppercase_image_and_extensionless_paths_resolve_cleanly() {
+        assert_eq!(
+            FilePath("file:///a/b/main.rs").icon(false),
+            FileIcon::Logo(Logo::try_from("rs").unwrap())
+        );
+        assert_eq!(FilePath("/x/Photo.PNG").icon(false), FileIcon::Image);
+        assert_eq!(FilePath("/x/noext").icon(false), FileIcon::File);
     }
 
     #[test]
     fn name_reads_a_directory_written_with_a_trailing_slash() {
-        assert_eq!(FilePath("/a/b/pages/").name(), "pages");
-        assert_eq!(FilePath("/a/b/pages").name(), "pages");
-        assert_eq!(FilePath("pages/").name(), "pages");
-        assert_eq!(FilePath("/").name(), "");
+        assert_eq!(<&str>::from(FilePath("/a/b/pages/")), "pages");
+        assert_eq!(<&str>::from(FilePath("/a/b/pages")), "pages");
+        assert_eq!(<&str>::from(FilePath("pages/")), "pages");
+        assert_eq!(<&str>::from(FilePath("/")), "");
     }
 
     #[test]
@@ -493,14 +497,13 @@ mod tests {
         assert_eq!(FilePath("Makefile").extension_label(), "FILE");
         assert_eq!(FilePath("trailing.").extension_label(), "FILE");
         assert_eq!(FilePath(".bashrc").extension_label(), "FILE");
-        assert_eq!(FilePath(".bashrc").extension(), "bashrc");
     }
 
     #[test]
     fn rust_file_uses_rust_logo() {
         assert_eq!(
             FilePath("file:///x/main.rs").icon(false),
-            FileIcon::Logo(Logo::for_extension("rs").unwrap())
+            FileIcon::Logo(Logo::try_from("rs").unwrap())
         );
     }
 
@@ -508,7 +511,7 @@ mod tests {
     fn dockerfile_by_name_uses_docker_logo() {
         assert_eq!(
             FilePath("/x/Dockerfile").icon(false),
-            FileIcon::Logo(Logo::for_extension("dockerfile").unwrap())
+            FileIcon::Logo(Logo::try_from("dockerfile").unwrap())
         );
     }
 
