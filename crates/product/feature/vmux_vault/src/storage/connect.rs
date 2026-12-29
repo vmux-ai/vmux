@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, ErrorKind, Read};
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::thread;
 use std::time::Duration;
 
@@ -8,7 +8,7 @@ use serde::Deserialize;
 use vmux_ecs::channel::ChannelSender;
 use vmux_job::process::{OwnedProcessGroup, OwnedProcessGroupIo};
 
-use super::repository::{GitHubCli, GitRepository};
+use super::repository::GitHubCli;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VaultRepository {
@@ -239,7 +239,7 @@ where
     fn try_from(mut connect: GitHubConnect<F, C>) -> Result<Self, Self::Error> {
         let has_saved_account =
             SavedGitHubAccount::try_from(&GitHubAccountQuery { host: connect.host })?.0;
-        let mut command = GitHubCli::command()?;
+        let mut command = Command::try_from(GitHubCli::try_from(())?)?;
         if has_saved_account {
             command.args([
                 "auth",
@@ -266,11 +266,20 @@ where
         if (connect.canceled)() {
             return Err("GitHub authorization canceled".to_string());
         }
-        let output = GitHubCli::command()?
+        let output = Command::try_from(GitHubCli::try_from(())?)?
             .args(["api", "user", "--jq", ".login"])
             .output()
             .map_err(|error| format!("failed to run gh: {error}"))?;
-        GitRepository::output_text(output)
+        let stdout = Self::from_utf8_lossy(&output.stdout).trim().to_string();
+        if output.status.success() {
+            return Ok(stdout);
+        }
+        let stderr = Self::from_utf8_lossy(&output.stderr).trim().to_string();
+        if stderr.is_empty() {
+            Err(stdout)
+        } else {
+            Err(stderr)
+        }
     }
 }
 
@@ -280,29 +289,45 @@ pub(super) struct GitHubAccountQuery {
 
 impl GitHubAccountQuery {
     const VIEWER_QUERY: &'static str = "query { viewer { login organizations(first: 100) { nodes { login viewerCanCreateRepositories } } } }";
+}
 
-    pub(super) fn github() -> Self {
+impl Default for GitHubAccountQuery {
+    fn default() -> Self {
         Self { host: "github.com" }
     }
+}
 
-    pub(super) fn identity_and_repositories(
-        &self,
-    ) -> Result<(String, Vec<String>, Vec<VaultRepository>), String> {
-        if !SavedGitHubAccount::try_from(self)?.0 {
+impl TryFrom<&GitHubAccountQuery> for (String, Vec<String>, Vec<VaultRepository>) {
+    type Error = String;
+
+    fn try_from(query: &GitHubAccountQuery) -> Result<Self, Self::Error> {
+        let output_text = |output: Output| -> Result<String, String> {
+            let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            if output.status.success() {
+                return Ok(stdout);
+            }
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            if stderr.is_empty() {
+                Err(stdout)
+            } else {
+                Err(stderr)
+            }
+        };
+        if !SavedGitHubAccount::try_from(query)?.0 {
             return Ok((String::new(), Vec::new(), Vec::new()));
         }
-        let mut command = GitHubCli::command()?;
+        let mut command = Command::try_from(GitHubCli::try_from(())?)?;
         command
             .args(["api", "graphql", "-f"])
-            .arg(format!("query={}", Self::VIEWER_QUERY));
+            .arg(format!("query={}", GitHubAccountQuery::VIEWER_QUERY));
         let output = command
             .output()
             .map_err(|error| format!("failed to run gh: {error}"))?;
-        let source = GitRepository::output_text(output)?;
+        let source = output_text(output)?;
         let GraphQlOwners { owner, owners } = GraphQlOwners::try_from(source.as_str())?;
         let mut repositories = Vec::new();
         for repository_owner in &owners {
-            let output = GitHubCli::command()?
+            let output = Command::try_from(GitHubCli::try_from(())?)?
                 .args([
                     "repo",
                     "list",
@@ -314,7 +339,7 @@ impl GitHubAccountQuery {
                 ])
                 .output()
                 .map_err(|error| format!("failed to run gh: {error}"))?;
-            let Ok(source) = GitRepository::output_text(output) else {
+            let Ok(source) = output_text(output) else {
                 continue;
             };
             repositories.extend(
@@ -343,7 +368,7 @@ impl TryFrom<&GitHubAccountQuery> for SavedGitHubAccount {
     type Error = String;
 
     fn try_from(query: &GitHubAccountQuery) -> Result<Self, Self::Error> {
-        let output = GitHubCli::command()?
+        let output = Command::try_from(GitHubCli::try_from(())?)?
             .args([
                 "auth",
                 "status",

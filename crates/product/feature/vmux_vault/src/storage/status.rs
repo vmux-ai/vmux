@@ -171,7 +171,9 @@ impl VaultStatus {
     ) -> Self {
         let mut status = Self::current(storage, keys);
         if !status.initialized || status.remote.is_empty() {
-            match GitHubAccountQuery::github().identity_and_repositories() {
+            match <(String, Vec<String>, Vec<VaultRepository>)>::try_from(
+                &GitHubAccountQuery::default(),
+            ) {
                 Ok((owner, owners, repositories)) => {
                     status.github_owner = owner;
                     status.github_owners = owners;

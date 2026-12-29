@@ -204,7 +204,10 @@ impl SnapshotPath<'_> {
             || path
                 .components()
                 .any(|component| !matches!(component, Component::Normal(_)))
-            || bool::from(ManagedPath(path))
+            || bool::from(ManagedPath {
+                path,
+                include_suffixes: false,
+            })
         {
             return Err("encrypted Vault contains an unsafe path".to_string());
         }

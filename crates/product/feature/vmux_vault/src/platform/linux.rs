@@ -96,12 +96,15 @@ impl<'a> TryFrom<(&str, &'a str)> for LinuxCredentialStore<'a> {
     type Error = String;
 
     fn try_from((service, vault_id): (&str, &'a str)) -> Result<Self, Self::Error> {
-        let target = VaultCredentialTarget::new(service, vault_id);
-        let account = target.target_name()?;
+        let target = VaultCredentialTarget {
+            service: service.to_string(),
+            vault_id: vault_id.to_string(),
+        };
+        let account = String::try_from(&target)?;
         let label = format!(
             "{} ({})",
             vmux_profile::Product::keychain_label(),
-            target.user_name()
+            target.vault_id.trim()
         );
         let keyring_target =
             LinuxKeyringTarget::new(service, account, label).map_err(|error| error.to_string())?;
@@ -170,9 +173,8 @@ impl TryFrom<(&VaultKeyContext, &str)> for VaultKeyRead {
         let raw = Option::<Zeroizing<Vec<u8>>>::try_from(&store)
             .map_err(|error| error.to_string())?
             .ok_or_else(|| LOCKED.to_string())?;
-        VaultKeyBlob::try_from(raw.as_slice())?
-            .key_for(store.vault_id)
-            .map(Self)
+        let blob = VaultKeyBlob::try_from(raw.as_slice())?;
+        Self::try_from((&blob, store.vault_id))
     }
 }
 
@@ -187,9 +189,8 @@ impl TryFrom<(&VaultKeyContext, &str)> for VaultKeyObserved {
             Err(error) if error.is_locked_or_unavailable() => return Ok(Self(None)),
             Err(error) => return Err(error.to_string()),
         };
-        VaultKeyBlob::try_from(raw.as_slice())?
-            .key_for(store.vault_id)
-            .map(|key| Self(Some(key)))
+        let blob = VaultKeyBlob::try_from(raw.as_slice())?;
+        VaultKeyRead::try_from((&blob, store.vault_id)).map(|key| Self(Some(key.0)))
     }
 }
 
@@ -210,7 +211,7 @@ impl TryFrom<(&VaultKeyContext, &str, &[u8])> for VaultKeyWritten {
 
     fn try_from((context, vault_id, key): (&VaultKeyContext, &str, &[u8])) -> Result<Self, String> {
         let store = LinuxCredentialStore::try_from((context.service.as_str(), vault_id))?;
-        let blob = VaultKeyBlob::new(store.vault_id, key)?;
+        let blob = VaultKeyBlob::try_from((store.vault_id, key))?;
         let encoded = Zeroizing::<Vec<u8>>::from(&blob);
         let created = Option::<Zeroizing<Vec<u8>>>::try_from(&store)
             .map_err(|error| error.to_string())?

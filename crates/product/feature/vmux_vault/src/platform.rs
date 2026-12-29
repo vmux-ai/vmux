@@ -200,8 +200,11 @@ mod tests {
 
     #[test]
     fn linux_vault_keyring_target_and_blob_round_trip_through_secret_text_codec() {
-        let target = VaultCredentialTarget::new("ai.vmux.safe-storage", "work.vault");
-        let account = target.target_name().unwrap();
+        let target = VaultCredentialTarget {
+            service: "ai.vmux.safe-storage".into(),
+            vault_id: "work.vault".into(),
+        };
+        let account = String::try_from(&target).unwrap();
         let keyring_target =
             LinuxKeyringTarget::new("ai.vmux.safe-storage", &account, "Vmux Safe Storage").unwrap();
         let store_cmd = keyring_target.store_command(LinuxKeyringBackend::SecretService);
@@ -210,15 +213,13 @@ mod tests {
         assert_eq!(store_cmd.args[5], account);
 
         let key = [0x9au8; 32];
-        let blob = VaultKeyBlob::new("work.vault", &key).unwrap();
+        let blob = VaultKeyBlob::try_from(("work.vault", key.as_slice())).unwrap();
         let encoded_blob = Zeroizing::<Vec<u8>>::from(&blob);
         let armored = LinuxSecretText::from(encoded_blob.as_slice());
         let decoded_blob =
             Zeroizing::<Vec<u8>>::from(LinuxSecretBytes::try_from(armored.as_str()).unwrap());
-        let recovered = VaultKeyBlob::try_from(decoded_blob.as_slice())
-            .unwrap()
-            .key_for("work.vault")
-            .unwrap();
+        let decoded = VaultKeyBlob::try_from(decoded_blob.as_slice()).unwrap();
+        let recovered = VaultKeyRead::try_from((&decoded, "work.vault")).unwrap().0;
         assert_eq!(recovered.as_slice(), &key);
     }
 }

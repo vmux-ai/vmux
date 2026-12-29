@@ -42,13 +42,6 @@ pub struct VaultStorage {
 }
 
 impl VaultStorage {
-    pub fn at(root: impl Into<PathBuf>, repository: impl Into<PathBuf>) -> Self {
-        Self {
-            root: root.into(),
-            repository: repository.into(),
-        }
-    }
-
     pub fn current() -> Self {
         let profile = vmux_profile::Paths::current();
         Self {
@@ -67,7 +60,11 @@ impl VaultStorage {
 
     pub fn manages(&self, path: &Path) -> bool {
         path.strip_prefix(&self.root).ok().is_some_and(|relative| {
-            !relative.as_os_str().is_empty() && !sync::ManagedPath(relative).ignored()
+            !relative.as_os_str().is_empty()
+                && !bool::from(sync::ManagedPath {
+                    path: relative,
+                    include_suffixes: true,
+                })
         })
     }
 

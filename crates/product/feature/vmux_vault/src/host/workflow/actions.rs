@@ -5,7 +5,7 @@ use vmux_ecs::UiEvent;
 use crate::state::{
     VaultChooseCloudFolderRequest, VaultConnectRequest, VaultConnectionProvider,
     VaultCreateCloudFolderRequest, VaultCreateRecoveryKeyRequest, VaultCreateRequest,
-    VaultOperation, VaultRecoveryConfirmationRequest, VaultRecoveryInputRequest,
+    VaultOperationState, VaultRecoveryConfirmationRequest, VaultRecoveryInputRequest,
     VaultUnlockRecoveryKeyRequest, VaultWorkflowConnectRequest, VaultWorkflowCreateRequest,
 };
 
@@ -35,7 +35,7 @@ fn create(
         .state
         .operation
         .as_ref()
-        .is_some_and(VaultOperation::is_pending)
+        .is_some_and(|op| !matches!(op.state, VaultOperationState::Completed(_)))
     {
         return;
     }
@@ -79,7 +79,7 @@ fn connect(
         .state
         .operation
         .as_ref()
-        .is_some_and(VaultOperation::is_pending)
+        .is_some_and(|op| !matches!(op.state, VaultOperationState::Completed(_)))
     {
         return;
     }
@@ -117,16 +117,22 @@ fn confirm_recovery(
         .state
         .recovery_confirmation
         .clone_from(&trigger.event().payload.value);
-    workflow.state.recovery_confirmation_complete =
-        super::WorkflowHelpers(&workflow.state.recovery_confirmation).recovery_key_complete();
-    workflow.state.recovery_confirmation_matches =
-        super::WorkflowHelpers(&subscriber.state.generated_recovery_key)
-            .recovery_keys_match(&workflow.state.recovery_confirmation);
+    let confirmation = String::try_from(super::WorkflowHelpers(
+        &workflow.state.recovery_confirmation,
+    ))
+    .ok();
+    workflow.state.recovery_confirmation_complete = confirmation.is_some();
+    workflow.state.recovery_confirmation_matches = confirmation.is_some()
+        && confirmation
+            == String::try_from(super::WorkflowHelpers(
+                &subscriber.state.generated_recovery_key,
+            ))
+            .ok();
     let pending = subscriber
         .state
         .operation
         .as_ref()
-        .is_some_and(VaultOperation::is_pending);
+        .is_some_and(|op| !matches!(op.state, VaultOperationState::Completed(_)));
     if !pending && workflow.state.recovery_confirmation_matches {
         commands.trigger(UiEvent {
             page: webview,
@@ -149,12 +155,12 @@ fn set_recovery_input(
         .recovery_input
         .clone_from(&trigger.event().payload.value);
     workflow.state.recovery_input_complete =
-        super::WorkflowHelpers(&workflow.state.recovery_input).recovery_key_complete();
+        String::try_from(super::WorkflowHelpers(&workflow.state.recovery_input)).is_ok();
     let pending = subscriber
         .state
         .operation
         .as_ref()
-        .is_some_and(VaultOperation::is_pending);
+        .is_some_and(|op| !matches!(op.state, VaultOperationState::Completed(_)));
     if !pending && workflow.state.recovery_input_complete {
         commands.trigger(UiEvent {
             page: webview,

@@ -33,6 +33,7 @@ pub(super) fn VaultPanel(
     recovery_upload_pending: bool,
 ) -> Element {
     let provider = workflow.provider;
+    let provider_name = provider.map(<&str>::from).unwrap_or_default();
     let owner_items = workflow
         .owners
         .iter()
@@ -149,8 +150,8 @@ pub(super) fn VaultPanel(
                                 } else {
                                     "grid h-11 w-11 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
                                 },
-                                title: option.name(),
-                                aria_label: option.name(),
+                                title: <&str>::from(option),
+                                aria_label: <&str>::from(option),
                                 onclick: move |_| {
                                     let _ = send(&VaultProviderSelectRequest { provider: option });
                                 },
@@ -161,7 +162,7 @@ pub(super) fn VaultPanel(
                     if let Some(provider) = provider {
                         if !workflow.authenticated {
                             div {
-                                key: "connect-{provider.name()}",
+                                key: "connect-{provider_name}",
                                 class: "flex min-h-52 flex-col items-center justify-center px-5 py-8 text-center transition-[opacity,transform] duration-300 ease-out starting:translate-y-2 starting:scale-[0.985] starting:opacity-0",
                                 div { class: "relative grid h-20 w-20 place-items-center",
                                     div { class: "relative grid h-16 w-16 place-items-center rounded-lg bg-foreground/[0.055] text-foreground",
@@ -175,7 +176,7 @@ pub(super) fn VaultPanel(
                                         {translate("vault-not-connected")}
                                     }
                                 }
-                                if provider.is_github() && !workflow.github_device_code.is_empty() {
+                                if provider == VaultConnectionProvider::Github && !workflow.github_device_code.is_empty() {
                                     CopyButton {
                                         text: workflow.github_device_code.clone(),
                                         label: translate("common-copy"),
@@ -211,13 +212,13 @@ pub(super) fn VaultPanel(
                             }
                         } else {
                             div {
-                                key: "destination-{provider.name()}",
+                                key: "destination-{provider_name}",
                                 class: "pt-5 transition-[opacity,transform] duration-300 ease-out starting:translate-y-2 starting:scale-[0.985] starting:opacity-0",
                                 div { class: "flex items-center justify-center gap-2 text-xs text-success",
                                     span { class: "grid h-5 w-5 place-items-center rounded-full bg-success/15",
                                         LineIconView { icon: LineIcon::Check, class: "h-3 w-3".to_string() }
                                     }
-                                    if provider.is_github() {
+                                    if provider == VaultConnectionProvider::Github {
                                         {translate_with(
                                             "vault-connected-as",
                                             &[("name", TranslationValue::String(&vault.github_owner))],

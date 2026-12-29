@@ -85,10 +85,6 @@ impl VaultOperation {
         }
     }
 
-    pub fn is_pending(&self) -> bool {
-        !matches!(self.state, VaultOperationState::Completed(_))
-    }
-
     pub fn completion(&self) -> Option<&VaultCompletion> {
         let VaultOperationState::Completed(completion) = &self.state else {
             return None;
@@ -130,18 +126,16 @@ impl VaultConnectionProvider {
         Self::Dropbox,
         Self::OneDrive,
     ];
+}
 
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Github => "GitHub",
-            Self::GoogleDrive => "Google Drive",
-            Self::Dropbox => "Dropbox",
-            Self::OneDrive => "OneDrive",
+impl From<VaultConnectionProvider> for &'static str {
+    fn from(provider: VaultConnectionProvider) -> Self {
+        match provider {
+            VaultConnectionProvider::Github => "GitHub",
+            VaultConnectionProvider::GoogleDrive => "Google Drive",
+            VaultConnectionProvider::Dropbox => "Dropbox",
+            VaultConnectionProvider::OneDrive => "OneDrive",
         }
-    }
-
-    pub fn is_github(self) -> bool {
-        self == Self::Github
     }
 }
 

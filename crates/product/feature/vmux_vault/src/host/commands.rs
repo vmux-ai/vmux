@@ -5,7 +5,7 @@ use vmux_feature::command::{CommandBindingPlugin, CommandDispatch};
 
 use crate::state::{
     VaultDestination, VaultDestinationSelectRequest, VaultGenerateRecoveryKeyRequest,
-    VaultOperation, VaultRefreshRequest, VaultSyncRequest,
+    VaultOperationState, VaultRefreshRequest, VaultSyncRequest,
 };
 
 use super::{VaultSubscriber, VaultWorkflow};
@@ -84,7 +84,7 @@ fn sync(
         .state
         .operation
         .as_ref()
-        .is_some_and(VaultOperation::is_pending);
+        .is_some_and(|op| !matches!(op.state, VaultOperationState::Completed(_)));
     if !workflow.state.connected || pending {
         return;
     }
@@ -111,7 +111,7 @@ fn generate_recovery_key(
         .state
         .operation
         .as_ref()
-        .is_some_and(VaultOperation::is_pending);
+        .is_some_and(|op| !matches!(op.state, VaultOperationState::Completed(_)));
     let vault = &subscriber.state.vault;
     if !vault.unlocked
         || vault.recovery_enabled

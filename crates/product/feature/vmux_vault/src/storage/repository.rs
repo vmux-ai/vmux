@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Command;
 use std::str;
 
 use vmux_job::process::GitEnv;
@@ -226,21 +226,6 @@ impl TryFrom<EncryptedWorktree<'_>> for () {
     }
 }
 
-impl GitRepository {
-    pub(super) fn output_text(output: Output) -> Result<String, String> {
-        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        if output.status.success() {
-            return Ok(stdout);
-        }
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        if stderr.is_empty() {
-            Err(stdout)
-        } else {
-            Err(stderr)
-        }
-    }
-}
-
 impl TryFrom<GitRepository> for String {
     type Error = String;
 
@@ -277,16 +262,26 @@ impl TryFrom<GitRepository> for String {
         let output = command
             .output()
             .map_err(|error| format!("failed to run git: {error}"))?;
-        GitRepository::output_text(output)
+        let stdout = Self::from_utf8_lossy(&output.stdout).trim().to_string();
+        if output.status.success() {
+            return Ok(stdout);
+        }
+        let stderr = Self::from_utf8_lossy(&output.stderr).trim().to_string();
+        if stderr.is_empty() {
+            Err(stdout)
+        } else {
+            Err(stderr)
+        }
     }
 }
 
-impl GitHubCli {
-    pub(super) fn command() -> Result<Command, String> {
-        let cli = Self::try_from(())?;
+impl TryFrom<GitHubCli> for Command {
+    type Error = String;
+
+    fn try_from(cli: GitHubCli) -> Result<Self, Self::Error> {
         fs::create_dir_all(&cli.config_dir)
             .map_err(|error| format!("failed to create GitHub config directory: {error}"))?;
-        let mut command = Command::new(cli.executable);
+        let mut command = Self::new(cli.executable);
         for variable in GH_ENV_VARS {
             command.env_remove(variable);
         }
