@@ -2,7 +2,7 @@ use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::{env, fmt, io};
 
-pub use credentials::{CredentialStore, CredentialStoreError};
+pub use credentials::{CredentialStore, CredentialStoreError, CredentialValue, CredentialWritten};
 #[cfg(feature = "ecs")]
 pub use ecs::{
     ActiveProfile, ActiveProfileQuery, BootstrapSpec, Directories, McpCredentials,
@@ -11,12 +11,12 @@ pub use ecs::{
     ProjectsRoot, ProjectsRootError, ProjectsRootFailure, ProjectsRootFilter, ProjectsRootQuery,
     SwitchRequested,
 };
-pub use lease::DataLease;
+pub use lease::{DaemonLease, DataLease};
 pub use linux_layout::LinuxProfileLayout;
 pub use product::Product;
 pub use relocation::{DirectoryChild, EntryObservation, NativeRelocation};
 pub use remote_app::RemoteAppPaths;
-pub use service::{RemotePaths, ServicePaths};
+pub use service::{LegacyAuthorizationsPath, RemotePaths, ServiceLogPrefix, ServicePaths};
 #[cfg(feature = "logging")]
 pub use storage::logging;
 pub use storage::service::ServiceRuntimeFiles;
@@ -113,23 +113,36 @@ pub struct SessionEnvironment {
     pub data_dir_override: bool,
 }
 
-impl SessionEnvironment {
-    pub fn current() -> Self {
-        let env = Environment::current();
+impl From<Environment> for SessionEnvironment {
+    fn from(env: Environment) -> Self {
         Self {
             test: env.test,
             profile: Profile::named(env.profile_raw.as_deref().unwrap_or_default()),
             data_dir_override: env.data_dir.is_some(),
         }
     }
+}
 
+impl SessionEnvironment {
     pub fn requires_inherited_service_environment() -> bool {
-        let current = Self::current();
+        let current = Self::from(Environment::current());
         current.test || current.profile.id() != "personal" || current.data_dir_override
     }
 
     pub fn is_test() -> bool {
         Environment::current().test
+    }
+}
+
+struct CefKeychainSwitches(&'static [&'static str]);
+
+impl From<bool> for CefKeychainSwitches {
+    fn from(is_test_session: bool) -> Self {
+        if is_test_session {
+            Self(&["use-mock-keychain"])
+        } else {
+            Self(&[])
+        }
     }
 }
 
@@ -171,15 +184,7 @@ impl Profile {
     }
 
     pub fn cef_keychain_switches(&self) -> &'static [&'static str] {
-        Self::cef_keychain_switches_for(SessionEnvironment::is_test())
-    }
-
-    fn cef_keychain_switches_for(is_test_session: bool) -> &'static [&'static str] {
-        if is_test_session {
-            &["use-mock-keychain"]
-        } else {
-            &[]
-        }
+        CefKeychainSwitches::from(SessionEnvironment::is_test()).0
     }
 }
 
@@ -243,10 +248,6 @@ impl Error for ProjectsDirectoryError {
 pub struct ProjectsDirectory(PathBuf);
 
 impl ProjectsDirectory {
-    pub fn ensure() -> Result<Self, ProjectsDirectoryError> {
-        Self::ensure_at(Paths::current().projects())
-    }
-
     pub fn ensure_at(path: PathBuf) -> Result<Self, ProjectsDirectoryError> {
         EnsuredProjectsDir::try_from(path).map(|dir| Self(dir.0))
     }
@@ -274,35 +275,89 @@ impl From<PlatformDataBase> for PathBuf {
     }
 }
 
+pub(crate) struct NativePaths {
+    pub(crate) config: PathBuf,
+    pub(crate) home: PathBuf,
+}
+
+impl From<(&Path, bool)> for NativePaths {
+    fn from((data, isolated): (&Path, bool)) -> Self {
+        if isolated {
+            return Self {
+                config: data.join("config"),
+                home: data.join("home"),
+            };
+        }
+        let home = platform::NativeHome::from(()).0;
+        Self {
+            config: home.join(Product::config_name()),
+            home,
+        }
+    }
+}
+
+pub(crate) struct RuntimeData(pub(crate) PathBuf);
+
+impl From<&Paths> for RuntimeData {
+    fn from(paths: &Paths) -> Self {
+        Self(Paths::runtime_data_for(&paths.data, paths.build))
+    }
+}
+
+pub struct RecordingDirectory(pub PathBuf);
+
+impl From<(&Path, &str)> for RecordingDirectory {
+    fn from((data, profile): (&Path, &str)) -> Self {
+        Self(data.join("profiles").join(profile).join("recording"))
+    }
+}
+
+impl From<&Paths> for RecordingDirectory {
+    fn from(paths: &Paths) -> Self {
+        Self::from((paths.data.as_path(), paths.profile.id()))
+    }
+}
+
+struct SettingsCandidates(Vec<PathBuf>);
+
+impl From<(&Path, Option<&str>)> for SettingsCandidates {
+    fn from((base, suffix): (&Path, Option<&str>)) -> Self {
+        let mut candidates = Vec::new();
+        if let Some(suffix) = suffix {
+            candidates.push(base.join(suffix).join("settings.ron"));
+        }
+        candidates.push(base.join("settings.ron"));
+        Self(candidates)
+    }
+}
+
+impl From<&Paths> for SettingsCandidates {
+    fn from(paths: &Paths) -> Self {
+        let suffix = match BUILD_PROFILE {
+            "release" | "local" => None,
+            other => Some(other),
+        };
+        Self::from((paths.config.as_path(), suffix))
+    }
+}
+
 impl Paths {
     pub fn at(profile: Profile, data: PathBuf) -> Self {
         assert!(data.is_absolute(), "profile data root must be absolute");
-        let (config, home) = Self::native_paths(&data, Environment::current().data_dir.is_some());
+        let native = NativePaths::from((data.as_path(), Environment::current().data_dir.is_some()));
         Self {
             build: BUILD_PROFILE,
             profile,
             data,
-            config,
-            home,
+            config: native.config,
+            home: native.home,
             store_override: None,
             test: false,
         }
     }
 
-    pub(crate) fn native_paths(data: &Path, isolated: bool) -> (PathBuf, PathBuf) {
-        if isolated {
-            return (data.join("config"), data.join("home"));
-        }
-        let home = platform::NativeHome::from(()).0;
-        (home.join(Product::config_name()), home)
-    }
-
     pub fn shared_data(&self) -> PathBuf {
         self.data.clone()
-    }
-
-    pub fn runtime_data(&self) -> PathBuf {
-        Self::runtime_data_for(&self.data, self.build)
     }
 
     pub fn runtime_data_for(shared_data: &Path, build: &str) -> PathBuf {
@@ -329,16 +384,8 @@ impl Paths {
         self.config().join("projects")
     }
 
-    pub fn recording(&self) -> PathBuf {
-        Self::recording_dir_for(&self.shared_data(), self.profile.id())
-    }
-
-    pub fn settings_candidates(&self) -> Vec<PathBuf> {
-        Self::settings_candidates_in(&self.config(), Self::config_suffix())
-    }
-
     pub fn settings(&self) -> PathBuf {
-        let candidates = self.settings_candidates();
+        let candidates = SettingsCandidates::from(self).0;
         candidates
             .iter()
             .find(|path| path.exists())
@@ -349,10 +396,6 @@ impl Paths {
 
     pub fn profile(&self) -> PathBuf {
         self.shared_data().join("profiles").join(self.profile.id())
-    }
-
-    pub fn session(&self) -> PathBuf {
-        self.profile().join("session.ron")
     }
 
     pub fn store(&self) -> PathBuf {
@@ -371,26 +414,6 @@ impl Paths {
 
     pub fn lsp(&self) -> PathBuf {
         self.data.join("lsp")
-    }
-
-    fn recording_dir_for(data: &Path, profile: &str) -> PathBuf {
-        data.join("profiles").join(profile).join("recording")
-    }
-
-    fn config_suffix() -> Option<&'static str> {
-        match BUILD_PROFILE {
-            "release" | "local" => None,
-            other => Some(other),
-        }
-    }
-
-    fn settings_candidates_in(base: &Path, suffix: Option<&str>) -> Vec<PathBuf> {
-        let mut candidates = Vec::new();
-        if let Some(suffix) = suffix {
-            candidates.push(base.join(suffix).join("settings.ron"));
-        }
-        candidates.push(base.join("settings.ron"));
-        candidates
     }
 
     #[cfg(test)]
@@ -415,18 +438,20 @@ mod tests {
     #[cfg(unix)]
     use std::os::unix::fs::symlink;
 
+    use crate::isolation::{BrowserProfilePrepared, CefDirectory};
+
     use super::*;
 
     #[test]
     fn isolated_settings_resolve_only_inside_the_fixture_directory() {
         let fixture = tempfile::tempdir().unwrap();
-        let (config_dir, home_dir) = Paths::native_paths(fixture.path(), true);
+        let native = NativePaths::from((fixture.path(), true));
         let paths = Paths {
             build: "dev",
             profile: Profile::named("onboarding"),
             data: fixture.path().to_path_buf(),
-            config: config_dir,
-            home: home_dir,
+            config: native.config,
+            home: native.home,
             store_override: None,
             test: true,
         };
@@ -453,7 +478,7 @@ mod tests {
     #[test]
     fn recording_dir_is_nested_under_profile() {
         assert_eq!(
-            Paths::recording_dir_for(Path::new("/data/Vmux"), "personal"),
+            RecordingDirectory::from((Path::new("/data/Vmux"), "personal")).0,
             PathBuf::from("/data/Vmux/profiles/personal/recording")
         );
     }
@@ -461,7 +486,7 @@ mod tests {
     #[test]
     fn recording_dir_test_profile_is_nested() {
         assert_eq!(
-            Paths::recording_dir_for(Path::new("/data/Vmux"), "test"),
+            RecordingDirectory::from((Path::new("/data/Vmux"), "test")).0,
             PathBuf::from("/data/Vmux/profiles/test/recording")
         );
     }
@@ -533,14 +558,15 @@ mod tests {
         local.build = "local";
         let mut dev = local.clone();
         dev.build = "dev";
-        fs::create_dir_all(local.cef_directory()).unwrap();
-        fs::write(local.cef_directory().join("Cookies"), b"persisted session").unwrap();
+        let local_cef = CefDirectory::from(&local).0;
+        fs::create_dir_all(&local_cef).unwrap();
+        fs::write(local_cef.join("Cookies"), b"persisted session").unwrap();
         assert_eq!(
-            fs::read(dev.cef_directory().join("Cookies")).unwrap(),
+            fs::read(CefDirectory::from(&dev).0.join("Cookies")).unwrap(),
             b"persisted session"
         );
         dev.profile = Profile::named("work");
-        assert!(!dev.cef_directory().join("Cookies").exists());
+        assert!(!CefDirectory::from(&dev).0.join("Cookies").exists());
     }
 
     #[test]
@@ -551,17 +577,17 @@ mod tests {
         let legacy = paths.profile().join("cef/local-worktree-a");
         fs::create_dir_all(&legacy).unwrap();
         fs::write(legacy.join("Cookies"), b"existing login").unwrap();
-        paths.prepare_browser_profile().unwrap();
+        BrowserProfilePrepared::try_from(&paths).unwrap();
         assert_eq!(
-            fs::read(paths.cef_directory().join("Cookies")).unwrap(),
+            fs::read(CefDirectory::from(&paths).0.join("Cookies")).unwrap(),
             b"existing login"
         );
         let other = paths.profile().join("cef/local-worktree-b");
         fs::create_dir_all(&other).unwrap();
         fs::write(other.join("Cookies"), b"other login").unwrap();
-        paths.prepare_browser_profile().unwrap();
+        BrowserProfilePrepared::try_from(&paths).unwrap();
         assert_eq!(
-            fs::read(paths.cef_directory().join("Cookies")).unwrap(),
+            fs::read(CefDirectory::from(&paths).0.join("Cookies")).unwrap(),
             b"existing login"
         );
         assert_eq!(fs::read(legacy.join("Cookies")).unwrap(), b"existing login");
@@ -577,8 +603,8 @@ mod tests {
         paths.build = "dev";
         fs::write(live.path().join("Cookies"), b"live login").unwrap();
         fs::create_dir_all(paths.profile().join("cef")).unwrap();
-        symlink(live.path(), paths.cef_directory()).unwrap();
-        let error = paths.prepare_browser_profile().unwrap_err();
+        symlink(live.path(), CefDirectory::from(&paths).0).unwrap();
+        let error = BrowserProfilePrepared::try_from(&paths).err().unwrap();
         assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
         assert_eq!(
             fs::read(live.path().join("Cookies")).unwrap(),
@@ -592,16 +618,17 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let mut paths = Paths::at(Profile::named("personal"), directory.path().to_path_buf());
         paths.build = "dev";
+        let cef = CefDirectory::from(&paths).0;
         fs::create_dir_all(paths.profile().join("cef")).unwrap();
-        symlink("local-removed", paths.cef_directory()).unwrap();
-        paths.prepare_browser_profile().unwrap();
-        assert!(paths.cef_directory().symlink_metadata().is_err());
+        symlink("local-removed", &cef).unwrap();
+        BrowserProfilePrepared::try_from(&paths).unwrap();
+        assert!(cef.symlink_metadata().is_err());
         fs::create_dir_all(paths.profile().join("cef/local-existing")).unwrap();
-        symlink("local-removed", paths.cef_directory()).unwrap();
-        paths.prepare_browser_profile().unwrap();
-        assert!(paths.cef_directory().is_dir());
+        symlink("local-removed", &cef).unwrap();
+        BrowserProfilePrepared::try_from(&paths).unwrap();
+        assert!(cef.is_dir());
         assert_eq!(
-            fs::read_link(paths.cef_directory()).unwrap(),
+            fs::read_link(&cef).unwrap(),
             PathBuf::from("local-existing")
         );
     }
@@ -618,24 +645,24 @@ mod tests {
             fs::read(dev.store().join("store.ron")).unwrap(),
             b"workspace"
         );
-        assert_ne!(local.runtime_data(), dev.runtime_data());
+        assert_ne!(RuntimeData::from(&local).0, RuntimeData::from(&dev).0);
         dev = Paths::at(Profile::named("personal"), directory.path().join("copy"));
         dev.build = "dev";
         assert!(!dev.store().join("store.ron").exists());
-        assert!(dev.runtime_data().starts_with(&dev.data));
+        assert!(RuntimeData::from(&dev).0.starts_with(&dev.data));
     }
 
     #[test]
     fn test_sessions_use_mock_keychain() {
         assert_eq!(
-            Profile::cef_keychain_switches_for(true),
+            CefKeychainSwitches::from(true).0,
             ["use-mock-keychain"].as_slice()
         );
     }
 
     #[test]
     fn interactive_sessions_use_real_keychain() {
-        assert!(Profile::cef_keychain_switches_for(false).is_empty());
+        assert!(CefKeychainSwitches::from(false).0.is_empty());
     }
 
     #[test]
@@ -653,17 +680,17 @@ mod tests {
             let data = directory
                 .path()
                 .join(if isolated { "copied" } else { "native" });
-            let (config, home) = Paths::native_paths(&data, isolated);
+            let native = NativePaths::from((data.as_path(), isolated));
             let paths = Paths {
                 build: "dev",
                 profile: Profile::named("personal"),
                 data,
-                config,
-                home,
+                config: native.config,
+                home: native.home,
                 store_override: None,
                 test: false,
             };
-            for candidate in paths.settings_candidates() {
+            for candidate in SettingsCandidates::from(&paths).0 {
                 assert!(candidate.starts_with(paths.config()));
                 if isolated {
                     assert!(candidate.starts_with(paths.shared_data().join("config")));
@@ -678,11 +705,11 @@ mod tests {
     fn settings_candidates_prefer_per_build_override_then_shared() {
         let base = PathBuf::from("/base");
         assert_eq!(
-            Paths::settings_candidates_in(&base, None),
+            SettingsCandidates::from((base.as_path(), None)).0,
             vec![base.join("settings.ron")]
         );
         assert_eq!(
-            Paths::settings_candidates_in(&base, Some("dev")),
+            SettingsCandidates::from((base.as_path(), Some("dev"))).0,
             vec![
                 base.join("dev").join("settings.ron"),
                 base.join("settings.ron"),

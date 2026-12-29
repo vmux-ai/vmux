@@ -22,7 +22,7 @@ use vmux_ecs::JobWake;
 use vmux_ecs::channel::{ChannelSet, ChannelWake};
 use vmux_page::bridge::BridgePlugin;
 use vmux_profile::RemoteAppPaths;
-use vmux_profile::driver::logging::{PanicHook, RollingLog};
+use vmux_profile::driver::logging::{PanicHook, PanicLogResolver, RollingLog, SubscriberInstalled};
 use vmux_remote::client::{
     CloseTeam, DisconnectRequest, LeaveScreen, MobileAuthStage, MobileConnectionUiState,
     MobileHost, MobileScreenRoute, MobileSessionUiState, OpenTeam, PairLinkChanged, PairRequest,
@@ -50,8 +50,15 @@ const TAILWIND_CSS: Asset = asset!("/assets/tailwind.out.css");
 
 fn main() {
     if let Some(paths) = RemoteAppPaths::current() {
-        RollingLog::new(paths.log_dir(), "vmux-mobile").init_subscriber("info", true);
-        PanicHook::install(|| RemoteAppPaths::current().map(|paths| paths.panic_log()));
+        let log = RollingLog {
+            dir: paths.log_dir(),
+            prefix: "vmux-mobile".to_string(),
+            ..RollingLog::default()
+        };
+        let _ = SubscriberInstalled::from((&log, "info", true));
+        let _ = PanicHook::from(PanicLogResolver(Box::new(|| {
+            RemoteAppPaths::current().map(|paths| paths.panic_log())
+        })));
     }
     BevyApp::new()
         .add_plugins((vmux_app::MobileAppPlugins, MobilePlugin))

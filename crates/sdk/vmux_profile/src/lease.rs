@@ -2,7 +2,9 @@ use std::fs::File;
 use std::io;
 use std::path::Path;
 
+use crate::isolation::BrowserProfilePrepared;
 use crate::storage::lease::{ExclusiveLease, JoinedLease, SharedLeaseOwner};
+use crate::{BUILD_PROFILE, Paths, ServicePaths};
 
 struct LockedFile(File);
 
@@ -12,29 +14,20 @@ impl Drop for LockedFile {
     }
 }
 
-pub struct DataLease {
-    locks: Vec<LockedFile>,
+struct LeaseOwner(String);
+
+impl Default for LeaseOwner {
+    fn default() -> Self {
+        Self(format!("{BUILD_PROFILE}:{}", env!("VMUX_WORKTREE_ID")))
+    }
 }
 
-impl DataLease {
-    pub fn reserve_desktop() -> io::Result<Self> {
-        let paths = crate::Paths::current();
-        let mut lease = Self { locks: Vec::new() };
-        lease.exclusive(&paths.shared_data().join("desktop.lock"))?;
-        Ok(lease)
-    }
+struct ActiveBuild(String);
 
-    pub fn activate_runtime(&mut self) -> io::Result<()> {
-        let paths = crate::Paths::current();
-        self.join(&paths.shared_data(), &Self::owner())?;
-        paths.prepare_browser_profile()
-    }
+impl TryFrom<&Path> for ActiveBuild {
+    type Error = io::Error;
 
-    pub fn active_build(&self) -> io::Result<String> {
-        Self::active_build_in(&crate::Paths::current().shared_data())
-    }
-
-    fn active_build_in(data: &Path) -> io::Result<String> {
+    fn try_from(data: &Path) -> io::Result<Self> {
         let owner = SharedLeaseOwner::try_from(data.join("runtime.lock").as_path())?.0;
         let (build, _) = owner.split_once(':').ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidData, "Invalid Vmux runtime owner")
@@ -49,31 +42,50 @@ impl DataLease {
                 "Invalid Vmux build profile",
             ));
         }
-        Ok(build.to_string())
+        Ok(Self(build.to_string()))
+    }
+}
+
+pub struct DaemonLease;
+
+pub struct DataLease {
+    locks: Vec<LockedFile>,
+}
+
+impl TryFrom<DaemonLease> for DataLease {
+    type Error = io::Error;
+
+    fn try_from(DaemonLease: DaemonLease) -> io::Result<Self> {
+        let paths = Paths::current();
+        let owner = LeaseOwner::default().0;
+        let joined = JoinedLease::try_from((paths.shared_data().as_path(), owner.as_str()))?.0;
+        let daemon_lock =
+            ExclusiveLease::try_from(ServicePaths::current().daemon_lock().as_path())?.0;
+        Ok(Self {
+            locks: vec![LockedFile(joined), LockedFile(daemon_lock)],
+        })
+    }
+}
+
+impl DataLease {
+    pub fn reserve_desktop() -> io::Result<Self> {
+        let paths = Paths::current();
+        let lock = ExclusiveLease::try_from(paths.shared_data().join("desktop.lock").as_path())?.0;
+        Ok(Self {
+            locks: vec![LockedFile(lock)],
+        })
     }
 
-    pub fn daemon() -> io::Result<Self> {
-        let paths = crate::Paths::current();
-        let mut lease = Self { locks: Vec::new() };
-        lease.join(&paths.shared_data(), &Self::owner())?;
-        lease.exclusive(&crate::ServicePaths::current().daemon_lock())?;
-        Ok(lease)
+    pub fn activate_runtime(&mut self) -> io::Result<()> {
+        let paths = Paths::current();
+        let owner = LeaseOwner::default().0;
+        let lock = JoinedLease::try_from((paths.shared_data().as_path(), owner.as_str()))?.0;
+        self.locks.push(LockedFile(lock));
+        BrowserProfilePrepared::try_from(&paths).map(|_| ())
     }
 
-    fn owner() -> String {
-        format!("{}:{}", crate::BUILD_PROFILE, env!("VMUX_WORKTREE_ID"))
-    }
-
-    fn exclusive(&mut self, path: &Path) -> io::Result<()> {
-        self.locks
-            .push(LockedFile(ExclusiveLease::try_from(path)?.0));
-        Ok(())
-    }
-
-    fn join(&mut self, data: &Path, owner: &str) -> io::Result<()> {
-        self.locks
-            .push(LockedFile(JoinedLease::try_from((data, owner))?.0));
-        Ok(())
+    pub fn active_build(&self) -> io::Result<String> {
+        ActiveBuild::try_from(Paths::current().shared_data().as_path()).map(|build| build.0)
     }
 }
 
@@ -87,6 +99,20 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    impl DataLease {
+        fn exclusive(&mut self, path: &Path) -> io::Result<()> {
+            self.locks
+                .push(LockedFile(ExclusiveLease::try_from(path)?.0));
+            Ok(())
+        }
+
+        fn join(&mut self, data: &Path, owner: &str) -> io::Result<()> {
+            self.locks
+                .push(LockedFile(JoinedLease::try_from((data, owner))?.0));
+            Ok(())
+        }
+    }
 
     #[test]
     fn runtime_owner_can_join_but_another_build_waits_for_every_holder() {
@@ -150,7 +176,7 @@ mod tests {
                 .into_iter()
                 .map(|handle| handle.join().unwrap())
                 .collect();
-            assert_eq!(DataLease::active_build_in(&root).unwrap(), "local");
+            assert_eq!(ActiveBuild::try_from(root.as_path()).unwrap().0, "local");
             drop(leases);
         }
     }
@@ -163,7 +189,7 @@ mod tests {
         writer.set_len(0).unwrap();
 
         let root = directory.path().to_path_buf();
-        let reader = thread::spawn(move || DataLease::active_build_in(&root));
+        let reader = thread::spawn(move || ActiveBuild::try_from(root.as_path()).map(|b| b.0));
 
         thread::sleep(Duration::from_millis(25));
         io::Write::write_all(&mut writer, b"local:worktree-a").unwrap();

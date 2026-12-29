@@ -10,60 +10,75 @@ use tracing_appender::rolling::{Builder, Rotation};
 use tracing_subscriber::EnvFilter;
 use vmux_time::{CivilDateTime, Local, WallClock};
 
-use crate::ServicePaths;
 use crate::platform::NofollowNonblockApplied;
+use crate::{ServiceLogPrefix, ServicePaths};
 
 pub struct RollingLog {
-    dir: PathBuf,
-    prefix: String,
-    max_files: usize,
+    pub dir: PathBuf,
+    pub prefix: String,
+    pub max_files: usize,
 }
 
 impl RollingLog {
     pub const DEFAULT_MAX_FILES: usize = 7;
+}
 
-    pub fn new(dir: PathBuf, prefix: impl Into<String>) -> Self {
+impl Default for RollingLog {
+    fn default() -> Self {
         Self {
-            dir,
-            prefix: prefix.into(),
+            dir: PathBuf::new(),
+            prefix: String::new(),
             max_files: Self::DEFAULT_MAX_FILES,
         }
     }
+}
 
-    pub fn for_service(paths: &ServicePaths) -> Self {
-        Self::new(ServicePaths::log_dir(), paths.log_prefix())
+impl From<&ServicePaths> for RollingLog {
+    fn from(paths: &ServicePaths) -> Self {
+        Self {
+            dir: ServicePaths::log_dir(),
+            prefix: ServiceLogPrefix::from(paths).0,
+            ..Self::default()
+        }
     }
+}
 
-    pub fn max_files(mut self, max_files: usize) -> Self {
-        self.max_files = max_files;
-        self
-    }
+pub struct RollingLogWriter(pub Option<NonBlocking>);
 
-    pub fn non_blocking_writer(&self) -> Option<NonBlocking> {
-        fs::create_dir_all(&self.dir).ok()?;
-        let appender = Builder::new()
+impl From<&RollingLog> for RollingLogWriter {
+    fn from(log: &RollingLog) -> Self {
+        if fs::create_dir_all(&log.dir).is_err() {
+            return Self(None);
+        }
+        let Ok(appender) = Builder::new()
             .rotation(Rotation::DAILY)
-            .filename_prefix(&self.prefix)
+            .filename_prefix(&log.prefix)
             .filename_suffix("log")
-            .max_log_files(self.max_files)
-            .build(&self.dir)
-            .ok()?;
+            .max_log_files(log.max_files)
+            .build(&log.dir)
+        else {
+            return Self(None);
+        };
         let (writer, guard) = tracing_appender::non_blocking(appender);
         Box::leak(Box::new(guard));
-        Some(writer)
+        Self(Some(writer))
     }
+}
 
-    pub fn init_subscriber(&self, default_filter: &str, with_target: bool) {
+pub struct SubscriberInstalled;
+
+impl From<(&RollingLog, &str, bool)> for SubscriberInstalled {
+    fn from((log, default_filter, with_target): (&RollingLog, &str, bool)) -> Self {
         let filter =
             EnvFilter::try_from_env("VMUX_LOG").unwrap_or_else(|_| EnvFilter::new(default_filter));
-        if let Some(writer) = self.non_blocking_writer() {
+        if let Some(writer) = RollingLogWriter::from(log).0 {
             let _ = tracing_subscriber::fmt()
                 .with_env_filter(filter)
                 .with_writer(writer)
                 .with_ansi(false)
                 .with_target(with_target)
                 .try_init();
-            return;
+            return Self;
         }
         let (writer, guard) = tracing_appender::non_blocking(io::stderr());
         Box::leak(Box::new(guard));
@@ -72,10 +87,19 @@ impl RollingLog {
             .with_writer(writer)
             .with_target(with_target)
             .try_init();
+        Self
     }
 }
 
 struct CrashRecord(String);
+
+impl From<(&str, &str, &str, &str, &str)> for CrashRecord {
+    fn from((ts, thread, location, message, backtrace): (&str, &str, &str, &str, &str)) -> Self {
+        Self(format!(
+            "[{ts}] PANIC thread={thread} at {location}\n{message}\n{backtrace}\n"
+        ))
+    }
+}
 
 impl From<&PanicHookInfo<'_>> for CrashRecord {
     fn from(info: &PanicHookInfo<'_>) -> Self {
@@ -99,8 +123,12 @@ impl From<&PanicHookInfo<'_>> for CrashRecord {
         let backtrace = Backtrace::force_capture().to_string();
         let ts = CivilDateTime::from(Local(WallClock)).to_string();
         let thread = thread::current().name().unwrap_or("<unnamed>").to_string();
-        Self(PanicHook::format_crash_record(
-            &ts, &thread, &location, &message, &backtrace,
+        Self::from((
+            ts.as_str(),
+            thread.as_str(),
+            location.as_str(),
+            message.as_str(),
+            backtrace.as_str(),
         ))
     }
 }
@@ -125,40 +153,29 @@ impl From<(&Path, &str)> for CrashRecordAppended {
     }
 }
 
-pub struct PanicHook {
-    resolve_path: Box<dyn Fn() -> Option<PathBuf> + Send + Sync>,
-}
+pub struct PanicLogResolver(pub Box<dyn Fn() -> Option<PathBuf> + Send + Sync>);
 
-impl PanicHook {
-    pub fn install<F>(log_path: F)
-    where
-        F: Fn() -> Option<PathBuf> + Send + Sync + 'static,
-    {
-        let hook = Self {
-            resolve_path: Box::new(log_path),
-        };
+pub struct PanicHook;
+
+impl From<PanicLogResolver> for PanicHook {
+    fn from(resolver: PanicLogResolver) -> Self {
         let previous = panic::take_hook();
         panic::set_hook(Box::new(move |info| {
             let record = CrashRecord::from(info).0;
-            if let Some(path) = (hook.resolve_path)() {
+            if let Some(path) = (resolver.0)() {
                 let _ = CrashRecordAppended::from((path.as_path(), record.as_str()));
             }
             previous(info);
         }));
+        Self
     }
+}
 
-    pub fn install_for_service() {
-        Self::install(|| Some(ServicePaths::current().current_log()));
-    }
-
-    pub fn format_crash_record(
-        ts: &str,
-        thread: &str,
-        location: &str,
-        message: &str,
-        backtrace: &str,
-    ) -> String {
-        format!("[{ts}] PANIC thread={thread} at {location}\n{message}\n{backtrace}\n")
+impl From<()> for PanicHook {
+    fn from((): ()) -> Self {
+        Self::from(PanicLogResolver(Box::new(|| {
+            Some(ServicePaths::current().current_log())
+        })))
     }
 }
 
@@ -175,11 +192,11 @@ mod tests {
     #[test]
     fn named_profile_rolling_log_matches_current_log_filename() {
         let dir = tempfile::tempdir().unwrap();
-        let paths = ServicePaths::for_profile(Profile::named("work"));
+        let paths = ServicePaths::from(Profile::named("work"));
         let before = paths.current_log();
         let mut appender = Builder::new()
             .rotation(Rotation::DAILY)
-            .filename_prefix(paths.log_prefix())
+            .filename_prefix(ServiceLogPrefix::from(&paths).0)
             .filename_suffix("log")
             .max_log_files(RollingLog::DEFAULT_MAX_FILES)
             .build(dir.path())
@@ -204,13 +221,14 @@ mod tests {
 
     #[test]
     fn format_crash_record_contains_message_location_and_thread() {
-        let out = PanicHook::format_crash_record(
+        let out = CrashRecord::from((
             "2026-06-16T12:00:00Z",
             "main",
             "crates/vmux_desktop/src/main.rs:42:9",
             "boom",
             "<backtrace>",
-        );
+        ))
+        .0;
         assert!(out.contains("boom"), "got {out}");
         assert!(
             out.contains("crates/vmux_desktop/src/main.rs:42:9"),
@@ -234,8 +252,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let blocker = dir.path().join("blocker");
         fs::write(&blocker, b"not-a-dir").unwrap();
-        let log = RollingLog::new(blocker, "vmux-test");
-        assert!(log.non_blocking_writer().is_none());
+        let log = RollingLog {
+            dir: blocker,
+            prefix: "vmux-test".to_string(),
+            ..RollingLog::default()
+        };
+        assert!(RollingLogWriter::from(&log).0.is_none());
     }
 
     #[cfg(unix)]

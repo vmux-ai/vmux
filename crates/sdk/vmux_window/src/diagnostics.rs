@@ -5,8 +5,8 @@ use std::sync::Once;
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::Resource;
 use tracing_subscriber::{Layer, fmt};
-use vmux_profile::ServicePaths;
-use vmux_profile::driver::logging::{PanicHook as ProfilePanicHook, RollingLog};
+use vmux_profile::driver::logging::{PanicHook as ProfilePanicHook, RollingLog, RollingLogWriter};
+use vmux_profile::{ServiceLogPrefix, ServicePaths};
 
 #[derive(Resource, Clone, Debug, PartialEq, Eq)]
 pub struct DiagnosticsConfig {
@@ -30,7 +30,7 @@ impl DiagnosticsConfig {
     pub fn for_service(paths: &ServicePaths) -> Self {
         Self {
             log_dir: ServicePaths::log_dir(),
-            log_prefix: paths.log_prefix(),
+            log_prefix: ServiceLogPrefix::from(paths).0,
             max_files: RollingLog::DEFAULT_MAX_FILES,
             log_filter: Self::DEFAULT_LOG_FILTER.to_string(),
             install_panic_hook: true,
@@ -56,7 +56,11 @@ impl DiagnosticsConfig {
 
 impl From<&DiagnosticsConfig> for RollingLog {
     fn from(config: &DiagnosticsConfig) -> Self {
-        Self::new(config.log_dir.clone(), config.log_prefix.clone()).max_files(config.max_files)
+        Self {
+            dir: config.log_dir.clone(),
+            prefix: config.log_prefix.clone(),
+            max_files: config.max_files,
+        }
     }
 }
 
@@ -70,7 +74,7 @@ impl From<&DiagnosticsConfig> for bevy_log::LogPlugin {
                     .get_resource::<DiagnosticsConfig>()
                     .cloned()
                     .unwrap_or_default();
-                let writer = RollingLog::from(&config).non_blocking_writer()?;
+                let writer = RollingLogWriter::from(&RollingLog::from(&config)).0?;
                 Some(fmt::layer().with_writer(writer).with_ansi(false).boxed())
             },
             fmt_layer: |_app: &mut App| {
@@ -95,7 +99,9 @@ impl DiagnosticsPlugin {
 
     pub fn install_panic_hook() {
         static INSTALLED: Once = Once::new();
-        INSTALLED.call_once(ProfilePanicHook::install_for_service);
+        INSTALLED.call_once(|| {
+            let _ = ProfilePanicHook::from(());
+        });
     }
 }
 

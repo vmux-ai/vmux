@@ -13,8 +13,7 @@ use vmux_flex::prelude::ComputedNode;
 use vmux_input::RecordingSettings;
 use vmux_layout::protocol::NodeKind;
 use vmux_layout::window::WindowHost;
-use vmux_profile::ActiveProfileQuery;
-use vmux_profile::Product;
+use vmux_profile::{ActiveProfileQuery, Product, RecordingDirectory};
 
 #[cfg(feature = "recording")]
 use vmux_capture::recording::{
@@ -152,7 +151,7 @@ fn forward_screenshot_requests(
             let output_dir = match custom_dir.clone() {
                 Some(path) => path,
                 None => match profiles.single() {
-                    Ok(profile) => profile.directories.0.recording(),
+                    Ok(profile) => RecordingDirectory::from(&profile.directories.0).0,
                     Err(_) => break 'resolve Err("no active capture profile".into()),
                 },
             };
@@ -285,7 +284,7 @@ fn forward_recording_start_requests(
                 .map(str::trim)
                 .filter(|path| !path.is_empty())
                 .map(PathBuf::from)
-                .unwrap_or_else(|| paths.recording());
+                .unwrap_or_else(|| RecordingDirectory::from(paths).0);
             Ok(RecordingStartRequest {
                 request_id: request.request_id,
                 target: Target {
@@ -295,7 +294,7 @@ fn forward_recording_start_requests(
                     crop,
                 },
                 output_dir,
-                temporary_root: paths.recording(),
+                temporary_root: RecordingDirectory::from(paths).0,
                 gif: request.gif,
                 max_secs: request.max_secs,
                 show_cursor: request.show_cursor,

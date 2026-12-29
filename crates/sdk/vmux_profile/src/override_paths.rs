@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::{env, process};
 
 use crate::platform::NativeHome;
-use crate::{BUILD_PROFILE, Environment, Paths, PlatformDataBase, Product, Profile};
+use crate::{BUILD_PROFILE, Environment, NativePaths, Paths, PlatformDataBase, Product, Profile};
 
 struct CargoTestExecutable(bool);
 
@@ -110,13 +110,13 @@ impl From<&ResolvedProfileData> for Profile {
 
 impl From<(Profile, ResolvedProfileData)> for Paths {
     fn from((profile, resolved): (Profile, ResolvedProfileData)) -> Self {
-        let (config, home) = Self::native_paths(&resolved.data, resolved.isolated);
+        let native = NativePaths::from((resolved.data.as_path(), resolved.isolated));
         Self {
             build: BUILD_PROFILE,
             profile,
             data: resolved.data,
-            config,
-            home,
+            config: native.config,
+            home: native.home,
             store_override: None,
             test: resolved.test,
         }
