@@ -1,7 +1,9 @@
+use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::Paths;
 use crate::platform::NativeHome;
+use crate::storage::fs::ProfileFs;
 
 impl Paths {
     pub fn tool_home(&self) -> PathBuf {
@@ -31,10 +33,8 @@ impl Paths {
 
     pub fn cef_cache(&self) -> Option<String> {
         let dir = self.cef_directory();
-        dir.canonicalize()
-            .unwrap_or(dir)
-            .to_str()
-            .map(str::to_owned)
+        let resolved = dir.canonicalize().unwrap_or(dir);
+        resolved.to_str().map(str::to_owned)
     }
 
     pub(crate) fn cef_directory(&self) -> PathBuf {
@@ -46,16 +46,16 @@ impl Paths {
         }
     }
 
-    pub fn prepare_browser_profile(&self) -> std::io::Result<()> {
+    pub fn prepare_browser_profile(&self) -> io::Result<()> {
         let destination = self.cef_directory();
         self.validate_browser_directory(&destination)?;
         if self.test || self.build == "release" {
             return Ok(());
         }
-        crate::storage::fs::ProfileFs::prepare_browser_profile(&destination)
+        ProfileFs::prepare_browser_profile(&destination)
     }
 
-    fn validate_browser_directory(&self, directory: &Path) -> std::io::Result<()> {
+    fn validate_browser_directory(&self, directory: &Path) -> io::Result<()> {
         let mut existing = directory;
         while !existing.exists() {
             let Some(parent) = existing.parent() else {
@@ -68,8 +68,8 @@ impl Paths {
                 .canonicalize()?
                 .starts_with(self.data.canonicalize()?)
         {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::PermissionDenied,
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
                 "Vmux browser profile resolves outside VMUX_DATA_DIR; copy its contents instead of linking to live data",
             ));
         }

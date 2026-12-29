@@ -1,5 +1,5 @@
 use std::ffi::OsStr;
-use std::fs::OpenOptions;
+use std::fs::{self, OpenOptions};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -25,7 +25,7 @@ impl GitCheckoutRoot {
             return Self(checkout.to_path_buf());
         };
         let gitdir = Self::resolve_relative(checkout, gitdir);
-        let Ok(gitdir) = std::fs::canonicalize(&gitdir) else {
+        let Ok(gitdir) = fs::canonicalize(&gitdir) else {
             return Self(checkout.to_path_buf());
         };
         let commondir_file = gitdir.join("commondir");
@@ -35,7 +35,7 @@ impl GitCheckoutRoot {
             return Self(checkout.to_path_buf());
         };
         let common = Self::resolve_relative(&gitdir, commondir.trim());
-        let Ok(common) = std::fs::canonicalize(&common) else {
+        let Ok(common) = fs::canonicalize(&common) else {
             return Self(checkout.to_path_buf());
         };
         Self(
@@ -55,7 +55,7 @@ impl GitCheckoutRoot {
     }
 
     fn read_bounded_regular_file(path: &Path, max_bytes: u64) -> Option<String> {
-        let metadata = std::fs::symlink_metadata(path).ok()?;
+        let metadata = fs::symlink_metadata(path).ok()?;
         if metadata.file_type().is_symlink()
             || !metadata.file_type().is_file()
             || metadata.len() > max_bytes
@@ -79,9 +79,9 @@ impl GitCheckoutRoot {
     }
 
     fn canonical_non_symlink_dir(path: &Path) -> Option<PathBuf> {
-        let metadata = std::fs::symlink_metadata(path).ok()?;
+        let metadata = fs::symlink_metadata(path).ok()?;
         if metadata.is_dir() && !metadata.file_type().is_symlink() {
-            std::fs::canonicalize(path).ok()
+            fs::canonicalize(path).ok()
         } else {
             None
         }
@@ -135,6 +135,11 @@ impl WorktreeCommonDir<'_> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use std::ffi::CString;
+    #[cfg(unix)]
+    use std::os::unix::fs::symlink;
+
     use super::*;
 
     #[test]
@@ -144,14 +149,14 @@ mod tests {
         let worktree = dir.path().join("worktree");
         let git_common = primary.join(".git");
         let git_worktree = git_common.join("worktrees/feat");
-        std::fs::create_dir_all(&git_worktree).unwrap();
-        std::fs::create_dir_all(&worktree).unwrap();
-        std::fs::write(
+        fs::create_dir_all(&git_worktree).unwrap();
+        fs::create_dir_all(&worktree).unwrap();
+        fs::write(
             worktree.join(".git"),
             format!("gitdir: {}\n", git_worktree.display()),
         )
         .unwrap();
-        std::fs::write(git_worktree.join("commondir"), "../..\n").unwrap();
+        fs::write(git_worktree.join("commondir"), "../..\n").unwrap();
 
         assert_eq!(
             GitCheckoutRoot::primary_for_checkout(&worktree),
@@ -166,16 +171,16 @@ mod tests {
         let common = dir.path().join("repo.git");
         let git_worktree = common.join("worktrees/feat");
         let worktree = dir.path().join("wt");
-        std::fs::create_dir_all(&primary).unwrap();
-        std::fs::create_dir_all(&git_worktree).unwrap();
-        std::fs::create_dir_all(&worktree).unwrap();
-        std::fs::write(
+        fs::create_dir_all(&primary).unwrap();
+        fs::create_dir_all(&git_worktree).unwrap();
+        fs::create_dir_all(&worktree).unwrap();
+        fs::write(
             worktree.join(".git"),
             format!("gitdir: {}\n", git_worktree.display()),
         )
         .unwrap();
-        std::fs::write(git_worktree.join("commondir"), "../..\n").unwrap();
-        std::fs::write(
+        fs::write(git_worktree.join("commondir"), "../..\n").unwrap();
+        fs::write(
             common.join("config.worktree"),
             format!("[core]\n\tworktree = \"{}\"\n", primary.display()),
         )
@@ -195,16 +200,16 @@ mod tests {
         let worktree = dir.path().join("worktree");
         let git_common = primary.join(".git");
         let git_worktree = git_common.join("worktrees/feat");
-        std::fs::create_dir_all(&git_worktree).unwrap();
-        std::fs::create_dir_all(&worktree).unwrap();
+        fs::create_dir_all(&git_worktree).unwrap();
+        fs::create_dir_all(&worktree).unwrap();
         let real_dot_git = dir.path().join("real-dot-git");
-        std::fs::write(
+        fs::write(
             &real_dot_git,
             format!("gitdir: {}\n", git_worktree.display()),
         )
         .unwrap();
-        std::os::unix::fs::symlink(&real_dot_git, worktree.join(".git")).unwrap();
-        std::fs::write(git_worktree.join("commondir"), "../..\n").unwrap();
+        symlink(&real_dot_git, worktree.join(".git")).unwrap();
+        fs::write(git_worktree.join("commondir"), "../..\n").unwrap();
 
         assert_eq!(GitCheckoutRoot::primary_for_checkout(&worktree), worktree);
     }
@@ -217,25 +222,25 @@ mod tests {
         let common = dir.path().join("repo.git");
         let git_worktree = common.join("worktrees/feat");
         let worktree = dir.path().join("wt");
-        std::fs::create_dir_all(&primary).unwrap();
-        std::fs::create_dir_all(&git_worktree).unwrap();
-        std::fs::create_dir_all(&worktree).unwrap();
-        std::fs::write(
+        fs::create_dir_all(&primary).unwrap();
+        fs::create_dir_all(&git_worktree).unwrap();
+        fs::create_dir_all(&worktree).unwrap();
+        fs::write(
             worktree.join(".git"),
             format!("gitdir: {}\n", git_worktree.display()),
         )
         .unwrap();
-        std::fs::write(git_worktree.join("commondir"), "../..\n").unwrap();
+        fs::write(git_worktree.join("commondir"), "../..\n").unwrap();
         let fifo = common.join("config.worktree");
-        let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        let c_fifo = CString::new(fifo.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
         let real_config = dir.path().join("real-config");
-        std::fs::write(
+        fs::write(
             &real_config,
             format!("[core]\n\tworktree = \"{}\"\n", primary.display()),
         )
         .unwrap();
-        std::os::unix::fs::symlink(&real_config, common.join("config")).unwrap();
+        symlink(&real_config, common.join("config")).unwrap();
 
         assert_eq!(GitCheckoutRoot::primary_for_checkout(&worktree), worktree);
     }

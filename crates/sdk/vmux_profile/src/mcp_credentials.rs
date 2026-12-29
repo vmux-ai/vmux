@@ -1,4 +1,4 @@
-use std::fmt::{Debug, Formatter};
+use std::fmt::{self, Debug, Formatter};
 
 pub use access::{McpCredentialAccess, McpCredentialAccessError, McpCredentialTransaction};
 use serde::{Deserialize, Serialize};
@@ -30,7 +30,7 @@ pub struct McpOauthCredentials {
 }
 
 impl Debug for McpOauthCredentials {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("McpOauthCredentials")
             .field("token_endpoint", &self.token_endpoint)

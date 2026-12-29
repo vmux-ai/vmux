@@ -1,3 +1,5 @@
+use std::convert::Infallible;
+use std::error::Error;
 use std::fmt;
 use std::future::Future;
 use std::pin::pin;
@@ -9,7 +11,7 @@ use std::thread::{self, Thread};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum McpCredentialAccessError<E = std::convert::Infallible> {
+pub enum McpCredentialAccessError<E = Infallible> {
     LockPoisoned(String),
     Operation(E),
 }
@@ -23,7 +25,7 @@ impl<E: fmt::Display> fmt::Display for McpCredentialAccessError<E> {
     }
 }
 
-impl<E: fmt::Debug + fmt::Display> std::error::Error for McpCredentialAccessError<E> {}
+impl<E: fmt::Debug + fmt::Display> Error for McpCredentialAccessError<E> {}
 
 #[derive(Clone, Debug)]
 pub struct McpCredentialAccess {
@@ -187,9 +189,10 @@ impl McpCredentialAccess {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::sync::mpsc;
-    use std::thread;
+    use std::time::Duration;
+
+    use super::*;
 
     #[test]
     fn writes_invalidate_prepared_launches() {
@@ -241,12 +244,12 @@ mod tests {
         let transaction = thread::scope(|threads| {
             threads
                 .spawn(|| {
-                    let mut future = std::pin::pin!(access.transaction());
-                    let waker = std::task::Waker::noop();
-                    let mut context = std::task::Context::from_waker(waker);
-                    match std::future::Future::poll(future.as_mut(), &mut context) {
-                        std::task::Poll::Ready(result) => result.unwrap(),
-                        std::task::Poll::Pending => {
+                    let mut future = pin!(access.transaction());
+                    let waker = Waker::noop();
+                    let mut context = Context::from_waker(waker);
+                    match Future::poll(future.as_mut(), &mut context) {
+                        Poll::Ready(result) => result.unwrap(),
+                        Poll::Pending => {
                             panic!("uncontended transaction was not admitted")
                         }
                     }
@@ -264,15 +267,11 @@ mod tests {
             finished.send(value).unwrap();
         });
         entered.recv().unwrap();
-        assert!(
-            result
-                .recv_timeout(std::time::Duration::from_millis(30))
-                .is_err()
-        );
+        assert!(result.recv_timeout(Duration::from_millis(30)).is_err());
         drop(transaction);
         assert_eq!(
             result
-                .recv_timeout(std::time::Duration::from_secs(1))
+                .recv_timeout(Duration::from_secs(1))
                 .unwrap()
                 .unwrap(),
             "released"

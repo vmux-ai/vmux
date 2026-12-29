@@ -1,3 +1,4 @@
+use std::fs;
 use std::path::PathBuf;
 
 use crate::ServicePaths;
@@ -16,8 +17,8 @@ impl ServiceRuntimeFiles {
             pid: paths.pid(),
             identity: paths.identity(),
         };
-        let _ = std::fs::remove_file(files.socket);
-        let _ = std::fs::remove_file(files.pid);
-        let _ = std::fs::remove_file(files.identity);
+        let _ = fs::remove_file(files.socket);
+        let _ = fs::remove_file(files.pid);
+        let _ = fs::remove_file(files.identity);
     }
 }

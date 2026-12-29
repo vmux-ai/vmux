@@ -1,5 +1,5 @@
-use std::io;
 use std::path::{Path, PathBuf};
+use std::{fs, io};
 
 use vmux_path::BoundedFile;
 
@@ -22,7 +22,7 @@ pub struct NativeRelocation(PathBuf);
 impl NativeRelocation {
     pub fn observe(path: &Path) -> io::Result<EntryObservation> {
         let target = Self(path.to_path_buf());
-        match std::fs::symlink_metadata(&target.0) {
+        match fs::symlink_metadata(&target.0) {
             Ok(metadata) => Ok(EntryObservation {
                 exists: true,
                 is_dir: metadata.file_type().is_dir(),
@@ -40,7 +40,7 @@ impl NativeRelocation {
     pub fn read_directory_entries(path: &Path) -> io::Result<Vec<DirectoryChild>> {
         let target = Self(path.to_path_buf());
         let mut children = Vec::new();
-        for entry in std::fs::read_dir(&target.0)? {
+        for entry in fs::read_dir(&target.0)? {
             let entry = entry?;
             let file_type = entry.file_type()?;
             children.push(DirectoryChild {
@@ -61,7 +61,7 @@ impl NativeRelocation {
                 "relocation target has no parent directory",
             ));
         };
-        std::fs::create_dir_all(parent)
+        fs::create_dir_all(parent)
     }
 
     pub fn remove_empty_directory(path: &Path) -> io::Result<()> {
@@ -82,7 +82,7 @@ impl NativeRelocation {
                 "refusing to prune non-directory",
             ));
         }
-        std::fs::remove_dir(&target.0)
+        fs::remove_dir(&target.0)
     }
 
     pub fn read_display_name(path: &Path) -> io::Result<Option<String>> {
@@ -96,6 +96,11 @@ impl NativeRelocation {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use std::ffi::CString;
+    #[cfg(unix)]
+    use std::os::unix::fs::symlink;
+
     use super::*;
 
     #[test]
@@ -105,7 +110,7 @@ mod tests {
         assert_eq!(NativeRelocation::read_display_name(&missing).unwrap(), None);
 
         let regular = dir.path().join("display_name");
-        std::fs::write(&regular, "Work").unwrap();
+        fs::write(&regular, "Work").unwrap();
         assert_eq!(
             NativeRelocation::read_display_name(&regular)
                 .unwrap()
@@ -114,7 +119,7 @@ mod tests {
         );
 
         let oversized = dir.path().join("oversized");
-        std::fs::write(&oversized, vec![b'a'; 4097]).unwrap();
+        fs::write(&oversized, vec![b'a'; 4097]).unwrap();
         assert_eq!(
             NativeRelocation::read_display_name(&oversized)
                 .unwrap_err()
@@ -125,11 +130,11 @@ mod tests {
         #[cfg(unix)]
         {
             let link = dir.path().join("link");
-            std::os::unix::fs::symlink(&regular, &link).unwrap();
+            symlink(&regular, &link).unwrap();
             assert!(NativeRelocation::read_display_name(&link).is_err());
 
             let fifo = dir.path().join("pipe");
-            let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+            let name = CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
             assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
             assert!(NativeRelocation::read_display_name(&fifo).is_err());
         }

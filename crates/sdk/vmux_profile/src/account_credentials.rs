@@ -1,5 +1,6 @@
-use std::fmt;
+use std::error::Error;
 use std::path::PathBuf;
+use std::{fmt, io};
 use zeroize::Zeroizing;
 
 use crate::platform::{AccountLock, ExistingAccountEnvelope};
@@ -38,8 +39,8 @@ impl fmt::Display for AccountCredentialsError {
     }
 }
 
-impl std::error::Error for AccountCredentialsError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+impl Error for AccountCredentialsError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::SafeStorage(error) => Some(error),
             _ => None,
@@ -53,8 +54,8 @@ impl From<SafeStorageError> for AccountCredentialsError {
     }
 }
 
-impl From<std::io::Error> for AccountCredentialsError {
-    fn from(error: std::io::Error) -> Self {
+impl From<io::Error> for AccountCredentialsError {
+    fn from(error: io::Error) -> Self {
         Self::Io(error.to_string())
     }
 }
@@ -126,6 +127,10 @@ impl AccountCredentials {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
+    use ring::rand::{SecureRandom, SystemRandom};
+
     use super::*;
 
     #[test]
@@ -148,20 +153,19 @@ mod tests {
             scope: "existing-only".into(),
         };
         let mut proposed = Zeroizing::new([0u8; 48]);
-        ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), proposed.as_mut())
-            .unwrap();
+        SecureRandom::fill(&SystemRandom::new(), proposed.as_mut()).unwrap();
         credentials.load_or_create(proposed.as_ref()).unwrap();
         let file = credentials.context.protected_file(
             PathBuf::from("account").join(format!("{}.bin", SafeStorageName::of("existing-only"))),
         );
-        let before = std::fs::read(file.path()).unwrap();
+        let before = fs::read(file.path()).unwrap();
         assert_eq!(
             &*credentials.load_existing().unwrap().unwrap(),
             proposed.as_ref()
         );
-        assert_eq!(std::fs::read(file.path()).unwrap(), before);
-        std::fs::write(file.path(), b"corrupt envelope").unwrap();
+        assert_eq!(fs::read(file.path()).unwrap(), before);
+        fs::write(file.path(), b"corrupt envelope").unwrap();
         assert!(credentials.load_existing().is_err());
-        assert_eq!(std::fs::read(file.path()).unwrap(), b"corrupt envelope");
+        assert_eq!(fs::read(file.path()).unwrap(), b"corrupt envelope");
     }
 }

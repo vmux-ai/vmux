@@ -1,6 +1,12 @@
+use std::error::Error;
 use std::fmt;
+use std::path::PathBuf;
 
-use crate::safe_storage::{SafeStorage, SafeStorageContext, SafeStorageError, SafeStorageName};
+use zeroize::Zeroizing;
+
+use crate::safe_storage::{
+    ProtectedFile, SafeStorage, SafeStorageContext, SafeStorageError, SafeStorageName,
+};
 use crate::{Paths, Profile};
 
 #[derive(Debug)]
@@ -18,8 +24,8 @@ impl fmt::Display for CredentialStoreError {
     }
 }
 
-impl std::error::Error for CredentialStoreError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+impl Error for CredentialStoreError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::SafeStorage(error) => Some(error),
             Self::AccountEncoding(_) => None,
@@ -48,7 +54,7 @@ impl CredentialStore {
         )
     }
 
-    pub fn at(profile: Profile, application_data: std::path::PathBuf, namespace: &str) -> Self {
+    pub fn at(profile: Profile, application_data: PathBuf, namespace: &str) -> Self {
         Self {
             profile,
             namespace: namespace.into(),
@@ -56,10 +62,7 @@ impl CredentialStore {
         }
     }
 
-    pub fn read(
-        &self,
-        name: &str,
-    ) -> Result<Option<zeroize::Zeroizing<Vec<u8>>>, CredentialStoreError> {
+    pub fn read(&self, name: &str) -> Result<Option<Zeroizing<Vec<u8>>>, CredentialStoreError> {
         let account = self.account(name)?;
         let Some(envelope) = self.file(&account).read()? else {
             return Ok(None);
@@ -82,10 +85,9 @@ impl CredentialStore {
             .map_err(|error| CredentialStoreError::AccountEncoding(error.to_string()))
     }
 
-    fn file(&self, account: &str) -> crate::safe_storage::ProtectedFile {
+    fn file(&self, account: &str) -> ProtectedFile {
         self.context.protected_file(
-            std::path::PathBuf::from("credentials")
-                .join(format!("{}.bin", SafeStorageName::of(account))),
+            PathBuf::from("credentials").join(format!("{}.bin", SafeStorageName::of(account))),
         )
     }
 }

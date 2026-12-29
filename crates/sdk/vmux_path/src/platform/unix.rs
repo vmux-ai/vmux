@@ -1,5 +1,6 @@
+use std::env;
 use std::ffi::OsString;
-use std::fs::{DirBuilder, File, OpenOptions, Permissions};
+use std::fs::{self, DirBuilder, File, OpenOptions, Permissions};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -15,7 +16,7 @@ struct UnixEnvValue(Option<OsString>);
 
 impl From<&str> for UnixEnvValue {
     fn from(key: &str) -> Self {
-        Self(std::env::var_os(key).filter(|value| !value.is_empty()))
+        Self(env::var_os(key).filter(|value| !value.is_empty()))
     }
 }
 
@@ -23,7 +24,7 @@ impl TryFrom<(&Path, u32)> for PermissionsModeSet {
     type Error = io::Error;
 
     fn try_from((path, mode): (&Path, u32)) -> io::Result<Self> {
-        std::fs::set_permissions(path, Permissions::from_mode(mode))?;
+        fs::set_permissions(path, Permissions::from_mode(mode))?;
         Ok(Self(()))
     }
 }
@@ -42,7 +43,7 @@ impl TryFrom<(&Path, u32)> for DirAllCreatedWithMode {
 
     fn try_from((path, mode): (&Path, u32)) -> io::Result<Self> {
         DirBuilder::new().recursive(true).mode(mode).create(path)?;
-        std::fs::set_permissions(path, Permissions::from_mode(mode))?;
+        fs::set_permissions(path, Permissions::from_mode(mode))?;
         Ok(Self(()))
     }
 }

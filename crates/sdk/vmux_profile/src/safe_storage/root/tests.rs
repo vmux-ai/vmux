@@ -2,6 +2,7 @@ use super::*;
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 use crate::mcp_credentials::{McpCredentialStorage, McpOauthCredentials};
 use crate::safe_storage::cipher::SafeStorageCipher;
+use std::fs;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier, Mutex, mpsc};
 use std::thread;
@@ -112,7 +113,7 @@ fn native_root_payload_preserves_the_existing_versioned_format() {
     assert_eq!(RootKeyPayload::from(&key).0.as_slice(), payload);
     assert_eq!(key.as_bytes(), &[7; 32]);
     assert_eq!(
-        std::fs::read(fixture.context.directory().join("version")).unwrap(),
+        fs::read(fixture.context.directory().join("version")).unwrap(),
         b"1\n"
     );
     assert!(RootKey::try_from(key.as_bytes().as_slice()).is_err());
@@ -215,8 +216,8 @@ fn lost_root_refuses_replacement_for_every_encrypted_storage_domain() {
     ] {
         let fixture = Fixture::new(None);
         let path = fixture.context.directory().join(relative);
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, b"existing encrypted state").unwrap();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, b"existing encrypted state").unwrap();
         assert!(matches!(
             fixture.store().root_key(true),
             Err(SafeStorageError::MissingRoot)
@@ -226,7 +227,7 @@ fn lost_root_refuses_replacement_for_every_encrypted_storage_domain() {
             Err(SafeStorageError::MissingRoot)
         ));
         assert_eq!(fixture.source.writes.load(Ordering::SeqCst), 0);
-        assert_eq!(std::fs::read(path).unwrap(), b"existing encrypted state");
+        assert_eq!(fs::read(path).unwrap(), b"existing encrypted state");
     }
 }
 
@@ -234,8 +235,8 @@ fn lost_root_refuses_replacement_for_every_encrypted_storage_domain() {
 fn locked_keychain_silent_read_returns_none_instead_of_missing_root() {
     let fixture = Fixture::new(Some(NativeRoot::payload(37)));
     let path = fixture.context.directory().join("vault/key.bin");
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(&path, b"existing encrypted state").unwrap();
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, b"existing encrypted state").unwrap();
     fixture.source.locked_silent.store(true, Ordering::SeqCst);
 
     assert!(fixture.store().root_key_silent().unwrap().is_none());
@@ -260,9 +261,9 @@ fn denied_or_corrupt_root_reads_do_not_poison_the_context_cache() {
 fn failed_marker_publication_is_not_acknowledged_as_an_unlocked_cache() {
     let fixture = Fixture::new(Some(NativeRoot::payload(43)));
     let marker = fixture.context.directory().join("version");
-    std::fs::create_dir_all(&marker).unwrap();
+    fs::create_dir_all(&marker).unwrap();
     assert!(fixture.store().root_key(false).is_err());
-    std::fs::remove_dir(marker).unwrap();
+    fs::remove_dir(marker).unwrap();
     assert_eq!(
         fixture.store().root_key(false).unwrap().as_bytes(),
         &[43; 32]
@@ -306,8 +307,8 @@ fn native_io_retains_the_context_until_drain_then_releases_its_root() {
 fn test_context_protected_io_preserves_the_production_namespace() {
     let directory = tempfile::tempdir().unwrap();
     let production = directory.path().join("safe-storage/vault/key.bin");
-    std::fs::create_dir_all(production.parent().unwrap()).unwrap();
-    std::fs::write(&production, b"production envelope").unwrap();
+    fs::create_dir_all(production.parent().unwrap()).unwrap();
+    fs::write(&production, b"production envelope").unwrap();
     let context = SafeStorageContext::for_environment(directory.path().to_path_buf(), true);
     let cipher = SafeStorageCipher::new(RootKeyStore::new(context.clone()).root_key(true).unwrap());
     let envelope = cipher.wrap_vault_key("test", b"test key").unwrap();
@@ -315,7 +316,7 @@ fn test_context_protected_io_preserves_the_production_namespace() {
         .protected_file("vault/key.bin")
         .write(&envelope)
         .unwrap();
-    let stored = std::fs::read(directory.path().join("safe-storage-test/vault/key.bin")).unwrap();
+    let stored = fs::read(directory.path().join("safe-storage-test/vault/key.bin")).unwrap();
     assert_eq!(
         cipher.unwrap_vault_key("test", &stored).unwrap().as_slice(),
         b"test key"
@@ -323,7 +324,7 @@ fn test_context_protected_io_preserves_the_production_namespace() {
     let file = context.protected_file("vault/key.bin");
     file.remove().unwrap();
     assert!(file.read().unwrap().is_none());
-    assert_eq!(std::fs::read(production).unwrap(), b"production envelope");
+    assert_eq!(fs::read(production).unwrap(), b"production envelope");
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]

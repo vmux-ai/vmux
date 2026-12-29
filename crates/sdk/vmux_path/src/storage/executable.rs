@@ -1,3 +1,4 @@
+use std::env;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -13,21 +14,21 @@ impl Executable {
     }
 
     pub fn system_path_env() -> Option<OsString> {
-        std::env::var_os("PATH")
+        env::var_os("PATH")
     }
 
     pub fn prepend_path_env(dir: impl Into<PathBuf>) -> OsString {
         let mut parts = vec![dir.into()];
         if let Some(path) = Self::system_path_env() {
-            parts.extend(std::env::split_paths(&path));
+            parts.extend(env::split_paths(&path));
         }
-        std::env::join_paths(parts).unwrap_or_default()
+        env::join_paths(parts).unwrap_or_default()
     }
 
     pub fn search_paths() -> Vec<PathBuf> {
         let mut paths = Vec::new();
         if let Some(path) = Self::system_path_env() {
-            for directory in std::env::split_paths(&path) {
+            for directory in env::split_paths(&path) {
                 if !directory.as_os_str().is_empty() && !paths.contains(&directory) {
                     paths.push(directory);
                 }
@@ -50,7 +51,7 @@ impl Executable {
     }
 
     pub fn path_env() -> OsString {
-        std::env::join_paths(Self::search_paths())
+        env::join_paths(Self::search_paths())
             .unwrap_or_else(|_| Self::system_path_env().unwrap_or_default())
     }
 
@@ -76,9 +77,11 @@ impl Executable {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::fs;
     #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
 
     #[test]
     fn search_paths_include_standard_fallbacks() {
@@ -99,12 +102,12 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let runnable = temp.path().join("fake-cli");
         let plain = temp.path().join("not-exec");
-        std::fs::write(&runnable, b"").unwrap();
-        std::fs::write(&plain, b"").unwrap();
+        fs::write(&runnable, b"").unwrap();
+        fs::write(&plain, b"").unwrap();
         #[cfg(unix)]
         {
-            std::fs::set_permissions(&runnable, std::fs::Permissions::from_mode(0o755)).unwrap();
-            std::fs::set_permissions(&plain, std::fs::Permissions::from_mode(0o644)).unwrap();
+            fs::set_permissions(&runnable, fs::Permissions::from_mode(0o755)).unwrap();
+            fs::set_permissions(&plain, fs::Permissions::from_mode(0o644)).unwrap();
         }
 
         assert_eq!(
@@ -119,7 +122,7 @@ mod tests {
     fn prepend_path_env_places_managed_directory_first() {
         let dir = PathBuf::from("/tmp/vmux-managed-bin");
         let joined = Executable::prepend_path_env(&dir);
-        let mut split = std::env::split_paths(&joined);
+        let mut split = env::split_paths(&joined);
         assert_eq!(split.next(), Some(dir));
     }
 }

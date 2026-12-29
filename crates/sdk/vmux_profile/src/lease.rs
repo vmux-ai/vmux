@@ -1,4 +1,5 @@
 use std::fs::File;
+use std::io;
 use std::path::Path;
 
 use crate::storage::lease::LeaseStorage;
@@ -16,45 +17,42 @@ pub struct DataLease {
 }
 
 impl DataLease {
-    pub fn reserve_desktop() -> std::io::Result<Self> {
+    pub fn reserve_desktop() -> io::Result<Self> {
         let paths = crate::Paths::current();
         let mut lease = Self { locks: Vec::new() };
         lease.exclusive(&paths.shared_data().join("desktop.lock"))?;
         Ok(lease)
     }
 
-    pub fn activate_runtime(&mut self) -> std::io::Result<()> {
+    pub fn activate_runtime(&mut self) -> io::Result<()> {
         let paths = crate::Paths::current();
         self.join(&paths.shared_data(), &Self::owner())?;
         paths.prepare_browser_profile()
     }
 
-    pub fn active_build(&self) -> std::io::Result<String> {
+    pub fn active_build(&self) -> io::Result<String> {
         Self::active_build_in(&crate::Paths::current().shared_data())
     }
 
-    fn active_build_in(data: &Path) -> std::io::Result<String> {
+    fn active_build_in(data: &Path) -> io::Result<String> {
         let owner = LeaseStorage::read_shared(&data.join("runtime.lock"))?;
         let (build, _) = owner.split_once(':').ok_or_else(|| {
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "Invalid Vmux runtime owner",
-            )
+            io::Error::new(io::ErrorKind::InvalidData, "Invalid Vmux runtime owner")
         })?;
         if build.is_empty()
             || !build
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
         {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
                 "Invalid Vmux build profile",
             ));
         }
         Ok(build.to_string())
     }
 
-    pub fn daemon() -> std::io::Result<Self> {
+    pub fn daemon() -> io::Result<Self> {
         let paths = crate::Paths::current();
         let mut lease = Self { locks: Vec::new() };
         lease.join(&paths.shared_data(), &Self::owner())?;
@@ -66,12 +64,12 @@ impl DataLease {
         format!("{}:{}", crate::BUILD_PROFILE, env!("VMUX_WORKTREE_ID"))
     }
 
-    fn exclusive(&mut self, path: &Path) -> std::io::Result<()> {
+    fn exclusive(&mut self, path: &Path) -> io::Result<()> {
         self.locks.push(LockedFile(LeaseStorage::exclusive(path)?));
         Ok(())
     }
 
-    fn join(&mut self, data: &Path, owner: &str) -> std::io::Result<()> {
+    fn join(&mut self, data: &Path, owner: &str) -> io::Result<()> {
         self.locks
             .push(LockedFile(LeaseStorage::join(data, owner)?));
         Ok(())
@@ -80,6 +78,13 @@ impl DataLease {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    #[cfg(unix)]
+    use std::os::unix::fs::symlink;
+    use std::sync::{Arc, Barrier};
+    use std::thread;
+    use std::time::Duration;
+
     use super::*;
 
     #[test]
@@ -102,26 +107,23 @@ mod tests {
     fn runtime_lock_symlink_is_rejected_without_modifying_its_target() {
         let directory = tempfile::tempdir().unwrap();
         let store = directory.path().join("store.ron");
-        std::fs::write(&store, "persisted workspace").unwrap();
-        std::os::unix::fs::symlink(&store, directory.path().join("runtime.lock")).unwrap();
+        fs::write(&store, "persisted workspace").unwrap();
+        symlink(&store, directory.path().join("runtime.lock")).unwrap();
         let mut lease = DataLease { locks: Vec::new() };
         assert!(lease.join(directory.path(), "dev:worktree").is_err());
-        assert_eq!(
-            std::fs::read_to_string(&store).unwrap(),
-            "persisted workspace"
-        );
+        assert_eq!(fs::read_to_string(&store).unwrap(), "persisted workspace");
     }
 
     #[test]
     fn exclusive_lease_prevents_duplicate_writers_without_truncating_the_file() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("desktop.lock");
-        std::fs::write(&path, "existing owner").unwrap();
+        fs::write(&path, "existing owner").unwrap();
         let mut first = DataLease { locks: Vec::new() };
         first.exclusive(&path).unwrap();
         let mut second = DataLease { locks: Vec::new() };
         assert!(second.exclusive(&path).is_err());
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "existing owner");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "existing owner");
         drop(first);
         second.exclusive(&path).unwrap();
     }
@@ -131,12 +133,12 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().to_path_buf();
         for _ in 0..10 {
-            let barrier = std::sync::Arc::new(std::sync::Barrier::new(6));
+            let barrier = Arc::new(Barrier::new(6));
             let mut handles = Vec::new();
             for _ in 0..6 {
                 let root = root.clone();
-                let barrier = std::sync::Arc::clone(&barrier);
-                handles.push(std::thread::spawn(move || {
+                let barrier = Arc::clone(&barrier);
+                handles.push(thread::spawn(move || {
                     barrier.wait();
                     let mut lease = DataLease { locks: Vec::new() };
                     lease.join(&root, "local:worktree-a").unwrap();
@@ -160,11 +162,11 @@ mod tests {
         writer.set_len(0).unwrap();
 
         let root = directory.path().to_path_buf();
-        let reader = std::thread::spawn(move || DataLease::active_build_in(&root));
+        let reader = thread::spawn(move || DataLease::active_build_in(&root));
 
-        std::thread::sleep(std::time::Duration::from_millis(25));
-        std::io::Write::write_all(&mut writer, b"local:worktree-a").unwrap();
-        std::io::Write::flush(&mut writer).unwrap();
+        thread::sleep(Duration::from_millis(25));
+        io::Write::write_all(&mut writer, b"local:worktree-a").unwrap();
+        io::Write::flush(&mut writer).unwrap();
         drop(writer);
 
         assert_eq!(reader.join().unwrap().unwrap(), "local");

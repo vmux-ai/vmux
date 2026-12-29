@@ -6,7 +6,7 @@ use super::{
     VaultWrappingKey,
 };
 
-use ring::rand::SecureRandom;
+use ring::rand::{SecureRandom, SystemRandom};
 
 const NONCE_LENGTH: usize = 12;
 const ENVELOPE_HEADER: &[u8] = b"vmux-safe-storage-envelope-v1\0";
@@ -105,8 +105,7 @@ impl SafeStorageCipher {
         context: &[u8],
         output: &mut [u8],
     ) -> Result<(), SafeStorageError> {
-        let salt = hkdf::Salt::new(hkdf::HKDF_SHA256, HKDF_SALT);
-        let prk = salt.extract(self.root.as_bytes());
+        let prk = hkdf::Salt::new(hkdf::HKDF_SHA256, HKDF_SALT).extract(self.root.as_bytes());
         let info = [label, context];
         let output_key = prk
             .expand(&info, DerivedKeyLength(output.len()))
@@ -127,7 +126,7 @@ impl SafeStorageCipher {
         })?;
         let key = aead::LessSafeKey::new(key);
         let mut nonce = [0_u8; NONCE_LENGTH];
-        ring::rand::SystemRandom::new()
+        SystemRandom::new()
             .fill(&mut nonce)
             .map_err(|_| SafeStorageError::Crypto("failed to generate Vmux Safe Storage nonce"))?;
         let mut encrypted = plaintext.to_vec();

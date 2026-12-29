@@ -1,4 +1,6 @@
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+use std::{fs, io};
 
 use vmux_path::BoundedFile;
 
@@ -12,7 +14,7 @@ impl ProfileFs {
 
     pub(crate) fn ensure_projects_dir(path: PathBuf) -> Result<PathBuf, ProjectsDirectoryError> {
         let target = Self(path);
-        std::fs::create_dir_all(&target.0).map_err(ProjectsDirectoryError::Create)?;
+        fs::create_dir_all(&target.0).map_err(ProjectsDirectoryError::Create)?;
         target
             .0
             .canonicalize()
@@ -21,14 +23,14 @@ impl ProfileFs {
 
     pub(crate) fn ensure_dir_all(path: &Path) {
         let target = Self(path.to_path_buf());
-        let _ = std::fs::create_dir_all(&target.0);
+        let _ = fs::create_dir_all(&target.0);
     }
 
-    pub(crate) fn prepare_browser_profile(destination: &Path) -> std::io::Result<()> {
+    pub(crate) fn prepare_browser_profile(destination: &Path) -> io::Result<()> {
         let target = Self(destination.to_path_buf());
         if let Ok(metadata) = target.0.symlink_metadata() {
             if metadata.file_type().is_symlink() && !target.0.exists() {
-                std::fs::remove_file(&target.0)?;
+                fs::remove_file(&target.0)?;
             } else {
                 return Ok(());
             }
@@ -40,8 +42,8 @@ impl ProfileFs {
             return Ok(());
         }
         let mut source = None;
-        let mut newest = std::time::SystemTime::UNIX_EPOCH;
-        for entry in std::fs::read_dir(parent)? {
+        let mut newest = SystemTime::UNIX_EPOCH;
+        for entry in fs::read_dir(parent)? {
             let entry = entry?;
             if !entry.file_type()?.is_dir()
                 || !entry.file_name().to_string_lossy().starts_with("local-")
@@ -60,16 +62,16 @@ impl ProfileFs {
         Ok(())
     }
 
-    pub(crate) fn read_optional(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    pub(crate) fn read_optional(path: &Path) -> io::Result<Option<Vec<u8>>> {
         let target = Self(path.to_path_buf());
         BoundedFile::read_optional_regular(&target.0, Self::MAX_PROTECTED_READ_BYTES)
     }
 
-    pub(crate) fn remove_optional(path: &Path) -> std::io::Result<()> {
+    pub(crate) fn remove_optional(path: &Path) -> io::Result<()> {
         let target = Self(path.to_path_buf());
-        match std::fs::remove_file(&target.0) {
+        match fs::remove_file(&target.0) {
             Ok(()) => Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
             Err(error) => Err(error),
         }
     }

@@ -1,5 +1,6 @@
+use std::env;
 use std::ffi::OsString;
-use std::fs::{File, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -14,7 +15,7 @@ struct FallbackEnvValue(Option<OsString>);
 
 impl From<&str> for FallbackEnvValue {
     fn from(key: &str) -> Self {
-        Self(std::env::var_os(key).filter(|value| !value.is_empty()))
+        Self(env::var_os(key).filter(|value| !value.is_empty()))
     }
 }
 
@@ -38,7 +39,7 @@ impl TryFrom<(&Path, u32)> for DirAllCreatedWithMode {
     type Error = io::Error;
 
     fn try_from((path, _mode): (&Path, u32)) -> io::Result<Self> {
-        std::fs::create_dir_all(path)?;
+        fs::create_dir_all(path)?;
         Ok(Self(()))
     }
 }
