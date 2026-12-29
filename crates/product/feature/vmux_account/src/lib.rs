@@ -27,7 +27,7 @@ pub use sync::{CheckpointChange, ExpectedScope, Origin as SyncOrigin, Pending as
 #[cfg(feature = "profile-sync")]
 pub use sync_runtime::{
     Conflict, ImportRequest, KeepLocalRequest, RemoteDeleted, RemoteProfile, RemoteRevision,
-    SyncProjection, SyncedRevision, UseRemoteRequest,
+    SyncedRevision, UseRemoteRequest,
 };
 
 #[vmux_feature::manifest("../vmux.ron")]

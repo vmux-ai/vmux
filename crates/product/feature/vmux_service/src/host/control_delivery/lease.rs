@@ -2,14 +2,17 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use std::time::Duration;
 use uuid::Uuid;
-use vmux_api::control::{CredentialOffer, CredentialWithdraw};
-use vmux_ecs::OperationBundle;
+use vmux_api::control::{CredentialOffer, CredentialOutcome, CredentialWithdraw};
 use vmux_ecs::time::{Clock, Deadline};
+use vmux_ecs::{OperationBundle, Revision};
+use vmux_flag::flag::{Context, ValidContext};
+use vmux_flag::http::{Credential, CredentialSource, Endpoint};
+use vmux_flag::{InstallationScope, ReleaseProvider};
 use vmux_job::BlockingTaskFailed;
 
 use super::jobs::{Offer, OfferOutcome, Withdraw, WithdrawOutcome};
 use super::{
-    Binding, Captured, Channel, Connected, ControlRetryWake, Current, Delivery, LeaseApplySet,
+    Binding, Captured, Channel, Connected, ControlRetryWake, Delivery, LeaseApplySet,
     LeaseSubmitSet, Nonce, OwnerChannel, Pending,
 };
 
@@ -35,10 +38,16 @@ fn offered(
         Or<(With<OfferOutcome>, With<BlockingTaskFailed<OfferOutcome>>)>,
     >,
     mut channels: Query<(&Binding, &mut Delivery, &Pending, &Nonce), With<Channel>>,
-    current: Current,
+    providers: Query<(&Name, &Endpoint), With<ReleaseProvider>>,
+    scopes: Query<&Context, With<InstallationScope>>,
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
+    let scope_id = scopes
+        .single()
+        .ok()
+        .filter(|ctx| ValidContext::try_from(*ctx).is_ok())
+        .and_then(|ctx| Uuid::parse_str(&ctx.subject.key).ok());
     for (entity, parent, owner, captured, outcome, failed) in &mut results {
         let value = match (outcome, failed) {
             (Some(mut outcome), _) => {
@@ -51,18 +60,28 @@ fn offered(
         let Ok((binding, mut delivery, pending, nonce)) = channels.get_mut(parent.parent()) else {
             continue;
         };
+        let valid = scope_id == Some(binding.installation)
+            && providers.get(binding.provider).is_ok_and(|(name, ep)| {
+                name.as_str() == binding.environment && *ep == binding.endpoint
+            });
         if pending.0 != entity
             || nonce.0 != captured.nonce
             || delivery.generation != captured.generation
             || delivery.operation != Some(captured.operation)
             || owner.0 != parent.parent()
-            || !current.valid(binding)
+            || !valid
         {
             continue;
         }
         commands.entity(parent.parent()).remove::<Pending>();
         match value {
-            Ok(reply) if current.accepts_reply(captured, &reply) => {
+            Ok(reply)
+                if reply.operation_id == captured.operation
+                    && reply.nonce == captured.nonce
+                    && reply.source_generation == captured.generation
+                    && reply.source_revision == captured.revision
+                    && reply.outcome == CredentialOutcome::Applied =>
+            {
                 delivery.applied = true;
                 delivery.revision = captured.revision;
                 delivery.operation = None;
@@ -96,10 +115,16 @@ fn withdrawn(
         )>,
     >,
     mut channels: Query<(&Binding, &mut Delivery, &Pending, &Nonce), With<Channel>>,
-    current: Current,
+    providers: Query<(&Name, &Endpoint), With<ReleaseProvider>>,
+    scopes: Query<&Context, With<InstallationScope>>,
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
+    let scope_id = scopes
+        .single()
+        .ok()
+        .filter(|ctx| ValidContext::try_from(*ctx).is_ok())
+        .and_then(|ctx| Uuid::parse_str(&ctx.subject.key).ok());
     for (entity, parent, owner, captured, outcome, failed) in &mut results {
         let value = match (outcome, failed) {
             (Some(mut outcome), _) => std::mem::replace(
@@ -113,18 +138,28 @@ fn withdrawn(
         let Ok((binding, mut delivery, pending, nonce)) = channels.get_mut(parent.parent()) else {
             continue;
         };
+        let valid = scope_id == Some(binding.installation)
+            && providers.get(binding.provider).is_ok_and(|(name, ep)| {
+                name.as_str() == binding.environment && *ep == binding.endpoint
+            });
         if pending.0 != entity
             || nonce.0 != captured.nonce
             || delivery.generation != captured.generation
             || delivery.operation != Some(captured.operation)
             || owner.0 != parent.parent()
-            || !current.valid(binding)
+            || !valid
         {
             continue;
         }
         commands.entity(parent.parent()).remove::<Pending>();
         match value {
-            Ok(reply) if current.accepts_reply(captured, &reply) => {
+            Ok(reply)
+                if reply.operation_id == captured.operation
+                    && reply.nonce == captured.nonce
+                    && reply.source_generation == captured.generation
+                    && reply.source_revision == captured.revision
+                    && reply.outcome == CredentialOutcome::Applied =>
+            {
                 delivery.applied = false;
                 delivery.generation = delivery.generation.saturating_add(1);
                 delivery.revision = captured.revision;
@@ -156,27 +191,39 @@ fn offer(
         ),
         (With<Channel>, Without<Pending>),
     >,
-    current: Current,
+    providers: Query<(&Name, &Endpoint, Option<&CredentialSource>), With<ReleaseProvider>>,
+    scopes: Query<&Context, With<InstallationScope>>,
+    credentials: Query<(&Credential, &Revision)>,
     mut commands: Commands,
 ) {
+    let scope_id = scopes
+        .single()
+        .ok()
+        .filter(|ctx| ValidContext::try_from(*ctx).is_ok())
+        .and_then(|ctx| Uuid::parse_str(&ctx.subject.key).ok());
     for (entity, binding, mut delivery, connected, nonce) in &mut channels {
-        if !current.valid(binding) {
-            continue;
-        }
-        let (Some(connection), Some(nonce)) = (connected, nonce) else {
+        let Ok((name, ep, source)) = providers.get(binding.provider) else {
             continue;
         };
-        let connection = connection.0.clone();
-        let nonce = nonce.0;
-        let Some((source, credential, revision)) = current.source(binding) else {
-            continue;
-        };
-        if revision == 0 {
+        if scope_id != Some(binding.installation)
+            || name.as_str() != binding.environment
+            || *ep != binding.endpoint
+        {
             continue;
         }
-        if delivery.source != Some(source) {
+        let (Some(connection), Some(nonce), Some(source)) = (connected, nonce, source) else {
+            continue;
+        };
+        let Ok((credential, revision)) = credentials.get(source.0) else {
+            continue;
+        };
+        if credential.as_ref().environment != binding.environment || revision.0 == 0 {
+            continue;
+        }
+        let revision = revision.0;
+        if delivery.source != Some(source.0) {
             delivery.generation = delivery.generation.saturating_add(1);
-            delivery.source = Some(source);
+            delivery.source = Some(source.0);
             delivery.revision = 0;
             delivery.operation = None;
             delivery.operation_revision = 0;
@@ -192,33 +239,30 @@ fn offer(
         }
         let operation_id = delivery.operation.unwrap_or_else(Uuid::new_v4);
         delivery.operation = Some(operation_id);
-        let request = CredentialOffer {
-            operation_id,
-            version: 1,
-            nonce,
-            installation: binding.installation,
-            source_generation: delivery.generation,
-            source_revision: revision,
-            lease: credential.as_ref().clone(),
-        };
-        let captured = Captured {
-            operation: operation_id,
-            nonce,
-            generation: delivery.generation,
-            revision,
-        };
-        let input = Offer {
-            connection,
-            request,
-            timeout: Duration::from_secs(3),
-        };
         let operation = commands
             .spawn((
                 OperationBundle::try_new("control.credential.offer").expect("Control offer kind"),
                 ChildOf(entity),
                 OwnerChannel(entity),
-                captured,
-                input,
+                Captured {
+                    operation: operation_id,
+                    nonce: nonce.0,
+                    generation: delivery.generation,
+                    revision,
+                },
+                Offer {
+                    connection: connection.0.clone(),
+                    request: CredentialOffer {
+                        operation_id,
+                        version: 1,
+                        nonce: nonce.0,
+                        installation: binding.installation,
+                        source_generation: delivery.generation,
+                        source_revision: revision,
+                        lease: credential.as_ref().clone(),
+                    },
+                    timeout: Duration::from_secs(3),
+                },
             ))
             .id();
         commands.entity(entity).insert(Pending(operation));
@@ -236,18 +280,37 @@ fn withdraw(
         ),
         (With<Channel>, Without<Pending>),
     >,
-    current: Current,
+    providers: Query<(&Name, &Endpoint, Option<&CredentialSource>), With<ReleaseProvider>>,
+    scopes: Query<&Context, With<InstallationScope>>,
+    credentials: Query<(&Credential, &Revision)>,
     mut commands: Commands,
 ) {
+    let scope_id = scopes
+        .single()
+        .ok()
+        .filter(|ctx| ValidContext::try_from(*ctx).is_ok())
+        .and_then(|ctx| Uuid::parse_str(&ctx.subject.key).ok());
     for (entity, binding, mut delivery, connected, nonce) in &mut channels {
-        if !current.valid(binding) || current.source(binding).is_some() {
+        let Ok((name, ep, source)) = providers.get(binding.provider) else {
+            continue;
+        };
+        if scope_id != Some(binding.installation)
+            || name.as_str() != binding.environment
+            || *ep != binding.endpoint
+        {
+            continue;
+        }
+        let has_source = source.is_some_and(|s| {
+            credentials
+                .get(s.0)
+                .is_ok_and(|(cred, _)| cred.as_ref().environment == binding.environment)
+        });
+        if has_source {
             continue;
         }
         let (Some(connection), Some(nonce)) = (connected, nonce) else {
             continue;
         };
-        let connection = connection.0.clone();
-        let nonce = nonce.0;
         if !delivery.applied {
             continue;
         }
@@ -259,34 +322,31 @@ fn withdraw(
         }
         let operation_id = delivery.operation.unwrap_or_else(Uuid::new_v4);
         delivery.operation = Some(operation_id);
-        let request = CredentialWithdraw {
-            operation_id,
-            version: 1,
-            nonce,
-            installation: binding.installation,
-            environment: binding.environment.clone(),
-            source_generation: delivery.generation,
-            source_revision: revision,
-        };
-        let captured = Captured {
-            operation: operation_id,
-            nonce,
-            generation: delivery.generation,
-            revision,
-        };
-        let input = Withdraw {
-            connection,
-            request,
-            timeout: Duration::from_secs(3),
-        };
         let operation = commands
             .spawn((
                 OperationBundle::try_new("control.credential.withdraw")
                     .expect("Control withdraw kind"),
                 ChildOf(entity),
                 OwnerChannel(entity),
-                captured,
-                input,
+                Captured {
+                    operation: operation_id,
+                    nonce: nonce.0,
+                    generation: delivery.generation,
+                    revision,
+                },
+                Withdraw {
+                    connection: connection.0.clone(),
+                    request: CredentialWithdraw {
+                        operation_id,
+                        version: 1,
+                        nonce: nonce.0,
+                        installation: binding.installation,
+                        environment: binding.environment.clone(),
+                        source_generation: delivery.generation,
+                        source_revision: revision,
+                    },
+                    timeout: Duration::from_secs(3),
+                },
             ))
             .id();
         commands.entity(entity).insert(Pending(operation));

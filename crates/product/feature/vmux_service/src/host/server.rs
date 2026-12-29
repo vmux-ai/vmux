@@ -51,16 +51,6 @@ struct Shutdown(mpsc::Sender<()>);
 #[derive(Component)]
 pub(super) struct Client;
 
-type ReadyDaemon = (
-    With<Daemon>,
-    With<Executor>,
-    With<Wake>,
-    With<RuntimeHandle>,
-    With<Protocols>,
-    With<Shutdown>,
-    With<StartedAt>,
-);
-
 impl Plugin for ServiceDaemonPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
@@ -148,7 +138,18 @@ fn start(
 }
 
 fn start_clients(
-    mut daemon: Single<(Entity, &mut ConnectionInbox), ReadyDaemon>,
+    mut daemon: Single<
+        (Entity, &mut ConnectionInbox),
+        (
+            With<Daemon>,
+            With<Executor>,
+            With<Wake>,
+            With<RuntimeHandle>,
+            With<Protocols>,
+            With<Shutdown>,
+            With<StartedAt>,
+        ),
+    >,
     policies: Query<&TrustedDesktop>,
     mut commands: Commands,
 ) {

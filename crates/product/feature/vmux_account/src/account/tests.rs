@@ -23,6 +23,8 @@ use std::io::{Read, Write};
 use std::time::Duration;
 use uuid::Uuid;
 use vmux_contract::ProfileId;
+#[cfg(feature = "profile-sync")]
+use vmux_contract::account::ProfileSyncActivity;
 use vmux_ecs::{Ready, Revision, Uuid as Id};
 use vmux_test::{TestCorePlugins, TestDriver, TestTempDir};
 
@@ -346,21 +348,23 @@ impl Fixture {
 
     #[cfg(feature = "profile-sync")]
     fn conflict(&mut self, profile: Uuid) -> Uuid {
-        let root = self.root;
+        let account = self.account().0;
+        let target = profile.to_string();
         let deadline = std::time::Instant::now() + Duration::from_secs(8);
         loop {
             self.app.update();
             let current = self
                 .app
                 .world_mut()
-                .run_system_once(move |projection: crate::SyncProjection| {
-                    let (_, busy, conflicted) = projection.activity(root, profile);
-                    if busy || !conflicted {
+                .query_filtered::<(&Id, &Owner, &ProfileSyncActivity), With<Profile>>()
+                .iter(self.app.world())
+                .find(|(id, owner, _)| owner.0 == account && id.0 == target)
+                .and_then(|(_, _, activity)| {
+                    if activity.active {
                         return None;
                     }
-                    projection.conflict(root, profile).map(|value| value.0)
-                })
-                .unwrap();
+                    activity.conflict.as_ref().map(|conflict| conflict.id)
+                });
             if let Some(current) = current {
                 return current;
             }

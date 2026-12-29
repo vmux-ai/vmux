@@ -63,7 +63,7 @@ fn write(
     active: Query<&ChildOf, With<Operation>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
-    #[cfg(feature = "profile-sync")] sync_context: crate::sync_runtime::Context,
+    #[cfg(feature = "profile-sync")] sessions: Query<&crate::sync_runtime::SyncSession, With<Root>>,
     #[cfg(feature = "profile-sync")] mut replies: MessageWriter<WriteCompleted>,
 ) {
     for request in requests.read() {
@@ -74,11 +74,11 @@ fn write(
             continue;
         }
         #[cfg(feature = "profile-sync")]
-        if request
-            .scope
-            .as_ref()
-            .is_some_and(|scope| !sync_context.accepts_scope(request.root, scope))
-        {
+        if request.scope.as_ref().is_some_and(|scope| {
+            !sessions
+                .get(request.root)
+                .is_ok_and(|s| s.connection.is_some() && s.scope.as_ref() == Some(scope))
+        }) {
             replies.write(WriteCompleted {
                 entity: request.entity,
                 result: Some(Err(WriteFailure::Conflict)),

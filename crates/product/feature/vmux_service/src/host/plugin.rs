@@ -275,22 +275,22 @@ fn launch_detached(
     }
 }
 
-type ConnectRuntime = (
-    Entity,
-    &'static mut ServiceConnectRetry,
-    &'static ServiceWakeCallback,
-    Option<&'static DaemonBinary>,
-    Has<Deadline<ConnectRetryWake>>,
-);
-type DisconnectedService = (
-    Without<ServiceClient>,
-    Without<ServiceConnectTask>,
-    Without<ServiceRegistration>,
-    Without<DetachedServiceLaunch>,
-);
-
 fn start_connection(
-    mut runtimes: Populated<ConnectRuntime, DisconnectedService>,
+    mut runtimes: Populated<
+        (
+            Entity,
+            &mut ServiceConnectRetry,
+            &ServiceWakeCallback,
+            Option<&DaemonBinary>,
+            Has<Deadline<ConnectRetryWake>>,
+        ),
+        (
+            Without<ServiceClient>,
+            Without<ServiceConnectTask>,
+            Without<ServiceRegistration>,
+            Without<DetachedServiceLaunch>,
+        ),
+    >,
     real_time: Option<Res<Time<Real>>>,
     virtual_time: Option<Res<Time>>,
     clock: Option<Res<Clock>>,

@@ -9,14 +9,14 @@ use vmux_ecs::{JobWake, Operation, OperationBundle, Revision, Uuid as Id};
 use super::inventory::OutboxLoading;
 use super::settlement::{PendingSaveConflict, SaveConflict};
 use super::{
-    Busy, Conflict, Context, DiscoveryDelayed, DiscoveryPause, Enumerated, Outbound, Refresh,
-    RemoteProfile, Seed, SentOn, SyncPhase,
+    Busy, Conflict, DiscoveryDelayed, DiscoveryPause, Enumerated, Outbound, ProfileContext,
+    Refresh, RemoteProfile, Seed, SentOn, SyncPhase, SyncSession,
 };
 use crate::cloud::transport::Reply;
-use crate::mutations::{RemoteRenameRequest, Target};
+use crate::mutations::{Proposal, RemoteRenameRequest, Target};
 use crate::sync::{CheckpointChange, ListRequest, Origin};
 use crate::wire::Response;
-use crate::{Location, Root};
+use crate::{Location, Profile, Root, SyncEnabled};
 
 pub(super) struct DiscoveryPlugin;
 
@@ -42,9 +42,7 @@ struct Incoming(Record);
 
 fn seed(
     roots: Populated<
-        '_,
-        '_,
-        Entity,
+        (Entity, &SyncSession),
         (
             With<Root>,
             With<Seed>,
@@ -52,36 +50,39 @@ fn seed(
             Without<Refresh>,
         ),
     >,
-    context: Context,
+    profiles: Query<ProfileContext, (With<Profile>, Without<Proposal>)>,
     pending: Query<(&ChildOf, &Target, &Origin), With<Outbound>>,
-    mutations: Query<
-        '_,
-        '_,
-        (&'static ChildOf, &'static Target),
-        (With<Operation>, Without<Outbound>),
-    >,
+    mutations: Query<(&ChildOf, &Target), (With<Operation>, Without<Outbound>)>,
     mut requests: MessageWriter<crate::SyncRequest>,
     mut commands: Commands,
     wake: Option<Res<JobWake>>,
 ) {
-    for root in &roots {
+    for (root, session) in &roots {
         if mutations.iter().any(|(parent, _)| parent.parent() == root) {
             continue;
         }
-        let Some(scope) = context.scope(root) else {
+        let Some(scope) = session.scope.as_ref() else {
             continue;
         };
-        if !context.accepts_scope(root, &scope) {
+        if session.connection.is_none() {
             continue;
         }
-        for profile in &context.profiles {
+        for profile in &profiles {
+            if profile.owner.0 != session.account || !profile.enabled.is_some_and(|e| e.0) {
+                continue;
+            }
+            if profile.origin == Some(&scope.origin) && profile.deleted {
+                continue;
+            }
             let Ok(id) = profile.id.0.parse() else {
                 continue;
             };
-            let Some((_, _, revision, synced, _)) = context.replica(root, id, &scope.origin) else {
-                continue;
+            let synced = if profile.origin == Some(&scope.origin) {
+                profile.synced.map_or(0, |value| value.0)
+            } else {
+                0
             };
-            if revision <= synced
+            if profile.revision.0 <= synced
                 || pending.iter().any(|(parent, target, origin)| {
                     parent.parent() == root && target.0 == id && *origin == scope.origin
                 })
@@ -106,19 +107,19 @@ fn seed(
 
 fn enumerate(
     roots: Populated<
-        '_,
-        '_,
-        (Entity, Option<&'static Enumerated>),
+        (Entity, Option<&Enumerated>, Option<&SyncSession>),
         (With<Root>, Without<DiscoveryDelayed>),
     >,
-    context: Context,
     mut requests: MessageWriter<ListRequest>,
     mut commands: Commands,
     reading: Query<(&ChildOf, &Origin), With<Reading>>,
     wake: Option<Res<JobWake>>,
 ) {
-    for (root, previous) in &roots {
-        let Some((connection, origin, revision)) = context.connection(root) else {
+    for (root, previous, session) in &roots {
+        let Some((connection, origin, revision)) = session.and_then(|s| {
+            s.connection
+                .map(|c| (c, s.origin.clone(), s.binding_revision))
+        }) else {
             if previous.is_some() {
                 commands.entity(root).remove::<Enumerated>();
             }
@@ -160,39 +161,32 @@ fn enumerate(
 
 fn receive_list(
     mut pending: Populated<
-        '_,
-        '_,
         (
             Entity,
-            &'static ChildOf,
-            &'static Origin,
-            &'static SentOn,
-            &'static mut PageCursor,
-            &'static mut Reply,
+            &ChildOf,
+            &Origin,
+            &SentOn,
+            &mut PageCursor,
+            &mut Reply,
         ),
         With<Reading>,
     >,
-    context: Context,
+    roots: Query<(Option<&Enumerated>, Option<&SyncSession>), With<Root>>,
     remote: Query<(Entity, &Id, &ChildOf, &Origin, &Revision), With<RemoteProfile>>,
     mut requests: MessageWriter<ListRequest>,
     mut commands: Commands,
     wake: Option<Res<JobWake>>,
-    enumerated: Query<&Enumerated, With<Root>>,
 ) {
     for (entity, parent, origin, sent, mut cursor, mut reply) in &mut pending {
         let root = parent.parent();
-        if !context
-            .connection(root)
-            .is_some_and(|(connection, current, revision)| {
-                connection == sent.connection
-                    && current == *origin
-                    && revision == sent.binding_revision
-            })
-        {
-            if enumerated
-                .get(root)
-                .is_ok_and(|current| current.0 == sent.connection)
-            {
+        let (enumerated, session) = roots.get(root).unwrap_or((None, None));
+        let valid = session.is_some_and(|s| {
+            s.connection == Some(sent.connection)
+                && s.origin == *origin
+                && s.binding_revision == sent.binding_revision
+        });
+        if !valid {
+            if enumerated.is_some_and(|current| current.0 == sent.connection) {
                 commands.entity(root).remove::<Enumerated>();
             }
             commands.entity(entity).despawn();
@@ -273,46 +267,53 @@ fn receive_list(
 
 fn reconcile(
     incoming: Populated<(Entity, &ChildOf, &Origin, &Incoming), With<RemoteProfile>>,
-    context: Context,
+    profiles: Query<ProfileContext, (With<Profile>, Without<Proposal>)>,
     mutations: Query<
-        '_,
-        '_,
-        (&'static ChildOf, &'static Target),
+        (&ChildOf, &Target, Option<&SyncEnabled>),
         (With<Operation>, Without<Outbound>),
     >,
-    pending: Query<
-        '_,
-        '_,
-        (
-            Entity,
-            &'static ChildOf,
-            &'static Target,
-            &'static Origin,
-            &'static Id,
-            Has<Busy>,
-        ),
-        With<Outbound>,
-    >,
-    locations: Query<&Location, With<Root>>,
+    pending: Query<(Entity, &ChildOf, &Target, &Origin, &Id, Has<Busy>), With<Outbound>>,
+    roots: Query<(&Location, Option<&SyncSession>), With<Root>>,
     mut requests: MessageWriter<RemoteRenameRequest>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     for (entity, parent, origin, record) in &incoming {
         let root = parent.parent();
-        let Some(scope) = context.scope(root) else {
+        let active = roots.get(root).ok().and_then(|(location, session)| {
+            let session = session.filter(|s| s.connection.is_some())?;
+            let scope = session.scope.clone().filter(|s| s.origin == *origin)?;
+            Some((location, session.account, scope))
+        });
+        let Some((location, account, scope)) = active else {
             commands.entity(entity).remove::<Incoming>();
             continue;
         };
-        if scope.origin != *origin || !context.accepts_scope(root, &scope) {
-            commands.entity(entity).remove::<Incoming>();
-            continue;
-        }
-        let Some((_, local_name, local_revision, synced, remote)) =
-            context.replica(root, record.0.id, origin)
+        let target_id = record.0.id.to_string();
+        let deselected = mutations
+            .iter()
+            .any(|(p, t, e)| p.parent() == root && t.0 == record.0.id && e.is_some_and(|e| !e.0));
+        let Some(profile) = (!deselected)
+            .then(|| {
+                profiles.iter().find(|p| {
+                    p.id.0 == target_id
+                        && p.owner.0 == account
+                        && p.enabled.is_some_and(|e| e.0)
+                        && (p.origin != Some(origin) || !p.deleted)
+                })
+            })
+            .flatten()
         else {
             commands.entity(entity).remove::<Incoming>();
             continue;
+        };
+        let (remote, synced) = if profile.origin == Some(origin) {
+            (
+                profile.remote.map_or(0, |r| r.0),
+                profile.synced.map_or(0, |v| v.0),
+            )
+        } else {
+            (0, 0)
         };
         if record.0.revision <= remote {
             commands.entity(entity).remove::<Incoming>();
@@ -320,38 +321,32 @@ fn reconcile(
         }
         if mutations
             .iter()
-            .any(|(parent, target)| parent.parent() == root && target.0 == record.0.id)
-            || pending.iter().any(|(_, parent, target, current, _, busy)| {
-                parent.parent() == root && target.0 == record.0.id && *current == *origin && busy
+            .any(|(p, t, _)| p.parent() == root && t.0 == record.0.id)
+            || pending.iter().any(|(_, p, t, c, _, busy)| {
+                p.parent() == root && t.0 == record.0.id && *c == *origin && busy
             })
         {
             continue;
         }
-        if local_revision > synced {
-            let Some((outbound, _, _, _, id, _)) =
-                pending.iter().find(|(_, parent, target, current, _, _)| {
-                    parent.parent() == root && target.0 == record.0.id && **current == *origin
-                })
-            else {
+        if profile.revision.0 > synced {
+            let Some((outbound, _, _, _, id, _)) = pending.iter().find(|(_, p, t, c, _, _)| {
+                p.parent() == root && t.0 == record.0.id && **c == *origin
+            }) else {
                 commands.entity(root).insert(Refresh);
-                continue;
-            };
-            let Ok(location) = locations.get(root) else {
                 continue;
             };
             let Ok(operation) = id.0.parse() else {
                 continue;
             };
-            let request = SaveConflict {
-                data: location.0.clone(),
-                origin: origin.clone(),
-                operation,
-                current: Some(record.0.clone()),
-            };
             commands.entity(outbound).insert((
                 Busy,
                 Conflict(Some(record.0.clone())),
-                request,
+                SaveConflict {
+                    data: location.0.clone(),
+                    origin: origin.clone(),
+                    operation,
+                    current: Some(record.0.clone()),
+                },
                 PendingSaveConflict,
             ));
         } else {
@@ -364,11 +359,11 @@ fn reconcile(
                 root,
                 operation_id: Uuid::new_v4(),
                 profile_id: record.0.id,
-                name: name.unwrap_or(local_name),
+                name: name.unwrap_or_else(|| profile.name.as_str().into()),
                 scope,
                 checkpoint: CheckpointChange {
                     remote_revision: record.0.revision,
-                    through_local_revision: local_revision,
+                    through_local_revision: profile.revision.0,
                     deleted,
                     resolves: None,
                 },

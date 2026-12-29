@@ -7,12 +7,6 @@ crates/product/app/vmux_tui/src/session/input.rs|TuiModalWriters
 crates/product/app/vmux_tui/src/session/types.rs|TuiModals
 crates/product/app/vmux_tui/src/world/projection.rs|LayoutProjection
 crates/product/app/vmux_tui/src/world/tree.rs|PowerOverlayState
-crates/product/feature/vmux_account/src/catalog.rs|Catalog
-crates/product/feature/vmux_account/src/control.rs|Current
-crates/product/feature/vmux_account/src/mutations/intake.rs|Queue
-crates/product/feature/vmux_account/src/relay.rs|Current
-crates/product/feature/vmux_account/src/sync_runtime.rs|Context
-crates/product/feature/vmux_account/src/sync_runtime/projection.rs|SyncProjection
 crates/product/feature/vmux_acp/src/host/attach.rs|AttachWorld
 crates/product/feature/vmux_acp/src/host/attach_view.rs|AttachView
 crates/product/feature/vmux_acp/src/remote.rs|Live
@@ -106,9 +100,6 @@ crates/product/feature/vmux_layout/src/host/warm_page/pool.rs|WarmPagePoolChange
 crates/product/feature/vmux_layout/src/host/workspace_snapshot.rs|TabGather
 crates/product/feature/vmux_layout/src/host/zoom/command.rs|ZoomLayout
 crates/product/feature/vmux_remote/src/host/observe.rs|LiveAccountAccess
-crates/product/feature/vmux_service/src/host/cli/session.rs|SessionCliSpawner
-crates/product/feature/vmux_service/src/host/control.rs|Current
-crates/product/feature/vmux_service/src/host/control_delivery.rs|Current
 crates/product/feature/vmux_service/src/host/inspect.rs|ProbeWriters
 crates/product/feature/vmux_session/src/catalog.rs|CatalogSources
 crates/product/feature/vmux_session/src/conversation/index.rs|SessionHistory

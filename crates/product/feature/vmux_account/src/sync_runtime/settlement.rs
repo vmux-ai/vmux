@@ -15,9 +15,9 @@ pub(super) use super::settlement_jobs::{
 #[cfg(test)]
 pub(super) use super::settlement_jobs::{run_acknowledge_for_test, run_save_conflict_for_test};
 use super::{
-    Attempts, Busy, Context, Delayed, DiscoveryDelayed, DiscoverySyncPause, Enumerated, Outbound,
-    Pause, ProfileSyncToggle, Refresh, RemoteDeleted, RemoteRevision, SyncPause, SyncPhase,
-    SyncedRevision, TaskOwner, TaskResultFilter,
+    Attempts, Busy, Delayed, DiscoveryDelayed, DiscoverySyncPause, Enumerated, Outbound, Pause,
+    ProfileSyncToggle, Refresh, RemoteDeleted, RemoteRevision, SyncPause, SyncPhase, SyncSession,
+    SyncedRevision, TaskOwner,
 };
 use crate::mutations::{NoUpload, WriteRequest};
 use crate::sync::{Origin, Pending};
@@ -85,7 +85,7 @@ fn define(
 
 fn outbox(
     mut requests: MessageMutator<WriteRequest>,
-    context: Context,
+    sessions: Query<&SyncSession, With<Root>>,
     profiles: Query<(&Id, &Owner, Option<&SyncEnabled>), With<Profile>>,
     accounts: Query<&ChildOf, With<Account>>,
     excluded: Query<(), With<NoUpload>>,
@@ -94,9 +94,10 @@ fn outbox(
         if excluded.contains(request.entity) {
             continue;
         }
-        let Some((origin, _)) = context.origin(request.root) else {
+        let Ok(session) = sessions.get(request.root) else {
             continue;
         };
+        let origin = session.origin.clone();
         let Some(record) = request
             .records
             .iter()
@@ -166,21 +167,17 @@ fn on_discovery_pause(trigger: On<DeadlineReached<DiscoverySyncPause>>, mut comm
 }
 
 fn reset(
-    roots: Populated<Entity, With<Root>>,
-    context: Context,
+    roots: Populated<(Entity, Option<&SyncSession>), With<Root>>,
     profiles: Query<(Entity, &Owner, &Origin), With<Profile>>,
     accounts: Query<&ChildOf, With<Account>>,
     mut commands: Commands,
 ) {
-    for root in &roots {
-        let current = context.origin(root);
+    for (root, session) in &roots {
         for (entity, owner, origin) in &profiles {
             if !accounts
                 .get(owner.0)
                 .is_ok_and(|parent| parent.parent() == root)
-                || current
-                    .as_ref()
-                    .is_some_and(|(current, _)| current == origin)
+                || session.is_some_and(|session| session.origin == *origin)
             {
                 continue;
             }
@@ -191,7 +188,7 @@ fn reset(
                 .remove::<SyncedRevision>()
                 .remove::<RemoteDeleted>();
         }
-        if current.is_none() {
+        if session.is_none() {
             commands.entity(root).remove::<Origin>();
         }
     }
@@ -206,13 +203,15 @@ fn receive_ack(
             &TaskOwner<AcknowledgeOutcome>,
             Option<&ChildOf>,
         ),
-        TaskResultFilter<AcknowledgeOutcome>,
+        Or<(
+            With<AcknowledgeOutcome>,
+            With<BlockingTaskFailed<AcknowledgeOutcome>>,
+        )>,
     >,
     requests: Query<&Origin, With<Outbound>>,
     attempts: Query<&Attempts>,
-    context: Context,
+    sessions: Query<&SyncSession, With<Root>>,
     profiles: Query<(Entity, &Id, &Owner), With<Profile>>,
-    accounts: Query<&ChildOf, With<Account>>,
     mut commands: Commands,
 ) {
     for (entity, outcome, failed, owner, parent) in &mut results {
@@ -234,16 +233,11 @@ fn receive_ack(
             if let Some(parent) = parent {
                 let root = parent.parent();
                 if let Ok(request) = requests.get(entity)
-                    && context
-                        .origin(root)
-                        .is_some_and(|(origin, _)| origin == *request)
+                    && let Ok(session) = sessions.get(root)
+                    && session.origin == *request
                 {
                     for (profile, id, owner) in &profiles {
-                        if id.0 == checkpoint.profile_id.to_string()
-                            && accounts
-                                .get(owner.0)
-                                .is_ok_and(|parent| parent.parent() == root)
-                        {
+                        if id.0 == checkpoint.profile_id.to_string() && owner.0 == session.account {
                             let mut profile = commands.entity(profile);
                             profile.insert((
                                 request.clone(),
@@ -290,7 +284,10 @@ fn receive_conflict(
             &TaskOwner<SaveConflictOutcome>,
             Option<&ChildOf>,
         ),
-        TaskResultFilter<SaveConflictOutcome>,
+        Or<(
+            With<SaveConflictOutcome>,
+            With<BlockingTaskFailed<SaveConflictOutcome>>,
+        )>,
     >,
     attempts: Query<&Attempts>,
     mut commands: Commands,

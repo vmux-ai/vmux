@@ -1,15 +1,16 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use std::collections::HashSet;
 use uuid::Uuid;
 use vmux_contract::{ProfileId, ProfileLabel};
 use vmux_ecs::record::{CaptureSpec, Persisted, Restored, Scope, StoreOwner};
-use vmux_ecs::{Active, EntityTarget, Loading, Ready, Revision};
+use vmux_ecs::{Active, EntityTarget, Loading, Ready, Revision, Uuid as Id};
 use vmux_profile::Profile as Directory;
 
-use super::{Catalog, Error, Fresh, Load, Observed, ReadGeneration, Root};
+use super::{Error, Fresh, Load, Observed, ReadGeneration, Root, Selection};
 use crate::account::Set;
-use crate::mutations::{EnsureDirectory, Initializing, Target, Writing};
-use crate::profile::{Account, Failure, Profile};
+use crate::mutations::{EnsureDirectory, Initializing, Proposal, Target, Writing};
+use crate::profile::{Account, Binding, Failure, Owner, Profile, SyncEnabled};
 
 pub(super) struct AdoptionPlugin;
 
@@ -31,54 +32,79 @@ struct CaptureRequired;
 fn validate(
     pending: Populated<(Entity, &ChildOf, &Restored, &ReadGeneration, Has<Fresh>), With<Load>>,
     observations: Query<(&ChildOf, &ProfileId, Option<&Name>), With<Observed>>,
-    catalog: Catalog,
+    accounts: Query<(Entity, &Id, &Scope, Option<&Binding>), (With<Account>, Without<Root>)>,
+    profiles: Query<
+        (&ProfileId, &Owner, &Scope, Option<&SyncEnabled>),
+        (With<Profile>, Without<Root>, Without<Proposal>),
+    >,
     mut commands: Commands,
 ) {
     for (operation, parent, restored, _, _) in &pending {
         let root = parent.parent();
-        let entities = match &restored.0 {
-            Ok(entities) => entities,
-            Err(_) => {
-                commands
-                    .entity(root)
-                    .insert(Error(Failure::invalid_store()))
-                    .remove::<Loading>();
-                commands.entity(operation).despawn();
-                continue;
-            }
+        let Ok(entities) = restored.0.as_ref() else {
+            commands
+                .entity(root)
+                .insert(Error(Failure::invalid_store()))
+                .remove::<Loading>();
+            commands.entity(operation).despawn();
+            continue;
         };
-        let (account, scope) = match catalog.validate(entities) {
-            Ok(account) => account,
+        let validated = (|| -> Result<(Entity, Uuid), Failure> {
+            let mut found = None;
+            for &entity in entities {
+                if let Ok((entity, id, scope, binding)) = accounts.get(entity) {
+                    let id: Uuid = id.0.parse().map_err(|_| Failure::invalid_store())?;
+                    if found.is_some() || scope.0 != id {
+                        return Err(Failure::invalid_store());
+                    }
+                    found = Some((entity, id, binding));
+                }
+            }
+            let (account, scope, binding) = found.ok_or(Failure::invalid_store())?;
+            if binding.is_some_and(|binding| !crate::BindingState::from(binding).valid) {
+                return Err(Failure::invalid_store());
+            }
+            let linked = binding.is_some_and(|binding| crate::BindingState::from(binding).linked);
+            let mut directories = HashSet::new();
+            for &entity in entities {
+                if entity == account {
+                    continue;
+                }
+                let Ok((directory, owner, stored_scope, consent)) = profiles.get(entity) else {
+                    return Err(Failure::invalid_store());
+                };
+                if owner.0 != account
+                    || (consent.is_some_and(|c| c.0) && !linked)
+                    || stored_scope.0 != scope
+                    || Directory::named(&directory.0).id() != directory.0
+                    || !directories.insert(&directory.0)
+                {
+                    return Err(Failure::invalid_store());
+                }
+            }
+            for (owner, directory, _) in &observations {
+                if owner.parent() == operation && Directory::named(&directory.0).id() != directory.0
+                {
+                    return Err(Failure::invalid_store());
+                }
+            }
+            Ok((account, scope))
+        })();
+        match validated {
+            Ok((account, scope)) => {
+                commands.entity(operation).insert((
+                    EntityTarget::<Account>::new(account),
+                    Scope(scope),
+                    Validated,
+                ));
+            }
             Err(error) => {
                 commands
                     .entity(root)
                     .insert(Error(error))
                     .remove::<Loading>();
                 commands.entity(operation).despawn();
-                continue;
             }
-        };
-        let mut valid = true;
-        for (owner, directory, _) in &observations {
-            if owner.parent() != operation {
-                continue;
-            }
-            if Directory::named(&directory.0).id() != directory.0 {
-                commands
-                    .entity(root)
-                    .insert(Error(Failure::invalid_store()))
-                    .remove::<Loading>();
-                commands.entity(operation).despawn();
-                valid = false;
-                break;
-            }
-        }
-        if valid {
-            commands.entity(operation).insert((
-                EntityTarget::<Account>::new(account),
-                Scope(scope),
-                Validated,
-            ));
         }
     }
 }
@@ -87,7 +113,8 @@ fn reconcile(
     mut pending: Populated<(Entity, &ChildOf, &mut Restored, Has<Fresh>), With<Load>>,
     validated: Query<(&EntityTarget<Account>, &Scope), With<Validated>>,
     observations: Query<(&ChildOf, &ProfileId, Option<&Name>), With<Observed>>,
-    catalog: Catalog,
+    selections: Query<&Selection, With<Root>>,
+    profiles: Query<(&ProfileId, &Owner), (With<Profile>, Without<Root>, Without<Proposal>)>,
     mut commands: Commands,
 ) {
     for (operation, parent, mut restored, fresh) in &mut pending {
@@ -97,7 +124,7 @@ fn reconcile(
         };
         let account = vmux_ecs::EntityTargetOps(*target).entity();
         let scope = scope.0;
-        let Ok(selection) = catalog.selections.get(root) else {
+        let Ok(selection) = selections.get(root) else {
             continue;
         };
         let Ok(entities) = restored.0.as_ref() else {
@@ -105,12 +132,17 @@ fn reconcile(
         };
         let mut captured = entities.clone();
         let mut changed = fresh;
-        let mut selected = catalog.directory(account, &selection.0).is_some();
+        let mut selected = profiles
+            .iter()
+            .any(|(directory, owner)| owner.0 == account && directory.0 == selection.0);
         for (owner, directory, name) in &observations {
             if owner.parent() != operation {
                 continue;
             }
-            if catalog.directory(account, &directory.0).is_some() {
+            if profiles
+                .iter()
+                .any(|(existing, owner)| owner.0 == account && existing.0 == directory.0)
+            {
                 continue;
             }
             let label = name
@@ -160,8 +192,9 @@ fn adopt(
     pending: Populated<(Entity, &ChildOf, &Restored, &ReadGeneration, Has<Fresh>), With<Load>>,
     validated: Query<(&EntityTarget<Account>, &Scope), With<Validated>>,
     required: Query<(), With<CaptureRequired>>,
-    catalog: Catalog,
-    mut generations: Query<&mut Revision, (With<Root>, Without<Profile>, Without<Account>)>,
+    mut roots: Query<(&Selection, &mut Revision), (With<Root>, Without<Profile>, Without<Account>)>,
+    accounts: Query<(Entity, &Id, Option<&ChildOf>), (With<Account>, Without<Root>)>,
+    profiles: Query<&ProfileId, (With<Profile>, Without<Root>, Without<Proposal>)>,
     mut commands: Commands,
 ) {
     for (operation, parent, restored, generation, fresh) in &pending {
@@ -174,23 +207,26 @@ fn adopt(
         };
         let account = vmux_ecs::EntityTargetOps(*target).entity();
         let scope = scope.0;
-        let Ok(selection) = catalog.selections.get(root) else {
+        let Ok((selection, mut revision)) = roots.get_mut(root) else {
             continue;
         };
-        let old = catalog.account(root);
+        let old = accounts
+            .iter()
+            .find(|(_, id, owner)| {
+                owner.is_some_and(|owner| owner.parent() == root) && id.0.parse::<Uuid>().is_ok()
+            })
+            .map(|(entity, _, _)| entity);
         let captured = entities;
         commands
             .entity(account)
             .remove::<StoreOwner>()
             .insert(ChildOf(root));
-        if let Some((old, _)) = old
+        if let Some(old) = old
             && old != account
         {
             commands.entity(old).despawn();
         }
-        if let Ok(mut revision) = generations.get_mut(root) {
-            revision.0 = generation.0;
-        }
+        revision.0 = generation.0;
         commands
             .entity(operation)
             .remove::<Validated>()
@@ -215,7 +251,7 @@ fn adopt(
             ));
         } else {
             for entity in captured {
-                if let Ok((_, _, directory, _, _, _, _)) = catalog.profiles.get(*entity) {
+                if let Ok(directory) = profiles.get(*entity) {
                     let mut profile = commands.entity(*entity);
                     profile.insert(ProfileLabel);
                     if directory.0 == selection.0 {

@@ -3,11 +3,15 @@ use bevy_ecs::prelude::*;
 use std::path::PathBuf;
 use std::sync::Arc;
 use uuid::Uuid;
-use vmux_api::control::{CredentialOutcome, CredentialReply};
+#[cfg(all(test, target_os = "macos"))]
 use vmux_ecs::Revision;
 use vmux_ecs::time::DeadlinePlugin;
-use vmux_flag::http::{Credential, CredentialSource, Endpoint};
-use vmux_flag::{InstallationScope, ReleaseProvider, Set};
+use vmux_flag::Set;
+use vmux_flag::http::Endpoint;
+#[cfg(all(test, target_os = "macos"))]
+use vmux_flag::http::{Credential, CredentialSource};
+#[cfg(all(test, target_os = "macos"))]
+use vmux_flag::{InstallationScope, ReleaseProvider};
 use vmux_job::JobSet;
 use vmux_transport::service_peer::CodeRequirement;
 
@@ -131,55 +135,6 @@ struct Captured {
     nonce: Uuid,
     generation: u64,
     revision: u64,
-}
-
-#[derive(bevy_ecs::system::SystemParam)]
-struct Current<'w, 's> {
-    providers: Query<
-        'w,
-        's,
-        (
-            &'static Name,
-            &'static Endpoint,
-            Option<&'static CredentialSource>,
-        ),
-        With<ReleaseProvider>,
-    >,
-    scopes: Query<'w, 's, &'static vmux_flag::flag::Context, With<InstallationScope>>,
-    credentials: Query<'w, 's, (&'static Credential, &'static Revision)>,
-}
-
-impl Current<'_, '_> {
-    fn valid(&self, binding: &Binding) -> bool {
-        let Ok((name, endpoint, _)) = self.providers.get(binding.provider) else {
-            return false;
-        };
-        let Ok(context) = self.scopes.single() else {
-            return false;
-        };
-        name.as_str() == binding.environment
-            && *endpoint == binding.endpoint
-            && vmux_flag::flag::ValidContext::try_from(context).is_ok()
-            && Uuid::parse_str(&context.subject.key).ok() == Some(binding.installation)
-    }
-
-    fn accepts_reply(&self, captured: &Captured, reply: &CredentialReply) -> bool {
-        reply.operation_id == captured.operation
-            && reply.nonce == captured.nonce
-            && reply.source_generation == captured.generation
-            && reply.source_revision == captured.revision
-            && reply.outcome == CredentialOutcome::Applied
-    }
-
-    fn source(&self, binding: &Binding) -> Option<(Entity, &Credential, u64)> {
-        let (_, _, source) = self.providers.get(binding.provider).ok()?;
-        let source = source?;
-        let (credential, revision) = self.credentials.get(source.0).ok()?;
-        if credential.as_ref().environment != binding.environment {
-            return None;
-        }
-        Some((source.0, credential, revision.0))
-    }
 }
 
 fn configure(targets: Query<(), With<ControlDeliveryTarget>>, mut commands: Commands) {

@@ -169,7 +169,6 @@ crates/product/feature/vmux_account/src/profile.rs|ProfileName|2
 crates/product/feature/vmux_account/src/storage/identity.rs|InstallationIdentityFile|2
 crates/product/feature/vmux_account/src/storage/local.rs|LocalAccountStorage|3
 crates/product/feature/vmux_account/src/storage/local.rs|ProfileDirectoryCreator|1
-crates/product/feature/vmux_account/src/sync_runtime.rs|DispatchCheck|1
 crates/product/feature/vmux_account/src/sync_runtime.rs|RemoteProfilePage|1
 crates/product/feature/vmux_account/src/sync_runtime.rs|RemoteProfileRecord|1
 crates/product/feature/vmux_account/src/sync_runtime/store.rs|SyncDb|2

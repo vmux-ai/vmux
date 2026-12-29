@@ -130,7 +130,22 @@ fn upload(
     mut requests: PopulatedMessageReader<UploadRequest>,
     #[cfg(feature = "profile-sync")] peers: Query<&Transport, With<Connection>>,
     #[cfg(feature = "profile-sync")] wake: Option<Res<JobWake>>,
-    #[cfg(feature = "profile-sync")] context: crate::sync_runtime::Context,
+    #[cfg(feature = "profile-sync")] sessions: Query<
+        &crate::sync_runtime::SyncSession,
+        With<crate::Root>,
+    >,
+    #[cfg(feature = "profile-sync")] dispatches: Query<
+        crate::sync_runtime::DispatchContext,
+        With<crate::sync_runtime::Outbound>,
+    >,
+    #[cfg(feature = "profile-sync")] profiles: Query<
+        crate::sync_runtime::ProfileContext,
+        (With<crate::Profile>, Without<crate::mutations::Proposal>),
+    >,
+    #[cfg(feature = "profile-sync")] selections: Query<
+        (&ChildOf, &crate::mutations::Target, &crate::SyncEnabled),
+        With<vmux_ecs::Operation>,
+    >,
     mut commands: Commands,
 ) {
     for request in requests.read() {
@@ -142,7 +157,33 @@ fn upload(
         }
         #[cfg(feature = "profile-sync")]
         {
-            if !context.permits(request.entity, request.connection, &request.change) {
+            let permitted = dispatches.get(request.entity).is_ok_and(|pending| {
+                let root = pending.parent.parent();
+                let change = &request.change;
+                let matches = pending.id.0 == change.operation_id.to_string()
+                    && pending.target.0 == change.id
+                    && pending.base.0 == Some(change.base_revision)
+                    && pending.sent.connection == request.connection
+                    && pending.deleted == change.name.is_none()
+                    && (pending.deleted
+                        || pending.name.map(|name| name.as_str()) == change.name.as_deref());
+                matches
+                    && sessions.get(root).is_ok_and(|session| {
+                        session.connection == Some(request.connection)
+                            && session.origin == *pending.origin
+                            && session.binding_revision == pending.sent.binding_revision
+                            && !selections.iter().any(|(parent, target, enabled)| {
+                                parent.parent() == root && target.0 == change.id && !enabled.0
+                            })
+                            && profiles.iter().any(|profile| {
+                                profile.id.0 == change.id.to_string()
+                                    && profile.enabled.is_some_and(|enabled| enabled.0)
+                                    && profile.owner.0 == session.account
+                                    && (profile.origin != Some(&session.origin) || !profile.deleted)
+                            })
+                    })
+            });
+            if !permitted {
                 if let Ok(mut entity) = commands.get_entity(request.entity) {
                     entity.insert(Reply(Some(Err(
                         "Profile synchronization context changed".into()

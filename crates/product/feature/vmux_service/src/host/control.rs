@@ -2,17 +2,17 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use uuid::Uuid;
 use vmux_api::control::{
-    ControlCredentialSet, ControlHello, ControlReady, CredentialOffer, CredentialOutcome,
-    CredentialReply, CredentialWithdraw,
+    ControlCredentialSet, ControlReady, CredentialOffer, CredentialOutcome, CredentialReply,
 };
 use vmux_contract::service::Protocols;
-use vmux_ecs::{OperationBundle, Revision, TokioTask};
+use vmux_ecs::{OperationBundle, Revision};
 use vmux_flag::http::{Credential, CredentialSource, Endpoint};
 use vmux_flag::{InstallationScope, ReleaseProvider, Set};
 use vmux_transport::{Register, Wake};
 
-use super::peer::{ClientPeer, DesktopPeer, TrustedDesktop};
-use super::server::{Client, Daemon};
+#[cfg(all(test, target_os = "macos"))]
+use super::peer::TrustedDesktop;
+use super::server::Daemon;
 use bridge::{Driver, Inbox};
 use operation::OperationPlugin;
 use reply::ReplyPlugin;
@@ -49,7 +49,8 @@ impl bevy_app::Plugin for ControlPlugin {
             .add_systems(
                 Update,
                 (sample, bind, receive, expire).chain().in_set(PrepareSet),
-            );
+            )
+            .add_systems(Update, sync_binding.before(expire).in_set(PrepareSet));
         let world = app.world_mut();
         if world.query::<&ControlTime>().iter(world).next().is_none() {
             world.spawn((Name::new("Service control time"), ControlTime::default()));
@@ -61,8 +62,23 @@ impl bevy_app::Plugin for ControlPlugin {
 struct ControlTime(u64);
 
 #[derive(Component)]
-#[require(Revision)]
+#[require(Revision, ActiveBinding)]
 struct ControlSource;
+
+#[derive(Component)]
+struct ActiveBinding {
+    scope: Result<Uuid, CredentialOutcome>,
+    binding: Option<Binding>,
+}
+
+impl Default for ActiveBinding {
+    fn default() -> Self {
+        Self {
+            scope: Err(CredentialOutcome::Unavailable),
+            binding: None,
+        }
+    }
+}
 
 #[derive(Component, Default)]
 struct Epoch(u64);
@@ -104,25 +120,6 @@ struct HelloReply {
 #[derive(Component)]
 struct LeaseReply(CredentialReply);
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct Current<'w, 's> {
-    clients: Query<
-        'w,
-        's,
-        (
-            &'static ChildOf,
-            &'static ClientPeer,
-            &'static TokioTask,
-            Has<DesktopPeer>,
-        ),
-        With<Client>,
-    >,
-    policies: Query<'w, 's, &'static TrustedDesktop, With<Daemon>>,
-    sessions: Query<'w, 's, &'static Session>,
-    scopes: Query<'w, 's, &'static vmux_flag::flag::Context, With<InstallationScope>>,
-    providers: Query<'w, 's, (Entity, &'static Name, &'static Endpoint), With<ReleaseProvider>>,
-}
-
 struct OfferCheck<'a>(&'a CredentialOffer);
 
 impl OfferCheck<'_> {
@@ -147,111 +144,35 @@ impl OfferCheck<'_> {
     }
 }
 
-type ControlResult<T> = Result<T, CredentialOutcome>;
-
-impl Current<'_, '_> {
-    fn hello(
-        &self,
-        c: Option<u64>,
-        d: Entity,
-        r: &ControlHello,
-    ) -> ControlResult<(Entity, Binding)> {
-        if r.version != 1 {
-            return Err(CredentialOutcome::Unsupported);
+fn sync_binding(
+    mut sources: Populated<&mut ActiveBinding, With<ControlSource>>,
+    scopes: Query<&vmux_flag::flag::Context, With<InstallationScope>>,
+    providers: Query<(Entity, &Name, &Endpoint), With<ReleaseProvider>>,
+) {
+    let scope = match scopes.single() {
+        Err(_) => Err(CredentialOutcome::Unavailable),
+        Ok(ctx) => {
+            if vmux_flag::flag::ValidContext::try_from(ctx).is_err() {
+                Err(CredentialOutcome::Invalid)
+            } else {
+                Uuid::parse_str(&ctx.subject.key).map_err(|_| CredentialOutcome::Invalid)
+            }
         }
-        if r.operation_id.is_nil() {
-            return Err(CredentialOutcome::Invalid);
-        }
-        Ok((
-            self.client(c, d)?,
-            self.binding(r.installation, &r.environment)?,
-        ))
-    }
-
-    fn offer(
-        &self,
-        c: Option<u64>,
-        d: Entity,
-        r: &CredentialOffer,
-        now: u64,
-        epoch: u64,
-    ) -> ControlResult<&Session> {
-        OfferCheck(r).validate(now)?;
-        let env = &r.lease.environment;
-        self.session(c, d, r.nonce, r.installation, env, epoch)
-    }
-
-    fn withdraw(
-        &self,
-        c: Option<u64>,
-        d: Entity,
-        r: &CredentialWithdraw,
-        epoch: u64,
-    ) -> ControlResult<&Session> {
-        if r.version != 1 {
-            return Err(CredentialOutcome::Unsupported);
-        }
-        if r.operation_id.is_nil() || r.source_generation == 0 || r.source_revision == 0 {
-            return Err(CredentialOutcome::Invalid);
-        }
-        let env = &r.environment;
-        self.session(c, d, r.nonce, r.installation, env, epoch)
-    }
-
-    fn client(&self, c: Option<u64>, d: Entity) -> ControlResult<Entity> {
-        let refused = CredentialOutcome::Refused;
-        let id = Entity::from_bits(c.ok_or(refused)?);
-        let (parent, peer, task, ok) = self.clients.get(id).map_err(|_| refused)?;
-        let policy = self.policies.get(d).map_err(|_| refused)?;
-        if parent.parent() != d
-            || !ok
-            || task.is_finished()
-            || peer.0.uid() != policy.uid
-            || !peer.0.verified_code()
-        {
-            return Err(refused);
-        }
-        Ok(id)
-    }
-
-    fn binding(&self, inst: Uuid, env: &str) -> ControlResult<Binding> {
-        let unavail = CredentialOutcome::Unavailable;
-        let ctx = self.scopes.single().map_err(|_| unavail)?;
-        if vmux_flag::flag::ValidContext::try_from(ctx).is_err()
-            || Uuid::parse_str(&ctx.subject.key).ok() != Some(inst)
-        {
-            return Err(CredentialOutcome::Invalid);
-        }
-        let (provider, name, ep) = self.providers.single().map_err(|_| unavail)?;
-        if name.as_str() != env {
-            return Err(CredentialOutcome::Invalid);
-        }
-        Ok(Binding {
-            provider,
-            installation: inst,
-            environment: env.into(),
-            endpoint: ep.clone(),
-        })
-    }
-
-    fn session(
-        &self,
-        c: Option<u64>,
-        d: Entity,
-        nonce: Uuid,
-        inst: Uuid,
-        env: &str,
-        epoch: u64,
-    ) -> ControlResult<&Session> {
-        let id = self.client(c, d)?;
-        let s = self
-            .sessions
-            .get(id)
-            .map_err(|_| CredentialOutcome::Refused)?;
-        if s.nonce != nonce || s.epoch != epoch || s.binding != self.binding(inst, env)? {
-            return Err(CredentialOutcome::Stale);
-        }
-        Ok(s)
+    };
+    let binding = scope.ok().and_then(|installation| {
+        providers
+            .single()
+            .ok()
+            .map(|(provider, name, endpoint)| Binding {
+                provider,
+                installation,
+                environment: name.as_str().into(),
+                endpoint: endpoint.clone(),
+            })
+    });
+    for mut active in &mut sources {
+        active.scope = scope;
+        active.binding = binding.clone();
     }
 }
 
@@ -331,22 +252,14 @@ fn receive(
 }
 
 fn expire(
-    sources: Populated<(Entity, &Installed, &Credential), With<ControlSource>>,
+    sources: Populated<(Entity, &Installed, &Credential, &ActiveBinding), With<ControlSource>>,
     times: Query<&ControlTime>,
-    current: Current,
     mut commands: Commands,
 ) {
     let now = times.single().map_or(0, |time| time.0);
-    for (source, installed, credential) in &sources {
+    for (source, installed, credential, active) in &sources {
         if credential.as_ref().expires_at <= now
-            || current
-                .binding(
-                    installed.binding.installation,
-                    &installed.binding.environment,
-                )
-                .ok()
-                .as_ref()
-                != Some(&installed.binding)
+            || active.binding.as_ref() != Some(&installed.binding)
         {
             commands.entity(source).remove::<Credential>();
         }

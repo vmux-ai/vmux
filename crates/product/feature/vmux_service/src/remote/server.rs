@@ -94,9 +94,6 @@ struct RemoteSession;
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 struct SessionId(usize);
 
-type StartingRemote<'a> = (Entity, &'a Remote, &'a Wake);
-type StartingRemoteFilter = (With<RemoteAuthorizations>, Without<RemoteLiveness>);
-
 struct DialerWaker(tokio::sync::mpsc::UnboundedSender<()>);
 
 impl std::task::Wake for DialerWaker {
@@ -174,7 +171,10 @@ fn retire(
 }
 
 fn start(
-    servers: Populated<StartingRemote<'static>, StartingRemoteFilter>,
+    servers: Populated<
+        (Entity, &Remote, &Wake),
+        (With<RemoteAuthorizations>, Without<RemoteLiveness>),
+    >,
     mut commands: Commands,
 ) {
     for (entity, remote, wake) in &servers {

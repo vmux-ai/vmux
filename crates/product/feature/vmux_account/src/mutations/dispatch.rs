@@ -126,7 +126,7 @@ fn write(
     mut requests: MessageWriter<WriteRequest>,
     mut replies: MessageWriter<MutationCompleted>,
     mut commands: Commands,
-    #[cfg(feature = "profile-sync")] sync_context: crate::sync_runtime::Context,
+    #[cfg(feature = "profile-sync")] sessions: Query<&crate::sync_runtime::SyncSession, With<Root>>,
 ) {
     for mut capture in &mut captures {
         let root = capture.parent.parent();
@@ -134,10 +134,11 @@ fn write(
         let (name, binding, sync) = (capture.name, capture.binding, capture.sync);
         let (creation, initializing) = (capture.creation, capture.initializing);
         #[cfg(feature = "profile-sync")]
-        if capture
-            .scope
-            .is_some_and(|scope| !sync_context.accepts_scope(root, scope))
-        {
+        if capture.scope.is_some_and(|scope| {
+            !sessions
+                .get(root)
+                .is_ok_and(|s| s.connection.is_some() && s.scope.as_ref() == Some(scope))
+        }) {
             replies.write(MutationCompleted::from((
                 root,
                 id,

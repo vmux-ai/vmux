@@ -4,24 +4,20 @@ use std::time::Duration;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
-use bevy_ecs::system::SystemParam;
 use uuid::Uuid;
 use vmux_contract::account::{
     ProfileSyncActivity, ProfileSyncAvailable, ProfileSyncConflict, RemoteProfileVisible,
 };
 use vmux_ecs::record::{Deleted, Record};
-use vmux_ecs::{Operation, Revision, Uuid as Id};
+use vmux_ecs::{Revision, Uuid as Id};
 use vmux_flag::{FlagSet, Flags};
-use vmux_job::BlockingTaskFailed;
 
 use crate::mutations::{Proposal, Target};
 use crate::sync::{ExpectedScope, Origin};
-use crate::wire::ProfileChange;
 use crate::{
     Account, Binding, CloudAvailable, Connection, Owner, Phase, Profile, Root, Set, SyncEnabled,
 };
 
-pub use projection::SyncProjection;
 pub use vmux_contract::account::{
     Conflict, ImportRequest, KeepLocalRequest, RemoteDeleted, RemoteProfile, RemoteRevision,
     SyncedRevision, UseRemoteRequest,
@@ -30,7 +26,6 @@ pub use vmux_contract::account::{
 mod conflicts;
 mod discovery;
 mod inventory;
-mod projection;
 mod settlement;
 mod settlement_jobs;
 pub(crate) mod store;
@@ -46,6 +41,7 @@ impl bevy_app::Plugin for ProfileSyncPlugin {
             .configure_sets(
                 Update,
                 (
+                    SyncPhase::Refresh,
                     SyncPhase::Settlement,
                     SyncPhase::Conflicts,
                     SyncPhase::Inventory,
@@ -65,6 +61,19 @@ impl bevy_app::Plugin for ProfileSyncPlugin {
                 discovery::DiscoveryPlugin,
                 transfer::TransferPlugin,
             ))
+            .add_systems(
+                Update,
+                (refresh_session, ApplyDeferred)
+                    .chain()
+                    .after(Set::Adopt)
+                    .before(Set::Prepare),
+            )
+            .add_systems(
+                Update,
+                (refresh_session, ApplyDeferred)
+                    .chain()
+                    .in_set(SyncPhase::Refresh),
+            )
             .add_systems(Update, publish.in_set(SyncPhase::Project));
     }
 
@@ -78,6 +87,7 @@ impl bevy_app::Plugin for ProfileSyncPlugin {
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum SyncPhase {
+    Refresh,
     Settlement,
     Conflicts,
     Inventory,
@@ -128,12 +138,12 @@ struct Seed;
 pub(crate) struct Outbound;
 
 #[derive(Component)]
-struct BaseRevision(Option<u64>);
+pub(crate) struct BaseRevision(pub(crate) Option<u64>);
 
 #[derive(Component)]
-struct SentOn {
-    connection: Entity,
-    binding_revision: u64,
+pub(crate) struct SentOn {
+    pub(crate) connection: Entity,
+    pub(crate) binding_revision: u64,
 }
 
 #[derive(Component)]
@@ -142,35 +152,13 @@ struct Enumerated(Entity);
 #[derive(Component)]
 struct Busy;
 
-#[derive(SystemParam)]
-pub(crate) struct Context<'w, 's> {
-    accounts: Query<
-        'w,
-        's,
-        (
-            &'static ChildOf,
-            &'static Id,
-            &'static Binding,
-            &'static Revision,
-        ),
-        With<Account>,
-    >,
-    connections: Query<'w, 's, ConnectedContext, With<Connection>>,
-    roots: Query<
-        'w,
-        's,
-        (),
-        (
-            With<Root>,
-            With<CloudAvailable>,
-            Without<crate::Disconnecting>,
-        ),
-    >,
-    flags: Flags<'w, 's>,
-    profiles: Query<'w, 's, ProfileContext, (With<Profile>, Without<Proposal>)>,
-    dispatches: Query<'w, 's, DispatchContext, With<Outbound>>,
-    selections:
-        Query<'w, 's, (&'static ChildOf, &'static Target, &'static SyncEnabled), With<Operation>>,
+#[derive(Component, Clone, PartialEq, Eq)]
+pub(crate) struct SyncSession {
+    pub(crate) account: Entity,
+    pub(crate) origin: Origin,
+    pub(crate) binding_revision: u64,
+    pub(crate) scope: Option<ExpectedScope>,
+    pub(crate) connection: Option<Entity>,
 }
 
 #[derive(QueryData)]
@@ -184,159 +172,107 @@ struct ConnectedContext {
 }
 
 #[derive(QueryData)]
-struct ProfileContext {
-    entity: Entity,
-    id: &'static Id,
-    owner: &'static Owner,
-    enabled: Option<&'static SyncEnabled>,
-    origin: Option<&'static Origin>,
-    remote: Option<&'static RemoteRevision>,
-    deleted: Has<RemoteDeleted>,
-    name: &'static Name,
-    revision: &'static Revision,
-    synced: Option<&'static SyncedRevision>,
+pub(crate) struct ProfileContext {
+    pub(crate) entity: Entity,
+    pub(crate) id: &'static Id,
+    pub(crate) owner: &'static Owner,
+    pub(crate) enabled: Option<&'static SyncEnabled>,
+    pub(crate) origin: Option<&'static Origin>,
+    pub(crate) remote: Option<&'static RemoteRevision>,
+    pub(crate) deleted: Has<RemoteDeleted>,
+    pub(crate) name: &'static Name,
+    pub(crate) revision: &'static Revision,
+    pub(crate) synced: Option<&'static SyncedRevision>,
 }
 
 #[derive(QueryData)]
-struct DispatchContext {
-    parent: &'static ChildOf,
-    id: &'static Id,
-    target: &'static Target,
-    origin: &'static Origin,
-    sent: &'static SentOn,
-    base: &'static BaseRevision,
-    name: Option<&'static Name>,
-    deleted: Has<Deleted>,
+pub(crate) struct DispatchContext {
+    pub(crate) parent: &'static ChildOf,
+    pub(crate) id: &'static Id,
+    pub(crate) target: &'static Target,
+    pub(crate) origin: &'static Origin,
+    pub(crate) sent: &'static SentOn,
+    pub(crate) base: &'static BaseRevision,
+    pub(crate) name: Option<&'static Name>,
+    pub(crate) deleted: Has<Deleted>,
 }
 
-impl Context<'_, '_> {
-    fn origin(&self, root: Entity) -> Option<(Origin, u64)> {
-        for (owner, _, binding, revision) in &self.accounts {
+fn refresh_session(
+    roots: Query<
+        (
+            Entity,
+            Has<CloudAvailable>,
+            Has<crate::Disconnecting>,
+            Option<&SyncSession>,
+        ),
+        With<Root>,
+    >,
+    accounts: Query<(Entity, &ChildOf, &Id, &Binding, &Revision), With<Account>>,
+    connections: Query<ConnectedContext, With<Connection>>,
+    flags: Flags,
+    mut commands: Commands,
+) {
+    let flag_enabled = flags.enabled(crate::PROFILE_SYNC_FLAG);
+    for (root, cloud_available, disconnecting, existing) in &roots {
+        let mut linked = None;
+        for (account, owner, id, binding, revision) in &accounts {
             if owner.parent() == root && crate::BindingState::from(binding).linked {
-                let account = binding.account_id.as_deref()?.parse().ok()?;
-                let origin = Origin {
-                    server: binding.server.clone(),
-                    account,
-                };
-                return Some((origin, revision.0));
+                if let Some(remote_account) =
+                    binding.account_id.as_deref().and_then(|s| s.parse().ok())
+                {
+                    let origin = Origin {
+                        server: binding.server.clone(),
+                        account: remote_account,
+                    };
+                    let scope = id.0.parse().ok().map(|account_id| ExpectedScope {
+                        account_id,
+                        binding_revision: revision.0,
+                        origin: origin.clone(),
+                    });
+                    linked = Some((
+                        account,
+                        origin,
+                        revision.0,
+                        scope,
+                        binding.credential_generation,
+                    ));
+                }
+                break;
             }
         }
-        None
-    }
-
-    fn scope(&self, root: Entity) -> Option<ExpectedScope> {
-        let (origin, binding_revision) = self.origin(root)?;
-        let (_, id, _, _) = self
-            .accounts
-            .iter()
-            .find(|(parent, _, _, _)| parent.parent() == root)?;
-        Some(ExpectedScope {
-            account_id: id.0.parse().ok()?,
-            binding_revision,
-            origin,
-        })
-    }
-
-    pub(crate) fn accepts_scope(&self, root: Entity, scope: &ExpectedScope) -> bool {
-        self.connection(root).is_some_and(|(_, origin, revision)| {
-            origin == scope.origin && revision == scope.binding_revision
-        }) && self.accounts.iter().any(|(parent, id, binding, revision)| {
-            parent.parent() == root && *scope == (id, Some(binding), revision.0)
-        })
-    }
-
-    fn connection(&self, root: Entity) -> Option<(Entity, Origin, u64)> {
-        if !self.roots.contains(root) || !self.flags.enabled(crate::PROFILE_SYNC_FLAG) {
-            return None;
+        let next = linked.map(|(account, origin, binding_revision, scope, generation)| {
+            let connection = if cloud_available && !disconnecting && flag_enabled {
+                connections
+                    .iter()
+                    .find(|conn| {
+                        conn.parent.parent() == root
+                            && *conn.phase == Phase::Connected
+                            && conn.server.to_string() == origin.server
+                            && conn.account.0 == origin.account
+                            && conn.generation.0 == generation
+                    })
+                    .map(|conn| conn.entity)
+            } else {
+                None
+            };
+            SyncSession {
+                account,
+                origin,
+                binding_revision,
+                scope,
+                connection,
+            }
+        });
+        match (next, existing) {
+            (Some(next), Some(current)) if *current == next => {}
+            (Some(next), _) => {
+                commands.entity(root).insert(next);
+            }
+            (None, Some(_)) => {
+                commands.entity(root).remove::<SyncSession>();
+            }
+            (None, None) => {}
         }
-        let (origin, revision) = self.origin(root)?;
-        let connection = self.connections.iter().find(|conn| {
-            conn.parent.parent() == root
-                && *conn.phase == Phase::Connected
-                && conn.server.to_string() == origin.server
-                && conn.account.0 == origin.account
-                && self.accounts.iter().any(|(parent, _, binding, _)| {
-                    parent.parent() == root && binding.credential_generation == conn.generation.0
-                })
-        })?;
-        Some((connection.entity, origin, revision))
-    }
-
-    fn profile(&self, root: Entity, target: Uuid, origin: &Origin) -> Option<(Entity, u64)> {
-        if self.selections.iter().any(|(parent, profile, enabled)| {
-            parent.parent() == root && profile.0 == target && !enabled.0
-        }) {
-            return None;
-        }
-        let target_id = target.to_string();
-        let profile = self.profiles.iter().find(|profile| {
-            profile.id.0 == target_id
-                && profile.enabled.is_some_and(|enabled| enabled.0)
-                && self
-                    .accounts
-                    .get(profile.owner.0)
-                    .is_ok_and(|(parent, _, _, _)| parent.parent() == root)
-        })?;
-        if profile.origin == Some(origin) {
-            return (!profile.deleted).then(|| (profile.entity, profile.remote.map_or(0, |r| r.0)));
-        }
-        Some((profile.entity, 0))
-    }
-
-    fn replica(
-        &self,
-        root: Entity,
-        target: Uuid,
-        origin: &Origin,
-    ) -> Option<(Entity, String, u64, u64, u64)> {
-        let (entity, remote) = self.profile(root, target, origin)?;
-        let profile = self.profiles.get(entity).ok()?;
-        let synced = if profile.origin == Some(origin) {
-            profile.synced.map_or(0, |value| value.0)
-        } else {
-            0
-        };
-        Some((
-            entity,
-            profile.name.as_str().into(),
-            profile.revision.0,
-            synced,
-            remote,
-        ))
-    }
-
-    pub(crate) fn permits(
-        &self,
-        entity: Entity,
-        connection: Entity,
-        change: &ProfileChange,
-    ) -> bool {
-        let Ok(pending) = self.dispatches.get(entity) else {
-            return false;
-        };
-        let root = pending.parent.parent();
-        DispatchCheck(&pending).matches(connection, change)
-            && self
-                .connection(root)
-                .is_some_and(|(current, origin, revision)| {
-                    current == connection
-                        && origin == *pending.origin
-                        && revision == pending.sent.binding_revision
-                        && self.profile(root, change.id, &origin).is_some()
-                })
-    }
-}
-
-struct DispatchCheck<'a>(&'a DispatchContextItem<'a, 'a>);
-
-impl DispatchCheck<'_> {
-    fn matches(&self, connection: Entity, change: &ProfileChange) -> bool {
-        self.0.id.0 == change.operation_id.to_string()
-            && self.0.target.0 == change.id
-            && self.0.base.0 == Some(change.base_revision)
-            && self.0.sent.connection == connection
-            && self.0.deleted == change.name.is_none()
-            && (self.0.deleted || self.0.name.map(|name| name.as_str()) == change.name.as_deref())
     }
 }
 
@@ -408,29 +344,46 @@ impl RemoteProfileRecord<'_> {
 #[derive(Component)]
 struct TaskOwner<Out: Component>(Option<Entity>, PhantomData<fn() -> Out>);
 
-type TaskResultFilter<Out> = Or<(With<Out>, With<BlockingTaskFailed<Out>>)>;
-
 fn publish(
-    projection: SyncProjection,
-    roots: Query<(Entity, Has<ProfileSyncAvailable>), With<Root>>,
+    roots: Query<(Entity, Option<&SyncSession>, Has<ProfileSyncAvailable>), With<Root>>,
     accounts: Query<&ChildOf, With<Account>>,
     profiles: Query<
         (Entity, &Id, &Owner, Option<&ProfileSyncActivity>),
         (With<Profile>, Without<Proposal>),
     >,
-    remotes: Query<(Entity, &ChildOf, &Id, Has<RemoteProfileVisible>), With<RemoteProfile>>,
+    remotes: Query<
+        (Entity, &ChildOf, Option<&Origin>, Has<RemoteProfileVisible>),
+        With<RemoteProfile>,
+    >,
+    pending: Query<
+        (
+            &ChildOf,
+            &Target,
+            &Origin,
+            Has<Busy>,
+            Option<&Conflict>,
+            &Id,
+        ),
+        With<Outbound>,
+    >,
     mut commands: Commands,
 ) {
-    for (root, has_available) in &roots {
-        let available = projection.available(root);
+    for (root, session, has_available) in &roots {
+        let available = session.is_some_and(|session| session.connection.is_some());
         if available && !has_available {
             commands.entity(root).insert(ProfileSyncAvailable);
         } else if !available && has_available {
             commands.entity(root).remove::<ProfileSyncAvailable>();
         }
     }
-    for (entity, parent, id, has_visible) in &remotes {
-        let visible = projection.visible(parent.parent(), &id.0);
+    for (entity, parent, origin, has_visible) in &remotes {
+        let visible = origin.is_some_and(|origin| {
+            roots
+                .get(parent.parent())
+                .ok()
+                .and_then(|(_, session, _)| session)
+                .is_some_and(|session| session.origin == *origin)
+        });
         if visible && !has_visible {
             commands.entity(entity).insert(RemoteProfileVisible);
         } else if !visible && has_visible {
@@ -438,24 +391,57 @@ fn publish(
         }
     }
     for (entity, id, owner, existing) in &profiles {
-        let root = accounts.get(owner.0).ok().map(ChildOf::parent);
-        let next = root
+        let next = accounts
+            .get(owner.0)
+            .ok()
+            .map(ChildOf::parent)
             .zip(id.0.parse::<Uuid>().ok())
-            .map(|(root, profile_id)| {
-                let (pending, active, _) = projection.activity(root, profile_id);
-                let conflict = projection.conflict(root, profile_id).map(
-                    |(id, remote_revision, remote_deleted, remote_name)| ProfileSyncConflict {
-                        id,
-                        remote_revision,
-                        remote_deleted,
-                        remote_name,
-                    },
-                );
-                ProfileSyncActivity {
-                    pending,
+            .and_then(|(root, profile_id)| {
+                let (_, Some(session), _) = roots.get(root).ok()? else {
+                    return None;
+                };
+                let mut is_pending = false;
+                let mut active = false;
+                let mut conflict = None;
+                for (parent, target, origin, busy, item_conflict, op_id) in &pending {
+                    if parent.parent() != root
+                        || target.0 != profile_id
+                        || *origin != session.origin
+                    {
+                        continue;
+                    }
+                    is_pending = true;
+                    active |= busy;
+                    if conflict.is_none()
+                        && let Some(item_conflict) = item_conflict
+                        && let Ok(conflict_id) = op_id.0.parse()
+                    {
+                        let remote_revision =
+                            item_conflict.0.as_ref().map_or(0, |record| record.revision);
+                        let remote_deleted = item_conflict
+                            .0
+                            .as_ref()
+                            .is_some_and(|record| record.deleted);
+                        let remote_name = match &item_conflict.0 {
+                            Some(record) => RemoteProfileRecord(record)
+                                .name(session.origin.account)
+                                .ok()
+                                .flatten(),
+                            None => None,
+                        };
+                        conflict = Some(ProfileSyncConflict {
+                            id: conflict_id,
+                            remote_revision,
+                            remote_deleted,
+                            remote_name,
+                        });
+                    }
+                }
+                Some(ProfileSyncActivity {
+                    pending: is_pending,
                     active,
                     conflict,
-                }
+                })
             })
             .unwrap_or_default();
         if existing.is_some_and(|current| *current == next) {

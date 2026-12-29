@@ -1,5 +1,6 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use uuid::Uuid;
 use vmux_contract::{ProfileId, ProfileLabel};
 use vmux_ecs::record::{Confirmed, Receipt};
 use vmux_ecs::{Active, Loading, Operation, OperationCompleted, Ready, Revision, Uuid as Id};
@@ -9,8 +10,8 @@ use super::{
     Target, WriteCompleted, WriteFailure, Writing,
 };
 use crate::account::Set;
-use crate::catalog::{Catalog, Error, Root};
-use crate::profile::{Account, Binding, Failure, Profile, SyncEnabled};
+use crate::catalog::{Error, Root, Selection};
+use crate::profile::{Account, Binding, Failure, Owner, Profile, SyncEnabled};
 
 pub(super) struct FinalizePlugin;
 
@@ -53,7 +54,7 @@ fn collect(
         ),
         With<Sent>,
     >,
-    catalog: Catalog,
+    accounts: Query<(&Id, Option<&ChildOf>), (With<Account>, Without<Root>)>,
     proposals: Query<(Entity, &ChildOf), With<Proposal>>,
     mut generations: Query<&mut Revision, (With<Root>, Without<Profile>, Without<Account>)>,
     mut commands: Commands,
@@ -134,28 +135,42 @@ fn collect(
             continue;
         }
         generation.0 = generation.0.max(commit.generation);
-        let Some(_) = catalog.account(root) else {
+        let has_account = accounts.iter().any(|(id, parent)| {
+            parent.is_some_and(|p| p.parent() == root) && id.0.parse::<Uuid>().is_ok()
+        });
+        if !has_account {
             continue;
-        };
+        }
         commands.entity(event.entity).insert(Committed(commit));
     }
 }
 
 fn initialize(
     pending: Populated<(Entity, &ChildOf, &Committed), (With<Sent>, With<Initializing>)>,
-    catalog: Catalog,
+    selections: Query<&Selection, With<Root>>,
+    accounts: Query<(Entity, &Id, Option<&ChildOf>), (With<Account>, Without<Root>)>,
+    profiles: Query<
+        (Entity, &Id, &ProfileId, &Owner, &Revision),
+        (With<Profile>, Without<Root>, Without<Proposal>),
+    >,
     mut commands: Commands,
 ) {
     for (operation, parent, committed) in &pending {
         let root = parent.parent();
         let commit = &committed.0;
-        let mut confirmations = Vec::new();
-        let Ok(selection_component) = catalog.selections.get(root) else {
+        let Ok(selection_component) = selections.get(root) else {
             continue;
         };
         let selection = &selection_component.0;
-        for entity in catalog.entities(root) {
-            if let Ok((_, id, directory, _, _, revision, _)) = catalog.profiles.get(entity) {
+        let mut confirmations = Vec::new();
+        if let Some((account, _, _)) = accounts.iter().find(|(_, id, owner)| {
+            owner.is_some_and(|o| o.parent() == root) && id.0.parse::<Uuid>().is_ok()
+        }) {
+            confirmations.push((account, commit.receipt.clone()));
+            for (entity, id, directory, owner, revision) in &profiles {
+                if owner.0 != account {
+                    continue;
+                }
                 let mut profile = commands.entity(entity);
                 profile.insert(ProfileLabel);
                 if directory.0 == *selection {
@@ -171,8 +186,6 @@ fn initialize(
                         },
                     ));
                 }
-            } else {
-                confirmations.push((entity, commit.receipt.clone()));
             }
         }
         commands
@@ -204,7 +217,11 @@ fn apply(
         ),
         With<Sent>,
     >,
-    catalog: Catalog,
+    accounts: Query<(Entity, &Id, Option<&ChildOf>), (With<Account>, Without<Root>)>,
+    profiles: Query<
+        (Entity, &Id, &Owner, &Revision),
+        (With<Profile>, Without<Root>, Without<Proposal>),
+    >,
     proposals: Query<(Entity, &ChildOf), With<Proposal>>,
     mut commands: Commands,
 ) {
@@ -215,22 +232,25 @@ fn apply(
         let root = parent.parent();
         let commit = &committed.0;
         let mut confirmations = Vec::new();
+        let account = accounts
+            .iter()
+            .find(|(_, id, owner)| {
+                owner.is_some_and(|o| o.parent() == root) && id.0.parse::<Uuid>().is_ok()
+            })
+            .map(|(entity, _, _)| entity);
         let target = if let Some(binding) = binding {
-            let Some((account, _)) = catalog.account(root) else {
+            let Some(account) = account else {
                 continue;
             };
             commands
                 .entity(account)
                 .insert((binding.clone(), Revision(commit.receipt.revision)));
             if !crate::BindingState::from(binding).linked {
-                for (_, id, _, _, owner, revision, _) in &catalog.profiles {
+                for (profile, id, owner, revision) in &profiles {
                     if owner.0 != account {
                         continue;
                     }
                     let Ok(profile_id) = id.0.parse() else {
-                        continue;
-                    };
-                    let Some(profile) = catalog.profile(root, profile_id) else {
                         continue;
                     };
                     let revision = revision.0 + 1;
@@ -262,7 +282,14 @@ fn apply(
                 .insert((ProfileLabel, Revision(commit.receipt.revision)));
             entity
         } else {
-            let Some(entity) = catalog.profile(root, commit.receipt.entity_id) else {
+            let Some(account) = account else {
+                continue;
+            };
+            let target_id = commit.receipt.entity_id.to_string();
+            let Some((entity, _, _, _)) = profiles
+                .iter()
+                .find(|(_, id, owner, _)| owner.0 == account && id.0 == target_id)
+            else {
                 continue;
             };
             commands
@@ -290,7 +317,8 @@ fn apply(
 fn replayed(
     pending: Populated<(Entity, &ChildOf, &AwaitReload), With<Operation>>,
     ready: Query<(), (With<Root>, With<Ready>)>,
-    catalog: Catalog,
+    accounts: Query<(Entity, &Id, Option<&ChildOf>), (With<Account>, Without<Root>)>,
+    profiles: Query<(&Id, &ProfileId, &Owner), (With<Profile>, Without<Root>, Without<Proposal>)>,
     mut commands: Commands,
 ) {
     for (operation, parent, commit) in &pending {
@@ -298,21 +326,24 @@ fn replayed(
         if !ready.contains(root) {
             continue;
         }
-        if catalog
-            .account(root)
-            .is_some_and(|(_, id)| id == commit.0.receipt.entity_id)
-        {
+        let Some((account, account_id)) = accounts
+            .iter()
+            .find(|(_, _, owner)| owner.is_some_and(|o| o.parent() == root))
+            .and_then(|(entity, id, _)| Some((entity, id.0.parse::<Uuid>().ok()?)))
+        else {
+            continue;
+        };
+        if account_id == commit.0.receipt.entity_id {
             commands
                 .entity(operation)
                 .insert(Accepted(commit.0.clone()))
                 .remove::<AwaitReload>();
-        } else if let Some(entity) = catalog.profile(root, commit.0.receipt.entity_id)
-            && let Ok(profile) = catalog.profiles.get(entity)
-        {
-            let directory = profile.2.clone();
+        } else if let Some((_, directory, _)) = profiles.iter().find(|(id, _, owner)| {
+            owner.0 == account && id.0 == commit.0.receipt.entity_id.to_string()
+        }) {
             commands
                 .entity(operation)
-                .insert((directory, Accepted(commit.0.clone())))
+                .insert((directory.clone(), Accepted(commit.0.clone())))
                 .remove::<AwaitReload>();
         }
     }
