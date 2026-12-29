@@ -1,6 +1,4 @@
 use vmux_api::VmuxRoute;
-#[cfg(feature = "host")]
-use vmux_tool::state::ToolsNavigateRequest;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ToolRoute(String);
@@ -9,11 +7,6 @@ impl ToolRoute {
     #[cfg(test)]
     pub(crate) fn named(id: impl Into<String>) -> Self {
         Self(id.into())
-    }
-
-    #[cfg(feature = "host")]
-    pub(crate) fn from_request(request: &ToolsNavigateRequest) -> Option<Self> {
-        Self::parse(&request.url)
     }
 
     pub(crate) fn parse(url: &str) -> Option<Self> {
@@ -30,10 +23,12 @@ impl ToolRoute {
     pub(crate) fn id(&self) -> &str {
         self.0.as_str()
     }
+}
 
-    #[cfg(any(feature = "host", test))]
-    pub(crate) fn url(&self) -> String {
-        format!("{}{}", VmuxRoute::TOOLS_ROOT, self.id())
+#[cfg(any(feature = "host", test))]
+impl From<&ToolRoute> for String {
+    fn from(route: &ToolRoute) -> Self {
+        format!("{}{}", VmuxRoute::TOOLS_ROOT, route.id())
     }
 }
 
@@ -48,11 +43,11 @@ mod tests {
             Some(ToolRoute::named("acp"))
         );
         assert_eq!(
-            ToolRoute::parse("vmux://tools/lsp").map(|route| route.url()),
+            ToolRoute::parse("vmux://tools/lsp").map(|route| String::from(&route)),
             Some("vmux://tools/lsp".to_string())
         );
         assert_eq!(
-            ToolRoute::parse("vmux://connectors/").map(|route| route.url()),
+            ToolRoute::parse("vmux://connectors/").map(|route| String::from(&route)),
             Some("vmux://tools/connectors".to_string())
         );
         assert_eq!(ToolRoute::parse("vmux://settings/"), None);

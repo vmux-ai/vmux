@@ -1,3 +1,4 @@
+use std::env;
 use std::path::PathBuf;
 
 use crate::state::ImportRequest;
@@ -178,13 +179,19 @@ fn read(
                 continue;
             }
         };
-        let path = match store.paths.expand_user_path(&input.path) {
-            Ok(path) => path,
-            Err(error) => {
-                commands
-                    .entity(entity)
-                    .insert((OperationFinished, OperationFailed(error.to_string())));
-                continue;
+        let path = if let Ok(relative) = input.path.strip_prefix("~") {
+            store.paths.home().join(relative)
+        } else if input.path.is_absolute() {
+            input.path.clone()
+        } else {
+            match env::current_dir() {
+                Ok(cwd) => cwd.join(&input.path),
+                Err(error) => {
+                    commands
+                        .entity(entity)
+                        .insert((OperationFinished, OperationFailed(error.to_string())));
+                    continue;
+                }
             }
         };
         commands
@@ -229,7 +236,28 @@ fn commit(
             ));
             continue;
         }
-        let (formulae, casks) = document.apply(&mut manifest);
+        let mut formulae = 0;
+        for name in &document.formulae {
+            if !manifest
+                .packages
+                .get("homebrew-formula")
+                .is_some_and(|packages| packages.iter().any(|package| package == name))
+            {
+                formulae += 1;
+            }
+            *manifest = std::mem::take(&mut *manifest).with_package("homebrew-formula", name, true);
+        }
+        let mut casks = 0;
+        for name in &document.casks {
+            if !manifest
+                .packages
+                .get("homebrew-cask")
+                .is_some_and(|packages| packages.iter().any(|package| package == name))
+            {
+                casks += 1;
+            }
+            *manifest = std::mem::take(&mut *manifest).with_package("homebrew-cask", name, true);
+        }
         commands.entity(entity).insert((
             BrewPlan { formulae, casks },
             crate::storage::BrewfileTemplate(source.clone()),
@@ -311,72 +339,47 @@ pub struct BrewfileImport {
 }
 
 impl BrewfileImport {
-    pub(crate) fn apply(&self, manifest: &mut ToolsManifest) -> (usize, usize) {
-        let mut formulae = 0;
-        for name in &self.formulae {
-            if !manifest
-                .packages
-                .get("homebrew-formula")
-                .is_some_and(|packages| packages.iter().any(|package| package == name))
-            {
-                formulae += 1;
-            }
-            *manifest = std::mem::take(manifest).with_package("homebrew-formula", name, true);
-        }
-        let mut casks = 0;
-        for name in &self.casks {
-            if !manifest
-                .packages
-                .get("homebrew-cask")
-                .is_some_and(|packages| packages.iter().any(|package| package == name))
-            {
-                casks += 1;
-            }
-            *manifest = std::mem::take(manifest).with_package("homebrew-cask", name, true);
-        }
-        (formulae, casks)
-    }
-
     pub fn parse(source: &str) -> Self {
         let mut import = Self::default();
         for line in source.lines() {
-            if let Some(name) = Self::quoted_call(line, "brew") {
-                import.formulae.push(name);
-            } else if let Some(name) = Self::quoted_call(line, "cask") {
-                import.casks.push(name);
-            }
-        }
-        crate::BrewPackageNames(&mut import.formulae).normalize();
-        crate::BrewPackageNames(&mut import.casks).normalize();
-        import
-    }
-
-    fn quoted_call(line: &str, call: &str) -> Option<String> {
-        let line = line.trim_start();
-        let rest = line.strip_prefix(call)?;
-        if !rest.starts_with(char::is_whitespace) {
-            return None;
-        }
-        let rest = rest.trim_start();
-        let mut chars = rest.chars();
-        let quote = chars.next()?;
-        if !matches!(quote, '\'' | '"') {
-            return None;
-        }
-        let mut escaped = false;
-        let mut name = String::new();
-        for character in chars {
-            if escaped {
-                name.push(character);
-                escaped = false;
-            } else if character == '\\' {
-                escaped = true;
-            } else if character == quote {
-                return (!name.is_empty()).then_some(name);
+            let trimmed = line.trim_start();
+            let (target, rest) = if let Some(rest) = trimmed.strip_prefix("brew") {
+                (&mut import.formulae, rest)
+            } else if let Some(rest) = trimmed.strip_prefix("cask") {
+                (&mut import.casks, rest)
             } else {
-                name.push(character);
+                continue;
+            };
+            if !rest.starts_with(char::is_whitespace) {
+                continue;
+            }
+            let mut chars = rest.trim_start().chars();
+            let Some(quote) = chars.next() else {
+                continue;
+            };
+            if !matches!(quote, '\'' | '"') {
+                continue;
+            }
+            let mut escaped = false;
+            let mut name = String::new();
+            for character in chars {
+                if escaped {
+                    name.push(character);
+                    escaped = false;
+                } else if character == '\\' {
+                    escaped = true;
+                } else if character == quote {
+                    if !name.is_empty() {
+                        target.push(name);
+                    }
+                    break;
+                } else {
+                    name.push(character);
+                }
             }
         }
-        None
+        let () = crate::BrewPackageNames(&mut import.formulae).into();
+        let () = crate::BrewPackageNames(&mut import.casks).into();
+        import
     }
 }

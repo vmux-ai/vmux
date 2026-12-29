@@ -92,6 +92,7 @@ impl Win32PathExtList {
         Self { extensions }
     }
 
+    #[cfg(test)]
     pub(crate) fn has_known_extension(&self, program: &str) -> bool {
         let base = program.rsplit(['/', '\\']).next().unwrap_or(program);
         let Some((_, ext)) = base.rsplit_once('.') else {
@@ -102,7 +103,12 @@ impl Win32PathExtList {
     }
 
     pub(crate) fn candidates(&self, directory: &Path, command: &str) -> Vec<PathBuf> {
-        if self.has_known_extension(command) {
+        let base = command.rsplit(['/', '\\']).next().unwrap_or(command);
+        let has_known = base.rsplit_once('.').is_some_and(|(_, ext)| {
+            let dotted = format!(".{}", ext.to_ascii_uppercase());
+            self.extensions.iter().any(|known| known == &dotted)
+        });
+        if has_known {
             return vec![directory.join(command)];
         }
         self.extensions
@@ -112,7 +118,12 @@ impl Win32PathExtList {
     }
 
     pub(crate) fn explicit_candidates(&self, program: &str) -> Vec<PathBuf> {
-        if self.has_known_extension(program) {
+        let base = program.rsplit(['/', '\\']).next().unwrap_or(program);
+        let has_known = base.rsplit_once('.').is_some_and(|(_, ext)| {
+            let dotted = format!(".{}", ext.to_ascii_uppercase());
+            self.extensions.iter().any(|known| known == &dotted)
+        });
+        if has_known {
             return vec![PathBuf::from(program)];
         }
         let mut results = vec![PathBuf::from(program)];
@@ -153,7 +164,36 @@ impl Win32ToolInvocation {
         let mut parts = Vec::with_capacity(arguments.len() + 1);
         parts.push(format!("\"{}\"", program.to_string_lossy()));
         for arg in arguments {
-            parts.push(Self::quote_cmd_arg(arg));
+            let quoted = if arg.is_empty() {
+                "\"\"".to_owned()
+            } else {
+                let needs_quoting = arg.bytes().any(|byte| {
+                    matches!(
+                        byte,
+                        b' ' | b'\t'
+                            | b'"'
+                            | b'&'
+                            | b'|'
+                            | b'<'
+                            | b'>'
+                            | b'('
+                            | b')'
+                            | b'^'
+                            | b'%'
+                            | b'!'
+                            | b'='
+                            | b';'
+                            | b','
+                    )
+                });
+                if !needs_quoting {
+                    arg.to_owned()
+                } else {
+                    let escaped = arg.replace('"', "\\\"").replace('%', "\"^%\"");
+                    format!("\"{escaped}\"")
+                }
+            };
+            parts.push(quoted);
         }
         Self {
             program: PathBuf::from("cmd.exe"),
@@ -161,36 +201,6 @@ impl Win32ToolInvocation {
             raw_cmd_line: Some(format!("\"{}\"", parts.join(" "))),
             creation_flags: CREATE_NO_WINDOW,
         }
-    }
-
-    fn quote_cmd_arg(arg: &str) -> String {
-        if arg.is_empty() {
-            return "\"\"".to_owned();
-        }
-        let needs_quoting = arg.bytes().any(|byte| {
-            matches!(
-                byte,
-                b' ' | b'\t'
-                    | b'"'
-                    | b'&'
-                    | b'|'
-                    | b'<'
-                    | b'>'
-                    | b'('
-                    | b')'
-                    | b'^'
-                    | b'%'
-                    | b'!'
-                    | b'='
-                    | b';'
-                    | b','
-            )
-        });
-        if !needs_quoting {
-            return arg.to_owned();
-        }
-        let escaped = arg.replace('"', "\\\"").replace('%', "\"^%\"");
-        format!("\"{escaped}\"")
     }
 }
 

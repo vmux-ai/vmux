@@ -151,7 +151,11 @@ fn route<R: Clone + Send + Sync + 'static>(
         };
         let item = key.item_id.trim();
         let invalid_brew = matches!(id.0.id(), "homebrew" | "homebrew-cask")
-            && !crate::BrewPackageNames::is_valid(item);
+            && (item.contains("..")
+                || !item.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric()
+                        || matches!(byte, b'@' | b'.' | b'_' | b'+' | b'/' | b'-')
+                }));
         if item.is_empty()
             || invalid_brew
             || !id.0.is("mcp") && (item.starts_with('-') || item.contains('\0'))
@@ -206,7 +210,7 @@ fn route<R: Clone + Send + Sync + 'static>(
         if native {
             commands
                 .entity(work)
-                .insert(Process::new(&id.0, key.kind, item));
+                .insert(Process::from((&id.0, key.kind, item)));
         }
         let mut requester = commands.entity(entity);
         requester
@@ -218,8 +222,8 @@ fn route<R: Clone + Send + Sync + 'static>(
     }
 }
 
-impl Process {
-    fn new(provider: &Provider, kind: OperationKind, item: &str) -> Self {
+impl From<(&Provider, OperationKind, &str)> for Process {
+    fn from((provider, kind, item): (&Provider, OperationKind, &str)) -> Self {
         let mut arguments = Vec::new();
         let program = if provider.id() == "npm" {
             "npm"

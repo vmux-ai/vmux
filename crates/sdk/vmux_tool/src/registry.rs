@@ -92,9 +92,7 @@ impl InputRegistration {
                     commands.entity(request).insert(arguments);
                 }
                 Err(message) => {
-                    commands
-                        .entity(request)
-                        .insert(ToolDispatchError::new(message));
+                    commands.entity(request).insert(ToolDispatchError(message));
                 }
             },
         }
@@ -148,24 +146,20 @@ fn parse(
 ) {
     for (request, name, arguments, target) in &calls {
         let Ok(tool_name) = tools.get(vmux_ecs::EntityTargetOps(*target).entity()) else {
-            commands
-                .entity(request)
-                .insert(ToolDispatchError::new(format!(
-                    "tool {} has no registered input parser",
-                    name.as_str()
-                )));
+            commands.entity(request).insert(ToolDispatchError(format!(
+                "tool {} has no registered input parser",
+                name.as_str()
+            )));
             continue;
         };
         let Some(binding) = inputs
             .iter()
             .find(|input| input.0.name == tool_name.as_str())
         else {
-            commands
-                .entity(request)
-                .insert(ToolDispatchError::new(format!(
-                    "tool {} has no registered input parser",
-                    name.as_str()
-                )));
+            commands.entity(request).insert(ToolDispatchError(format!(
+                "tool {} has no registered input parser",
+                name.as_str()
+            )));
             continue;
         };
         (binding.0.parse)(request, name, arguments, &mut commands);
@@ -351,7 +345,7 @@ fn invocations(
             if !access.0.allows(acp_session, acp_terminals) {
                 commands
                     .entity(request_entity)
-                    .insert(ToolDispatchError::new(format!(
+                    .insert(ToolDispatchError(format!(
                         "tool {normalized} is unavailable for ACP sessions"
                     )));
                 matched = Some(());
@@ -377,9 +371,7 @@ fn invocations(
         } else {
             commands
                 .entity(request_entity)
-                .insert(ToolDispatchError::new(format!(
-                    "unknown tool: {normalized}"
-                )));
+                .insert(ToolDispatchError(format!("unknown tool: {normalized}")));
         }
     }
 }
@@ -476,12 +468,6 @@ struct ShellAware;
 
 #[derive(Component, Clone, Debug)]
 pub struct ToolDispatchError(pub String);
-
-impl ToolDispatchError {
-    pub fn new(message: impl Into<String>) -> Self {
-        Self(message.into())
-    }
-}
 
 #[derive(Component, Default)]
 struct NextToolOrder(u32);

@@ -225,7 +225,7 @@ fn navigate(
     mut states: Query<&mut State>,
     mut pages: Query<&mut PageMetadata>,
 ) {
-    let Some(route) = ToolRoute::from_request(&trigger.event().payload) else {
+    let Some(route) = ToolRoute::parse(&trigger.event().payload.url) else {
         return;
     };
     let entity = trigger.event_target();
@@ -243,7 +243,7 @@ fn navigate(
         state.confirm_extension = None;
         state.revision = state.revision.wrapping_add(1).max(1);
     }
-    page.url = route.url();
+    page.url = String::from(&route);
 }
 
 fn refresh(

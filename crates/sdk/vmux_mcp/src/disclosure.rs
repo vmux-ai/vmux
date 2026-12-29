@@ -51,14 +51,6 @@ impl ToolDisclosureMode {
     pub const CALL_TOOL: &'static str = "vmux_call_tool";
     pub const FULL_TOOLS_ENV: &'static str = "VMUX_MCP_FULL_TOOLS";
 
-    pub fn from_flag(full_flag: bool) -> Self {
-        let env = McpEnvConfig::from(ProcessMcpEnv);
-        Self::from_env_and_flag(
-            full_flag,
-            env.vars.get(Self::FULL_TOOLS_ENV).map(String::as_str),
-        )
-    }
-
     pub fn from_env_and_flag(full_flag: bool, env_value: Option<&str>) -> Self {
         if full_flag {
             return Self::Full;
@@ -265,17 +257,19 @@ struct DescribeToolsRenderer {
     external: ExternalListOutcome,
 }
 
-impl DescribeToolsRenderer {
-    fn render(&self) -> Result<Value, String> {
-        let meta = DisclosureCatalog(&self.definitions).meta_tools();
+impl TryFrom<DescribeToolsRenderer> for Value {
+    type Error = String;
+
+    fn try_from(renderer: DescribeToolsRenderer) -> Result<Self, Self::Error> {
+        let meta = DisclosureCatalog(&renderer.definitions).meta_tools();
         let mut seen = BTreeSet::new();
         let mut found = Vec::new();
         let mut missing = Vec::new();
 
-        for requested in &self.query.names {
+        for requested in &renderer.query.names {
             let trimmed = requested.trim();
             let normalized = trimmed.strip_prefix("vmux_").unwrap_or(trimmed);
-            if let Some(ext) = self
+            if let Some(ext) = renderer
                 .external
                 .tools
                 .iter()
@@ -292,7 +286,7 @@ impl DescribeToolsRenderer {
                 }
                 continue;
             }
-            let tool = self
+            let tool = renderer
                 .definitions
                 .iter()
                 .find(|entry| entry.name == trimmed || entry.name == normalized)
@@ -315,8 +309,8 @@ impl DescribeToolsRenderer {
 
         if !missing.is_empty() {
             let mut message = format!("unknown tool(s): {}", missing.join(", "));
-            if !self.external.server_errors.is_empty() {
-                let details = self
+            if !renderer.external.server_errors.is_empty() {
+                let details = renderer
                     .external
                     .server_errors
                     .iter()
@@ -353,51 +347,6 @@ impl From<ExternalCatalog<'_>> for Vec<Definition> {
             });
         }
         definitions
-    }
-}
-
-impl ExternalCatalog<'_> {
-    fn merge_list_payload(&self, mut response: Value) -> Value {
-        if self.0.configured_servers.is_empty() && self.0.server_errors.is_empty() {
-            return response;
-        }
-        let Some(text) = response
-            .get("content")
-            .and_then(Value::as_array)
-            .and_then(|items| items.first())
-            .and_then(|item| item.get("text"))
-            .and_then(Value::as_str)
-        else {
-            return response;
-        };
-        let Ok(mut payload) = serde_json::from_str::<Value>(text) else {
-            return response;
-        };
-        if let Some(object) = payload.as_object_mut() {
-            let mut groups: BTreeSet<String> = object
-                .get("available_groups")
-                .and_then(Value::as_array)
-                .map(|items| {
-                    items
-                        .iter()
-                        .filter_map(Value::as_str)
-                        .map(str::to_string)
-                        .collect()
-                })
-                .unwrap_or_default();
-            for server in &self.0.configured_servers {
-                groups.insert(server.clone());
-            }
-            object.insert(
-                "available_groups".to_string(),
-                json!(groups.into_iter().collect::<Vec<_>>()),
-            );
-            if !self.0.server_errors.is_empty() {
-                object.insert("server_errors".to_string(), json!(self.0.server_errors));
-            }
-        }
-        response["content"][0]["text"] = Value::String(payload.to_string());
-        response
     }
 }
 
@@ -438,11 +387,46 @@ fn start_discovery_list(
                 };
                 let catalog = ExternalCatalog(&external);
                 definitions.extend(Vec::<Definition>::from(catalog));
-                let rendered = Value::from(ListToolsRenderer {
+                let mut response = Value::from(ListToolsRenderer {
                     query: &query,
                     definitions: &definitions,
                 });
-                Ok(catalog.merge_list_payload(rendered))
+                if (!external.configured_servers.is_empty() || !external.server_errors.is_empty())
+                    && let Some(text) = response
+                        .get("content")
+                        .and_then(Value::as_array)
+                        .and_then(|items| items.first())
+                        .and_then(|item| item.get("text"))
+                        .and_then(Value::as_str)
+                    && let Ok(mut payload) = serde_json::from_str::<Value>(text)
+                {
+                    if let Some(object) = payload.as_object_mut() {
+                        let mut groups: BTreeSet<String> = object
+                            .get("available_groups")
+                            .and_then(Value::as_array)
+                            .map(|items| {
+                                items
+                                    .iter()
+                                    .filter_map(Value::as_str)
+                                    .map(str::to_string)
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        for server in &external.configured_servers {
+                            groups.insert(server.clone());
+                        }
+                        object.insert(
+                            "available_groups".to_string(),
+                            json!(groups.into_iter().collect::<Vec<_>>()),
+                        );
+                        if !external.server_errors.is_empty() {
+                            object
+                                .insert("server_errors".to_string(), json!(external.server_errors));
+                        }
+                    }
+                    response["content"][0]["text"] = Value::String(payload.to_string());
+                }
+                Ok(response)
             }));
     }
 }
@@ -486,18 +470,19 @@ fn start_discovery_describe(
                 let external = if !external_servers.is_empty()
                     && let Some(gateway) = gateway
                 {
-                    tokio::task::spawn_blocking(move || gateway.describe_servers(external_servers))
-                        .await
-                        .unwrap_or_default()
+                    tokio::task::spawn_blocking(move || {
+                        ExternalListOutcome::from((&gateway, external_servers))
+                    })
+                    .await
+                    .unwrap_or_default()
                 } else {
                     ExternalListOutcome::default()
                 };
-                DescribeToolsRenderer {
+                Value::try_from(DescribeToolsRenderer {
                     query,
                     definitions,
                     external,
-                }
-                .render()
+                })
             }));
     }
 }

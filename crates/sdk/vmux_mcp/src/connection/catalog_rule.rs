@@ -46,8 +46,8 @@ impl CatalogServerRule {
         stored.scheme() == "https" && requested.scheme() == "https" && stored == requested
     }
 
-    pub(crate) fn owns_spec(&self, spec: &ServerSpec) -> bool {
-        let ServerSpec::Http {
+    pub(crate) fn owns_override(&self, entry: &ServerOverride) -> bool {
+        let ServerOverride::Define(ServerSpec::Http {
             url,
             headers,
             header_env,
@@ -56,7 +56,7 @@ impl CatalogServerRule {
             enabled: true,
             agents,
             disclosure: crate::Disclosure::Compact,
-        } = spec
+        }) = entry
         else {
             return false;
         };
@@ -68,11 +68,28 @@ impl CatalogServerRule {
                 || matches!(auth, AuthSpec::OAuth { scopes } if scopes == &self.scopes))
     }
 
-    pub(crate) fn owns_override(&self, entry: &ServerOverride) -> bool {
-        matches!(entry, ServerOverride::Define(spec) if self.owns_spec(spec))
-    }
-
     pub(crate) fn owns_resolved(&self, server: &ResolvedServer) -> bool {
-        server.source == ConfigScope::Global && self.owns_spec(&server.spec)
+        if server.source != ConfigScope::Global {
+            return false;
+        }
+        let ServerSpec::Http {
+            url,
+            headers,
+            header_env,
+            bearer_token_env_var: None,
+            auth,
+            enabled: true,
+            agents,
+            disclosure: crate::Disclosure::Compact,
+        } = &server.spec
+        else {
+            return false;
+        };
+        url == &self.url
+            && headers.is_empty()
+            && header_env.is_empty()
+            && agents.is_empty()
+            && (matches!(auth, AuthSpec::None)
+                || matches!(auth, AuthSpec::OAuth { scopes } if scopes == &self.scopes))
     }
 }
