@@ -1,9 +1,48 @@
+use std::path::PathBuf;
+
 use tokio::sync::{mpsc, oneshot};
 use vmux_api::protocol::{ServiceMessage, SharedEvent, SharedFailure, SharedResponse};
 use vmux_transport::service::RemoteDriverHandle;
 
 use crate::acp::AcpSessions;
 use crate::remote::{Inbox, Received};
+
+pub(crate) struct AuthenticateSession {
+    pub(crate) sessions: AcpSessions,
+    pub(crate) sid: String,
+    pub(crate) method_id: String,
+}
+
+pub(crate) struct SubscribeSession {
+    pub(crate) sessions: AcpSessions,
+    pub(crate) sid: String,
+}
+
+pub(crate) struct SnapshotSession {
+    pub(crate) sessions: AcpSessions,
+    pub(crate) sid: String,
+}
+
+pub(crate) struct AgentInfoSession {
+    pub(crate) sessions: AcpSessions,
+    pub(crate) sid: String,
+}
+
+pub(crate) struct ConfigStateSession {
+    pub(crate) sessions: AcpSessions,
+    pub(crate) sid: String,
+}
+
+pub(crate) struct StatusSession {
+    pub(crate) sessions: AcpSessions,
+    pub(crate) sid: String,
+}
+
+pub(crate) struct RebindSessionCwd {
+    pub(crate) sessions: AcpSessions,
+    pub(crate) sid: String,
+    pub(crate) cwd: PathBuf,
+}
 
 #[derive(Clone)]
 pub struct AgentRemoteBridge {
@@ -50,7 +89,7 @@ impl From<AgentRemoteBridge> for RemoteDriverHandle {
             },
             move |sid| {
                 let sessions = subscribe_sessions.clone();
-                Box::pin(async move { sessions.subscribe(sid).await })
+                Box::pin(async move { SubscribeSession { sessions, sid }.await })
             },
             move |sid, event| {
                 let sessions = resolve_sessions.clone();
@@ -68,7 +107,7 @@ impl From<AgentRemoteBridge> for RemoteDriverHandle {
             move |sid| {
                 let sessions = snapshot_sessions.clone();
                 Box::pin(async move {
-                    match sessions.snapshot(sid).await? {
+                    match (SnapshotSession { sessions, sid }).await? {
                         ServiceMessage::Shared(event) => Some(event),
                         _ => None,
                     }

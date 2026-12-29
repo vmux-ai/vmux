@@ -11,7 +11,7 @@ use super::{
     Plan, PreparationPhase, Prepared, RetriedCleanup, Scopes, StagingFor, Uv,
 };
 use crate::host::acp::InstallState;
-use crate::host::acp::installer::ResolvedAgent;
+use crate::host::acp::installer::{CommandBasename, ResolvedAgent};
 use crate::host::acp::registry::{PackageDist, Runtime};
 
 pub(super) struct PlanPlugin;
@@ -140,7 +140,7 @@ fn binary(
             digest: Some(digest.clone()),
             kind: ArchiveKind::from(filename.as_str()),
             filename,
-            command: target.command_basename().to_string(),
+            command: CommandBasename::from(target).0.to_string(),
             expected: vec![expected],
             receipt: Receipt {
                 name,

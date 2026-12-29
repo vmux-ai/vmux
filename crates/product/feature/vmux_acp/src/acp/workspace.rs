@@ -26,8 +26,14 @@ impl WorkspaceLocation {
         Ok(Self {
             name,
             revision,
-            working_directory: Self::directory(working_directory.into(), "working")?,
-            project_directory: Self::directory(project_directory.into(), "project")?,
+            working_directory: PathBuf::try_from(DirectoryPath {
+                path: working_directory.into(),
+                role: "working",
+            })?,
+            project_directory: PathBuf::try_from(DirectoryPath {
+                path: project_directory.into(),
+                role: "project",
+            })?,
         })
     }
 
@@ -38,25 +44,34 @@ impl WorkspaceLocation {
         if self.working_directory.starts_with(&current) {
             return true;
         }
-        let Some(current_common) = WorkspaceProbe(&current).git_common_dir() else {
+        let Some(current_common) = Option::<PathBuf>::from(WorkspaceProbe(&current)) else {
             return false;
         };
-        WorktreeVerifier {
+        bool::from(WorktreeVerifier {
             target: &self.working_directory,
             current_common: &current_common,
-        }
-        .is_verified()
+        })
     }
+}
 
-    fn directory(path: PathBuf, role: &str) -> Result<PathBuf, String> {
-        if !path.is_absolute() {
-            return Err(format!("{role} path is not absolute"));
+struct DirectoryPath<'a> {
+    path: PathBuf,
+    role: &'a str,
+}
+
+impl TryFrom<DirectoryPath<'_>> for PathBuf {
+    type Error = String;
+
+    fn try_from(input: DirectoryPath<'_>) -> Result<Self, Self::Error> {
+        if !input.path.is_absolute() {
+            return Err(format!("{} path is not absolute", input.role));
         }
-        let path = path
+        let path = input
+            .path
             .canonicalize()
-            .map_err(|error| format!("invalid {role} directory: {error}"))?;
+            .map_err(|error| format!("invalid {} directory: {error}", input.role))?;
         if !path.is_dir() {
-            return Err(format!("{role} path is not a directory"));
+            return Err(format!("{} path is not a directory", input.role));
         }
         Ok(path)
     }

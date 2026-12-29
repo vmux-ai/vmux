@@ -1,6 +1,6 @@
 use std::collections::HashSet;
+use std::env;
 use std::path::PathBuf;
-use std::{env, mem};
 
 use bevy_ecs::prelude::Resource;
 
@@ -130,10 +130,33 @@ impl AcpEnvironment {
         path_prepend: Option<String>,
     ) -> Self {
         base.extend(login_env.iter().cloned());
-        let mut environment = Self(base);
-        environment.deduplicate();
-        environment.prepend_path(path_prepend);
-        environment
+        let mut seen = HashSet::new();
+        let mut environment = Vec::with_capacity(base.len());
+        for (key, value) in base.into_iter().rev() {
+            if seen.insert(key.clone()) {
+                environment.push((key, value));
+            }
+        }
+        environment.reverse();
+        if let Some(directory) = path_prepend {
+            let sep = PathSeparator::from(()).0;
+            let existing = environment
+                .iter()
+                .find(|(key, _)| key.eq_ignore_ascii_case("PATH"))
+                .map(|(_, value)| value.clone())
+                .or_else(|| {
+                    vmux_path::Executable::system_path_env()
+                        .map(|value| value.to_string_lossy().into_owned())
+                })
+                .filter(|value| !value.is_empty());
+            let path = match existing {
+                Some(existing) => format!("{directory}{sep}{existing}"),
+                None => directory,
+            };
+            environment.retain(|(key, _)| !key.eq_ignore_ascii_case("PATH"));
+            environment.push(("PATH".to_string(), path));
+        }
+        Self(environment)
     }
 
     pub(super) fn catalog(
@@ -143,72 +166,31 @@ impl AcpEnvironment {
     ) -> Self {
         let login_env = login_env
             .iter()
-            .filter(|(key, _)| CatalogVariable(key).is_allowed())
+            .filter(|(key, _)| {
+                matches!(
+                    key.as_str(),
+                    "HOME"
+                        | "PATH"
+                        | "TMPDIR"
+                        | "LANG"
+                        | "USER"
+                        | "LOGNAME"
+                        | "SHELL"
+                        | "XDG_CONFIG_HOME"
+                        | "XDG_CACHE_HOME"
+                        | "XDG_DATA_HOME"
+                        | "XDG_STATE_HOME"
+                ) || key.starts_with("LC_")
+            })
             .cloned()
             .collect::<Vec<_>>();
         Self::build(base, &login_env, path_prepend)
-    }
-
-    fn prepend_path(&mut self, prepend: Option<String>) {
-        let Some(directory) = prepend else {
-            return;
-        };
-        let sep = PathSeparator::from(()).0;
-        let existing = self
-            .0
-            .iter()
-            .find(|(key, _)| key.eq_ignore_ascii_case("PATH"))
-            .map(|(_, value)| value.clone())
-            .or_else(|| {
-                vmux_path::Executable::system_path_env()
-                    .map(|value| value.to_string_lossy().into_owned())
-            })
-            .filter(|value| !value.is_empty());
-        let path = match existing {
-            Some(existing) => format!("{directory}{sep}{existing}"),
-            None => directory,
-        };
-        self.0.retain(|(key, _)| !key.eq_ignore_ascii_case("PATH"));
-        self.0.push(("PATH".to_string(), path));
-    }
-
-    fn deduplicate(&mut self) {
-        let mut seen = HashSet::new();
-        let mut environment = Vec::with_capacity(self.0.len());
-        for (key, value) in mem::take(&mut self.0).into_iter().rev() {
-            if seen.insert(key.clone()) {
-                environment.push((key, value));
-            }
-        }
-        environment.reverse();
-        self.0 = environment;
     }
 }
 
 impl From<AcpEnvironment> for Vec<(String, String)> {
     fn from(environment: AcpEnvironment) -> Self {
         environment.0
-    }
-}
-
-struct CatalogVariable<'a>(&'a str);
-
-impl CatalogVariable<'_> {
-    fn is_allowed(&self) -> bool {
-        matches!(
-            self.0,
-            "HOME"
-                | "PATH"
-                | "TMPDIR"
-                | "LANG"
-                | "USER"
-                | "LOGNAME"
-                | "SHELL"
-                | "XDG_CONFIG_HOME"
-                | "XDG_CACHE_HOME"
-                | "XDG_DATA_HOME"
-                | "XDG_STATE_HOME"
-        ) || self.0.starts_with("LC_")
     }
 }
 

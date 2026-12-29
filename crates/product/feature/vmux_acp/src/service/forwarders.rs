@@ -1,21 +1,22 @@
 use std::collections::HashMap;
+use std::future::{Future, IntoFuture};
 use std::path::PathBuf;
+use std::pin::Pin;
 
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use vmux_api::protocol::{AcpSpawnWithMcp, AgentRequestId, ServiceMessage};
 
+use super::broker::{AttachBrowser, DetachBrowser, SubscribeBrowser};
 use super::catalog::CatalogRequest;
+use super::remote::{
+    AgentInfoSession, ConfigStateSession, RebindSessionCwd, SnapshotSession, StatusSession,
+    SubscribeSession,
+};
 use super::runtime::AcpService;
 
-struct AbortHandle(JoinHandle<()>);
-
-impl AbortHandle {
-    fn new(handle: JoinHandle<()>) -> Self {
-        Self(handle)
-    }
-}
+pub(super) struct AbortHandle(pub(super) JoinHandle<()>);
 
 impl Drop for AbortHandle {
     fn drop(&mut self) {
@@ -29,202 +30,303 @@ pub(super) struct SessionForwarders {
     sessions: HashMap<String, AbortHandle>,
 }
 
-impl SessionForwarders {
-    pub(super) fn new(outbound: mpsc::UnboundedSender<ServiceMessage>) -> Self {
+impl From<mpsc::UnboundedSender<ServiceMessage>> for SessionForwarders {
+    fn from(outbound: mpsc::UnboundedSender<ServiceMessage>) -> Self {
         Self {
             outbound,
             command_subscription: None,
             sessions: HashMap::new(),
         }
     }
+}
 
-    pub(super) async fn subscribe_commands(&mut self, service: &AcpService) {
-        service.broker.subscribe_browser(&self.outbound).await;
-        for sid in self.sessions.keys() {
-            service.broker.attach_browser(sid, &self.outbound).await;
-        }
-        self.command_subscription = None;
-        let mut messages = service.outbound.subscribe();
-        let outbound = self.outbound.clone();
-        self.command_subscription = Some(AbortHandle::new(tokio::spawn(async move {
-            loop {
-                match messages.recv().await {
-                    Ok(message) => {
-                        if outbound.send(message).is_err() {
-                            break;
-                        }
-                    }
-                    Err(RecvError::Lagged(dropped)) => {
-                        tracing::warn!(dropped, "agent stream lagged; frames were dropped");
-                    }
-                    Err(RecvError::Closed) => break,
-                }
+pub(super) struct SubscribeCommands<'a> {
+    pub(super) streams: &'a mut SessionForwarders,
+    pub(super) service: &'a AcpService,
+}
+
+impl<'a> IntoFuture for SubscribeCommands<'a> {
+    type Output = ();
+    type IntoFuture = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            SubscribeBrowser {
+                broker: self.service.broker.clone(),
+                outbound: self.streams.outbound.clone(),
             }
-        })));
+            .await;
+            for sid in self.streams.sessions.keys() {
+                AttachBrowser {
+                    broker: self.service.broker.clone(),
+                    sid: sid.clone(),
+                    outbound: self.streams.outbound.clone(),
+                }
+                .await;
+            }
+            self.streams.command_subscription = None;
+            let mut messages = self.service.outbound.subscribe();
+            let outbound = self.streams.outbound.clone();
+            self.streams.command_subscription = Some(AbortHandle(tokio::spawn(async move {
+                loop {
+                    match messages.recv().await {
+                        Ok(message) => {
+                            if outbound.send(message).is_err() {
+                                break;
+                            }
+                        }
+                        Err(RecvError::Lagged(dropped)) => {
+                            tracing::warn!(dropped, "agent stream lagged; frames were dropped");
+                        }
+                        Err(RecvError::Closed) => break,
+                    }
+                }
+            })));
+        })
     }
+}
 
-    pub(super) async fn attach(&mut self, service: &AcpService, sid: String, include_status: bool) {
-        let Some(mut messages) = service.sessions.subscribe(sid.clone()).await else {
-            return;
-        };
-        let mut snapshots: Vec<ServiceMessage> = [
-            service.sessions.snapshot(sid.clone()).await,
-            service.sessions.agent_info(sid.clone()).await,
-            service.sessions.config_state(sid.clone()).await,
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
-        if include_status {
-            snapshots.extend(service.sessions.status(sid.clone()).await);
-        }
-        for message in snapshots {
-            if self.outbound.send(message).is_err() {
+pub(super) struct AttachSession<'a> {
+    pub(super) streams: &'a mut SessionForwarders,
+    pub(super) service: &'a AcpService,
+    pub(super) sid: String,
+    pub(super) include_status: bool,
+}
+
+impl<'a> IntoFuture for AttachSession<'a> {
+    type Output = ();
+    type IntoFuture = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let Some(mut messages) = SubscribeSession {
+                sessions: self.service.sessions.clone(),
+                sid: self.sid.clone(),
+            }
+            .await
+            else {
                 return;
+            };
+            let mut snapshots: Vec<ServiceMessage> = [
+                SnapshotSession {
+                    sessions: self.service.sessions.clone(),
+                    sid: self.sid.clone(),
+                }
+                .await,
+                AgentInfoSession {
+                    sessions: self.service.sessions.clone(),
+                    sid: self.sid.clone(),
+                }
+                .await,
+                ConfigStateSession {
+                    sessions: self.service.sessions.clone(),
+                    sid: self.sid.clone(),
+                }
+                .await,
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
+            if self.include_status {
+                snapshots.extend(
+                    StatusSession {
+                        sessions: self.service.sessions.clone(),
+                        sid: self.sid.clone(),
+                    }
+                    .await,
+                );
             }
-        }
-        self.detach(service, &sid).await;
-        if self.command_subscription.is_some() {
-            service.broker.attach_browser(&sid, &self.outbound).await;
-        }
-        let outbound = self.outbound.clone();
-        let task = tokio::spawn(async move {
-            loop {
-                match messages.recv().await {
-                    Ok(message) => {
-                        if outbound.send(message).is_err() {
-                            break;
-                        }
-                    }
-                    Err(RecvError::Lagged(dropped)) => {
-                        tracing::warn!(dropped, "service stream lagged; frames were dropped");
-                    }
-                    Err(RecvError::Closed) => break,
+            for message in snapshots {
+                if self.streams.outbound.send(message).is_err() {
+                    return;
                 }
             }
-        });
-        self.sessions.insert(sid, AbortHandle::new(task));
+            DetachSession {
+                streams: self.streams,
+                service: self.service,
+                sid: &self.sid,
+            }
+            .await;
+            if self.streams.command_subscription.is_some() {
+                AttachBrowser {
+                    broker: self.service.broker.clone(),
+                    sid: self.sid.clone(),
+                    outbound: self.streams.outbound.clone(),
+                }
+                .await;
+            }
+            let outbound = self.streams.outbound.clone();
+            let task = tokio::spawn(async move {
+                loop {
+                    match messages.recv().await {
+                        Ok(message) => {
+                            if outbound.send(message).is_err() {
+                                break;
+                            }
+                        }
+                        Err(RecvError::Lagged(dropped)) => {
+                            tracing::warn!(dropped, "service stream lagged; frames were dropped");
+                        }
+                        Err(RecvError::Closed) => break,
+                    }
+                }
+            });
+            self.streams.sessions.insert(self.sid, AbortHandle(task));
+        })
     }
+}
 
-    pub(super) async fn detach(&mut self, service: &AcpService, sid: &str) {
-        self.sessions.remove(sid);
-        service.broker.detach_browser(sid, &self.outbound).await;
+pub(super) struct DetachSession<'a> {
+    pub(super) streams: &'a mut SessionForwarders,
+    pub(super) service: &'a AcpService,
+    pub(super) sid: &'a str,
+}
+
+impl<'a> IntoFuture for DetachSession<'a> {
+    type Output = ();
+    type IntoFuture = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            self.streams.sessions.remove(self.sid);
+            DetachBrowser {
+                broker: self.service.broker.clone(),
+                sid: self.sid.to_string(),
+                outbound: self.streams.outbound.clone(),
+            }
+            .await;
+        })
     }
 }
 
 pub(super) struct SessionLauncher {
-    service: AcpService,
-    outbound: mpsc::UnboundedSender<ServiceMessage>,
+    pub(super) service: AcpService,
+    pub(super) outbound: mpsc::UnboundedSender<ServiceMessage>,
 }
 
-impl SessionLauncher {
-    pub(super) fn new(
-        service: AcpService,
-        outbound: mpsc::UnboundedSender<ServiceMessage>,
-    ) -> Self {
-        Self { service, outbound }
-    }
+pub(super) struct SpawnWithMcp<'a> {
+    pub(super) launcher: &'a SessionLauncher,
+    pub(super) streams: &'a mut SessionForwarders,
+    pub(super) spawn: AcpSpawnWithMcp,
+}
 
-    pub(super) async fn spawn_with_mcp(
-        &self,
-        streams: &mut SessionForwarders,
-        spawn: AcpSpawnWithMcp,
-    ) {
-        let sid = spawn.sid.clone();
-        let result = self
-            .service
-            .sessions
-            .spawn_with_mcp(spawn, self.service.processes.clone())
-            .await;
-        match result {
-            Ok(()) => streams.attach(&self.service, sid, false).await,
-            Err(message) => {
-                let _ = self.outbound.send(ServiceMessage::Error { message });
+impl<'a> IntoFuture for SpawnWithMcp<'a> {
+    type Output = ();
+    type IntoFuture = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let sid = self.spawn.sid.clone();
+            let result = self
+                .launcher
+                .service
+                .sessions
+                .spawn_with_mcp(self.spawn, self.launcher.service.processes.clone())
+                .await;
+            match result {
+                Ok(()) => {
+                    AttachSession {
+                        streams: self.streams,
+                        service: &self.launcher.service,
+                        sid,
+                        include_status: false,
+                    }
+                    .await;
+                }
+                Err(message) => {
+                    let _ = self
+                        .launcher
+                        .outbound
+                        .send(ServiceMessage::Error { message });
+                }
             }
-        }
+        })
     }
+}
 
-    pub(super) async fn rebind_with_reply(
-        &self,
-        request_id: AgentRequestId,
-        sid: String,
-        cwd: String,
-    ) {
-        let result = self
-            .service
-            .sessions
-            .rebind_cwd(sid.clone(), PathBuf::from(&cwd))
+pub(super) struct RebindWithReply<'a> {
+    pub(super) launcher: &'a SessionLauncher,
+    pub(super) request_id: AgentRequestId,
+    pub(super) sid: String,
+    pub(super) cwd: String,
+}
+
+impl<'a> IntoFuture for RebindWithReply<'a> {
+    type Output = ();
+    type IntoFuture = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let result = RebindSessionCwd {
+                sessions: self.launcher.service.sessions.clone(),
+                sid: self.sid.clone(),
+                cwd: PathBuf::from(&self.cwd),
+            }
             .await;
-        let (cwd, error) = match result {
-            Ok(cwd) => (cwd.to_string_lossy().into_owned(), None),
-            Err(error) => (cwd, Some(error)),
-        };
-        let _ = self
-            .outbound
-            .send(ServiceMessage::AcpWorkspaceRebindResult {
-                request_id,
-                sid,
-                cwd,
-                error,
-            });
+            let (cwd, error) = match result {
+                Ok(cwd) => (cwd.to_string_lossy().into_owned(), None),
+                Err(error) => (self.cwd, Some(error)),
+            };
+            let _ = self
+                .launcher
+                .outbound
+                .send(ServiceMessage::AcpWorkspaceRebindResult {
+                    request_id: self.request_id,
+                    sid: self.sid,
+                    cwd,
+                    error,
+                });
+        })
     }
 }
 
 pub(super) struct CatalogTasks {
-    outbound: mpsc::UnboundedSender<ServiceMessage>,
-    tasks: HashMap<u64, AbortHandle>,
+    pub(super) outbound: mpsc::UnboundedSender<ServiceMessage>,
+    pub(super) tasks: HashMap<u64, AbortHandle>,
 }
 
-impl CatalogTasks {
-    pub(super) fn new(outbound: mpsc::UnboundedSender<ServiceMessage>) -> Self {
+impl From<mpsc::UnboundedSender<ServiceMessage>> for CatalogTasks {
+    fn from(outbound: mpsc::UnboundedSender<ServiceMessage>) -> Self {
         Self {
             outbound,
             tasks: HashMap::new(),
         }
     }
+}
 
-    pub(super) fn prune(&mut self) {
-        self.tasks.retain(|_, task| !task.0.is_finished());
-    }
+pub(super) struct CatalogListTask {
+    pub(super) outbound: mpsc::UnboundedSender<ServiceMessage>,
+    pub(super) request_id: u64,
+    pub(super) agent_id: String,
+    pub(super) agent_name: String,
+    pub(super) command: String,
+    pub(super) args: Vec<String>,
+    pub(super) env: Vec<(String, String)>,
+    pub(super) cwd: String,
+}
 
-    pub(super) fn list(
-        &mut self,
-        request_id: u64,
-        agent_id: String,
-        agent_name: String,
-        command: String,
-        args: Vec<String>,
-        env: Vec<(String, String)>,
-        cwd: String,
-    ) {
-        self.tasks.remove(&request_id);
-        let outbound = self.outbound.clone();
-        let task = tokio::spawn(async move {
+impl From<CatalogListTask> for AbortHandle {
+    fn from(task: CatalogListTask) -> Self {
+        Self(tokio::spawn(async move {
             let result = CatalogRequest {
-                command,
-                args,
-                env,
-                cwd: PathBuf::from(cwd),
+                command: task.command,
+                args: task.args,
+                env: task.env,
+                cwd: PathBuf::from(task.cwd),
             }
-            .list()
             .await;
             let (supported, sessions, error) = match result {
                 Ok(result) => (result.supported, result.sessions, None),
                 Err(error) => (false, Vec::new(), Some(error)),
             };
-            let _ = outbound.send(ServiceMessage::AcpSessionCatalog {
-                request_id,
-                agent_id,
-                agent_name,
+            let _ = task.outbound.send(ServiceMessage::AcpSessionCatalog {
+                request_id: task.request_id,
+                agent_id: task.agent_id,
+                agent_name: task.agent_name,
                 supported,
                 sessions,
                 error,
             });
-        });
-        self.tasks.insert(request_id, AbortHandle::new(task));
-    }
-
-    pub(super) fn cancel(&mut self, request_id: u64) {
-        self.tasks.remove(&request_id);
+        }))
     }
 }
