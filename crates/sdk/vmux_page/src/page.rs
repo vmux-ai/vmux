@@ -6,7 +6,7 @@ use vmux_ui::favicon::FaviconSource;
 use wry::http::Response;
 
 #[cfg(native_webview)]
-use crate::webview::route::PageRoutes;
+use crate::platform::PlatformDocumentUrl;
 
 pub struct Page {
     pub url: &'static str,
@@ -99,7 +99,9 @@ impl Page {
         self.permissions = vmux_api::UiContractPermissions::<S, E>::PERMISSIONS;
         #[cfg(feature = "host")]
         {
-            self.contract = Some(Self::install_contract::<S, E>);
+            self.contract = Some(|app| {
+                app.add_plugins(vmux_ecs::UiPlugin::<S, E>::default());
+            });
         }
         self
     }
@@ -110,38 +112,27 @@ impl Page {
         }
     }
 
-    #[cfg(feature = "host")]
-    fn install_contract<S: vmux_api::UiStateSet, E: vmux_api::UiEventSet>(app: &mut bevy_app::App) {
-        app.add_plugins(vmux_ecs::UiPlugin::<S, E>::default());
-    }
-
     pub const fn without_favicon(mut self) -> Self {
         self.favicon = false;
-        self
-    }
-
-    pub const fn preserving_host_title(mut self) -> Self {
-        self.reports_title = false;
-        self
-    }
-
-    pub const fn sharing_dom(mut self, group: &'static str) -> Self {
-        self.dom_group = Some(group);
         self
     }
 }
 
 #[cfg(native_webview)]
-pub(crate) struct PageShell<'a>(pub(crate) &'a Page);
+pub(crate) struct PageShell<'a> {
+    pub(crate) page: &'a Page,
+    pub(crate) appearance: crate::webview::Appearance,
+    pub(crate) initial_frame: Option<crate::webview::InitialFrame>,
+}
 
 #[cfg(native_webview)]
-impl PageShell<'_> {
-    pub(crate) fn render(
-        self,
-        appearance: crate::webview::Appearance,
-        initial_frame: Option<crate::webview::InitialFrame>,
-    ) -> Response<Vec<u8>> {
-        let page = self.0;
+impl From<PageShell<'_>> for Response<Vec<u8>> {
+    fn from(shell: PageShell<'_>) -> Self {
+        let PageShell {
+            page,
+            appearance,
+            initial_frame,
+        } = shell;
         let scheme = match appearance {
             crate::webview::Appearance::Light => "light",
             crate::webview::Appearance::Dark | crate::webview::Appearance::System => "dark",
@@ -157,7 +148,7 @@ impl PageShell<'_> {
         let surface = if page.transparent {
             String::new()
         } else {
-            let (red, green, blue, _) = appearance.surface_rgba(false);
+            let (red, green, blue, _) = <(u8, u8, u8, u8)>::from(appearance);
             format!(
                 "<style>html, body {{ color-scheme: {scheme}; background-color: var(--background, rgb({red}, {green}, {blue})); }}</style>"
             )
@@ -170,13 +161,16 @@ impl PageShell<'_> {
             r#"{} data-theme="{scheme}" style="color-scheme: {scheme}""#,
             page.html_attributes
         );
-        crate::InterpreterShell::new(page.root_id, PageRoutes::platform_document_url(page))
-            .with_head(head)
-            .with_html_attributes(html_attributes)
-            .with_body_class(page.body_class)
-            .with_root_class(page.root_class)
-            .with_initial_frame(initial_frame.map(|f| f.script()).unwrap_or_default())
-            .into()
+        let mut shell = crate::InterpreterShell::from((
+            page.root_id,
+            PlatformDocumentUrl::from(page.document_url()).0,
+        ));
+        shell.head = head;
+        shell.html_attributes = html_attributes;
+        shell.body_class = page.body_class.to_string();
+        shell.root_class = page.root_class.to_string();
+        shell.initial_frame = initial_frame.map(|f| f.script()).unwrap_or_default();
+        shell.into()
     }
 }
 
@@ -194,9 +188,12 @@ mod shell_tests {
     fn the_interpreter_talks_to_the_origin_the_document_came_from() {
         let page = page();
         let html = String::from_utf8(
-            PageShell(&page)
-                .render(crate::Appearance::Dark, None)
-                .into_body(),
+            Response::from(PageShell {
+                page: &page,
+                appearance: crate::Appearance::Dark,
+                initial_frame: None,
+            })
+            .into_body(),
         )
         .unwrap();
 
@@ -215,9 +212,12 @@ mod shell_tests {
     fn the_page_registers_its_vmux_favicon() {
         let page = Page::pane("vmux://history/", || unreachable!()).titled("History");
         let html = String::from_utf8(
-            PageShell(&page)
-                .render(crate::Appearance::Dark, None)
-                .into_body(),
+            Response::from(PageShell {
+                page: &page,
+                appearance: crate::Appearance::Dark,
+                initial_frame: None,
+            })
+            .into_body(),
         )
         .unwrap();
 
@@ -229,9 +229,12 @@ mod shell_tests {
     fn the_page_shell_paints_its_surface_before_the_component_mounts() {
         let page = Page::pane("vmux://start/", || unreachable!()).titled("Start");
         let html = String::from_utf8(
-            PageShell(&page)
-                .render(crate::Appearance::Dark, None)
-                .into_body(),
+            Response::from(PageShell {
+                page: &page,
+                appearance: crate::Appearance::Dark,
+                initial_frame: None,
+            })
+            .into_body(),
         )
         .unwrap();
 
@@ -246,9 +249,12 @@ mod shell_tests {
     fn the_page_shell_uses_the_resolved_light_surface_before_styles_load() {
         let page = Page::pane("vmux://start/", || unreachable!()).titled("Start");
         let html = String::from_utf8(
-            PageShell(&page)
-                .render(crate::Appearance::Light, None)
-                .into_body(),
+            Response::from(PageShell {
+                page: &page,
+                appearance: crate::Appearance::Light,
+                initial_frame: None,
+            })
+            .into_body(),
         )
         .unwrap();
 
@@ -259,7 +265,11 @@ mod shell_tests {
     #[test]
     fn the_page_shell_emits_csp_nonce_and_nosniff_headers() {
         let page = Page::pane("vmux://start/", || unreachable!()).titled("Start");
-        let response = PageShell(&page).render(crate::Appearance::Dark, None);
+        let response = Response::from(PageShell {
+            page: &page,
+            appearance: crate::Appearance::Dark,
+            initial_frame: None,
+        });
         let csp = response
             .headers()
             .get("content-security-policy")
@@ -308,12 +318,10 @@ mod tests {
 
     #[test]
     fn a_logical_route_change_preserves_the_matching_document_dom() {
-        let directory = Page::pane("vmux://knowledge/", first)
-            .served_from("vmux://files/")
-            .sharing_dom("editor");
-        let file = Page::pane("file://", second)
-            .served_from("vmux://files/")
-            .sharing_dom("editor");
+        let mut directory = Page::pane("vmux://knowledge/", first).served_from("vmux://files/");
+        directory.dom_group = Some("editor");
+        let mut file = Page::pane("file://", second).served_from("vmux://files/");
+        file.dom_group = Some("editor");
 
         assert!(directory.preserves_dom_for(&file));
     }
@@ -327,12 +335,13 @@ mod tests {
 
     #[test]
     fn an_unshared_group_or_document_change_replaces_the_dom() {
-        let current = Page::pane("vmux://knowledge/", first).sharing_dom("editor");
+        let mut current = Page::pane("vmux://knowledge/", first);
+        current.dom_group = Some("editor");
         let unshared = Page::pane("file://", first);
-        let other_group = Page::pane("file://", first).sharing_dom("other");
-        let document_changed = Page::pane("file://", first)
-            .served_from("vmux://files/")
-            .sharing_dom("editor");
+        let mut other_group = Page::pane("file://", first);
+        other_group.dom_group = Some("other");
+        let mut document_changed = Page::pane("file://", first).served_from("vmux://files/");
+        document_changed.dom_group = Some("editor");
 
         assert!(!current.preserves_dom_for(&unshared));
         assert!(!current.preserves_dom_for(&other_group));

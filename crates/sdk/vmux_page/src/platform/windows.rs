@@ -89,7 +89,11 @@ impl WindowsWebView<'_> {
         if let Err(error) = self.0.set_theme(theme) {
             error!("vmux_page: set_theme failed on Windows: {error}");
         }
-        let rgba = appearance.surface_rgba(transparent);
+        let rgba = if transparent {
+            (0, 0, 0, 0)
+        } else {
+            appearance.into()
+        };
         if let Err(error) = self.0.set_background_color(rgba) {
             error!("vmux_page: set_background_color failed on Windows: {error}");
         }

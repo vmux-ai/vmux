@@ -6,9 +6,10 @@ use tracing::{error, info, warn};
 
 use crate::HistoryDirection;
 use crate::page::Page;
+use crate::platform::NormalizedWebViewUrl;
 use crate::webview::embed::{LifecycleSink, LifecycleUpdate, Outbox};
 use crate::webview::measurement::{Measured, PendingReads};
-use crate::webview::route::PageRoutes;
+use crate::webview::route::Route;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -53,14 +54,6 @@ impl<'a> TryFrom<&'a str> for PageReportEnvelope<'a> {
     }
 }
 
-impl PageReportEnvelope<'_> {
-    fn payload(body: &str, current_revision: u64, current_epoch: u64) -> Option<&str> {
-        let envelope = PageReportEnvelope::try_from(body).ok()?;
-        (envelope.epoch == current_epoch && envelope.revision == current_revision)
-            .then_some(envelope.payload)
-    }
-}
-
 impl<'a> From<&'a str> for PageReport<'a> {
     fn from(body: &'a str) -> Self {
         if let Some(rest) = body.strip_prefix("log:") {
@@ -77,9 +70,24 @@ impl<'a> From<&'a str> for PageReport<'a> {
             && let Some((token, values)) = rest.split_once(':')
             && let Ok(token) = token.parse()
         {
+            let mut measured = [0.0; 4];
+            let mut counted = 0;
+            let mut valid = true;
+            for value in values.split(',') {
+                let Some(slot) = measured.get_mut(counted) else {
+                    valid = false;
+                    break;
+                };
+                let Ok(parsed) = value.parse() else {
+                    valid = false;
+                    break;
+                };
+                *slot = parsed;
+                counted += 1;
+            }
             return Self::Measured {
                 token,
-                measured: Self::numbers(values),
+                measured: (valid && counted == measured.len()).then_some(measured),
             };
         }
         if let Some(href) = body.strip_prefix("link:") {
@@ -95,26 +103,12 @@ impl<'a> From<&'a str> for PageReport<'a> {
             return Self::Interaction;
         }
         if let Some(value) = body.strip_prefix("history:")
-            && let Some(direction) = HistoryDirection::parse(value)
+            && let Ok(direction) = HistoryDirection::try_from(value)
         {
             return Self::History(direction);
         }
 
         Self::Emitted(body)
-    }
-}
-
-impl PageReport<'_> {
-    fn numbers(values: &str) -> Option<Measured> {
-        let mut measured = [0.0; 4];
-        let mut counted = 0;
-        for value in values.split(',') {
-            let slot = measured.get_mut(counted)?;
-            *slot = value.parse().ok()?;
-            counted += 1;
-        }
-
-        (counted == measured.len()).then_some(measured)
     }
 }
 
@@ -129,96 +123,103 @@ pub(crate) struct PageMessage {
     pub(crate) lifecycle: LifecycleSink,
 }
 
-impl PageMessage {
-    pub(crate) fn receive(&self, source: &str, body: &str) {
-        if !PageRoutes::serves_document(source, self.page.get()) {
-            return;
-        }
-        let epoch = self.ipc_epoch.get();
-        let Some(body) = PageReportEnvelope::payload(body, self.navigation_revision.get(), epoch)
-        else {
-            return;
-        };
-        let report = PageReport::from(body);
-        if self.blocked.get()
-            && !matches!(
-                &report,
-                PageReport::Console { .. }
-                    | PageReport::Measured { .. }
-                    | PageReport::Presented(_)
-                    | PageReport::Title(_)
-                    | PageReport::Favicon(_)
-                    | PageReport::Emitted(_)
-            )
-        {
-            return;
-        }
-        match report {
-            PageReport::Console { level, text } => self.log(level, text),
-            PageReport::Measured { token, measured } => {
-                self.reads.answer(token, measured);
-                self.waker.wake_by_ref();
+impl<'a> Extend<(&'a str, &'a str)> for &PageMessage {
+    fn extend<T: IntoIterator<Item = (&'a str, &'a str)>>(&mut self, iter: T) {
+        for (source, body) in iter {
+            let page = self.page.get();
+            let normalized = NormalizedWebViewUrl::from((source, page.document_url())).0;
+            if !matches!(
+                Route::try_from((normalized.as_ref(), page)),
+                Ok(Route::Document)
+            ) {
+                continue;
             }
-            PageReport::Presented(revision) => {
-                if revision == self.navigation_revision.get() {
-                    self.lifecycle
-                        .update(LifecycleUpdate::FramePainted(revision));
+            let epoch = self.ipc_epoch.get();
+            let revision = self.navigation_revision.get();
+            let Ok(envelope) = PageReportEnvelope::try_from(body) else {
+                continue;
+            };
+            if envelope.epoch != epoch || envelope.revision != revision {
+                continue;
+            }
+            let report = PageReport::from(envelope.payload);
+            if self.blocked.get()
+                && !matches!(
+                    &report,
+                    PageReport::Console { .. }
+                        | PageReport::Measured { .. }
+                        | PageReport::Presented(_)
+                        | PageReport::Title(_)
+                        | PageReport::Favicon(_)
+                        | PageReport::Emitted(_)
+                )
+            {
+                continue;
+            }
+            match report {
+                PageReport::Console { level, text } => {
+                    if let Some(handler) = &self.outbox.on_console {
+                        handler(level, text);
+                    }
+                    let name = page.url;
+                    match level {
+                        "error" | "reject" => error!("{name}: {text}"),
+                        "warn" => warn!("{name}: {text}"),
+                        _ => info!("{name}: {text}"),
+                    }
+                }
+                PageReport::Measured { token, measured } => {
+                    (&self.reads).extend([(token, measured)]);
                     self.waker.wake_by_ref();
                 }
-            }
-            PageReport::Link(href) => {
-                let name = self.page.get().url;
-                warn!("{name}: no link is followed from a page hosted here, {href} went nowhere");
-            }
-            PageReport::Title(title) => {
-                if self.page.get().reports_title {
-                    self.outbox.set_title(title);
+                PageReport::Presented(presented) => {
+                    if presented == revision {
+                        (self.lifecycle.0)(LifecycleUpdate::FramePainted(presented));
+                        self.waker.wake_by_ref();
+                    }
+                }
+                PageReport::Link(href) => {
+                    let name = page.url;
+                    warn!(
+                        "{name}: no link is followed from a page hosted here, {href} went nowhere"
+                    );
+                }
+                PageReport::Title(title) => {
+                    if page.reports_title {
+                        self.outbox.set_title(title);
+                    }
+                }
+                PageReport::Favicon(href) => {
+                    if page.favicon {
+                        self.outbox.set_favicon(href);
+                    }
+                }
+                PageReport::Interaction => (self.lifecycle.0)(LifecycleUpdate::PageInteracted),
+                PageReport::History(direction) => {
+                    (self.lifecycle.0)(LifecycleUpdate::HistoryRequested(direction))
+                }
+                PageReport::Emitted(payload) => {
+                    let Ok(bytes) = STANDARD.decode(payload).inspect_err(|error| {
+                        error!("vmux_page: ipc payload was not base64: {error}")
+                    }) else {
+                        continue;
+                    };
+                    let Ok(bin) = BinIpcEnvelope::try_from(bytes.as_slice()) else {
+                        error!(
+                            "vmux_page: ipc payload was not a bin ipc envelope, {} bytes",
+                            bytes.len()
+                        );
+                        continue;
+                    };
+                    let (id, bytes) = <(String, Vec<u8>)>::from(bin);
+                    if self.blocked.get() && id != vmux_api::PageReady::id() {
+                        continue;
+                    }
+                    if self.outbox.send(&id, &bytes, revision, epoch).is_err() {
+                        error!("vmux_page: the host outbox is closed");
+                    }
                 }
             }
-            PageReport::Favicon(href) => {
-                if self.page.get().favicon {
-                    self.outbox.set_favicon(href);
-                }
-            }
-            PageReport::Interaction => self.lifecycle.update(LifecycleUpdate::PageInteracted),
-            PageReport::History(direction) => self
-                .lifecycle
-                .update(LifecycleUpdate::HistoryRequested(direction)),
-            PageReport::Emitted(payload) => self.emit(payload, epoch),
-        }
-    }
-
-    fn log(&self, level: &str, text: &str) {
-        self.outbox.on_console(level, text);
-        let name = self.page.get().url;
-        match level {
-            "error" | "reject" => error!("{name}: {text}"),
-            "warn" => warn!("{name}: {text}"),
-            _ => info!("{name}: {text}"),
-        }
-    }
-
-    fn emit(&self, payload: &str, ipc_epoch: u64) {
-        let Ok(bytes) = STANDARD
-            .decode(payload)
-            .inspect_err(|error| error!("vmux_page: ipc payload was not base64: {error}"))
-        else {
-            return;
-        };
-        let Ok(envelope) = BinIpcEnvelope::try_from(bytes.as_slice()) else {
-            error!(
-                "vmux_page: ipc payload was not a bin ipc envelope, {} bytes",
-                bytes.len()
-            );
-            return;
-        };
-        let (id, payload) = <(String, Vec<u8>)>::from(envelope);
-        if self.blocked.get() && id != vmux_api::PageReady::id() {
-            return;
-        }
-        let rev = self.navigation_revision.get();
-        if self.outbox.send(&id, &payload, rev, ipc_epoch).is_err() {
-            error!("vmux_page: the host outbox is closed");
         }
     }
 }
@@ -226,6 +227,7 @@ impl PageMessage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::webview::measurement::Measurement;
     use dioxus::prelude::*;
     use std::cell::RefCell;
     use std::future::Future;
@@ -266,10 +268,12 @@ mod tests {
     }
 
     static TEST_PAGE: Page = Page::pane("vmux://test/", TestPage);
-    static SESSION_PAGE: Page = Page::pane("vmux://sessions/", TestPage)
-        .served_from("vmux://start/")
-        .without_favicon()
-        .preserving_host_title();
+    static SESSION_PAGE: Page = Page {
+        reports_title: false,
+        ..Page::pane("vmux://sessions/", TestPage)
+            .served_from("vmux://start/")
+            .without_favicon()
+    };
 
     fn emitted(id: &str) -> String {
         let envelope = BinIpcEnvelope::new(id, &[]);
@@ -329,12 +333,18 @@ mod tests {
         );
     }
 
+    fn envelope_payload(body: &str, current_revision: u64, current_epoch: u64) -> Option<&str> {
+        let envelope = PageReportEnvelope::try_from(body).ok()?;
+        (envelope.epoch == current_epoch && envelope.revision == current_revision)
+            .then_some(envelope.payload)
+    }
+
     #[test]
     fn reports_only_reach_the_navigation_that_created_them() {
-        assert_eq!(PageReportEnvelope::payload("3:7:AAAA", 7, 3), Some("AAAA"));
-        assert_eq!(PageReportEnvelope::payload("3:6:AAAA", 7, 3), None);
-        assert_eq!(PageReportEnvelope::payload("2:7:AAAA", 7, 3), None);
-        assert_eq!(PageReportEnvelope::payload("AAAA", 7, 3), None);
+        assert_eq!(envelope_payload("3:7:AAAA", 7, 3), Some("AAAA"));
+        assert_eq!(envelope_payload("3:6:AAAA", 7, 3), None);
+        assert_eq!(envelope_payload("2:7:AAAA", 7, 3), None);
+        assert_eq!(envelope_payload("AAAA", 7, 3), None);
     }
 
     #[test]
@@ -352,15 +362,17 @@ mod tests {
             waker: Waker::noop().clone(),
             lifecycle,
         };
-        message.receive("https://example.com/", "3:7:history:back");
-        message.receive("vmux://test/", "3:6:history:back");
-        message.receive("vmux://test/", "2:7:history:back");
-        message.receive("vmux://test/", "3:7:history:reload");
-        message.receive("vmux://test/", "3:7:history:back");
+        (&message).extend([
+            ("https://example.com/", "3:7:history:back"),
+            ("vmux://test/", "3:6:history:back"),
+            ("vmux://test/", "2:7:history:back"),
+            ("vmux://test/", "3:7:history:reload"),
+            ("vmux://test/", "3:7:history:back"),
+        ]);
         blocked.set(true);
-        message.receive("vmux://test/", "3:7:history:forward");
+        (&message).extend([("vmux://test/", "3:7:history:forward")]);
         blocked.set(false);
-        message.receive("vmux://test/", "3:7:history:forward");
+        (&message).extend([("vmux://test/", "3:7:history:forward")]);
         assert_eq!(
             *updates.borrow(),
             [
@@ -384,8 +396,10 @@ mod tests {
             waker: Waker::noop().clone(),
             lifecycle,
         };
-        message.receive("vmux://start/", "1:1:title:Start");
-        message.receive("vmux://start/", "1:1:favicon:vmux://start/favicon.svg");
+        (&message).extend([
+            ("vmux://start/", "1:1:title:Start"),
+            ("vmux://start/", "1:1:favicon:vmux://start/favicon.svg"),
+        ]);
         assert!(recorded.titles.borrow().is_empty());
         assert!(recorded.favicons.borrow().is_empty());
     }
@@ -396,7 +410,7 @@ mod tests {
         let blocked = Rc::new(Cell::new(true));
         let lifecycle = LifecycleSink::default();
         let reads = PendingReads::new(lifecycle.clone());
-        let mut measurement = reads.ask();
+        let mut measurement = Measurement::from((&reads, true));
         let token = measurement.token;
         let message = PageMessage {
             page: Rc::new(Cell::new(&TEST_PAGE)),
@@ -409,13 +423,18 @@ mod tests {
             lifecycle,
         };
 
-        message.receive("vmux://test/", &emitted("action@1"));
-        message.receive("vmux://test/", &emitted(vmux_api::PageReady::id()));
-        message.receive("vmux://test/", &format!("1:1:measured:{token}:1,2,3,4"));
-        message.receive("vmux://test/", "1:1:title:Current session");
-        message.receive("vmux://test/", "1:1:favicon:vmux://test/favicon.svg");
+        let action = emitted("action@1");
+        let ready = emitted(vmux_api::PageReady::id());
+        let measured = format!("1:1:measured:{token}:1,2,3,4");
+        (&message).extend([
+            ("vmux://test/", action.as_str()),
+            ("vmux://test/", ready.as_str()),
+            ("vmux://test/", measured.as_str()),
+            ("vmux://test/", "1:1:title:Current session"),
+            ("vmux://test/", "1:1:favicon:vmux://test/favicon.svg"),
+        ]);
         blocked.set(false);
-        message.receive("vmux://test/", &emitted("action@1"));
+        (&message).extend([("vmux://test/", action.as_str())]);
 
         assert_eq!(
             recorded.events.borrow().as_slice(),
@@ -450,8 +469,11 @@ mod tests {
             lifecycle,
         };
 
-        message.receive("https://example.com/", &emitted("action@1"));
-        message.receive("vmux://test/", &emitted("action@1"));
+        let action = emitted("action@1");
+        (&message).extend([
+            ("https://example.com/", action.as_str()),
+            ("vmux://test/", action.as_str()),
+        ]);
 
         assert!(recorded.events.borrow().is_empty());
     }

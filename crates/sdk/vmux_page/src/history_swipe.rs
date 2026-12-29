@@ -9,12 +9,14 @@ pub enum HistoryDirection {
     Forward,
 }
 
-impl HistoryDirection {
-    pub fn parse(value: &str) -> Option<Self> {
+impl TryFrom<&str> for HistoryDirection {
+    type Error = ();
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
         match value {
-            "back" => Some(Self::Back),
-            "forward" => Some(Self::Forward),
-            _ => None,
+            "back" => Ok(Self::Back),
+            "forward" => Ok(Self::Forward),
+            _ => Err(()),
         }
     }
 }

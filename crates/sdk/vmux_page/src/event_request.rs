@@ -6,7 +6,7 @@ use base64::engine::general_purpose::STANDARD;
 use dioxus_html::HtmlEvent;
 use serde::Serialize;
 
-pub struct EventRequest(HtmlEvent);
+pub struct EventRequest(pub(crate) HtmlEvent);
 
 impl EventRequest {
     pub const HEADER: &'static str = "dioxus-data";
@@ -18,21 +18,6 @@ impl EventRequest {
         let event = serde_json::from_slice(&json).map_err(EventRequestError::NotAnEvent)?;
 
         Ok(Self(event))
-    }
-
-    #[cfg(native_webview)]
-    pub(crate) fn deferred_while_blocked(&self) -> bool {
-        matches!(
-            (self.0.name.as_str(), &self.0.data),
-            ("error" | "load", dioxus_html::EventData::Image(_))
-                | ("mounted", dioxus_html::EventData::Mounted)
-                | ("resize", dioxus_html::EventData::Resize(_))
-        )
-    }
-
-    #[cfg(native_webview)]
-    pub(crate) fn coalesces_with(&self, other: &Self) -> bool {
-        self.0.element == other.0.element && self.0.name == other.0.name
     }
 }
 
@@ -59,7 +44,7 @@ impl Display for EventRequestError {
 
 impl Error for EventRequestError {}
 
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 pub struct EventOutcome {
     #[serde(rename = "preventDefault")]
     prevent_default: bool,
@@ -67,40 +52,31 @@ pub struct EventOutcome {
     stop_propagation: bool,
 }
 
-impl EventOutcome {
-    pub fn new(prevent_default: bool) -> Self {
-        Self {
-            prevent_default,
-            stop_propagation: false,
-        }
-    }
-
-    pub fn from_event(prevent_default: bool, stop_propagation: bool) -> Self {
+impl From<(bool, bool)> for EventOutcome {
+    fn from((prevent_default, stop_propagation): (bool, bool)) -> Self {
         Self {
             prevent_default,
             stop_propagation,
         }
     }
+}
 
-    pub fn unreadable() -> Self {
-        Self::new(false)
+impl From<&EventOutcome> for Vec<u8> {
+    fn from(outcome: &EventOutcome) -> Self {
+        serde_json::to_vec(outcome)
+            .unwrap_or_else(|_| br#"{"preventDefault":false,"stopPropagation":false}"#.to_vec())
     }
+}
 
-    pub fn refused() -> Self {
-        Self::from_event(true, true)
+impl From<EventOutcome> for Vec<u8> {
+    fn from(outcome: EventOutcome) -> Self {
+        Self::from(&outcome)
     }
+}
 
+impl EventOutcome {
     pub fn prevent_default(&self) -> bool {
         self.prevent_default
-    }
-
-    pub fn stop_propagation(&self) -> bool {
-        self.stop_propagation
-    }
-
-    pub fn response_bytes(&self) -> Vec<u8> {
-        serde_json::to_vec(self)
-            .unwrap_or_else(|_| br#"{"preventDefault":false,"stopPropagation":false}"#.to_vec())
     }
 }
 
@@ -150,19 +126,20 @@ mod tests {
 
     #[test]
     fn the_verdict_uses_the_field_name_the_interpreter_reads() {
-        let body = EventOutcome::new(true).response_bytes();
+        let body = Vec::<u8>::from(EventOutcome::from((true, false)));
 
         assert_eq!(
             String::from_utf8(body).expect("json is utf-8"),
             r#"{"preventDefault":true,"stopPropagation":false}"#,
             "native.js reads response.preventDefault and response.stopPropagation"
         );
-        let stopped = EventOutcome::from_event(false, true).response_bytes();
+        let stopped = Vec::<u8>::from(EventOutcome::from((false, true)));
         assert_eq!(
             String::from_utf8(stopped).expect("json is utf-8"),
             r#"{"preventDefault":false,"stopPropagation":true}"#
         );
-        assert!(EventOutcome::refused().prevent_default());
-        assert!(EventOutcome::refused().stop_propagation());
+        let refused = EventOutcome::from((true, true));
+        assert!(refused.prevent_default());
+        assert!(refused.stop_propagation);
     }
 }

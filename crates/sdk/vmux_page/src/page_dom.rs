@@ -27,12 +27,13 @@ pub struct PageDom {
     rebuilt: bool,
     snapshots: UiStateSnapshots,
     host: Option<HostBinding>,
+    pub(crate) waker: Waker,
 }
 
 impl PageDom {
     pub fn mount(app: PageComponent, instance: Instance) -> Self {
         static ONCE: Once = Once::new();
-        ONCE.call_once(|| dioxus_html::set_event_converter(Box::new(LiveElements::new())));
+        ONCE.call_once(|| dioxus_html::set_event_converter(Box::new(LiveElements::default())));
         let snapshots = UiStateSnapshots::default();
         let dom = VirtualDom::from(PageMountConfig::from((
             app,
@@ -50,6 +51,7 @@ impl PageDom {
             rebuilt: false,
             snapshots,
             host: None,
+            waker: Waker::noop().clone(),
         }
     }
 
@@ -61,10 +63,6 @@ impl PageDom {
     }
 
     pub fn rebuild(&mut self) -> Vec<u8> {
-        self.rebuild_with_waker(Waker::noop())
-    }
-
-    pub fn rebuild_with_waker(&mut self, waker: &Waker) -> Vec<u8> {
         if self.rebuilt {
             self.snapshots.capture();
             let (c, s, h) = (self.component, self.snapshots.clone(), self.host.clone());
@@ -77,36 +75,33 @@ impl PageDom {
         self.snapshots.finish_restore();
         self.unflushed = true;
         let mutations = self.mutations.export_memory();
-        let _ = self.has_work(waker);
+        let mut ctx = Context::from_waker(&self.waker);
+        let _ = pin!(self.dom.wait_for_work()).poll(&mut ctx);
         mutations
     }
 
     pub fn render(&mut self) -> Option<Vec<u8>> {
-        self.render_with_waker(Waker::noop())
-    }
-
-    pub fn render_with_waker(&mut self, waker: &Waker) -> Option<Vec<u8>> {
-        if self.unflushed || !self.has_work(waker) {
+        if self.unflushed {
+            return None;
+        }
+        let mut ctx = Context::from_waker(&self.waker);
+        if !matches!(
+            pin!(self.dom.wait_for_work()).poll(&mut ctx),
+            Poll::Ready(())
+        ) {
             return None;
         }
         self.dom.render_immediate(&mut self.mutations);
         self.unflushed = true;
         let mutations = self.mutations.export_memory();
-        let _ = self.has_work(waker);
+        let mut ctx = Context::from_waker(&self.waker);
+        let _ = pin!(self.dom.wait_for_work()).poll(&mut ctx);
         Some(mutations)
     }
 
     pub fn update_instance(&mut self, instance: Instance) {
         self.contexts = instance.provide_to(&self.dom);
         self.dom.mark_all_dirty();
-    }
-
-    fn has_work(&mut self, waker: &Waker) -> bool {
-        let mut ctx = Context::from_waker(waker);
-        matches!(
-            pin!(self.dom.wait_for_work()).poll(&mut ctx),
-            Poll::Ready(())
-        )
     }
 
     pub fn flushed(&mut self) {
@@ -132,7 +127,7 @@ impl PageDom {
         self.dom
             .runtime()
             .handle_event(&event.name, dom_event.clone(), event.element);
-        EventOutcome::from_event(!dom_event.default_action_enabled(), !dom_event.propagates())
+        EventOutcome::from((!dom_event.default_action_enabled(), !dom_event.propagates()))
     }
 
     pub async fn wait_for_work(&mut self) {

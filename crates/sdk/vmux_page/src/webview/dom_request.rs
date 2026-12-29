@@ -120,20 +120,13 @@ pub(crate) struct QueuedDomRequest {
     epoch: u64,
     revision: u64,
     #[serde(flatten)]
-    request: DomRequest,
+    pub(crate) request: DomRequest,
 }
 
 impl QueuedDomRequest {
     #[cfg(test)]
     pub(crate) fn request(&self) -> &DomRequest {
         &self.request
-    }
-
-    pub(crate) fn retryable(&self) -> bool {
-        !matches!(
-            self.request,
-            DomRequest::ToggleMedia { .. } | DomRequest::RunScript { .. }
-        )
     }
 }
 
@@ -145,57 +138,36 @@ pub(crate) enum Measure {
     ScrollOffset,
 }
 
-impl DomRequest {
-    pub(crate) fn focus_node(node: ElementId, focus: bool) -> Self {
-        Self::FocusNode {
-            node: node.0,
-            focus,
-        }
-    }
-
-    pub(crate) fn scroll_node(
-        node: ElementId,
-        to: PixelsVector2D,
-        behavior: ScrollBehavior,
-    ) -> Self {
+impl From<(ElementId, PixelsVector2D, ScrollBehavior)> for DomRequest {
+    fn from((node, to, behavior): (ElementId, PixelsVector2D, ScrollBehavior)) -> Self {
         Self::ScrollNode {
             node: node.0,
             x: to.x,
             y: to.y,
-            behavior: Self::behaviour(behavior),
+            behavior: match behavior {
+                ScrollBehavior::Instant => "instant",
+                ScrollBehavior::Smooth => "smooth",
+            },
         }
     }
+}
 
-    pub(crate) fn reveal_node(node: ElementId, options: ScrollToOptions) -> Self {
-        Self::RevealNode {
-            node: node.0,
-            behavior: Self::behaviour(options.behavior),
-            block: Self::alignment(options.vertical),
-            inline: Self::alignment(options.horizontal),
-        }
-    }
-
-    pub(crate) fn measure_node(node: ElementId, token: u64, what: Measure) -> Self {
-        Self::MeasureNode {
-            node: node.0,
-            token,
-            what,
-        }
-    }
-
-    fn behaviour(behavior: ScrollBehavior) -> &'static str {
-        match behavior {
-            ScrollBehavior::Instant => "instant",
-            ScrollBehavior::Smooth => "smooth",
-        }
-    }
-
-    fn alignment(position: ScrollLogicalPosition) -> &'static str {
-        match position {
+impl From<(ElementId, ScrollToOptions)> for DomRequest {
+    fn from((node, options): (ElementId, ScrollToOptions)) -> Self {
+        let alignment = |position: ScrollLogicalPosition| match position {
             ScrollLogicalPosition::Start => "start",
             ScrollLogicalPosition::Center => "center",
             ScrollLogicalPosition::End => "end",
             ScrollLogicalPosition::Nearest => "nearest",
+        };
+        Self::RevealNode {
+            node: node.0,
+            behavior: match options.behavior {
+                ScrollBehavior::Instant => "instant",
+                ScrollBehavior::Smooth => "smooth",
+            },
+            block: alignment(options.vertical),
+            inline: alignment(options.horizontal),
         }
     }
 }
@@ -210,12 +182,12 @@ pub(crate) struct RequestQueue {
 
 impl Default for RequestQueue {
     fn default() -> Self {
-        Self::new(Rc::new(Cell::new(1)), Rc::new(Cell::new(1)))
+        Self::from((Rc::new(Cell::new(1)), Rc::new(Cell::new(1))))
     }
 }
 
-impl RequestQueue {
-    pub(crate) fn new(ipc_epoch: Rc<Cell<u64>>, navigation_revision: Rc<Cell<u64>>) -> Self {
+impl From<(Rc<Cell<u64>>, Rc<Cell<u64>>)> for RequestQueue {
+    fn from((ipc_epoch, navigation_revision): (Rc<Cell<u64>>, Rc<Cell<u64>>)) -> Self {
         Self {
             queued: Rc::default(),
             ipc_epoch,
@@ -223,37 +195,47 @@ impl RequestQueue {
             waker: None,
         }
     }
+}
 
-    pub(crate) fn from_embedding(embed: &crate::Embedding) -> Self {
-        Self::new(embed.ipc_epoch.clone(), embed.navigation_revision.clone())
-            .with_waker(embed.waker.clone())
+impl From<&crate::Embedding> for RequestQueue {
+    fn from(embed: &crate::Embedding) -> Self {
+        Self {
+            queued: Rc::default(),
+            ipc_epoch: embed.ipc_epoch.clone(),
+            navigation_revision: embed.navigation_revision.clone(),
+            waker: Some(embed.waker.clone()),
+        }
     }
+}
 
-    pub(crate) fn with_waker(mut self, waker: Waker) -> Self {
-        self.waker = Some(waker);
-        self
-    }
-
-    pub(crate) fn stamp(&self, request: DomRequest) -> QueuedDomRequest {
-        QueuedDomRequest {
-            epoch: self.ipc_epoch.get(),
-            revision: self.navigation_revision.get(),
+impl From<(&RequestQueue, DomRequest)> for QueuedDomRequest {
+    fn from((queue, request): (&RequestQueue, DomRequest)) -> Self {
+        Self {
+            epoch: queue.ipc_epoch.get(),
+            revision: queue.navigation_revision.get(),
             request,
         }
     }
+}
 
-    pub(crate) fn push(&self, request: DomRequest) {
+impl Extend<DomRequest> for &RequestQueue {
+    fn extend<T: IntoIterator<Item = DomRequest>>(&mut self, iter: T) {
         let Ok(mut queued) = self.queued.try_borrow_mut() else {
             return;
         };
-
-        queued.push(self.stamp(request));
+        let mut pushed = false;
+        for request in iter {
+            queued.push(QueuedDomRequest::from((*self, request)));
+            pushed = true;
+        }
         drop(queued);
-        if let Some(waker) = &self.waker {
+        if pushed && let Some(waker) = &self.waker {
             waker.wake_by_ref();
         }
     }
+}
 
+impl RequestQueue {
     pub(crate) fn take(&self) -> Vec<QueuedDomRequest> {
         let Ok(mut queued) = self.queued.try_borrow_mut() else {
             return Vec::new();
@@ -335,8 +317,8 @@ mod tests {
 
     #[test]
     fn queued_request_carries_document_identity() {
-        let queue = RequestQueue::new(Rc::new(Cell::new(7)), Rc::new(Cell::new(11)));
-        let request = queue.stamp(DomRequest::Remount);
+        let queue = RequestQueue::from((Rc::new(Cell::new(7)), Rc::new(Cell::new(11))));
+        let request = QueuedDomRequest::from((&queue, DomRequest::Remount));
 
         let json = serde_json::to_value(&request).unwrap();
 

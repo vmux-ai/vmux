@@ -11,11 +11,13 @@ pub(crate) struct PageFrame {
     edits: Vec<u8>,
 }
 
-impl PageFrame {
-    pub(crate) fn new(requests: Vec<QueuedDomRequest>, edits: Vec<u8>) -> Self {
+impl From<(Vec<QueuedDomRequest>, Vec<u8>)> for PageFrame {
+    fn from((requests, edits): (Vec<QueuedDomRequest>, Vec<u8>)) -> Self {
         Self { requests, edits }
     }
+}
 
+impl PageFrame {
     pub(crate) fn requests(&self) -> &[QueuedDomRequest] {
         &self.requests
     }
@@ -50,8 +52,8 @@ pub(crate) struct InitialFrame {
     body: String,
 }
 
-impl InitialFrame {
-    pub(crate) fn new(frame: PageFrame, identity: (u64, u64, u64, u64), interactive: bool) -> Self {
+impl From<(PageFrame, (u64, u64, u64, u64), bool)> for InitialFrame {
+    fn from((frame, identity, interactive): (PageFrame, (u64, u64, u64, u64), bool)) -> Self {
         Self {
             revision: identity.0.to_string(),
             sequence: identity.1.to_string(),
@@ -61,7 +63,9 @@ impl InitialFrame {
             body: STANDARD.encode(Vec::<u8>::from(frame)),
         }
     }
+}
 
+impl InitialFrame {
     pub(crate) fn script(&self) -> String {
         let frame = serde_json::to_string(self).expect("initial page frame is serializable");
         format!("globalThis.__vmuxInitialFrame={frame};")
@@ -79,12 +83,15 @@ mod tests {
     fn the_length_prefix_locates_the_edits_the_page_has_to_run() {
         let edits = vec![9u8, 8, 7, 0, 255];
         let requests = RequestQueue::default();
-        let body = Vec::<u8>::from(PageFrame::new(
-            vec![requests.stamp(DomRequest::Focus {
-                element: "prompt".to_string(),
-            })],
+        let body = Vec::<u8>::from(PageFrame::from((
+            vec![QueuedDomRequest::from((
+                &requests,
+                DomRequest::Focus {
+                    element: "prompt".to_string(),
+                },
+            ))],
             edits.clone(),
-        ));
+        )));
 
         let length = u32::from_le_bytes(body[..4].try_into().unwrap()) as usize;
         let requests = str::from_utf8(&body[4..4 + length]).unwrap();
@@ -96,7 +103,7 @@ mod tests {
 
     #[test]
     fn a_frame_carrying_only_edits_still_says_where_they_start() {
-        let body = Vec::<u8>::from(PageFrame::new(Vec::new(), vec![1u8, 2, 3]));
+        let body = Vec::<u8>::from(PageFrame::from((Vec::new(), vec![1u8, 2, 3])));
 
         let length = u32::from_le_bytes(body[..4].try_into().unwrap()) as usize;
 

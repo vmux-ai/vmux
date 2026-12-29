@@ -16,7 +16,7 @@ pub struct Embedding {
 }
 
 #[derive(Clone)]
-pub struct LifecycleSink(Rc<dyn Fn(LifecycleUpdate)>);
+pub struct LifecycleSink(pub(crate) Rc<dyn Fn(LifecycleUpdate)>);
 
 impl Default for LifecycleSink {
     fn default() -> Self {
@@ -28,22 +28,14 @@ impl LifecycleSink {
     pub fn new(handler: impl Fn(LifecycleUpdate) + 'static) -> Self {
         Self(Rc::new(handler))
     }
-
-    pub fn update(&self, update: LifecycleUpdate) {
-        (self.0)(update);
-    }
 }
 
 #[derive(Clone)]
-pub struct Assets(Rc<dyn Fn(&str, AssetReply)>);
+pub struct Assets(pub(crate) Rc<dyn Fn(&str, AssetReply)>);
 
 impl Assets {
     pub fn new(handler: impl Fn(&str, AssetReply) + 'static) -> Self {
         Self(Rc::new(handler))
-    }
-
-    pub fn fetch(&self, url: &str, reply: AssetReply) {
-        (self.0)(url, reply);
     }
 }
 
@@ -53,7 +45,7 @@ pub struct Outbox {
     on_page: Option<Rc<dyn Fn(&str)>>,
     on_title: Option<Rc<dyn Fn(&str)>>,
     on_favicon: Option<Rc<dyn Fn(&str)>>,
-    on_console: Option<Rc<dyn Fn(&str, &str)>>,
+    pub(crate) on_console: Option<Rc<dyn Fn(&str, &str)>>,
 }
 
 impl Outbox {
@@ -114,12 +106,6 @@ impl Outbox {
     pub fn set_favicon(&self, url: &str) {
         if let Some(handler) = &self.on_favicon {
             handler(url);
-        }
-    }
-
-    pub fn on_console(&self, level: &str, text: &str) {
-        if let Some(handler) = &self.on_console {
-            handler(level, text);
         }
     }
 }

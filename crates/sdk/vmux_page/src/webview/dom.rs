@@ -1,29 +1,30 @@
-use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::mem;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::task::Waker;
 
 use tracing::warn;
 use wry::RequestAsyncResponder;
-use wry::http::{HeaderMap, Request};
+use wry::http::HeaderMap;
 
-use crate::webview::dom_request::{DomRequest, RequestQueue};
+use crate::webview::dom_request::{DomRequest, QueuedDomRequest, RequestQueue};
 use crate::webview::element::Element;
 use crate::webview::embed::{Embedding, LifecycleSink, LifecycleUpdate, Outbox};
 use crate::webview::event_selection::EventSelection;
 use crate::webview::frame::{InitialFrame, PageFrame};
-use crate::webview::measurement::PendingReads;
+use crate::webview::measurement::{PendingReads, Slot};
 use crate::{EventOutcome, EventRequest, PageDom};
 
-use protocol::{
-    DeliveredFrame, EventAdmission, FRAME_CAPABILITY, FRAME_EPOCH, FramePoll, FrameResponse,
-    NAVIGATION_REVISION,
-};
+use protocol::DeliveredFrame;
+pub(crate) use protocol::{EventAdmission, FrameResponse};
 #[cfg(test)]
-use protocol::{FRAME_APPLIED, FRAME_FAILED};
-use surface::{DeferredEvent, DeferredEvents, DeferredSends, SurfaceBridge, SurfaceHost};
+use protocol::{
+    FRAME_APPLIED, FRAME_CAPABILITY, FRAME_EPOCH, FRAME_FAILED, FramePoll, NAVIGATION_REVISION,
+};
+pub(crate) use surface::DeferredEvent;
+use surface::{DeferredEvents, DeferredSends, SurfaceBridge, SurfaceHost};
 
 mod protocol;
 mod surface;
@@ -33,25 +34,25 @@ mod tests;
 #[derive(Clone)]
 pub(crate) struct Dom {
     page: Rc<RefCell<PageDom>>,
-    host: Rc<SurfaceHost>,
-    reactor: vmux_task::TokioRuntime,
+    pub(crate) host: Rc<SurfaceHost>,
+    pub(crate) reactor: vmux_task::TokioRuntime,
     waker: Waker,
     selection: Rc<RefCell<EventSelection>>,
     requests: RequestQueue,
-    reads: PendingReads,
+    pub(crate) reads: PendingReads,
     lifecycle: LifecycleSink,
     mounted: Rc<Cell<bool>>,
     parked: Rc<RefCell<Option<RequestAsyncResponder>>>,
     pending_instance: Rc<RefCell<Option<crate::Instance>>>,
-    navigation_revision: Rc<Cell<u64>>,
-    ipc_epoch: Rc<Cell<u64>>,
+    pub(crate) navigation_revision: Rc<Cell<u64>>,
+    pub(crate) ipc_epoch: Rc<Cell<u64>>,
     delivered_revision: Rc<Cell<u64>>,
     delivered_frame: Rc<RefCell<Option<DeliveredFrame>>>,
     next_frame_sequence: Rc<Cell<u64>>,
-    frame_capability: u64,
+    pub(crate) frame_capability: u64,
     blocked: Rc<Cell<bool>>,
     ready_requested: Rc<Cell<bool>>,
-    deferred_events: Rc<RefCell<DeferredEvents>>,
+    pub(crate) deferred_events: Rc<RefCell<DeferredEvents>>,
     deferred_sends: Rc<RefCell<DeferredSends>>,
     outbox: Outbox,
     document_started: Rc<Cell<bool>>,
@@ -59,6 +60,31 @@ pub(crate) struct Dom {
 }
 
 static NEXT_FRAME_CAPABILITY: AtomicU64 = AtomicU64::new(0);
+
+impl From<(&Dom, EventRequest, EventSelection)> for EventOutcome {
+    fn from((dom, event, selection): (&Dom, EventRequest, EventSelection)) -> Self {
+        let event = dioxus_html::HtmlEvent::from(event);
+        let _reactor = dom.reactor.enter();
+        let Ok(mut page) = dom.page.try_borrow_mut() else {
+            warn!("vmux_page: an event arrived while the page was rendering");
+            return Self::default();
+        };
+
+        *dom.selection.borrow_mut() = selection;
+        let element = Element {
+            node: event.element,
+            requests: dom.requests.clone(),
+            reads: dom.reads.clone(),
+        };
+        let outcome = page.handle(event, element);
+        *dom.selection.borrow_mut() = EventSelection::default();
+        drop(page);
+        dom.waker.wake_by_ref();
+        (dom.lifecycle.0)(LifecycleUpdate::UiEventHandled);
+
+        outcome
+    }
+}
 
 impl Dom {
     pub(crate) fn mount(
@@ -68,7 +94,7 @@ impl Dom {
         blocked: Rc<Cell<bool>>,
         reactor: vmux_task::TokioRuntime,
     ) -> Self {
-        let requests = RequestQueue::from_embedding(embed);
+        let requests = RequestQueue::from(embed);
         let reads = PendingReads::new(embed.lifecycle.clone());
         let selection: Rc<RefCell<EventSelection>> = Rc::default();
         let ready_requested = Rc::new(Cell::new(false));
@@ -88,11 +114,12 @@ impl Dom {
             deferred_sends: deferred_sends.clone(),
             waker: embed.waker.clone(),
         });
-        embed.lifecycle.update(LifecycleUpdate::Mounted);
+        (embed.lifecycle.0)(LifecycleUpdate::Mounted);
         let cap = NEXT_FRAME_CAPABILITY.fetch_add(1, Ordering::AcqRel);
 
-        let page =
+        let mut page =
             PageDom::mount_with_host(component, instance, SurfaceBridge(host.clone()).into());
+        page.waker = embed.waker.clone();
         Self {
             page: Rc::new(RefCell::new(page)),
             host,
@@ -121,24 +148,16 @@ impl Dom {
         }
     }
 
-    pub(crate) fn reads(&self) -> PendingReads {
-        self.reads.clone()
-    }
-
-    pub(crate) fn navigation_revision(&self) -> Rc<Cell<u64>> {
-        self.navigation_revision.clone()
-    }
-
-    pub(crate) fn frame_capability(&self) -> u64 {
-        self.frame_capability
-    }
-
     pub(crate) fn interaction_epoch_changed(&self, previous_epoch: u64) {
-        self.cancel_parked_poll();
-        self.clear_transient_requests();
+        if let Some(stale) = self.parked.borrow_mut().take() {
+            let _ = FrameResponse::from((self, stale));
+        }
+        self.requests.take();
+        self.cancel_pending_reads();
+        *self.selection.borrow_mut() = EventSelection::default();
         if self.blocked.get() {
-            self.deferred_events.borrow_mut().clear();
-            self.deferred_sends.borrow_mut().clear();
+            self.deferred_events.borrow_mut().events.clear();
+            self.deferred_sends.borrow_mut().0.clear();
             self.waker.wake_by_ref();
             return;
         }
@@ -148,15 +167,15 @@ impl Dom {
             .borrow_mut()
             .take(revision, previous_epoch);
         for (event, selection) in deferred {
-            self.handle_event(event, selection);
+            let _ = EventOutcome::from((self, event, selection));
         }
-        let sends = self
-            .deferred_sends
-            .borrow_mut()
-            .take(revision, previous_epoch);
+        let sends = mem::take(&mut self.deferred_sends.borrow_mut().0);
         let epoch = self.ipc_epoch.get();
         for send in sends {
-            if let Err(error) = self.outbox.send(&send.id, &send.bytes, revision, epoch) {
+            if send.revision == revision
+                && send.epoch == previous_epoch
+                && let Err(error) = self.outbox.send(&send.id, &send.bytes, revision, epoch)
+            {
                 warn!(id = %send.id, %error, "deferred page subscription failed");
             }
         }
@@ -164,26 +183,37 @@ impl Dom {
     }
 
     pub(crate) fn remount(&self, component: crate::PageComponent, instance: crate::Instance) {
-        let revision = self.next_navigation_revision();
+        self.deferred_sends.borrow_mut().0.clear();
+        let revision = self.navigation_revision.get().wrapping_add(1).max(1);
+        self.navigation_revision.set(revision);
         self.restart_rendering();
-        self.host.clear_listeners();
-        self.lifecycle.update(LifecycleUpdate::ListenersCleared);
+        self.host.listeners.borrow_mut().clear();
+        self.host.typed_listeners.borrow_mut().clear();
+        (self.lifecycle.0)(LifecycleUpdate::ListenersCleared);
         let _reactor = self.reactor.enter();
-        *self.page.borrow_mut() =
+        let mut mounted =
             PageDom::mount_with_host(component, instance, SurfaceBridge(self.host.clone()).into());
+        mounted.waker = self.waker.clone();
+        *self.page.borrow_mut() = mounted;
         self.ready_requested.set(false);
         self.pending_instance.borrow_mut().take();
-        self.deferred_events.borrow_mut().clear();
-        self.lifecycle.update(LifecycleUpdate::Remounted);
-        self.lifecycle.update(LifecycleUpdate::Navigated(revision));
+        self.deferred_events.borrow_mut().events.clear();
+        (self.lifecycle.0)(LifecycleUpdate::Remounted);
+        (self.lifecycle.0)(LifecycleUpdate::Navigated(revision));
         self.waker.wake_by_ref();
     }
 
     pub(crate) fn update_instance(&self, instance: crate::Instance) {
-        let revision = self.next_navigation_revision();
-        self.cancel_parked_poll();
-        self.clear_transient_requests();
-        self.deferred_events.borrow_mut().clear();
+        self.deferred_sends.borrow_mut().0.clear();
+        let revision = self.navigation_revision.get().wrapping_add(1).max(1);
+        self.navigation_revision.set(revision);
+        if let Some(stale) = self.parked.borrow_mut().take() {
+            let _ = FrameResponse::from((self, stale));
+        }
+        self.requests.take();
+        self.cancel_pending_reads();
+        *self.selection.borrow_mut() = EventSelection::default();
+        self.deferred_events.borrow_mut().events.clear();
         let _reactor = self.reactor.enter();
         if let Ok(mut page) = self.page.try_borrow_mut() {
             self.pending_instance.borrow_mut().take();
@@ -192,7 +222,7 @@ impl Dom {
             self.pending_instance.borrow_mut().replace(instance);
         }
         self.ready_requested.set(true);
-        self.lifecycle.update(LifecycleUpdate::Navigated(revision));
+        (self.lifecycle.0)(LifecycleUpdate::Navigated(revision));
         self.waker.wake_by_ref();
     }
 
@@ -202,9 +232,16 @@ impl Dom {
         let frame = self
             .next_frame()
             .expect("a new document produces an initial frame");
-        let sequence = self.next_sequence();
-        let identity = self.stamp_frame(&frame, sequence, 0);
-        InitialFrame::new(frame, identity, !self.blocked.get())
+        let sequence = self.next_frame_sequence.get().wrapping_add(1).max(1);
+        self.next_frame_sequence.set(sequence);
+        let revision = self.navigation_revision.get();
+        let epoch = self.ipc_epoch.get();
+        let delivered = DeliveredFrame::from((&frame, sequence, revision, 0));
+        *self.delivered_frame.borrow_mut() = Some(delivered);
+        self.delivered_revision.set(revision);
+        (self.lifecycle.0)(LifecycleUpdate::FrameDelivered(revision));
+        let identity = (revision, sequence, epoch, self.frame_capability);
+        InitialFrame::from((frame, identity, !self.blocked.get()))
     }
 
     fn begin_document(&self) {
@@ -212,20 +249,15 @@ impl Dom {
             self.waker.wake_by_ref();
             return;
         }
-        let revision = self.next_navigation_revision();
-        self.restart_rendering();
-        self.deferred_events.borrow_mut().clear();
-        self.ready_requested.set(false);
-        self.lifecycle.update(LifecycleUpdate::Remounted);
-        self.lifecycle.update(LifecycleUpdate::Navigated(revision));
-        self.waker.wake_by_ref();
-    }
-
-    fn next_navigation_revision(&self) -> u64 {
-        self.deferred_sends.borrow_mut().clear();
+        self.deferred_sends.borrow_mut().0.clear();
         let revision = self.navigation_revision.get().wrapping_add(1).max(1);
         self.navigation_revision.set(revision);
-        revision
+        self.restart_rendering();
+        self.deferred_events.borrow_mut().events.clear();
+        self.ready_requested.set(false);
+        (self.lifecycle.0)(LifecycleUpdate::Remounted);
+        (self.lifecycle.0)(LifecycleUpdate::Navigated(revision));
+        self.waker.wake_by_ref();
     }
 
     fn page_flushed(&self) {
@@ -241,111 +273,16 @@ impl Dom {
             page.update_instance(instance);
         }
         let batch = if self.mounted.get() {
-            page.render_with_waker(&self.waker)
+            page.render()
         } else {
             self.mounted.set(true);
-            Some(page.rebuild_with_waker(&self.waker))
+            Some(page.rebuild())
         };
         drop(page);
         if self.ready_requested.replace(false) {
-            self.lifecycle
-                .update(LifecycleUpdate::Ready(self.navigation_revision.get()));
+            (self.lifecycle.0)(LifecycleUpdate::Ready(self.navigation_revision.get()));
         }
         batch
-    }
-
-    fn rebuild_batch(&self) -> Vec<u8> {
-        let _reactor = self.reactor.enter();
-        self.reads.clear();
-        *self.selection.borrow_mut() = EventSelection::default();
-        let mut page = self.page.borrow_mut();
-        if let Some(instance) = self.pending_instance.borrow_mut().take() {
-            page.update_instance(instance);
-        }
-        let batch = page.rebuild_with_waker(&self.waker);
-        self.mounted.set(true);
-        drop(page);
-        if self.ready_requested.replace(false) {
-            self.lifecycle
-                .update(LifecycleUpdate::Ready(self.navigation_revision.get()));
-        }
-        batch
-    }
-
-    pub(crate) fn serve_edits(&self, request: &Request<Vec<u8>>, responder: RequestAsyncResponder) {
-        let Some(poll) = FramePoll::from(request) else {
-            warn!(
-                "vmux_page: invalid edits poll revision={:?} epoch={:?} capability={:?}",
-                request.headers().get(NAVIGATION_REVISION),
-                request.headers().get(FRAME_EPOCH),
-                request.headers().get(FRAME_CAPABILITY),
-            );
-            self.refuse_poll(responder);
-            return;
-        };
-        if !poll.accepted_by(self) {
-            warn!(
-                "vmux_page: stale edits poll revision={} epoch={} capability={} expected_revision={} expected_epoch={} expected_capability={}",
-                poll.revision,
-                poll.epoch,
-                poll.capability,
-                self.navigation_revision.get(),
-                self.ipc_epoch.get(),
-                self.frame_capability,
-            );
-            self.refuse_poll(responder);
-            return;
-        }
-        if poll.acknowledged.is_some() && !poll.acknowledge(self) {
-            self.refuse_poll(responder);
-            return;
-        }
-        if let Some(sequence) = poll.failed {
-            let Some(failure) =
-                DeliveredFrame::record_failure(&mut self.delivered_frame.borrow_mut(), sequence)
-            else {
-                self.refuse_poll(responder);
-                return;
-            };
-            if failure.1 >= 3 {
-                self.restart_rendering();
-                self.lifecycle
-                    .update(LifecycleUpdate::FrameFailed(failure.0));
-                FrameResponse::new(responder).conflict();
-                return;
-            }
-            let mut requests = vec![self.requests.stamp(DomRequest::Remount)];
-            requests.extend(failure.2);
-            requests.extend(self.requests.take());
-            let frame = PageFrame::new(requests, self.rebuild_batch());
-            self.lifecycle.update(LifecycleUpdate::FramePending);
-            self.respond_attempt(responder, frame, sequence, failure.1);
-            return;
-        }
-        if let Some(stale) = self.parked.borrow_mut().take() {
-            self.refuse_poll(stale);
-        }
-        if self.delivered_frame.borrow().is_some() {
-            self.refuse_poll(responder);
-            return;
-        }
-        *self.parked.borrow_mut() = Some(responder);
-        self.lifecycle.update(LifecycleUpdate::FramePending);
-        self.flush_to_page();
-    }
-
-    pub(crate) fn flush_to_page(&self) {
-        if self.parked.borrow().is_none() || self.delivered_frame.borrow().is_some() {
-            return;
-        }
-        let Some(frame) = self.next_frame() else {
-            return;
-        };
-        let Some(responder) = self.parked.borrow_mut().take() else {
-            return;
-        };
-        let sequence = self.next_sequence();
-        self.respond_attempt(responder, frame, sequence, 0);
     }
 
     fn next_frame(&self) -> Option<PageFrame> {
@@ -355,157 +292,85 @@ impl Dom {
         }
         let mut requests = self.requests.take();
         if self.remount_pending.replace(false) {
-            requests.insert(0, self.requests.stamp(DomRequest::Remount));
+            requests.insert(
+                0,
+                QueuedDomRequest::from((&self.requests, DomRequest::Remount)),
+            );
         }
         let revision_changed = self.delivered_revision.get() != self.navigation_revision.get();
         if edits.is_none() && requests.is_empty() && !revision_changed {
             return None;
         }
-        Some(PageFrame::new(requests, edits.unwrap_or_default()))
+        Some(PageFrame::from((requests, edits.unwrap_or_default())))
     }
 
     pub(crate) fn cancel_pending_reads(&self) {
-        self.reads.clear();
+        let mut slots = self.reads.slots.borrow_mut();
+        if slots.is_empty() {
+            return;
+        }
+        let mut wakers = Vec::new();
+        for (_, slot) in slots.drain() {
+            if let Slot::Asked(Some(waker)) = slot {
+                wakers.push(waker);
+            }
+        }
+        drop(slots);
+        (self.reads.lifecycle.0)(LifecycleUpdate::MeasurementsCleared);
+        for waker in wakers {
+            waker.wake();
+        }
     }
 
-    pub(crate) fn answer_event(
-        &self,
-        request: &Request<Vec<u8>>,
-        responder: RequestAsyncResponder,
-    ) {
-        let headers = request.headers();
-        let selection = EventSelection::from(headers);
-        let outcome = match self.admit_event(headers) {
-            EventAdmission::Accepted(event) => {
-                let outcome = self.handle_event(event, selection);
-                self.flush_to_page();
-                outcome
-            }
-            EventAdmission::Deferred(event) => {
-                self.deferred_events.borrow_mut().push(DeferredEvent {
-                    revision: self.navigation_revision.get(),
-                    epoch: self.ipc_epoch.get(),
-                    event,
-                    selection,
-                });
-                EventOutcome::unreadable()
-            }
-            EventAdmission::Refused => EventOutcome::refused(),
-            EventAdmission::Invalid => EventOutcome::unreadable(),
-        };
-        FrameResponse::new(responder).json(outcome.response_bytes());
-    }
-
-    fn admit_event(&self, headers: &HeaderMap) -> EventAdmission {
-        EventAdmission::admit(
+    pub(crate) fn admit_event(&self, headers: &HeaderMap) -> EventAdmission {
+        EventAdmission::from((
             headers,
             self.navigation_revision.get(),
             self.ipc_epoch.get(),
             self.blocked.get(),
-        )
+        ))
     }
 
-    fn refuse_poll(&self, responder: RequestAsyncResponder) {
-        let sequence = self
-            .delivered_frame
-            .borrow()
-            .as_ref()
-            .map_or(0, |frame| frame.sequence);
-        FrameResponse::new(responder).refuse(
-            self.navigation_revision.get(),
-            self.ipc_epoch.get(),
-            self.frame_capability,
-            sequence,
-        );
-    }
-
-    fn invalidate_delivered_frame(&self) -> bool {
-        self.cancel_parked_poll();
+    fn restart_rendering(&self) {
+        if let Some(stale) = self.parked.borrow_mut().take() {
+            let _ = FrameResponse::from((self, stale));
+        }
         let abandoned = self.delivered_frame.borrow_mut().take().is_some();
         self.delivered_revision.set(0);
         if abandoned {
             self.page_flushed();
-            self.rebuild_from_scratch();
         }
-        abandoned
-    }
-
-    fn cancel_parked_poll(&self) {
-        if let Some(stale) = self.parked.borrow_mut().take() {
-            self.refuse_poll(stale);
-        }
-    }
-
-    fn restart_rendering(&self) {
-        if !self.invalidate_delivered_frame() {
-            self.rebuild_from_scratch();
-        }
-    }
-
-    fn rebuild_from_scratch(&self) {
-        self.clear_transient_requests();
+        self.requests.take();
+        self.cancel_pending_reads();
+        *self.selection.borrow_mut() = EventSelection::default();
         self.remount_pending.set(true);
         self.mounted.set(false);
     }
 
-    fn clear_transient_requests(&self) {
-        self.requests.take();
-        self.reads.clear();
-        *self.selection.borrow_mut() = EventSelection::default();
-    }
-
-    fn next_sequence(&self) -> u64 {
-        let sequence = self.next_frame_sequence.get().wrapping_add(1).max(1);
-        self.next_frame_sequence.set(sequence);
-        sequence
-    }
-
-    fn respond_attempt(
-        &self,
-        responder: RequestAsyncResponder,
-        frame: PageFrame,
-        sequence: u64,
-        failures: u8,
-    ) {
-        let identity = self.stamp_frame(&frame, sequence, failures);
-        FrameResponse::new(responder).frame(frame, Some(identity));
-    }
-
-    fn stamp_frame(&self, frame: &PageFrame, sequence: u64, failures: u8) -> (u64, u64, u64, u64) {
-        let revision = self.navigation_revision.get();
-        let epoch = self.ipc_epoch.get();
-        let delivered = DeliveredFrame::from_frame(frame, sequence, revision, failures);
-        *self.delivered_frame.borrow_mut() = Some(delivered);
-        self.delivered_revision.set(revision);
-        self.lifecycle
-            .update(LifecycleUpdate::FrameDelivered(revision));
-        (revision, sequence, epoch, self.frame_capability)
-    }
-
-    fn handle_event(&self, event: EventRequest, selection: EventSelection) -> EventOutcome {
-        let event = dioxus_html::HtmlEvent::from(event);
-        let _reactor = self.reactor.enter();
-        let Ok(mut page) = self.page.try_borrow_mut() else {
-            warn!("vmux_page: an event arrived while the page was rendering");
-            return EventOutcome::unreadable();
-        };
-
-        *self.selection.borrow_mut() = selection;
-        let element = Element::new(event.element, self.requests.clone(), self.reads.clone());
-        let outcome = page.handle(event, element);
-        *self.selection.borrow_mut() = EventSelection::default();
-        drop(page);
-        self.waker.wake_by_ref();
-        self.lifecycle.update(LifecycleUpdate::UiEventHandled);
-
-        outcome
-    }
-
     pub(crate) fn deliver(&self, id: &str, payload: &[u8]) -> bool {
-        self.host.deliver(&self.reactor, id, payload)
-    }
-
-    pub(crate) fn deliver_typed(&self, id: &str, value: &dyn Any) -> bool {
-        self.host.deliver_typed(&self.reactor, id, value)
+        let _reactor = self.reactor.enter();
+        let Ok(mut borrowed) = self.host.listeners.try_borrow_mut() else {
+            warn!("vmux_page: a host emit arrived while the page was registering listeners");
+            return false;
+        };
+        let Some(mut registered) = borrowed.remove(id) else {
+            return false;
+        };
+        drop(borrowed);
+        if registered.is_empty() {
+            return false;
+        }
+        registered.retain_mut(|listener| listener(payload));
+        self.host.waker.wake_by_ref();
+        (self.host.lifecycle.0)(LifecycleUpdate::HostEventDelivered);
+        if let Ok(mut borrowed) = self.host.listeners.try_borrow_mut() {
+            if let Some(mut added) = borrowed.remove(id) {
+                registered.append(&mut added);
+            }
+            if !registered.is_empty() {
+                borrowed.insert(id.to_string(), registered);
+            }
+        }
+        true
     }
 }

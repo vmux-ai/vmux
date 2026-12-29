@@ -7,13 +7,14 @@ use wry::raw_window_handle::HasWindowHandle;
 
 use crate::page::Page;
 use crate::platform::{
-    ConfiguredWebViewBuilder, FinalizedWebView, PlatformContext, WebViewRuntimeReady,
+    ConfiguredWebViewBuilder, FinalizedWebView, NormalizedWebViewUrl, PlatformContext,
+    WebViewRuntimeReady,
 };
 
 use super::dom::Dom;
 use super::embed::Embedding;
 use super::report::PageMessage;
-use super::route::PageRoutes;
+use super::route::{PageRoutes, Route};
 use super::shim::{Shim, WRY_HOST_SHIM};
 use super::{
     Appearance, CallbackMirror, PageInteractiveState, PageNavigationCommitted, PageRouteState,
@@ -43,14 +44,24 @@ impl From<WryProtocolConfig<'_>> for wry::WebViewBuilder<'static> {
         let loaded_page = config.navigation_page.clone();
         let loaded_events = config.load_events;
         let loaded_waker = config.waker;
+        let rgba = if config.page.transparent {
+            (0, 0, 0, 0)
+        } else {
+            config.appearance.into()
+        };
         let mut builder = builder
             .with_transparent(config.page.transparent)
-            .with_background_color(config.appearance.surface_rgba(config.page.transparent))
+            .with_background_color(rgba)
             .with_visible(false)
             .with_initialization_script(&frame_capability_script)
             .with_initialization_script(String::from(Shim(WRY_HOST_SHIM)))
             .with_navigation_handler(move |url| {
-                PageRoutes::serves_document(&url, config.navigation_page.get())
+                let page = config.navigation_page.get();
+                let normalized = NormalizedWebViewUrl::from((url.as_str(), page.document_url())).0;
+                matches!(
+                    Route::try_from((normalized.as_ref(), page)),
+                    Ok(Route::Document)
+                )
             })
             .with_on_page_load_handler(move |event, url| {
                 if matches!(
@@ -62,20 +73,32 @@ impl From<WryProtocolConfig<'_>> for wry::WebViewBuilder<'static> {
                         .push(WebViewLoadEvent::NavigationCommitted);
                     loaded_waker.wake_by_ref();
                 }
-                if matches!(event, wry::PageLoadEvent::Finished)
-                    && PageRoutes::serves_document(&url, loaded_page.get())
-                {
-                    loaded_events
-                        .borrow_mut()
-                        .push(WebViewLoadEvent::DocumentFinished);
-                    loaded_waker.wake_by_ref();
+                if matches!(event, wry::PageLoadEvent::Finished) {
+                    let page = loaded_page.get();
+                    let normalized =
+                        NormalizedWebViewUrl::from((url.as_str(), page.document_url())).0;
+                    if matches!(
+                        Route::try_from((normalized.as_ref(), page)),
+                        Ok(Route::Document)
+                    ) {
+                        loaded_events
+                            .borrow_mut()
+                            .push(WebViewLoadEvent::DocumentFinished);
+                        loaded_waker.wake_by_ref();
+                    }
                 }
             });
-        for scheme in PageRoutes::custom_schemes(config.page) {
+        let extra_scheme = config
+            .page
+            .document_url()
+            .split_once("://")
+            .map(|(scheme, _)| scheme)
+            .filter(|scheme| !matches!(*scheme, "vmux" | "git" | "http" | "https"));
+        for scheme in ["vmux", "git"].into_iter().chain(extra_scheme) {
             let routes = config.routes.clone();
             builder =
                 builder.with_asynchronous_custom_protocol(scheme.into(), move |_, req, res| {
-                    routes.serve(req, res);
+                    (&*routes).extend([(req, res)]);
                 });
         }
         builder
@@ -135,23 +158,23 @@ impl WryWebViewBuilder {
         let message = PageMessage {
             page: current_page.clone(),
             outbox: outbox.clone(),
-            navigation_revision: dom.navigation_revision(),
+            navigation_revision: dom.navigation_revision.clone(),
             ipc_epoch: ipc_epoch.clone(),
             blocked: blocked.clone(),
-            reads: dom.reads(),
+            reads: dom.reads.clone(),
             waker: self.embed.waker,
             lifecycle: self.embed.lifecycle,
         };
-        let routes = Rc::new(PageRoutes::new(
-            current_page.clone(),
-            current_appearance.clone(),
-            dom.clone(),
-            self.embed.assets,
-        ));
+        let routes = Rc::new(PageRoutes {
+            page: current_page.clone(),
+            appearance: current_appearance.clone(),
+            dom: dom.clone(),
+            assets: self.embed.assets,
+        });
         let raw = wry::WebViewBuilder::from(WryProtocolConfig {
             page: self.page,
             appearance: self.appearance,
-            frame_capability: dom.frame_capability(),
+            frame_capability: dom.frame_capability,
             navigation_page: current_page.clone(),
             routes,
             platform: &context.0,
@@ -159,7 +182,8 @@ impl WryWebViewBuilder {
             waker: waker.clone(),
         })
         .with_ipc_handler(move |request| {
-            message.receive(&request.uri().to_string(), request.body())
+            let uri = request.uri().to_string();
+            (&message).extend([(uri.as_str(), request.body().as_str())]);
         })
         .with_url(self.page.document_url())
         .with_bounds(self.bounds)

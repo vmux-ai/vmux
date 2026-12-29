@@ -49,7 +49,7 @@ impl Plugin for PlatformWebViewPlugin {
 #[cfg(any(feature = "hot-reload", native_host))]
 impl From<&mut OpenOptions> for RegularReadFlags {
     fn from(options: &mut OpenOptions) -> Self {
-        UnixRegularReadFlags::NOFOLLOW_NONBLOCK.apply(options);
+        let _ = UnixRegularReadFlags::from(options);
         Self(())
     }
 }
@@ -79,8 +79,17 @@ impl From<(WebViewBuilder<'static>, &PlatformContext)> for ConfiguredWebViewBuil
 
 impl From<&WebView> for FinalizedWebView {
     fn from(raw: &WebView) -> Self {
-        unsafe { raw.webview().setAllowsLinkPreview(false) };
-        MacosWebView(raw).anchor_native_frame();
+        let wk = raw.webview();
+        unsafe { wk.setAllowsLinkPreview(false) };
+        let view: &NSView = &wk;
+        if let Some(parent) = unsafe { view.superview() } {
+            let mask = if parent.isFlipped() {
+                NSAutoresizingMaskOptions::ViewMaxYMargin
+            } else {
+                NSAutoresizingMaskOptions::ViewMinYMargin
+            };
+            view.setAutoresizingMask(mask);
+        }
         Self(())
     }
 }
@@ -126,8 +135,7 @@ impl MacosWebView<'_> {
                 actual.size.height,
             ],
             opacity: presented.opacity(),
-        }
-        .matches(PresentedLayer {
+        } == PresentedLayer {
             frame: [
                 model.origin.x,
                 model.origin.y,
@@ -135,7 +143,7 @@ impl MacosWebView<'_> {
                 model.size.height,
             ],
             opacity: expected_opacity,
-        })
+        }
     }
 
     pub fn bounds(&self) -> Option<wry::Rect> {
@@ -248,7 +256,23 @@ impl MacosWebView<'_> {
         let wk = self.0.webview();
         let view: &NSView = &wk;
         view.setAppearance(named.as_deref());
-        self.apply_surface_background(appearance, transparent);
+        let (red, green, blue, alpha) = if transparent {
+            (0, 0, 0, 0)
+        } else {
+            appearance.into()
+        };
+        let color = NSColor::colorWithSRGBRed_green_blue_alpha(
+            red as f64 / 255.0,
+            green as f64 / 255.0,
+            blue as f64 / 255.0,
+            alpha as f64 / 255.0,
+        );
+        unsafe { wk.setUnderPageBackgroundColor(Some(&color)) };
+        view.setWantsLayer(true);
+        if let Some(layer) = view.layer() {
+            layer.setOpaque(!transparent);
+            layer.setBackgroundColor(Some(&color.CGColor()));
+        }
     }
 
     pub fn take_first_responder(&self) -> bool {
@@ -269,38 +293,6 @@ impl MacosWebView<'_> {
         }
         accepted
     }
-
-    fn apply_surface_background(&self, appearance: Appearance, transparent: bool) {
-        let wk = self.0.webview();
-        let (red, green, blue, alpha) = appearance.surface_rgba(transparent);
-        let color = NSColor::colorWithSRGBRed_green_blue_alpha(
-            red as f64 / 255.0,
-            green as f64 / 255.0,
-            blue as f64 / 255.0,
-            alpha as f64 / 255.0,
-        );
-        unsafe { wk.setUnderPageBackgroundColor(Some(&color)) };
-        let view: &NSView = &wk;
-        view.setWantsLayer(true);
-        if let Some(layer) = view.layer() {
-            layer.setOpaque(!transparent);
-            layer.setBackgroundColor(Some(&color.CGColor()));
-        }
-    }
-
-    fn anchor_native_frame(&self) {
-        let wk = self.0.webview();
-        let view: &NSView = &wk;
-        let Some(parent) = (unsafe { view.superview() }) else {
-            return;
-        };
-        let mask = if parent.isFlipped() {
-            NSAutoresizingMaskOptions::ViewMaxYMargin
-        } else {
-            NSAutoresizingMaskOptions::ViewMinYMargin
-        };
-        view.setAutoresizingMask(mask);
-    }
 }
 
 struct PresentedLayer {
@@ -308,8 +300,8 @@ struct PresentedLayer {
     opacity: f32,
 }
 
-impl PresentedLayer {
-    fn matches(&self, expected: Self) -> bool {
+impl PartialEq for PresentedLayer {
+    fn eq(&self, expected: &Self) -> bool {
         for (actual, expected) in self.frame.iter().zip(expected.frame) {
             if (*actual - expected).abs() > 1.0 || !actual.is_finite() {
                 return false;
@@ -335,23 +327,21 @@ mod presentation_tests {
                 PresentedLayer {
                     frame: [0.0, 0.0, 800.0, 600.0],
                     opacity: actual
-                }
-                .matches(PresentedLayer {
+                } == PresentedLayer {
                     frame: [0.0, 0.0, 800.0, 600.0],
                     opacity: expected
-                }),
+                },
                 settled
             );
         }
         assert!(
-            !PresentedLayer {
+            PresentedLayer {
                 frame: [0.0, 0.0, 800.0, 600.0],
                 opacity: 1.0
-            }
-            .matches(PresentedLayer {
+            } != PresentedLayer {
                 frame: [20.0, 0.0, 800.0, 600.0],
                 opacity: 1.0
-            })
+            }
         );
     }
 }

@@ -16,12 +16,12 @@ pub(crate) type Measured = [f64; 4];
 
 #[derive(Clone)]
 pub(crate) struct PendingReads {
-    slots: Rc<RefCell<HashMap<u64, Slot>>>,
+    pub(crate) slots: Rc<RefCell<HashMap<u64, Slot>>>,
     last_token: Rc<Cell<u64>>,
-    lifecycle: LifecycleSink,
+    pub(crate) lifecycle: LifecycleSink,
 }
 
-enum Slot {
+pub(crate) enum Slot {
     Asked(Option<Waker>),
     Answered(Option<Measured>),
 }
@@ -34,58 +34,38 @@ impl PendingReads {
             lifecycle,
         }
     }
+}
 
-    pub(crate) fn clear(&self) {
-        let mut slots = self.slots.borrow_mut();
-        if slots.is_empty() {
-            return;
-        }
-        let mut wakers = Vec::new();
-        for (_, slot) in slots.drain() {
-            if let Slot::Asked(Some(waker)) = slot {
-                wakers.push(waker);
-            }
-        }
-        drop(slots);
-        self.lifecycle.update(LifecycleUpdate::MeasurementsCleared);
-        for waker in wakers {
-            waker.wake();
-        }
-    }
-
-    pub(crate) fn ask(&self) -> Measurement {
-        self.allocate(true)
-    }
-
-    pub(crate) fn ask_watch(&self) -> Measurement {
-        self.allocate(false)
-    }
-
-    fn allocate(&self, tracked: bool) -> Measurement {
-        let token = self.last_token.get().wrapping_add(1);
-        self.last_token.set(token);
-        self.slots.borrow_mut().insert(token, Slot::Asked(None));
+impl From<(&PendingReads, bool)> for Measurement {
+    fn from((reads, tracked): (&PendingReads, bool)) -> Self {
+        let token = reads.last_token.get().wrapping_add(1);
+        reads.last_token.set(token);
+        reads.slots.borrow_mut().insert(token, Slot::Asked(None));
         if tracked {
-            self.lifecycle.update(LifecycleUpdate::MeasurementStarted);
+            (reads.lifecycle.0)(LifecycleUpdate::MeasurementStarted);
         }
 
-        Measurement {
+        Self {
             token,
-            reads: self.clone(),
+            reads: reads.clone(),
             tracked,
         }
     }
+}
 
-    pub(crate) fn answer(&self, token: u64, measured: Option<Measured>) {
-        let mut slots = self.slots.borrow_mut();
-        let Some(slot) = slots.get_mut(&token) else {
-            return;
-        };
-        let asked = mem::replace(slot, Slot::Answered(measured));
-        drop(slots);
+impl Extend<(u64, Option<Measured>)> for &PendingReads {
+    fn extend<T: IntoIterator<Item = (u64, Option<Measured>)>>(&mut self, iter: T) {
+        for (token, measured) in iter {
+            let mut slots = self.slots.borrow_mut();
+            let Some(slot) = slots.get_mut(&token) else {
+                continue;
+            };
+            let asked = mem::replace(slot, Slot::Answered(measured));
+            drop(slots);
 
-        if let Slot::Asked(Some(waker)) = asked {
-            waker.wake();
+            if let Slot::Asked(Some(waker)) = asked {
+                waker.wake();
+            }
         }
     }
 }
@@ -107,9 +87,7 @@ impl Future for Measurement {
                 slots.remove(&self.token);
                 drop(slots);
                 if self.tracked {
-                    self.reads
-                        .lifecycle
-                        .update(LifecycleUpdate::MeasurementFinished);
+                    (self.reads.lifecycle.0)(LifecycleUpdate::MeasurementFinished);
                 }
 
                 Poll::Ready(measured.ok_or_else(|| MountedError::OperationFailed(Box::new(Gone))))
@@ -127,9 +105,7 @@ impl Future for Measurement {
 impl Drop for Measurement {
     fn drop(&mut self) {
         if self.reads.slots.borrow_mut().remove(&self.token).is_some() && self.tracked {
-            self.reads
-                .lifecycle
-                .update(LifecycleUpdate::MeasurementFinished);
+            (self.reads.lifecycle.0)(LifecycleUpdate::MeasurementFinished);
         }
     }
 }
@@ -163,13 +139,31 @@ mod tests {
         Pin::new(measurement).poll(&mut Context::from_waker(Waker::noop()))
     }
 
+    fn clear_reads(reads: &PendingReads) {
+        let mut slots = reads.slots.borrow_mut();
+        if slots.is_empty() {
+            return;
+        }
+        let mut wakers = Vec::new();
+        for (_, slot) in slots.drain() {
+            if let Slot::Asked(Some(waker)) = slot {
+                wakers.push(waker);
+            }
+        }
+        drop(slots);
+        (reads.lifecycle.0)(LifecycleUpdate::MeasurementsCleared);
+        for waker in wakers {
+            waker.wake();
+        }
+    }
+
     #[test]
     fn an_answer_resolves_the_question_that_carried_its_token() {
         let reads = PendingReads::default();
-        let mut first = reads.ask();
-        let mut second = reads.ask();
+        let mut first = Measurement::from((&reads, true));
+        let mut second = Measurement::from((&reads, true));
 
-        reads.answer(second.token, Some([1.0, 2.0, 3.0, 4.0]));
+        (&reads).extend([(second.token, Some([1.0, 2.0, 3.0, 4.0]))]);
 
         assert!(matches!(poll_once(&mut first), Poll::Pending));
         assert!(matches!(
@@ -182,10 +176,10 @@ mod tests {
     fn nothing_is_left_behind_once_a_question_is_dropped_or_resolved() {
         let reads = PendingReads::default();
         {
-            let _abandoned = reads.ask();
+            let _abandoned = Measurement::from((&reads, true));
         }
-        let mut answered = reads.ask();
-        reads.answer(answered.token, Some([0.0; 4]));
+        let mut answered = Measurement::from((&reads, true));
+        (&reads).extend([(answered.token, Some([0.0; 4]))]);
         let _ = poll_once(&mut answered);
         drop(answered);
 
@@ -203,7 +197,7 @@ mod tests {
         }
 
         let reads = PendingReads::default();
-        let mut measurement = reads.ask();
+        let mut measurement = Measurement::from((&reads, true));
         let wakes = Arc::new(WakeCount(AtomicUsize::new(0)));
         let waker = Waker::from(wakes.clone());
         assert!(matches!(
@@ -211,7 +205,7 @@ mod tests {
             Poll::Pending
         ));
 
-        reads.clear();
+        clear_reads(&reads);
 
         assert_eq!(wakes.0.load(Ordering::SeqCst), 1);
         assert!(matches!(poll_once(&mut measurement), Poll::Ready(Err(_))));
@@ -225,14 +219,14 @@ mod tests {
             if matches!(update, LifecycleUpdate::MeasurementFinished)
                 && let Some(reads) = holder_for_sink.borrow().as_ref()
             {
-                reads.clear();
+                clear_reads(reads);
             }
         });
         let reads = PendingReads::new(sink);
         *holder.borrow_mut() = Some(reads.clone());
 
-        let mut measurement = reads.ask();
-        reads.answer(measurement.token, Some([1.0, 2.0, 3.0, 4.0]));
+        let mut measurement = Measurement::from((&reads, true));
+        (&reads).extend([(measurement.token, Some([1.0, 2.0, 3.0, 4.0]))]);
         assert!(matches!(
             poll_once(&mut measurement),
             Poll::Ready(Ok([1.0, 2.0, 3.0, 4.0]))

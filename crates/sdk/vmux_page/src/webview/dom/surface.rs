@@ -1,19 +1,18 @@
-use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
+use std::future::Future;
 use std::mem;
+use std::pin::Pin;
 use std::rc::Rc;
-use std::task::Waker;
+use std::task::{Context, Poll, Waker};
 
-use tokio::runtime::Handle;
 use vmux_api::BinEvent;
 #[cfg(feature = "host")]
 use vmux_ecs::clipboard::Clipboard;
 use vmux_ui::hooks::EventListenerError;
 use vmux_ui::motion::Motion;
 use vmux_ui::transport::{
-    BytesListener, DismissAnswer, DismissWatch, HostBinding, HostEffect, HostMeasurement, PageHost,
-    TextOffsetAnswer, TypedListener,
+    BytesListener, DismissWatch, HostBinding, HostEffect, HostMeasurement, PageHost, TypedListener,
 };
 
 use crate::EventRequest;
@@ -26,11 +25,11 @@ type ListenerMap<L> = Rc<RefCell<HashMap<String, Vec<L>>>>;
 pub(super) type Listeners = ListenerMap<BytesListener>;
 pub(super) type TypedListeners = ListenerMap<TypedListener>;
 
-pub(super) struct DeferredEvent {
-    pub(super) revision: u64,
-    pub(super) epoch: u64,
-    pub(super) event: EventRequest,
-    pub(super) selection: EventSelection,
+pub(crate) struct DeferredEvent {
+    pub(crate) revision: u64,
+    pub(crate) epoch: u64,
+    pub(crate) event: EventRequest,
+    pub(crate) selection: EventSelection,
 }
 
 pub(super) struct DeferredSend {
@@ -41,49 +40,36 @@ pub(super) struct DeferredSend {
 }
 
 #[derive(Default)]
-pub(super) struct DeferredSends(VecDeque<DeferredSend>);
+pub(super) struct DeferredSends(pub(super) VecDeque<DeferredSend>);
 
-impl DeferredSends {
-    pub(super) fn push(&mut self, send: DeferredSend) {
-        if let Some(index) = self.0.iter().position(|pending| pending.id == send.id) {
-            self.0[index] = send;
-            return;
-        }
-        if self.0.len() == DeferredEvents::LIMIT {
-            self.0.pop_front();
-        }
-        self.0.push_back(send);
-    }
-
-    pub(super) fn take(&mut self, revision: u64, epoch: u64) -> Vec<DeferredSend> {
-        let mut current = Vec::new();
-        for send in mem::take(&mut self.0) {
-            if send.revision == revision && send.epoch == epoch {
-                current.push(send);
+impl Extend<DeferredSend> for DeferredSends {
+    fn extend<T: IntoIterator<Item = DeferredSend>>(&mut self, iter: T) {
+        for send in iter {
+            if let Some(index) = self.0.iter().position(|pending| pending.id == send.id) {
+                self.0[index] = send;
+                continue;
             }
+            if self.0.len() == DeferredEvents::LIMIT {
+                self.0.pop_front();
+            }
+            self.0.push_back(send);
         }
-        current
-    }
-
-    pub(super) fn clear(&mut self) {
-        self.0.clear();
     }
 }
 
 #[derive(Default)]
-pub(super) struct DeferredEvents {
+pub(crate) struct DeferredEvents {
     pub(super) events: VecDeque<DeferredEvent>,
 }
 
 impl DeferredEvents {
     pub(super) const LIMIT: usize = 256;
 
-    pub(super) fn push(&mut self, deferred: DeferredEvent) {
-        if let Some(index) = self
-            .events
-            .iter()
-            .position(|current| current.event.coalesces_with(&deferred.event))
-        {
+    pub(crate) fn push(&mut self, deferred: DeferredEvent) {
+        if let Some(index) = self.events.iter().position(|current| {
+            current.event.0.element == deferred.event.0.element
+                && current.event.0.name == deferred.event.0.name
+        }) {
             self.events[index] = deferred;
             return;
         }
@@ -104,113 +90,59 @@ impl DeferredEvents {
             .map(|deferred| (deferred.event, deferred.selection))
             .collect()
     }
-
-    pub(super) fn clear(&mut self) {
-        self.events.clear();
-    }
 }
 
-pub(super) struct SurfaceHost {
+pub(crate) struct SurfaceHost {
     pub(super) outbox: Outbox,
     pub(super) listeners: Listeners,
-    pub(super) typed_listeners: TypedListeners,
+    pub(crate) typed_listeners: TypedListeners,
     pub(super) requests: RequestQueue,
     pub(super) reads: PendingReads,
     pub(super) selection: Rc<RefCell<EventSelection>>,
-    pub(super) lifecycle: LifecycleSink,
+    pub(crate) lifecycle: LifecycleSink,
     pub(super) navigation_revision: Rc<Cell<u64>>,
     pub(super) ipc_epoch: Rc<Cell<u64>>,
     pub(super) blocked: Rc<Cell<bool>>,
     pub(super) ready_requested: Rc<Cell<bool>>,
     pub(super) deferred_sends: Rc<RefCell<DeferredSends>>,
-    pub(super) waker: Waker,
+    pub(crate) waker: Waker,
 }
 
-impl SurfaceHost {
-    pub(super) fn deliver(self: &Rc<Self>, reactor: &Handle, id: &str, payload: &[u8]) -> bool {
-        Self::dispatch(
-            &self.listeners,
-            reactor,
-            &self.waker,
-            &self.lifecycle,
-            id,
-            |listener| listener(payload),
-        )
-    }
-
-    pub(super) fn deliver_typed(
-        self: &Rc<Self>,
-        reactor: &Handle,
-        id: &str,
-        value: &dyn Any,
-    ) -> bool {
-        Self::dispatch(
-            &self.typed_listeners,
-            reactor,
-            &self.waker,
-            &self.lifecycle,
-            id,
-            |listener| listener(value),
-        )
-    }
-
-    pub(super) fn clear_listeners(&self) {
-        self.listeners.borrow_mut().clear();
-        self.typed_listeners.borrow_mut().clear();
-    }
-
-    fn dispatch<L>(
-        listeners: &ListenerMap<L>,
-        reactor: &Handle,
-        waker: &Waker,
-        lifecycle: &LifecycleSink,
-        id: &str,
-        mut call: impl FnMut(&mut L) -> bool,
-    ) -> bool {
-        let _reactor = reactor.enter();
-        let Ok(mut borrowed) = listeners.try_borrow_mut() else {
-            tracing::warn!(
-                "vmux_page: a host emit arrived while the page was registering listeners"
-            );
-            return false;
-        };
-        let Some(mut registered) = borrowed.remove(id) else {
-            return false;
-        };
-        drop(borrowed);
-        if registered.is_empty() {
-            return false;
+impl From<(HostMeasurement, u64)> for DomRequest {
+    fn from((query, token): (HostMeasurement, u64)) -> Self {
+        match query {
+            HostMeasurement::TextOffsetAt { element, x, y } => Self::TextOffsetAtPoint {
+                element,
+                token,
+                x,
+                y,
+            },
+            HostMeasurement::SectionAtTop { container } => Self::SectionAtTop {
+                element: container,
+                token,
+            },
         }
-        registered.retain_mut(|listener| call(listener));
-        waker.wake_by_ref();
-        lifecycle.update(LifecycleUpdate::HostEventDelivered);
-        if let Ok(mut borrowed) = listeners.try_borrow_mut() {
-            if let Some(mut added) = borrowed.remove(id) {
-                registered.append(&mut added);
-            }
-            if !registered.is_empty() {
-                borrowed.insert(id.to_string(), registered);
-            }
+    }
+}
+
+impl From<(DismissWatch, u64)> for DomRequest {
+    fn from((watch, token): (DismissWatch, u64)) -> Self {
+        match watch {
+            DismissWatch::Window => Self::WatchWindowDismiss { token },
+            DismissWatch::Outside {
+                element,
+                open_attribute,
+            } => Self::WatchOutsideDismiss {
+                token,
+                element,
+                open_attribute,
+            },
+            DismissWatch::Dropdown { popup, activation } => Self::WatchDropdownDismiss {
+                token,
+                element: popup,
+                activation,
+            },
         }
-        true
-    }
-
-    fn request(&self, request: DomRequest) {
-        self.requests.push(request);
-    }
-
-    fn wait_dismiss(measurement: Measurement, requests: RequestQueue) -> DismissAnswer {
-        let guard = WatchCancelGuard {
-            token: measurement.token,
-            requests,
-            completed: false,
-        };
-        Box::pin(async move {
-            let mut guard = guard;
-            let result = measurement.await;
-            guard.completed = true;
-            matches!(result, Ok([flag, ..]) if flag > 0.5)
-        })
     }
 }
 
@@ -278,141 +210,25 @@ impl TryFrom<HostEffect> for DomRequest {
     }
 }
 
-pub(super) struct SurfaceBridge(pub(super) Rc<SurfaceHost>);
-
-impl SurfaceBridge {
-    fn send(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
-        let host = &self.0;
-        if id == vmux_api::PageReady::id() {
-            tracing::info!(
-                "vmux_page: page ready requested revision={} epoch={}",
-                host.navigation_revision.get(),
-                host.ipc_epoch.get(),
-            );
-            host.ready_requested.set(true);
-            host.waker.wake_by_ref();
-            return Ok(());
-        }
-        if host.blocked.get() {
-            return Err(EventListenerError::Unsupported);
-        }
-        host.outbox.send(
-            id,
-            bytes,
-            host.navigation_revision.get(),
-            host.ipc_epoch.get(),
-        )
-    }
-
-    fn send_deferred(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
-        let host = &self.0;
-        if !host.blocked.get() || id == vmux_api::PageReady::id() {
-            return self.send(id, bytes);
-        }
-        host.deferred_sends.borrow_mut().push(DeferredSend {
+impl From<(&SurfaceHost, &str, &[u8])> for DeferredSend {
+    fn from((host, id, bytes): (&SurfaceHost, &str, &[u8])) -> Self {
+        Self {
             id: id.to_string(),
             bytes: bytes.to_vec(),
             revision: host.navigation_revision.get(),
             epoch: host.ipc_epoch.get(),
-        });
-        host.waker.wake_by_ref();
-        Ok(())
-    }
-
-    fn listen(&self, id: &str, on_bytes: BytesListener) -> Result<(), EventListenerError> {
-        let host = &self.0;
-        let mut listeners = host
-            .listeners
-            .try_borrow_mut()
-            .map_err(|_| EventListenerError::Unsupported)?;
-        listeners.entry(id.to_string()).or_default().push(on_bytes);
-        host.lifecycle.update(LifecycleUpdate::ListenerRegistered);
-        Ok(())
-    }
-
-    fn listen_typed(&self, id: &str, on_value: TypedListener) -> Result<bool, EventListenerError> {
-        let mut listeners = self
-            .0
-            .typed_listeners
-            .try_borrow_mut()
-            .map_err(|_| EventListenerError::Unsupported)?;
-        listeners.entry(id.to_string()).or_default().push(on_value);
-        Ok(true)
-    }
-
-    fn measure(&self, query: HostMeasurement) -> TextOffsetAnswer {
-        let measurement = self.0.reads.ask();
-        let request = match query {
-            HostMeasurement::TextOffsetAt { element, x, y } => DomRequest::TextOffsetAtPoint {
-                element,
-                token: measurement.token,
-                x,
-                y,
-            },
-            HostMeasurement::SectionAtTop { container } => DomRequest::SectionAtTop {
-                element: container,
-                token: measurement.token,
-            },
-        };
-        self.0.request(request);
-        Box::pin(async move {
-            let [value, _, _, _] = measurement.await.ok()?;
-            Some(value.max(0.0) as u32)
-        })
-    }
-
-    fn watch_dismiss(&self, watch: DismissWatch) -> DismissAnswer {
-        let measurement = self.0.reads.ask_watch();
-        let token = measurement.token;
-        let request = match watch {
-            DismissWatch::Window => DomRequest::WatchWindowDismiss { token },
-            DismissWatch::Outside {
-                element,
-                open_attribute,
-            } => DomRequest::WatchOutsideDismiss {
-                token,
-                element,
-                open_attribute,
-            },
-            DismissWatch::Dropdown { popup, activation } => DomRequest::WatchDropdownDismiss {
-                token,
-                element: popup,
-                activation,
-            },
-        };
-        self.0.request(request);
-        SurfaceHost::wait_dismiss(measurement, self.0.requests.clone())
+        }
     }
 }
 
-impl From<SurfaceBridge> for HostBinding {
-    fn from(SurfaceBridge(host): SurfaceBridge) -> Self {
-        let send_bridge = SurfaceBridge(Rc::clone(&host));
-        let deferred_bridge = SurfaceBridge(Rc::clone(&host));
-        let listen_bridge = SurfaceBridge(Rc::clone(&host));
-        let typed_bridge = SurfaceBridge(Rc::clone(&host));
-        let effect_host = Rc::clone(&host);
-        let measure_bridge = SurfaceBridge(Rc::clone(&host));
-        let dismiss_bridge = SurfaceBridge(Rc::clone(&host));
-        let revision_host = Rc::clone(&host);
-        let field_host = Rc::clone(&host);
-        let doc_host = host;
-        HostBinding::new(PageHost {
-            send: Box::new(move |id, bytes| send_bridge.send(id, bytes)),
-            send_deferred: Some(Box::new(move |id, bytes| {
-                deferred_bridge.send_deferred(id, bytes)
-            })),
-            listen: Box::new(move |id, on_bytes| listen_bridge.listen(id, on_bytes)),
-            listen_typed: Some(Box::new(move |id, on_value| {
-                typed_bridge.listen_typed(id, on_value)
-            })),
-            effect: Some(Box::new(move |effect| match DomRequest::try_from(effect) {
-                Ok(request) => effect_host.request(request),
+impl Extend<HostEffect> for &SurfaceHost {
+    fn extend<T: IntoIterator<Item = HostEffect>>(&mut self, iter: T) {
+        for effect in iter {
+            match DomRequest::try_from(effect) {
+                Ok(request) => (&self.requests).extend([request]),
                 Err(HostEffect::ShowDropdownPopover { element }) => {
-                    effect_host
-                        .lifecycle
-                        .update(LifecycleUpdate::DropdownOpened);
-                    effect_host.request(DomRequest::ShowPopover { element });
+                    (self.lifecycle.0)(LifecycleUpdate::DropdownOpened);
+                    (&self.requests).extend([DomRequest::ShowPopover { element }]);
                 }
                 Err(HostEffect::WriteClipboard { text }) => {
                     #[cfg(feature = "host")]
@@ -421,32 +237,137 @@ impl From<SurfaceBridge> for HostBinding {
                     let _ = text;
                 }
                 Err(_) => {}
+            }
+        }
+    }
+}
+
+impl From<(&SurfaceHost, DismissWatch)> for WatchCancelGuard {
+    fn from((host, watch): (&SurfaceHost, DismissWatch)) -> Self {
+        let measurement = Measurement::from((&host.reads, false));
+        (&host.requests).extend([DomRequest::from((watch, measurement.token))]);
+        Self {
+            measurement,
+            requests: host.requests.clone(),
+            completed: false,
+        }
+    }
+}
+
+pub(super) struct SurfaceBridge(pub(super) Rc<SurfaceHost>);
+
+impl From<SurfaceBridge> for HostBinding {
+    fn from(SurfaceBridge(host): SurfaceBridge) -> Self {
+        let send_host = Rc::clone(&host);
+        let deferred_host = Rc::clone(&host);
+        let listen_host = Rc::clone(&host);
+        let typed_host = Rc::clone(&host);
+        let effect_host = Rc::clone(&host);
+        let measure_host = Rc::clone(&host);
+        let dismiss_host = Rc::clone(&host);
+        let revision_host = Rc::clone(&host);
+        let field_host = Rc::clone(&host);
+        let send_direct = |host: &SurfaceHost, id: &str, bytes: &[u8]| {
+            if id == vmux_api::PageReady::id() {
+                tracing::info!(
+                    "vmux_page: page ready requested revision={} epoch={}",
+                    host.navigation_revision.get(),
+                    host.ipc_epoch.get(),
+                );
+                host.ready_requested.set(true);
+                host.waker.wake_by_ref();
+                return Ok(());
+            }
+            if host.blocked.get() {
+                return Err(EventListenerError::Unsupported);
+            }
+            host.outbox.send(
+                id,
+                bytes,
+                host.navigation_revision.get(),
+                host.ipc_epoch.get(),
+            )
+        };
+        HostBinding::new(PageHost {
+            send: Box::new(move |id, bytes| send_direct(&send_host, id, bytes)),
+            send_deferred: Some(Box::new(move |id, bytes| {
+                if !deferred_host.blocked.get() || id == vmux_api::PageReady::id() {
+                    return send_direct(&deferred_host, id, bytes);
+                }
+                let send = DeferredSend::from((&*deferred_host, id, bytes));
+                deferred_host.deferred_sends.borrow_mut().extend([send]);
+                deferred_host.waker.wake_by_ref();
+                Ok(())
             })),
-            measure: Some(Box::new(move |query| measure_bridge.measure(query))),
-            watch_dismiss: Some(Box::new(move |watch| dismiss_bridge.watch_dismiss(watch))),
+            listen: Box::new(move |id, on_bytes| {
+                let mut listeners = listen_host
+                    .listeners
+                    .try_borrow_mut()
+                    .map_err(|_| EventListenerError::Unsupported)?;
+                listeners.entry(id.to_string()).or_default().push(on_bytes);
+                (listen_host.lifecycle.0)(LifecycleUpdate::ListenerRegistered);
+                Ok(())
+            }),
+            listen_typed: Some(Box::new(move |id, on_value| {
+                let mut listeners = typed_host
+                    .typed_listeners
+                    .try_borrow_mut()
+                    .map_err(|_| EventListenerError::Unsupported)?;
+                listeners.entry(id.to_string()).or_default().push(on_value);
+                Ok(true)
+            })),
+            effect: Some(Box::new(move |effect| (&*effect_host).extend([effect]))),
+            measure: Some(Box::new(move |query| {
+                let measurement = Measurement::from((&measure_host.reads, true));
+                (&measure_host.requests).extend([DomRequest::from((query, measurement.token))]);
+                Box::pin(async move {
+                    let [value, _, _, _] = measurement.await.ok()?;
+                    Some(value.max(0.0) as u32)
+                })
+            })),
+            watch_dismiss: Some(Box::new(move |watch| {
+                Box::pin(WatchCancelGuard::from((&*dismiss_host, watch)))
+            })),
             navigation_revision: Some(Box::new(move || revision_host.navigation_revision.get())),
             field_selection: Some(Box::new(move |element_id| {
-                field_host.selection.borrow().in_field(element_id)
+                match &field_host.selection.borrow().field {
+                    Some((id, start, end)) if id == element_id => (*start, *end),
+                    _ => (0, 0),
+                }
             })),
-            document_has_selection: Some(Box::new(move || {
-                doc_host.selection.borrow().in_document()
-            })),
+            document_has_selection: Some(Box::new(move || host.selection.borrow().document)),
             resolves_keys: true,
         })
     }
 }
 
 struct WatchCancelGuard {
-    token: u64,
+    measurement: Measurement,
     requests: RequestQueue,
     completed: bool,
+}
+
+impl Future for WatchCancelGuard {
+    type Output = bool;
+
+    fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
+        let this = self.get_mut();
+        match Pin::new(&mut this.measurement).poll(context) {
+            Poll::Ready(result) => {
+                this.completed = true;
+                Poll::Ready(matches!(result, Ok([flag, ..]) if flag > 0.5))
+            }
+            Poll::Pending => Poll::Pending,
+        }
+    }
 }
 
 impl Drop for WatchCancelGuard {
     fn drop(&mut self) {
         if !self.completed {
-            self.requests
-                .push(DomRequest::CancelWatch { token: self.token });
+            (&self.requests).extend([DomRequest::CancelWatch {
+                token: self.measurement.token,
+            }]);
         }
     }
 }

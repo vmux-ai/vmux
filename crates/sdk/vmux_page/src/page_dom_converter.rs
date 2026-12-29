@@ -13,8 +13,8 @@ where
 
 pub(crate) struct LiveElements(SerializedHtmlEventConverter);
 
-impl LiveElements {
-    pub(crate) fn new() -> Self {
+impl Default for LiveElements {
+    fn default() -> Self {
         Self(SerializedHtmlEventConverter)
     }
 }
