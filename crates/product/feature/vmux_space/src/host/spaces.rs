@@ -1,4 +1,5 @@
 use bevy_ecs::prelude::*;
+use vmux_api::space::SpacesListEvent;
 
 #[derive(Component, Default)]
 #[require(
@@ -12,4 +13,4 @@ pub struct Spaces;
 pub(crate) struct SpaceSelection(pub(crate) usize);
 
 #[derive(Component, Default)]
-pub(crate) struct SpacesPageSnapshot(pub(crate) vmux_api::space::SpacesListEvent);
+pub(crate) struct SpacesPageSnapshot(pub(crate) SpacesListEvent);

@@ -2,6 +2,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 use std::process::{Child, ChildStdout, Command, Output, Stdio};
+use std::thread;
 use std::time::Duration;
 
 pub(crate) struct AxeProcess<'a>(pub(crate) &'a Path);
@@ -142,7 +143,7 @@ impl AxeScreenshot<'_> {
                     break;
                 }
                 Err(error) if error.kind() == io::ErrorKind::ExecutableFileBusy && attempt < 4 => {
-                    std::thread::sleep(Duration::from_millis(10));
+                    thread::sleep(Duration::from_millis(10));
                 }
                 Err(_) => return None,
             }

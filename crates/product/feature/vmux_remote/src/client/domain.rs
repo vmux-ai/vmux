@@ -1,5 +1,8 @@
 use bevy_app::{App as BevyApp, Plugin, PreUpdate};
 use bevy_ecs::schedule::IntoScheduleConfigs;
+use vmux_contract::launcher::{RepublishLauncher, Roster};
+use vmux_contract::team::{Members, RepublishTeam};
+use vmux_ecs::time::TimePlugin;
 use vmux_ui::nav::NavigationPlugin;
 
 use crate::client::presentation::MobileScreenRoute;
@@ -13,12 +16,12 @@ pub struct RemoteClientDomainPlugin;
 
 impl Plugin for RemoteClientDomainPlugin {
     fn build(&self, app: &mut BevyApp) {
-        app.add_message::<vmux_contract::launcher::Roster>()
-            .add_message::<vmux_contract::launcher::RepublishLauncher>()
-            .add_message::<vmux_contract::team::Members>()
-            .add_message::<vmux_contract::team::RepublishTeam>()
+        app.add_message::<Roster>()
+            .add_message::<RepublishLauncher>()
+            .add_message::<Members>()
+            .add_message::<RepublishTeam>()
             .add_plugins((
-                vmux_ecs::time::TimePlugin,
+                TimePlugin,
                 vmux_ecs::PrimitivesPlugin,
                 vmux_ecs::OperationPlugin,
                 NavigationPlugin::<MobileScreenRoute>::default(),

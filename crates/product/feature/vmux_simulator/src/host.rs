@@ -1,3 +1,5 @@
+use std::sync::atomic::Ordering;
+
 use crate::SimulatorPlugin;
 use crate::event::{HardwareButton, SimulatorClipboardOperation, SimulatorUiState};
 use crate::platform::{PlatformSimulatorUiPlugin, SUPPORTS_CORE_SIMULATOR};
@@ -13,7 +15,7 @@ use stream::StreamServer;
 pub use tool::SimulatorToolPlugin;
 use vmux_contract::ComputeFocusSet;
 use vmux_contract::layout::stack::FocusedStack;
-use vmux_ecs::page::{HostedPage, PageReady};
+use vmux_ecs::page::{HostedPage, PageManifestPlugin, PageReady};
 use vmux_ecs::{EntityTarget, PageMetadata, PipelinePlugin, Selected};
 use vmux_ecs::{UiState, UiStatePlugin, UiStateWrite};
 use vmux_tool::ToolQueryPlugin;
@@ -101,7 +103,7 @@ impl Plugin for SimulatorPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(PlatformSimulatorUiPlugin)
             .add_plugins(
-                vmux_ecs::page::PageManifestPlugin::new(Self::manifest())
+                PageManifestPlugin::new(Self::manifest())
                     .hosted(HostedPage::subtree(Self::url(), Self::manifest().title)),
             )
             .add_plugins(PipelinePlugin)
@@ -421,11 +423,7 @@ fn sync_stream_activity(
     streams: Query<(&StreamServer, Has<Selected<SimulatorPlugin>>), Without<Attempt>>,
 ) {
     for (stream, active) in &streams {
-        if stream
-            .active
-            .swap(active, std::sync::atomic::Ordering::AcqRel)
-            == active
-        {
+        if stream.active.swap(active, Ordering::AcqRel) == active {
             continue;
         }
         let Some(mut slot) = stream.capture.as_ref().and_then(|c| c.lock().ok()) else {

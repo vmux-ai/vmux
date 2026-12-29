@@ -1,3 +1,5 @@
+use std::mem;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
@@ -106,7 +108,7 @@ impl TuiInputWriters<'_, '_> {
         if batch.is_empty() {
             return;
         }
-        let data = std::mem::take(batch);
+        let data = mem::take(batch);
         let mut targets = if self.power.is_synchronized() {
             self.power.live_terminals()
         } else {

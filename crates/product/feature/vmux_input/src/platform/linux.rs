@@ -1,3 +1,4 @@
+use std::env;
 use std::ffi::{c_char, c_int, c_uint, c_ulong, c_void};
 use std::mem::transmute;
 use std::ptr::null;
@@ -117,7 +118,7 @@ impl Default for LinuxEnvSnapshot {
         let mut lc_all = None;
         let mut lang = None;
         let mut double_click_time = None;
-        for (key, value) in std::env::vars() {
+        for (key, value) in env::vars() {
             match key.as_str() {
                 "WAYLAND_DISPLAY" => input.wayland_display = Some(value),
                 "DISPLAY" => input.display = Some(value),

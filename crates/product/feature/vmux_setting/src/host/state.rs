@@ -392,6 +392,7 @@ mod page_open_tests {
     use serde::{Deserialize, Serialize};
     use vmux_ecs::PageMetadata;
     use vmux_ecs::page::HostsPage;
+    use vmux_feature::command::{CommandInvocation, CommandRuntimePlugin};
     use vmux_feature::settings::SettingsSection;
 
     #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -420,7 +421,7 @@ mod page_open_tests {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            vmux_feature::command::CommandRuntimePlugin,
+            CommandRuntimePlugin,
             StatePlugin,
         ))
         .add_message::<SettingsSaveRequest>();
@@ -431,10 +432,7 @@ mod page_open_tests {
         let caller = app.world_mut().spawn_empty().id();
         for _ in 0..3 {
             app.world_mut()
-                .write_message(vmux_feature::command::CommandInvocation::new(
-                    caller,
-                    "open_settings",
-                ));
+                .write_message(CommandInvocation::new(caller, "open_settings"));
         }
         app.update();
 

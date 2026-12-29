@@ -396,12 +396,14 @@ pub fn Page() -> Element {
 
 #[cfg(test)]
 mod tests {
+    use vmux_ecs::time::TimePlugin;
+
     use super::*;
 
     fn test_app() -> App {
         let mut app = App::new();
         app.add_plugins((
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_ecs::OperationPlugin,
             vmux_job::JobsPlugin,
             vmux_ecs::UiIpcPlugin,

@@ -1,3 +1,5 @@
+use std::mem;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_command::{CommandBarOpenRequest, CommandInvocation};
@@ -114,7 +116,7 @@ fn watch_last_pane_exit(
     let Ok(mut tracker) = trackers.single_mut() else {
         return;
     };
-    let close_requested = std::mem::take(&mut tracker.close_requested);
+    let close_requested = mem::take(&mut tracker.close_requested);
     let space = focused_space.entity();
     let mut active_pages = 0usize;
     for (tab, parent) in &tabs {

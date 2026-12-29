@@ -6,14 +6,18 @@ use bevy_ecs::prelude::*;
 use bevy_input::InputPlugin as BevyInputPlugin;
 use bevy_window::prelude::*;
 use bevy_window::{ExitCondition, PrimaryWindow, WindowPlugin, WindowResolution};
+use vmux_api::protocol::ClientMessage;
 use vmux_api::{BinEvent, UiEventPermissions};
 use vmux_command::ReadCommandRequests;
+use vmux_contract::address::AddressPlugin;
+use vmux_contract::agent::AgentRequestDispatchPlugin;
 use vmux_contract::event::TerminalUiState;
 use vmux_contract::store::{StoreSchedulePlugin, WorkspaceRestore};
 use vmux_contract::terminal::TerminalLaunch;
 use vmux_contract::{PageNavigation, PageOpenError, PageOpenHandled, PageOpenTask};
 use vmux_ecs::LastActivatedAt;
-use vmux_ecs::page::PageReady;
+use vmux_ecs::page::{PagePlugin, PageReady};
+use vmux_ecs::time;
 use vmux_ecs::ui::{UiEmitEvent, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision, UiIpcReady};
 use vmux_ecs::{Active, PageOpenId, PageOpenRequest, PageOpenSet, PageOpenTarget, UiState};
 use vmux_layout::settings::LayoutSettings;
@@ -22,6 +26,7 @@ use vmux_layout::stack::{ActiveTabParam, CloseStackSet, LayoutFocus, StackBundle
 use vmux_layout::state::LayoutUiState;
 use vmux_layout::{LayoutRestoreRequest, LayoutStartupSet};
 use vmux_profile::{Paths, ProfileBootstrapSpec, ProjectsRoot};
+use vmux_project::filesystem::FilesystemPlugin;
 use vmux_setting::state::SettingsUiState;
 use vmux_setting::{Settings, SettingsLoadSet, SystemAppearance};
 use vmux_space::model::BOOTSTRAP_SPACE_ID;
@@ -97,7 +102,7 @@ impl Plugin for TuiRuntimePlugin {
             },
             vmux_ecs::ErrorHandlerPlugin::default(),
             vmux_ecs::ScheduleExecutorPlugin::default(),
-            vmux_ecs::time::TimePlugin,
+            time::TimePlugin,
             vmux_ecs::PrimitivesPlugin,
             vmux_ecs::OperationPlugin,
             vmux_ecs::ShutdownPlugin,
@@ -110,9 +115,9 @@ impl Plugin for TuiRuntimePlugin {
             vmux_flex::WindowViewportPlugin,
             vmux_profile::ProfilePlugin,
             vmux_ecs::UiIpcPlugin,
-            vmux_contract::agent::AgentRequestDispatchPlugin,
-            vmux_ecs::page::PagePlugin,
-            vmux_contract::address::AddressPlugin,
+            AgentRequestDispatchPlugin,
+            PagePlugin,
+            AddressPlugin,
         ))
         .add_plugins((
             vmux_setting::SettingPlugin,
@@ -124,7 +129,7 @@ impl Plugin for TuiRuntimePlugin {
                 prefer_daemon: self.prefer_daemon,
             },
             vmux_project::ProjectPlugin,
-            vmux_project::filesystem::FilesystemPlugin,
+            FilesystemPlugin,
             TerminalPlugin,
             CommandTrackerPlugin,
         ))
@@ -467,7 +472,7 @@ fn detach_terminals(
     commands.insert_resource(vmux_transport::ServiceDetaching);
     for process_id in &terminals {
         service_requests.write(vmux_transport::ServiceRequest(
-            vmux_api::protocol::ClientMessage::DetachProcess {
+            ClientMessage::DetachProcess {
                 process_id: *process_id,
             },
         ));

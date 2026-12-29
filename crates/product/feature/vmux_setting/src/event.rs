@@ -1,3 +1,5 @@
+use vmux_api::json::JsonValue;
+
 #[vmux_api::ui_event]
 pub struct CheckForUpdatesEvent;
 
@@ -29,7 +31,7 @@ pub struct CurrentUpdateCheckStatus(pub UpdateCheckStatus);
 #[vmux_api::ui_event(Default, Eq, version = 2)]
 pub struct SettingsRequest {
     pub path: String,
-    pub value: vmux_api::json::JsonValue,
+    pub value: JsonValue,
 }
 
 #[vmux_api::ui_event(Default, Eq)]
@@ -66,6 +68,8 @@ pub struct ClearFlagOverrideUiEvent {
 
 #[cfg(test)]
 mod tests {
+    use rkyv::rancor;
+
     use super::*;
 
     #[test]
@@ -74,17 +78,16 @@ mod tests {
             path: "layout.pane.gap".to_string(),
             value: serde_json::json!(12.0).into(),
         };
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&original).expect("ser");
-        let decoded = rkyv::from_bytes::<SettingsRequest, rkyv::rancor::Error>(&bytes).expect("de");
+        let bytes = rkyv::to_bytes::<rancor::Error>(&original).expect("ser");
+        let decoded = rkyv::from_bytes::<SettingsRequest, rancor::Error>(&bytes).expect("de");
         assert_eq!(decoded, original);
     }
 
     #[test]
     fn check_for_updates_event_rkyv_roundtrip() {
         let original = CheckForUpdatesEvent;
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&original).expect("ser");
-        let decoded =
-            rkyv::from_bytes::<CheckForUpdatesEvent, rkyv::rancor::Error>(&bytes).expect("de");
+        let bytes = rkyv::to_bytes::<rancor::Error>(&original).expect("ser");
+        let decoded = rkyv::from_bytes::<CheckForUpdatesEvent, rancor::Error>(&bytes).expect("de");
         assert_eq!(decoded, original);
     }
 }

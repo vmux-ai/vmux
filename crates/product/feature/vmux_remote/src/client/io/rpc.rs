@@ -1,7 +1,10 @@
 use std::fmt::{Display, Formatter, Result as FmtResult};
 use std::time::Duration;
 
+use rkyv::rancor;
+use rkyv::util::AlignedVec;
 use serde::de::DeserializeOwned;
+use tokio::time;
 use vmux_api::protocol::{SharedFailure, SharedMessage, SharedResponse};
 use vmux_api::session::{ClientOpId, CreatedChatReceipt, RemoteMediaEntry, SessionId};
 use vmux_transport::framing::{Frame, FrameStream};
@@ -45,12 +48,12 @@ impl QuicRpc {
         message: SharedMessage,
     ) -> Result<SharedResponse, QuicError> {
         let connection = self.0.connected().await?;
-        tokio::time::timeout(Duration::from_secs(15), async {
+        time::timeout(Duration::from_secs(15), async {
             let (mut send, mut recv) = connection
                 .open_bi()
                 .await
                 .map_err(|error| QuicError::Transport(error.to_string()))?;
-            let body = rkyv::to_bytes::<rkyv::rancor::Error>(&message)
+            let body = rkyv::to_bytes::<rancor::Error>(&message)
                 .map_err(|error| QuicError::Transport(error.to_string()))?;
             let frame = Frame::new(MessageType::CONTROL_REQUEST, body.to_vec());
             FrameStream::CONTROL
@@ -66,9 +69,9 @@ impl QuicRpc {
             let body = answer
                 .body_of(MessageType::CONTROL_RESPONSE)
                 .map_err(|_| QuicError::from_close(&connection))?;
-            let mut aligned = rkyv::util::AlignedVec::<16>::with_capacity(body.len());
+            let mut aligned = AlignedVec::<16>::with_capacity(body.len());
             aligned.extend_from_slice(body);
-            let response = rkyv::from_bytes::<SharedResponse, rkyv::rancor::Error>(&aligned)
+            let response = rkyv::from_bytes::<SharedResponse, rancor::Error>(&aligned)
                 .map_err(|error| QuicError::Transport(error.to_string()))?;
             match response {
                 SharedResponse::Failed(failure) => Err(QuicError::Refused(failure)),

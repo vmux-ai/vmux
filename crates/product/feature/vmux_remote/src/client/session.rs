@@ -114,12 +114,15 @@ mod tests {
     use bevy_ecs::query::With;
     use bevy_ecs::relationship::RelationshipTarget;
     use bevy_window::AppLifecycle;
+    use tokio::runtime::Builder;
+    use tokio::time;
     use vmux_api::session::{RemoteSession, RemoteStatus, SessionId};
     use vmux_contract::session::remote::{
         Agents, Attach, Attachments, Browsed, ChatRuntime, Conversation, LiveTurn, Log, Models,
         PublishComposerEffect, RemoveAttachment, Reported, RepublishChatUiState, Submitted,
     };
     use vmux_ecs::time::Clock;
+    use vmux_ui::i18n::Locale;
 
     use super::{OpenSession, SelectedByRoots, SelectedSession};
     use crate::client::RemoteClientDomainPlugin;
@@ -134,7 +137,7 @@ mod tests {
 
     #[test]
     fn despawning_remote_session_item_clears_selected_session_and_cancels_stream() {
-        vmux_ui::i18n::Locale::from("en-US").make_current();
+        Locale::from("en-US").make_current();
         let mut app = App::new();
         app.insert_resource(Clock::fake(1_000))
             .add_message::<Reported>()
@@ -226,12 +229,9 @@ mod tests {
         assert_eq!(stream_count, 0);
 
         runtime.update();
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_time()
-            .build()
-            .unwrap();
+        let rt = Builder::new_current_thread().enable_time().build().unwrap();
         let notified = rt.block_on(async {
-            tokio::time::timeout(
+            time::timeout(
                 Duration::from_millis(50),
                 StreamHandle::wait_stream_cancel(&cancel),
             )

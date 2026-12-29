@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
+use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Plugin, PreStartup, Startup, Update};
 use bevy_ecs::error::{ContextExt, Result as EcsResult, ResultSeverityExt};
@@ -11,11 +12,15 @@ use ron::value::RawValue;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use tracing::{debug, error, info, warn};
-use vmux_ecs::watch::{FileWatch, FileWatchBatch, FileWatchSet, WatchTargetFile};
+use vmux_ecs::time::Debounce;
+use vmux_ecs::watch::{
+    FileWatch, FileWatchBatch, FileWatchEventKind, FileWatchSet, WatchTargetFile,
+};
 use vmux_feature::command::ResolvedLocale;
 use vmux_feature::manifest::FeatureManifest;
 use vmux_feature::settings::{RawRonFields, SettingsRegistry, SettingsSection, SettingsStore};
 pub use vmux_feature::settings::{SettingsReloaded, SettingsSaveRequest};
+use vmux_ui::i18n::Locale;
 
 use super::save::{SettingsSaveDebounce, SettingsSavePlugin, SettingsSaveSet};
 use super::{
@@ -230,7 +235,7 @@ fn load_settings(world: &mut World) {
     }
 
     if let (Some(entity), Some(path)) = (runtime_entity, active_path) {
-        let watch_dir = path.parent().map(std::path::Path::to_path_buf);
+        let watch_dir = path.parent().map(Path::to_path_buf);
         world
             .entity_mut(entity)
             .insert(SettingsFileLocation(path.clone()));
@@ -270,7 +275,7 @@ impl Command for CommitLoadedSettings {
         });
         let locale_str = AppearanceSettings::get_in(world)
             .map_or_else(|| "system".to_string(), |a| a.locale.clone());
-        let locale = vmux_ui::i18n::Locale::requested(Some(&locale_str));
+        let locale = Locale::requested(Some(&locale_str));
         if let Some(dir) = self.locale_dir {
             locale.load_overrides(&dir);
         }
@@ -309,14 +314,14 @@ fn reload_settings_on_change(world: &mut World) -> EcsResult {
                 || batch.changes.iter().any(|(_, kind)| {
                     matches!(
                         kind,
-                        vmux_ecs::watch::FileWatchEventKind::Created
-                            | vmux_ecs::watch::FileWatchEventKind::Modified
-                            | vmux_ecs::watch::FileWatchEventKind::Renamed
+                        FileWatchEventKind::Created
+                            | FileWatchEventKind::Modified
+                            | FileWatchEventKind::Renamed
                     )
                 }))
     });
     if world
-        .get::<vmux_ecs::time::Debounce<SettingsSaveDebounce>>(runtime_entity)
+        .get::<Debounce<SettingsSaveDebounce>>(runtime_entity)
         .is_some()
         || !matched
     {
@@ -374,7 +379,7 @@ fn sync_resolved_locale(
     let Some(mut resolved_locale) = resolved_locales.iter_mut().next() else {
         return;
     };
-    let next = vmux_ui::i18n::Locale::requested(Some(&appearance.locale));
+    let next = Locale::requested(Some(&appearance.locale));
     if resolved_locale.0 == next {
         return;
     }
@@ -390,7 +395,7 @@ pub struct LastSelfWriteHash(pub Option<u64>);
 
 impl From<&[u8]> for LastSelfWriteHash {
     fn from(bytes: &[u8]) -> Self {
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        let mut hasher = DefaultHasher::new();
         bytes.hash(&mut hasher);
         Self(Some(hasher.finish()))
     }

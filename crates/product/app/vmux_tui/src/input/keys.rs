@@ -1,3 +1,5 @@
+use std::str;
+
 use crate::framework::{TuiKeyCode, TuiKeyEvent, TuiKeyOps};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,7 +20,7 @@ impl MouseEvent {
         while idx < bytes.len() {
             let b = bytes[idx];
             if b == b'M' || b == b'm' {
-                let body = std::str::from_utf8(&bytes[3..idx]).ok()?;
+                let body = str::from_utf8(&bytes[3..idx]).ok()?;
                 let mut parts = body.split(';');
                 let button = parts.next()?.parse::<u16>().ok()?;
                 let col = parts.next()?.parse::<u16>().ok()?;
@@ -58,7 +60,7 @@ impl CsiInput<'_> {
         {
             return None;
         }
-        let body = std::str::from_utf8(param_bytes).ok()?;
+        let body = str::from_utf8(param_bytes).ok()?;
         let mut parts = body.split(';');
         let code_part = parts.next()?.split(':').next()?;
         let codepoint = code_part.parse::<u32>().ok()?;
@@ -187,10 +189,10 @@ impl RawKeyInput<'_> {
                 [b'\t', ..] => (TuiKeyOps::key(TuiKeyCode::Tab), 1),
                 [byte, ..] if *byte < 0x80 => (Self::from_ascii(*byte)?, 1),
                 _ => {
-                    let valid = match std::str::from_utf8(slice) {
+                    let valid = match str::from_utf8(slice) {
                         Ok(text) => text,
                         Err(err) if err.valid_up_to() > 0 => {
-                            std::str::from_utf8(&slice[..err.valid_up_to()]).ok()?
+                            str::from_utf8(&slice[..err.valid_up_to()]).ok()?
                         }
                         Err(_) => return None,
                     };
@@ -206,7 +208,7 @@ impl RawKeyInput<'_> {
     pub(crate) fn is_incomplete_utf8(&self) -> bool {
         let bytes = self.0;
         bytes.first().is_some_and(|b| *b >= 0x80)
-            && matches!(std::str::from_utf8(bytes), Err(e) if e.valid_up_to() == 0 && e.error_len().is_none())
+            && matches!(str::from_utf8(bytes), Err(e) if e.valid_up_to() == 0 && e.error_len().is_none())
     }
 
     fn parse_csi_u(bytes: &[u8]) -> Option<(TuiKeyEvent, usize)> {

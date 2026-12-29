@@ -3,13 +3,20 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use bevy_app::{App, Plugin as BevyPlugin, Startup, Update};
+use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
 use bevy_ecs::message::MessageReader;
 use bevy_ecs::query::With;
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::{Commands, Query, ResMut};
 use bevy_window::AppLifecycle;
+use rkyv::api::high::{HighDeserializer, HighValidator};
+use rkyv::bytecheck::CheckBytes;
+use rkyv::rancor;
+use tokio::runtime::Builder;
+use tokio::time;
 use vmux_api::command_bar::SwitchTabRequest;
+use vmux_api::json::JsonValue;
 use vmux_api::session::{
     RemoteAgent, RemoteApproval, RemoteEvent, RemoteMediaEntry, RemoteModelState, RemoteSession,
     RemoteStatus, SessionId,
@@ -26,12 +33,14 @@ use vmux_ecs::time::Clock;
 use vmux_ecs::{OperationRetained, OperationState};
 use vmux_transport::{ClientCredential, DeviceId};
 use vmux_ui::hooks::transport::HostBinding;
+use vmux_ui::i18n::Locale;
 
 use crate::client::RemoteClientDomainPlugin;
-use crate::client::actions::MountInterestAdded;
+use crate::client::actions::{MountInterestAdded, MountInterestKind};
 use crate::client::connection::{
     ActiveScan, AuthStage, CancelScan, CatalogRefresh, ConnectionNotice, ConnectionReachable,
-    CredentialPersistence, DisconnectRequest, PairRequest, ScanCompleted, ScanRequest, SourceEpoch,
+    CredentialPersistence, DisconnectRequest, PairRequest, ScanCompleted, ScanRequest, ScanTicket,
+    SourceEpoch,
 };
 use crate::client::credentials::Credentials;
 use crate::client::host::{MobileHost, MountLease};
@@ -48,7 +57,7 @@ use crate::client::io::{
 use crate::client::presentation::{
     MobileAuthStage, MobileConnectionUiState, MobileScreenRoute, MobileSessionUiState,
 };
-use crate::client::runtime::RuntimeHandle;
+use crate::client::runtime::{MountId, RuntimeHandle};
 use crate::client::session::{
     LeaveSession, OpenSession, RestartSession, SelectedSession, StartChatRequest, StreamConnected,
 };
@@ -139,7 +148,7 @@ struct MobileFixture {
 
 impl MobileFixture {
     fn start() -> Self {
-        vmux_ui::i18n::Locale::from("en-US").make_current();
+        Locale::from("en-US").make_current();
         let clock = Clock::fake(1_000);
         let mut app = App::new();
         app.insert_resource(clock.clone())
@@ -216,14 +225,14 @@ impl MobileFixture {
         self.tick();
     }
 
-    fn pending_job<T: bevy_ecs::component::Component>(&self) -> Option<Entity> {
+    fn pending_job<T: Component>(&self) -> Option<Entity> {
         self.runtime.with_world_mut(|world| {
             let mut query = world.query_filtered::<Entity, With<T>>();
             query.iter(world).next()
         })
     }
 
-    fn pending_jobs<T: bevy_ecs::component::Component>(&self) -> Vec<Entity> {
+    fn pending_jobs<T: Component>(&self) -> Vec<Entity> {
         self.runtime.with_world_mut(|world| {
             let mut query = world.query_filtered::<Entity, With<T>>();
             query.iter(world).collect()
@@ -264,20 +273,13 @@ impl MobileFixture {
     fn decode_state<T>(bytes: &[u8]) -> T
     where
         T: UiState + rkyv::Archive,
-        T::Archived: rkyv::Deserialize<T, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
-            + for<'a> rkyv::bytecheck::CheckBytes<
-                rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>,
-            >,
+        T::Archived: rkyv::Deserialize<T, HighDeserializer<rancor::Error>>
+            + for<'a> CheckBytes<HighValidator<'a, rancor::Error>>,
         UiStateFrame<T, T::Update>: rkyv::Archive,
-        <UiStateFrame<T, T::Update> as rkyv::Archive>::Archived:
-            rkyv::Deserialize<
-                    UiStateFrame<T, T::Update>,
-                    rkyv::api::high::HighDeserializer<rkyv::rancor::Error>,
-                > + for<'a> rkyv::bytecheck::CheckBytes<
-                    rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>,
-                >,
+        <UiStateFrame<T, T::Update> as rkyv::Archive>::Archived: rkyv::Deserialize<UiStateFrame<T, T::Update>, HighDeserializer<rancor::Error>>
+            + for<'a> CheckBytes<HighValidator<'a, rancor::Error>>,
     {
-        let frame = rkyv::from_bytes::<UiStateFrame<T, T::Update>, rkyv::rancor::Error>(bytes)
+        let frame = rkyv::from_bytes::<UiStateFrame<T, T::Update>, rancor::Error>(bytes)
             .expect("valid ui state frame");
         match frame {
             UiStateFrame::Snapshot(state) => state,
@@ -409,8 +411,7 @@ fn canonical_catalog_drives_launcher_order_and_switch_tab_resolves_displayed_ide
     assert_eq!(titles, ["alpha", "beta"]);
     assert_eq!(latest.agents.len(), 1);
 
-    let bytes =
-        rkyv::to_bytes::<rkyv::rancor::Error>(&SwitchTabRequest { pane: 0, index: 1 }).unwrap();
+    let bytes = rkyv::to_bytes::<rancor::Error>(&SwitchTabRequest { pane: 0, index: 1 }).unwrap();
     host.0.send(SwitchTabRequest::ID, &bytes).unwrap();
     fixture.tick();
 
@@ -662,7 +663,7 @@ fn session_switch_during_blocked_read_cancels_old_stream_and_rejects_late_result
     let read_a = fixture.pending_job::<ReadStreamEventJob>().unwrap();
     let models_a = fixture.pending_job::<ReadModelsJob>().unwrap();
 
-    let draft_bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&ChatDraftChanged {
+    let draft_bytes = rkyv::to_bytes::<rancor::Error>(&ChatDraftChanged {
         text: "inspect @img".to_string(),
     })
     .unwrap();
@@ -670,7 +671,7 @@ fn session_switch_during_blocked_read_cancels_old_stream_and_rejects_late_result
     fixture.tick();
     let media_a = fixture.pending_job::<ReadMediaJob>().unwrap();
 
-    let submit_bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&ChatSubmit {
+    let submit_bytes = rkyv::to_bytes::<rancor::Error>(&ChatSubmit {
         text: "hello".to_string(),
     })
     .unwrap();
@@ -685,12 +686,9 @@ fn session_switch_during_blocked_read_cancels_old_stream_and_rejects_late_result
     fixture.runtime.send(OpenSession(SessionId::new("sid-b")));
     fixture.tick();
 
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_time()
-        .build()
-        .unwrap();
+    let rt = Builder::new_current_thread().enable_time().build().unwrap();
     let notified = rt.block_on(async {
-        tokio::time::timeout(
+        time::timeout(
             Duration::from_millis(50),
             StreamHandle::wait_stream_cancel(&cancel_a),
         )
@@ -708,7 +706,7 @@ fn session_switch_during_blocked_read_cancels_old_stream_and_rejects_late_result
                     approval: Some(RemoteApproval {
                         call_id: "stale-call".to_string(),
                         name: "shell".to_string(),
-                        args: vmux_api::json::JsonValue::Null,
+                        args: JsonValue::Null,
                     }),
                 }),
                 stream: Some(StreamHandle::fake()),
@@ -931,7 +929,7 @@ fn stale_or_canceled_scanner_callback_refuses_old_pair_and_failure_results() {
 
     let stale_ticket = fixture.runtime.with_world_mut(|world| {
         let epoch = world.query::<&SourceEpoch>().single(world).unwrap().0;
-        let ticket = crate::client::connection::ScanTicket {
+        let ticket = ScanTicket {
             source_epoch: epoch,
             scan_generation: 9,
         };
@@ -972,7 +970,7 @@ fn stale_or_canceled_scanner_callback_refuses_old_pair_and_failure_results() {
     fixture.runtime.send(ScanRequest);
     fixture.tick();
     let _ = MountInterestAdded {
-        mount: crate::client::runtime::MountId(0),
-        kind: crate::client::actions::MountInterestKind::Chat,
+        mount: MountId(0),
+        kind: MountInterestKind::Chat,
     };
 }

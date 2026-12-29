@@ -14,9 +14,11 @@ use bevy_math::Vec2;
 #[cfg(feature = "host")]
 use bevy_window::Window;
 #[cfg(feature = "host")]
-use vmux_api::input::KeyModifiers;
+use vmux_api::input::{KeyContextRequest, KeyModifiers, KeyStroke};
 #[cfg(feature = "host")]
 use vmux_ecs::time::Clock;
+#[cfg(feature = "host")]
+use vmux_feature::settings::SettingsSectionPlugin;
 
 #[cfg(feature = "host")]
 pub use capture::*;
@@ -70,11 +72,8 @@ impl Plugin for InputPlugin {
                 PointerPlugin,
                 capture::CapturePlugin,
                 keyboard::KeyboardPlugin,
-                vmux_feature::settings::SettingsSectionPlugin::<RecordingSettings>::default(),
-                vmux_ecs::UiIpcEventPlugin::<(
-                    vmux_api::input::KeyStroke,
-                    vmux_api::input::KeyContextRequest,
-                )>::default(),
+                SettingsSectionPlugin::<RecordingSettings>::default(),
+                vmux_ecs::UiIpcEventPlugin::<(KeyStroke, KeyContextRequest)>::default(),
             ))
             .add_systems(Startup, sync_environment)
             .add_systems(PreUpdate, receive_wheel.in_set(WheelInputSet));

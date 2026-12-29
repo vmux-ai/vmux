@@ -1,4 +1,6 @@
+use std::fs;
 use std::sync::{Arc, Mutex, mpsc};
+use std::thread;
 use std::time::Duration;
 
 use bevy_time::TimeUpdateStrategy;
@@ -10,6 +12,7 @@ use vmux_ecs::{CreatedAt, Cwd, Operation, Order, PrimitivesPlugin};
 use vmux_path::AtomicFile;
 use vmux_store::State;
 
+use super::super::hydration::StoreFiles;
 use super::super::schema::STORE_SCHEMA_VERSION;
 use super::super::*;
 use super::{
@@ -68,7 +71,7 @@ fn exit_flushes_pending_workspace_changes_before_debounce() {
     assert!(fixture.path.exists());
     assert_eq!(fixture.app.world().resource::<SaveCount>().0, 1);
     assert!(
-        std::fs::read_to_string(&fixture.path)
+        fs::read_to_string(&fixture.path)
             .unwrap()
             .contains("Workspace")
     );
@@ -161,9 +164,9 @@ fn exit_waits_for_pending_write_and_saves_the_latest_workspace() {
             path: pending.clone(),
             result: Some(Mutex::new(result)),
         });
-    let writer = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(20));
-        std::fs::write(pending, b"older snapshot").unwrap();
+    let writer = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(20));
+        fs::write(pending, b"older snapshot").unwrap();
         sender.send(Ok(())).unwrap();
     });
     fixture
@@ -173,7 +176,7 @@ fn exit_waits_for_pending_write_and_saves_the_latest_workspace() {
     fixture.app.update();
     writer.join().unwrap();
     assert!(
-        std::fs::read_to_string(&fixture.path)
+        fs::read_to_string(&fixture.path)
             .unwrap()
             .contains("Workspace")
     );
@@ -236,7 +239,7 @@ fn an_explicit_save_drains_detached_io_and_retires_the_operation() {
     });
     fixture.app.update();
     assert!(
-        std::fs::read_to_string(&fixture.path)
+        fs::read_to_string(&fixture.path)
             .unwrap()
             .contains("Workspace")
     );
@@ -287,15 +290,15 @@ fn exit_drains_an_attached_writer_after_the_last_space_is_removed() {
         fixture.app.world_mut().despawn(entity);
     }
     let path = fixture.path.clone();
-    let writer = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(20));
-        std::fs::write(path, "accepted snapshot").unwrap();
+    let writer = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(20));
+        fs::write(path, "accepted snapshot").unwrap();
         sender.send(Ok(())).unwrap();
     });
     fixture.app.world_mut().write_message(AppExit::Success);
     fixture.app.update();
     assert_eq!(
-        std::fs::read_to_string(&fixture.path).unwrap(),
+        fs::read_to_string(&fixture.path).unwrap(),
         "accepted snapshot"
     );
     writer.join().unwrap();
@@ -392,7 +395,7 @@ fn failed_restore_without_a_backup_cannot_be_overwritten_by_automatic_or_explici
     });
     fixture.app.update();
     assert_eq!(
-        std::fs::read_to_string(&fixture.path).unwrap(),
+        fs::read_to_string(&fixture.path).unwrap(),
         "original failed restore"
     );
     assert_eq!(fixture.app.world().resource::<SaveCount>().0, 0);
@@ -424,7 +427,7 @@ fn failed_workspace_writes_retry_after_storage_recovers_without_another_edit() {
         return;
     }
     let mut fixture = WorkspaceSaveFixture::new("failed-autosave-retry");
-    std::fs::create_dir_all(&fixture.path).unwrap();
+    fs::create_dir_all(&fixture.path).unwrap();
     fixture.clock.advance(Duration::from_secs(61));
     fixture.app.update();
     fixture.finish_write();
@@ -438,7 +441,7 @@ fn failed_workspace_writes_retry_after_storage_recovers_without_another_edit() {
             .is_some()
     );
     assert_eq!(fixture.app.world().resource::<SaveCount>().0, 0);
-    std::fs::remove_dir(&fixture.path).unwrap();
+    fs::remove_dir(&fixture.path).unwrap();
 
     fixture.clock.advance(Duration::from_secs(61));
     fixture.app.update();
@@ -463,7 +466,7 @@ fn background_serialization_keeps_input_available_and_preserves_edits_made_durin
         return;
     }
     let mut fixture = WorkspaceSaveFixture::new("background-save");
-    std::fs::write(&fixture.path, "previous complete snapshot").unwrap();
+    fs::write(&fixture.path, "previous complete snapshot").unwrap();
     let gate = Arc::new(SerializationGate::default());
     fixture
         .app
@@ -510,7 +513,7 @@ fn background_serialization_keeps_input_available_and_preserves_edits_made_durin
             .is_some()
     );
     assert_eq!(
-        std::fs::read_to_string(&fixture.path).unwrap(),
+        fs::read_to_string(&fixture.path).unwrap(),
         "previous complete snapshot"
     );
     gate.release();
@@ -525,7 +528,7 @@ fn background_serialization_keeps_input_available_and_preserves_edits_made_durin
             .is_some()
     );
     assert!(
-        !std::fs::read_to_string(&fixture.path)
+        !fs::read_to_string(&fixture.path)
             .unwrap()
             .contains("Changed while saving")
     );
@@ -533,7 +536,7 @@ fn background_serialization_keeps_input_available_and_preserves_edits_made_durin
     fixture.app.update();
     fixture.finish_write();
     assert!(
-        std::fs::read_to_string(&fixture.path)
+        fs::read_to_string(&fixture.path)
             .unwrap()
             .contains("Changed while saving")
     );
@@ -720,8 +723,8 @@ fn failed_schema_writes_retry_instead_of_reporting_a_saved_workspace() {
         return;
     }
     let mut fixture = WorkspaceSaveFixture::new("failed-workspace-schema-write");
-    let version = super::super::hydration::StoreFiles(&fixture.path).version_path();
-    std::fs::create_dir(&version).unwrap();
+    let version = StoreFiles(&fixture.path).version_path();
+    fs::create_dir(&version).unwrap();
     fixture.clock.advance(Duration::from_secs(61));
     fixture.app.update();
     fixture.finish_write();
@@ -735,7 +738,7 @@ fn failed_schema_writes_retry_instead_of_reporting_a_saved_workspace() {
             .is_some()
     );
     assert_eq!(fixture.app.world().resource::<SaveCount>().0, 0);
-    std::fs::remove_dir(version).unwrap();
+    fs::remove_dir(version).unwrap();
     fixture.clock.advance(Duration::from_secs(61));
     fixture.app.update();
     fixture.finish_write();
@@ -750,7 +753,7 @@ fn failed_schema_writes_retry_instead_of_reporting_a_saved_workspace() {
     );
     assert_eq!(fixture.app.world().resource::<SaveCount>().0, 1);
     assert_eq!(
-        super::super::hydration::StoreFiles(&fixture.path).schema_version(),
+        StoreFiles(&fixture.path).schema_version(),
         Some(STORE_SCHEMA_VERSION)
     );
 }

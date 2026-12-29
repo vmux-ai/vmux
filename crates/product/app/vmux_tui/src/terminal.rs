@@ -1,4 +1,5 @@
 use std::io::{self, Write};
+use std::mem;
 
 use bevy_ecs::prelude::Component;
 
@@ -12,7 +13,7 @@ pub(crate) struct RawGuard {
 
 impl RawGuard {
     fn new(modes: TtyTerminalModes) -> io::Result<Self> {
-        let mut original = unsafe { std::mem::zeroed::<libc::termios>() };
+        let mut original = unsafe { mem::zeroed::<libc::termios>() };
         if unsafe { libc::tcgetattr(libc::STDIN_FILENO, &mut original) } != 0 {
             return Err(io::Error::last_os_error());
         }

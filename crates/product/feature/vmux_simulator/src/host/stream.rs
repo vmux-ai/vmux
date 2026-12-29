@@ -5,12 +5,16 @@ use crate::platform::{
 };
 use crate::storage::axe::AxeProcess;
 use bevy_ecs::prelude::*;
+use image::codecs::jpeg::JpegEncoder;
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::panic::{self, AssertUnwindSafe};
 use std::path::Path;
 use std::process::{Child, ChildStdout};
+use std::str;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
+use std::thread;
 use std::time::{Duration, Instant};
 
 #[derive(Component)]
@@ -41,7 +45,7 @@ impl StreamServer {
         let stop = Arc::new(AtomicBool::new(false));
         let listener_stop = stop.clone();
         let listener_capability = capability.clone();
-        let listener_thread = std::thread::Builder::new()
+        let listener_thread = thread::Builder::new()
             .name("vmux-simulator-stream".into())
             .spawn(move || {
                 SharedStream::accept_loop(listener, stream, listener_capability, listener_stop)
@@ -85,7 +89,7 @@ impl CaptureProcess<'_> {
         let frames = Arc::new(EncodedFrameExchange::default());
         let published = frames.clone();
         let reader_capture = capture.clone();
-        let reader = std::thread::Builder::new()
+        let reader = thread::Builder::new()
             .name("vmux-simulator-capture".into())
             .spawn(move || {
                 Self::read_bgra(stdout, published, layout, Self::FRAME_INTERVAL);
@@ -186,7 +190,7 @@ impl StreamRequest {
     }
 
     fn parse(request: &[u8], capability: &str) -> Option<Self> {
-        let mut lines = std::str::from_utf8(request).ok()?.lines();
+        let mut lines = str::from_utf8(request).ok()?.lines();
         let mut parts = lines.next()?.trim_end_matches('\r').split_whitespace();
         let (method, target) = (parts.next()?, parts.next()?);
         let (path, query) = target.split_once('?').unwrap_or((target, ""));
@@ -334,7 +338,7 @@ impl BgraFrameLayout {
             }
         }
         let mut jpeg = Vec::new();
-        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, quality)
+        JpegEncoder::new_with_quality(&mut jpeg, quality)
             .encode(
                 &rgb,
                 self.width,
@@ -373,7 +377,7 @@ impl SharedStream {
             let socket = match AcceptedSocket::try_from(&listener) {
                 Ok(AcceptedSocket(Some(socket))) => socket,
                 Ok(AcceptedSocket(None)) => {
-                    std::thread::sleep(Duration::from_millis(25));
+                    thread::sleep(Duration::from_millis(25));
                     continue;
                 }
                 Err(error) => {
@@ -391,10 +395,10 @@ impl SharedStream {
             }
             let (stream, capability, pipes) =
                 (stream.clone(), capability.clone(), active_pipes.clone());
-            if std::thread::Builder::new()
+            if thread::Builder::new()
                 .name("vmux-simulator-pipe".into())
                 .spawn(move || {
-                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let _ = panic::catch_unwind(AssertUnwindSafe(|| {
                         Self::pipe(socket, stream, &capability);
                     }));
                     pipes.fetch_sub(1, Ordering::AcqRel);
@@ -494,7 +498,9 @@ struct EncodedFrameState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy_ecs::system::RunSystemOnce;
     use std::path::PathBuf;
+    use std::process::Command;
 
     #[test]
     fn bgra_layout_matches_core_video_stride_alignment() {
@@ -611,7 +617,7 @@ mod tests {
 
     #[test]
     fn stop_capture_clears_reaped_child_before_set_active_can_signal() {
-        let child = std::process::Command::new("/bin/sh")
+        let child = Command::new("/bin/sh")
             .args(["-c", "exit 0"])
             .spawn()
             .unwrap();
@@ -631,19 +637,11 @@ mod tests {
                 active: AtomicBool::new(true),
             })
             .id();
-        bevy_ecs::system::RunSystemOnce::run_system_once(
-            &mut world,
-            super::super::sync_stream_activity,
-        )
-        .unwrap();
+        RunSystemOnce::run_system_once(&mut world, super::super::sync_stream_activity).unwrap();
         world
             .entity_mut(entity)
             .insert(vmux_ecs::Selected::<crate::SimulatorPlugin>::new());
-        bevy_ecs::system::RunSystemOnce::run_system_once(
-            &mut world,
-            super::super::sync_stream_activity,
-        )
-        .unwrap();
+        RunSystemOnce::run_system_once(&mut world, super::super::sync_stream_activity).unwrap();
         assert!(capture.lock().unwrap().is_none());
     }
 

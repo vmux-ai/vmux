@@ -1,3 +1,5 @@
+use std::mem;
+
 use bevy_ecs::prelude::Component;
 use vmux_api::protocol::CopyModeKey;
 
@@ -153,7 +155,7 @@ impl TuiCopyModePrompt {
         match event.code {
             TuiKeyCode::Esc => Some((None, true, consumed)),
             TuiKeyCode::Enter => {
-                let text = std::mem::take(&mut self.input);
+                let text = mem::take(&mut self.input);
                 let key = match self.kind {
                     TuiCopyModePromptKind::SearchForward => {
                         (!text.is_empty()).then_some(CopyModeKey::SearchForward(text))

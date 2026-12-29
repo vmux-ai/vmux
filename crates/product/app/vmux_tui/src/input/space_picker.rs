@@ -1,3 +1,5 @@
+use std::mem;
+
 use bevy_ecs::prelude::{Commands, Entity};
 use vmux_api::space::{
     SpaceAttachRequest, SpaceCreateRequest, SpaceDeleteRequest, SpaceRenameRequest,
@@ -164,7 +166,7 @@ impl SpacePickerEditor<'_, '_, '_, '_, '_> {
                 SpacePickerMode::Browse => {}
             },
             b'\r' | b'\n' => {
-                let mode = std::mem::take(&mut picker.mode);
+                let mode = mem::take(&mut picker.mode);
                 if let Some(webview) = self.projection.layout_entity() {
                     match mode {
                         SpacePickerMode::Create { draft } if !draft.trim().is_empty() => {

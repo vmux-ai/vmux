@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::env;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -111,7 +112,7 @@ fn open_windows(
         let cwd = request
             .cwd
             .clone()
-            .or_else(|| std::env::current_dir().ok())
+            .or_else(|| env::current_dir().ok())
             .unwrap_or_else(|| PathBuf::from("/"));
         let host = TuiWindowHost::new(cols, rows, cwd, request.theme);
         let window_entity = commands

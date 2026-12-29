@@ -1,3 +1,4 @@
+use std::env;
 use std::fs;
 use std::path::Path;
 use std::process::{Child, Command, Output, Stdio};
@@ -125,7 +126,7 @@ pub(crate) struct KeyboardHelperProcess<'a> {
 impl KeyboardHelperProcess<'_> {
     pub(crate) fn run(&self) -> Result<(), String> {
         let executable =
-            std::env::current_exe().map_err(|error| format!("could not locate Vmux: {error}"))?;
+            env::current_exe().map_err(|error| format!("could not locate Vmux: {error}"))?;
         let output = Command::new(executable)
             .arg("--vmux-core-simulator-keyboard")
             .arg(self.udid)

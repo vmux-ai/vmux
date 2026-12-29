@@ -5,6 +5,7 @@ pub use flag_tool::FlagToolPlugin;
 pub use flags::SettingsFlagsPlugin;
 pub use state::Settings;
 pub use tool::SettingToolPlugin;
+use vmux_contract::page::SettingsPageSpawnRequest;
 use vmux_ecs::{DomainSet, PageOpenRequest, PageOpenTarget, PipelinePlugin};
 
 pub(crate) use crate::runtime::{
@@ -40,13 +41,13 @@ impl Plugin for SettingPlugin {
             projection::ProjectionPlugin,
             appearance::AppearancePlugin,
         ))
-        .add_message::<vmux_contract::page::SettingsPageSpawnRequest>()
+        .add_message::<SettingsPageSpawnRequest>()
         .add_systems(Update, respond_settings_spawn.in_set(DomainSet::Domain));
     }
 }
 
 fn respond_settings_spawn(
-    mut reader: PopulatedMessageReader<vmux_contract::page::SettingsPageSpawnRequest>,
+    mut reader: PopulatedMessageReader<SettingsPageSpawnRequest>,
     mut page_open: MessageWriter<PageOpenRequest>,
 ) {
     for req in reader.read() {
