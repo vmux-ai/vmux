@@ -23,13 +23,11 @@
         <meta name="twitter:description" content="Vmux is Browser + Agent + Tools in one open-source Rust workspace: a Chromium browser, any ACP agent, and real tools built around your work—starting with programming and expanding to everyday and creative tasks.">
         <meta name="twitter:image" content="https://vmux.ai/og-v2.jpg">
         <meta name="twitter:image:alt" content="Vmux — Browser + Agent + Tools">
-        <link rel="icon" href="/favicon.ico?v=3" sizes="32x32">
-        <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png?v=3" media="(prefers-color-scheme: light)">
-        <link rel="icon" type="image/png" sizes="64x64" href="/favicon-dark.png?v=3" media="(prefers-color-scheme: dark)">
-        <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3">
-        <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=3">
+        <link rel="icon" href="/favicon.ico?v=4" sizes="32x32">
+        <link rel="icon" id="vmux-favicon-svg" type="image/svg+xml" href="/favicon.svg?v=4">
+        <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=4">
         <link rel="stylesheet" href="/style.css">
-        <script>document.documentElement.classList.add('js');try{var m=localStorage.getItem('vmux-website-mode')||'system';var p=localStorage.getItem('vmux-website-preset')||'default';var d=m==='system'?(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):m;document.documentElement.dataset.theme=d;if(p&&p!=='default')document.documentElement.dataset.preset=p;var seg=(location.pathname.split('/')[1]||'').toLowerCase();var langs={'ja':'ja','de':'de','es':'es','fr':'fr','it':'it','ko':'ko','nl':'nl','pl':'pl','pt-br':'pt-BR','ru':'ru','uk':'uk','ar':'ar','zh-hans':'zh-Hans','zh-hant':'zh-Hant'};if(langs[seg]){document.documentElement.lang=langs[seg];document.documentElement.dir=seg==='ar'?'rtl':'ltr';}}catch(e){}</script>
+        <script>document.documentElement.classList.add('js');try{var m=localStorage.getItem('vmux-website-mode')||'system';var p=localStorage.getItem('vmux-website-preset')||'default';var dq=window.matchMedia('(prefers-color-scheme: dark)');var d=m==='system'?(dq.matches?'dark':'light'):m;document.documentElement.dataset.theme=d;if(p&&p!=='default')document.documentElement.dataset.preset=p;var sf=function(e){var cur=document.getElementById('vmux-favicon');var next=document.createElement('link');next.id='vmux-favicon';next.rel='icon';next.type='image/png';next.sizes='64x64';next.href=e.matches?'/favicon-dark.png?v=4':'/favicon.png?v=4';if(cur)cur.replaceWith(next);else{var svg=document.getElementById('vmux-favicon-svg');if(svg&&svg.parentNode)svg.parentNode.insertBefore(next,svg);else document.head.appendChild(next);}};sf(dq);if(dq.addEventListener)dq.addEventListener('change',sf);var seg=(location.pathname.split('/')[1]||'').toLowerCase();var langs={'ja':'ja','de':'de','es':'es','fr':'fr','it':'it','ko':'ko','nl':'nl','pl':'pl','pt-br':'pt-BR','ru':'ru','uk':'uk','ar':'ar','zh-hans':'zh-Hans','zh-hant':'zh-Hant'};if(langs[seg]){document.documentElement.lang=langs[seg];document.documentElement.dir=seg==='ar'?'rtl':'ltr';}}catch(e){}</script>
     </head>
     <body>
         <div id="main"></div>

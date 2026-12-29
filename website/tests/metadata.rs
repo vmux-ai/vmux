@@ -341,33 +341,28 @@ fn static_index_html_declares_og_twitter_and_theme_color_fallbacks() {
         "property=\"og:image:height\" content=\"630\"",
         "name=\"twitter:card\" content=\"summary_large_image\"",
         "name=\"twitter:image\" content=\"https://vmux.ai/og-v2.jpg\"",
-        "rel=\"icon\" href=\"/favicon.ico?v=3\" sizes=\"32x32\"",
-        "rel=\"icon\" type=\"image/png\" sizes=\"64x64\" href=\"/favicon.png?v=3\" media=\"(prefers-color-scheme: light)\"",
-        "rel=\"icon\" type=\"image/png\" sizes=\"64x64\" href=\"/favicon-dark.png?v=3\" media=\"(prefers-color-scheme: dark)\"",
-        "rel=\"icon\" type=\"image/svg+xml\" href=\"/favicon.svg?v=3\"",
-        "rel=\"apple-touch-icon\" sizes=\"180x180\" href=\"/apple-touch-icon.png?v=3\"",
+        "rel=\"icon\" href=\"/favicon.ico?v=4\" sizes=\"32x32\"",
+        "rel=\"icon\" id=\"vmux-favicon-svg\" type=\"image/svg+xml\" href=\"/favicon.svg?v=4\"",
+        "rel=\"apple-touch-icon\" sizes=\"180x180\" href=\"/apple-touch-icon.png?v=4\"",
+        "/favicon-dark.png?v=4",
+        "/favicon.png?v=4",
     ] {
         assert!(
             html.contains(required),
             "website/index.html missing required static metadata: {required}"
         );
     }
+    assert!(
+        !html.contains("media=\"(prefers-color-scheme: light)\"")
+            || !html.contains("rel=\"icon\" type=\"image/png\""),
+        "website/index.html must not rely on static media-filtered PNG icon links ignored by Safari"
+    );
 
     let app_rs = include_str!("../src/app.rs");
-    for required in [
-        "href: \"/favicon.ico?v=3\"",
-        "href: \"/favicon.png?v=3\"",
-        "media: \"(prefers-color-scheme: light)\"",
-        "href: \"/favicon-dark.png?v=3\"",
-        "media: \"(prefers-color-scheme: dark)\"",
-        "href: \"/favicon.svg?v=3\"",
-        "href: \"/apple-touch-icon.png?v=3\"",
-    ] {
-        assert!(
-            app_rs.contains(required),
-            "website/src/app.rs missing versioned favicon link: {required}"
-        );
-    }
+    assert!(
+        !app_rs.contains("rel: \"icon\""),
+        "website/src/app.rs must not emit duplicate icon links that override index.html favicon selection"
+    );
 }
 
 #[test]
@@ -415,6 +410,29 @@ fn og_and_favicon_assets_match_dimensions_and_whatsapp_size_budget() {
 
     let favicon_ico = fs::read(public.join("favicon.ico")).expect("missing public/favicon.ico");
     assert_eq!(ico_sizes(&favicon_ico), vec![(16, 16), (32, 32), (48, 48)]);
+    let ico_32_off =
+        u32::from_le_bytes(favicon_ico[6 + 16 + 12..6 + 16 + 16].try_into().unwrap()) as usize;
+    let ico_32_len =
+        u32::from_le_bytes(favicon_ico[6 + 16 + 8..6 + 16 + 12].try_into().unwrap()) as usize;
+    let (iw, ih, ico_pixels) = decode_rgba_png(&favicon_ico[ico_32_off..ico_32_off + ico_32_len]);
+    for (cx, cy) in [(0, 0), (iw - 1, 0), (0, ih - 1), (iw - 1, ih - 1)] {
+        assert_eq!(
+            rgba_pixel(&ico_pixels, iw, cx, cy)[3],
+            0,
+            "favicon.ico corner ({cx}, {cy}) must be transparent"
+        );
+    }
+    let opaque_ico_luma: Vec<u16> = ico_pixels
+        .chunks_exact(4)
+        .filter(|px| px[3] > 200)
+        .map(|px| (u16::from(px[0]) + u16::from(px[1]) + u16::from(px[2])) / 3)
+        .collect();
+    assert!(!opaque_ico_luma.is_empty());
+    let avg_ico_luma = opaque_ico_luma.iter().copied().sum::<u16>() / opaque_ico_luma.len() as u16;
+    assert!(
+        (80..=170).contains(&avg_ico_luma),
+        "favicon.ico average opaque luminance {avg_ico_luma} must stay mid-gray for both light and dark surfaces"
+    );
 
     let favicon_svg =
         fs::read_to_string(public.join("favicon.svg")).expect("missing public/favicon.svg");
