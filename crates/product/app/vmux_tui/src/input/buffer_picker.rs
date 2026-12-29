@@ -56,8 +56,12 @@ impl TuiBufferPicker<'_, '_> {
             .collect();
         ordered.sort_by_key(|(order, _)| *order);
         let entities: Vec<Entity> = ordered.into_iter().map(|(_, entity)| entity).collect();
-        let (consumed, close, paste_entity, delete_entity) =
-            BufferPickerKeys(&entities).apply(bytes, &mut picker.selected);
+        let BufferPickerStep {
+            consumed,
+            close,
+            paste: paste_entity,
+            delete: delete_entity,
+        } = BufferPickerStep::from((entities.as_slice(), bytes, &mut picker.selected));
         if let Some(entity) = paste_entity {
             paste_requests.write(PasteBufferEntityRequest { entity });
         }
@@ -73,18 +77,20 @@ impl TuiBufferPicker<'_, '_> {
     }
 }
 
-struct BufferPickerKeys<'a>(&'a [Entity]);
+#[derive(Clone, Copy)]
+struct BufferPickerStep {
+    consumed: usize,
+    close: bool,
+    paste: Option<Entity>,
+    delete: Option<Entity>,
+}
 
-impl BufferPickerKeys<'_> {
-    fn apply(
-        self,
-        bytes: &[u8],
-        selected: &mut usize,
-    ) -> (usize, bool, Option<Entity>, Option<Entity>) {
+impl From<(&[Entity], &[u8], &mut usize)> for BufferPickerStep {
+    fn from((entities, bytes, selected): (&[Entity], &[u8], &mut usize)) -> Self {
         let (event, consumed) = RawKeyInput(bytes)
             .parse()
             .unwrap_or((TuiKeyOps::key(TuiKeyCode::Esc), 1));
-        let len = self.0.len();
+        let len = entities.len();
         if len > 0 && *selected >= len {
             *selected = len - 1;
         }
@@ -96,11 +102,11 @@ impl BufferPickerKeys<'_> {
             TuiKeyCode::Up => *selected = selected.saturating_sub(1),
             TuiKeyCode::Down if len > 0 => *selected = (*selected + 1).min(len - 1),
             TuiKeyCode::Enter => {
-                paste = self.0.get(*selected).copied();
+                paste = entities.get(*selected).copied();
                 close = true;
             }
             TuiKeyCode::Delete => {
-                delete = self.0.get(*selected).copied();
+                delete = entities.get(*selected).copied();
                 if delete.is_some() {
                     *selected = selected.saturating_sub(1);
                 }
@@ -111,7 +117,7 @@ impl BufferPickerKeys<'_> {
                 Some('k') => *selected = selected.saturating_sub(1),
                 Some('j') if len > 0 => *selected = (*selected + 1).min(len - 1),
                 Some('d' | 'x') => {
-                    delete = self.0.get(*selected).copied();
+                    delete = entities.get(*selected).copied();
                     if delete.is_some() {
                         *selected = selected.saturating_sub(1);
                     }
@@ -119,6 +125,11 @@ impl BufferPickerKeys<'_> {
                 _ => {}
             },
         }
-        (consumed, close, paste, delete)
+        Self {
+            consumed,
+            close,
+            paste,
+            delete,
+        }
     }
 }

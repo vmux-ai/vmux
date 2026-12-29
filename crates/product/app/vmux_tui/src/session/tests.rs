@@ -2,6 +2,7 @@ use bevy_ecs::system::SystemState;
 
 use super::*;
 use crate::navigator::{FileNavigator, NavigatorMode};
+use crate::render::FrameRects;
 use crate::settings::SettingsModal;
 use crate::world::{DesktopConfig, TuiRuntimePlugin};
 
@@ -56,23 +57,25 @@ fn sync_hit_map(app: &mut App, pane_gap: bool) -> (Option<Rect>, HitMap) {
         let ui = projection.layout_ui().unwrap_or_default();
         let sidebar_open = ui.layout.map(|l| l.side_sheet_open).unwrap_or(true);
         let header_open = ui.layout.map(|l| l.header_open).unwrap_or(true);
-        let (_, _, ws) = crate::render::FrameLayout { cols, rows }.rects(
+        let FrameRects(_, _, ws) = FrameRects::from((
+            crate::render::FrameLayout { cols, rows },
             sidebar_open,
             header_open,
             bar_position,
             sidebar_width,
-        );
+        ));
         let (panes, dividers, _) = projection.pane_views(ws, pane_gap);
         (ui, panes, dividers)
     };
     let sidebar_open = ui.layout.map(|l| l.side_sheet_open).unwrap_or(true);
     let header_open = ui.layout.map(|l| l.header_open).unwrap_or(true);
-    let (side, _, _) = crate::render::FrameLayout { cols, rows }.rects(
+    let FrameRects(side, _, _) = FrameRects::from((
+        crate::render::FrameLayout { cols, rows },
         sidebar_open,
         header_open,
         bar_position,
         sidebar_width,
-    );
+    ));
     let (_, hits) = crate::render::frame::FrameCanvas { cols, rows }.build(
         (&ui, &panes, &dividers),
         (bar_position, sidebar_width, false, &[]),

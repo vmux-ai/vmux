@@ -56,7 +56,7 @@ fn on_init(
         workspace: trigger.event().payload.workspace.clone(),
         ..Default::default()
     };
-    TaskStore(&mut data).reload();
+    let () = TasksReloaded(&mut data).into();
     let next = TasksPageState {
         data,
         dirty_ui: true,
@@ -94,9 +94,15 @@ fn on_key(
         "k" | "Up" => {
             state.data.selected = state.data.selected.saturating_sub(1);
         }
-        "s" => TaskStore(&mut state.data).cycle_status(),
-        "p" => TaskStore(&mut state.data).cycle_priority(),
-        "r" => TaskStore(&mut state.data).reload(),
+        "s" => {
+            let () = TaskStatusCycled(&mut state.data).into();
+        }
+        "p" => {
+            let () = TaskPriorityCycled(&mut state.data).into();
+        }
+        "r" => {
+            let () = TasksReloaded(&mut state.data).into();
+        }
         _ => {}
     }
     state.dirty_ui = true;
@@ -115,15 +121,11 @@ fn project_state(
     }
 }
 
-struct TaskStore<'a>(&'a mut TasksTuiUiState);
+struct TasksReloaded<'a>(&'a mut TasksTuiUiState);
 
-impl TaskStore<'_> {
-    fn tasks_dir(&self) -> PathBuf {
-        PathBuf::from(&self.0.workspace).join(".vmux/tasks")
-    }
-
-    fn reload(&mut self) {
-        let dir = self.tasks_dir();
+impl From<TasksReloaded<'_>> for () {
+    fn from(TasksReloaded(state): TasksReloaded<'_>) -> Self {
+        let dir = PathBuf::from(&state.workspace).join(".vmux/tasks");
         let files = Vec::from(ListWorkspaceFiles {
             root: dir.clone(),
             ext_filter: Some("md"),
@@ -136,56 +138,23 @@ impl TaskStore<'_> {
                 tasks.push(TuiTaskRow::from((rel.as_str(), raw.as_str())));
             }
         }
-        self.0.tasks = tasks;
-        self.0.selected = self.0.selected.min(self.0.tasks.len().saturating_sub(1));
-        self.0.status_message = format!("{} tasks", self.0.tasks.len());
+        state.tasks = tasks;
+        state.selected = state.selected.min(state.tasks.len().saturating_sub(1));
+        state.status_message = format!("{} tasks", state.tasks.len());
     }
+}
 
-    fn cycle_status(&mut self) {
-        let Some(task) = self.0.tasks.get_mut(self.0.selected) else {
-            return;
-        };
-        let previous = task.status.clone();
-        task.status = match task.status.as_str() {
-            "backlog" => "in_progress",
-            "in_progress" => "in_review",
-            "in_review" => "done",
-            _ => "backlog",
-        }
-        .to_string();
-        let updated = task.clone();
-        if !self.persist(&updated, "status", &updated.status)
-            && let Some(task) = self.0.tasks.get_mut(self.0.selected)
-        {
-            task.status = previous;
-        }
-    }
+#[derive(Clone, Copy)]
+struct TaskFieldPersisted(bool);
 
-    fn cycle_priority(&mut self) {
-        let Some(task) = self.0.tasks.get_mut(self.0.selected) else {
-            return;
-        };
-        let previous = task.priority.clone();
-        task.priority = match task.priority.as_str() {
-            "low" => "medium",
-            "medium" => "high",
-            "high" => "urgent",
-            _ => "low",
-        }
-        .to_string();
-        let updated = task.clone();
-        if !self.persist(&updated, "priority", &updated.priority)
-            && let Some(task) = self.0.tasks.get_mut(self.0.selected)
-        {
-            task.priority = previous;
-        }
-    }
-
-    fn persist(&mut self, task: &TuiTaskRow, field: &str, value: &str) -> bool {
-        let path = self.tasks_dir().join(&task.filename);
+impl From<(&mut TasksTuiUiState, &TuiTaskRow, &str, &str)> for TaskFieldPersisted {
+    fn from((state, task, field, value): (&mut TasksTuiUiState, &TuiTaskRow, &str, &str)) -> Self {
+        let path = PathBuf::from(&state.workspace)
+            .join(".vmux/tasks")
+            .join(&task.filename);
         let out = vmux_path::BoundedFile::read_regular_to_string(&path, 2 * 1024 * 1024)
             .ok()
-            .and_then(|raw| FrontmatterPatch(&raw).set(field, value))
+            .and_then(|raw| PatchedFrontmatter::from((raw.as_str(), field, value)).0)
             .unwrap_or_else(|| {
                 let mut fallback = format!(
                     "---\nid: {}\ntitle: {}\nstatus: {}\npriority: {}\n",
@@ -201,25 +170,80 @@ impl TaskStore<'_> {
             });
         match vmux_path::AtomicFile::write_with_mode(&path, out.as_bytes(), 0o644) {
             Ok(()) => {
-                self.0.status_message = format!("updated {} {field} -> {value}", task.id);
-                true
+                state.status_message = format!("updated {} {field} -> {value}", task.id);
+                Self(true)
             }
             Err(error) => {
-                self.0.status_message = error.to_string();
-                false
+                state.status_message = error.to_string();
+                Self(false)
             }
         }
     }
 }
 
-struct FrontmatterPatch<'a>(&'a str);
+struct TaskStatusCycled<'a>(&'a mut TasksTuiUiState);
 
-impl FrontmatterPatch<'_> {
-    fn set(self, field: &str, value: &str) -> Option<String> {
-        let rest = self
-            .0
+impl From<TaskStatusCycled<'_>> for () {
+    fn from(TaskStatusCycled(state): TaskStatusCycled<'_>) -> Self {
+        let Some(task) = state.tasks.get_mut(state.selected) else {
+            return;
+        };
+        let previous = task.status.clone();
+        task.status = match task.status.as_str() {
+            "backlog" => "in_progress",
+            "in_progress" => "in_review",
+            "in_review" => "done",
+            _ => "backlog",
+        }
+        .to_string();
+        let updated = task.clone();
+        let saved =
+            TaskFieldPersisted::from((&mut *state, &updated, "status", updated.status.as_str())).0;
+        if !saved && let Some(task) = state.tasks.get_mut(state.selected) {
+            task.status = previous;
+        }
+    }
+}
+
+struct TaskPriorityCycled<'a>(&'a mut TasksTuiUiState);
+
+impl From<TaskPriorityCycled<'_>> for () {
+    fn from(TaskPriorityCycled(state): TaskPriorityCycled<'_>) -> Self {
+        let Some(task) = state.tasks.get_mut(state.selected) else {
+            return;
+        };
+        let previous = task.priority.clone();
+        task.priority = match task.priority.as_str() {
+            "low" => "medium",
+            "medium" => "high",
+            "high" => "urgent",
+            _ => "low",
+        }
+        .to_string();
+        let updated = task.clone();
+        let saved = TaskFieldPersisted::from((
+            &mut *state,
+            &updated,
+            "priority",
+            updated.priority.as_str(),
+        ))
+        .0;
+        if !saved && let Some(task) = state.tasks.get_mut(state.selected) {
+            task.priority = previous;
+        }
+    }
+}
+
+struct PatchedFrontmatter(Option<String>);
+
+impl From<(&str, &str, &str)> for PatchedFrontmatter {
+    fn from((raw, field, value): (&str, &str, &str)) -> Self {
+        let Some(rest) = raw
             .strip_prefix("---\r\n")
-            .or_else(|| self.0.strip_prefix("---\n"))?;
+            .or_else(|| raw.strip_prefix("---\n"))
+        else {
+            return Self(None);
+        };
         let mut lines = Vec::new();
         let mut replaced = false;
         let mut remainder = None;
@@ -245,14 +269,16 @@ impl FrontmatterPatch<'_> {
             }
             offset += line.len();
         }
-        let body = remainder?;
-        let mut out = String::with_capacity(self.0.len() + 16);
+        let Some(body) = remainder else {
+            return Self(None);
+        };
+        let mut out = String::with_capacity(raw.len() + 16);
         out.push_str("---\n");
         for line in lines {
             out.push_str(&line);
         }
         out.push_str(body);
-        Some(out)
+        Self(Some(out))
     }
 }
 

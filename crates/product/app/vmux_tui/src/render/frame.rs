@@ -16,12 +16,12 @@ use crate::theme::{BarPosition, Palette, Theme, ThemePreset};
 use crate::world::{Divider, FindWindowEntry, PaneView, Rect, TreeEntry};
 
 use super::HitMap;
-use super::bars::TabBarCanvas;
+use super::bars::{LeaderOverlay, TabBarPainted};
 use super::buffer_picker::{BufferPickerRenderer, CopyModePromptRenderer, PasteBufferRow};
 use super::command_prompt::PromptLineFormat;
 use super::dividers::DividersCanvas;
-use super::layout::FrameLayout;
-use super::panes::PanesCanvas;
+use super::layout::{FrameLayout, FrameRects, MIN_COLS, MIN_ROWS, TooSmallFrame};
+use super::panes::PanesRendered;
 use super::sidebar::SidebarCanvas;
 use super::space_switcher::SpaceSwitcherCanvas;
 use super::status_bar::StatusBarCanvas;
@@ -102,18 +102,29 @@ impl FrameOverlays<'_> {
             NavigatorCanvas { out, ws, theme }.draw(nav, hits);
         }
         if let Some((picker, buffers)) = &self.buffer_picker {
-            BufferPickerRenderer {
+            out.push_str(&String::from(BufferPickerRenderer {
                 selected: picker.selected,
                 buffers,
-            }
-            .draw(out, ws, theme);
+                ws,
+                theme,
+            }));
         }
         if let Some(prompt) = self.command_prompt {
-            PromptLineFormat::from(prompt).draw(out, cols, rows, theme);
+            out.push_str(&String::from(PromptLineFormat {
+                modal: prompt,
+                cols,
+                rows,
+                theme,
+            }));
         } else if let Some(prompt) = self.copy_mode_prompt {
-            CopyModePromptRenderer(prompt).draw(out, cols, rows, theme);
+            out.push_str(&String::from(CopyModePromptRenderer {
+                prompt,
+                cols,
+                rows,
+                theme,
+            }));
         } else if show_leader {
-            TabBarCanvas { out, theme }.draw_leader_overlay(cols, rows);
+            out.push_str(&String::from(LeaderOverlay { theme, cols, rows }));
         }
     }
 }
@@ -143,13 +154,17 @@ impl FrameCanvas {
             |p| Theme::with_palette(theme_preset, p, color),
         );
         let layout = FrameLayout { cols, rows };
-        if layout.is_too_small() {
-            return (layout.render_too_small(theme), HitMap::default());
+        if layout.cols < MIN_COLS || layout.rows < MIN_ROWS {
+            return (
+                String::from(TooSmallFrame { layout, theme }),
+                HitMap::default(),
+            );
         }
         let (side_open, head_open) = ui
             .layout
             .map_or((true, true), |l| (l.side_sheet_open, l.header_open));
-        let (side_r, bar_r, ws) = layout.rects(side_open, head_open, bar_position, sidebar_width);
+        let FrameRects(side_r, bar_r, ws) =
+            FrameRects::from((layout, side_open, head_open, bar_position, sidebar_width));
         let mut out = String::with_capacity(usize::from(cols) * usize::from(rows) * 3);
         let mut hits = HitMap {
             dividers: dividers.to_vec(),
@@ -165,11 +180,7 @@ impl FrameCanvas {
         }
         if let Some(bar) = bar_r {
             let sync = overlays.power.synchronized;
-            TabBarCanvas {
-                out: &mut out,
-                theme,
-            }
-            .draw_tab_bar(bar, ui, zoomed, sync, &mut hits);
+            let _ = TabBarPainted::from((&mut out, theme, bar, ui, zoomed, sync, &mut hits));
             let sr = Rect {
                 x: bar.x,
                 y: rows.max(1),
@@ -182,18 +193,17 @@ impl FrameCanvas {
             }
             .draw(sr, ui, panes, leader, sync);
         }
-        let cursor_pos = PanesCanvas {
-            out: &mut out,
-            theme,
-        }
-        .draw_panes(panes, pane_gap, !overlays.has_any());
+        let PanesRendered(cursor_pos) =
+            PanesRendered::from((&mut out, theme, panes, pane_gap, !overlays.has_any()));
         if !pane_gap {
             let foc = panes.iter().find(|p| p.focused).map(|p| p.rect);
-            DividersCanvas {
-                out: &mut out,
+            out.push_str(&String::from(DividersCanvas(
+                ws,
+                dividers,
+                foc,
+                dragged_panes,
                 theme,
-            }
-            .draw(ws, dividers, foc, dragged_panes);
+            )));
         }
         overlays.draw(
             &mut out,

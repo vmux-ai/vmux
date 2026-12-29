@@ -54,7 +54,7 @@ fn on_init(
         workspace: trigger.event().payload.workspace.clone(),
         ..Default::default()
     };
-    WorkflowDiscovery(&mut data).reload();
+    let () = WorkflowsReloaded(&mut data).into();
     let next = WorkflowsPageState {
         data,
         dirty_ui: true,
@@ -92,7 +92,9 @@ fn on_key(
         "k" | "Up" => {
             state.data.selected = state.data.selected.saturating_sub(1);
         }
-        "r" => WorkflowDiscovery(&mut state.data).reload(),
+        "r" => {
+            let () = WorkflowsReloaded(&mut state.data).into();
+        }
         _ => {}
     }
     state.dirty_ui = true;
@@ -111,11 +113,11 @@ fn project_state(
     }
 }
 
-struct WorkflowDiscovery<'a>(&'a mut WorkflowsTuiUiState);
+struct WorkflowsReloaded<'a>(&'a mut WorkflowsTuiUiState);
 
-impl WorkflowDiscovery<'_> {
-    fn reload(&mut self) {
-        let dir = PathBuf::from(&self.0.workspace).join(".github/workflows");
+impl From<WorkflowsReloaded<'_>> for () {
+    fn from(WorkflowsReloaded(state): WorkflowsReloaded<'_>) -> Self {
+        let dir = PathBuf::from(&state.workspace).join(".github/workflows");
         let files = Vec::from(ListWorkspaceFiles {
             root: dir.clone(),
             ext_filter: Some("yml"),
@@ -144,12 +146,9 @@ impl WorkflowDiscovery<'_> {
                 body,
             });
         }
-        self.0.workflows = rows;
-        self.0.selected = self
-            .0
-            .selected
-            .min(self.0.workflows.len().saturating_sub(1));
-        self.0.status_message = format!("{} workflows", self.0.workflows.len());
+        state.workflows = rows;
+        state.selected = state.selected.min(state.workflows.len().saturating_sub(1));
+        state.status_message = format!("{} workflows", state.workflows.len());
     }
 }
 

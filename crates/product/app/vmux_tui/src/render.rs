@@ -33,17 +33,20 @@ use crate::tty_session::{DegradedFrame, TtySessionProfile};
 use crate::world::SplitAxis;
 use crate::world::{Divider, LayoutProjection, PaneRect, Rect, TerminalPtySize};
 
-use bars::TabBarCanvas;
+use bars::{LeaderOverlay, TabBarPainted};
 use buffer_picker::CopyModePromptRenderer;
 use command_prompt::PromptLineFormat;
 use dividers::DividersCanvas;
 #[cfg(test)]
 use frame::FrameCanvas;
-pub(crate) use layout::FrameLayout;
 #[cfg(test)]
 use layout::SIDEBAR_MIN_WIDTH;
+pub(crate) use layout::{ClampedSidebarWidth, FrameLayout, FrameRects};
+use layout::{MIN_COLS, MIN_ROWS, TooSmallFrame};
 use overlays::RenderOverlaysPlugin;
-use panes::PanesCanvas;
+use panes::PanesRendered;
+#[cfg(test)]
+use panes::VisibleTermLine;
 pub(crate) use sidebar::SanitizedTerminalText;
 use sidebar::SidebarCanvas;
 use space_switcher::SpaceSwitcherCanvas;
@@ -183,19 +186,19 @@ fn sync_panes(
         cols: display.cols,
         rows: display.rows,
     };
-    let workspace = layout
-        .rects(
-            sidebar_open,
-            header_open,
-            display.bar_position,
-            display.sidebar_width,
-        )
-        .2;
+    let workspace = FrameRects::from((
+        layout,
+        sidebar_open,
+        header_open,
+        display.bar_position,
+        display.sidebar_width,
+    ))
+    .2;
     let pane_gap = layout_settings
         .iter()
         .next()
         .is_some_and(|settings| settings.pane.gap > 0.0);
-    let panes = if layout.is_too_small() {
+    let panes = if layout.cols < MIN_COLS || layout.rows < MIN_ROWS {
         Vec::new()
     } else {
         projection.pane_views(workspace, pane_gap).0
@@ -266,9 +269,9 @@ fn compose_base(
         cols: display.cols,
         rows: display.rows,
     };
-    if layout.is_too_small() {
+    if layout.cols < MIN_COLS || layout.rows < MIN_ROWS {
         pass.too_small = true;
-        pass.content = layout.render_too_small(theme);
+        pass.content = String::from(TooSmallFrame { layout, theme });
         *hit_map = HitMap::default();
         return;
     }
@@ -277,12 +280,13 @@ fn compose_base(
     let (side_open, head_open) = ui
         .layout
         .map_or((true, true), |l| (l.side_sheet_open, l.header_open));
-    let (side_r, bar_r, ws) = layout.rects(
+    let FrameRects(side_r, bar_r, ws) = FrameRects::from((
+        layout,
         side_open,
         head_open,
         display.bar_position,
         display.sidebar_width,
-    );
+    ));
     let pane_gap = layout_settings
         .iter()
         .next()
@@ -306,11 +310,8 @@ fn compose_base(
         .draw(side, &ui, sidebar_drag.active.is_some(), &mut hits);
     }
     if let Some(bar) = bar_r {
-        TabBarCanvas {
-            out: &mut out,
-            theme,
-        }
-        .draw_tab_bar(bar, &ui, projection.is_zoomed(), sync, &mut hits);
+        let zoomed = projection.is_zoomed();
+        let _ = TabBarPainted::from((&mut out, theme, bar, &ui, zoomed, sync, &mut hits));
         let sr = Rect {
             x: bar.x,
             y: display.rows.max(1),
@@ -323,18 +324,12 @@ fn compose_base(
         }
         .draw(sr, &ui, &panes, leader, sync);
     }
-    let cursor_pos = PanesCanvas {
-        out: &mut out,
-        theme,
-    }
-    .draw_panes(&panes, pane_gap, true);
+    let PanesRendered(cursor_pos) =
+        PanesRendered::from((&mut out, theme, panes.as_slice(), pane_gap, true));
     if !pane_gap {
         let foc = panes.iter().find(|p| p.focused).map(|p| p.rect);
-        DividersCanvas {
-            out: &mut out,
-            theme,
-        }
-        .draw(ws, &dividers, foc, &pane_drag.targets);
+        let divs = DividersCanvas(ws, &dividers, foc, &pane_drag.targets, theme);
+        out.push_str(&String::from(divs));
     }
     *hit_map = hits;
     pass.too_small = false;
@@ -399,27 +394,27 @@ fn finish_frame(
         && let Some(theme) = pass.theme
     {
         if let Some(prompt) = command_prompts.iter().next() {
-            PromptLineFormat::from(prompt).draw(
-                &mut pass.content,
-                display.cols,
-                display.rows,
+            pass.content.push_str(&String::from(PromptLineFormat {
+                modal: prompt,
+                cols: display.cols,
+                rows: display.rows,
                 theme,
-            );
+            }));
             pass.has_overlay = true;
         } else if let Some(prompt) = copy_state.parser.prompt.as_ref() {
-            CopyModePromptRenderer(prompt).draw(
-                &mut pass.content,
-                display.cols,
-                display.rows,
+            pass.content.push_str(&String::from(CopyModePromptRenderer {
+                prompt,
+                cols: display.cols,
+                rows: display.rows,
                 theme,
-            );
+            }));
             pass.has_overlay = true;
         } else if pass.bar_hidden && pass.leader {
-            TabBarCanvas {
-                out: &mut pass.content,
+            pass.content.push_str(&String::from(LeaderOverlay {
                 theme,
-            }
-            .draw_leader_overlay(display.cols, display.rows);
+                cols: display.cols,
+                rows: display.rows,
+            }));
         }
         if !pass.has_overlay
             && let Some((cy, cx)) = pass.cursor_pos
@@ -471,8 +466,13 @@ mod tests {
 
     #[test]
     fn small_terminal_fits_physical_bounds_and_shows_resize_message_when_tiny() {
-        let (side, bar, ws) =
-            FrameLayout { cols: 50, rows: 13 }.rects(true, true, BarPosition::Bottom, None);
+        let FrameRects(side, bar, ws) = FrameRects::from((
+            FrameLayout { cols: 50, rows: 13 },
+            true,
+            true,
+            BarPosition::Bottom,
+            None,
+        ));
         assert!(side.is_none());
         let bar = bar.unwrap();
         assert!(bar.x + bar.w - 1 <= 50);
@@ -515,14 +515,16 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            PanesCanvas::visible_line(&viewport, 0, 2, None)
+            VisibleTermLine::from((&viewport, 0, 2, None))
+                .0
                 .unwrap()
                 .spans[0]
                 .text,
             "tail-98"
         );
         assert_eq!(
-            PanesCanvas::visible_line(&viewport, 0, 2, Some(12))
+            VisibleTermLine::from((&viewport, 0, 2, Some(12)))
+                .0
                 .unwrap()
                 .spans[0]
                 .text,
@@ -576,13 +578,8 @@ mod tests {
             w: 20,
             h: 10,
         });
-        let mut out = String::new();
         let theme = Theme::new(ThemePreset::Nord, true);
-        DividersCanvas {
-            out: &mut out,
-            theme,
-        }
-        .draw(ws, &dividers, focused, &[]);
+        let out = String::from(DividersCanvas(ws, &dividers, focused, &[], theme));
         let p = theme.palette();
         let expected_corner = format!("\x1b[10;20H{}", theme.fg_bg(p.primary, p.bg, "┌"));
         assert!(out.contains(&expected_corner));
@@ -593,12 +590,7 @@ mod tests {
             w: 19,
             h: 20,
         });
-        let mut left_out = String::new();
-        DividersCanvas {
-            out: &mut left_out,
-            theme,
-        }
-        .draw(ws, &dividers, left_focused, &[]);
+        let left_out = String::from(DividersCanvas(ws, &dividers, left_focused, &[], theme));
         let expected_straight = format!("\x1b[10;20H{}", theme.fg_bg(p.primary, p.bg, "│"));
         assert!(left_out.contains(&expected_straight));
 
@@ -614,40 +606,50 @@ mod tests {
             previous_grow: 1.0,
             next_grow: 1.0,
         }];
-        let mut dragged_out = String::new();
-        DividersCanvas {
-            out: &mut dragged_out,
-            theme,
-        }
-        .draw(ws, &dividers, focused, &dragged);
+        let dragged_out = String::from(DividersCanvas(ws, &dividers, focused, &dragged, theme));
         let expected_dragged = format!("\x1b[5;20H{}", theme.fg_bg(p.gold, p.bg, "│"));
         assert!(dragged_out.contains(&expected_dragged));
     }
 
     #[test]
     fn sidebar_width_respects_custom_clamped_value_and_highlights_drag_edge() {
-        let (side, _, ws) = FrameLayout {
-            cols: 120,
-            rows: 30,
-        }
-        .rects(true, true, BarPosition::Top, Some(40));
+        let FrameRects(side, _, ws) = FrameRects::from((
+            FrameLayout {
+                cols: 120,
+                rows: 30,
+            },
+            true,
+            true,
+            BarPosition::Top,
+            Some(40),
+        ));
         let side = side.unwrap();
         assert_eq!(side.w, 40);
         assert_eq!(ws.x, 41);
         assert_eq!(ws.w, 80);
 
-        let (narrow, _, _) = FrameLayout {
-            cols: 120,
-            rows: 30,
-        }
-        .rects(true, true, BarPosition::Top, Some(4));
+        let FrameRects(narrow, _, _) = FrameRects::from((
+            FrameLayout {
+                cols: 120,
+                rows: 30,
+            },
+            true,
+            true,
+            BarPosition::Top,
+            Some(4),
+        ));
         assert_eq!(narrow.unwrap().w, SIDEBAR_MIN_WIDTH);
 
-        let (wide, _, ws_wide) = FrameLayout {
-            cols: 120,
-            rows: 30,
-        }
-        .rects(true, true, BarPosition::Top, Some(110));
+        let FrameRects(wide, _, ws_wide) = FrameRects::from((
+            FrameLayout {
+                cols: 120,
+                rows: 30,
+            },
+            true,
+            true,
+            BarPosition::Top,
+            Some(110),
+        ));
         assert_eq!(wide.unwrap().w, 60);
         assert_eq!(ws_wide.w, 60);
 

@@ -5,71 +5,54 @@ use crate::theme::Theme;
 
 use super::SanitizedTerminalText;
 
-pub(super) struct PromptLineFormat<'a> {
+struct PromptCompletionHint<'a> {
+    clean_input: &'a str,
+    completions: &'a [String],
+}
+
+impl From<PromptCompletionHint<'_>> for Option<String> {
+    fn from(source: PromptCompletionHint<'_>) -> Self {
+        let first = source.completions.first()?;
+        let lower = source.clean_input.to_ascii_lowercase();
+        let mut hint = String::new();
+        if let Some(suffix) = first.strip_prefix(&lower)
+            && !suffix.is_empty()
+        {
+            hint.push_str(suffix);
+        }
+        if source.completions.len() > 1 {
+            let choices = source
+                .completions
+                .iter()
+                .take(4)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", ");
+            let extra = if source.completions.len() > 4 {
+                ", …"
+            } else {
+                ""
+            };
+            let _ = write!(hint, "  [{choices}{extra}]");
+        }
+        (!hint.is_empty()).then_some(hint)
+    }
+}
+
+struct EditablePromptInput<'a> {
     input: &'a str,
     cursor: usize,
     completions: &'a [String],
-    error: Option<&'a str>,
-    notice: Option<&'a str>,
+    theme: Theme,
 }
 
-impl<'a> From<&'a CommandPromptModal> for PromptLineFormat<'a> {
-    fn from(modal: &'a CommandPromptModal) -> Self {
-        Self {
-            input: &modal.input,
-            cursor: modal.cursor,
-            completions: &modal.completions,
-            error: modal.error.as_deref(),
-            notice: modal.notice.as_deref(),
-        }
-    }
-}
-
-impl PromptLineFormat<'_> {
-    pub(super) fn draw(self, out: &mut String, cols: u16, rows: u16, theme: Theme) {
-        if cols < 6 || rows == 0 {
-            return;
-        }
-        let width = usize::from(cols);
+impl From<EditablePromptInput<'_>> for String {
+    fn from(source: EditablePromptInput<'_>) -> Self {
+        let theme = source.theme;
         let p = theme.palette();
-        let line = if let Some(error) = self.error {
-            let clean = SanitizedTerminalText(error).clean();
-            format!(
-                "{} {}",
-                theme.fg_bg_bold(p.bg, p.red, " ! "),
-                theme.fg_bg(p.red, p.surface, &clean)
-            )
-        } else if self.input.is_empty() {
-            if let Some(notice) = self.notice {
-                let clean = SanitizedTerminalText(notice).clean();
-                format!(
-                    "{} {}",
-                    theme.fg_bg_bold(p.bg, p.primary, " : "),
-                    theme.fg_bg(p.fg, p.surface, &clean)
-                )
-            } else {
-                format!(
-                    "{}{}",
-                    theme.fg_bg_bold(p.primary, p.surface, ":"),
-                    theme.fg_bg(
-                        p.muted,
-                        p.surface,
-                        "new · rename-window · set-option · show-options · send-keys · Tab complete"
-                    )
-                )
-            }
-        } else {
-            self.render_editable_input(theme)
-        };
-        let row = theme.surface_row(&line, width);
-        let _ = write!(out, "\x1b[{rows};1H{row}");
-    }
-
-    fn render_editable_input(&self, theme: Theme) -> String {
-        let p = theme.palette();
-        let clean = SanitizedTerminalText(self.input).clean();
+        let clean = SanitizedTerminalText(source.input).clean();
         let chars: Vec<char> = clean.chars().collect();
-        let cursor = self.cursor.min(chars.len());
+        let cursor = source.cursor.min(chars.len());
         let before: String = chars[..cursor].iter().collect();
         let mut rendered = String::new();
         rendered.push_str(&theme.fg_bg_bold(p.primary, p.surface, ":"));
@@ -89,38 +72,68 @@ impl PromptLineFormat<'_> {
             }
         } else {
             rendered.push_str(&theme.fg_bg(p.primary, p.surface, "█"));
-            if let Some(hint) = self.completion_hint(&clean) {
+            if let Some(hint) = Option::<String>::from(PromptCompletionHint {
+                clean_input: &clean,
+                completions: source.completions,
+            }) {
                 rendered.push_str(&theme.fg_bg(p.muted, p.surface, &hint));
             }
         }
         rendered
     }
+}
 
-    fn completion_hint(&self, clean_input: &str) -> Option<String> {
-        let first = self.completions.first()?;
-        let lower = clean_input.to_ascii_lowercase();
-        let mut hint = String::new();
-        if let Some(suffix) = first.strip_prefix(&lower)
-            && !suffix.is_empty()
-        {
-            hint.push_str(suffix);
+pub(super) struct PromptLineFormat<'a> {
+    pub(super) modal: &'a CommandPromptModal,
+    pub(super) cols: u16,
+    pub(super) rows: u16,
+    pub(super) theme: Theme,
+}
+
+impl From<PromptLineFormat<'_>> for String {
+    fn from(format: PromptLineFormat<'_>) -> Self {
+        if format.cols < 6 || format.rows == 0 {
+            return Self::new();
         }
-        if self.completions.len() > 1 {
-            let choices = self
-                .completions
-                .iter()
-                .take(4)
-                .cloned()
-                .collect::<Vec<_>>()
-                .join(", ");
-            let extra = if self.completions.len() > 4 {
-                ", …"
+        let width = usize::from(format.cols);
+        let theme = format.theme;
+        let p = theme.palette();
+        let line = if let Some(error) = format.modal.error.as_deref() {
+            let clean = SanitizedTerminalText(error).clean();
+            format!(
+                "{} {}",
+                theme.fg_bg_bold(p.bg, p.red, " ! "),
+                theme.fg_bg(p.red, p.surface, &clean)
+            )
+        } else if format.modal.input.is_empty() {
+            if let Some(notice) = format.modal.notice.as_deref() {
+                let clean = SanitizedTerminalText(notice).clean();
+                format!(
+                    "{} {}",
+                    theme.fg_bg_bold(p.bg, p.primary, " : "),
+                    theme.fg_bg(p.fg, p.surface, &clean)
+                )
             } else {
-                ""
-            };
-            let _ = write!(hint, "  [{choices}{extra}]");
-        }
-        (!hint.is_empty()).then_some(hint)
+                format!(
+                    "{}{}",
+                    theme.fg_bg_bold(p.primary, p.surface, ":"),
+                    theme.fg_bg(
+                        p.muted,
+                        p.surface,
+                        "new · rename-window · set-option · show-options · send-keys · Tab complete"
+                    )
+                )
+            }
+        } else {
+            Self::from(EditablePromptInput {
+                input: &format.modal.input,
+                cursor: format.modal.cursor,
+                completions: &format.modal.completions,
+                theme,
+            })
+        };
+        let row = theme.surface_row(&line, width);
+        format!("\x1b[{};1H{row}", format.rows)
     }
 }
 
@@ -139,13 +152,21 @@ mod tests {
             cursor: 2,
             ..Default::default()
         };
-        let mut mid_out = String::new();
-        PromptLineFormat::from(&mid).draw(&mut mid_out, 80, 24, theme);
+        let mid_out = String::from(PromptLineFormat {
+            modal: &mid,
+            cols: 80,
+            rows: 24,
+            theme,
+        });
         assert!(mid_out.contains(&theme.fg_bg(p.bg, p.primary, "n")));
 
         let no_color = Theme::new(ThemePreset::Nord, false);
-        let mut no_color_out = String::new();
-        PromptLineFormat::from(&mid).draw(&mut no_color_out, 80, 24, no_color);
+        let no_color_out = String::from(PromptLineFormat {
+            modal: &mid,
+            cols: 80,
+            rows: 24,
+            theme: no_color,
+        });
         assert!(no_color_out.contains("\x1b[7mn\x1b[27m"));
 
         let end = CommandPromptModal {
@@ -154,8 +175,12 @@ mod tests {
             completions: vec!["rename".into(), "rename-window".into()],
             ..Default::default()
         };
-        let mut end_out = String::new();
-        PromptLineFormat::from(&end).draw(&mut end_out, 80, 24, theme);
+        let end_out = String::from(PromptLineFormat {
+            modal: &end,
+            cols: 80,
+            rows: 24,
+            theme,
+        });
         assert!(end_out.contains("ame"));
         assert!(end_out.contains("[rename, rename-window]"));
     }

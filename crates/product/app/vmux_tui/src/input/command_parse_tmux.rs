@@ -28,14 +28,18 @@ impl TmuxPromptArgs<'_> {
                     }),
                 vertical: args.iter().any(|a| a == "-v"),
             }),
-            "select-layout" | "selectl" => TmuxOptionArgs(args).parse_layout(cmd),
+            "select-layout" | "selectl" => TmuxLayoutCmd::try_from((args, cmd)).map(|c| c.0),
             "next-layout" | "nextl" => {
                 TuiPromptTokens::reject_target(args, cmd)?;
                 Ok(TuiPromptCommand::InvokeCommand("next_layout"))
             }
             "display-panes" | "displayp" => Ok(TuiPromptCommand::InvokeCommand("display_panes")),
-            "synchronize-panes" | "sync-panes" => TmuxOptionArgs(args).sync_panes(cmd),
-            "setw" | "set-window-option" => TmuxOptionArgs(args).window_option(cmd),
+            "synchronize-panes" | "sync-panes" => {
+                TmuxSyncPanesCmd::try_from((args, cmd, false)).map(|c| c.0)
+            }
+            "setw" | "set-window-option" => {
+                TmuxSyncPanesCmd::try_from((args, cmd, true)).map(|c| c.0)
+            }
             "respawn-pane" | "respawnp" => {
                 TuiPromptTokens::reject_target(args, cmd)?;
                 Ok(TuiPromptCommand::RespawnPane {
@@ -64,7 +68,7 @@ impl TmuxPromptArgs<'_> {
                 })
             }
             "list-keys" | "lsk" => Ok(TuiPromptCommand::ListKeys),
-            "set-option" | "set" => TmuxOptionArgs(args).set_option(cmd),
+            "set-option" | "set" => TmuxSetOptionCmd::try_from((args, cmd)).map(|c| c.0),
             "show-options" | "show" => {
                 TuiPromptTokens::reject_target(args, cmd)?;
                 Ok(TuiPromptCommand::ShowOptions {
@@ -77,85 +81,96 @@ impl TmuxPromptArgs<'_> {
                     print: args.iter().any(|a| a == "-p"),
                 })
             }
-            "send-keys" | "send" => TmuxKeyArgs(args).send_keys(cmd),
+            "send-keys" | "send" => TmuxSendKeysCmd::try_from((args, cmd)).map(|c| c.0),
             "list-buffers" | "lsb" => Ok(TuiPromptCommand::ListBuffers),
-            "paste-buffer" | "pasteb" => TmuxKeyArgs(args).paste_buffer(),
+            "paste-buffer" | "pasteb" => TmuxPasteBufferCmd::try_from(args).map(|c| c.0),
             other => Err(format!("Unknown command: {other}")),
         }
     }
 }
 
-struct TmuxOptionArgs<'a>(&'a [String]);
+struct TmuxLayoutCmd(TuiPromptCommand);
 
-impl TmuxOptionArgs<'_> {
-    fn parse_layout(self, cmd: &str) -> Result<TuiPromptCommand, String> {
-        TuiPromptTokens::reject_target(self.0, cmd)?;
-        let preset = TuiPromptTokens::positional(self.0, &[]).into_iter().next();
-        match preset.as_deref() {
-            None => Ok(TuiPromptCommand::InvokeCommand("next_layout")),
+impl TryFrom<(&[String], &str)> for TmuxLayoutCmd {
+    type Error = String;
+
+    fn try_from((args, cmd): (&[String], &str)) -> Result<Self, String> {
+        TuiPromptTokens::reject_target(args, cmd)?;
+        let preset = TuiPromptTokens::positional(args, &[]).into_iter().next();
+        let command = match preset.as_deref() {
+            None => TuiPromptCommand::InvokeCommand("next_layout"),
             Some("even-horizontal" | "even_horizontal") => {
-                Ok(TuiPromptCommand::InvokeCommand("layout_even_horizontal"))
+                TuiPromptCommand::InvokeCommand("layout_even_horizontal")
             }
             Some("even-vertical" | "even_vertical") => {
-                Ok(TuiPromptCommand::InvokeCommand("layout_even_vertical"))
+                TuiPromptCommand::InvokeCommand("layout_even_vertical")
             }
             Some("main-horizontal" | "main_horizontal") => {
-                Ok(TuiPromptCommand::InvokeCommand("layout_main_horizontal"))
+                TuiPromptCommand::InvokeCommand("layout_main_horizontal")
             }
             Some("main-vertical" | "main_vertical") => {
-                Ok(TuiPromptCommand::InvokeCommand("layout_main_vertical"))
+                TuiPromptCommand::InvokeCommand("layout_main_vertical")
             }
-            Some("tiled") => Ok(TuiPromptCommand::InvokeCommand("layout_tiled")),
-            Some(other) => Err(format!("Unknown layout preset: {other}")),
-        }
+            Some("tiled") => TuiPromptCommand::InvokeCommand("layout_tiled"),
+            Some(other) => return Err(format!("Unknown layout preset: {other}")),
+        };
+        Ok(Self(command))
     }
+}
 
-    fn sync_panes(self, cmd: &str) -> Result<TuiPromptCommand, String> {
-        TuiPromptTokens::reject_target(self.0, cmd)?;
-        let pos = TuiPromptTokens::positional(self.0, &[]);
-        Self::sync_state(pos.first().map(String::as_str))
-    }
+struct TmuxSyncPanesCmd(TuiPromptCommand);
 
-    fn window_option(self, cmd: &str) -> Result<TuiPromptCommand, String> {
-        TuiPromptTokens::reject_target(self.0, cmd)?;
-        let pos = TuiPromptTokens::positional(self.0, &[]);
-        match pos.first().map(String::as_str) {
-            Some("synchronize-panes") => Self::sync_state(pos.get(1).map(String::as_str)),
-            _ => Err(format!("Unknown window option: {}", self.0.join(" "))),
-        }
-    }
+impl TryFrom<(&[String], &str, bool)> for TmuxSyncPanesCmd {
+    type Error = String;
 
-    fn sync_state(raw: Option<&str>) -> Result<TuiPromptCommand, String> {
+    fn try_from((args, cmd, window_option): (&[String], &str, bool)) -> Result<Self, String> {
+        TuiPromptTokens::reject_target(args, cmd)?;
+        let pos = TuiPromptTokens::positional(args, &[]);
+        let raw = if window_option {
+            match pos.first().map(String::as_str) {
+                Some("synchronize-panes") => pos.get(1).map(String::as_str),
+                _ => return Err(format!("Unknown window option: {}", args.join(" "))),
+            }
+        } else {
+            pos.first().map(String::as_str)
+        };
         let state = match raw {
             None => None,
             Some("on" | "true" | "1") => Some(true),
             Some("off" | "false" | "0") => Some(false),
             Some(other) => return Err(format!("Usage: :synchronize-panes [on|off] (got {other})")),
         };
-        Ok(TuiPromptCommand::SynchronizePanes { state })
+        Ok(Self(TuiPromptCommand::SynchronizePanes { state }))
     }
+}
 
-    fn set_option(self, cmd: &str) -> Result<TuiPromptCommand, String> {
-        TuiPromptTokens::reject_target(self.0, cmd)?;
-        let pos = TuiPromptTokens::positional(self.0, &[]);
+struct TmuxSetOptionCmd(TuiPromptCommand);
+
+impl TryFrom<(&[String], &str)> for TmuxSetOptionCmd {
+    type Error = String;
+
+    fn try_from((args, cmd): (&[String], &str)) -> Result<Self, String> {
+        TuiPromptTokens::reject_target(args, cmd)?;
+        let pos = TuiPromptTokens::positional(args, &[]);
         let Some((path, rest)) = pos.split_first() else {
             return Err("Usage: :set-option <path> <value>".into());
         };
         if rest.is_empty() {
             return Err("Usage: :set-option <path> <value>".into());
         }
-        Ok(TuiPromptCommand::SetOption {
+        Ok(Self(TuiPromptCommand::SetOption {
             path: path.clone(),
             value: rest.join(" "),
-        })
+        }))
     }
 }
 
-struct TmuxKeyArgs<'a>(&'a [String]);
+struct TmuxSendKeysCmd(TuiPromptCommand);
 
-impl TmuxKeyArgs<'_> {
-    fn send_keys(self, cmd: &str) -> Result<TuiPromptCommand, String> {
-        let args = self.0;
+impl TryFrom<(&[String], &str)> for TmuxSendKeysCmd {
+    type Error = String;
+
+    fn try_from((args, cmd): (&[String], &str)) -> Result<Self, String> {
         let (mut literal, mut hex, mut keys, mut idx, mut after_flags) =
             (false, false, Vec::new(), 0usize, false);
         while idx < args.len() {
@@ -188,11 +203,17 @@ impl TmuxKeyArgs<'_> {
         if literal && hex {
             return Err("Cannot combine -l and -H in :send-keys".into());
         }
-        Ok(TuiPromptCommand::SendKeys { keys, literal, hex })
+        Ok(Self(TuiPromptCommand::SendKeys { keys, literal, hex }))
     }
+}
 
-    fn paste_buffer(self) -> Result<TuiPromptCommand, String> {
-        let index = match TuiPromptTokens::flag_value(self.0, "-b") {
+struct TmuxPasteBufferCmd(TuiPromptCommand);
+
+impl TryFrom<&[String]> for TmuxPasteBufferCmd {
+    type Error = String;
+
+    fn try_from(args: &[String]) -> Result<Self, String> {
+        let index = match TuiPromptTokens::flag_value(args, "-b") {
             None => None,
             Some(value) => {
                 let trimmed = value.strip_prefix("buffer").unwrap_or(&value);
@@ -202,6 +223,6 @@ impl TmuxKeyArgs<'_> {
                 Some(parsed)
             }
         };
-        Ok(TuiPromptCommand::PasteBuffer { index })
+        Ok(Self(TuiPromptCommand::PasteBuffer { index }))
     }
 }

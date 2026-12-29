@@ -6,23 +6,27 @@ use vmux_layout::state::LayoutUiState;
 use crate::theme::Theme;
 use crate::world::Rect;
 
+use super::tree_picker::TabBarBadges;
 use super::{HitMap, SanitizedTerminalText};
 
-struct TabAlertLabel<'a>(&'a TabStripRow);
+struct TabAlertLabel {
+    label: String,
+    has_alert: bool,
+}
 
-impl TabAlertLabel<'_> {
-    fn format(self, index: usize) -> (String, bool) {
-        let clean = SanitizedTerminalText(&self.0.display_title).clean();
+impl From<(usize, &TabStripRow)> for TabAlertLabel {
+    fn from((index, row): (usize, &TabStripRow)) -> Self {
+        let clean = SanitizedTerminalText(&row.display_title).clean();
         let short = Theme::short_title(&clean, 22);
         let mut flags = String::new();
-        if !self.0.tab.is_active {
-            if self.0.tab.has_bell_unseen {
+        if !row.tab.is_active {
+            if row.tab.has_bell_unseen {
                 flags.push('!');
             }
-            if self.0.tab.has_activity_unseen {
+            if row.tab.has_activity_unseen {
                 flags.push('#');
             }
-            if self.0.tab.has_silence_unseen {
+            if row.tab.has_silence_unseen {
                 flags.push('~');
             }
         }
@@ -32,25 +36,35 @@ impl TabAlertLabel<'_> {
         } else {
             format!(" {} {short} ", index + 1)
         };
-        (label, has_alert)
+        Self { label, has_alert }
     }
 }
 
-pub(super) struct TabBarCanvas<'a> {
-    pub(super) out: &'a mut String,
-    pub(super) theme: Theme,
-}
+#[derive(Clone, Copy)]
+pub(super) struct TabBarPainted;
 
-impl TabBarCanvas<'_> {
-    pub(super) fn draw_tab_bar(
-        self,
-        rect: Rect,
-        ui: &LayoutUiState,
-        zoomed: bool,
-        synchronized: bool,
-        hits: &mut HitMap,
-    ) {
-        let theme = self.theme;
+impl
+    From<(
+        &mut String,
+        Theme,
+        Rect,
+        &LayoutUiState,
+        bool,
+        bool,
+        &mut HitMap,
+    )> for TabBarPainted
+{
+    fn from(
+        (out, theme, rect, ui, zoomed, synchronized, hits): (
+            &mut String,
+            Theme,
+            Rect,
+            &LayoutUiState,
+            bool,
+            bool,
+            &mut HitMap,
+        ),
+    ) -> Self {
         hits.tab_row = Some(rect.y);
         let p = theme.palette();
         let width = usize::from(rect.w);
@@ -58,7 +72,7 @@ impl TabBarCanvas<'_> {
         let mut parts = Vec::new();
         if let Some(strip) = &ui.tab_strip {
             for (index, row) in strip.tabs.iter().enumerate() {
-                let (label, has_alert) = TabAlertLabel(row).format(index);
+                let TabAlertLabel { label, has_alert } = TabAlertLabel::from((index, row));
                 let w = Theme::display_width(&label) as u16;
                 hits.tab_ranges
                     .push((cursor_x, cursor_x + w, row.tab.id.clone()));
@@ -81,7 +95,7 @@ impl TabBarCanvas<'_> {
             }
         }
         hits.new_tab_range = Some((cursor_x, cursor_x.saturating_add(3)));
-        let zoom = super::tree_picker::TabBarBadges {
+        let zoom = TabBarBadges {
             zoomed,
             synchronized,
             theme,
@@ -91,17 +105,27 @@ impl TabBarCanvas<'_> {
             &format!("{}{}{zoom}", parts.join(""), theme.muted(" + ")),
             width,
         );
-        let _ = write!(self.out, "\x1b[{};{}H{line}", rect.y, rect.x);
+        let _ = write!(out, "\x1b[{};{}H{line}", rect.y, rect.x);
+        Self
     }
+}
 
-    pub(super) fn draw_leader_overlay(self, cols: u16, rows: u16) {
-        let theme = self.theme;
+#[derive(Clone, Copy)]
+pub(super) struct LeaderOverlay {
+    pub(super) theme: Theme,
+    pub(super) cols: u16,
+    pub(super) rows: u16,
+}
+
+impl From<LeaderOverlay> for String {
+    fn from(overlay: LeaderOverlay) -> Self {
+        let theme = overlay.theme;
         let text = format!(
             " {}  {}",
             theme.fg_bold(theme.palette().gold, "leader"),
             theme.text(", settings · e files · %/\" split · ! break · Space layout · q panes · w tree · f find · s spaces · z zoom · d detach")
         );
-        let line = theme.header_row(&text, usize::from(cols));
-        let _ = write!(self.out, "\x1b[{rows};1H{line}");
+        let line = theme.header_row(&text, usize::from(overlay.cols));
+        format!("\x1b[{};1H{line}", overlay.rows)
     }
 }
