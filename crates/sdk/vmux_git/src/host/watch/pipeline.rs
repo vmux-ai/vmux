@@ -7,12 +7,11 @@ use std::time::Instant;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-#[cfg(feature = "ui")]
-use bevy_ecs::system::SystemParam;
-#[cfg(feature = "ui")]
-use vmux_ecs::PagePresented;
+use vmux_ecs::JobWake;
 use vmux_ecs::time::Deadline;
 use vmux_ecs::watch::{FileWatch, FileWatchBatch, FileWatchSet, WatchCoalesce, WatchMode};
+#[cfg(feature = "ui")]
+use vmux_ecs::{PagePresented, PageTransition};
 
 #[cfg(feature = "ui")]
 use super::super::job::RepositoryJob;
@@ -22,7 +21,7 @@ use super::super::job_runner::GitJob;
 use super::super::read::RepositoryRequestIdentity;
 use super::super::runtime::{GitTask, Runtime};
 #[cfg(feature = "ui")]
-use super::super::state::{GitRepositoryLoadRevision, GitState, GitStates};
+use super::super::state::{GitRepositoryLoadRevision, GitState};
 #[cfg(feature = "ui")]
 use super::super::status::{FileGit, GitStatusRefresh, STATUS_DEBOUNCE};
 #[cfg(feature = "ui")]
@@ -34,9 +33,21 @@ use super::{GitWatch, GitWatchOwners, WatchPhaseSet};
 
 pub(super) struct WatchPipelinePlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum WatchEventPhase {
+    Subscriptions,
+    Relevance,
+}
+
 impl Plugin for WatchPipelinePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
+            Update,
+            (WatchEventPhase::Subscriptions, WatchEventPhase::Relevance)
+                .chain()
+                .in_set(WatchPhaseSet::Events),
+        )
+        .add_systems(
             Update,
             reconcile_targets
                 .after(FileWatchSet::Receive)
@@ -49,23 +60,22 @@ impl Plugin for WatchPipelinePlugin {
                 sync_page_subscriptions.run_if(page_subscriptions_changed),
                 sync_retry_deadline,
                 drain,
-                start_relevance_tasks,
-                poll_relevance_tasks,
             )
                 .chain()
-                .in_set(WatchPhaseSet::Events),
+                .in_set(WatchEventPhase::Subscriptions),
         );
         #[cfg(not(feature = "ui"))]
         app.add_systems(
             Update,
-            (
-                sync_retry_deadline,
-                drain,
-                start_relevance_tasks,
-                poll_relevance_tasks,
-            )
+            (sync_retry_deadline, drain)
                 .chain()
-                .in_set(WatchPhaseSet::Events),
+                .in_set(WatchEventPhase::Subscriptions),
+        );
+        app.add_systems(
+            Update,
+            (start_relevance_tasks, poll_relevance_tasks)
+                .chain()
+                .in_set(WatchEventPhase::Relevance),
         );
     }
 }
@@ -83,42 +93,53 @@ struct GitWatchRelevanceTask {
 }
 
 #[cfg(feature = "ui")]
-#[derive(SystemParam)]
-struct GitWatchRefreshes<'w, 's> {
-    states: GitStates<'w, 's>,
-    files: Query<'w, 's, &'static mut FileGit>,
-    presented: Query<'w, 's, (), With<PagePresented>>,
-    transitioning: Query<'w, 's, (), With<vmux_ecs::PageTransition>>,
-    wake: Option<Res<'w, vmux_ecs::JobWake>>,
+struct RequestWatchRefresh {
+    entity: Entity,
+    refresh_catalogs: bool,
 }
 
 #[cfg(feature = "ui")]
-impl GitWatchRefreshes<'_, '_> {
-    fn active(&self, entity: Entity) -> bool {
-        self.presented.contains(entity) || self.transitioning.contains(entity)
-    }
+impl Command for RequestWatchRefresh {
+    type Out = ();
 
-    fn request(&mut self, entity: Entity, refresh_catalogs: bool, commands: &mut Commands) {
-        if self.states.contains(entity) {
-            if let Some((path, revision)) = self.states.mark_changed(entity) {
-                commands.spawn((
-                    GitJob::new(entity),
-                    RepositoryRequestIdentity::capture(Path::new(&path)),
-                    RepositoryJob {
-                        path: path.into(),
-                        refresh_catalogs,
-                        revision,
-                    },
-                ));
+    fn apply(self, world: &mut World) {
+        if let Some(mut state) = world.get_mut::<GitState>(self.entity) {
+            let nonce = state.snapshot.nonce.wrapping_add(1).max(1);
+            state.bypass_change_detection().snapshot.nonce = nonce;
+            let path = state.snapshot.workspace.clone();
+            if path.is_empty() {
+                return;
             }
-        } else if let Ok(mut file) = self.files.get_mut(entity) {
-            let refresh = GitStatusRefresh::from((
-                file.bypass_change_detection(),
-                STATUS_DEBOUNCE,
-                self.wake.as_deref().map(|wake| wake.0.clone()),
-                true,
+            let Some(mut revision) = world.get_mut::<GitRepositoryLoadRevision>(self.entity) else {
+                return;
+            };
+            revision.0 = revision.0.wrapping_add(1).max(1);
+            let revision = revision.0;
+            world.spawn((
+                GitJob::new(self.entity),
+                RepositoryRequestIdentity::capture(Path::new(&path)),
+                RepositoryJob {
+                    path: path.into(),
+                    refresh_catalogs: self.refresh_catalogs,
+                    revision,
+                },
             ));
-            commands.entity(entity).insert(refresh);
+        } else if world.get::<FileGit>(self.entity).is_some() {
+            let wake = world.get_resource::<JobWake>().map(|wake| wake.0.clone());
+            let refresh = {
+                let Some(mut file) = world.get_mut::<FileGit>(self.entity) else {
+                    return;
+                };
+                GitStatusRefresh::from((
+                    file.bypass_change_detection(),
+                    STATUS_DEBOUNCE,
+                    wake,
+                    true,
+                ))
+            };
+            if let Ok(mut entity) = world.get_entity_mut(self.entity) {
+                entity.insert(refresh);
+            }
         }
     }
 }
@@ -126,9 +147,9 @@ impl GitWatchRefreshes<'_, '_> {
 #[cfg(feature = "ui")]
 fn page_subscriptions_changed(
     presented: Query<(), Added<PagePresented>>,
-    transitions: Query<(), Added<vmux_ecs::PageTransition>>,
+    transitions: Query<(), Added<PageTransition>>,
     mut removed_presented: RemovedComponents<PagePresented>,
-    mut removed_transitions: RemovedComponents<vmux_ecs::PageTransition>,
+    mut removed_transitions: RemovedComponents<PageTransition>,
     mut removed_files: RemovedComponents<FileGit>,
     retry_deadlines: Query<&Deadline<SubscriptionRetryDeadline>, With<SubscriptionDeadline>>,
     mut expired_retries: RemovedComponents<Deadline<SubscriptionRetryDeadline>>,
@@ -152,7 +173,7 @@ fn sync_page_subscriptions(
         Entity,
         &mut GitState,
         Option<Ref<PagePresented>>,
-        Has<vmux_ecs::PageTransition>,
+        Has<PageTransition>,
         &mut GitRepositoryLoadRevision,
     )>,
     files: Query<(), With<FileGit>>,
@@ -325,7 +346,7 @@ fn drain(
     mut batches: PopulatedMessageReader<FileWatchBatch>,
     registrations: Query<(), With<TargetRegistration>>,
     mut repo_info: Single<&mut RepoInfoCache>,
-    #[cfg(feature = "ui")] mut refreshes: GitWatchRefreshes,
+    #[cfg(feature = "ui")] active: Query<(), Or<(With<PagePresented>, With<PageTransition>)>>,
     mut commands: Commands,
 ) {
     let Some(watch) = watch else {
@@ -365,7 +386,7 @@ fn drain(
     let mut relevance = GitWatchRelevanceBatch::default();
     #[cfg(feature = "ui")]
     for entity in owners.entities {
-        if !refreshes.active(entity) {
+        if !active.contains(entity) {
             continue;
         }
         let Some(subscription) = watch.subscriptions.get(&entity) else {
@@ -380,7 +401,10 @@ fn drain(
                     .targets
                     .iter()
                     .any(|target| changed.iter().any(|path| target.branches_changed(path)));
-            refreshes.request(entity, refresh_catalogs, &mut commands);
+            commands.queue(RequestWatchRefresh {
+                entity,
+                refresh_catalogs,
+            });
         } else {
             relevance.add_entity(entity, &subscription.targets, &changed);
         }
@@ -417,7 +441,7 @@ fn drain(
 fn start_relevance_tasks(
     pending: Populated<(Entity, &PendingGitWatchRelevance), Without<GitWatchRelevanceTask>>,
     runtime: Res<Runtime>,
-    wake: Option<Res<vmux_ecs::JobWake>>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let wake = wake.as_deref().map(|wake| wake.0.clone());
@@ -441,7 +465,7 @@ fn poll_relevance_tasks(
     mut tasks: Populated<(Entity, &mut GitWatchRelevanceTask)>,
     If(watch): If<NonSend<GitWatch>>,
     mut repo_info: Single<&mut RepoInfoCache>,
-    #[cfg(feature = "ui")] mut refreshes: GitWatchRefreshes,
+    #[cfg(feature = "ui")] active: Query<(), Or<(With<PagePresented>, With<PageTransition>)>>,
     mut commands: Commands,
 ) {
     for (task_entity, mut task) in &mut tasks {
@@ -452,7 +476,7 @@ fn poll_relevance_tasks(
         let output = output.unwrap_or_else(|_| task.fallback.clone());
         #[cfg(feature = "ui")]
         for (entity, roots) in output.entities {
-            let current = refreshes.active(entity)
+            let current = active.contains(entity)
                 && watch
                     .subscriptions
                     .get(&entity)
@@ -462,7 +486,10 @@ fn poll_relevance_tasks(
                         })
                     });
             if current {
-                refreshes.request(entity, false, &mut commands);
+                commands.queue(RequestWatchRefresh {
+                    entity,
+                    refresh_catalogs: false,
+                });
             }
         }
         let repo_info = repo_info.bypass_change_detection();

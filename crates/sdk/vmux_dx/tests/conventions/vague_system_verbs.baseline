@@ -65,10 +65,6 @@ crates/sdk/vmux_ecs/src/feedback/undo_bridge.rs|dispatch_action
 crates/sdk/vmux_ecs/src/watch_runtime/pipeline.rs|process_events
 crates/sdk/vmux_feature/src/command/menu/plugin.rs|dispatch_selection
 crates/sdk/vmux_flag/src/sync.rs|dispatch_reload
-crates/sdk/vmux_git/src/host/controller/keyboard.rs|dispatch_branch_key
-crates/sdk/vmux_git/src/host/controller/keyboard.rs|dispatch_file_key
-crates/sdk/vmux_git/src/host/controller/keyboard.rs|dispatch_history_key
-crates/sdk/vmux_git/src/host/status/scheduler.rs|dispatch_requests
 crates/sdk/vmux_inspect/src/trace.rs|handle_control
 crates/sdk/vmux_inspect/src/trace.rs|handle_queries
 crates/sdk/vmux_query/src/infinite/systems.rs|dispatch_initial

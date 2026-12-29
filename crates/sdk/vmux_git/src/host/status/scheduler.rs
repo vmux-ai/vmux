@@ -18,24 +18,39 @@ use crate::DiffSource;
 
 pub(super) struct StatusSchedulerPlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum StatusRefreshPhase {
+    Schedule,
+    Poll,
+    Collect,
+}
+
 impl Plugin for StatusSchedulerPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(file_added)
             .add_observer(start_refreshes)
-            .add_systems(
+            .configure_sets(
                 Update,
                 (
-                    refresh_changed_sources,
-                    bevy_ecs::schedule::ApplyDeferred,
-                    poll_refreshes,
-                    cancel_stale_tasks,
-                    bevy_ecs::schedule::ApplyDeferred,
-                    poll_tasks,
+                    StatusRefreshPhase::Schedule,
+                    StatusRefreshPhase::Poll,
+                    StatusRefreshPhase::Collect,
                 )
                     .chain()
                     .in_set(StatusSet::Refresh),
             )
-            .add_systems(Update, dispatch_requests.in_set(StatusSet::Dispatch));
+            .add_systems(
+                Update,
+                refresh_changed_sources.in_set(StatusRefreshPhase::Schedule),
+            )
+            .add_systems(
+                Update,
+                (poll_refreshes, cancel_stale_tasks)
+                    .chain()
+                    .in_set(StatusRefreshPhase::Poll),
+            )
+            .add_systems(Update, poll_tasks.in_set(StatusRefreshPhase::Collect))
+            .add_systems(Update, submit_requests.in_set(StatusSet::Dispatch));
         if app
             .world_mut()
             .query_filtered::<Entity, With<GitStatusScheduler>>()
@@ -371,13 +386,14 @@ fn poll_tasks(
     }
 }
 
-type OrphanedGitStatusFilter = (
-    Or<(With<GitStatusRefresh>, With<PendingGitStatus>)>,
-    Without<FileGit>,
-);
-
 fn cancel_stale_tasks(
-    refreshes: Query<Entity, OrphanedGitStatusFilter>,
+    refreshes: Query<
+        Entity,
+        (
+            Or<(With<GitStatusRefresh>, With<PendingGitStatus>)>,
+            Without<FileGit>,
+        ),
+    >,
     tasks: Query<(Entity, &GitStatusTask)>,
     files: Query<&FileGit>,
     mut commands: Commands,
@@ -399,7 +415,7 @@ fn cancel_stale_tasks(
     }
 }
 
-fn dispatch_requests(
+fn submit_requests(
     pending: Query<(Entity, &PendingGitStatus)>,
     tasks: Query<&GitStatusTask>,
     wake: Option<Res<vmux_ecs::JobWake>>,

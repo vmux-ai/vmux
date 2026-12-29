@@ -12,7 +12,10 @@ use super::super::job_runner::GitJob;
 use super::super::repository::{DiffSource as CachedDiffSource, Repository};
 use super::super::state::{GitDiffRevealRanges, GitState};
 use super::super::status::{FileGit, FileGitDiffProjected};
-use super::{BranchDiffCursor, BranchDiffs, DiffSource};
+use super::{
+    BranchDiffContinuation, BranchDiffContinuationOf, BranchDiffCursor, BranchDiffPriority,
+    DiffSource,
+};
 
 pub(super) struct DiffRequestsPlugin;
 
@@ -246,13 +249,16 @@ fn load_next(
         &mut GitDiffQuery,
         Option<&mut PrefetchBudget>,
         Option<&PendingGitDiffSeek>,
+        Option<&mut BranchDiffCursor>,
+        Option<&mut BranchDiffPriority>,
     )>,
     sources: Query<&DiffSource>,
-    mut branch_diffs: BranchDiffs,
+    continuations: Query<(Entity, &BranchDiffContinuationOf, &BranchDiffContinuation)>,
     mut commands: Commands,
 ) {
     let entity = trigger.event().page;
-    let Ok((state, mut query, budget, pending)) = pages.get_mut(entity) else {
+    let Ok((state, mut query, budget, pending, mut cursor, mut priority)) = pages.get_mut(entity)
+    else {
         return;
     };
     let Some(viewport) = state.snapshot.diff_viewport.as_ref() else {
@@ -287,7 +293,16 @@ fn load_next(
         }
     }
     query.loading = true;
-    let job = branch_diffs.next_job(entity, &query, loaded, content, &mut commands);
+    let job = DiffJob::from((
+        entity,
+        &*query,
+        cursor.as_deref_mut(),
+        priority.as_deref_mut(),
+        &continuations,
+        loaded,
+        content,
+        &mut commands,
+    ));
     commands.spawn((
         GitJob::new(entity),
         GitForegroundRead,

@@ -11,7 +11,7 @@ use super::super::controller::{
     GitCommitResultSequence, LocationCursor, PendingBranchCheckout, SelectionRevealRevision,
 };
 use super::super::diff::{
-    BranchDiffCursor, BranchDiffPriority, BranchDiffs, GitBranchFilesQuery, GitDiffQuery,
+    BranchDiffCursor, BranchDiffPriority, GitBranchFilesQuery, GitDiffQuery, ParkBranchDiff,
     PendingGitDiff, PendingGitDiffSeek, PrefetchBudget,
 };
 use super::super::directory::GitDirectoryNavigation;
@@ -215,7 +215,6 @@ fn cache_removed_page(
         Option<&GitBranchFilesQuery>,
         Option<&PrefetchBudget>,
     )>,
-    branch_diffs: BranchDiffs,
     jobs: Query<(
         Entity,
         &GitJob,
@@ -256,7 +255,10 @@ fn cache_removed_page(
             }
             let retained_id = retained.id();
             if retain_diff && diff.is_some() {
-                branch_diffs.park_to(owner, retained_id, &mut commands);
+                commands.queue(ParkBranchDiff {
+                    from: owner,
+                    to: retained_id,
+                });
             }
         }
     }

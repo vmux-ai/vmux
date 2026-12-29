@@ -10,20 +10,32 @@ use super::{ControllerSet, GitCommitResultSequence, GitPageController, LocationC
 
 pub(super) struct ReconcilePlugin;
 
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ReconcilePhase {
+    State,
+    Settle,
+}
+
 impl Plugin for ReconcilePlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(reset_location)
-            .add_systems(
+            .configure_sets(
                 Update,
-                (
-                    reconcile,
-                    apply_location,
-                    select_default,
-                    settle_commit,
-                    sync_url,
-                )
+                (ReconcilePhase::State, ReconcilePhase::Settle)
                     .chain()
                     .in_set(ControllerSet::Reconcile),
+            )
+            .add_systems(
+                Update,
+                (reconcile, apply_location, select_default)
+                    .chain()
+                    .in_set(ReconcilePhase::State),
+            )
+            .add_systems(
+                Update,
+                (settle_commit, sync_url)
+                    .chain()
+                    .in_set(ReconcilePhase::Settle),
             )
             .add_systems(Update, operations.in_set(ControllerSet::Operations));
     }
@@ -64,12 +76,6 @@ fn reset_location(event: On<Add<GitState>>, mut commands: Commands) {
         .entity(event.event_target())
         .insert(LocationCursor::default());
 }
-
-type ChangedOperationPage = Or<(
-    Changed<GitState>,
-    Changed<GitRepositoryRevision>,
-    Changed<PageControllerState>,
-)>;
 
 fn reconcile(
     mut pages: Query<
@@ -204,7 +210,11 @@ fn operations(
             Ref<GitRepositoryRevision>,
             &mut PageControllerState,
         ),
-        ChangedOperationPage,
+        Or<(
+            Changed<GitState>,
+            Changed<GitRepositoryRevision>,
+            Changed<PageControllerState>,
+        )>,
     >,
 ) {
     for (state, _, mut controller) in &mut pages {

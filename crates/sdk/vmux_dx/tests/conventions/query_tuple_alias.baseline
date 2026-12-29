@@ -98,16 +98,8 @@ crates/sdk/vmux_dx/src/tooling.rs|AdvanceResultRow
 crates/sdk/vmux_dx/src/tui/live.rs|StepRow
 crates/sdk/vmux_ecs/src/operation.rs|SupersedeEntryRow
 crates/sdk/vmux_ecs/src/watch_runtime.rs|WatchRow
-crates/sdk/vmux_git/src/host/controller/reconcile.rs|ChangedOperationPage
-crates/sdk/vmux_git/src/host/directory/tasks.rs|InactiveDirectoryTaskFilter
-crates/sdk/vmux_git/src/host/status/scheduler.rs|OrphanedGitStatusFilter
-crates/sdk/vmux_git/src/host/watch/info_maintenance.rs|ActivatedOwner
-crates/sdk/vmux_git/src/host/watch/info_maintenance.rs|ActiveOwner
 crates/sdk/vmux_git/src/worktree/checkout/io.rs|BlockingResultData
-crates/sdk/vmux_git/src/worktree/checkout/io.rs|BlockingResultFilter
 crates/sdk/vmux_git/src/worktree/checkout/io.rs|PendingIoData
-crates/sdk/vmux_git/src/worktree/checkout/io.rs|PendingIoFilter
-crates/sdk/vmux_git/src/worktree/checkout/lease.rs|LeaseRow
 crates/sdk/vmux_lsp/src/catalog_runtime.rs|OutcomeFilter
 crates/sdk/vmux_lsp/src/document.rs|OpenDocumentRow
 crates/sdk/vmux_lsp/src/inventory.rs|OutcomeFilter

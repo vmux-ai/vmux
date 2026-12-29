@@ -1,5 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryFilter;
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{BlockingTaskFailed, BlockingTaskRunning};
 
@@ -27,8 +28,15 @@ impl Plugin for IoPlugin {
 
 pub type BlockingResultData<O> = (Option<&'static O>, Option<&'static BlockingTaskFailed<O>>);
 
-pub type BlockingResultFilter<O> = Or<(With<O>, With<BlockingTaskFailed<O>>)>;
+#[derive(QueryFilter)]
+pub struct BlockingResultFilter<O: Component> {
+    _filter: Or<(With<O>, With<BlockingTaskFailed<O>>)>,
+}
 
 pub(super) type PendingIoData<In> = (Entity, &'static In, &'static OperationState);
 
-pub(super) type PendingIoFilter<Out> = (With<Operation>, Without<BlockingTaskRunning<Out>>);
+#[derive(QueryFilter)]
+pub(super) struct PendingIoFilter<Out: Component> {
+    _operation: With<Operation>,
+    _not_running: Without<BlockingTaskRunning<Out>>,
+}

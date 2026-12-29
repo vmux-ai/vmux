@@ -4,10 +4,11 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::Cwd;
 
 use super::{
-    BlockingResultData, BlockingResultFilter, BranchCreated, Canonicalize, CanonicalizeOutcome,
-    Destination, Effects, Existing, Failure, Generated, Inspect, InspectOutcome, Job, LocalBranch,
-    PathAttempt, Phase, Progress, PrunedRegistration, RecoveryRegistration, Registration,
-    RequestedBranch, RestoreMissing, Restored, StorageDirectory, TargetPathSet, io, lease,
+    AbortRequested, BlockingResultData, BlockingResultFilter, BranchCreated, Canonicalize,
+    CanonicalizeOutcome, Destination, Existing, FailStep, Failure, FinishStep, Generated, Inspect,
+    InspectOutcome, Job, LocalBranch, PathAttempt, Phase, Progress, PrunedRegistration,
+    RecoveryRegistration, Registration, RequestedBranch, RestoreMissing, Restored, StartIo,
+    StorageDirectory, TargetPathSet, io, lease,
 };
 use crate::worktree::WorktreeName;
 
@@ -42,7 +43,7 @@ fn choose_path(
     registrations: Query<(&Cwd, &ChildOf), With<Registration>>,
     branches: Query<(&CheckedOutBranch, &ChildOf), With<LocalBranch>>,
     leases: Query<lease::LeaseRow, With<lease::Checkout>>,
-    mut effects: Effects,
+    mut commands: Commands,
 ) {
     for (operation, storage, progress, attempt, hint, branch, generated) in &operations {
         if progress.0 != Phase::ChoosePath {
@@ -88,7 +89,7 @@ fn choose_path(
             }
             break (path, branch);
         };
-        effects.commands.entity(operation).insert((
+        commands.entity(operation).insert((
             PathAttempt(candidate),
             Destination(path),
             RequestedBranch(branch),
@@ -110,7 +111,8 @@ fn inspect_destination(
         Has<PrunedRegistration>,
     )>,
     completed: Query<BlockingResultData<InspectOutcome>, BlockingResultFilter<InspectOutcome>>,
-    mut effects: Effects,
+    stopped: Query<(), Or<(With<AbortRequested>, With<Failure>)>>,
+    mut commands: Commands,
 ) {
     for (operation, destination, progress, job, attempt, existing, restored, created, pruned) in
         &operations
@@ -119,11 +121,10 @@ fn inspect_destination(
             continue;
         }
         let Some(job) = job else {
-            if effects.stopped.contains(operation) {
+            if stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request_io(operation, Inspect(destination.0.clone()));
-            effects.commands.entity(operation).insert(Job(task));
+            commands.queue(StartIo(operation, Inspect(destination.0.clone())));
             continue;
         };
         let Ok((outcome, failed)) = completed.get(job.0) else {
@@ -133,34 +134,40 @@ fn inspect_destination(
             (Some(InspectOutcome(Ok(Some(metadata)))), _)
                 if (metadata.is_dir() || metadata.is_symlink()) && (existing || restored) =>
             {
-                effects.commands.entity(operation).insert(Existing);
-                effects.finish(operation, job.0, Phase::CanonicalDestination);
+                commands.entity(operation).insert(Existing);
+                commands.queue(FinishStep(operation, job.0, Phase::CanonicalDestination));
             }
             (Some(InspectOutcome(Ok(Some(_)))), _) if !existing && !restored && !created => {
                 let next = attempt.map_or(1, |attempt| attempt.0 + 1);
-                effects.commands.entity(operation).insert(PathAttempt(next));
-                effects.finish(operation, job.0, Phase::ChoosePath);
+                commands.entity(operation).insert(PathAttempt(next));
+                commands.queue(FinishStep(operation, job.0, Phase::ChoosePath));
             }
-            (Some(InspectOutcome(Ok(Some(_)))), _) => effects.fail(
+            (Some(InspectOutcome(Ok(Some(_)))), _) => commands.queue(FailStep(
                 operation,
                 job.0,
                 "worktree destination already exists or is not a directory".into(),
-            ),
+            )),
             (Some(InspectOutcome(Ok(None))), _) if existing && !pruned => {
-                effects.finish(operation, job.0, Phase::PruneRegistration)
+                commands.queue(FinishStep(operation, job.0, Phase::PruneRegistration));
             }
-            (Some(InspectOutcome(Ok(None))), _) if existing => effects.fail(
+            (Some(InspectOutcome(Ok(None))), _) if existing => commands.queue(FailStep(
                 operation,
                 job.0,
                 "branch is registered to a missing worktree".into(),
-            ),
+            )),
             (Some(InspectOutcome(Ok(None))), _) if restored => {
-                effects.commands.entity(operation).insert(RestoreMissing);
-                effects.finish(operation, job.0, Phase::Storage);
+                commands.entity(operation).insert(RestoreMissing);
+                commands.queue(FinishStep(operation, job.0, Phase::Storage));
             }
-            (Some(InspectOutcome(Ok(None))), _) => effects.finish(operation, job.0, Phase::Claim),
-            (Some(InspectOutcome(Err(error))), _) => effects.fail(operation, job.0, error.clone()),
-            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (Some(InspectOutcome(Ok(None))), _) => {
+                commands.queue(FinishStep(operation, job.0, Phase::Claim));
+            }
+            (Some(InspectOutcome(Err(error))), _) => {
+                commands.queue(FailStep(operation, job.0, error.clone()));
+            }
+            (None, Some(failed)) => {
+                commands.queue(FailStep(operation, job.0, failed.error.to_string()));
+            }
             (None, None) => {}
         }
     }
@@ -172,18 +179,18 @@ fn canonical_destination(
         BlockingResultData<CanonicalizeOutcome>,
         BlockingResultFilter<CanonicalizeOutcome>,
     >,
-    mut effects: Effects,
+    stopped: Query<(), Or<(With<AbortRequested>, With<Failure>)>>,
+    mut commands: Commands,
 ) {
     for (operation, destination, progress, job) in &operations {
         if progress.0 != Phase::CanonicalDestination {
             continue;
         }
         let Some(job) = job else {
-            if effects.stopped.contains(operation) {
+            if stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request_io(operation, Canonicalize(destination.0.clone()));
-            effects.commands.entity(operation).insert(Job(task));
+            commands.queue(StartIo(operation, Canonicalize(destination.0.clone())));
             continue;
         };
         let Ok((outcome, failed)) = completed.get(job.0) else {
@@ -191,16 +198,15 @@ fn canonical_destination(
         };
         match (outcome, failed) {
             (Some(CanonicalizeOutcome(Ok(path))), _) => {
-                effects
-                    .commands
-                    .entity(operation)
-                    .insert(Destination(path.clone()));
-                effects.finish(operation, job.0, Phase::Claim);
+                commands.entity(operation).insert(Destination(path.clone()));
+                commands.queue(FinishStep(operation, job.0, Phase::Claim));
             }
             (Some(CanonicalizeOutcome(Err(error))), _) => {
-                effects.fail(operation, job.0, error.clone())
+                commands.queue(FailStep(operation, job.0, error.clone()));
             }
-            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, Some(failed)) => {
+                commands.queue(FailStep(operation, job.0, failed.error.to_string()));
+            }
             (None, None) => {}
         }
     }
@@ -222,7 +228,8 @@ fn normalize_recovery(
         BlockingResultData<io::CanonicalParentOutcome>,
         BlockingResultFilter<io::CanonicalParentOutcome>,
     >,
-    mut effects: Effects,
+    stopped: Query<(), Or<(With<AbortRequested>, With<Failure>)>>,
+    mut commands: Commands,
 ) {
     for (operation, destination, storage, expected, progress, job, pruned, authorized) in
         &operations
@@ -231,18 +238,20 @@ fn normalize_recovery(
             continue;
         }
         let Some(job) = job else {
-            if effects.stopped.contains(operation) {
+            if stopped.contains(operation) {
                 continue;
             }
             if !destination.0.is_absolute() {
-                effects.commands.entity(operation).insert((
+                commands.entity(operation).insert((
                     Failure("managed worktree path must be absolute".into()),
                     Progress(Phase::Complete),
                 ));
                 continue;
             }
-            let task = effects.request_io(operation, io::CanonicalParent(destination.0.clone()));
-            effects.commands.entity(operation).insert(Job(task));
+            commands.queue(StartIo(
+                operation,
+                io::CanonicalParent(destination.0.clone()),
+            ));
             continue;
         };
         let Ok((outcome, failed)) = completed.get(job.0) else {
@@ -251,11 +260,11 @@ fn normalize_recovery(
         let path = match (outcome, failed) {
             (Some(io::CanonicalParentOutcome(Ok(path))), _) => path,
             (Some(io::CanonicalParentOutcome(Err(error))), _) => {
-                effects.fail(operation, job.0, error.clone());
+                commands.queue(FailStep(operation, job.0, error.clone()));
                 continue;
             }
             (None, Some(failed)) => {
-                effects.fail(operation, job.0, failed.error.to_string());
+                commands.queue(FailStep(operation, job.0, failed.error.to_string()));
                 continue;
             }
             (None, None) => continue,
@@ -268,31 +277,28 @@ fn normalize_recovery(
             Some((seen, Some(branch), _))
                 if seen.0 == *path && branch.0 == expected.0 && !pruned =>
             {
-                effects.commands.entity(operation).insert((
+                commands.entity(operation).insert((
                     Destination(path.clone()),
                     RecoveryRegistration(path.clone()),
                 ));
-                effects.finish(operation, job.0, Phase::PruneRegistration);
+                commands.queue(FinishStep(operation, job.0, Phase::PruneRegistration));
             }
-            Some(_) => effects.fail(
+            Some(_) => commands.queue(FailStep(
                 operation,
                 job.0,
                 "worktree registration does not allow recovery at this path".into(),
-            ),
+            )),
             None if path.parent() == Some(storage.0.as_path())
                 || authorized.is_some_and(|authorized| authorized.0 == *path) =>
             {
-                effects
-                    .commands
-                    .entity(operation)
-                    .insert(Destination(path.clone()));
-                effects.finish(operation, job.0, Phase::Claim);
+                commands.entity(operation).insert(Destination(path.clone()));
+                commands.queue(FinishStep(operation, job.0, Phase::Claim));
             }
-            None => effects.fail(
+            None => commands.queue(FailStep(
                 operation,
                 job.0,
                 "managed worktree path escapes its repository storage directory".into(),
-            ),
+            )),
         }
     }
 }

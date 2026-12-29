@@ -38,24 +38,39 @@ mod identity;
 pub(super) struct ReadPlugin;
 
 #[cfg(feature = "ui")]
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ReadPhase {
+    Discover,
+    Deliver,
+    Maintain,
+}
+
+#[cfg(feature = "ui")]
 impl Plugin for ReadPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(request).add_systems(
-            Update,
-            (
-                poll_discovery,
-                join,
-                poll_reads,
-                distribute,
-                finish_retired,
-                refresh_aliases,
-                evict,
+        app.add_observer(request)
+            .configure_sets(
+                Update,
+                (ReadPhase::Discover, ReadPhase::Deliver, ReadPhase::Maintain)
+                    .chain()
+                    .in_set(ReadSet)
+                    .in_set(super::GitUpdateSet::Jobs)
+                    .after(RetirementSet),
             )
-                .chain()
-                .in_set(ReadSet)
-                .in_set(super::GitUpdateSet::Jobs)
-                .after(RetirementSet),
-        );
+            .add_systems(
+                Update,
+                (poll_discovery, join).chain().in_set(ReadPhase::Discover),
+            )
+            .add_systems(
+                Update,
+                (poll_reads, distribute).chain().in_set(ReadPhase::Deliver),
+            )
+            .add_systems(
+                Update,
+                (finish_retired, refresh_aliases, evict)
+                    .chain()
+                    .in_set(ReadPhase::Maintain),
+            );
     }
 }
 

@@ -1,12 +1,12 @@
 use std::fs::File;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use super::CheckoutInfo;
 use super::TabWorktreeActivation;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use sha2::{Digest, Sha256};
 use vmux_ecs::OperationBundle;
 use vmux_ecs::time::{Clock, Deadline};
@@ -341,62 +341,94 @@ impl Phase {
     }
 }
 
-#[derive(SystemParam)]
-struct Effects<'w, 's> {
-    commands: Commands<'w, 's>,
-    clock: Res<'w, Clock>,
-    stopped: Query<'w, 's, (), Or<(With<AbortRequested>, With<Failure>)>>,
-    failures: Query<'w, 's, &'static Failure>,
+struct PauseRetry(Entity);
+
+impl Command for PauseRetry {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let deadline = RetryDeadline::after(world.resource::<Clock>(), Duration::from_millis(20));
+        if let Ok(mut entity) = world.get_entity_mut(self.0) {
+            entity.remove::<RetryReady>().insert(deadline);
+        }
+    }
 }
 
-impl Effects<'_, '_> {
-    fn pause_retry(&mut self, owner: Entity) {
-        let deadline = RetryDeadline::after(&self.clock, std::time::Duration::from_millis(20));
-        self.commands
-            .entity(owner)
-            .remove::<RetryReady>()
-            .insert(deadline);
-    }
+struct StartIo<C>(Entity, C);
 
-    fn request_io<C: Component>(&mut self, owner: Entity, request: C) -> Entity {
-        self.commands
+impl<C: Component> Command for StartIo<C> {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        if world.get_entity(self.0).is_err() {
+            return;
+        }
+        let task = world
             .spawn((
                 Name::new("Managed checkout IO"),
                 vmux_ecs::Active,
                 OperationBundle::try_new("managed-checkout-io").expect("fixed checkout IO kind"),
-                request,
-                ChildOf(owner),
+                self.1,
+                ChildOf(self.0),
             ))
-            .id()
-    }
-
-    fn finish(&mut self, owner: Entity, job: Entity, next: Phase) {
-        self.commands.entity(job).try_despawn();
-        self.commands
-            .entity(owner)
-            .remove::<Job>()
-            .insert(Progress(next));
-    }
-
-    fn fail(&mut self, owner: Entity, job: Entity, error: String) {
-        let error = match self.failures.get(owner) {
-            Ok(previous) => format!("{}; {error}", previous.0),
-            Err(_) => error,
-        };
-        self.commands.entity(job).try_despawn();
-        self.commands
-            .entity(owner)
-            .remove::<Job>()
-            .insert((Failure(error), Progress(Phase::Complete)));
-    }
-
-    fn retain(&mut self, owner: Entity, job: Option<Entity>, reason: String) {
-        if let Some(job) = job {
-            self.commands.entity(job).try_despawn();
+            .id();
+        if let Ok(mut entity) = world.get_entity_mut(self.0) {
+            entity.insert(Job(task));
         }
-        self.commands
-            .entity(owner)
-            .remove::<Job>()
-            .insert((RetainedReason(reason), Progress(Phase::Retained)));
+    }
+}
+
+struct FinishStep(Entity, Entity, Phase);
+
+impl Command for FinishStep {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        if let Ok(entity) = world.get_entity_mut(self.1) {
+            entity.despawn();
+        }
+        if let Ok(mut entity) = world.get_entity_mut(self.0) {
+            entity.remove::<Job>().insert(Progress(self.2));
+        }
+    }
+}
+
+struct FailStep(Entity, Entity, String);
+
+impl Command for FailStep {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let error = match world.get::<Failure>(self.0) {
+            Some(previous) => format!("{}; {}", previous.0, self.2),
+            None => self.2,
+        };
+        if let Ok(entity) = world.get_entity_mut(self.1) {
+            entity.despawn();
+        }
+        if let Ok(mut entity) = world.get_entity_mut(self.0) {
+            entity
+                .remove::<Job>()
+                .insert((Failure(error), Progress(Phase::Complete)));
+        }
+    }
+}
+
+struct RetainStep(Entity, Option<Entity>, String);
+
+impl Command for RetainStep {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        if let Some(job) = self.1
+            && let Ok(entity) = world.get_entity_mut(job)
+        {
+            entity.despawn();
+        }
+        if let Ok(mut entity) = world.get_entity_mut(self.0) {
+            entity
+                .remove::<Job>()
+                .insert((RetainedReason(self.2), Progress(Phase::Retained)));
+        }
     }
 }

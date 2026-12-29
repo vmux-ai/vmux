@@ -5,9 +5,9 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 
 use super::{
-    BaseAttempt, BaseRef, BaseRefSet, BlockingResultData, BlockingResultFilter, ConfiguredBase,
-    DefaultBase, Effects, Job, Phase, Progress, RepositoryGuard, RepositoryIdentity, RunCommand,
-    RunCommandOutcome, SourceBranch,
+    AbortRequested, BaseAttempt, BaseRef, BaseRefSet, BlockingResultData, BlockingResultFilter,
+    ConfiguredBase, DefaultBase, Failure, FinishStep, Job, Phase, Progress, RepositoryGuard,
+    RepositoryIdentity, RunCommand, RunCommandOutcome, SourceBranch, StartIo,
 };
 
 pub(super) struct BaseRefPlugin;
@@ -40,25 +40,25 @@ fn base_remote(
         BlockingResultData<RunCommandOutcome>,
         BlockingResultFilter<RunCommandOutcome>,
     >,
-    mut effects: Effects,
+    stopped: Query<(), Or<(With<AbortRequested>, With<Failure>)>>,
+    mut commands: Commands,
 ) {
     for (operation, repository, guard, progress, job) in &operations {
         if progress.0 != Phase::DefaultBase {
             continue;
         }
         let Some(job) = job else {
-            if effects.stopped.contains(operation) {
+            if stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request_io(
+            commands.queue(StartIo(
                 operation,
                 RunCommand(WorktreeCommand {
                     directory: repository.0.root.clone(),
                     arguments: vec!["symbolic-ref".into(), "refs/remotes/origin/HEAD".into()],
                     guard: Some(Arc::clone(&guard.0)),
                 }),
-            );
-            effects.commands.entity(operation).insert(Job(task));
+            ));
             continue;
         };
         let Ok((outcome, _failed)) = completed.get(job.0) else {
@@ -66,15 +66,14 @@ fn base_remote(
         };
         match outcome {
             Some(RunCommandOutcome(Ok((reference, _, true)))) if !reference.trim().is_empty() => {
-                effects
-                    .commands
+                commands
                     .entity(operation)
                     .insert(DefaultBase(reference.trim().to_string()));
-                effects.finish(operation, job.0, Phase::BaseConfiguration);
+                commands.queue(FinishStep(operation, job.0, Phase::BaseConfiguration));
             }
             _ => {
-                effects.commands.entity(operation).insert(BaseAttempt(0));
-                effects.finish(operation, job.0, Phase::BaseCandidates);
+                commands.entity(operation).insert(BaseAttempt(0));
+                commands.queue(FinishStep(operation, job.0, Phase::BaseCandidates));
             }
         }
     }
@@ -93,7 +92,8 @@ fn base_candidates(
         BlockingResultData<RunCommandOutcome>,
         BlockingResultFilter<RunCommandOutcome>,
     >,
-    mut effects: Effects,
+    stopped: Query<(), Or<(With<AbortRequested>, With<Failure>)>>,
+    mut commands: Commands,
 ) {
     for (operation, repository, guard, attempt, progress, job) in &operations {
         if progress.0 != Phase::BaseCandidates {
@@ -105,7 +105,7 @@ fn base_candidates(
             2 => "refs/heads/main",
             3 => "refs/heads/master",
             _ => {
-                effects.commands.entity(operation).insert((
+                commands.entity(operation).insert((
                     DefaultBase(String::new()),
                     Progress(Phase::BaseConfiguration),
                 ));
@@ -113,10 +113,10 @@ fn base_candidates(
             }
         };
         let Some(job) = job else {
-            if effects.stopped.contains(operation) {
+            if stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request_io(
+            commands.queue(StartIo(
                 operation,
                 RunCommand(WorktreeCommand {
                     directory: repository.0.root.clone(),
@@ -128,8 +128,7 @@ fn base_candidates(
                     ],
                     guard: Some(Arc::clone(&guard.0)),
                 }),
-            );
-            effects.commands.entity(operation).insert(Job(task));
+            ));
             continue;
         };
         let Ok((outcome, _failed)) = completed.get(job.0) else {
@@ -137,18 +136,16 @@ fn base_candidates(
         };
         match outcome {
             Some(RunCommandOutcome(Ok((_, _, true)))) => {
-                effects
-                    .commands
+                commands
                     .entity(operation)
                     .insert(DefaultBase(candidate.into()));
-                effects.finish(operation, job.0, Phase::BaseConfiguration);
+                commands.queue(FinishStep(operation, job.0, Phase::BaseConfiguration));
             }
             _ => {
-                effects
-                    .commands
+                commands
                     .entity(operation)
                     .insert(BaseAttempt(attempt.0 + 1));
-                effects.finish(operation, job.0, Phase::BaseCandidates);
+                commands.queue(FinishStep(operation, job.0, Phase::BaseCandidates));
             }
         }
     }
@@ -168,24 +165,24 @@ fn base_configuration(
         BlockingResultData<RunCommandOutcome>,
         BlockingResultFilter<RunCommandOutcome>,
     >,
-    mut effects: Effects,
+    stopped: Query<(), Or<(With<AbortRequested>, With<Failure>)>>,
+    mut commands: Commands,
 ) {
     for (operation, repository, guard, default, branch, progress, job) in &operations {
         if progress.0 != Phase::BaseConfiguration {
             continue;
         }
         let Some(branch) = branch else {
-            effects
-                .commands
+            commands
                 .entity(operation)
                 .insert((BaseRef::native(&default.0), Progress(Phase::Registrations)));
             continue;
         };
         let Some(job) = job else {
-            if effects.stopped.contains(operation) {
+            if stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request_io(
+            commands.queue(StartIo(
                 operation,
                 RunCommand(WorktreeCommand {
                     directory: repository.0.root.clone(),
@@ -196,8 +193,7 @@ fn base_configuration(
                     ],
                     guard: Some(Arc::clone(&guard.0)),
                 }),
-            );
-            effects.commands.entity(operation).insert(Job(task));
+            ));
             continue;
         };
         let Ok((outcome, _failed)) = completed.get(job.0) else {
@@ -205,18 +201,16 @@ fn base_configuration(
         };
         match outcome {
             Some(RunCommandOutcome(Ok((reference, _, true)))) if !reference.trim().is_empty() => {
-                effects
-                    .commands
+                commands
                     .entity(operation)
                     .insert(ConfiguredBase(reference.trim().to_string()));
-                effects.finish(operation, job.0, Phase::VerifyBase);
+                commands.queue(FinishStep(operation, job.0, Phase::VerifyBase));
             }
             _ => {
-                effects
-                    .commands
+                commands
                     .entity(operation)
                     .insert(BaseRef::native(&default.0));
-                effects.finish(operation, job.0, Phase::Registrations);
+                commands.queue(FinishStep(operation, job.0, Phase::Registrations));
             }
         }
     }
@@ -236,17 +230,18 @@ fn verify_base(
         BlockingResultData<RunCommandOutcome>,
         BlockingResultFilter<RunCommandOutcome>,
     >,
-    mut effects: Effects,
+    stopped: Query<(), Or<(With<AbortRequested>, With<Failure>)>>,
+    mut commands: Commands,
 ) {
     for (operation, repository, guard, default, configured, progress, job) in &operations {
         if progress.0 != Phase::VerifyBase {
             continue;
         }
         let Some(job) = job else {
-            if effects.stopped.contains(operation) {
+            if stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request_io(
+            commands.queue(StartIo(
                 operation,
                 RunCommand(WorktreeCommand {
                     directory: repository.0.root.clone(),
@@ -258,8 +253,7 @@ fn verify_base(
                     ],
                     guard: Some(Arc::clone(&guard.0)),
                 }),
-            );
-            effects.commands.entity(operation).insert(Job(task));
+            ));
             continue;
         };
         let Ok((outcome, _failed)) = completed.get(job.0) else {
@@ -269,10 +263,9 @@ fn verify_base(
             Some(RunCommandOutcome(Ok((_, _, true)))) => &configured.0,
             _ => &default.0,
         };
-        effects
-            .commands
+        commands
             .entity(operation)
             .insert(BaseRef::native(reference));
-        effects.finish(operation, job.0, Phase::Registrations);
+        commands.queue(FinishStep(operation, job.0, Phase::Registrations));
     }
 }

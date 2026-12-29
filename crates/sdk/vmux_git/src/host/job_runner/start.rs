@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
-use vmux_ecs::{JobWake, OperationRetained};
+use bevy_ecs::query::QueryData;
+use vmux_ecs::{JobWake, KeyboardOwner, OperationRetained, PagePresented, PageTransition};
 use vmux_job::{BlockingRuntime, BlockingTask, Lane, SpawnError};
 
 use crate::event::GitOperationError;
@@ -41,115 +41,115 @@ pub(super) struct DiffTask(pub(super) BlockingTask<DiffOutput>);
 #[derive(Component)]
 pub(super) struct OperationTask(pub(super) BlockingTask<OperationOutput>);
 
-#[derive(SystemParam)]
-pub(super) struct PendingGitJobs<'w, 's, J: Component> {
-    queues: Query<'w, 's, (Entity, &'static GitJobs)>,
-    pending: Query<'w, 's, &'static J, Without<FailureOutput>>,
-    repositories: Query<'w, 's, &'static Repository>,
-    running: Query<'w, 's, (), With<GitJobRunning>>,
-    reads: Query<'w, 's, (), With<GitReadJob>>,
-    presented: Query<'w, 's, (), With<vmux_ecs::PagePresented>>,
-    transitioning: Query<'w, 's, (), With<vmux_ecs::PageTransition>>,
-    keyboard_owners: Query<'w, 's, (), With<vmux_ecs::KeyboardOwner>>,
+#[derive(QueryData)]
+pub(super) struct QueueOwnerData {
+    pub(super) jobs: &'static GitJobs,
+    pub(super) presented: Has<PagePresented>,
+    pub(super) transitioning: Has<PageTransition>,
+    pub(super) keyboard_owner: Has<KeyboardOwner>,
 }
 
-impl<J: Component + Clone> PendingGitJobs<'_, '_, J> {
-    fn owner_accepts_reads(&self, owner: Entity) -> bool {
-        self.presented.contains(owner)
-            || self.transitioning.contains(owner)
-            || self.keyboard_owners.contains(owner)
-    }
+#[derive(QueryData)]
+pub(super) struct PendingJobData<J: Component> {
+    pub(super) job: Option<&'static J>,
+    pub(super) repository: Option<&'static Repository>,
+    pub(super) running: Has<GitJobRunning>,
+    pub(super) read: Has<GitReadJob>,
+    pub(super) failed: Has<FailureOutput>,
+}
 
-    fn candidate(&self, owner: Entity, queue: &GitJobs) -> Option<Entity> {
-        if queue.iter().any(|entity| self.running.contains(entity)) {
-            return None;
-        }
-        for entity in queue.iter() {
-            if self.reads.contains(entity) && !self.owner_accepts_reads(owner) {
-                continue;
-            }
-            return Some(entity);
-        }
-        None
-    }
+#[derive(Clone, Copy)]
+pub(super) struct ReadyCandidate(pub(super) Option<Entity>);
 
-    pub(super) fn ready(&self) -> Vec<(Entity, J)> {
-        let mut ready = Vec::new();
-        for (owner, queue) in &self.queues {
-            if ready.len() >= 8 {
-                break;
-            }
-            let Some(entity) = self.candidate(owner, queue) else {
-                continue;
-            };
-            let Ok(job) = self.pending.get(entity) else {
-                continue;
-            };
-            ready.push((entity, job.clone()));
+impl<'w, 's, J: Component>
+    From<(
+        &QueueOwnerDataItem<'w, 's>,
+        &Query<'_, '_, PendingJobData<J>, With<GitJob>>,
+    )> for ReadyCandidate
+{
+    fn from(
+        (owner, jobs): (
+            &QueueOwnerDataItem<'w, 's>,
+            &Query<'_, '_, PendingJobData<J>, With<GitJob>>,
+        ),
+    ) -> Self {
+        if owner
+            .jobs
+            .iter()
+            .any(|entity| jobs.get(entity).is_ok_and(|item| item.running))
+        {
+            return Self(None);
         }
-        ready
-    }
-
-    pub(super) fn ready_with_repository(&self) -> Vec<(Entity, J, Repository)> {
-        let mut ready = Vec::new();
-        for (owner, queue) in &self.queues {
-            if ready.len() >= 8 {
-                break;
+        let accepts_reads = owner.presented || owner.transitioning || owner.keyboard_owner;
+        for entity in owner.jobs.iter() {
+            if let Ok(item) = jobs.get(entity) {
+                if item.read && !accepts_reads {
+                    continue;
+                }
+                if !item.failed && item.job.is_some() {
+                    return Self(Some(entity));
+                }
+                return Self(None);
             }
-            let Some(entity) = self.candidate(owner, queue) else {
-                continue;
-            };
-            let Ok(job) = self.pending.get(entity) else {
-                continue;
-            };
-            let Ok(repository) = self.repositories.get(entity) else {
-                continue;
-            };
-            ready.push((entity, job.clone(), repository.clone()));
         }
-        ready
+        Self(None)
     }
 }
 
-#[derive(SystemParam)]
-pub(super) struct GitTaskSpawner<'w, 's> {
-    runtime: Res<'w, BlockingRuntime>,
-    wake: Option<Res<'w, JobWake>>,
-    commands: Commands<'w, 's>,
+pub(super) struct SpawnGitTask<T, C, F> {
+    pub(super) entity: Entity,
+    pub(super) lane: Lane,
+    pub(super) wrap: fn(BlockingTask<T>) -> C,
+    pub(super) run: F,
 }
 
-impl GitTaskSpawner<'_, '_> {
-    pub(super) fn spawn<T, C>(
-        &mut self,
-        entity: Entity,
-        lane: Lane,
-        wrap: fn(BlockingTask<T>) -> C,
-        run: impl FnOnce() -> T + Send + 'static,
-    ) where
-        T: Send + 'static,
-        C: Component,
-    {
-        let wake = self.wake.as_deref().map(|wake| wake.0.clone());
-        match self.runtime.try_spawn(lane, wake, run) {
+impl<T, C, F> Command for SpawnGitTask<T, C, F>
+where
+    T: Send + 'static,
+    C: Component,
+    F: FnOnce() -> T + Send + 'static,
+{
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        if world.get_entity(self.entity).is_err() {
+            return;
+        }
+        let wake = world.get_resource::<JobWake>().map(|wake| wake.0.clone());
+        let result = world
+            .resource::<BlockingRuntime>()
+            .try_spawn(self.lane, wake, self.run);
+        let Ok(mut entity) = world.get_entity_mut(self.entity) else {
+            return;
+        };
+        match result {
             Ok(task) => {
-                self.commands
-                    .entity(entity)
-                    .insert((GitJobRunning, wrap(task)));
+                entity.insert((GitJobRunning, (self.wrap)(task)));
             }
             Err(SpawnError::Full) => {}
             Err(error) => {
-                self.commands
-                    .entity(entity)
-                    .insert(FailureOutput(GitOperationError {
-                        message: error.to_string(),
-                    }));
+                entity.insert(FailureOutput(GitOperationError {
+                    message: error.to_string(),
+                }));
             }
         }
     }
 }
 
-fn repository_jobs(jobs: PendingGitJobs<RepositoryJob>, mut commands: Commands) {
-    for (entity, _) in jobs.ready() {
+fn repository_jobs(
+    queues: Query<QueueOwnerData>,
+    jobs: Query<PendingJobData<RepositoryJob>, With<GitJob>>,
+    mut commands: Commands,
+) {
+    let mut started = 0usize;
+    for owner in &queues {
+        if started >= 8 {
+            break;
+        }
+        let Some(entity) = ReadyCandidate::from((&owner, &jobs)).0 else {
+            continue;
+        };
+        started += 1;
         commands.trigger(RepositoryReadRequest { entity });
     }
 }

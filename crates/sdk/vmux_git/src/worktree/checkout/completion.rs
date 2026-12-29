@@ -4,10 +4,10 @@ use vmux_ecs::{OperationState, OperationTarget, OperationTargetRevision};
 
 use super::{
     AbortRequested, CheckoutFailed, CheckoutTargetRevision, CleanupFinished, CommitCheckout,
-    CommitSet, Committed, Effects, Failure, IdentityObserved, Job, JournalPath, JournalWritten,
-    LeaseCheckout, MutationAttempted, MutationMade, Phase, PreparedCheckout, Progress,
-    RepositoryGuard, RetainedReason, RetryDeadline, RetryReady, SourceRepository, custody, io,
-    lease,
+    CommitSet, Committed, FailStep, Failure, FinishStep, IdentityObserved, Job, JournalPath,
+    JournalWritten, LeaseCheckout, MutationAttempted, MutationMade, Phase, PreparedCheckout,
+    Progress, RepositoryGuard, RetainedReason, RetryDeadline, RetryReady, SourceRepository,
+    StartIo, custody, io, lease,
 };
 use crate::worktree::{CheckoutWorkDirectory, TabWorktree};
 
@@ -48,7 +48,7 @@ fn commit(
         Option<&CheckoutWorkDirectory>,
     )>,
     lease_owners: Query<&OperationTarget, With<lease::Checkout>>,
-    mut effects: Effects,
+    mut commands: Commands,
 ) {
     for request in requests.read() {
         let Ok((target, revision, progress, prepared, checkout, journal)) =
@@ -87,8 +87,7 @@ fn commit(
             continue;
         }
         if let Some(checkout) = checkout {
-            effects
-                .commands
+            commands
                 .entity(checkout.0)
                 .insert(lease::Lease(lease::Phase::Committed))
                 .remove::<(OperationTarget, lease::DirectoryGuard)>();
@@ -98,8 +97,7 @@ fn commit(
         } else {
             Phase::Complete
         };
-        effects
-            .commands
+        commands
             .entity(request.operation)
             .insert((Committed, Progress(next)));
     }
@@ -143,15 +141,14 @@ fn cleanup_journal(
         io::BlockingResultData<io::RemoveJournalOutcome>,
         io::BlockingResultFilter<io::RemoveJournalOutcome>,
     >,
-    mut effects: Effects,
+    mut commands: Commands,
 ) {
     for (operation, path, progress, job) in &operations {
         if progress.0 != Phase::CleanupJournal {
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request_io(operation, io::RemoveJournal(path.0.clone()));
-            effects.commands.entity(operation).insert(Job(task));
+            commands.queue(StartIo(operation, io::RemoveJournal(path.0.clone())));
             continue;
         };
         let Ok((outcome, failed)) = completed.get(job.0) else {
@@ -159,12 +156,14 @@ fn cleanup_journal(
         };
         match (outcome, failed) {
             (Some(io::RemoveJournalOutcome(Ok(()))), _) => {
-                effects.finish(operation, job.0, Phase::Complete)
+                commands.queue(FinishStep(operation, job.0, Phase::Complete));
             }
             (Some(io::RemoveJournalOutcome(Err(error))), _) => {
-                effects.fail(operation, job.0, error.clone())
+                commands.queue(FailStep(operation, job.0, error.clone()));
             }
-            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, Some(failed)) => {
+                commands.queue(FailStep(operation, job.0, failed.error.to_string()));
+            }
             (None, None) => {}
         }
     }
@@ -187,7 +186,7 @@ fn finish_operations(
     )>,
     mut failures: MessageWriter<CheckoutFailed>,
     lease_owners: Query<&OperationTarget, With<lease::Checkout>>,
-    mut effects: Effects,
+    mut commands: Commands,
 ) {
     for (
         operation,
@@ -213,7 +212,7 @@ fn finish_operations(
             } else {
                 Phase::CleanupLock
             };
-            effects.commands.entity(operation).insert(Progress(next));
+            commands.entity(operation).insert(Progress(next));
             continue;
         }
         if !attempted && !committed && !cleaned {
@@ -222,15 +221,13 @@ fn finish_operations(
                     .get(checkout.0)
                     .is_ok_and(|owner| owner.entity() == operation)
             {
-                effects
-                    .commands
+                commands
                     .entity(checkout.0)
                     .insert(lease::Lease(lease::Phase::Released))
                     .remove::<(OperationTarget, lease::DirectoryGuard)>();
             }
             if journal {
-                effects
-                    .commands
+                commands
                     .entity(operation)
                     .insert((CleanupFinished, Progress(Phase::CleanupJournal)));
                 continue;
@@ -254,7 +251,7 @@ fn finish_operations(
                 error: reason.0.clone(),
             });
         }
-        effects.commands.entity(operation).insert(state).remove::<(
+        commands.entity(operation).insert(state).remove::<(
             Progress,
             RepositoryGuard,
             Job,

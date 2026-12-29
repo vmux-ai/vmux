@@ -1,5 +1,5 @@
 use bevy_app::{App, Plugin, Update};
-use bevy_ecs::prelude::IntoScheduleConfigs;
+use bevy_ecs::prelude::*;
 use vmux_job::Lane;
 
 use crate::core::repository::operations::GitRepositoryActions;
@@ -8,8 +8,8 @@ use super::super::super::job::{
     AmendJob, CheckoutCommitJob, CherryPickJob, CreateBranchJob, DeleteBranchJob, FastForwardJob,
     MergeJob, RebaseJob, RevertJob, StashDropJob, StashPopJob, StashPushJob,
 };
-use super::super::{JobPhaseSet, OperationOutput};
-use super::{GitTaskSpawner, OperationTask, PendingGitJobs};
+use super::super::{GitJob, JobPhaseSet, OperationOutput};
+use super::{OperationTask, PendingJobData, QueueOwnerData, ReadyCandidate, SpawnGitTask};
 
 pub(super) struct OperationStartPlugin;
 
@@ -36,146 +36,423 @@ impl Plugin for OperationStartPlugin {
     }
 }
 
-fn amend(jobs: PendingGitJobs<AmendJob>, mut spawner: GitTaskSpawner) {
-    for (entity, _, repository) in jobs.ready_with_repository() {
-        spawner.spawn(entity, Lane::Process, OperationTask, move || {
-            OperationOutput::from_result(
-                &repository,
-                "amend",
-                GitRepositoryActions(&repository.0).amend(),
-            )
+fn amend(
+    queues: Query<QueueOwnerData>,
+    jobs: Query<PendingJobData<AmendJob>, With<GitJob>>,
+    mut commands: Commands,
+) {
+    let mut started = 0usize;
+    for owner in &queues {
+        if started >= 8 {
+            break;
+        }
+        let Some(entity) = ReadyCandidate::from((&owner, &jobs)).0 else {
+            continue;
+        };
+        let Ok(item) = jobs.get(entity) else {
+            continue;
+        };
+        let Some(repository) = item.repository.cloned() else {
+            continue;
+        };
+        started += 1;
+        commands.queue(SpawnGitTask {
+            entity,
+            lane: Lane::Process,
+            wrap: OperationTask,
+            run: move || {
+                OperationOutput::from_result(
+                    &repository,
+                    "amend",
+                    GitRepositoryActions(&repository.0).amend(),
+                )
+            },
         });
     }
 }
 
-fn checkout_commit(jobs: PendingGitJobs<CheckoutCommitJob>, mut spawner: GitTaskSpawner) {
-    for (entity, job, repository) in jobs.ready_with_repository() {
-        spawner.spawn(entity, Lane::Process, OperationTask, move || {
-            OperationOutput::from_result(
-                &repository,
-                "checkout commit",
-                GitRepositoryActions(&repository.0).checkout_commit(&job.commit),
-            )
+fn checkout_commit(
+    queues: Query<QueueOwnerData>,
+    jobs: Query<PendingJobData<CheckoutCommitJob>, With<GitJob>>,
+    mut commands: Commands,
+) {
+    let mut started = 0usize;
+    for owner in &queues {
+        if started >= 8 {
+            break;
+        }
+        let Some(entity) = ReadyCandidate::from((&owner, &jobs)).0 else {
+            continue;
+        };
+        let Ok(item) = jobs.get(entity) else {
+            continue;
+        };
+        let (Some(job), Some(repository)) = (item.job.cloned(), item.repository.cloned()) else {
+            continue;
+        };
+        started += 1;
+        commands.queue(SpawnGitTask {
+            entity,
+            lane: Lane::Process,
+            wrap: OperationTask,
+            run: move || {
+                OperationOutput::from_result(
+                    &repository,
+                    "checkout commit",
+                    GitRepositoryActions(&repository.0).checkout_commit(&job.commit),
+                )
+            },
         });
     }
 }
 
-fn cherry_pick(jobs: PendingGitJobs<CherryPickJob>, mut spawner: GitTaskSpawner) {
-    for (entity, job, repository) in jobs.ready_with_repository() {
-        spawner.spawn(entity, Lane::Process, OperationTask, move || {
-            OperationOutput::from_result(
-                &repository,
-                "cherry-pick",
-                GitRepositoryActions(&repository.0).cherry_pick(&job.commit),
-            )
+fn cherry_pick(
+    queues: Query<QueueOwnerData>,
+    jobs: Query<PendingJobData<CherryPickJob>, With<GitJob>>,
+    mut commands: Commands,
+) {
+    let mut started = 0usize;
+    for owner in &queues {
+        if started >= 8 {
+            break;
+        }
+        let Some(entity) = ReadyCandidate::from((&owner, &jobs)).0 else {
+            continue;
+        };
+        let Ok(item) = jobs.get(entity) else {
+            continue;
+        };
+        let (Some(job), Some(repository)) = (item.job.cloned(), item.repository.cloned()) else {
+            continue;
+        };
+        started += 1;
+        commands.queue(SpawnGitTask {
+            entity,
+            lane: Lane::Process,
+            wrap: OperationTask,
+            run: move || {
+                OperationOutput::from_result(
+                    &repository,
+                    "cherry-pick",
+                    GitRepositoryActions(&repository.0).cherry_pick(&job.commit),
+                )
+            },
         });
     }
 }
 
-fn create_branch(jobs: PendingGitJobs<CreateBranchJob>, mut spawner: GitTaskSpawner) {
-    for (entity, job, repository) in jobs.ready_with_repository() {
-        spawner.spawn(entity, Lane::Process, OperationTask, move || {
-            OperationOutput::from_result(
-                &repository,
-                "new branch",
-                GitRepositoryActions(&repository.0).create_branch(&job.branch, &job.start_point),
-            )
+fn create_branch(
+    queues: Query<QueueOwnerData>,
+    jobs: Query<PendingJobData<CreateBranchJob>, With<GitJob>>,
+    mut commands: Commands,
+) {
+    let mut started = 0usize;
+    for owner in &queues {
+        if started >= 8 {
+            break;
+        }
+        let Some(entity) = ReadyCandidate::from((&owner, &jobs)).0 else {
+            continue;
+        };
+        let Ok(item) = jobs.get(entity) else {
+            continue;
+        };
+        let (Some(job), Some(repository)) = (item.job.cloned(), item.repository.cloned()) else {
+            continue;
+        };
+        started += 1;
+        commands.queue(SpawnGitTask {
+            entity,
+            lane: Lane::Process,
+            wrap: OperationTask,
+            run: move || {
+                OperationOutput::from_result(
+                    &repository,
+                    "new branch",
+                    GitRepositoryActions(&repository.0)
+                        .create_branch(&job.branch, &job.start_point),
+                )
+            },
         });
     }
 }
 
-fn delete_branch(jobs: PendingGitJobs<DeleteBranchJob>, mut spawner: GitTaskSpawner) {
-    for (entity, job, repository) in jobs.ready_with_repository() {
-        spawner.spawn(entity, Lane::Process, OperationTask, move || {
-            OperationOutput::from_result(
-                &repository,
-                "delete branch",
-                GitRepositoryActions(&repository.0).delete_branch(&job.branch),
-            )
+fn delete_branch(
+    queues: Query<QueueOwnerData>,
+    jobs: Query<PendingJobData<DeleteBranchJob>, With<GitJob>>,
+    mut commands: Commands,
+) {
+    let mut started = 0usize;
+    for owner in &queues {
+        if started >= 8 {
+            break;
+        }
+        let Some(entity) = ReadyCandidate::from((&owner, &jobs)).0 else {
+            continue;
+        };
+        let Ok(item) = jobs.get(entity) else {
+            continue;
+        };
+        let (Some(job), Some(repository)) = (item.job.cloned(), item.repository.cloned()) else {
+            continue;
+        };
+        started += 1;
+        commands.queue(SpawnGitTask {
+            entity,
+            lane: Lane::Process,
+            wrap: OperationTask,
+            run: move || {
+                OperationOutput::from_result(
+                    &repository,
+                    "delete branch",
+                    GitRepositoryActions(&repository.0).delete_branch(&job.branch),
+                )
+            },
         });
     }
 }
 
-fn fast_forward(jobs: PendingGitJobs<FastForwardJob>, mut spawner: GitTaskSpawner) {
-    for (entity, job, repository) in jobs.ready_with_repository() {
-        spawner.spawn(entity, Lane::Process, OperationTask, move || {
-            OperationOutput::from_result(
-                &repository,
-                "fast-forward",
-                GitRepositoryActions(&repository.0).fast_forward(&job.branch),
-            )
+fn fast_forward(
+    queues: Query<QueueOwnerData>,
+    jobs: Query<PendingJobData<FastForwardJob>, With<GitJob>>,
+    mut commands: Commands,
+) {
+    let mut started = 0usize;
+    for owner in &queues {
+        if started >= 8 {
+            break;
+        }
+        let Some(entity) = ReadyCandidate::from((&owner, &jobs)).0 else {
+            continue;
+        };
+        let Ok(item) = jobs.get(entity) else {
+            continue;
+        };
+        let (Some(job), Some(repository)) = (item.job.cloned(), item.repository.cloned()) else {
+            continue;
+        };
+        started += 1;
+        commands.queue(SpawnGitTask {
+            entity,
+            lane: Lane::Process,
+            wrap: OperationTask,
+            run: move || {
+                OperationOutput::from_result(
+                    &repository,
+                    "fast-forward",
+                    GitRepositoryActions(&repository.0).fast_forward(&job.branch),
+                )
+            },
         });
     }
 }
 
-fn merge(jobs: PendingGitJobs<MergeJob>, mut spawner: GitTaskSpawner) {
-    for (entity, job, repository) in jobs.ready_with_repository() {
-        spawner.spawn(entity, Lane::Process, OperationTask, move || {
-            OperationOutput::from_result(
-                &repository,
-                "merge",
-                GitRepositoryActions(&repository.0).merge(&job.branch),
-            )
+fn merge(
+    queues: Query<QueueOwnerData>,
+    jobs: Query<PendingJobData<MergeJob>, With<GitJob>>,
+    mut commands: Commands,
+) {
+    let mut started = 0usize;
+    for owner in &queues {
+        if started >= 8 {
+            break;
+        }
+        let Some(entity) = ReadyCandidate::from((&owner, &jobs)).0 else {
+            continue;
+        };
+        let Ok(item) = jobs.get(entity) else {
+            continue;
+        };
+        let (Some(job), Some(repository)) = (item.job.cloned(), item.repository.cloned()) else {
+            continue;
+        };
+        started += 1;
+        commands.queue(SpawnGitTask {
+            entity,
+            lane: Lane::Process,
+            wrap: OperationTask,
+            run: move || {
+                OperationOutput::from_result(
+                    &repository,
+                    "merge",
+                    GitRepositoryActions(&repository.0).merge(&job.branch),
+                )
+            },
         });
     }
 }
 
-fn rebase(jobs: PendingGitJobs<RebaseJob>, mut spawner: GitTaskSpawner) {
-    for (entity, job, repository) in jobs.ready_with_repository() {
-        spawner.spawn(entity, Lane::Process, OperationTask, move || {
-            OperationOutput::from_result(
-                &repository,
-                "rebase",
-                GitRepositoryActions(&repository.0).rebase(&job.branch),
-            )
+fn rebase(
+    queues: Query<QueueOwnerData>,
+    jobs: Query<PendingJobData<RebaseJob>, With<GitJob>>,
+    mut commands: Commands,
+) {
+    let mut started = 0usize;
+    for owner in &queues {
+        if started >= 8 {
+            break;
+        }
+        let Some(entity) = ReadyCandidate::from((&owner, &jobs)).0 else {
+            continue;
+        };
+        let Ok(item) = jobs.get(entity) else {
+            continue;
+        };
+        let (Some(job), Some(repository)) = (item.job.cloned(), item.repository.cloned()) else {
+            continue;
+        };
+        started += 1;
+        commands.queue(SpawnGitTask {
+            entity,
+            lane: Lane::Process,
+            wrap: OperationTask,
+            run: move || {
+                OperationOutput::from_result(
+                    &repository,
+                    "rebase",
+                    GitRepositoryActions(&repository.0).rebase(&job.branch),
+                )
+            },
         });
     }
 }
 
-fn revert(jobs: PendingGitJobs<RevertJob>, mut spawner: GitTaskSpawner) {
-    for (entity, job, repository) in jobs.ready_with_repository() {
-        spawner.spawn(entity, Lane::Process, OperationTask, move || {
-            OperationOutput::from_result(
-                &repository,
-                "revert",
-                GitRepositoryActions(&repository.0).revert(&job.commit),
-            )
+fn revert(
+    queues: Query<QueueOwnerData>,
+    jobs: Query<PendingJobData<RevertJob>, With<GitJob>>,
+    mut commands: Commands,
+) {
+    let mut started = 0usize;
+    for owner in &queues {
+        if started >= 8 {
+            break;
+        }
+        let Some(entity) = ReadyCandidate::from((&owner, &jobs)).0 else {
+            continue;
+        };
+        let Ok(item) = jobs.get(entity) else {
+            continue;
+        };
+        let (Some(job), Some(repository)) = (item.job.cloned(), item.repository.cloned()) else {
+            continue;
+        };
+        started += 1;
+        commands.queue(SpawnGitTask {
+            entity,
+            lane: Lane::Process,
+            wrap: OperationTask,
+            run: move || {
+                OperationOutput::from_result(
+                    &repository,
+                    "revert",
+                    GitRepositoryActions(&repository.0).revert(&job.commit),
+                )
+            },
         });
     }
 }
 
-fn stash_drop(jobs: PendingGitJobs<StashDropJob>, mut spawner: GitTaskSpawner) {
-    for (entity, job, repository) in jobs.ready_with_repository() {
-        spawner.spawn(entity, Lane::Process, OperationTask, move || {
-            OperationOutput::from_result(
-                &repository,
-                "stash drop",
-                GitRepositoryActions(&repository.0).stash_drop(&job.reference),
-            )
+fn stash_drop(
+    queues: Query<QueueOwnerData>,
+    jobs: Query<PendingJobData<StashDropJob>, With<GitJob>>,
+    mut commands: Commands,
+) {
+    let mut started = 0usize;
+    for owner in &queues {
+        if started >= 8 {
+            break;
+        }
+        let Some(entity) = ReadyCandidate::from((&owner, &jobs)).0 else {
+            continue;
+        };
+        let Ok(item) = jobs.get(entity) else {
+            continue;
+        };
+        let (Some(job), Some(repository)) = (item.job.cloned(), item.repository.cloned()) else {
+            continue;
+        };
+        started += 1;
+        commands.queue(SpawnGitTask {
+            entity,
+            lane: Lane::Process,
+            wrap: OperationTask,
+            run: move || {
+                OperationOutput::from_result(
+                    &repository,
+                    "stash drop",
+                    GitRepositoryActions(&repository.0).stash_drop(&job.reference),
+                )
+            },
         });
     }
 }
 
-fn stash_pop(jobs: PendingGitJobs<StashPopJob>, mut spawner: GitTaskSpawner) {
-    for (entity, job, repository) in jobs.ready_with_repository() {
-        spawner.spawn(entity, Lane::Process, OperationTask, move || {
-            OperationOutput::from_result(
-                &repository,
-                "stash pop",
-                GitRepositoryActions(&repository.0).stash_pop(&job.reference),
-            )
+fn stash_pop(
+    queues: Query<QueueOwnerData>,
+    jobs: Query<PendingJobData<StashPopJob>, With<GitJob>>,
+    mut commands: Commands,
+) {
+    let mut started = 0usize;
+    for owner in &queues {
+        if started >= 8 {
+            break;
+        }
+        let Some(entity) = ReadyCandidate::from((&owner, &jobs)).0 else {
+            continue;
+        };
+        let Ok(item) = jobs.get(entity) else {
+            continue;
+        };
+        let (Some(job), Some(repository)) = (item.job.cloned(), item.repository.cloned()) else {
+            continue;
+        };
+        started += 1;
+        commands.queue(SpawnGitTask {
+            entity,
+            lane: Lane::Process,
+            wrap: OperationTask,
+            run: move || {
+                OperationOutput::from_result(
+                    &repository,
+                    "stash pop",
+                    GitRepositoryActions(&repository.0).stash_pop(&job.reference),
+                )
+            },
         });
     }
 }
 
-fn stash_push(jobs: PendingGitJobs<StashPushJob>, mut spawner: GitTaskSpawner) {
-    for (entity, _, repository) in jobs.ready_with_repository() {
-        spawner.spawn(entity, Lane::Process, OperationTask, move || {
-            OperationOutput::from_result(
-                &repository,
-                "stash",
-                GitRepositoryActions(&repository.0).stash_push(),
-            )
+fn stash_push(
+    queues: Query<QueueOwnerData>,
+    jobs: Query<PendingJobData<StashPushJob>, With<GitJob>>,
+    mut commands: Commands,
+) {
+    let mut started = 0usize;
+    for owner in &queues {
+        if started >= 8 {
+            break;
+        }
+        let Some(entity) = ReadyCandidate::from((&owner, &jobs)).0 else {
+            continue;
+        };
+        let Ok(item) = jobs.get(entity) else {
+            continue;
+        };
+        let Some(repository) = item.repository.cloned() else {
+            continue;
+        };
+        started += 1;
+        commands.queue(SpawnGitTask {
+            entity,
+            lane: Lane::Process,
+            wrap: OperationTask,
+            run: move || {
+                OperationOutput::from_result(
+                    &repository,
+                    "stash",
+                    GitRepositoryActions(&repository.0).stash_push(),
+                )
+            },
         });
     }
 }

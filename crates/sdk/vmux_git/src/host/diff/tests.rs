@@ -15,7 +15,8 @@ use crate::state::{PageControllerState, RepositoryUiState};
 use super::branch_files::GitBranchFilesQuery;
 use super::requests::{GitDiffQuery, PrefetchBudget};
 use super::{
-    BranchDiffContinuation, BranchDiffCursor, BranchDiffPriority, BranchDiffs, DiffPlugin,
+    BranchDiffCompletion, BranchDiffContinuation, BranchDiffContinuationOf, BranchDiffCursor,
+    BranchDiffPriority, DiffPlugin,
 };
 
 mod branch;
@@ -141,16 +142,27 @@ impl BranchReads {
         document: Option<DiffSource>,
     ) -> bool {
         let page = self.page;
-        let mut state =
-            bevy_ecs::system::SystemState::<(BranchDiffs, Commands)>::new(self.app.world_mut());
-        let (mut diffs, mut commands) = state.get_mut(self.app.world_mut()).unwrap();
-        let has_more = diffs.complete(
+        let mut state = bevy_ecs::system::SystemState::<(
+            Query<&mut BranchDiffCursor>,
+            Query<&mut BranchDiffPriority>,
+            Query<(Entity, &BranchDiffContinuationOf)>,
+            Commands,
+        )>::new(self.app.world_mut());
+        let (mut cursors, mut priorities, continuations, mut commands) =
+            state.get_mut(self.app.world_mut()).unwrap();
+        let mut cursor = cursors.get_mut(page).ok();
+        let mut priority = priorities.get_mut(page).ok();
+        let has_more = BranchDiffCompletion::from((
             page,
+            cursor.as_deref_mut(),
+            priority.as_deref_mut(),
+            &continuations,
             paths,
             (top_line, loaded_lines, page_complete, succeeded),
             document,
             &mut commands,
-        );
+        ))
+        .0;
         state.apply(self.app.world_mut());
         has_more
     }
@@ -158,10 +170,26 @@ impl BranchReads {
     fn take_next_job(&mut self) -> DiffJob {
         let page = self.page;
         let query = self.app.world().get::<GitDiffQuery>(page).unwrap().clone();
-        let mut state =
-            bevy_ecs::system::SystemState::<(BranchDiffs, Commands)>::new(self.app.world_mut());
-        let (mut diffs, mut commands) = state.get_mut(self.app.world_mut()).unwrap();
-        let job = diffs.next_job(page, &query, 0, None, &mut commands);
+        let mut state = bevy_ecs::system::SystemState::<(
+            Query<&mut BranchDiffCursor>,
+            Query<&mut BranchDiffPriority>,
+            Query<(Entity, &BranchDiffContinuationOf, &BranchDiffContinuation)>,
+            Commands,
+        )>::new(self.app.world_mut());
+        let (mut cursors, mut priorities, continuations, mut commands) =
+            state.get_mut(self.app.world_mut()).unwrap();
+        let mut cursor = cursors.get_mut(page).ok();
+        let mut priority = priorities.get_mut(page).ok();
+        let job = DiffJob::from((
+            page,
+            &query,
+            cursor.as_deref_mut(),
+            priority.as_deref_mut(),
+            &continuations,
+            0,
+            None,
+            &mut commands,
+        ));
         state.apply(self.app.world_mut());
         job
     }
@@ -169,10 +197,31 @@ impl BranchReads {
     fn seek_job(&mut self, path: &[u8]) -> Option<DiffJob> {
         let page = self.page;
         let query = self.app.world().get::<GitDiffQuery>(page).unwrap().clone();
-        let mut state =
-            bevy_ecs::system::SystemState::<(BranchDiffs, Commands)>::new(self.app.world_mut());
-        let (mut diffs, mut commands) = state.get_mut(self.app.world_mut()).unwrap();
-        let job = diffs.seek_job(page, &query, path, 0, &mut commands);
+        let mut state = bevy_ecs::system::SystemState::<(
+            Query<&mut BranchDiffCursor>,
+            Query<&mut BranchDiffPriority>,
+            Query<(Entity, &BranchDiffContinuationOf, &BranchDiffContinuation)>,
+            Commands,
+        )>::new(self.app.world_mut());
+        let (mut cursors, mut priorities, continuations, mut commands) =
+            state.get_mut(self.app.world_mut()).unwrap();
+        let Ok(mut cursor) = cursors.get_mut(page) else {
+            return None;
+        };
+        let Ok(mut priority) = priorities.get_mut(page) else {
+            return None;
+        };
+        let job = DiffJob::try_from((
+            page,
+            &query,
+            &mut *cursor,
+            &mut *priority,
+            &continuations,
+            path,
+            0,
+            &mut commands,
+        ))
+        .ok();
         state.apply(self.app.world_mut());
         job
     }

@@ -2,6 +2,7 @@ use std::path::Path;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryData;
 use vmux_ecs::UiEvent;
 use vmux_ecs::UiStateWrite;
 
@@ -9,7 +10,7 @@ use crate::event::{DirectoryOpenRequest, GitOperationError, RepositoryRequest};
 use crate::state::{PageControllerState, RepositoryPicked, RepositoryUiState, WorkspaceChanged};
 
 use super::super::diff::{
-    BranchDiffCursor, BranchDiffPriority, BranchDiffs, GitBranchFilesQuery, GitDiffQuery,
+    BranchDiffCursor, BranchDiffPriority, GitBranchFilesQuery, GitDiffQuery, ParkBranchDiff,
     PrefetchBudget,
 };
 use super::super::directory::GitDirectoryNavigation;
@@ -19,8 +20,9 @@ use super::super::read::{PageRepositorySource, RepositoryRequestIdentity, Source
 use super::super::repository::RepositoryQuery;
 use super::super::runtime::{GitTask, Runtime};
 use super::super::state::{
-    GitDiffRevealRanges, GitRepositoryLoadRevision, GitState, GitStates, RetainedPageData,
-    RetainedPages,
+    GitDiffRevealRanges, GitRepositoryLoadRevision, GitState, RepositoryFailed, RepositoryLoadedAt,
+    RepositoryLoadingAt, RepositoryRequestedAt, RepositoryReset, RetainedPageData, RetainedPages,
+    WorkspaceErrorApplied,
 };
 use super::super::watch::GitWatch;
 use super::{
@@ -104,37 +106,32 @@ struct WorkspaceReceived {
     workspace: WorkspaceChanged,
 }
 
+#[derive(QueryData)]
+#[query_data(mutable)]
+struct ContextPage {
+    state: &'static mut GitState,
+    load_revision: &'static mut GitRepositoryLoadRevision,
+    source: Option<&'static PageRepositorySource>,
+    controller: &'static mut PageControllerState,
+    directory: &'static mut GitDirectoryNavigation,
+    pending: &'static mut PendingBranchCheckout,
+    revision: &'static mut SelectionRevealRevision,
+    commit_result: &'static mut GitCommitResultSequence,
+    revealed: &'static mut GitDiffRevealRanges,
+}
+
 fn workspace_changed(
     trigger: On<WorkspaceReceived>,
-    mut pages: Query<(
-        &mut PageControllerState,
-        &mut GitDirectoryNavigation,
-        &mut PendingBranchCheckout,
-        &mut SelectionRevealRevision,
-        &mut GitCommitResultSequence,
-        &mut GitDiffRevealRanges,
-    )>,
-    mut states: GitStates,
+    mut pages: Query<ContextPage>,
     mut commands: Commands,
 ) {
     let webview = trigger.event().webview;
-    if !states.contains(webview) {
+    let Ok(mut page) = pages.get_mut(webview) else {
         let Ok(mut entity) = commands.get_entity(webview) else {
             return;
         };
         entity.try_insert(GitState::default());
         commands.trigger(trigger.event().clone());
-        return;
-    }
-    let Ok((
-        mut controller,
-        mut directory,
-        mut pending,
-        mut revision,
-        mut commit_result,
-        mut revealed,
-    )) = pages.get_mut(webview)
-    else {
         return;
     };
     let WorkspaceChanged {
@@ -143,23 +140,23 @@ fn workspace_changed(
         error,
     } = &trigger.event().workspace;
     if !error.is_empty() {
-        states.apply_workspace_error(webview, error.clone());
+        let _ = WorkspaceErrorApplied::from((&mut *page.state, error.clone()));
         return;
     }
     if path.is_empty()
-        || states.repository_loaded_at(webview, path)
-        || states.repository_loading_at(webview, path)
+        || RepositoryLoadedAt::from((&*page.state, page.source, path.as_str())).0
+        || RepositoryLoadingAt::from((&*page.state, path.as_str())).0
     {
         return;
     }
-    states.reset(webview, path.clone());
+    let _ = RepositoryReset::from((&mut *page.state, &mut *page.load_revision, path.clone()));
     commands.entity(webview).remove::<PageRepositorySource>();
-    *controller = PageControllerState::for_repository(branch.clone());
-    pending.0.clear();
-    revision.0 = 0;
-    commit_result.0 = 0;
-    revealed.0.clear();
-    *directory = GitDirectoryNavigation::default();
+    *page.controller = PageControllerState::for_repository(branch.clone());
+    page.pending.0.clear();
+    page.revision.0 = 0;
+    page.commit_result.0 = 0;
+    page.revealed.0.clear();
+    *page.directory = GitDirectoryNavigation::default();
     commands.trigger(UiEvent {
         page: webview,
         payload: RepositoryRequest::project(path.clone(), String::new(), branch.clone()),
@@ -177,47 +174,29 @@ struct RepositoryContextReceived {
 
 fn repository_received(
     trigger: On<RepositoryContextReceived>,
-    mut pages: Query<(
-        &mut PageControllerState,
-        &mut GitDirectoryNavigation,
-        &mut PendingBranchCheckout,
-        &mut SelectionRevealRevision,
-        &mut GitCommitResultSequence,
-        &mut GitDiffRevealRanges,
-    )>,
-    mut states: GitStates,
+    mut pages: Query<ContextPage>,
     mut cache: Query<RetainedPageData>,
-    branch_diffs: BranchDiffs,
     mut watch: Option<NonSendMut<GitWatch>>,
     routes: Query<&crate::RouteCodec>,
     mut commands: Commands,
 ) {
     let request = trigger.event();
     let webview = request.webview;
-    if !states.contains(webview) {
+    let Ok(mut page) = pages.get_mut(webview) else {
         if let Ok(mut entity) = commands.get_entity(webview) {
             entity.try_insert(GitState::default());
             commands.trigger(request.clone());
         }
         return;
-    }
-    let Ok((
-        mut controller,
-        mut directory,
-        mut pending,
-        mut revision,
-        mut commit_result,
-        mut revealed,
-    )) = pages.get_mut(webview)
-    else {
-        return;
     };
     let routes = routes.iter().next().copied().unwrap_or_default();
     let path = &request.working_directory;
     let page_url = &request.page_url;
-    if states.repository_loaded_at(webview, path) || states.repository_loading_at(webview, path) {
-        if super::AppliedControllerUrl::from((&mut *controller, page_url.as_str(), routes)).0 {
-            states.clear_diff(webview);
+    if RepositoryLoadedAt::from((&*page.state, page.source, path.as_str())).0
+        || RepositoryLoadingAt::from((&*page.state, path.as_str())).0
+    {
+        if super::AppliedControllerUrl::from((&mut *page.controller, page_url.as_str(), routes)).0 {
+            page.state.snapshot.clear_diff();
             commands.entity(webview).remove::<RepositoryDiffClear>();
         }
         return;
@@ -233,24 +212,28 @@ fn repository_received(
             if changed_selection {
                 cached.snapshot.clear_diff();
             }
-            if !states.restore(webview, cached.snapshot) {
-                return;
-            }
-            *controller = cached.controller;
-            let mut page = commands.entity(webview);
+            page.state.snapshot = cached.snapshot;
+            page.load_revision.0 = page.load_revision.0.wrapping_add(1).max(1);
+            *page.controller = cached.controller;
+            let mut entity_cmd = commands.entity(webview);
             if let Some(source) = source {
-                page.insert(source);
+                entity_cmd.insert(source);
             }
             if !changed_selection {
                 if let Some(diff) = diff {
-                    page.insert((diff, PrefetchBudget::default()));
-                    branch_diffs.park_to(cached_entity, webview, &mut commands);
+                    entity_cmd.insert((diff, PrefetchBudget::default()));
+                    commands.queue(ParkBranchDiff {
+                        from: cached_entity,
+                        to: webview,
+                    });
                 }
                 if let Some(branch_files) = branch_files {
                     commands.entity(webview).insert(branch_files);
                 }
             }
-            if let Some((workspace, refresh_revision)) = states.refresh_repository(webview) {
+            let workspace = page.state.snapshot.workspace.clone();
+            if !workspace.is_empty() {
+                page.load_revision.0 = page.load_revision.0.wrapping_add(1).max(1);
                 if let (Some(watch), Some(subscription)) = (watch.as_deref_mut(), cached.watch) {
                     let _ = watch.subscribe_page(webview, Path::new(&workspace), subscription);
                 }
@@ -261,33 +244,34 @@ fn repository_received(
                     RepositoryJob {
                         path: workspace.into(),
                         refresh_catalogs: true,
-                        revision: refresh_revision,
+                        revision: page.load_revision.0,
                     },
                 ));
             }
             commands.entity(webview).remove::<PendingRepositoryProbe>();
         }
         None => {
-            states.reset(webview, path.clone());
-            let Some(accepted_revision) = states.repository_load_revision(webview) else {
-                return;
-            };
-            commands.entity(webview).remove::<PageRepositorySource>();
-            *controller = PageControllerState::for_repository(String::new());
             let _ =
-                super::AppliedControllerUrl::from((&mut *controller, page_url.as_str(), routes));
+                RepositoryReset::from((&mut *page.state, &mut *page.load_revision, path.clone()));
+            commands.entity(webview).remove::<PageRepositorySource>();
+            *page.controller = PageControllerState::for_repository(String::new());
+            let _ = super::AppliedControllerUrl::from((
+                &mut *page.controller,
+                page_url.as_str(),
+                routes,
+            ));
             commands.entity(webview).insert(PendingRepositoryProbe {
                 path: path.clone(),
                 source: request.source.clone(),
-                revision: accepted_revision,
+                revision: page.load_revision.0,
             });
         }
     }
-    pending.0.clear();
-    revision.0 = 0;
-    commit_result.0 = 0;
-    revealed.0.clear();
-    *directory = GitDirectoryNavigation::default();
+    page.pending.0.clear();
+    page.revision.0 = 0;
+    page.commit_result.0 = 0;
+    page.revealed.0.clear();
+    *page.directory = GitDirectoryNavigation::default();
 }
 
 type RepositoryDiffClear = (
@@ -307,7 +291,7 @@ struct DirectoryReceived {
 
 fn directory_received(
     trigger: On<DirectoryReceived>,
-    states: GitStates,
+    states: Query<(), With<GitState>>,
     mut directories: Query<&mut GitDirectoryNavigation>,
     mut commands: Commands,
 ) {
@@ -334,26 +318,37 @@ fn directory_received(
 
 fn start_repository_probes(
     pending: Query<(Entity, &PendingRepositoryProbe)>,
-    mut states: GitStates,
+    mut states: Query<(&mut GitState, &GitRepositoryLoadRevision)>,
     runtime: Res<Runtime>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
     let wake = wake.as_deref().map(|wake| wake.0.clone());
     for (owner, pending) in &pending {
-        if !states.repository_requested_at(owner, Path::new(&pending.path), pending.revision) {
+        let Ok((mut state, load_revision)) = states.get_mut(owner) else {
+            commands.entity(owner).remove::<PendingRepositoryProbe>();
+            continue;
+        };
+        if !RepositoryRequestedAt::from((
+            &*state,
+            load_revision,
+            Path::new(&pending.path),
+            pending.revision,
+        ))
+        .0
+        {
             commands.entity(owner).remove::<PendingRepositoryProbe>();
             continue;
         }
         let path = pending.path.clone();
         let source = pending.source.clone();
         if !source.matches(Path::new(&path)) {
-            states.fail_repository(
-                owner,
+            let _ = RepositoryFailed::from((
+                &mut *state,
                 &GitOperationError {
                     message: "Git repository source changed".into(),
                 },
-            );
+            ));
             commands.entity(owner).remove::<PendingRepositoryProbe>();
             continue;
         }
@@ -383,12 +378,19 @@ fn start_repository_probes(
 
 fn poll_repository_probes(
     mut probes: Query<(Entity, &RepositoryProbe, &mut RepositoryProbeTask)>,
-    mut states: GitStates,
+    mut states: Query<(&mut GitState, &GitRepositoryLoadRevision)>,
     mut commands: Commands,
 ) {
     for (entity, probe, mut task) in &mut probes {
-        let current =
-            states.repository_requested_at(probe.owner, Path::new(&probe.path), probe.revision);
+        let current = states.get(probe.owner).is_ok_and(|(state, load_revision)| {
+            RepositoryRequestedAt::from((
+                state,
+                load_revision,
+                Path::new(&probe.path),
+                probe.revision,
+            ))
+            .0
+        });
         let valid = current && probe.source.matches(Path::new(&probe.path));
         if !valid {
             task.0.cancel();
@@ -397,13 +399,13 @@ fn poll_repository_probes(
             continue;
         }
         if !valid {
-            if current {
-                states.fail_repository(
-                    probe.owner,
+            if current && let Ok((mut state, _)) = states.get_mut(probe.owner) {
+                let _ = RepositoryFailed::from((
+                    &mut *state,
                     &GitOperationError {
                         message: "Git repository source changed".into(),
                     },
-                );
+                ));
             }
             commands.entity(entity).despawn();
             continue;
@@ -416,12 +418,14 @@ fn poll_repository_probes(
                     .insert(RepositoryPresence(present));
             }
             _ => {
-                states.fail_repository(
-                    probe.owner,
-                    &GitOperationError {
-                        message: "Git repository probe worker failed".into(),
-                    },
-                );
+                if let Ok((mut state, _)) = states.get_mut(probe.owner) {
+                    let _ = RepositoryFailed::from((
+                        &mut *state,
+                        &GitOperationError {
+                            message: "Git repository probe worker failed".into(),
+                        },
+                    ));
+                }
                 commands.entity(entity).despawn();
             }
         }

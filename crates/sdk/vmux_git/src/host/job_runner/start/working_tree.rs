@@ -1,5 +1,5 @@
 use bevy_app::{App, Plugin, Update};
-use bevy_ecs::prelude::IntoScheduleConfigs;
+use bevy_ecs::prelude::*;
 use vmux_job::Lane;
 
 use crate::core::repository::{BranchFiles, WorkingTreeOperations};
@@ -10,8 +10,11 @@ use super::super::super::job::{
     StageAllJob, StageJob, UnstageJob,
 };
 use super::super::super::repository::Repository;
-use super::super::{BranchFilesOutput, DiffOutput, JobPhaseSet, OperationOutput};
-use super::{BranchFilesTask, DiffTask, GitTaskSpawner, OperationTask, PendingGitJobs};
+use super::super::{BranchFilesOutput, DiffOutput, GitJob, JobPhaseSet, OperationOutput};
+use super::{
+    BranchFilesTask, DiffTask, OperationTask, PendingJobData, QueueOwnerData, ReadyCandidate,
+    SpawnGitTask,
+};
 
 pub(super) struct WorkingTreeStartPlugin;
 
@@ -37,83 +40,197 @@ impl Plugin for WorkingTreeStartPlugin {
     }
 }
 
-fn branch_files(jobs: PendingGitJobs<BranchFilesJob>, mut spawner: GitTaskSpawner) {
-    for (entity, job, repository) in jobs.ready_with_repository() {
-        spawner.spawn(entity, Lane::Short, BranchFilesTask, move || {
-            BranchFilesOutput {
+fn branch_files(
+    queues: Query<QueueOwnerData>,
+    jobs: Query<PendingJobData<BranchFilesJob>, With<GitJob>>,
+    mut commands: Commands,
+) {
+    let mut started = 0usize;
+    for owner in &queues {
+        if started >= 8 {
+            break;
+        }
+        let Some(entity) = ReadyCandidate::from((&owner, &jobs)).0 else {
+            continue;
+        };
+        let Ok(item) = jobs.get(entity) else {
+            continue;
+        };
+        let (Some(job), Some(repository)) = (item.job.cloned(), item.repository.cloned()) else {
+            continue;
+        };
+        started += 1;
+        commands.queue(SpawnGitTask {
+            entity,
+            lane: Lane::Short,
+            wrap: BranchFilesTask,
+            run: move || BranchFilesOutput {
                 generation: job.generation,
                 reference: job.reference.clone(),
                 result: BranchFiles(&repository.0)
                     .catalog(&job.reference)
                     .map_err(|error| GitOperationError { message: error.0 }),
-            }
+            },
         });
     }
 }
 
-fn diff(jobs: PendingGitJobs<DiffJob>, mut spawner: GitTaskSpawner) {
-    for (entity, job, repository) in jobs.ready_with_repository() {
-        spawner.spawn(entity, Lane::Short, DiffTask, move || {
-            DiffOutput::from((&repository, job))
-        });
-    }
-}
-
-fn stage(jobs: PendingGitJobs<StageJob>, mut spawner: GitTaskSpawner) {
-    for (entity, job, repository) in jobs.ready_with_repository() {
-        spawner.spawn(
+fn diff(
+    queues: Query<QueueOwnerData>,
+    jobs: Query<PendingJobData<DiffJob>, With<GitJob>>,
+    mut commands: Commands,
+) {
+    let mut started = 0usize;
+    for owner in &queues {
+        if started >= 8 {
+            break;
+        }
+        let Some(entity) = ReadyCandidate::from((&owner, &jobs)).0 else {
+            continue;
+        };
+        let Ok(item) = jobs.get(entity) else {
+            continue;
+        };
+        let (Some(job), Some(repository)) = (item.job.cloned(), item.repository.cloned()) else {
+            continue;
+        };
+        started += 1;
+        commands.queue(SpawnGitTask {
             entity,
-            Lane::Short,
-            OperationTask,
-            move || match WorkingTreeOperations(&repository.0).stage(&job.path) {
+            lane: Lane::Short,
+            wrap: DiffTask,
+            run: move || DiffOutput::from((&repository, job)),
+        });
+    }
+}
+
+fn stage(
+    queues: Query<QueueOwnerData>,
+    jobs: Query<PendingJobData<StageJob>, With<GitJob>>,
+    mut commands: Commands,
+) {
+    let mut started = 0usize;
+    for owner in &queues {
+        if started >= 8 {
+            break;
+        }
+        let Some(entity) = ReadyCandidate::from((&owner, &jobs)).0 else {
+            continue;
+        };
+        let Ok(item) = jobs.get(entity) else {
+            continue;
+        };
+        let (Some(job), Some(repository)) = (item.job.cloned(), item.repository.cloned()) else {
+            continue;
+        };
+        started += 1;
+        commands.queue(SpawnGitTask {
+            entity,
+            lane: Lane::Short,
+            wrap: OperationTask,
+            run: move || match WorkingTreeOperations(&repository.0).stage(&job.path) {
                 Ok(()) => {
                     OperationOutput::success_with_status(&repository, &job.path, "stage", "ok")
                 }
                 Err(error) => OperationOutput::failure(&repository.0, "stage", error),
             },
-        );
+        });
     }
 }
 
-fn unstage(jobs: PendingGitJobs<UnstageJob>, mut spawner: GitTaskSpawner) {
-    for (entity, job, repository) in jobs.ready_with_repository() {
-        spawner.spawn(
+fn unstage(
+    queues: Query<QueueOwnerData>,
+    jobs: Query<PendingJobData<UnstageJob>, With<GitJob>>,
+    mut commands: Commands,
+) {
+    let mut started = 0usize;
+    for owner in &queues {
+        if started >= 8 {
+            break;
+        }
+        let Some(entity) = ReadyCandidate::from((&owner, &jobs)).0 else {
+            continue;
+        };
+        let Ok(item) = jobs.get(entity) else {
+            continue;
+        };
+        let (Some(job), Some(repository)) = (item.job.cloned(), item.repository.cloned()) else {
+            continue;
+        };
+        started += 1;
+        commands.queue(SpawnGitTask {
             entity,
-            Lane::Short,
-            OperationTask,
-            move || match WorkingTreeOperations(&repository.0).unstage(&job.path) {
+            lane: Lane::Short,
+            wrap: OperationTask,
+            run: move || match WorkingTreeOperations(&repository.0).unstage(&job.path) {
                 Ok(()) => {
                     OperationOutput::success_with_status(&repository, &job.path, "unstage", "ok")
                 }
                 Err(error) => OperationOutput::failure(&repository.0, "unstage", error),
             },
-        );
+        });
     }
 }
 
-fn discard(jobs: PendingGitJobs<DiscardJob>, mut spawner: GitTaskSpawner) {
-    for (entity, job, repository) in jobs.ready_with_repository() {
-        spawner.spawn(
+fn discard(
+    queues: Query<QueueOwnerData>,
+    jobs: Query<PendingJobData<DiscardJob>, With<GitJob>>,
+    mut commands: Commands,
+) {
+    let mut started = 0usize;
+    for owner in &queues {
+        if started >= 8 {
+            break;
+        }
+        let Some(entity) = ReadyCandidate::from((&owner, &jobs)).0 else {
+            continue;
+        };
+        let Ok(item) = jobs.get(entity) else {
+            continue;
+        };
+        let (Some(job), Some(repository)) = (item.job.cloned(), item.repository.cloned()) else {
+            continue;
+        };
+        started += 1;
+        commands.queue(SpawnGitTask {
             entity,
-            Lane::Short,
-            OperationTask,
-            move || match WorkingTreeOperations(&repository.0).discard(&job.path) {
+            lane: Lane::Short,
+            wrap: OperationTask,
+            run: move || match WorkingTreeOperations(&repository.0).discard(&job.path) {
                 Ok(()) => {
                     OperationOutput::success_with_status(&repository, &job.path, "discard", "ok")
                 }
                 Err(error) => OperationOutput::failure(&repository.0, "discard", error),
             },
-        );
+        });
     }
 }
 
-fn stage_all(jobs: PendingGitJobs<StageAllJob>, mut spawner: GitTaskSpawner) {
-    for (entity, job) in jobs.ready() {
-        spawner.spawn(
+fn stage_all(
+    queues: Query<QueueOwnerData>,
+    jobs: Query<PendingJobData<StageAllJob>, With<GitJob>>,
+    mut commands: Commands,
+) {
+    let mut started = 0usize;
+    for owner in &queues {
+        if started >= 8 {
+            break;
+        }
+        let Some(entity) = ReadyCandidate::from((&owner, &jobs)).0 else {
+            continue;
+        };
+        let Ok(item) = jobs.get(entity) else {
+            continue;
+        };
+        let Some(job) = item.job.cloned() else {
+            continue;
+        };
+        started += 1;
+        commands.queue(SpawnGitTask {
             entity,
-            Lane::Short,
-            OperationTask,
-            move || match Repository::discover(&job.path) {
+            lane: Lane::Short,
+            wrap: OperationTask,
+            run: move || match Repository::discover(&job.path) {
                 Ok(repository) => match WorkingTreeOperations(&repository.0).stage_all() {
                     Ok(()) => OperationOutput::success_with_status(
                         &repository,
@@ -125,17 +242,35 @@ fn stage_all(jobs: PendingGitJobs<StageAllJob>, mut spawner: GitTaskSpawner) {
                 },
                 Err(error) => OperationOutput::failure(job.path, "stage all", error),
             },
-        );
+        });
     }
 }
 
-fn hunk(jobs: PendingGitJobs<HunkJob>, mut spawner: GitTaskSpawner) {
-    for (entity, job, repository) in jobs.ready_with_repository() {
-        spawner.spawn(
+fn hunk(
+    queues: Query<QueueOwnerData>,
+    jobs: Query<PendingJobData<HunkJob>, With<GitJob>>,
+    mut commands: Commands,
+) {
+    let mut started = 0usize;
+    for owner in &queues {
+        if started >= 8 {
+            break;
+        }
+        let Some(entity) = ReadyCandidate::from((&owner, &jobs)).0 else {
+            continue;
+        };
+        let Ok(item) = jobs.get(entity) else {
+            continue;
+        };
+        let (Some(job), Some(repository)) = (item.job.cloned(), item.repository.cloned()) else {
+            continue;
+        };
+        started += 1;
+        commands.queue(SpawnGitTask {
             entity,
-            Lane::Short,
-            OperationTask,
-            move || match WorkingTreeOperations(&repository.0)
+            lane: Lane::Short,
+            wrap: OperationTask,
+            run: move || match WorkingTreeOperations(&repository.0)
                 .apply_hunk(&job.path, job.hunk, job.accept)
             {
                 Ok(()) => OperationOutput::success_with_status(
@@ -146,17 +281,35 @@ fn hunk(jobs: PendingGitJobs<HunkJob>, mut spawner: GitTaskSpawner) {
                 ),
                 Err(error) => OperationOutput::failure(&repository.0, "hunk", error),
             },
-        );
+        });
     }
 }
 
-fn commit(jobs: PendingGitJobs<CommitJob>, mut spawner: GitTaskSpawner) {
-    for (entity, job) in jobs.ready() {
-        spawner.spawn(
+fn commit(
+    queues: Query<QueueOwnerData>,
+    jobs: Query<PendingJobData<CommitJob>, With<GitJob>>,
+    mut commands: Commands,
+) {
+    let mut started = 0usize;
+    for owner in &queues {
+        if started >= 8 {
+            break;
+        }
+        let Some(entity) = ReadyCandidate::from((&owner, &jobs)).0 else {
+            continue;
+        };
+        let Ok(item) = jobs.get(entity) else {
+            continue;
+        };
+        let Some(job) = item.job.cloned() else {
+            continue;
+        };
+        started += 1;
+        commands.queue(SpawnGitTask {
             entity,
-            Lane::Process,
-            OperationTask,
-            move || match Repository::discover(&job.path) {
+            lane: Lane::Process,
+            wrap: OperationTask,
+            run: move || match Repository::discover(&job.path) {
                 Ok(repository) => match WorkingTreeOperations(&repository.0).commit(&job.message) {
                     Ok(()) => OperationOutput::success_with_status(
                         &repository,
@@ -168,17 +321,35 @@ fn commit(jobs: PendingGitJobs<CommitJob>, mut spawner: GitTaskSpawner) {
                 },
                 Err(error) => OperationOutput::failure(job.path, "commit", error),
             },
-        );
+        });
     }
 }
 
-fn fetch(jobs: PendingGitJobs<FetchJob>, mut spawner: GitTaskSpawner) {
-    for (entity, job) in jobs.ready() {
-        spawner.spawn(
+fn fetch(
+    queues: Query<QueueOwnerData>,
+    jobs: Query<PendingJobData<FetchJob>, With<GitJob>>,
+    mut commands: Commands,
+) {
+    let mut started = 0usize;
+    for owner in &queues {
+        if started >= 8 {
+            break;
+        }
+        let Some(entity) = ReadyCandidate::from((&owner, &jobs)).0 else {
+            continue;
+        };
+        let Ok(item) = jobs.get(entity) else {
+            continue;
+        };
+        let Some(job) = item.job.cloned() else {
+            continue;
+        };
+        started += 1;
+        commands.queue(SpawnGitTask {
             entity,
-            Lane::Process,
-            OperationTask,
-            move || match Repository::discover(&job.path) {
+            lane: Lane::Process,
+            wrap: OperationTask,
+            run: move || match Repository::discover(&job.path) {
                 Ok(repository) => match WorkingTreeOperations(&repository.0).fetch() {
                     Ok(()) => OperationOutput::success_with_status(
                         &repository,
@@ -190,17 +361,35 @@ fn fetch(jobs: PendingGitJobs<FetchJob>, mut spawner: GitTaskSpawner) {
                 },
                 Err(error) => OperationOutput::failure(job.path, "fetch", error),
             },
-        );
+        });
     }
 }
 
-fn pull(jobs: PendingGitJobs<PullJob>, mut spawner: GitTaskSpawner) {
-    for (entity, job) in jobs.ready() {
-        spawner.spawn(
+fn pull(
+    queues: Query<QueueOwnerData>,
+    jobs: Query<PendingJobData<PullJob>, With<GitJob>>,
+    mut commands: Commands,
+) {
+    let mut started = 0usize;
+    for owner in &queues {
+        if started >= 8 {
+            break;
+        }
+        let Some(entity) = ReadyCandidate::from((&owner, &jobs)).0 else {
+            continue;
+        };
+        let Ok(item) = jobs.get(entity) else {
+            continue;
+        };
+        let Some(job) = item.job.cloned() else {
+            continue;
+        };
+        started += 1;
+        commands.queue(SpawnGitTask {
             entity,
-            Lane::Process,
-            OperationTask,
-            move || match Repository::discover(&job.path) {
+            lane: Lane::Process,
+            wrap: OperationTask,
+            run: move || match Repository::discover(&job.path) {
                 Ok(repository) => match WorkingTreeOperations(&repository.0).pull() {
                     Ok(()) => OperationOutput::success_with_status(
                         &repository,
@@ -212,17 +401,35 @@ fn pull(jobs: PendingGitJobs<PullJob>, mut spawner: GitTaskSpawner) {
                 },
                 Err(error) => OperationOutput::failure(job.path, "pull", error),
             },
-        );
+        });
     }
 }
 
-fn push(jobs: PendingGitJobs<PushJob>, mut spawner: GitTaskSpawner) {
-    for (entity, job) in jobs.ready() {
-        spawner.spawn(
+fn push(
+    queues: Query<QueueOwnerData>,
+    jobs: Query<PendingJobData<PushJob>, With<GitJob>>,
+    mut commands: Commands,
+) {
+    let mut started = 0usize;
+    for owner in &queues {
+        if started >= 8 {
+            break;
+        }
+        let Some(entity) = ReadyCandidate::from((&owner, &jobs)).0 else {
+            continue;
+        };
+        let Ok(item) = jobs.get(entity) else {
+            continue;
+        };
+        let Some(job) = item.job.cloned() else {
+            continue;
+        };
+        started += 1;
+        commands.queue(SpawnGitTask {
             entity,
-            Lane::Process,
-            OperationTask,
-            move || match Repository::discover(&job.path) {
+            lane: Lane::Process,
+            wrap: OperationTask,
+            run: move || match Repository::discover(&job.path) {
                 Ok(repository) => match WorkingTreeOperations(&repository.0).push() {
                     Ok(()) => OperationOutput::success_with_status(
                         &repository,
@@ -234,6 +441,6 @@ fn push(jobs: PendingGitJobs<PushJob>, mut spawner: GitTaskSpawner) {
                 },
                 Err(error) => OperationOutput::failure(job.path, "push", error),
             },
-        );
+        });
     }
 }
