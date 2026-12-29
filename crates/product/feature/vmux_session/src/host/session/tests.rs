@@ -294,7 +294,7 @@ fn session_views_resolve_the_page_before_runtime_attachment_and_ignore_stale_tar
             SessionView,
             ChildOf(stack),
             PageMetadata {
-                url: Route::Session(SessionId::new("actual")).url(),
+                url: Route::Session(SessionId::new("actual")).url("vmux"),
                 ..Default::default()
             },
         ))
@@ -475,7 +475,7 @@ fn created_session_publishes_the_initial_prompt_before_agent_attachment() {
         .drain()
         .collect::<Vec<_>>();
     assert_eq!(requests.len(), 1);
-    assert_eq!(requests[0].url, Route::Session(id).url());
+    assert_eq!(requests[0].url, Route::Session(id).url("vmux"));
     assert!(matches!(requests[0].target, PageOpenTarget::Stack(target) if target == stack));
     let prompt = app
         .world_mut()
@@ -853,7 +853,7 @@ fn setup_opens_a_session_without_creating_user_content() {
         .drain()
         .collect();
     assert_eq!(opens.len(), 1);
-    assert_eq!(opens[0].url, Route::Setup.url());
+    assert_eq!(opens[0].url, Route::Setup.url("vmux"));
     assert_eq!(
         vmux_ecs::EntityTargetOps(*app.world().get::<EntityTarget<Session>>(stack).unwrap())
             .entity(),

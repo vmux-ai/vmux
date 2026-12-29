@@ -115,7 +115,7 @@ fn sync_targets(
     targets: Query<(&EntityTarget<Session>, Has<SetupTarget>)>,
     mut commands: Commands,
 ) {
-    let setup_url = Route::Setup.url();
+    let setup_url = Route::Setup.url("vmux");
     let draft = drafts.single().ok();
     let desired = draft
         .filter(|d| d.setup_started && !d.session_id.is_empty())
@@ -149,7 +149,7 @@ fn sync_targets(
             Some(RunState::Idle | RunState::Streaming | RunState::AwaitingApproval)
         );
         if bound && session_view && !pending && attached && ready {
-            metadata.url = Route::Session(id.clone()).url();
+            metadata.url = Route::Session(id.clone()).url("vmux");
             commands.entity(view).remove::<SetupView>();
             commands.entity(stack).remove::<SetupTarget>();
             let intent = Some(AddressIntent::Navigate {
@@ -204,7 +204,7 @@ fn sync_titles(
     drafts: Query<(&Draft, &Catalog)>,
     mut commands: Commands,
 ) {
-    let setup_url = Route::Setup.url();
+    let setup_url = Route::Setup.url("vmux");
     let setup_title = drafts
         .single()
         .ok()

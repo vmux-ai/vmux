@@ -108,7 +108,7 @@ fn select(
     };
     pages.write(PageOpenRequest {
         target,
-        url: vmux_api::mcp::ConnectorSetupRoute(id.clone()).url(),
+        url: vmux_api::mcp::ConnectorSetupRoute(id.clone()).url("vmux"),
         request_id: None,
     });
 }

@@ -184,7 +184,7 @@ fn tool_file_placement_is_selected_by_the_host_and_keeps_explicit_destinations()
         .spawn((
             SessionView,
             PageMetadata {
-                url: Route::Session(SessionId("files".into())).url(),
+                url: Route::Session(SessionId("files".into())).url("vmux"),
                 ..Default::default()
             },
         ))
@@ -363,7 +363,7 @@ fn retained_history_pages_load_without_a_runtime_stack_binding() {
             PageReady,
             ChildOf(stack),
             PageMetadata {
-                url: Route::Session(SessionId("saved".into())).url(),
+                url: Route::Session(SessionId("saved".into())).url("vmux"),
                 ..Default::default()
             },
         ))
@@ -539,7 +539,7 @@ fn viewport_is_session_scoped_and_restores_the_loaded_history_window_on_revisit(
         .spawn(EntityTarget::<Session>::new(session))
         .id();
     let metadata = PageMetadata {
-        url: Route::Session(SessionId("saved".into())).url(),
+        url: Route::Session(SessionId("saved".into())).url("vmux"),
         ..Default::default()
     };
     let view = app

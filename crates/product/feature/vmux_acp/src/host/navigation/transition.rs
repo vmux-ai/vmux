@@ -120,19 +120,19 @@ impl TransitionTarget<'_> {
     pub(super) fn metadata(self) -> PageMetadata {
         match self.0 {
             Route::Setup => PageMetadata {
-                url: Route::Setup.url(),
+                url: Route::Setup.url("vmux"),
                 title: translate("onboarding-setup"),
                 ..Default::default()
             },
             Route::Manager => PageMetadata {
                 url: vmux_contract::session::SessionManagerRoute(self.1)
                     .canonical_url()
-                    .unwrap_or_else(|| Route::Manager.url()),
+                    .unwrap_or_else(|| Route::Manager.url("vmux")),
                 title: translate("sessions-title"),
                 ..Default::default()
             },
             Route::Session(id) => PageMetadata {
-                url: Route::Session(id.clone()).url(),
+                url: Route::Session(id.clone()).url("vmux"),
                 title: id.0.clone(),
                 ..Default::default()
             },

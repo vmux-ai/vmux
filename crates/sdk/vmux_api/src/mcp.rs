@@ -1,3 +1,34 @@
+use url::Url;
+
+const RESERVED_SCHEMES: &[&str] = &[
+    "http",
+    "https",
+    "ws",
+    "wss",
+    "ftp",
+    "file",
+    "data",
+    "mailto",
+    "about",
+    "blob",
+    "javascript",
+];
+
+struct CustomScheme<'a>(&'a str);
+
+impl TryFrom<CustomScheme<'_>> for String {
+    type Error = ();
+
+    fn try_from(value: CustomScheme<'_>) -> Result<Self, Self::Error> {
+        let scheme = value.0.trim().to_ascii_lowercase();
+        let mut bytes = scheme.bytes();
+        let valid = bytes.next().is_some_and(|byte| byte.is_ascii_alphabetic())
+            && bytes.all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.'))
+            && !RESERVED_SCHEMES.contains(&scheme.as_str());
+        valid.then_some(scheme).ok_or(())
+    }
+}
+
 #[vmux_api::contract(Copy, Default, Eq)]
 pub enum McpServerStatus {
     #[default]
@@ -39,16 +70,29 @@ pub struct McpAuthorization {
 pub struct ConnectorSetupRoute(pub String);
 
 impl ConnectorSetupRoute {
-    pub fn url(&self) -> String {
-        format!("vmux://tools/connectors/{}/setup", self.0)
+    pub fn url(&self, scheme: &str) -> String {
+        let scheme = scheme.trim().to_ascii_lowercase();
+        format!("{scheme}://tools/connectors/{}/setup", self.0)
     }
 
     pub fn parse(value: &str) -> Option<Self> {
-        let route = crate::VmuxRoute::parse(value)?;
-        if route.host() != "tools" || route.query().is_some() || route.fragment().is_some() {
+        let parsed = Url::parse(value.trim()).ok()?;
+        String::try_from(CustomScheme(parsed.scheme())).ok()?;
+        if !parsed.username().is_empty()
+            || parsed.password().is_some()
+            || parsed.port().is_some()
+            || !parsed
+                .host_str()
+                .is_some_and(|host| host.eq_ignore_ascii_case("tools"))
+            || parsed.query().is_some()
+            || parsed.fragment().is_some()
+        {
             return None;
         }
-        let mut segments = route.path_segments();
+        let mut segments = parsed
+            .path()
+            .split('/')
+            .filter(|segment| !segment.is_empty());
         if segments.next()? != "connectors" {
             return None;
         }
@@ -116,9 +160,14 @@ mod tests {
 
     #[test]
     fn connector_setup_urls_select_one_provider_and_reject_other_routes() {
-        for id in ["github", "linear"] {
-            let route = super::ConnectorSetupRoute(id.into());
-            assert_eq!(super::ConnectorSetupRoute::parse(&route.url()), Some(route));
+        for scheme in ["vmux", "app"] {
+            for id in ["github", "linear"] {
+                let route = super::ConnectorSetupRoute(id.into());
+                assert_eq!(
+                    super::ConnectorSetupRoute::parse(&route.url(scheme)),
+                    Some(route)
+                );
+            }
         }
         for url in [
             "https://tools/connectors/github/setup",

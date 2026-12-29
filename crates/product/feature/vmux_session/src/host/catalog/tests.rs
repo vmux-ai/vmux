@@ -62,7 +62,10 @@ fn selecting_another_session_requests_the_full_open_lifecycle_in_the_current_sta
     app.world_mut().flush();
     let opens = TestDriver(&mut app).drain_messages::<PageOpenRequest>();
     assert_eq!(opens.len(), 1);
-    assert_eq!(opens[0].url, Route::Session(SessionId("new".into())).url());
+    assert_eq!(
+        opens[0].url,
+        Route::Session(SessionId("new".into())).url("vmux")
+    );
     assert!(matches!(opens[0].target, PageOpenTarget::Stack(parent) if parent == stack));
 }
 
@@ -150,7 +153,7 @@ fn create_requests_a_session_and_opens_its_canonical_route() {
         .drain()
         .collect::<Vec<_>>();
     assert_eq!(opened.len(), 1);
-    assert_eq!(opened[0].url, Route::Session(id).url());
+    assert_eq!(opened[0].url, Route::Session(id).url("vmux"));
     assert!(matches!(
         opened[0].target,
         PageOpenTarget::Stack(entity) if entity == stack
@@ -277,7 +280,7 @@ fn manager_creation_uses_the_requested_agent() {
             SessionManagerView,
             ChildOf(stack),
             PageMetadata {
-                url: Route::manager_for_agent(AgentId("codex".into())),
+                url: Route::manager_for_agent("vmux", AgentId("codex".into())),
                 title: String::new(),
                 icon: Default::default(),
                 bg_color: None,
@@ -324,7 +327,7 @@ fn page_ready_limits_full_catalog_to_manager_views() {
         .spawn((
             super::super::session::SessionView,
             PageMetadata {
-                url: Route::Session(SessionId("session-1".into())).url(),
+                url: Route::Session(SessionId("session-1".into())).url("vmux"),
                 ..Default::default()
             },
         ))
@@ -358,7 +361,7 @@ fn transitioning_manager_route_gains_ownership_before_activation() {
         .world_mut()
         .spawn((
             PageMetadata {
-                url: Route::Manager.url(),
+                url: Route::Manager.url("vmux"),
                 ..Default::default()
             },
             EntityTarget::<Session>::new(session),
@@ -371,7 +374,7 @@ fn transitioning_manager_route_gains_ownership_before_activation() {
             HostsPage,
             PageTransition,
             PageMetadata {
-                url: Route::Manager.url(),
+                url: Route::Manager.url("vmux"),
                 ..Default::default()
             },
             ChildOf(stack),
@@ -389,7 +392,7 @@ fn transitioning_manager_route_gains_ownership_before_activation() {
     );
 
     app.world_mut().entity_mut(webview).insert(PageMetadata {
-        url: Route::Session(SessionId("session-1".into())).url(),
+        url: Route::Session(SessionId("session-1".into())).url("vmux"),
         ..Default::default()
     });
     app.update();
@@ -417,7 +420,7 @@ fn leaving_manager_drops_global_authority_before_the_new_page_paints() {
         .world_mut()
         .spawn((
             PageMetadata {
-                url: Route::Session(SessionId("session-1".into())).url(),
+                url: Route::Session(SessionId("session-1".into())).url("vmux"),
                 ..Default::default()
             },
             EntityTarget::<Session>::new(session),
@@ -430,7 +433,7 @@ fn leaving_manager_drops_global_authority_before_the_new_page_paints() {
             SessionManagerView,
             PageTransition,
             PageMetadata {
-                url: Route::Manager.url(),
+                url: Route::Manager.url("vmux"),
                 ..Default::default()
             },
             ChildOf(stack),
@@ -462,7 +465,7 @@ fn hidden_prewarm_manager_route_stays_unclaimed() {
         .spawn((
             HostsPage,
             PageMetadata {
-                url: Route::Manager.url(),
+                url: Route::Manager.url("vmux"),
                 ..Default::default()
             },
         ))
@@ -486,7 +489,7 @@ fn leaving_session_route_removes_detail_projection() {
             super::super::session::SessionView,
             SessionDetailView,
             PageMetadata {
-                url: Route::Session(SessionId("session-1".into())).url(),
+                url: Route::Session(SessionId("session-1".into())).url("vmux"),
                 ..Default::default()
             },
         ))

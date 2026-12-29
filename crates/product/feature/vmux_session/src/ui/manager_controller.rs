@@ -389,7 +389,10 @@ impl ResumeTarget {
     pub fn click(&self, event: &MouseEvent) {
         let gesture = NavigationGesture::from_mouse(event);
         if self.managed {
-            PageNavigation::gesture(Route::Session(SessionId(self.id.clone())).url(), gesture);
+            PageNavigation::gesture(
+                Route::Session(SessionId(self.id.clone())).url("vmux"),
+                gesture,
+            );
             return;
         }
         PageNavigation::gesture(
@@ -397,7 +400,7 @@ impl ResumeTarget {
                 kind: self.kind.clone(),
                 sid: self.sid.clone(),
             }
-            .url(),
+            .url("vmux"),
             gesture,
         );
     }

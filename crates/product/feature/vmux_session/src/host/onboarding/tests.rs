@@ -43,7 +43,7 @@ impl Setup {
         app.add_plugins(OnboardingPlugin)
             .add_observer(Self::delivered);
         app.world_mut().spawn(vmux_api::UiEventPermissions {
-            url: crate::Route::SETUP_URL,
+            url: crate::route::SETUP_URL,
             owns_subtree: false,
             permissions: &["OnboardingUiState"],
         });
@@ -90,7 +90,7 @@ impl Setup {
                 super::super::SessionView,
                 ChildOf(stack),
                 vmux_ecs::PageMetadata {
-                    url: crate::Route::Setup.url(),
+                    url: crate::Route::Setup.url("vmux"),
                     ..Default::default()
                 },
             ))
@@ -166,7 +166,7 @@ fn confirmed_choices_are_persisted_once_and_reject_another_session() {
         .spawn((
             super::super::SessionView,
             vmux_ecs::PageMetadata {
-                url: crate::Route::Setup.url(),
+                url: crate::Route::Setup.url("vmux"),
                 ..Default::default()
             },
             ChildOf(stack),
@@ -287,7 +287,7 @@ fn prewarmed_setup_pages_receive_state_without_binding_a_session() {
             vmux_ecs::page::PrewarmedPage,
             ChildOf(parent),
             vmux_ecs::PageMetadata {
-                url: crate::Route::Setup.url(),
+                url: crate::Route::Setup.url("vmux"),
                 ..Default::default()
             },
         ))
@@ -469,7 +469,7 @@ fn a_ready_saved_setup_is_bound_before_its_url_becomes_a_work_session() {
             .get::<vmux_ecs::PageMetadata>(setup.view)
             .unwrap()
             .url,
-        crate::Route::Setup.url()
+        crate::Route::Setup.url("vmux")
     );
     assert_eq!(
         vmux_ecs::EntityTargetOps(
@@ -519,7 +519,7 @@ fn setup_route_claims_reused_views_without_manager_authority() {
             vmux_ecs::page::HostsPage,
             ChildOf(stack),
             vmux_ecs::PageMetadata {
-                url: crate::Route::Setup.url(),
+                url: crate::Route::Setup.url("vmux"),
                 title: "Sessions".into(),
                 ..Default::default()
             },
@@ -544,7 +544,7 @@ fn setup_route_claims_reused_views_without_manager_authority() {
     app.world_mut()
         .entity_mut(view)
         .insert(vmux_ecs::PageMetadata {
-            url: crate::Route::Manager.url(),
+            url: crate::Route::Manager.url("vmux"),
             ..Default::default()
         });
     app.update();
@@ -859,7 +859,7 @@ fn saved_setup_reopens_its_session_without_creating_a_duplicate() {
         .drain()
         .collect();
     assert_eq!(opens.len(), 1);
-    assert_eq!(opens[0].url, crate::Route::Setup.url());
+    assert_eq!(opens[0].url, crate::Route::Setup.url("vmux"));
 }
 
 #[test]
@@ -953,5 +953,5 @@ fn cancellation_keeps_start_and_preserves_the_session_for_explicit_retry() {
         .drain()
         .collect();
     assert_eq!(opens.len(), 1);
-    assert_eq!(opens[0].url, crate::Route::Setup.url());
+    assert_eq!(opens[0].url, crate::Route::Setup.url("vmux"));
 }

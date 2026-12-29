@@ -187,7 +187,7 @@ fn list_agents(
             agents.push(vmux_api::session::RemoteAgent {
                 id: agent.id.clone(),
                 name: agent.name.clone(),
-                url: SessionRoute::manager_for_agent(&agent.id),
+                url: SessionRoute::manager_for_agent("vmux", &agent.id),
                 icon: agent.icon.clone().unwrap_or_default(),
             });
         }

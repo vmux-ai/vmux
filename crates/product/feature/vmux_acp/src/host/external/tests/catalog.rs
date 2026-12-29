@@ -583,7 +583,7 @@ fn a_native_provider_click_survives_pending_acp_discovery() {
                 kind: "acp:codex".into(),
                 sid: "provider-session".into(),
             }
-            .url(),
+            .url("vmux"),
             ..Default::default()
         },
     ));
@@ -631,7 +631,7 @@ fn a_native_provider_click_survives_pending_acp_discovery() {
         .clone();
     let pages = fixture.pages();
     assert_eq!(pages.len(), 1);
-    assert_eq!(pages[0].url, Route::Session(id).url());
+    assert_eq!(pages[0].url, Route::Session(id).url("vmux"));
 }
 
 #[test]
@@ -674,7 +674,7 @@ fn a_waiting_provider_page_resumes_when_its_catalog_result_arrives() {
                 kind: "acp:codex".into(),
                 sid: "provider-session".into(),
             }
-            .url(),
+            .url("vmux"),
             ..Default::default()
         },
     ));
@@ -708,7 +708,7 @@ fn a_waiting_provider_page_resumes_when_its_catalog_result_arrives() {
         .clone();
     let pages = fixture.pages();
     assert_eq!(pages.len(), 1);
-    assert_eq!(pages[0].url, Route::Session(id).url());
+    assert_eq!(pages[0].url, Route::Session(id).url("vmux"));
 }
 
 #[test]
@@ -763,7 +763,7 @@ fn provider_waiting_page_retains_catalog_work_without_a_manager() {
                     kind: "acp:codex".into(),
                     sid: "pending".into(),
                 }
-                .url(),
+                .url("vmux"),
                 ..Default::default()
             },
         ))

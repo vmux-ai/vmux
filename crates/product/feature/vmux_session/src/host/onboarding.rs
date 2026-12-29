@@ -173,9 +173,9 @@ fn begin(
             SetupTarget,
         ));
         commands.entity(session).insert(crate::SetupPending);
-        crate::Route::Setup.url()
+        crate::Route::Setup.url("vmux")
     } else {
-        crate::Route::Session(selected).url()
+        crate::Route::Session(selected).url("vmux")
     };
     commands.write_message(vmux_ecs::PageOpenRequest {
         target: PageOpenTarget::Stack(stack),
@@ -241,7 +241,7 @@ fn connect(
         ));
         requests.opens.write(vmux_ecs::PageOpenRequest {
             target: PageOpenTarget::Stack(parent.parent()),
-            url: crate::Route::Setup.url(),
+            url: crate::Route::Setup.url("vmux"),
             request_id: None,
         });
         return;

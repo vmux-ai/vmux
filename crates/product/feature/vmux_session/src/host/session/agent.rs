@@ -147,7 +147,7 @@ fn start(
                 Vec::new(),
             );
             let id = start.create.id.clone();
-            let url = Route::Session(id.clone()).url();
+            let url = Route::Session(id.clone()).url("vmux");
             starts.write(start);
             AgentCommandResult::Text(
                 json!({
