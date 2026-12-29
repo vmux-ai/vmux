@@ -244,8 +244,14 @@ impl From<(&[HunkRange], DiffKind, Option<u32>, Option<u32>)> for HunkIndex {
             ranges
                 .iter()
                 .position(|range| match kind {
-                    DiffKind::Add => range.contains_new(line),
-                    DiffKind::Remove => range.contains_old(line),
+                    DiffKind::Add => {
+                        line >= range.new_start
+                            && line < range.new_start.saturating_add(range.new_count)
+                    }
+                    DiffKind::Remove => {
+                        line >= range.old_start
+                            && line < range.old_start.saturating_add(range.old_count)
+                    }
                     _ => false,
                 })
                 .map(|index| index as u32),
@@ -258,7 +264,7 @@ pub(crate) struct ParsedDiffLines(pub(crate) Vec<DiffLine>);
 impl From<(&str, bool)> for ParsedDiffLines {
     fn from((text, include_single_file): (&str, bool)) -> Self {
         Self(
-            UnifiedDiff::parse(text, include_single_file)
+            UnifiedDiff::from((text, include_single_file))
                 .lines
                 .into_iter()
                 .map(|line| {

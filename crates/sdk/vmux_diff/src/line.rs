@@ -23,8 +23,8 @@ pub struct Stats {
     pub removed: u32,
 }
 
-impl Stats {
-    pub fn compute(old: &str, new: &str) -> Self {
+impl From<(&str, &str)> for Stats {
+    fn from((old, new): (&str, &str)) -> Self {
         let mut stats = Self::default();
         for change in TextDiff::from_lines(old, new).iter_all_changes() {
             match change.tag() {
@@ -34,14 +34,6 @@ impl Stats {
             }
         }
         stats
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.added == 0 && self.removed == 0
-    }
-
-    pub fn total(&self) -> u32 {
-        self.added.saturating_add(self.removed)
     }
 }
 
@@ -59,8 +51,8 @@ pub struct LineDiff {
     pub stats: Stats,
 }
 
-impl LineDiff {
-    pub fn compute(old: &str, new: &str) -> Self {
+impl From<(&str, &str)> for LineDiff {
+    fn from((old, new): (&str, &str)) -> Self {
         let mut lines = Vec::new();
         let mut stats = Stats::default();
         for change in TextDiff::from_lines(old, new).iter_all_changes() {
@@ -83,14 +75,6 @@ impl LineDiff {
         }
         Self { lines, stats }
     }
-
-    pub fn changed(old: &str, new: &str) -> Vec<LineChange> {
-        Self::compute(old, new)
-            .lines
-            .into_iter()
-            .filter(|line| line.kind != ChangeKind::Equal)
-            .collect()
-    }
 }
 
 #[cfg(test)]
@@ -99,7 +83,7 @@ mod tests {
 
     #[test]
     fn computes_line_changes_and_stats() {
-        let diff = LineDiff::compute("a\nb\nc\n", "a\nx\nc\nd\n");
+        let diff = LineDiff::from(("a\nb\nc\n", "a\nx\nc\nd\n"));
         assert_eq!(
             diff.stats,
             Stats {
@@ -107,8 +91,6 @@ mod tests {
                 removed: 1
             }
         );
-        assert_eq!(diff.stats.total(), 3);
-        assert!(!diff.stats.is_empty());
         assert_eq!(diff.lines.len(), 5);
         assert_eq!(diff.lines[0].kind, ChangeKind::Equal);
         assert_eq!(diff.lines[0].old_line, Some(1));
@@ -121,7 +103,11 @@ mod tests {
 
     #[test]
     fn changed_filters_equal_lines() {
-        let changed = LineDiff::changed("keep\nold\n", "keep\nnew\n");
+        let changed: Vec<_> = LineDiff::from(("keep\nold\n", "keep\nnew\n"))
+            .lines
+            .into_iter()
+            .filter(|line| line.kind != ChangeKind::Equal)
+            .collect();
         assert_eq!(changed.len(), 2);
         assert_eq!(changed[0].kind, ChangeKind::Delete);
         assert_eq!(changed[0].text, "old");
@@ -131,8 +117,13 @@ mod tests {
 
     #[test]
     fn identical_inputs_report_empty_stats() {
-        let stats = Stats::compute("same\n", "same\n");
-        assert!(stats.is_empty());
-        assert_eq!(stats.total(), 0);
+        let stats = Stats::from(("same\n", "same\n"));
+        assert_eq!(
+            stats,
+            Stats {
+                added: 0,
+                removed: 0
+            }
+        );
     }
 }

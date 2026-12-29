@@ -100,17 +100,60 @@ impl TryFrom<(&ReviewDiffDocument, &Path, u32, u32)> for ReviewDiffWindow {
 #[derive(Clone, Copy)]
 pub struct RepositoryDiff<'a>(pub &'a Path);
 
+impl TryFrom<(RepositoryDiff<'_>, &str, u32)> for crate::DiffLines {
+    type Error = GitError;
+
+    fn try_from(
+        (diff, reference, context): (RepositoryDiff<'_>, &str, u32),
+    ) -> Result<Self, Self::Error> {
+        let stdout = BranchDiff(diff.0).text(reference, context, Path::new(""))?;
+        Ok(Self(HighlightedDiff::from((diff.0, stdout.as_str())).0))
+    }
+}
+
+impl TryFrom<(RepositoryDiff<'_>, &Path)> for crate::DiffLines {
+    type Error = GitError;
+
+    fn try_from((diff, file): (RepositoryDiff<'_>, &Path)) -> Result<Self, Self::Error> {
+        let source = ReviewWindow(diff.0).file_source(file)?;
+        source
+            .window(&Repository::at(diff.0), 0, u32::MAX)
+            .map(|(_, lines)| Self(lines))
+    }
+}
+
+impl TryFrom<(RepositoryDiff<'_>, &Path, &str)> for crate::DiffLines {
+    type Error = GitError;
+
+    fn try_from(
+        (diff, file, content): (RepositoryDiff<'_>, &Path, &str),
+    ) -> Result<Self, Self::Error> {
+        let source = ContentDiff(diff.0).source_with_content(file, content)?;
+        source
+            .window(&Repository::at(diff.0), 0, u32::MAX)
+            .map(|(_, lines)| Self(lines))
+    }
+}
+
+impl TryFrom<(RepositoryDiff<'_>, &str)> for crate::DiffLines {
+    type Error = GitError;
+
+    fn try_from((diff, reference): (RepositoryDiff<'_>, &str)) -> Result<Self, Self::Error> {
+        let source = ReviewWindow(diff.0).commit_source(reference)?;
+        source
+            .window(&Repository::at(diff.0), 0, u32::MAX)
+            .map(|(_, lines)| Self(lines))
+    }
+}
+
+#[cfg(test)]
 impl RepositoryDiff<'_> {
     pub fn branch_lines(self, reference: &str) -> Result<Vec<DiffLine>, GitError> {
-        let stdout = BranchDiff(self.0).text(reference, 3, Path::new(""))?;
-        Ok(HighlightedDiff::from((self.0, stdout.as_str())).0)
+        crate::DiffLines::try_from((self, reference, 3)).map(|lines| lines.0)
     }
 
     pub fn file_lines(self, file: &Path) -> Result<Vec<DiffLine>, GitError> {
-        let source = ReviewWindow(self.0).file_source(file)?;
-        source
-            .window(&Repository::at(self.0), 0, u32::MAX)
-            .map(|(_, lines)| lines)
+        crate::DiffLines::try_from((self, file)).map(|lines| lines.0)
     }
 
     pub fn file_lines_with_content(
@@ -118,17 +161,11 @@ impl RepositoryDiff<'_> {
         file: &Path,
         content: &str,
     ) -> Result<Vec<DiffLine>, GitError> {
-        let source = ContentDiff(self.0).source_with_content(file, content)?;
-        source
-            .window(&Repository::at(self.0), 0, u32::MAX)
-            .map(|(_, lines)| lines)
+        crate::DiffLines::try_from((self, file, content)).map(|lines| lines.0)
     }
 
     pub fn commit_lines(self, reference: &str) -> Result<Vec<DiffLine>, GitError> {
-        let source = ReviewWindow(self.0).commit_source(reference)?;
-        source
-            .window(&Repository::at(self.0), 0, u32::MAX)
-            .map(|(_, lines)| lines)
+        crate::DiffLines::try_from((self, reference)).map(|lines| lines.0)
     }
 }
 

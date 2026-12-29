@@ -77,7 +77,8 @@ pub(super) fn read_repository_roots(rows: &[ProjectRow]) -> RepositoryRoots {
     for row in rows {
         let path = Path::new(&row.path);
         if let Ok(checkout) = CheckoutInfo::try_from(path) {
-            let identity = LinkedRepoRoot::find(&checkout.root)
+            let identity = LinkedRepoRoot::try_from(checkout.root.as_path())
+                .ok()
                 .map(|root| root.0)
                 .unwrap_or_else(|| checkout.root.clone());
             let identity = identity.canonicalize().unwrap_or(identity);
@@ -120,7 +121,8 @@ fn start_repository_scans(
             .interactive
             .try_spawn(wake.clone(), move || {
                 let checkout = CheckoutInfo::try_from(scan_path.as_path()).ok()?;
-                let identity = LinkedRepoRoot::find(&checkout.root)
+                let identity = LinkedRepoRoot::try_from(checkout.root.as_path())
+                    .ok()
                     .map(|root| root.0)
                     .unwrap_or_else(|| checkout.root.clone());
                 let identity = identity.canonicalize().unwrap_or(identity);
@@ -160,7 +162,8 @@ fn start_repository_scans(
             .interactive
             .try_spawn(wake.clone(), move || {
                 let checkout = CheckoutInfo::try_from(scan_path.as_path()).ok()?;
-                let identity = LinkedRepoRoot::find(&checkout.root)
+                let identity = LinkedRepoRoot::try_from(checkout.root.as_path())
+                    .ok()
                     .map(|root| root.0)
                     .unwrap_or_else(|| checkout.root.clone());
                 let identity = identity.canonicalize().unwrap_or(identity);
@@ -302,7 +305,7 @@ fn start_repo_root_resolutions(
         let Some(task) = runtime
             .interactive
             .try_spawn(wake.clone(), move || {
-                let root = LinkedRepoRoot::find(Path::new(&dir))?.0;
+                let root = LinkedRepoRoot::try_from(Path::new(&dir)).ok()?.0;
                 let root = root.to_string_lossy().into_owned();
                 (root != dir && !root.is_empty()).then_some(root)
             })

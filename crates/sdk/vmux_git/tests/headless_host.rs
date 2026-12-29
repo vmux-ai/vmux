@@ -11,7 +11,7 @@ use vmux_ecs::time::TimePlugin;
 use vmux_git::event::DiffKind;
 use vmux_git::worktree::CheckoutInfo;
 use vmux_git::{
-    GitPlugin, RepoInfoCache, Repository, RepositoryDiff, RepositoryProvisionCompleted,
+    DiffLines, GitPlugin, RepoInfoCache, Repository, RepositoryDiff, RepositoryProvisionCompleted,
     RepositoryProvisionOperation, RepositoryProvisionRequest,
 };
 
@@ -97,9 +97,9 @@ fn headless_git_host_provisions_watches_and_diffs_without_ui() {
     run_git(&repo_dir, &["add", "lib.rs"]);
     run_git(&repo_dir, &["commit", "-qm", "initial"]);
 
-    let commit_lines = RepositoryDiff(&discovered.0)
-        .commit_lines("HEAD")
-        .expect("commit diff lines");
+    let commit_lines = DiffLines::try_from((RepositoryDiff(&discovered.0), "HEAD"))
+        .expect("commit diff lines")
+        .0;
     let added = commit_lines
         .iter()
         .find(|line| line.kind == DiffKind::Add)

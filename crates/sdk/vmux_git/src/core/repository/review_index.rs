@@ -1,5 +1,5 @@
 use std::collections::HashSet;
-use std::io::{Seek, SeekFrom};
+use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -50,7 +50,7 @@ impl From<(&mut ReviewDiffIndex, &str, u64, usize)> for IndexedDiffLine {
         }
         if raw.starts_with("@@") {
             index.saw_hunk = true;
-            if let Some(range) = HunkRange::parse(raw) {
+            if let Ok(range) = HunkRange::try_from(raw) {
                 index.old_no = range.old_start;
                 index.new_no = range.new_start;
             }
@@ -113,8 +113,12 @@ impl TryFrom<(&Path, &Path, &str, &str, HashSet<u32>)> for ContentDiffSource {
         let mut spool = NamedTempFile::new()
             .map_err(|error| GitError(format!("failed to create diff spool: {error}")))?;
         let display = target.to_string_lossy();
-        PatchSplit::write_git_full(&mut spool, &display, baseline, content)
-            .map_err(|error| GitError(format!("failed to write diff spool: {error}")))?;
+        write!(
+            spool,
+            "{}",
+            PatchSplit::from((display.as_ref(), baseline, content))
+        )
+        .map_err(|error| GitError(format!("failed to write diff spool: {error}")))?;
         spool
             .as_file_mut()
             .seek(SeekFrom::Start(0))

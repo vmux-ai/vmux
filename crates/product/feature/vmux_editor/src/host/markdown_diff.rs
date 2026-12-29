@@ -106,7 +106,7 @@ fn publish_diff(
         }
         baseline.last_hash = hash;
         baseline.published = true;
-        let diff = SideBySideDiff::compute(&baseline.content, &current);
+        let diff = SideBySideDiff::from((baseline.content.as_str(), current.as_str()));
         let mut rows = Vec::with_capacity(diff.rows.len());
         for row in diff.rows {
             let kind = match row.kind {
@@ -127,7 +127,7 @@ fn publish_diff(
             path: file.path.to_string_lossy().into_owned(),
             baseline_label: baseline.label.clone(),
             current_label: translate("editor-revision-current"),
-            has_changes: !diff.stats.is_empty(),
+            has_changes: diff.stats.added > 0 || diff.stats.removed > 0,
             added: diff.stats.added,
             removed: diff.stats.removed,
             rows,
@@ -149,7 +149,7 @@ mod tests {
             "- Practice system design",
             "- Prepare questions",
         ];
-        let diff = SideBySideDiff::from_slices(&old, &new, 2);
+        let diff = SideBySideDiff::from((old.as_slice(), new.as_slice(), 2));
         assert_eq!(diff.stats.removed, 2);
         assert_eq!(diff.stats.added, 3);
         assert!(diff.rows.iter().any(|row| {
@@ -167,7 +167,7 @@ mod tests {
     #[test]
     fn identical_revisions_report_no_changes() {
         let lines = ["# Notes", "All caught up."];
-        let diff = SideBySideDiff::from_slices(&lines, &lines, 0);
+        let diff = SideBySideDiff::from((lines.as_slice(), lines.as_slice(), 0));
         assert_eq!(diff.stats.added, 0);
         assert_eq!(diff.stats.removed, 0);
         assert_eq!(diff.rows.len(), 2);

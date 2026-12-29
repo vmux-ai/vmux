@@ -77,7 +77,7 @@ fn start_loads(mut repo_info: Single<&mut RepoInfoCache>, runtime: Res<Runtime>)
         };
         let task_path = path.clone();
         let Ok(task) = runtime.background.try_spawn(wake, move || {
-            RepoInfo::read_with_branches(&task_path, cached_branches)
+            RepoInfo::try_from((task_path.as_path(), cached_branches)).ok()
         }) else {
             repo_info.store.dirty.insert(path);
             continue;

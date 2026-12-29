@@ -27,12 +27,6 @@ pub struct CheckoutFingerprint {
     head: Option<Vec<u8>>,
 }
 
-impl PathFingerprint {
-    pub fn read(path: &Path) -> Option<Self> {
-        Self::try_from(path).ok()
-    }
-}
-
 impl TryFrom<&Path> for PathFingerprint {
     type Error = ();
 

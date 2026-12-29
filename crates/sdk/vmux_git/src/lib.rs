@@ -34,6 +34,9 @@ mod routes;
 mod storage;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiffLines(pub Vec<event::DiffLine>);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DiffAnchor(pub String);
 
 impl From<&[u8]> for DiffAnchor {

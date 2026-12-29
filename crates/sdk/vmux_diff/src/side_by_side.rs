@@ -25,17 +25,24 @@ pub struct SideBySideDiff {
     pub stats: Stats,
 }
 
-impl SideBySideDiff {
-    pub fn compute(old: &str, new: &str) -> Self {
+impl From<(&str, &str)> for SideBySideDiff {
+    fn from((old, new): (&str, &str)) -> Self {
         let old_lines: Vec<&str> = old.lines().collect();
         let new_lines: Vec<&str> = new.lines().collect();
-        Self::from_slices(&old_lines, &new_lines, 0)
+        Self::from((old_lines.as_slice(), new_lines.as_slice(), 0))
     }
+}
 
-    pub fn from_slices(old: &[&str], new: &[&str], base_line: u32) -> Self {
+impl From<(&[&str], &[&str], u32)> for SideBySideDiff {
+    fn from((old, new, base_line): (&[&str], &[&str], u32)) -> Self {
         let diff = TextDiff::from_slices(old, new);
         let mut rows = Vec::new();
         let mut stats = Stats::default();
+        let line_no = |index: usize| {
+            base_line
+                .saturating_add(u32::try_from(index).unwrap_or(u32::MAX))
+                .saturating_add(1)
+        };
         for op in diff.ops() {
             let (old_range, new_range) = (op.old_range(), op.new_range());
             if matches!(op, DiffOp::Equal { .. }) {
@@ -44,9 +51,9 @@ impl SideBySideDiff {
                     let nj = new_range.start.saturating_add(offset);
                     rows.push(SideBySideRow {
                         kind: SideBySideKind::Context,
-                        left_line: Some(Self::line_no(base_line, oi)),
+                        left_line: Some(line_no(oi)),
                         left_text: old.get(oi).copied().unwrap_or_default().to_string(),
-                        right_line: Some(Self::line_no(base_line, nj)),
+                        right_line: Some(line_no(nj)),
                         right_text: new.get(nj).copied().unwrap_or_default().to_string(),
                     });
                 }
@@ -71,12 +78,12 @@ impl SideBySideDiff {
                 };
                 rows.push(SideBySideRow {
                     kind,
-                    left_line: left.map(|oi| Self::line_no(base_line, oi)),
+                    left_line: left.map(line_no),
                     left_text: left
                         .and_then(|oi| old.get(oi).copied())
                         .unwrap_or_default()
                         .to_string(),
-                    right_line: right.map(|nj| Self::line_no(base_line, nj)),
+                    right_line: right.map(line_no),
                     right_text: right
                         .and_then(|nj| new.get(nj).copied())
                         .unwrap_or_default()
@@ -85,12 +92,6 @@ impl SideBySideDiff {
             }
         }
         Self { rows, stats }
-    }
-
-    fn line_no(base_line: u32, index: usize) -> u32 {
-        base_line
-            .saturating_add(u32::try_from(index).unwrap_or(u32::MAX))
-            .saturating_add(1)
     }
 }
 
@@ -107,7 +108,7 @@ mod tests {
             "- Practice system design",
             "- Prepare questions",
         ];
-        let diff = SideBySideDiff::from_slices(&old, &new, 2);
+        let diff = SideBySideDiff::from((old.as_slice(), new.as_slice(), 2));
         assert_eq!(diff.stats.removed, 2);
         assert_eq!(diff.stats.added, 3);
         assert!(diff.rows.iter().any(|row| {
@@ -126,8 +127,14 @@ mod tests {
 
     #[test]
     fn identical_inputs_report_no_changes() {
-        let diff = SideBySideDiff::compute("# Notes\nAll caught up.\n", "# Notes\nAll caught up.");
-        assert!(diff.stats.is_empty());
+        let diff = SideBySideDiff::from(("# Notes\nAll caught up.\n", "# Notes\nAll caught up."));
+        assert_eq!(
+            diff.stats,
+            Stats {
+                added: 0,
+                removed: 0
+            }
+        );
         assert_eq!(diff.rows.len(), 2);
         assert!(
             diff.rows

@@ -13,8 +13,8 @@ pub struct WordDiff {
     pub spans: Vec<WordSpan>,
 }
 
-impl WordDiff {
-    pub fn compute(old: &str, new: &str) -> Self {
+impl From<(&str, &str)> for WordDiff {
+    fn from((old, new): (&str, &str)) -> Self {
         let mut spans: Vec<WordSpan> = Vec::new();
         for change in TextDiff::from_words(old, new).iter_all_changes() {
             let kind = ChangeKind::from(change.tag());
@@ -46,44 +46,43 @@ pub struct InlineDiff {
     pub new_spans: Vec<InlineSpan>,
 }
 
-impl InlineDiff {
-    pub fn compute(old_line: &str, new_line: &str) -> Self {
+impl From<(&str, &str)> for InlineDiff {
+    fn from((old_line, new_line): (&str, &str)) -> Self {
         let mut old_spans: Vec<InlineSpan> = Vec::new();
         let mut new_spans: Vec<InlineSpan> = Vec::new();
+        let push_span = |spans: &mut Vec<InlineSpan>, text: &str, emphasized: bool| {
+            if text.is_empty() {
+                return;
+            }
+            if let Some(last) = spans.last_mut()
+                && last.emphasized == emphasized
+            {
+                last.text.push_str(text);
+            } else {
+                spans.push(InlineSpan {
+                    text: text.to_string(),
+                    emphasized,
+                });
+            }
+        };
         for change in TextDiff::from_words(old_line, new_line).iter_all_changes() {
             let value = change.value();
             match change.tag() {
                 ChangeTag::Equal => {
-                    Self::push_span(&mut old_spans, value, false);
-                    Self::push_span(&mut new_spans, value, false);
+                    push_span(&mut old_spans, value, false);
+                    push_span(&mut new_spans, value, false);
                 }
                 ChangeTag::Delete => {
-                    Self::push_span(&mut old_spans, value, true);
+                    push_span(&mut old_spans, value, true);
                 }
                 ChangeTag::Insert => {
-                    Self::push_span(&mut new_spans, value, true);
+                    push_span(&mut new_spans, value, true);
                 }
             }
         }
         Self {
             old_spans,
             new_spans,
-        }
-    }
-
-    fn push_span(spans: &mut Vec<InlineSpan>, text: &str, emphasized: bool) {
-        if text.is_empty() {
-            return;
-        }
-        if let Some(last) = spans.last_mut()
-            && last.emphasized == emphasized
-        {
-            last.text.push_str(text);
-        } else {
-            spans.push(InlineSpan {
-                text: text.to_string(),
-                emphasized,
-            });
         }
     }
 }
@@ -94,7 +93,7 @@ mod tests {
 
     #[test]
     fn diffs_changed_words_and_merges_adjacent_runs() {
-        let diff = WordDiff::compute("let count = 1;", "let total = 2;");
+        let diff = WordDiff::from(("let count = 1;", "let total = 2;"));
         assert!(
             diff.spans
                 .iter()
@@ -123,7 +122,7 @@ mod tests {
 
     #[test]
     fn inline_diff_marks_only_changed_tokens_as_emphasized() {
-        let inline = InlineDiff::compute("status: Applied", "status: Interview");
+        let inline = InlineDiff::from(("status: Applied", "status: Interview"));
         assert_eq!(
             inline.old_spans,
             vec![

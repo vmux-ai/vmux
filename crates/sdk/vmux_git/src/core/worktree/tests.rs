@@ -47,7 +47,7 @@ fn a_worktree_is_named_for_its_repository_not_its_directory() {
         .unwrap()
         .add_worktree(&checkout, "feature", "HEAD")
         .unwrap();
-    let info = RepoInfo::read(&checkout).unwrap();
+    let info = RepoInfo::try_from(checkout.as_path()).unwrap();
 
     assert_eq!(info.branch, "feature");
     assert_eq!(
@@ -308,23 +308,23 @@ fn add_existing_rejects_branch_registered_elsewhere() {
 #[test]
 fn repo_info_reports_branch_and_dirtiness() {
     let not_repo = tempfile::tempdir().unwrap();
-    assert!(RepoInfo::read(not_repo.path()).is_none(), "non-repo dir");
+    assert!(RepoInfo::try_from(not_repo.path()).is_err(), "non-repo dir");
     let repo = test_repo::init();
     commit_initial(repo.path());
-    let info = RepoInfo::read(repo.path()).expect("is a repo");
+    let info = RepoInfo::try_from(repo.path()).expect("is a repo");
     assert_eq!(info.branch, "main");
     assert_eq!(info.base_ref, "main");
     assert!(!info.is_worktree);
     assert_eq!(info.uncommitted, 0);
     test_repo::write(repo.path(), "dirty.txt", "x\n");
-    assert_eq!(RepoInfo::read(repo.path()).unwrap().uncommitted, 1);
+    assert_eq!(RepoInfo::try_from(repo.path()).unwrap().uncommitted, 1);
 
     let wt = repo.path().join(".worktrees/feat");
     CheckoutInfo::try_from(repo.path())
         .unwrap()
         .add_worktree(&wt, "vmux/feat", "main")
         .unwrap();
-    let wt_info = RepoInfo::read(&wt).expect("worktree is a repo");
+    let wt_info = RepoInfo::try_from(wt.as_path()).expect("worktree is a repo");
     assert!(wt_info.is_worktree);
     assert_eq!(wt_info.branch, "vmux/feat");
 }
@@ -428,7 +428,7 @@ fn a_held_branch_reports_what_it_changed_since_the_base() {
     test_repo::run(&wt, &["add", "added.txt", "seed.txt"]);
     test_repo::run(&wt, &["commit", "-qm", "work"]);
 
-    let info = RepoInfo::read(&wt).unwrap();
+    let info = RepoInfo::try_from(wt.as_path()).unwrap();
     assert_eq!(
         info.main_worktree_name(),
         repo.path().file_name().unwrap().to_string_lossy()
@@ -624,7 +624,7 @@ fn submodule_project_roots_use_the_primary_checkout_instead_of_git_modules() {
         ],
     );
     let checkout = parent.path().join("client").canonicalize().unwrap();
-    let info = RepoInfo::read(&checkout).unwrap();
+    let info = RepoInfo::try_from(checkout.as_path()).unwrap();
     assert_eq!(info.main_worktree_root(), checkout);
     assert_eq!(info.main_worktree_name(), "client");
     let linked = parent.path().join("linked-client");
@@ -639,9 +639,12 @@ fn submodule_project_roots_use_the_primary_checkout_instead_of_git_modules() {
             linked.to_str().unwrap(),
         ],
     );
-    let info = RepoInfo::read(&linked).unwrap();
+    let info = RepoInfo::try_from(linked.as_path()).unwrap();
     assert_eq!(info.main_worktree_root(), checkout);
-    assert_eq!(LinkedRepoRoot::find(&linked).unwrap().0, checkout);
+    assert_eq!(
+        LinkedRepoRoot::try_from(linked.as_path()).unwrap().0,
+        checkout
+    );
 }
 
 #[test]

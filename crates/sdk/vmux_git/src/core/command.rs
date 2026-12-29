@@ -58,17 +58,7 @@ impl GitCommand {
     }
 
     pub(crate) fn run(root: &Path, args: &[&str]) -> Result<(String, String, bool), GitError> {
-        Self::run_cancellable(root, args, &CancelToken::none())
-    }
-
-    pub(crate) fn run_cancellable(
-        root: &Path,
-        args: &[&str],
-        cancel: &CancelToken,
-    ) -> Result<(String, String, bool), GitError> {
-        let mut command = Self::command(root);
-        command.args(args);
-        Ok(CommandText::try_from((command, cancel.clone(), PROCESS_TIMEOUT))?.0)
+        Ok(CommandText::try_from((root, args, &CancelToken::none()))?.0)
     }
 
     pub(crate) fn run_with_timeout(
@@ -286,7 +276,17 @@ impl TryFrom<ProcessSpec<'_>> for CommandOutput {
     }
 }
 
-struct CommandText((String, String, bool));
+pub(crate) struct CommandText(pub(crate) (String, String, bool));
+
+impl TryFrom<(&Path, &[&str], &CancelToken)> for CommandText {
+    type Error = GitError;
+
+    fn try_from((root, args, cancel): (&Path, &[&str], &CancelToken)) -> Result<Self, Self::Error> {
+        let mut command = GitCommand::command(root);
+        command.args(args);
+        Self::try_from((command, cancel.clone(), PROCESS_TIMEOUT))
+    }
+}
 
 impl TryFrom<(Command, CancelToken, Duration)> for CommandText {
     type Error = GitError;

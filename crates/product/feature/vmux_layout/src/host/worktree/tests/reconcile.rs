@@ -141,11 +141,11 @@ fn create_worktree_for_branch_rejects_existing_or_invalid_branch() {
 #[test]
 fn generated_tab_names_use_project_name_as_slug_hint() {
     assert_eq!(
-        WorktreeName::hint("Tab 2", Path::new("/repo/dashboard")).0,
+        WorktreeName::from(("Tab 2", Path::new("/repo/dashboard"))).0,
         "dashboard"
     );
     assert_eq!(
-        WorktreeName::hint("Auth Refactor", Path::new("/repo/dashboard")).0,
+        WorktreeName::from(("Auth Refactor", Path::new("/repo/dashboard"))).0,
         "Auth Refactor"
     );
 }

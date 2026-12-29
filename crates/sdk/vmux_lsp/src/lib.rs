@@ -5,7 +5,7 @@ use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_ecs::world::DeferredWorld;
-use diagnostics::Ticket;
+use diagnostics::{Ticket, TicketCurrent};
 use serde_json::Value;
 
 pub use lsp_types;
@@ -267,7 +267,8 @@ impl Lookup<'_, '_> {
     pub fn diagnostics(&self, owner: Entity) -> Option<&Diagnostics> {
         let (binding, _) = self.bindings.get(owner).ok()?;
         let ticket = self.diagnostic_tickets.get(binding.0).ok()?;
-        self.ticket_current(ticket)
+        TicketCurrent::from((self, ticket))
+            .0
             .then(|| self.diagnostics.get(binding.0).ok())?
     }
 
@@ -328,6 +329,6 @@ impl Lookup<'_, '_> {
         let wire = transport
             .provides(method)
             .then(|| transport.request(method, params))?;
-        Some(PendingCall::new(owner, stamp, transport, wire))
+        Some(PendingCall::from((owner, stamp, transport, wire)))
     }
 }
