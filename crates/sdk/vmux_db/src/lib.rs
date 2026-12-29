@@ -75,14 +75,15 @@ impl Plugin for DbPlugin {
     }
 }
 
-type AnchorlessMemory = (
-    Without<DbMemoryAnchor>,
-    Without<IoTask<DbMemoryAnchor, DbError>>,
-    Without<TaskError<DbMemoryAnchor, DbError>>,
-);
-
 fn prepare_anchors(
-    locations: Populated<(Entity, &Location), AnchorlessMemory>,
+    locations: Populated<
+        (Entity, &Location),
+        (
+            Without<DbMemoryAnchor>,
+            Without<IoTask<DbMemoryAnchor, DbError>>,
+            Without<TaskError<DbMemoryAnchor, DbError>>,
+        ),
+    >,
     mut commands: Commands,
 ) {
     for (entity, location) in &locations {
@@ -213,15 +214,13 @@ fn admit_fts_search(
     }
 }
 
-type LocationAnchorQuery<'a> = (
-    &'a Location,
-    Option<&'a DbMemoryAnchor>,
-    Option<&'a TaskError<DbMemoryAnchor, DbError>>,
-);
-
 fn dispatch_migrate(
     pending: Populated<(Entity, &ChildOf, &Operation, &PendingMigrate)>,
-    dbs: Query<LocationAnchorQuery<'_>>,
+    dbs: Query<(
+        &Location,
+        Option<&DbMemoryAnchor>,
+        Option<&TaskError<DbMemoryAnchor, DbError>>,
+    )>,
     mut failed: MessageWriter<Failed>,
     mut commands: Commands,
 ) {
@@ -258,7 +257,11 @@ fn dispatch_migrate(
 
 fn dispatch_execute(
     pending: Populated<(Entity, &ChildOf, &Operation, &PendingExecute)>,
-    dbs: Query<LocationAnchorQuery<'_>>,
+    dbs: Query<(
+        &Location,
+        Option<&DbMemoryAnchor>,
+        Option<&TaskError<DbMemoryAnchor, DbError>>,
+    )>,
     mut failed: MessageWriter<Failed>,
     mut commands: Commands,
 ) {
@@ -296,7 +299,11 @@ fn dispatch_execute(
 
 fn dispatch_query(
     pending: Populated<(Entity, &ChildOf, &Operation, &PendingQuery)>,
-    dbs: Query<LocationAnchorQuery<'_>>,
+    dbs: Query<(
+        &Location,
+        Option<&DbMemoryAnchor>,
+        Option<&TaskError<DbMemoryAnchor, DbError>>,
+    )>,
     mut failed: MessageWriter<Failed>,
     mut commands: Commands,
 ) {
@@ -335,7 +342,11 @@ fn dispatch_query(
 
 fn dispatch_fts_search(
     pending: Populated<(Entity, &ChildOf, &Operation, &PendingFtsSearch)>,
-    dbs: Query<LocationAnchorQuery<'_>>,
+    dbs: Query<(
+        &Location,
+        Option<&DbMemoryAnchor>,
+        Option<&TaskError<DbMemoryAnchor, DbError>>,
+    )>,
     mut failed: MessageWriter<Failed>,
     mut commands: Commands,
 ) {
@@ -372,18 +383,17 @@ fn dispatch_fts_search(
     }
 }
 
-type CompletedOpQuery<'a> = (
-    Entity,
-    &'a ChildOf,
-    &'a Operation,
-    Option<&'a Outcome>,
-    Option<&'a TaskError<Outcome, DbError>>,
-);
-
-type CompletedOpFilter = Or<(Added<Outcome>, Added<TaskError<Outcome, DbError>>)>;
-
 fn collect_outcomes(
-    completed: Populated<CompletedOpQuery<'_>, CompletedOpFilter>,
+    completed: Populated<
+        (
+            Entity,
+            &ChildOf,
+            &Operation,
+            Option<&Outcome>,
+            Option<&TaskError<Outcome, DbError>>,
+        ),
+        Or<(Added<Outcome>, Added<TaskError<Outcome, DbError>>)>,
+    >,
     mut states: Query<&mut State>,
     mut migrated: MessageWriter<MigrationCompleted>,
     mut executed: MessageWriter<ExecuteCompleted>,

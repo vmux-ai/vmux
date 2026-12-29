@@ -8,9 +8,6 @@ use vmux_feature::command::{KeyContext, Keymap};
 
 pub(crate) struct ClaimPlugin;
 
-type PageHost = Or<(With<WebviewSource>, With<HostsPage>)>;
-type MissingKeyContext = (PageHost, Without<KeyContext>);
-
 impl Plugin for ClaimPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(UiStatePlugin::<KeyClaimsUiState>::default())
@@ -22,7 +19,16 @@ impl Plugin for ClaimPlugin {
     }
 }
 
-fn spawn(pages: Populated<Entity, MissingKeyContext>, mut commands: Commands) {
+fn spawn(
+    pages: Populated<
+        Entity,
+        (
+            Or<(With<WebviewSource>, With<HostsPage>)>,
+            Without<KeyContext>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for entity in pages.iter() {
         commands.entity(entity).insert((
             KeyContext::default(),
@@ -52,7 +58,7 @@ fn receive(
 
 fn publish(
     If(keymap): If<Single<Ref<Keymap>>>,
-    contexts: Populated<(Entity, Ref<KeyContext>), PageHost>,
+    contexts: Populated<(Entity, Ref<KeyContext>), Or<(With<WebviewSource>, With<HostsPage>)>>,
     mut commands: Commands,
 ) {
     for (entity, context) in contexts.iter() {

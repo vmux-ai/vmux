@@ -2,7 +2,6 @@ crates/product/feature/vmux_acp/src/host/local_models.rs|ProbeFilter
 crates/product/feature/vmux_acp/src/host/local_models.rs|ProbeRow
 crates/product/feature/vmux_acp/src/host/navigation.rs|PendingPageOpen
 crates/product/feature/vmux_acp/src/host/navigation.rs|ReadyPageOpen
-crates/product/feature/vmux_bookmark/src/store.rs|BookmarkFilter
 crates/product/feature/vmux_layout/src/host/hosted_page/routing.rs|PendingPageOpen
 crates/product/feature/vmux_layout/src/host/state_source/dirty.rs|BookmarkProjectionChanged
 crates/product/feature/vmux_layout/src/host/state_source/dirty.rs|LayoutGeometryChanged
@@ -10,15 +9,9 @@ crates/product/feature/vmux_layout/src/host/state_source/dirty.rs|LayoutMarkerCh
 crates/product/feature/vmux_layout/src/host/state_source/dirty.rs|LayoutProjectionChanged
 crates/product/feature/vmux_layout/src/host/state_source/dirty.rs|PageProjectionChanged
 crates/product/feature/vmux_layout/src/host/warm_page/open.rs|PendingPageOpen
-crates/product/feature/vmux_shortcut/src/claim.rs|MissingKeyContext
-crates/product/feature/vmux_shortcut/src/claim.rs|PageHost
 crates/product/vmux_browser/src/present.rs|LayoutKeyboardCapture
 crates/product/vmux_browser/src/present.rs|LayoutKeyboardHost
 crates/product/vmux_contract/src/layout/space.rs|SpaceRow
-crates/sdk/vmux_db/src/lib.rs|AnchorlessMemory
-crates/sdk/vmux_db/src/lib.rs|CompletedOpFilter
-crates/sdk/vmux_db/src/lib.rs|CompletedOpQuery
-crates/sdk/vmux_db/src/lib.rs|LocationAnchorQuery
 crates/sdk/vmux_dx/src/cargo.rs|OutputFilter
 crates/sdk/vmux_dx/src/cargo.rs|OutputRow
 crates/sdk/vmux_dx/src/cargo.rs|RequestFilter

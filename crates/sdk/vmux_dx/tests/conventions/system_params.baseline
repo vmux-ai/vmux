@@ -41,11 +41,6 @@ crates/product/feature/vmux_layout/src/host/presentation/commit.rs|PresentationC
 crates/product/feature/vmux_layout/src/host/presentation/motion.rs|MotionContext
 crates/product/feature/vmux_layout/src/host/presentation/readiness.rs|PresentationReadiness
 crates/product/feature/vmux_layout/src/host/presentation/transition.rs|TransitionCommit
-crates/product/feature/vmux_layout/src/host/projection/active_session.rs|GitSelectionProjection
-crates/product/feature/vmux_layout/src/host/projection/active_session.rs|SectionsProjection
-crates/product/feature/vmux_layout/src/host/projection/active_session.rs|TaskProjection
-crates/product/feature/vmux_layout/src/host/projection/header.rs|HeaderAddresses
-crates/product/feature/vmux_layout/src/host/projection/header.rs|HeaderChanges
 crates/product/feature/vmux_layout/src/host/snapshot.rs|LayoutSnapshotQuery
 crates/product/feature/vmux_layout/src/host/stack.rs|StackOpenTarget
 crates/product/feature/vmux_layout/src/host/stack/close.rs|StackCloseRunner
