@@ -19,20 +19,20 @@ pub enum CodeTokenTone {
     Punctuation,
 }
 
-impl CodeTokenTone {
-    pub const fn class(self) -> &'static str {
-        match self {
-            Self::Plain => "text-foreground",
-            Self::Keyword => "font-medium text-[var(--syntax-shell-keyword)]",
-            Self::Type => "text-primary",
-            Self::Function => "font-medium text-[var(--syntax-shell-command)]",
-            Self::String => "text-[var(--syntax-shell-string)]",
-            Self::Number => "text-[var(--syntax-shell-number)]",
-            Self::Comment => "italic text-[var(--syntax-shell-comment)]",
-            Self::Operator => "text-[var(--syntax-shell-operator)]",
-            Self::Variable => "text-[var(--syntax-shell-variable)]",
-            Self::Attribute => "text-[var(--syntax-shell-option)]",
-            Self::Punctuation => "text-muted-foreground",
+impl From<CodeTokenTone> for &'static str {
+    fn from(value: CodeTokenTone) -> Self {
+        match value {
+            CodeTokenTone::Plain => "text-foreground",
+            CodeTokenTone::Keyword => "font-medium text-[var(--syntax-shell-keyword)]",
+            CodeTokenTone::Type => "text-primary",
+            CodeTokenTone::Function => "font-medium text-[var(--syntax-shell-command)]",
+            CodeTokenTone::String => "text-[var(--syntax-shell-string)]",
+            CodeTokenTone::Number => "text-[var(--syntax-shell-number)]",
+            CodeTokenTone::Comment => "italic text-[var(--syntax-shell-comment)]",
+            CodeTokenTone::Operator => "text-[var(--syntax-shell-operator)]",
+            CodeTokenTone::Variable => "text-[var(--syntax-shell-variable)]",
+            CodeTokenTone::Attribute => "text-[var(--syntax-shell-option)]",
+            CodeTokenTone::Punctuation => "text-muted-foreground",
         }
     }
 }
@@ -66,16 +66,6 @@ impl CodeSpan {
             italic: false,
         }
     }
-
-    pub fn rgb(text: impl Into<String>, fg: [u8; 3], bold: bool, italic: bool) -> Self {
-        Self {
-            text: text.into(),
-            tone: CodeTokenTone::Plain,
-            color_rgb: Some(fg),
-            bold,
-            italic,
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -86,39 +76,12 @@ pub struct CodeLine {
 }
 
 impl CodeLine {
-    pub fn plain(line_number: usize, text: impl Into<String>) -> Self {
-        Self {
-            line_number,
-            spans: vec![CodeSpan::plain(text)],
-            highlighted: false,
-        }
-    }
-
     pub fn from_spans(line_number: usize, spans: Vec<CodeSpan>) -> Self {
         Self {
             line_number,
             spans,
             highlighted: false,
         }
-    }
-
-    pub fn from_source(source: &str) -> Vec<Self> {
-        if source.is_empty() {
-            return Vec::new();
-        }
-        source
-            .lines()
-            .enumerate()
-            .map(|(index, line)| Self::plain(index + 1, line))
-            .collect()
-    }
-
-    pub fn plain_text(&self) -> String {
-        let mut out = String::new();
-        for span in &self.spans {
-            out.push_str(&span.text);
-        }
-        out
     }
 }
 
@@ -139,7 +102,15 @@ pub fn CodeView(
     #[props(default)] class: String,
 ) -> Element {
     let resolved_lines = if lines.is_empty() && !source.is_empty() {
-        CodeLine::from_source(&source)
+        source
+            .lines()
+            .enumerate()
+            .map(|(index, line)| CodeLine {
+                line_number: index + 1,
+                spans: vec![CodeSpan::plain(line)],
+                highlighted: false,
+            })
+            .collect()
     } else {
         lines
     };
@@ -149,7 +120,13 @@ pub fn CodeView(
     } else {
         resolved_lines
             .iter()
-            .map(CodeLine::plain_text)
+            .map(|line| {
+                let mut out = String::new();
+                for span in &line.spans {
+                    out.push_str(&span.text);
+                }
+                out
+            })
             .collect::<Vec<_>>()
             .join("\n")
     };
@@ -325,7 +302,11 @@ fn CodeLineRow(
                             .color_rgb
                             .map(|[r, g, b]| format!("color: rgb({r}, {g}, {b});"));
                         let span_class = cn([
-                            if span.color_rgb.is_some() { "" } else { span.tone.class() },
+                            if span.color_rgb.is_some() {
+                                ""
+                            } else {
+                                <&str>::from(span.tone)
+                            },
                             if span.bold { "font-semibold" } else { "" },
                             if span.italic { "italic" } else { "" },
                         ]);
@@ -362,14 +343,15 @@ mod tests {
             ),
             CodeLine::from_spans(
                 2,
-                vec![CodeSpan::rgb(
-                    "    println!(\"hi\");",
-                    [120, 200, 140],
-                    true,
-                    false,
-                )],
+                vec![CodeSpan {
+                    text: "    println!(\"hi\");".to_string(),
+                    tone: CodeTokenTone::Plain,
+                    color_rgb: Some([120, 200, 140]),
+                    bold: true,
+                    italic: false,
+                }],
             ),
-            CodeLine::plain(3, "}"),
+            CodeLine::from_spans(3, vec![CodeSpan::plain("}")]),
         ];
         rsx! {
             CodeView {
@@ -400,7 +382,12 @@ mod tests {
     #[component]
     fn LargeVirtualizedCodeFixture() -> Element {
         let lines: Vec<CodeLine> = (1..=5_000)
-            .map(|num| CodeLine::plain(num, format!("let line_{num} = {num};")))
+            .map(|num| {
+                CodeLine::from_spans(
+                    num,
+                    vec![CodeSpan::plain(format!("let line_{num} = {num};"))],
+                )
+            })
             .collect();
         rsx! {
             CodeView {

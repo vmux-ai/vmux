@@ -1,3 +1,5 @@
+use std::fmt;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FloatingCollision {
     element_id: String,
@@ -12,16 +14,19 @@ impl FloatingCollision {
         }
     }
 
-    pub fn script(&self) -> String {
+    pub fn adjust(&self) {
+        crate::transport::HostBinding::run_script(self.to_string());
+    }
+}
+
+impl fmt::Display for FloatingCollision {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let id_json = serde_json::to_string(&self.element_id).unwrap_or_default();
         let margin = self.margin_px;
-        format!(
+        write!(
+            f,
             "(()=>{{const el=document.getElementById({id_json});if(!(el instanceof HTMLElement))return;const vw=window.innerWidth||0,vh=window.innerHeight||0,m={margin};if(vw<=0||vh<=0)return;if(el.style.top)el.style.top='';if(el.style.bottom)el.style.bottom='';if(el.style.marginTop)el.style.marginTop='';if(el.style.marginBottom)el.style.marginBottom='';if(el.style.translate)el.style.translate='';const side=el.classList&&(el.classList.contains('top-1/2')||el.classList.contains('top-0'));const r=el.getBoundingClientRect();let dx=0,dy=0;if(!side){{if(r.bottom>vh-m&&r.top>vh-r.bottom){{el.style.top='auto';el.style.bottom='100%';el.style.marginTop='0';el.style.marginBottom='0.5rem';}}else if(r.top<m&&vh-r.bottom>r.top){{el.style.bottom='auto';el.style.top='100%';el.style.marginBottom='0';el.style.marginTop='0.5rem';}}}}const r2=el.getBoundingClientRect();if(r2.right>vw-m){{dx=(vw-m)-r2.right;}}else if(r2.left<m){{dx=m-r2.left;}}if(r2.bottom>vh-m){{dy=(vh-m)-r2.bottom;}}else if(r2.top<m){{dy=m-r2.top;}}if(dx!==0||dy!==0){{const cs=typeof getComputedStyle==='function'?getComputedStyle(el).translate:'';let bx=0,by=0;if(cs&&cs!=='none'){{const parts=cs.trim().split(/\\s+/);const px=(v)=>v&&v.endsWith('px')?parseFloat(v):0;bx=px(parts[0]);by=px(parts[1]);}}el.style.translate=`${{Math.round(bx+dx)}}px ${{Math.round(by+dy)}}px`;}}}})();"
         )
-    }
-
-    pub fn adjust(&self) {
-        crate::transport::HostBinding::run_script(self.script());
     }
 }
 
@@ -33,7 +38,7 @@ mod tests {
 
     #[test]
     fn floating_collision_flips_vertically_and_shifts_horizontally_within_viewport() {
-        let script = FloatingCollision::new("float-probe").script();
+        let script = FloatingCollision::new("float-probe").to_string();
         let mut child = Command::new("node")
             .args(["-e", include_str!("floating_collision_test.js")])
             .stdin(Stdio::piped())

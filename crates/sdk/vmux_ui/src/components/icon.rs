@@ -10,13 +10,13 @@ pub struct ViewBox {
     pub height: u16,
 }
 
-impl ViewBox {
-    pub fn new(min_x: u16, min_y: u16, width: u16, height: u16) -> Self {
+impl Default for ViewBox {
+    fn default() -> Self {
         Self {
-            min_x,
-            min_y,
-            width,
-            height,
+            min_x: 0,
+            min_y: 0,
+            width: 24,
+            height: 24,
         }
     }
 }
@@ -39,16 +39,6 @@ pub enum LineCap {
     Square,
 }
 
-impl LineCap {
-    fn as_attr(self) -> &'static str {
-        match self {
-            Self::Butt => "butt",
-            Self::Round => "round",
-            Self::Square => "square",
-        }
-    }
-}
-
 #[derive(Copy, Clone, PartialEq, Eq, Default)]
 pub enum LineJoin {
     Arcs,
@@ -59,21 +49,9 @@ pub enum LineJoin {
     Round,
 }
 
-impl LineJoin {
-    fn as_attr(self) -> &'static str {
-        match self {
-            Self::Arcs => "arcs",
-            Self::Bevel => "bevel",
-            Self::Miter => "miter",
-            Self::MiterClip => "miter-clip",
-            Self::Round => "round",
-        }
-    }
-}
-
 #[derive(Props, Clone, PartialEq)]
 pub struct IconProps {
-    #[props(default = ViewBox::new(0, 0, 24, 24))]
+    #[props(default)]
     pub view_box: ViewBox,
     #[props(default = 2.0)]
     pub stroke_width: f64,
@@ -92,6 +70,18 @@ pub struct IconProps {
 
 #[component]
 pub fn Icon(props: IconProps) -> Element {
+    let line_cap = match props.stroke_line_cap {
+        LineCap::Butt => "butt",
+        LineCap::Round => "round",
+        LineCap::Square => "square",
+    };
+    let line_join = match props.stroke_line_join {
+        LineJoin::Arcs => "arcs",
+        LineJoin::Bevel => "bevel",
+        LineJoin::Miter => "miter",
+        LineJoin::MiterClip => "miter-clip",
+        LineJoin::Round => "round",
+    };
     rsx! {
         svg {
             xmlns: "http://www.w3.org/2000/svg",
@@ -99,8 +89,8 @@ pub fn Icon(props: IconProps) -> Element {
             fill: "{props.fill}",
             stroke: "{props.stroke}",
             stroke_width: "{props.stroke_width}",
-            stroke_linecap: props.stroke_line_cap.as_attr(),
-            stroke_linejoin: props.stroke_line_join.as_attr(),
+            stroke_linecap: line_cap,
+            stroke_linejoin: line_join,
             ..props.attributes,
             {props.children}
         }

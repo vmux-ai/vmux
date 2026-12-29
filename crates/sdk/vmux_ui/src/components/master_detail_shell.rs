@@ -10,11 +10,11 @@ pub struct MasterDetailWidth {
     pub max_px: u32,
 }
 
-impl MasterDetailWidth {
-    pub fn clamped_px(self) -> u32 {
-        let min = self.min_px.clamp(120, 720);
-        let max = self.max_px.clamp(min, 960);
-        self.width_px.clamp(min, max)
+impl From<MasterDetailWidth> for u32 {
+    fn from(value: MasterDetailWidth) -> Self {
+        let min = value.min_px.clamp(120, 720);
+        let max = value.max_px.clamp(min, 960);
+        value.width_px.clamp(min, max)
     }
 }
 
@@ -43,18 +43,16 @@ pub fn MasterDetailShell(
     #[props(default)] detail_class: String,
     #[props(default)] inspector_class: String,
 ) -> Element {
-    let clamped_sidebar = MasterDetailWidth {
+    let clamped_sidebar = u32::from(MasterDetailWidth {
         width_px: sidebar_width,
         min_px: min_sidebar_width,
         max_px: max_sidebar_width,
-    }
-    .clamped_px();
-    let clamped_inspector = MasterDetailWidth {
+    });
+    let clamped_inspector = u32::from(MasterDetailWidth {
         width_px: inspector_width,
         min_px: min_inspector_width,
         max_px: max_inspector_width,
-    }
-    .clamped_px();
+    });
     let resolved_sidebar_label = if sidebar_label.is_empty() {
         translate("git-shortcut-panels")
     } else {
@@ -203,30 +201,27 @@ mod tests {
     #[test]
     fn master_detail_width_clamps_bounds() {
         assert_eq!(
-            MasterDetailWidth {
+            u32::from(MasterDetailWidth {
                 width_px: 80,
                 min_px: 200,
                 max_px: 480,
-            }
-            .clamped_px(),
+            }),
             200
         );
         assert_eq!(
-            MasterDetailWidth {
+            u32::from(MasterDetailWidth {
                 width_px: 900,
                 min_px: 200,
                 max_px: 480,
-            }
-            .clamped_px(),
+            }),
             480
         );
         assert_eq!(
-            MasterDetailWidth {
+            u32::from(MasterDetailWidth {
                 width_px: 300,
                 min_px: 200,
                 max_px: 480,
-            }
-            .clamped_px(),
+            }),
             300
         );
     }

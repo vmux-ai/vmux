@@ -35,52 +35,6 @@ pub struct DiffSplitRow {
     pub right: Option<DiffLine>,
 }
 
-impl DiffSplitRow {
-    pub fn pair(lines: &[DiffLine]) -> Vec<Self> {
-        let mut rows = Vec::new();
-        let mut index = 0usize;
-        while index < lines.len() {
-            let line = &lines[index];
-            match line.kind {
-                DiffLineKind::Context | DiffLineKind::HunkHeader => {
-                    rows.push(Self {
-                        left: Some(line.clone()),
-                        right: Some(line.clone()),
-                    });
-                    index += 1;
-                }
-                DiffLineKind::Deleted => {
-                    let mut deleted = Vec::new();
-                    while index < lines.len() && lines[index].kind == DiffLineKind::Deleted {
-                        deleted.push(lines[index].clone());
-                        index += 1;
-                    }
-                    let mut added = Vec::new();
-                    while index < lines.len() && lines[index].kind == DiffLineKind::Added {
-                        added.push(lines[index].clone());
-                        index += 1;
-                    }
-                    let count = deleted.len().max(added.len());
-                    for offset in 0..count {
-                        rows.push(Self {
-                            left: deleted.get(offset).cloned(),
-                            right: added.get(offset).cloned(),
-                        });
-                    }
-                }
-                DiffLineKind::Added => {
-                    rows.push(Self {
-                        left: None,
-                        right: Some(line.clone()),
-                    });
-                    index += 1;
-                }
-            }
-        }
-        rows
-    }
-}
-
 #[component]
 pub fn DiffViewer(
     lines: Vec<DiffLine>,
@@ -104,7 +58,47 @@ pub fn DiffViewer(
         .filter(|line| line.kind == DiffLineKind::Deleted)
         .count();
     let split_rows = if mode == DiffViewMode::Split {
-        DiffSplitRow::pair(&lines)
+        let mut rows = Vec::new();
+        let mut index = 0usize;
+        while index < lines.len() {
+            let line = &lines[index];
+            match line.kind {
+                DiffLineKind::Context | DiffLineKind::HunkHeader => {
+                    rows.push(DiffSplitRow {
+                        left: Some(line.clone()),
+                        right: Some(line.clone()),
+                    });
+                    index += 1;
+                }
+                DiffLineKind::Deleted => {
+                    let mut deleted = Vec::new();
+                    while index < lines.len() && lines[index].kind == DiffLineKind::Deleted {
+                        deleted.push(lines[index].clone());
+                        index += 1;
+                    }
+                    let mut added = Vec::new();
+                    while index < lines.len() && lines[index].kind == DiffLineKind::Added {
+                        added.push(lines[index].clone());
+                        index += 1;
+                    }
+                    let count = deleted.len().max(added.len());
+                    for offset in 0..count {
+                        rows.push(DiffSplitRow {
+                            left: deleted.get(offset).cloned(),
+                            right: added.get(offset).cloned(),
+                        });
+                    }
+                }
+                DiffLineKind::Added => {
+                    rows.push(DiffSplitRow {
+                        left: None,
+                        right: Some(line.clone()),
+                    });
+                    index += 1;
+                }
+            }
+        }
+        rows
     } else {
         Vec::new()
     };
@@ -299,9 +293,10 @@ fn DiffSideCell(line: Option<DiffLine>, show_new: bool) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dioxus::core::VirtualDom;
 
-    #[test]
-    fn split_pairing_aligns_adjacent_deletions_and_additions() {
+    #[component]
+    fn SplitPairingFixture() -> Element {
         let lines = vec![
             DiffLine {
                 kind: DiffLineKind::Context,
@@ -328,13 +323,27 @@ mod tests {
                 content: "    extra();".into(),
             },
         ];
+        rsx! {
+            DiffViewer {
+                lines,
+                mode: DiffViewMode::Split,
+            }
+        }
+    }
 
-        let paired = DiffSplitRow::pair(&lines);
-        assert_eq!(paired.len(), 3);
-        assert!(paired[0].left.is_some() && paired[0].right.is_some());
-        assert_eq!(paired[1].left.as_ref().unwrap().content, "    old_call();");
-        assert_eq!(paired[1].right.as_ref().unwrap().content, "    new_call();");
-        assert!(paired[2].left.is_none());
-        assert_eq!(paired[2].right.as_ref().unwrap().content, "    extra();");
+    #[test]
+    fn split_pairing_aligns_adjacent_deletions_and_additions() {
+        let mut dom = VirtualDom::new(SplitPairingFixture);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert_eq!(
+            html.matches("data-vmux-diff-split-row=\"").count(),
+            3,
+            "{html}"
+        );
+        assert!(html.contains("fn main() {"), "{html}");
+        assert!(html.contains("    old_call();"), "{html}");
+        assert!(html.contains("    new_call();"), "{html}");
+        assert!(html.contains("    extra();"), "{html}");
     }
 }

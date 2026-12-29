@@ -14,17 +14,6 @@ pub enum HoverCardPlacement {
     Right,
 }
 
-impl HoverCardPlacement {
-    fn position_class(self) -> &'static str {
-        match self {
-            Self::Top => "bottom-full left-1/2 mb-2 -translate-x-1/2",
-            Self::Bottom => "top-full left-1/2 mt-2 -translate-x-1/2",
-            Self::Left => "right-full top-1/2 mr-2 -translate-y-1/2",
-            Self::Right => "left-full top-1/2 ml-2 -translate-y-1/2",
-        }
-    }
-}
-
 #[component]
 pub fn HoverCard(
     #[props(default)] placement: HoverCardPlacement,
@@ -104,7 +93,12 @@ pub fn HoverCard(
                     onmounted: move |_| FloatingCollision::new(mount_id.clone()).adjust(),
                     class: cn([
                         "absolute z-[90] w-64 rounded-xl border border-border bg-popover p-3.5 text-start text-ui-xs text-foreground shadow-[var(--shadow-popover)] data-[state=open]:animate-[vmux-popup-in_160ms_var(--ease-out)_forwards] data-[state=closed]:pointer-events-none data-[state=closed]:animate-[vmux-popup-out_140ms_ease-in_forwards] motion-reduce:animate-none",
-                        placement.position_class(),
+                        match placement {
+                            HoverCardPlacement::Top => "bottom-full left-1/2 mb-2 -translate-x-1/2",
+                            HoverCardPlacement::Bottom => "top-full left-1/2 mt-2 -translate-x-1/2",
+                            HoverCardPlacement::Left => "right-full top-1/2 mr-2 -translate-y-1/2",
+                            HoverCardPlacement::Right => "left-full top-1/2 ml-2 -translate-y-1/2",
+                        },
                         content_class.as_str(),
                     ]),
                     {children}

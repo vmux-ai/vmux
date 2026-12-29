@@ -35,64 +35,25 @@ pub enum BadgeSize {
     Md,
 }
 
-impl BadgeSize {
-    fn class(self) -> &'static str {
-        match self {
-            Self::Xs => "px-1.5 py-0.5 text-ui-xxs",
-            Self::Sm => "px-2 py-0.5 text-ui-xs",
-            Self::Md => "px-2.5 py-1 text-ui-sm",
+impl From<BadgeSize> for &'static str {
+    fn from(value: BadgeSize) -> Self {
+        match value {
+            BadgeSize::Xs => "px-1.5 py-0.5 text-ui-xxs",
+            BadgeSize::Sm => "px-2 py-0.5 text-ui-xs",
+            BadgeSize::Md => "px-2.5 py-1 text-ui-sm",
         }
     }
 }
 
-impl BadgeTone {
-    fn style(self, variant: BadgeVariant) -> &'static str {
-        match (self, variant) {
-            (Self::Neutral, BadgeVariant::Soft) => {
-                "bg-surface-subtle text-muted-foreground ring-1 ring-inset ring-border"
-            }
-            (Self::Primary, BadgeVariant::Soft) => {
-                "bg-surface-hover text-foreground ring-1 ring-inset ring-border"
-            }
-            (Self::Success, BadgeVariant::Soft) => {
-                "bg-success-subtle text-success ring-1 ring-inset ring-success-border"
-            }
-            (Self::Warning, BadgeVariant::Soft) => {
-                "bg-warning-subtle text-warning ring-1 ring-inset ring-warning-border"
-            }
-            (Self::Destructive, BadgeVariant::Soft) => {
-                "bg-destructive-subtle text-destructive ring-1 ring-inset ring-destructive-border"
-            }
-            (Self::Info, BadgeVariant::Soft) => {
-                "bg-info-subtle text-info ring-1 ring-inset ring-info-border"
-            }
-            (Self::Neutral, BadgeVariant::Outline) => "border border-border text-muted-foreground",
-            (Self::Primary, BadgeVariant::Outline) => "border border-border-strong text-foreground",
-            (Self::Success, BadgeVariant::Outline) => "border border-success-border text-success",
-            (Self::Warning, BadgeVariant::Outline) => "border border-warning-border text-warning",
-            (Self::Destructive, BadgeVariant::Outline) => {
-                "border border-destructive-border text-destructive"
-            }
-            (Self::Info, BadgeVariant::Outline) => "border border-info-border text-info",
-            (Self::Neutral, BadgeVariant::Solid) => "bg-secondary text-secondary-foreground",
-            (Self::Primary, BadgeVariant::Solid) => "bg-primary text-primary-foreground",
-            (Self::Success, BadgeVariant::Solid) => "bg-success text-success-foreground",
-            (Self::Warning, BadgeVariant::Solid) => "bg-warning text-warning-foreground",
-            (Self::Destructive, BadgeVariant::Solid) => {
-                "bg-destructive text-destructive-foreground"
-            }
-            (Self::Info, BadgeVariant::Solid) => "bg-info text-info-foreground",
-        }
-    }
-
-    fn dot_class(self) -> &'static str {
-        match self {
-            Self::Neutral => "bg-muted-foreground",
-            Self::Primary => "bg-primary",
-            Self::Success => "bg-success",
-            Self::Warning => "bg-warning",
-            Self::Destructive => "bg-destructive",
-            Self::Info => "bg-info",
+impl From<BadgeTone> for &'static str {
+    fn from(value: BadgeTone) -> Self {
+        match value {
+            BadgeTone::Neutral => "bg-muted-foreground",
+            BadgeTone::Primary => "bg-primary",
+            BadgeTone::Success => "bg-success",
+            BadgeTone::Warning => "bg-warning",
+            BadgeTone::Destructive => "bg-destructive",
+            BadgeTone::Info => "bg-info",
         }
     }
 }
@@ -144,16 +105,60 @@ pub fn Badge(
         };
     }
     let base = if let Some(tone) = tone {
+        let tone_style = match (tone, variant) {
+            (BadgeTone::Neutral, BadgeVariant::Soft) => {
+                "bg-surface-subtle text-muted-foreground ring-1 ring-inset ring-border"
+            }
+            (BadgeTone::Primary, BadgeVariant::Soft) => {
+                "bg-surface-hover text-foreground ring-1 ring-inset ring-border"
+            }
+            (BadgeTone::Success, BadgeVariant::Soft) => {
+                "bg-success-subtle text-success ring-1 ring-inset ring-success-border"
+            }
+            (BadgeTone::Warning, BadgeVariant::Soft) => {
+                "bg-warning-subtle text-warning ring-1 ring-inset ring-warning-border"
+            }
+            (BadgeTone::Destructive, BadgeVariant::Soft) => {
+                "bg-destructive-subtle text-destructive ring-1 ring-inset ring-destructive-border"
+            }
+            (BadgeTone::Info, BadgeVariant::Soft) => {
+                "bg-info-subtle text-info ring-1 ring-inset ring-info-border"
+            }
+            (BadgeTone::Neutral, BadgeVariant::Outline) => {
+                "border border-border text-muted-foreground"
+            }
+            (BadgeTone::Primary, BadgeVariant::Outline) => {
+                "border border-border-strong text-foreground"
+            }
+            (BadgeTone::Success, BadgeVariant::Outline) => {
+                "border border-success-border text-success"
+            }
+            (BadgeTone::Warning, BadgeVariant::Outline) => {
+                "border border-warning-border text-warning"
+            }
+            (BadgeTone::Destructive, BadgeVariant::Outline) => {
+                "border border-destructive-border text-destructive"
+            }
+            (BadgeTone::Info, BadgeVariant::Outline) => "border border-info-border text-info",
+            (BadgeTone::Neutral, BadgeVariant::Solid) => "bg-secondary text-secondary-foreground",
+            (BadgeTone::Primary, BadgeVariant::Solid) => "bg-primary text-primary-foreground",
+            (BadgeTone::Success, BadgeVariant::Solid) => "bg-success text-success-foreground",
+            (BadgeTone::Warning, BadgeVariant::Solid) => "bg-warning text-warning-foreground",
+            (BadgeTone::Destructive, BadgeVariant::Solid) => {
+                "bg-destructive text-destructive-foreground"
+            }
+            (BadgeTone::Info, BadgeVariant::Solid) => "bg-info text-info-foreground",
+        };
         cn([
             "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full font-medium tracking-[-0.005em] transition-colors duration-150",
-            size.class(),
-            tone.style(variant),
+            <&str>::from(size),
+            tone_style,
         ])
     } else {
         "inline-flex shrink-0 items-center justify-center".to_string()
     };
     let merged = Attributes::new().class(base).merge(attributes);
-    let dot_tone = tone.unwrap_or_default().dot_class();
+    let dot_tone = <&str>::from(tone.unwrap_or_default());
     rsx! {
         span { ..merged,
             if dot {

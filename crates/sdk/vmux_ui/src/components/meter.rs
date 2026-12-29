@@ -11,17 +11,6 @@ pub enum SpinnerSize {
     Lg,
 }
 
-impl SpinnerSize {
-    fn class(self) -> &'static str {
-        match self {
-            Self::Xs => "size-3",
-            Self::Sm => "size-4",
-            Self::Md => "size-5",
-            Self::Lg => "size-6",
-        }
-    }
-}
-
 #[component]
 pub fn Spinner(
     #[props(default)] size: SpinnerSize,
@@ -33,6 +22,12 @@ pub fn Spinner(
     } else {
         aria_label
     };
+    let size_class = match size {
+        SpinnerSize::Xs => "size-3",
+        SpinnerSize::Sm => "size-4",
+        SpinnerSize::Md => "size-5",
+        SpinnerSize::Lg => "size-6",
+    };
     rsx! {
         span {
             role: "status",
@@ -41,7 +36,7 @@ pub fn Spinner(
             class: cn(["inline-flex shrink-0 items-center justify-center", class.as_str()]),
             svg {
                 "aria-hidden": "true",
-                class: cn(["animate-spin text-current motion-reduce:animate-none", size.class()]),
+                class: cn(["animate-spin text-current motion-reduce:animate-none", size_class]),
                 view_box: "0 0 24 24",
                 fill: "none",
                 circle {

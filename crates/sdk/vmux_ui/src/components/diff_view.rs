@@ -13,22 +13,6 @@ pub struct DiffHunk {
     pub lines: Vec<DiffLine>,
 }
 
-impl DiffHunk {
-    pub fn flatten_lines(&self) -> Vec<DiffLine> {
-        let mut out = Vec::with_capacity(self.lines.len() + usize::from(!self.header.is_empty()));
-        if !self.header.is_empty() {
-            out.push(DiffLine {
-                kind: DiffLineKind::HunkHeader,
-                old_line: None,
-                new_line: None,
-                content: self.header.clone(),
-            });
-        }
-        out.extend(self.lines.iter().cloned());
-        out
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DiffFileSection {
     pub path: String,
@@ -37,43 +21,6 @@ pub struct DiffFileSection {
     pub collapsed: bool,
     pub hunks: Vec<DiffHunk>,
     pub lines: Vec<DiffLine>,
-}
-
-impl DiffFileSection {
-    pub fn new(path: impl Into<String>) -> Self {
-        Self {
-            path: path.into(),
-            old_path: None,
-            status_label: None,
-            collapsed: false,
-            hunks: Vec::new(),
-            lines: Vec::new(),
-        }
-    }
-
-    pub fn flattened_lines(&self) -> Vec<DiffLine> {
-        if self.hunks.is_empty() {
-            return self.lines.clone();
-        }
-        let mut out = Vec::new();
-        for hunk in &self.hunks {
-            out.extend(hunk.flatten_lines());
-        }
-        out
-    }
-
-    pub fn stats(&self) -> (usize, usize) {
-        let lines = self.flattened_lines();
-        let added = lines
-            .iter()
-            .filter(|line| line.kind == DiffLineKind::Added)
-            .count();
-        let deleted = lines
-            .iter()
-            .filter(|line| line.kind == DiffLineKind::Deleted)
-            .count();
-        (added, deleted)
-    }
 }
 
 #[component]
@@ -106,10 +53,22 @@ pub fn DiffView(
         };
     }
 
-    let (total_added, total_deleted) = files.iter().fold((0usize, 0usize), |(a, d), file| {
-        let (fa, fd) = file.stats();
-        (a + fa, d + fd)
-    });
+    let mut total_added = 0usize;
+    let mut total_deleted = 0usize;
+    for file in &files {
+        let lines_iter: Box<dyn Iterator<Item = &DiffLine> + '_> = if file.hunks.is_empty() {
+            Box::new(file.lines.iter())
+        } else {
+            Box::new(file.hunks.iter().flat_map(|hunk| hunk.lines.iter()))
+        };
+        for line in lines_iter {
+            match line.kind {
+                DiffLineKind::Added => total_added += 1,
+                DiffLineKind::Deleted => total_deleted += 1,
+                DiffLineKind::Context | DiffLineKind::HunkHeader => {}
+            }
+        }
+    }
     let file_count = files.len();
     let mode_attr = if mode == DiffViewMode::Split {
         "split"
@@ -201,8 +160,31 @@ fn DiffFileCard(
     overscan: usize,
     empty_label: String,
 ) -> Element {
-    let (added, deleted) = file.stats();
-    let flattened = file.flattened_lines();
+    let flattened = if file.hunks.is_empty() {
+        file.lines.clone()
+    } else {
+        let mut out = Vec::new();
+        for hunk in &file.hunks {
+            if !hunk.header.is_empty() {
+                out.push(DiffLine {
+                    kind: DiffLineKind::HunkHeader,
+                    old_line: None,
+                    new_line: None,
+                    content: hunk.header.clone(),
+                });
+            }
+            out.extend(hunk.lines.iter().cloned());
+        }
+        out
+    };
+    let added = flattened
+        .iter()
+        .filter(|line| line.kind == DiffLineKind::Added)
+        .count();
+    let deleted = flattened
+        .iter()
+        .filter(|line| line.kind == DiffLineKind::Deleted)
+        .count();
     let toggle_path = file.path.clone();
     let display_path = match &file.old_path {
         Some(old) if old != &file.path => format!("{old} → {}", file.path),

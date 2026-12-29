@@ -15,52 +15,11 @@ pub struct RecordedChord {
     pub key: String,
 }
 
-impl RecordedChord {
-    pub fn is_empty(&self) -> bool {
-        self.key.is_empty()
-    }
+impl TryFrom<(&Key, Modifiers)> for RecordedChord {
+    type Error = ();
 
-    pub fn is_cancel_key(key: &Key, modifiers: Modifiers) -> bool {
-        matches!(key, Key::Escape) && modifiers.is_empty()
-    }
-
-    pub fn is_clear_key(key: &Key, modifiers: Modifiers) -> bool {
-        matches!(key, Key::Backspace | Key::Delete) && modifiers.is_empty()
-    }
-
-    pub fn from_key(key: &Key, modifiers: Modifiers) -> Option<Self> {
-        let normalized = Self::normalize_key(key)?;
-        Some(Self {
-            ctrl: modifiers.contains(Modifiers::CONTROL),
-            alt: modifiers.contains(Modifiers::ALT),
-            shift: modifiers.contains(Modifiers::SHIFT),
-            meta: modifiers.contains(Modifiers::META),
-            key: normalized,
-        })
-    }
-
-    pub fn keycaps(&self, mac_symbols: bool) -> Vec<String> {
-        let mut caps = Vec::with_capacity(5);
-        if self.ctrl {
-            caps.push(if mac_symbols { "⌃" } else { "Ctrl" }.to_string());
-        }
-        if self.alt {
-            caps.push(if mac_symbols { "⌥" } else { "Alt" }.to_string());
-        }
-        if self.shift {
-            caps.push(if mac_symbols { "⇧" } else { "Shift" }.to_string());
-        }
-        if self.meta {
-            caps.push(if mac_symbols { "⌘" } else { "Meta" }.to_string());
-        }
-        if !self.key.is_empty() {
-            caps.push(Self::display_keycap(&self.key, mac_symbols));
-        }
-        caps
-    }
-
-    fn normalize_key(key: &Key) -> Option<String> {
-        match key {
+    fn try_from((key, modifiers): (&Key, Modifiers)) -> Result<Self, ()> {
+        let normalized = match key {
             Key::Control
             | Key::Shift
             | Key::Alt
@@ -73,44 +32,33 @@ impl RecordedChord {
             | Key::Fn
             | Key::FnLock
             | Key::Dead
-            | Key::Unidentified => None,
+            | Key::Unidentified => return Err(()),
             Key::Character(raw) => {
                 if raw == " " {
-                    return Some("Space".to_string());
-                }
-                let trimmed = raw.trim();
-                if trimmed.is_empty() {
-                    return None;
-                }
-                let mut chars = trimmed.chars();
-                match (chars.next(), chars.next()) {
-                    (Some(ch), None) if ch.is_ascii_alphabetic() => {
-                        Some(ch.to_ascii_uppercase().to_string())
+                    "Space".to_string()
+                } else {
+                    let trimmed = raw.trim();
+                    if trimmed.is_empty() {
+                        return Err(());
                     }
-                    _ => Some(trimmed.to_string()),
+                    let mut chars = trimmed.chars();
+                    match (chars.next(), chars.next()) {
+                        (Some(ch), None) if ch.is_ascii_alphabetic() => {
+                            ch.to_ascii_uppercase().to_string()
+                        }
+                        _ => trimmed.to_string(),
+                    }
                 }
             }
-            other => Some(other.to_string()),
-        }
-    }
-
-    fn display_keycap(key: &str, mac_symbols: bool) -> String {
-        if !mac_symbols {
-            return key.to_string();
-        }
-        match key {
-            "Enter" => "↵".to_string(),
-            "Tab" => "⇥".to_string(),
-            "Space" => "␣".to_string(),
-            "Backspace" => "⌫".to_string(),
-            "Delete" => "⌦".to_string(),
-            "Escape" => "⎋".to_string(),
-            "ArrowUp" => "↑".to_string(),
-            "ArrowDown" => "↓".to_string(),
-            "ArrowLeft" => "←".to_string(),
-            "ArrowRight" => "→".to_string(),
             other => other.to_string(),
-        }
+        };
+        Ok(Self {
+            ctrl: modifiers.contains(Modifiers::CONTROL),
+            alt: modifiers.contains(Modifiers::ALT),
+            shift: modifiers.contains(Modifiers::SHIFT),
+            meta: modifiers.contains(Modifiers::META),
+            key: normalized,
+        })
     }
 }
 
@@ -185,7 +133,7 @@ pub fn KeyRecorder(
         aria_label
     };
     let is_recording = recording() && !disabled;
-    let has_value = value.as_ref().is_some_and(|chord| !chord.is_empty());
+    let has_value = value.as_ref().is_some_and(|chord| !chord.key.is_empty());
     let trigger_class = if is_recording {
         "flex h-8 min-w-40 flex-1 cursor-pointer items-center justify-between gap-2 rounded-lg border border-primary bg-control-bg-focus px-2.5 text-ui-xs text-foreground ring-2 ring-ring/35 outline-none"
     } else if conflict.is_some() {
@@ -235,21 +183,21 @@ pub fn KeyRecorder(
                         event.stop_propagation();
                         let key = event.key();
                         let modifiers = event.modifiers();
-                        if RecordedChord::is_cancel_key(&key, modifiers) {
+                        if matches!(key, Key::Escape) && modifiers.is_empty() {
                             recording.set(false);
                             if let Some(handler) = on_cancel {
                                 handler.call(());
                             }
                             return;
                         }
-                        if RecordedChord::is_clear_key(&key, modifiers) {
+                        if matches!(key, Key::Backspace | Key::Delete) && modifiers.is_empty() {
                             recording.set(false);
                             if let Some(handler) = on_clear {
                                 handler.call(());
                             }
                             return;
                         }
-                        if let Some(chord) = RecordedChord::from_key(&key, modifiers) {
+                        if let Ok(chord) = RecordedChord::try_from((&key, modifiers)) {
                             recording.set(false);
                             on_record.call(chord);
                         }
@@ -258,10 +206,44 @@ pub fn KeyRecorder(
                         span { class: "truncate text-primary", "{resolved_hint}" }
                         Kbd { label: "Esc".to_string() }
                     } else if let Some(chord) = value {
-                        if chord.is_empty() {
+                        if chord.key.is_empty() {
                             span { class: "truncate text-muted-foreground", "{resolved_placeholder}" }
                         } else {
-                            KeySequence { keys: chord.keycaps(mac_symbols) }
+                            {
+                                let mut caps = Vec::with_capacity(5);
+                                if chord.ctrl {
+                                    caps.push(if mac_symbols { "⌃" } else { "Ctrl" }.to_string());
+                                }
+                                if chord.alt {
+                                    caps.push(if mac_symbols { "⌥" } else { "Alt" }.to_string());
+                                }
+                                if chord.shift {
+                                    caps.push(if mac_symbols { "⇧" } else { "Shift" }.to_string());
+                                }
+                                if chord.meta {
+                                    caps.push(if mac_symbols { "⌘" } else { "Meta" }.to_string());
+                                }
+                                let keycap = if mac_symbols {
+                                    match chord.key.as_str() {
+                                        "Enter" => "↵",
+                                        "Tab" => "⇥",
+                                        "Space" => "␣",
+                                        "Backspace" => "⌫",
+                                        "Delete" => "⌦",
+                                        "Escape" => "⎋",
+                                        "ArrowUp" => "↑",
+                                        "ArrowDown" => "↓",
+                                        "ArrowLeft" => "←",
+                                        "ArrowRight" => "→",
+                                        other => other,
+                                    }
+                                    .to_string()
+                                } else {
+                                    chord.key.clone()
+                                };
+                                caps.push(keycap);
+                                rsx! { KeySequence { keys: caps } }
+                            }
                         }
                     } else {
                         span { class: "truncate text-muted-foreground", "{resolved_placeholder}" }
@@ -311,33 +293,73 @@ mod tests {
     use super::*;
     use dioxus::core::VirtualDom;
 
+    #[component]
+    fn ChordRenderFixture(chord: RecordedChord, mac_symbols: bool) -> Element {
+        rsx! {
+            KeyRecorder {
+                value: Some(chord),
+                mac_symbols,
+                on_record: EventHandler::new(|_| {}),
+            }
+        }
+    }
+
     #[test]
     fn recorded_chord_normalizes_keys_ignores_lone_modifiers_and_formats_keycaps() {
-        assert!(RecordedChord::from_key(&Key::Meta, Modifiers::META).is_none());
-        assert!(RecordedChord::from_key(&Key::Shift, Modifiers::SHIFT).is_none());
-        assert!(RecordedChord::is_cancel_key(
-            &Key::Escape,
-            Modifiers::empty()
-        ));
-        assert!(!RecordedChord::is_cancel_key(&Key::Escape, Modifiers::META));
-        assert!(RecordedChord::is_clear_key(
-            &Key::Backspace,
-            Modifiers::empty()
-        ));
+        assert!(RecordedChord::try_from((&Key::Meta, Modifiers::META)).is_err());
+        assert!(RecordedChord::try_from((&Key::Shift, Modifiers::SHIFT)).is_err());
 
-        let chord = RecordedChord::from_key(
+        let chord = RecordedChord::try_from((
             &Key::Character("k".into()),
             Modifiers::META | Modifiers::SHIFT,
-        )
+        ))
         .expect("normalized chord");
         assert_eq!(chord.to_string(), "Shift+Meta+K");
-        assert_eq!(chord.keycaps(true), vec!["⇧", "⌘", "K"]);
-        assert_eq!(chord.keycaps(false), vec!["Shift", "Meta", "K"]);
 
-        let space = RecordedChord::from_key(&Key::Character(" ".into()), Modifiers::CONTROL)
+        let mut mac_dom = VirtualDom::new_with_props(
+            ChordRenderFixture,
+            ChordRenderFixtureProps {
+                chord: chord.clone(),
+                mac_symbols: true,
+            },
+        );
+        mac_dom.rebuild_in_place();
+        let mac_html = dioxus_ssr::render(&mac_dom);
+        assert!(
+            mac_html.contains("⇧") && mac_html.contains("⌘") && mac_html.contains(">K<"),
+            "{mac_html}"
+        );
+
+        let mut text_dom = VirtualDom::new_with_props(
+            ChordRenderFixture,
+            ChordRenderFixtureProps {
+                chord,
+                mac_symbols: false,
+            },
+        );
+        text_dom.rebuild_in_place();
+        let text_html = dioxus_ssr::render(&text_dom);
+        assert!(
+            text_html.contains("Shift") && text_html.contains("Meta") && text_html.contains(">K<"),
+            "{text_html}"
+        );
+
+        let space = RecordedChord::try_from((&Key::Character(" ".into()), Modifiers::CONTROL))
             .expect("space chord");
         assert_eq!(space.to_string(), "Ctrl+Space");
-        assert_eq!(space.keycaps(true), vec!["⌃", "␣"]);
+        let mut space_dom = VirtualDom::new_with_props(
+            ChordRenderFixture,
+            ChordRenderFixtureProps {
+                chord: space,
+                mac_symbols: true,
+            },
+        );
+        space_dom.rebuild_in_place();
+        let space_html = dioxus_ssr::render(&space_dom);
+        assert!(
+            space_html.contains("⌃") && space_html.contains("␣"),
+            "{space_html}"
+        );
     }
 
     #[component]

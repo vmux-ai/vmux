@@ -57,23 +57,6 @@ pub struct LogQuery {
 }
 
 impl LogQuery {
-    pub fn visible_indices(&self, entries: &[LogEntry]) -> Vec<usize> {
-        let needle = self.filter.trim().to_lowercase();
-        entries
-            .iter()
-            .enumerate()
-            .filter(|(_, entry)| {
-                if let Some(min) = self.min_level
-                    && entry.level < min
-                {
-                    return false;
-                }
-                needle.is_empty() || entry.message.to_lowercase().contains(&needle)
-            })
-            .map(|(index, _)| index)
-            .collect()
-    }
-
     pub fn highlight_segments(text: &str, query: &str) -> Vec<TextHighlight> {
         if text.is_empty() {
             return Vec::new();
@@ -160,11 +143,20 @@ pub fn LogViewer(
     #[props(default = 6)] overscan: usize,
     #[props(default)] class: String,
 ) -> Element {
-    let visible = LogQuery {
-        filter: filter.clone(),
-        min_level,
-    }
-    .visible_indices(&entries);
+    let needle = filter.trim().to_lowercase();
+    let visible: Vec<usize> = entries
+        .iter()
+        .enumerate()
+        .filter(|(_, entry)| {
+            if let Some(min) = min_level
+                && entry.level < min
+            {
+                return false;
+            }
+            needle.is_empty() || entry.message.to_lowercase().contains(&needle)
+        })
+        .map(|(index, _)| index)
+        .collect();
     let visible_len = visible.len();
     let total_len = entries.len();
     let highlight_query = if highlight.is_empty() {
@@ -269,9 +261,10 @@ pub fn LogViewer(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dioxus::core::VirtualDom;
 
-    #[test]
-    fn log_query_filters_by_level_and_highlights_matches_case_insensitively() {
+    #[component]
+    fn LogViewerFilterFixture() -> Element {
         let entries = vec![
             LogEntry {
                 line: 1,
@@ -292,12 +285,23 @@ mod tests {
                 message: "Query timeout".into(),
             },
         ];
+        rsx! {
+            LogViewer {
+                entries,
+                filter: "query".to_string(),
+                min_level: Some(LogLevel::Warn),
+            }
+        }
+    }
 
-        let query = LogQuery {
-            filter: "query".into(),
-            min_level: Some(LogLevel::Warn),
-        };
-        assert_eq!(query.visible_indices(&entries), vec![1, 2]);
+    #[test]
+    fn log_query_filters_by_level_and_highlights_matches_case_insensitively() {
+        let mut dom = VirtualDom::new(LogViewerFilterFixture);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains("data-vmux-log-rows=\"2\""), "{html}");
+        assert!(!html.contains("boot sequence"), "{html}");
+        assert!(html.contains("<mark"), "{html}");
 
         let segments = LogQuery::highlight_segments("Cache miss on Query", "query");
         assert_eq!(

@@ -4,28 +4,20 @@ pub(crate) struct Edited {
     pub(crate) caret: usize,
 }
 
-impl Edited {
-    pub(crate) fn handles(command: &str) -> bool {
-        matches!(
-            command,
-            "command_bar_home"
-                | "command_bar_end"
-                | "command_bar_forward"
-                | "command_bar_back"
-                | "command_bar_delete"
-                | "command_bar_backspace"
-                | "command_bar_delete_word"
-                | "command_bar_delete_to_beginning"
-        )
-    }
+impl TryFrom<(&str, &str, usize, &str)> for Edited {
+    type Error = ();
 
-    pub(crate) fn apply_command(
-        command: &str,
-        value: &str,
-        caret: usize,
-        ghost: &str,
-    ) -> Option<Self> {
-        let caret = Self::floor_boundary(value, caret);
+    fn try_from((command, value, caret, ghost): (&str, &str, usize, &str)) -> Result<Self, ()> {
+        let floor_boundary = |text: &str, mut byte: usize| -> usize {
+            if byte >= text.len() {
+                return text.len();
+            }
+            while byte > 0 && !text.is_char_boundary(byte) {
+                byte -= 1;
+            }
+            byte
+        };
+        let caret = floor_boundary(value, caret);
         let kept = |caret| Self {
             value: value.to_string(),
             caret,
@@ -74,25 +66,15 @@ impl Edited {
                 while start > 0 && bytes[start - 1] != b' ' {
                     start -= 1;
                 }
-                cut(Self::floor_boundary(value, start), caret)
+                cut(floor_boundary(value, start), caret)
             }
             "command_bar_delete_to_beginning" => Self {
                 value: value.get(caret..).unwrap_or_default().to_string(),
                 caret: 0,
             },
-            _ => return None,
+            _ => return Err(()),
         };
-        Some(edited)
-    }
-
-    fn floor_boundary(value: &str, mut byte: usize) -> usize {
-        if byte >= value.len() {
-            return value.len();
-        }
-        while byte > 0 && !value.is_char_boundary(byte) {
-            byte -= 1;
-        }
-        byte
+        Ok(edited)
     }
 }
 
@@ -112,13 +94,11 @@ mod tests {
             "command_bar_delete_word",
             "command_bar_delete_to_beginning",
         ] {
-            assert!(Edited::handles(id), "{id}");
-            assert!(Edited::apply_command(id, "foo", 1, "").is_some(), "{id}");
+            assert!(Edited::try_from((id, "foo", 1, "")).is_ok(), "{id}");
         }
 
         for id in ["command_bar_next", "command_bar_submit", ""] {
-            assert!(!Edited::handles(id), "{id}");
-            assert_eq!(Edited::apply_command(id, "foo", 1, ""), None, "{id}");
+            assert_eq!(Edited::try_from((id, "foo", 1, "")), Err(()), "{id}");
         }
     }
 
@@ -137,7 +117,7 @@ mod tests {
             ("command_bar_delete_to_beginning", "foo bar", 7, "", 0),
         ];
         for (command, value, caret, want_value, want_caret) in cases {
-            let got = Edited::apply_command(command, value, caret, "").unwrap();
+            let got = Edited::try_from((command, value, caret, "")).unwrap();
             assert_eq!(
                 got,
                 Edited {
@@ -151,22 +131,22 @@ mod tests {
 
     #[test]
     fn edits_at_the_ends_of_the_text_change_nothing() {
-        let at_start = Edited::apply_command("command_bar_backspace", "foo", 0, "").unwrap();
+        let at_start = Edited::try_from(("command_bar_backspace", "foo", 0, "")).unwrap();
         assert_eq!(at_start.value, "foo");
         assert_eq!(at_start.caret, 0);
 
-        let at_end = Edited::apply_command("command_bar_delete", "foo", 3, "").unwrap();
+        let at_end = Edited::try_from(("command_bar_delete", "foo", 3, "")).unwrap();
         assert_eq!(at_end.value, "foo");
         assert_eq!(at_end.caret, 3);
 
         assert_eq!(
-            Edited::apply_command("command_bar_back", "foo", 0, "")
+            Edited::try_from(("command_bar_back", "foo", 0, ""))
                 .unwrap()
                 .caret,
             0
         );
         assert_eq!(
-            Edited::apply_command("command_bar_forward", "foo", 3, "")
+            Edited::try_from(("command_bar_forward", "foo", 3, ""))
                 .unwrap()
                 .caret,
             3
@@ -177,28 +157,28 @@ mod tests {
     fn edits_next_to_multibyte_characters_act_on_the_right_one() {
         let s = "aé本b";
         assert_eq!(
-            Edited::apply_command("command_bar_delete", s, 6, "")
+            Edited::try_from(("command_bar_delete", s, 6, ""))
                 .unwrap()
                 .value,
             "aé本"
         );
         assert_eq!(
-            Edited::apply_command("command_bar_delete", s, 3, "")
+            Edited::try_from(("command_bar_delete", s, 3, ""))
                 .unwrap()
                 .value,
             "aéb"
         );
         assert_eq!(
-            Edited::apply_command("command_bar_backspace", s, 6, "")
+            Edited::try_from(("command_bar_backspace", s, 6, ""))
                 .unwrap()
                 .value,
             "aéb"
         );
 
-        let back = Edited::apply_command("command_bar_back", s, 6, "").unwrap();
+        let back = Edited::try_from(("command_bar_back", s, 6, "")).unwrap();
         assert_eq!(back.caret, 3, "one character back, not one byte");
         assert_eq!(
-            Edited::apply_command("command_bar_forward", s, 3, "")
+            Edited::try_from(("command_bar_forward", s, 3, ""))
                 .unwrap()
                 .caret,
             6
@@ -207,19 +187,19 @@ mod tests {
 
     #[test]
     fn a_caret_inside_a_character_is_pulled_to_its_start() {
-        let inside = Edited::apply_command("command_bar_delete", "aé本b", 4, "").unwrap();
+        let inside = Edited::try_from(("command_bar_delete", "aé本b", 4, "")).unwrap();
         assert_eq!(inside.value, "aéb");
         assert_eq!(inside.caret, 3);
     }
 
     #[test]
     fn ctrl_e_accepts_the_inline_completion_and_lands_past_it() {
-        let accepted = Edited::apply_command("command_bar_end", "git.co", 6, "m/vmux").unwrap();
+        let accepted = Edited::try_from(("command_bar_end", "git.co", 6, "m/vmux")).unwrap();
         assert_eq!(accepted.value, "git.com/vmux");
         assert_eq!(accepted.caret, 12);
 
         assert_eq!(
-            Edited::apply_command("command_bar_home", "git.co", 6, "m/vmux")
+            Edited::try_from(("command_bar_home", "git.co", 6, "m/vmux"))
                 .unwrap()
                 .value,
             "git.co"
@@ -228,11 +208,11 @@ mod tests {
 
     #[test]
     fn ctrl_w_deletes_single_char_word_without_eating_previous_word() {
-        let single = Edited::apply_command("command_bar_delete_word", "foo a", 5, "").unwrap();
+        let single = Edited::try_from(("command_bar_delete_word", "foo a", 5, "")).unwrap();
         assert_eq!(single.value, "foo ");
         assert_eq!(single.caret, 4);
 
-        let mid = Edited::apply_command("command_bar_delete_word", "foo bar", 5, "").unwrap();
+        let mid = Edited::try_from(("command_bar_delete_word", "foo bar", 5, "")).unwrap();
         assert_eq!(mid.value, "foo ar");
         assert_eq!(mid.caret, 4);
     }

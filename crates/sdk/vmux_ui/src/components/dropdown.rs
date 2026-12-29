@@ -1,3 +1,5 @@
+use std::fmt;
+
 use crate::primitives::Attributes;
 use dioxus::core::Task;
 use dioxus::core::current_scope_id;
@@ -19,15 +21,6 @@ pub enum DropdownAlign {
     #[default]
     Start,
     End,
-}
-
-impl DropdownAlign {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Start => "start",
-            Self::End => "end",
-        }
-    }
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -55,16 +48,6 @@ struct DropdownContext {
     activate: Callback<()>,
 }
 
-impl DropdownPlacement {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Bottom => "bottom",
-            Self::Top => "top",
-            Self::Right => "right",
-        }
-    }
-}
-
 #[derive(Clone, Copy, PartialEq)]
 struct DropdownPopupOwner(usize);
 
@@ -74,26 +57,11 @@ impl DropdownPopupOwner {
     const KEYBOARD_SCRIPT: &str = include_str!("dropdown_keyboard.js");
 
     const POPUP_SCRIPT: &str = include_str!("dropdown_popup.js");
+}
 
-    fn id(self) -> String {
-        format!("vmux-dropdown-popup-{}", self.0)
-    }
-
-    fn install_script(self) -> String {
-        Self::POPUP_SCRIPT
-            .replace("__VMUX_POPUP_RUNTIME__", &Surface::runtime())
-            .replace(
-                "__VMUX_DropdownPopupOwner::CONNECTION_WATCHER__",
-                DropdownPopupOwner::CONNECTION_WATCHER,
-            )
-            .replace("__VMUX_DROPDOWN_POPUP__", &self.id())
-    }
-
-    fn mount(self) {
-        crate::transport::HostBinding::emit_effect(
-            crate::transport::HostEffect::ShowDropdownPopover { element: self.id() },
-        );
-        crate::transport::HostBinding::run_script(self.install_script());
+impl fmt::Display for DropdownPopupOwner {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "vmux-dropdown-popup-{}", self.0)
     }
 }
 
@@ -223,9 +191,21 @@ pub fn DropdownPopup(
             task.cancel();
         }
         registered.set(Some(activation));
-        let popup_id = owner.id();
+        let popup_id = owner.to_string();
         let watch = crate::transport::HostBinding::watch_dropdown_dismiss(&popup_id, activation);
-        owner.mount();
+        crate::transport::HostBinding::emit_effect(
+            crate::transport::HostEffect::ShowDropdownPopover {
+                element: popup_id.clone(),
+            },
+        );
+        let install_script = DropdownPopupOwner::POPUP_SCRIPT
+            .replace("__VMUX_POPUP_RUNTIME__", &Surface::runtime())
+            .replace(
+                "__VMUX_DropdownPopupOwner::CONNECTION_WATCHER__",
+                DropdownPopupOwner::CONNECTION_WATCHER,
+            )
+            .replace("__VMUX_DROPDOWN_POPUP__", &popup_id);
+        crate::transport::HostBinding::run_script(install_script);
         listener.set(Some(spawn(async move {
             if watch.await && *context.activation.peek() == activation {
                 context.dismiss.call(());
@@ -251,15 +231,24 @@ pub fn DropdownPopup(
         ))
         .style(format!("--vmux-motion-ms:{duration}ms;"))
         .merge(attributes);
+    let align_str = match align {
+        DropdownAlign::Start => "start",
+        DropdownAlign::End => "end",
+    };
+    let placement_str = match placement {
+        DropdownPlacement::Bottom => "bottom",
+        DropdownPlacement::Top => "top",
+        DropdownPlacement::Right => "right",
+    };
     rsx! {
         div {
-            id: owner.id(),
+            id: owner.to_string(),
             popover: if context.manual { "manual" } else { "auto" },
             "data-vmux-dropdown-popup": "",
             "data-vmux-popup-kind": Surface::Dropdown.kind(),
             "data-vmux-popup-activation": "{activation}",
-            "data-vmux-popup-align": align.as_str(),
-            "data-vmux-popup-placement": placement.as_str(),
+            "data-vmux-popup-align": align_str,
+            "data-vmux-popup-placement": placement_str,
             "data-vmux-popup-match-width": if match_width { "true" } else { "false" },
             "data-vmux-popup-inset": "{horizontal_inset}",
             "data-vmux-popup-gap": "{gap}",
@@ -316,9 +305,19 @@ mod tests {
                     "__VMUX_DROPDOWN_ROOT__",
                     &serde_json::to_string("test-dropdown-root").unwrap(),
                 );
+            let mount = DropdownPopupOwner::POPUP_SCRIPT
+                .replace("__VMUX_POPUP_RUNTIME__", &runtime)
+                .replace(
+                    "__VMUX_DropdownPopupOwner::CONNECTION_WATCHER__",
+                    DropdownPopupOwner::CONNECTION_WATCHER,
+                )
+                .replace(
+                    "__VMUX_DROPDOWN_POPUP__",
+                    &DropdownPopupOwner(0).to_string(),
+                );
             let source = serde_json::json!({
                 "runtime": runtime,
-                "mount": DropdownPopupOwner(0).install_script(),
+                "mount": mount,
                 "keyboard": keyboard,
             });
             let mut child = Command::new("node")

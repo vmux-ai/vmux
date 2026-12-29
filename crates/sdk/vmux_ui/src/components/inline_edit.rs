@@ -223,7 +223,7 @@ pub fn InlineEdit(
     on_commit: EventHandler<String>,
     on_cancel: EventHandler<()>,
 ) -> Element {
-    let controller = use_inline_editing_controller(
+    let mut controller = use_inline_editing_controller(
         draft,
         allow_empty,
         trim,
@@ -254,28 +254,30 @@ pub fn InlineEdit(
             oncontextmenu: move |event: Event<MouseData>| {
                 event.stop_propagation();
             },
-            onmounted: move |event: Event<MountedData>| controller.activate(event, Some(id.clone()), caret_at_end),
-            oninput: move |event| controller.input(event.value()),
-            oncompositionstart: move |_| controller.composition_started(),
-            oncompositionend: move |_| controller.composition_committed(),
+            onmounted: move |event: Event<MountedData>| {
+                controller.activate.call((event, Some(id.clone()), caret_at_end));
+            },
+            oninput: move |event| controller.draft.set(event.value()),
+            oncompositionstart: move |_| controller.ime.start(),
+            oncompositionend: move |_| controller.ime.commit(),
             onkeydown: move |event: Event<KeyboardData>| {
                 event.stop_propagation();
-                if controller.swallows(&event) {
+                if controller.ime.swallows(&event) {
                     return;
                 }
                 match event.key() {
                     Key::Enter => {
                         event.prevent_default();
-                        controller.commit(true);
+                        controller.commit.call(true);
                     }
                     Key::Escape => {
                         event.prevent_default();
-                        controller.cancel(true);
+                        controller.cancel.call(true);
                     }
                     _ => {}
                 }
             },
-            onblur: move |_| controller.commit(false),
+            onblur: move |_| controller.commit.call(false),
         }
     }
 }
@@ -294,7 +296,7 @@ pub fn InlineTextarea(
     on_commit: EventHandler<String>,
     on_cancel: EventHandler<()>,
 ) -> Element {
-    let controller = use_inline_editing_controller(
+    let mut controller = use_inline_editing_controller(
         draft,
         allow_empty,
         trim,
@@ -322,19 +324,21 @@ pub fn InlineTextarea(
             onclick: move |event: Event<MouseData>| event.stop_propagation(),
             onpointerdown: move |event: Event<PointerData>| event.stop_propagation(),
             oncontextmenu: move |event: Event<MouseData>| event.stop_propagation(),
-            onmounted: move |event: Event<MountedData>| controller.activate(event, None, false),
-            oninput: move |event| controller.input(event.value()),
-            oncompositionstart: move |_| controller.composition_started(),
-            oncompositionend: move |_| controller.composition_committed(),
+            onmounted: move |event: Event<MountedData>| {
+                controller.activate.call((event, None, false));
+            },
+            oninput: move |event| controller.draft.set(event.value()),
+            oncompositionstart: move |_| controller.ime.start(),
+            oncompositionend: move |_| controller.ime.commit(),
             onkeydown: move |event: Event<KeyboardData>| {
                 event.stop_propagation();
-                if controller.swallows(&event) || event.key() != Key::Escape {
+                if controller.ime.swallows(&event) || event.key() != Key::Escape {
                     return;
                 }
                 event.prevent_default();
-                controller.cancel(true);
+                controller.cancel.call(true);
             },
-            onblur: move |_| controller.commit(false),
+            onblur: move |_| controller.commit.call(false),
         }
     }
 }
@@ -342,84 +346,10 @@ pub fn InlineTextarea(
 #[derive(Clone, Copy)]
 struct InlineEditingController {
     draft: Signal<String>,
-    finished: Signal<bool>,
     ime: crate::ime::ImeGuard,
-    allow_empty: bool,
-    trim: bool,
-    active: Option<EventHandler<bool>>,
-    commit_handler: EventHandler<String>,
-    cancel_handler: EventHandler<()>,
-    on_focus_return: Option<EventHandler<()>>,
-    focus_return: FocusReturn,
-}
-
-impl InlineEditingController {
-    fn activate(self, event: Event<MountedData>, id: Option<String>, caret_at_end: bool) {
-        if let Some(callback) = self.active {
-            callback.call(true);
-        }
-        spawn(async move {
-            let _ = event.data().set_focus(true).await;
-            if caret_at_end && let Some(id) = id {
-                FocusClaim::new(id).caret_at_end().request();
-            }
-        });
-    }
-
-    fn input(mut self, value: String) {
-        self.draft.set(value);
-    }
-
-    fn composition_started(self) {
-        self.ime.start();
-    }
-
-    fn composition_committed(self) {
-        self.ime.commit();
-    }
-
-    fn swallows(self, event: &Event<KeyboardData>) -> bool {
-        self.ime.swallows(event)
-    }
-
-    fn commit(mut self, restore_focus: bool) {
-        if (self.finished)() {
-            return;
-        }
-        self.finished.set(true);
-        let value = if self.trim {
-            (self.draft)().trim().to_string()
-        } else {
-            (self.draft)()
-        };
-        if value.is_empty() && !self.allow_empty {
-            self.cancel_handler.call(());
-        } else {
-            self.commit_handler.call(value);
-        }
-        if restore_focus {
-            if let Some(handler) = self.on_focus_return {
-                handler.call(());
-            } else {
-                self.focus_return.request();
-            }
-        }
-    }
-
-    fn cancel(mut self, restore_focus: bool) {
-        if (self.finished)() {
-            return;
-        }
-        self.finished.set(true);
-        self.cancel_handler.call(());
-        if restore_focus {
-            if let Some(handler) = self.on_focus_return {
-                handler.call(());
-            } else {
-                self.focus_return.request();
-            }
-        }
-    }
+    activate: Callback<(Event<MountedData>, Option<String>, bool)>,
+    commit: Callback<bool>,
+    cancel: Callback<bool>,
 }
 
 struct InlineEditFocus {
@@ -436,37 +366,76 @@ fn use_inline_editing_controller(
     commit_handler: EventHandler<String>,
     cancel_handler: EventHandler<()>,
 ) -> InlineEditingController {
-    let controller = InlineEditingController {
-        draft,
-        finished: use_signal(|| false),
-        ime: use_ime_guard(),
-        allow_empty,
-        trim,
-        active,
-        commit_handler,
-        cancel_handler,
-        on_focus_return: focus.on_return,
-        focus_return: use_hook(|| FocusReturn(CopyValue::new(focus.id))),
-    };
+    let mut finished = use_signal(|| false);
+    let ime = use_ime_guard();
+    let focus_id = use_hook(|| CopyValue::new(focus.id));
+    let on_focus_return = focus.on_return;
+    let activate = use_callback(
+        move |(event, id, caret_at_end): (Event<MountedData>, Option<String>, bool)| {
+            if let Some(callback) = active {
+                callback.call(true);
+            }
+            spawn(async move {
+                let _ = event.data().set_focus(true).await;
+                if caret_at_end && let Some(id) = id {
+                    FocusClaim::new(id).caret_at_end().request();
+                }
+            });
+        },
+    );
+    let commit = use_callback(move |restore_focus: bool| {
+        if finished() {
+            return;
+        }
+        finished.set(true);
+        let value = if trim {
+            draft().trim().to_string()
+        } else {
+            draft()
+        };
+        if value.is_empty() && !allow_empty {
+            cancel_handler.call(());
+        } else {
+            commit_handler.call(value);
+        }
+        if restore_focus {
+            if let Some(handler) = on_focus_return {
+                handler.call(());
+            } else if let Some(id) = focus_id.peek().clone() {
+                spawn(async move {
+                    Platform::sleep(0).await;
+                    FocusClaim::new(id).request();
+                });
+            }
+        }
+    });
+    let cancel = use_callback(move |restore_focus: bool| {
+        if finished() {
+            return;
+        }
+        finished.set(true);
+        cancel_handler.call(());
+        if restore_focus {
+            if let Some(handler) = on_focus_return {
+                handler.call(());
+            } else if let Some(id) = focus_id.peek().clone() {
+                spawn(async move {
+                    Platform::sleep(0).await;
+                    FocusClaim::new(id).request();
+                });
+            }
+        }
+    });
     use_drop(move || {
-        if let Some(callback) = controller.active {
+        if let Some(callback) = active {
             callback.call(false);
         }
     });
-    controller
-}
-
-#[derive(Clone, Copy)]
-struct FocusReturn(CopyValue<Option<String>>);
-
-impl FocusReturn {
-    fn request(&self) {
-        let Some(id) = self.0.peek().clone() else {
-            return;
-        };
-        spawn(async move {
-            Platform::sleep(0).await;
-            FocusClaim::new(id).request();
-        });
+    InlineEditingController {
+        draft,
+        ime,
+        activate,
+        commit,
+        cancel,
     }
 }

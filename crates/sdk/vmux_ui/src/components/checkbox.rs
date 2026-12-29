@@ -14,19 +14,6 @@ pub enum CheckboxTone {
     Neutral,
 }
 
-impl CheckboxTone {
-    fn classes(self) -> &'static str {
-        match self {
-            Self::Primary => {
-                "border-control-border bg-control-bg text-primary-foreground shadow-xs hover:border-control-border-hover data-[state=checked]:border-primary data-[state=checked]:bg-primary data-[state=checked]:shadow-[0_1px_2px_rgba(0,0,0,0.1)] data-[state=indeterminate]:border-primary data-[state=indeterminate]:bg-primary"
-            }
-            Self::Neutral => {
-                "border-control-border bg-control-bg text-background shadow-xs hover:border-control-border-hover data-[state=checked]:border-foreground/80 data-[state=checked]:bg-foreground/80 data-[state=indeterminate]:border-foreground/80 data-[state=indeterminate]:bg-foreground/80"
-            }
-        }
-    }
-}
-
 #[component]
 pub fn Checkbox(
     checked: bool,
@@ -50,8 +37,16 @@ pub fn Checkbox(
     } else {
         "false"
     };
+    let tone_classes = match tone {
+        CheckboxTone::Primary => {
+            "border-control-border bg-control-bg text-primary-foreground shadow-xs hover:border-control-border-hover data-[state=checked]:border-primary data-[state=checked]:bg-primary data-[state=checked]:shadow-[0_1px_2px_rgba(0,0,0,0.1)] data-[state=indeterminate]:border-primary data-[state=indeterminate]:bg-primary"
+        }
+        CheckboxTone::Neutral => {
+            "border-control-border bg-control-bg text-background shadow-xs hover:border-control-border-hover data-[state=checked]:border-foreground/80 data-[state=checked]:bg-foreground/80 data-[state=indeterminate]:border-foreground/80 data-[state=indeterminate]:bg-foreground/80"
+        }
+    };
     let merged = Attributes::new()
-        .class(cn([CHECKBOX_BASE, tone.classes()]))
+        .class(cn([CHECKBOX_BASE, tone_classes]))
         .merge(attributes);
     let indicator_state = if checked || indeterminate {
         "scale-100 opacity-100"
