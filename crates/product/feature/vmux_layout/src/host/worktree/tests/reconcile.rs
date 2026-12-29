@@ -1,7 +1,11 @@
 use bevy_ecs::prelude::*;
+use std::fs;
 #[cfg(unix)]
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::{Duration, Instant};
+use vmux_ecs::time as ecs_time;
 use vmux_git::worktree;
 
 use vmux_contract::{PageOpenDeferred, PageOpenError};
@@ -150,8 +154,8 @@ fn generated_tab_names_use_project_name_as_slug_hint() {
 fn create_worktree_preserves_nested_project_directory() {
     let repo = init_repo();
     let nested = repo.path().join("crates/app");
-    std::fs::create_dir_all(&nested).unwrap();
-    std::fs::write(nested.join("main.rs"), "fn main() {}\n").unwrap();
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(nested.join("main.rs"), "fn main() {}\n").unwrap();
     git(repo.path(), &["add", "crates/app/main.rs"]);
     git(repo.path(), &["commit", "-qm", "nested project"]);
     let managed_root = vmux_test::TempDir::new("vmux-layout-reconcile").unwrap();
@@ -196,7 +200,7 @@ fn an_interrupted_restore_with_a_ready_checkout_releases_deferred_page_open() {
         ));
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            vmux_ecs::time::TimePlugin,
+            ecs_time::TimePlugin,
             vmux_ecs::OperationPlugin,
             worktree::JobsPlugin,
             WorktreePlugin,
@@ -232,7 +236,7 @@ fn an_interrupted_restore_with_a_ready_checkout_releases_deferred_page_open() {
             .world_mut()
             .spawn((PageOpenWaitForWorktree { tab }, PageOpenDeferred))
             .id();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             app.update();
             if app
@@ -245,15 +249,15 @@ fn an_interrupted_restore_with_a_ready_checkout_releases_deferred_page_open() {
                 break;
             }
             assert!(
-                std::time::Instant::now() < deadline,
+                Instant::now() < deadline,
                 "ready checkout kept page open deferred after restore interruption"
             );
-            std::thread::sleep(std::time::Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         }
         assert!(app.world().get::<PageOpenDeferred>(waiting).is_none());
         assert!(app.world().get::<PageOpenError>(waiting).is_none());
         assert_eq!(
-            std::fs::read(activation.execution_dir.join("seed.txt")).unwrap(),
+            fs::read(activation.execution_dir.join("seed.txt")).unwrap(),
             b"seed\n"
         );
     }
@@ -267,14 +271,14 @@ fn reconcile_recovers_missing_worktree_without_dropping_metadata() {
         .create("recover")
         .unwrap();
     let checkout_dir = PathBuf::from(&activation.metadata.checkout_dir);
-    std::fs::remove_dir_all(&checkout_dir).unwrap();
+    fs::remove_dir_all(&checkout_dir).unwrap();
     let mut app = App::new();
     app.world_mut().spawn((
         Name::new("Managed worktree root"),
         ManagedWorktreeRoot(managed_root.path().to_path_buf()),
     ));
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        ecs_time::TimePlugin,
         vmux_ecs::OperationPlugin,
         worktree::JobsPlugin,
         WorktreePlugin,
@@ -300,7 +304,7 @@ fn reconcile_recovers_missing_worktree_without_dropping_metadata() {
         {
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        thread::sleep(Duration::from_millis(5));
     }
 
     assert!(
@@ -319,7 +323,7 @@ fn recovery_recreates_pruned_managed_registration() {
     let activation = CheckoutFixture::new(repo.path(), managed_root.path())
         .create("recover")
         .unwrap();
-    std::fs::remove_dir_all(&activation.metadata.checkout_dir).unwrap();
+    fs::remove_dir_all(&activation.metadata.checkout_dir).unwrap();
     git(repo.path(), &["worktree", "prune", "--expire", "now"]);
     let tab = Tab {
         name: "recover".into(),
@@ -347,7 +351,7 @@ fn recovery_recreates_pruned_managed_registration() {
 fn reconcile_keeps_metadata_when_recovery_fails() {
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        ecs_time::TimePlugin,
         vmux_ecs::OperationPlugin,
         worktree::JobsPlugin,
         WorktreePlugin,
@@ -376,7 +380,7 @@ fn reconcile_keeps_metadata_when_recovery_fails() {
         if app.world().get::<TabWorktreeUnavailable>(tab).is_some() {
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        thread::sleep(Duration::from_millis(5));
     }
 
     assert!(app.world().get::<TabWorktree>(tab).is_some());
@@ -415,15 +419,15 @@ fn recovery_rejects_unregistered_path_outside_managed_root() {
 fn managed_project_directory_cannot_escape_through_symlink() {
     let repo = init_repo();
     let nested = repo.path().join("crates/app");
-    std::fs::create_dir_all(&nested).unwrap();
-    std::fs::write(nested.join("main.rs"), "fn main() {}\n").unwrap();
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(nested.join("main.rs"), "fn main() {}\n").unwrap();
     git(repo.path(), &["add", "crates/app/main.rs"]);
     git(repo.path(), &["commit", "-qm", "nested project"]);
     let managed_root = vmux_test::TempDir::new("vmux-layout-reconcile").unwrap();
     let activation = CheckoutFixture::new(&nested, managed_root.path())
         .create("managed")
         .unwrap();
-    std::fs::remove_dir_all(&activation.execution_dir).unwrap();
+    fs::remove_dir_all(&activation.execution_dir).unwrap();
     let outside = vmux_test::TempDir::new("vmux-layout-reconcile").unwrap();
     symlink(outside.path(), &activation.execution_dir).unwrap();
     let tab = Tab {
@@ -451,15 +455,15 @@ fn restore_reconciles_at_most_one_worktree_per_frame() {
     let second = CheckoutFixture::new(repo.path(), managed_root.path())
         .create("second")
         .unwrap();
-    std::fs::remove_dir_all(&first.metadata.checkout_dir).unwrap();
-    std::fs::remove_dir_all(&second.metadata.checkout_dir).unwrap();
+    fs::remove_dir_all(&first.metadata.checkout_dir).unwrap();
+    fs::remove_dir_all(&second.metadata.checkout_dir).unwrap();
     let mut app = App::new();
     app.world_mut().spawn((
         Name::new("Managed worktree root"),
         ManagedWorktreeRoot(managed_root.path().to_path_buf()),
     ));
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        ecs_time::TimePlugin,
         vmux_ecs::OperationPlugin,
         worktree::JobsPlugin,
         WorktreePlugin,
@@ -487,7 +491,7 @@ fn restore_reconciles_at_most_one_worktree_per_frame() {
         if ready == 1 {
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        thread::sleep(Duration::from_millis(5));
     }
     assert_eq!(
         app.world()
@@ -507,7 +511,7 @@ fn restore_reconciles_at_most_one_worktree_per_frame() {
         if ready == 2 {
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        thread::sleep(Duration::from_millis(5));
     }
     assert_eq!(
         app.world()

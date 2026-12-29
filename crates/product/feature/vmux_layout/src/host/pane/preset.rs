@@ -5,6 +5,7 @@ use bevy_reflect::prelude::*;
 use bevy_transform::prelude::*;
 use vmux_contract::store::WorkspaceStoredPlugin;
 use vmux_ecs::LastActivatedAt;
+use vmux_feature::command::CommandMessagePlugin;
 use vmux_flex::prelude::*;
 use vmux_store::Save;
 
@@ -19,7 +20,7 @@ pub(super) struct PresetPlugin;
 
 impl Plugin for PresetPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_feature::command::CommandMessagePlugin {
+        app.add_plugins(CommandMessagePlugin {
             registrations: &[
                 ApplyLayoutPresetRequest::COMMAND_MESSAGE,
                 NextLayoutPresetRequest::COMMAND_MESSAGE,

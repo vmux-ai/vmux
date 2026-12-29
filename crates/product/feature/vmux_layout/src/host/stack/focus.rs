@@ -2,6 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::Commands;
 pub use vmux_contract::layout::stack::{ActiveTabParam, LayoutFocus};
+use vmux_feature::command::CommandMessagePlugin;
 
 use crate::active_pane::{ActiveStack, LocalActiveStackBundle, ProfileId};
 use crate::host::command::LayoutRequestSet;
@@ -16,7 +17,7 @@ pub(super) struct FocusPlugin;
 
 impl Plugin for FocusPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_feature::command::CommandMessagePlugin {
+        app.add_plugins(CommandMessagePlugin {
             registrations: &[
                 FocusCommandRequest::COMMAND_MESSAGE,
                 MoveCommandRequest::COMMAND_MESSAGE,

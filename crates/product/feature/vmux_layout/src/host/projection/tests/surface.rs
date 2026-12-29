@@ -1,6 +1,8 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_api::address::{AddressIntent, AddressOption, PageAddress};
 use vmux_api::bookmark::BookmarkStateEvent;
+use vmux_contract::event::space::{SpaceRow, SpacesListEvent};
 use vmux_contract::event::team::{TeamMemberRow, TeamUiState};
 use vmux_contract::page::AddressContribution;
 use vmux_ecs::PageMetadata;
@@ -71,10 +73,10 @@ impl HeaderPages {
         self.app
             .world_mut()
             .entity_mut(page)
-            .insert(AddressContribution(vmux_api::address::PageAddress {
+            .insert(AddressContribution(PageAddress {
                 owner: page.to_bits(),
                 url: metadata.url,
-                current: vmux_api::address::AddressOption {
+                current: AddressOption {
                     label: label.into(),
                     ..Default::default()
                 },
@@ -94,7 +96,7 @@ impl HeaderPages {
             });
     }
 
-    fn address(&self) -> Option<&vmux_api::address::PageAddress> {
+    fn address(&self) -> Option<&PageAddress> {
         self.app
             .world()
             .get::<HeaderProjection>(self.layout)
@@ -179,16 +181,16 @@ fn header_choices_use_current_context_and_preserve_authored_views() {
                 (url: "git://", title: "Git", bookmark: Some(2)),
             ])"#,
     ));
-    let repository = vmux_api::address::AddressOption {
+    let repository = AddressOption {
         label: "Repository".into(),
-        intent: Some(vmux_api::address::AddressIntent::Navigate {
+        intent: Some(AddressIntent::Navigate {
             url: "git:///repo".into(),
         }),
         ..Default::default()
     };
-    let extra = vmux_api::address::AddressOption {
+    let extra = AddressOption {
         label: "History".into(),
-        intent: Some(vmux_api::address::AddressIntent::Navigate {
+        intent: Some(AddressIntent::Navigate {
             url: "vmux://history/".into(),
         }),
         ..Default::default()
@@ -231,7 +233,7 @@ fn stable_sources_project_when_layout_cef_attaches() {
         .spawn((
             TabListProjection(TabListState::default()),
             PaneTreeProjection(PaneTreeState::default()),
-            SpacesProjection(vmux_contract::event::space::SpacesListEvent::default()),
+            SpacesProjection(SpacesListEvent::default()),
             BookmarkProjection(BookmarkStateEvent::default()),
         ))
         .id();
@@ -370,13 +372,13 @@ fn side_sheet_projection_resolves_active_rows_before_ui_delivery() {
             },
         ],
     };
-    let spaces = vmux_contract::event::space::SpacesListEvent {
+    let spaces = SpacesListEvent {
         spaces: vec![
-            vmux_contract::event::space::SpaceRow {
+            SpaceRow {
                 id: "inactive".into(),
                 ..Default::default()
             },
-            vmux_contract::event::space::SpaceRow {
+            SpaceRow {
                 id: "active".into(),
                 is_active: true,
                 ..Default::default()
@@ -425,7 +427,7 @@ fn side_sheet_projection_resolves_active_rows_before_ui_delivery() {
 
 #[test]
 fn side_sheet_keeps_the_visible_page_while_a_new_stack_is_pending() {
-    let spaces = vmux_contract::event::space::SpacesListEvent::default();
+    let spaces = SpacesListEvent::default();
     let visible = StackNode {
         id: 11,
         agent_id: None,
@@ -480,7 +482,7 @@ fn side_sheet_keeps_the_visible_page_while_a_new_stack_is_pending() {
 
 #[test]
 fn side_sheet_loading_follows_the_selected_page() {
-    let spaces = vmux_contract::event::space::SpacesListEvent::default();
+    let spaces = SpacesListEvent::default();
     let inactive = StackNode {
         id: 11,
         agent_id: None,

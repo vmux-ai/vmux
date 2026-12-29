@@ -2,6 +2,7 @@ use crate::event::{SideSheetPane, SideSheetSectionRequest};
 use dioxus::prelude::*;
 use std::cell::Cell;
 use std::rc::Rc;
+use vmux_ui::animation::Movement;
 use vmux_ui::components::icon::Icon;
 use vmux_ui::components::motion::Collapsible;
 use vmux_ui::components::sheet::{SHEET_SECTION, SheetHeaderChevron};
@@ -30,7 +31,7 @@ pub(super) fn PaneSection(mut pane: SideSheetPane, index: usize) -> Element {
         .replace(Some(stack_order.clone()))
         .is_some_and(|previous| previous != stack_order)
     {
-        vmux_ui::animation::Movement::transition(&list_id);
+        Movement::transition(&list_id);
     }
     let label = translate_with(
         "layout-stack-number",

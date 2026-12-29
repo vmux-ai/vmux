@@ -3,6 +3,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
 use bevy_transform::prelude::*;
 use vmux_ecs::LastActivatedAt;
+use vmux_feature::command::CommandMessagePlugin;
 use vmux_flex::prelude::*;
 
 use crate::host::command::LayoutRequestSet;
@@ -18,7 +19,7 @@ pub(super) struct JoinPanePlugin;
 
 impl Plugin for JoinPanePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_feature::command::CommandMessagePlugin {
+        app.add_plugins(CommandMessagePlugin {
             registrations: &[
                 JoinPaneRequest::COMMAND_MESSAGE,
                 MovePaneRequest::COMMAND_MESSAGE,

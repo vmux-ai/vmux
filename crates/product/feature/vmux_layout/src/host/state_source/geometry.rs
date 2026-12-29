@@ -1,7 +1,9 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_window::prelude::*;
+use ron::ser;
 use vmux_cef::prelude::HostWindow;
+use vmux_contract::overlay::AnnotationViewportInset;
 use vmux_ecs::{UiStateFlushSet, UiStateWrite};
 use vmux_flex::prelude::*;
 
@@ -111,10 +113,7 @@ fn push(
         Option<&ZenPeek>,
     )>,
     settings: Query<&LayoutSettings>,
-    mut annotation_insets: Query<
-        &mut vmux_contract::overlay::AnnotationViewportInset,
-        Without<Window>,
-    >,
+    mut annotation_insets: Query<&mut AnnotationViewportInset, Without<Window>>,
 ) {
     let Some(target) = projection.target_for_revision(geometry_revision.0, false) else {
         return;
@@ -201,7 +200,7 @@ fn push(
         .is_ok_and(|(w, ..)| w.focused || windows.iter().count() == 1);
     let mut annotation_inset = annotation_insets.iter_mut().next();
     AnnotationInsetSync(&payload).apply(annotation_inset.as_deref_mut(), is_focused);
-    let body = ron::ser::to_string(&payload).unwrap_or_default();
+    let body = ser::to_string(&payload).unwrap_or_default();
     if !projection.should_emit(target, body) {
         return;
     }
@@ -213,11 +212,7 @@ fn push(
 struct AnnotationInsetSync<'a>(&'a LayoutGeometry);
 
 impl AnnotationInsetSync<'_> {
-    fn apply(
-        self,
-        inset: Option<&mut vmux_contract::overlay::AnnotationViewportInset>,
-        active: bool,
-    ) {
+    fn apply(self, inset: Option<&mut AnnotationViewportInset>, active: bool) {
         let Some(inset) = inset.filter(|_| active) else {
             return;
         };
@@ -226,7 +221,7 @@ impl AnnotationInsetSync<'_> {
         } else {
             self.0.window_pad_top
         };
-        *inset = vmux_contract::overlay::AnnotationViewportInset {
+        *inset = AnnotationViewportInset {
             left_px: self.0.main_cef_left(),
             top_px,
             right_px: self.0.window_pad_right,

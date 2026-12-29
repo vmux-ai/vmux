@@ -8,7 +8,7 @@ use crate::stack::{Stack, StackBundle};
 use bevy_ecs::message::Messages;
 use bevy_math::prelude::*;
 use vmux_ecs::LastActivatedAt;
-use vmux_ecs::page::{PageManifest, PagePlacement, PageSplitAxis, PageSplitPreference};
+use vmux_ecs::page::{PageManifest, PagePlacement, PageReuse, PageSplitAxis, PageSplitPreference};
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget};
 use vmux_flex::prelude::*;
 
@@ -36,7 +36,7 @@ fn register_placement_pages(app: &mut App) {
             placement: PagePlacement {
                 group: "assistant",
                 auxiliary: true,
-                reuse: vmux_ecs::page::PageReuse::Route,
+                reuse: PageReuse::Route,
                 ..PagePlacement::DEFAULT
             },
         },
@@ -80,7 +80,7 @@ fn register_placement_pages(app: &mut App) {
             placement: PagePlacement {
                 group: "files",
                 refresh: true,
-                reuse: vmux_ecs::page::PageReuse::Fragmentless,
+                reuse: PageReuse::Fragmentless,
                 ..PagePlacement::DEFAULT
             },
         },

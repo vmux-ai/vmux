@@ -11,6 +11,7 @@ use vmux_contract::{
     ArchivedPage, ArchivedPagePosition, ArchivedTabPage, PageArchiveRequest, PaneStep, SplitAxis,
 };
 use vmux_ecs::LastActivatedAt;
+use vmux_ecs::page::PageReady;
 use vmux_ecs::{Active, PageMetadata, UnixMillis};
 use vmux_store::{LoadWorldSnapshot, Save, SaveWorldSnapshot};
 
@@ -565,7 +566,7 @@ fn close_command_archives_the_active_stack_before_the_successor_retires_it() {
 
     app.world_mut().spawn((
         crate::cef::Browser,
-        vmux_ecs::page::PageReady {},
+        PageReady {},
         vmux_ecs::PagePresented,
         crate::hosted_page::SurfacePresentationReady,
         ChildOf(inactive),

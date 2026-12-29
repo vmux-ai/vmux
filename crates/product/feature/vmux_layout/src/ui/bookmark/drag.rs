@@ -1,4 +1,7 @@
+use std::cmp::Ordering;
+
 use dioxus::html::input_data::MouseButton;
+use dioxus::prelude::dioxus_elements::events::{onpointercancel, onpointermove, onpointerup};
 use dioxus::prelude::*;
 use vmux_api::bookmark::{
     BookmarkContextMenuRequest, BookmarkDropRequest, BookmarkDropSource, BookmarkDropTarget,
@@ -139,11 +142,11 @@ impl PinDragVisual {
 
     fn grid_offset(delta: isize) -> String {
         match delta.cmp(&0) {
-            std::cmp::Ordering::Equal => "0px".to_string(),
-            std::cmp::Ordering::Greater => {
+            Ordering::Equal => "0px".to_string(),
+            Ordering::Greater => {
                 format!("calc({}% + {}rem)", delta * 100, delta as f64 * 0.375)
             }
-            std::cmp::Ordering::Less => format!(
+            Ordering::Less => format!(
                 "calc({}% - {}rem)",
                 delta * 100,
                 delta.unsigned_abs() as f64 * 0.375
@@ -193,9 +196,9 @@ impl BookmarkDragState {
         }
 
         vec![
-            dioxus_elements::events::onpointermove(move |event| Self::update(state, &event)),
-            dioxus_elements::events::onpointerup(move |event| Self::end(state, &event)),
-            dioxus_elements::events::onpointercancel(move |event| Self::cancel(state, &event)),
+            onpointermove(move |event| Self::update(state, &event)),
+            onpointerup(move |event| Self::end(state, &event)),
+            onpointercancel(move |event| Self::cancel(state, &event)),
         ]
     }
 

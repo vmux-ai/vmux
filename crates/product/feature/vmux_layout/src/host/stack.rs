@@ -9,6 +9,7 @@ pub use vmux_contract::workspace::{ComputeFocusSet, StackCommandSet};
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::{PageManifest, PageManifestMetadata, PagePlacement};
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget};
+use vmux_feature::command::CommandMessagePlugin;
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 
@@ -38,7 +39,7 @@ impl Plugin for StackPlugin {
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
         app.register_required_components::<Stack, Transform>()
-            .add_plugins(vmux_feature::command::CommandMessagePlugin {
+            .add_plugins(CommandMessagePlugin {
                 registrations: &[OpenCommandRequest::COMMAND_MESSAGE],
             })
             .add_message::<OpenRequest>()
@@ -71,7 +72,7 @@ impl Plugin for StackPlugin {
             )
             .add_systems(
                 Update,
-                bevy_ecs::schedule::ApplyDeferred
+                ApplyDeferred
                     .after(LayoutRequestSet::Handle)
                     .before(ComputeFocusSet),
             )

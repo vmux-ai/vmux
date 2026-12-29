@@ -1,13 +1,19 @@
 #![allow(non_snake_case)]
 
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use dioxus::prelude::*;
+use vmux_api::address::PageAddress;
 use vmux_contract::event::team::{
     ProfileRow, TeamMemberRow, TeamOpenRequest, TeamProfileCreateRequest, TeamProfileSwitchRequest,
 };
+use vmux_ui::components::address::AddressTrail;
 use vmux_ui::components::avatar::Avatar;
 use vmux_ui::components::dropdown::{DropdownAlign, DropdownOption, DropdownPopup};
+use vmux_ui::components::page_address::AddressSurface;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
+use vmux_ui::icon::{LineIcon, LineIconView};
 
 use crate::event::{HeaderAddressFocusRequest, LayoutOverlayEvent, LayoutOverlayKind, StackRow};
 use crate::ui::LayoutDropdown;
@@ -46,7 +52,7 @@ pub(super) fn NavButton(
 pub(super) fn HeaderAddressBar(
     active_row: Option<StackRow>,
     bg_color: Option<String>,
-    page_address: Option<vmux_api::address::PageAddress>,
+    page_address: Option<PageAddress>,
 ) -> Element {
     let url = active_row
         .as_ref()
@@ -54,7 +60,7 @@ pub(super) fn HeaderAddressBar(
         .or_else(|| page_address.as_ref().map(|address| address.url.clone()))
         .unwrap_or_default();
     let fallback = rsx! { HeaderAddressReadout { active_row, bg_color, page_address } };
-    rsx! { vmux_ui::components::page_address::AddressSurface {
+    rsx! { AddressSurface {
         url,
         onactivate: move |_| { let _ = send(&HeaderAddressFocusRequest); },
         {fallback}
@@ -65,14 +71,14 @@ pub(super) fn HeaderAddressBar(
 fn HeaderAddressReadout(
     active_row: Option<StackRow>,
     bg_color: Option<String>,
-    page_address: Option<vmux_api::address::PageAddress>,
+    page_address: Option<PageAddress>,
 ) -> Element {
     let dismiss_revision =
         LayoutUi::current().use_selector(|state| state.overlay_dismiss_revision)();
     if let Some(address) = page_address {
         return rsx! {
             div { class: "flex h-8 min-w-0 flex-1 items-center",
-                vmux_ui::components::address::AddressTrail { state: address, dismiss_revision, onpopup: move |active| { let _ = send(&LayoutOverlayEvent { id: "page-address".to_string(), active, kind: LayoutOverlayKind::Popover }); } }
+                AddressTrail { state: address, dismiss_revision, onpopup: move |active| { let _ = send(&LayoutOverlayEvent { id: "page-address".to_string(), active, kind: LayoutOverlayKind::Popover }); } }
             }
         };
     }
@@ -154,8 +160,8 @@ pub(super) fn TeamFacepile(user: Option<TeamMemberRow>, profiles: Vec<ProfileRow
                             selected: false,
                             onclick: move |_| {
                                 open.set(false);
-                                let stamp = std::time::SystemTime::now()
-                                    .duration_since(std::time::UNIX_EPOCH)
+                                let stamp = SystemTime::now()
+                                    .duration_since(UNIX_EPOCH)
                                     .map(|d| d.as_secs() % 10000)
                                     .unwrap_or(0);
                                 let _ = send(&TeamProfileCreateRequest {
@@ -163,8 +169,8 @@ pub(super) fn TeamFacepile(user: Option<TeamMemberRow>, profiles: Vec<ProfileRow
                                 });
                             },
                             leading: rsx! {
-                                vmux_ui::icon::LineIconView {
-                                    icon: vmux_ui::icon::LineIcon::ShieldCheck,
+                                LineIconView {
+                                    icon: LineIcon::ShieldCheck,
                                     class: "size-4 shrink-0 text-muted-foreground".to_string(),
                                 }
                             },

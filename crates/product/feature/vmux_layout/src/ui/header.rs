@@ -1,11 +1,15 @@
 #![allow(non_snake_case)]
 
 use dioxus::prelude::*;
+use std::cell::Cell;
 use std::rc::Rc;
 use vmux_api::bookmark::{BookmarkPinUrlRequest, BookmarkToggleRequest, BookmarkUnpinRequest};
+use vmux_ui::animation::Movement;
 use vmux_ui::components::icon::Icon;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
+use vmux_ui::icon::{LineIcon, LineIconView};
+use vmux_ui::platform::Platform;
 
 use super::extension::ExtensionBar;
 use super::remote::RemoteControl;
@@ -32,13 +36,13 @@ pub(crate) fn HeaderView() -> Element {
             .map(|strip| strip.order.clone())
             .unwrap_or_default()
     });
-    let previous_order = use_hook(|| Rc::new(std::cell::Cell::new(None::<Vec<String>>)));
+    let previous_order = use_hook(|| Rc::new(Cell::new(None::<Vec<String>>)));
     let current_order = order();
     if previous_order
         .replace(Some(current_order.clone()))
         .is_some_and(|previous| previous != current_order)
     {
-        vmux_ui::animation::Movement::transition("layout-tab-strip");
+        Movement::transition("layout-tab-strip");
     }
     let geometry: Memo<Option<crate::event::LayoutGeometry>> = layout.use_selector(|ui| ui.layout);
     let Some(state) = geometry() else {
@@ -244,7 +248,7 @@ fn HeaderContent() -> Element {
                         if loading { let _ = send(&HeaderStopRequest); } else { let _ = send(&HeaderReloadRequest); }
                     },
                         if loading {
-                            vmux_ui::icon::LineIconView { icon: vmux_ui::icon::LineIcon::X, class: "size-4" }
+                            LineIconView { icon: LineIcon::X, class: "size-4" }
                         } else {
                             Icon { class: "h-4 w-4",
                                 path { d: "M21 12a9 9 0 11-3-6.7L21 8" }
@@ -283,11 +287,11 @@ fn HeaderContent() -> Element {
                             onclick: move |_| {
                                 let _ = send(&HeaderPrivacyMaskToggleRequest);
                             },
-                            vmux_ui::icon::LineIconView {
+                            LineIconView {
                                 icon: if mask_active {
-                                    vmux_ui::icon::LineIcon::ShieldCheck
+                                    LineIcon::ShieldCheck
                                 } else {
-                                    vmux_ui::icon::LineIcon::Shield
+                                    LineIcon::Shield
                                 },
                                 class: "size-3.5 shrink-0".to_string(),
                             }
@@ -369,7 +373,7 @@ fn CompactStacks() -> Element {
                 .and_then(|sheet| sheet.active_pane.clone()),
         )
     })();
-    let recent_zen = use_hook(|| Rc::new(std::cell::Cell::new(false)));
+    let recent_zen = use_hook(|| Rc::new(Cell::new(false)));
     let (geometry, pane) = state;
     let mut progress = 0.0;
     let mut zen = false;
@@ -423,7 +427,7 @@ fn use_loading_feedback(active: Memo<Option<LoadingKey>>) -> Memo<bool> {
         let key = active();
         async move {
             if key.is_some() {
-                vmux_ui::platform::Platform::sleep(150).await;
+                Platform::sleep(150).await;
             }
             key
         }
@@ -438,7 +442,11 @@ fn use_loading_feedback(active: Memo<Option<LoadingKey>>) -> Memo<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::pin::pin;
+    use std::task::{Context, Waker};
+    use std::time::Duration;
     use std::{cell::RefCell, future::Future, rc::Rc};
+    use tokio::time::sleep;
 
     #[derive(Clone, Default, PartialEq)]
     struct FeedbackProbe(Rc<RefCell<Option<(Signal<u64>, Memo<bool>)>>>);
@@ -480,8 +488,8 @@ mod tests {
 
         fn settle(&mut self) {
             for _ in 0..8 {
-                let mut context = std::task::Context::from_waker(std::task::Waker::noop());
-                let _ = std::pin::pin!(self.dom.wait_for_work()).poll(&mut context);
+                let mut context = Context::from_waker(Waker::noop());
+                let _ = pin!(self.dom.wait_for_work()).poll(&mut context);
                 self.dom.render_immediate_to_vec();
             }
         }
@@ -505,15 +513,15 @@ mod tests {
     async fn another_reload_of_the_same_page_does_not_reuse_the_previous_indicator() {
         let mut harness = FeedbackHarness::start();
         assert!(!harness.visible());
-        tokio::time::sleep(std::time::Duration::from_millis(170)).await;
+        sleep(Duration::from_millis(170)).await;
         harness.settle();
         assert!(harness.visible());
         harness.reload();
         assert!(!harness.visible());
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        sleep(Duration::from_millis(30)).await;
         harness.settle();
         assert!(!harness.visible());
-        tokio::time::sleep(std::time::Duration::from_millis(140)).await;
+        sleep(Duration::from_millis(140)).await;
         harness.settle();
         assert!(harness.visible());
     }

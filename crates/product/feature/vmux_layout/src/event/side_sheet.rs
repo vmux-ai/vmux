@@ -1,5 +1,6 @@
 use vmux_api::PageIcon;
 use vmux_api::bookmark::{BookmarkFolderChoice, BookmarkRow};
+use vmux_contract::event::space::SpaceRow;
 pub use vmux_contract::layout::LayoutOverlayKind;
 use vmux_ecs::PageMetadata;
 
@@ -17,7 +18,7 @@ pub struct StackRevealTarget {
 
 #[vmux_api::contract(Default)]
 pub struct SideSheetState {
-    pub active_space: Option<vmux_contract::event::space::SpaceRow>,
+    pub active_space: Option<SpaceRow>,
     pub active_pane: Option<SideSheetPane>,
     pub active_page: Option<StackNode>,
     pub reveal: Option<StackRevealTarget>,

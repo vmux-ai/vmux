@@ -1,10 +1,13 @@
 use dioxus::prelude::*;
 use vmux_api::PageIcon;
 use vmux_api::bookmark::{BookmarkAddRequest, BookmarkPinUrlRequest};
+use vmux_api::session::SessionRoute;
 use vmux_ecs::PageMetadata;
 use vmux_ui::components::avatar::IdentityOrb;
 use vmux_ui::components::browser::ExternalBrowserMenuItem;
 use vmux_ui::components::context_menu::{ContextMenuItem, ContextMenuTrigger};
+use vmux_ui::components::progress::LoadingIcon;
+use vmux_ui::favicon::FaviconSource;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView, PageIconView};
@@ -169,11 +172,9 @@ pub(super) fn StackIcon(
     #[props(default)] loading: bool,
 ) -> Element {
     if loading {
-        return rsx! { vmux_ui::components::progress::LoadingIcon {} };
+        return rsx! { LoadingIcon {} };
     }
-    if let Some(vmux_api::session::SessionRoute::Session(id)) =
-        vmux_api::session::SessionRoute::parse(&url)
-    {
+    if let Some(SessionRoute::Session(id)) = SessionRoute::parse(&url) {
         return rsx! {
             IdentityOrb { seed: id.0, alt: title, class: "size-4 shrink-0".to_string() }
         };
@@ -223,7 +224,7 @@ impl StackDisplayTitle<'_> {
             }
             return title;
         }
-        if let Some(host) = vmux_ui::favicon::FaviconSource::host(&self.0.url) {
+        if let Some(host) = FaviconSource::host(&self.0.url) {
             return host.to_string();
         }
         if self.0.is_loading {

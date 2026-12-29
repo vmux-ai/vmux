@@ -1,5 +1,8 @@
 #![allow(non_snake_case)]
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use self::extension::{ExtensionPopupModal, ToolbarAnchor};
 use self::header::HeaderView;
 use self::side_sheet::SideSheetView;
@@ -199,8 +202,8 @@ pub(super) fn LayoutDropdown(
             }
         },
     );
-    let active_overlay = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None::<String>)));
-    let effect_overlay = std::rc::Rc::clone(&active_overlay);
+    let active_overlay = use_hook(|| Rc::new(RefCell::new(None::<String>)));
+    let effect_overlay = Rc::clone(&active_overlay);
     let overlay_id = id.clone();
     use_effect(use_reactive!(|(overlay_id, open)| {
         let target = open.then(|| overlay_id.clone());

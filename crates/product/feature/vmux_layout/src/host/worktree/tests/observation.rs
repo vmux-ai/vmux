@@ -1,9 +1,11 @@
 use bevy_ecs::prelude::*;
 #[cfg(all(unix, not(target_os = "macos")))]
 use std::ffi::OsString;
+use std::fs;
 #[cfg(all(unix, not(target_os = "macos")))]
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
+use vmux_ecs::time::TimePlugin;
 use vmux_git::worktree;
 
 use vmux_git::worktree::CheckoutInfo;
@@ -47,7 +49,7 @@ fn observation_rebinds_managed_tab_to_same_repo_checkout() {
         .into_owned();
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         worktree::JobsPlugin,
         WorktreePlugin,
@@ -94,7 +96,7 @@ fn observation_rebinds_before_same_frame_consumers() {
         .into_owned();
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         worktree::JobsPlugin,
         WorktreePlugin,
@@ -149,7 +151,7 @@ fn observation_rebinds_repeatedly_within_same_repo() {
         .into_owned();
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         worktree::JobsPlugin,
         WorktreePlugin,
@@ -186,7 +188,7 @@ fn observation_keeps_same_checkout_directory() {
         .into_owned();
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         worktree::JobsPlugin,
         WorktreePlugin,
@@ -222,7 +224,7 @@ fn observation_rebinds_from_main_checkout_to_nested_linked_worktree() {
         .into_owned();
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         worktree::JobsPlugin,
         WorktreePlugin,
@@ -247,18 +249,18 @@ fn observation_rebinds_from_main_checkout_to_nested_linked_worktree() {
 fn observation_ignores_unrelated_repo_nested_inside_checkout() {
     let repo = init_repo();
     let nested = repo.path().join("vendor/nested");
-    std::fs::create_dir_all(&nested).unwrap();
+    fs::create_dir_all(&nested).unwrap();
     git(&nested, &["init", "-q", "-b", "main"]);
     git(&nested, &["config", "user.email", "t@example.com"]);
     git(&nested, &["config", "user.name", "Test"]);
     git(&nested, &["config", "commit.gpgsign", "false"]);
-    std::fs::write(nested.join("nested.txt"), "nested\n").unwrap();
+    fs::write(nested.join("nested.txt"), "nested\n").unwrap();
     git(&nested, &["add", "nested.txt"]);
     git(&nested, &["commit", "-qm", "init"]);
     let original = repo.path().to_string_lossy().into_owned();
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         worktree::JobsPlugin,
         WorktreePlugin,
@@ -302,7 +304,7 @@ fn checkout_observation_revalidates_the_canonical_startup_directory() {
         .into_owned();
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         worktree::JobsPlugin,
         WorktreePlugin,
@@ -349,7 +351,7 @@ fn checkout_observation_revalidates_changed_git_common_directory() {
         .into_owned();
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         worktree::JobsPlugin,
         WorktreePlugin,
@@ -367,9 +369,9 @@ fn checkout_observation_revalidates_changed_git_common_directory() {
         app.world().get::<Tab>(tab).unwrap().startup_dir.as_deref(),
         Some(linked_dir.as_str())
     );
-    let marker = std::fs::read_to_string(linked.join(".git")).unwrap();
+    let marker = fs::read_to_string(linked.join(".git")).unwrap();
     let admin = PathBuf::from(marker.trim().strip_prefix("gitdir: ").unwrap());
-    std::fs::write(
+    fs::write(
         admin.join("commondir"),
         second
             .path()
@@ -400,7 +402,7 @@ fn removing_a_tab_retires_its_checkout_observation_before_reuse() {
             .into_owned();
         let mut app = App::new();
         app.add_plugins((
-            vmux_ecs::time::TimePlugin,
+            TimePlugin,
             vmux_ecs::OperationPlugin,
             worktree::JobsPlugin,
             WorktreePlugin,
@@ -469,7 +471,7 @@ fn repeated_directory_observations_keep_each_tabs_latest_checkout() {
         .into_owned();
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         worktree::JobsPlugin,
         WorktreePlugin,
@@ -535,18 +537,18 @@ fn observation_ignores_non_utf8_checkout_root() {
     let observed = observed_parent
         .path()
         .join(OsString::from_vec(b"repo-\xff".to_vec()));
-    std::fs::create_dir(&observed).unwrap();
+    fs::create_dir(&observed).unwrap();
     git(&observed, &["init", "-q", "-b", "main"]);
     git(&observed, &["config", "user.email", "t@example.com"]);
     git(&observed, &["config", "user.name", "Test"]);
     git(&observed, &["config", "commit.gpgsign", "false"]);
-    std::fs::write(observed.join("seed.txt"), "seed\n").unwrap();
+    fs::write(observed.join("seed.txt"), "seed\n").unwrap();
     git(&observed, &["add", "seed.txt"]);
     git(&observed, &["commit", "-qm", "init"]);
     let original = current.path().to_string_lossy().into_owned();
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         worktree::JobsPlugin,
         WorktreePlugin,
@@ -573,12 +575,12 @@ fn observation_ignores_unrelated_and_invalid_paths() {
     let other = init_repo();
     let non_git = vmux_test::TempDir::new("vmux-layout-observe").unwrap();
     let non_git_file = non_git.path().join("file.txt");
-    std::fs::write(&non_git_file, "x").unwrap();
+    fs::write(&non_git_file, "x").unwrap();
     let missing = repo.path().join("missing.txt");
     let original = repo.path().to_string_lossy().into_owned();
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         worktree::JobsPlugin,
         WorktreePlugin,
@@ -613,7 +615,7 @@ fn observation_rebinds_to_different_repo_on_edit() {
         .into_owned();
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         worktree::JobsPlugin,
         WorktreePlugin,
@@ -646,7 +648,7 @@ fn observation_rebinds_from_non_git_directory_on_edit() {
         .into_owned();
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         worktree::JobsPlugin,
         WorktreePlugin,
@@ -679,7 +681,7 @@ fn observation_keeps_non_git_directory_on_read() {
         .into_owned();
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         worktree::JobsPlugin,
         WorktreePlugin,
@@ -713,7 +715,7 @@ fn observation_keeps_missing_current_directory_on_edit() {
     let observed = init_repo();
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
+        TimePlugin,
         vmux_ecs::OperationPlugin,
         worktree::JobsPlugin,
         WorktreePlugin,

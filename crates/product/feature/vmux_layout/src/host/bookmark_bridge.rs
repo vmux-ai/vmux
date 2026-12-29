@@ -2,6 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_contract::bookmark::{BookmarkToggleActiveRequest, PinUrlRequest, ToggleForUrlRequest};
 use vmux_ecs::PageMetadata;
+use vmux_feature::command::CommandMessagePlugin;
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 
@@ -23,7 +24,7 @@ impl Plugin for BookmarkBridgePlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
-        app.add_plugins(vmux_feature::command::CommandMessagePlugin {
+        app.add_plugins(CommandMessagePlugin {
             registrations: &[
                 BookmarkToggleActiveCommand::COMMAND_MESSAGE,
                 BookmarkPinActiveCommand::COMMAND_MESSAGE,
@@ -95,6 +96,8 @@ fn pin_active(
 
 #[cfg(test)]
 mod tests {
+    use vmux_feature::command::{CommandInvocation, CommandRuntimePlugin};
+
     use super::*;
 
     #[test]
@@ -103,19 +106,16 @@ mod tests {
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             FeaturePlugin::new(crate::Feature::MANIFEST),
-            vmux_feature::command::CommandRuntimePlugin,
-            vmux_feature::command::CommandMessagePlugin {
+            CommandRuntimePlugin,
+            CommandMessagePlugin {
                 registrations: &[BookmarkToggleActiveCommand::COMMAND_MESSAGE],
             },
         ))
         .add_message::<BookmarkToggleActiveCommand>();
         let caller = app.world_mut().spawn_empty().id();
         app.world_mut()
-            .resource_mut::<Messages<vmux_feature::command::CommandInvocation>>()
-            .write(vmux_feature::command::CommandInvocation::new(
-                caller,
-                "bookmark_toggle_active",
-            ));
+            .resource_mut::<Messages<CommandInvocation>>()
+            .write(CommandInvocation::new(caller, "bookmark_toggle_active"));
 
         app.update();
 

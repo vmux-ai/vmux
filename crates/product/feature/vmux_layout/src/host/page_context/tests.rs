@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use vmux_git::worktree;
 
 use vmux_ecs::page::{PageActivated, PageReady};
+use vmux_ecs::time as ecs_time;
 use vmux_ecs::{OperationError, PageMetadata, UiStateWrite};
 use vmux_git::state::{PageContext, RepositoryUiState};
 use vmux_git::worktree::CheckoutInfo;
@@ -218,7 +219,7 @@ fn project_activation_updates_the_owning_tab_workspace() {
     ));
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        vmux_ecs::time::TimePlugin,
+        ecs_time::TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_ecs::UiIpcPlugin,
         worktree::JobsPlugin,
@@ -274,7 +275,7 @@ fn branch_activation_switches_the_tab_to_the_selected_checkout() {
     ));
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        vmux_ecs::time::TimePlugin,
+        ecs_time::TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_ecs::UiIpcPlugin,
         worktree::JobsPlugin,
@@ -330,7 +331,7 @@ fn same_frame_branch_activations_keep_only_the_latest_selection() {
     ));
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        vmux_ecs::time::TimePlugin,
+        ecs_time::TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_ecs::UiIpcPlugin,
         worktree::JobsPlugin,
@@ -401,7 +402,7 @@ fn failed_branch_activation_rolls_back_the_pending_selection() {
     ));
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        vmux_ecs::time::TimePlugin,
+        ecs_time::TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_ecs::UiIpcPlugin,
         worktree::JobsPlugin,
@@ -554,7 +555,7 @@ fn project_activation_notifies_only_git_pages_in_the_tab() {
     ));
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        vmux_ecs::time::TimePlugin,
+        ecs_time::TimePlugin,
         vmux_ecs::OperationPlugin,
         vmux_ecs::UiIpcPlugin,
         worktree::JobsPlugin,

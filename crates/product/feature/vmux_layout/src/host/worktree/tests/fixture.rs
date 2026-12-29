@@ -1,6 +1,9 @@
+use bevy_ecs::message::MessageCursor;
 use bevy_ecs::prelude::*;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::thread;
+use std::time::{Duration, Instant};
 use vmux_git::worktree;
 
 use super::super::*;
@@ -49,7 +52,7 @@ pub(super) struct CheckoutFixture {
     target: Entity,
     revision: u64,
     operation: Option<Entity>,
-    failures: bevy_ecs::message::MessageCursor<CheckoutFailed>,
+    failures: MessageCursor<CheckoutFailed>,
 }
 
 impl CheckoutFixture {
@@ -139,7 +142,7 @@ impl CheckoutFixture {
 
     fn resolve(&mut self) -> Result<TabWorktreeActivation, String> {
         let operation = self.operation.unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(5);
         let activation = loop {
             self.app.update();
             for failure in self
@@ -154,10 +157,10 @@ impl CheckoutFixture {
                 break prepared.activation.clone();
             }
             assert!(
-                std::time::Instant::now() < deadline,
+                Instant::now() < deadline,
                 "checkout fixture did not resolve"
             );
-            std::thread::sleep(std::time::Duration::from_millis(1));
+            thread::sleep(Duration::from_millis(1));
         };
         self.app
             .world_mut()
@@ -180,11 +183,8 @@ impl CheckoutFixture {
                     return Err(failure.error.clone());
                 }
             }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "checkout fixture did not commit"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(1));
+            assert!(Instant::now() < deadline, "checkout fixture did not commit");
+            thread::sleep(Duration::from_millis(1));
         }
         Ok(activation)
     }

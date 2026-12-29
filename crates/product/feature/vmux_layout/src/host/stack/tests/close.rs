@@ -1,6 +1,9 @@
+use std::sync::atomic::Ordering;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::LastActivatedAt;
+use vmux_ecs::page::CloseItemRequest;
 use vmux_ecs::{Active, PageMetadata, PageOpenRequest};
 
 use crate::LauncherDismissRequest;
@@ -17,13 +20,10 @@ struct InnerCloses {
     accept: bool,
 }
 
-fn claim_inner(event: On<vmux_ecs::page::CloseItemRequest>, mut closed: ResMut<InnerCloses>) {
+fn claim_inner(event: On<CloseItemRequest>, mut closed: ResMut<InnerCloses>) {
     closed.pages.push(event.entity);
     if closed.accept {
-        event
-            .event()
-            .handled
-            .store(true, std::sync::atomic::Ordering::Release);
+        event.event().handled.store(true, Ordering::Release);
     }
 }
 

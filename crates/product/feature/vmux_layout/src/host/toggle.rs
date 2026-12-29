@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use super::Header;
 use crate::Open;
 use crate::event::CEF_RESERVED_HEIGHT_PX;
@@ -13,9 +15,11 @@ use bevy_window::prelude::Window;
 use vmux_cef::prelude::HostWindow;
 pub use vmux_contract::layout::LayoutHidden;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
+use vmux_feature::command::CommandMessagePlugin;
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_flex::prelude::*;
+use vmux_ui::motion::Motion;
 
 use super::command::LayoutRequestSet;
 
@@ -30,7 +34,7 @@ impl Plugin for TogglePlugin {
         app.add_plugins((
             DeadlinePlugin::<LayoutAnimation>::default(),
             crate::zen_peek::ZenPeekPlugin,
-            vmux_feature::command::CommandMessagePlugin {
+            CommandMessagePlugin {
                 registrations: &[
                     ToggleLayoutRequest::COMMAND_MESSAGE,
                     ToggleUrlBarRequest::COMMAND_MESSAGE,
@@ -74,7 +78,7 @@ pub struct UrlBarHidden;
 pub(super) struct LayoutTransition {
     hide: bool,
     elapsed: f32,
-    started: std::time::Duration,
+    started: Duration,
     header_start: f32,
     side_sheet_start: f32,
     pad_top_start: f32,
@@ -88,11 +92,11 @@ pub(super) struct LayoutTransition {
 }
 
 impl LayoutTransition {
-    const DURATION: f32 = vmux_ui::motion::Motion::LAYOUT_MS as f32 / 1000.0;
+    const DURATION: f32 = Motion::LAYOUT_MS as f32 / 1000.0;
 
     fn start(
         request: &StartVisibilityTransition,
-        started: std::time::Duration,
+        started: Duration,
         header_start: f32,
         side_sheet_start: f32,
         (pad_top_start, pad_left_start, gap_start): (f32, f32, f32),
@@ -447,7 +451,7 @@ fn animate(
                 .entity(window)
                 .insert(Deadline::<LayoutAnimation>::after(
                     &clock,
-                    std::time::Duration::from_millis(16),
+                    Duration::from_millis(16),
                 ));
         }
     }
@@ -459,7 +463,7 @@ impl LayoutTransition {
         Self {
             hide: false,
             elapsed: Self::DURATION,
-            started: std::time::Duration::ZERO,
+            started: Duration::ZERO,
             header_start: 0.0,
             side_sheet_start: 0.0,
             pad_top_start: 0.0,

@@ -1,3 +1,5 @@
+use std::ops::{Deref, DerefMut};
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_window::PrimaryWindow;
@@ -5,6 +7,7 @@ use bevy_window::prelude::*;
 use vmux_contract::{ArchivedPage, PageArchiveRequest};
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{PageMetadata, PageOpenRequest};
+use vmux_feature::settings::SettingsSection;
 
 use super::super::ArchivePlugin;
 use super::super::reopen::ReopenClosedPage;
@@ -19,7 +22,7 @@ pub(super) struct Fixture {
     pub(super) app: App,
 }
 
-impl std::ops::Deref for Fixture {
+impl Deref for Fixture {
     type Target = App;
 
     fn deref(&self) -> &App {
@@ -27,7 +30,7 @@ impl std::ops::Deref for Fixture {
     }
 }
 
-impl std::ops::DerefMut for Fixture {
+impl DerefMut for Fixture {
     fn deref_mut(&mut self) -> &mut App {
         &mut self.app
     }
@@ -57,7 +60,7 @@ impl Fixture {
         let mut app = App::new();
         app.add_plugins(ArchivePlugin)
             .add_message::<CloseStackRequest>();
-        <LayoutSettings as vmux_feature::settings::SettingsSection>::ensure_in(app.world_mut());
+        <LayoutSettings as SettingsSection>::ensure_in(app.world_mut());
         app.world_mut().spawn((Window::default(), PrimaryWindow));
         Self { app }
     }
@@ -83,7 +86,7 @@ impl Fixture {
         ))
         .add_message::<CloseTabRequest>()
         .add_message::<PageOpenRequest>();
-        <LayoutSettings as vmux_feature::settings::SettingsSection>::ensure_in(app.world_mut());
+        <LayoutSettings as SettingsSection>::ensure_in(app.world_mut());
         app.world_mut().spawn((Window::default(), PrimaryWindow));
         Self { app }
     }

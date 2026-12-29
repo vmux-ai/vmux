@@ -109,6 +109,7 @@ mod tests {
     use crate::event::FeedbackToastRow;
     use dioxus::core::{AttributeValue, Event, Mutation, VirtualDom};
     use dioxus_html::{EventData, SerializedHtmlEventConverter, SerializedMouseData};
+    use rkyv::rancor;
     use std::cell::RefCell;
     use std::rc::Rc;
     use vmux_api::BinEvent;
@@ -127,20 +128,17 @@ mod tests {
             send: Box::new(move |id, bytes| {
                 if id == DismissToastUiRequest::id() {
                     let event =
-                        rkyv::from_bytes::<DismissToastUiRequest, rkyv::rancor::Error>(bytes)
-                            .unwrap();
+                        rkyv::from_bytes::<DismissToastUiRequest, rancor::Error>(bytes).unwrap();
                     recorded.borrow_mut().dismissed.push(event.id);
                 } else if id == TriggerToastActionUiRequest::id() {
                     let event =
-                        rkyv::from_bytes::<TriggerToastActionUiRequest, rkyv::rancor::Error>(bytes)
+                        rkyv::from_bytes::<TriggerToastActionUiRequest, rancor::Error>(bytes)
                             .unwrap();
                     recorded.borrow_mut().acted.push(event.id);
                 } else if id == ResolveConfirmPromptUiRequest::id() {
-                    let event = rkyv::from_bytes::<
-                        ResolveConfirmPromptUiRequest,
-                        rkyv::rancor::Error,
-                    >(bytes)
-                    .unwrap();
+                    let event =
+                        rkyv::from_bytes::<ResolveConfirmPromptUiRequest, rancor::Error>(bytes)
+                            .unwrap();
                     recorded
                         .borrow_mut()
                         .resolved

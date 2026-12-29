@@ -2,6 +2,8 @@ use std::collections::HashSet;
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+#[cfg(feature = "contracts")]
+use vmux_api::open_target::PaneDirection;
 
 use crate::{LeafPane, Pane, PaneSplit, PaneSplitDirection};
 
@@ -128,16 +130,8 @@ impl Hierarchy<'_, '_> {
     }
 
     #[cfg(feature = "contracts")]
-    pub fn sibling(
-        &self,
-        active: Entity,
-        direction: vmux_api::open_target::PaneDirection,
-    ) -> Option<Entity> {
-        let after = matches!(
-            direction,
-            vmux_api::open_target::PaneDirection::Right
-                | vmux_api::open_target::PaneDirection::Bottom
-        );
+    pub fn sibling(&self, active: Entity, direction: PaneDirection) -> Option<Entity> {
+        let after = matches!(direction, PaneDirection::Right | PaneDirection::Bottom);
         self.neighbor(None, active, direction.into(), after)
     }
 }

@@ -1,5 +1,7 @@
 #![allow(non_snake_case)]
 
+use std::marker::PhantomData;
+
 use dioxus::prelude::*;
 use vmux_api::error::ErrorPageData;
 use vmux_ui::hooks::use_theme;
@@ -18,7 +20,7 @@ pub struct ErrorPage;
 
 #[component]
 pub fn Page() -> Element {
-    let _ = std::marker::PhantomData::<ThemeUiState>;
+    let _ = PhantomData::<ThemeUiState>;
     use_theme();
     let failure = use_hook(|| try_consume_context::<ErrorPageData>().unwrap_or_default());
 

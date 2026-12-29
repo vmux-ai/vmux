@@ -7,6 +7,7 @@ use crate::event::{
 use vmux_api::bookmark::{BookmarkEditState, BookmarkMenuEffect, BookmarkStateEvent};
 use vmux_api::browser::BrowserModalState;
 use vmux_api::extension::{ExtensionPopupEvent, ExtensionPopupSizeEvent, ExtensionsUiState};
+use vmux_api::remote::UiRemote;
 use vmux_contract::event::space::{SpaceFormState, SpacesListEvent};
 
 #[vmux_api::ui_state_patch(Default)]
@@ -22,7 +23,7 @@ pub struct LayoutUiStatePatch {
     pub spaces: Option<SpacesListEvent>,
     pub space_form: Option<SpaceFormState>,
     pub projects: Option<TabBoundaryState>,
-    pub remote: Option<vmux_api::remote::UiRemote>,
+    pub remote: Option<UiRemote>,
     pub extensions: Option<ExtensionsUiState>,
     pub extension_popup: Option<ExtensionPopupEvent>,
     pub extension_popup_size: Option<ExtensionPopupSizeEvent>,
@@ -65,7 +66,7 @@ pub struct LayoutUiState {
     pub active_session: Option<ActiveSession>,
     pub header: HeaderState,
     pub feedback: FeedbackUiState,
-    pub remote: vmux_api::remote::UiRemote,
+    pub remote: UiRemote,
     pub extensions: ExtensionsUiState,
     pub extension_popup: ExtensionPopupEvent,
     pub extension_popup_size: ExtensionPopupSizeEvent,
@@ -169,10 +170,12 @@ impl vmux_api::UiStateProjection<LayoutUiStatePatch> for LayoutUiState {
 mod tests {
     use super::*;
     use vmux_api::BinEvent;
+    use vmux_api::bookmark::BookmarkRenameEffect;
+    use vmux_contract::layout::LAYOUT_UI_STATE_ID;
 
     #[test]
     fn layout_ui_state_id_matches_shared_contract() {
-        assert_eq!(LayoutUiState::ID, vmux_contract::layout::LAYOUT_UI_STATE_ID);
+        assert_eq!(LayoutUiState::ID, LAYOUT_UI_STATE_ID);
     }
 
     #[test]
@@ -182,7 +185,7 @@ mod tests {
         vmux_api::UiStateProjection::apply(
             &mut state,
             BookmarkMenuEffect {
-                rename: vmux_api::bookmark::BookmarkRenameEffect {
+                rename: BookmarkRenameEffect {
                     revision: 4,
                     uuid: "bookmark".to_string(),
                 },
